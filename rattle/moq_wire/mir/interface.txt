@@ -1,3 +1,61 @@
+public_type moq_wire::leaf::GroupHeader {
+    doc The body of a GROUP message.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "subscribe" "u64" public
+    field "key" "u64" public
+    field "frame_start" "u64" public
+    doc 0 in a version without it.
+    field "read" "usize" public
+    doc How many bytes were read.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_wire::leaf::DatagramHeader {
+    doc What a datagram has before its payload.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "subscribe" "u64" public
+    field "has_sequence" "bool" public
+    field "sequence" "u64" public
+    doc 0 in a version without it.
+    field "timestamp" "u64" public
+    field "read" "usize" public
+    doc How many bytes were read. The payload is the rest.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_fn moq_wire::leaf::group {
+    doc Reads a group's header. `None` if it ends early, or there is no such version.
+    parameter number "u8"
+    parameter bytes "&[u8]"
+    result "Option<GroupHeader>" "moq_wire::leaf::GroupHeader"
+}
+public_fn moq_wire::leaf::datagram {
+    doc Reads a datagram's header. `None` if it is malformed, there is no such version, or that has no datagrams.
+    parameter number "u8"
+    parameter bytes "&[u8]"
+    result "Option<DatagramHeader>" "moq_wire::leaf::DatagramHeader"
+}
+public_fn moq_wire::leaf::leaf_cases {
+    doc A hash of what both read of a case, whose first byte picks the version.
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_type moq_wire::messages::Kind {
     doc Which message to read. The stream it comes on says so, and not its bytes.
     derive "Clone"
@@ -302,6 +360,8 @@ public_fn moq_wire::announces_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_impl moq_wire "crate::fmt::Debug" for "GroupHeader < >"
+public_impl moq_wire "crate::fmt::Debug" for "DatagramHeader < >"
 crate kio
 crate paths
 crate kixel_net

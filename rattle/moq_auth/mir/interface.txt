@@ -87,6 +87,35 @@ public_fn "moq_auth::claims::impl-Scope::authorize" {
     clause "ensures"
     clause "ensures"
 }
+public_type moq_auth::claims::Role {
+    doc What a token's holder may do with a path.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Publish" unit
+    variant "Subscribe" unit
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_auth::claims::Role::impl-Drop::drop"
+}
+public_fn "moq_auth::claims::impl-Role::of" {
+    doc Of what is granted to publishers and to subscribers, what this role has.
+    on "Role" "moq_auth::claims::Role"
+    generic "T"
+    receiver "self" "moq_auth::claims::Role"
+    parameter publish "T"
+    parameter subscribe "T"
+    result "T"
+    clause "ensures"
+}
 public_type moq_auth::claims::Permissions {
     doc The access a [`Claims`] grants at a specific path, with every prefix rebased so it is relative to that path.
     doc
@@ -865,6 +894,38 @@ public_fn "moq_auth::grant::impl-Grant::validate" {
     clause "ensures"
     clause "ensures"
 }
+public_fn moq_auth::leaf::asked {
+    doc Which of two grants is asked for a role, by numbers that stand for them.
+    parameter subscribes "bool"
+    parameter publish "u64"
+    parameter subscribe "u64"
+    result "u64"
+    clause "ensures"
+}
+public_fn moq_auth::leaf::ends {
+    doc Whether a prefix ends at a segment of the path that starts with its bytes. `more` is whether the path goes on, and then
+    doc `next` is its next byte.
+    parameter more "bool"
+    parameter next "u8"
+    parameter escaped "bool"
+    result "bool"
+}
+public_fn moq_auth::leaf::due {
+    doc What a lease has to do at `now`: 0 for nothing, 1 to ask again and 2 to end. It asks again at `next` if it `asks`. It
+    doc never ends if `ends` is 0, does at `expires` if it is 1, and does at a time past the clock's range otherwise.
+    parameter asks "bool"
+    parameter next "u64"
+    parameter ends "u8"
+    parameter expires "u64"
+    parameter now "u64"
+    parameter requested "bool"
+    result "u8"
+}
+public_fn moq_auth::leaf::leaf_cases {
+    doc A hash of what all three give for the numbers in a case. They are small, so that times are often the same.
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_type moq_auth::lease::Reason {
     doc Why a lease ended.
     derive "Debug"
@@ -1047,6 +1108,16 @@ public_fn "moq_auth::lease::impl-Clock::immediate" {
     doc A re-check starts now, so none is scheduled.
     on "Clock" "moq_auth::lease::Clock"
     receiver "&mut self" "moq_auth::lease::Clock"
+    clause "ensures"
+}
+public_fn moq_auth::lease::due {
+    doc What there is to do at `now` for a lease that asks again at `next`; see [`Clock::due`].
+    parameter next "Option<Instant>" "kio::clock::Instant"
+    parameter expires "Deadline" "moq_auth::grant::Deadline"
+    parameter now "Instant" "kio::clock::Instant"
+    parameter requested "bool"
+    result "Option<Due>" "moq_auth::lease::Due"
+    clause "ensures"
     clause "ensures"
 }
 public_type moq_auth::lease::Lease {
@@ -1514,6 +1585,7 @@ public_fn moq_auth::lease_cases {
 }
 public_impl moq_auth "crate::fmt::Debug" for "Access < >"
 public_impl moq_auth "crate::fmt::Debug" for "Scope < >"
+public_impl moq_auth "crate::fmt::Debug" for "Role < >"
 public_impl moq_auth "crate::fmt::Debug" for "Permissions < >"
 public_impl moq_auth "crate::fmt::Debug" for "Claims < >"
 public_impl moq_auth "crate::fmt::Debug" for "Code < >"

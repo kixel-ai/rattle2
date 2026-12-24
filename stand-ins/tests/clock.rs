@@ -4,16 +4,18 @@ use stand_ins::clock::{after, since};
 
 /// Numbers near each power of two and each end.
 fn numbers() -> impl Iterator<Item = u64> + Clone {
-    (0..64).flat_map(|shift| {
-        let power = 1u64 << shift;
-        [
-            power - 1,
-            power,
-            power + 1,
-            u64::MAX - power,
-            u64::MAX - (power - 1),
-        ]
-    })
+    (0..64)
+        .step_by(if cfg!(miri) { 9 } else { 1 })
+        .flat_map(|shift| {
+            let power = 1u64 << shift;
+            [
+                power - 1,
+                power,
+                power + 1,
+                u64::MAX - power,
+                u64::MAX - (power - 1),
+            ]
+        })
 }
 
 #[test]

@@ -2494,6 +2494,152 @@ fn "moq_auth::impl-Answer::bytes"(_0: non_null) -> t1 {
     return _1
 }
 
+fn moq_auth::leaf::leaf_cases(_0: t1) -> u64 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    let _1: u64
+    let _2: u8
+    let _3: u8
+    let _4: u8
+    let _5: u8
+    let _6: u8
+    let _7: u8
+    let _8: u64
+    let _9: u8
+    let _10: bool
+    let _11: u8
+    let _12: bool
+    let _13: usize
+    let _14: usize
+    let _15: usize
+    let _16: usize
+    let _17: usize
+    let _18: usize
+    let _19: usize
+    let _20: bool
+    let _21: u8
+    let _22: u64
+    let _23: u64
+    let _24: bool
+    let _25: u8
+    let _26: bool
+    let _27: u8
+    let _28: bool
+    let _29: u8
+    let _30: bool
+    let _31: u8
+    let _32: u64
+    let _33: u8
+    let _34: u8
+    let _35: u64
+    let _36: u8
+    let _37: u64
+    let _38: u8
+    let _39: bool
+    let _40: u8
+    let _41: u64
+    let _42: u64
+    let _43: u64
+    let _44: u64
+    let _45: non_null
+    let _46: non_null
+    let _47: usize
+    let _48: u32
+    let _49: unit
+    let _50: raw_pointer
+    let _51: non_null
+    let _52: non_null
+    block {
+        block {
+            _19 = extract _0.0.1
+            _12 = ge usize _19, 6:usize
+            cond _12 {
+            } else {
+                exit 0
+            }
+            _13 = 0:usize
+            _47 = extract _0.0.1
+            _45 = extract _0.0.0
+            _47 = sub.strict usize _47, _13
+            _47 = sub.strict usize _47, 1:usize
+            _51 = address_of *(_45: u8).further(_13)
+            _2 = load *(_51: u8)
+            _14 = 1:usize
+            _47 = extract _0.0.1
+            _45 = extract _0.0.0
+            _47 = sub.strict usize _47, _14
+            _47 = sub.strict usize _47, 1:usize
+            _51 = address_of *(_45: u8).further(_14)
+            _3 = load *(_51: u8)
+            _15 = 2:usize
+            _47 = extract _0.0.1
+            _45 = extract _0.0.0
+            _47 = sub.strict usize _47, _15
+            _47 = sub.strict usize _47, 1:usize
+            _51 = address_of *(_45: u8).further(_15)
+            _4 = load *(_51: u8)
+            _16 = 3:usize
+            _47 = extract _0.0.1
+            _45 = extract _0.0.0
+            _47 = sub.strict usize _47, _16
+            _47 = sub.strict usize _47, 1:usize
+            _51 = address_of *(_45: u8).further(_16)
+            _5 = load *(_51: u8)
+            _17 = 4:usize
+            _47 = extract _0.0.1
+            _45 = extract _0.0.0
+            _47 = sub.strict usize _47, _17
+            _47 = sub.strict usize _47, 1:usize
+            _51 = address_of *(_45: u8).further(_17)
+            _6 = load *(_51: u8)
+            _18 = 5:usize
+            _47 = extract _0.0.1
+            _45 = extract _0.0.0
+            _47 = sub.strict usize _47, _18
+            _47 = sub.strict usize _47, 1:usize
+            _51 = address_of *(_45: u8).further(_18)
+            _7 = load *(_51: u8)
+            exit 1
+        }
+        return 0:u64
+    }
+    _21 = rem.strict u8 _2, 2:u8
+    _20 = eq u8 _21, 1:u8
+    _22 = cast u8 -> u64 _3
+    _23 = cast u8 -> u64 _4
+    _8 = call moq_auth::leaf::asked(_20, _22, _23)
+    _25 = rem.strict u8 _5, 3:u8
+    _24 = eq u8 _25, 0:u8
+    cond _24 {
+        _9 = 47:u8
+    } else {
+        _9 = _5
+    }
+    _27 = rem.strict u8 _3, 4:u8
+    _26 = ne u8 _27, 0:u8
+    _29 = rem.strict u8 _4, 2:u8
+    _28 = eq u8 _29, 1:u8
+    _10 = call moq_auth::leaf::ends(_26, _9, _28)
+    _31 = rem.strict u8 _5, 2:u8
+    _30 = eq u8 _31, 1:u8
+    _33 = rem.strict u8 _2, 5:u8
+    _32 = cast u8 -> u64 _33
+    _34 = rem.strict u8 _6, 3:u8
+    _36 = rem.strict u8 _3, 5:u8
+    _35 = cast u8 -> u64 _36
+    _38 = rem.strict u8 _4, 5:u8
+    _37 = cast u8 -> u64 _38
+    _40 = rem.strict u8 _7, 2:u8
+    _39 = eq u8 _40, 1:u8
+    _11 = call moq_auth::leaf::due(_30, _32, _34, _35, _37, _39)
+    _42 = call moq_auth::leaf::mix(1:u64, _8)
+    _43 = cast bool -> u64 _10
+    _41 = call moq_auth::leaf::mix(_42, _43)
+    _44 = cast u8 -> u64 _11
+    _1 = call moq_auth::leaf::mix(_41, _44)
+    return _1
+}
+
 fn "moq_auth::access::Access::impl-Drop::drop"(_0: non_null) -> unit {
     hint inline
     term t0 = moq_auth::access::Access
@@ -2534,6 +2680,31 @@ fn "moq_auth::claims::Scope::impl-Drop::drop"(_0: non_null) -> unit {
     _1 = address_of *(_0: t0).0.2
     _5 = call "kixel_net::prefix::Prefixes::impl-Drop::drop"(_1)
     return 0:unit
+}
+
+fn "moq_auth::claims::Role::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    term t0 = moq_auth::claims::Role
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _4 = variant_at *(_0: t0)
+    switch _4 {
+        0 => {
+            return 0:unit
+        }
+        1 => {
+            return 0:unit
+        }
+        otherwise => {
+            unreachable
+        }
+    }
 }
 
 fn "moq_auth::claims::Permissions::impl-Drop::drop"(_0: non_null) -> unit {
@@ -6449,64 +6620,30 @@ fn "moq_auth::decide::impl-Scope::read"(_0: t3) -> t2 {
 }
 
 fn "moq_auth::claims::impl-Scope::allows"(_0: non_null, _1: non_null) -> bool {
-    term t0 = core::str::RefStr
-    term t1 = moq_auth::claims::Scope
-    term t2 = kixel_net::prefix::Prefixes
-    term t3 = std::string::String
-    term t4 = moq_auth::claims::Claims
-    term t5 = moq_auth::access::Access
-    term t6 = impl "std::string::impl-DerefStr-for-String"
+    term t0 = moq_auth::claims::Role
     let _2: bool
     let _3: bool
     let _4: bool
-    let _5: non_null
+    let _5: t0
     let _6: t0
     let _7: non_null
     let _8: non_null
-    let _9: non_null
-    let _10: t0
-    let _11: non_null
-    let _12: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
     let _13: non_null
-    let _14: t0
-    let _15: non_null
-    let _16: non_null
-    let _17: non_null
-    let _18: t0
-    let _19: non_null
-    let _20: non_null
-    let _21: non_null
-    let _22: non_null
-    let _23: usize
-    let _24: u32
-    let _25: unit
-    let _26: raw_pointer
-    let _27: non_null
-    let _28: non_null
+    let _14: non_null
     block {
         block {
-            _5 = address_of *(_0: t1).0.1
-            _7 = address_of *(_0: t1).0.0
-            _8 = address_of *(_7: t3)
-            _6 = call "std::string::impl-DerefStr-for-String::deref"(_8)
-            _9 = address_of *(_1: t4).0.1.0.0
-            _11 = address_of *(_1: t4).0.0
-            _12 = address_of *(_11: t3)
-            _10 = call "std::string::impl-DerefStr-for-String::deref"(_12)
-            _3 = call moq_auth::claims::covers(_5, _6, _9, _10)
+            _5 = construct t0.0()
+            _3 = call "moq_auth::claims::impl-Scope::allows_role"(_0, _1, _5)
             cond _3 {
             } else {
                 exit 0
             }
-            _13 = address_of *(_0: t1).0.2
-            _15 = address_of *(_0: t1).0.0
-            _16 = address_of *(_15: t3)
-            _14 = call "std::string::impl-DerefStr-for-String::deref"(_16)
-            _17 = address_of *(_1: t4).0.2.0.0
-            _19 = address_of *(_1: t4).0.0
-            _20 = address_of *(_19: t3)
-            _18 = call "std::string::impl-DerefStr-for-String::deref"(_20)
-            _4 = call moq_auth::claims::covers(_13, _14, _17, _18)
+            _6 = construct t0.1()
+            _4 = call "moq_auth::claims::impl-Scope::allows_role"(_0, _1, _6)
             cond _4 {
             } else {
                 exit 0
@@ -10292,6 +10429,145 @@ fn "std::string::impl-String::as_bytes"(_0: non_null) -> t1 {
     return _1
 }
 
+fn moq_auth::leaf::asked(_0: bool, _1: u64, _2: u64) -> u64 {
+    term t0 = moq_auth::claims::Role
+    term t1 = u64
+    term t2 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t3 = impl "core::clone::impl-Clone-for-T"<t1>
+    let _3: u64
+    let _4: t0
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    cond _0 {
+        _4 = construct t0.1()
+    } else {
+        _4 = construct t0.0()
+    }
+    _3 = call "moq_auth::claims::impl-Role::of"<t1, t2, t3>(_4, _1, _2)
+    return _3
+}
+
+fn moq_auth::leaf::ends(_0: bool, _1: u8, _2: bool) -> bool {
+    term t0 = u8
+    term t1 = core::option::Option<t0>
+    let _3: bool
+    let _4: t1
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    cond _0 {
+        _4 = construct t1.1(_1)
+    } else {
+        _4 = construct t1.0()
+    }
+    _3 = call paths::strip::ends_segment(_4, _2)
+    return _3
+}
+
+fn moq_auth::leaf::due(_0: bool, _1: u64, _2: u8, _3: u64, _4: u64, _5: bool) -> u8 {
+    term t0 = kio::clock::Instant
+    term t1 = core::option::Option<t0>
+    term t2 = moq_auth::grant::Deadline
+    term t3 = moq_auth::lease::Due
+    term t4 = core::option::Option<t3>
+    let _6: u8
+    let _7: t1
+    let _8: t2
+    let _9: t0
+    let _10: u8
+    let _11: t0
+    let _12: non_null
+    let _13: t1
+    let _14: t2
+    let _15: t0
+    let _16: t4
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: u32
+    let _21: unit
+    let _22: raw_pointer
+    let _23: non_null
+    let _24: non_null
+    cond _0 {
+        _9 = call "kio::clock::impl-Instant::from_nanos"(_1)
+        _7 = construct t1.1(_9)
+    } else {
+        _7 = construct t1.0()
+    }
+    _10 = _2
+    switch _10 {
+        0 => {
+            _8 = construct t2.0()
+        }
+        1 => {
+            _11 = call "kio::clock::impl-Instant::from_nanos"(_3)
+            _8 = construct t2.1(_11)
+        }
+        otherwise => {
+            _8 = construct t2.2()
+        }
+    }
+    with_storage _12: t4 {
+        _13 = _7
+        _14 = _8
+        _15 = call "kio::clock::impl-Instant::from_nanos"(_4)
+        _16 = call moq_auth::lease::due(_13, _14, _15, _5)
+        store *(_12: t4) = _16
+        _20 = variant_at *(_12: t4)
+        switch _20 {
+            0 => {
+                _6 = 0:u8
+            }
+            1 => {
+                _20 = variant_at *(_12: t4).1.0
+                switch _20 {
+                    0 => {
+                        _6 = 1:u8
+                    }
+                    1 => {
+                        _6 = 2:u8
+                    }
+                    otherwise => {
+                        unreachable
+                    }
+                }
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+    }
+    return _6
+}
+
+fn moq_auth::leaf::mix(_0: u64, _1: u64) -> u64 {
+    let _2: u64
+    let _3: u64
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_0, 31:u64)
+    _2 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_3, _1)
+    return _2
+}
+
 fn "std::string::String::impl-Drop::drop"(_0: non_null) -> unit {
     hint inline
     term t0 = std::string::String
@@ -13074,177 +13350,62 @@ fn "moq_auth::lease::impl-Clock::due"(_0: non_null, _1: t2, _2: bool) -> t1 {
     term t0 = moq_auth::lease::Due
     term t1 = core::option::Option<t0>
     term t2 = kio::clock::Instant
-    term t3 = moq_auth::lease::Clock
+    term t3 = core::option::Option<t2>
     term t4 = moq_auth::grant::Deadline
-    term t5 = core::cmp::Ordering
-    term t6 = core::option::Option<t5>
-    term t7 = core::option::Option<t2>
-    term t8 = impl "kio::clock::Instant::impl-PartialOrd"
-    let _3: non_null
-    let _4: t1
-    let _5: bool
-    let _6: non_null
-    let _7: t2
+    term t5 = moq_auth::lease::Clock
+    let _3: t1
+    let _4: non_null
+    let _5: t3
+    let _6: t4
+    let _7: t1
     let _8: bool
-    let _9: non_null
+    let _9: t3
     let _10: non_null
     let _11: non_null
-    let _12: t6
-    let _13: t1
-    let _14: t0
-    let _15: non_null
-    let _16: t2
+    let _12: usize
+    let _13: u32
+    let _14: unit
+    let _15: raw_pointer
+    let _16: non_null
     let _17: non_null
-    let _18: non_null
-    let _19: non_null
-    let _20: t6
-    let _21: t7
-    let _22: t1
-    let _23: t0
-    let _24: non_null
-    let _25: non_null
-    let _26: usize
-    let _27: u32
-    let _28: unit
-    let _29: raw_pointer
-    let _30: non_null
-    let _31: non_null
-    with_storage _3: t2 {
-        store *(_3: t2) = _1
+    with_storage _4: t1 {
+        _5 = load *(_0: t5).0.0
+        _6 = load *(_0: t5).0.1
+        _7 = call moq_auth::lease::due(_5, _6, _1, _2)
+        store *(_4: t1) = _7
         block {
             block {
-                with_storage _6: t2 {
-                    _27 = variant_at *(_0: t3).0.1
-                    switch _27 {
-                        1 => {
-                        }
-                        otherwise => {
-                            exit 0
-                        }
+                _13 = variant_at *(_4: t1)
+                switch _13 {
+                    1 => {
                     }
-                    _7 = load *(_0: t3).0.1.1.0
-                    store *(_6: t2) = _7
-                    with_storage _9: t6 {
-                        _10 = address_of *(_6: t2)
-                        _11 = address_of *(_3: t2)
-                        _12 = call "kio::clock::Instant::impl-PartialOrd::partial_cmp"(_10, _11)
-                        store *(_9: t6) = _12
-                        block {
-                            _27 = variant_at *(_9: t6)
-                            switch _27 {
-                                1 => {
-                                    _27 = variant_at *(_9: t6).1.0
-                                    switch _27 {
-                                        0 => {
-                                            block {
-                                                _8 = 1:bool
-                                                exit 1
-                                            }
-                                        }
-                                        1 => {
-                                            block {
-                                                _8 = 1:bool
-                                                exit 1
-                                            }
-                                        }
-                                        otherwise => {
-                                        }
-                                    }
-                                }
-                                otherwise => {
-                                }
-                            }
-                            block {
-                                _8 = 0:bool
-                                exit 1
-                            }
-                        }
-                    }
-                    cond _8 {
-                        _14 = construct t0.1()
-                        _13 = construct t1.1(_14)
-                        return _13
+                    otherwise => {
+                        exit 0
                     }
                 }
+                _13 = variant_at *(_4: t1).1.0
+                switch _13 {
+                    0 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _8 = 1:bool
+                exit 1
+            }
+            block {
+                _8 = 0:bool
                 exit 1
             }
         }
-        _27 = variant_at *(_0: t3).0.0
-        switch _27 {
-            1 => {
-                with_storage _15: t2 {
-                    _16 = load *(_0: t3).0.0.1.0
-                    store *(_15: t2) = _16
-                    with_storage _17: t6 {
-                        _18 = address_of *(_15: t2)
-                        _19 = address_of *(_3: t2)
-                        _20 = call "kio::clock::Instant::impl-PartialOrd::partial_cmp"(_18, _19)
-                        store *(_17: t6) = _20
-                        block {
-                            _27 = variant_at *(_17: t6)
-                            switch _27 {
-                                1 => {
-                                    _27 = variant_at *(_17: t6).1.0
-                                    switch _27 {
-                                        0 => {
-                                            block {
-                                                _5 = 1:bool
-                                                exit 1
-                                            }
-                                        }
-                                        1 => {
-                                            block {
-                                                _5 = 1:bool
-                                                exit 1
-                                            }
-                                        }
-                                        otherwise => {
-                                        }
-                                    }
-                                }
-                                otherwise => {
-                                }
-                            }
-                            block {
-                                _5 = 0:bool
-                                exit 1
-                            }
-                        }
-                    }
-                }
-            }
-            0 => {
-                _5 = 0:bool
-            }
-            otherwise => {
-                unreachable
-            }
+        cond _8 {
+            _9 = construct t3.0()
+            store *(_0: t5).0.0 = _9
         }
-        block {
-            block {
-                block {
-                    block {
-                        cond _5 {
-                        } else {
-                            exit 0
-                        }
-                        exit 1
-                    }
-                    cond _2 {
-                    } else {
-                        exit 1
-                    }
-                }
-                _21 = construct t7.0()
-                store *(_0: t3).0.0 = _21
-                _23 = construct t0.0()
-                _22 = construct t1.1(_23)
-                return _22
-            }
-        }
-        _4 = construct t1.0()
-        return _4
+        _3 = load *(_4: t1)
     }
+    return _3
 }
 
 fn "core::convert::fallible::impl-TryFrom-u128-for-u64::try_from"(_0: u128) -> t2 {
@@ -13797,91 +13958,57 @@ fn "core::result::Result::impl-Drop::drops_nothing"<t0, t1, t2, t3>() -> bool {
     return _3
 }
 
-fn moq_auth::claims::covers(_0: non_null, _1: t0, _2: non_null, _3: t0) -> bool {
-    term t0 = core::str::RefStr
-    term t1 = kixel_net::prefix::Prefixes
-    term t2 = kixel_net::prefix::InvalidPrefix
-    term t3 = core::result::Result<t1, t2>
-    term t4 = impl "kixel_net::prefix::Prefixes::impl-Drop"
-    term t5 = impl "kixel_net::prefix::InvalidPrefix::impl-Drop"
-    term t6 = impl "core::result::Result::impl-Drop"<t1, t2, t4, t5>
-    let _4: bool
+fn "moq_auth::claims::impl-Scope::allows_role"(_0: non_null, _1: non_null, _2: t0) -> bool {
+    term t0 = moq_auth::claims::Role
+    term t1 = moq_auth::claims::Scope
+    term t2 = kixel_net::prefix::Prefixes
+    term t3 = moq_auth::claims::Claims
+    term t4 = moq_auth::access::Access
+    term t5 = core::str::RefStr
+    term t6 = std::string::String
+    term t7 = non_null
+    term t8 = impl "core::ops::impl-Drop-for-T"<t7>
+    term t9 = impl "core::clone::impl-Clone-for-T"<t7>
+    term t10 = impl "std::string::impl-DerefStr-for-String"
+    let _3: bool
+    let _4: non_null
     let _5: non_null
-    let _6: non_null
+    let _6: t0
     let _7: non_null
-    let _8: t3
-    let _9: t1
+    let _8: non_null
+    let _9: t0
     let _10: non_null
-    let _11: t3
-    let _12: t1
+    let _11: non_null
+    let _12: t5
     let _13: non_null
     let _14: non_null
-    let _15: non_null
+    let _15: t5
     let _16: non_null
-    let _17: usize
-    let _18: u32
-    let _19: unit
-    let _20: raw_pointer
-    let _21: non_null
-    let _22: non_null
-    with_storage _5: t1 {
-        with_storage _6: t1 {
-            block {
-                block {
-                    with_storage _7: t3 {
-                        _8 = call "kixel_net::prefix::impl-Prefixes::rooted"(_0, _1)
-                        store *(_7: t3) = _8
-                        _18 = variant_at *(_7: t3)
-                        switch _18 {
-                            0 => {
-                            }
-                            otherwise => {
-                                _15 = address_of *(_7: t3)
-                                _19 = call "core::result::Result::impl-Drop::drop"<t1, t2, t4, t5>(_15)
-                                exit 0
-                            }
-                        }
-                        _9 = load *(_7: t3).0.0
-                        store *(_5: t1) = _9
-                    }
-                    exit 1
-                }
-                return 0:bool
-            }
-            block {
-                block {
-                    with_storage _10: t3 {
-                        _11 = call "kixel_net::prefix::impl-Prefixes::rooted"(_2, _3)
-                        store *(_10: t3) = _11
-                        _18 = variant_at *(_10: t3)
-                        switch _18 {
-                            0 => {
-                            }
-                            otherwise => {
-                                _15 = address_of *(_10: t3)
-                                _19 = call "core::result::Result::impl-Drop::drop"<t1, t2, t4, t5>(_15)
-                                exit 0
-                            }
-                        }
-                        _12 = load *(_10: t3).0.0
-                        store *(_6: t1) = _12
-                    }
-                    exit 1
-                }
-                _15 = address_of *(_5: t1)
-                _19 = call "kixel_net::prefix::Prefixes::impl-Drop::drop"(_15)
-                return 0:bool
-            }
-            _13 = address_of *(_5: t1)
-            _14 = address_of *(_6: t1)
-            _4 = call "kixel_net::prefix::impl-Prefixes::covers"(_13, _14)
-            _15 = address_of *(_6: t1)
-            _19 = call "kixel_net::prefix::Prefixes::impl-Drop::drop"(_15)
-            _15 = address_of *(_5: t1)
-            _19 = call "kixel_net::prefix::Prefixes::impl-Drop::drop"(_15)
-        }
-    }
-    return _4
+    let _17: non_null
+    let _18: non_null
+    let _19: non_null
+    let _20: usize
+    let _21: u32
+    let _22: unit
+    let _23: raw_pointer
+    let _24: non_null
+    let _25: non_null
+    _6 = _2
+    _7 = address_of *(_0: t1).0.1
+    _8 = address_of *(_0: t1).0.2
+    _4 = call "moq_auth::claims::impl-Role::of"<t7, t8, t9>(_6, _7, _8)
+    _9 = _2
+    _10 = address_of *(_1: t3).0.1.0.0
+    _11 = address_of *(_1: t3).0.2.0.0
+    _5 = call "moq_auth::claims::impl-Role::of"<t7, t8, t9>(_9, _10, _11)
+    _13 = address_of *(_0: t1).0.0
+    _14 = address_of *(_13: t6)
+    _12 = call "std::string::impl-DerefStr-for-String::deref"(_14)
+    _16 = address_of *(_1: t3).0.0
+    _17 = address_of *(_16: t6)
+    _15 = call "std::string::impl-DerefStr-for-String::deref"(_17)
+    _3 = call moq_auth::claims::covers(_4, _12, _5, _15)
+    return _3
 }
 
 fn "moq_auth::decide::impl-Scope::validate::closure-1::FnOnce::call_once"(_0: t1, _1: t3) -> t0 {
@@ -19023,6 +19150,260 @@ fn "alloc::vec::impl-Vec-T-A::as_slice"<t0, t1, t2>(_0: non_null) -> t3 {
     return _1
 }
 
+impl "core::clone::impl-Clone-for-T"<t0> {
+    trait #44d90972256ccd7
+    term t1 = impl "core::clone::impl-Clone-for-T"<t0>
+    part t0
+    method "core::clone::impl-Clone-for-T::clone"<t0>
+    method "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>
+    method "core::clone::impl-Clone-for-T::fill_in_bulk"<t0>
+}
+
+fn "moq_auth::claims::impl-Role::of"<t0, t1, t2>(_0: t3, _1: t0, _2: t0) -> t0 {
+    term t3 = moq_auth::claims::Role
+    let _3: t0
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _7 = variant_of _0
+    switch _7 {
+        0 => {
+            _3 = _1
+        }
+        1 => {
+            _3 = _2
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _3
+}
+
+fn paths::strip::ends_segment(_0: t1, _1: bool) -> bool {
+    term t0 = u8
+    term t1 = core::option::Option<t0>
+    let _2: bool
+    let _3: u8
+    let _4: bool
+    let _5: bool
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _9 = variant_of _0
+    switch _9 {
+        0 => {
+            _2 = 1:bool
+        }
+        1 => {
+            _3 = extract _0.1.0
+            block {
+                block {
+                    _4 = eq u8 _3, 47:u8
+                    cond _4 {
+                    } else {
+                        exit 0
+                    }
+                    _5 = not bool _1
+                    cond _5 {
+                    } else {
+                        exit 0
+                    }
+                    _2 = 1:bool
+                    exit 1
+                }
+                _2 = 0:bool
+            }
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _2
+}
+
+fn moq_auth::lease::due(_0: t3, _1: t4, _2: t2, _3: bool) -> t1 {
+    term t0 = moq_auth::lease::Due
+    term t1 = core::option::Option<t0>
+    term t2 = kio::clock::Instant
+    term t3 = core::option::Option<t2>
+    term t4 = moq_auth::grant::Deadline
+    term t5 = core::cmp::Ordering
+    term t6 = core::option::Option<t5>
+    term t7 = impl "kio::clock::Instant::impl-PartialOrd"
+    let _4: non_null
+    let _5: t1
+    let _6: bool
+    let _7: non_null
+    let _8: t2
+    let _9: bool
+    let _10: non_null
+    let _11: non_null
+    let _12: non_null
+    let _13: t6
+    let _14: t1
+    let _15: t0
+    let _16: non_null
+    let _17: t2
+    let _18: non_null
+    let _19: non_null
+    let _20: non_null
+    let _21: t6
+    let _22: t0
+    let _23: non_null
+    let _24: non_null
+    let _25: usize
+    let _26: u32
+    let _27: unit
+    let _28: raw_pointer
+    let _29: non_null
+    let _30: non_null
+    with_storage _4: t2 {
+        store *(_4: t2) = _2
+        block {
+            block {
+                with_storage _7: t2 {
+                    _26 = variant_of _1
+                    switch _26 {
+                        1 => {
+                        }
+                        otherwise => {
+                            exit 0
+                        }
+                    }
+                    _8 = extract _1.1.0
+                    store *(_7: t2) = _8
+                    with_storage _10: t6 {
+                        _11 = address_of *(_7: t2)
+                        _12 = address_of *(_4: t2)
+                        _13 = call "kio::clock::Instant::impl-PartialOrd::partial_cmp"(_11, _12)
+                        store *(_10: t6) = _13
+                        block {
+                            _26 = variant_at *(_10: t6)
+                            switch _26 {
+                                1 => {
+                                    _26 = variant_at *(_10: t6).1.0
+                                    switch _26 {
+                                        0 => {
+                                            block {
+                                                _9 = 1:bool
+                                                exit 1
+                                            }
+                                        }
+                                        1 => {
+                                            block {
+                                                _9 = 1:bool
+                                                exit 1
+                                            }
+                                        }
+                                        otherwise => {
+                                        }
+                                    }
+                                }
+                                otherwise => {
+                                }
+                            }
+                            block {
+                                _9 = 0:bool
+                                exit 1
+                            }
+                        }
+                    }
+                    cond _9 {
+                        _15 = construct t0.1()
+                        _14 = construct t1.1(_15)
+                        return _14
+                    }
+                }
+                exit 1
+            }
+        }
+        _26 = variant_of _0
+        switch _26 {
+            1 => {
+                with_storage _16: t2 {
+                    _17 = extract _0.1.0
+                    store *(_16: t2) = _17
+                    with_storage _18: t6 {
+                        _19 = address_of *(_16: t2)
+                        _20 = address_of *(_4: t2)
+                        _21 = call "kio::clock::Instant::impl-PartialOrd::partial_cmp"(_19, _20)
+                        store *(_18: t6) = _21
+                        block {
+                            _26 = variant_at *(_18: t6)
+                            switch _26 {
+                                1 => {
+                                    _26 = variant_at *(_18: t6).1.0
+                                    switch _26 {
+                                        0 => {
+                                            block {
+                                                _6 = 1:bool
+                                                exit 1
+                                            }
+                                        }
+                                        1 => {
+                                            block {
+                                                _6 = 1:bool
+                                                exit 1
+                                            }
+                                        }
+                                        otherwise => {
+                                        }
+                                    }
+                                }
+                                otherwise => {
+                                }
+                            }
+                            block {
+                                _6 = 0:bool
+                                exit 1
+                            }
+                        }
+                    }
+                }
+            }
+            0 => {
+                _6 = 0:bool
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        block {
+            block {
+                block {
+                    block {
+                        cond _6 {
+                        } else {
+                            exit 0
+                        }
+                        exit 1
+                    }
+                    cond _3 {
+                    } else {
+                        exit 1
+                    }
+                }
+                _22 = construct t0.0()
+                _5 = construct t1.1(_22)
+                exit 1
+            }
+            _5 = construct t1.0()
+        }
+        return _5
+    }
+}
+
 impl "std::string::impl-Default-for-String" {
     trait #8872bb89218f8937
     term t0 = std::string::String
@@ -19171,36 +19552,37 @@ fn "std::string::impl-String::as_str"(_0: non_null) -> t0 {
 fn paths::strip::strip_prefix(_0: t0, _1: t0) -> t1 {
     term t0 = core::str::RefStr
     term t1 = core::option::Option<t0>
-    term t2 = non_null
+    term t2 = u8
     term t3 = core::option::Option<t2>
-    term t4 = u8
-    term t5 = core::slice::RefSlice<t4>
-    term t6 = usize
-    term t7 = core::ops::range::RangeFrom<t6>
-    term t8 = impl "core::str::pattern::impl-Pattern-for-str"
-    term t9 = const 0
-    term t10 = impl "core::str::index::impl-SliceIndex-a-str-for-RangeFrom-usize"
+    term t4 = non_null
+    term t5 = core::option::Option<t4>
+    term t6 = core::slice::RefSlice<t2>
+    term t7 = usize
+    term t8 = core::ops::range::RangeFrom<t7>
+    term t9 = impl "core::str::pattern::impl-Pattern-for-str"
+    term t10 = const 0
+    term t11 = impl "core::str::index::impl-SliceIndex-a-str-for-RangeFrom-usize"
     let _2: t1
     let _3: t0
-    let _4: bool
+    let _4: t3
     let _5: bool
     let _6: t1
     let _7: t1
     let _8: t0
     let _9: t1
-    let _10: t3
-    let _11: t5
-    let _12: u8
-    let _13: t0
-    let _14: non_null
-    let _15: t5
-    let _16: non_null
-    let _17: non_null
+    let _10: t5
+    let _11: t6
+    let _12: bool
+    let _13: bool
+    let _14: t3
+    let _15: bool
+    let _16: t1
+    let _17: t0
     let _18: non_null
-    let _19: bool
+    let _19: t6
     let _20: t0
     let _21: t0
-    let _22: t7
+    let _22: t8
     let _23: non_null
     let _24: non_null
     let _25: usize
@@ -19214,7 +19596,7 @@ fn paths::strip::strip_prefix(_0: t0, _1: t0) -> t1 {
         _6 = construct t1.1(_0)
         return _6
     }
-    _7 = call "core::str::search::impl-RefStr-a::strip_prefix"<t0, t8>(_0, _1)
+    _7 = call "core::str::search::impl-RefStr-a::strip_prefix"<t0, t9>(_0, _1)
     _26 = variant_of _7
     switch _26 {
         1 => {
@@ -19229,52 +19611,35 @@ fn paths::strip::strip_prefix(_0: t0, _1: t0) -> t1 {
             unreachable
         }
     }
-    _4 = call paths::strip::odd(_1)
     _11 = call "core::str::impl-RefStr-a::as_bytes"(_3)
-    _10 = call "core::slice::ends::impl-RefSlice-a-T::first"<t4>(_11)
-    block {
-        block {
-            _26 = variant_of _10
-            switch _26 {
-                0 => {
-                    _14 = static_pointer "paths::strip::strip_prefix::string-0"
-                    _25 = const_value t9
-                    _15 = construct t5.0(_14, _25)
-                    _13 = construct t0.0(_15)
-                    _2 = construct t1.1(_13)
-                    exit 1
-                }
-                1 => {
-                    _23 = extract _10.1.0
-                    _12 = load *(_23: u8)
-                    switch _12 {
-                        47 => {
-                            block {
-                                _19 = not bool _4
-                                cond _19 {
-                                } else {
-                                    exit 0
-                                }
-                                _21 = _3
-                                _22 = construct t7.0(1:usize)
-                                _20 = call "core::str::index::impl-SliceIndex-a-str-for-RangeFrom-usize::index"(_22, _21)
-                                _2 = construct t1.1(_20)
-                                exit 2
-                            }
-                            exit 0
-                        }
-                        otherwise => {
-                            exit 0
-                        }
-                    }
-                }
-                otherwise => {
-                    unreachable
-                }
-            }
+    _10 = call "core::slice::ends::impl-RefSlice-a-T::first"<t2>(_11)
+    _4 = call "core::option::impl-Option-T-5::copied"<t2>(_10)
+    _14 = _4
+    _15 = call paths::strip::odd(_1)
+    _13 = call paths::strip::ends_segment(_14, _15)
+    _12 = not bool _13
+    cond _12 {
+        _16 = construct t1.0()
+        return _16
+    }
+    _26 = variant_of _4
+    switch _26 {
+        0 => {
+            _18 = static_pointer "paths::strip::strip_prefix::string-0"
+            _25 = const_value t10
+            _19 = construct t6.0(_18, _25)
+            _17 = construct t0.0(_19)
+            _2 = construct t1.1(_17)
         }
-        _2 = construct t1.0()
-        exit 0
+        1 => {
+            _21 = _3
+            _22 = construct t8.0(1:usize)
+            _20 = call "core::str::index::impl-SliceIndex-a-str-for-RangeFrom-usize::index"(_22, _21)
+            _2 = construct t1.1(_20)
+        }
+        otherwise => {
+            unreachable
+        }
     }
     return _2
 }
@@ -21956,61 +22321,6 @@ fn std::fmt::Write::write_fmt<t0, t1, t2, t3, t4>(_0: non_null, _1: t2) -> t7 {
     }
 }
 
-impl "kio::clock::Instant::impl-PartialOrd" {
-    trait #fbcbd8fec12ebb73
-    term t0 = kio::clock::Instant
-    term t1 = impl "kio::clock::Instant::impl-PartialEq"
-    term t2 = impl "kio::clock::Instant::impl-PartialOrd"
-    part t0
-    part t1
-    method "kio::clock::Instant::impl-PartialOrd::partial_cmp"
-    method core::cmp::PartialOrd::partial_cmp_in_bulk<t0, t2>
-}
-
-fn "kio::clock::Instant::impl-PartialOrd::partial_cmp"(_0: non_null, _1: non_null) -> t1 {
-    hint inline
-    term t0 = core::cmp::Ordering
-    term t1 = core::option::Option<t0>
-    term t2 = kio::clock::Instant
-    let _2: t1
-    let _3: bool
-    let _4: t0
-    let _5: bool
-    let _6: t0
-    let _7: t0
-    let _8: u64
-    let _9: u64
-    let _10: u64
-    let _11: u64
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    _8 = load *(_0: t2).0.0
-    _9 = load *(_1: t2).0.0
-    _3 = lt u64 _8, _9
-    cond _3 {
-        _4 = construct t0.0()
-        _2 = construct t1.1(_4)
-        return _2
-    }
-    _10 = load *(_0: t2).0.0
-    _11 = load *(_1: t2).0.0
-    _5 = gt u64 _10, _11
-    cond _5 {
-        _6 = construct t0.2()
-        _2 = construct t1.1(_6)
-        return _2
-    }
-    _7 = construct t0.1()
-    _2 = construct t1.1(_7)
-    return _2
-}
-
 impl "core::num::overflow::impl-Overflow-for-u128" {
     trait #677b4e80514da514
     term t0 = u128
@@ -22638,77 +22948,91 @@ fn "core::option::impl-Option-T::unwrap"<t0>(_0: t1, _1: t2) -> t0 {
     return _2
 }
 
-fn "kixel_net::prefix::impl-Prefixes::covers"(_0: non_null, _1: non_null) -> bool {
-    term t0 = kixel_net::prefix::Prefix
-    term t1 = core::slice::iter::Iter<t0>
-    term t2 = core::slice::RefSlice<t0>
-    term t3 = kixel_net::prefix::Prefixes
-    term t4 = alloc::alloc::Global
-    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t6 = alloc::vec::Vec<t0, t4, t5>
-    term t7 = non_null
-    term t8 = core::option::Option<t7>
-    term t9 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t4, t5>
-    term t10 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
-    term t11 = impl "core::slice::iter::Iter::impl-Drop"<t0>
-    let _2: bool
-    let _3: t1
-    let _4: t2
+fn moq_auth::claims::covers(_0: non_null, _1: t0, _2: non_null, _3: t0) -> bool {
+    term t0 = core::str::RefStr
+    term t1 = kixel_net::prefix::Prefixes
+    term t2 = kixel_net::prefix::InvalidPrefix
+    term t3 = core::result::Result<t1, t2>
+    term t4 = impl "kixel_net::prefix::Prefixes::impl-Drop"
+    term t5 = impl "kixel_net::prefix::InvalidPrefix::impl-Drop"
+    term t6 = impl "core::result::Result::impl-Drop"<t1, t2, t4, t5>
+    let _4: bool
     let _5: non_null
     let _6: non_null
-    let _7: t8
-    let _8: non_null
-    let _9: non_null
-    let _10: bool
-    let _11: bool
-    let _12: non_null
+    let _7: non_null
+    let _8: t3
+    let _9: t1
+    let _10: non_null
+    let _11: t3
+    let _12: t1
     let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    _5 = address_of *(_1: t3).0.0
-    _4 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t4, t5>(_5)
-    _3 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t0>(_4)
-    block {
-        block {
-            with_storage _6: t1 {
-                store *(_6: t1) = _3
+    let _14: non_null
+    let _15: non_null
+    let _16: non_null
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    with_storage _5: t1 {
+        with_storage _6: t1 {
+            block {
                 block {
-                    loop {
-                        _8 = address_of *(_6: t1)
-                        _7 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_8)
-                        _15 = variant_of _7
-                        switch _15 {
-                            1 => {
-                                _9 = extract _7.1.0
-                                _11 = call "kixel_net::prefix::impl-Prefixes::holds"(_0, _9)
-                                _10 = not bool _11
-                                cond _10 {
-                                    _12 = address_of *(_6: t1)
-                                    _16 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_12)
-                                    return 0:bool
-                                }
-                            }
+                    with_storage _7: t3 {
+                        _8 = call "kixel_net::prefix::impl-Prefixes::rooted"(_0, _1)
+                        store *(_7: t3) = _8
+                        _18 = variant_at *(_7: t3)
+                        switch _18 {
                             0 => {
-                                exit 1
                             }
                             otherwise => {
-                                unreachable
+                                _15 = address_of *(_7: t3)
+                                _19 = call "core::result::Result::impl-Drop::drop"<t1, t2, t4, t5>(_15)
+                                exit 0
                             }
                         }
+                        _9 = load *(_7: t3).0.0
+                        store *(_5: t1) = _9
                     }
+                    exit 1
                 }
-                _12 = address_of *(_6: t1)
-                _16 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_12)
+                return 0:bool
             }
-            exit 1
+            block {
+                block {
+                    with_storage _10: t3 {
+                        _11 = call "kixel_net::prefix::impl-Prefixes::rooted"(_2, _3)
+                        store *(_10: t3) = _11
+                        _18 = variant_at *(_10: t3)
+                        switch _18 {
+                            0 => {
+                            }
+                            otherwise => {
+                                _15 = address_of *(_10: t3)
+                                _19 = call "core::result::Result::impl-Drop::drop"<t1, t2, t4, t5>(_15)
+                                exit 0
+                            }
+                        }
+                        _12 = load *(_10: t3).0.0
+                        store *(_6: t1) = _12
+                    }
+                    exit 1
+                }
+                _15 = address_of *(_5: t1)
+                _19 = call "kixel_net::prefix::Prefixes::impl-Drop::drop"(_15)
+                return 0:bool
+            }
+            _13 = address_of *(_5: t1)
+            _14 = address_of *(_6: t1)
+            _4 = call "kixel_net::prefix::impl-Prefixes::covers"(_13, _14)
+            _15 = address_of *(_6: t1)
+            _19 = call "kixel_net::prefix::Prefixes::impl-Drop::drop"(_15)
+            _15 = address_of *(_5: t1)
+            _19 = call "kixel_net::prefix::Prefixes::impl-Drop::drop"(_15)
         }
     }
-    _2 = 1:bool
-    return _2
+    return _4
 }
 
 impl "moq_auth::decide::impl-Scope::validate::closure-1::Fn" {
@@ -26262,6 +26586,124 @@ fn moq_auth::api::ended(_0: non_null) -> t0 {
     return _1
 }
 
+fn "core::clone::impl-Clone-for-T::clone"<t0>(_0: non_null) -> t0 {
+    hint inline
+    let _1: t0
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = load *(_0: t0)
+    return _1
+}
+
+fn "core::clone::impl-Clone-for-T::clone_in_bulk"<t0>(_0: t2, _1: t3) -> bool {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t0>
+    let _2: bool
+    let _3: t2
+    let _4: t2
+    let _5: t3
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _8 = extract _1.0.1
+    _6 = extract _1.0.0
+    _5 = construct t3.0(_6, _8)
+    _8 = extract _0.0.1
+    _6 = extract _0.0.0
+    _4 = construct t2.0(_6, _8)
+    _2 = call core::clone::copy_in_bulk<t0>(_4, _5)
+    return _2
+}
+
+fn "core::clone::impl-Clone-for-T::fill_in_bulk"<t0>(_0: t2, _1: non_null) -> bool {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    let _2: bool
+    let _3: t2
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _6 = extract _0.0.1
+    _4 = extract _0.0.0
+    _3 = construct t2.0(_4, _6)
+    _2 = call core::clone::fill_by_copy<t0>(_3, _1)
+    return _2
+}
+
+impl "kio::clock::Instant::impl-PartialOrd" {
+    trait #fbcbd8fec12ebb73
+    term t0 = kio::clock::Instant
+    term t1 = impl "kio::clock::Instant::impl-PartialEq"
+    term t2 = impl "kio::clock::Instant::impl-PartialOrd"
+    part t0
+    part t1
+    method "kio::clock::Instant::impl-PartialOrd::partial_cmp"
+    method core::cmp::PartialOrd::partial_cmp_in_bulk<t0, t2>
+}
+
+fn "kio::clock::Instant::impl-PartialOrd::partial_cmp"(_0: non_null, _1: non_null) -> t1 {
+    hint inline
+    term t0 = core::cmp::Ordering
+    term t1 = core::option::Option<t0>
+    term t2 = kio::clock::Instant
+    let _2: t1
+    let _3: bool
+    let _4: t0
+    let _5: bool
+    let _6: t0
+    let _7: t0
+    let _8: u64
+    let _9: u64
+    let _10: u64
+    let _11: u64
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _8 = load *(_0: t2).0.0
+    _9 = load *(_1: t2).0.0
+    _3 = lt u64 _8, _9
+    cond _3 {
+        _4 = construct t0.0()
+        _2 = construct t1.1(_4)
+        return _2
+    }
+    _10 = load *(_0: t2).0.0
+    _11 = load *(_1: t2).0.0
+    _5 = gt u64 _10, _11
+    cond _5 {
+        _6 = construct t0.2()
+        _2 = construct t1.1(_6)
+        return _2
+    }
+    _7 = construct t0.1()
+    _2 = construct t1.1(_7)
+    return _2
+}
+
 fn core::mem::replace<t0>(_0: non_null, _1: t0) -> t0 {
     hint inline
     let _2: t0
@@ -26332,6 +26774,75 @@ fn core::str::from_utf8_unchecked(_0: t2) -> t0 {
     return _1
 }
 
+fn "core::slice::ends::impl-RefSlice-a-T::first"<t0>(_0: t3) -> t2 {
+    hint inline
+    term t1 = non_null
+    term t2 = core::option::Option<t1>
+    term t3 = core::slice::RefSlice<t0>
+    let _1: t2
+    let _2: bool
+    let _3: usize
+    let _4: t2
+    let _5: non_null
+    let _6: usize
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+    _2 = eq usize _3, 0:usize
+    cond _2 {
+        _4 = construct t2.0()
+        return _4
+    }
+    _6 = 0:usize
+    _9 = extract _0.0.1
+    _7 = extract _0.0.0
+    _9 = sub.strict usize _9, _6
+    _9 = sub.strict usize _9, 1:usize
+    _13 = address_of *(_7: t0).further(_6)
+    _5 = address_of *(_13: t0)
+    _1 = construct t2.1(_5)
+    return _1
+}
+
+fn "core::option::impl-Option-T-5::copied"<t0>(_0: t3) -> t1 {
+    hint inline
+    term t1 = core::option::Option<t0>
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    let _1: t1
+    let _2: non_null
+    let _3: t0
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _7 = variant_of _0
+    switch _7 {
+        1 => {
+            _2 = extract _0.1.0
+            _3 = load *(_2: t0)
+            _1 = construct t1.1(_3)
+        }
+        0 => {
+            _1 = construct t1.0()
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _1
+}
+
 fn paths::strip::odd(_0: t0) -> bool {
     term t0 = core::str::RefStr
     term t1 = core::str::chars::Bytes
@@ -26370,42 +26881,6 @@ fn paths::strip::odd(_0: t0) -> bool {
     _3 = call "core::iter::tally::impl-TakeWhile-I-P::count"<t7, t2, t3, t10, t8, t9, t14>(_4)
     _2 = rem.strict usize _3, 2:usize
     _1 = eq usize _2, 1:usize
-    return _1
-}
-
-fn "core::slice::ends::impl-RefSlice-a-T::first"<t0>(_0: t3) -> t2 {
-    hint inline
-    term t1 = non_null
-    term t2 = core::option::Option<t1>
-    term t3 = core::slice::RefSlice<t0>
-    let _1: t2
-    let _2: bool
-    let _3: usize
-    let _4: t2
-    let _5: non_null
-    let _6: usize
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
-    _2 = eq usize _3, 0:usize
-    cond _2 {
-        _4 = construct t2.0()
-        return _4
-    }
-    _6 = 0:usize
-    _9 = extract _0.0.1
-    _7 = extract _0.0.0
-    _9 = sub.strict usize _9, _6
-    _9 = sub.strict usize _9, 1:usize
-    _13 = address_of *(_7: t0).further(_6)
-    _5 = address_of *(_13: t0)
-    _1 = construct t2.1(_5)
     return _1
 }
 
@@ -29148,16 +29623,6 @@ fn "std::fmt::pieces::impl-Takes-a-Arguments-P-for-W::whole_text"<t0, t1, t2>(_0
     return _1
 }
 
-impl "kio::clock::Instant::impl-PartialEq" {
-    trait #b93b52f7a5b1a4ee
-    term t0 = kio::clock::Instant
-    term t1 = impl "kio::clock::Instant::impl-PartialEq"
-    part t0
-    method "kio::clock::Instant::impl-PartialEq::eq"
-    method core::cmp::PartialEq::eq_in_bulk<t0, t1>
-    method core::cmp::PartialEq::contains_in_bulk<t0, t1>
-}
-
 impl "core::time::Duration::impl-Eq" {
     trait #35a9cd6fa8ba487d
     term t0 = core::time::Duration
@@ -29552,27 +30017,76 @@ fn core::panicking::abort(_0: t1, _1: t2) -> t0 {
     return _2
 }
 
-fn "kixel_net::prefix::impl-Prefixes::holds"(_0: non_null, _1: non_null) -> bool {
-    term t0 = core::str::RefStr
-    term t1 = kixel_net::prefix::Prefix
-    term t2 = std::string::String
-    term t3 = impl "std::string::impl-DerefStr-for-String"
+fn "kixel_net::prefix::impl-Prefixes::covers"(_0: non_null, _1: non_null) -> bool {
+    term t0 = kixel_net::prefix::Prefix
+    term t1 = core::slice::iter::Iter<t0>
+    term t2 = core::slice::RefSlice<t0>
+    term t3 = kixel_net::prefix::Prefixes
+    term t4 = alloc::alloc::Global
+    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t6 = alloc::vec::Vec<t0, t4, t5>
+    term t7 = non_null
+    term t8 = core::option::Option<t7>
+    term t9 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t4, t5>
+    term t10 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t0>
+    term t11 = impl "core::slice::iter::Iter::impl-Drop"<t0>
     let _2: bool
-    let _3: t0
-    let _4: non_null
+    let _3: t1
+    let _4: t2
     let _5: non_null
     let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
+    let _7: t8
+    let _8: non_null
+    let _9: non_null
+    let _10: bool
+    let _11: bool
     let _12: non_null
     let _13: non_null
-    _4 = address_of *(_1: t1).0.0
-    _5 = address_of *(_4: t2)
-    _3 = call "std::string::impl-DerefStr-for-String::deref"(_5)
-    _2 = call "kixel_net::prefix::impl-Prefixes::covers_path"(_0, _3)
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _5 = address_of *(_1: t3).0.0
+    _4 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t4, t5>(_5)
+    _3 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t0>(_4)
+    block {
+        block {
+            with_storage _6: t1 {
+                store *(_6: t1) = _3
+                block {
+                    loop {
+                        _8 = address_of *(_6: t1)
+                        _7 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t0>(_8)
+                        _15 = variant_of _7
+                        switch _15 {
+                            1 => {
+                                _9 = extract _7.1.0
+                                _11 = call "kixel_net::prefix::impl-Prefixes::holds"(_0, _9)
+                                _10 = not bool _11
+                                cond _10 {
+                                    _12 = address_of *(_6: t1)
+                                    _16 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_12)
+                                    return 0:bool
+                                }
+                            }
+                            0 => {
+                                exit 1
+                            }
+                            otherwise => {
+                                unreachable
+                            }
+                        }
+                    }
+                }
+                _12 = address_of *(_6: t1)
+                _16 = call "core::slice::iter::Iter::impl-Drop::drop"<t0>(_12)
+            }
+            exit 1
+        }
+    }
+    _2 = 1:bool
     return _2
 }
 
@@ -32232,6 +32746,92 @@ static "moq_auth::api::impl-Held::closed::promoted-0": t0 {
     initial construct t0.0(construct t2.0(static "moq_auth::api::impl-Held::closed::string-0" 0, 2:usize))
 }
 
+fn core::clone::copy_in_bulk<t0>(_0: t2, _1: t3) -> bool {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = core::slice::RefSlice<t1>
+    let _2: bool
+    let _3: bool
+    let _4: usize
+    let _5: t4
+    let _6: usize
+    let _7: bool
+    let _8: usize
+    let _9: t2
+    let _10: t2
+    let _11: t3
+    let _12: unit
+    let _13: non_null
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    _15 = extract _0.0.1
+    _13 = extract _0.0.0
+    _5 = construct t4.0(_13, _15)
+    _4 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_5)
+    _6 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_1)
+    _3 = ne usize _4, _6
+    cond _3 {
+        return 0:bool
+    }
+    _8 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_1)
+    _7 = eq usize _8, 0:usize
+    cond _7 {
+        return 1:bool
+    }
+    _15 = extract _1.0.1
+    _13 = extract _1.0.0
+    _11 = construct t3.0(_13, _15)
+    _15 = extract _0.0.1
+    _13 = extract _0.0.0
+    _10 = construct t2.0(_13, _15)
+    _12 = call core::slice::slots::copy_from<t0>(_10, _11)
+    _2 = 1:bool
+    return _2
+}
+
+fn core::clone::fill_by_copy<t0>(_0: t2, _1: non_null) -> bool {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    let _2: bool
+    let _3: t2
+    let _4: t2
+    let _5: t0
+    let _6: unit
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _5 = load *(_1: t0)
+    _9 = extract _0.0.1
+    _7 = extract _0.0.0
+    _4 = construct t2.0(_7, _9)
+    _6 = call core::slice::slots::fill_with_copies<t0>(_4, _5)
+    _2 = 1:bool
+    return _2
+}
+
+impl "kio::clock::Instant::impl-PartialEq" {
+    trait #b93b52f7a5b1a4ee
+    term t0 = kio::clock::Instant
+    term t1 = impl "kio::clock::Instant::impl-PartialEq"
+    part t0
+    method "kio::clock::Instant::impl-PartialEq::eq"
+    method core::cmp::PartialEq::eq_in_bulk<t0, t1>
+    method core::cmp::PartialEq::contains_in_bulk<t0, t1>
+}
+
 fn "std::string::impl-String::push_wide"(_0: non_null, _1: u32) -> unit {
     hint inline
     term t0 = std::string::String
@@ -34846,31 +35446,6 @@ fn std::fmt::pieces::show<t0, t1, t2, t3>(_0: non_null, _1: t7, _2: non_null) ->
     return _3
 }
 
-fn "kio::clock::Instant::impl-PartialEq::eq"(_0: non_null, _1: non_null) -> bool {
-    hint inline
-    term t0 = kio::clock::Instant
-    let _2: bool
-    let _3: bool
-    let _4: u64
-    let _5: u64
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    _4 = load *(_0: t0).0.0
-    _5 = load *(_1: t0).0.0
-    _3 = eq u64 _4, _5
-    cond _3 {
-    } else {
-        return 0:bool
-    }
-    return 1:bool
-}
-
 fn "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_0: u64, _1: u64) -> u64 {
     hint inline
     term t0 = u64
@@ -35394,111 +35969,27 @@ fn core::panicking::abort_at(_0: t1, _1: t3) -> t0 {
     return _2
 }
 
-fn "kixel_net::prefix::impl-Prefixes::covers_path"(_0: non_null, _1: t0) -> bool {
+fn "kixel_net::prefix::impl-Prefixes::holds"(_0: non_null, _1: non_null) -> bool {
     term t0 = core::str::RefStr
-    term t1 = std::string::String
-    term t2 = paths::Parts
-    term t3 = core::option::Option<t0>
-    term t4 = impl "std::string::impl-DerefStr-for-String"
-    term t5 = impl "std::string::String::impl-Drop"
-    term t6 = impl "paths::impl-Iterator-for-Parts-a"
-    term t7 = impl "paths::Parts::impl-Drop"
+    term t1 = kixel_net::prefix::Prefix
+    term t2 = std::string::String
+    term t3 = impl "std::string::impl-DerefStr-for-String"
     let _2: bool
-    let _3: non_null
-    let _4: usize
-    let _5: t1
-    let _6: bool
-    let _7: t0
-    let _8: non_null
-    let _9: non_null
-    let _10: t2
-    let _11: non_null
-    let _12: t3
+    let _3: t0
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
     let _13: non_null
-    let _14: t0
-    let _15: bool
-    let _16: non_null
-    let _17: unit
-    let _18: bool
-    let _19: t0
-    let _20: non_null
-    let _21: non_null
-    let _22: non_null
-    let _23: non_null
-    let _24: usize
-    let _25: u32
-    let _26: unit
-    let _27: raw_pointer
-    let _28: non_null
-    let _29: non_null
-    with_storage _3: t1 {
-        _5 = call "std::string::impl-String::new"()
-        store *(_3: t1) = _5
-        _8 = address_of *(_3: t1)
-        _9 = address_of *(_8: t1)
-        _7 = call "std::string::impl-DerefStr-for-String::deref"(_9)
-        _6 = call "kixel_net::prefix::impl-Prefixes::has"(_0, _7)
-        cond _6 {
-            _22 = address_of *(_3: t1)
-            _26 = call "std::string::String::impl-Drop::drop"(_22)
-            return 1:bool
-        }
-        _4 = 32:usize
-        _10 = call paths::parts(_1)
-        block {
-            block {
-                with_storage _11: t2 {
-                    store *(_11: t2) = _10
-                    block {
-                        loop {
-                            _13 = address_of *(_11: t2)
-                            _12 = call "paths::impl-Iterator-for-Parts-a::next"(_13)
-                            _25 = variant_of _12
-                            switch _25 {
-                                1 => {
-                                    _14 = extract _12.1.0
-                                    _15 = eq usize _4, 0:usize
-                                    cond _15 {
-                                        _22 = address_of *(_11: t2)
-                                        _26 = call "paths::Parts::impl-Drop::drop"(_22)
-                                        _22 = address_of *(_3: t1)
-                                        _26 = call "std::string::String::impl-Drop::drop"(_22)
-                                        return 0:bool
-                                    }
-                                    _4 = sub.strict usize _4, 1:usize
-                                    _16 = address_of *(_3: t1)
-                                    _17 = call kixel_net::prefix::descend(_16, _14)
-                                    _20 = address_of *(_3: t1)
-                                    _21 = address_of *(_20: t1)
-                                    _19 = call "std::string::impl-DerefStr-for-String::deref"(_21)
-                                    _18 = call "kixel_net::prefix::impl-Prefixes::has"(_0, _19)
-                                    cond _18 {
-                                        _22 = address_of *(_11: t2)
-                                        _26 = call "paths::Parts::impl-Drop::drop"(_22)
-                                        _22 = address_of *(_3: t1)
-                                        _26 = call "std::string::String::impl-Drop::drop"(_22)
-                                        return 1:bool
-                                    }
-                                }
-                                0 => {
-                                    exit 1
-                                }
-                                otherwise => {
-                                    unreachable
-                                }
-                            }
-                        }
-                    }
-                    _22 = address_of *(_11: t2)
-                    _26 = call "paths::Parts::impl-Drop::drop"(_22)
-                }
-                exit 1
-            }
-        }
-        _2 = 0:bool
-        _22 = address_of *(_3: t1)
-        _26 = call "std::string::String::impl-Drop::drop"(_22)
-    }
+    _4 = address_of *(_1: t1).0.0
+    _5 = address_of *(_4: t2)
+    _3 = call "std::string::impl-DerefStr-for-String::deref"(_5)
+    _2 = call "kixel_net::prefix::impl-Prefixes::covers_path"(_0, _3)
     return _2
 }
 
@@ -37975,6 +38466,142 @@ fn std::fmt::integer::show<t0, t1>(_0: non_null, _1: bool, _2: u64, _3: t5) -> t
 static "moq_auth::api::impl-Held::closed::string-0": t0 {
     term t0 = [u8; 2]
     initial bytes t0.0 "6e6f"
+}
+
+fn core::slice::slots::copy_from<t0>(_0: t2, _1: t3) -> unit {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = non_null
+    term t5 = const 0
+    term t6 = [t0; t5]
+    term t7 = raw_pointer
+    let _2: non_null
+    let _3: usize
+    let _4: non_null
+    let _5: usize
+    let _6: raw_pointer
+    let _7: raw_pointer
+    let _8: usize
+    let _9: usize
+    let _10: unit
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _5 = size_of t6
+    _2 = extract _0.0.0
+    _3 = extract _0.0.1
+    _4 = extract _1.0.0
+    _6 = _2
+    _7 = _4
+    _9 = size_of t0
+    _8 = mul.strict usize _3, _9
+    _10 = bulk copy_nonoverlapping(_6, _7, _8)
+    return 0:unit
+}
+
+fn core::slice::slots::fill_with_copies<t0>(_0: t2, _1: t0) -> unit {
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t1>
+    let _2: usize
+    let _3: usize
+    let _4: usize
+    let _5: bool
+    let _6: usize
+    let _7: t2
+    let _8: unit
+    let _9: t3
+    let _10: usize
+    let _11: usize
+    let _12: usize
+    let _13: t2
+    let _14: bool
+    let _15: usize
+    let _16: usize
+    let _17: usize
+    let _18: usize
+    let _19: t2
+    let _20: unit
+    let _21: non_null
+    let _22: non_null
+    let _23: usize
+    let _24: u32
+    let _25: unit
+    let _26: raw_pointer
+    let _27: non_null
+    let _28: non_null
+    _6 = call core::mem::size_of<t0>()
+    _5 = call core::slice::slots::fits_lanes(_6)
+    cond _5 {
+        _23 = extract _0.0.1
+        _21 = extract _0.0.0
+        _7 = construct t2.0(_21, _23)
+        _8 = call core::slice::slots::put_copies<t0>(_7, _1)
+        return 0:unit
+    }
+    _23 = extract _0.0.1
+    _21 = extract _0.0.0
+    _9 = construct t3.0(_21, _23)
+    _2 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_9)
+    _12 = call core::mem::size_of<t0>()
+    _11 = call "core::cmp::impl-usize::max"(_12, 1:usize)
+    _10 = div.strict usize 8192:usize, _11
+    _3 = add.strict usize 16:usize, _10
+    _23 = extract _0.0.1
+    _21 = extract _0.0.0
+    _13 = construct t2.0(_21, _23)
+    _4 = call core::slice::slots::put_first<t0>(_13, _1)
+    block {
+        loop {
+            _14 = lt usize _4, _2
+            cond _14 {
+                _17 = _4
+                _18 = sub.strict usize _2, _4
+                _16 = call "core::cmp::impl-usize::min"(_17, _18)
+                _15 = call "core::cmp::impl-usize::min"(_16, _3)
+                _23 = extract _0.0.1
+                _21 = extract _0.0.0
+                _19 = construct t2.0(_21, _23)
+                _20 = call core::slice::slots::copy_front<t0>(_19, _4, _15)
+                _4 = add.strict usize _4, _15
+            } else {
+                exit 1
+            }
+        }
+    }
+    return 0:unit
+}
+
+fn "kio::clock::Instant::impl-PartialEq::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
+    term t0 = kio::clock::Instant
+    let _2: bool
+    let _3: bool
+    let _4: u64
+    let _5: u64
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _4 = load *(_0: t0).0.0
+    _5 = load *(_1: t0).0.0
+    _3 = eq u64 _4, _5
+    cond _3 {
+    } else {
+        return 0:bool
+    }
+    return 1:bool
 }
 
 fn std::string::last_bits(_0: u32) -> u8 {
@@ -41332,75 +41959,112 @@ fn core::process::abort() -> t0 {
     return _0
 }
 
-fn "kixel_net::prefix::impl-Prefixes::has"(_0: non_null, _1: t0) -> bool {
-    term t0 = core::str::RefStr
-    term t1 = usize
-    term t2 = core::result::Result<t1, t1>
-    term t3 = kixel_net::prefix::Prefix
-    term t4 = core::slice::RefSlice<t3>
-    term t5 = "kixel_net::prefix::impl-Prefixes::has::closure-1"<t0>
-    term t6 = kixel_net::prefix::Prefixes
-    term t7 = alloc::alloc::Global
-    term t8 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t9 = alloc::vec::Vec<t3, t7, t8>
-    term t10 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t3, t7, t8>
-    term t11 = impl "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut"
-    term t12 = impl "core::ops::impl-Drop-for-T"<t5>
-    let _2: bool
-    let _3: non_null
-    let _4: non_null
-    let _5: t4
-    let _6: non_null
-    let _7: t5
-    let _8: t2
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    with_storage _4: t2 {
-        _6 = address_of *(_0: t6).0.0
-        _5 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t7, t8>(_6)
-        _7 = construct t5.0(_1)
-        _8 = call "core::slice::search::impl-RefSlice-a-T::binary_search_by"<t3, t5, t11, t12>(_5, _7)
-        store *(_4: t2) = _8
-        _3 = address_of *(_4: t2)
-        _2 = call "core::result::impl-Result-T-E::is_ok"<t1, t1>(_3)
-    }
-    return _2
-}
-
-fn kixel_net::prefix::descend(_0: non_null, _1: t0) -> unit {
+fn "kixel_net::prefix::impl-Prefixes::covers_path"(_0: non_null, _1: t0) -> bool {
     term t0 = core::str::RefStr
     term t1 = std::string::String
+    term t2 = paths::Parts
+    term t3 = core::option::Option<t0>
+    term t4 = impl "std::string::impl-DerefStr-for-String"
+    term t5 = impl "std::string::String::impl-Drop"
+    term t6 = impl "paths::impl-Iterator-for-Parts-a"
+    term t7 = impl "paths::Parts::impl-Drop"
     let _2: bool
-    let _3: bool
-    let _4: non_null
-    let _5: non_null
-    let _6: unit
-    let _7: non_null
-    let _8: unit
+    let _3: non_null
+    let _4: usize
+    let _5: t1
+    let _6: bool
+    let _7: t0
+    let _8: non_null
     let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
+    let _10: t2
+    let _11: non_null
+    let _12: t3
+    let _13: non_null
+    let _14: t0
+    let _15: bool
     let _16: non_null
-    _4 = address_of *(_0: t1)
-    _3 = call "std::string::impl-String::is_empty"(_4)
-    _2 = not bool _3
-    cond _2 {
-        _5 = address_of *(_0: t1)
-        _6 = call "std::string::impl-String::push"(_5, 47:u32)
+    let _17: unit
+    let _18: bool
+    let _19: t0
+    let _20: non_null
+    let _21: non_null
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    with_storage _3: t1 {
+        _5 = call "std::string::impl-String::new"()
+        store *(_3: t1) = _5
+        _8 = address_of *(_3: t1)
+        _9 = address_of *(_8: t1)
+        _7 = call "std::string::impl-DerefStr-for-String::deref"(_9)
+        _6 = call "kixel_net::prefix::impl-Prefixes::has"(_0, _7)
+        cond _6 {
+            _22 = address_of *(_3: t1)
+            _26 = call "std::string::String::impl-Drop::drop"(_22)
+            return 1:bool
+        }
+        _4 = 32:usize
+        _10 = call paths::parts(_1)
+        block {
+            block {
+                with_storage _11: t2 {
+                    store *(_11: t2) = _10
+                    block {
+                        loop {
+                            _13 = address_of *(_11: t2)
+                            _12 = call "paths::impl-Iterator-for-Parts-a::next"(_13)
+                            _25 = variant_of _12
+                            switch _25 {
+                                1 => {
+                                    _14 = extract _12.1.0
+                                    _15 = eq usize _4, 0:usize
+                                    cond _15 {
+                                        _22 = address_of *(_11: t2)
+                                        _26 = call "paths::Parts::impl-Drop::drop"(_22)
+                                        _22 = address_of *(_3: t1)
+                                        _26 = call "std::string::String::impl-Drop::drop"(_22)
+                                        return 0:bool
+                                    }
+                                    _4 = sub.strict usize _4, 1:usize
+                                    _16 = address_of *(_3: t1)
+                                    _17 = call kixel_net::prefix::descend(_16, _14)
+                                    _20 = address_of *(_3: t1)
+                                    _21 = address_of *(_20: t1)
+                                    _19 = call "std::string::impl-DerefStr-for-String::deref"(_21)
+                                    _18 = call "kixel_net::prefix::impl-Prefixes::has"(_0, _19)
+                                    cond _18 {
+                                        _22 = address_of *(_11: t2)
+                                        _26 = call "paths::Parts::impl-Drop::drop"(_22)
+                                        _22 = address_of *(_3: t1)
+                                        _26 = call "std::string::String::impl-Drop::drop"(_22)
+                                        return 1:bool
+                                    }
+                                }
+                                0 => {
+                                    exit 1
+                                }
+                                otherwise => {
+                                    unreachable
+                                }
+                            }
+                        }
+                    }
+                    _22 = address_of *(_11: t2)
+                    _26 = call "paths::Parts::impl-Drop::drop"(_22)
+                }
+                exit 1
+            }
+        }
+        _2 = 0:bool
+        _22 = address_of *(_3: t1)
+        _26 = call "std::string::String::impl-Drop::drop"(_22)
     }
-    _7 = address_of *(_0: t1)
-    _8 = call "std::string::impl-String::push_str"(_7, _1)
-    return 0:unit
+    return _2
 }
 
 fn core::cmp::blocks::contains<t0, t1>(_0: t2, _1: non_null) -> bool {
@@ -43780,6 +44444,267 @@ fn "std::fmt::integer::impl-Radix::prefix"(_0: t1) -> t0 {
     return _1
 }
 
+fn core::mem::size_of<t0>() -> usize {
+    hint inline
+    let _0: usize
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _0 = size_of t0
+    return _0
+}
+
+fn core::slice::slots::fits_lanes(_0: usize) -> bool {
+    hint inline_always
+    let _1: bool
+    let _2: bool
+    let _3: bool
+    let _4: bool
+    let _5: bool
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    block {
+        block {
+            block {
+                block {
+                    block {
+                        block {
+                            block {
+                                block {
+                                    _2 = eq usize _0, 2:usize
+                                    cond _2 {
+                                    } else {
+                                        exit 0
+                                    }
+                                    exit 1
+                                }
+                                _3 = eq usize _0, 4:usize
+                                cond _3 {
+                                } else {
+                                    exit 1
+                                }
+                            }
+                            exit 1
+                        }
+                        _4 = eq usize _0, 8:usize
+                        cond _4 {
+                        } else {
+                            exit 1
+                        }
+                    }
+                    exit 1
+                }
+                _5 = eq usize _0, 16:usize
+                cond _5 {
+                } else {
+                    exit 1
+                }
+            }
+            _1 = 1:bool
+            exit 1
+        }
+        _1 = 0:bool
+    }
+    return _1
+}
+
+fn core::slice::slots::put_copies<t0>(_0: t2, _1: t0) -> unit {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = usize
+    term t4 = generated_5515cc7a453fbe40<t3, t3>
+    term t5 = core::slice::RefSlice<t1>
+    let _2: usize
+    let _3: usize
+    let _4: t4
+    let _5: usize
+    let _6: t5
+    let _7: bool
+    let _8: usize
+    let _9: non_null
+    let _10: unit
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    _13 = extract _0.0.1
+    _11 = extract _0.0.0
+    _6 = construct t5.0(_11, _13)
+    _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_6)
+    _4 = construct t4.0(0:usize, _5)
+    _2 = extract _4.0.0
+    _3 = extract _4.0.1
+    block {
+        loop {
+            _7 = lt usize _2, _3
+            cond _7 {
+                _8 = _2
+                _13 = extract _0.0.1
+                _11 = extract _0.0.0
+                _13 = sub.strict usize _13, _8
+                _13 = sub.strict usize _13, 1:usize
+                _17 = address_of *(_11: t1).further(_8)
+                _9 = address_of *(_17: t1)
+                _10 = call "core::slot::impl-Slot-T::put"<t0>(_9, _1)
+                _2 = add.strict usize _2, 1:usize
+            } else {
+                exit 1
+            }
+        }
+    }
+    return 0:unit
+}
+
+fn core::slice::slots::put_first<t0>(_0: t2, _1: t0) -> usize {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = core::slice::RefSlice<t1>
+    term t4 = generated_5515cc7a453fbe40<t2, t2>
+    let _2: usize
+    let _3: usize
+    let _4: usize
+    let _5: t3
+    let _6: bool
+    let _7: bool
+    let _8: usize
+    let _9: usize
+    let _10: t2
+    let _11: non_null
+    let _12: t2
+    let _13: t2
+    let _14: unit
+    let _15: t4
+    let _16: non_null
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
+    let _22: non_null
+    let _23: non_null
+    _18 = extract _0.0.1
+    _16 = extract _0.0.0
+    _5 = construct t3.0(_16, _18)
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_5)
+    block {
+        block {
+            _8 = call core::mem::size_of<t0>()
+            _6 = le usize _8, 4:usize
+            cond _6 {
+            } else {
+                exit 0
+            }
+            _7 = ge usize _3, 16:usize
+            cond _7 {
+            } else {
+                exit 0
+            }
+            _18 = extract _0.0.1
+            _16 = extract _0.0.0
+            _10 = construct t2.0(_16, _18)
+            _9 = call core::slice::slots::put_blocks<t0>(_10, _1)
+            return _9
+        }
+    }
+    _4 = call "core::cmp::impl-usize::min"(_3, 16:usize)
+    with_storage _11: t4 {
+        _18 = extract _0.0.1
+        _16 = extract _0.0.0
+        _12 = construct t2.0(_16, _18)
+        _15 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_12, _4)
+        store *(_11: t4) = _15
+        _18 = load *(_11: t4).0.0.0.1
+        _16 = load *(_11: t4).0.0.0.0
+        _13 = construct t2.0(_16, _18)
+        _14 = call core::slice::slots::put_copies<t0>(_13, _1)
+    }
+    _2 = _4
+    return _2
+}
+
+fn core::slice::slots::copy_front<t0>(_0: t2, _1: usize, _2: usize) -> unit {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t4 = core::slice::RefSlice<t0>
+    term t5 = core::slice::RefSlice<t1>
+    term t6 = generated_5515cc7a453fbe40<t5, t5>
+    let _3: t2
+    let _4: t2
+    let _5: t3
+    let _6: t2
+    let _7: non_null
+    let _8: t2
+    let _9: t2
+    let _10: t2
+    let _11: t4
+    let _12: t4
+    let _13: t5
+    let _14: non_null
+    let _15: t5
+    let _16: unit
+    let _17: t3
+    let _18: t6
+    let _19: non_null
+    let _20: non_null
+    let _21: usize
+    let _22: u32
+    let _23: unit
+    let _24: raw_pointer
+    let _25: non_null
+    let _26: non_null
+    _21 = extract _0.0.1
+    _19 = extract _0.0.0
+    _6 = construct t2.0(_19, _21)
+    _5 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_6, _1)
+    _3 = extract _5.0.0
+    _4 = extract _5.0.1
+    with_storage _7: t3 {
+        with_storage _14: t6 {
+            _21 = extract _4.0.1
+            _19 = extract _4.0.0
+            _8 = construct t2.0(_19, _21)
+            _17 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_8, _2)
+            store *(_7: t3) = _17
+            _21 = extract _3.0.1
+            _19 = extract _3.0.0
+            _15 = construct t5.0(_19, _21)
+            _18 = call "core::slice::impl-RefSlice-a-T::split_at"<t1>(_15, _2)
+            store *(_14: t6) = _18
+            _21 = load *(_14: t6).0.0.0.1
+            _19 = load *(_14: t6).0.0.0.0
+            _13 = construct t5.0(_19, _21)
+            _12 = call core::slice::slots::values<t0>(_13)
+            _21 = extract _12.0.1
+            _19 = extract _12.0.0
+            _11 = construct t4.0(_19, _21)
+            _21 = load *(_7: t3).0.0.0.1
+            _19 = load *(_7: t3).0.0.0.0
+            _10 = construct t2.0(_19, _21)
+            _16 = call core::slice::slots::copy_from<t0>(_10, _11)
+        }
+    }
+    return 0:unit
+}
+
 fn "std::string::impl-String::clear"(_0: non_null) -> unit {
     hint inline
     term t0 = std::string::String
@@ -45166,21 +46091,6 @@ fn core::slice::sort::insertion::leading_run<t0, t1, t2>(_0: t3, _1: non_null) -
     }
     _2 = _5
     return _2
-}
-
-fn core::mem::size_of<t0>() -> usize {
-    hint inline
-    let _0: usize
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _0 = size_of t0
-    return _0
 }
 
 fn core::slice::sort::network::sort_by_network<t0, t1, t2>(_0: t3, _1: non_null) -> unit {
@@ -47143,39 +48053,75 @@ fn "core::num::bits::impl-u64-3::to_le_bytes"(_0: u64) -> t2 {
     return _1
 }
 
-impl "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut" {
-    trait #3021f60df3e50959
+fn "kixel_net::prefix::impl-Prefixes::has"(_0: non_null, _1: t0) -> bool {
     term t0 = core::str::RefStr
-    term t1 = "kixel_net::prefix::impl-Prefixes::has::closure-1"<t0>
-    term t2 = core::cmp::Ordering
-    term t3 = non_null
-    term t4 = generated_f8fa5e1c5000811a<t3>
-    term t5 = impl "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut"
-    part t1
-    part t2
-    part t4
-    method "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut::call_mut"
+    term t1 = usize
+    term t2 = core::result::Result<t1, t1>
+    term t3 = kixel_net::prefix::Prefix
+    term t4 = core::slice::RefSlice<t3>
+    term t5 = "kixel_net::prefix::impl-Prefixes::has::closure-1"<t0>
+    term t6 = kixel_net::prefix::Prefixes
+    term t7 = alloc::alloc::Global
+    term t8 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t9 = alloc::vec::Vec<t3, t7, t8>
+    term t10 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t3, t7, t8>
+    term t11 = impl "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut"
+    term t12 = impl "core::ops::impl-Drop-for-T"<t5>
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: t4
+    let _6: non_null
+    let _7: t5
+    let _8: t2
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    with_storage _4: t2 {
+        _6 = address_of *(_0: t6).0.0
+        _5 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t7, t8>(_6)
+        _7 = construct t5.0(_1)
+        _8 = call "core::slice::search::impl-RefSlice-a-T::binary_search_by"<t3, t5, t11, t12>(_5, _7)
+        store *(_4: t2) = _8
+        _3 = address_of *(_4: t2)
+        _2 = call "core::result::impl-Result-T-E::is_ok"<t1, t1>(_3)
+    }
+    return _2
 }
 
-fn "core::slice::search::impl-RefSlice-a-T::binary_search_by"<t0, t1, t2, t3>(_0: t6, _1: t1) -> t5 {
-    term t4 = usize
-    term t5 = core::result::Result<t4, t4>
-    term t6 = core::slice::RefSlice<t0>
-    let _2: t5
-    let _3: t6
+fn kixel_net::prefix::descend(_0: non_null, _1: t0) -> unit {
+    term t0 = core::str::RefStr
+    term t1 = std::string::String
+    let _2: bool
+    let _3: bool
     let _4: non_null
     let _5: non_null
-    let _6: usize
-    let _7: u32
+    let _6: unit
+    let _7: non_null
     let _8: unit
-    let _9: raw_pointer
+    let _9: non_null
     let _10: non_null
-    let _11: non_null
-    _6 = extract _0.0.1
-    _4 = extract _0.0.0
-    _3 = construct t6.0(_4, _6)
-    _2 = call core::third_party::bisection::loops::binary_search_by<t0, t1, t2, t3>(_3, _1)
-    return _2
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _4 = address_of *(_0: t1)
+    _3 = call "std::string::impl-String::is_empty"(_4)
+    _2 = not bool _3
+    cond _2 {
+        _5 = address_of *(_0: t1)
+        _6 = call "std::string::impl-String::push"(_5, 47:u32)
+    }
+    _7 = address_of *(_0: t1)
+    _8 = call "std::string::impl-String::push_str"(_7, _1)
+    return 0:unit
 }
 
 fn core::str::ends::decode_first(_0: t4) -> t2 {
@@ -48969,6 +49915,90 @@ static "std::fmt::integer::impl-Radix::prefix::string-2": t0 {
 static "std::fmt::integer::impl-Radix::prefix::string-3": t0 {
     term t0 = [u8; 2]
     initial bytes t0.0 "3078"
+}
+
+fn core::slice::slots::put_blocks<t0>(_0: t2, _1: t0) -> usize {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = const 16
+    term t4 = [t0; t3]
+    term t5 = usize
+    term t6 = generated_5515cc7a453fbe40<t4, t5>
+    term t7 = core::slice::RefSlice<t1>
+    let _2: usize
+    let _3: non_null
+    let _4: usize
+    let _5: usize
+    let _6: t6
+    let _7: t4
+    let _8: t0
+    let _9: usize
+    let _10: t7
+    let _11: t4
+    let _12: bool
+    let _13: bool
+    let _14: usize
+    let _15: usize
+    let _16: usize
+    let _17: t2
+    let _18: t2
+    let _19: usize
+    let _20: non_null
+    let _21: unit
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    with_storage _3: t4 {
+        _8 = _1
+        _7 = intrinsic repeat<t4>(_8)
+        _24 = extract _0.0.1
+        _22 = extract _0.0.0
+        _10 = construct t7.0(_22, _24)
+        _9 = call "core::slice::impl-RefSlice-a-T-3::len"<t1>(_10)
+        _6 = construct t6.0(_7, _9)
+        _11 = extract _6.0.0
+        store *(_3: t4) = _11
+        _4 = extract _6.0.1
+        _5 = 0:usize
+        block {
+            loop {
+                block {
+                    block {
+                        _14 = sub.strict usize _4, _5
+                        _12 = ge usize _14, 16:usize
+                        cond _12 {
+                        } else {
+                            exit 0
+                        }
+                        _15 = _5
+                        _16 = mul.strict usize 16:usize, 16:usize
+                        _13 = lt usize _15, _16
+                        cond _13 {
+                        } else {
+                            exit 0
+                        }
+                        _19 = _5
+                        _20 = address_of *(_3: t4)
+                        _24 = extract _0.0.1
+                        _22 = extract _0.0.0
+                        _18 = construct t2.0(_22, _24)
+                        _21 = call core::slice::slots::put_block<t0>(_18, _19, _20)
+                        _5 = add.strict usize _5, 16:usize
+                        exit 1
+                    }
+                    exit 2
+                }
+            }
+        }
+        _2 = _5
+    }
+    return _2
 }
 
 impl "alloc::vec::copying::impl-Vec-T::extend_repeating::closure-1::FnOnce"<t0> {
@@ -53413,145 +54443,39 @@ fn "core::num::bits::impl-u64::scatter"(_0: u64) -> t2 {
     return _1
 }
 
-fn "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut::call_mut"(_0: non_null, _1: t2) -> t0 {
-    term t0 = core::cmp::Ordering
-    term t1 = non_null
-    term t2 = generated_f8fa5e1c5000811a<t1>
-    term t3 = core::str::RefStr
-    term t4 = kixel_net::prefix::Prefix
-    term t5 = std::string::String
-    term t6 = "kixel_net::prefix::impl-Prefixes::has::closure-1"<t3>
-    term t7 = impl "std::string::impl-DerefStr-for-String"
-    let _2: non_null
-    let _3: t0
-    let _4: t3
-    let _5: non_null
-    let _6: non_null
-    let _7: t3
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    _2 = extract _1.0.0
-    _5 = address_of *(_2: t4).0.0
-    _6 = address_of *(_5: t5)
-    _4 = call "std::string::impl-DerefStr-for-String::deref"(_6)
-    _7 = load *(_0: t6).0.0
-    _3 = call kixel_net::prefix::order(_4, _7)
-    return _3
+impl "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut" {
+    trait #3021f60df3e50959
+    term t0 = core::str::RefStr
+    term t1 = "kixel_net::prefix::impl-Prefixes::has::closure-1"<t0>
+    term t2 = core::cmp::Ordering
+    term t3 = non_null
+    term t4 = generated_f8fa5e1c5000811a<t3>
+    term t5 = impl "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut"
+    part t1
+    part t2
+    part t4
+    method "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut::call_mut"
 }
 
-fn core::third_party::bisection::loops::binary_search_by<t0, t1, t2, t3>(_0: t6, _1: t1) -> t5 {
-    hint inline_always
+fn "core::slice::search::impl-RefSlice-a-T::binary_search_by"<t0, t1, t2, t3>(_0: t6, _1: t1) -> t5 {
     term t4 = usize
     term t5 = core::result::Result<t4, t4>
     term t6 = core::slice::RefSlice<t0>
-    term t7 = core::cmp::Ordering
-    term t8 = non_null
-    term t9 = generated_f8fa5e1c5000811a<t8>
-    let _2: non_null
-    let _3: t5
-    let _4: usize
-    let _5: usize
-    let _6: bool
-    let _7: t5
-    let _8: bool
-    let _9: usize
-    let _10: usize
-    let _11: t7
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: t9
-    let _16: t7
-    let _17: non_null
-    let _18: non_null
-    let _19: usize
-    let _20: t9
-    let _21: usize
-    let _22: non_null
-    let _23: non_null
-    let _24: usize
-    let _25: u32
-    let _26: unit
-    let _27: raw_pointer
-    let _28: non_null
-    let _29: non_null
-    with_storage _2: t1 {
-        store *(_2: t1) = _1
-        _4 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
-        _6 = eq usize _4, 0:usize
-        cond _6 {
-            _7 = construct t5.1(0:usize)
-            _22 = address_of *(_2: t1)
-            _26 = call method t3.#bb6fbcc5043d0a1c.0(_22)
-            return _7
-        }
-        _5 = 0:usize
-        block {
-            loop {
-                _8 = gt usize _4, 1:usize
-                cond _8 {
-                    _9 = div.strict usize _4, 2:usize
-                    _10 = add.strict usize _5, _9
-                    _12 = address_of *(_2: t1)
-                    _14 = _10
-                    _24 = extract _0.0.1
-                    _22 = extract _0.0.0
-                    _24 = sub.strict usize _24, _14
-                    _24 = sub.strict usize _24, 1:usize
-                    _28 = address_of *(_22: t0).further(_14)
-                    _13 = address_of *(_28: t0)
-                    _15 = construct t9.0(_13)
-                    _11 = call method t2.#3021f60df3e50959.0(_12, _15)
-                    _25 = variant_of _11
-                    switch _25 {
-                        2 => {
-                        }
-                        otherwise => {
-                            _5 = _10
-                        }
-                    }
-                    _4 = sub.strict usize _4, _9
-                } else {
-                    exit 1
-                }
-            }
-        }
-        _17 = address_of *(_2: t1)
-        _19 = _5
-        _24 = extract _0.0.1
-        _22 = extract _0.0.0
-        _24 = sub.strict usize _24, _19
-        _24 = sub.strict usize _24, 1:usize
-        _28 = address_of *(_22: t0).further(_19)
-        _18 = address_of *(_28: t0)
-        _20 = construct t9.0(_18)
-        _16 = call method t2.#3021f60df3e50959.0(_17, _20)
-        _25 = variant_of _16
-        switch _25 {
-            1 => {
-                _3 = construct t5.0(_5)
-            }
-            0 => {
-                _21 = add.strict usize _5, 1:usize
-                _3 = construct t5.1(_21)
-            }
-            2 => {
-                _3 = construct t5.1(_5)
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        _22 = address_of *(_2: t1)
-        _26 = call method t3.#bb6fbcc5043d0a1c.0(_22)
-        return _3
-    }
+    let _2: t5
+    let _3: t6
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _6 = extract _0.0.1
+    _4 = extract _0.0.0
+    _3 = construct t6.0(_4, _6)
+    _2 = call core::third_party::bisection::loops::binary_search_by<t0, t1, t2, t3>(_3, _1)
+    return _2
 }
 
 fn core::str::ends::assemble(_0: t4) -> t2 {
@@ -55052,6 +55976,58 @@ static "std::fmt::integer::impl-Radix::spell::string-0": t0 {
 static "std::fmt::integer::impl-Radix::spell::string-1": t0 {
     term t0 = [u8; 16]
     initial bytes t0.0 "30313233343536373839616263646566"
+}
+
+fn core::slice::slots::put_block<t0>(_0: t2, _1: usize, _2: non_null) -> unit {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    term t3 = generated_5515cc7a453fbe40<t2, t2>
+    term t4 = core::slice::RefSlice<t0>
+    term t5 = const 16
+    term t6 = [t0; t5]
+    let _3: non_null
+    let _4: non_null
+    let _5: t2
+    let _6: t2
+    let _7: t2
+    let _8: t2
+    let _9: t2
+    let _10: t4
+    let _11: non_null
+    let _12: unit
+    let _13: t3
+    let _14: t3
+    let _15: non_null
+    let _16: non_null
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    with_storage _3: t3 {
+        with_storage _4: t3 {
+            _17 = extract _0.0.1
+            _15 = extract _0.0.0
+            _5 = construct t2.0(_15, _17)
+            _13 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_5, _1)
+            store *(_4: t3) = _13
+            _17 = load *(_4: t3).0.1.0.1
+            _15 = load *(_4: t3).0.1.0.0
+            _7 = construct t2.0(_15, _17)
+            _14 = call "core::slice::impl-MutSlice-a-T::split_at_mut"<t1>(_7, 16:usize)
+            store *(_3: t3) = _14
+            _11 = address_of *(_2: t6)
+            _17 = const_value t5
+            _10 = construct t4.0(_11, _17)
+            _17 = load *(_3: t3).0.0.0.1
+            _15 = load *(_3: t3).0.0.0.0
+            _9 = construct t2.0(_15, _17)
+            _12 = call core::slice::slots::copy_from<t0>(_9, _10)
+        }
+    }
+    return 0:unit
 }
 
 fn "alloc::vec::copying::impl-Vec-T::extend_repeating::closure-1::FnOnce::call_once"<t0>(_0: t6, _1: t7) -> t3 {
@@ -59311,6 +60287,147 @@ fn std::sync::arc::with_one_owner<t0>(_0: t0) -> non_null {
     _5 = 0:unit
     _1 = _2
     return _1
+}
+
+fn "kixel_net::prefix::impl-Prefixes::has::closure-1::FnMut::call_mut"(_0: non_null, _1: t2) -> t0 {
+    term t0 = core::cmp::Ordering
+    term t1 = non_null
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    term t3 = core::str::RefStr
+    term t4 = kixel_net::prefix::Prefix
+    term t5 = std::string::String
+    term t6 = "kixel_net::prefix::impl-Prefixes::has::closure-1"<t3>
+    term t7 = impl "std::string::impl-DerefStr-for-String"
+    let _2: non_null
+    let _3: t0
+    let _4: t3
+    let _5: non_null
+    let _6: non_null
+    let _7: t3
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _2 = extract _1.0.0
+    _5 = address_of *(_2: t4).0.0
+    _6 = address_of *(_5: t5)
+    _4 = call "std::string::impl-DerefStr-for-String::deref"(_6)
+    _7 = load *(_0: t6).0.0
+    _3 = call kixel_net::prefix::order(_4, _7)
+    return _3
+}
+
+fn core::third_party::bisection::loops::binary_search_by<t0, t1, t2, t3>(_0: t6, _1: t1) -> t5 {
+    hint inline_always
+    term t4 = usize
+    term t5 = core::result::Result<t4, t4>
+    term t6 = core::slice::RefSlice<t0>
+    term t7 = core::cmp::Ordering
+    term t8 = non_null
+    term t9 = generated_f8fa5e1c5000811a<t8>
+    let _2: non_null
+    let _3: t5
+    let _4: usize
+    let _5: usize
+    let _6: bool
+    let _7: t5
+    let _8: bool
+    let _9: usize
+    let _10: usize
+    let _11: t7
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: t9
+    let _16: t7
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: t9
+    let _21: usize
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    with_storage _2: t1 {
+        store *(_2: t1) = _1
+        _4 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+        _6 = eq usize _4, 0:usize
+        cond _6 {
+            _7 = construct t5.1(0:usize)
+            _22 = address_of *(_2: t1)
+            _26 = call method t3.#bb6fbcc5043d0a1c.0(_22)
+            return _7
+        }
+        _5 = 0:usize
+        block {
+            loop {
+                _8 = gt usize _4, 1:usize
+                cond _8 {
+                    _9 = div.strict usize _4, 2:usize
+                    _10 = add.strict usize _5, _9
+                    _12 = address_of *(_2: t1)
+                    _14 = _10
+                    _24 = extract _0.0.1
+                    _22 = extract _0.0.0
+                    _24 = sub.strict usize _24, _14
+                    _24 = sub.strict usize _24, 1:usize
+                    _28 = address_of *(_22: t0).further(_14)
+                    _13 = address_of *(_28: t0)
+                    _15 = construct t9.0(_13)
+                    _11 = call method t2.#3021f60df3e50959.0(_12, _15)
+                    _25 = variant_of _11
+                    switch _25 {
+                        2 => {
+                        }
+                        otherwise => {
+                            _5 = _10
+                        }
+                    }
+                    _4 = sub.strict usize _4, _9
+                } else {
+                    exit 1
+                }
+            }
+        }
+        _17 = address_of *(_2: t1)
+        _19 = _5
+        _24 = extract _0.0.1
+        _22 = extract _0.0.0
+        _24 = sub.strict usize _24, _19
+        _24 = sub.strict usize _24, 1:usize
+        _28 = address_of *(_22: t0).further(_19)
+        _18 = address_of *(_28: t0)
+        _20 = construct t9.0(_18)
+        _16 = call method t2.#3021f60df3e50959.0(_17, _20)
+        _25 = variant_of _16
+        switch _25 {
+            1 => {
+                _3 = construct t5.0(_5)
+            }
+            0 => {
+                _21 = add.strict usize _5, 1:usize
+                _3 = construct t5.1(_21)
+            }
+            2 => {
+                _3 = construct t5.1(_5)
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _22 = address_of *(_2: t1)
+        _26 = call method t3.#bb6fbcc5043d0a1c.0(_22)
+        return _3
+    }
 }
 
 fn core::str::ends::byte(_0: t1, _1: usize) -> u32 {
@@ -66828,44 +67945,6 @@ impl "core::cmp::scalars::impl-Runs-for-usize" {
     method "core::cmp::scalars::impl-Runs-for-usize::partial_order"
 }
 
-fn core::slice::slots::copy_from<t0>(_0: t2, _1: t3) -> unit {
-    hint inline
-    term t1 = core::slot::Slot<t0>
-    term t2 = core::slice::MutSlice<t1>
-    term t3 = core::slice::RefSlice<t0>
-    term t4 = non_null
-    term t5 = const 0
-    term t6 = [t0; t5]
-    term t7 = raw_pointer
-    let _2: non_null
-    let _3: usize
-    let _4: non_null
-    let _5: usize
-    let _6: raw_pointer
-    let _7: raw_pointer
-    let _8: usize
-    let _9: usize
-    let _10: unit
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    _5 = size_of t6
-    _2 = extract _0.0.0
-    _3 = extract _0.0.1
-    _4 = extract _1.0.0
-    _6 = _2
-    _7 = _4
-    _9 = size_of t0
-    _8 = mul.strict usize _3, _9
-    _10 = bulk copy_nonoverlapping(_6, _7, _8)
-    return 0:unit
-}
-
 fn "core::slice::iter::impl-IterMut-a-T::pass_front"<t0>(_0: non_null, _1: usize) -> unit {
     term t1 = core::slice::MutSlice<t0>
     term t2 = core::slice::iter::IterMut<t0>
@@ -71484,6 +72563,11 @@ type core::slice::RefSlice<t0> {
     variant(non_null, usize)
 }
 
+type moq_auth::claims::Role {
+    variant()
+    variant()
+}
+
 type moq_auth::claims::Place {
     term t0 = core::str::RefStr
     variant(t0)
@@ -71978,10 +73062,6 @@ type std::sync::arc::Arc<t0> {
     variant(non_null)
 }
 
-type "kixel_net::prefix::impl-Prefixes::has::closure-1"<t0> {
-    variant(t0)
-}
-
 type core::third_party::memchr::two_way::Cut {
     variant(usize, usize, usize)
 }
@@ -72060,6 +73140,10 @@ type std::sync::arc::ArcInner<t0> {
 type std::sync::arc::counts::Observer<t0> {
     term t1 = non_null
     variant(non_null)
+}
+
+type "kixel_net::prefix::impl-Prefixes::has::closure-1"<t0> {
+    variant(t0)
 }
 
 type core::third_party::memchr::two_way::Suffix {

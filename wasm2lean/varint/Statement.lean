@@ -10,13 +10,6 @@ open Wasm2Lean Leaf
 
 namespace Varint
 
-/-- What an export of a module gives, by its name in the file. -/
-def call {σ : Type} (host : Host σ) (fuel : Nat) (file : List Nat) (name : String) (args : List Value)
-    (store : Store σ) : Option (FRes σ) := do
-  let module ← decode file
-  let it ← module.exports.find? fun it => it.kind == 0 && it.name == name.toList.map Char.toNat
-  return invoke host fuel module it.idx args store
-
 /-- What a caller has to promise. -/
 structure Allowed (mem : Mem) (stack at_ count : BitVec 32) : Prop where
   /-- The input is in memory. -/

@@ -6,7 +6,7 @@ use crate::error::PacketError;
 use crate::number::PacketNumber;
 use crate::{FIXED_BIT, KEY_PHASE_BIT, LONG_HEADER_FORM, LONG_RESERVED_BITS, SHORT_RESERVED_BITS, SPIN_BIT, SpaceId, VERSION};
 use kuic_base::coding::{Codec, Reader, get_var};
-use kuic_fields::{ConnectionId, Field, take};
+use kuic_fields::{ConnectionId, Field, MAX_CID_SIZE, take};
 
 /// Knows how long the connection IDs are that this end chose, since a short header doesn't say.
 pub trait CidParser {
@@ -224,13 +224,115 @@ impl Packet {
     }
 }
 
-/// Reads a connection ID of a long header.
-fn long_cid(buf: &mut Reader<'_>) -> Result<ConnectionId, PacketError>
-    ensures { (cid : _) → result ≡ Ok cid → length buf.new.rest.now ≤ length buf.old.rest.now }
+/// Which bytes of a packet something is.
+#[derive(Copy, Clone)]
+pub struct Span {
+    pub at: usize,
+    pub len: usize,
+}
+
+/// What a header says without a key, and where its parts are.
+#[derive(Copy, Clone)]
+pub enum Layout {
+    /// Its connection ID is next, and only this end knows how long that is.
+    Short { spin: bool },
+    Long(Long),
+}
+
+#[derive(Copy, Clone)]
+pub struct Long {
+    pub kind: Kind,
+    pub version: u32,
+    pub dst_cid: Span,
+    pub src_cid: Span,
+    /// How many bytes were read, up to the packet's number.
+    pub read: usize,
+}
+
+#[derive(Copy, Clone)]
+pub enum Kind {
+    /// `len` counts the packet number and all after it.
+    Initial { token: Span, len: u64 },
+    /// It isn't supported, so all of it was read.
+    ZeroRtt,
+    Handshake { len: u64 },
+    Retry,
+    VersionNegotiate { random: u8 },
+    /// Only what is the same in every version was read.
+    Unsupported,
+}
+
+/// Finds a connection ID of a long header, in a packet of `size` bytes.
+fn find_cid(buf: &mut Reader<'_>, size: usize) -> Result<Span, PacketError>
+    requires { length buf.old.rest.now ≤ size }
+    ensures {
+        (cid : _) → result ≡ Ok cid
+        → (cid.len ≤ 20) × (cid.at + cid.len + length buf.new.rest.now ≡ size) × (length buf.new.rest.now ≤ length buf.old.rest.now)
+    }
 {
-    match ConnectionId::read(buf) {
-        Ok(cid) => Ok(cid),
+    let Ok([len]) = buf.array::<1>() else { return Err(PacketError::InvalidHeader("malformed cid")) };
+    if len as usize > MAX_CID_SIZE {
+        return Err(PacketError::InvalidHeader("malformed cid"));
+    }
+    let at = size - buf.remaining();
+    match take(buf, len as u64) {
+        Ok(_) => Ok(Span { at, len: len as usize }),
         Err(_) => Err(PacketError::InvalidHeader("malformed cid")),
+    }
+}
+
+/// Finds the parts of a header up to the packet's number, and copies none of them.
+pub fn read_layout(packet: &[u8], grease_quic_bit: bool) -> Result<Layout, PacketError>
+    ensures { (it : _) → result ≡ Ok it → specs.Within it (length packet.now) }
+{
+    let mut buf = Reader::new(packet);
+    let [first] = buf.array::<1>()?;
+    if !grease_quic_bit && first & FIXED_BIT == 0 {
+        return Err(PacketError::InvalidHeader("fixed bit unset"));
+    }
+    if first & LONG_HEADER_FORM == 0 {
+        return Ok(Layout::Short { spin: first & SPIN_BIT != 0 });
+    }
+    let version = u32::read(&mut buf)?;
+    let dst_cid = find_cid(&mut buf, packet.len())?;
+    let src_cid = find_cid(&mut buf, packet.len())?;
+    let kind = if version == 0 {
+        Kind::VersionNegotiate { random: first % 0x80 }
+    } else if version != VERSION {
+        Kind::Unsupported
+    } else {
+        read_kind(&mut buf, packet.len(), first)?
+    };
+    Ok(Layout::Long(Long { kind, version, dst_cid, src_cid, read: packet.len() - buf.remaining() }))
+}
+
+/// Reads what is after the connection IDs of a long header, in a packet of `size` bytes.
+fn read_kind(buf: &mut Reader<'_>, size: usize, first: u8) -> Result<Kind, PacketError>
+    requires { length buf.old.rest.now ≤ size }
+    ensures {
+        (it : _) → result ≡ Ok it
+        → (length buf.new.rest.now ≤ length buf.old.rest.now) × (specs.kind_token_end it + length buf.new.rest.now ≤ size)
+    }
+{
+    match first / 0x10 % 4 {
+        0 => {
+            let len = get_var(buf)?;
+            let at = size - buf.remaining();
+            let token = match take(buf, len) {
+                Ok(token) => Span { at, len: token.len() },
+                Err(_) => return Err(PacketError::InvalidHeader("token out of bounds")),
+            };
+            Ok(Kind::Initial { token, len: get_var(buf)? })
+        }
+        1 => {
+            let len = get_var(buf)?;
+            match take(buf, len) {
+                Ok(_) => Ok(Kind::ZeroRtt),
+                Err(_) => Err(PacketError::InvalidHeader("packet too short to contain payload length")),
+            }
+        }
+        2 => Ok(Kind::Handshake { len: get_var(buf)? }),
+        _ => Ok(Kind::Retry),
     }
 }
 
@@ -240,66 +342,26 @@ fn read_header<P: CidParser>(packet: &[u8], parser: &P, grease_quic_bit: bool) -
         (it : _) → result ≡ Ok it → (0 < it.read) × (it.read ≤ length packet.now) × (specs.read_token_end it.header ≤ it.read)
     }
 {
-    let mut buf = Reader::new(packet);
-    let [first] = buf.array::<1>()?;
-    if !grease_quic_bit && first & FIXED_BIT == 0 {
-        return Err(PacketError::InvalidHeader("fixed bit unset"));
-    }
-    if first & LONG_HEADER_FORM == 0 {
-        let dst_cid = parser.parse(&mut buf)?;
-        let header = Protected::Short { spin: first & SPIN_BIT != 0, dst_cid };
-        return Ok(Read { header: Some(header), read: packet.len() - buf.remaining() });
-    }
-    let version = u32::read(&mut buf)?;
-    let dst_cid = long_cid(&mut buf)?;
-    let src_cid = long_cid(&mut buf)?;
-    if version == 0 {
-        let header = Protected::VersionNegotiate { random: first % 0x80, dst_cid, src_cid };
-        return Ok(Read { header: Some(header), read: packet.len() - buf.remaining() });
-    }
-    if version != VERSION {
-        return Err(PacketError::UnsupportedVersion { src_cid, dst_cid, version });
-    }
-    let header = read_type(&mut buf, packet.len(), first, dst_cid, src_cid)?;
-    Ok(Read { header, read: packet.len() - buf.remaining() })
-}
-
-/// Reads what is after the connection IDs of a long header, in a packet of `size` bytes. It gives none for a 0-RTT packet, and
-/// then reads all of that.
-fn read_type(
-    buf: &mut Reader<'_>,
-    size: usize,
-    first: u8,
-    dst_cid: ConnectionId,
-    src_cid: ConnectionId,
-) -> Result<Option<Protected>, PacketError>
-    requires { length buf.old.rest.now ≤ size }
-    ensures {
-        (it : _) → result ≡ Ok it
-        → (length buf.new.rest.now ≤ length buf.old.rest.now) × (specs.read_token_end it + length buf.new.rest.now ≤ size)
-    }
-{
-    let version = VERSION;
-    match first / 0x10 % 4 {
-        0 => {
-            let token_len = get_var(buf)?;
-            let token_at = size - buf.remaining();
-            let token = match take(buf, token_len) {
-                Ok(token) => token,
-                Err(_) => return Err(PacketError::InvalidHeader("token out of bounds")),
-            };
-            let len = get_var(buf)?;
-            Ok(Some(Protected::Initial { dst_cid, src_cid, token_at, token_len: token.len(), len, version }))
+    let it = match read_layout(packet, grease_quic_bit)? {
+        Layout::Short { spin } => {
+            let mut buf = Reader::new(&packet[1..]);
+            let dst_cid = parser.parse(&mut buf)?;
+            return Ok(Read { header: Some(Protected::Short { spin, dst_cid }), read: packet.len() - buf.remaining() });
         }
-        1 => {
-            // 0-RTT isn't supported, so it is skipped.
-            let len = get_var(buf)?;
-            match take(buf, len) {
-                Ok(_) => Ok(None),
-                Err(_) => Err(PacketError::InvalidHeader("packet too short to contain payload length")),
-            }
+        Layout::Long(it) => it,
+    };
+    let version = it.version;
+    let dst_cid = ConnectionId::new(&packet[it.dst_cid.at..it.dst_cid.at + it.dst_cid.len]);
+    let src_cid = ConnectionId::new(&packet[it.src_cid.at..it.src_cid.at + it.src_cid.len]);
+    let header = match it.kind {
+        Kind::Initial { token, len } => {
+            Some(Protected::Initial { dst_cid, src_cid, token_at: token.at, token_len: token.len, len, version })
         }
-        2 => Ok(Some(Protected::Handshake { dst_cid, src_cid, len: get_var(buf)?, version })),
-        _ => Ok(Some(Protected::Retry { dst_cid, src_cid, version })),
-    }
+        Kind::ZeroRtt => None,
+        Kind::Handshake { len } => Some(Protected::Handshake { dst_cid, src_cid, len, version }),
+        Kind::Retry => Some(Protected::Retry { dst_cid, src_cid, version }),
+        Kind::VersionNegotiate { random } => Some(Protected::VersionNegotiate { random, dst_cid, src_cid }),
+        Kind::Unsupported => return Err(PacketError::UnsupportedVersion { src_cid, dst_cid, version }),
+    };
+    Ok(Read { header, read: it.read })
 }

@@ -362,6 +362,7 @@ fn record(target: &Target) {
             ("jitter", false) => 400,
             ("scale", _) => 40,
             ("catalog", _) => 4,
+            ("sizes" | "muxer", _) if !outcome.contains("error") => 60,
             ("sets" | "sizes" | "muxer", _) => 12,
             ("init" | "pass" | "stream", _) => 8,
             _ if outcome.contains("error") => 12,

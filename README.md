@@ -3203,7 +3203,7 @@ A few things differ from moq-mux:
 | Each field is what moq-mux reads | **Tested** by [`just parity av1_sequence --count 4000000`](parity/av1/src): real headers and 4 million random ones. No contract says it |
 | The Rust does the same as Rattle's interpreter and moq-mux | **Tested** on [813 inputs](rattle/av1_sequence/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones |
 
-It differs from moq-mux in this: it refuses a unit of over 256 MiB, names what is wrong with a header, and also says how many bits a frame's width and height have.
+It differs from moq-mux in this: it refuses a unit of over 256 MiB, names what is wrong with a header, and also says how many bits a frame's width and height have. [`frame`](rattle/av1_sequence/src/frame.rt) reads the size in a frame's own header, for the [fragment writer](#fragment-writer).
 
 ## Fragment writer
 
@@ -3213,6 +3213,9 @@ What moq-mux's [`container/fmp4`](https://github.com/moq-dev/moq/tree/ed17f7d78b
 - **Init segment:** [`mux_init`](rattle/mux_init) declares tracks from their catalog, [`mux_carry`](rattle/mux_carry) takes over the segment that a catalog's entry has, whoever wrote it, and [`mux_scale`](rattle/mux_scale) finds a track's scale and cadence.
 - **Streams:** [`mux_order`](rattle/mux_order) decides which track's fragment is next, in steps without IO.
 - **Broadcasts:** [`mux_catalog`](rattle/mux_catalog) follows a catalog that changes: which tracks to subscribe to or leave, which one goes on as another, and when to give up. The subscriptions themselves are the caller's, who holds a linear handle for each.
+- **What a video's frames say of it,** where its catalog leaves out its record or its size:
+  - [`mux_sets`](rattle/mux_sets) makes a sample of an H.264 or H.265 frame with start codes. It moves the parameter sets into an `avcC` or `hvcC` record, or to the front of each keyframe. It also makes a record of a codec's string.
+  - [`mux_size`](rattle/mux_size) finds a picture's size: in the SPS of a record or a keyframe, in AV1's sequence and frame headers, or in a keyframe's header of VP8 or VP9, of which it reads nothing else.
 
 | Claim | How we know |
 |---|---|
@@ -3227,17 +3230,27 @@ What moq-mux's [`container/fmp4`](https://github.com/moq-dev/moq/tree/ed17f7d78b
 | **A stream loses no frame and writes none twice.** Each frame that a track takes is in one fragment of that track, in order and with its bytes, or is still held, and nothing is held once a stream whose init segment was written says that it's done ([`Order`](rattle/mux_order/src/order.rt)) | **Proven**, for each step. That the steps get to an end, and that the caller stops on an error, are **tested** |
 | **So it is while the catalog changes** and tracks fail, leave, return and move, once the init segment is written. Before that, the frames of a track that leaves, moves or fails undescribed are forgotten with it, as in moq-mux ([`Goes`](rattle/mux_catalog/specs/Lib.antt)) | **Proven**, for each step |
 | **No two tracks share a number, and none changes hands without reason.** A track goes on by another name only if it failed or left, and always with its number and its kind. After the init segment, no number is new, unless the caller takes late tracks. Each fragment has the number of a track that is there, and the init segment has exactly those that are there when it's written ([`Follows`](rattle/mux_catalog/specs/Lib.antt)) | **Proven**, for each step. That a track is marked as failed or left only when it did, and which of several goes on, is **tested** |
+| **A sample has each unit of its frame, but for the parameter sets that we move.** They are there in order, byte for byte, each with its length. A keyframe with its sets in the samples has its delimiters first, then the sets, then the others. The units are the whole frame, with no start code inside of one, and only a frame without a picture makes no sample ([`Splits`, `Kept`](rattle/mux_sets/specs/Lib.antt)) | **Proven** |
+| **With sets in the samples, a keyframe has at least one of each kind that its codec needs**, or is an error | **Proven**. That they are the newest of each number is **tested** |
+| **A publisher can't make a track keep any number of sets.** With 4 bytes for the length of each, they take at most the `max_bytes` that the caller gives, and a record takes 32 more | **Proven** |
+| A picture's size is never 0 in either direction | **Proven**. That it's the right size, by the right SPS, is **tested** |
 | A track is only put aside once it holds no frame that isn't in a fragment | **Proven** |
 | The time limit for the init segment is set once, and never moves | **Proven**. When it's set, and that it's 30 seconds, is **tested** |
 | Which durations it finds, where it cuts, which track is next, and that a track keeps the sample entry that was declared | **Tested** only |
-| It writes the same bytes as moq-mux, and refuses the same | **Tested** by `just parity moq_mux_fmp4`: 24 million random scripts for fragments, a million each for scales and streams of up to three tracks, 200,000 each for init segments and segments taken over, 60,000 broadcasts of up to six renditions whose catalog changes, with the state of each track after each step, 7,400 variants of [38 init segments that other packagers wrote](parity/mux/inits), and each fragment in moq-mux's own `.mp4` files, written again in 4,096 ways |
+| It writes the same bytes as moq-mux, and refuses the same | **Tested** by `just parity moq_mux_fmp4`: 24 million random scripts for fragments, a million each for scales and streams of up to three tracks, 200,000 each for init segments and segments taken over, 300,000 broadcasts of up to six renditions whose catalog changes, with the state of each track after each step, 300,000 each for a video's samples and records, its size, and a `Muxer` that waits for a keyframe, the same on [18 streams of real encoders](parity/mux/streams), cut and joined where their size changes, 7,400 variants of [38 init segments that other packagers wrote](parity/mux/inits), and each fragment in moq-mux's own `.mp4` files, written again in 4,096 ways |
 
 We planted a box that is a byte too short, a scale from the wrong track and a frame that is skipped, each once where a proof covers it and once where none does. The proofs failed, and `just parity` saw the others. It also saw a `pasp` that isn't in lowest terms, and a `trex` of another packager that is ignored.
 
 For a changing catalog, we planted a returning track with another sample entry, a number that is given twice, a replacement of the other kind, one while the old track still reads, a time limit that moves, and a track that is put aside with frames left. The comparison saw all six. The proofs saw the last three and the number, but not the sample entry, nor the replacement, which the port then refuses.
 
+For what frames say, we planted an SPS without its cropping, a size from the first of two SPS, the first of two sets with one number, and a keyframe that loses its sets. The comparison and the recorded inputs saw all four. Only the last one breaks a proof.
+
+**What a hostile frame costs**, for one of 1 MiB with the sets in a record, in instructions of x86-64: 4 million if it's a picture, 20 million if it's all empty units, and 84 million if it's all tiny parameter sets, which are also sorted. A tiny frame that changes one set makes the whole record anew, which is a million instructions if 1 MiB of sets is held.
+
 A few things differ from moq-mux:
 
+- **A track's parameter sets take at most 1 MiB**, or the frame is an error and its sets are forgotten. moq-mux has no limit.
+- Of a parameter set, only the first 256 bytes are searched for its number, and of an AV1 unit only the first 1,024 for a header. One that goes on past that can't be read.
 - A fragment whose data offset needs 32 bits is an error. moq-mux writes it as a negative number.
 - A payload that isn't as long as its frames say is an error. In moq-mux each frame has its own.
 - moq-mux decodes a segment that it takes over and encodes it again, with 10,000 lines of mp4-atom that know `moov`. We copy the boxes that say what a sample is, and leave out what moq-mux drops, such as `free`, `pssh` and `udta`. What it would change is `Unsupported` here:
@@ -3252,7 +3265,7 @@ A few things differ from moq-mux:
 - **What bounds a fragment** is its group, a video's next keyframe, or the duration that the caller sets. Until the init segment is written, each track also holds only so many bytes, which the caller sets too. After that, a group without keyframes and without a duration makes one fragment as long as the group, as in moq-mux.
 - `stop` drops a rendition that waits for a place, so that what was read is written. moq-mux only stops an export that takes late tracks, where none waits.
 - If several tracks fail in one pass, moq-mux reports whichever it polled first. We only compare that both give up.
-- Not ported: the subscriptions of `Export`, where a new one starts in its track, and a size or a record that only a video's own bytes say. The caller passes what it learnt with the keyframe.
+- Not ported, so left in Rust: the subscriptions and other IO of `Export` and `Muxer`, such as where a new subscription starts in its track.
 
 ## Jitter buffer
 
@@ -3285,7 +3298,7 @@ A few things differ from moq-mux:
 - The clock keeps at most 4,096 samples of each track. moq-mux has no such cap, and none of our scripts gets there.
 - Not ported: `resized`, `starved` and `poll_starved`, which [moq#13364](https://github.com/moq-dev/moq/pull/13364) added.
 
-**The Rust of both is tested** on what `just record` recorded, [1,902 inputs](rattle/moq_mux_fmp4/moq.txt) and [1,280](rattle/moq_jitter/moq.txt): it, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them, and the interpreter leaves out 80 scripts that are minutes long.
+**The Rust of both is tested** on what `just record` recorded, [2,497 inputs](rattle/moq_mux_fmp4/moq.txt) and [1,280](rattle/moq_jitter/moq.txt): it, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them, and the interpreter leaves out 80 scripts that are minutes long.
 
 ## WebRTC gateway
 

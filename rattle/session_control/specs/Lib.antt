@@ -4,13 +4,14 @@ from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.kio.types use clock-Instant
 from Rattle.kixel_net.specs use grants
 from Rattle.session_control.types use
-    Over, Stay, Until, access-Access, access-Held, access-LAST, leave-Course, probe-OLD
+    Over, Stay, Until, access-Access, access-Held, access-LAST, access-Permit, access-Source, leave-Course, probe-OLD
 from Rattle.moq_lite.types use probe-Probe
 from RattleGenerated.Prelude use None, Option, Some
 from std.Bool use Bool, false, true, ◌||◌
 pub from Rattle.kio.specs use nanos
+from std.Logic use ◌≢◌
 from std.List use List, [], ◌∷◌, ◌++◌
-from std.Path use ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 -- A path as its segments.
 abbrev pub Names : Type 0
@@ -30,9 +31,38 @@ abbrev pub gives : List access-Held → Names → Bool
 gives [] _ = false
 gives (it ∷ rest) path = grants it.rights.subscribe.members path || gives rest path
 
+-- This source gives nothing.
+abbrev pub Without : access-Source → List access-Held → Type 0
+Without _ [] = Unit {0}
+Without source (it ∷ rest) = (it.source ≢ source) × Without source rest
+
 -- A change that keeps the epoch changes nothing. After the last epoch that can't be said any more, and then nothing is allowed.
 abbrev pub Moves : access-Access → access-Access → Type 0
 Moves old new = (old.epoch ≤ new.epoch) × (new.epoch < access-LAST → new.epoch ≡ old.epoch → new.held ≡ old.held)
+
+-- Any number of changes, one after the other.
+pub data Run (old : access-Access) : access-Access → Type 0 where
+  at_first : Run old old
+  after : {middle new : access-Access} → Run old middle → Moves middle new → Run old new
+
+pub run_moves : (old new : access-Access) → Run old new → Moves old new
+run_moves old _ at_first = (omega, λ _ _. refl)
+run_moves old new (after {middle} run (up, same)) = go (run_moves old middle run)
+  where
+    go : Moves old middle → Moves old new
+    go (before, was) = (omega (before, up), λ last is. grind (same last, was, before, up, is, last))
+
+-- Whatever happened since a path was allowed, by grants that end, are refused, or are replaced: if the permit is still
+-- current, some grant that is live covers it still.
+pub still_covered : (old new : access-Access) (permit : access-Permit) (path : Names) → Run old new
+    → permit.epoch ≡ old.epoch → permit.epoch < access-LAST → gives old.held path ≡ true
+    → permit.epoch ≡ new.epoch → gives new.held path ≡ true
+still_covered old new permit path run was last covered is = go (run_moves old new run)
+  where
+    go : Moves old new → gives new.held path ≡ true
+    go (_, same) =
+        let held : new.held ≡ old.held = same (grind only (is, last)) (grind only (is, was)) in
+        ap (λ it. gives it path) held ∙ covered
 
 -- ---- The first end
 
@@ -54,6 +84,11 @@ pub live_push : (now : ℕ) (held : List access-Held) (it : access-Held) → All
     → AllLive now (held ++ [ it ])
 live_push _ [] _ _ is = (is, tt)
 live_push now (_ ∷ rest) it (first, more) is = (first, live_push now rest it more is)
+
+pub without_push : (source : access-Source) (held : List access-Held) (it : access-Held) → Without source held
+    → it.source ≢ source → Without source (held ++ [ it ])
+without_push _ [] _ _ is = (is, tt)
+without_push source (_ ∷ rest) it (first, others) is = (first, without_push source rest it others is)
 
 pub all_after : (now : ℕ) (held : List access-Held) → NoneEnds (suc now) held → AllLive now held
 all_after _ [] _ = tt

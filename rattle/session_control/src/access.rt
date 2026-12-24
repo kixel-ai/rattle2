@@ -107,7 +107,9 @@ impl Access {
     }
 
     /// The rights of a source, and until when it has them.
-    pub fn of(&self, source: Source) -> Option<(&Rights, Option<Instant>)> {
+    pub fn of(&self, source: Source) -> Option<(&Rights, Option<Instant>)>
+        ensures none { result ≡ None → specs.Without source self.now.held }
+    {
         'held: for it in self.held.iter() {
             if it.source == source {
                 return Some((&it.rights, it.until));
@@ -136,6 +138,7 @@ impl Access {
     pub fn take(&mut self, source: Source)
         ensures moves { specs.Moves self.old self.new }
         ensures same { self.new.now ≡ self.old.now }
+        ensures gone { specs.Without source self.new.held }
     {
         let held = std::mem::take(&mut self.held);
         self.epoch = self.epoch.saturating_add(1);

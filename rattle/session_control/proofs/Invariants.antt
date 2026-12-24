@@ -9,7 +9,7 @@ from Rattle.session_control.crate.given use
     present-impl-Credentials-allows-given, present-impl-Credentials-is_undecided-given, present-impl-Credentials-place-given,
     present-impl-Credentials-pop_news-given
 from Rattle.session_control.types use present-TOKENS_MAX
-from Rattle.session_control.specs use After, AllLive, NoneEnds, Reaches, gives
+from Rattle.session_control.specs use After, AllLive, NoneEnds, Reaches, Without, gives
 from RattleGenerated.Prelude use length, true, ◌-◌, ◌≡◌, ◌≤◌
 
 -- What the rest allows, they all do.
@@ -22,11 +22,14 @@ abbrev pub access-impl-Access-takes {𝓁} : access-impl-Access-takes-given {�
 access-impl-Access-takes = record { held = λ _. 0 ≤ 0; }
 
 abbrev pub access-impl-Access-of {𝓁} : access-impl-Access-of-given {𝓁, _}
-access-impl-Access-of = record { held = λ _. 0 ≤ 0; }
+access-impl-Access-of = record {
+  held = λ now. Without now.source now.held-iterator → Without now.source now.self.now.held;
+}
 
 abbrev pub access-impl-Access-take {𝓁} : access-impl-Access-take-given {𝓁, _}
 access-impl-Access-take = record {
-  held = λ now. AllLive now.args.self.old.now.nanos now.self.old.held × AllLive now.args.self.old.now.nanos now.held-iterator;
+  held = λ now. AllLive now.args.self.old.now.nanos now.self.old.held × AllLive now.args.self.old.now.nanos now.held-iterator
+      × Without now.source now.self.old.held;
 }
 
 abbrev pub access-impl-Access-due {𝓁} : access-impl-Access-due-given {𝓁, _}

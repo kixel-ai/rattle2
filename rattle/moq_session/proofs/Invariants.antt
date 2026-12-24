@@ -17,11 +17,11 @@ from Rattle.moq_session.crate.given use
     life-decide-given,
     life-life_cases-given,
     hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
-    session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude-given, session-impl-Session-held-given,
+    session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude_one-given, session-impl-Session-held-given,
     session-impl-Session-evicted-given, session-impl-Session-has_turn-given, session-impl-Session-is_quiet-given,
     session-impl-Session-leave_turn-given, session-impl-Session-wait_turn-given, session-impl-Session-offer-given, session-impl-Session-unpublish-given,
     track_parts-table-Table-is_parametric-goal
-from Rattle.moq_session.specs use Whole
+from Rattle.moq_session.specs use Keeps, Whole
 from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
 from native.List use length-map
 from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
@@ -43,7 +43,7 @@ hear-impl-Session-recv_message = record {
 }
 
 abbrev pub hear-impl-Session-withdraw {𝓁} : hear-impl-Session-withdraw-given {𝓁, _}
-hear-impl-Session-withdraw = record { streams = λ now. Whole now.self.old; }
+hear-impl-Session-withdraw = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
 
 abbrev pub session-impl-Session-close {𝓁} : session-impl-Session-close-given {𝓁, _}
 session-impl-Session-close = record {
@@ -51,8 +51,8 @@ session-impl-Session-close = record {
   streams-measure = λ now. length now.streams.places;
 }
 
-abbrev pub session-impl-Session-conclude {𝓁} : session-impl-Session-conclude-given {𝓁, _}
-session-impl-Session-conclude = record { streams = λ now. Whole now.self.old; }
+abbrev pub session-impl-Session-conclude_one {𝓁} : session-impl-Session-conclude_one-given {𝓁, _}
+session-impl-Session-conclude_one = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
 
 -- Each stream holds no more than its share.
 abbrev pub session-impl-Session-held {𝓁} : session-impl-Session-held-given {𝓁, _}
@@ -173,8 +173,8 @@ control-impl-Session-expire_one = record {
 
 abbrev pub control-impl-Session-recheck {𝓁} : control-impl-Session-recheck-given {𝓁, _}
 control-impl-Session-recheck = record {
-  publications = λ now. Whole now.self.old;
-  groups = λ now. Whole now.self.old;
+  publications = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old;
+  groups = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old;
 }
 
 abbrev pub control-impl-Session-set_estimate {𝓁} : control-impl-Session-set_estimate-given {𝓁, _}

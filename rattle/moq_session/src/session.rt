@@ -88,7 +88,9 @@ pub(crate) struct Used {
 }
 
 impl Used {
-    fn of(&self, is_theirs: bool, is_bidi: bool) -> u32 {
+    fn of(&self, is_theirs: bool, is_bidi: bool) -> u32
+        ensures { (share : _) → specs.Within share self.now → result ≤ share }
+    {
         match (is_theirs, is_bidi) {
             (true, true) => self.asks,
             (true, false) => self.groups_in,
@@ -97,7 +99,9 @@ impl Used {
         }
     }
 
-    pub(crate) fn set(&mut self, is_theirs: bool, is_bidi: bool, count: u32) {
+    pub(crate) fn set(&mut self, is_theirs: bool, is_bidi: bool, count: u32)
+        ensures { (share : _) → count ≤ share → specs.Within share self.old → specs.Within share self.new }
+    {
         match (is_theirs, is_bidi) {
             (true, true) => self.asks = count,
             (true, false) => self.groups_in = count,
@@ -176,6 +180,8 @@ pub struct Session {
     ghost bounded: { streams.max ≡ types.session-STREAMS_MAX },
     ghost few: { length offers ≤ types.session-OFFERS_MAX },
     ghost agreed: { specs.Agreed timers access leave },
+    /// Neither side has more than its share of any kind, and all shares fit the table.
+    ghost fair: { specs.Within share used × (4 * share ≤ types.session-STREAMS_MAX) },
 }
 
 impl Session {
@@ -460,7 +466,11 @@ impl Session {
     // ---- What to do
 
     /// The next thing to do, or a step towards it. After it says [`Next::Idle`], it says so until something comes in.
-    pub fn next(&mut self, engine: &mut Engine) -> Next {
+    ///
+    /// Once the time of the session is over, it only ends our subscriptions, one in each call, and then the connection.
+    pub fn next(&mut self, engine: &mut Engine) -> Next
+        ensures last { control.IsOver self.old.leave.course → specs.IsLast self.old self.new result }
+    {
         if self.is_closed {
             return Next::Idle;
         }
@@ -472,7 +482,7 @@ impl Session {
             if let Some((_, id)) = self.subscriptions.pop_first() {
                 let outcome = Outcome::Refused(StreamError::Session(error.clone()).to_code());
                 self.closing = Some(error);
-                self.conclude(engine, id, outcome);
+                self.conclude_one(engine, id, outcome);
                 return Next::Do(Action::Done(id, outcome));
             }
             self.is_closed = true;
@@ -602,15 +612,17 @@ impl Session {
     }
 
     /// Keeps a stream, unless there are too many. Then its engine's part goes.
-    fn keep(&mut self, engine: &mut Engine, stream: Stream) -> Option<Id> {
+    fn keep(&mut self, engine: &mut Engine, stream: Stream) -> Option<Id>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let (is_theirs, is_bidi) = (stream.is_theirs, stream.is_bidi);
-        if self.room(is_theirs, is_bidi) == 0 {
+        let count = self.used.of(is_theirs, is_bidi);
+        if count >= self.share {
             stream.close(engine, 0);
             return None;
         }
         match self.streams.insert(stream) {
             Ok(id) => {
-                let count = self.used.of(is_theirs, is_bidi);
                 self.used.set(is_theirs, is_bidi, count.saturating_add(1));
                 Some(id)
             }
@@ -622,7 +634,9 @@ impl Session {
     }
 
     /// Keeps a stream, and has `next` look at it.
-    pub(crate) fn add(&mut self, engine: &mut Engine, stream: Stream) -> Option<Id> {
+    pub(crate) fn add(&mut self, engine: &mut Engine, stream: Stream) -> Option<Id>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let id = self.keep(engine, stream)?;
         self.mark(id);
         Some(id)
@@ -686,7 +700,9 @@ impl Session {
     }
 
     /// Has `next` look at a stream.
-    pub(crate) fn mark(&mut self, id: Id) {
+    pub(crate) fn mark(&mut self, id: Id)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let Some(stream) = self.streams.get_mut(id) else { return };
         if stream.is_queued {
             return;
@@ -712,21 +728,27 @@ impl Session {
     }
 
     /// Has `next` go on with a stream.
-    pub(crate) fn touch(&mut self, id: Id) {
+    pub(crate) fn touch(&mut self, id: Id)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         if let Some(stream) = self.streams.get_mut(id) {
             stream.is_busy = true;
         }
         self.mark(id);
     }
 
-    pub(crate) fn subscription(&mut self, id: Id) -> Option<&mut Subscription> {
+    pub(crate) fn subscription(&mut self, id: Id) -> Option<&mut Subscription>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match &mut self.streams.get_mut(id)?.role {
             Role::Subscription(it) => Some(it),
             _ => None,
         }
     }
 
-    pub(crate) fn publication(&mut self, id: Id) -> Option<&mut Publication> {
+    pub(crate) fn publication(&mut self, id: Id) -> Option<&mut Publication>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         match &mut self.streams.get_mut(id)?.role {
             Role::Publication(it) => Some(it),
             _ => None,
@@ -734,14 +756,19 @@ impl Session {
     }
 
     /// The peer broke the protocol.
-    pub(crate) fn fail(&mut self, error: SessionError) {
+    pub(crate) fn fail(&mut self, error: SessionError)
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures closes { self.old.is_closed ≡ false → self.new.closing ≢ None }
+    {
         if !self.is_closed && self.closing.is_none() {
             self.closing = Some(error);
         }
     }
 
     /// Gives up both directions of a stream.
-    pub(crate) fn cut(&mut self, id: Id, error: StreamError) {
+    pub(crate) fn cut(&mut self, id: Id, error: StreamError)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         if let Some(stream) = self.streams.get_mut(id) {
             stream.cut(error.to_code());
         }
@@ -750,9 +777,18 @@ impl Session {
 
     /// Ends one of our subscriptions, once, with its groups that are still coming.
     pub(crate) fn conclude(&mut self, engine: &mut Engine, id: Id, outcome: Outcome) {
-        let Some(it) = self.subscription(id) else { return };
+        if let Some(name) = self.conclude_one(engine, id, outcome) {
+            self.subscriptions.remove(&name);
+        }
+    }
+
+    /// The same, but for its place among them, and gives its Subscribe ID if it wasn't over.
+    fn conclude_one(&mut self, engine: &mut Engine, id: Id, outcome: Outcome) -> Option<u64>
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        let it = self.subscription(id)?;
         if it.outcome.is_some() {
-            return;
+            return None;
         }
         it.outcome = Some(outcome);
         engine.finish_track(it.track);
@@ -767,7 +803,6 @@ impl Session {
                 self.cut(info, StreamError::Cancel);
             }
         }
-        self.subscriptions.remove(&name);
         if let Some(stream) = self.streams.get_mut(id) {
             stream.done = Some(outcome);
         }
@@ -782,10 +817,13 @@ impl Session {
             }
         }
         self.touch(id);
+        Some(name)
     }
 
     /// Reads no more of a group.
-    pub(crate) fn drop_group(&mut self, engine: &mut Engine, id: Id, error: StreamError) {
+    pub(crate) fn drop_group(&mut self, engine: &mut Engine, id: Id, error: StreamError)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         let Some(stream) = self.streams.get_mut(id) else { return };
         if let Role::GroupIn(group) = &mut stream.role {
             group.close(engine);

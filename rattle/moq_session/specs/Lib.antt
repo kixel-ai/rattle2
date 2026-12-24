@@ -1,20 +1,27 @@
 pub from Rattle.core.specs.Unsafe.Slot use IsFull
 from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
 from Rattle.kio.types use clock-Instant
-from Rattle.moq_session.types use GroupOut, Publication, session-OFFERS_MAX, session-STREAMS_MAX, session-Session, stream-Role
+from Rattle.moq_session.types use GroupOut, Publication, session-OFFERS_MAX, session-STREAMS_MAX,
+    session-Session, session-Next, session-Used, Do, Done, Close, Idle, stream-Role
 from Rattle.session_control.types use Until, access-Access, access-Permit, leave-Course, leave-Leave
 from Rattle.session_parts.types use timers-Timers
-from RattleGenerated.Prelude use None, Option, Some, length, ◌≡◌, ◌⊎◌
+from Rattle.std.specs.btree use entries
+from RattleGenerated.Prelude use None, Option, Some, length, ◌*◌, ◌≡◌, ◌⊎◌
+from std.Bool use false, true
 from std.Path use ap
 
 -- All of a session has the same time.
 abbrev pub Agreed : timers-Timers → access-Access → leave-Leave → Type 0
 Agreed timers access leave = (access.now.nanos ≡ timers.now.nanos) × (leave.now.nanos ≡ timers.now.nanos)
 
+-- No kind of stream has more than this.
+abbrev pub Within : ℕ → session-Used → Type 0
+Within share it = (it.asks ≤ share) × (it.groups_in ≤ share) × (it.controls ≤ share) × (it.groups_out ≤ share)
+
 -- What a session is between any two steps.
 abbrev pub Whole : session-Session → Type 0
 Whole it = (it.streams.max ≡ session-STREAMS_MAX) × (length it.offers ≤ session-OFFERS_MAX)
-    × Agreed it.timers it.access it.leave
+    × Agreed it.timers it.access it.leave × Within it.share it.used × (4 * it.share ≤ session-STREAMS_MAX)
 
 -- ---- What the peer may have
 
@@ -44,3 +51,21 @@ abbrev pub IsEarlier : (one other result : Option clock-Instant) → Type 0
 IsEarlier one other result =
     ((end : clock-Instant) → one ≡ Some end → IsBy end result) × ((end : clock-Instant) → other ≡ Some end → IsBy end result)
     × ((at : clock-Instant) → result ≡ Some at → (one ≡ Some at) ⊎ (other ≡ Some at))
+
+-- ---- The end
+
+-- What most steps leave alone.
+abbrev pub Keeps : session-Session → session-Session → Type 0
+Keeps old new = (new.subscriptions ≡ old.subscriptions) × (new.leave ≡ old.leave) × (new.is_closed ≡ old.is_closed)
+    × (new.access ≡ old.access)
+
+abbrev pub count : session-Session → ℕ
+count it = length (entries it.subscriptions)
+
+-- A step of a session that is over. It ends a subscription, of which there is one less then, or the connection, and has
+-- nothing to do only after that. So the connection ends after as many calls as there are subscriptions, and one.
+abbrev pub IsLast : session-Session → session-Session → session-Next → Type 0
+IsLast old new (Do (Done _ _)) = (count new < count old) × (new.leave ≡ old.leave) × (new.is_closed ≡ false)
+IsLast _ new (Do (Close _)) = new.is_closed ≡ true
+IsLast old _ Idle = old.is_closed ≡ true
+IsLast _ _ _ = ⊥

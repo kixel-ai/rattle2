@@ -791,8 +791,8 @@ public_type moq_session::session::Session {
     field "tag" "u32" private
     doc What its wakers start with.
     field "streams" "Table<Stream>" private
-    field "used" "Used" private
-    field "share" "u32" private
+    field "used" "Used" private invariant
+    field "share" "u32" private invariant
     doc How many there may be of each kind.
     field "groups" "usize" private
     doc How many groups of a subscription are open at once.
@@ -830,6 +830,7 @@ public_type moq_session::session::Session {
     ghost "bounded"
     ghost "few"
     ghost "agreed"
+    ghost "fair"
     send
     sync
 }
@@ -933,10 +934,13 @@ public_fn "moq_session::session::impl-Session::unsubscribe" {
 }
 public_fn "moq_session::session::impl-Session::next" {
     doc The next thing to do, or a step towards it. After it says [`Next::Idle`], it says so until something comes in.
+    doc
+    doc Once the time of the session is over, it only ends our subscriptions, one in each call, and then the connection.
     on "Session" "moq_session::session::Session"
     receiver "&mut self" "moq_session::session::Session"
     parameter engine "&mut Engine" "moq_track::engine::Engine"
     result "Next" "moq_session::session::Next"
+    clause "ensures"
 }
 public_fn "moq_session::session::impl-Session::bytes" {
     doc The bytes to write next on a stream. If there are none, call `wrote` with 0.

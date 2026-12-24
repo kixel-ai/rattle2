@@ -1,5 +1,8 @@
 //! What is about the session itself: the peer's tokens and ours, probes, and how it ends.
 
+ghost { use Rattle.session_control.specs as ending };
+ghost { use Rattle.session_control.types as rights };
+
 use crate::session::{CONTROLS, Session};
 use crate::stream::{Notice, Role, Stream};
 use kio::clock::Instant;
@@ -95,7 +98,12 @@ impl Session {
     }
 
     /// Gives a token no rights any more. False if the peer presents it no more, or it was refused already.
-    pub fn refuse(&mut self, engine: &mut Engine, id: Id, code: u32, reason: &str) -> bool {
+    ///
+    /// What it alone gave is sent no more: [`Stream::bytes`] needs a permit of now, which `recheck` gives to what is still
+    /// covered.
+    pub fn refuse(&mut self, engine: &mut Engine, id: Id, code: u32, reason: &str) -> bool
+        ensures { result ≡ true → ending.Without (rights.Token id) self.new.access.held }
+    {
         if self.token(id).is_none() {
             return false;
         }
@@ -104,7 +112,9 @@ impl Session {
         true
     }
 
-    fn refuse_one(&mut self, id: Id, code: u32, reason: &str) {
+    fn refuse_one(&mut self, id: Id, code: u32, reason: &str)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         if let Some(stream) = self.streams.get_mut(id) {
             if let Role::Answer(it) = &mut stream.role {
                 it.refuse(code, reason);
@@ -114,7 +124,9 @@ impl Session {
     }
 
     /// Takes the rights of a token away, if it has any.
-    pub(crate) fn revoke(&mut self, engine: &mut Engine, id: Id) {
+    pub(crate) fn revoke(&mut self, engine: &mut Engine, id: Id)
+        ensures { ending.Without (rights.Token id) self.new.access.held }
+    {
         if self.access.of(Source::Token(id)).is_some() {
             self.access.take(Source::Token(id));
             self.recheck(engine);
@@ -153,7 +165,9 @@ impl Session {
 
     /// The rights changed: ends the subscriptions of the peer that they don't cover any more, and gives the others a permit
     /// that is current.
-    fn recheck(&mut self, engine: &mut Engine) {
+    fn recheck(&mut self, engine: &mut Engine)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
         'publications: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let Some(stream) = self.streams.get_mut(id) else { continue };
@@ -522,7 +536,12 @@ impl Session {
 
     /// Says GOAWAY, and ends the session after this time at the latest. False if it can't: it said so before, the URI is too
     /// long, or this side is a client and has one.
-    pub fn goaway(&mut self, engine: &mut Engine, uri: &str, time: Option<Duration>) -> bool {
+    pub fn goaway(&mut self, engine: &mut Engine, uri: &str, time: Option<Duration>) -> bool
+        ensures ends {
+            (time' : _) (at : ℕ) → result ≡ true → time ≡ Some time' → at ≡ self.old.leave.now.nanos + ending.nanos time'
+            → at < 2 ^ 64 → ending.EndsBy at self.new.leave.course
+        }
+    {
         if self.is_closed || !self.leave.say(uri) {
             return false;
         }
@@ -546,7 +565,12 @@ impl Session {
     }
 
     /// Ends the session once it owes the peer nothing, or after a second.
-    pub fn finish(&mut self) {
+    pub fn finish(&mut self)
+        ensures ends {
+            (at : ℕ) → self.old.is_leaving ≡ false → at ≡ self.old.leave.now.nanos + 1000000000
+            → at < 2 ^ 64 → ending.EndsBy at self.new.leave.course
+        }
+    {
         if !self.is_leaving {
             self.is_leaving = true;
             self.leave.limit(CLOSE_MAX, Why::Close);

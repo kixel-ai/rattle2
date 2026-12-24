@@ -1,8 +1,10 @@
 -- The names that the crate's clauses use.
 
+pub mod Events
 pub mod Rules
 pub mod State
 pub mod Work
+unfoldable pub from Events use *
 unfoldable pub from Rules use *
 unfoldable pub from State use *
 unfoldable pub from Work use *

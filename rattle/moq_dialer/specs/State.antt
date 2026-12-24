@@ -103,6 +103,31 @@ Persists config is_established (Backoff _ _) = (is_fast config is_established �
 Persists _ was_established (Live it) = is_established it.stage ≡ true → was_established ≡ true
 Persists _ _ _ = ⊤
 
+-- The number of the live session, or of the dial or question for it. Those of a probe and of the old session are others.
+abbrev pub Numbered : ℕ → Phase → Option Old → Type 0
+Numbered next phase old =
+    IsBelow (seat phase) × IsBelow (tries phase) × IsBelow (left old) × Differ (seat phase) (tries phase) × Differ (seat phase) (left old)
+    × Differ (tries phase) (left old)
+  where
+    number : Option Flight → Option ℕ
+    number None = None
+    number (Some flight) = Some flight.id
+    seat : Phase → Option ℕ
+    seat (Live it) = Some it.peer.session.id
+    seat phase = number (in_flight phase)
+    tries : Phase → Option ℕ
+    tries (Live it) = number (in_probe it.probe)
+    tries _ = None
+    left : Option Old → Option ℕ
+    left None = None
+    left (Some it) = Some it.peer.session.id
+    IsBelow : Option ℕ → Type 0
+    IsBelow None = ⊤
+    IsBelow (Some id) = id < next
+    Differ : (one two : Option ℕ) → Type 0
+    Differ (Some one) (Some two) = one ≢ two
+    Differ _ _ = ⊤
+
 -- Only an `initial` or a `max` of zero turns the waits off.
 abbrev pub Slows : Config → Pacing → Type 0
 Slows config retry = 0 < first config.backoff → 0 < retry.delay
@@ -300,4 +325,4 @@ Missed now index why verdict old new =
 abbrev pub Fits : Policy → Phase → Type 0
 Fits it phase =
     Indexed (count it.moved it.given) phase × (is_over phase ≡ true → it.old ≡ None) × (sessions phase it.old it.news ≤ 2)
-    × Persists it.config it.is_established phase × Once it.config it.is_wanted phase it.old
+    × Numbered it.next_id phase it.old × Persists it.config it.is_established phase × Once it.config it.is_wanted phase it.old

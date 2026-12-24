@@ -92,6 +92,38 @@ pub(crate) struct Peer {
     pub is_idle: bool,
 }
 
+/// What Rust says of a session.
+#[derive(Clone, Copy)]
+pub(crate) enum Fact {
+    Goes(Goaway),
+    Closes(u64),
+    Idle(bool),
+}
+
+impl Peer {
+    /// Rust said this of the session with this number. A first GOAWAY and a first close stay.
+    pub fn hear(&mut self, id: u64, fact: Fact)
+        ensures { self.new ≡ specs.peer_heard id fact self.old }
+    {
+        if self.session.id() != id {
+            return;
+        }
+        match fact {
+            Fact::Goes(goaway) => {
+                if self.goaway.is_none() {
+                    self.goaway = Some(goaway);
+                }
+            }
+            Fact::Closes(why) => {
+                if self.closed.is_none() {
+                    self.closed = Some(why);
+                }
+            }
+            Fact::Idle(is_idle) => self.is_idle = is_idle,
+        }
+    }
+}
+
 /// How far the live session is.
 #[derive(Clone, Copy)]
 pub(crate) enum Stage {

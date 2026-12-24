@@ -7,7 +7,7 @@ use moq_redial::trail::Trail;
 
 use crate::action::{Action, End, Fate, Flight, Goaway, News, Session, Verdict, Why};
 use crate::config::{Config, Invalid};
-use crate::session::{Answer, Cap, Deadline, Duty, Live, Need, Old, Peer, Probe, Probing, Stage, earliest, is_due};
+use crate::session::{Answer, Cap, Deadline, Duty, Fact, Live, Need, Old, Peer, Probe, Probing, Stage, earliest, is_due};
 
 /// How long an address gets before the next one is tried. An address that answers nothing would hold up the others.
 pub const ATTEMPT: u64 = 5_000_000_000;
@@ -57,6 +57,7 @@ pub struct Policy {
     ghost some: { 0 < length given },
     ghost over: { specs.is_over phase ≡ true → old ≡ None },
     ghost runs: { specs.Runs old phase },
+    ghost numbered: { specs.Numbered next_id phase old },
     ghost two: { specs.sessions phase old news ≤ 2 },
     ghost persists: { specs.Persists config is_established phase },
     ghost once: { specs.Once config is_wanted phase old },
@@ -79,7 +80,10 @@ struct Ended {
 }
 
 impl Policy {
-    pub fn new(config: Config, given: Vec<Address>, now: Instant) -> Result<Policy, Invalid> {
+    pub fn new(config: Config, given: Vec<Address>, now: Instant) -> Result<Policy, Invalid>
+        ensures starts { (it : _) → result ≡ Ok it → it ≡ specs.begun config given now }
+        ensures refuses { (why : _) → result ≡ Err why → (given ≡ []) ⊎ (config.backoff.healthy ≡ 0) }
+    {
         if given.is_empty() {
             return Err(Invalid::Empty);
         }
@@ -181,7 +185,9 @@ impl Policy {
 
     /// The dial of this number gave a session. `is_silent` says that the peer's version has no answer to a credential. If this gives
     /// `false`, the dial isn't the one in flight, so close the session.
-    pub fn connected(&mut self, now: Instant, id: u64, is_silent: bool) -> bool {
+    pub fn connected(&mut self, now: Instant, id: u64, is_silent: bool) -> bool
+        ensures { specs.Connects now id is_silent self.old self.new result }
+    {
         let Phase::Dialing { index, deadline, flight } = &self.phase else { return false };
         if flight.id() != id {
             return false;
@@ -204,7 +210,9 @@ impl Policy {
     }
 
     /// The dial of this number failed, by Rust's number of the error.
-    pub fn failed(&mut self, now: Instant, id: u64, why: u64, verdict: Verdict, die: u32) {
+    pub fn failed(&mut self, now: Instant, id: u64, why: u64, verdict: Verdict, die: u32)
+        ensures { specs.Fails now id why verdict self.old self.new }
+    {
         let Phase::Dialing { index, deadline: _, flight } = &self.phase else { return };
         if flight.id() != id {
             return;
@@ -216,7 +224,9 @@ impl Policy {
 
     /// Whether the probe of this number reached the address over the better transport. If this gives `true`, it is the dial in flight
     /// now: go on with its handshake, and answer with `connected` or `failed`. Else drop it.
-    pub fn probed(&mut self, now: Instant, id: u64, is_reached: bool, die: u32) -> bool {
+    pub fn probed(&mut self, now: Instant, id: u64, is_reached: bool, die: u32) -> bool
+        ensures { specs.Probes now id is_reached self.old self.new result }
+    {
         let Phase::Live(live) = &mut self.phase else { return false };
         let Some(probe) = &mut live.probe else { return false };
         let Probing::Dialing { deadline: _, flight } = &probe.state else { return false };
@@ -238,16 +248,22 @@ impl Policy {
     }
 
     /// The credentials for the question of this number are there.
-    pub fn signed(&mut self, id: u64) -> bool {
+    pub fn signed(&mut self, id: u64) -> bool
+        ensures { specs.Answered id None self.old self.new result }
+    {
         self.answered(id, None)
     }
 
     /// There are none, by Rust's number of the error. That ends the policy, or skips a probe.
-    pub fn unsigned(&mut self, id: u64, why: u64) -> bool {
+    pub fn unsigned(&mut self, id: u64, why: u64) -> bool
+        ensures { specs.Answered id (Some why) self.old self.new result }
+    {
         self.answered(id, Some(why))
     }
 
-    fn answered(&mut self, id: u64, refused: Option<u64>) -> bool {
+    fn answered(&mut self, id: u64, refused: Option<u64>) -> bool
+        ensures { specs.Answered id refused self.old self.new result }
+    {
         match &mut self.phase {
             Phase::Signing { index: _, deadline: _, answer } => answer.settle(id, refused),
             Phase::Live(live) => {
@@ -260,7 +276,9 @@ impl Policy {
     }
 
     /// The live session runs on a fallback, so the policy looks for the better transport from time to time.
-    pub fn fallback(&mut self, now: Instant, id: u64, die: u32) {
+    pub fn fallback(&mut self, now: Instant, id: u64, die: u32)
+        ensures { specs.FallsBack now id self.old self.new }
+    {
         if self.config.is_direct || self.config.is_once {
             return;
         }
@@ -276,7 +294,9 @@ impl Policy {
     }
 
     /// The peer accepted this session's credential.
-    pub fn accepted(&mut self, id: u64) {
+    pub fn accepted(&mut self, id: u64)
+        ensures { self.new ≡ specs.accepted id self.old }
+    {
         if let Phase::Live(live) = &mut self.phase {
             if live.peer.session.id() == id {
                 live.is_accepted = true;
@@ -285,7 +305,9 @@ impl Policy {
     }
 
     /// This session has all that its peer announced at first.
-    pub fn synced(&mut self, id: u64) {
+    pub fn synced(&mut self, id: u64)
+        ensures { self.new ≡ specs.synced id self.old }
+    {
         if let Phase::Live(live) = &mut self.phase {
             if live.peer.session.id() == id {
                 live.is_synced = true;
@@ -294,40 +316,40 @@ impl Policy {
     }
 
     /// Whether this session carries nothing now. Say so each time that this changes.
-    pub fn idle(&mut self, id: u64, is_idle: bool) {
-        if let Some(peer) = self.peer(id) {
-            peer.is_idle = is_idle;
-        }
+    pub fn idle(&mut self, id: u64, is_idle: bool)
+        ensures { self.new ≡ specs.heard id (types.Idle is_idle) self.old }
+    {
+        self.hear(id, Fact::Idle(is_idle));
     }
 
     /// The peer told us to leave this session. Only the first time counts.
-    pub fn goaway(&mut self, id: u64, goaway: Goaway) {
-        if let Some(peer) = self.peer(id) {
-            if peer.goaway.is_none() {
-                peer.goaway = Some(goaway);
-            }
-        }
+    pub fn goaway(&mut self, id: u64, goaway: Goaway)
+        ensures { self.new ≡ specs.heard id (types.Goes goaway) self.old }
+    {
+        self.hear(id, Fact::Goes(goaway));
     }
 
     /// This session closed, by Rust's number of the error.
-    pub fn closed(&mut self, id: u64, why: u64) {
-        if let Some(peer) = self.peer(id) {
-            if peer.closed.is_none() {
-                peer.closed = Some(why);
-            }
-        }
+    pub fn closed(&mut self, id: u64, why: u64)
+        ensures { self.new ≡ specs.heard id (types.Closes why) self.old }
+    {
+        self.hear(id, Fact::Closes(why));
     }
 
     /// The caller wants another session, such as one with new credentials. The policy dials it as soon as nothing goes before that, and
     /// the old session serves until then.
-    pub fn handover(&mut self) {
+    pub fn handover(&mut self)
+        ensures { self.new ≡ record self.old { is_wanted = specs.may_want self.old || self.old.is_wanted; } }
+    {
         if !self.config.is_once && matches!(self.phase, Phase::Live(_) | Phase::Dialing { .. } | Phase::Signing { .. }) {
             self.is_wanted = true;
         }
     }
 
     /// No dial can have credentials any more, by Rust's number of the error. The next walk ends the policy.
-    pub fn revoked(&mut self, why: u64) {
+    pub fn revoked(&mut self, why: u64)
+        ensures { self.new ≡ record self.old { revoked = specs.or_else self.old.revoked (Some why); } }
+    {
         if self.revoked.is_none() {
             self.revoked = Some(why);
         }
@@ -353,7 +375,9 @@ impl Policy {
     }
 
     /// The number of the newest session, and whether it is established.
-    pub fn live(&self) -> Option<(u64, bool)> {
+    pub fn live(&self) -> Option<(u64, bool)>
+        ensures { result ≡ specs.live self.now.phase }
+    {
         match &self.phase {
             Phase::Live(live) => Some((live.peer.session.id(), live.stage.is_established())),
             _ => None,
@@ -362,7 +386,9 @@ impl Policy {
 
     /// The number of the session before it, and when its time is up. While no other session is established, that time counts only if its
     /// peer told it to go.
-    pub fn old(&self) -> Option<(u64, Instant)> {
+    pub fn old(&self) -> Option<(u64, Instant)>
+        ensures { result ≡ specs.old self.now.old }
+    {
         match &self.old {
             Some(old) => Some((old.peer.session.id(), old.cap.at())),
             None => None,
@@ -371,15 +397,15 @@ impl Policy {
 
     // ---- Steps
 
-    fn peer(&mut self, id: u64) -> Option<&mut Peer> {
+    /// Rust said this of the session with this number, if there still is one.
+    fn hear(&mut self, id: u64, fact: Fact)
+        ensures { self.new ≡ specs.heard id fact self.old }
+    {
         if let Phase::Live(live) = &mut self.phase {
-            if live.peer.session.id() == id {
-                return Some(&mut live.peer);
-            }
+            live.peer.hear(id, fact);
         }
-        match &mut self.old {
-            Some(old) if old.peer.session.id() == id => Some(&mut old.peer),
-            _ => None,
+        if let Some(old) = &mut self.old {
+            old.peer.hear(id, fact);
         }
     }
 
@@ -829,6 +855,7 @@ impl Policy {
     fn replace(&mut self, old: Old)
         requires { (specs.is_over self.old.phase ≡ false) × specs.Runs (Some old) self.old.phase }
         requires { (self.old.config.is_once ≡ false) × (specs.sessions self.old.phase self.old.old self.old.news ≤ 1) }
+        requires { specs.Numbered self.old.next_id self.old.phase (Some old) }
         ensures { self.new ≡ record self.old { old = Some old; news = self.old.news ++ specs.gives_back self.old.old types.Overdue; } }
     {
         self.retire(Fate::Overdue);

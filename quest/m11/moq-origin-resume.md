@@ -6,7 +6,7 @@ Which routes a path has and which of them is the best, and how a reader goes on 
 
 ## Plan
 
-[`moq_front`](/rattle/moq_front) and [`front_track`](/rattle/front_track) decide what serves one broadcast and each of its tracks, once they are told which route is the best. What is left can land in two parts, in this order:
+[`moq_front`](/rattle/moq_front) and [`front_track`](/rattle/front_track) decide what serves one broadcast and each of its tracks, once they are told which route is the best. They came first and by themselves, since both other parts need them: the [`## Decisions` of their PR](https://github.com/kixel-ai/rattle2/pull/226) have the leave to land in parts and the advisor's ruling. What is left can land in two parts, in this order:
 
 1. **The origin**, which has the table of routes and tells each front of it.
    - Port from `model/origin.rs` how routes rank (`route_order`, with `Epochs` and `Closest`), which other routes a front is told of, and when a front starts, ends and is replaced. Then `announced`, `follow`, and what `standby` and `rival` judge from two copies: that one lags, or that a publisher went silent.

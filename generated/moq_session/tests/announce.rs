@@ -286,6 +286,10 @@ fn a_peer_may_announce_only_so_much() {
 
 /// What a peer asks for has to fit in one ANNOUNCE_REQUEST, both what one edit adds and all that is in effect.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "it takes eight minutes for so many bytes, and shorter requests run the same code"
+)]
 fn a_peer_may_ask_only_for_so_much() {
     // 100 prefixes of 200 bytes each, whose IDs count up. A number of three bytes starts with two ones.
     let ask = |more: bool, removes: std::ops::Range<u8>, first: u32| {

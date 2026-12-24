@@ -4,16 +4,9 @@
 #![total]
 
 mod cases;
-pub mod slots;
 pub mod start_code;
 
 /// Reaches all of it, since a verdict keeps only what `main` uses.
 fn main() -> u8 {
-    let mut items = [1, 2, 3];
-    slots::fill_bulk(&mut items, 4);
-    slots::fill_loop(&mut items, 4);
-    if slots::move_bulk(&items) != slots::move_loop(&items) {
-        return 2;
-    }
     if cases::start_code_cases(&[1, 0, 0, 1]) == 2 { 0 } else { 1 }
 }

@@ -1,7 +1,6 @@
 //! The loops of `kernels` beside hand-written Rust, for `just simd-bench`.
 
-use kernels::{fill_bulk, fill_loop, find, move_bulk, move_loop};
-use std::hint::black_box;
+use kernels::find;
 use std::fmt;
 use swole::bench;
 
@@ -74,32 +73,6 @@ fn ones_loop(it: &mut Box<[u8]>) -> Option<usize> {
 #[bench(args = UNITS, setup = ones)]
 fn ones_memchr(it: &mut Box<[u8]>) -> Option<usize> {
     memchr::memmem::find(it, &[0, 0, 1])
-}
-
-// ---- Slots, 1,200 words
-
-fn words() -> Box<[u64]> {
-    (0..1200).collect()
-}
-
-#[bench(setup = words)]
-fn slots_fill_bulk(it: &mut Box<[u64]>) {
-    fill_bulk(black_box(it), black_box(7));
-}
-
-#[bench(setup = words)]
-fn slots_fill_loop(it: &mut Box<[u64]>) {
-    fill_loop(black_box(it), black_box(7));
-}
-
-#[bench(setup = words)]
-fn slots_move_bulk(it: &mut Box<[u64]>) -> u64 {
-    move_bulk(black_box(it))
-}
-
-#[bench(setup = words)]
-fn slots_move_loop(it: &mut Box<[u64]>) -> u64 {
-    move_loop(black_box(it))
 }
 
 fn main() {

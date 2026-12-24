@@ -13,7 +13,7 @@ What C may keep between two calls, a `&T` or a `&mut T` of a value in the librar
   - A node is used again only once no use can still name it. Its epoch has 51 bits, so say what holds when it wraps, or prove that it can't.
   - A value that isn't `Send` is only used and dropped on its thread, and one whose thread ended is leaked, as today.
 - `refs.rs` reads nodes that another thread may free, as a sequence lock does. If that can't be proven at a fair price, a lock for each node is fine: measure it, and prefer the simpler one.
-- `tests/models` and `tests/runtime` stay until a proof says the same, as with the handles.
+- Test and compare as with the handles.
 
 ## Required
 

@@ -502,3 +502,59 @@ pub fn mtu_cases(bytes: &[u8]) -> u64 {
     }
     fold(&log)
 }
+
+/// Packets of a path are sent, acknowledged and lost, while its address changes.
+pub fn path_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut now = START;
+    let mut path = api::Trail::new(word(&mut rest), 1000 + byte(&mut rest) as u64 * 100, byte(&mut rest) < 128, now);
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        let space = byte(&mut rest);
+        let next = path.next(space);
+        let old = next.saturating_sub(below(&mut rest, 12));
+        match kind {
+            0..=79 => {
+                for _ in 0..kind % 3 {
+                    path.carry(byte(&mut rest), byte(&mut rest) as u64, byte(&mut rest) as u64);
+                }
+                for _ in 0..kind % 5 / 2 {
+                    path.stream(below(&mut rest, 8), byte(&mut rest) as u64, below(&mut rest, 50));
+                }
+                let size = 40 + byte(&mut rest) as u16 * 5;
+                path.send(space, now, size, byte(&mut rest) | kind % 2, &mut log);
+                if kind % 16 == 3 {
+                    path.ping(next);
+                }
+            }
+            80..=111 => path.acked(space, old, if kind % 4 == 0 { Some(now) } else { None }, &mut log),
+            112..=143 => path.lose(space, now, &mut log),
+            144..=151 => {
+                let ack = ack(&mut rest, next.saturating_sub(kind as u64 % 4), Some((next, 0, kind as u64 / 4)));
+                path.late(space, &ack, if kind % 2 == 0 { None } else { Some(next) }, &mut log);
+            }
+            152..=163 => path.migrate(now, byte(&mut rest) % 16, byte(&mut rest), 900 + byte(&mut rest) as u64 * 50, old),
+            164..=171 => path.validated(now, kind % 4 != 0),
+            172..=174 => path.rebuild(now, 1000 + byte(&mut rest) as u64 * 30),
+            175..=180 => path.heard(now, kind % 4 == 0),
+            181..=184 => path.wait(now, if kind % 2 == 0 { None } else { Some(now.saturating_add(byte(&mut rest) as u64 * 10)) }),
+            185..=190 => path.observe(now, kind % 4 == 0),
+            191..=199 => path.probe(space, kind as u32 % 4, byte(&mut rest)),
+            200..=203 => path.flush(),
+            204..=207 => path.resend(space, old),
+            208..=209 => path.discard(kind % 2),
+            210 => path.end_handshake(),
+            211..=216 => path.count(byte(&mut rest) as u64 * 20, byte(&mut rest) as u64 * 9),
+            217..=228 => path.challenged(old, now, byte(&mut rest) % 16, byte(&mut rest), byte(&mut rest) as u64),
+            229..=236 => path.answer(kind % 2 == 0, &mut log),
+            237..=238 => path.report(1, if kind % 2 == 0 { None } else { Some(old) }),
+            239 => path.sent_challenge(),
+            240..=242 => path.set(kind, now),
+            243 => path.stop(),
+            _ => now = now.saturating_add(byte(&mut rest) as u64 * 20),
+        }
+        path.note(old, &mut log);
+    }
+    fold(&log)
+}

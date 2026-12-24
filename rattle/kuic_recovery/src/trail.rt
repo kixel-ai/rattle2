@@ -1,0 +1,491 @@
+//! A path that sends while its address changes, with the steps that a connection takes around it.
+
+use crate::clock::path_timer;
+use crate::control::Control;
+use crate::log::{nanos, note_flag, note_some, note_time};
+use crate::lost::frame;
+use crate::numbers::Draw;
+use crate::resend::{carry, note_queue};
+use crate::script::Ack;
+use crate::sent::note_stamp;
+use crate::streams::{Toy, meta};
+use kio::clock::Instant;
+use kongest::{Delivery, Sent};
+use kuic_base::varint::VarInt;
+use kuic_fields::ConnectionId;
+use kuic_frame::StreamMeta;
+use kuic_numbers::PacketNumberFilter;
+use kuic_packet::SpaceId;
+use kuic_paths::responses::same_local;
+use kuic_paths::{Challenge, CongestionLimit, Path, PathData, Report};
+use kuic_probe::MtuDiscovery;
+use kuic_resend::{Retransmits, Streams, ThinRetransmits};
+use kuic_sent::SentPacket;
+use kuic_spaces::{LostPacket, Spaces};
+use kuic_spaces::numbers::Probe;
+use kuic_timing::PathTimer;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::time::Duration;
+
+pub fn space(kind: u8) -> SpaceId {
+    match kind % 8 {
+        0 => SpaceId::Initial,
+        1 => SpaceId::Handshake,
+        _ => SpaceId::Data,
+    }
+}
+
+/// An address, also in the form that IPv6 has for it.
+pub fn ip(kind: u8) -> IpAddr {
+    let it = Ipv4Addr::new(10, 0, 0, kind / 2 % 4);
+    if kind % 2 == 0 { IpAddr::V4(it) } else { IpAddr::V6(it.to_ipv6_mapped()) }
+}
+
+/// Our own address, which may be unknown.
+pub fn local(kind: u8) -> Option<IpAddr> {
+    if kind % 4 == 0 { None } else { Some(ip(kind % 4)) }
+}
+
+pub fn remote(kind: u8) -> SocketAddr {
+    SocketAddr::new(ip(kind), 443 + (kind / 8 % 2) as u16)
+}
+
+fn mtu() -> MtuDiscovery {
+    MtuDiscovery::disabled(1300, 1200)
+}
+
+fn data(at: SocketAddr, window: u64) -> PathData<Control> {
+    PathData::new(at, Duration::from_millis(100), 3, mtu(), Control(window))
+}
+
+#[derive(Drop)]
+pub struct Trail {
+    path: Path<Control>,
+    streams: Toy,
+    pending: Retransmits,
+    local: Option<IpAddr>,
+    /// What the next packet carries.
+    sent: Retransmits,
+    frames: Vec<StreamMeta>,
+}
+
+impl Trail {
+    pub fn new(streams: u64, window: u64, handshake: bool, now: u64) -> Trail {
+        let now = Instant::from_nanos(now);
+        let spaces = if handshake { Spaces::with_handshake(now) } else { Spaces::new(now) };
+        Trail {
+            path: Path::new(data(remote(0), window), spaces, PacketNumberFilter::new(&mut Draw(0))),
+            streams: Toy::new(streams),
+            pending: Retransmits::new(),
+            local: None,
+            sent: Retransmits::new(),
+            frames: Vec::new(),
+        }
+    }
+
+    /// The number of the next packet of a space.
+    pub fn next(&self, kind: u8) -> u64 {
+        match self.path.spaces.get(space(kind)) {
+            Some(numbers) => numbers.sent.next(),
+            None => 0,
+        }
+    }
+
+    /// The next packet carries a control frame.
+    pub fn carry(&mut self, kind: u8, a: u64, b: u64) {
+        carry(&mut self.sent, kind, a, b);
+    }
+
+    /// The next packet carries data of a stream.
+    pub fn stream(&mut self, id: u64, offset: u64, len: u64) {
+        self.frames.push(meta(id, offset, len));
+    }
+
+    /// Sends a packet. The lowest bits of `how` say that the peer has to acknowledge it, that it's padded, that it's a bandwidth probe
+    /// and that it goes to another address, where it isn't marked.
+    pub fn send(&mut self, kind: u8, now: u64, size: u16, how: u8, log: &mut Vec<u64>) {
+        let now = Instant::from_nanos(now);
+        let space = space(kind);
+        let Some(numbers) = self.path.spaces.get_mut(space) else { return };
+        let Some(number) = numbers.sent.take() else { return };
+        let asks = how % 2 == 1;
+        let size = if asks || how / 2 % 2 == 1 { size } else { 0 };
+        let mut congestion = None;
+        if size != 0 {
+            let in_flight = self.path.tracked().current().bytes().saturating_add(size as u64);
+            congestion = Some(self.path.data.delivery.on_sent(Sent::new(now, size, in_flight)));
+        }
+        note_stamp(log, congestion);
+        let mut retransmits = ThinRetransmits::new();
+        retransmits.set(std::mem::replace(&mut self.sent, Retransmits::new()));
+        let packet = SentPacket {
+            generation: self.path.tracked().current().generation(),
+            time_sent: now,
+            size,
+            ack_eliciting: asks,
+            congestion,
+            largest_acked: None,
+            retransmits,
+            stream_frames: std::mem::replace(&mut self.frames, Vec::new()),
+            bandwidth_probe: how / 4 % 2 == 1,
+            ecn: self.path.data.sending_ecn && how / 8 % 2 == 0,
+        };
+        note_flag(log, self.path.sent(space, number, packet));
+        if size != 0 && asks {
+            if let Some(numbers) = self.path.spaces.get_mut(space) {
+                numbers.time_of_last_ack_eliciting = Some(now);
+            }
+            if space == SpaceId::Data {
+                self.path.heard_since_sent = false;
+            }
+        }
+    }
+
+    /// The peer acknowledges a packet.
+    pub fn acked(&mut self, kind: u8, number: u64, received: Option<u64>, log: &mut Vec<u64>) {
+        let received = match received {
+            Some(it) => Some(Duration::from_nanos(it)),
+            None => None,
+        };
+        let Some((packet, acked)) = self.path.on_acked(space(kind), number, received) else { return log.push(7) };
+        log.push(packet.time_sent.to_nanos());
+        log.push(packet.size as u64);
+        let Some(acked) = acked else { return log.push(8) };
+        log.push(acked.sent.to_nanos());
+        log.push(acked.bytes as u64);
+        note_stamp(log, Some(acked.packet));
+        match acked.received {
+            Some(it) => log.push(nanos(it)),
+            None => log.push(9),
+        }
+    }
+
+    /// The oldest packet is lost.
+    pub fn lose(&mut self, kind: u8, now: u64, log: &mut Vec<u64>) {
+        let space = space(kind);
+        let Some(packets) = self.path.tracked().packets(space) else { return log.push(7) };
+        let Some(number) = packets.next(0) else { return log.push(7) };
+        let Some(packet) = self.path.on_lost(space, number) else { return log.push(7) };
+        let mut window = self.path.data.congestion.0;
+        let mut in_flight = self.path.tracked().current().bytes();
+        if let Some(prev) = self.path.previous() {
+            window = window.saturating_add(prev.data.congestion.0);
+        }
+        if let Some(prev) = self.path.tracked().previous() {
+            in_flight = in_flight.saturating_add(prev.bytes());
+        }
+        let is_here = packet.generation == self.path.tracked().current().generation();
+        let answered = packet.congestion.is_some() && is_here && self.path.data.challenge.is_none();
+        self.requeue(packet.retransmits, packet.bandwidth_probe, &packet.stream_frames);
+        let Some(numbers) = self.path.spaces.get_mut(space) else { return };
+        log.push(numbers.lost.make_room(Instant::from_nanos(now), window, in_flight).len() as u64);
+        if packet.size != 0 {
+            let _ = numbers.lost.insert(LostPacket {
+                number,
+                time_sent: packet.time_sent,
+                generation: packet.generation,
+                size: packet.size,
+                ecn: packet.ecn,
+                answered,
+            });
+        }
+    }
+
+    fn requeue(&mut self, retransmits: ThinRetransmits, is_probe: bool, frames: &[StreamMeta]) {
+        if !is_probe {
+            for frame in frames {
+                let _ = self.streams.retransmit(*frame);
+            }
+        }
+        let _ = self.pending.requeue(retransmits, &self.streams);
+    }
+
+    /// What an ACK has was lost before.
+    pub fn late(&mut self, kind: u8, ack: &Ack, before: Option<u64>, log: &mut Vec<u64>) {
+        if let Some(ack) = frame(ack) {
+            note_flag(log, self.path.spurious_loss(&ack, space(kind), before));
+        }
+    }
+
+    /// The peer is seen at another address.
+    pub fn migrate(&mut self, now: u64, to: u8, local_to: u8, window: u64, token: u64) {
+        let (to, local) = (remote(to), local(local_to));
+        let at = Instant::from_nanos(now);
+        let is_back = match self.path.previous() {
+            Some(prev) => prev.data.remote == to && same_local(local, prev.local),
+            None => false,
+        };
+        if is_back {
+            return self.fall_back(now);
+        }
+        let here = &self.path.data;
+        let mut new = if same_local(Some(to.ip()), Some(here.remote.ip())) {
+            PathData::from_previous(to, here, here.congestion)
+        } else {
+            let mut new = data(to, window);
+            new.mtud.on_peer_max(1252);
+            new
+        };
+        new.challenge = Some(Challenge::new(token));
+        new.first_packet = self.path.spaces.data.sent.next();
+        let first = here.first_packet;
+        let keep = here.challenge.is_none();
+        let left = self.path.tracked().current().generation();
+        if !self.path.migrate(at, new, self.local, if keep { Some(ConnectionId::new(&[1; 4])) } else { None }) {
+            return;
+        }
+        self.local = local;
+        if keep {
+            self.path.sent_data(left).challenge = Some(Challenge::new(token ^ 1));
+            self.give_up(0, first);
+        } else {
+            self.give_up(if self.path.previous().is_some() { first } else { 0 }, u64::MAX);
+        }
+        self.path.timers.set(PathTimer::PathValidation, at.saturating_add(Duration::from_secs(1)));
+    }
+
+    fn fall_back(&mut self, now: u64) {
+        if let Some((first, local)) = self.path.fall_back(Instant::from_nanos(now), self.local) {
+            self.local = local;
+            self.give_up(first, u64::MAX);
+        }
+    }
+
+    fn give_up(&mut self, low: u64, high: u64) {
+        'packets: while let Some((_, packet)) = self.path.give_up(low, high) {
+            self.requeue(packet.retransmits, packet.bandwidth_probe, &packet.stream_frames);
+        }
+    }
+
+    /// The challenge is answered, or never was.
+    pub fn validated(&mut self, now: u64, is_good: bool) {
+        if !is_good {
+            if self.path.previous().is_some() {
+                self.fall_back(now);
+            } else {
+                self.path.data.challenge = None;
+            }
+            return;
+        }
+        self.path.data.validated = true;
+        self.path.timers.stop(PathTimer::PathValidation);
+        self.path.data.challenge = None;
+        let _ = self.path.stay();
+    }
+
+    /// Each address has another controller.
+    pub fn rebuild(&mut self, now: u64, window: u64) {
+        let previous = if self.path.previous().is_some() { Some(Control(window)) } else { None };
+        self.path.rebuild_congestion(Instant::from_nanos(now), Control(window), previous);
+    }
+
+    pub fn heard(&mut self, now: u64, silent: bool) {
+        self.path.on_heard(Instant::from_nanos(now), silent);
+    }
+
+    /// Something holds data back, until then if it's the pacer.
+    pub fn wait(&mut self, now: u64, until: Option<u64>) {
+        let limit = match until {
+            Some(until) => CongestionLimit::Pacing { until: Instant::from_nanos(until) },
+            None => CongestionLimit::Window,
+        };
+        self.path.congestion_wait = Some((Instant::from_nanos(now), limit));
+    }
+
+    pub fn observe(&mut self, now: u64, end: bool) {
+        self.path.observe_congestion(Instant::from_nanos(now), end);
+    }
+
+    /// Probes are due. The lowest bits of `how` ask for an ACK at once, say that a datagram is ready and that the path carries data.
+    pub fn probe(&mut self, kind: u8, count: u32, how: u8) {
+        let space = space(kind);
+        self.path.pto_count = count;
+        self.path.probe_when_heard = how / 8 % 2 == 1;
+        if let Some(numbers) = self.path.spaces.get_mut(space) {
+            numbers.loss_probes = count;
+        }
+        let probe = Probe { immediate_ack: how % 2 == 1, has_datagram: how / 2 % 2 == 1, data: how / 4 % 2 == 1 };
+        self.path.maybe_queue_probe(space, &mut self.pending, probe, &mut self.streams);
+    }
+
+    /// What was queued is sent.
+    pub fn flush(&mut self) {
+        self.pending = Retransmits::new();
+        self.path.spaces.data.ping_pending = false;
+        self.path.spaces.data.immediate_ack_pending = false;
+    }
+
+    pub fn resend(&mut self, kind: u8, from: u64) {
+        let space = space(kind);
+        if self.path.spaces.has(space) {
+            self.path.resend_in_flight(space, from, &mut self.pending, &mut self.streams);
+        }
+    }
+
+    /// The packet with this number has only a PING.
+    pub fn ping(&mut self, number: u64) {
+        self.path.track_probe(number);
+    }
+
+    /// The keys of a space of the handshake are gone.
+    pub fn discard(&mut self, kind: u8) {
+        let space = space(kind);
+        if space != SpaceId::Data && self.path.spaces.has(space) {
+            self.path.discard(space);
+        }
+    }
+
+    pub fn end_handshake(&mut self) {
+        self.path.discard(SpaceId::Initial);
+        self.path.discard(SpaceId::Handshake);
+        self.path.end_handshake();
+    }
+
+    /// Datagrams went there and came from there.
+    pub fn count(&mut self, sent: u64, received: u64) {
+        let data = &mut self.path.data;
+        data.total_sent = data.total_sent.saturating_add(sent);
+        data.total_recvd = data.total_recvd.saturating_add(received);
+    }
+
+    /// The peer challenges an address.
+    pub fn challenged(&mut self, packet: u64, token: u64, from: u8, local_to: u8, heard: u64) {
+        let at = (self.path.data.remote, self.local);
+        self.path.responses.push(packet, token, remote(from), local(local_to), heard, at);
+    }
+
+    /// Takes an answer to a challenge, for the address of now or for another.
+    pub fn answer(&mut self, is_here: bool, log: &mut Vec<u64>) {
+        let at = self.path.data.remote;
+        if is_here {
+            return note_some(log, self.path.responses.pop_on_path(at, self.local));
+        }
+        let before = match self.path.previous() {
+            Some(prev) => Some((prev.data.remote, prev.local)),
+            None => None,
+        };
+        match self.path.responses.pop_off_path(at, self.local, before) {
+            Some(it) => {
+                log.push(it.token);
+                note_address(log, it.remote.ip(), it.remote.port());
+                if let Some(ip) = it.local {
+                    note_address(log, ip, 0);
+                }
+                log.push(it.pad as u64);
+            }
+            None => log.push(9),
+        }
+    }
+
+    /// The peer is owed a report of its address, or got it in a packet.
+    pub fn report(&mut self, sequence: u32, packet: Option<u64>) {
+        let sequence = VarInt::from_u32(sequence);
+        self.path.data.report = match packet {
+            Some(packet) => Report::Sent { sequence, packet },
+            None => Report::Pending(sequence),
+        };
+    }
+
+    /// The challenge went out.
+    pub fn sent_challenge(&mut self) {
+        if let Some(challenge) = &mut self.path.data.challenge {
+            challenge.pending = false;
+        }
+    }
+
+    pub fn set(&mut self, kind: u8, at: u64) {
+        self.path.timers.set(path_timer(kind), Instant::from_nanos(at));
+    }
+
+    pub fn stop(&mut self) {
+        self.path.stop_timers();
+    }
+
+    pub fn note(&mut self, number: u64, log: &mut Vec<u64>) {
+        let path = &self.path;
+        note_data(log, &path.data);
+        note_flag(log, path.window_full());
+        log.push(path.tracked().current().bytes());
+        log.push(path.tracked().current().ack_eliciting());
+        match path.previous() {
+            Some(prev) => note_data(log, &prev.data),
+            None => log.push(70),
+        }
+        if let Some(prev) = path.tracked().previous() {
+            log.push(prev.bytes());
+            log.push(prev.ack_eliciting());
+        }
+        note_flag(log, path.owes_own_frames());
+        note_flag(log, path.probes_due());
+        note_flag(log, path.forgot_probe(number));
+        note_flag(log, path.heard_since_sent);
+        note_flag(log, path.probe_when_heard);
+        note_time(log, path.next_timeout());
+        log.push(nanos(path.counters.cwnd_blocked));
+        log.push(nanos(path.counters.pacing_blocked));
+        match path.congestion_wait {
+            Some((since, CongestionLimit::Window)) => log.push(since.to_nanos()),
+            Some((since, CongestionLimit::Pacing { until })) => {
+                log.push(since.to_nanos());
+                log.push(until.to_nanos());
+            }
+            None => log.push(71),
+        }
+        note_space(log, path, SpaceId::Initial);
+        note_space(log, path, SpaceId::Handshake);
+        note_space(log, path, SpaceId::Data);
+        note_queue(log, &self.pending);
+        log.push(self.streams.resent);
+    }
+}
+
+fn note_address(log: &mut Vec<u64>, ip: IpAddr, port: u16) {
+    log.push(port as u64);
+    match ip {
+        IpAddr::V4(it) => log.push(it.octets()[3] as u64),
+        IpAddr::V6(it) => log.push(256 + it.octets()[15] as u64),
+    }
+}
+
+fn note_data(log: &mut Vec<u64>, it: &PathData<Control>) {
+    note_address(log, it.remote.ip(), it.remote.port());
+    match &it.challenge {
+        Some(challenge) => {
+            log.push(challenge.token);
+            note_flag(log, challenge.pending);
+        }
+        None => log.push(72),
+    }
+    note_flag(log, it.validated);
+    note_some(log, it.anti_amplification_budget());
+    note_flag(log, it.anti_amplification_blocked(1200));
+    log.push(it.reordering as u64);
+    log.push(it.first_packet);
+    log.push(it.current_mtu() as u64);
+    log.push(nanos(it.rtt.get()));
+    log.push(it.congestion.0);
+}
+
+fn note_space(log: &mut Vec<u64>, path: &Path<Control>, space: SpaceId) {
+    note_flag(log, path.spaces.has(space));
+    let Some(numbers) = path.spaces.get(space) else { return };
+    log.push(numbers.sent.next());
+    log.push(numbers.loss_probes as u64);
+    note_flag(log, numbers.ping_pending);
+    note_flag(log, numbers.immediate_ack_pending);
+    note_time(log, numbers.time_of_last_ack_eliciting);
+    log.push(numbers.controller_since);
+    log.push(numbers.marks.prior_ce());
+    log.push(numbers.marks.prior_forgotten());
+    note_some(log, numbers.lost.first());
+    note_flag(log, numbers.lost.all_spurious(path.tracked().current().generation()));
+    if let Some(packets) = path.tracked().packets(space) {
+        note_some(log, packets.next(0));
+        note_some(log, packets.last());
+        note_flag(log, packets.has_in_flight());
+    } else {
+        note_some(log, None);
+        note_some(log, None);
+        note_flag(log, false);
+    }
+}

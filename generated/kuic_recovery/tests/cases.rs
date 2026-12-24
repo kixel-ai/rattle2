@@ -41,5 +41,5 @@ macro_rules! agree {
 }
 
 agree! {
-    number_cases 1 sent_cases 2 lost_cases 3 queue_cases 4 key_cases 5 clock_cases 6 frequency_cases 7 mtu_cases 8
+    number_cases 1 sent_cases 2 lost_cases 3 queue_cases 4 key_cases 5 clock_cases 6 frequency_cases 7 mtu_cases 8 path_cases 9
 }

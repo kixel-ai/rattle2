@@ -121,6 +121,12 @@ fn main() {
                 port: kuic_recovery::mtu_cases,
                 distinct: 50,
             },
+            Script {
+                name: "path",
+                kuic: script::path_cases,
+                port: kuic_recovery::path_cases,
+                distinct: 50,
+            },
         ],
         work.as_deref(),
     );

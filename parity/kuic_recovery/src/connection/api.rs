@@ -9,6 +9,7 @@ mod mtu;
 mod numbers;
 mod resend;
 mod sent;
+mod trail;
 
 pub(crate) use asks::{Frequency, count, sum};
 pub(crate) use clock::{Clock, Life};
@@ -18,6 +19,7 @@ pub(crate) use mtu::Mtu;
 pub(crate) use numbers::{Received, Sending};
 pub(crate) use resend::Queue;
 pub(crate) use sent::Sent;
+pub(crate) use trail::Trail;
 
 use crate::range_set::ArrayRangeSet;
 use crate::{Instant, VarInt, nanos};

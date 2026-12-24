@@ -1,5 +1,7 @@
 //! The front, one event at a time. Each says what to do in `out`.
 
+ghost { from native.List use get_elem? };
+
 use std::collections::BTreeSet;
 
 use front_track::command::{Candidate, Command, Flight, Id, Requesters, Source, Why};
@@ -52,6 +54,8 @@ pub struct Front {
     is_retiring: bool,
     /// The table is to be read, and `selected` called.
     is_due: bool,
+    /// When the table was read last, it had no route but a claim that lost its source.
+    is_adrift: bool,
     is_over: bool,
     standbys: Standbys,
     next_source: u64,
@@ -68,7 +72,9 @@ fn release(mut tracks: Vec<Track>, out: &mut Vec<Command>) {
 
 impl Front {
     /// A front that somebody asked for. It reads the table first.
-    pub fn new(config: Config, out: &mut Vec<Command>) -> Front {
+    pub fn new(config: Config, out: &mut Vec<Command>) -> Front
+        ensures { specs.Well result }
+    {
         out.push(Command::Reselect);
         Front {
             config,
@@ -88,6 +94,7 @@ impl Front {
             is_held: true,
             is_retiring: false,
             is_due: true,
+            is_adrift: false,
             is_over: false,
             standbys: Standbys::new(),
             next_source: 0,
@@ -127,7 +134,9 @@ impl Front {
         Some(&self.tracks[self.find(track)?])
     }
 
-    fn around(&self) -> Around {
+    fn around(&self) -> Around
+        ensures { result ≡ specs.around self.now }
+    {
         Around {
             serving: match &self.serving {
                 Some(it) => Some(Served { source: it.source.id(), by: it.by, is_closing: it.is_closing }),
@@ -141,6 +150,8 @@ impl Front {
             moves: self.moves,
             is_waiting: !self.orphans.is_empty(),
             is_due: self.is_due,
+            is_adrift: self.is_adrift,
+            next: self.next_source,
         }
     }
 
@@ -168,20 +179,17 @@ impl Front {
         is_closing: bool,
         is_superseded: bool,
         out: &mut Vec<Command>,
-    ) {
+    )
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+        ensures picks {
+            (it : _) → best ≡ Some it → self.old.is_over ≡ false → (self.new.is_over ≡ false) × specs.Picks it (specs.around self.new)
+        }
+    {
         if self.is_over {
             return;
         }
-        'gone: for route in gone {
-            self.excluded.remove(route);
-            self.orphans.remove(route);
-        }
-        self.is_due = false;
-        self.is_superseded = is_superseded;
-        self.moves = self.moves.saturating_add(1);
-        if let Some(serving) = &mut self.serving {
-            serving.is_closing = is_closing;
-        }
+        self.read(gone, best.is_none(), is_closing, is_superseded);
         let Some(best) = best else {
             self.abandon(out);
             // A claim that lost its source may come back by another route.
@@ -204,14 +212,7 @@ impl Front {
         };
         if is_serving {
             self.abandon(out);
-            let around = self.around();
-            if !around.is_lost() {
-                self.news = self.news.saturating_add(1);
-            }
-            let count = self.tracks.len();
-            'tracks: for slot in 0..count {
-                self.tracks[slot].reselected(&around, out);
-            }
+            self.reselect(out);
         } else if !is_asked {
             let asked = Asked { flight: Flight::new(best.route), by: best };
             if let Some(Asked { flight, by: _ }) = self.upstream.replace(asked) {
@@ -222,15 +223,57 @@ impl Front {
         self.settle(None, None, out);
     }
 
+    fn read(&mut self, gone: &[u64], is_adrift: bool, is_closing: bool, is_superseded: bool)
+        requires { specs.Well self.old }
+        ensures { specs.Loose self.new }
+        ensures same {
+            (self.new.is_over ≡ self.old.is_over) × (self.new.is_adrift ≡ is_adrift)
+        }
+    {
+        'gone: for route in gone {
+            self.excluded.remove(route);
+            self.orphans.remove(route);
+        }
+        self.is_due = false;
+        self.is_adrift = is_adrift;
+        self.is_superseded = is_superseded;
+        self.moves = self.moves.saturating_add(1);
+        if let Some(serving) = &mut self.serving {
+            serving.is_closing = is_closing;
+        }
+    }
+
+    /// The route that serves is still the best one.
+    fn reselect(&mut self, out: &mut Vec<Command>)
+        requires { specs.Loose self.old }
+        ensures { specs.Each (specs.Fits (specs.around self.new) self.new.standbys.held) self.new.tracks }
+        ensures same { self.new ≡ record self.old { tracks = self.new.tracks; news = self.new.news; } }
+        ensures len { length self.new.tracks ≡ length self.old.tracks }
+    {
+        let around = self.around();
+        if !around.is_lost() {
+            self.news = self.news.saturating_add(1);
+        }
+        let count = self.tracks.len();
+        'tracks: for slot in 0..count {
+            self.tracks[slot].reselected(&around, out);
+        }
+    }
+
     /// Nobody waits for the route that is asked any more.
-    fn abandon(&mut self, out: &mut Vec<Command>) {
+    fn abandon(&mut self, out: &mut Vec<Command>)
+        ensures { self.new ≡ record self.old { upstream = None; } }
+    {
         if let Some(Asked { flight, by: _ }) = self.upstream.take() {
             out.push(Command::Abandon(flight));
         }
     }
 
     /// Whether a route drains may have changed since it was selected.
-    fn refresh(&mut self, route: Candidate) {
+    fn refresh(&mut self, route: Candidate)
+        ensures { specs.Evenly (specs.around self.old) (specs.around self.new) }
+        ensures same { self.new ≡ record self.old { serving = self.new.serving; upstream = self.new.upstream; } }
+    {
         if let Some(it) = &mut self.serving {
             if it.by.route == route.route {
                 it.by.is_draining = route.is_draining;
@@ -245,10 +288,24 @@ impl Front {
 
     /// The route that `Request` named has a source. Returns the number of it, or `None` if nobody waits for it any more, and then the
     /// caller lets go of it.
-    pub fn attached(&mut self, route: u64, out: &mut Vec<Command>) -> Option<u64> {
+    pub fn attached(&mut self, route: u64, out: &mut Vec<Command>) -> Option<u64>
+        requires { specs.Well self.old }
+        ensures well { specs.Well self.new }
+    {
         let source = self.next_source;
         let next = source.checked_add(1)?;
         let by = self.land(route)?;
+        self.serve(source, next, by, out);
+        self.settle(None, None, out);
+        Some(source)
+    }
+
+    /// This source serves now, in place of the one that did.
+    fn serve(&mut self, source: u64, next: u64, by: Candidate, out: &mut Vec<Command>)
+        requires { specs.Loose self.old }
+        requires fresh { (source ≡ self.old.next_source) × (next ≡ source + 1) }
+        ensures { specs.Well self.new }
+    {
         self.next_source = next;
         let serving = Serving { source: Source::new(source), by, is_closing: false };
         if let Some(old) = std::mem::replace(&mut self.serving, Some(serving)) {
@@ -259,17 +316,17 @@ impl Front {
             out.push(Command::Resolve(requesters));
         }
         let around = self.around();
-        let served = Served { source, by, is_closing: false };
         let count = self.tracks.len();
         'tracks: for slot in 0..count {
-            self.tracks[slot].attached(&served, &around, out);
+            self.tracks[slot].attached(&around, out);
         }
-        self.settle(None, None, out);
-        Some(source)
     }
 
     /// The route that is asked has answered, if it is this one.
-    fn land(&mut self, route: u64) -> Option<Candidate> {
+    fn land(&mut self, route: u64) -> Option<Candidate>
+        ensures none { result ≡ None → self.new ≡ self.old }
+        ensures some { result ≢ None → self.new ≡ record self.old { upstream = None; } }
+    {
         match &self.upstream {
             Some(asked) => if asked.by.route != route { return None },
             None => return None,
@@ -280,8 +337,11 @@ impl Front {
     }
 
     /// The route that `Request` named has no source. If it still `is_best` in the table, that is the answer for the path.
-    pub fn refused(&mut self, route: u64, why: Why, is_best: bool, out: &mut Vec<Command>) {
-        if self.land(route).is_none() {
+    pub fn refused(&mut self, route: u64, why: Why, is_best: bool, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
+        if self.is_over || self.land(route).is_none() {
             return;
         }
         if !is_best {
@@ -290,15 +350,25 @@ impl Front {
             self.settle(None, None, out);
             return;
         }
+        self.forget_closed();
+        self.end(why, out);
+    }
+
+    /// What the route answered is the verdict, whatever the last copy of a track died of.
+    fn forget_closed(&mut self)
+        ensures { self.new.is_over ≡ self.old.is_over }
+    {
         let count = self.tracks.len();
         'tracks: for slot in 0..count {
             self.tracks[slot].closed = None;
         }
-        self.end(why, out);
     }
 
     /// A source has closed.
-    pub fn source_closed(&mut self, source: u64, out: &mut Vec<Command>) {
+    pub fn source_closed(&mut self, source: u64, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         if self.is_over {
             return;
         }
@@ -317,19 +387,30 @@ impl Front {
             self.orphans.insert(by.route);
         }
         out.push(Command::Detach { source, is_draining: true });
+        self.is_due = true;
+        self.drain();
+        out.push(Command::Reselect);
+        self.settle(None, None, out);
+    }
+
+    /// Nothing serves the tracks for now.
+    fn drain(&mut self)
+        requires { specs.Undone self.old }
+        ensures { specs.Well self.new }
+    {
         let count = self.tracks.len();
         'tracks: for slot in 0..count {
             self.tracks[slot].drain(true);
         }
-        self.is_due = true;
-        out.push(Command::Reselect);
-        self.settle(None, None, out);
     }
 
     // ---- The other routes
 
     /// The other routes of the same broadcast that aren't excluded, the best first.
-    pub fn alternates(&mut self, routes: Vec<Candidate>, out: &mut Vec<Command>) {
+    pub fn alternates(&mut self, routes: Vec<Candidate>, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         if self.is_over || !self.config.has_standby {
             return;
         }
@@ -346,16 +427,25 @@ impl Front {
             let gone = self.standbys.leave_at(index, out);
             self.desert(gone, out);
         }
+        self.retain(&standing);
+        self.settle(None, None, out);
+    }
+
+    fn retain(&mut self, standing: &[u64])
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         let count = self.tracks.len();
         'tracks: for slot in 0..count {
-            self.tracks[slot].retain(&standing);
+            self.tracks[slot].retain(standing);
         }
-        self.settle(None, None, out);
     }
 
     /// The tracks that used this route and its source go back to another one.
     fn desert(&mut self, gone: Option<Detour>, out: &mut Vec<Command>)
-        ensures { self.new.standbys ≡ self.old.standbys }
+        requires { specs.Falls gone self.old }
+        ensures { specs.Well self.new }
+        ensures same { self.new ≡ record self.old { tracks = self.new.tracks; } }
     {
         let Some(gone) = gone else { return };
         let around = self.around();
@@ -369,12 +459,20 @@ impl Front {
     /// The route of the copy that a track drains, if it is one of the others.
     fn back(&self, slot: usize) -> Option<Detour>
         requires { slot < length self.now.tracks }
+        ensures {
+            (it : _) → result ≡ Some it
+            → (specs.seek self.now.standbys.held it.route ≡ Some it.source)
+              × ((track : _) → get_elem? self.now.tracks slot ≡ Some track → track.draining ≡ Some it.source)
+        }
     {
         self.standbys.detour_of(self.tracks[slot].draining?)
     }
 
     /// The route that `RequestAlternate` named has a source. Returns as `attached` does.
-    pub fn alternate_attached(&mut self, route: u64, out: &mut Vec<Command>) -> Option<u64> {
+    pub fn alternate_attached(&mut self, route: u64, out: &mut Vec<Command>) -> Option<u64>
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         if self.is_over || !self.standbys.is_asking(route) {
             return None;
         }
@@ -386,7 +484,10 @@ impl Front {
     }
 
     /// The route that `RequestAlternate` named has no source.
-    pub fn alternate_refused(&mut self, route: u64, out: &mut Vec<Command>) {
+    pub fn alternate_refused(&mut self, route: u64, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         if self.is_over || !self.standbys.is_asking(route) {
             return;
         }
@@ -398,7 +499,10 @@ impl Front {
 
     /// The broadcast has another track, which nobody reads yet. It takes the place of the `old` one if that had the same name, and then
     /// its copies still have to be what the first one was. `None` if there are too many.
-    pub fn open_track(&mut self, is_meta: bool, old: Option<Id>, now: Instant, out: &mut Vec<Command>) -> Option<Id> {
+    pub fn open_track(&mut self, is_meta: bool, old: Option<Id>, now: Instant, out: &mut Vec<Command>) -> Option<Id>
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         if self.is_over {
             return None;
         }
@@ -418,8 +522,9 @@ impl Front {
         };
         let id = Id { slot: u32::try_from(slot).unwrap_or(u32::MAX), serial };
         self.next_serial = next;
-        let mut old = std::mem::replace(&mut self.tracks[slot], Track::new(id, is_meta, now, self.moves));
-        self.tracks[slot].info = old.info;
+        let mut track = Track::new(id, is_meta, now, self.moves);
+        track.info = self.tracks[slot].info;
+        let mut old = std::mem::replace(&mut self.tracks[slot], track);
         let before = old.since();
         let needs = std::mem::take(&mut old.needs);
         old.release(out);
@@ -430,7 +535,10 @@ impl Front {
 
     /// A free place.
     fn vacant(&mut self) -> Option<usize>
-        ensures { (at : _) → result ≡ Some at → at < length self.new.tracks }
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+        ensures there { (at : _) → result ≡ Some at → at < length self.new.tracks }
+        ensures same { specs.Tidies self.old self.new }
     {
         'spare: while let Some(slot) = self.spare.pop() {
             if let Some(track) = self.tracks.get(slot as usize) {
@@ -449,15 +557,15 @@ impl Front {
 
     /// The source that `Query` or `Reroute` named has a copy of the track, which is `info` by Rust's number, or it refused.
     /// `is_closing` says that the source has begun to close.
-    pub fn track_info(&mut self, track: Id, source: u64, is_closing: bool, answer: Result<u64, Why>, out: &mut Vec<Command>) {
+    pub fn track_info(&mut self, track: Id, source: u64, is_closing: bool, answer: Result<u64, Why>, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         let Some(slot) = self.find(track) else { return };
         let around = self.around();
         let back = self.back(slot);
         let before = self.tracks[slot].since();
-        match self.standbys.detour_of(source) {
-            Some(from) => self.tracks[slot].diverted(from, is_closing, answer, back, &around, out),
-            None => self.tracks[slot].answered(source, is_closing, answer, back, &around, out),
-        }
+        self.tracks[slot].answered(source, is_closing, answer, back, &around, out);
         self.settle(Some(slot), before, out);
     }
 
@@ -471,22 +579,23 @@ impl Front {
         failure: Option<Why>,
         has_delivered: bool,
         out: &mut Vec<Command>,
-    ) {
+    )
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         let Some(slot) = self.find(track) else { return };
         let around = self.around();
         let back = self.back(slot);
         let before = self.tracks[slot].since();
-        let it = &mut self.tracks[slot];
-        let from = if it.is_spliced(source) { self.standbys.detour_of(source) } else { None };
-        match from {
-            Some(from) => it.detour_ended(from, is_closing, failure, has_delivered, &around, out),
-            None => it.ended(source, is_closing, failure, has_delivered, back, &around, out),
-        }
+        self.tracks[slot].ended(source, is_closing, failure, has_delivered, back, &around, out);
         self.settle(Some(slot), before, out);
     }
 
     /// Somebody reads the track.
-    pub fn wanted(&mut self, track: Id, out: &mut Vec<Command>) {
+    pub fn wanted(&mut self, track: Id, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         let Some(slot) = self.find(track) else { return };
         let around = self.around();
         let before = self.tracks[slot].since();
@@ -495,7 +604,10 @@ impl Front {
     }
 
     /// The last reader of the track has left.
-    pub fn unwanted(&mut self, track: Id, now: Instant, out: &mut Vec<Command>) {
+    pub fn unwanted(&mut self, track: Id, now: Instant, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         let Some(slot) = self.find(track) else { return };
         let around = self.around();
         let before = self.tracks[slot].since();
@@ -504,7 +616,10 @@ impl Front {
     }
 
     /// Rust has dropped the track. One that somebody reads stays.
-    pub fn forgotten(&mut self, track: Id, out: &mut Vec<Command>) {
+    pub fn forgotten(&mut self, track: Id, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         let Some(slot) = self.find(track) else { return };
         if self.tracks[slot].reading().is_some() {
             return;
@@ -520,36 +635,65 @@ impl Front {
     }
 
     /// The copy that the track reads is behind what its standby saw, by more than its readers wait. It moves to that route.
-    pub fn lagged(&mut self, track: Id, out: &mut Vec<Command>) {
+    pub fn lagged(&mut self, track: Id, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         let Some(slot) = self.find(track) else { return };
         let around = self.around();
+        let before = self.tracks[slot].since();
+        let to = self.ahead(slot, &around);
         let it = &mut self.tracks[slot];
-        let before = it.since();
-        let should = it.source(&around);
-        let from = match (it.detour, around.serving) {
-            (Some(detour), _) => Some(detour.route),
-            (None, Some(serving)) => Some(serving.by.route),
-            (None, None) => None,
-        };
-        if let (Some((route, Some(source))), Some(should), Some(from)) = (it.unwatch(out), should, from) {
-            if it.is_at(should) && self.standbys.source_of(route) == Some(source) {
-                it.divert(Detour { route, source }, from, &around, out);
-            }
+        it.unwatch(out);
+        if let Some((to, from)) = to {
+            it.divert(to, from, &around, out);
         }
         self.settle(Some(slot), before, out);
     }
 
+    /// Where the standby of a track is, if the track can move there, and the route that it leaves.
+    fn ahead(&self, slot: usize, around: &Around) -> Option<(Detour, u64)>
+        requires { slot < length self.now.tracks }
+        ensures {
+            (to : _) (from : _) → result ≡ Some (to , from)
+            → (specs.seek self.now.standbys.held to.route ≡ Some to.source)
+              × ((track : _) → get_elem? self.now.tracks slot ≡ Some track → specs.reading track.life ≢ None)
+        }
+    {
+        let it = &self.tracks[slot];
+        let from = match (it.detour, around.serving) {
+            (Some(detour), _) => detour.route,
+            (None, Some(serving)) => serving.by.route,
+            (None, None) => return None,
+        };
+        let (route, source) = it.watching?;
+        let source = source?;
+        if !it.is_at(it.source(around)?) || self.standbys.source_of(route) != Some(source) {
+            return None;
+        }
+        Some((Detour { route, source }, from))
+    }
+
     /// Neither the copy that the track reads nor its standby got further, so it watches the next route, and longer.
-    pub fn quiet(&mut self, track: Id, out: &mut Vec<Command>) {
+    pub fn quiet(&mut self, track: Id, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         self.move_on(track, true, out);
     }
 
     /// The standby has seen what a sweep over the routes wants to know of this one.
-    pub fn sweep(&mut self, track: Id, out: &mut Vec<Command>) {
+    pub fn sweep(&mut self, track: Id, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         self.move_on(track, false, out);
     }
 
-    fn move_on(&mut self, track: Id, is_quiet: bool, out: &mut Vec<Command>) {
+    fn move_on(&mut self, track: Id, is_quiet: bool, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         let Some(slot) = self.find(track) else { return };
         let it = &mut self.tracks[slot];
         let before = it.since();
@@ -563,7 +707,10 @@ impl Front {
     }
 
     /// The time that `Arm` named has come.
-    pub fn deadline(&mut self, now: Instant, out: &mut Vec<Command>) {
+    pub fn deadline(&mut self, now: Instant, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         if self.is_over {
             return;
         }
@@ -573,8 +720,8 @@ impl Front {
                 break;
             }
             self.parked.pop_first();
-            if let Some(track) = self.tracks.get_mut(slot as usize) {
-                track.expire(out);
+            if (slot as usize) < self.tracks.len() {
+                self.tracks[slot as usize].expire(out);
             }
         }
         self.settle(None, None, out);
@@ -583,25 +730,36 @@ impl Front {
     // ---- The broadcast
 
     /// Somebody holds the broadcast, whom `Retire` came too late for or not.
-    pub fn held(&mut self, out: &mut Vec<Command>) {
+    pub fn held(&mut self, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         self.is_held = true;
         self.is_retiring = false;
         self.settle(None, None, out);
     }
 
     /// The last one has let go of the broadcast.
-    pub fn unheld(&mut self, out: &mut Vec<Command>) {
+    pub fn unheld(&mut self, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         self.is_held = false;
         self.settle(None, None, out);
     }
 
     /// The broadcast has closed, so nobody can join any more.
-    pub fn retired(&mut self, out: &mut Vec<Command>) {
+    pub fn retired(&mut self, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+    {
         self.end(Why::Retired, out);
     }
 
     /// Ends the front if that is still to do, and gives back all that it has.
-    pub fn close(mut self, out: &mut Vec<Command>) {
+    pub fn close(mut self, out: &mut Vec<Command>)
+        requires { specs.Well self }
+    {
         self.end(Why::Closed, out);
         let Front { serving, upstream, requesters, tracks, standbys, .. } = self;
         match serving {
@@ -624,7 +782,11 @@ impl Front {
 
     /// Brings all else in line: when unread tracks are forgotten, what is watched, and whether anybody needs the front. An event of one
     /// track changes only that `one`, which nobody had read since `before`.
-    fn settle(&mut self, one: Option<usize>, before: Option<Instant>, out: &mut Vec<Command>) {
+    fn settle(&mut self, one: Option<usize>, before: Option<Instant>, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+        ensures same { specs.Tidies self.old self.new }
+    {
         if self.is_over {
             return;
         }
@@ -649,7 +811,9 @@ impl Front {
         }
     }
 
-    fn park(&mut self, slot: usize, before: Option<Instant>) {
+    fn park(&mut self, slot: usize, before: Option<Instant>)
+        ensures { self.new ≡ record self.old { parked = self.new.parked; } }
+    {
         let Some(track) = self.tracks.get(slot) else { return };
         let after = track.since();
         let Ok(key) = u32::try_from(slot) else { return };
@@ -667,7 +831,11 @@ impl Front {
 
     /// Has each track watch the route that it should, and asks the routes that they use. Those that none uses any more are let go last,
     /// so one that goes from a track to another stays.
-    fn sync(&mut self, one: Option<usize>, out: &mut Vec<Command>) {
+    fn sync(&mut self, one: Option<usize>, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+        ensures same { specs.Tidies self.old self.new }
+    {
         let around = self.around();
         let mut unused = Vec::new();
         match one {
@@ -679,8 +847,15 @@ impl Front {
         self.give_back(unused, out);
     }
 
-    fn sync_one(&mut self, slot: usize, around: &Around, unused: &mut Vec<u64>, out: &mut Vec<Command>) {
-        let Some(track) = self.tracks.get_mut(slot) else { return };
+    fn sync_one(&mut self, slot: usize, around: &Around, unused: &mut Vec<u64>, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+        ensures same { specs.Tidies self.old self.new }
+    {
+        if slot >= self.tracks.len() {
+            return;
+        }
+        let track = &mut self.tracks[slot];
         let needs = self.standbys.needs(track, around);
         let want = self.standbys.watch_for(track, around);
         if track.watching != want {
@@ -696,7 +871,11 @@ impl Front {
         unused.append(&mut std::mem::replace(&mut track.needs, needs));
     }
 
-    fn give_back(&mut self, routes: Vec<u64>, out: &mut Vec<Command>) {
+    fn give_back(&mut self, routes: Vec<u64>, out: &mut Vec<Command>)
+        requires { specs.Well self.old }
+        ensures { specs.Well self.new }
+        ensures same { specs.Tidies self.old self.new }
+    {
         'routes: for route in routes {
             if self.standbys.give_back(route) {
                 let gone = self.standbys.leave(route, out);
@@ -705,7 +884,11 @@ impl Front {
         }
     }
 
-    fn end(&mut self, why: Why, out: &mut Vec<Command>) {
+    fn end(&mut self, why: Why, out: &mut Vec<Command>)
+        requires { self.old.is_over ≡ true → specs.Well self.old }
+        ensures { specs.Well self.new }
+        ensures over { self.new.is_over ≡ true }
+    {
         if self.is_over {
             return;
         }

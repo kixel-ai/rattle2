@@ -1,2 +1,118 @@
--- What a front is.
-from RattleGenerated.Prelude use Bool, None, Option, Some, eqb, false, not, true, ℕ, ◌&&◌, ◌||◌, ◌≡◌, ◌≢◌
+-- What a front is, and what is always so of it.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, eqb, false, length, not, true, ℕ, ⊤, ◌&&◌, ◌<◌, ◌≤◌, ◌||◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.front_track.specs.State use source_of
+from Rattle.front_track.specs.Track use Below, Fresh, Sane, Sound, is_closing, is_none
+from Rattle.front_track.types use
+    command-Candidate as Candidate, track-Around as Around, track-Detour as Detour, track-Served as Served, track-Track as Track
+from Rattle.moq_front.specs.Held use Drops, seek
+from Rattle.moq_front.types use front-Asked as Asked, front-Front as Front, front-Serving as Serving, standby-Held as Held
+from Rattle.std.specs.Collections.BTree use entries
+from native.List use get_elem?
+
+abbrev pub served : Option Serving → Option Served
+served None = None
+served (Some it) = Some (record { source = it.source.id; by = it.by; is_closing = it.is_closing; })
+
+abbrev pub asked_by : Option Asked → Option Candidate
+asked_by None = None
+asked_by (Some it) = Some it.by
+
+-- What its tracks see of it.
+abbrev pub around : Front → Around
+around it = record {
+    serving = served it.serving;
+    upstream = asked_by it.upstream;
+    is_superseded = it.is_superseded;
+    moves = it.moves;
+    is_waiting = not (eqb (length (entries it.orphans)) 0);
+    is_due = it.is_due;
+    is_adrift = it.is_adrift;
+    next = it.next_source;
+}
+
+-- ---- Lists of tracks
+
+abbrev pub Each : (Track → Type 0) → List Track → Type 0
+Each holds tracks = (at : ℕ) (it : Track) → get_elem? tracks at ≡ Some it → holds it
+
+-- The tracks before this one are done.
+abbrev pub Midway : (done todo : Track → Type 0) → ℕ → List Track → Type 0
+Midway done todo slot tracks = (at : ℕ) (it : Track) → get_elem? tracks at ≡ Some it → (at < slot → done it) × (slot ≤ at → todo it)
+
+-- ---- One track, and the standby table
+
+-- The source of its detour is held, so no track waits for one that is gone.
+abbrev pub On : List Held → Track → Type 0
+On held it = (detour : Detour) → it.detour ≡ Some detour → seek held detour.route ≡ Some detour.source
+
+-- None of the held sources refused it, or lost its way to it, while it served.
+abbrev pub Clear : List Held → Track → Type 0
+Clear held it = (route source : ℕ) → seek held route ≡ Some source → (it.refused ≢ Some source) × (it.stranded ≢ Some source)
+
+abbrev pub Rough : Around → List Held → Track → Type 0
+Rough around held it = Sane around.next (source_of around.serving) it × On held it × Clear held it
+
+abbrev pub Fits : Around → List Held → Track → Type 0
+Fits around held it = Sound around it × On held it × Clear held it
+
+-- The same for one whose detour may be the one that is gone.
+abbrev pub Falling : Option Detour → Around → List Held → Track → Type 0
+Falling gone around held it =
+    Sound around it × ((detour : Detour) → it.detour ≡ Some detour → (seek held detour.route ≡ Some detour.source) ⊎ (gone ≡ Some detour))
+    × Clear held it
+
+-- ---- The front
+
+-- The held sources are those of other routes.
+abbrev pub Roads : Around → List Held → Type 0
+Roads around held =
+    (route source : ℕ) → seek held route ≡ Some source → (source < around.next) × (source_of around.serving ≢ Some source)
+
+abbrev pub Frame : Front → Type 0
+Frame it =
+    Below it.next_source (source_of (served it.serving)) × Roads (around it) it.standbys.held × (length it.tracks ≤ it.config.tracks)
+    × (length it.standbys.routes ≤ it.config.alternates)
+
+-- Something serves, or is asked, or the table is to be read, or there is a claim that another session may serve again.
+abbrev pub goes : Around → Bool
+goes around = not (is_none around.serving) || not (is_none around.upstream) || around.is_due || around.is_adrift && around.is_waiting
+
+-- What is always so between two events.
+abbrev pub Well : Front → Type 0
+Well it =
+    Frame it × Each (Fits (around it) it.standbys.held) it.tracks × (it.is_over ≡ false → goes (around it) ≡ true)
+
+-- The table was read, and the tracks have yet to hear of it.
+abbrev pub Loose : Front → Type 0
+Loose it = Frame it × Each (Rough (around it) it.standbys.held) it.tracks
+
+-- What served has closed, and the tracks have yet to hear of it.
+abbrev pub Undone : Front → Type 0
+Undone it =
+    Frame it
+    × Each (λ track. ((before : Option ℕ) × Sane it.next_source before track) × On it.standbys.held track × Clear it.standbys.held track) it.tracks
+    × (it.serving ≡ None) × (it.is_due ≡ true)
+
+-- This one is gone from the table.
+abbrev pub Falls : Option Detour → Front → Type 0
+Falls gone it =
+    Frame it × Each (Falling gone (around it) it.standbys.held) it.tracks × (it.is_over ≡ false → goes (around it) ≡ true)
+    × ((one : Detour) → gone ≡ Some one → seek it.standbys.held one.route ≡ None)
+
+-- What serves and what is asked are as before.
+abbrev pub Tidies : Front → Front → Type 0
+Tidies old new = (around new ≡ around old) × (new.is_over ≡ old.is_over) × (new.config ≡ old.config)
+
+-- To a track, these are the same.
+abbrev pub Evenly : Around → Around → Type 0
+Evenly old new =
+    (new.next ≡ old.next) × (source_of new.serving ≡ source_of old.serving) × (is_closing new.serving ≡ is_closing old.serving)
+    × (is_none new.upstream ≡ is_none old.upstream) × (new.is_due ≡ old.is_due) × (new.is_adrift ≡ old.is_adrift)
+    × (new.is_waiting ≡ old.is_waiting)
+
+-- The route that is best serves, or is asked.
+abbrev pub Picks : Candidate → Around → Type 0
+Picks best around =
+    ((it : Served) × (around.serving ≡ Some it) × (it.by.route ≡ best.route))
+    ⊎ ((it : Candidate) × (around.upstream ≡ Some it) × (it.route ≡ best.route))

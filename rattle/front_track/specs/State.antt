@@ -24,6 +24,10 @@ abbrev pub serves : ℕ → Option Served → Bool
 serves _ None = false
 serves source (Some it) = eqb it.source source
 
+abbrev pub source_of : Option Served → Option ℕ
+source_of None = None
+source_of (Some it) = Some it.source
+
 abbrev pub is_serving : ℕ → Around → Bool
 is_serving source around = serves source around.serving
 
@@ -35,3 +39,16 @@ reading _ = None
 abbrev pub turned : Reading → Life → Life
 turned to (Read owed _) = Read owed to
 turned _ life = life
+
+-- Whether it has ended, and its readers know.
+abbrev pub is_over : Life → Bool
+is_over (Ended _ _) = true
+is_over _ = false
+
+abbrev pub Same : Track → Track → Type 0
+Same old new =
+    (new.refused ≡ old.refused) × (new.stranded ≡ old.stranded) × (new.doomed ≡ old.doomed) × (new.detour ≡ old.detour)
+
+-- It has ended, and all else is as before, but for what it drained.
+abbrev pub Closes : Track → Track → Type 0
+Closes old new = (is_over new.life ≡ true) × (new.draining ≡ None) × Same old new

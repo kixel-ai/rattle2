@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use rbsp::bits::BitReader;
 
-use crate::error::Error;
+use crate::error::{ensure, Error};
 use crate::nal::{split_annex_b, unescape, unescape_prefix, Nalu, NaluHeader, NaluType};
 use crate::pps::Pps;
 use crate::slice::SliceHeader;
@@ -92,7 +92,7 @@ impl Parser {
     pub fn next<'a>(&mut self, stream: &'a [u8]) -> (Result<Option<Unit>, Error>, &'a [u8])
         ensures shorter { (it : _) → result.0 ≡ Ok (Some it) → length result.1.now < length stream.now }
         ensures ends { (error : _) → result.0 ≡ Err error → length result.1.now ≤ length stream.now }
-        ensures within { (it : _) → result.0 ≡ Ok (Some it) → specs.UnitWithin it }
+        ensures within { (it : _) → result.0 ≡ Ok (Some it) → specs.UnitWithin self.new it }
     {
         let mut stream = stream;
         'units: loop {
@@ -120,14 +120,14 @@ impl Parser {
 
     /// Parses one NAL unit, without its start code, storing any parameter set it holds.
     pub fn parse(&mut self, nal: &[u8]) -> Result<Unit, Error>
-        ensures within { (it : _) → result ≡ Ok it → specs.UnitWithin it }
+        ensures within { (it : _) → result ≡ Ok it → specs.UnitWithin self.new it }
     {
         let unit = Nalu::new(nal, self.max_bytes)?;
         self.parse_unit(&unit, nal.len())
     }
 
     fn parse_unit(&mut self, nal: &Nalu<'_>, raw_bytes: usize) -> Result<Unit, Error>
-        ensures within { (it : _) → result ≡ Ok it → specs.UnitWithin it }
+        ensures within { (it : _) → result ≡ Ok it → specs.UnitWithin self.new it }
     {
         match nal.header.type_ {
             // A parameter set that fails to parse takes out the one of its id, so the units naming it fail instead of using what
@@ -168,7 +168,7 @@ impl Parser {
     }
 
     fn parse_slice(&self, nal: &Nalu<'_>, raw_bytes: usize) -> Result<Unit, Error>
-        ensures within { (it : _) → result ≡ Ok it → specs.UnitWithin it }
+        ensures within { (it : _) → result ≡ Ok it → specs.UnitWithin self.now it }
     {
         let rbsp = unescape(nal.payload, self.max_bytes)?;
         let id = SliceHeader::pps_id(&rbsp)?;
@@ -177,7 +177,10 @@ impl Parser {
         if raw_bytes > stored.sps.limits.max_nal_bytes {
             return Err(Error::Budget);
         }
-        Ok(Unit::Slice { nal: nal.header, header: SliceHeader::read(&rbsp, nal.header, &stored.sps, pps)? })
+        let header = SliceHeader::read(&rbsp, nal.header, &stored.sps, pps)?;
+        // Always so, but no contract says that a PPS is stored under its own id.
+        ensure(header.pps_id == id, Error::Missing)?;
+        Ok(Unit::Slice { nal: nal.header, header })
     }
 
     /// Parses and stores an SPS, parsing each PPS that names it again.

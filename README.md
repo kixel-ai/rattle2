@@ -1984,7 +1984,7 @@ What both decoders read first of a stranger's bits, from kodecs at [`17f1035`](h
 | Claim | How we know |
 |---|---|
 | Every function ends, and none panics, overflows, or reads out of bounds, whatever the bytes and the calls | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
-| Every SPS, PPS and slice header that [`Parser`](rattle/kodecs_h264/src/parser.rt) gives has its sizes within [what a decoder relies on](rattle/kodecs_h264/specs/Lib.antt): a picture and its decoded picture buffer fit the level (or level 6.2, if the standard has no such level), a crop leaves something, a slice starts in the picture, each of its lists has up to 32 references, and it has as many weights as references | **Proven** |
+| Every SPS, PPS and slice header that [`Parser`](rattle/kodecs_h264/src/parser.rt) gives has its sizes within [what a decoder relies on](rattle/kodecs_h264/specs/Lib.antt): a picture and its decoded picture buffer fit the level (or level 6.2, if the standard has no such level), a crop leaves something, a slice starts in the picture of the SPS that the parser has for it, each of its lists has up to 32 references, and it has as many weights as references | **Proven** |
 | Opus's range is above 2^23 after every call, so it is never 0, and a table's symbol is an index of the table | **Proven**, for any table and any calls |
 | A read past either end of an Opus frame gives zeros, as [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716#section-4.1) says | **Proven** of [the two functions](rattle/opus_range/src/decoder.rt) that take a byte from it. That a symbol is then what it would be with zeros there is **tested** |
 | Both answer as kodecs' own do, errors included | **Tested** by [`just kodecs-syntax`](parity/kodecs_syntax/src): in 45 seconds, 430,000 H.264 streams, mutated from kodecs' fixtures or made up, and 18 million scripts of calls to the range decoder. `just kodecs-syntax-streams` compares all units of kodecs' 99 conformance streams from ITU-T H.264.1, with 16,645 slices |
@@ -1996,10 +1996,10 @@ By `swole`, in instructions:
 
 | | kodecs | Port |
 |---|---|---|
-| H.264, all units of a [progressive stream](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7/kodecs-h264/tests/data), 40 frames | 542,875 | 213,786 |
-| An interlaced one with 4:2:2, 6 frames | 128,043 | 44,392 |
-| A 1080i broadcast's headers | 947,023 | 619,066 |
-| Small slices, 5 frames | 41,259 | 18,096 |
+| H.264, all units of a [progressive stream](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7/kodecs-h264/tests/data), 40 frames | 542,875 | 216,594 |
+| An interlaced one with 4:2:2, 6 frames | 128,043 | 44,814 |
+| A 1080i broadcast's headers | 947,023 | 631,262 |
+| Small slices, 5 frames | 41,259 | 18,448 |
 | All of kodecs-opus, SILK in wide band | 37,978,397 | 37,284,795 (-1.8%) |
 | Hybrid in full band | 66,070,410 | 65,357,715 (-1.1%) |
 | CELT in full band, stereo | 74,187,286 | 74,353,683 (+0.2%) |

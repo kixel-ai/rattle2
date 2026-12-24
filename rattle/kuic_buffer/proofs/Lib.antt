@@ -4,16 +4,20 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Pieces
 pub mod Acks
 pub mod Assembler
-pub mod Cells
+pub mod Bits
 pub mod Filling
+pub mod Frames
 pub mod Look
+pub mod Page
+pub mod Paged
+pub mod Pages
 pub mod Place
 pub mod Ranges
 pub mod Send
 pub mod Slabs
 pub mod Stored
 pub mod Stream
-pub mod Window
+pub mod Truncating
 
 from Rattle.core.specs.Lemmas.Auto use auto
 

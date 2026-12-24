@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 from RattleGenerated.Prelude use ThisTarget
 mod Header {𝓁} ⦃this_target : ThisTarget⦄ where
@@ -33,7 +34,7 @@ abbrev pub header-read_lengths : header-read_lengths-given
 header-read_lengths = record {
   loop-filled = λ now.
       let input = now.input.now in
-      let read = lengths_after (words (lengths_of now.table.now.code)) now.total in
+      let read = lengths_after (words (lengths_of now.table.code.now)) now.total in
       let done = take now.filled now.lengths.old in
       Reads input now.bits 0
       × (now.filled ≤ now.total)

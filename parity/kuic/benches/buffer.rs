@@ -1,7 +1,7 @@
 //! What the translated buffers cost, beside `kuic`'s own, for `just rs-bench kuic_buffer`.
 //!
-//! `kuic` keeps the datagrams that frames came in, and what the application wrote, without a copy. The port copies both
-//! into slabs. So a datagram and a write are `Bytes` here, which `kuic` only counts one more owner of.
+//! Both copy a frame out of its datagram. `kuic` keeps what the application wrote without a copy, where the port copies it
+//! into slabs. So a write is `Bytes` here, which `kuic` only counts one more owner of.
 
 use std::fmt;
 use std::hint::black_box;
@@ -11,8 +11,6 @@ use parity_kuic::buffers;
 use swole::bench;
 
 const FRAME: usize = 1200;
-/// What a datagram has around a frame.
-const HEADERS: usize = 40;
 /// How many frames or packets each benchmark has in flight, or handles one after another.
 const FRAMES: usize = 64;
 
@@ -53,7 +51,7 @@ enum Assembler {
 /// A stream that is read, and what comes next.
 struct Receiver {
     it: Assembler,
-    datagram: Bytes,
+    datagram: Vec<u8>,
     offset: u64,
     out: Vec<u8>,
 }
@@ -66,7 +64,7 @@ impl Receiver {
         };
         Self {
             it,
-            datagram: Bytes::from(vec![7; FRAME]),
+            datagram: vec![7; FRAME],
             offset: 0,
             out: vec![0; 64 << 10],
         }
@@ -74,8 +72,15 @@ impl Receiver {
 
     fn insert(&mut self, offset: u64, len: usize) {
         match &mut self.it {
-            Assembler::Kuic(it) => it.insert(offset, self.datagram.slice(..len), len + HEADERS),
+            Assembler::Kuic(it) => it.insert(offset, &self.datagram[..len]),
             Assembler::Port(it) => assert!(it.insert(offset, &self.datagram[..len])),
+        }
+    }
+
+    fn truncate(&mut self, end: u64) {
+        match &mut self.it {
+            Assembler::Kuic(it) => it.truncate(end),
+            Assembler::Port(it) => it.truncate(end),
         }
     }
 
@@ -172,7 +177,7 @@ fn out_of_order((it, order): &mut (Receiver, Vec<usize>)) -> usize {
     count
 }
 
-// ---- So many gaps that both leave their pieces for one window
+// ---- As many gaps as bytes that came
 
 /// How long each frame is. The gaps are as long.
 const PIECES: [usize; 2] = [1, 600];
@@ -196,6 +201,26 @@ fn many_gaps((it, len): &mut (Receiver, usize)) -> usize {
     let count = it.copy();
     assert_eq!(count, 2 * GAPS * *len);
     count
+}
+
+/// How many gaps are before the byte that is far ahead: once enough for the port to move all to one window.
+const BEFORE: usize = 2049;
+const WINDOW: u64 = 4 << 20;
+
+fn far(case: Case<&str>) -> Receiver {
+    let mut it = Receiver::new(case.by, WINDOW);
+    for index in 0..BEFORE {
+        it.insert(2 * index as u64 + 1, 1);
+    }
+    far_ahead(&mut it);
+    it
+}
+
+/// One byte at the far end of the window behind many gaps, which `truncate` takes out again.
+#[bench(args = cases(&["byte"]), setup = far)]
+fn far_ahead(it: &mut Receiver) {
+    it.insert(WINDOW - 1, 1);
+    it.truncate(WINDOW / 2);
 }
 
 // ---- Writes, packets, and what the peer says of them

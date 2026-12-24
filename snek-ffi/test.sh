@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# test.sh [FEATURES]
+#
+# Calls every C function that `snek ffi` writes for `boundary`, `moq_wire` and `slab` from C, and every C++ one from C++. It makes
+# each call that Rattle's interpreter recorded, in each form that the function has, and compares the answers. All of it, the Rust
+# too, runs with AddressSanitizer, which has to find a planted leak and two planted double frees in each language. `lent` is a
+# library written by hand.
+#
+# PROGRAMS has the programs to run, such as `boundary.c` or `handles.cpp`, for planted.sh. With none, it runs all of them, and
+# checks that they call every function.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+mkdir -p .tmp
+out=$(mktemp -d "$PWD/.tmp/snek-ffi.XXXXXX")
+trap 'rm -rf "$out"' EXIT
+
+# Cargo puts a program and a library at one path, whatever their features, and planted.sh builds others at the same time.
+exec 9>.tmp/snek-ffi.lock
+flock 9
+rattle/snek.sh test --target asan -- build --lib --message-format=json-render-diagnostics -p ffi-replay "$@" >"$out/built.json"
+library=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "ffi_replay") | .filenames[] | select(test("\\.(so|dylib)$"))] | last' "$out/built.json")
+cp "$library" "$out/"
+library=$out/$(basename "$library")
+flock -u 9
+# What writes the replays has the same mistakes as the library, and none of its other features.
+planted=()
+[[ " $* " != *planted* ]] || planted=(--features planted)
+writer=$out/writer
+snek-ffi/example.sh replay "$writer" "${planted[@]}"
+# The library's build script put the headers there.
+headers=$(jq -ers '[.[] | select(.reason == "build-script-executed" and (.package_id | contains("ffi-replay"))) | .out_dir] | last' "$out/built.json")
+crates=(boundary moq_wire slab)
+mkdir "$out/c" "$out/cpp"
+includes=()
+for it in "${crates[@]}" lent; do includes+=(-I "$headers/$it/include"); done
+
+runtime=$(rustc --print target-libdir)
+# Nix's compilers would optimize, for checks that AddressSanitizer makes too. That takes C++ minutes, and inlines what nm should find.
+export NIX_HARDENING_ENABLE=
+flags=(-D_GNU_SOURCE -Wall -Wextra -Werror "-fsanitize=address,undefined" "${includes[@]}" -I snek-ffi/replay)
+# Rust's own runtime, for C and Rust alike. A trap needs none.
+if [ "$(uname)" = Darwin ]; then
+	flags+=(-fsanitize-trap=undefined)
+	link=("$runtime/librustc-stable_rt.asan.dylib" "-Wl,-rpath,$runtime")
+	# There it doesn't look into the thread-locals of a thread that still runs, as those that keep values which aren't `Send` do.
+	echo 'leak:dyld::ThreadLocalVariables' >"$out/reachable"
+	export LSAN_OPTIONS=suppressions=$out/reachable:print_suppressions=0
+else
+	flags+=(-fsanitize-undefined-trap-on-error)
+	link=(-rdynamic "-Wl,--whole-archive" "$runtime/librustc-stable_rt.asan.a" "-Wl,--no-whole-archive" -lm -lpthread -ldl)
+fi
+export ASAN_OPTIONS=detect_leaks=1
+
+# Compiles and links the program that a file has, by the file's name.
+program() {
+	local compile
+	case $1 in *.c) compile=(cc -std=c11) ;; *) compile=(c++ -std=c++23) ;; esac
+	"${compile[@]}" "${flags[@]}" "${@:3}" -c "$2" -o "$out/${1##*.}/${1%.*}.o"
+	"${compile[0]}" "$out/${1##*.}/${1%.*}.o" "$library" "-Wl,-rpath,$(dirname "$library")" "${link[@]}" -o "$out/$1.run"
+}
+# Each takes a second or two. A mistake may have one wait for itself.
+run() {
+	local status=0
+	timeout -k 5 120 "$out/$1.run" "${@:2}" || status=$?
+	[ "$status" != 124 ] || echo "$1 ${*:2} hangs" >&2
+	return "$status"
+}
+
+replay() {
+	local crate=${1%.*} mode
+	"$writer" "${1##*.}" "rattle/$crate" >"$out/$1"
+	program "$1" "$out/$1"
+	sed -n 's/^static void replay_\(.*\)(const char \*folder) {$/\1/p' "$out/$1" >"$out/$1.modes"
+	while read -r mode; do
+		run "$1" "$mode" "rattle/$crate/mir"
+	done <"$out/$1.modes"
+}
+# Handles, borrows and threads, as no recorded call has them. It ignores what refused calls return.
+handles() {
+	program "$1" "snek-ffi/replay/$1" -Wno-unused-result
+	run "$1"
+	local mistake
+	for mistake in leak double double-handle; do
+		if run "$1" "$mistake" 2>"$out/$1.$mistake"; then
+			echo "AddressSanitizer doesn't see the planted $mistake of $1" >&2
+			exit 1
+		fi
+		grep -qE 'LeakSanitizer|heap-use-after-free|double-free' "$out/$1.$mistake" || { cat "$out/$1.$mistake" >&2 && exit 1; }
+	done
+}
+messages() {
+	program "$1" "snek-ffi/replay/$1"
+	run "$1"
+}
+
+jobs=()
+all=()
+for it in "${crates[@]}" handles messages; do all+=("$it.c" "$it.cpp"); done
+for it in ${PROGRAMS:-"${all[@]}"}; do
+	case $it in handles.* | messages.*) "${it%.*}" "$it" & ;; *) replay "$it" & ;; esac
+	jobs+=($!)
+done
+failed=0
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+[ "$failed" = 0 ] || exit 1
+[ -z "${PROGRAMS:-}" ] || exit 0
+
+# Every function of the library that no program has called.
+# Apple's lists only names, and each with one more `_`.
+nm -u "$out"/c/*.o | sed -nE 's/^ *(U )?_?([a-z][A-Za-z0-9_]*)$/\2/p' | sort -u >"$out/called"
+nm -g "$library" | sed -n 's/^[0-9a-f]* T _\{0,1\}//p' | grep -E "^($(IFS='|' && echo "${crates[*]}")|lent)_" | sort -u >"$out/exported"
+if ! comm -13 "$out/called" "$out/exported" >"$out/uncalled" || [ -s "$out/uncalled" ]; then
+	echo "no test calls:" >&2
+	cat "$out/uncalled" >&2
+	exit 1
+fi
+
+# The same of the C++ headers. Only GCC compiles inline functions that nothing calls.
+if c++ -Werror -fkeep-inline-functions -E -x c++ /dev/null >/dev/null 2>&1; then
+	functions() {
+		nm -C --defined-only "$@" | sed -nE 's/^[0-9a-f]* [TW] //p' | grep -v ' std::' | grep -E "^($(IFS='|' && echo "${crates[*]}")|lent|snek::ref(_mut)?<)" | sort -u
+	}
+	for it in "${crates[@]}" lent; do
+		echo "#include \"$it.hpp\"" >"$out/$it.all.cpp"
+		c++ -std=c++23 "${includes[@]}" -fkeep-inline-functions -c "$out/$it.all.cpp" -o "$out/$it.all.o"
+	done
+	functions "$out"/*.all.o >"$out/written"
+	functions "$out"/cpp/*.o >"$out/called"
+	if [ ! -s "$out/written" ] || ! comm -13 "$out/called" "$out/written" >"$out/uncalled" || [ -s "$out/uncalled" ]; then
+		echo "no test calls, of C++:" >&2
+		cat "$out/uncalled" >&2
+		exit 1
+	fi
+	echo "C++ agrees, in $(wc -l <"$out/written") functions"
+fi
+echo "C agrees, in $(wc -l <"$out/exported") functions"

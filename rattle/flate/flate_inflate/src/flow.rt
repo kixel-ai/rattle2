@@ -1,0 +1,177 @@
+//! A frame while it is read. Its bytes flow through a window that has room for no more than what is in reach and one step,
+//! into segments that grow with them.
+
+use common::{Bits, Error, SLACK, stored};
+use inflate::{Tables, symbols, tables};
+use moq_data::flate::Output;
+
+use crate::REACH;
+
+/// The most that the window has while it reads a frame: what is in reach, a stored block, which has 65,535 bytes at most,
+/// and what the loops of the decoder write past the end.
+pub const WIDE: usize = REACH + 65535 + SLACK;
+
+/// The window has the group's end up to `start`, or what the output has already, and then the frame's next bytes.
+///
+/// `bounded` says what a frame allocates, whatever it says its size is: in every state, the window and the segments have
+/// room for `WIDE` bytes and twice what the frame gave, at most. On top are the tables in `own`, which `spares` of `blocks`
+/// is about: a frame makes some only if one of its blocks has codes of its own.
+#[derive(Drop)]
+pub struct Flow {
+    pub window: Vec<u8>,
+    pub start: usize,
+    pub end: usize,
+    pub output: Output,
+    ghost order: { start ≤ end × end ≤ length window },
+    ghost wide: { length window ≤ types.flow-WIDE },
+    ghost ready: {
+        (start + (output.size - length (specs.written output)) + 322 ≤ length window) ⊎ (length window ≡ types.flow-WIDE)
+    },
+    ghost bounded: { length window + specs.allocated output ≤ types.flow-WIDE + 2 * length (specs.written output) },
+}
+
+impl Flow {
+    /// Reads blocks until the input ends with one.
+    pub fn blocks(&mut self, own: &mut Option<Tables>, input: &[u8]) -> Result<(), Error>
+        requires kept { specs.OwnKept own.old }
+        ensures kept { specs.OwnKept own.new }
+        ensures spares { (own.new ≡ own.old) ⊎ specs.HasOwn (specs.bits input.now) }
+        ensures gives { specs.Ends (specs.flush (specs.bits input.now) (specs.text self.old)) self.old self.new result }
+    {
+        let mut bits = Bits { word: 0, count: 0, next: 0 };
+        'blocks: loop {
+            bits = bits.fill(input);
+            if bits.count == 0 {
+                return Ok(());
+            }
+            if bits.count < 3 {
+                return Err(Error::Invalid);
+            }
+            let head = bits.word & 7;
+            if head & 1 == 1 {
+                return Err(Error::Invalid);
+            }
+            bits = self.block(head >> 1, own, input, bits.skip(3))?;
+        }
+    }
+
+    fn block(
+        &mut self,
+        kind: u64,
+        own: &mut Option<Tables>,
+        input: &[u8],
+        bits: Bits,
+    ) -> Result<Bits, Error>
+        requires kind { kind < 4 }
+        requires kept { specs.OwnKept own.old }
+        requires reads { specs.Reads input.now bits 0 }
+        ensures kept { specs.OwnKept own.new }
+        ensures spares { kind ≢ 2 → own.new ≡ own.old }
+        ensures ends { specs.Ends_at kind input.now bits (specs.text self.old) result }
+        ensures gives {
+            specs.Takes (specs.after kind (specs.unread input.now bits) (specs.text self.old))
+                input.now (specs.position bits) self.old self.new result
+        }
+    {
+        if kind == 0 {
+            self.stored(input, bits)
+        } else {
+            self.coded(kind, own, input, bits)
+        }
+    }
+
+    /// A stored block that fits nowhere has more than the frame lacks.
+    fn stored(&mut self, input: &[u8], bits: Bits) -> Result<Bits, Error>
+        requires reads { specs.Reads input.now bits 0 }
+        ensures ends { specs.Ends_at 0 input.now bits (specs.text self.old) result }
+        ensures gives {
+            specs.Takes (specs.after 0 (specs.unread input.now bits) (specs.text self.old))
+                input.now (specs.position bits) self.old self.new result
+        }
+    {
+        match self.copied(input, bits) {
+            Err(Error::TooSmall) => (),
+            took => return took,
+        }
+        if !self.slide() {
+            return Err(Error::TooSmall);
+        }
+        self.copied(input, bits)
+    }
+
+    /// Copies a stored block, or nothing if the window has too little room.
+    fn copied(&mut self, input: &[u8], bits: Bits) -> Result<Bits, Error>
+        requires reads { specs.Reads input.now bits 0 }
+        ensures ends { specs.Ends_at 0 input.now bits (specs.text self.old) result }
+        ensures gives { specs.Copies input.now bits self.old self.new result }
+    {
+        let (bits, end) = stored(input, bits, self.window.as_mut_slice(), self.end)?;
+        self.end = end;
+        Ok(bits)
+    }
+
+    /// A block with codes is read in parts, each as long as the window has room.
+    fn coded(
+        &mut self,
+        kind: u64,
+        own: &mut Option<Tables>,
+        input: &[u8],
+        bits: Bits,
+    ) -> Result<Bits, Error>
+        requires kind { 0 < kind × kind < 4 }
+        requires kept { specs.OwnKept own.old }
+        requires reads { specs.Reads input.now bits 0 }
+        ensures kept { specs.OwnKept own.new }
+        ensures spares { kind ≢ 2 → own.new ≡ own.old }
+        ensures ends { specs.Ends_at kind input.now bits (specs.text self.old) result }
+        ensures gives {
+            specs.Takes (specs.after kind (specs.unread input.now bits) (specs.text self.old))
+                input.now (specs.position bits) self.old self.new result
+        }
+    {
+        let mut place = None;
+        let (tables, mut bits) = match tables(kind, own, &mut place, input, bits) {
+            Some(found) => found,
+            None => return Err(Error::Invalid),
+        };
+        'parts: loop {
+            if !self.has_room() {
+                return Err(Error::TooSmall);
+            }
+            let part = match symbols(tables, input, bits, self.window.as_mut_slice(), self.end) {
+                Some(part) => part,
+                None => return Err(Error::Invalid),
+            };
+            bits = part.bits;
+            self.end = part.end;
+            if part.is_over {
+                return Ok(bits);
+            }
+        }
+    }
+
+    /// Slides if the window has no room for just any symbol.
+    fn has_room(&mut self) -> bool
+        ensures {
+            cond result
+                (((self.new ≡ self.old) ⊎ specs.Slides self.old self.new) × self.new.end + 322 ≤ length self.new.window)
+                (specs.IsOver self.old)
+        }
+    {
+        self.window.len() - self.end >= SLACK || self.slide()
+    }
+
+    /// Gives the output what is new and moves what is in reach to the front, or does nothing if that is more than the
+    /// frame lacks.
+    fn slide(&mut self) -> bool
+        ensures { cond result (specs.Slides self.old self.new) (specs.IsOver self.old) }
+    {
+        if !self.output.put(&self.window.as_slice()[self.start..self.end]) {
+            return false;
+        }
+        let keep = self.end.min(REACH);
+        self.window.as_mut_slice().copy_within(self.end - keep..self.end, 0);
+        (self.start, self.end) = (keep, keep);
+        true
+    }
+}

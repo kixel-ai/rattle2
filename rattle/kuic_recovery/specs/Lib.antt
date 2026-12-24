@@ -1,3 +1,5 @@
 -- The names that the crate's clauses use.
+pub mod Keys
+pub from Keys use *
 pub mod Sealing
 pub from Sealing use *

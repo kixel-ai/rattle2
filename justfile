@@ -163,7 +163,17 @@ test *args:
 # Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2llvm --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+
+# Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
+llvm *args:
+    cargo build -p mir2llvm --example check
+    nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" {{ args }}
+
+# Compare `mir2llvm` with `mir2rs` through `rustc`, and with Rattle's own compiler where that runs: `run` for the code, `compile` for the time to make it.
+llvm-bench part *args:
+    cargo build --release -p mir2llvm --example emit
+    nix develop .#llvm --command quest gate python3 mir2llvm/bench/bench.py {{ part }} {{ args }}
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
@@ -240,6 +250,22 @@ ffi-measure:
 ffi-bugs:
     quest gate ffi/planted.sh
 
+# Check that the tests of `snek ffi` see each mistake planted in it, or these.
+snek-ffi-bugs *mistakes:
+    quest gate snek-ffi/planted.sh {{ mistakes }}
+
+# Test the Python that `snek ffi` writes, or only these crates and tests of it on the newest CPython.
+snek-ffi-python *names:
+    quest gate snek-ffi/python/test.sh {{ names }}
+
+# Check that those tests see each mistake planted in it, or these.
+snek-ffi-python-bugs *mistakes:
+    quest gate snek-ffi/python/planted.sh {{ mistakes }}
+
+# Time the same calls through what `snek ffi` writes and through rust2's Python, and count the copies of a payload.
+snek-ffi-python-measure:
+    quest gate snek-ffi/python/measure.sh
+
 # Compare the same calls with moq's own TypeScript, and list how that differs. It gets moq from GitHub and zod from npm.
 ffi-js:
     rattle/snek.sh upstream parity/auth
@@ -297,6 +323,13 @@ flate-native *tracks: toolchain
     quest gate rattle/snek.sh prove --o3 rattle/flate/flate_bench
     quest gate cargo build --release --manifest-path parity/flate/Cargo.toml
     nix develop .#bench --command quest gate python3 -I parity/flate/native.py {{ tracks }}
+
+# Ask moq's TypeScript what the scripts of rattle/moq_track ask moq-net's track, on the recorded inputs and this many random ones of each kind.
+track-js count="20000":
+    rattle/snek.sh upstream parity/wire
+    parity/npm.sh wire pako
+    quest gate cargo build --profile cache --manifest-path parity/wire/Cargo.toml
+    quest gate node --disable-warning=ExperimentalWarning parity/js/track.ts .tmp/wire/moq/js {{ count }}
 
 # List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
 msf-js count="200000":

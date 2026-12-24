@@ -567,7 +567,11 @@ impl Body<'_, '_, '_> {
                 let (value, ty) = self.operand(operand)?;
                 let simd = self.emitter.types.intern(Type::Simd(lane, count));
                 self.same(ty, simd)?;
-                format!("{value}.0")
+                if self.registers_hold(lane).is_ok() {
+                    format!("simd::whole({value}.0)")
+                } else {
+                    format!("{value}.0")
+                }
             }
             (Vector::ToBitmask(operand), Type::Int(Int::U64)) => {
                 let (value, ty) = self.operand(operand)?;
@@ -624,6 +628,7 @@ impl Body<'_, '_, '_> {
             }
             (Vector::Shuffle(a, b, indices), Type::Simd(lane, count)) => {
                 let mut sources = Vec::new();
+                let mut both = Vec::new();
                 for operand in [a, b] {
                     let (value, ty) = self.operand(operand)?;
                     let Type::Simd(found, count) = *self.emitter.types.get(ty) else {
@@ -634,6 +639,7 @@ impl Body<'_, '_, '_> {
                         .extend((0..count).map(|it| {
                             format!("{value}.0[{}]", plant!(it, "lane-order" => it ^ 1))
                         }));
+                    both.push((value, count as usize));
                 }
                 if indices.len() as u64 != count {
                     return Err("a shuffle has another number of lanes".into());
@@ -647,7 +653,23 @@ impl Body<'_, '_, '_> {
                             .as_str(),
                     );
                 }
-                format!("{name}([{}])", lanes.join(", "))
+                let mut lanes = format!("[{}]", lanes.join(", "));
+                let bits = match self.scalar(lane)? {
+                    Scalar::Number(it) => it.bits(),
+                    Scalar::Float(Format::F32) => Some(32),
+                    _ => None,
+                };
+                if let Some(bits) = bits
+                    && let [(a, first), (b, second)] = &both[..]
+                    && let Some(it) = interleaves(indices, [*first, *second], 128 / bits as usize)
+                {
+                    lanes = format!("simd::interleaved(&{a}.0, &{b}.0, {it:?}, || {lanes})");
+                }
+                if self.registers_hold(lane).is_ok() {
+                    format!("{name}(simd::kept({lanes}))")
+                } else {
+                    format!("{name}({lanes})")
+                }
             }
             (Vector::Swizzle(table, indices), Type::Simd(lane, count)) => {
                 let (table, ty) = self.operand(table)?;
@@ -1560,4 +1582,33 @@ fn ordering(order: Order, weakest: &str) -> String {
         Order::SeqCst => "SeqCst",
     };
     format!("core::sync::atomic::Ordering::{order}")
+}
+
+/// For each register of a shuffle that takes lanes from two registers in turn: how many at a time, whether from their second
+/// halves, and which two, counting through both vectors. None if one of them does something else.
+fn interleaves(
+    indices: &[usize],
+    counts: [usize; 2],
+    lanes: usize,
+) -> Option<Vec<(usize, bool, usize, usize)>> {
+    let is_whole = |count: usize| count.is_multiple_of(lanes);
+    if !counts.into_iter().chain([indices.len()]).all(is_whole) {
+        return None;
+    }
+    let register = |to: &[usize]| {
+        let units = (0..lanes.ilog2()).map(|it| 1 << it);
+        units
+            .flat_map(|unit| [(unit, false), (unit, true)])
+            .find_map(|(unit, is_high)| {
+                let start = if is_high { lanes / 2 } else { 0 };
+                let (a, b) = (to[0] / lanes, to[unit] / lanes);
+                let mut each = to.iter().enumerate();
+                let is_it = each.all(|(at, index)| {
+                    let from = if at / unit % 2 == 0 { a } else { b };
+                    *index == from * lanes + start + at / (2 * unit) * unit + at % unit
+                });
+                is_it.then_some((unit, plant!(is_high, "lane-half" => !is_high), a, b))
+            })
+    };
+    indices.chunks(lanes).map(register).collect()
 }

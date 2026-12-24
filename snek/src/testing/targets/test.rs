@@ -58,7 +58,6 @@ fn members(more: &[&str]) -> BTreeSet<String> {
         "unlisted",
         "snek",
         "mir2rs",
-        "rattle2-spike",
         "stand-ins",
     ];
     all.iter().chain(more).map(ToString::to_string).collect()
@@ -76,7 +75,6 @@ fn a_crate_is_tested_where_its_file_says_and_one_without_a_file_everywhere() {
     let everything = [
         "kernel",
         "plain",
-        "rattle2-spike",
         "shared",
         "spike",
         "stand-ins",
@@ -88,20 +86,20 @@ fn a_crate_is_tested_where_its_file_says_and_one_without_a_file_everywhere() {
         let left = everything.iter().filter(|it| !names.contains(it));
         left.map(ToString::to_string).collect()
     };
-    assert_eq!(crates("release"), without(&["rattle2-spike"]));
+    assert_eq!(crates("release"), everything);
     // Those that a file has for no other target than the host are left out.
-    let asan = ["rattle2-spike", "shared", "wrapper"];
+    let asan = ["shared", "wrapper"];
     assert_eq!(crates("asan"), without(&asan));
-    let narrow = ["rattle2-spike", "shared", "spike", "stand-ins", "wrapper"];
+    let narrow = ["shared", "spike", "stand-ins", "wrapper"];
     assert_eq!(crates("wasm32"), without(&narrow));
     assert_eq!(crates("armv7"), without(&narrow));
     // What only has to build has the crates by hand around the others too.
-    let built = ["rattle2-spike", "shared", "spike"];
+    let built = ["shared", "spike"];
     assert_eq!(crates("web"), without(&built));
     // These are only for the crates that ask.
     assert_eq!(crates("tsan"), ["shared"]);
     assert_eq!(crates("avx2"), ["kernel"]);
-    assert_eq!(crates("miri"), without(&["rattle2-spike"]));
+    assert_eq!(crates("miri"), everything);
 }
 
 #[test]

@@ -17,10 +17,6 @@ Which route serves a broadcast, and how a reader goes on when that route changes
 - Take `moq-net`'s `klaw` models, such as `resume_model` and `gaps_model`, as statements of what to prove, for any number of routes and groups.
 - Compare with `moq-net` on random scripts of routes that come, go, drain and rival each other while readers read. Test the translation in debug, release, ASan, Miri, `wasm32` and `armv7`, and name the files in its `[oracle]`.
 
-## Required
-
-- [Full track parity](/quest/m11/moq-track-full-parity.md) - fetches that move, changing subscriptions and records
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

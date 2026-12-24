@@ -215,7 +215,7 @@ Imports to cut first, best done in the Rust upstream:
 - `bandwidth_probe`, `paths`, `packet_crypto` and `spaces` use `Conn`, `Route` or `StreamsState`. Pass what they need as arguments.
 - The `mtud` and `ack_frequency` settings live in `config`. In the port, the plain settings are in [`kuic_settings`](kuic_settings), below all that uses them.
 
-In the port, the first three are cut too: [`kuic_resend`](kuic_resend) has the queues, [`kuic_sent`](kuic_sent) has `SentPacket`, and [`kuic_probe`](kuic_probe), [`kuic_spaces`](kuic_spaces) and [`kuic_paths`](kuic_paths) take the streams as a trait and the rest as arguments. Step 3 became seven crates, and step 4 four, beside the three that it shares with QMux: [`kuic_receive`](kuic_receive), [`kuic_send`](kuic_send), [`kuic_stream_state`](kuic_stream_state) and [`kuic_streams`](kuic_streams). What `connection` has of recovery, which is to find losses and set the timers, comes with step 5.
+In the port, the first three are cut too: [`kuic_resend`](kuic_resend) has the queues, [`kuic_sent`](kuic_sent) has `SentPacket`, and [`kuic_probe`](kuic_probe), [`kuic_spaces`](kuic_spaces) and [`kuic_paths`](kuic_paths) take the streams as a trait and the rest as arguments. Step 3 became seven crates, and step 4 four, beside the three that it shares with QMux: [`kuic_receive`](kuic_receive), [`kuic_send`](kuic_send), [`kuic_stream_state`](kuic_stream_state) and [`kuic_streams`](kuic_streams). Step 5 begins with [`kuic_keys`](kuic_keys), every key of a connection. What `connection` has of recovery, which is to find losses and set the timers, comes with step 5 too.
 
 ## 6. What to prove first
 

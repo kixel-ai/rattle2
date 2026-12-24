@@ -1,0 +1,40 @@
+-- What brings the peer the answer that it waits for.
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌
+from Rattle.session_answer.types use answer-Answer, answer-Marker, answer-Request, answer-Step
+from Rattle.session_parts.specs use Idle, Room
+from Rattle.session_parts.types use announce-Says, announce-Stepped
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- How many of the node's coming `Edited` are of the peer's edit.
+abbrev pub asked : List answer-Marker → ℕ
+asked [] = 0
+asked (answer-Marker.Request ∷ rest) = suc (asked rest)
+asked (answer-Marker.Grant _ ∷ rest) = asked rest
+
+abbrev pub one : answer-Step → ℕ
+one answer-Step.Edited = 1
+one _ = 0
+
+-- How many steps put the peer's edit in effect, which says OK.
+abbrev pub answers : List answer-Step → ℕ
+answers [] = 0
+answers (step ∷ rest) = one step + answers rest
+
+abbrev pub waiting : Option answer-Request → ℕ
+waiting None = 0
+waiting (Some _) = 1
+
+-- An edit of the peer's that has no OK yet has one thing under way that brings it, and without one there is none.
+abbrev pub Owed : Option answer-Request → List answer-Marker → List answer-Step → Type 0
+Owed request markers steps = asked markers + answers steps ≡ waiting request
+
+-- After a step, there is no room for the next, or nothing is left to write. Then no batch waits for its floor, and an edit
+-- that has no OK yet has its marker with the node.
+abbrev pub Rests : answer-Answer → (old new : announce-Says) → announce-Stepped → Type 0
+Rests it old new announce-Stepped.Idle =
+  (new ≡ old) × (it.steps ≡ []) × (asked it.markers ≡ waiting it.request) × Idle new
+Rests it old new announce-Stepped.Full = (new ≡ old) × (Room new → ⊥)
+Rests it old new announce-Stepped.More = ⊤

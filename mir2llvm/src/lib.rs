@@ -1,0 +1,140 @@
+//! Translates the MIR that `rattle/mirtext` prints to LLVM's IR, as text. The pinned `opt` and `llc` make an object of it, which
+//! `src/runtime.c` completes. It ships nothing: `README.md` says what it was tried for, and what came of it.
+//!
+//! Only tests check this. Rattle's proof ends at the MIR. It refuses what it has no rule for, and names it.
+//!
+//! Each export is a C function. It takes and gives a number, a `bool` or a pointer by value, and any other type by the address of
+//! memory with the size and alignment that `rattle-ir` says. The address for the result comes first,
+//! and nothing else may use that memory during the call.
+
+#![cfg_attr(
+    not(test),
+    deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
+)]
+
+mod body;
+mod code;
+mod emit;
+mod form;
+mod intrinsic;
+mod once;
+mod target;
+mod value;
+mod vector;
+
+use rattle_ir::interface::Interface;
+use rattle_ir::{parse, types::Types};
+use std::collections::BTreeSet;
+
+pub use target::Target;
+
+/// The C that a translation is linked with: allocation, `abort`, the futex and standard output. It includes only headers that come
+/// with the compiler, so `clang` compiles it for each target.
+pub const RUNTIME: &str = include_str!("runtime.c");
+
+/// What Rattle proved that LLVM can't see, by kind. All are off by default, and each rule says beside itself why it holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// `nuw` on a strict unsigned `add`, `sub` and `mul`, and `nsw` on a signed one.
+    pub wraps: bool,
+    /// `nuw`, `nsw` and `nneg` on a cast that never changes the number.
+    pub casts: bool,
+    /// `!range` and `!nonnull` on what is loaded, `llvm.assume` on divisors, and `unreachable`.
+    pub values: bool,
+}
+
+impl Facts {
+    pub const ALL: Facts = Facts {
+        wraps: true,
+        casts: true,
+        values: true,
+    };
+}
+
+/// A mistake that a test plants. A build without `planted` has none to make.
+#[cfg(feature = "planted")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Mistake {
+    /// `<=` for `<`.
+    LessOrEqual,
+    /// Each field after the first is a byte further on.
+    FieldOffset,
+    /// A shuffle takes the neighbor of each lane.
+    LaneOrder,
+    /// `nsw` on an operator that wraps.
+    SignedWrap,
+    /// `exact` on a division that may have a remainder.
+    ExactDivision,
+    /// A tag's `!range` leaves out the last.
+    ShortRange,
+    /// `noalias` on each parameter that was a `&mut`, and on what the test names, whether or not they are the only way there.
+    NoAlias,
+    /// An element is the next one.
+    Bounds,
+    /// Nothing is freed.
+    Leak,
+}
+
+/// How to translate.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    pub target: Target,
+    /// What LLVM calls the processor, such as `x86-64-v3`. It is the least of the target if this is empty.
+    pub cpu: String,
+    pub facts: Facts,
+    /// Has the program test each fact that is on, and stop at one that doesn't hold, in place of telling LLVM.
+    pub is_checked: bool,
+    /// Has AddressSanitizer look at each access. `opt` needs its pass for that.
+    pub is_sanitized: bool,
+    #[cfg(feature = "planted")]
+    pub mistake: Option<Mistake>,
+}
+
+/// The second, or the first in a build with `planted` where the options have that mistake.
+macro_rules! planted {
+    ($options:expr, $Mistake:ident $(if $condition:expr)? => $wrong:expr, $right:expr) => {{
+        #[cfg(feature = "planted")]
+        let is_planted = $options.mistake == Some($crate::Mistake::$Mistake) $(&& $condition)?;
+        #[cfg(not(feature = "planted"))]
+        let is_planted = {
+            let _ = &$options;
+            false
+        };
+        if is_planted { $wrong } else { $right }
+    }};
+}
+use planted;
+
+/// What to translate.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Request<'t> {
+    /// The functions that become C's, by path. None may have a generic parameter.
+    pub exports: &'t [String],
+    /// The public items of the exports' crate, if it is at hand. MIR doesn't say that a parameter is a callback.
+    pub interface: Option<&'t Interface>,
+    /// The crates that Rust's modules stand in for. There is no Rust here, so what reaches one is refused.
+    pub stand_ins: &'t [String],
+}
+
+/// The name that C has for an export: `wire_simd::impl-Read::count` is `wire_simd_Read_count`.
+pub fn symbol(path: &str) -> String {
+    let own = |it: char| if it.is_ascii_alphanumeric() { it } else { '_' };
+    path.replace("impl-", "")
+        .replace("::", "_")
+        .chars()
+        .map(own)
+        .collect()
+}
+
+/// Translates the exports, and all that they call, to one module.
+pub fn translate(mir: &str, request: &Request, options: &Options) -> Result<String, String> {
+    let mut symbols = BTreeSet::new();
+    for path in request.exports {
+        if !symbols.insert(symbol(path)) {
+            return Err(format!("two exports are called {}", symbol(path)));
+        }
+    }
+    let program = parse::parse(mir)?;
+    emit::emit(&mut Types::new(&program), request, options)
+}

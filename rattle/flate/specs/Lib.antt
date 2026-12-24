@@ -1,6 +1,6 @@
 -- That an encoder and a decoder fit each other.
 from Prim.Native.Nat use ℕ
-from Rattle.flate.types use Refused
+from Rattle.flate.types use Refused, Segments
 from Rattle.flate_deflate.specs use kept as wrote
 from Rattle.flate_deflate.types use Encoder
 from Rattle.flate_flush.specs.Keeps use Keeps
@@ -18,8 +18,8 @@ abbrev pub as_inner : Refused → inner.Refused
 as_inner Refused.WrongSize = inner.Refused.WrongSize
 as_inner Refused.Malformed = inner.Refused.Malformed
 
-abbrev pub Answers : (sent : List ℕ) (size limit : ℕ) (before after : Option (List ℕ)) → Result (List ℕ) Refused → Type 0
-Answers sent size limit before after (Ok out) = inflate.Answers sent size limit before after (Ok out)
+abbrev pub Answers : (sent : List ℕ) (size limit : ℕ) (before after : Option (List ℕ)) → Result Segments Refused → Type 0
+Answers sent size limit before after (Ok out) = inflate.Answers sent size limit before after (Ok out.of)
 Answers sent size limit before after (Err e) = inflate.Answers sent size limit before after (Err (as_inner e))
 
 -- Both have the end of the same frames.

@@ -11,7 +11,7 @@
 #[macro_use(plant)]
 extern crate rattle_ir;
 
-mod arms;
+pub mod api;
 mod body;
 mod boundary;
 mod config;
@@ -37,7 +37,7 @@ pub use config::{MAP, build, generate, write};
 pub use emit::Goal;
 pub use map::{Map, functions, marks};
 pub use rattle_ir::proof::{mir, store};
-use rattle_ir::{interface, layout, parse, syntax, types};
+use rattle_ir::{arms, interface, layout, parse, syntax, types};
 
 /// The names and the text of the files of support code that each translation has a copy of.
 pub fn runtime() -> [(&'static str, String); 2] {

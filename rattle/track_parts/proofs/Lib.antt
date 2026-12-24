@@ -1,20 +1,14 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub mod Ledgers
 pub mod Owing
 pub mod Spans
-pub mod Sums
 pub mod Timelines
 pub mod Waits
 pub mod Words
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.track_parts.crate.needs use table-impl-Table-T-pop-places-settled-goal
 from Rattle.track_parts.crate.proofs.Words use narrow, wide
-from native.List use length-map
+from std.List use append-nil
 
-pub ruleset default_tactic = (auto, narrow, wide)
-
-pub table-impl-Table-T-pop-places-settled {𝓁} : table-impl-Table-T-pop-places-settled-goal {𝓁}
-table-impl-Table-T-pop-places-settled _ _ _ _ = grind length-map
+pub ruleset default_tactic = (auto, narrow, wide, append-nil)

@@ -9,9 +9,10 @@ pub mod engine;
 pub mod owed;
 pub mod shelf;
 pub mod cases;
+pub mod quiet;
 
-/// 0 if the cases find no wrong byte.
+/// 0 if the cases find nothing wrong.
 fn main() -> u8 {
     let bytes = &[0, 8, 1, 9, 2, 80, 3, 91, 2, 12, 5, 36, 2, 28, 7, 100, 4, 254, 6, 9, 2, 83, 3, 33];
-    if cases::worker_cases(bytes) == 0 { 1 } else { 0 }
+    if cases::worker_cases(bytes) == 0 || quiet::quiet_cases(bytes) == 0 { 1 } else { 0 }
 }

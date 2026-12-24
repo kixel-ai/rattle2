@@ -1,0 +1,206 @@
+-- The decoder is the reader of `specs`, and takes each frame that its limits have room for.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Decoder ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.specs.Document use Members, end, one
+from Rattle.moq_json_doc.specs.Reading use Is
+from Rattle.moq_json_doc.specs.Values use Contents
+from Rattle.moq_json_window.crate.needs use
+    decoder-impl-WindowReader-header-returns-clause-read-goal,
+    decoder-impl-WindowReader-header-returns-in-Err-clause-takes-goal,
+    decoder-impl-WindowReader-header-returns-then-count-start-clause-takes-goal,
+    decoder-impl-WindowReader-header-returns-then-end-known-clause-takes-goal,
+    decoder-impl-WindowReader-header-returns-then-end-max_entries-clause-takes-goal,
+    decoder-impl-WindowReader-header-returns-then-start-offset-clause-takes-goal,
+    decoder-impl-WindowReader-op-returns-clause-read-goal
+from Rattle.moq_json_window.specs.Frames use Fields, Frame, IsFrame, entries_of, header, pop, push
+from Rattle.moq_json_window.specs.Lemmas.Decoding use begins, header_read, is_header, pop_read, push_read, told_end, was_header
+from Rattle.moq_json_window.specs.States use Stands, Tells
+from Rattle.moq_json_window.specs.Window use Reader, Reads, begun, end_of, told
+from Rattle.moq_json_window.types use WindowError, decoder-Change as Change
+from RattleGenerated.Prelude use Ok, Result
+from native.List use drop, length, length-drop
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+same_change : (one other : Change) → ◌≡◌ {A = Result Change WindowError} (Ok one) (Ok other) → one ≡ other
+same_change one other is = grind only is
+
+-- The header that was read is the frame, with as many entries as were counted.
+the_header : (block : List ℕ) (o s o' s' count : ℕ) (r : List ℕ) (entries : List (List ℕ)) → Fields block o s r
+    → IsFrame block (header o' s' entries) → ((m : Members) → Is 7 126 m r → count ≡ length (entries_of m))
+    → (o ≡ o') × (s ≡ s') × (count ≡ length entries)
+the_header block o s o' s' count r entries fields frame counted =
+    let (offset, start, (m, is, are)) = was_header block o s o' s' r entries fields frame in
+    (offset, start, counted m is ∙ sym (ap length are))
+
+pub decoder-impl-WindowReader-header-returns-in-Err-clause-takes {𝓁} : decoder-impl-WindowReader-header-returns-in-Err-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-in-Err-clause-takes known offset start entries before after _ (m, fields, _, _) _ _ _ =
+    let (it, is) = known.header.ensures.complete _ _ _ fields in
+    absurd (grind only (is, known.in-Err.is))
+
+pub decoder-impl-WindowReader-header-returns-then-start-offset-clause-takes {𝓁} :
+    decoder-impl-WindowReader-header-returns-then-start-offset-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-then-start-offset-clause-takes known offset start entries before after _ frame _ reads _ =
+    let (offset_is, start_is, _) = was_header _ _ _ _ _ _ _ (known.header.ensures.sound _ known.in-Ok.is).0 frame in
+    absurd (omega (known.if-start-offset.is, offset_is, start_is, reads.0))
+
+pub decoder-impl-WindowReader-header-returns-then-count-start-clause-takes {𝓁} :
+    decoder-impl-WindowReader-header-returns-then-count-start-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-then-count-start-clause-takes known offset start entries before after _ frame _ reads _ =
+    let (_, start_is, count_is) = the_header _ _ _ _ _ _ _ _ (known.header.ensures.sound _ known.in-Ok.is).0 frame
+      known.count-count.ensures.value in
+    elim known.after-if-start-gt9007199254740991-2.branch [
+    | inl way ↦ absurd (omega (way.if-start-gt9007199254740991.is, start_is, reads.1))
+    | inr way ↦ absurd (omega (way.if-count-start.is, start_is, count_is, reads.1))
+    ]
+
+pub decoder-impl-WindowReader-header-returns-then-end-known-clause-takes {𝓁} :
+    decoder-impl-WindowReader-header-returns-then-end-known-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-then-end-known-clause-takes known offset start entries before after _ frame stands reads _ =
+    let (offset_is, start_is, count_is) = the_header _ _ _ _ _ _ _ _ (known.header.ensures.sound _ known.in-Ok.is).0 frame
+      known.count-count.ensures.value in
+    let (front, last) = begins _ _ _ offset known.if-joined.value-field-0 known.if-joined.value-field-1 before stands (elim known.if-joined.branch [
+      | inl way ↦ inl (way.if-joined.is, way.value-field-0-is, way.value-field-1-is)
+      | inr way ↦ inr (way.if-joined.is, way.value-field-0-is ∙ offset_is, way.value-field-1-is ∙ offset_is)
+      ]) in
+    elim known.after-if-offset-front-2.branch [
+    | inl way ↦ absurd (omega (way.if-offset-front.is, front, offset_is, reads.2))
+    | inr way ↦ absurd (omega (way.if-end-known.is, last, known.end.is, start_is, count_is, reads.3))
+    ]
+
+pub decoder-impl-WindowReader-header-returns-then-end-max_entries-clause-takes {𝓁} :
+    decoder-impl-WindowReader-header-returns-then-end-max_entries-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-then-end-max_entries-clause-takes known offset start entries before after _ frame _ reads room =
+    let (offset_is, start_is, count_is) = the_header _ _ _ _ _ _ _ _ (known.header.ensures.sound _ known.in-Ok.is).0 frame
+      known.count-count.ensures.value in
+    let (low, _, forward, reaches, is) = reads in
+    let had = begun before offset in
+    let new = drop (end_of had - start) entries in
+    let long = length-drop (end_of had - start) entries in
+    let after_end = told_end had offset (start - end_of had) new forward (omega (low, long, reaches)) in
+    let end_is : end_of after ≡ end_of (told had offset (start - end_of had) new) = ap end_of is in
+    let front_is : after.front ≡ offset = ap (λ it. it.front) is in
+    absurd (omega (room, known.if-end-max_entries.is, known.end.is, offset_is, start_is, count_is, end_is, front_is, after_end, long, reaches))
+
+pub decoder-impl-WindowReader-header-returns-clause-read {𝓁} : decoder-impl-WindowReader-header-returns-clause-read-goal {𝓁}
+decoder-impl-WindowReader-header-returns-clause-read known change is =
+    let it = known.in-Ok.field-0 in
+    let (fields, (m, are)) = known.header.ensures.sound _ known.in-Ok.is in
+    let entries = entries_of m in
+    let count = known.count-count.ensures.value m are in
+    let index = known.if-known-start.index in
+    let index_is : index ≡ known.if-joined.value-field-1 + (it.start - known.if-joined.value-field-1) = elim known.if-known-start.branch [
+      | inl way ↦ omega (way.if-known-start.is, way.index-is)
+      | inr way ↦ omega (way.if-known-start.is, way.index-is)
+      ] in
+    let popped : (known.if-known-offset.popped_to ≤ known.if-joined.value-field-1) × (known.if-known-offset.popped_to ≤ it.offset)
+        × (known.if-known-offset.popped_to < known.if-joined.value-field-1 → known.if-known-offset.popped_to ≡ it.offset) =
+      elim known.if-known-offset.branch [
+      | inl way ↦ (omega (way.popped_to-is), omega (way.popped_to-is, way.if-known-offset.is), λ less. absurd (omega (less, way.popped_to-is)))
+      | inr way ↦ (omega (way.popped_to-is, way.if-known-offset.is), omega (way.popped_to-is), λ _. way.popped_to-is)
+      ] in
+    let left = known.skip.ensures.value m are in
+    subst (λ (change : Change). (offset start : ℕ) × (entries : List (List ℕ)) × IsFrame known.args.block.now (header offset start entries)
+        × ((before : _) → Stands known.args.self.old.joined known.args.self.old.front known.args.self.old.end before
+          → (after : Reader) × Reads before (header offset start entries) after
+            × Stands known.args.self.new.joined known.args.self.new.front known.args.self.new.end (some after)
+            × Tells (begun before offset) change after)
+        × (known.args.self.new.reading ≡ true)) (same_change _ _ is)
+      (it.offset, it.start, entries, is_header _ _ _ _ m fields are, (λ before stands.
+        let (front, last) = begins _ _ _ it.offset known.if-joined.value-field-0 known.if-joined.value-field-1 before stands (elim known.if-joined.branch [
+          | inl way ↦ inl (way.if-joined.is, way.value-field-0-is, way.value-field-1-is)
+          | inr way ↦ inr (way.if-joined.is, way.value-field-0-is, way.value-field-1-is)
+          ]) in
+        let (after, reads, after_front, after_end, told_is, index_end) = header_read before it.offset it.start known.if-joined.value-field-1 index entries
+          known.if-start-offset.is (omega (known.if-start-gt9007199254740991.is, known.if-count-start.is, count))
+          (omega (front, known.if-offset-front.is)) last (omega (known.if-end-known.is, known.end.is, count)) index_is in
+        (after, reads,
+          rw known.end-self (after, refl, after_front, omega (after_end, known.end.is, count)),
+          record {
+            fresh = drop (index - it.start) entries;
+            is = told_is;
+            fresh_is = (left.left, subst (Is 7 126 left.left) (sym known.elements-fresh.ensures.value) left.is, sym left.entries);
+            popped_from = sym front;
+            popped_to = (omega (popped.0, last), omega (popped.1, after_front),
+              λ less. popped.2 (omega (less, last)) ∙ sym after_front);
+            skipped_from = sym last;
+            skipped_to = omega (index_is);
+            index = refl;
+            all = index_end;
+          })),
+        rw known.end-self refl)
+
+-- ---- Later frames
+
+
+stands_at : (joined : Bool) (front last : ℕ) (before : Reader) → Stands joined front last (some before) → joined ≡ true
+    → (before.front ≡ front) × (end_of before ≡ last)
+stands_at false _ _ _ _ is = absurd (grind only is)
+stands_at true front last before (it, is, front_is, last_is) _ =
+    let same : it ≡ before = grind only is in
+    (ap (λ it. it.front) (sym same) ∙ front_is, ap end_of (sym same) ∙ last_is)
+
+pub decoder-impl-WindowReader-op-returns-clause-read {𝓁} : decoder-impl-WindowReader-op-returns-clause-read-goal {𝓁}
+decoder-impl-WindowReader-op-returns-clause-read known change is =
+    let old = known.args.self.old in
+    let new = known.args.self.new in
+    let valid = known.ranges.self-invariant.valid in
+    let joined : old.joined ≡ true = valid.after_header (grind only known.if-not-reading.is) in
+    let joined' : new.joined ≡ true = ap (λ self. self.joined) known.end-self ∙ joined in
+    let front' : new.front ≡ known.match-op-2.self-front = ap (λ self. self.front) known.end-self in
+    let last' : new.end ≡ known.match-op-2.self-end = ap (λ self. self.end) known.end-self in
+    let taken : (frame : Frame) × IsFrame known.args.block.now frame
+        × ((before : Reader) → before.front ≡ old.front → end_of before ≡ old.end → (after : Reader)
+          × Reads (some before) frame after × (after.front ≡ new.front) × (end_of after ≡ new.end) × Tells before change after) =
+      elim known.match-op-2.branch [
+      | inl way ↦
+          let it = way.in-Adds.field-0 in
+          let (frame, _) = known.op.ensures.push it (known.in-Ok.is ∙ ap Ok way.in-Adds.is) in
+          let entry = one [] it.tag it.payload.now in
+          let (tags, payloads) = way.value.ensures.value in
+          (push entry, frame, λ before front last.
+            let (after, reads, after_front, after_end, told_is) =
+              push_read before old.front old.end entry front last way.if-end-ge9007199254740991.is in
+            (after, reads, after_front ∙ sym (front' ∙ way.self-front-is), after_end ∙ sym (last' ∙ way.self-end-is),
+              subst (λ change. Tells before change after) (same_change _ _ (sym way.value-is ∙ is)) (record {
+                fresh = [ entry ];
+                is = told_is ∙ ap (λ missed. told before after.front missed [ entry ]) {y = old.end - old.end} omega;
+                fresh_is = ap (λ entry. [ entry ]) (ap₂ (one []) (sym tags) (sym payloads));
+                popped_from = sym front;
+                popped_to = (omega (last, valid.ordered), omega (after_front), λ _. sym after_front);
+                skipped_from = sym last;
+                skipped_to = omega;
+                index = refl;
+                all = after_end;
+              })))
+      | inr way ↦
+          let count = way.in-Drops.field-0 in
+          let frame = known.op.ensures.pop count (known.in-Ok.is ∙ ap Ok way.in-Drops.is) in
+          (pop count, frame, λ before front last.
+            let (after, reads, after_front, after_end, told_is) = pop_read before old.front old.end count front last way.if-count-end.is in
+            (after, reads, after_front ∙ sym (front' ∙ way.self-front-is), after_end ∙ sym (last' ∙ way.self-end-is),
+              subst (λ change. Tells before change after) (same_change _ _ (sym way.value-is ∙ is)) (record {
+                fresh = [];
+                is = told_is ∙ ap (λ missed. told before after.front missed []) {y = old.end - old.end} omega;
+                fresh_is = (end, (way.elements.ensures.value, tt, omega), refl);
+                popped_from = sym front;
+                popped_to = (omega (last, valid.ordered, way.if-count-end.is), omega (after_front), λ _. sym after_front);
+                skipped_from = sym last;
+                skipped_to = omega;
+                index = refl;
+                all = omega (after_end);
+              })))
+      ] in
+    let (frame, is_frame, reads) = taken in
+    (frame, is_frame, (λ before stands.
+      let (front, last) = stands_at _ _ _ before stands joined in
+      let (after, read, after_front, after_end, tells) = reads before front last in
+      (after, read, rw joined' (after, refl, after_front, after_end), tells)),
+      grind only known.if-not-reading.is, ap (λ self. self.reading) known.end-self)

@@ -13,6 +13,8 @@ use super::{
     Buffer, Clock, Declaration, Fmp4Track, Phase, Rendition as Config, catalog_timescale_audio,
     catalog_timescale_video,
 };
+use mp4_atom::Decode;
+
 use crate::codec::{flac, opus};
 use crate::container::fmp4::{self, Error, muxer};
 use crate::container::rotation::Rotation;
@@ -25,8 +27,10 @@ pub(crate) struct Rendition {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub framerate: Option<f64>,
+    pub reorder: Option<u8>,
     pub colour: Option<(Option<u8>, Option<u8>, Option<u8>, Option<bool>)>,
     pub turns: u8,
+    pub aspect: (Option<u32>, Option<u32>),
     pub sample_rate: u32,
     pub channels: u32,
     pub has_layout: bool,
@@ -65,7 +69,7 @@ pub(crate) fn number(error: Error) -> u8 {
 }
 
 impl Rendition {
-    fn is_video(&self) -> bool {
+    pub(crate) fn is_video(&self) -> bool {
         self.codec < 5 || self.codec == 8
     }
 
@@ -78,7 +82,7 @@ impl Rendition {
         }
     }
 
-    fn video(&self) -> VideoConfig {
+    pub(crate) fn video(&self) -> VideoConfig {
         let [a, b, c, d, e, f, g, h] = self.details;
         let mut config = VideoConfig::new(match self.codec {
             0 => VideoCodec::H264(H264 {
@@ -123,6 +127,8 @@ impl Rendition {
         config.coded_width = self.width;
         config.coded_height = self.height;
         config.framerate = self.framerate;
+        config.reorder = self.reorder;
+        (config.display_aspect_width, config.display_aspect_height) = self.aspect;
         config.color = self.colour.map(|(primaries, transfer, matrix, is_full)| {
             let mut color = Color::default();
             (color.primaries, color.transfer, color.matrix) = (primaries, transfer, matrix);
@@ -142,7 +148,7 @@ impl Rendition {
         config
     }
 
-    fn audio(&self) -> AudioConfig {
+    pub(crate) fn audio(&self) -> AudioConfig {
         let codec = match self.codec {
             5 => AudioCodec::Opus,
             6 => AudioCodec::AAC(AAC {
@@ -234,6 +240,18 @@ pub(crate) fn takes(_: &Rendition) -> bool {
     true
 }
 
+/// A `Muxer` keeps a segment without `mvex` like that, although fragments follow. The port adds what an `Export` adds.
+fn extended(init: Bytes) -> crate::Result<Bytes> {
+    let mut rest = &init[..];
+    let ftyp = mp4_atom::Ftyp::decode(&mut rest).expect("its own box");
+    let moov = mp4_atom::Moov::decode(&mut rest).expect("its own box");
+    if moov.mvex.is_some() {
+        return Ok(init);
+    }
+    let trex = Declaration::synthesized(moov.trak[0].clone()).trex;
+    Ok(fmp4::encode_init(Some(ftyp), moov.trak, vec![trex])?)
+}
+
 /// `Muxer::init`, before any group was read.
 pub(crate) fn single(it: &Rendition) -> Result<Option<Vec<u8>>, u8> {
     let timescale = moq_net::Timescale::new(scale(it).0).map_err(|_| 44)?;
@@ -244,7 +262,7 @@ pub(crate) fn single(it: &Rendition) -> Result<Option<Vec<u8>>, u8> {
     } else {
         muxer::open::of_audio(it.audio(), timescale)
     };
-    let init = muxer.init();
+    let init = muxer.init().and_then(|it| it.map(extended).transpose());
     init.map(|it| it.map(|it| it.to_vec())).map_err(cmaf)
 }
 

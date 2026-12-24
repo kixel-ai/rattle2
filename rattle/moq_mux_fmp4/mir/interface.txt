@@ -41,61 +41,188 @@ public_fn moq_mux_fmp4::cases::stream {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
-public_type moq_mux_fmp4::heads::Rendition {
-    doc A track of the catalog.
+public_fn moq_mux_fmp4::cases::catalog {
+    doc Runs an export whose catalog changes, with up to six renditions that come, go, fail and take over from each other.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_type moq_mux_fmp4::catalogs::Learnt {
+    doc What a frame says that its catalog left out, or that changed: the codec's record, and how large the pictures are.
     derive "Clone"
     derive "Drop"
-    field "codec" "u8" public
-    doc 0 to 4 are H.264, H.265, AV1, VP8 and VP9. 5 to 7 are Opus, AAC and FLAC. 8 is another video, and the rest other audio.
-    field "details" "[u8; 8]" public
-    doc The numbers of the codec's string.
-    field "is_in_band" "bool" public
-    doc Its H.264 or H.265 has parameter sets in the samples.
-    field "width" "Option<u32>" public
-    field "height" "Option<u32>" public
-    field "framerate" "Option<f64>" public
-    field "colour" "Option<(Option<u8>, Option<u8>, Option<u8>, Option<bool>)>" public
-    doc The primaries, the transfer, the matrix, and whether the range is full.
-    field "turns" "u8" public
-    doc 0 if the catalog doesn't say, or else how many quarters it turns the picture, where 4 is upright.
-    field "sample_rate" "u32" public
-    field "channels" "u32" public
-    field "has_layout" "bool" public
-    field "bitrate" "Option<u64>" public
-    field "language" "Option<Vec<u8>>" public
     field "record" "Option<Vec<u8>>" public
-    field "is_catalogs" "bool" public
-    doc The record is the catalog's.
-    field "init" "Option<Vec<u8>>" public
-    doc The init segment of a track in CMAF.
+    field "size" "Option<(u32, u32)>" public
     send
     sync
     implements "Clone"
-    drop "moq_mux_fmp4::heads::Rendition::impl-Drop::drop"
+    drop "moq_mux_fmp4::catalogs::Learnt::impl-Drop::drop"
 }
-public_fn moq_mux_fmp4::heads::takes {
-    doc Whether we don't refuse what moq-mux may take.
-    total
-    parameter it "&Rendition" "moq_mux_fmp4::heads::Rendition"
-    result "bool"
+public_type moq_mux_fmp4::catalogs::Listed {
+    doc A rendition of the catalog.
+    derive "Clone"
+    derive "Drop"
+    field "name" "Vec<u8>" public
+    field "place" "u64" public
+    doc Which track it names.
+    field "config" "Rendition" public
+    send
+    sync
+    implements "Clone"
+    drop "moq_mux_fmp4::catalogs::Listed::impl-Drop::drop"
 }
-public_fn moq_mux_fmp4::heads::scale {
-    doc The ticks per second of a track, and the nanoseconds of a frame that says nothing.
+public_type moq_mux_fmp4::catalogs::Mark {
+    doc What a track has.
+    derive "Drop"
+    enum
+    variant "Frame" tuple
+    doc A frame and its group.
+    field "0" "Given" private
+    field "1" "u64" private
+    field "2" "Option<Learnt>" private
+    variant "Read" unit
+    doc Something that isn't a frame of its own.
+    variant "End" tuple
+    field "0" "(u64, u64)" private
+    variant "Close" unit
+    variant "Finish" unit
+    variant "Fail" unit
+    send
+    sync
+    drop "moq_mux_fmp4::catalogs::Mark::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::catalogs::Next {
+    derive "Drop"
+    enum
+    variant "Init" tuple
+    field "0" "Vec<u8>" private
+    variant "Fragment" tuple
+    field "0" "Piece" private
+    variant "Wait" unit
+    variant "Done" unit
+    send
+    sync
+    drop "moq_mux_fmp4::catalogs::Next::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::catalogs::Cursor {
+    doc Where a subscription is in its track: in a group after so many frames, or behind it.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Start" unit
+    variant "Within" tuple
+    field "0" "u64" private
+    field "1" "u64" private
+    variant "After" tuple
+    field "0" "u64" private
+    send
+    sync
+    implements "Clone"
+    drop "moq_mux_fmp4::catalogs::Cursor::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::catalogs::State {
+    doc What a track is now.
+    derive "Drop"
+    field "name" "Vec<u8>" public
+    field "number" "u32" public
+    field "stage" "u8" public
+    doc 0 to 4 read, ended, failed, left and stopped. 5 left and has nothing to write.
+    field "is_described" "bool" public
+    field "skips" "u64" public
+    doc How often another subscription took over.
+    field "latest" "Option<u64>" public
+    doc The latest time that was read, in nanoseconds.
+    field "cursor" "Cursor" public
+    field "declared" "Option<Vec<u8>>" public
+    doc An init segment of it alone.
+    send
+    sync
+    drop "moq_mux_fmp4::catalogs::State::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::catalogs::Broadcast {
+    doc The export. It is full for as long as it's open, and gives back its subscriptions when it goes.
+    field "slot" "Slot<Tracks>" private invariant
+    field "is_open" "bool" private invariant
+    ghost "full"
+    field "catalogs" "Vec<Vec<Listed>>" private
+    field "is_ended" "bool" private
+    field "is_over" "bool" private
+    doc No catalog is taken any more.
+    field "reader" "Reader" private
+    field "now" "u64" private
+    send
+    sync
+    drop "moq_mux_fmp4::catalogs::impl-Drop-for-Broadcast::drop"
+}
+public_impl moq_mux_fmp4::catalogs "Drop" for "Broadcast"
+public_fn "moq_mux_fmp4::catalogs::impl-Broadcast::new" {
+    doc `share` is how much each track reads before the init segment is written, if not the usual.
+    on "Broadcast" "moq_mux_fmp4::catalogs::Broadcast"
     total
-    parameter it "&Rendition" "moq_mux_fmp4::heads::Rendition"
-    result "(u64, Option<u128>)"
+    parameter cap "Option<u64>"
+    parameter share "Option<u64>"
+    parameter takes_late "bool"
+    result "Broadcast" "moq_mux_fmp4::catalogs::Broadcast"
+}
+public_fn "moq_mux_fmp4::catalogs::impl-Broadcast::update" {
+    doc The next catalog, the videos first.
+    on "Broadcast" "moq_mux_fmp4::catalogs::Broadcast"
+    total
+    receiver "&mut self" "moq_mux_fmp4::catalogs::Broadcast"
+    parameter list "Vec<Listed>" "alloc::vec::Vec" "moq_mux_fmp4::catalogs::Listed"
+}
+public_fn "moq_mux_fmp4::catalogs::impl-Broadcast::end" {
+    doc No other catalog comes.
+    on "Broadcast" "moq_mux_fmp4::catalogs::Broadcast"
+    total
+    receiver "&mut self" "moq_mux_fmp4::catalogs::Broadcast"
+}
+public_fn "moq_mux_fmp4::catalogs::impl-Broadcast::stop" {
+    on "Broadcast" "moq_mux_fmp4::catalogs::Broadcast"
+    total
+    receiver "&mut self" "moq_mux_fmp4::catalogs::Broadcast"
+}
+public_fn "moq_mux_fmp4::catalogs::impl-Broadcast::wait" {
+    doc Time passes, in nanoseconds.
+    on "Broadcast" "moq_mux_fmp4::catalogs::Broadcast"
+    total
+    receiver "&mut self" "moq_mux_fmp4::catalogs::Broadcast"
+    parameter nanos "u64"
+}
+public_fn "moq_mux_fmp4::catalogs::impl-Broadcast::arrive" {
+    doc What a track has next, by the name of its rendition.
+    on "Broadcast" "moq_mux_fmp4::catalogs::Broadcast"
+    total
+    receiver "&mut self" "moq_mux_fmp4::catalogs::Broadcast"
+    parameter name "&[u8]"
+    parameter place "u64"
+    parameter mark "Mark" "moq_mux_fmp4::catalogs::Mark"
+}
+public_fn "moq_mux_fmp4::catalogs::impl-Broadcast::poll" {
+    on "Broadcast" "moq_mux_fmp4::catalogs::Broadcast"
+    total
+    receiver "&mut self" "moq_mux_fmp4::catalogs::Broadcast"
+    result "Result<Next, u8>" "moq_mux_fmp4::catalogs::Next"
+}
+public_fn "moq_mux_fmp4::catalogs::impl-Broadcast::states" {
+    doc What each track is now, in no order.
+    on "Broadcast" "moq_mux_fmp4::catalogs::Broadcast"
+    total
+    receiver "&self" "moq_mux_fmp4::catalogs::Broadcast"
+    result "Vec<State>" "alloc::vec::Vec" "moq_mux_fmp4::catalogs::State"
 }
 public_fn moq_mux_fmp4::heads::init {
     doc The init segment of a file with these tracks, the videos first. If there are more than one, nobody says which error it is.
     total
-    parameter all "&[Rendition]" "moq_mux_fmp4::heads::Rendition"
+    parameter all "&[Rendition]" "mux_catalog::rendition::Rendition"
     result "Result<Vec<u8>, u8>" "alloc::vec::Vec"
 }
 public_fn moq_mux_fmp4::heads::single {
     doc The init segment of a track by itself, as a `Muxer` writes it, or `None` until a keyframe says what the catalog leaves out. It
     doc doesn't turn the picture.
     total
-    parameter it "&Rendition" "moq_mux_fmp4::heads::Rendition"
+    parameter it "&Rendition" "mux_catalog::rendition::Rendition"
     result "Result<Option<Vec<u8>>, u8>" "alloc::vec::Vec"
 }
 public_type moq_mux_fmp4::streams::Track {
@@ -374,6 +501,11 @@ public_fn moq_mux_fmp4::stream_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn moq_mux_fmp4::catalog_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 crate rangemap
 crate record
 crate moq_mux_core
@@ -384,3 +516,40 @@ crate mux_timing
 crate mux_cut
 crate mux_order
 crate mux_scale
+crate mux_catalog
+public_type mux_catalog::rendition::Rendition {
+    doc A track of the catalog.
+    derive "Clone"
+    derive "Drop"
+    field "codec" "u8" public
+    doc 0 to 4 are H.264, H.265, AV1, VP8 and VP9. 5 to 7 are Opus, AAC and FLAC. 8 is another video, and the rest other audio.
+    field "details" "[u8; 8]" public
+    doc The numbers of the codec's string.
+    field "is_in_band" "bool" public
+    doc Its H.264 or H.265 has parameter sets in the samples.
+    field "width" "Option<u32>" public
+    field "height" "Option<u32>" public
+    field "framerate" "Option<f64>" public
+    field "reorder" "Option<u8>" public
+    doc How many frames ahead a frame is decoded, if the catalog says.
+    field "colour" "Option<(Option<u8>, Option<u8>, Option<u8>, Option<bool>)>" public
+    doc The primaries, the transfer, the matrix, and whether the range is full.
+    field "turns" "u8" public
+    doc 0 if the catalog doesn't say, or else how many quarters it turns the picture, where 4 is upright.
+    field "aspect" "(Option<u32>, Option<u32>)" public
+    doc How wide the picture is shown, for how high.
+    field "sample_rate" "u32" public
+    field "channels" "u32" public
+    field "has_layout" "bool" public
+    field "bitrate" "Option<u64>" public
+    field "language" "Option<Vec<u8>>" public
+    field "record" "Option<Vec<u8>>" public
+    field "is_catalogs" "bool" public
+    doc The record is the catalog's.
+    field "init" "Option<Vec<u8>>" public
+    doc The init segment of a track in CMAF.
+    send
+    sync
+    implements "Clone"
+    drop "mux_catalog::rendition::Rendition::impl-Drop::drop"
+}

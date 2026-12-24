@@ -3,6 +3,7 @@
 //! `parity/mux` compiles this file as Rust, with moq-mux behind `writer`. So the two run the same steps, and their answers have to
 //! be the same bytes.
 
+use crate::catalogs;
 use crate::heads;
 use crate::streams;
 use crate::writer as api;
@@ -467,8 +468,10 @@ fn rendition(script: &mut Script<'_>) -> heads::Rendition {
         width: side(script),
         height: side(script),
         framerate: framerate(script),
+        reorder: None,
         colour,
         turns: script.byte() % 4,
+        aspect: (side(script), side(script)),
         sample_rate: match options / 64 {
             0 => 48_000,
             1 => 44_100,
@@ -732,6 +735,401 @@ pub fn stream(bytes: &[u8]) -> Vec<u8> {
     if let Err(error) = run(&mut out, &mut script, count) {
         // Of several tracks, moq-mux gives the error of any that has one.
         out.push(if count == 1 { error } else { 255 });
+    }
+    out
+}
+
+/// An `OpusHead` of two channels.
+const HEAD: &[u8] = b"OpusHead\x01\x02\x38\x01\x80\xbb\x00\x00\x00\x00\x00";
+/// An `avcC` without parameter sets.
+const AVCC: &[u8] = b"\x01\x64\x00\x28\xff\xe0\x00\xfd\xf8\xf8\x00";
+
+/// The same of the main profile.
+const MAIN: &[u8] = b"\x01\x4d\x00\x28\xff\xe0\x00";
+
+/// One of the names that a broadcast has, video or audio, and what its last frames were.
+#[derive(Clone, Copy)]
+struct Place {
+    name: u8,
+    is_video: bool,
+    /// What its catalog entry says.
+    looks: u8,
+    more: u8,
+    place: u64,
+    is_listed: bool,
+    /// The next frame, in milliseconds.
+    at: u64,
+    /// The latest that it has shown.
+    shown: u64,
+    group: u64,
+    is_started: bool,
+}
+
+/// What the catalog says of a rendition, mostly the usual.
+fn listed_config(it: &Place, turns: u8) -> heads::Rendition {
+    let plain = heads::Rendition {
+        width: Some(640),
+        height: Some(360),
+        framerate: None,
+        reorder: None,
+        colour: None,
+        turns: 0,
+        aspect: (None, None),
+        sample_rate: 48_000,
+        channels: 2,
+        has_layout: false,
+        bitrate: None,
+        language: None,
+        record: None,
+        is_catalogs: false,
+        details: [100, 0, 40, 0, 0, 0, 0, 0],
+        is_in_band: true,
+        ..rendition(&mut Script { rest: &[] })
+    };
+    let (looks, more) = (it.looks, it.more);
+    if !it.is_video {
+        let codec = if looks % 4 < 2 { 5 } else { 6 };
+        let mut config = heads::Rendition {
+            codec,
+            width: None,
+            height: None,
+            details: [2, 0, 0, 0, 0, 0, 0, 0],
+            record: match looks % 4 {
+                0 => None,
+                1 => Some(HEAD.to_vec()),
+                _ => Some(b"\x11\x90".to_vec()),
+            },
+            is_catalogs: true,
+            bitrate: if looks % 4 == 3 { Some(more as u64 * 1000) } else { None },
+            language: if more % 8 == 1 { Some(b"de".to_vec()) } else { None },
+            channels: if more == 2 { 1 } else { 2 },
+            ..plain
+        };
+        if looks / 8 % 4 == 3 {
+            carry(&mut config);
+        }
+        return config;
+    }
+    let mut config = heads::Rendition {
+        codec: [0, 0, 0, 0, 0, 3, 3, 4][looks as usize % 8],
+        turns,
+        framerate: match more % 8 {
+            1 => Some(25.0),
+            2 => Some(30.0),
+            _ => None,
+        },
+        aspect: if more % 8 == 3 { (Some(4), Some(3)) } else { (None, None) },
+        reorder: match if looks % 8 < 5 { more / 8 % 8 } else { 0 } {
+            1 => Some(2),
+            2 => Some(1),
+            3 => Some(0),
+            4 => if more / 32 == 5 { Some(17) } else { None },
+            _ => None,
+        },
+        ..plain
+    };
+    match looks % 8 {
+        // Its size is only in the samples.
+        3 | 6 => {
+            config.width = None;
+        }
+        4 => {
+            config.record = Some(AVCC.to_vec());
+            config.is_catalogs = true;
+        }
+        7 => config.details = [0, 40, 8, 1, 1, 1, 1, 0],
+        _ => {}
+    }
+    match more / 32 {
+        // Another stream.
+        7 => {
+            config.width = Some(1280);
+        }
+        6 if looks % 8 < 3 => config.details[0] = 77,
+        _ => {}
+    }
+    if looks / 8 % 8 == 7 {
+        carry(&mut config);
+    }
+    config
+}
+
+/// Gives a rendition an init segment of its own, which says the same.
+fn carry(it: &mut heads::Rendition) {
+    let mut one = Vec::new();
+    let mut known = it.clone();
+    if known.record.is_none() && known.codec == 0 {
+        known.record = Some(AVCC.to_vec());
+    }
+    one.push(known);
+    if let Ok(init) = heads::init(one.as_slice()) {
+        it.init = Some(init);
+    }
+}
+
+/// A catalog, the videos first.
+fn listed(all: &[Place], turns: u8) -> Vec<catalogs::Listed> {
+    let mut list = Vec::new();
+    for it in all.iter() {
+        if it.is_listed {
+            let mut name = Vec::new();
+            name.push(it.name);
+            list.push(catalogs::Listed { name, place: it.place, config: listed_config(it, turns) });
+        }
+    }
+    list
+}
+
+fn put_state(out: &mut Vec<u8>, it: &catalogs::State) {
+    put_bytes(out, it.name.as_slice());
+    out.push((it.number % 256) as u8);
+    out.push(it.stage);
+    put_bool(out, it.is_described);
+    out.push((it.skips % 256) as u8);
+    put_option(out, it.latest);
+    match it.cursor {
+        catalogs::Cursor::Start => out.push(0),
+        catalogs::Cursor::Within(group, taken) => {
+            out.push(1);
+            put(out, group);
+            put(out, taken);
+        }
+        catalogs::Cursor::After(group) => {
+            out.push(2);
+            put(out, group);
+        }
+    }
+    match &it.declared {
+        Some(declared) => {
+            let mut hash: u64 = 1;
+            for byte in declared.iter() {
+                hash = hash.wrapping_mul(31).wrapping_add(*byte as u64);
+            }
+            put_option(out, Some(hash));
+        }
+        None => put_option(out, None),
+    }
+}
+
+/// What each track is now, by number.
+fn put_states(out: &mut Vec<u8>, broadcast: &catalogs::Broadcast) {
+    let all = broadcast.states();
+    out.push((all.len() % 256) as u8);
+    let mut last = 0;
+    for _ in 0..all.len() {
+        let mut next: Option<&catalogs::State> = None;
+        for it in all.iter() {
+            let is_lower = match next {
+                Some(next) => it.number < next.number,
+                None => true,
+            };
+            if it.number > last && is_lower {
+                next = Some(it);
+            }
+        }
+        if let Some(next) = next {
+            last = next.number;
+            put_state(out, next);
+        }
+    }
+}
+
+/// Reads all that `poll` has now, and what each track is after each time. False once the stream is over.
+fn follow(out: &mut Vec<u8>, broadcast: &mut catalogs::Broadcast) -> Result<bool, u8> {
+    for _ in 0..1000 {
+        let next = broadcast.poll()?;
+        let more = match next {
+            catalogs::Next::Wait => Some(true),
+            catalogs::Next::Done => Some(false),
+            catalogs::Next::Init(bytes) => {
+                out.push(1);
+                put_bytes(out, bytes.as_slice());
+                None
+            }
+            catalogs::Next::Fragment(it) => {
+                out.push(2);
+                put_pieces(out, &[it]);
+                None
+            }
+        };
+        if let Some(more) = more {
+            out.push(if more { 0 } else { 3 });
+        }
+        put_states(out, broadcast);
+        if let Some(more) = more {
+            return Ok(more);
+        }
+    }
+    Ok(true)
+}
+
+/// What came of a rendition that the catalog has.
+fn feed(broadcast: &mut catalogs::Broadcast, it: &mut Place, script: &mut Script<'_>, count: u8) {
+    let name = [it.name];
+    for _ in 0..count {
+        let options = script.byte();
+        let is_keyframe = !it.is_started || !it.is_video || options % 8 == 0;
+        if it.is_started && options % 8 == 0 {
+            // Its pictures come after all that was shown, but for a stream that is wrong.
+            if options / 8 % 8 != 5 {
+                it.at = it.at.max(it.shown);
+            }
+            if options / 8 % 4 != 0 {
+                broadcast.arrive(&name, it.place, catalogs::Mark::End((it.at, 1000)));
+            }
+            if options / 8 % 8 != 1 {
+                broadcast.arrive(&name, it.place, catalogs::Mark::Close);
+            }
+            it.group = it.group.saturating_add(1);
+        }
+        if options == 255 {
+            broadcast.arrive(&name, it.place, catalogs::Mark::Read);
+        }
+        let learnt = if is_keyframe && it.is_video && options / 64 != 3 {
+            // Now and then it's another stream.
+            let is_other = options == 184 && it.group % 4 == 3;
+            let record = if is_other || it.looks % 8 < 3 && it.more / 32 == 6 { MAIN } else { AVCC };
+            Some(catalogs::Learnt {
+                record: if it.looks % 8 < 5 { Some(record.to_vec()) } else { None },
+                size: if options / 64 == 1 && options / 8 % 8 == 3 { None } else { Some((640, 360)) },
+            })
+        } else {
+            None
+        };
+        let mut bytes = Vec::new();
+        bytes.push(options);
+        // A picture that is decoded ahead of the ones that are shown before it.
+        let ahead = if it.is_video && !is_keyframe && options % 8 == 1 { 80 } else { 0 };
+        let at = it.at.saturating_add(ahead);
+        let given = api::Given {
+            at: (at, 1000),
+            duration: if options / 8 % 8 == 2 { Some((20, 1000)) } else { None },
+            is_keyframe,
+            bytes,
+        };
+        broadcast.arrive(&name, it.place, catalogs::Mark::Frame(given, it.group, learnt));
+        it.is_started = true;
+        it.shown = it.shown.max(at.saturating_add(1));
+        it.at = it.at.saturating_add(if it.is_video { 40 } else { 20 });
+    }
+}
+
+/// Changes one rendition of the catalog.
+fn change(all: &mut Vec<Place>, script: &mut Script<'_>, options: u8) {
+    let at = script.byte() as usize % all.len().max(1);
+    if at < all.len() {
+        let it = &mut all[at];
+        match options % 8 {
+            0 | 1 => it.is_listed = !it.is_listed,
+            2 => it.more = script.byte(),
+            3 => {
+                let to = script.byte();
+                // Mostly the same decoder reads it.
+                it.looks = match (to / 32, it.is_video) {
+                    (0, _) => to,
+                    (_, true) => [0, 3, 4, 0x38][to as usize % 4],
+                    (_, false) => it.looks / 2 * 2 + to % 2,
+                };
+            }
+            _ => {
+                it.place = script.byte() as u64 % 4 + if it.is_video { 0 } else { 4 };
+                it.is_started = false;
+            }
+        }
+    }
+}
+
+fn run_catalog(out: &mut Vec<u8>, script: &mut Script<'_>) -> Result<(), u8> {
+    let options = script.byte();
+    let cap = cap(options, script);
+    let share = if options / 32 % 4 == 0 { Some(script.byte() as u64 * 8) } else { None };
+    let takes_late = options / 128 == 1 && options / 4 % 2 == 1;
+    let mut broadcast = catalogs::Broadcast::new(cap, share, takes_late);
+    let first = script.byte();
+    let mut turns = script.byte() % 16;
+    if turns > 3 {
+        turns = 0;
+    }
+    let mut all = Vec::new();
+    for at in 0..6_u8 {
+        let is_video = at < 3;
+        let odd = script.byte();
+        // Mostly the same, so that one can go on as another.
+        let (looks, more) = if odd % 4 == 0 { (script.byte(), script.byte()) } else { (0, 0) };
+        all.push(Place {
+            // Two of the audio have the name of a video.
+            name: if is_video { b'a' + at } else { b'b' + (at - 3) },
+            is_video,
+            looks,
+            more,
+            place: if is_video { 0 } else { 4 },
+            is_listed: first >> at & 1 == 1,
+            at: 0,
+            shown: 0,
+            group: 0,
+            is_started: false,
+        });
+    }
+    broadcast.update(listed(all.as_slice(), turns));
+    let mut now: u64 = 0;
+    for round in 0..script.byte() % 24 {
+        let options = script.byte();
+        for it in all.iter_mut() {
+            it.at = it.at.max(now);
+            let count = script.byte();
+            if it.is_listed && count % 4 != 0 {
+                feed(&mut broadcast, it, script, if it.is_video { count % 4 + 1 } else { count % 8 });
+                let name = [it.name];
+                match count / 8 {
+                    30 => broadcast.arrive(&name, it.place, catalogs::Mark::Finish),
+                    28 | 29 => broadcast.arrive(&name, it.place, catalogs::Mark::Fail),
+                    _ => {}
+                }
+            }
+        }
+        if options / 8 % 4 == 0 {
+            broadcast.wait((options / 32) as u64 * 6_000_000_000);
+        }
+        if options % 8 < 4 {
+            change(&mut all, script, options / 8);
+            if options / 4 == 63 {
+                turns = 1;
+            }
+            broadcast.update(listed(all.as_slice(), turns));
+        }
+        // moq-mux only stops one that takes late tracks.
+        if options == 255 && takes_late {
+            broadcast.stop();
+        } else if options == 254 && round > 4 {
+            broadcast.end();
+        }
+        let some = all.iter().filter(|it| it.is_listed).count();
+        match follow(out, &mut broadcast) {
+            Ok(true) => {}
+            Ok(false) => return Ok(()),
+            // Of several tracks that fail at once, moq-mux gives the error of any.
+            Err(63) if some > 1 => return Err(255),
+            Err(error) => return Err(error),
+        }
+        now = now.saturating_add(160);
+    }
+    let options = script.byte();
+    for it in all.iter() {
+        if it.is_listed && options % 8 != 0 {
+            broadcast.arrive(&[it.name], it.place, catalogs::Mark::Finish);
+        }
+    }
+    broadcast.end();
+    follow(out, &mut broadcast)?;
+    Ok(())
+}
+
+/// Runs an export whose catalog changes, with up to six renditions that come, go, fail and take over from each other.
+pub fn catalog(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    if let Err(error) = run_catalog(&mut out, &mut script) {
+        out.push(if matches!(error, 60 | 63 | 64 | 65) { error } else { 255 });
     }
     out
 }

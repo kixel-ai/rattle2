@@ -5,17 +5,20 @@ from Rattle.slab.crate.given use
     cache-impl-Cache-close-given, cache-impl-Cache-evict-given, cache-impl-Cache-expire-given,
     cache-impl-Cache-forget-given, cache-impl-Cache-pay-given, cache-impl-Cache-make_room-given,
     cache-impl-Cache-resize-given, store-impl-StreamSlab-trim-given, store-impl-StreamSlab-reuse-given
-from Rattle.slab.specs use Accounts, AllOut, Follows, Spares, SparesEdges, Unmoved, pieces_of
-from RattleGenerated.Prelude use [], length, min, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+from Rattle.slab.specs use Accounts, AllOut, Follows, SameBounds, Spares, SparesEdges, Unmoved, in_use, pieces_of
+from RattleGenerated.Prelude use [], length, min, ◌+◌, ◌++◌, ◌-◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌
 
 abbrev pub store-impl-StreamSlab-trim {𝓁} : store-impl-StreamSlab-trim-given {𝓁, _}
-store-impl-StreamSlab-trim = record { slabs = λ now. Follows now.args.self.old.slabs [] now.self.old.slabs; }
+store-impl-StreamSlab-trim = record { 
+  slabs = λ now. Follows now.args.self.old.slabs [] now.self.old.slabs × (now.self.old.in_use ≡ in_use now.self.old.slabs)
+      × (length now.self.old.slabs < 2 ^ 32);
+}
 
 abbrev pub store-impl-StreamSlab-reuse {𝓁} : store-impl-StreamSlab-reuse-given {𝓁, _}
 store-impl-StreamSlab-reuse = record {
   reuse = λ now. record {
     keeps : Follows now.args.self.old.slabs [] now.self.old.slabs;
-    size : now.self.old.size ≡ now.args.self.old.size;
+    bounds : SameBounds now.args.self.old now.self.old;
   };
   reuse-measure = λ now. length now.self.free;
 }

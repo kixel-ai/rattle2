@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, take, ◌-◌, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌, ◌∷◌, []
+from Rattle.snek_key.crate.given use parts-frame-given, request-listed-given, sha256-compress-given, sha256-schedule-given, sha256-sha256-given
+from Rattle.snek_key.specs.Sha256 use blocks, loaded, rounds, schedule
+from Rattle.snek_key.specs.Requests use AllFit, flat, frame
+from native.List use replicate
+
+abbrev pub sha256-sha256 {𝓁} : sha256-sha256-given {𝓁, _}
+sha256-sha256 = record {
+  pad = λ now. (now.padded ≡ now.args.message ++ [ 0x80 ] ++ replicate now.written 0) × (now.written ≤ now.zeros);
+  pad-measure = λ now. now.zeros - now.written;
+  blocks = λ now. (now.state ≡ blocks now.n now.padded) × (now.n ≤ now.count);
+  blocks-measure = λ now. now.count - now.n;
+}
+
+abbrev pub sha256-compress {𝓁} : sha256-compress-given {𝓁, _}
+sha256-compress = record {
+  rounds = λ now. (now.now ≡ rounds now.t now.words now.state) × (now.t ≤ 64);
+  rounds-measure = λ now. 64 - now.t;
+}
+
+abbrev pub sha256-schedule {𝓁} : sha256-schedule-given {𝓁, _}
+sha256-schedule = record {
+  load = λ now. (take now.i now.words ≡ loaded now.i now.block.now) × (now.i ≤ 16) × (length now.words ≡ 64);
+  load-measure = λ now. 16 - now.i;
+  extend = λ now. (take now.i now.words ≡ schedule (now.i - 16) now.block.now) × (16 ≤ now.i) × (now.i ≤ 64) × (length now.words ≡ 64);
+  extend-measure = λ now. 64 - now.i;
+}
+
+abbrev pub parts-frame {𝓁} : parts-frame-given {𝓁, _}
+parts-frame = record {
+  parts = λ now. (now.text ≡ frame (take now.i now.parts.now)) × AllFit (take now.i now.parts.now) × (now.i ≤ length now.parts.now);
+  parts-measure = λ now. length now.parts - now.i;
+}
+
+abbrev pub request-listed {𝓁} : request-listed-given {𝓁, _}
+request-listed = record {
+  files = λ now. (now.text ≡ frame (flat (take now.i now.files.now))) × AllFit (flat (take now.i now.files.now)) × (now.i ≤ length now.files.now);
+  files-measure = λ now. length now.files - now.i;
+}

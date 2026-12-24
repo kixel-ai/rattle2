@@ -1,0 +1,70 @@
+-- What a command that proves can't have: a word that makes it a trial, or that takes an axiom.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.snek_ledger.specs.Commands use Text, are_known, is_known, is_one_of, is_same, proves, STEPS
+from Rattle.snek_ledger.specs.Steps use Has, at
+from Rattle.snek_ledger.types use command-RATTLE as RATTLE
+from RattleGenerated.Prelude use Bool, Some, eqb, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- `--trial`, `--no-callees`, `--only`, `--unproved` and `--axiom`
+abbrev pub TRIAL : Text
+TRIAL = [ 45, 45, 116, 114, 105, 97, 108 ]
+abbrev pub NO_CALLEES : Text
+NO_CALLEES = [ 45, 45, 110, 111, 45, 99, 97, 108, 108, 101, 101, 115 ]
+abbrev pub ONLY : Text
+ONLY = [ 45, 45, 111, 110, 108, 121 ]
+abbrev pub UNPROVED : Text
+UNPROVED = [ 45, 45, 117, 110, 112, 114, 111, 118, 101, 100 ]
+abbrev pub AXIOM : Text
+AXIOM = [ 45, 45, 97, 120, 105, 111, 109 ]
+
+itself : (a b : Text) → a ≡ b → is_same a b ≡ true
+itself a b same = ap (is_same a) (sym same) ∙ list_eq_itself eqb a (λ x. grind)
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true true is = (refl, refl)
+both true false is = absurd (grind_qf only is)
+both false _ is = absurd (grind_qf only is)
+
+known_here : (assumes : Bool) (words : List Text) (i : ℕ) {word : Text}
+    → are_known assumes words ≡ true → at words i ≡ Some word → is_known assumes word ≡ true
+known_here _ [] i _ there = absurd (grind_qf only there)
+known_here assumes (first ∷ rest) zero {word} all there =
+    let same : first ≡ word = cc in
+    ap (is_known assumes) (sym same) ∙ (both _ _ all).0
+known_here assumes (first ∷ rest) (suc i) all there = known_here assumes rest i (both _ _ all).1 there
+
+-- A word that isn't known, isn't Rattle's own path and names no step of a proof is nowhere in it.
+pub refused : (assumes : Bool) (command : List Text) (word : Text)
+    → is_known assumes word ≡ false → is_same word RATTLE ≡ false → is_one_of STEPS word ≡ false
+    → proves assumes command ≡ true → Has command word → ⊥
+refused _ [] _ _ _ _ is _ = absurd (grind_qf only is)
+refused _ (_ ∷ []) _ _ _ _ is _ = absurd (grind_qf only is)
+refused assumes (first ∷ step ∷ rest) word unknown other no_step is there =
+    let parts = both (is_same first RATTLE && is_one_of STEPS step) (are_known assumes rest) is in
+    let more = both (is_same first RATTLE) (is_one_of STEPS step) parts.0 in
+    go there.0 there.1 more.0 more.1 parts.1
+  where
+    go : (i : ℕ) → at (first ∷ step ∷ rest) i ≡ Some word → is_same first RATTLE ≡ true → is_one_of STEPS step ≡ true
+        → are_known assumes rest ≡ true → ⊥
+    go zero at_i a _ _ =
+        let same : first ≡ word = cc in
+        absurd (grind_qf only (sym (ap (λ it. is_same it RATTLE) same) ∙ a, other))
+    go (suc zero) at_i _ b _ =
+        let same : step ≡ word = cc in
+        absurd (grind_qf only (sym (ap (is_one_of STEPS) same) ∙ b, no_step))
+    go (suc (suc i)) at_i _ _ c = absurd (grind_qf only (known_here assumes rest i c at_i, unknown))
+
+pub no_trial : (assumes : Bool) (command : List Text) → proves assumes command ≡ true
+    → (Has command TRIAL → ⊥) × (Has command NO_CALLEES → ⊥) × (Has command ONLY → ⊥) × (Has command UNPROVED → ⊥)
+no_trial false command is =
+    (refused false command TRIAL refl refl refl is, refused false command NO_CALLEES refl refl refl is,
+      refused false command ONLY refl refl refl is, refused false command UNPROVED refl refl refl is)
+no_trial true command is =
+    (refused true command TRIAL refl refl refl is, refused true command NO_CALLEES refl refl refl is,
+      refused true command ONLY refl refl refl is, refused true command UNPROVED refl refl refl is)
+
+pub no_axiom : (command : List Text) → proves false command ≡ true → Has command AXIOM → ⊥
+no_axiom command is = refused false command AXIOM refl refl refl is

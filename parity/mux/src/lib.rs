@@ -1,7 +1,9 @@
 //! Compares `rattle/moq_mux_core`, `rattle/moq_mux_fmp4` and `rattle/moq_jitter` with moq-mux itself. Both run `src/cases.rt` of each.
 
+mod changes;
 mod inits;
 mod inputs;
+mod loose;
 mod scripts;
 #[path = "../../words.rs"]
 mod words;
@@ -24,7 +26,7 @@ pub struct Target {
     input: fn(&mut Pcg64Mcg) -> Vec<u8>,
 }
 
-pub const TARGETS: [Target; 12] = [
+pub const TARGETS: [Target; 13] = [
     Target {
         folder: "moq_mux_core",
         name: "annexb",
@@ -103,6 +105,13 @@ pub const TARGETS: [Target; 12] = [
         input: scripts::stream,
     },
     Target {
+        folder: "moq_mux_fmp4",
+        name: "catalog",
+        real: moq_mux::open_writer::catalog,
+        port: moq_mux_fmp4::catalog,
+        input: scripts::catalog,
+    },
+    Target {
         folder: "moq_jitter",
         name: "jitter",
         real: moq_mux::open_jitter::jitter,
@@ -152,8 +161,12 @@ fn outcome(name: &str, answer: &[u8]) -> String {
             tracks if answer.windows(4).any(|it| it == b"edts") => {
                 format!("{tracks} tracks, edited")
             }
+            tracks if answer.windows(4).any(|it| it == b"sv3d" || it == b"vexu") => {
+                format!("{tracks} tracks, spatial")
+            }
             tracks => format!("{tracks} tracks"),
         },
+        _ if name == "catalog" => changes::outcome(answer),
         Some(error) if name == "stream" && !matches!(error, 0 | 3) => format!("error {error}"),
         _ if name == "stream" => {
             // A track's number is in each `tfhd`.
@@ -313,7 +326,7 @@ fn record(target: &Target) {
     for _ in 0..100_000 {
         let input = (target.input)(&mut random);
         // The interpreter is slow.
-        if input.len() > if target.name == "pass" { 700 } else { 300 } {
+        if input.len() > if target.name == "pass" { 1400 } else { 300 } {
             continue;
         }
         if inits::is_refused(target.name, &(target.port)(&input)) {
@@ -324,6 +337,7 @@ fn record(target: &Target) {
             ("jitter", true) => 40,
             ("jitter", false) => 400,
             ("scale", _) => 40,
+            ("catalog", _) => 4,
             ("init" | "pass" | "stream", _) => 8,
             _ if outcome.contains("error") => 12,
             ("write" | "segment" | "remux", _) => 80,
@@ -357,6 +371,9 @@ pub fn run() {
             Work::Compare(count) => {
                 if target.name == "remux" {
                     fixtures(target);
+                }
+                if target.name == "pass" {
+                    inits::files(target.port, target.real);
                 }
                 fuzz(target, count);
             }

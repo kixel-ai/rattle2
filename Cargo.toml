@@ -5,17 +5,23 @@ members = [
   "json",
   "kuic_buffer",
   "migrate",
+  "mir2llvm",
   "mir2rs",
   "model",
   "mux",
   "native",
   "parity",
-  "python",
   "rattle-ir",
   "record",
   "record/marks",
   "slab",
   "snek",
+  "snek-ffi",
+  "snek-ffi/rattle2_spike",
+  "snek-ffi/replay",
+  "snek-ffi/waits",
+  "snek-python",
+  "snek-std",
   "stand-ins",
   "track",
   "wait",
@@ -45,6 +51,7 @@ record = { path = "record" }
 serde = { version = "1", features = ["derive"] }
 sha2 = { version = "0.11", default-features = false }
 siphasher = "1"
+snek-ffi = { path = "snek-ffi" }
 spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"
@@ -64,6 +71,10 @@ opt-level = 3
 
 [profile.dev.package.rattle-ir]
 opt-level = 3
+
+# The comparison in `parity` hashes tens of thousands of requests, which takes 20 times as long without. Overflows are still checked.
+[profile.dev.package.snek_ledger]
+opt-level = 1
 
 [profile.release.package.mir2rs]
 opt-level = 3

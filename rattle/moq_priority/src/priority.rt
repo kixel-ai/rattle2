@@ -678,7 +678,8 @@ impl PriorityHandle {
 		panics_only_if { specs.kio.AWakerPanics }
 	{
 		// Parking stores a waker, which is not a rerank, so nothing here can queue a wake.
-		let Place { id, queue: Some(queue), claim } = &mut self.place else { unreachable!() };
+		// `is_queued` says that there is one. Rattle checks no panic in a function that may, so this has none.
+		let Place { id, queue: Some(queue), claim } = &mut self.place else { return self.seen };
 		let id = *id;
 		let (rank, _replaced) = queue.state.with(move |shared|
 			requires {

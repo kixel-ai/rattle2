@@ -2229,8 +2229,8 @@ The driver measures the bandwidth, and sends the padding that a peer asks for to
 
 | Claim | How we know |
 |---|---|
-| Nothing in it panics, whatever the calls and the threads, unless a waker does. So each `expect`, `assert!`, index and `remove` that moq's file has too can't fail | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
-| Only a function that may wake or drop a [`Waker`](rattle/moq_priority/specs/Kio.antt) may panic, since that runs its executor's code. Each says so with `panics_only_if` | **Proven** |
+| No function without a `panics_only_if` panics, whatever the calls and the threads. All that the queue and the slab do is in these, so each `expect`, `assert!`, index and `remove` that moq's file has too can't fail | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| The other functions only panic if a [`Waker`](rattle/moq_priority/specs/Kio.antt) does, when it is woken, cloned, compared or dropped. That runs its executor's code, so Rattle lets it always panic, and then checks nothing else that may panic there | **Read, not proven.** They are the few lines of `insert`, `wake`, `watch`, `poll_next`, `steer` and of what drops, which call the proven ones |
 | The list and the set are in order, nothing in the set ranks above the list, and each entry says where its item is, whenever the lock is open | **Proven**, as [one invariant](rattle/moq_priority/specs/Queue.antt) |
 | A handle has its entry until it is dropped, whatever other threads do | **Proven**, by [claims](rattle/moq_priority/src/claims.rt) that exist only in the proof |
 | Which rank a handle reports, whom a change wakes, and that the set is empty unless the list is full | **Tested** only. No contract speaks of it, or of whether a call ends |
@@ -2244,7 +2244,7 @@ The driver measures the bandwidth, and sends the padding that a peer asks for to
 | moq's file, as LLVM compiles it | 2,397,278 | 15,771,756 | 18,403,380 |
 | moq's file with `#[inline(always)]` on `update_location`, as the port has it. This is what the command compares with | 2,127,026 | 11,765,547 | 14,768,223 |
 | The port as it first was | 2,631,460 | 18,725,460 | 20,381,514 |
-| The port | 1,947,973 | 9,220,913 | 12,260,819 |
+| The port | 1,948,989 | 9,222,113 | 12,262,819 |
 
 Nearly all of it goes to one loop, `update_indices_from`, which moves each item behind the one that came or went. Three things made it slow:
 

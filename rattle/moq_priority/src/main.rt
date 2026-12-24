@@ -1,7 +1,6 @@
 //! The same crate as `lib.rt`, as a program: only a program's verdict has the MIR that `mir2rs` translates.
 //!
-//! Nothing here panics, but for what a waker does. That is its executor's code, and each function that may run one says so
-//! with `specs.kio.AWakerPanics`.
+//! Nothing here panics, but for the functions that may run a waker, which is its executor's code. `specs/Kio.antt` has why.
 
 #![never_panics]
 

@@ -869,6 +869,7 @@ No proof about one endpoint says that two go on, so `klaw` also has to find two 
 - An endpoint is also refused if its `max_record_size` is below what a peer takes. `kuic` only writes that down.
 - Groups are numbers, and one that is closed is refused, where `kuic` has handles that closing takes.
 - When it evicts, streams that tie go in order of their IDs, where `kuic` has the order of a hash map.
+- To take back credit that a writer didn't use, ours builds the map of all such grants again, where `kuic` edits it in place. Both walk all of it. What a stream received is one `Vec`, so its growth now and then moves all that is queued in that stream.
 - What only QUIC needs isn't there: retransmission, limits on the rate, and to quiesce.
 
 We haven't compared speeds, and [nothing gives it to TypeScript yet](quest/m14/mir2js-collections-and-moq.md).

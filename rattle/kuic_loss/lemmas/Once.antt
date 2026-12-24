@@ -1,0 +1,67 @@
+-- Each packet that was sent leaves flight once, or is there still.
+mod Once {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_loss.specs.Once {𝓁} use History, sends
+from Rattle.kuic_loss.specs.Timer {𝓁} use Joined
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs {𝓁} use Load, Value, loads, sent
+from Rattle.kuic_sent.specs.Flight {𝓁} use Drains, SameFlight
+from Rattle.kuic_sent.specs.Leaving use Calls, Leaves, departed, joined, present
+from Rattle.kuic_sent.specs.Lemmas.Leaving use leaves_refl, once
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, refl, ◌+◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- What each contract is to one space
+
+-- An ACK, a timeout, and keys that go: `Drained` and `Drains`.
+pub by_drains : (old new : flight-Outstanding) (space : SpaceId) → Drains old new → Leaves (loads (sent old space)) (loads (sent new space))
+unfolding Drains
+by_drains old new space is = is.1 space
+
+-- New frames, and a new controller: `SameFlight`.
+pub by_same : (old new : flight-Outstanding) (space : SpaceId) → SameFlight old new → Leaves (loads (sent old space)) (loads (sent new space))
+unfolding SameFlight
+by_same old new space is = subst (Leaves (loads (sent old space))) (sym (is.2 space)) (leaves_refl (loads (sent old space)))
+
+-- Another address: `migrate`, `fall_back` and `stay`.
+pub by_moving : (old new : flight-Outstanding) (space : SpaceId) → ((space : SpaceId) → sent new space ≡ sent old space) → Leaves (loads (sent old space)) (loads (sent new space))
+by_moving old new space is = subst (λ all. Leaves (loads (sent old space)) (loads all)) (sym (is space)) (leaves_refl (loads (sent old space)))
+
+-- A packet that is sent in another space.
+pub by_another : (old new : flight-Outstanding) (space at : SpaceId) (number : ℕ) (packet : Value) → Joined old new at number packet → space ≢ at → Leaves (loads (sent old space)) (loads (sent new space))
+unfolding Joined
+by_another old new space at number packet is other =
+    subst (λ all. Leaves (loads (sent old space)) (loads all)) (sym (is.1 space other)) (leaves_refl (loads (sent old space)))
+
+-- ---- All calls
+
+abbrev Moves : (next : ℕ) (old new : List (ℕ × Load)) → List (flight-Outstanding × Option (ℕ × Value)) → Type 0
+Moves next old new history = (calls : List (List ℕ × Option (ℕ × Load))) × Calls next old calls new × ((n : ℕ) → joined n calls ≡ sends n history)
+
+calls_of : (space : SpaceId) (next : ℕ) (old : flight-Outstanding) (history : List (flight-Outstanding × Option (ℕ × Value))) (new : flight-Outstanding)
+    → History space next old history new → Moves next (loads (sent old space)) (loads (sent new space)) history
+unfolding Leaves Joined
+calls_of space next old [] new is = ([], ap (λ it. loads (sent it space)) is, λ n. refl)
+calls_of space next old ((after, None) ∷ rest) new ((out, taken), more) =
+    let (calls, runs, same) = calls_of space next after rest new more in
+    ((out, None) ∷ calls, (loads (sent after space), taken, runs), same)
+calls_of space next old ((after, Some it) ∷ rest) new (((left, (out, taken), is), others, at), fresh, more) =
+    let (calls, runs, same) = calls_of space (it.0 + 1) after rest new more in
+    let load : Load = (old.current.generation, it.1.size, it.1.ack_eliciting) in
+    ((out, Some (it.0, load)) ∷ calls, (left, taken, fresh, subst (λ all. Calls (it.0 + 1) all calls (loads (sent new space))) is runs),
+     λ n. ap (λ m. cond (eqb it.0 n) 1 0 + m) (same n))
+
+-- A path that starts with no packet of the space had each packet that it sent leave once, by the numbers that each call took out, or has
+-- it still.
+pub each_once : (space : SpaceId) (next : ℕ) (start new : flight-Outstanding) (history : List (flight-Outstanding × Option (ℕ × Value)))
+    → sent start space ≡ [] → History space next start history new
+    → (calls : List (List ℕ × Option (ℕ × Load))) × Calls next [] calls (loads (sent new space))
+      × ((n : ℕ) → (departed n calls + present n (loads (sent new space)) ≡ sends n history) × (sends n history ≤ 1))
+each_once space next start new history empty is =
+    let (calls, runs, same) = calls_of space next start history new is in
+    let from : Calls next [] calls (loads (sent new space)) = subst (λ all. Calls next (loads all) calls (loads (sent new space))) empty runs in
+    (calls, from, λ n.
+      let (total, most) = once n next calls (loads (sent new space)) from in
+      (total ∙ same n, subst (λ m. m ≤ 1) (same n) most))

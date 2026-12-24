@@ -16,8 +16,14 @@ mod test;
 pub const TRANSLATOR: &str = "mir2rs";
 
 /// What the tests of `mir2rs` itself read of the crates, some of it while they run.
-const READ_BY_TRANSLATOR: [&str; 4] = [
+const READ_BY_TRANSLATOR: [&str; 10] = [
     "rattle/boundary/mir/interface.txt",
+    "rattle/loudness/mir/interface.txt",
+    "rattle/loudness/mir/program.sha256",
+    "rattle/loudness/snek.toml",
+    "rattle/rbsp/mir/interface.txt",
+    "rattle/rbsp/mir/program.sha256",
+    "rattle/rbsp/snek.toml",
     "rattle/slab/mir/interface.txt",
     "rattle/slab/mir/program.sha256",
     "rattle/slab/snek.toml",

@@ -16,12 +16,14 @@ fn transform_cases() {
     let answers = include_str!("../../../rattle/h264_transform/mir/transform_cases.txt");
     assert_eq!(cases.lines().count(), 192);
     assert_eq!(answers.lines().count(), 192);
-    for (case, expected) in cases.lines().zip(answers.lines()) {
-        // In a block of its own, so that a sanitizer sees a read past the end.
-        let bytes: Box<[u8]> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        let answer = cases::transform_cases(&bytes);
-        assert_eq!(answer.to_string(), expected, "{case}");
-    }
+    record::each_set(h264_transform::allow_avx2, || {
+        for (case, expected) in cases.lines().zip(answers.lines()) {
+            // In a block of its own, so that a sanitizer sees a read past the end.
+            let bytes: Box<[u8]> = (0..case.len() / 2)
+                .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
+                .collect();
+            let answer = cases::transform_cases(&bytes);
+            assert_eq!(answer.to_string(), expected, "{case}");
+        }
+    });
 }

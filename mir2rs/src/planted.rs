@@ -5,7 +5,7 @@ pub use rattle_ir::planted::{VARIABLE, picked};
 
 /// Mistakes in the runtime: the file, what is there once, and what takes its place.
 #[cfg(feature = "planted")]
-const RUNTIME: [(&str, &str, &str, &str); 6] = [
+const RUNTIME: [(&str, &str, &str, &str); 7] = [
     (
         "subtraction",
         "rt.rs",
@@ -41,6 +41,12 @@ const RUNTIME: [(&str, &str, &str, &str); 6] = [
         "simd.rs",
         "within = within % 8 * 2",
         "within = 0",
+    ),
+    (
+        "set-choice",
+        "simd.rs",
+        r#" && std::is_x86_feature_detected!("fma")"#,
+        "",
     ),
 ];
 

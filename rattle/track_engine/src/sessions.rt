@@ -121,6 +121,7 @@ impl Engine {
                 Payer::Floor { opened: _, track } => self.release_floor(track),
                 Payer::Taken { turn: _, track } => self.shed_taken(track),
                 Payer::Unread { turn, track } if self.is_read(track) => {
+                    // It stays there until it is queued again, also if that reader leaves, as in moq-net.
                     if let Some(it) = self.sessions.get_mut(session) {
                         it.turns.queue(turn, track, false);
                     }

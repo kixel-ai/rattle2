@@ -17,7 +17,7 @@ const RUNS_MAX: u64 = 4096;
 const RUN_BYTES: u64 = 112;
 
 /// What a subscription gets next.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub enum Next {
     /// Nothing yet. The waker comes out of `Engine::pop_woken` once it is worth another call.
     Wait,
@@ -141,6 +141,19 @@ impl Subscriber {
     pub fn poll(&mut self, engine: &mut Engine, waker: u64) -> Next
         ensures once { elim (specs.given result) [ Some key ↦ (specs.covers self.old.had key ≡ false) × (specs.covers self.new.had key ≡ true) | None ↦ ⊤ ] }
         ensures keeps { specs.Grows self.old.had self.new.had }
+        ensures given {
+            elim (specs.given result) [
+                Some key ↦ (specs.is_here key (specs.groups_of engine.old self.old.track) ≡ true) × (specs.wants self.new.spans key ≡ true)
+                | None ↦ ⊤
+            ]
+        }
+        // Whatever is left goes after the one that it gives. So if it gives none, then none is left.
+        ensures goes_first {
+            result ≢ specs.Full → (key : ℕ) → specs.IsNext self.new (specs.groups_of engine.old self.old.track) key
+              → specs.GoesFirst self.new.order (specs.given result) key
+        }
+        // No other group that is here is taken as had, but for those from before the floor.
+        ensures takes { specs.Takes (specs.given result) (specs.groups_of engine.old self.old.track) self.old self.new }
     {
         self.place(engine);
         if self.has_moved {
@@ -149,12 +162,15 @@ impl Subscriber {
         }
         let Some(key) = self.pick(engine) else { return self.sleep(engine, waker) };
         let (budget, end) = (self.budget(key), self.end());
-        let Some(reader) = engine.open_reader(self.track, Some(key), end, 0) else { return Next::Full };
+        self.had.insert(&(key..=key));
+        self.join(engine, key);
+        let Some(reader) = engine.open_reader(self.track, Some(key), end, 0) else {
+            self.had.remove(&(key..=key));
+            return Next::Full;
+        };
         engine.set_budget(reader, budget);
         // It is here, so this only enters it.
         engine.poll(reader, waker);
-        self.had.insert(&(key..=key));
-        self.join(engine, key);
         self.settle(engine);
         Next::Group { key, reader }
     }
@@ -333,7 +349,7 @@ impl Subscriber {
     fn is_over(&mut self, engine: &mut Engine, waker: u64) -> bool
         ensures { self.new ≡ record self.old { scout = self.new.scout; settled = self.new.settled } }
     {
-        'open: for span in self.spans.iter() {
+        'placed: for span in self.spans.iter() {
             if span.range.end.is_none() || span.place != Place::Known {
                 return false;
             }
@@ -361,7 +377,9 @@ impl Subscriber {
     }
 
     /// The first key from this one on that some range has and that isn't gone.
-    fn missing(&self, from: u64) -> Option<u64> {
+    fn missing(&self, from: u64) -> Option<u64>
+        ensures { elim result [ Some key ↦ from ≤ key | None ↦ ⊤ ] }
+    {
         let gone = Gone { had: &self.had, late: &self.late };
         let mut best: Option<u64> = None;
         'spans: for span in self.spans.iter() {
@@ -393,7 +411,7 @@ impl Subscriber {
     /// Joins what it had around this group, and at the first gap, where none comes between any more. Else each group would stay a
     /// run of its own, since the keys of a session are times.
     fn join(&mut self, engine: &Engine, key: u64)
-        ensures keeps { specs.Grows self.old.had self.new.had }
+        ensures { specs.Joins (specs.groups_of engine.now self.old.track) self.old self.new }
     {
         if let Some(above) = key.checked_add(1) {
             self.skip(engine, above);
@@ -411,7 +429,7 @@ impl Subscriber {
 
     /// Takes the keys from this one on as had that never come.
     fn skip(&mut self, engine: &Engine, first: u64)
-        ensures keeps { specs.Grows self.old.had self.new.had }
+        ensures { specs.Joins (specs.groups_of engine.now self.old.track) self.old self.new }
     {
         let next = engine.gone_until(self.track, first);
         if first < next {
@@ -426,7 +444,7 @@ impl Subscriber {
 
     /// Pays for what it has on record, and forgets the oldest if that is too much.
     fn settle(&mut self, engine: &mut Engine)
-        ensures keeps { specs.Grows self.old.had self.new.had }
+        ensures { specs.Folds self.old self.new }
     {
         'folds: loop {
             let runs = self.runs();
@@ -443,7 +461,7 @@ impl Subscriber {
 
     /// Frees so many bytes of what it has on record, or all of it, as `Event::Fold` asks for.
     pub fn free(&mut self, engine: &mut Engine, bytes: u64)
-        ensures keeps { specs.Grows self.old.had self.new.had }
+        ensures { specs.Folds self.old self.new }
     {
         let runs = self.runs();
         let most = runs.saturating_sub(bytes.div_ceil(RUN_BYTES));
@@ -457,9 +475,8 @@ impl Subscriber {
 
     /// Takes the lowest run and all before it as had. False if there is none.
     fn fold(&mut self) -> bool
-        ensures keeps { specs.Grows self.old.had self.new.had }
-        ensures lost { (key : ℕ) → self.new.floor ≤ key → specs.is_gone self.new.had self.new.late key ≡ specs.is_gone self.old.had self.old.late key }
-        ensures floor { cond result (self.old.floor < self.new.floor) (self.new ≡ self.old) }
+        ensures { specs.Folds self.old self.new }
+        ensures floor { result ≡ true → self.old.floor < self.new.floor }
     {
         let from = self.floor;
         let mut last = u64::MAX;
@@ -485,7 +502,11 @@ fn newest(engine: &Engine, track: Id) -> Option<u64> {
 }
 
 /// The one of these two that goes first.
-fn sooner(order: Order, one: Option<u64>, other: Option<u64>) -> Option<u64> {
+fn sooner(order: Order, one: Option<u64>, other: Option<u64>) -> Option<u64>
+    ensures which { elim result [ Some key ↦ (one ≡ Some key) ⊎ (other ≡ Some key) | None ↦ ⊤ ] }
+    ensures one { (key : ℕ) → specs.GoesFirst order one key → specs.GoesFirst order result key }
+    ensures other { (key : ℕ) → specs.GoesFirst order other key → specs.GoesFirst order result key }
+{
     match (one, other) {
         (Some(one), Some(other)) => Some(match order {
             Order::Descending => one.max(other),

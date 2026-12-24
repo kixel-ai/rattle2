@@ -137,7 +137,8 @@ fn settle(settled: &mut Vec<bool>, first: u64, end: u64) {
         settled.push(false);
     }
     'keys: for key in first..end {
-        if let Some(it) = settled.get_mut(key as usize) {
+        let Ok(index) = usize::try_from(key) else { return };
+        if let Some(it) = settled.get_mut(index) {
             *it = true;
         }
     }
@@ -177,7 +178,7 @@ fn next(engine: &mut Engine, it: &mut Reader, made: &Vec<Made>, words: &mut Vec<
     let was_woken = it.woken || !it.waits;
     it.woken = false;
     let found = it.groups.poll(engine, 0);
-    it.waits = found == Next::Wait;
+    it.waits = matches!(found, Next::Wait);
     if has_hole(&it.groups, made) {
         it.is_over = true;
         if let Next::Group { key: _, reader } = found {

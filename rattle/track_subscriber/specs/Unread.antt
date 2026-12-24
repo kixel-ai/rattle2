@@ -4,7 +4,7 @@ from Rattle.track_demand.types use Ascending, Descending, demand-Order as Order
 from Rattle.track_engine.specs use is_here
 from Rattle.track_ledger.types use table-Id
 from Rattle.track_subscriber.types use Group, spans-Span as Span, subscriber-Next as Next, subscriber-Subscriber as Subscriber
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, leb, true, ℕ, ◌&&◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌||◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, leb, true, ℕ, ◌&&◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌||◌
 
 -- It had it, or it was too late for it.
 abbrev pub is_gone : (had : Runs (Unit {0})) (late : Runs ℕ) (key : ℕ) → Bool
@@ -29,9 +29,9 @@ abbrev pub wants : List Span → ℕ → Bool
 wants [] _ = false
 wants (span ∷ rest) key = (leb span.first key && leb key span.last) || wants rest key
 
--- A range has it too, so it is one that the subscription still has to give.
+-- A range has it too, so it is one that the subscription still has to give. No map says that its keys fit a `u64`.
 abbrev pub IsNext : Subscriber → Groups → ℕ → Type 0
-IsNext it groups key = IsLeft it.had it.late groups key × (wants it.spans key ≡ true)
+IsNext it groups key = (key < 2 ^ 64) × IsLeft it.had it.late groups key × (wants it.spans key ≡ true)
 
 -- The one that was found doesn't go after this one.
 abbrev pub GoesFirst : Order → Option ℕ → ℕ → Type 0
@@ -42,3 +42,22 @@ GoesFirst Ascending (Some found) key = found ≤ key
 -- The group that an answer gives.
 abbrev pub given : Next → Option ℕ
 given next = elim next [ Group key _ ↦ Some key | _ ↦ None ]
+
+-- It took what is before the floor as had, and forgot which of that was late. The rest is as it was.
+pub record Folds (old new : Subscriber) : Type 0 where
+  pub same : new ≡ record old { had = new.had; late = new.late; floor = new.floor; billed = new.billed }
+  pub up : old.floor ≤ new.floor
+  pub had : (key : ℕ) → new.floor ≤ key → covers new.had key ≡ covers old.had key
+  pub keeps : Grows old.had new.had
+  pub gone : (key : ℕ) → is_gone old.had old.late key ≡ true → is_gone new.had new.late key ≡ true
+
+-- It took some keys as had, and there is no group at any of them.
+pub record Joins (groups : Groups) (old new : Subscriber) : Type 0 where
+  pub same : new ≡ record old { had = new.had }
+  pub keeps : Grows old.had new.had
+  pub adds : (key : ℕ) → is_here key groups ≡ true → covers new.had key ≡ covers old.had key
+
+-- Each group that is here and that it has now, it had before, or was given it, or it is from before the floor.
+abbrev pub Takes : Option ℕ → Groups → (old new : Subscriber) → Type 0
+Takes one groups old new = (key : ℕ) → is_here key groups ≡ true → covers new.had key ≡ true → covers old.had key ≡ false
+    → new.floor ≤ key → one ≡ Some key

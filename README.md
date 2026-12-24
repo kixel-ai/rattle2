@@ -458,7 +458,7 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 | In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 2,486 inputs | 26 |
 | In release | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
 | AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
-| Miri, also for leaks | 203 inputs | those of up to 12 bytes, and 7 for the vectors | the 57 shortest | every 24th | |
+| Miri, also for leaks | 203 inputs | those of up to 12 bytes, and 7 for the vectors | [13](#which-cases-miri-runs) | [9 to 41](#which-cases-miri-runs) | |
 | wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 2,486, in wasmtime | 26, only compiled |
 | armv7, with debug checks | Refused, as above | 203 inputs, in QEMU | 180, in QEMU | 2,486, in QEMU | |
 | aarch64 Linux, by hand, in debug | | 203 inputs | 180 | | |
@@ -472,7 +472,33 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 - **To run less**: `just test slab --target asan,armv7` tests one crate on two targets, `mir2rs/tests/planted.py leak` one mistake, and `RATTLE2_NO_CACHE=1` takes no earlier pass. `rattle/snek.sh test --target asan -- test -p slab` runs Cargo with your own arguments as that target does.
 - **`--target interp`** has Rattle's interpreter give again the answers that these tests compare with, as `snek prove --check` does in `just ci`.
 
-**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. Miri interprets x86-64 on every host, as it lacks NEON's shifts, so it never sees the code for NEON. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` says.
+**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. Miri interprets x86-64 on every host, as it lacks NEON's shifts, so it never sees the code for NEON. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` or [its list](#which-cases-miri-runs) says.
+
+### Which cases Miri runs
+
+The slowest tests with one thread have a list of the recorded cases that Miri runs, such as [`kongest`'s](generated/kongest/tests/miri/kongest_cases.txt). [`choose.py`](record/chosen/choose.py) picks the cheapest it finds that reach the same code as the cases before, and [`chosen`](record/chosen/src/lib.rs) gives them to the test. **All other targets still run every case.** This is only **tested**.
+
+- **A list that is stale fails natively.** It has the hash of the recorded cases and answers that it was made from. If one changed, the test fails on every other target and names the command that chooses again: `just miri-cases kongest kongest_cases`. That finds the cases of the old list by their input, and stops if one is no longer recorded.
+- **"The same code"** is each region that `rustc -Cinstrument-coverage` counts, in debug, once for each function that rustc makes of a generic one. It is the union of two builds, with SSE2's registers and with `--cfg mir2rs_scalar`, as Miri has both targets. Code only for Miri, such as the condition variables in place of futexes, isn't in it, nor is the standard library's own.
+- **Two inputs through the same regions can still differ to Miri**: in how a pointer is aligned, in an offset at the end of a buffer, or in the order of the regions. So of each kind of input that the list is for, the smallest and the largest are always in. The rest is a risk that we take, and the reason why tests of threads and of random schedules have no list.
+- **What nothing checks** is that a list still reaches as much after an edit of the code that changes no answer. `just miri-cases` says how much all cases reach, and `--all` picks some that reach all of it. That often costs several times more, and Miri didn't do it before.
+
+| Test | Cases before | Now | CPU seconds in Miri before | Now |
+|---|---|---|---|---|
+| `real_h265_agrees` | 14 | 14 | 750 | 189 |
+| `moq_jitter`'s `moq_mux_agrees` | 51 | 25 | 267 | 106 |
+| `jitter_cases` | 38 | 19 | 226 | 100 |
+| `kongest_cases` | 57 | 13 | 151 | 22 |
+| `real_crates_agree` | 111 | 65 | 140 | 90 |
+| `real_h264_agrees` | 4 | 4 | 94 | 21 |
+| `the_largest_coefficients_match_kodecs` | 1,664 | 2 | 66 | 1 |
+| `comb_cases` | 186 | 15 | 58 | 4 |
+| `av1_sequence`'s `moq_mux_agrees` | 34 | 11 | 51 | 4 |
+| The 16 of `moq_wire::interpreter` | 47 each | 9 to 41 | 585 | 80 |
+| The 10 of `moq_archive::interpreter` | 96 each | 5 to 22 | 337 | 13 |
+| The 6 of `moq_relay::interpreter` | 117 each | 9 to 17 | 286 | 18 |
+
+No test lost a region. About 1 second of each is Miri's own start. Part of the gain isn't from fewer cases: Miri took 13 seconds a test to go through a file of 270 KB, so a list says where each case starts, and the two H.26x tests sort the text that they compare [in fewer steps](generated/sorted.rs).
 
 ### On a Mac
 
@@ -621,7 +647,7 @@ comb::filter_in_place(&mut right, comb)?;
 
 **Proven**: every index is in bounds, nothing overflows, and both filters end. [The proof](rattle/comb/proofs/Invariants.antt) is one bound and one measure per loop, and Rattle's tactic does the rest. It says nothing about which samples come out.
 
-**Tested**: the samples are the same bits as Rattle's interpreter gives on [186 inputs](rattle/comb/cases.py) and as [`kodecs`' own source](generated/comb/tests/original.rs) gives on 9,000, of music, noise and any floats. Only which NaN it is may differ, as Rust leaves that open. That holds in debug, release, AddressSanitizer, wasm32 and armv7, and in Miri for all of the first and a few of the others. Inside `kodecs-opus`, all of its tests pass, which compare it with C libopus bit for bit.
+**Tested**: the samples are the same bits as Rattle's interpreter gives on [186 inputs](rattle/comb/cases.py) and as [`kodecs`' own source](generated/comb/tests/original.rs) gives on 9,000, of music, noise and any floats. Only which NaN it is may differ, as Rust leaves that open. That holds in debug, release, AddressSanitizer, wasm32 and armv7, and in Miri for [15 of the first](#which-cases-miri-runs) and a few of the others. Inside `kodecs-opus`, all of its tests pass, which compare it with C libopus bit for bit.
 
 | [`swole`](generated/comb/kodecs.sh), against today's `kodecs-opus` | Instructions | Time |
 |---|---|---|
@@ -1841,7 +1867,7 @@ moq's sans-IO core at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbd
 
 Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_OK`, `PUBLISH` and `FETCH`, whose parameters are a sorted list, and moq-lite's `SETUP`, `SUBSCRIBE_UPDATE`, `TRACK_INFO` and announcements. `SUBSCRIBE` is only proven for lite-07, and where a live join's limits are whole milliseconds, which is all that the wire has.
 
-**The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th.
+**The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th of these, and [some](#which-cases-miri-runs) of those that the interpreter ran.
 
 No contract speaks of defaults, or of what a log may show, such as a credential. Those are only **tested**, by the recorded inputs.
 
@@ -3129,7 +3155,7 @@ None costs far more than the varint did: at most 3.2 times the lines, and 2.3 ti
 | **The index has what the listings say.** What was dropped doesn't come back, and a failed read drops an object only if a whole listing lacks it | **Proven** |
 | **A hole reads as skipped only where the source said so,** as lost elsewhere, and as neither if an object beside it can't say | **Proven** |
 | Keys, tables, the index, holes and the model do the same as moq's own | **Tested** by [`just parity moq_archive_objects`](parity/archive), which has both crates: 500,000 random inputs of each kind, in a copy of moq-archive that has our tests in it |
-| The Rust does the same as Rattle's interpreter | **Tested**, both crates on [3,253 inputs](rattle/moq_archive_objects/mir/cases.txt), and against [2,900 answers of moq's](rattle/moq_archive_objects/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th |
+| The Rust does the same as Rattle's interpreter | **Tested**, both crates on [3,253 inputs](rattle/moq_archive_objects/mir/cases.txt), and against [2,900 answers of moq's](rattle/moq_archive_objects/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes [5 to 22 of the first](#which-cases-miri-runs), and every 24th of the others |
 
 **Nothing compares the loader or the cuts with moq,** which has no loader with a budget and no cuts by size yet. Rattle's interpreter and the Rust agree on them. What happens at a cap is our choice too:
 
@@ -3645,6 +3671,7 @@ just test                       # test the Rust of all crates on each target tha
 just test slab --target asan    # do that for one crate on one target
 just miri                       # look for undefined behavior and leaks with Miri, in each crate that didn't pass before
 just miri -E 'package(slab)'    # do that for one crate or for tests by name, whatever passed before
+just miri-cases kongest kongest_cases  # choose again which recorded cases Miri runs of a test, once its answers changed
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just snek-bugs                  # check that the tests of `snek` see mistakes in it
 just stdlib                     # prove the standard library from source instead, which takes minutes

@@ -1050,8 +1050,11 @@ dependencies = [
  "snek",
  "snek_goals",
  "snek_ledger",
+ "snek_manifest",
  "snek_plan",
  "snek_schedule",
+ "snek_toml",
+ "toml",
 ]
 
 [[package]]
@@ -1784,6 +1787,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "snek_manifest"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "snek_plan"
 version = "0.0.0"
 dependencies = [
@@ -1792,6 +1802,13 @@ dependencies = [
 
 [[package]]
 name = "snek_schedule"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_toml"
 version = "0.0.0"
 dependencies = [
  "mir2rs",

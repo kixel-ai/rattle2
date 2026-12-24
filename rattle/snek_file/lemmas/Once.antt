@@ -1,0 +1,70 @@
+-- A key has one value: what is read of it is all that the file says of it.
+from Rattle.snek_file.specs.Lemmas.Finds use
+    Each, HeadsAll, Held, InAll, InRows, NotBench, OfFile, Ours, headed_in, holds, no_other, ours, tables_rest
+from Rattle.snek_file.specs.Lemmas.Means use Known, sets_are
+from Rattle.snek_file.specs.Meaning use HasOneValue, named
+from Rattle.snek_tables.specs.Keys use Ref
+from Rattle.snek_tables.specs.Places use Sets, names_of
+from Rattle.snek_tables.specs.Sections use Apart, keys, tables
+from Rattle.snek_tables.types use
+    Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers,
+    keys-Of as Of, keys-Table as Table, sections-Row as Row, sections-Section as Section
+from Rattle.snek_file.specs.Entry use value
+from Rattle.snek_toml.types use lines-Line as Line, lines-Value as Value
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+not_bench : (it : Table) → ¬ (names_of it ≡ names_of Bench) → NotBench it
+not_bench Bench other = other refl
+not_bench Top _ = tt
+not_bench Rs _ = tt
+not_bench StandIns _ = tt
+not_bench Wrappers _ = tt
+not_bench C _ = tt
+not_bench Exports _ = tt
+not_bench Imports _ = tt
+not_bench Js _ = tt
+not_bench Foreign _ = tt
+not_bench Oracle _ = tt
+not_bench Files _ = tt
+not_bench (FilesOf _) _ = tt
+not_bench Prover _ = tt
+not_bench Stdlib _ = tt
+not_bench Upstreams _ = tt
+not_bench (Upstream _) _ = tt
+not_bench (Pins _) _ = tt
+
+in_rows : (rows : List Row) (key : Ref) (a b : Value) → Apart (keys rows) → InRows rows key a → InRows rows key b → a ≡ b
+in_rows rows key a b apart is_a is_b = by (value rows key.now) (holds rows key.now apart)
+  where
+    by : (row : Option (RefValue Row)) → Held rows key.now row → a ≡ b
+    by None none = absurd (none a is_a)
+    by (Some _) (_, _, just) = sym (just a is_a) ∙ just b is_b
+
+in_all : (of : Of) (all : List Section) (names : List Ref) (key : Ref) (a b : Value) → Ours of all → Apart (tables all)
+    → Each (λ it. Apart (keys it.rows)) all → ¬ (names ≡ names_of Bench) → InAll all names key a → InAll all names key b → a ≡ b
+in_all _ [] _ _ _ _ _ _ _ _ never _ = absurd never
+in_all of (it ∷ rest) names key a b (own, others) apart (rows, more) other is_a is_b =
+    elim is_a [
+      | inl (names_are, here) ↦ elim is_b [
+          | inl (_, there) ↦ in_rows it.rows key a b rows here there
+          | inr there ↦ absurd (none names_are (headed_in rest names key b there))
+        ]
+      | inr here ↦ elim is_b [
+          | inl (names_are, _) ↦ absurd (none names_are (headed_in rest names key a here))
+          | inr there ↦ in_all of rest names key a b others (tables_rest it rest apart) more other here there
+        ]
+    ]
+  where
+    none : names_of it.table ≡ names → HeadsAll rest names → ⊥
+    none names_are there =
+        no_other of it rest apart (not_bench it.table (λ is. other (sym names_are ∙ is))) own others (subst (HeadsAll rest) (sym names_are) there)
+
+pub one_value : (of : Of) (lines : List Line) (all : List Section) → Known of lines all → HasOneValue lines
+one_value of lines all known names key a b other is_a is_b =
+    in_all of all names key a b (ours of all known.1) known.2 known.3 other ((sets_are of lines all names key a known).0 is_a)
+      ((sets_are of lines all names key b known).0 is_b)

@@ -1,0 +1,289 @@
+//! All crates together: their names, what each uses, and those that one is proved with.
+
+use snek_file::checks::Checked;
+use snek_file::root::{Root, has_pin};
+use snek_tables::keys::is;
+use snek_tables::sections::{Name, twice};
+use snek_tables::words::is_name;
+
+/// A crate, by its folder in rattle/.
+#[derive(Drop)]
+pub struct Crate<'a> {
+    pub folder: &'a [u8],
+    pub file: Checked<'a>,
+}
+
+/// Why the files don't go together. A crate is named by its place in the list.
+#[derive(Drop)]
+pub enum Refused<'a> {
+    /// This one can't have the name of its folder.
+    BadName(usize),
+    /// One before it has the same name.
+    NameTwice(u64),
+    /// One before it has a package of the same name.
+    PackageTwice(u64),
+    /// It names a pin that the root's file doesn't have.
+    NoPin(usize, &'a [u8]),
+    /// It uses a crate that isn't there.
+    NoDep(usize, &'a [u8]),
+    /// Each of these uses the next, and the last is there before.
+    Cycle(Vec<usize>),
+    /// It has a stand-in for a crate that it doesn't use.
+    NoStandIn(usize, &'a [u8]),
+}
+
+/// All that the files say.
+#[derive(Drop)]
+pub struct Manifest<'a> {
+    pub root: Root<'a>,
+    pub crates: Vec<Crate<'a>>,
+    /// For each crate those that it is proved with, each after those that it uses, so it is the last.
+    pub chains: Vec<Vec<usize>>,
+}
+
+/// Puts the files together. For a crate with `n` in its chain, which use `m` others in all, it takes `n * m` steps to find that, and as
+/// many as there are crates to find each that it names.
+pub fn manifest<'a>(root: Root<'a>, crates: Vec<Crate<'a>>) -> Result<Manifest<'a>, Refused<'a>>
+    ensures whole { (it : _) → result ≡ Ok it → specs.IsWhole root crates it }
+    ensures wrong { (why : _) → result ≡ Err why → specs.IsWrong root crates why }
+{
+    if let Some(at) = unnamed(&crates) {
+        return Err(Refused::BadName(at));
+    }
+    if let Some(at) = twice(&names(&crates)) {
+        return Err(Refused::NameTwice(at));
+    }
+    if let Some(at) = twice(&packages(&crates)) {
+        return Err(Refused::PackageTwice(at));
+    }
+    if let Some((at, pin)) = unpinned(&root, &crates) {
+        return Err(Refused::NoPin(at, pin));
+    }
+    let uses = match used(&crates) {
+        Ok(it) => it,
+        Err((at, dep)) => return Err(Refused::NoDep(at, dep)),
+    };
+    let chains = match chains(&uses) {
+        Ok(it) => it,
+        Err(cycle) => return Err(Refused::Cycle(cycle)),
+    };
+    if let Some((at, name)) = astray(&crates, &chains) {
+        return Err(Refused::NoStandIn(at, name));
+    }
+    Ok(Manifest { root, crates, chains })
+}
+
+/// The name that Rattle has for the crate in this folder: its last part.
+pub fn name_of<'a>(folder: &'a [u8]) -> &'a [u8]
+    ensures { result.now ≡ specs.name_of folder.now }
+{
+    let mut at = folder.len();
+    'letters: while at > 0 && folder[at - 1] != b'/' {
+        at -= 1;
+    }
+    &folder[at..]
+}
+
+/// The first that can't have its name.
+fn unnamed(crates: &[Crate<'_>]) -> Option<usize>
+    ensures { result ≡ specs.unnamed 0 crates.now }
+{
+    let mut i = 0;
+    'crates: while i < crates.len() {
+        if !is_name(name_of(crates[i].folder)) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn names<'b, 'a>(crates: &'b [Crate<'a>]) -> Vec<Name<'a>>
+    ensures { result ≡ specs.names_from 0 crates.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    'crates: while i < crates.len() {
+        out.push(Name { of: 0, text: name_of(crates[i].folder), line: i as u64 });
+        i += 1;
+    }
+    out
+}
+
+/// The names of the packages that are made of them.
+fn packages<'a>(crates: &[Crate<'a>]) -> Vec<Name<'a>>
+    ensures { result ≡ specs.packages_from 0 crates.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    'crates: while i < crates.len() {
+        if let Some(rs) = &crates[i].file.entry.rs {
+            let text = match rs.package {
+                Some(it) => it,
+                None => name_of(crates[i].folder),
+            };
+            out.push(Name { of: 0, text, line: i as u64 });
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The first that names a pin that isn't there.
+fn unpinned<'a>(root: &Root<'_>, crates: &[Crate<'a>]) -> Option<(usize, &'a [u8])>
+    ensures { result ≡ specs.unpinned root.now 0 crates.now }
+{
+    let mut i = 0;
+    'crates: while i < crates.len() {
+        if let Some(pin) = no_pin(root, &crates[i].file.pins) {
+            return Some((i, pin));
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The first of these that isn't there.
+fn no_pin<'a>(root: &Root<'_>, pins: &[&'a [u8]]) -> Option<&'a [u8]>
+    ensures { result ≡ specs.no_pin root.now pins.now }
+{
+    'pins: for &pin in pins {
+        if !has_pin(root, pin) {
+            return Some(pin);
+        }
+    }
+    None
+}
+
+/// For each crate those that it names, by their places.
+fn used<'a>(crates: &[Crate<'a>]) -> Result<Vec<Vec<usize>>, (usize, &'a [u8])>
+    ensures { result ≡ specs.uses_from crates.now [] 0 crates.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    'crates: while i < crates.len() {
+        match places(crates, &crates[i].file.entry.deps) {
+            Ok(it) => out.push(it),
+            Err(dep) => return Err((i, dep)),
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+/// The places of the crates in these folders, or the first that isn't there.
+fn places<'a>(crates: &[Crate<'_>], deps: &[&'a [u8]]) -> Result<Vec<usize>, &'a [u8]>
+    ensures { result ≡ specs.places crates.now [] deps.now }
+{
+    let mut out = Vec::new();
+    'deps: for &dep in deps {
+        match place(crates, dep) {
+            Some(at) => out.push(at),
+            None => return Err(dep),
+        }
+    }
+    Ok(out)
+}
+
+pub fn place(crates: &[Crate<'_>], folder: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.place_from 0 crates.now folder.now }
+{
+    let mut i = 0;
+    'crates: while i < crates.len() {
+        if is(crates[i].folder, folder) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The chain of each, or a cycle.
+fn chains(uses: &[Vec<usize>]) -> Result<Vec<Vec<usize>>, Vec<usize>>
+    ensures { result ≡ specs.chains_from uses.now [] 0 uses.now }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    'crates: while i < uses.len() {
+        out.push(visit(uses, uses.len(), &[], i, Vec::new())?);
+        i += 1;
+    }
+    Ok(out)
+}
+
+/// What was found, with this crate after all that it uses, unless that leads back to one that is open: then the way there.
+fn visit(uses: &[Vec<usize>], fuel: usize, open: &[usize], at: usize, mut found: Vec<usize>) -> Result<Vec<usize>, Vec<usize>>
+    ensures { result ≡ specs.visit uses.now fuel open.now at found }
+{
+    if has(&found, at) {
+        return Ok(found);
+    }
+    let way = with(open, at);
+    if fuel == 0 || has(open, at) {
+        return Err(way);
+    }
+    if at < uses.len() {
+        'uses: for &next in &uses[at] {
+            found = visit(uses, fuel - 1, &way, next, found)?;
+        }
+    }
+    found.push(at);
+    Ok(found)
+}
+
+fn with(open: &[usize], at: usize) -> Vec<usize>
+    ensures { result ≡ open.now ++ [ at ] }
+{
+    let mut out = Vec::new();
+    out.extend_from_copies(open);
+    out.push(at);
+    out
+}
+
+fn has(list: &[usize], sought: usize) -> bool
+    ensures { result ≡ specs.is_in list.now sought }
+{
+    'items: for &it in list {
+        if it == sought {
+            return true;
+        }
+    }
+    false
+}
+
+/// The first stand-in that isn't for a crate below.
+fn astray<'a>(crates: &[Crate<'a>], chains: &[Vec<usize>]) -> Option<(usize, &'a [u8])>
+    ensures { result ≡ specs.astray crates.now 0 crates.now chains.now }
+{
+    let mut i = 0;
+    'crates: while i < crates.len() && i < chains.len() {
+        if let Some(name) = no_stand_in(crates, i, &chains[i], &crates[i].file.stand_ins) {
+            return Some((i, name));
+        }
+        i += 1;
+    }
+    None
+}
+
+fn no_stand_in<'a>(crates: &[Crate<'_>], own: usize, chain: &[usize], names: &[&'a [u8]]) -> Option<&'a [u8]>
+    ensures { result ≡ specs.no_stand_in crates.now own chain.now names.now }
+{
+    'names: for &name in names {
+        if !is_below(crates, own, chain, name) {
+            return Some(name);
+        }
+    }
+    None
+}
+
+/// Whether one of these but its own has this name.
+fn is_below(crates: &[Crate<'_>], own: usize, chain: &[usize], name: &[u8]) -> bool
+    ensures { result ≡ specs.is_below crates.now own chain.now name.now }
+{
+    'chain: for &at in chain {
+        if at != own && at < crates.len() && is(name_of(crates[at].folder), name) {
+            return true;
+        }
+    }
+    false
+}

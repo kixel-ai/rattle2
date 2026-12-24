@@ -1,0 +1,11 @@
+//! Reads the part of TOML that a `snek.toml` is written in, and refuses the rest by name.
+//!
+//! [`read`](lines::read) gives the lines of a text that say something, and `specs/Grammar.antt` says what those are for any text.
+//! `lemmas/Meaning.antt` says that both agree: nothing in a text is passed over, and whatever the grammar has is read.
+
+#![never_panics]
+#![total]
+
+pub mod lines;
+pub mod replay;
+pub mod tokens;

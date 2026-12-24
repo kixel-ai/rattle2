@@ -435,6 +435,14 @@ hls-export count="1000000" *kinds:
     parity/hls/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/hls/Cargo.toml -- {{ count }} {{ kinds }}
 
+# Run moq-hls's own tests of its export, with rattle/hls_export beside each rendition, and this many random broadcasts through all of
+# it: both have to list the same groups and write the same text. Prints what they compared, and why a rendition did more than the port.
+hls-export-tests broadcasts="1000":
+    parity/hls/fetch.sh
+    rm -f .tmp/hls/lockstep.tsv
+    cd .tmp/hls/moq && STREAMS={{ broadcasts }} quest gate cargo test -p moq-hls --lib -- --skip import::
+    awk -F'\t' '{ n[$1 "\t" $3]++; sum[$1 "\t" $3] += $2 } /DIFFERENT/ { bad = 1 } END { for (it in n) print it "\t" n[it] "\t" sum[it]; exit bad }' .tmp/hls/lockstep.tsv
+
 # Record what moq-hls answers, which `just ci` compares with rattle/hls_export. Then run `just mir hls_export`.
 hls-export-record:
     parity/hls/fetch.sh

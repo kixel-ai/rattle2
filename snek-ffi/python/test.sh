@@ -3,8 +3,8 @@
 #
 # Has `snek ffi` write CPython extensions of the crates below, makes each call in them that Rattle's interpreter recorded, by
 # position and by name, and compares the answers. test.py then has the threads, borrows and drops that no recorded call has. All
-# of it runs on the oldest CPython that the stable ABI allows, the newest, and the newest without a GIL. On Linux, Rust's side
-# runs with AddressSanitizer, which also finds what leaks. The stubs are checked against the classes and the calls.
+# of it runs on the oldest CPython that the stable ABI allows, the newest, and the newest without a GIL. Rust's side runs with
+# AddressSanitizer, which also finds what leaks. The stubs are checked against the classes and the calls.
 #
 # With arguments, it runs only those of them, and only on the newest CPython. planted.sh does, with BIND as build.sh has it.
 set -euo pipefail
@@ -27,13 +27,15 @@ rm -rf "$out"
 mkdir -p "$out"/{abi3,abi3t,replay}
 
 pythons=$(nix build --no-link --print-out-paths "$PWD#pythons")
-arguments=() run=()
-if [ "$(uname)" = Linux ]; then
-	arguments=(--target "$(rustc --print host-tuple)")
-	export RUSTC_BOOTSTRAP=1 EXTENSION_FLAGS=-Zsanitizer=address
-	# CPython has its own allocator, unless it has no GIL. Then it takes no other.
-	run=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so)" ASAN_OPTIONS=detect_leaks=1)
+# AddressSanitizer's runtime has to be there before CPython allocates.
+arguments=(--target "$(rustc --print host-tuple)")
+export RUSTC_BOOTSTRAP=1 EXTENSION_FLAGS=-Zsanitizer=address
+if [ "$(uname)" = Darwin ]; then
+	run=(env "DYLD_INSERT_LIBRARIES=$(rustc --print target-libdir)/librustc-stable_rt.asan.dylib")
+else
+	run=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so)")
 fi
+run+=(ASAN_OPTIONS=detect_leaks=1)
 
 python() {
 	local version=$1 abi=abi3 malloc=(PYTHONMALLOC=malloc)
@@ -73,8 +75,8 @@ for job in "${jobs[@]}"; do wait "$job" || failed=1; done
 
 typed() {
 	MYPYPATH=$out/abi3:snek-ffi/python "$pythons/typed/bin/mypy" --strict --allow-untyped-calls --allow-untyped-defs --cache-dir "$out/mypy" "$out"/replay/*.py
-	# What mypy itself leaks is not at issue.
-	[ "${#run[@]}" = 0 ] || run+=(ASAN_OPTIONS=detect_leaks=0)
+	# What mypy itself leaks is not at issue. This CPython starts another one, for which a Mac's runtime would remove itself.
+	run+=(ASAN_OPTIONS=detect_leaks=0:strip_env=0)
 	python typed -m mypy.stubtest "${crates[@]}" "${by_hand[@]}"
 }
 jobs=()

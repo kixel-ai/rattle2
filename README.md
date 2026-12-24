@@ -1946,7 +1946,7 @@ with cache.chunk(group, 0) as chunk:  # a memoryview of Rust's own bytes, not a 
 | Claim | How we know |
 |---|---|
 | The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle, and nothing after that is |
-| Each of the 265 functions of `moq_wire`, `moq_auth`, `slab`, `moq_track` and `moq_mux_core` does what Rattle's interpreter does | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.11, 3.15 and 3.15 without a GIL: each recorded call, by position and by name, and 58,204 other inputs. On Linux, AddressSanitizer checks the Rust and finds what leaks. The interpreter has no calls of the 11 functions that make or take apart an enum with an object in it, so [other tests](snek-ffi/python/test.py) do those |
+| Each of the 265 functions of `moq_wire`, `moq_auth`, `slab`, `moq_track` and `moq_mux_core` does what Rattle's interpreter does | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.11, 3.15 and 3.15 without a GIL: each recorded call, by position and by name, and 58,204 other inputs. AddressSanitizer checks the Rust and finds what leaks. The interpreter has no calls of the 11 functions that make or take apart an enum with an object in it, so [other tests](snek-ffi/python/test.py) do those |
 | Threads may use one handle, close it and read what it lent, all at once | **Tested** [there](snek-ffi/python/test.py), with eight threads |
 | A call or a drop that waits for another thread lets that one have the GIL | **Tested** with [a library written by hand](snek-ffi/waits/src/lib.rs), as no proven crate waits yet |
 | The types fit | **Tested**: `mypy --strict` checks each recorded call, and `stubtest` the names |

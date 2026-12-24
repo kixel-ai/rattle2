@@ -3,6 +3,7 @@
 own reason. It proves a false axiom, which only the tests in native/tests/contracts can see. Run native_ffi.sh first."""
 
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -11,8 +12,9 @@ sys.path.insert(0, str(RATTLE))
 
 from mutants import check_all, prove  # noqa: E402
 
-BELOW = [RATTLE / it for it in ["rangemap", "kuic_base", "kuic_fields", "kuic_packet"]]
+CRATES = subprocess.run([RATTLE / "snek.sh", "list", "native_ffi"], capture_output=True, text=True, check=True).stdout.split()
 OURS = ["native_crypto", "native_udp", "native_ffi"]
+BELOW = [RATTLE / it for it in CRATES if it not in OURS]
 IMAGE = RATTLE.parent / ".tmp/native/image/target/release/native-image"
 AXIOMS = ["native_crypto", "native_udp"]
 

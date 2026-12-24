@@ -1,0 +1,310 @@
+-- What is in flight to each address.
+from RattleGenerated.Prelude use false, true, Bool, ⊤, ThisTarget
+mod Flight ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_sent.crate.needs as needs
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs.Chunks use Value
+from Rattle.kuic_sent.specs.Entries use EndsBefore, Each, Rising, find, without
+from Rattle.kuic_sent.specs.Flight use Changes, Bounded, Counts, Holds, Uncounted, UncountedBefore, after, asks_to, sent, size_to, total, tracked
+from Rattle.kuic_sent.specs.Lemmas.Totals use Adds, AddsBefore, Count, Kept, Out, adds_new, counts_out, kept_more, kept_out, kept_same, total_asks, total_bytes, total_inserts, total_out, total_push, total_same
+from Rattle.kuic_sent.specs.Lemmas.Listed use each_map, eq_false, eq_true, same, none_kept
+from Rattle.kuic_sent.specs.Sent use Forgets, Inserts, packets
+from Rattle.kuic_sent.types use flight-Flight, flight-Outstanding, flight-Tracked
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, inl, inr, length, refl, ◌*◌, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The invariant, as the lemmas have it.
+abbrev Before {𝓁} : flight-Tracked {𝓁} → (current : flight-Flight) → Option flight-Flight → (latest : ℕ) → Type 0
+Before it current previous latest = elim previous [ Some flight ↦ Holds flight it × (flight.generation ≢ current.generation) × (flight.generation ≤ latest) | None ↦ ⊤ ]
+
+abbrev All {𝓁} : flight-Tracked {𝓁} → (current : flight-Flight) → Option flight-Flight → (latest : ℕ) → Type 0
+All it current previous latest = Holds current it × Before it current previous latest × (current.generation ≤ latest) × (total (after latest) it ≡ 0)
+
+abbrev the {𝓁} : flight-Tracked {𝓁} → Count {𝓁}
+the it weigh = total weigh it
+
+kept_in {𝓁} : (it : flight-Tracked {𝓁}) (current : flight-Flight) (previous : Option flight-Flight) (latest : ℕ) → All it current previous latest → Kept (the it) current previous latest
+kept_in it current None latest holds = holds
+kept_in it current (Some flight) latest holds = holds
+
+kept_from {𝓁} : (it : flight-Tracked {𝓁}) (current : flight-Flight) (previous : Option flight-Flight) (latest : ℕ) → Kept (the it) current previous latest → All it current previous latest
+kept_from it current None latest holds = holds
+kept_from it current (Some flight) latest holds = holds
+
+counts_before {𝓁} : (before rest : Count {𝓁}) (current : flight-Flight) (previous : Option flight-Flight) (latest : ℕ) (packet : Value {𝓁}) → Out before rest packet
+    → Kept before current previous latest → elim previous [ Some it ↦ Counts it packet | None ↦ ⊤ ]
+counts_before before rest current None latest packet out kept = _
+counts_before before rest current (Some it) latest packet out kept = counts_out before rest it packet out kept.1.0
+
+-- What a packet taken out of a space does to every sum. The space is lent, so its list goes by two names.
+taken {𝓁} : (old new : flight-Tracked {𝓁}) (space : SpaceId) (lent packets : List (ℕ × Value {𝓁})) (number : ℕ) (packet : Value {𝓁}) → Changes old new space packets
+    → lent ≡ tracked old space → Rising lent → find number lent ≡ Some packet → packets ≡ without number lent → Out (the old) (the new) packet
+taken old new space lent packets number packet changes place rising is rest =
+    total_out old new space packets number packet changes (subst (λ l. Rising l) place rising) (ap (find number) (sym place) ∙ is) (rest ∙ ap (without number) place)
+
+-- ---- remove
+
+pub flight-impl-Outstanding-remove-invariant_of-self {𝓁} : needs.flight-impl-Outstanding-remove-invariant_of-self-goal {𝓁}
+flight-impl-Outstanding-remove-invariant_of-self known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let new = known.borrow-get_mut.new in
+    let place = known.get_mut.ensures.value in
+    let is = known.remove-packet.ensures.rest ∙ none_kept known.args.number _ (sym known.remove-packet.ensures.value ∙ known.in_err-packet.is) ∙ place in
+    let same = total_same self.tracked new known.args.space _ known.get_mut.ensures.changes is in
+    let holds = kept_from new self.current self.previous self.latest (kept_same (the self.tracked) (the new) self.current self.previous self.latest same
+      (kept_in self.tracked self.current self.previous self.latest (invariant.counted, invariant.before, invariant.newest, invariant.known))) in
+    record { counted = holds.0; before = holds.1; newest = holds.2; known = holds.3; }
+
+pub flight-impl-Outstanding-remove-uncount-requires-clause-unnamed-1 {𝓁} : needs.flight-impl-Outstanding-remove-uncount-requires-clause-unnamed-1-goal {𝓁}
+flight-impl-Outstanding-remove-uncount-requires-clause-unnamed-1 known =
+    let self = known.args.self.old in
+    let new = known.borrow-get_mut.new in
+    let packet = known.in_ok-packet.field-0 in
+    let out = taken self.tracked new known.args.space _ _ known.args.number packet known.get_mut.ensures.changes known.get_mut.ensures.value known.get_mut.range-store-invariant.rising
+      (sym known.remove-packet.ensures.value ∙ known.in_ok-packet.is) known.remove-packet.ensures.rest in
+    counts_out (the self.tracked) (the new) self.current packet out known.ranges.self-invariant.counted
+
+pub flight-impl-Outstanding-remove-uncount-requires-clause-before {𝓁} : needs.flight-impl-Outstanding-remove-uncount-requires-clause-before-goal {𝓁}
+flight-impl-Outstanding-remove-uncount-requires-clause-before known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let new = known.borrow-get_mut.new in
+    let packet = known.in_ok-packet.field-0 in
+    let out = taken self.tracked new known.args.space _ _ known.args.number packet known.get_mut.ensures.changes known.get_mut.ensures.value known.get_mut.range-store-invariant.rising
+      (sym known.remove-packet.ensures.value ∙ known.in_ok-packet.is) known.remove-packet.ensures.rest in
+    counts_before (the self.tracked) (the new) self.current self.previous self.latest packet out
+      (kept_in self.tracked self.current self.previous self.latest (invariant.counted, invariant.before, invariant.newest, invariant.known))
+
+pub flight-impl-Outstanding-remove-invariant_of-self-2 {𝓁} : needs.flight-impl-Outstanding-remove-invariant_of-self-2-goal {𝓁}
+flight-impl-Outstanding-remove-invariant_of-self-2 known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let new = known.borrow-get_mut.new in
+    let packet = known.in_ok-packet.field-0 in
+    let out = taken self.tracked new known.args.space _ _ known.args.number packet known.get_mut.ensures.changes known.get_mut.ensures.value known.get_mut.range-store-invariant.rising
+      (sym known.remove-packet.ensures.value ∙ known.in_ok-packet.is) known.remove-packet.ensures.rest in
+    let holds = kept_from new known.borrow-uncount.new known.borrow-uncount-2.new self.latest
+      (kept_out (the self.tracked) (the new) self.current known.borrow-uncount.new self.previous known.borrow-uncount-2.new self.latest packet out
+        (kept_in self.tracked self.current self.previous self.latest (invariant.counted, invariant.before, invariant.newest, invariant.known))
+        known.uncount.ensures.value known.uncount.ensures.before) in
+    record { counted = holds.0; before = holds.1; newest = holds.2; known = holds.3; }
+
+-- ---- pop
+
+abbrev Popped {𝓁} : (low high : ℕ) (old new : List (ℕ × Value {𝓁})) → Option (ℕ × Value {𝓁}) → Type 0
+Popped low high old new it = elim it [
+      | Some it ↦ (low ≤ it.0) × (it.0 < high) × (find it.0 old ≡ Some it.1) × (new ≡ without it.0 old)
+      | None ↦ (new ≡ old) × Each (λ it. low ≤ it → high ≤ it) old
+    ]
+
+pub flight-impl-Outstanding-pop-uncount-requires-clause-unnamed-1 {𝓁} : needs.flight-impl-Outstanding-pop-uncount-requires-clause-unnamed-1-goal {𝓁}
+flight-impl-Outstanding-pop-uncount-requires-clause-unnamed-1 known =
+    let self = known.args.self.old in
+    let new = known.borrow-get_mut.new in
+    let ends = subst (λ it. Popped known.args.low known.args.high (packets known.get_mut.result.old) (packets known.get_mut.result.new) it) known.in_ok-number.is known.pop-number.ensures.value in
+    let packet = known.in_ok-number.field-0.1 in
+    let out = taken self.tracked new known.args.space _ _ known.in_ok-number.field-0.0 packet known.get_mut.ensures.changes known.get_mut.ensures.value known.get_mut.range-store-invariant.rising
+      ends.2 ends.3 in
+    counts_out (the self.tracked) (the new) self.current packet out known.ranges.self-invariant.counted
+
+pub flight-impl-Outstanding-pop-uncount-requires-clause-before {𝓁} : needs.flight-impl-Outstanding-pop-uncount-requires-clause-before-goal {𝓁}
+flight-impl-Outstanding-pop-uncount-requires-clause-before known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let new = known.borrow-get_mut.new in
+    let ends = subst (λ it. Popped known.args.low known.args.high (packets known.get_mut.result.old) (packets known.get_mut.result.new) it) known.in_ok-number.is known.pop-number.ensures.value in
+    let packet = known.in_ok-number.field-0.1 in
+    let out = taken self.tracked new known.args.space _ _ known.in_ok-number.field-0.0 packet known.get_mut.ensures.changes known.get_mut.ensures.value known.get_mut.range-store-invariant.rising
+      ends.2 ends.3 in
+    counts_before (the self.tracked) (the new) self.current self.previous self.latest packet out
+      (kept_in self.tracked self.current self.previous self.latest (invariant.counted, invariant.before, invariant.newest, invariant.known))
+
+pub flight-impl-Outstanding-pop-invariant_of-self-2 {𝓁} : needs.flight-impl-Outstanding-pop-invariant_of-self-2-goal {𝓁}
+flight-impl-Outstanding-pop-invariant_of-self-2 known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let new = known.borrow-get_mut.new in
+    let ends = subst (λ it. Popped known.args.low known.args.high (packets known.get_mut.result.old) (packets known.get_mut.result.new) it) known.in_ok-number.is known.pop-number.ensures.value in
+    let packet = known.in_ok-number.field-0.1 in
+    let out = taken self.tracked new known.args.space _ _ known.in_ok-number.field-0.0 packet known.get_mut.ensures.changes known.get_mut.ensures.value known.get_mut.range-store-invariant.rising
+      ends.2 ends.3 in
+    let holds = kept_from new known.borrow-uncount.new known.borrow-uncount-2.new self.latest
+      (kept_out (the self.tracked) (the new) self.current known.borrow-uncount.new self.previous known.borrow-uncount-2.new self.latest packet out
+        (kept_in self.tracked self.current self.previous self.latest (invariant.counted, invariant.before, invariant.newest, invariant.known))
+        known.uncount.ensures.value known.uncount.ensures.before) in
+    record { counted = holds.0; before = holds.1; newest = holds.2; known = holds.3; }
+
+abbrev Fewer {𝓁} : (old new : List (ℕ × Value {𝓁})) → Bool → Type 0
+Fewer old new result = elim result [ true ↦ length new < length old | false ↦ new ≡ [] ]
+
+no_longer {𝓁} : (all : List (ℕ × Value {𝓁})) (number : ℕ) → length (without number all) ≤ length all
+no_longer [] number = omega
+no_longer (it ∷ rest) number = elim (same it.0 number) [
+    inl here ↦ rw (eq_true it.0 number here) (omega (no_longer rest number))
+    | inr other ↦ rw (eq_false it.0 number other) (omega (no_longer rest number))
+  ]
+
+shorter {𝓁} : (all : List (ℕ × Value {𝓁})) (number : ℕ) (packet : Value {𝓁}) → find number all ≡ Some packet → length (without number all) < length all
+shorter [] number packet is = absurd (grind only (is))
+shorter (it ∷ rest) number packet is = elim (same it.0 number) [
+    inl here ↦ rw (eq_true it.0 number here) (omega (no_longer rest number))
+    | inr other ↦ rw (eq_false it.0 number other) (omega (shorter rest number packet (subst (λ b. cond b (Some it.1) (find number rest) ≡ Some packet) (eq_false it.0 number other) is)))
+  ]
+
+none_below {𝓁} : (all : List (ℕ × Value {𝓁})) (limit : ℕ) → EndsBefore all limit → Each (λ it. 0 ≤ it → limit ≤ it) all → all ≡ []
+none_below [] limit ends past = refl
+none_below (it ∷ rest) limit ends past = absurd (omega (ends.0, past.0 omega))
+
+either {𝓁} : (it : Option (ℕ × Value {𝓁})) (old new : List (ℕ × Value {𝓁})) → EndsBefore old (2 ^ 64 - 1) → Popped 0 (2 ^ 64 - 1) old new it
+    → Fewer old new (elim it [ Some _ ↦ true | None ↦ false ])
+either None old new ends popped = popped.0 ∙ none_below old (2 ^ 64 - 1) ends popped.1
+either (Some it) old new ends popped = subst (λ l. length l < length old) (sym popped.3) (shorter old it.0 it.1 popped.2)
+
+pub flight-impl-Outstanding-pop_first-returns {𝓁} : needs.flight-impl-Outstanding-pop_first-returns-goal {𝓁}
+flight-impl-Outstanding-pop_first-returns known =
+    let old = sent known.args.self.old known.args.space in
+    let new = sent known.args.self.new known.args.space in
+    let ends = each_map old (λ n below. omega below) (known.bound.ensures.value known.args.space).1 in
+    rw known.is_some.ensures.value (either known.pop.result old new ends known.pop.ensures.value)
+
+-- ---- discard
+
+pub flight-impl-Outstanding-discard-packets-init {𝓁} : needs.flight-impl-Outstanding-discard-packets-init-goal {𝓁}
+flight-impl-Outstanding-discard-packets-init known = λ other apart. refl
+
+pub flight-impl-Outstanding-discard-packets-preserved {𝓁} : needs.flight-impl-Outstanding-discard-packets-preserved-goal {𝓁}
+flight-impl-Outstanding-discard-packets-preserved known = λ other apart. known.pop_first.ensures.others other apart ∙ known.packets.invariant other apart
+
+pub flight-impl-Outstanding-discard-packets-smaller {𝓁} : needs.flight-impl-Outstanding-discard-packets-smaller-goal {𝓁}
+flight-impl-Outstanding-discard-packets-smaller known = subst (λ b. Fewer (sent known.packets.self known.args.space) (sent known.borrow-pop_first.new known.args.space) b) known.packets-test.is known.pop_first.ensures.value
+
+pub flight-impl-Outstanding-discard-returns {𝓁} : needs.flight-impl-Outstanding-discard-returns-goal {𝓁}
+flight-impl-Outstanding-discard-returns known = rw known.end-self (subst (λ b. Fewer (sent known.packets.self known.args.space) (sent known.borrow-pop_first.new known.args.space) b) known.packets-test.is known.pop_first.ensures.value)
+
+pub flight-impl-Outstanding-discard-returns-clause-others {𝓁} : needs.flight-impl-Outstanding-discard-returns-clause-others-goal {𝓁}
+flight-impl-Outstanding-discard-returns-clause-others known = λ other apart. rw known.end-self (known.pop_first.ensures.others other apart ∙ known.packets.invariant other apart)
+
+-- ---- sent
+
+-- A packet that goes to this address.
+abbrev stamped {𝓁} : Value {𝓁} → (generation : ℕ) → Value {𝓁}
+stamped it generation = record {
+    generation = generation; time_sent = it.time_sent; size = it.size; ack_eliciting = it.ack_eliciting; congestion = it.congestion; largest_acked = it.largest_acked;
+    retransmits = it.retransmits; stream_frames = it.stream_frames; bandwidth_probe = it.bandwidth_probe; ecn = it.ecn;
+  }
+
+pub flight-impl-Outstanding-sent-overflow_add-bytes {𝓁} : needs.flight-impl-Outstanding-sent-overflow_add-bytes-goal {𝓁}
+flight-impl-Outstanding-sent-overflow_add-bytes known =
+    let self = known.args.self.old in
+    omega (known.ranges.self-invariant.counted.0, total_bytes self.current.generation self.tracked known.bound.ensures.value, known.ranges.packet-size)
+
+pub flight-impl-Outstanding-sent-overflow_add-ack_eliciting {𝓁} : needs.flight-impl-Outstanding-sent-overflow_add-ack_eliciting-goal {𝓁}
+flight-impl-Outstanding-sent-overflow_add-ack_eliciting known =
+    let self = known.args.self.old in
+    let few : self.current.ack_eliciting ≤ 3 * 2 ^ 62 = omega (known.ranges.self-invariant.counted.1, total_asks self.current.generation self.tracked known.bound.ensures.value) in
+    grind only (few)
+
+pub flight-impl-Outstanding-sent-invariant_of-self {𝓁} : needs.flight-impl-Outstanding-sent-invariant_of-self-goal {𝓁}
+flight-impl-Outstanding-sent-invariant_of-self known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let new = known.borrow-get_mut.new in
+    let packet = stamped known.args.packet self.current.generation in
+    let lent = packets known.get_mut.result.old in
+    let more : flight-Flight = record { generation = self.current.generation; bytes = self.current.bytes + packet.size; ack_eliciting = self.current.ack_eliciting + cond packet.ack_eliciting 1 0; } in
+    let mid = kept_more (the self.tracked) self.current more self.previous self.latest packet refl refl grind grind
+      (kept_in self.tracked self.current self.previous self.latest (invariant.counted, invariant.before, invariant.newest, invariant.known)) in
+    let inserts : Inserts lent (packets known.get_mut.result.new) known.args.number packet None =
+      subst (λ it. Inserts lent (packets known.get_mut.result.new) known.args.number packet it) known.in_err-forgotten.is known.insert-forgotten.ensures.value in
+    let same = total_push self.tracked new known.args.space (packets known.get_mut.result.new) known.args.number packet known.get_mut.ensures.changes
+      (subst (λ l. Inserts l (packets known.get_mut.result.new) known.args.number packet None) known.get_mut.ensures.value inserts) in
+    let holds = kept_from new more self.previous self.latest (kept_same (λ weigh. total weigh self.tracked + weigh packet) (the new) more self.previous self.latest same mid) in
+    record { counted = holds.0; before = holds.1; newest = holds.2; known = holds.3; }
+
+pub flight-impl-Outstanding-sent-uncount-requires-clause-unnamed-1 {𝓁} : needs.flight-impl-Outstanding-sent-uncount-requires-clause-unnamed-1-goal {𝓁}
+flight-impl-Outstanding-sent-uncount-requires-clause-unnamed-1 known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let new = known.borrow-get_mut.new in
+    let packet = stamped known.args.packet self.current.generation in
+    let forgotten = known.in_ok-forgotten.field-0 in
+    let lent = packets known.get_mut.result.old in
+    let more : flight-Flight = record { generation = self.current.generation; bytes = self.current.bytes + packet.size; ack_eliciting = self.current.ack_eliciting + cond packet.ack_eliciting 1 0; } in
+    let mid = kept_more (the self.tracked) self.current more self.previous self.latest packet refl refl grind grind
+      (kept_in self.tracked self.current self.previous self.latest (invariant.counted, invariant.before, invariant.newest, invariant.known)) in
+    let inserts : Inserts lent (packets known.get_mut.result.new) known.args.number packet (Some forgotten) =
+      subst (λ it. Inserts lent (packets known.get_mut.result.new) known.args.number packet it) known.in_ok-forgotten.is known.insert-forgotten.ensures.value in
+    let out = total_inserts self.tracked new known.args.space (packets known.get_mut.result.new) known.args.number packet forgotten known.get_mut.ensures.changes
+      (subst (λ l. Rising l) known.get_mut.ensures.value known.get_mut.range-store-invariant.rising)
+      (subst (λ l. Inserts l (packets known.get_mut.result.new) known.args.number packet (Some forgotten)) known.get_mut.ensures.value inserts) in
+    counts_out (λ weigh. total weigh self.tracked + weigh packet) (the new) more forgotten out mid.0
+
+pub flight-impl-Outstanding-sent-uncount-requires-clause-before {𝓁} : needs.flight-impl-Outstanding-sent-uncount-requires-clause-before-goal {𝓁}
+flight-impl-Outstanding-sent-uncount-requires-clause-before known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let new = known.borrow-get_mut.new in
+    let packet = stamped known.args.packet self.current.generation in
+    let forgotten = known.in_ok-forgotten.field-0 in
+    let lent = packets known.get_mut.result.old in
+    let more : flight-Flight = record { generation = self.current.generation; bytes = self.current.bytes + packet.size; ack_eliciting = self.current.ack_eliciting + cond packet.ack_eliciting 1 0; } in
+    let mid = kept_more (the self.tracked) self.current more self.previous self.latest packet refl refl grind grind
+      (kept_in self.tracked self.current self.previous self.latest (invariant.counted, invariant.before, invariant.newest, invariant.known)) in
+    let inserts : Inserts lent (packets known.get_mut.result.new) known.args.number packet (Some forgotten) =
+      subst (λ it. Inserts lent (packets known.get_mut.result.new) known.args.number packet it) known.in_ok-forgotten.is known.insert-forgotten.ensures.value in
+    let out = total_inserts self.tracked new known.args.space (packets known.get_mut.result.new) known.args.number packet forgotten known.get_mut.ensures.changes
+      (subst (λ l. Rising l) known.get_mut.ensures.value known.get_mut.range-store-invariant.rising)
+      (subst (λ l. Inserts l (packets known.get_mut.result.new) known.args.number packet (Some forgotten)) known.get_mut.ensures.value inserts) in
+    counts_before (λ weigh. total weigh self.tracked + weigh packet) (the new) more self.previous self.latest forgotten out mid
+
+pub flight-impl-Outstanding-sent-invariant_of-self-2 {𝓁} : needs.flight-impl-Outstanding-sent-invariant_of-self-2-goal {𝓁}
+flight-impl-Outstanding-sent-invariant_of-self-2 known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let new = known.borrow-get_mut.new in
+    let packet = stamped known.args.packet self.current.generation in
+    let forgotten = known.in_ok-forgotten.field-0 in
+    let lent = packets known.get_mut.result.old in
+    let more : flight-Flight = record { generation = self.current.generation; bytes = self.current.bytes + packet.size; ack_eliciting = self.current.ack_eliciting + cond packet.ack_eliciting 1 0; } in
+    let mid = kept_more (the self.tracked) self.current more self.previous self.latest packet refl refl grind grind
+      (kept_in self.tracked self.current self.previous self.latest (invariant.counted, invariant.before, invariant.newest, invariant.known)) in
+    let inserts : Inserts lent (packets known.get_mut.result.new) known.args.number packet (Some forgotten) =
+      subst (λ it. Inserts lent (packets known.get_mut.result.new) known.args.number packet it) known.in_ok-forgotten.is known.insert-forgotten.ensures.value in
+    let out = total_inserts self.tracked new known.args.space (packets known.get_mut.result.new) known.args.number packet forgotten known.get_mut.ensures.changes
+      (subst (λ l. Rising l) known.get_mut.ensures.value known.get_mut.range-store-invariant.rising)
+      (subst (λ l. Inserts l (packets known.get_mut.result.new) known.args.number packet (Some forgotten)) known.get_mut.ensures.value inserts) in
+    let holds = kept_from new known.borrow-uncount.new known.borrow-uncount-2.new self.latest
+      (kept_out (λ weigh. total weigh self.tracked + weigh packet) (the new) more known.borrow-uncount.new self.previous known.borrow-uncount-2.new self.latest forgotten out mid
+        known.uncount.ensures.value known.uncount.ensures.before) in
+    record { counted = holds.0; before = holds.1; newest = holds.2; known = holds.3; }
+
+-- ---- migrate
+
+older {𝓁} : {it : flight-Tracked {𝓁}} {current : flight-Flight} {latest later : ℕ} (previous : Option flight-Flight) (new : flight-Flight) → Before it current previous latest
+    → latest < new.generation → latest ≤ later → Before it new previous later
+older None new before above least = _
+older (Some flight) new before above least = (before.0, (λ is. absurd (omega (is, before.2, above))), omega (before.2, least))
+
+pub flight-impl-Outstanding-migrate-invariant_of-self {𝓁} : needs.flight-impl-Outstanding-migrate-invariant_of-self-goal {𝓁}
+flight-impl-Outstanding-migrate-invariant_of-self known =
+    let self = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let next : known.in_ok-generation.field-0 ≡ self.latest + 1 = grind only (known.checked_add-generation.ensures.value, known.in_ok-generation.is) in
+    let none = adds_new self.tracked self.latest invariant.known in
+    let fresh = known.new.ensures.value in
+    let placed = known.replace-left.ensures.unnamed-2 in
+    let counted : Holds known.borrow-replace.new self.tracked =
+      rw (placed, fresh.0, fresh.1, fresh.2, next) (sym none.0, sym none.1) in
+    let known_ : total (after known.in_ok-generation.field-0) self.tracked ≡ 0 = rw next none.2 in
+    record {
+      counted = counted;
+      before = elim known.if-keep.branch [
+          inl keeps ↦ rw (keeps.self-previous-is, known.replace-left.ensures.value) (invariant.counted, grind only (placed, fresh.0, next, invariant.newest), omega (invariant.newest, next))
+          | inr leaves ↦ rw leaves.self-previous-is (older {it = self.tracked} {current = self.current} {latest = self.latest} self.previous known.borrow-replace.new invariant.before (omega (ap (λ it. it.generation) placed, fresh.0, next)) (omega next))
+        ];
+      newest = omega (ap (λ it. it.generation) placed, fresh.0);
+      known = known_;
+    }

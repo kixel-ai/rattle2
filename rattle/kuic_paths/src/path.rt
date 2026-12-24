@@ -1,0 +1,428 @@
+//! A path: its address, the packets that it sent, and its timers.
+
+use kio::clock::Instant;
+use kongest::{Acked, Controller};
+use kuic_fields::ConnectionId;
+use kuic_frame::Ack;
+use kuic_numbers::PacketNumberFilter;
+use kuic_packet::SpaceId;
+use kuic_resend::{Retransmits, Streams};
+use kuic_sent::{Outstanding, SentPacket};
+use kuic_spaces::numbers::{NumberSpace, Probe, resend_in_flight};
+use kuic_spaces::{LostPacket, Spaces};
+use kuic_timing::stats::PathCounters;
+use kuic_timing::timer::{PathTimer, PathTimerTable};
+use std::collections::VecDeque;
+use std::net::IpAddr;
+use std::time::Duration;
+
+use crate::address::{PathData, Report};
+use crate::responses::{PathResponses};
+
+ghost { use Rattle.kuic_sent.specs as sent_specs };
+ghost { use Rattle.kuic_timing.specs as timing_specs };
+
+/// The most that a late ACK raises the packet threshold to. Past it a gap is left to the time threshold, or one late packet could stop
+/// losses from being found by number at all. Cloudflare's quiche has the same limit.
+const MAX_REORDERING: u32 = 20;
+
+/// How many probes with only a PING stay tracked. A peer that never acknowledges leaves no more than these.
+const MAX_TRACKED_PROBES: usize = 32;
+
+/// What holds data back.
+#[derive(Copy, Clone, Debug)]
+pub enum CongestionLimit {
+    /// The window has no room for another datagram.
+    Window,
+    /// The pacer holds the next one until then.
+    Pacing { until: Instant },
+}
+
+/// The address before, to go back to.
+#[derive(Drop)]
+pub struct Previous<C> {
+    /// The connection ID that was used there.
+    pub cid: ConnectionId,
+    pub data: PathData<C>,
+    pub local: Option<IpAddr>,
+}
+
+#[derive(Drop)]
+pub struct Path<C> {
+    /// The address of now.
+    pub data: PathData<C>,
+    prev: Option<Box<Previous<C>>>,
+    /// The numbers of its packets.
+    pub spaces: Spaces,
+    /// What it sent and what is in flight to each address.
+    tracked: Outstanding,
+    /// Which numbers of 1-RTT to skip.
+    pub filter: PacketNumberFilter,
+    pub timers: PathTimerTable,
+    pub responses: PathResponses,
+    /// How many probe timeouts there were since the last ACK, and when the last was. The next counts from it if nothing went out since.
+    pub pto_count: u32,
+    pub pto_fired: Option<Instant>,
+    /// The peer was heard since the last 1-RTT packet that asks for an ACK.
+    pub heard_since_sent: bool,
+    /// The path may have been down, so the next packet that comes brings the next probe forward.
+    pub probe_when_heard: bool,
+    /// Whether the last packet was marked.
+    pub receiving_ecn: bool,
+    /// The last time to send ended as there was no more data.
+    pub app_limited: bool,
+    pub spin: bool,
+    /// A probe with only a PING is owed. It ignores the window and the pacer.
+    pub keep_alive_probe: bool,
+    /// When the next ACK may go with other frames.
+    pub next_bundled_ack_time: Option<Instant>,
+    /// Since when the controller holds data back, and how.
+    pub congestion_wait: Option<(Instant, CongestionLimit)>,
+    /// The numbers of the last probes with only a PING, the oldest first.
+    probes: VecDeque<u64>,
+    pub counters: PathCounters,
+}
+
+impl<C: Controller> Path<C> {
+    pub fn new(data: PathData<C>, spaces: Spaces, filter: PacketNumberFilter) -> Path<C> {
+        Path {
+            data,
+            prev: None,
+            spaces,
+            tracked: Outstanding::new(),
+            filter,
+            timers: PathTimerTable::new(),
+            responses: PathResponses::new(),
+            pto_count: 0,
+            pto_fired: None,
+            heard_since_sent: false,
+            probe_when_heard: false,
+            receiving_ecn: false,
+            app_limited: false,
+            spin: false,
+            keep_alive_probe: false,
+            next_bundled_ack_time: None,
+            congestion_wait: None,
+            probes: VecDeque::new(),
+            counters: PathCounters::ZERO,
+        }
+    }
+
+    /// The packets that it sent.
+    #[inline]
+    pub fn tracked(&self) -> &Outstanding
+        ensures { result.now ≡ self.now.tracked }
+    {
+        &self.tracked
+    }
+
+    #[inline]
+    pub fn previous(&self) -> Option<&Previous<C>> {
+        self.prev.as_deref()
+    }
+
+    /// Whether it has frames of its own to send while another path carries the data.
+    #[inline]
+    pub fn owes_own_frames(&self) -> bool {
+        let numbers = &self.spaces.data;
+        self.keep_alive_probe
+            || numbers.loss_probes > 0
+            || numbers.ping_pending
+            || numbers.immediate_ack_pending
+            || numbers.acks.can_send()
+            || self.probes_due()
+            || self.spaces.has(SpaceId::Initial)
+    }
+
+    /// Whether there are frames for an address that may go in a packet of their own.
+    #[inline]
+    pub fn probes_due(&self) -> bool {
+        !self.responses.is_empty() || matches!(self.data.report, Report::Pending(_)) || is_challenged(&self.data) || match self.prev.as_deref() {
+            Some(prev) => is_challenged(&prev.data),
+            None => false,
+        }
+    }
+
+    /// The address that a packet of this generation counts at.
+    pub fn sent_data(&mut self, generation: u64) -> &mut PathData<C> {
+        let is_prev = match self.tracked.previous() {
+            Some(it) => it.generation() == generation,
+            None => false,
+        };
+        if is_prev {
+            if let Some(prev) = self.prev.as_deref_mut() {
+                return &mut prev.data;
+            }
+        }
+        &mut self.data
+    }
+
+    /// Whether the congestion window has no room for another datagram.
+    pub fn window_full(&self) -> bool {
+        self.data.congestion.window().saturating_sub(self.tracked.current().bytes()) < self.data.current_mtu() as u64
+    }
+
+    /// Counts a packet that was sent. A number that isn't above all others of its space changes nothing.
+    pub fn sent(&mut self, space: SpaceId, number: u64, packet: SentPacket) -> bool
+        ensures { elim result [ true ↦ ⊤ | false ↦ self.new ≡ self.old ] }
+    {
+        if number >= 1 << 62 {
+            return false;
+        }
+        if let Some(packets) = self.tracked.packets(space) {
+            if let Some(last) = packets.last() {
+                if number <= last {
+                    return false;
+                }
+            }
+        }
+        let _ = self.tracked.sent(space, number, packet);
+        true
+    }
+
+    /// Takes out a packet that the peer acknowledged, with what the congestion controller hears of it.
+    ///
+    /// That is nothing while the address isn't validated, or of a packet that went to another address, as it has that one's state.
+    /// `received` is how long after another packet the peer got it.
+    pub fn on_acked(&mut self, space: SpaceId, number: u64, received: Option<Duration>) -> Option<(SentPacket, Option<Acked>)>
+        ensures { sent_specs.sent self.new.tracked space ≡ sent_specs.without number (sent_specs.sent self.old.tracked space) }
+        ensures none { result ≡ None → sent_specs.find number (sent_specs.sent self.old.tracked space) ≡ None }
+    {
+        let packet = self.tracked.remove(space, number)?;
+        let mut acked = None;
+        if self.data.challenge.is_none() && packet.generation == self.tracked.current().generation() {
+            if let Some(stamp) = packet.congestion {
+                let mut it = Acked::new(packet.time_sent, packet.size, stamp);
+                it.received = received;
+                acked = Some(it);
+            }
+        }
+        Some((packet, acked))
+    }
+
+    /// Takes out a packet that is lost.
+    pub fn on_lost(&mut self, space: SpaceId, number: u64) -> Option<SentPacket>
+        ensures { sent_specs.sent self.new.tracked space ≡ sent_specs.without number (sent_specs.sent self.old.tracked space) }
+        ensures some { result ≡ sent_specs.find number (sent_specs.sent self.old.tracked space) }
+    {
+        self.tracked.remove(space, number)
+    }
+
+    /// Takes out the first 1-RTT packet from `low` on and before `high`, which went to an address that was given up. Its mark may still
+    /// be in the peer's counts.
+    pub fn give_up(&mut self, low: u64, high: u64) -> Option<(u64, SentPacket)> {
+        let (number, packet) = self.tracked.pop(SpaceId::Data, low, high)?;
+        self.spaces.data.marks.on_forgotten(packet.ecn as u64);
+        Some((number, packet))
+    }
+
+    /// The keys of a space are gone.
+    pub fn discard(&mut self, space: SpaceId)
+        ensures { sent_specs.sent self.new.tracked space ≡ [] }
+    {
+        self.tracked.discard(space);
+        if let Some(numbers) = self.spaces.get_mut(space) {
+            numbers.discard();
+        }
+    }
+
+    /// The handshake is over.
+    pub fn end_handshake(&mut self) {
+        self.tracked.end_handshake();
+        self.spaces.end_handshake();
+    }
+
+    /// Owes what goes into a probe of a space.
+    pub fn maybe_queue_probe<S: Streams>(&mut self, space: SpaceId, pending: &mut Retransmits, probe: Probe, streams: &mut S) {
+        if let Some(numbers) = self.spaces.get_mut(space) {
+            numbers.maybe_queue_probe(&mut self.tracked, space, pending, probe, streams);
+        }
+    }
+
+    /// Queues what is in flight from this number on to go out again.
+    pub fn resend_in_flight<S: Streams>(&mut self, space: SpaceId, from: u64, pending: &mut Retransmits, streams: &mut S) {
+        resend_in_flight(&mut self.tracked, space, from, pending, streams);
+    }
+
+    /// Hands each address to a new controller. They hear nothing of what was sent before: a late ACK of an earlier loss undoes nothing,
+    /// and an ACK of such a packet says how many marks may be of the old controllers.
+    pub fn rebuild_congestion(&mut self, now: Instant, current: C, previous: Option<C>) {
+        self.observe_congestion(now, true);
+        self.data.set_congestion(current);
+        if let Some(previous) = previous {
+            if let Some(prev) = self.prev.as_deref_mut() {
+                prev.data.set_congestion(previous);
+            }
+        }
+        self.tracked.forget_controller();
+        restart(&mut self.spaces.data);
+        if let Some(both) = self.spaces.handshake.as_deref_mut() {
+            restart(&mut both.initial);
+            restart(&mut both.handshake);
+        }
+    }
+
+    /// Moves to another address. With `keep`, the one that it leaves is the one to go back to: with the connection ID that was used
+    /// there, and our address. Returns `false`, with no change, if it moved too often.
+    pub fn migrate(&mut self, now: Instant, data: PathData<C>, local: Option<IpAddr>, keep: Option<ConnectionId>) -> bool {
+        if self.tracked.migrate(keep.is_some()).is_none() {
+            return false;
+        }
+        let left = self.replace(now, data, local);
+        if let Some(cid) = keep {
+            self.prev = Some(Box::new(Previous { cid, data: left, local }));
+        }
+        true
+    }
+
+    /// Goes back to the address before, which was validated. `local` is our address now. Returns the first number that went to the one that it leaves, and our
+    /// address before.
+    pub fn fall_back(&mut self, now: Instant, local: Option<IpAddr>) -> Option<(u64, Option<IpAddr>)> {
+        let Previous { data, local: before, .. } = *self.prev.take()?;
+        let _ = self.tracked.fall_back();
+        let left = self.replace(now, data, local);
+        self.data.challenge = None;
+        self.timers.stop(PathTimer::PathValidation);
+        Some((left.first_packet, before))
+    }
+
+    /// Stays where it is, and forgets the address before.
+    pub fn stay(&mut self) -> Option<Box<Previous<C>>> {
+        self.tracked.forget_previous();
+        self.prev.take()
+    }
+
+    fn replace(&mut self, now: Instant, data: PathData<C>, local: Option<IpAddr>) -> PathData<C> {
+        // What held the old address back ends with it.
+        self.observe_congestion(now, true);
+        let left = std::mem::replace(&mut self.data, data);
+        // What came from there counted for the path, which may have spent it.
+        if !left.validated || left.challenge.is_some() {
+            self.responses.forget(left.remote, local);
+        }
+        left
+    }
+
+    /// Notes a probe with only a PING, and gives up the oldest if there are too many.
+    pub fn track_probe(&mut self, number: u64) {
+        if self.probes.len() >= MAX_TRACKED_PROBES {
+            if let Some(old) = self.probes.pop_front() {
+                let _ = self.tracked.remove(SpaceId::Data, old);
+            }
+        }
+        self.probes.push_back(number);
+    }
+
+    /// Whether an acknowledged packet that isn't tracked may be a probe that was given up. Any other had only an ACK.
+    #[cold]
+    pub fn forgot_probe(&self, number: u64) -> bool {
+        if self.probes.len() < MAX_TRACKED_PROBES {
+            return false;
+        }
+        match self.probes.front() {
+            Some(oldest) => number < *oldest,
+            None => false,
+        }
+    }
+
+    /// Takes out the losses that an ACK shows were none. Returns whether that undoes the answer of the congestion controller.
+    /// `largest_before` is the highest number that was acknowledged before.
+    pub fn spurious_loss(&mut self, ack: &Ack<'_>, space: SpaceId, largest_before: Option<u64>) -> bool {
+        let generation = self.tracked.current().generation();
+        let Some(numbers) = self.spaces.get_mut(space) else { return false };
+        if numbers.lost.is_empty() {
+            return false;
+        }
+        spurious_loss(&mut self.data.reordering, numbers, generation, ack, largest_before)
+    }
+
+    /// The peer was heard at the address of now. A probe that waited for that is due now, unless the path is `silent`.
+    pub fn on_heard(&mut self, now: Instant, silent: bool) {
+        self.heard_since_sent = true;
+        let waited = std::mem::replace(&mut self.probe_when_heard, false);
+        if waited && self.pto_count > 0 && self.tracked.current().ack_eliciting() > 0 && !silent {
+            self.timers.set(PathTimer::LossDetection, now);
+        }
+    }
+
+    /// Counts how long data was held back until now. The wait is over if nothing holds it any more, or with `end`.
+    pub fn observe_congestion(&mut self, now: Instant, end: bool) {
+        let Some((since, limit)) = self.congestion_wait else { return };
+        let (until, is_over) = match limit {
+            CongestionLimit::Window => {
+                self.counters.cwnd_blocked = self.counters.cwnd_blocked.saturating_add(now.saturating_duration_since(since));
+                (now, end || !self.window_full())
+            }
+            CongestionLimit::Pacing { until: release } => {
+                let until = now.min(release);
+                self.counters.pacing_blocked = self.counters.pacing_blocked.saturating_add(until.saturating_duration_since(since));
+                (until, end || now >= release)
+            }
+        };
+        self.congestion_wait = if is_over { None } else { Some((until, limit)) };
+    }
+
+    /// The first of its timers.
+    #[inline]
+    pub fn next_timeout(&self) -> Option<Instant>
+        ensures { timing_specs.IsFirst self.now.timers.table.deadlines result }
+    {
+        self.timers.next_timeout()
+    }
+
+    /// Stops every timer.
+    pub fn stop_timers(&mut self)
+        ensures { (timer : _) → timing_specs.at self.new.timers.table.deadlines (timing_specs.path_timer timer) ≡ None }
+    {
+        self.timers = PathTimerTable::new();
+    }
+}
+
+#[inline]
+fn is_challenged<C>(data: &PathData<C>) -> bool {
+    match &data.challenge {
+        Some(challenge) => challenge.pending,
+        None => false,
+    }
+}
+
+/// The controller of a space is a new one.
+fn restart(numbers: &mut NumberSpace) {
+    numbers.lost.forget_answers();
+    numbers.controller_since = numbers.sent.next();
+}
+
+/// The losses of a space that weren't.
+#[inline(never)]
+fn spurious_loss(reordering: &mut u32, numbers: &mut NumberSpace, generation: u64, ack: &Ack<'_>, largest_before: Option<u64>) -> bool
+    ensures { reordering.old ≤ reordering.new }
+{
+    let since = numbers.controller_since;
+    let taken = numbers.lost.take_acked(ack);
+    let mut left: &[LostPacket] = &taken;
+    let mut answered = false;
+    let mut marked: u64 = 0;
+    let mut prior_marked = false;
+    'packets: while let [packet, rest @ ..] = left {
+        left = rest;
+        let is_here = packet.generation == generation;
+        // It has its mark in the peer's counts, late as it is.
+        marked = marked.saturating_add(packet.ecn as u64);
+        prior_marked |= packet.ecn && (!is_here || packet.number < since);
+        if packet.answered && is_here {
+            answered = true;
+            // The path had it this far behind a later packet, so such a gap is no loss there.
+            let overtaken = match largest_before {
+                Some(largest) => largest.saturating_sub(packet.number).saturating_add(1),
+                None => 1,
+            };
+            let overtaken = overtaken.min(MAX_REORDERING as u64) as u32;
+            *reordering = (*reordering).max(overtaken);
+        }
+    }
+    numbers.marks.on_acked(marked);
+    if prior_marked {
+        numbers.marks.on_prior_acked(ack.ecn);
+    }
+    answered && numbers.lost.all_spurious(generation)
+}

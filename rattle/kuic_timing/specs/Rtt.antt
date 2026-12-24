@@ -1,0 +1,37 @@
+-- The RTT, in nanoseconds.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.core.types use time-Duration
+from Rattle.kuic_timing.types use rtt-RttEstimator
+from RattleGenerated.Prelude use None, Option, Some, cond, leb, max, min, ◌/◌
+
+-- What fits.
+abbrev pub short : time-Duration → ℕ
+short it = min (nanos it) (2 ^ 64 - 1)
+
+abbrev pub rtt : (smoothed : Option ℕ) → (latest : ℕ) → ℕ
+rtt (Some it) latest = it
+rtt None latest = latest
+
+abbrev pub nanos_of : rtt-RttEstimator → ℕ
+nanos_of it = rtt it.smoothed it.latest
+
+-- The probe timeout. Four times the variance count up to what fits.
+abbrev pub pto : rtt-RttEstimator → ℕ
+pto it = nanos_of it + max (min (it.var * 4) (2 ^ 64 - 1)) 1000000
+
+abbrev pub apart : (a b : ℕ) → ℕ
+apart a b = (a - b) + (b - a)
+
+-- What the peer says that it waited is taken off, unless the rest would be less than there ever was.
+abbrev pub adjusted : (least delay rtt : ℕ) → ℕ
+adjusted least delay rtt = cond (leb delay (rtt - least)) (rtt - delay) rtt
+
+abbrev pub sampled : rtt-RttEstimator → (delay rtt : ℕ) → rtt-RttEstimator
+sampled it delay rtt = elim it.smoothed [
+    | Some smoothed ↦
+        let least = min it.min rtt in
+        let sample = adjusted least delay rtt in
+        record { latest = rtt; smoothed = Some ((7 * smoothed + sample) / 8); var = (3 * it.var + apart smoothed sample) / 4; min = least; }
+    | None ↦ record { latest = rtt; smoothed = Some rtt; var = rtt / 2; min = rtt; }
+  ]

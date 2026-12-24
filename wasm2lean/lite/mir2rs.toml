@@ -1,3 +1,0 @@
-# The functions that `module.rs` exports, of the MIR that ships.
-mir = "../../rattle/moq_wire/mir"
-exports = ["moq_wire::leaf::group", "moq_wire::leaf::datagram"]

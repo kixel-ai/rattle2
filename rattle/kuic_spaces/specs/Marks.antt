@@ -1,0 +1,9 @@
+-- The peer's counts of marks.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.kuic_ack.types use ecn-EcnCounts
+from RattleGenerated.Prelude use ◌≡◌
+
+-- The counts only grew, by at least the packets that were acknowledged, and none of them came with a mark that we don't send.
+abbrev pub Accounts : (old new : ecn-EcnCounts) → (newly_acked : ℕ) → Type 0
+Accounts old new newly_acked =
+    (old.ect0 ≤ new.ect0) × (new.ect1 ≡ old.ect1) × (old.ce ≤ new.ce) × (old.ect0 + old.ce + newly_acked ≤ new.ect0 + new.ce)

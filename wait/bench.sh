@@ -38,8 +38,8 @@ order)
 	git ls-files -z -co --exclude-standard | xargs -0 cp -P --parents -t "$copy"
 	cd "$copy"
 	# The benchmark is of an edit to the translation, so here it is a source file.
-	rm generated/wait/build.rs
-	cargo run -q -p mir2rs -- generated/wait/mir2rs.toml generated/wait/src
+	sed -i '/^build = /d; /^\[lib\]$/d; /^path = "\.\.\/lib\.rs"$/d' generated/wait/Cargo.toml
+	rattle/snek.sh rs emit wait --out generated/wait/src
 	# The commit stays in the copy.
 	git init -q
 	git add -A

@@ -13,6 +13,9 @@ plant() {
 	parameter-name)
 		sed -i 's/^    parameter sent /    parameter SENT /; s/^    parameter received /    parameter sent /; s/^    parameter SENT /    parameter received /' \
 			rattle/moq_auth/mir/interface.txt
+		# As if one proof wrote it, or the build would refuse it.
+		hash=$(sha256sum rattle/moq_auth/mir/interface.txt | head -c 64)
+		sed -i "s/^.*  interface.txt\$/$hash  interface.txt/" rattle/moq_auth/mir/program.sha256
 		;;
 	# The numbers of two variants of one enum, as the C, the Python and the .wasm all get them.
 	discriminant)

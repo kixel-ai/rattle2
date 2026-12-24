@@ -1,0 +1,24 @@
+-- What the api of the scripts asks before it calls a crate.
+from RattleGenerated.Prelude use ThisTarget
+mod Doors ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_recovery.crate.needs as needs
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_sent.specs.Chunks use Value
+from Rattle.kuic_sent.specs.Entries use Each, EndsBefore, Last
+from Rattle.kuic_sent.specs.Lemmas.Listed use each_map
+from Rattle.kuic_sent.specs.Sent use packets
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Highest {𝓁} : (all : List (ℕ × Value {𝓁})) → Option ℕ → Type 0
+Highest all it = elim it [ Some it ↦ Last all it | None ↦ all ≡ [] ]
+
+pub sent-put-insert-forgotten-requires-clause-last {𝓁} : needs.sent-put-insert-forgotten-requires-clause-last-goal {𝓁}
+sent-put-insert-forgotten-requires-clause-last known =
+    let all = packets known.args.packets.old in
+    elim known.after-match-last.branch [
+      inl some ↦ each_map all (λ n below. omega (below, some.if-number-last.is))
+        (subst (Highest all) some.in-Some.is known.last.ensures.value).1
+      | inr none ↦ rw (subst (Highest all) none.in-None.is known.last.ensures.value) _
+    ]

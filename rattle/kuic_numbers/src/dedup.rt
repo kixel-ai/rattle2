@@ -1,0 +1,80 @@
+//! Which packets came before, so that none is taken twice.
+
+/// How many numbers below the highest are told apart. Any older one counts as one that came.
+const WINDOW: u64 = 128;
+
+/// The numbers that came, as those of a window and all below it.
+///
+/// ```text
+/// ...xxxxxxxxx 1 0
+///     ^        ^ ^
+/// window highest next
+/// ```
+#[derive(Copy, Clone)]
+pub struct Dedup {
+    /// Bit `i` is for the number `i + 1` below the highest.
+    window: u128,
+    /// One more than the highest, or 0 if none came.
+    next: u64,
+    ghost small: { next ≤ 2 ^ 62 },
+}
+
+impl Dedup {
+    /// No number came.
+    pub fn new() -> Dedup
+        ensures { (n : ℕ) → specs.seen result n ≡ false }
+        ensures next { result.next ≡ 0 }
+    {
+        Dedup { window: 0, next: 0 }
+    }
+
+    /// Whether any number came.
+    pub fn any(&self) -> bool
+        ensures { result ≡ ltb 0 self.now.next }
+    {
+        self.next != 0
+    }
+
+    /// Notes a number, and returns whether it came before, or may have.
+    pub fn insert(&mut self, packet: u64) -> bool
+        requires { packet < 2 ^ 62 }
+        ensures { specs.Inserts self.old packet result self.new }
+    {
+        if packet >= self.next {
+            let ahead = packet - self.next;
+            let window = (self.window << 1) | 1;
+            self.window = if ahead < WINDOW { window << ahead } else { 0 };
+            self.next = packet + 1;
+            return false;
+        }
+        let back = self.next - 1 - packet;
+        if back == 0 || back > WINDOW {
+            return true;
+        }
+        let bit = 1 << (back - 1);
+        let is_there = self.window & bit != 0;
+        self.window |= bit;
+        is_there
+    }
+
+    /// The smallest number between two others that didn't come, of those below the highest that did.
+    pub fn smallest_missing(&self, lower: u64, upper: u64) -> Option<u64>
+        ensures {
+            elim result [
+              | Some it ↦ (lower < it) × (it < upper) × (it < self.now.next) × (specs.seen self.now it ≡ false) × specs.AllSeen self.now lower it
+              | None ↦ specs.AllSeen self.now lower (min upper self.now.next)
+            ]
+        }
+    {
+        // How many numbers are between `lower` and the highest, the window's lowest bits.
+        let between = self.next.saturating_sub(lower).saturating_sub(2).min(WINDOW);
+        let missing = if between < WINDOW { !self.window % (1 << between) } else { !self.window };
+        if missing == 0 {
+            return None;
+        }
+        // The highest bit is of the smallest number.
+        let bit = 127 - missing.leading_zeros() as u64;
+        let smallest = self.next - 2 - bit;
+        if smallest < upper { Some(smallest) } else { None }
+    }
+}

@@ -580,6 +580,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kuic_recovery"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "kuic_wire"
 version = "0.0.0"
 dependencies = [
@@ -706,6 +713,7 @@ name = "mir2rs"
 version = "0.0.0"
 dependencies = [
  "serde",
+ "sha2",
  "tempfile",
  "toml",
 ]
@@ -1393,6 +1401,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "mir2rs",
  "serde",
  "serde_json",
  "sha2",

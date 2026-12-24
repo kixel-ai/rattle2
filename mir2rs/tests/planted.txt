@@ -72,6 +72,12 @@ ids-remainder | remainder | kuic_ids | cases generator_cases | debug | unsafe pr
 ids-less | less | kuic_ids | cases queue_cases | debug | left == right
 ids-bounds | bounds | kuic_ids | cases | asan | -buffer-overflow
 ids-leak | leak | kuic_ids | cases | asan | LeakSanitizer
+recovery-remainder | remainder | kuic_recovery | cases clock_cases | debug | left == right
+recovery-less | less | kuic_recovery | cases clock_cases | debug | left == right
+recovery-precondition | subtraction | kuic_recovery | cases | debug | unsafe precondition
+recovery-saturating | saturating | kuic_recovery | cases lost_cases | debug | left == right
+recovery-bounds | bounds | kuic_recovery | cases | asan | -buffer-overflow
+recovery-leak | leak | kuic_recovery | cases | asan | LeakSanitizer
 rtmp-remainder | remainder | kodecs_rtmp_wire | interpreter | debug | left == right
 rtmp-bounds | bounds | kodecs_rtmp_wire | interpreter | debug | left == right
 rtmp-leak | leak | kodecs_rtmp_wire | interpreter | asan | LeakSanitizer

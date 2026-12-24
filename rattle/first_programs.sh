@@ -8,8 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# shellcheck source=rattle/pin.sh
-source rattle/pin.sh
+pins=$(rattle/snek.sh pins)
+eval "$pins"
 programs=$RATTLE_CACHE/src/rattle/tests/first_programs
 if [ $# = 0 ]; then
 	for folder in "$programs"/*/; do set -- "$@" "$(basename "$folder")"; done
@@ -27,15 +27,15 @@ for name; do
 	rattle/sandbox.sh --offline --proofs /proofs/mirtext program "/proofs/$name.mir" "$name::main" >"$work/$name.mir"
 done
 
-cargo build -q -p mir2rs
+cargo build -q -p snek
 cp mir2rs/src/{rt,simd}.rs "$work"
-export work mir2rs=${CARGO_TARGET_DIR:-target}/debug/mir2rs RUSTC_BOOTSTRAP=1
+export work snek=${CARGO_TARGET_DIR:-target}/debug/snek RUSTC_BOOTSTRAP=1
 build() {
 	set -euo pipefail
 	name=$1
 	folder=$work/programs/$name
 	mkdir -p "$folder"
-	if ! "$mir2rs" --entries "$name::main" <"$work/$name.mir" >"$folder/mir.rs" 2>"$work/log"; then
+	if ! "$snek" rs emit --entries "$name::main" <"$work/$name.mir" >"$folder/mir.rs" 2>"$work/log"; then
 		echo "$name: refused, $(cat "$work/log")" && exit 1
 	fi
 	cp "$work"/{rt,simd}.rs "$folder"

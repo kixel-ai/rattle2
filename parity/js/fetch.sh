@@ -4,7 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=$(sed -n 's/^commit=//p' parity/auth/fetch.sh)
+commit=$(rattle/snek.sh pins moq.auth)
 zod=4.6.7
 js=.tmp/js
 if [ "$(cat "$js/pin" 2>/dev/null)" = "$commit $zod" ]; then exit; fi

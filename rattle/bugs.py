@@ -23,7 +23,7 @@ sys.path.insert(0, str(RATTLE))
 import mutants  # noqa: E402
 
 PROGRAM = sys.argv[1]
-CRATES = subprocess.run([RATTLE / "crates.sh", PROGRAM], capture_output=True, text=True, check=True).stdout.split()
+CRATES = subprocess.run([RATTLE / "snek.sh", "list", PROGRAM], capture_output=True, text=True, check=True).stdout.split()
 LISTED = runpy.run_path(str(RATTLE / PROGRAM / "bugs.py"))
 BUGS, UNSEEN, ALONE = LISTED["BUGS"], LISTED["UNSEEN"], LISTED.get("ALONE", [])
 
@@ -85,7 +85,9 @@ def refusals(crate):
 def recorded(target):
     """Inputs of a script, and what it has to give: what moq's own crates did, or if it is ours alone, the interpreter."""
     moq = RATTLE / PROGRAM / "moq.txt"
-    lines = [line.split() for line in moq.read_text().splitlines()] if moq.exists() else []
+    lines = [line.split(" ") for line in moq.read_text().splitlines()] if moq.exists() else []
+    if target in (columns := LISTED.get("COLUMNS", [])):
+        return [(target, line[0], line[1 + columns.index(target)]) for line in lines]
     if any(name == target for name, _, _ in lines):
         return lines
     texts = [(RATTLE / PROGRAM / "mir" / name).read_text().splitlines() for name in ("cases.txt", f"{target}_cases.txt")]
@@ -115,7 +117,7 @@ fn main() -> u8 {{
 }}
 """)
         folders = [word for name, copy in copies.items() for word in ("--ro-bind", copy, f"/crates/{name}")]
-        library = subprocess.run(["bash", "-euc", 'source "$0"; echo "$STDLIB"', RATTLE / "pin.sh"], capture_output=True, text=True, check=True)
+        library = subprocess.run(["bash", "-euc", 'pins=$("$0" pins); eval "$pins"; echo "$STDLIB"', RATTLE / "snek.sh"], capture_output=True, text=True, check=True)
         sandbox = [RATTLE / "sandbox.sh", "--offline", "--ro-bind", library.stdout.strip(), "/stdlib", *folders]
         ran = subprocess.run([*sandbox, "python3", "-I", "/ours/interpret.py", *CRATES], capture_output=True, text=True)
         return ran.stdout.strip() or ran.stderr

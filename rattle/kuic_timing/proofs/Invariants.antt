@@ -1,0 +1,48 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ⊤, ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_timing.crate.given use ack_frequency-impl-AckFrequencyState-max_ack_delay_for_pto-given, ack_frequency-impl-AckFrequencyState-find-given, ack_frequency-impl-AckFrequencyState-forget_path-given, ack_frequency-impl-AckFrequencyState-acked-given, keep_alive-impl-Jitter-new-given, timer-impl-Table-N-next-given
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.kuic_timing.specs.Frequency use CoversTo
+from Rattle.kuic_timing.specs.Timer use IsFirstOf
+from RattleGenerated.Prelude use None, Some, length, ◌-◌, ◌≡◌, ◌≤◌
+
+abbrev pub timer-impl-Table-N-next {𝓁} : (generics : _) → timer-impl-Table-N-next-given {𝓁, _} generics
+timer-impl-Table-N-next generics = record {
+  timers = λ now. (now.at ≤ generics.N) × IsFirstOf now.at now.args.self.now.deadlines now.first;
+  timers-measure = λ now. generics.N - now.at;
+}
+
+abbrev pub ack_frequency-impl-AckFrequencyState-max_ack_delay_for_pto {𝓁} : ack_frequency-impl-AckFrequencyState-max_ack_delay_for_pto-given {𝓁, _}
+ack_frequency-impl-AckFrequencyState-max_ack_delay_for_pto = record {
+  frames = λ now.
+      let self = now.args.self.now in
+      (now.at ≤ length self.in_flight) × (nanos self.peer_max_ack_delay ≤ nanos now.longest) × CoversTo now.at self.in_flight (nanos now.longest)
+      × (elim self.lost [ Some it ↦ nanos it.max_ack_delay ≤ nanos now.longest | None ↦ ⊤ ]);
+  frames-measure = λ now. length now.args.self.in_flight - now.at;
+}
+
+abbrev pub ack_frequency-impl-AckFrequencyState-find {𝓁} : ack_frequency-impl-AckFrequencyState-find-given {𝓁, _}
+ack_frequency-impl-AckFrequencyState-find = record {
+  frames = λ now. now.at ≤ length now.args.self.now.in_flight;
+  frames-measure = λ now. length now.args.self.in_flight - now.at;
+}
+
+abbrev pub ack_frequency-impl-AckFrequencyState-forget_path {𝓁} : ack_frequency-impl-AckFrequencyState-forget_path-given {𝓁, _}
+ack_frequency-impl-AckFrequencyState-forget_path = record {
+  frames = λ now. now.at ≤ length now.self.old.in_flight;
+  frames-measure = λ now. length now.self.in_flight - now.at;
+}
+
+abbrev pub ack_frequency-impl-AckFrequencyState-acked {𝓁} : ack_frequency-impl-AckFrequencyState-acked-given {𝓁, _}
+ack_frequency-impl-AckFrequencyState-acked = record {
+  frames = λ now. ⊤;
+  frames-measure = λ now. length now.self.in_flight;
+}
+
+abbrev pub keep_alive-impl-Jitter-new {𝓁} : keep_alive-impl-Jitter-new-given {𝓁, _}
+keep_alive-impl-Jitter-new = record {
+  bytes = λ now. ⊤;
+  bytes-measure = λ now. length now.left;
+}

@@ -1,0 +1,43 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_ack.specs.Timestamps use Earlier
+from Rattle.kuic_base.specs.Sets use All, Apart, covers
+from Rattle.kuic_numbers.crate.given use
+    acks-impl-PendingAcks-insert-given, arrivals-impl-Arrivals-any-given, arrivals-impl-Arrivals-received-given, arrivals-impl-Arrivals-write-given
+from Rattle.kuic_numbers.specs.Acks use Small
+from Rattle.kuic_numbers.specs.Arrivals use Rising, units, up_to
+from RattleGenerated.Prelude use length, take, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+abbrev pub acks-impl-PendingAcks-insert {𝓁} : acks-impl-PendingAcks-insert-given {𝓁, _}
+acks-impl-PendingAcks-insert = record {
+  trim = λ now.
+      Apart now.self.old.ranges × Small now.self.old.ranges
+      × ((key : ℕ) → covers now.self.old.ranges key ≡ true → key ≡ now.packet ⊎ covers now.args.self.old.ranges key ≡ true);
+  trim-measure = λ now. length now.self.ranges;
+}
+
+abbrev pub arrivals-impl-Arrivals-received {𝓁} : arrivals-impl-Arrivals-received-given {𝓁, _}
+arrivals-impl-Arrivals-received = record {
+  trim = λ now. Rising 0 now.self.old.received now.at.nanos × length now.self.old.received ≤ 2 ^ 62;
+  trim-measure = λ now. length now.self.received;
+}
+
+abbrev pub arrivals-impl-Arrivals-any {𝓁} : arrivals-impl-Arrivals-any-given {𝓁, _}
+arrivals-impl-Arrivals-any = record {
+  find = λ now. now.at ≤ length now.args.self.now.received;
+  find-measure = λ now. length now.args.self.received - now.at;
+}
+
+-- What is found so far is of the packets from `at` on, so none came before those that are left.
+abbrev pub arrivals-impl-Arrivals-write {𝓁} : arrivals-impl-Arrivals-write-given {𝓁, _}
+arrivals-impl-Arrivals-write = record {
+  find = λ now. record {
+    few : now.at + length now.found ≤ length now.args.self.now.received;
+    order : Earlier (2 ^ 62 - 1) now.found;
+    after : All (λ (it : ℕ × ℕ). units now.basis.nanos now.args.self.now.exponent (up_to now.at now.args.self.now.received) ≤ it.1) now.found;
+    there : All (λ (it : ℕ × ℕ). it.0 ≤ now.largest) now.found;
+  };
+  find-measure = λ now. now.at;
+}

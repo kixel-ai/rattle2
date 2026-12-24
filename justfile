@@ -4,7 +4,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Run every gate test in quest.toml, each skipped when a pass for the same files is cached.
+# Run every gate test in quest.toml, each skipped when a pass for the same files is cached. On x86-64 Linux, this proves what changed.
 [env("MBX_LEARNED_INCREMENTAL", "false")] # So that mbx caches a crate that changes often, for all checkouts.
 ci *args:
     {{ if args =~ "--no-cache" { "RATTLE2_NO_CACHE=1" } else { "" } }} quest test --tier gate --all {{ args }}
@@ -13,7 +13,7 @@ ci *args:
 fix:
     quest fmt
 
-# Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. `just ci` needs neither.
+# Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. Only x86-64 Linux runs them.
 toolchain:
     rattle/toolchain.sh
 
@@ -58,15 +58,21 @@ test-migrate: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR and the interpreter's answers.
+# Prove the programs we translate with the pinned Rattle, or only these, keep their MIR, and rewrite its hash and the interpreter's answers.
 mir *programs: toolchain
     quest gate rattle/snek.sh prove --write {{ programs }}
-    for program in {{ if programs == "" { "$(rattle/crates.sh)" } else { programs } }}; do just mir2rs "$program"; done
+
+# Upload the MIR that this host proved, for hosts that can't run Rattle. `just ci` on x86-64 Linux fails if a release lacks some.
+upload *programs: toolchain
+    quest gate rattle/snek.sh upload {{ programs }}
+
+# Get the MIR that this host lacks, to build and test the Rust. It proves nothing.
+fetch *programs:
+    rattle/snek.sh fetch {{ programs }}
 
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
-mir2rs program:
-    mkdir -p .tmp/generated/{{ program }}
-    cargo run -q -p mir2rs -- generated/{{ program }}/mir2rs.toml .tmp/generated/{{ program }}
+rs program:
+    rattle/snek.sh rs emit {{ program }}
 
 # Translate Rattle's own first programs, and compare what they print with its answers.
 first-programs *names: toolchain
@@ -121,9 +127,9 @@ crypto-check count="500" seed="1": toolchain
 
 # Time their cryptography, as `just third-party-prove` made it and through mir2rs, against rind and aws-lc.
 crypto-bench: toolchain
-    cargo build --release -p mir2rs
+    cargo build --release -p snek
     cargo build --release --manifest-path parity/crypto/Cargo.toml
-    quest gate rattle/corpus/third_party.sh bench "${CARGO_TARGET_DIR:-target}/release/mir2rs" "${CARGO_TARGET_DIR:-parity/crypto/target}/release/parity-crypto"
+    quest gate rattle/corpus/third_party.sh bench "${CARGO_TARGET_DIR:-target}/release/snek" "${CARGO_TARGET_DIR:-parity/crypto/target}/release/parity-crypto"
 
 # Look for undefined behavior and leaks in the generated crates with Miri, or only in tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
@@ -508,6 +514,26 @@ kuic-ids-record:
 # Check that Rattle refuses planted bugs in the crates below rattle/kuic_ids. `just mir kuic_ids` proves them.
 kuic-ids-bugs: toolchain
     quest gate python3 -I rattle/kuic_ids/bugs.py
+
+# Compare rattle/kuic_recovery with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
+kuic-recovery count="2000000":
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_recovery/Cargo.toml -- {{ count }}
+
+# Compare what a packet that is sent or received costs there and in kuic, with swole (sim counts instructions, bench times).
+kuic-recovery-bench mode *args:
+    parity/kuic/fetch.sh
+    cd parity/kuic_recovery && nix develop ../..#bench --command quest gate swole {{ mode }} {{ args }} -- --bench recovery
+
+# Record what kuic itself answers, which `just ci` compares with rattle/kuic_recovery. Then run `just mir kuic_recovery`.
+kuic-recovery-record:
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_recovery/Cargo.toml -- record >.tmp/kuic/recovery.txt
+    mv .tmp/kuic/recovery.txt rattle/kuic_recovery/moq.txt
+
+# Check that Rattle and its interpreter see planted bugs in the crates below rattle/kuic_recovery. `just mir kuic_recovery` proves them.
+kuic-recovery-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py kuic_recovery
 
 # Check that Rattle refuses planted bugs in rattle/h264_transform, most of them lanes that change places. `just mir` proves it.
 h264-bugs: toolchain

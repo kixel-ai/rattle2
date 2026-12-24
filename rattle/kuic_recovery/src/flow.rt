@@ -1,0 +1,53 @@
+//! Packets that go out and come in at an even pace, which `just kuic-recovery-bench` counts the instructions of.
+
+use crate::api;
+use crate::script::{Ack, START, fold};
+
+/// Sends packets, with data of a stream or only something to acknowledge. Once so many are in flight, the peer acknowledges the oldest for each one that goes out, or
+/// with `lost` one in so many is lost. Each ACK is held against all that were lost so far, and has none of them.
+pub fn sending(packets: u64, in_flight: u64, lost: u64, has_data: bool) -> u64 {
+    let mut log = Vec::new();
+    let mut path = api::Trail::new(8, 1_000_000_000, false, START);
+    let mut blocks = Vec::new();
+    blocks.push(0);
+    let mut ack: Ack = (0, 0, blocks, None);
+    for at in 0..packets {
+        let now = START.saturating_add(at.saturating_mul(1000));
+        log.clear();
+        if has_data {
+            path.stream(0, at.saturating_mul(1200).min(1 << 40), 1200);
+        }
+        path.send(2, now, 1200, 1, &mut log);
+        if let Some(oldest) = at.checked_sub(in_flight) {
+            if lost != 0 && at % lost == 0 {
+                path.lose(2, now, &mut log);
+            } else {
+                path.acked(2, oldest, None, &mut log);
+                if lost != 0 {
+                    ack.0 = oldest;
+                    path.late(2, &ack, None, &mut log);
+                }
+            }
+        }
+    }
+    path.note(0, &mut log);
+    fold(&log)
+}
+
+/// Takes packets, and sends an ACK for every other one. The peer has each ACK before the 64th packet after it.
+pub fn receiving(packets: u64) -> u64 {
+    let mut log = Vec::new();
+    let mut received = api::Received::new(0, 0);
+    for at in 0..packets {
+        log.clear();
+        received.take(at, START.saturating_add(at.saturating_mul(1000)), true, &mut log);
+        if at % 2 == 1 {
+            received.send(20, &mut log);
+        }
+        if let Some(known) = at.checked_sub(64) {
+            received.forget(known);
+        }
+    }
+    received.note(START, &mut log);
+    fold(&log)
+}

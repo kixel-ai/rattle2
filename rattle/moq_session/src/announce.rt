@@ -103,6 +103,17 @@ impl Session {
         }
     }
 
+    /// Whether announcements can begin, once the peer's SETUP came. Two relays tell each other all, so with one they wait until
+    /// it was given the rights to all, and until it has decided what it gives us. If that isn't all, the session ends.
+    fn may_meet(&self) -> bool {
+        let Some(setup) = &self.peer else { return false };
+        if !self.routes.is_relay(setup) {
+            return true;
+        }
+        let is_trusted = self.access.allows("").is_some() && self.access.takes("");
+        is_trusted && !self.credentials.is_open(self.timers.now())
+    }
+
     fn route_once(&mut self, node: &mut Node) -> Result<bool, SessionError>
         ensures heeds { result ≡ Ok false → self.new.regions ≡ Some self.new.access.epoch }
     {
@@ -111,7 +122,7 @@ impl Session {
             self.regroup(node)?;
             return Ok(true);
         }
-        if !self.routes.is_met() {
+        if !self.routes.is_met() && self.may_meet() {
             if let Some(setup) = &self.peer {
                 self.routes.meet(node, setup)?;
                 return Ok(true);

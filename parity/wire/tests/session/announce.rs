@@ -1,6 +1,6 @@
 //! What each side announces, and what the rights let through. Time is tokio's, as in `control`.
 
-use super::control::{accepted, beneath, dialled, granted, may_subscribe, run, token};
+use super::control::{accepted, beneath, dial, dialled, granted, may_subscribe, run, token};
 use super::{Driver, Theirs, during, link, until};
 use moq_net::announce::Event;
 use moq_net::auth::Grant;
@@ -23,8 +23,8 @@ fn producer(forwards: bool) -> Producer {
     producer
 }
 
-fn endpoint(id: u64, forwards: bool) -> Endpoint {
-    let config = Config {
+fn config(id: u64, forwards: bool) -> Config {
+    Config {
         limits: Limits {
             streams: 256,
             groups: 32,
@@ -37,7 +37,11 @@ fn endpoint(id: u64, forwards: bool) -> Endpoint {
             forwards,
             ..Origin::new(id)
         },
-    };
+    }
+}
+
+fn endpoint(id: u64, forwards: bool) -> Endpoint {
+    let config = config(id, forwards);
     Endpoint::with_config(1 << 20, 4096, 256, config, Rights::all(), None, None)
 }
 
@@ -315,6 +319,49 @@ fn they_hear_what_the_rights_let_through() {
         assert!(driver.now() < end);
         read.becomes(&mut driver, &[]).await;
         assert_eq!(driver.now(), end + LOST);
+    });
+}
+
+/// Two relays trade routes only once each may be told all. We give theirs nothing before our application has read its SETUP.
+#[test]
+fn their_relay_waits_for_our_rights() {
+    run(async {
+        let origin = producer(true);
+        let _theirs = route(&origin, "a", "one", 1);
+        let theirs = Theirs {
+            publish: Some(&origin),
+            subscribe: Some(&origin),
+            is_relay: true,
+        };
+        let client = Client::new()
+            .with_publisher(origin.consume())
+            .with_subscriber(theirs.subscriber().unwrap())
+            .with_token(moq_net::setup::Token {
+                kind: 0,
+                value: b"secret".to_vec(),
+            });
+        let config = Config {
+            takes_tokens: true,
+            ..config(7, true)
+        };
+        let ours = Endpoint::with_config(1 << 20, 4096, 256, config, Rights::none(), None, None);
+        let (_session, mut driver, _) = dial(client, ours).await;
+        assert!(driver.endpoint.announce("b", "two", 1));
+        until(&mut driver, |it| {
+            it.events
+                .iter()
+                .any(|it| matches!(it, moq_session::Event::Setup(_)))
+                .then_some(())
+        })
+        .await;
+        driver.endpoint.permit(Rights::all(), None);
+        let mut shown = Shown::default();
+        let mut read = Heard::new(&origin);
+        shown
+            .becomes(&mut driver, &broadcasts(&[("a", "one", 1)]))
+            .await;
+        read.becomes(&mut driver, &["a", "b"]).await;
+        assert_eq!(driver.closed, None);
     });
 }
 

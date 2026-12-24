@@ -271,6 +271,19 @@ impl Credentials {
         if is_known { Some(Prefixes::from_vec(all)) } else { None }
     }
 
+    /// Whether what the peer lets us do is still to come: it has yet to decide on a token, or has given nothing so far.
+    pub fn is_open(&self, now: Instant) -> bool {
+        'list: for it in self.list.iter() {
+            if it.is_undecided() {
+                return true;
+            }
+        }
+        match (self.granted(true, now), self.granted(false, now)) {
+            (Some(publish), Some(subscribe)) => publish.is_empty() && subscribe.is_empty(),
+            _ => false,
+        }
+    }
+
     /// Whether the peer has yet to decide on a token that isn't empty, for which what it doesn't allow yet has to wait.
     pub fn is_undecided(&self) -> bool {
         'list: for it in self.list.iter() {

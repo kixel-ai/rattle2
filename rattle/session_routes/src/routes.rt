@@ -147,6 +147,11 @@ impl Routes {
         Ok(())
     }
 
+    /// Whether a peer with this SETUP trades routes with the node, so each has to be let to tell the other all.
+    pub fn is_relay(&self, setup: &Setup) -> bool {
+        self.link.forwards && setup.node.is_some()
+    }
+
     /// Whether the peer's messages can be read.
     pub fn is_met(&self) -> bool {
         self.is_met

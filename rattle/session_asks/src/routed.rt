@@ -89,7 +89,7 @@ pub struct Routed {
     is_moved: bool,
     /// The node was told to ask, and the peer has yet to answer that.
     is_asking: bool,
-    /// What was granted since the last edit.
+    /// The regions of `granted` that hold more than the last edit was sent for.
     gains: BTreeSet<Path>,
     /// The prefixes by their Prefix IDs, and the last ID of each.
     asked: BTreeMap<u64, Asked>,
@@ -231,12 +231,15 @@ impl Routed {
         if self.routing && !granted.contains(&Path::empty()) {
             return Err(SessionError::Unauthorized);
         }
-        // A prefix that was asked for already may show more now, and says so with the OK of the next edit.
+        // A prefix that was asked for already may show more now, and says so with the OK of the next edit. Until then, what is
+        // gained is some of what is granted, so a peer that changes its mind for ever leaves no more here.
+        let mut gains = BTreeSet::new();
         'came: for region in granted.iter() {
-            if !within_any(region, &self.granted) {
-                self.gains.insert(region.clone());
+            if !within_any(region, &self.granted) || within_any(region, &self.gains) {
+                gains.insert(region.clone());
             }
         }
+        self.gains = gains;
         self.is_moved = self.is_moved || granted != self.granted;
         self.granted = granted;
         Ok(())

@@ -305,6 +305,13 @@ impl Answer {
             added.push((next, Prefix { path, hidden, reads, waiting, synced: false }));
             next = next.saturating_add(1);
         }
+        if self.routing && !edit.remove.is_empty() && !edit.add.is_empty() {
+            // Such a peer asks for all or for nothing, and one that asks for all anew has forgotten what it was told. The node
+            // only sees that in two steps.
+            let nothing = Edit { remove: std::mem::take(&mut edit.remove), add: Vec::new() };
+            self.ask(node, key, nothing, false)?;
+            self.markers.push_back(Marker::Grant(BTreeMap::new()));
+        }
         self.ask(node, key, edit, false)?;
         self.next_prefix = next;
         self.markers.push_back(Marker::Request);

@@ -2265,14 +2265,23 @@ Later reviews found twelve more, and fixing those another one. Each has a test t
 
 So the proof kept out panics, endless loops and buffers without a bound, and none of these 28, which are about what a session should say and when.
 
-Announcements had eight mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
+Announcements had twelve mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
 
 - Their stream started with the number of another one. Our own two ends agreed on that.
 - An end that left before the peer's SETUP failed.
 - Broadcasts were still shown after their peer had finished its stream, and a grant that changed after that closed the session.
 - A region that was granted and taken away again left a prefix waiting for good.
 
-The other three came up while we stated `write`'s contract, for which it had no proof. A side that left in the midst of the peer's edit closed the session over it. When the peer left in the midst of our batch, its floor was lost, and our side could never leave. When it left in the midst of our edit, the rest was lost. Each has [a test](generated/moq_session/tests/announce.rs) that fails without its fix.
+The other three came up while we stated `write`'s contract, for which it had no proof. A side that left in the midst of the peer's edit closed the session over it. When the peer left in the midst of our batch, its floor was lost, and our side could never leave. When it left in the midst of our edit, the rest was lost.
+
+A review found four more:
+
+- **Broadcasts that came and went piled up without a bound** if the application never asked for the news.
+- So did changes of what a peer lets us ask for, while it left our edit without an answer.
+- A relay that decides on another one's rights after it has read its SETUP closed the session before. No script had begun without rights. Now they do, and find it.
+- A relay that asked for all anew, in one edit, wasn't told what there is.
+
+Each has [a test](generated/moq_session/tests/announce.rs) that fails without its fix.
 
 **It takes fewer instructions than `moq-net`.** `just rs-bench moq_session` compares the first two, and `swole` counts all three. It sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
 
@@ -2285,7 +2294,7 @@ The other three came up while we stated `write`'s contract, for which it had no 
 
 These don't do the same work. `moq-net` also has timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
-**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, and fetches. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and leaves out the announcements of versions before 07, which `moq` 0.23 drops. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
+**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, and fetches. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and leaves out the announcements of versions before 07, which `moq` 0.23 drops. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
 
 The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 

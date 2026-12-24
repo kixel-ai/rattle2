@@ -263,8 +263,8 @@ This page kept the drivers of `lite/` and `ietf/` in Rust, since they are `kio` 
 
 And against it:
 
-- **The proof doesn't say that an answer is right.** Mistakes passed it, [28 that we know of](/README.md#sessions), and one of them stopped both sides for good. Tests found six, and reviews and their fixes the rest. Announcements had [eight more](/README.md#sessions). So each part needs `klaw` on two endpoints that run out of streams and of room, a talk with `moq-net` in both directions, and a review against the draft.
-- **A contract of progress finds what these miss.** "Nothing left to write means that nothing is owed" can't be proven of code that drops something in the midst of a message, and so it found three of the eight.
+- **The proof doesn't say that an answer is right.** Mistakes passed it, [28 that we know of](/README.md#sessions), and one of them stopped both sides for good. Tests found six, and reviews and their fixes the rest. Announcements had [twelve more](/README.md#sessions). So each part needs `klaw` on two endpoints that run out of streams and of room, a talk with `moq-net` in both directions, and a review against the draft.
+- **A contract of progress finds what these miss.** "Nothing left to write means that nothing is owed" can't be proven of code that drops something in the midst of a message, and so it found three of the twelve.
 - **The engine comes first.** Most of `lite` needs timestamps, changing subscriptions, datagrams and fetches. The [engine](/README.md#tracks) has them now, and lacks [a few things that only sessions need](/quest/m11/moq-track-session-api.md).
 - `ietf` is only judged by likeness. It has the same streams and groups, but its requests, aliases and joining fetches weren't tried. A slice of its own comes before the rest.
 
@@ -273,7 +273,7 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | Part | Lines | Crates | Needs | Ready to plan |
 |---|---:|---:|---|---|
 | `lite`: tokens, probes, bandwidth, GOAWAY, and who may open what | 2,497 | [`session_control`](/rattle/session_control) | | [Done](/README.md#sessions) |
-| `lite`: announcements of version 07 in both directions | 3,094 | [`session_answer`](/rattle/session_answer), [`session_asks`](/rattle/session_asks), [`session_routes`](/rattle/session_routes) | | [Done](/README.md#sessions), in 2,492 lines |
+| `lite`: announcements of version 07 in both directions | 3,094 | [`session_answer`](/rattle/session_answer), [`session_asks`](/rattle/session_asks), [`session_routes`](/rattle/session_routes) | | [Done](/README.md#sessions), in 2,526 lines |
 | `lite`: what tracks a broadcast has, in both directions | 198 | 1 | [`moq_session`](/rattle/moq_session) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
 | `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | After [the rest of it](/quest/m11/moq-track-session-api.md) and [the newest group first](https://github.com/kixel-ai/rattle2/issues/206) |
 | `lite`: groups with timestamps and compression | 1,536 | 1 | the engine, [`moq_data`](/rattle/moq_data) | After [the rest of it](/quest/m11/moq-track-session-api.md) |

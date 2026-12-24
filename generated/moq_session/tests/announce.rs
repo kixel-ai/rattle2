@@ -5,10 +5,39 @@ use moq_session::{
     Announced, Config, Endpoint, Event, Limits, Origin, Probing, Rights, Stream, Token,
 };
 
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+struct Counting;
+
+thread_local! {
+    /// The bytes that this thread holds.
+    static HELD: Cell<usize> = const { Cell::new(0) };
+}
+
+// SAFETY: `System` does it all.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        HELD.set(HELD.get().wrapping_add(layout.size()));
+        // SAFETY: As the caller promises.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        HELD.set(HELD.get().wrapping_sub(layout.size()));
+        // SAFETY: As the caller promises.
+        unsafe { System.dealloc(at, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
 /// Why the endpoint closes the connection.
 const VIOLATION: u32 = 0x3;
 const TOO_MANY: u32 = 0x7;
 const TIMEOUT: u32 = 0x11;
+const UNAUTHORIZED: u32 = 0x2;
 
 /// The start of a stream with announcements, and a SETUP that says nothing.
 const ANNOUNCE: &[u8] = &[3];
@@ -32,7 +61,27 @@ fn origin() -> Origin {
     Origin::new(7)
 }
 
-fn endpoint(origin: Origin) -> Endpoint {
+fn relay(id: u64) -> Origin {
+    Origin {
+        forwards: true,
+        ..Origin::new(id)
+    }
+}
+
+/// What a relay says in its SETUP.
+fn setup_of_relay() -> Vec<u8> {
+    let mut other = endpoint(relay(8), Rights::all());
+    loop {
+        if let Event::Write(stream) = other.next() {
+            let bytes = other.bytes(stream);
+            if bytes[0] == SETUP[0] {
+                return bytes.to_vec();
+            }
+        }
+    }
+}
+
+fn endpoint(origin: Origin, rights: Rights) -> Endpoint {
     let config = Config {
         limits: Limits {
             streams: 256,
@@ -43,7 +92,7 @@ fn endpoint(origin: Origin) -> Endpoint {
         probing: Probing::None,
         origin,
     };
-    Endpoint::with_config(1 << 16, 256, 16, config, Rights::all(), None, None)
+    Endpoint::with_config(1 << 16, 256, 16, config, rights, None, None)
 }
 
 /// A claim that takes the next ID, whose path starts with so many segments of the one before it.
@@ -62,11 +111,10 @@ fn start(keep: u8, path: &str, identity: &str) -> Vec<u8> {
 impl Peer {
     /// The peer said its SETUP and opened its Announce Stream.
     fn new(origin: Origin) -> Peer {
-        Peer::with_setup(origin, SETUP)
+        Peer::with_setup(endpoint(origin, Rights::all()), SETUP)
     }
 
-    fn with_setup(origin: Origin, said: &[u8]) -> Peer {
-        let mut end = endpoint(origin);
+    fn with_setup(mut end: Endpoint, said: &[u8]) -> Peer {
         let mut opened = Vec::new();
         loop {
             match end.next() {
@@ -88,7 +136,7 @@ impl Peer {
             has_finished: false,
         };
         peer.say(ANNOUNCE);
-        // A relay asks for all at once.
+        // A relay asks for all at once, if it may.
         let said = peer.read();
         assert!(
             said == ANNOUNCE || said == [ANNOUNCE, ALL].concat(),
@@ -446,6 +494,116 @@ fn we_go_by_what_the_peer_allows() {
     assert_eq!(peer.closed, None);
 }
 
+/// Two relays tell each other all. So one that has yet to say what the other may do waits with that, and so does one that has
+/// yet to hear. If it may do some, the session ends.
+#[test]
+fn a_relay_waits_for_its_rights() {
+    let grants_nothing: &[u8] = &[0, 3, 0, 0, 0];
+    let grants_all: &[u8] = &[0, 5, 1, 0, 1, 0, 0];
+    let grants_a: &[u8] = &[0, 7, 1, 1, b'a', 1, 1, b'a', 0];
+    let new = |rights| {
+        let end = endpoint(relay(7), rights);
+        let mut peer = Peer::with_setup(end, &setup_of_relay());
+        assert!(peer.end.announce("a", "one", 1));
+        peer.say(ALL);
+        peer
+    };
+    // An OK, the route to itself with the claim and its floor, and that this was all.
+    let told = [6, 7, 0, 3, 4];
+    let mut peer = new(Rights::none());
+    peer.end.permit(only("a"), None);
+    assert_eq!(peer.read(), []);
+    peer.end.permit(Rights::all(), None);
+    let said = peer.read();
+    assert!(said.starts_with(ALL));
+    assert_eq!(types(&said[ALL.len()..]), told);
+    // What it may do can't become less after that.
+    peer.end.permit(only("a"), None);
+    peer.drive();
+    assert_eq!(peer.closed, Some(UNAUTHORIZED));
+
+    for (grant, closed) in [(grants_all, None), (grants_a, Some(UNAUTHORIZED))] {
+        let mut peer = new(Rights::none());
+        let (_, stream) = peer.present();
+        peer.end.permit(Rights::all(), None);
+        assert_eq!(peer.read(), []);
+        for grant in [grants_nothing, grant] {
+            assert_eq!((peer.said.as_slice(), peer.closed), (ANNOUNCE, None));
+            assert_eq!(peer.end.recv(stream, grant), grant.len());
+            peer.read();
+        }
+        assert_eq!(peer.closed, closed);
+        assert_eq!(peer.said.len() > ANNOUNCE.len(), closed.is_none());
+    }
+}
+
+/// A relay that asks for all anew has forgotten what it was told, and hears it again.
+#[test]
+fn a_relay_can_ask_anew() {
+    let end = endpoint(relay(7), Rights::all());
+    let mut peer = Peer::with_setup(end, &setup_of_relay());
+    assert!(peer.end.announce("a", "one", 1));
+    peer.say(ALL);
+    let told = [6, 7, 0, 3, 4];
+    assert_eq!(types(&peer.read()), told);
+    for last in 0..3 {
+        peer.say(&[5, 6, 0, 1, last, 1, 0, 1]);
+        assert_eq!(types(&peer.read()), told);
+    }
+    // It hears of changes too.
+    peer.end.unannounce("a", "one");
+    let said = types(&peer.read());
+    assert!(said.contains(&1), "{said:?}");
+    assert_eq!(peer.closed, None);
+}
+
+/// A number in the bytes that its size needs, up to 2^14.
+fn number(it: u16) -> Vec<u8> {
+    match it {
+        0..128 => vec![it as u8],
+        _ => (it | 0x8000).to_be_bytes().to_vec(),
+    }
+}
+
+/// What a peer said and took back leaves nothing behind, even if nobody ever asks for the news.
+#[test]
+fn what_came_and_went_is_forgotten() {
+    let (few, many) = if cfg!(miri) { (20, 60) } else { (100, 5000) };
+    let grows = |peer: &mut Peer, act: &dyn Fn(&mut Peer, u16)| {
+        (0..few).for_each(|it| act(peer, it));
+        let before = HELD.get();
+        (few..many).for_each(|it| act(peer, it));
+        let after = HELD.get();
+        assert_eq!(peer.closed, None);
+        after.saturating_sub(before)
+    };
+    let path = |it: u16| format!("{it:0100}");
+
+    let mut peer = Peer::new(origin());
+    peer.wants_all();
+    let claims = grows(&mut peer, &|peer, it| {
+        let id = number(it);
+        peer.say(&start(0, &path(it), "one"));
+        peer.say(&[&[1, id.len() as u8 + 1], &id[..], &[0]].concat());
+    });
+    assert!(claims < 2000, "{claims}");
+    assert_eq!(peer.end.announced(), None);
+
+    // Its rights to ask, while an edit of ours has no answer.
+    let mut peer = Peer::new(origin());
+    let (_, stream) = peer.present();
+    assert!(peer.end.want(""));
+    assert_eq!(peer.read(), ALL);
+    let grants = grows(&mut peer, &|peer, it| {
+        let mut grant = vec![0, 0x80, 104, 0, 1, 100];
+        grant.extend(path(it).as_bytes());
+        grant.push(0);
+        assert_eq!(peer.end.recv(stream, &grant), grant.len());
+        peer.drive();
+    });
+    assert!(grants < 2000, "{grants}");
+}
+
 /// What no peer sends that follows the protocol.
 #[test]
 fn a_peer_that_breaks_the_protocol_is_cut_off() {
@@ -586,21 +744,8 @@ fn a_peer_can_leave_in_our_edit() {
 /// So it is with claims that go through a relay: their floor follows.
 #[test]
 fn a_peer_can_leave_in_a_batch() {
-    let relay = |id| Origin {
-        forwards: true,
-        ..Origin::new(id)
-    };
-    // What a relay says in its SETUP.
-    let mut other = endpoint(relay(8));
-    let setup = loop {
-        if let Event::Write(stream) = other.next() {
-            let bytes = other.bytes(stream);
-            if bytes[0] == SETUP[0] {
-                break bytes.to_vec();
-            }
-        }
-    };
-    let mut peer = Peer::with_setup(relay(7), &setup);
+    let end = endpoint(relay(7), Rights::all());
+    let mut peer = Peer::with_setup(end, &setup_of_relay());
     let count = 9;
     for path in 0..count {
         assert!(peer.end.announce(&path.to_string().repeat(1000), "one", 1));
@@ -625,7 +770,7 @@ fn a_peer_can_say_it_in_any_pieces() {
     said.extend([4, 1, 0]);
     let sizes = 1..said.len();
     for size in sizes.step_by(if cfg!(miri) { 9 } else { 1 }) {
-        let mut end = endpoint(origin());
+        let mut end = endpoint(origin(), Rights::all());
         assert!(end.want(""));
         while !matches!(end.next(), Event::Idle) {}
         let theirs = end.accept(false).unwrap();

@@ -192,8 +192,12 @@ fn endpoint(is_client: bool, rights: Rights) -> Endpoint {
 
 /// moq-net dials us.
 pub async fn dialled(client: Client, rights: Rights) -> (Session, Driver, Meter) {
+    dial(client, endpoint(false, rights)).await
+}
+
+pub async fn dial(client: Client, endpoint: Endpoint) -> (Session, Driver, Meter) {
     let (theirs, meter, ours) = transports();
-    let mut driver = Driver::new(endpoint(false, rights), ours);
+    let mut driver = Driver::new(endpoint, ours);
     let client = client.with_versions(version().into());
     let connecting = client.connect(kio::clock::now(), theirs);
     let (session, theirs) = during(&mut driver, connecting).await.unwrap();

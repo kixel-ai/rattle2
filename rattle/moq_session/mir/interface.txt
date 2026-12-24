@@ -1,7 +1,7 @@
 public_fn moq_session::announcing::announce_cases {
     doc Two ends announce, want, and give each other rights as the script says, over lanes of 40 bytes, while a track goes from one
-    doc to the other. Both may forward, or one of them, and there may be few streams. In the end all arrived, each end shows just
-    doc what the other announces of what it wants and what the rights let through, and says that it is synced. The same is so once
+    doc to the other. Both may forward, or one of them, there may be few streams, and an end may only decide later what it gives the
+    doc other. In the end all arrived, each end shows just what the other announces of what it wants and what the rights let through, and says that it is synced. The same is so once
     doc no token is presented any more. The track is whole, unless there was a time when the other wasn't allowed to have it.
     total
     parameter bytes "&[u8]"

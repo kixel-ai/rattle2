@@ -37,12 +37,16 @@ struct Shown {
 
 /// The broadcasts, and which of them changed.
 ///
-/// A broadcast that changes often is given once, as it is then. One that came and went in between isn't given at all. So no
-/// more is kept than the broadcasts that there are, and those that whoever reads this believes in.
+/// A broadcast that changes often is given once, as it is then. One that came and went in between isn't given at all, and
+/// is forgotten as it goes. So no more is kept than the broadcasts that there are, and those that went and whoever reads this
+/// still believes in. These are given first, so there are never more of them than there were broadcasts at once.
 #[derive(Drop, Default)]
 pub struct Shows {
     all: BTreeMap<Broadcast, Shown>,
+    /// Those that are there and may not be as they were given.
     changed: BTreeSet<Broadcast>,
+    /// Those that were given and that nothing leads to any more.
+    gone: BTreeSet<Broadcast>,
 }
 
 impl Shown {
@@ -66,6 +70,7 @@ impl Shows {
     pub fn serve(&mut self, origin: NodeName, broadcast: Broadcast, served: Served) {
         let shown = self.all.entry(broadcast.clone()).or_insert(Shown { served: BTreeMap::new(), given: None, is_ended: false });
         shown.served.insert(origin, served);
+        self.gone.remove(&broadcast);
         self.changed.insert(broadcast);
     }
 
@@ -74,7 +79,17 @@ impl Shows {
         let Some(shown) = self.all.get_mut(&broadcast) else { return };
         shown.served.remove(&origin);
         shown.is_ended = matches!(gone, Gone::Ended | Gone::Withdrawn);
-        self.changed.insert(broadcast);
+        if !shown.served.is_empty() {
+            self.changed.insert(broadcast);
+            return;
+        }
+        let is_given = shown.given.is_some();
+        self.changed.remove(&broadcast);
+        if is_given {
+            self.gone.insert(broadcast);
+        } else {
+            self.all.remove(&broadcast);
+        }
     }
 
     /// It may not be served through this session.
@@ -84,44 +99,48 @@ impl Shows {
 
     /// Nothing more is served.
     pub fn close(&mut self) {
-        let mut all = Vec::new();
-        'shown: for (broadcast, shown) in self.all.iter_mut() {
-            shown.served = BTreeMap::new();
-            shown.is_ended = false;
-            all.push(broadcast.clone());
-        }
-        'changed: for broadcast in all {
-            self.changed.insert(broadcast);
+        self.changed = BTreeSet::new();
+        'shown: for (broadcast, mut shown) in std::mem::take(&mut self.all) {
+            if shown.given.is_none() {
+                continue;
+            }
+            // One that went before may have been ended.
+            if !shown.served.is_empty() {
+                shown.served = BTreeMap::new();
+                shown.is_ended = false;
+            }
+            self.gone.insert(broadcast.clone());
+            self.all.insert(broadcast, shown);
         }
     }
 
     /// Whether all was given.
     pub fn is_empty(&self) -> bool {
-        self.changed.is_empty()
+        self.changed.is_empty() && self.gone.is_empty()
     }
 
     /// The next broadcast that isn't as it was given last.
     pub fn next(&mut self) -> Option<(Broadcast, Announced)> {
+        if let Some(broadcast) = self.gone.pop_first() {
+            let said = match self.all.remove(&broadcast) {
+                Some(shown) if shown.is_ended => Announced::Ended,
+                _ => Announced::Lost,
+            };
+            return Some((broadcast, said));
+        }
         'changed: for _ in 0..self.changed.len() {
             let Some(broadcast) = self.changed.pop_first() else { return None };
             let Some(shown) = self.all.get_mut(&broadcast) else { continue };
             let now = shown.now();
             if now == shown.given {
-                // It came and went unseen.
-                if now.is_none() && shown.served.is_empty() {
-                    self.all.remove(&broadcast);
-                }
                 continue;
             }
+            shown.given = now;
             let said = match now {
                 Some(live) => live,
                 None if shown.is_ended => Announced::Ended,
                 None => Announced::Lost,
             };
-            shown.given = now;
-            if now.is_none() && shown.served.is_empty() {
-                self.all.remove(&broadcast);
-            }
             return Some((broadcast, said));
         }
         None

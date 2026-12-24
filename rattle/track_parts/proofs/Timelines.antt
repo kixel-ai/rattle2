@@ -335,16 +335,16 @@ timeline-impl-Timeline-finish-gaps-init known =
     }
 
 -- The gaps before a newest group.
-newest_gaps : (next key : ℕ) (keys : Keys) (gaps more : List tail-Gap) (new : tail-Gap)
-    → KeysBelow next keys → GapsBelow next gaps → KeysOutside gaps keys → next < key → more ≡ gaps ++ [ new ]
-    → new.first ≡ next → new.last ≡ key - 1 → new.waiters ≡ []
+newest_gaps : (next start key : ℕ) (keys : Keys) (gaps more : List tail-Gap) (new : tail-Gap)
+    → KeysBelow next keys → GapsBelow next gaps → KeysOutside gaps keys → next ≤ start → start < key → more ≡ gaps ++ [ new ]
+    → new.first ≡ start → new.last ≡ key - 1 → new.waiters ≡ []
     → Fine (key + 1) key keys more
-newest_gaps next key keys gaps more new landed behind apart later is first last none =
+newest_gaps next start key keys gaps more new landed behind apart begins later is first last none =
     let one : Behind (key + 1) new = (omega (first, last, later), omega last, subst (AllIn new.first new.last) (sym none) tt) in
-    let all = put_in (key + 1) gaps more new keys is (behind_more next (key + 1) gaps (omega later) behind) apart one
-      (apart_above next new keys landed (omega first)) in
+    let all = put_in (key + 1) gaps more new keys is (behind_more next (key + 1) gaps (omega (begins, later)) behind) apart one
+      (apart_above next new keys landed (omega (first, begins))) in
     (all.0, all.1, subst (Outside key) (sym is)
-      (outside_push key gaps new (outside_above next key gaps behind (omega later)) (inr (omega (last, later)))))
+      (outside_push key gaps new (outside_above next key gaps behind (omega (begins, later))) (inr (omega (last, later)))))
 
 pub timeline-impl-Timeline-land-prove {𝓁} : timeline-impl-Timeline-land-prove-goal {𝓁}
 timeline-impl-Timeline-land-prove known =
@@ -357,15 +357,15 @@ timeline-impl-Timeline-land-prove known =
     let still : Fine (key + 1) key old.groups old.gaps =
       (behind_more next (key + 1) old.gaps (omega later) held.behind, held.apart,
         outside_above next key old.gaps held.behind later) in
-    elim known.after-if-next-gt0.branch [
+    elim known.if-key-start.branch [
       | inl way ↦ rw way.self-gaps-is (elim way.after-match-new.branch [
         | inl made ↦
           let it = made.in-Some.field-0 in
-          let is = subst (λ made. elim made [ Some it ↦ (it.first ≡ known.next-next.result) × (it.last ≡ key - 1) × (it.waiters ≡ []) | None ↦ key - 1 < known.next-next.result ])
+          let is = subst (λ made. elim made [ Some it ↦ (it.first ≡ known.start-start.result) × (it.last ≡ key - 1) × (it.waiters ≡ []) | None ↦ key - 1 < known.start-start.result ])
             made.in-Some.is way.new.ensures.value in
-          newest_gaps next key old.groups old.gaps way.after-match-new.self-gaps it held.landed held.behind held.apart
-            (omega (way.if-key-next-then-next-gt0.is, is_next)) (made.self-gaps-is ∙ made.push_back.ensures.value)
-            (is.0 ∙ is_next) is.1 is.2
+          newest_gaps next known.start-start.result key old.groups old.gaps way.after-match-new.self-gaps it held.landed held.behind held.apart
+            (known.start-start.ensures.value way.if-key-start.is) way.if-key-start.is (made.self-gaps-is ∙ made.push_back.ensures.value)
+            is.0 is.1 is.2
         | inr none ↦ rw none.self-gaps-is still
         ])
       | inr way ↦ rw way.self-gaps-is still
@@ -378,13 +378,13 @@ pub timeline-impl-Timeline-land-returns {𝓁} : timeline-impl-Timeline-land-ret
 timeline-impl-Timeline-land-returns known _ =
     let key : ℕ = known.args.key in
     rw known.end-self (subst (NotFor key) (sym known.land.ensures.none) tt,
-      not_in_gaps (key + 1) key known.after-if-next-gt0.self-gaps known.prove.0 known.prove.2)
+      not_in_gaps (key + 1) key known.if-key-start.self-gaps known.prove.0 known.prove.2)
 
 pub timeline-impl-Timeline-land-invariant_of-self-2 {𝓁} : timeline-impl-Timeline-land-invariant_of-self-2-goal {𝓁}
 timeline-impl-Timeline-land-invariant_of-self-2 known =
     let old = known.args.self.old in
     let key : ℕ = known.args.key in
-    let gaps = known.after-if-next-gt0.self-gaps in
+    let gaps = known.if-key-start.self-gaps in
     let later : old.tail.next ≤ key = omega (known.if-key-next.is, known.next-next.ensures.value) in
     let after = next_is old.tail.next known.borrow-land-2.new.next key later known.land.ensures.next in
     let is = known.insert-2.ensures.value.1.1 in

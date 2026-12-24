@@ -252,19 +252,22 @@ impl Answers {
     }
 }
 
-/// What a group's stream says: GROUP, then frames, each with its length and then exactly so many bytes, then the end.
+/// What a group's stream says: GROUP, then frames, each with its length and then exactly so many bytes, then GROUP_END if
+/// the group is whole.
 pub struct Frames {
     pipe: Pipe,
     named: bool,
+    /// GROUP_END is said, so only the end of the stream follows.
+    ended: bool,
     /// What is missing of the frame.
     left: u64,
 }
 
 impl Frames {
     pub fn new(pipe: Pipe) -> Frames
-        ensures { (result.named ≡ false) × (result.left ≡ 0) × (result.pipe ≡ pipe) }
+        ensures { (result.named ≡ false) × (result.ended ≡ false) × (result.left ≡ 0) × (result.pipe ≡ pipe) }
     {
-        Frames { pipe, named: false, left: 0 }
+        Frames { pipe, named: false, ended: false, left: 0 }
     }
 
     #[inline]
@@ -285,6 +288,12 @@ impl Frames {
         self.named
     }
 
+    pub fn is_ended(&self) -> bool
+        ensures { result ≡ self.now.ended }
+    {
+        self.ended
+    }
+
     #[inline]
     pub fn left(&self) -> u64
         ensures { result ≡ self.now.left }
@@ -294,7 +303,7 @@ impl Frames {
 
     pub fn group(&mut self, kind: u64, msg: &Group, version: Version) -> bool
         requires { (self.old.named ≡ false) × (self.old.pipe.ends ≡ false) }
-        ensures { (self.new.named ≡ result) × (self.new.left ≡ self.old.left) }
+        ensures { (self.new.named ≡ result) × (self.new.ended ≡ self.old.ended) × (self.new.left ≡ self.old.left) }
     {
         self.named = self.pipe.message(Some(kind), msg, version);
         self.named
@@ -303,8 +312,8 @@ impl Frames {
     /// Starts a frame of so many bytes.
     #[inline]
     pub fn frame(&mut self, len: u64, version: Version) -> bool
-        requires { (self.old.named ≡ true) × (self.old.left ≡ 0) × (self.old.pipe.ends ≡ false) }
-        ensures { (self.new.named ≡ true) × (self.new.pipe.ends ≡ false) × (self.new.left ≡ cond result len 0) }
+        requires { (self.old.named ≡ true) × (self.old.ended ≡ false) × (self.old.left ≡ 0) × (self.old.pipe.ends ≡ false) }
+        ensures { (self.new.named ≡ true) × (self.new.ended ≡ false) × (self.new.pipe.ends ≡ false) × (self.new.left ≡ cond result len 0) }
     {
         let Some(record) = len.checked_add(1) else { return false };
         if !self.pipe.varint(record, version) {
@@ -318,7 +327,7 @@ impl Frames {
     #[inline]
     pub fn copy(&mut self, bytes: &[u8]) -> bool
         requires { (length bytes.now ≤ self.old.left) × (self.old.pipe.ends ≡ false) }
-        ensures { (self.new.named ≡ self.old.named) × (self.new.pipe.ends ≡ false) × (self.new.left ≡ cond result (self.old.left - length bytes.now) self.old.left) }
+        ensures { (self.new.named ≡ self.old.named) × (self.new.ended ≡ self.old.ended) × (self.new.pipe.ends ≡ false) × (self.new.left ≡ cond result (self.old.left - length bytes.now) self.old.left) }
     {
         if !self.pipe.put(bytes) {
             return false;
@@ -336,6 +345,17 @@ impl Frames {
         self.left -= count;
     }
 
+    /// Says that these are all of its frames, and that it covers no other key. False if there is no room.
+    pub fn end(&mut self, version: Version) -> bool
+        requires { (self.old.named ≡ true) × (self.old.ended ≡ false) × (self.old.left ≡ 0) × (self.old.pipe.ends ≡ false) }
+        ensures { (self.new.named ≡ true) × (self.new.left ≡ 0) }
+        ensures said { result ≡ true → self.new.ended ≡ true }
+    {
+        self.ended = self.pipe.varint(0, version) && self.pipe.varint(1, version);
+        self.ended
+    }
+
+    /// Ends the stream. Without GROUP_END the subscriber takes the group for one that was cut short.
     pub fn finish(&mut self)
         requires { (self.old.named ≡ true) × (self.old.left ≡ 0) }
     {
@@ -345,7 +365,7 @@ impl Frames {
     pub fn into_pipe(self) -> Pipe
         ensures { result ≡ self.pipe }
     {
-        let Frames { pipe, named: _, left: _ } = self;
+        let Frames { pipe, named: _, ended: _, left: _ } = self;
         pipe
     }
 }

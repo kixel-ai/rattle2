@@ -114,7 +114,31 @@ fn write_theirs(track: &track::Producer, key: u64) {
     for frame in frames {
         group.write_frame(Frame::new(time, frame)).unwrap();
     }
-    group.finish().unwrap();
+    if is_whole(key) {
+        group.finish_at(key + 1).unwrap();
+    } else {
+        group.finish().unwrap();
+    }
+}
+
+fn small(key: u64) -> Vec<Vec<u8>> {
+    vec![key.to_le_bytes().to_vec()]
+}
+
+fn write_small(track: &track::Producer, key: u64) {
+    let time = moq_net::Timestamp::unscaled(key);
+    let frame = Frame::new(time, small(key).remove(0));
+    let group = track.append_group(frame).unwrap();
+    if is_whole(key) {
+        group.finish_at(key + 1).unwrap();
+    } else {
+        group.finish().unwrap();
+    }
+}
+
+/// Whether moq-net says where the group ends. Most of its publishers don't.
+fn is_whole(key: u64) -> bool {
+    key % 2 == 0
 }
 
 fn write_ours(endpoint: &mut Endpoint, track: Track, key: u64) {
@@ -130,10 +154,12 @@ struct Ours {
     reader: Reader,
     frames: Vec<Vec<u8>>,
     frame: Vec<u8>,
-    /// The groups that ended whole.
+    /// The groups that ended.
     groups: Vec<u64>,
     /// The track has no more.
     is_over: bool,
+    /// What each group has.
+    wanted: fn(u64) -> Vec<Vec<u8>>,
 }
 
 impl Ours {
@@ -144,13 +170,15 @@ impl Ours {
             frame: Vec::new(),
             groups: Vec::new(),
             is_over: false,
+            wanted: frames,
         }
     }
 
     /// Reads all that is there.
     fn read(&mut self, endpoint: &mut Endpoint) -> &[u64] {
         loop {
-            match endpoint.poll(self.reader, 0) {
+            let step = endpoint.poll(self.reader, 0);
+            match step {
                 Step::Wait => break,
                 Step::End => {
                     self.is_over = true;
@@ -164,8 +192,9 @@ impl Ours {
                         self.frames.push(std::mem::take(&mut self.frame));
                     }
                 }
-                Step::Finished(key) => {
-                    assert!(self.frames == frames(key), "group {key}");
+                Step::Finished(key) | Step::Cut(key) => {
+                    assert!(self.frames == (self.wanted)(key), "group {key}");
+                    assert_eq!(step == Step::Finished(key), is_whole(key), "group {key}");
                     self.groups.push(key);
                 }
                 // The groups before its first.
@@ -183,6 +212,7 @@ async fn read_theirs(track: &mut track::Subscriber) -> Option<u64> {
         read.push(frame.payload.to_vec());
     }
     assert!(read == frames(group.start), "group {}", group.start);
+    assert!(group.end().is_some(), "group {} isn't whole", group.start);
     Some(group.start)
 }
 
@@ -219,13 +249,47 @@ fn we_get_their_track() {
             for key in 2..5 {
                 write_theirs(&track, key);
             }
-            track.finish().unwrap();
+            let _finished = track.finish().unwrap();
             let outcome = until(&mut driver, |it| it.outcome).await;
             assert_eq!((outcome, driver.closed), (Outcome::Complete, None));
             assert_eq!(reader.read(&mut driver.endpoint), [0, 1, 2, 3, 4]);
             assert!(reader.is_over);
         });
     }
+}
+
+/// More groups at once than an endpoint accepts streams.
+#[test]
+fn we_get_their_backlog() {
+    const GROUPS: u64 = 500;
+    run(async {
+        let (origin, _route, track) = published();
+        for key in 0..GROUPS {
+            write_small(&track, key);
+        }
+        let (_session, mut driver) = connect(Some(&origin), true, 1 << 20).await;
+        let sink = driver.endpoint.open_track().unwrap();
+        let mut reader = Ours::new(&mut driver.endpoint, sink);
+        reader.wanted = small;
+        driver
+            .endpoint
+            .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+            .unwrap();
+        let _finished = track.finish().unwrap();
+        let outcome = until(&mut driver, |it| {
+            reader.read(&mut it.endpoint);
+            it.outcome
+        })
+        .await;
+        assert_eq!((outcome, driver.closed), (Outcome::Complete, None));
+        assert!(
+            reader
+                .read(&mut driver.endpoint)
+                .iter()
+                .copied()
+                .eq(0..GROUPS)
+        );
+    });
 }
 
 #[test]

@@ -92,7 +92,11 @@ impl Subscription {
             };
             // What came isn't asked for again.
             if let Some(from) = self.from {
-                range.start = Some(Anchor::Absolute(Position { group: self.cover.first_missing(from), frame: 0 }));
+                let at = Position { group: self.cover.first_missing(from), frame: 0 };
+                range.start = match place(&live).and_then(|it| it.max_age) {
+                    Some(max) => Some(Anchor::Joined { at, max: Some(max) }),
+                    None => Some(Anchor::Absolute(at)),
+                };
             }
         }
         let mut ranges = self.ranges.clone();
@@ -118,6 +122,16 @@ impl Subscription {
             self.until = until(&range);
         }
         true
+    }
+
+    /// Where the publisher started, once it said so.
+    pub fn start(&self) -> Option<u64> {
+        self.from
+    }
+
+    /// Whether its groups can be read. Before START, nobody knows whether one before them is still to come.
+    pub fn is_ready(&self) -> bool {
+        self.has_info && self.from.is_some()
     }
 
     /// Accounts for groups, so that they aren't waited for.
@@ -187,10 +201,18 @@ impl Subscription {
 
     /// No more groups come to its track. Those that did stay, until the caller closes it.
     pub fn close(self, engine: &mut Engine) -> Pipe {
+        if self.outcome.is_none() {
+            engine.finish_track(self.track);
+        }
+        self.discard()
+    }
+
+    /// The same for one that the peer never hears of, whose track can be used again.
+    pub fn discard(self) -> Pipe {
         let Subscription {
             asks,
             id: _,
-            track,
+            track: _,
             info: _,
             has_info: _,
             ranges: _,
@@ -202,11 +224,8 @@ impl Subscription {
             until: _,
             end: _,
             cover: _,
-            outcome,
+            outcome: _,
         } = self;
-        if outcome.is_none() {
-            engine.finish_track(track);
-        }
         asks.into_pipe()
     }
 

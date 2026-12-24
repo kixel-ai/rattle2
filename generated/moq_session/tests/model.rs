@@ -153,8 +153,13 @@ struct End {
     end: Endpoint,
     streams: BTreeMap<u64, Stream>,
     track: Track,
-    reader: Option<Reader>,
     subscription: Option<Stream>,
+    reader: Option<Reader>,
+    /// What the reader has of a group, the groups that it had, and whether it saw the end.
+    bytes: Vec<u8>,
+    groups: Vec<u64>,
+    is_read: bool,
+    broken: Option<&'static str>,
 }
 
 impl End {
@@ -177,8 +182,12 @@ impl End {
             end,
             streams: BTreeMap::new(),
             track,
-            reader,
             subscription,
+            reader,
+            bytes: Vec::new(),
+            groups: Vec::new(),
+            is_read: false,
+            broken: None,
         }
     }
 
@@ -215,7 +224,10 @@ impl End {
         loop {
             match self.end.next() {
                 Event::Busy => {}
-                Event::Idle => return None,
+                Event::Idle => {
+                    self.read();
+                    return None;
+                }
                 event => {
                     if let Event::Open { stream, .. } = event {
                         self.streams.insert(stream.serial(), stream);
@@ -226,18 +238,24 @@ impl End {
         }
     }
 
-    /// The groups that came, if each is whole, and whether the track ended.
-    fn read(&mut self) -> Result<(Vec<u64>, bool), &'static str> {
-        let reader = self.reader.expect("it has one");
-        let (mut groups, mut bytes) = (Vec::new(), Vec::<u8>::new());
+    /// Reads all that is there, as an application would after each step.
+    fn read(&mut self) {
+        let Some(reader) = self.reader else { return };
         loop {
             match self.end.poll(reader, 0) {
-                Step::Wait => return Ok((groups, false)),
-                Step::End => return Ok((groups, true)),
-                Step::Group(_) => bytes.clear(),
-                Step::Chunk { .. } => bytes.extend(self.end.chunk(reader).expect("it is there")),
-                Step::Finished(key) if bytes == frame(key) => groups.push(key),
-                Step::Finished(_) => return Err("a group has other bytes"),
+                Step::Wait => return,
+                Step::End => {
+                    self.is_read = true;
+                    return;
+                }
+                Step::Group(_) => self.bytes.clear(),
+                Step::Chunk { .. } => {
+                    let chunk = self.end.chunk(reader).expect("it is there");
+                    self.bytes.extend(chunk);
+                }
+                Step::Finished(key) if self.bytes == frame(key) => self.groups.push(key),
+                Step::Finished(_) => self.broken = Some("a group has other bytes"),
+                Step::Cut(_) => self.broken = Some("a whole group ended as if it was cut"),
                 Step::Lost => {}
             }
         }
@@ -578,8 +596,14 @@ impl Explore for World {
         if !self.is_at_rest() {
             return Err("a stream stays open");
         }
-        let (groups, is_ended) = self.end(SUBSCRIBER).read()?;
-        if !is_ended {
+        let End {
+            groups,
+            is_read,
+            broken,
+            ..
+        } = self.end(SUBSCRIBER);
+        broken.map_or(Ok(()), Err)?;
+        if !is_read {
             return Err("a reader waits for a track that is over");
         }
         // What an update left out may have come before.

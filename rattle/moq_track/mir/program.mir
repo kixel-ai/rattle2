@@ -358,6 +358,49 @@ fn "moq_track::edge::impl-Engine::close_track"(_0: non_null, _1: t0) -> unit {
     return 0:unit
 }
 
+fn "moq_track::edge::impl-Engine::cut"(_0: non_null, _1: t0) -> bool {
+    hint inline
+    term t0 = moq_track::edge::Group
+    term t1 = non_null
+    term t2 = core::option::Option<t1>
+    term t3 = moq_track::edge::Engine
+    term t4 = track_parts::table::Id
+    term t5 = moq_track::engine::Engine
+    let _2: bool
+    let _3: t2
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: t4
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _4 = address_of *(_0: t3)
+    _3 = call "moq_track::edge::impl-Engine::it_mut"(_4)
+    _12 = variant_of _3
+    switch _12 {
+        1 => {
+            _5 = extract _3.1.0
+            _8 = extract _1.0.0
+            _7 = address_of *(_5: t5)
+            _2 = call "moq_track::engine::impl-Engine::cut"(_7, _8)
+        }
+        0 => {
+            _2 = 0:bool
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _2
+}
+
 fn "moq_track::edge::impl-Engine::due"(_0: non_null) -> u64 {
     term t0 = non_null
     term t1 = core::option::Option<t0>
@@ -1051,20 +1094,21 @@ fn "moq_track::edge::impl-Engine::poll"(_0: non_null, _1: t1, _2: u64) -> t0 {
     let _16: u64
     let _17: u64
     let _18: u64
-    let _19: non_null
+    let _19: u64
     let _20: non_null
-    let _21: usize
-    let _22: u32
-    let _23: unit
-    let _24: raw_pointer
-    let _25: non_null
+    let _21: non_null
+    let _22: usize
+    let _23: u32
+    let _24: unit
+    let _25: raw_pointer
     let _26: non_null
+    let _27: non_null
     block {
         block {
             _6 = address_of *(_0: t4)
             _5 = call "moq_track::edge::impl-Engine::it_mut"(_6)
-            _22 = variant_of _5
-            switch _22 {
+            _23 = variant_of _5
+            switch _23 {
                 1 => {
                 }
                 otherwise => {
@@ -1074,14 +1118,14 @@ fn "moq_track::edge::impl-Engine::poll"(_0: non_null, _1: t1, _2: u64) -> t0 {
             _4 = extract _5.1.0
             exit 1
         }
-        _7 = construct t0.7()
+        _7 = construct t0.8()
         return _7
     }
     _11 = extract _1.0.0
     _10 = address_of *(_4: t7)
     _8 = call "moq_track::read::impl-Engine::poll"(_10, _11, _2)
-    _22 = variant_of _8
-    switch _22 {
+    _23 = variant_of _8
+    switch _23 {
         0 => {
             _3 = construct t0.0()
         }
@@ -1111,7 +1155,11 @@ fn "moq_track::edge::impl-Engine::poll"(_0: non_null, _1: t1, _2: u64) -> t0 {
             _3 = construct t0.6(_18)
         }
         7 => {
-            _3 = construct t0.7()
+            _19 = extract _8.7.0
+            _3 = construct t0.7(_19)
+        }
+        8 => {
+            _3 = construct t0.8()
         }
         otherwise => {
             unreachable
@@ -3441,6 +3489,76 @@ fn "moq_track::engine::impl-Engine::close_track"(_0: non_null, _1: t0) -> unit {
     return 0:unit
 }
 
+fn "moq_track::engine::impl-Engine::cut"(_0: non_null, _1: t0) -> bool {
+    term t0 = track_parts::table::Id
+    term t1 = non_null
+    term t2 = core::option::Option<t1>
+    term t3 = moq_track::engine::Engine
+    term t4 = moq_track::parts::Cached
+    term t5 = track_parts::table::Table<t4>
+    term t6 = track_parts::group::Group
+    let _2: bool
+    let _3: t2
+    let _4: non_null
+    let _5: non_null
+    let _6: bool
+    let _7: bool
+    let _8: bool
+    let _9: non_null
+    let _10: non_null
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    block {
+        block {
+            _4 = address_of *(_0: t3).0.3
+            _3 = call "track_parts::table::impl-Table-T::get_mut"<t4>(_4, _1)
+            _14 = variant_of _3
+            switch _14 {
+                1 => {
+                }
+                otherwise => {
+                    exit 0
+                }
+            }
+            _5 = extract _3.1.0
+            block {
+                block {
+                    block {
+                        block {
+                            _7 = load *(_5: t4).0.17
+                            cond _7 {
+                            } else {
+                                exit 0
+                            }
+                            exit 1
+                        }
+                        _9 = address_of *(_5: t4).0.0
+                        _8 = call "track_parts::group::impl-Group::is_open"(_9)
+                        cond _8 {
+                        } else {
+                            exit 1
+                        }
+                    }
+                    _6 = 1:bool
+                    exit 1
+                }
+                _6 = 0:bool
+            }
+            store *(_5: t4).0.17 = _6
+            exit 1
+        }
+    }
+    _10 = address_of *(_0: t3)
+    _2 = call "moq_track::engine::impl-Engine::finish"(_10, _1)
+    return _2
+}
+
 fn "moq_track::policy::impl-Engine::due"(_0: non_null) -> u64 {
     term t0 = moq_track::engine::Engine
     let _1: u64
@@ -4996,7 +5114,7 @@ fn "moq_track::read::impl-Engine::poll"(_0: non_null, _1: t1, _2: u64) -> t0 {
             _4 = extract _6.1.0
             exit 1
         }
-        _8 = construct t0.7()
+        _8 = construct t0.8()
         return _8
     }
     block {
@@ -5099,7 +5217,7 @@ fn "moq_track::read::impl-Engine::poll"(_0: non_null, _1: t1, _2: u64) -> t0 {
             _5 = extract _26.1.0
             exit 1
         }
-        _28 = construct t0.7()
+        _28 = construct t0.8()
         return _28
     }
     _35 = variant_at *(_5: t5).0.4
@@ -7132,195 +7250,199 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
     let _88: non_null
     let _89: t10
     let _90: bool
-    let _91: non_null
-    let _92: t1
-    let _93: u64
+    let _91: u64
+    let _92: bool
+    let _93: non_null
     let _94: bool
-    let _95: u64
-    let _96: u64
+    let _95: non_null
+    let _96: t1
     let _97: u64
-    let _98: u64
-    let _99: bool
+    let _98: bool
+    let _99: u64
     let _100: u64
-    let _101: t10
-    let _102: non_null
-    let _103: non_null
-    let _104: t2
-    let _105: t1
-    let _106: u64
-    let _107: u64
+    let _101: u64
+    let _102: u64
+    let _103: bool
+    let _104: u64
+    let _105: t10
+    let _106: non_null
+    let _107: non_null
     let _108: t2
-    let _109: non_null
-    let _110: non_null
-    let _111: t7
-    let _112: unit
-    let _113: t10
+    let _109: t1
+    let _110: u64
+    let _111: u64
+    let _112: t2
+    let _113: non_null
     let _114: non_null
-    let _115: non_null
-    let _116: t2
-    let _117: u64
-    let _118: u64
-    let _119: u64
-    let _120: u64
-    let _121: t2
-    let _122: non_null
-    let _123: unit
-    let _124: t10
-    let _125: non_null
-    let _126: t2
-    let _127: non_null
-    let _128: unit
-    let _129: u64
-    let _130: u64
-    let _131: u64
-    let _132: non_null
-    let _133: unit
-    let _134: bool
+    let _115: t7
+    let _116: unit
+    let _117: t10
+    let _118: non_null
+    let _119: non_null
+    let _120: t2
+    let _121: u64
+    let _122: u64
+    let _123: u64
+    let _124: u64
+    let _125: t2
+    let _126: non_null
+    let _127: unit
+    let _128: t10
+    let _129: non_null
+    let _130: t2
+    let _131: non_null
+    let _132: unit
+    let _133: u64
+    let _134: u64
     let _135: u64
     let _136: non_null
     let _137: unit
-    let _138: non_null
-    let _139: non_null
-    let _140: u64
+    let _138: bool
+    let _139: u64
+    let _140: non_null
     let _141: unit
-    let _142: t21
+    let _142: non_null
     let _143: non_null
-    let _144: t7
-    let _145: bool
-    let _146: u64
+    let _144: u64
+    let _145: unit
+    let _146: t21
     let _147: non_null
-    let _148: non_null
-    let _149: t2
-    let _150: unit
-    let _151: bool
+    let _148: t7
+    let _149: bool
+    let _150: u64
+    let _151: non_null
     let _152: non_null
-    let _153: non_null
-    let _154: t2
-    let _155: non_null
-    let _156: unit
-    let _157: u64
-    let _158: u64
-    let _159: u64
-    let _160: u64
-    let _161: t10
-    let _162: non_null
-    let _163: non_null
-    let _164: t2
-    let _165: t2
-    let _166: u64
+    let _153: t2
+    let _154: unit
+    let _155: bool
+    let _156: non_null
+    let _157: non_null
+    let _158: t2
+    let _159: non_null
+    let _160: unit
+    let _161: u64
+    let _162: u64
+    let _163: u64
+    let _164: u64
+    let _165: t10
+    let _166: non_null
     let _167: non_null
-    let _168: bool
-    let _169: non_null
-    let _170: bool
+    let _168: t2
+    let _169: t2
+    let _170: u64
     let _171: non_null
     let _172: bool
     let _173: non_null
-    let _174: non_null
+    let _174: bool
     let _175: non_null
-    let _176: t2
-    let _177: unit
-    let _178: u64
-    let _179: bool
-    let _180: u64
-    let _181: non_null
-    let _182: non_null
-    let _183: u64
+    let _176: bool
+    let _177: non_null
+    let _178: non_null
+    let _179: non_null
+    let _180: t2
+    let _181: unit
+    let _182: u64
+    let _183: bool
     let _184: u64
-    let _185: u64
-    let _186: u64
+    let _185: non_null
+    let _186: non_null
     let _187: u64
-    let _188: non_null
-    let _189: non_null
+    let _188: u64
+    let _189: u64
     let _190: u64
     let _191: u64
-    let _192: u64
+    let _192: non_null
     let _193: non_null
     let _194: u64
-    let _195: non_null
-    let _196: non_null
+    let _195: u64
+    let _196: u64
     let _197: non_null
     let _198: u64
-    let _199: u64
+    let _199: non_null
     let _200: non_null
     let _201: non_null
-    let _202: non_null
+    let _202: u64
     let _203: u64
-    let _204: bool
-    let _205: u64
-    let _206: bool
-    let _207: bool
+    let _204: non_null
+    let _205: non_null
+    let _206: non_null
+    let _207: u64
     let _208: bool
-    let _209: non_null
-    let _210: t22
-    let _211: t19
-    let _212: non_null
+    let _209: u64
+    let _210: bool
+    let _211: bool
+    let _212: bool
     let _213: non_null
-    let _214: t18
-    let _215: non_null
+    let _214: t22
+    let _215: t19
     let _216: non_null
     let _217: non_null
-    let _218: non_null
-    let _219: t2
-    let _220: unit
-    let _221: u64
+    let _218: t18
+    let _219: non_null
+    let _220: non_null
+    let _221: non_null
     let _222: non_null
-    let _223: non_null
-    let _224: non_null
+    let _223: t2
+    let _224: unit
     let _225: u64
-    let _226: bool
-    let _227: t23
-    let _228: t24
-    let _229: non_null
-    let _230: non_null
-    let _231: t18
-    let _232: non_null
+    let _226: non_null
+    let _227: non_null
+    let _228: non_null
+    let _229: u64
+    let _230: bool
+    let _231: t23
+    let _232: t24
     let _233: non_null
-    let _234: bool
-    let _235: bool
-    let _236: bool
+    let _234: non_null
+    let _235: t18
+    let _236: non_null
     let _237: non_null
-    let _238: non_null
-    let _239: t2
-    let _240: non_null
+    let _238: bool
+    let _239: bool
+    let _240: bool
     let _241: non_null
-    let _242: t2
-    let _243: unit
-    let _244: t22
-    let _245: t19
-    let _246: non_null
-    let _247: non_null
-    let _248: t18
-    let _249: non_null
+    let _242: non_null
+    let _243: t2
+    let _244: non_null
+    let _245: non_null
+    let _246: t2
+    let _247: unit
+    let _248: t22
+    let _249: t19
     let _250: non_null
     let _251: non_null
-    let _252: non_null
-    let _253: t2
-    let _254: unit
-    let _255: bool
+    let _252: t18
+    let _253: non_null
+    let _254: non_null
+    let _255: non_null
     let _256: non_null
-    let _257: non_null
+    let _257: t2
     let _258: unit
     let _259: bool
-    let _260: bool
-    let _261: bool
-    let _262: u64
-    let _263: non_null
-    let _264: non_null
-    let _265: u64
-    let _266: non_null
+    let _260: non_null
+    let _261: non_null
+    let _262: unit
+    let _263: bool
+    let _264: bool
+    let _265: bool
+    let _266: u64
     let _267: non_null
     let _268: non_null
-    let _269: non_null
+    let _269: u64
     let _270: non_null
-    let _271: t1
+    let _271: non_null
     let _272: non_null
     let _273: non_null
-    let _274: usize
-    let _275: u32
-    let _276: unit
-    let _277: raw_pointer
-    let _278: non_null
-    let _279: non_null
+    let _274: non_null
+    let _275: t1
+    let _276: non_null
+    let _277: non_null
+    let _278: usize
+    let _279: u32
+    let _280: unit
+    let _281: raw_pointer
+    let _282: non_null
+    let _283: non_null
     with_storage _7: t6 {
         with_storage _8: t8 {
             with_storage _9: t9 {
@@ -7338,8 +7460,8 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                     block {
                         _18 = address_of *(_0: t11)
                         _17 = call "moq_track::engine::impl-Engine::open_session"(_18, _5, 1:bool)
-                        _275 = variant_of _17
-                        switch _275 {
+                        _279 = variant_of _17
+                        switch _279 {
                             1 => {
                             }
                             otherwise => {
@@ -7381,8 +7503,8 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                                     _34 = eq u64 _35, 0:u64
                                                     _32 = address_of *(_0: t11)
                                                     _30 = call "moq_track::engine::impl-Engine::open_track"(_32, _33, _25, _34)
-                                                    _275 = variant_of _30
-                                                    switch _275 {
+                                                    _279 = variant_of _30
+                                                    switch _279 {
                                                         1 => {
                                                         }
                                                         otherwise => {
@@ -7392,8 +7514,8 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                                     _28 = extract _30.1.0
                                                     exit 1
                                                 }
-                                                _272 = address_of *(_7: t6)
-                                                _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_272)
+                                                _276 = address_of *(_7: t6)
+                                                _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_276)
                                                 return 0:u64
                                             }
                                             _39 = _28
@@ -7430,8 +7552,8 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                     block {
                                         _52 = address_of *(_1: t12)
                                         _51 = call "moq_track::cases::impl-Script-a::next"(_52)
-                                        _275 = variant_of _51
-                                        switch _275 {
+                                        _279 = variant_of _51
+                                        switch _279 {
                                             1 => {
                                             }
                                             otherwise => {
@@ -7455,8 +7577,8 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                         _59 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_60)
                                         _58 = call "core::slice::impl-RefSlice-a-T::get"<t3, t29, t30>(_59, _47)
                                         _57 = call "core::option::impl-Option-T-5::copied"<t3>(_58)
-                                        _275 = variant_of _57
-                                        switch _275 {
+                                        _279 = variant_of _57
+                                        switch _279 {
                                             1 => {
                                             }
                                             otherwise => {
@@ -7467,12 +7589,12 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                         store *(_49: t3) = _61
                                         exit 1
                                     }
-                                    _272 = address_of *(_9: t9)
-                                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_272)
-                                    _272 = address_of *(_8: t8)
-                                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_272)
-                                    _272 = address_of *(_7: t6)
-                                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_272)
+                                    _276 = address_of *(_9: t9)
+                                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_276)
+                                    _276 = address_of *(_8: t8)
+                                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_276)
+                                    _276 = address_of *(_7: t6)
+                                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_276)
                                     return 0:u64
                                 }
                                 _62 = rem.strict u8 _46, 16:u8
@@ -7492,8 +7614,8 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                         _50 = call moq_track::cases::start(_65, _66, _47, _67)
                                     }
                                     3, 4, 5, 6 => {
-                                        _275 = variant_at *(_49: t3).0.1
-                                        switch _275 {
+                                        _279 = variant_at *(_49: t3).0.1
+                                        switch _279 {
                                             1 => {
                                                 _71 = load *(_49: t3).0.1.1.0
                                                 _74 = _71
@@ -7517,8 +7639,8 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                         }
                                     }
                                     7 => {
-                                        _275 = variant_at *(_49: t3).0.1
-                                        switch _275 {
+                                        _279 = variant_at *(_49: t3).0.1
+                                        switch _279 {
                                             1 => {
                                                 _84 = load *(_49: t3).0.1.1.0
                                                 block {
@@ -7526,8 +7648,8 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                                         _87 = address_of *(_7: t6)
                                                         _86 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t3, t4, t5>(_87)
                                                         _85 = call "core::slice::impl-MutSlice-a-T::get_mut"<t3, t29, t36>(_86, _47)
-                                                        _275 = variant_of _85
-                                                        switch _275 {
+                                                        _279 = variant_of _85
+                                                        switch _279 {
                                                             1 => {
                                                             }
                                                             otherwise => {
@@ -7540,9 +7662,17 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                                         exit 1
                                                     }
                                                 }
-                                                _91 = address_of *(_0: t11)
-                                                _90 = call "moq_track::engine::impl-Engine::finish"(_91, _84)
-                                                _50 = cast bool -> u64 _90
+                                                _91 = rem.strict u64 _48, 4:u64
+                                                _90 = eq u64 _91, 3:u64
+                                                cond _90 {
+                                                    _93 = address_of *(_0: t11)
+                                                    _92 = call "moq_track::engine::impl-Engine::cut"(_93, _84)
+                                                    _50 = cast bool -> u64 _92
+                                                } else {
+                                                    _95 = address_of *(_0: t11)
+                                                    _94 = call "moq_track::engine::impl-Engine::finish"(_95, _84)
+                                                    _50 = cast bool -> u64 _94
+                                                }
                                             }
                                             0 => {
                                                 _50 = 2:u64
@@ -7553,36 +7683,36 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                         }
                                     }
                                     8, 9 => {
-                                        _95 = rem.strict u64 _48, 2:u64
-                                        _94 = eq u64 _95, 0:u64
-                                        cond _94 {
-                                            _97 = load *(_49: t3).0.2
-                                            _98 = div.strict u64 _48, 32:u64
-                                            _96 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_97, _98)
-                                            _92 = construct t1.1(_96)
+                                        _99 = rem.strict u64 _48, 2:u64
+                                        _98 = eq u64 _99, 0:u64
+                                        cond _98 {
+                                            _101 = load *(_49: t3).0.2
+                                            _102 = div.strict u64 _48, 32:u64
+                                            _100 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_101, _102)
+                                            _96 = construct t1.1(_100)
                                         } else {
-                                            _92 = construct t1.0()
+                                            _96 = construct t1.0()
                                         }
-                                        _100 = rem.strict u64 _48, 8:u64
-                                        _99 = lt u64 _100, 4:u64
-                                        cond _99 {
-                                            _93 = 18446744073709551615:u64
+                                        _104 = rem.strict u64 _48, 8:u64
+                                        _103 = lt u64 _104, 4:u64
+                                        cond _103 {
+                                            _97 = 18446744073709551615:u64
                                         } else {
-                                            _93 = rem.strict u64 _48, 8:u64
+                                            _97 = rem.strict u64 _48, 8:u64
                                         }
-                                        _104 = load *(_49: t3).0.0
-                                        _105 = _92
-                                        _107 = load *(_49: t3).0.2
-                                        _106 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_107, 40:u64)
-                                        _103 = address_of *(_0: t11)
-                                        _101 = call "moq_track::read::impl-Engine::open_reader"(_103, _104, _105, _106, _93)
-                                        _275 = variant_of _101
-                                        switch _275 {
+                                        _108 = load *(_49: t3).0.0
+                                        _109 = _96
+                                        _111 = load *(_49: t3).0.2
+                                        _110 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_111, 40:u64)
+                                        _107 = address_of *(_0: t11)
+                                        _105 = call "moq_track::read::impl-Engine::open_reader"(_107, _108, _109, _110, _97)
+                                        _279 = variant_of _105
+                                        switch _279 {
                                             1 => {
-                                                _108 = extract _101.1.0
-                                                _111 = construct t7.0(_108, _47, 0:u64, 0:bool)
-                                                _110 = address_of *(_8: t8)
-                                                _112 = call "alloc::vec::impl-Vec-T-A::push"<t7, t4, t5>(_110, _111)
+                                                _112 = extract _105.1.0
+                                                _115 = construct t7.0(_112, _47, 0:u64, 0:u64, 0:bool)
+                                                _114 = address_of *(_8: t8)
+                                                _116 = call "alloc::vec::impl-Vec-T-A::push"<t7, t4, t5>(_114, _115)
                                                 _50 = 3:u64
                                             }
                                             0 => {
@@ -7594,19 +7724,19 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                         }
                                     }
                                     10 => {
-                                        _116 = load *(_49: t3).0.0
-                                        _118 = load *(_49: t3).0.2
-                                        _119 = rem.strict u64 _48, 4:u64
-                                        _117 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_118, _119)
-                                        _120 = load *(_49: t3).0.2
-                                        _115 = address_of *(_0: t11)
-                                        _113 = call "moq_track::sessions::impl-Engine::pin"(_115, _116, _117, _120)
-                                        _275 = variant_of _113
-                                        switch _275 {
+                                        _120 = load *(_49: t3).0.0
+                                        _122 = load *(_49: t3).0.2
+                                        _123 = rem.strict u64 _48, 4:u64
+                                        _121 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_122, _123)
+                                        _124 = load *(_49: t3).0.2
+                                        _119 = address_of *(_0: t11)
+                                        _117 = call "moq_track::sessions::impl-Engine::pin"(_119, _120, _121, _124)
+                                        _279 = variant_of _117
+                                        switch _279 {
                                             1 => {
-                                                _121 = extract _113.1.0
-                                                _122 = address_of *(_9: t9)
-                                                _123 = call "alloc::vec::impl-Vec-T-A::push"<t2, t4, t5>(_122, _121)
+                                                _125 = extract _117.1.0
+                                                _126 = address_of *(_9: t9)
+                                                _127 = call "alloc::vec::impl-Vec-T-A::push"<t2, t4, t5>(_126, _125)
                                                 _50 = 5:u64
                                             }
                                             0 => {
@@ -7620,72 +7750,72 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                     11 => {
                                         block {
                                             block {
-                                                _125 = address_of *(_9: t9)
-                                                _124 = call "alloc::vec::editing::impl-Vec-T-A::pop"<t2, t4, t5>(_125)
-                                                _275 = variant_of _124
-                                                switch _275 {
+                                                _129 = address_of *(_9: t9)
+                                                _128 = call "alloc::vec::editing::impl-Vec-T-A::pop"<t2, t4, t5>(_129)
+                                                _279 = variant_of _128
+                                                switch _279 {
                                                     1 => {
                                                     }
                                                     otherwise => {
                                                         exit 0
                                                     }
                                                 }
-                                                _126 = extract _124.1.0
-                                                _127 = address_of *(_0: t11)
-                                                _128 = call "moq_track::sessions::impl-Engine::unpin"(_127, _126)
+                                                _130 = extract _128.1.0
+                                                _131 = address_of *(_0: t11)
+                                                _132 = call "moq_track::sessions::impl-Engine::unpin"(_131, _130)
                                                 exit 1
                                             }
                                         }
                                         _50 = 7:u64
                                     }
                                     12 => {
-                                        _130 = _10
-                                        _131 = rem.strict u64 _48, 16:u64
-                                        _129 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_130, _131)
-                                        _10 = _129
-                                        _132 = address_of *(_0: t11)
-                                        _133 = call "moq_track::policy::impl-Engine::advance"(_132, _10)
+                                        _134 = _10
+                                        _135 = rem.strict u64 _48, 16:u64
+                                        _133 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_134, _135)
+                                        _10 = _133
+                                        _136 = address_of *(_0: t11)
+                                        _137 = call "moq_track::policy::impl-Engine::advance"(_136, _10)
                                         _50 = 8:u64
                                     }
                                     13 => {
-                                        _135 = rem.strict u64 _48, 4:u64
-                                        _134 = eq u64 _135, 0:u64
-                                        cond _134 {
-                                            _136 = address_of *(_0: t11)
-                                            _137 = call "moq_track::policy::impl-Engine::sweep"(_136)
+                                        _139 = rem.strict u64 _48, 4:u64
+                                        _138 = eq u64 _139, 0:u64
+                                        cond _138 {
+                                            _140 = address_of *(_0: t11)
+                                            _141 = call "moq_track::policy::impl-Engine::sweep"(_140)
                                         } else {
-                                            _140 = mul.strict u64 _48, 12:u64
-                                            _139 = address_of *(_0: t11)
-                                            _141 = call "moq_track::policy::impl-Engine::resize"(_139, _140)
+                                            _144 = mul.strict u64 _48, 12:u64
+                                            _143 = address_of *(_0: t11)
+                                            _145 = call "moq_track::policy::impl-Engine::resize"(_143, _144)
                                         }
                                         _50 = 9:u64
                                     }
                                     14 => {
                                         block {
                                             block {
-                                                _143 = address_of *(_8: t8)
-                                                _142 = call "alloc::vec::editing::impl-Vec-T-A::pop"<t7, t4, t5>(_143)
-                                                _275 = variant_of _142
-                                                switch _275 {
+                                                _147 = address_of *(_8: t8)
+                                                _146 = call "alloc::vec::editing::impl-Vec-T-A::pop"<t7, t4, t5>(_147)
+                                                _279 = variant_of _146
+                                                switch _279 {
                                                     1 => {
                                                     }
                                                     otherwise => {
                                                         exit 0
                                                     }
                                                 }
-                                                _144 = extract _142.1.0
-                                                _146 = rem.strict u64 _48, 2:u64
-                                                _145 = eq u64 _146, 0:u64
-                                                cond _145 {
-                                                    _149 = extract _144.0.0
-                                                    _148 = address_of *(_0: t11)
-                                                    _150 = call "moq_track::read::impl-Engine::close_reader"(_148, _149)
+                                                _148 = extract _146.1.0
+                                                _150 = rem.strict u64 _48, 2:u64
+                                                _149 = eq u64 _150, 0:u64
+                                                cond _149 {
+                                                    _153 = extract _148.0.0
+                                                    _152 = address_of *(_0: t11)
+                                                    _154 = call "moq_track::read::impl-Engine::close_reader"(_152, _153)
                                                 } else {
-                                                    _154 = extract _144.0.0
-                                                    _153 = address_of *(_0: t11)
-                                                    _151 = call "moq_track::read::impl-Engine::record"(_153, _154, _48)
-                                                    _155 = address_of *(_8: t8)
-                                                    _156 = call "alloc::vec::impl-Vec-T-A::push"<t7, t4, t5>(_155, _144)
+                                                    _158 = extract _148.0.0
+                                                    _157 = address_of *(_0: t11)
+                                                    _155 = call "moq_track::read::impl-Engine::record"(_157, _158, _48)
+                                                    _159 = address_of *(_8: t8)
+                                                    _160 = call "alloc::vec::impl-Vec-T-A::push"<t7, t4, t5>(_159, _148)
                                                 }
                                                 exit 1
                                             }
@@ -7693,24 +7823,24 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                         _50 = 10:u64
                                     }
                                     otherwise => {
-                                        _157 = rem.strict u64 _48, 4:u64
-                                        _158 = _157
-                                        switch _158 {
+                                        _161 = rem.strict u64 _48, 4:u64
+                                        _162 = _161
+                                        switch _162 {
                                             0 => {
-                                                _160 = load *(_49: t3).0.2
-                                                _159 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_160, 1:u64)
-                                                _164 = load *(_49: t3).0.0
-                                                _163 = address_of *(_0: t11)
-                                                _161 = call "moq_track::engine::impl-Engine::begin"(_163, _164, _159)
-                                                _275 = variant_of _161
-                                                switch _275 {
+                                                _164 = load *(_49: t3).0.2
+                                                _163 = call "core::num::unsigned::arithmetic::impl-u64::saturating_sub"(_164, 1:u64)
+                                                _168 = load *(_49: t3).0.0
+                                                _167 = address_of *(_0: t11)
+                                                _165 = call "moq_track::engine::impl-Engine::begin"(_167, _168, _163)
+                                                _279 = variant_of _165
+                                                switch _279 {
                                                     1 => {
-                                                        _165 = extract _161.1.0
-                                                        _167 = address_of *(_0: t11)
-                                                        _166 = call moq_track::cases::frame(_167, _165, _47, _159, 20:u64, 1:bool)
-                                                        _169 = address_of *(_0: t11)
-                                                        _168 = call "moq_track::engine::impl-Engine::finish"(_169, _165)
-                                                        _50 = cast bool -> u64 _168
+                                                        _169 = extract _165.1.0
+                                                        _171 = address_of *(_0: t11)
+                                                        _170 = call moq_track::cases::frame(_171, _169, _47, _163, 20:u64, 1:bool)
+                                                        _173 = address_of *(_0: t11)
+                                                        _172 = call "moq_track::engine::impl-Engine::finish"(_173, _169)
+                                                        _50 = cast bool -> u64 _172
                                                     }
                                                     0 => {
                                                         _50 = 11:u64
@@ -7721,89 +7851,89 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                                 }
                                             }
                                             1 => {
-                                                _171 = address_of *(_0: t11)
-                                                _170 = call "moq_track::engine::impl-Engine::park_encoder"(_171, 64:u64)
-                                                _50 = cast bool -> u64 _170
+                                                _175 = address_of *(_0: t11)
+                                                _174 = call "moq_track::engine::impl-Engine::park_encoder"(_175, 64:u64)
+                                                _50 = cast bool -> u64 _174
                                             }
                                             2 => {
-                                                _173 = address_of *(_0: t11)
-                                                _172 = call "moq_track::engine::impl-Engine::take_encoder"(_173)
-                                                _50 = cast bool -> u64 _172
+                                                _177 = address_of *(_0: t11)
+                                                _176 = call "moq_track::engine::impl-Engine::take_encoder"(_177)
+                                                _50 = cast bool -> u64 _176
                                             }
                                             otherwise => {
-                                                _176 = load *(_49: t3).0.0
-                                                _175 = address_of *(_0: t11)
-                                                _177 = call "moq_track::engine::impl-Engine::set_rank"(_175, _176, _48)
+                                                _180 = load *(_49: t3).0.0
+                                                _179 = address_of *(_0: t11)
+                                                _181 = call "moq_track::engine::impl-Engine::set_rank"(_179, _180, _48)
                                                 _50 = 12:u64
                                             }
                                         }
                                     }
                                 }
-                                _178 = call moq_track::cases::fold(_11, _50)
-                                _11 = _178
-                                _182 = address_of *(_0: t11)
-                                _181 = call "moq_track::engine::impl-Engine::ledger"(_182)
-                                _180 = call "track_parts::ledger::impl-Ledger::used"(_181)
-                                _184 = mul.strict u64 _4, 40:u64
-                                _183 = add.strict u64 6000:u64, _184
-                                _179 = gt u64 _180, _183
-                                cond _179 {
-                                    _272 = address_of *(_9: t9)
-                                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_272)
-                                    _272 = address_of *(_8: t8)
-                                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_272)
-                                    _272 = address_of *(_7: t6)
-                                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_272)
+                                _182 = call moq_track::cases::fold(_11, _50)
+                                _11 = _182
+                                _186 = address_of *(_0: t11)
+                                _185 = call "moq_track::engine::impl-Engine::ledger"(_186)
+                                _184 = call "track_parts::ledger::impl-Ledger::used"(_185)
+                                _188 = mul.strict u64 _4, 40:u64
+                                _187 = add.strict u64 6000:u64, _188
+                                _183 = gt u64 _184, _187
+                                cond _183 {
+                                    _276 = address_of *(_9: t9)
+                                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_276)
+                                    _276 = address_of *(_8: t8)
+                                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_276)
+                                    _276 = address_of *(_7: t6)
+                                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_276)
                                     return 0:u64
                                 }
-                                _186 = _11
-                                _189 = address_of *(_0: t11)
-                                _188 = call "moq_track::engine::impl-Engine::ledger"(_189)
-                                _187 = call "track_parts::ledger::impl-Ledger::used"(_188)
-                                _185 = call moq_track::cases::fold(_186, _187)
-                                _11 = _185
-                                _191 = _11
+                                _190 = _11
                                 _193 = address_of *(_0: t11)
-                                _192 = call "moq_track::policy::impl-Engine::pinned"(_193)
-                                _190 = call moq_track::cases::fold(_191, _192)
-                                _11 = _190
-                                _197 = address_of *(_7: t6)
-                                _198 = _11
-                                _196 = address_of *(_0: t11)
-                                _194 = call moq_track::cases::answer_all(_196, _197, _198, _48)
+                                _192 = call "moq_track::engine::impl-Engine::ledger"(_193)
+                                _191 = call "track_parts::ledger::impl-Ledger::used"(_192)
+                                _189 = call moq_track::cases::fold(_190, _191)
+                                _11 = _189
+                                _195 = _11
+                                _197 = address_of *(_0: t11)
+                                _196 = call "moq_track::policy::impl-Engine::pinned"(_197)
+                                _194 = call moq_track::cases::fold(_195, _196)
                                 _11 = _194
-                                _202 = address_of *(_8: t8)
-                                _203 = _11
-                                _205 = rem.strict u64 _48, 8:u64
-                                _204 = eq u64 _205, 0:u64
-                                _201 = address_of *(_0: t11)
-                                _199 = call moq_track::cases::read_all(_201, _202, _203, _204)
-                                _11 = _199
+                                _201 = address_of *(_7: t6)
+                                _202 = _11
+                                _200 = address_of *(_0: t11)
+                                _198 = call moq_track::cases::answer_all(_200, _201, _202, _48)
+                                _11 = _198
+                                _206 = address_of *(_8: t8)
+                                _207 = _11
+                                _209 = rem.strict u64 _48, 8:u64
+                                _208 = eq u64 _209, 0:u64
+                                _205 = address_of *(_0: t11)
+                                _203 = call moq_track::cases::read_all(_205, _206, _207, _208)
+                                _11 = _203
                                 block {
                                     block {
                                         block {
                                             block {
-                                                _206 = eq u64 _11, 0:u64
-                                                cond _206 {
+                                                _210 = eq u64 _11, 0:u64
+                                                cond _210 {
                                                 } else {
                                                     exit 0
                                                 }
                                                 exit 1
                                             }
-                                            _209 = address_of *(_0: t11)
-                                            _208 = call moq_track::cases::is_billed(_209)
-                                            _207 = not bool _208
-                                            cond _207 {
+                                            _213 = address_of *(_0: t11)
+                                            _212 = call moq_track::cases::is_billed(_213)
+                                            _211 = not bool _212
+                                            cond _211 {
                                             } else {
                                                 exit 1
                                             }
                                         }
-                                        _272 = address_of *(_9: t9)
-                                        _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_272)
-                                        _272 = address_of *(_8: t8)
-                                        _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_272)
-                                        _272 = address_of *(_7: t6)
-                                        _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_272)
+                                        _276 = address_of *(_9: t9)
+                                        _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_276)
+                                        _276 = address_of *(_8: t8)
+                                        _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_276)
+                                        _276 = address_of *(_7: t6)
+                                        _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_276)
                                         return 0:u64
                                     }
                                 }
@@ -7813,24 +7943,24 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                         }
                     }
                 }
-                _212 = address_of *(_7: t6)
-                _211 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_212)
-                _210 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t3>(_211)
+                _216 = address_of *(_7: t6)
+                _215 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_216)
+                _214 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t3>(_215)
                 block {
                     block {
-                        with_storage _213: t22 {
-                            store *(_213: t22) = _210
+                        with_storage _217: t22 {
+                            store *(_217: t22) = _214
                             block {
                                 loop {
-                                    _215 = address_of *(_213: t22)
-                                    _214 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t3>(_215)
-                                    _275 = variant_of _214
-                                    switch _275 {
+                                    _219 = address_of *(_217: t22)
+                                    _218 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t3>(_219)
+                                    _279 = variant_of _218
+                                    switch _279 {
                                         1 => {
-                                            _216 = extract _214.1.0
-                                            _219 = load *(_216: t3).0.0
-                                            _218 = address_of *(_0: t11)
-                                            _220 = call "moq_track::engine::impl-Engine::finish_track"(_218, _219)
+                                            _220 = extract _218.1.0
+                                            _223 = load *(_220: t3).0.0
+                                            _222 = address_of *(_0: t11)
+                                            _224 = call "moq_track::engine::impl-Engine::finish_track"(_222, _223)
                                         }
                                         0 => {
                                             exit 1
@@ -7841,71 +7971,71 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                     }
                                 }
                             }
-                            _272 = address_of *(_213: t22)
-                            _276 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_272)
+                            _276 = address_of *(_217: t22)
+                            _280 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_276)
                         }
                         exit 1
                     }
                 }
-                _224 = address_of *(_8: t8)
-                _225 = _11
-                _223 = address_of *(_0: t11)
-                _221 = call moq_track::cases::read_all(_223, _224, _225, 1:bool)
-                _11 = _221
-                _226 = eq u64 _11, 0:u64
-                cond _226 {
-                    _272 = address_of *(_9: t9)
-                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_272)
-                    _272 = address_of *(_8: t8)
-                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_272)
-                    _272 = address_of *(_7: t6)
-                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_272)
+                _228 = address_of *(_8: t8)
+                _229 = _11
+                _227 = address_of *(_0: t11)
+                _225 = call moq_track::cases::read_all(_227, _228, _229, 1:bool)
+                _11 = _225
+                _230 = eq u64 _11, 0:u64
+                cond _230 {
+                    _276 = address_of *(_9: t9)
+                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_276)
+                    _276 = address_of *(_8: t8)
+                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_276)
+                    _276 = address_of *(_7: t6)
+                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_276)
                     return 0:u64
                 }
-                _229 = address_of *(_8: t8)
-                _228 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t7, t4, t5>(_229)
-                _227 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t7>(_228)
+                _233 = address_of *(_8: t8)
+                _232 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t7, t4, t5>(_233)
+                _231 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t7>(_232)
                 block {
                     block {
-                        with_storage _230: t23 {
-                            store *(_230: t23) = _227
+                        with_storage _234: t23 {
+                            store *(_234: t23) = _231
                             block {
                                 loop {
-                                    _232 = address_of *(_230: t23)
-                                    _231 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t7>(_232)
-                                    _275 = variant_of _231
-                                    switch _275 {
+                                    _236 = address_of *(_234: t23)
+                                    _235 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t7>(_236)
+                                    _279 = variant_of _235
+                                    switch _279 {
                                         1 => {
-                                            _233 = extract _231.1.0
+                                            _237 = extract _235.1.0
                                             block {
                                                 block {
-                                                    _234 = load *(_233: t7).0.3
-                                                    cond _234 {
+                                                    _238 = load *(_237: t7).0.4
+                                                    cond _238 {
                                                     } else {
                                                         exit 0
                                                     }
-                                                    _239 = load *(_233: t7).0.0
-                                                    _238 = address_of *(_0: t11)
-                                                    _236 = call moq_track::cases::ends(_238, _239)
-                                                    _235 = not bool _236
-                                                    cond _235 {
+                                                    _243 = load *(_237: t7).0.0
+                                                    _242 = address_of *(_0: t11)
+                                                    _240 = call moq_track::cases::ends(_242, _243)
+                                                    _239 = not bool _240
+                                                    cond _239 {
                                                     } else {
                                                         exit 0
                                                     }
-                                                    _272 = address_of *(_230: t23)
-                                                    _276 = call "core::slice::iter::Iter::impl-Drop::drop"<t7>(_272)
-                                                    _272 = address_of *(_9: t9)
-                                                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_272)
-                                                    _272 = address_of *(_8: t8)
-                                                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_272)
-                                                    _272 = address_of *(_7: t6)
-                                                    _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_272)
+                                                    _276 = address_of *(_234: t23)
+                                                    _280 = call "core::slice::iter::Iter::impl-Drop::drop"<t7>(_276)
+                                                    _276 = address_of *(_9: t9)
+                                                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_276)
+                                                    _276 = address_of *(_8: t8)
+                                                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_276)
+                                                    _276 = address_of *(_7: t6)
+                                                    _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_276)
                                                     return 0:u64
                                                 }
                                             }
-                                            _242 = load *(_233: t7).0.0
-                                            _241 = address_of *(_0: t11)
-                                            _243 = call "moq_track::read::impl-Engine::close_reader"(_241, _242)
+                                            _246 = load *(_237: t7).0.0
+                                            _245 = address_of *(_0: t11)
+                                            _247 = call "moq_track::read::impl-Engine::close_reader"(_245, _246)
                                         }
                                         0 => {
                                             exit 1
@@ -7916,30 +8046,30 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                     }
                                 }
                             }
-                            _272 = address_of *(_230: t23)
-                            _276 = call "core::slice::iter::Iter::impl-Drop::drop"<t7>(_272)
+                            _276 = address_of *(_234: t23)
+                            _280 = call "core::slice::iter::Iter::impl-Drop::drop"<t7>(_276)
                         }
                         exit 1
                     }
                 }
-                _246 = address_of *(_7: t6)
-                _245 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_246)
-                _244 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t3>(_245)
+                _250 = address_of *(_7: t6)
+                _249 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t3, t4, t5>(_250)
+                _248 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t3>(_249)
                 block {
                     block {
-                        with_storage _247: t22 {
-                            store *(_247: t22) = _244
+                        with_storage _251: t22 {
+                            store *(_251: t22) = _248
                             block {
                                 loop {
-                                    _249 = address_of *(_247: t22)
-                                    _248 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t3>(_249)
-                                    _275 = variant_of _248
-                                    switch _275 {
+                                    _253 = address_of *(_251: t22)
+                                    _252 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t3>(_253)
+                                    _279 = variant_of _252
+                                    switch _279 {
                                         1 => {
-                                            _250 = extract _248.1.0
-                                            _253 = load *(_250: t3).0.0
-                                            _252 = address_of *(_0: t11)
-                                            _254 = call "moq_track::engine::impl-Engine::close_track"(_252, _253)
+                                            _254 = extract _252.1.0
+                                            _257 = load *(_254: t3).0.0
+                                            _256 = address_of *(_0: t11)
+                                            _258 = call "moq_track::engine::impl-Engine::close_track"(_256, _257)
                                         }
                                         0 => {
                                             exit 1
@@ -7950,79 +8080,79 @@ fn moq_track::cases::run(_0: non_null, _1: non_null, _2: u64) -> u64 {
                                     }
                                 }
                             }
-                            _272 = address_of *(_247: t22)
-                            _276 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_272)
+                            _276 = address_of *(_251: t22)
+                            _280 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_276)
                         }
                         exit 1
                     }
                 }
                 block {
                     loop {
-                        _256 = address_of *(_0: t11)
-                        _255 = call "moq_track::engine::impl-Engine::take_encoder"(_256)
-                        cond _255 {
+                        _260 = address_of *(_0: t11)
+                        _259 = call "moq_track::engine::impl-Engine::take_encoder"(_260)
+                        cond _259 {
                         } else {
                             exit 1
                         }
                     }
                 }
-                _257 = address_of *(_0: t11)
-                _258 = call "moq_track::engine::impl-Engine::close_session"(_257, _6)
+                _261 = address_of *(_0: t11)
+                _262 = call "moq_track::engine::impl-Engine::close_session"(_261, _6)
                 block {
                     block {
                         block {
                             block {
                                 block {
                                     block {
-                                        _264 = address_of *(_0: t11)
-                                        _263 = call "moq_track::engine::impl-Engine::ledger"(_264)
-                                        _262 = call "track_parts::ledger::impl-Ledger::used"(_263)
-                                        _259 = ne u64 _262, 0:u64
-                                        cond _259 {
+                                        _268 = address_of *(_0: t11)
+                                        _267 = call "moq_track::engine::impl-Engine::ledger"(_268)
+                                        _266 = call "track_parts::ledger::impl-Ledger::used"(_267)
+                                        _263 = ne u64 _266, 0:u64
+                                        cond _263 {
                                         } else {
                                             exit 0
                                         }
                                         exit 1
                                     }
-                                    _266 = address_of *(_0: t11)
-                                    _265 = call "moq_track::policy::impl-Engine::pinned"(_266)
-                                    _260 = ne u64 _265, 0:u64
-                                    cond _260 {
+                                    _270 = address_of *(_0: t11)
+                                    _269 = call "moq_track::policy::impl-Engine::pinned"(_270)
+                                    _264 = ne u64 _269, 0:u64
+                                    cond _264 {
                                     } else {
                                         exit 1
                                     }
                                 }
                                 exit 1
                             }
-                            with_storage _268: t1 {
-                                _270 = address_of *(_0: t11)
-                                _269 = call "moq_track::engine::impl-Engine::ledger"(_270)
-                                _271 = call "track_parts::ledger::impl-Ledger::average"(_269)
-                                store *(_268: t1) = _271
-                                _267 = address_of *(_268: t1)
-                                _261 = call "core::option::impl-Option-T::is_some"<t0>(_267)
+                            with_storage _272: t1 {
+                                _274 = address_of *(_0: t11)
+                                _273 = call "moq_track::engine::impl-Engine::ledger"(_274)
+                                _275 = call "track_parts::ledger::impl-Ledger::average"(_273)
+                                store *(_272: t1) = _275
+                                _271 = address_of *(_272: t1)
+                                _265 = call "core::option::impl-Option-T::is_some"<t0>(_271)
                             }
-                            cond _261 {
+                            cond _265 {
                             } else {
                                 exit 1
                             }
                         }
-                        _272 = address_of *(_9: t9)
-                        _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_272)
-                        _272 = address_of *(_8: t8)
-                        _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_272)
-                        _272 = address_of *(_7: t6)
-                        _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_272)
+                        _276 = address_of *(_9: t9)
+                        _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_276)
+                        _276 = address_of *(_8: t8)
+                        _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_276)
+                        _276 = address_of *(_7: t6)
+                        _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_276)
                         return 0:u64
                     }
                 }
                 _3 = call "core::cmp::impl-u64::max"(_11, 1:u64)
-                _272 = address_of *(_9: t9)
-                _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_272)
-                _272 = address_of *(_8: t8)
-                _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_272)
-                _272 = address_of *(_7: t6)
-                _276 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_272)
+                _276 = address_of *(_9: t9)
+                _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t4, t31, t5, t26>(_276)
+                _276 = address_of *(_8: t8)
+                _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t4, t33, t5, t26>(_276)
+                _276 = address_of *(_7: t6)
+                _280 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t3, t4, t25, t5, t26>(_276)
             }
         }
     }
@@ -9172,7 +9302,7 @@ fn "moq_track::engine::impl-Engine::insert"(_0: non_null, _1: t0, _2: u64, _3: b
     _42 = load *(_0: t4).0.12
     _41 = call "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_42, 4:u64)
     _43 = load *(_0: t4).0.12
-    _11 = construct t3.0(_37, _38, _39, _40, _2, 18446744073709551615:u64, 0:bool, 0:u32, 0:bool, _3, 0:u32, _7, _8, _41, 18446744073709551615:u64, _43, 0:u64)
+    _11 = construct t3.0(_37, _38, _39, _40, _2, 18446744073709551615:u64, 0:bool, 0:u32, 0:bool, _3, 0:u32, _7, _8, _41, 18446744073709551615:u64, _43, 0:u64, 0:bool)
     _46 = address_of *(_0: t4).0.3
     _45 = call "track_parts::table::impl-Table-T::insert"<t3>(_46, _11)
     _54 = variant_of _45
@@ -12736,22 +12866,25 @@ fn "track_parts::timeline::impl-Timeline::new"() -> t0 {
     term t5 = track_parts::tail::Tail
     term t6 = track_parts::tail::Gap
     term t7 = std::collections::vec_deque::VecDeque<t6>
+    term t8 = core::option::Option<t1>
     let _0: t0
     let _1: t4
     let _2: t5
     let _3: t7
-    let _4: non_null
+    let _4: t8
     let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
     let _11: non_null
+    let _12: non_null
     _1 = call "std::collections::btree_map::impl-BTreeMap-K-V::new"<t1, t2, t3>()
     _2 = call "track_parts::tail::impl-Tail::new"()
     _3 = call "std::collections::vec_deque::impl-VecDeque-T::new"<t6>()
-    _0 = construct t0.0(_1, _2, _3)
+    _4 = construct t8.0()
+    _0 = construct t0.0(_1, _2, _3, _4)
     return _0
 }
 
@@ -13269,17 +13402,18 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
     let _64: unit
     let _65: u64
     let _66: u64
-    let _67: non_null
-    let _68: unit
-    let _69: t1
-    let _70: non_null
+    let _67: bool
+    let _68: non_null
+    let _69: unit
+    let _70: t1
     let _71: non_null
-    let _72: usize
-    let _73: u32
-    let _74: unit
-    let _75: raw_pointer
-    let _76: non_null
+    let _72: non_null
+    let _73: usize
+    let _74: u32
+    let _75: unit
+    let _76: raw_pointer
     let _77: non_null
+    let _78: non_null
     with_storage _4: t1 {
         store *(_4: t1) = _1
         block {
@@ -13287,8 +13421,8 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
                 _9 = address_of *(_0: t4).0.5
                 _10 = load *(_4: t1)
                 _8 = call "track_parts::table::impl-Table-T::get_mut"<t5>(_9, _10)
-                _73 = variant_of _8
-                switch _73 {
+                _74 = variant_of _8
+                switch _74 {
                     1 => {
                     }
                     otherwise => {
@@ -13298,15 +13432,15 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
                 _6 = extract _8.1.0
                 exit 1
             }
-            _11 = construct t0.7()
+            _11 = construct t0.8()
             return _11
         }
         block {
             block {
                 _13 = address_of *(_0: t4).0.3
                 _12 = call "track_parts::table::impl-Table-T::get_mut"<t7>(_13, _2)
-                _73 = variant_of _12
-                switch _73 {
+                _74 = variant_of _12
+                switch _74 {
                     1 => {
                     }
                     otherwise => {
@@ -13321,14 +13455,14 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
             _14 = load *(_6: t5).0.1
             _16 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_14, 1:u64)
             store *(_6: t5).0.1 = _16
-            _17 = construct t0.5(_14)
+            _17 = construct t0.6(_14)
             return _17
         }
         _19 = address_of *(_7: t7).0.0
         _20 = load *(_6: t5).0.5
         _18 = call "track_parts::group::impl-Group::at"(_19, _20)
-        _73 = variant_of _18
-        switch _73 {
+        _74 = variant_of _18
+        switch _74 {
             0 => {
                 _21 = extract _18.0.0
                 _26 = call "track_parts::group::impl-Chunk::piece"(_21)
@@ -13368,7 +13502,7 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
                     _48 = address_of *(_0: t4)
                     _50 = load *(_4: t1)
                     _49 = call "moq_track::read::impl-Engine::leave"(_48, _50)
-                    _51 = construct t0.5(_47)
+                    _51 = construct t0.6(_47)
                     return _51
                 }
                 block {
@@ -13377,8 +13511,8 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
                         _55 = call "track_parts::table::impl-Id::slot"(_56)
                         _54 = address_of *(_7: t7).0.0
                         _52 = call "track_parts::group::impl-Group::park"(_54, _55, _3, _41)
-                        _73 = variant_of _52
-                        switch _73 {
+                        _74 = variant_of _52
+                        switch _74 {
                             1 => {
                             }
                             otherwise => {
@@ -13388,7 +13522,7 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
                         _42 = extract _52.1.0
                         exit 1
                     }
-                    _57 = construct t0.7()
+                    _57 = construct t0.8()
                     return _57
                 }
                 _60 = construct t17.2(_2)
@@ -13406,14 +13540,19 @@ fn "moq_track::read::impl-Engine::poll_group"(_0: non_null, _1: t1, _2: t1, _3: 
             1 => {
                 _65 = extract _18.1.0
                 store *(_6: t5).0.5 = _65
-                _5 = construct t0.4(_65)
+                _5 = construct t0.5(_65)
             }
             3 => {
                 _66 = load *(_6: t5).0.1
-                _67 = address_of *(_0: t4)
-                _69 = load *(_4: t1)
-                _68 = call "moq_track::read::impl-Engine::leave"(_67, _69)
-                _5 = construct t0.3(_66)
+                _67 = load *(_7: t7).0.17
+                _68 = address_of *(_0: t4)
+                _70 = load *(_4: t1)
+                _69 = call "moq_track::read::impl-Engine::leave"(_68, _70)
+                cond _67 {
+                    _5 = construct t0.4(_66)
+                } else {
+                    _5 = construct t0.3(_66)
+                }
             }
             otherwise => {
                 unreachable
@@ -13568,14 +13707,14 @@ fn "moq_track::read::impl-Engine::poll_track"(_0: non_null, _1: t1, _2: u64) -> 
                 _5 = extract _10.1.0
                 exit 1
             }
-            _13 = construct t0.7()
+            _13 = construct t0.8()
             return _13
         }
         _6 = load *(_5: t5).0.1
         _15 = load *(_5: t5).0.2
         _14 = ge u64 _6, _15
         cond _14 {
-            _16 = construct t0.7()
+            _16 = construct t0.8()
             return _16
         }
         _7 = load *(_5: t5).0.0
@@ -13594,7 +13733,7 @@ fn "moq_track::read::impl-Engine::poll_track"(_0: non_null, _1: t1, _2: u64) -> 
                 _8 = extract _17.1.0
                 exit 1
             }
-            _19 = construct t0.7()
+            _19 = construct t0.8()
             return _19
         }
         _21 = address_of *(_8: t7).0.8
@@ -13627,7 +13766,7 @@ fn "moq_track::read::impl-Engine::poll_track"(_0: non_null, _1: t1, _2: u64) -> 
                         _27 = extract _28.1.0
                         exit 1
                     }
-                    _33 = construct t0.7()
+                    _33 = construct t0.8()
                     return _33
                 }
                 _36 = construct t15.0()
@@ -13669,7 +13808,7 @@ fn "moq_track::read::impl-Engine::poll_track"(_0: non_null, _1: t1, _2: u64) -> 
                     }
                     _52 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_39, 1:u64)
                     store *(_5: t5).0.1 = _52
-                    _53 = construct t0.6(_39)
+                    _53 = construct t0.7(_39)
                     return _53
                 }
                 _56 = construct t15.1(_6)
@@ -13771,7 +13910,7 @@ fn "moq_track::read::impl-Engine::poll_track"(_0: non_null, _1: t1, _2: u64) -> 
         _93 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_6, 1:u64)
         _91 = call "core::cmp::impl-u64::max"(_92, _93)
         _90 = sub.strict u64 _91, 1:u64
-        _4 = construct t0.6(_90)
+        _4 = construct t0.7(_90)
         return _4
     }
 }
@@ -16886,18 +17025,21 @@ fn moq_track::cases::read_all(_0: non_null, _1: non_null, _2: u64, _3: bool) -> 
     let _50: u64
     let _51: u64
     let _52: bool
-    let _53: t6
-    let _54: t11
-    let _55: non_null
-    let _56: usize
-    let _57: non_null
+    let _53: u64
+    let _54: u64
+    let _55: u64
+    let _56: t6
+    let _57: t11
     let _58: non_null
     let _59: usize
-    let _60: u32
-    let _61: unit
-    let _62: raw_pointer
-    let _63: non_null
-    let _64: non_null
+    let _60: non_null
+    let _61: non_null
+    let _62: usize
+    let _63: u32
+    let _64: unit
+    let _65: raw_pointer
+    let _66: non_null
+    let _67: non_null
     with_storage _6: t3 {
         _5 = _2
         _9 = call "alloc::vec::impl-Vec-T::new"<t0>()
@@ -16910,8 +17052,8 @@ fn moq_track::cases::read_all(_0: non_null, _1: non_null, _2: u64, _3: bool) -> 
                     _7 = sub.strict u32 _7, 1:u32
                     _12 = address_of *(_0: t5)
                     _11 = call "moq_track::engine::impl-Engine::pop_woken"(_12)
-                    _60 = variant_of _11
-                    switch _60 {
+                    _63 = variant_of _11
+                    switch _63 {
                         1 => {
                             _13 = extract _11.1.0
                             _14 = address_of *(_6: t3)
@@ -16940,15 +17082,15 @@ fn moq_track::cases::read_all(_0: non_null, _1: non_null, _2: u64, _3: bool) -> 
                     _22 = address_of *(_1: t7)
                     _21 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t6, t1, t2>(_22)
                     _23 = _8
-                    _59 = extract _21.0.1
-                    _57 = extract _21.0.0
-                    _59 = sub.strict usize _59, _23
-                    _59 = sub.strict usize _59, 1:usize
-                    _63 = address_of *(_57: t6).further(_23)
-                    _20 = load *(_63: t6)
+                    _62 = extract _21.0.1
+                    _60 = extract _21.0.0
+                    _62 = sub.strict usize _62, _23
+                    _62 = sub.strict usize _62, 1:usize
+                    _66 = address_of *(_60: t6).further(_23)
+                    _20 = load *(_66: t6)
                     block {
                         block {
-                            _24 = extract _20.0.3
+                            _24 = extract _20.0.4
                             cond _24 {
                             } else {
                                 exit 0
@@ -16989,8 +17131,8 @@ fn moq_track::cases::read_all(_0: non_null, _1: non_null, _2: u64, _3: bool) -> 
                                             exit 1
                                         }
                                     }
-                                    _57 = address_of *(_6: t3)
-                                    _61 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t13, t2, t14>(_57)
+                                    _60 = address_of *(_6: t3)
+                                    _64 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t13, t2, t14>(_60)
                                     return 0:u64
                                 }
                             }
@@ -17002,8 +17144,8 @@ fn moq_track::cases::read_all(_0: non_null, _1: non_null, _2: u64, _3: bool) -> 
                         _40 = call moq_track::cases::read_one(_43, _44, _45)
                         block {
                             block {
-                                _60 = variant_of _40
-                                switch _60 {
+                                _63 = variant_of _40
+                                switch _63 {
                                     1 => {
                                     }
                                     otherwise => {
@@ -17013,28 +17155,32 @@ fn moq_track::cases::read_all(_0: non_null, _1: non_null, _2: u64, _3: bool) -> 
                                 _41 = extract _40.1.0
                                 exit 1
                             }
-                            _57 = address_of *(_6: t3)
-                            _61 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t13, t2, t14>(_57)
+                            _60 = address_of *(_6: t3)
+                            _64 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t13, t2, t14>(_60)
                             return 0:u64
                         }
                         _47 = _5
                         _50 = extract _41.0.2
                         _49 = call "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_50, 2:u64)
-                        _52 = extract _41.0.3
+                        _52 = extract _41.0.4
                         _51 = cast bool -> u64 _52
                         _48 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_49, _51)
                         _46 = call moq_track::cases::fold(_47, _48)
                         _5 = _46
-                        _53 = _41
-                        _55 = address_of *(_1: t7)
-                        _54 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t6, t1, t2>(_55)
-                        _56 = _8
-                        _59 = extract _54.0.1
-                        _57 = extract _54.0.0
-                        _59 = sub.strict usize _59, _56
-                        _59 = sub.strict usize _59, 1:usize
-                        _63 = address_of *(_57: t6).further(_56)
-                        store *(_63: t6) = _53
+                        _54 = _5
+                        _55 = extract _41.0.3
+                        _53 = call moq_track::cases::fold(_54, _55)
+                        _5 = _53
+                        _56 = _41
+                        _58 = address_of *(_1: t7)
+                        _57 = call "alloc::vec::impl-DerefSliceMut-for-Vec-T-A::deref_mut"<t6, t1, t2>(_58)
+                        _59 = _8
+                        _62 = extract _57.0.1
+                        _60 = extract _57.0.0
+                        _62 = sub.strict usize _62, _59
+                        _62 = sub.strict usize _62, 1:usize
+                        _66 = address_of *(_60: t6).further(_59)
+                        store *(_66: t6) = _56
                     }
                     _8 = add.strict usize _8, 1:usize
                 } else {
@@ -17043,8 +17189,8 @@ fn moq_track::cases::read_all(_0: non_null, _1: non_null, _2: u64, _3: bool) -> 
             }
         }
         _4 = _5
-        _57 = address_of *(_6: t3)
-        _61 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t13, t2, t14>(_57)
+        _60 = address_of *(_6: t3)
+        _64 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t13, t2, t14>(_60)
     }
     return _4
 }
@@ -17391,7 +17537,7 @@ fn moq_track::cases::ends(_0: non_null, _1: t0) -> bool {
                 _5 = call "moq_track::read::impl-Engine::poll"(_7, _8, _9)
                 _13 = variant_of _5
                 switch _13 {
-                    7, 0 => {
+                    8, 0 => {
                         return 1:bool
                     }
                     otherwise => {
@@ -18531,138 +18677,131 @@ fn "track_parts::timeline::impl-Timeline::land"(_0: non_null, _1: u64, _2: t1, _
     let _5: non_null
     let _6: t0
     let _7: u64
-    let _8: bool
+    let _8: u64
     let _9: bool
     let _10: bool
-    let _11: u64
-    let _12: non_null
+    let _11: bool
+    let _12: u64
     let _13: non_null
-    let _14: t0
-    let _15: non_null
-    let _16: bool
-    let _17: u64
-    let _18: non_null
+    let _14: non_null
+    let _15: t0
+    let _16: non_null
+    let _17: bool
+    let _18: u64
     let _19: non_null
     let _20: non_null
-    let _21: unit
-    let _22: u64
-    let _23: t10
-    let _24: non_null
-    let _25: u64
-    let _26: t0
-    let _27: non_null
+    let _21: non_null
+    let _22: unit
+    let _23: u64
+    let _24: t10
+    let _25: non_null
+    let _26: u64
+    let _27: t0
     let _28: non_null
     let _29: u64
     let _30: non_null
-    let _31: unit
+    let _31: non_null
     let _32: u64
-    let _33: bool
-    let _34: bool
+    let _33: non_null
+    let _34: unit
     let _35: u64
-    let _36: t12
+    let _36: bool
     let _37: u64
-    let _38: t11
+    let _38: t12
     let _39: u64
-    let _40: non_null
-    let _41: unit
-    let _42: t10
-    let _43: non_null
-    let _44: u64
+    let _40: t11
+    let _41: u64
+    let _42: non_null
+    let _43: unit
+    let _44: t10
     let _45: non_null
-    let _46: non_null
-    let _47: usize
-    let _48: u32
-    let _49: unit
-    let _50: raw_pointer
-    let _51: non_null
-    let _52: non_null
+    let _46: u64
+    let _47: non_null
+    let _48: non_null
+    let _49: usize
+    let _50: u32
+    let _51: unit
+    let _52: raw_pointer
+    let _53: non_null
+    let _54: non_null
     with_storage _5: u64 {
         store *(_5: u64) = _1
         block {
             block {
                 block {
                     block {
-                        _11 = load *(_5: u64)
-                        _9 = eq u64 _11, 18446744073709551615:u64
-                        cond _9 {
+                        _12 = load *(_5: u64)
+                        _10 = eq u64 _12, 18446744073709551615:u64
+                        cond _10 {
                         } else {
                             exit 0
                         }
                         exit 1
                     }
-                    _12 = address_of *(_0: t2).0.0
-                    _13 = address_of *(_5: u64)
-                    _10 = call "std::collections::btree_map::impl-BTreeMap-K-V::contains_key"<t3, t1, t4, t14, t15, t16>(_12, _13)
-                    cond _10 {
+                    _13 = address_of *(_0: t2).0.0
+                    _14 = address_of *(_5: u64)
+                    _11 = call "std::collections::btree_map::impl-BTreeMap-K-V::contains_key"<t3, t1, t4, t14, t15, t16>(_13, _14)
+                    cond _11 {
                     } else {
                         exit 1
                     }
                 }
-                _14 = construct t0.2()
-                return _14
+                _15 = construct t0.2()
+                return _15
             }
         }
-        _15 = address_of *(_0: t2).0.1
-        _7 = call "track_parts::tail::impl-Tail::next"(_15)
-        _17 = load *(_5: u64)
-        _16 = lt u64 _17, _7
-        cond _16 {
-            _20 = address_of *(_4: t9)
-            _19 = address_of *(_0: t2)
-            _22 = load *(_5: u64)
-            _21 = call "track_parts::timeline::impl-Timeline::close_gap"(_19, _22, _20)
-            _24 = address_of *(_0: t2).0.0
-            _25 = load *(_5: u64)
-            _23 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t3, t1, t4, t17, t18>(_24, _25, _2)
-            _26 = construct t0.1()
-            return _26
+        _16 = address_of *(_0: t2).0.1
+        _7 = call "track_parts::tail::impl-Tail::next"(_16)
+        _18 = load *(_5: u64)
+        _17 = lt u64 _18, _7
+        cond _17 {
+            _21 = address_of *(_4: t9)
+            _20 = address_of *(_0: t2)
+            _23 = load *(_5: u64)
+            _22 = call "track_parts::timeline::impl-Timeline::close_gap"(_20, _23, _21)
+            _25 = address_of *(_0: t2).0.0
+            _26 = load *(_5: u64)
+            _24 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t3, t1, t4, t17, t18>(_25, _26, _2)
+            _27 = construct t0.1()
+            return _27
         }
-        _32 = load *(_5: u64)
-        _29 = add.strict u64 _32, 1:u64
-        _30 = address_of *(_4: t9)
-        _28 = address_of *(_0: t2).0.1
-        _31 = call "track_parts::tail::impl-Tail::land"(_28, _29, _30)
-        _8 = 0:bool
-        block {
+        _28 = address_of *(_0: t2)
+        _29 = load *(_5: u64)
+        _8 = call "track_parts::timeline::impl-Timeline::start"(_28, _29)
+        _35 = load *(_5: u64)
+        _32 = add.strict u64 _35, 1:u64
+        _33 = address_of *(_4: t9)
+        _31 = address_of *(_0: t2).0.1
+        _34 = call "track_parts::tail::impl-Tail::land"(_31, _32, _33)
+        _9 = 0:bool
+        _37 = load *(_5: u64)
+        _36 = gt u64 _37, _8
+        cond _36 {
             block {
-                _33 = gt u64 _7, 0:u64
-                cond _33 {
-                } else {
-                    exit 0
-                }
-                _35 = load *(_5: u64)
-                _34 = gt u64 _35, _7
-                cond _34 {
-                } else {
-                    exit 0
-                }
                 block {
-                    block {
-                        _39 = load *(_5: u64)
-                        _37 = sub.strict u64 _39, 1:u64
-                        _36 = call "track_parts::tail::impl-Gap::new"(_7, _37, _3, 0:u64)
-                        _48 = variant_of _36
-                        switch _48 {
-                            1 => {
-                            }
-                            otherwise => {
-                                exit 0
-                            }
+                    _41 = load *(_5: u64)
+                    _39 = sub.strict u64 _41, 1:u64
+                    _38 = call "track_parts::tail::impl-Gap::new"(_8, _39, _3, 0:u64)
+                    _50 = variant_of _38
+                    switch _50 {
+                        1 => {
                         }
-                        _38 = extract _36.1.0
-                        _40 = address_of *(_0: t2).0.2
-                        _41 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t11>(_40, _38)
-                        _8 = 1:bool
-                        exit 1
+                        otherwise => {
+                            exit 0
+                        }
                     }
+                    _40 = extract _38.1.0
+                    _42 = address_of *(_0: t2).0.2
+                    _43 = call "std::collections::vec_deque::impl-VecDeque-T::push_back"<t11>(_42, _40)
+                    _9 = 1:bool
+                    exit 1
                 }
-                exit 1
             }
         }
-        _43 = address_of *(_0: t2).0.0
-        _44 = load *(_5: u64)
-        _42 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t3, t1, t4, t17, t18>(_43, _44, _2)
-        _6 = construct t0.0(_8)
+        _45 = address_of *(_0: t2).0.0
+        _46 = load *(_5: u64)
+        _44 = call "std::collections::btree_map::impl-BTreeMap-K-V-2::insert"<t3, t1, t4, t17, t18>(_45, _46, _2)
+        _6 = construct t0.0(_9)
         return _6
     }
 }
@@ -22531,7 +22670,7 @@ fn "moq_track::read::impl-Engine::fetch"(_0: non_null, _1: t1, _2: t1, _3: u64) 
                 exit 1
             }
         }
-        _13 = construct t0.6(_3)
+        _13 = construct t0.7(_3)
         return _13
     }
     _14 = address_of *(_0: t3)
@@ -22566,7 +22705,7 @@ fn "moq_track::read::impl-Engine::fetch"(_0: non_null, _1: t1, _2: t1, _3: u64) 
                     }
                     _24 = address_of *(_0: t3)
                     _25 = call "moq_track::engine::impl-Engine::let_go"(_24, _2, _3, _5)
-                    _26 = construct t0.6(_3)
+                    _26 = construct t0.7(_3)
                     return _26
                 }
             }
@@ -24405,16 +24544,18 @@ fn moq_track::cases::read_one(_0: non_null, _1: t0, _2: u64) -> t1 {
     let _36: bool
     let _37: u64
     let _38: t1
-    let _39: t1
-    let _40: t0
-    let _41: non_null
-    let _42: non_null
-    let _43: usize
-    let _44: u32
-    let _45: unit
-    let _46: raw_pointer
-    let _47: non_null
-    let _48: non_null
+    let _39: u64
+    let _40: u64
+    let _41: t1
+    let _42: t0
+    let _43: non_null
+    let _44: non_null
+    let _45: usize
+    let _46: u32
+    let _47: unit
+    let _48: raw_pointer
+    let _49: non_null
+    let _50: non_null
     with_storage _4: t0 {
         store *(_4: t0) = _1
         _5 = 400:u32
@@ -24423,14 +24564,14 @@ fn moq_track::cases::read_one(_0: non_null, _1: t0, _2: u64) -> t1 {
                 _6 = gt u32 _5, 0:u32
                 cond _6 {
                     _5 = sub.strict u32 _5, 1:u32
-                    store *(_4: t0).0.3 = 0:bool
+                    store *(_4: t0).0.4 = 0:bool
                     _10 = load *(_4: t0).0.0
                     _9 = address_of *(_0: t4)
                     _7 = call "moq_track::read::impl-Engine::poll"(_9, _10, _2)
-                    _44 = variant_of _7
-                    switch _44 {
+                    _46 = variant_of _7
+                    switch _46 {
                         0 => {
-                            store *(_4: t0).0.3 = 1:bool
+                            store *(_4: t0).0.4 = 1:bool
                             _12 = load *(_4: t0)
                             _11 = construct t1.1(_12)
                             return _11
@@ -24440,8 +24581,8 @@ fn moq_track::cases::read_one(_0: non_null, _1: t0, _2: u64) -> t1 {
                             _17 = address_of *(_0: t4)
                             _18 = load *(_4: t0).0.0
                             _16 = call "moq_track::read::impl-Engine::bytes"(_17, _18)
-                            _44 = variant_of _16
-                            switch _44 {
+                            _46 = variant_of _16
+                            switch _46 {
                                 1 => {
                                     _19 = extract _16.1.0
                                     _14 = _19
@@ -24473,16 +24614,16 @@ fn moq_track::cases::read_one(_0: non_null, _1: t0, _2: u64) -> t1 {
                                             loop {
                                                 _30 = address_of *(_28: t8)
                                                 _29 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t5>(_30)
-                                                _44 = variant_of _29
-                                                switch _44 {
+                                                _46 = variant_of _29
+                                                switch _46 {
                                                     1 => {
                                                         _31 = extract _29.1.0
                                                         _33 = load *(_31: u8)
                                                         _32 = ne u8 _33, _15
                                                         cond _32 {
                                                             _34 = construct t1.0()
-                                                            _41 = address_of *(_28: t8)
-                                                            _45 = call "core::slice::iter::Iter::impl-Drop::drop"<t5>(_41)
+                                                            _43 = address_of *(_28: t8)
+                                                            _47 = call "core::slice::iter::Iter::impl-Drop::drop"<t5>(_43)
                                                             return _34
                                                         }
                                                     }
@@ -24495,8 +24636,8 @@ fn moq_track::cases::read_one(_0: non_null, _1: t0, _2: u64) -> t1 {
                                                 }
                                             }
                                         }
-                                        _41 = address_of *(_28: t8)
-                                        _45 = call "core::slice::iter::Iter::impl-Drop::drop"<t5>(_41)
+                                        _43 = address_of *(_28: t8)
+                                        _47 = call "core::slice::iter::Iter::impl-Drop::drop"<t5>(_43)
                                     }
                                     exit 1
                                 }
@@ -24512,10 +24653,15 @@ fn moq_track::cases::read_one(_0: non_null, _1: t0, _2: u64) -> t1 {
                             }
                             store *(_4: t0).0.2 = _35
                         }
-                        7 => {
-                            _40 = load *(_4: t0)
-                            _39 = construct t1.1(_40)
-                            return _39
+                        4 => {
+                            _40 = load *(_4: t0).0.3
+                            _39 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_40, 1:u64)
+                            store *(_4: t0).0.3 = _39
+                        }
+                        8 => {
+                            _42 = load *(_4: t0)
+                            _41 = construct t1.1(_42)
+                            return _41
                         }
                         otherwise => {
                         }
@@ -26720,6 +26866,37 @@ fn "track_parts::timeline::impl-Timeline::close_gap"(_0: non_null, _1: u64, _2: 
         _39 = call "std::collections::vec_deque::impl-VecDeque-T::destroy_empty"<t0>(_37)
     }
     return 0:unit
+}
+
+fn "track_parts::timeline::impl-Timeline::start"(_0: non_null, _1: u64) -> u64 {
+    term t0 = track_parts::timeline::Timeline
+    term t1 = track_parts::tail::Tail
+    term t2 = u64
+    term t3 = core::option::Option<t2>
+    term t4 = impl "core::ops::impl-Drop-for-T"<t2>
+    let _2: u64
+    let _3: u64
+    let _4: non_null
+    let _5: bool
+    let _6: t3
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _4 = address_of *(_0: t0).0.1
+    _3 = call "track_parts::tail::impl-Tail::next"(_4)
+    _5 = gt u64 _3, 0:u64
+    cond _5 {
+        _2 = _3
+    } else {
+        _6 = load *(_0: t0).0.3
+        _2 = call "core::option::impl-Option-T-2::unwrap_or"<t2, t4>(_6, _1)
+    }
+    return _2
 }
 
 fn "track_parts::tail::impl-Tail::land"(_0: non_null, _1: u64, _2: non_null) -> unit {
@@ -61512,9 +61689,11 @@ type moq_track::edge::Step {
     variant(u64)
     variant(u64)
     variant(u64)
+    variant(u64)
     variant()
     order []
     order [1, 0]
+    order [0]
     order [0]
     order [0]
     order [0]
@@ -61527,6 +61706,7 @@ type moq_track::read::Step {
     term t0 = track_parts::owed::Ticket
     variant(t0)
     variant(u32, bool)
+    variant(u64)
     variant(u64)
     variant(u64)
     variant(u64)
@@ -61583,8 +61763,8 @@ type moq_track::parts::Cached {
     term t0 = track_parts::group::Group
     term t1 = track_parts::ledger::Bill
     term t2 = track_parts::table::Id
-    variant(t0, t1, t1, t2, u64, u64, bool, u32, bool, bool, u32, u32, bool, u64, u64, u64, u64)
-    order [0, 1, 2, 3, 4, 5, 13, 14, 15, 16, 7, 10, 11, 6, 8, 9, 12]
+    variant(t0, t1, t1, t2, u64, u64, bool, u32, bool, bool, u32, u32, bool, u64, u64, u64, u64, bool)
+    order [0, 1, 2, 3, 4, 5, 13, 14, 15, 16, 7, 10, 11, 6, 8, 9, 12, 17]
 }
 
 type track_parts::table::Table<t0> {
@@ -61622,7 +61802,8 @@ type track_parts::timeline::Timeline {
     term t4 = track_parts::tail::Tail
     term t5 = track_parts::tail::Gap
     term t6 = std::collections::vec_deque::VecDeque<t5>
-    variant(t3, t4, t6)
+    term t7 = core::option::Option<t0>
+    variant(t3, t4, t6, t7)
 }
 
 type slab::store::StreamSlab {
@@ -61796,7 +61977,7 @@ type moq_track::cases::Writer {
 
 type moq_track::cases::Watcher {
     term t0 = track_parts::table::Id
-    variant(t0, usize, u64, bool)
+    variant(t0, usize, u64, u64, bool)
 }
 
 type track_parts::table::Place<t0> {

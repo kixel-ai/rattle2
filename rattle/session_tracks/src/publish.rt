@@ -61,6 +61,9 @@ pub struct Publication {
     ghost few: { length lost ≤ types.publish-GROUPS_MAX },
 }
 
+/// Wakes nobody.
+const NOBODY: u64 = u64::MAX;
+
 /// The newest group of a track, how many frames it has, and whether it ended.
 fn largest(engine: &mut Engine, track: Id) -> Edge {
     let Some(newest) = engine.next_key(track).unwrap_or(0).checked_sub(1) else { return Edge::Empty };
@@ -70,10 +73,10 @@ fn largest(engine: &mut Engine, track: Id) -> Edge {
         let mut left = u64::MAX;
         'frames: while left > 0 {
             left -= 1;
-            match engine.poll(reader, 0) {
+            match engine.poll(reader, NOBODY) {
                 Step::Chunk { len: _, last } => frames = frames.saturating_add(last as u64),
                 Step::Group(_) | Step::Shed(_) => {}
-                Step::Finished(_) => {
+                Step::Finished(_) | Step::Cut(_) => {
                     ended = true;
                     break;
                 }

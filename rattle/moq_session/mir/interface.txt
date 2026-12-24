@@ -112,6 +112,8 @@ public_type moq_session::edge::Step {
     field "0" "u64" private
     variant "Finished" tuple
     field "0" "u64" private
+    variant "Cut" tuple
+    field "0" "u64" private
     variant "Lost" unit
     variant "End" unit
     send
@@ -380,6 +382,17 @@ public_fn "moq_session::session::impl-Session::held" {
     receiver "&self" "moq_session::session::Session"
     result "usize"
     clause "ensures"
+}
+public_fn "moq_session::session::impl-Session::due" {
+    on "Session" "moq_session::session::Session"
+    receiver "&self" "moq_session::session::Session"
+    parameter "&Engine"
+    result "u64"
+}
+public_fn "moq_session::session::impl-Session::advance" {
+    on "Session" "moq_session::session::Session"
+    receiver "&mut self" "moq_session::session::Session"
+    parameter "&Engine"
 }
 public_fn "moq_session::session::impl-Session::is_quiet" {
     on "Session" "moq_session::session::Session"

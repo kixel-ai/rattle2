@@ -43,6 +43,8 @@ UNSEEN = [
     ("moq_track", "read.rt", "            if is_parked || matches!(parked.place, Place::Gap(_)) {", "            if matches!(parked.place, Place::Gap(_)) {", "engine"),
     # Leaves a new live edge on the account of the groups that eviction can take.
     ("moq_track", "engine.rt", "            cached.is_edge = true;\n        }\n        self.refresh(id);\n", "            cached.is_edge = true;\n        }\n", "engine"),
+    # Says that a group is whole though its publisher cut it short.
+    ("moq_track", "read.rt", "if is_cut { Step::Cut(key) } else { Step::Finished(key) }", "if is_cut { Step::Finished(key) } else { Step::Finished(key) }", "engine"),
 ]
 
 # What Rattle says of a linear value that nobody has any more.

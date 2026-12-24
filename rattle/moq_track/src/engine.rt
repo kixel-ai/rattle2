@@ -334,6 +334,30 @@ impl Engine {
         Some(id)
     }
 
+    /// The track starts at this group, so a reader waits for it even if later ones come first.
+    #[total]
+    pub fn expect(&mut self, track: Id, first: u64) {
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.line.expect(first);
+        }
+    }
+
+    /// When a later group came, or `u64::MAX` if none did or the group is gone.
+    #[total]
+    pub fn passed(&self, track: Id, key: u64) -> u64 {
+        let Some(it) = self.tracks.get(track) else { return u64::MAX };
+        let Some(id) = it.line.get(key) else { return u64::MAX };
+        match self.groups.get(id) {
+            Some(cached) => cached.passed,
+            None => u64::MAX,
+        }
+    }
+
+    #[total]
+    pub fn now(&self) -> u64 {
+        self.now
+    }
+
     /// The newest key that a track had, plus one.
     #[total]
     pub fn next_key(&self, track: Id) -> Option<u64> {
@@ -374,6 +398,7 @@ impl Engine {
             dated: u64::MAX,
             arrived: self.now,
             taken: 0,
+            is_cut: false,
         };
         match self.groups.insert(cached) {
             Ok(id) => Some(id),
@@ -407,6 +432,7 @@ impl Engine {
             dated: _,
             arrived: _,
             taken: _,
+            is_cut: _,
         } = cached;
         group.end_of(&mut self.store, &mut self.woken);
         self.ledger.close(fixed);
@@ -580,6 +606,15 @@ impl Engine {
         cached.group.finish(&mut self.woken);
         self.refresh(id);
         true
+    }
+
+    /// Ends a group that may have had more than what came. Its readers get all that did, and then `Step::Cut`.
+    #[total]
+    pub fn cut(&mut self, id: Id) -> bool {
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.is_cut = cached.is_cut || cached.group.is_open();
+        }
+        self.finish(id)
     }
 
     /// Drops a group, which nobody can ask for again.

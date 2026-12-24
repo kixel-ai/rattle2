@@ -290,6 +290,7 @@ fn read(end: &mut Endpoint, reader: Reader, state: &mut (u64, u64), hash: u64) -
                 hash = fold(hash, key.saturating_add(3));
             }
             Step::Finished(key) => hash = fold(hash, key.saturating_add(4)),
+            Step::Cut(key) => hash = fold(hash, key.wrapping_mul(3).wrapping_add(5)),
             Step::Chunk { len: _, last } => {
                 let (key, at) = *state;
                 let mut at = at;
@@ -458,6 +459,29 @@ fn write(end: &mut Endpoint, group: Group, key: u64, at: u64, len: u64, last: bo
     end.write(group, bytes.as_slice(), last) == Some(bytes.len())
 }
 
+/// Reads whatever a peer sent.
+fn hear(end: &mut Endpoint, reader: Reader, hash: u64) -> u64 {
+    let mut hash = hash;
+    'steps: for _ in 0..5000 {
+        let word = match end.poll(reader, 7) {
+            Step::Wait | Step::End => break,
+            Step::Lost => 1,
+            Step::Group(key) => key.wrapping_mul(4).wrapping_add(2),
+            Step::Finished(key) => key.wrapping_mul(4).wrapping_add(3),
+            Step::Cut(key) => key.wrapping_mul(4).wrapping_add(4),
+            Step::Chunk { len: _, last } => {
+                let Some(bytes) = end.chunk(reader) else { return 0 };
+                'bytes: for byte in bytes.iter() {
+                    hash = fold(hash, *byte as u64);
+                }
+                last as u64
+            }
+        };
+        hash = fold(hash, word);
+    }
+    hash
+}
+
 /// Gives an endpoint with a track and a subscription whatever bytes a peer may send, on any of its streams.
 pub fn peer_cases(bytes: &[u8]) -> u64 {
     let mut script = Script { rest: bytes };
@@ -469,6 +493,7 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
     }
     let Some(sink) = end.open_track() else { return 0 };
     end.subscribe("b", "w", Start::Oldest, None, 0, sink);
+    let Some(reader) = end.open_reader(sink, Some(0)) else { return 0 };
     let mut streams: Vec<Stream> = Vec::new();
     let mut hash = START;
     let mut left = bytes.len();
@@ -547,6 +572,7 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
             return 0;
         }
         hash = fold(hash, end.held() as u64);
+        hash = hear(&mut end, reader, hash);
     }
     hash.max(1)
 }

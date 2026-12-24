@@ -163,6 +163,8 @@ public_type moq_track::edge::Step {
     field "0" "u64" private
     variant "Finished" tuple
     field "0" "u64" private
+    variant "Cut" tuple
+    field "0" "u64" private
     variant "Shed" tuple
     field "0" "u64" private
     variant "Dropped" tuple
@@ -294,6 +296,12 @@ public_fn "moq_track::edge::impl-Engine::write" {
     result "Option<Taken>" "moq_track::engine::Taken"
 }
 public_fn "moq_track::edge::impl-Engine::finish" {
+    on "Engine" "moq_track::edge::Engine"
+    receiver "&mut self" "moq_track::edge::Engine"
+    parameter "Group" "moq_track::edge::Group"
+    result "bool"
+}
+public_fn "moq_track::edge::impl-Engine::cut" {
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
     parameter "Group" "moq_track::edge::Group"
@@ -508,6 +516,24 @@ public_fn "moq_track::engine::impl-Engine::begin" {
     parameter "u64"
     result "Option<Id>"
 }
+public_fn "moq_track::engine::impl-Engine::expect" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "u64"
+}
+public_fn "moq_track::engine::impl-Engine::passed" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&self" "moq_track::engine::Engine"
+    parameter "Id"
+    parameter "u64"
+    result "u64"
+}
+public_fn "moq_track::engine::impl-Engine::now" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&self" "moq_track::engine::Engine"
+    result "u64"
+}
 public_fn "moq_track::engine::impl-Engine::next_key" {
     on "Engine" "moq_track::engine::Engine"
     receiver "&self" "moq_track::engine::Engine"
@@ -523,6 +549,12 @@ public_fn "moq_track::engine::impl-Engine::write" {
     result "Option<Taken>" "moq_track::engine::Taken"
 }
 public_fn "moq_track::engine::impl-Engine::finish" {
+    on "Engine" "moq_track::engine::Engine"
+    receiver "&mut self" "moq_track::engine::Engine"
+    parameter "Id"
+    result "bool"
+}
+public_fn "moq_track::engine::impl-Engine::cut" {
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
     parameter "Id"
@@ -582,6 +614,8 @@ public_type moq_track::read::Step {
     variant "Group" tuple
     field "0" "u64" private
     variant "Finished" tuple
+    field "0" "u64" private
+    variant "Cut" tuple
     field "0" "u64" private
     variant "Shed" tuple
     field "0" "u64" private

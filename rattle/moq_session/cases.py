@@ -106,7 +106,7 @@ def subscribed():
     steps.append((ASKED, start(0, first, largest(last, 0, random.randrange(2))), False))
     for key in range(first, last):
         frames = [random.randbytes(random.choice([0, 1, 5, 40])) for _ in range(random.randrange(4))]
-        steps.append((None, group(key, *frames, ends=random.random() < 0.7), random.random() < 0.9))
+        steps.append((None, group(key, *frames, ends=bool(frames) and random.random() < 0.8), random.random() < 0.9))
     if random.random() < 0.8:
         steps.append((ASKED, end(last), False))
     if random.random() < 0.5:

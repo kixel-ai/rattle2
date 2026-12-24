@@ -83,7 +83,10 @@ pub enum Step {
     /// Some bytes of a frame, which `chunk` gives until the next call. `last` says that the frame ends.
     Chunk { len: u32, last: bool },
     Group(u64),
+    /// The group ends, and that was all of it.
     Finished(u64),
+    /// The group ends, but its publisher may have had more of it.
+    Cut(u64),
     /// The group's front, the group, or some groups are gone.
     Lost,
     End,
@@ -135,7 +138,8 @@ impl Endpoint {
 
     // ---- The transport
 
-    /// The peer opened a stream. `None` if there are too many. Then the driver refuses it.
+    /// The peer opened a stream. `None` if there are too many. The driver leaves it with the transport, and asks again
+    /// once another one ended. If it refused it, nobody could say which group was on it.
     pub fn accept(&mut self, is_bidi: bool) -> Option<Stream> {
         let it = self.it_mut()?;
         Some(Stream(it.session.accept(&mut it.engine, is_bidi)?))
@@ -183,12 +187,13 @@ impl Endpoint {
     pub fn advance(&mut self, now: u64) {
         let Some(it) = self.it_mut() else { return };
         it.engine.advance(now / 100);
+        it.session.advance(&it.engine);
     }
 
     /// When `advance` has something to do.
     pub fn due(&self) -> u64 {
         let Some(it) = self.it() else { return u64::MAX };
-        it.engine.due().saturating_mul(100)
+        it.engine.due().min(it.session.due(&it.engine)).saturating_mul(100)
     }
 
     /// What to do next.
@@ -342,6 +347,7 @@ impl Endpoint {
             Found::Chunk { len, last } => Step::Chunk { len, last },
             Found::Group(key) => Step::Group(key),
             Found::Finished(key) => Step::Finished(key),
+            Found::Cut(key) => Step::Cut(key),
             Found::Shed(_) | Found::Dropped(_) | Found::Skipped(_) => Step::Lost,
             Found::End => Step::End,
         }

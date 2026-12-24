@@ -36,8 +36,11 @@ BUGS = {
         ("publish.rt", "            if self.lost.len() < GROUPS_MAX {\n                self.lost.push(lost);\n            }", "            self.lost.push(lost);",
          "publish-impl-Publication-end_group", "invariant_of-self", None),
         # Starts a frame within another.
-        ("group_out.rt", "self.frames.is_named() && self.frames.left() == 0 && self.frames.pipe().is_open();", "self.frames.is_named() && self.frames.pipe().is_open();",
-         "group_out-impl-GroupOut-start", "frame-requires", None),
+        ("group_out.rt", "fn start(&mut self, len: u64) {\n        let is_ready = self.frames.is_named() && !self.frames.is_ended() && self.frames.left() == 0 &&",
+         "fn start(&mut self, len: u64) {\n        let is_ready = self.frames.is_named() && !self.frames.is_ended() &&", "group_out-impl-GroupOut-start", "frame-requires", None),
+        # Says twice that a group is whole.
+        ("group_out.rt", "fn finish(&mut self, is_whole: bool) {\n        let is_ready = self.frames.is_named() && !self.frames.is_ended() &&",
+         "fn finish(&mut self, is_whole: bool) {\n        let is_ready = self.frames.is_named() &&", "group_out-impl-GroupOut-finish", "end-requires", None),
         # Updates a subscription that ended its side.
         ("subscribe.rt", "!self.asks.is_asked() || !self.asks.pipe().is_open()", "!self.asks.is_asked()",
          "subscribe-impl-Subscription-update", "update-requires", None),
@@ -65,6 +68,12 @@ UNSEEN = [
     ("moq_session", "hear.rt", "            if let Some(pipe) = stream.pipe_mut() {\n                pipe.reset(code);\n            }\n        }\n        self.touch(id);", "        }\n        self.touch(id);", "peer"),
     # Is done with a subscription that still lacks groups.
     ("session_tracks", "subscribe.rt", "bound != u64::MAX && self.cover.has_all(from, bound)", "bound != u64::MAX", "peer"),
+    # Takes a group that was cut short for a whole one.
+    ("session_tracks", "group_in.rt", "if self.at == At::Over { engine.finish(group) }", "if self.has_frames || !self.has_frames { engine.finish(group) }", "peer"),
+    # Says GROUP_END without a length first, which a subscriber takes for a frame.
+    ("session_parts", "talk.rt", "self.pipe.varint(0, version) && self.pipe.varint(1, version)", "self.pipe.varint(1, version)", "pair"),
+    # Shows a later group before the first one came.
+    ("moq_session", "hear.rt", "                    engine.expect(it.track, start);\n", "", "peer"),
     # Takes a group past the track's end.
     ("session_tracks", "subscribe.rt", "Some(end) => key < end,", "Some(_) => true,", "peer"),
 ]

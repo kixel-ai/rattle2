@@ -130,6 +130,37 @@ impl Session {
         held
     }
 
+    /// When `advance` has something to do: a group's time is up, whose stream may be stuck.
+    pub fn due(&self, engine: &Engine) -> u64 {
+        let mut due = u64::MAX;
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            if let Some(stream) = self.streams.get(id) {
+                if let Role::GroupOut(it) = &stream.role {
+                    due = due.min(it.due(engine));
+                }
+            }
+        }
+        due
+    }
+
+    /// Goes on with the groups whose time is up.
+    pub fn advance(&mut self, engine: &Engine) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let is_late = match self.streams.get(id) {
+                Some(stream) => match &stream.role {
+                    Role::GroupOut(it) => it.due(engine) <= engine.now(),
+                    _ => false,
+                },
+                None => false,
+            };
+            if is_late {
+                self.touch(id);
+            }
+        }
+    }
+
     /// Whether every stream ended and the driver heard of it.
     pub fn is_quiet(&self) -> bool {
         'streams: for slot in 0..self.streams.slots() {
@@ -180,6 +211,10 @@ impl Session {
     pub fn open(&mut self, engine: &mut Engine, broadcast: &str, name: &str, range: Range, track: Id) -> Option<Id> {
         let broadcast = Path::new(broadcast).ok()?;
         place(&range)?;
+        // Its Subscribe Stream and its Track Stream.
+        if self.is_closed || !self.streams.has_room(2) {
+            return None;
+        }
         let id = self.subscribe;
         let mut ranges = Vec::new();
         ranges.push(range);
@@ -201,9 +236,10 @@ impl Session {
         let subscription = Subscription::new(asks, id, track, range);
         let mut info = Once::new(Pipe::new());
         let is_told = info.say(Some(6), &Track { broadcast, identity: None, node: None, track: name }, VERSION);
-        if !is_asked || !is_told || self.is_closed {
-            Stream::ours(Role::Subscription(subscription), CONTROLS).close(engine, 0);
-            Stream::ours(Role::Over(Some(info.into_pipe())), CONTROLS).close(engine, 0);
+        if !is_asked || !is_told {
+            // Nobody heard of either.
+            subscription.discard().abandon(0);
+            info.into_pipe().abandon(0);
             return None;
         }
         let Some(stream) = self.add(engine, Stream::ours(Role::Subscription(subscription), CONTROLS)) else {
@@ -211,11 +247,8 @@ impl Session {
             return None;
         };
         let Some(info) = self.add(engine, Stream::ours(Role::InfoIn(info, stream), CONTROLS)) else {
-            // The driver never hears of the first.
-            if let Some(it) = self.streams.get_mut(stream) {
-                it.open = None;
-                it.cut(StreamError::Internal.to_code());
-            }
+            // There was room.
+            self.fail(SessionError::Internal);
             return None;
         };
         self.subscribe = id.saturating_add(1);

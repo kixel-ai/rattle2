@@ -40,7 +40,7 @@ fn info() -> TrackInfo {
 }
 
 impl Session {
-    /// The peer opened a stream. `None` if there are too many, and then the driver refuses it.
+    /// The peer opened a stream. `None` if there are too many now, and then the driver asks again later.
     pub fn accept(&mut self, engine: &mut Engine, is_bidi: bool) -> Option<Id> {
         if self.is_closed || self.accepted >= ACCEPTS_MAX {
             return None;
@@ -130,7 +130,7 @@ impl Session {
         rest
     }
 
-    /// Reads which group a stream has, and starts it in the engine.
+    /// Reads which group a stream has.
     fn name_group<'a>(&mut self, engine: &mut Engine, id: Id, bytes: &'a [u8]) -> &'a [u8] {
         let Some(stream) = self.streams.get_mut(id) else { return &[] };
         let (group, rest) = head(&mut stream.inbox, bytes);
@@ -153,24 +153,18 @@ impl Session {
             self.conclude(engine, at, Outcome::Refused(StreamError::MalformedTrack.to_code()));
             return &[];
         }
-        let begun = if group.frame_start == 0 { engine.begin(it.track, group.key) } else { None };
-        match begun {
-            Some(begun) => {
-                if let Some(stream) = self.streams.get_mut(id) {
-                    match stream.take() {
-                        Role::Group => stream.put(Role::GroupIn(GroupIn::new(at, begun, group.key))),
-                        role => stream.put(role),
-                    }
-                }
-                rest
-            }
-            None => {
-                // The engine has it, or no room for it.
-                self.cut(id, StreamError::Evicted);
-                self.lose_group(engine, at, group.key);
-                &[]
+        if group.frame_start != 0 {
+            self.cut(id, StreamError::NotSupported);
+            self.lose_group(engine, at, group.key);
+            return &[];
+        }
+        if let Some(stream) = self.streams.get_mut(id) {
+            match stream.take() {
+                Role::Group => stream.put(Role::GroupIn(GroupIn::new(at, group.key))),
+                role => stream.put(role),
             }
         }
+        rest
     }
 
     /// Waits no more for a group.
@@ -198,18 +192,23 @@ impl Session {
         let Role::GroupIn(group) = &stream.role else { return 0 };
         let at = group.subscription;
         let key = group.key;
-        let is_ready = match self.subscription(at) {
-            Some(it) => it.has_info,
-            None => true,
+        let track = match self.subscription(at) {
+            Some(it) => if it.is_ready() { Some(it.track) } else { None },
+            None => return 0,
         };
         let Some(stream) = self.streams.get_mut(id) else { return 0 };
-        if !is_ready {
-            // The track may be of a kind that we can't read.
+        let Some(track) = track else {
+            // The track may be of a kind that we can't read, or an earlier group may be on its way.
             stream.rereads = false;
             stream.is_waiting = !bytes.is_empty();
             return bytes.len();
-        }
+        };
         let Role::GroupIn(group) = &mut stream.role else { return 0 };
+        if !group.begin(engine, track) {
+            self.cut(id, StreamError::Evicted);
+            self.lose_group(engine, at, key);
+            return 0;
+        }
         match group.hear(engine, &mut stream.inbox, bytes) {
             Ok(()) => {}
             Err(Broken::Group(error)) => {
@@ -392,7 +391,19 @@ impl Session {
             return Ok(Heard::More);
         }
         it.has_info = true;
-        // Its groups can be read now.
+        self.release(at);
+        Ok(Heard::More)
+    }
+
+    /// Reads a subscription's groups, if they had to wait until now.
+    fn release(&mut self, at: Id) {
+        let is_ready = match self.subscription(at) {
+            Some(it) => it.is_ready(),
+            None => false,
+        };
+        if !is_ready {
+            return;
+        }
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             if let Some(stream) = self.streams.get_mut(id) {
@@ -404,7 +415,6 @@ impl Session {
                 }
             }
         }
-        Ok(Heard::More)
     }
 
     fn hear_answer(&mut self, engine: &mut Engine, id: Id) -> Result<Heard, SessionError> {
@@ -418,8 +428,15 @@ impl Session {
         };
         stream.inbox.skip(count);
         if let Some(it) = self.subscription(id) {
+            let is_new = it.start().is_none();
             if it.hear(msg).is_err() {
                 return Err(SessionError::ProtocolViolation);
+            }
+            if is_new {
+                if let Some(start) = it.start() {
+                    engine.expect(it.track, start);
+                    self.release(id);
+                }
             }
         }
         self.settle(engine, id);
@@ -465,6 +482,7 @@ impl Session {
                 if !has_info {
                     self.conclude(engine, at, Outcome::Refused(StreamError::MalformedTrack.to_code()));
                 }
+                self.leave_info(id);
             }
             Role::SetupIn(true) | Role::Over(_) => {}
             Role::InfoOut(it) if it.is_said() => {}
@@ -473,6 +491,17 @@ impl Session {
             _ => self.cut(id, StreamError::Cancel),
         }
         self.touch(id);
+    }
+
+    /// Our half of a Track Stream ends with the peer's, also if no answer came.
+    fn leave_info(&mut self, id: Id) {
+        if let Some(stream) = self.streams.get_mut(id) {
+            if let Some(pipe) = stream.pipe_mut() {
+                if pipe.is_open() {
+                    pipe.reset(StreamError::Cancel.to_code());
+                }
+            }
+        }
     }
 
     /// The peer reset its half of a stream.
@@ -494,6 +523,7 @@ impl Session {
             Role::InfoIn(_, at) => {
                 let at = *at;
                 self.conclude(engine, at, Outcome::Refused(code));
+                self.leave_info(id);
             }
             Role::SetupIn(_) => self.fail(SessionError::ProtocolViolation),
             _ => self.cut(id, StreamError::Cancel),

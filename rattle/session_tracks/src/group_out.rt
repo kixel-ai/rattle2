@@ -45,6 +45,10 @@ pub struct GroupOut {
     /// How many the scout gave.
     ahead: u64,
     measure: Option<Measure>,
+    /// The last chunk of a frame that was started is still to come.
+    is_inside: bool,
+    /// It has a frame.
+    has_frames: bool,
     /// What is written next of the reader's last chunk: where it starts, and how much is left.
     at: usize,
     left: usize,
@@ -66,6 +70,8 @@ impl GroupOut {
             scout: None,
             ahead: 0,
             measure: None,
+            is_inside: false,
+            has_frames: false,
             at: 0,
             left: 0,
             lost: None,
@@ -84,7 +90,7 @@ impl GroupOut {
     /// Resets it. The reset may overtake the GROUP, so the Subscribe Stream names the group too.
     fn give_up(&mut self, error: StreamError) {
         self.left = 0;
-        if self.frames.pipe().is_open() {
+        if self.frames.pipe().is_open() || self.frames.pipe().len() > 0 {
             let max_age = if error == StreamError::Old { self.max_age } else { None };
             self.lost = Some(Lost { groups: Groups { start: self.key, end: self.key.saturating_add(1) }, max_age });
             self.frames.pipe_mut().reset(error.to_code());
@@ -95,6 +101,14 @@ impl GroupOut {
     pub fn cancel(&mut self, code: u32) {
         self.left = 0;
         self.frames.pipe_mut().reset(code);
+    }
+
+    /// When its time is up, also if nothing of it can be written. The engine only tells those who wait for a chunk.
+    pub fn due(&self, engine: &Engine) -> u64 {
+        if self.max_age.is_none() || (!self.frames.pipe().is_open() && self.frames.pipe().len() == 0) {
+            return u64::MAX;
+        }
+        engine.passed(self.track, self.key).saturating_add(ticks(self.max_age))
     }
 
     /// Why the reader didn't get all of the group.
@@ -144,10 +158,20 @@ impl GroupOut {
 
     /// Starts a frame, or gives up.
     fn start(&mut self, len: u64) {
-        let is_ready = self.frames.is_named() && self.frames.left() == 0 && self.frames.pipe().is_open();
+        let is_ready = self.frames.is_named() && !self.frames.is_ended() && self.frames.left() == 0 && self.frames.pipe().is_open();
+        self.has_frames = true;
         if !is_ready || !self.frames.frame(len, VERSION) {
             self.give_up(StreamError::Internal);
         }
+    }
+
+    /// The group ends. GROUP_END says if that is all of it, which one without a frame can't say.
+    fn finish(&mut self, is_whole: bool) {
+        let is_ready = self.frames.is_named() && !self.frames.is_ended() && self.frames.left() == 0 && self.frames.pipe().is_open();
+        if !is_ready || (is_whole && self.has_frames && !self.frames.end(VERSION)) {
+            return self.give_up(StreamError::Internal);
+        }
+        self.frames.finish();
     }
 
     /// The reader's last chunk goes out.
@@ -168,6 +192,10 @@ impl GroupOut {
 
     /// Goes on with the group for as long as there is room. Whether there may be more to do at once.
     pub fn pump(&mut self, engine: &mut Engine, waker: u64) -> bool {
+        if self.due(engine) <= engine.now() {
+            self.give_up(StreamError::Old);
+            return false;
+        }
         'chunks: for _ in 0..CHUNKS {
             // Lent bytes go out before anything behind them.
             if self.left > 0 || !self.frames.pipe().is_open() || self.frames.pipe().room() < HEAD_MAX {
@@ -181,6 +209,8 @@ impl GroupOut {
                 match step {
                     Step::Wait(_) => return false,
                     Step::Group(_) => {}
+                    // What it hasn't read is gone, which the reader did read.
+                    Step::Shed(position) if position <= self.seen => self.ahead = position,
                     Step::Chunk { len, last } => {
                         self.ahead = self.ahead.saturating_add(1);
                         if self.ahead > self.seen {
@@ -203,21 +233,23 @@ impl GroupOut {
                 Step::Wait(_) => return false,
                 Step::Chunk { len, last } => {
                     self.seen = self.seen.saturating_add(1);
-                    if self.frames.left() == 0 && !last {
+                    let is_first = !self.is_inside;
+                    self.is_inside = !last;
+                    if is_first && !last {
                         self.measure = Some(Measure { first: len as usize, sum: len as u64 });
                         continue;
                     }
-                    if self.frames.left() == 0 {
+                    if is_first {
                         self.start(len as u64);
                     }
                     self.lend(engine, len as usize);
                 }
                 Step::Finished(_) => {
-                    if self.frames.is_named() && self.frames.left() == 0 {
-                        self.frames.finish();
-                    } else {
-                        self.give_up(StreamError::Internal);
-                    }
+                    self.finish(true);
+                    return false;
+                }
+                Step::Cut(_) => {
+                    self.finish(false);
                     return false;
                 }
                 _ => {
@@ -249,6 +281,8 @@ impl GroupOut {
             scout,
             ahead: _,
             measure: _,
+            is_inside: _,
+            has_frames: _,
             at: _,
             left: _,
             lost: _,

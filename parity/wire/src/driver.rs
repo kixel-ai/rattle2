@@ -65,6 +65,8 @@ pub struct Driver {
     streams: HashMap<u64, Open>,
     queue: Arc<Mutex<Queue>>,
     accept: kio::Waiter,
+    /// A stream that the endpoint has no room for yet.
+    waiting: Option<(Option<Sender>, Receiver)>,
     pub outcome: Option<Outcome>,
     /// With which code the endpoint closed the connection.
     pub closed: Option<u32>,
@@ -86,6 +88,7 @@ impl Driver {
             session,
             streams: HashMap::new(),
             accept: waiter(&queue, ACCEPT),
+            waiting: None,
             queue,
             outcome: None,
             closed: None,
@@ -121,27 +124,44 @@ impl Driver {
                     }
                 }
             }
+            if self.waiting.is_some() {
+                is_idle &= !self.accept();
+            }
             if is_idle {
                 return;
             }
         }
     }
 
-    fn accept(&mut self) {
-        while let Poll::Ready(Ok(recv)) = self.session.poll_accept_uni(&self.accept) {
-            self.accepted(None, recv);
-        }
-        while let Poll::Ready(Ok((send, recv))) = self.session.poll_accept_bi(&self.accept) {
-            self.accepted(Some(send), recv);
+    /// Accepts the peer's streams while the endpoint has room. The transport holds back the others. Whether there was any.
+    fn accept(&mut self) -> bool {
+        let mut any = false;
+        loop {
+            if self.waiting.is_none() {
+                self.waiting = self.next_stream();
+            }
+            let Some((send, _)) = &self.waiting else {
+                return any;
+            };
+            let Some(stream) = self.endpoint.accept(send.is_some()) else {
+                return any;
+            };
+            if let Some((send, recv)) = self.waiting.take() {
+                self.insert(stream, send, Some(recv));
+                self.read(stream.serial());
+            }
+            any = true;
         }
     }
 
-    fn accepted(&mut self, send: Option<Sender>, recv: Receiver) {
-        // Dropping a stream refuses it.
-        if let Some(stream) = self.endpoint.accept(send.is_some()) {
-            self.insert(stream, send, Some(recv));
-            self.read(stream.serial());
+    fn next_stream(&mut self) -> Option<(Option<Sender>, Receiver)> {
+        if let Poll::Ready(Ok(recv)) = self.session.poll_accept_uni(&self.accept) {
+            return Some((None, recv));
         }
+        if let Poll::Ready(Ok((send, recv))) = self.session.poll_accept_bi(&self.accept) {
+            return Some((Some(send), recv));
+        }
+        None
     }
 
     fn insert(&mut self, stream: Stream, send: Option<Sender>, recv: Option<Receiver>) {

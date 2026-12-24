@@ -126,6 +126,12 @@ impl<T> Table<T> {
         u32::try_from(self.places.len()).unwrap_or(u32::MAX)
     }
 
+    /// Whether so many more fit.
+    #[total]
+    pub fn has_room(&self, count: u32) -> bool {
+        self.free.len() as u64 + (self.max - self.slots()) as u64 >= count as u64
+    }
+
     /// Whichever value is in a slot.
     #[total]
     pub fn at(&self, slot: u32) -> Option<Id> {

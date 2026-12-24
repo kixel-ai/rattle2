@@ -201,7 +201,7 @@ impl Ends {
                     count += usize::from(last);
                 }
                 Step::Group(_) => {}
-                Step::Lost | Step::End => unreachable!("the reader keeps up"),
+                Step::Cut(_) | Step::Lost | Step::End => unreachable!("the reader keeps up"),
             }
         }
     }

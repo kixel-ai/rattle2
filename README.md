@@ -1243,7 +1243,7 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 | A reader that waits for a time is woken then | **Tested**. The proof says that it is woken once its group or gap is asked, not that `advance` asks |
 | A wake reaches the task | **Tested**. It is in `rattle-track`, after the proof |
 | Which groups are evicted, and when | **Tested** by `just track`: after each step of 500,000 random scripts, the bytes of every recent group, and what is used, pinned and floating, are those of `moq-net`'s own cache |
-| Gaps, fills and their holds, warm heads, readers' records, encoders, frames that come in parts | **Tested** only by [our own scripts](rattle/moq_track/src/cases.rt), which check each byte, that nobody was stranded, and that the bill adds up. `moq-net` isn't compared |
+| Late groups, groups that were cut short, fills and their holds, warm heads, readers' records, encoders, frames that come in parts | **Tested** only by [our own scripts](rattle/moq_track/src/cases.rt), which check each byte, that nobody was stranded, and that the bill adds up. `moq-net` isn't compared |
 
 What differs from `moq-net`:
 
@@ -1254,7 +1254,7 @@ What differs from `moq-net`:
 
 **The Rust is tested** on [240 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`'s cache, and on 240 inputs that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes ten of the recorded ones.
 
-**It sees mistakes.** `just track-bugs` plants 21 bugs. Rattle refuses 17, such as a chunk that is written and wakes nobody, a group that lands and strands who waited for it, a gap that is dropped with its readers, a budget that leaks, and a bill that is lost. Seven of these are no failed proof but an error of the compiler, mostly `a value that can't be dropped is lost here`. The other four are proven all the same: evicting a pinned group, a deadline that nobody notes, a token left behind by a reader that came back, and a live edge on the wrong account. The scripts find each of them.
+**It sees mistakes.** `just track-bugs` plants 22 bugs. Rattle refuses 17, such as a chunk that is written and wakes nobody, a group that lands and strands who waited for it, a gap that is dropped with its readers, a budget that leaks, and a bill that is lost. Seven of these are no failed proof but an error of the compiler, mostly `a value that can't be dropped is lost here`. The other five are proven all the same: evicting a pinned group, a deadline that nobody notes, a token left behind by a reader that came back, a live edge on the wrong account, and a group that was cut short and is called whole. The scripts find each of them.
 
 **It takes fewer instructions than `moq-net`**, also for one reader. `just track-sim` writes groups to a full cache of 64 KiB, and each reader reads every frame as it comes. Instructions for one group:
 
@@ -1317,30 +1317,42 @@ One path of a `moq-lite` session, version 07, as steps for one owner: setup, SUB
 |---|---|
 | Every step ends, and none panics, overflows or reads out of bounds, whatever a peer sends and whatever the order of calls | **Proven** by Rattle |
 | A session has at most 256 streams, and buffers at most 65,553 bytes from the peer and 8,192 for it on each. Its tracks are in the engine, which has a maximum of its own | **Proven** ([`held`](rattle/moq_session/src/session.rt)) |
-| A message is only written where the protocol allows it: SUBSCRIBE before its updates, one START for each range, no DROP before the first one, one END, no frame within another, and nothing after the end of a stream | **Proven** ([`talk`](rattle/session_parts/src/talk.rt)) |
+| A message is only written where the protocol allows it: SUBSCRIBE before its updates, at most one START for each range, no DROP before the first one, at most one END, no frame within another or after GROUP_END, and nothing after the end of a stream | **Proven** ([`talk`](rattle/session_parts/src/talk.rt)) |
 | A send half is finished or reset once, or the connection closes, and the driver is told of that once. It isn't finished while bytes wait | **Proven**: [`Half` and `Ending`](rattle/session_parts/src/half.rt) are linear |
 | The driver does what it is told | **Tested**. It is Rust, after the proof |
-| Answers are the right ones: which groups are sent, what is called lost, when a subscription is over | **Tested** by the three checks below |
+| Answers are the right ones: that a range gets its START, which groups are sent, what is called lost or whole, when a subscription is over | **Tested** by the checks below |
 | Two endpoints come to rest, and the subscriber gets the whole track or a reason | **Tested** with `klaw`, below |
 
-**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most two groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in seven scenes: a whole track, one without groups, one that isn't there, full streams, a subscriber that leaves, one that asks for less, and a check of the model itself. Six of them have 7,484 to 43,739 states. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, and a planted reset of a group that should have ended. This says nothing of longer tracks, of time, or of a delivery that takes a part of what waits.
+**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most two groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in seven scenes: a whole track, one without groups, one that isn't there, full streams, a subscriber that leaves, one that asks for less, and a check of the model itself. Six of them have 7,484 to 68,435 states. The subscriber's reader looks after each step. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, and a planted reset of a group that should have ended. This says nothing of longer tracks, of time, or of a delivery that takes a part of what waits.
 
-**It talks with `moq-net`.** `just session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, join a live edge, update, unsubscribe and refuse.
+**It talks with `moq-net`.** `just session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, update, unsubscribe and refuse.
 
-**The Rust is tested** on [207 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
+**The Rust is tested** on [209 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
 
-**It sees mistakes.** `just session-bugs` plants 22 bugs. Rattle refuses 17. Three of these are no failed proof but a value that can't be dropped and is lost. The other five are proven all the same, for no contract speaks of them, such as a START that is never sent. The interpreter sees each of those.
+**It sees mistakes.** `just session-bugs` plants 26 bugs. Rattle refuses 18. Three of these are no failed proof but a value that can't be dropped and is lost. The other eight are proven all the same, for no contract speaks of them, such as a START that is never sent. The interpreter sees each of those.
 
-Tests found six mistakes that the proof allowed, while we wrote it. A GROUP in two pieces closed the session. After an update, a START left out groups that were still under way, groups were named twice, and a DROP of an old range closed the session. A stream that the peer had stopped was never reset. A STOP that came before its RESET hid the reason. All six are about what a session should say, and none of them is a panic, a leak or an endless loop.
+Tests found six mistakes that the proof allowed, while we wrote it. A GROUP in two pieces closed the session. After an update, a START left out groups that were still under way, groups were named twice, and a DROP of an old range closed the session. A stream that the peer had stopped was never reset. A STOP that came before its RESET hid the reason. A review found nine more, and [each has a test](generated/moq_session/tests/endpoints.rs) that fails without its fix:
+
+- A reader left out the first group if the second came earlier.
+- No group said GROUP_END, and one that came without it was taken for whole.
+- The end of a frame in a chunk of its own became another frame.
+- A subscriber that kept up lost a group whose front the engine had dropped.
+- A group whose stream was stuck outlived the subscriber's max age.
+- An update dropped that max age.
+- A subscription that didn't fit ended the application's track, and stopped streams that nobody had opened.
+- A Track Stream stayed open after its subscription.
+- An answer woke a reader of the application that didn't wait.
+
+So the proof kept out panics, endless loops and buffers without a bound, and none of these fifteen, which are about what a session should say and when.
 
 **It takes fewer instructions than `moq-net`.** `just session-sim` sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 138,974 | 28,389 | −80% | 16,990 |
-| 30 of 64 B | 471,215 | 80,547 | −83% | 68,275 |
-| 30 of 1200 B | 474,808 | 263,757 | −44% | 139,949 |
-| 30 of 1200 B, each as it comes | 1,260,237 | 392,248 | −69% | 181,774 |
+| 1 of 64 B | 138,996 | 29,875 | −79% | 18,530 |
+| 30 of 64 B | 471,236 | 82,158 | −83% | 69,371 |
+| 30 of 1200 B | 474,829 | 273,338 | −42% | 145,361 |
+| 30 of 1200 B, each as it comes | 1,260,701 | 402,929 | −68% | 188,214 |
 
 These don't do the same work. `moq-net` also has announcements, timestamps, statistics, bandwidth estimates and timers, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 

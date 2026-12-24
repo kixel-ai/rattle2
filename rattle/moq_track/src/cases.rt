@@ -62,6 +62,8 @@ struct Watcher {
     id: Id,
     track: usize,
     key: u64,
+    /// How many groups ended without being whole.
+    cuts: u64,
     is_waiting: bool,
 }
 
@@ -120,7 +122,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                     if let Some(it) = writers.get_mut(at) {
                         it.group = None;
                     }
-                    engine.finish(group) as u64
+                    if more % 4 == 3 { engine.cut(group) as u64 } else { engine.finish(group) as u64 }
                 }
                 None => 2,
             },
@@ -129,7 +131,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 let budget = if more % 8 < 4 { u64::MAX } else { more % 8 };
                 match engine.open_reader(writer.track, from, writer.key.saturating_add(40), budget) {
                     Some(id) => {
-                        watchers.push(Watcher { id, track: at, key: 0, is_waiting: false });
+                        watchers.push(Watcher { id, track: at, key: 0, cuts: 0, is_waiting: false });
                         3
                     }
                     None => 4,
@@ -347,6 +349,7 @@ fn read_all(engine: &mut Engine, watchers: &mut Vec<Watcher>, hash: u64, asks: b
             let it = read_one(engine, it, at as u64);
             let Some(it) = it else { return 0 };
             hash = fold(hash, it.key.saturating_mul(2).saturating_add(it.is_waiting as u64));
+            hash = fold(hash, it.cuts);
             watchers[at] = it;
         }
         at += 1;
@@ -437,6 +440,7 @@ fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher
                 }
                 it.key = key;
             }
+            Step::Cut(_) => it.cuts = it.cuts.saturating_add(1),
             Step::End => return Some(it),
             _ => {}
         }

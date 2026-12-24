@@ -1,0 +1,53 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Blocks {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.common.specs.Lemmas.Blocks use unloaded
+from Rattle.flate_flush.specs.Steps use flush_short
+from Rattle.flate_inflate.crate.proofs.Lemmas use at_end, block_fails, headed, last_fails
+from Rattle.format.specs.Parser use and_then
+from Rattle.lemmas.specs.Base use and_mask, length, refl, sym, take, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Fuel use block_follows
+from Rattle.lemmas.specs.Num use ahead, length-ahead
+use Rattle.flate_inflate.crate.needs {𝓁} as needs
+
+pub blocks-blocks-init : needs.blocks-blocks-init-goal
+unfolding ahead
+blocks-blocks-init known = (unloaded _ 0 omega, known.requires.kept, refl, omega)
+
+pub blocks-returns-then-count-eq0-clause-gives : needs.blocks-returns-then-count-eq0-clause-gives-goal
+blocks-returns-then-count-eq0-clause-gives known =
+    let filled = known.fill-bits.ensures in
+    rw known.end-window
+      (omega, known.blocks.invariant.2 ∙ at_end _ _ _ (omega (filled.full, filled.stays, known.if-count-eq0.is)))
+
+pub blocks-returns-then-count-lt3-clause-gives : needs.blocks-returns-then-count-lt3-clause-gives-goal
+blocks-returns-then-count-lt3-clause-gives known =
+    known.blocks.invariant.2 ∙ flush_short _ _ (omega length-ahead) (omega length-ahead)
+
+pub blocks-returns-then-head-eq1-clause-gives : needs.blocks-returns-then-head-eq1-clause-gives-goal
+blocks-returns-then-head-eq1-clause-gives known =
+    let filled = known.fill-bits.ensures in
+    rw (known.blocks.invariant.2, ← filled.stays,
+        headed (take known.blocks.end known.blocks.window) filled.reads known.if-count-lt3.is known.head.is)
+      (last_fails _ _ (sym (and_mask known.head.result 1) ∙ known.if-head-eq1.is))
+
+pub blocks-returns-in_err-bits-clause-gives : needs.blocks-returns-in_err-bits-clause-gives-goal
+blocks-returns-in_err-bits-clause-gives known =
+    let filled = known.fill-bits.ensures in
+    rw (known.end-window, known.blocks.invariant.2, ← filled.stays,
+        headed _ filled.reads known.if-count-lt3.is known.head.is,
+        ← (known.skip.ensures.reads _ _ filled.reads).1)
+      (block_fails _ _ (rw known.in_err-bits.is at known.block-bits.ensures.gives))
+
+pub blocks-blocks-preserved : needs.blocks-blocks-preserved-goal
+unfolding and_then pick
+blocks-blocks-preserved known =
+    grind_qf
+      (headed (take known.blocks.end known.blocks.window) known.fill-bits.ensures.reads
+          known.if-count-lt3.is known.head.is,
+        and_mask known.head.result 1)
+
+pub blocks-blocks-smaller : needs.blocks-blocks-smaller-goal
+blocks-blocks-smaller known =
+    let gives = rw known.in_ok-bits.is at known.block-bits.ensures.gives in
+    omega (block_follows _ _ _ _ gives.2, length-ahead)

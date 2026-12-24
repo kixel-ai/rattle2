@@ -132,7 +132,7 @@ adds out (some p) = some (out ++ p.0, p.1)
 abbrev pub Reaches : (p w : List ℕ) → Type 0
 Reaches p w = (p ≡ []) ⊎ (32768 ≤ length w)
 
-reaches_on : (p w t : List ℕ) → Reaches p w → Reaches p (w ++ t)
+pub reaches_on : (p w t : List ℕ) → Reaches p w → Reaches p (w ++ t)
 reaches_on p w t (inl e) = inl e
 reaches_on p w t (inr h) = inr (omega lengths)
 

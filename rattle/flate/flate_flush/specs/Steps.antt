@@ -9,29 +9,34 @@ from Rattle.lemmas.specs.BitLaws use with_number-lsb
 from Rattle.lemmas.specs.Chained.Bits use pick, with_bits, with_number
 from Rattle.lemmas.specs.Chained.Deflate use block
 from Rattle.lemmas.specs.Fuel use block_follows
-from Rattle.lemmas.specs.Readers use number_both, pick_both, then_both
+from Rattle.lemmas.specs.Readers use Alike, both, held, neither, number_both, pick_both, then_both, weaker
 
--- As many turns as there are bits are as good as more.
+-- As many turns as there are bits are as good as more. The output only grows.
 turns_alike : (f g : ℕ) (bs out : List ℕ)
     → length bs ≤ f
     → length bs ≤ g
-    → flushed f bs out ≡ flushed g bs out
+    → Alike (λ o. length out ≤ length o) (flushed f bs out) (flushed g bs out)
 unfolding flushed
-turns_alike f g [] out hf hg = refl
+turns_alike f g [] out hf hg = both out omega
 turns_alike zero g (x ∷ bs) out hf hg = absurd omega
 turns_alike (suc f) zero (x ∷ bs) out hf hg = absurd omega
 turns_alike (suc f) (suc g) (x ∷ bs) out hf hg =
+    let R : Option (List ℕ) → Option (List ℕ) → Type 0 = Alike (λ o. length out ≤ length o) in
     let K : ℕ → ℕ → List ℕ → List ℕ → Option (List ℕ) =
       λ h final o r. pick (final == 1) none (flushed h r o) in
-    number_both ◌≡◌ refl 1 (x ∷ bs) (λ final r. with_number 2 r λ kind r'. and_then (block kind r' out) (K f final))
+    number_both R neither 1 (x ∷ bs) (λ final r. with_number 2 r λ kind r'. and_then (block kind r' out) (K f final))
       (λ final r. with_number 2 r λ kind r'. and_then (block kind r' out) (K g final))
       λ final r₁ l₁.
-        number_both ◌≡◌ refl 2 r₁ (λ kind r'. and_then (block kind r' out) (K f final))
+        number_both R neither 2 r₁ (λ kind r'. and_then (block kind r' out) (K f final))
           (λ kind r'. and_then (block kind r' out) (K g final))
           λ kind r₂ l₂.
-            then_both ◌≡◌ refl (block kind r₂ out) (K f final) (K g final) λ o r₃ e.
-              let l₃ = (block_follows kind r₂ out (o, r₃) e).1 in
-              pick_both ◌≡◌ (final == 1) refl (turns_alike f g r₃ o omega omega)
+            then_both R neither (block kind r₂ out) (K f final) (K g final) λ o r₃ e.
+              let l₃ = block_follows kind r₂ out (o, r₃) e in
+              pick_both R (final == 1) neither
+                (weaker (turns_alike f g r₃ o (omega l₃) (omega l₃)) λ q h. omega (h, l₃))
+
+pub flush_longer : (bs out o : List ℕ) → flush bs out ≡ some o → length out ≤ length o
+flush_longer bs out o = held (turns_alike (length bs) (length bs) bs out omega omega) o
 
 -- what follows a block, by whether it is marked as the last
 abbrev pub unless_last : (final : ℕ) (out bs : List ℕ) → Option (List ℕ)
@@ -55,7 +60,7 @@ flush_head head r out h =
     ∙ with_number-lsb 2 (head / 2) r (λ kind r'. and_then (block kind r' out) (K (head % 2))) omega
     ∙ then_both ◌≡◌ refl (block (head / 2) r out) (K (head % 2)) (unless_last (head % 2)) λ o r₃ e.
         let l₃ = (block_follows (head / 2) r out (o, r₃) e).1 in
-        pick_both ◌≡◌ (head % 2 == 1) refl (turns_alike turns (length r₃) r₃ o (omega lengths) omega)
+        pick_both ◌≡◌ (head % 2 == 1) refl (turns_alike turns (length r₃) r₃ o (omega lengths) omega).same
 
 pub flush_short : (bs out : List ℕ) → 0 < length bs → length bs < 3 → flush bs out ≡ none
 unfolding flushed with_number with_bits

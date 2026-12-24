@@ -1,0 +1,194 @@
+//! Reads the frames of a group, which are one stream of deflate blocks with a sync flush after each frame.
+
+#![total]
+
+use common::{Bits, Error, SLACK};
+use inflate::{Tables, block};
+
+/// How far back a match can go.
+const REACH: usize = 1 << 15;
+
+/// The most that the window has between frames. It moves only what is in reach, after at least as many new bytes.
+pub const KEPT: usize = 2 * REACH + SLACK;
+
+/// What the window has at first, which is enough for a group of small frames.
+const FIRST: usize = 1 << 12;
+
+/// The most that a byte can give. A match of 258 bytes takes two bits at least.
+const RATIO: usize = 1032;
+
+/// What a sync flush ends in, and what isn't sent.
+const TAIL: [u8; 4] = [0, 0, 255, 255];
+
+/// Why a frame is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// It gives another size than it said, or it isn't valid either.
+    WrongSize,
+    /// It isn't whole deflate blocks, or it has the stream's last one, which a group never sends.
+    Malformed,
+}
+
+/// Its value is the end of what the group's frames gave, as far back as it is kept, or `none` once a frame was refused.
+#[derive(Drop)]
+pub struct Decoder {
+    /// It makes the tables for each kind of block when it first needs them.
+    fixed: Option<Tables>,
+    own: Option<Tables>,
+    window: Vec<u8>,
+    end: usize,
+    is_lost: bool,
+    ghost kept: { specs.BothKept fixed own },
+    ghost inside: { end ≤ length window },
+    ghost small: { length window ≤ types.KEPT },
+}
+
+impl Decoder {
+    /// For a new group. It allocates nothing yet.
+    pub fn new() -> Decoder
+        ensures { specs.kept result ≡ Some [] }
+    {
+        Decoder { fixed: None, own: None, window: Vec::new(), end: 0, is_lost: false }
+    }
+
+    /// Starts another group in the same memory.
+    pub fn reset(&mut self)
+        ensures { specs.kept self.new ≡ Some [] }
+    {
+        self.end = 0;
+        self.is_lost = false;
+    }
+
+    /// Reads the next frame, which says that it has `size` bytes. After an error, the rest of the group is lost.
+    ///
+    /// A size that no frame this long can have is refused before anything is allocated for it.
+    pub fn frame(&mut self, sent: &[u8], size: usize) -> Result<Vec<u8>, Refused>
+        ensures { specs.Answers sent.now size (2 ^ usize_bits) (specs.kept self.old) (specs.kept self.new) result }
+    {
+        if self.is_lost {
+            return Err(Refused::Malformed);
+        }
+        if sent.is_empty() && size == 0 {
+            return Ok(Vec::new());
+        }
+        self.is_lost = true;
+        // The second is more than a `Vec` can hold.
+        if size / RATIO > sent.len() + TAIL.len() || size > usize::MAX / 2 || sent.is_empty() {
+            return Err(Refused::WrongSize);
+        }
+        let input = whole(sent);
+        let window = std::mem::replace(&mut self.window, Vec::new());
+        let end = std::mem::replace(&mut self.end, 0);
+        let (mut window, start) = room(window, end, size);
+        let end = match blocks(&mut self.fixed, &mut self.own, input.as_slice(), window.as_mut_slice(), start) {
+            Ok(end) => end,
+            Err(Error::Invalid) => return Err(Refused::Malformed),
+            Err(Error::TooSmall) => return Err(Refused::WrongSize),
+        };
+        if end - start != size {
+            return Err(Refused::WrongSize);
+        }
+        let out = window.as_slice().split_at(end).0.split_at(start).1.to_vec();
+        (self.window, self.end) = small(window, end);
+        self.is_lost = false;
+        Ok(out)
+    }
+
+    /// How many bytes of the window it keeps.
+    pub fn held(&self) -> usize
+        ensures { result ≤ types.KEPT }
+    {
+        self.window.len()
+    }
+}
+
+/// The frame with what a sync flush ends in.
+fn whole(sent: &[u8]) -> Vec<u8>
+    ensures { result ≡ sent.now ++ specs.tail }
+{
+    let mut input = Vec::with_capacity(sent.len() + TAIL.len());
+    input.extend_from_slice(sent);
+    input.extend_from_slice(&TAIL);
+    input
+}
+
+/// Makes room for `size` more bytes and what the loops of the decoder write past them. What is in reach stays, and ends
+/// where the second value says.
+fn room(mut window: Vec<u8>, end: usize, size: usize) -> (Vec<u8>, usize)
+    requires inside { end ≤ length window }
+    requires small { length window ≤ types.KEPT }
+    requires size { 2 * size < 2 ^ usize_bits }
+    ensures fits { result.1 + size ≤ length result.0 }
+    ensures small { length result.0 ≤ size + types.KEPT }
+    ensures keeps { specs.Keeps (take end window) (take result.1 result.0) }
+{
+    if window.len() - end >= size + SLACK {
+        return (window, end);
+    }
+    let keep = end.min(REACH);
+    let need = keep + size + SLACK;
+    if need > window.len() {
+        let len = need.max((2 * window.len()).max(FIRST).min(KEPT));
+        return (recent(window.as_slice(), end, len), keep);
+    }
+    window.as_mut_slice().copy_within(end - keep..end, 0);
+    (window, keep)
+}
+
+/// A window that a large frame needed isn't kept.
+fn small(window: Vec<u8>, end: usize) -> (Vec<u8>, usize)
+    requires inside { end ≤ length window }
+    ensures inside { result.1 ≤ length result.0 }
+    ensures small { length result.0 ≤ types.KEPT }
+    ensures keeps { specs.Keeps (take end window) (take result.1 result.0) }
+{
+    if window.len() <= KEPT {
+        return (window, end);
+    }
+    let keep = end.min(REACH);
+    (recent(window.as_slice(), end, keep), keep)
+}
+
+/// A window of `len` bytes that starts with what is in reach.
+fn recent(window: &[u8], end: usize, len: usize) -> Vec<u8>
+    requires inside { end ≤ length window.now }
+    requires fits { min end types.REACH ≤ len }
+    ensures len { length result ≡ len }
+    ensures keeps { specs.Keeps (take end window.now) (take (min end types.REACH) result) }
+{
+    let mut out = Vec::with_capacity(len);
+    out.extend_from_slice(window.split_at(end).0.split_at(end - end.min(REACH)).1);
+    out.resize(len, 0);
+    out
+}
+
+/// Decodes blocks until the input ends with one. The output so far is the window up to `end`.
+fn blocks(
+    fixed: &mut Option<Tables>,
+    own: &mut Option<Tables>,
+    input: &[u8],
+    window: &mut [u8],
+    mut end: usize,
+) -> Result<usize, Error>
+    requires kept { specs.BothKept fixed.old own.old }
+    requires end { end ≤ length window.old }
+    ensures kept { specs.BothKept fixed.new own.new }
+    ensures len { length window.new ≡ length window.old }
+    ensures gives { specs.Flushes (specs.flush (specs.bits input.now) (take end window.old)) window.new result }
+{
+    let mut bits = Bits { word: 0, count: 0, next: 0 };
+    'blocks: loop {
+        bits = bits.fill(input);
+        if bits.count == 0 {
+            return Ok(end);
+        }
+        if bits.count < 3 {
+            return Err(Error::Invalid);
+        }
+        let head = bits.word & 7;
+        if head & 1 == 1 {
+            return Err(Error::Invalid);
+        }
+        (bits, end) = block(head >> 1, fixed, own, input, bits.skip(3), window, end)?;
+    }
+}

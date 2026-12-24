@@ -1,0 +1,97 @@
+from RattleGenerated.Prelude use ThisTarget, usize_bits
+mod Frame {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.flate_flush.specs.Keeps use Keeps, keeps_less
+from Rattle.flate_flush.specs.Steps use flush_longer
+from Rattle.flate_inflate.crate.proofs.Lemmas use
+    all, gives, malformed, nothing_has, of_nothing, other_size, too_large, too_long,
+    too_many
+from Rattle.flate_inflate.specs use Answers
+from Rattle.lemmas.specs.Base use
+    List, append-nil, ap, drop, inl, inr, length, lengths, refl, some, split, subst, sym, take, ℕ, ◌*◌, ◌++◌,
+    ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∙◌, ◌≡◌
+use Rattle.flate_inflate.crate.needs {𝓁} as needs
+
+pub impl-Decoder-frame-returns-then-is_lost : needs.impl-Decoder-frame-returns-then-is_lost-goal
+unfolding Answers
+impl-Decoder-frame-returns-then-is_lost known = rw (known.end-self, known.if-is_lost.is) refl
+
+pub impl-Decoder-frame-returns-then-size-eq0 : needs.impl-Decoder-frame-returns-then-size-eq0-goal
+unfolding Answers
+impl-Decoder-frame-returns-then-size-eq0 known =
+    let no : length known.args.sent.now ≡ 0 = grind in
+    rw (known.end-self, known.if-is_lost.is, known.new.ensures.value)
+      (omega, _, refl, λ past k. of_nothing _ past _ no k)
+
+pub impl-Decoder-frame-returns-then-is_empty : needs.impl-Decoder-frame-returns-then-is_empty-goal
+unfolding Answers
+impl-Decoder-frame-returns-then-is_empty known =
+    rw (known.end-self, known.if-is_lost.is) (refl, λ past k.
+      split (known.args.size / 1032) (length known.args.sent.now + 4)
+        (λ few. split (2 ^ usize_bits) (2 * known.args.size) (too_large _ past _ _)
+          λ small. nothing_has _ past _ _ grind grind)
+        λ many. too_many _ past _ _ omega)
+
+pub impl-Decoder-frame-returns-in-Invalid : needs.impl-Decoder-frame-returns-in-Invalid-goal
+unfolding Answers
+impl-Decoder-frame-returns-in-Invalid known =
+    let any : 0 < length known.args.sent.now = grind in
+    let gives = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.as_mut_slice.ensures.before,
+        known.in-Err.is, known.in-Invalid.is) at known.blocks.ensures.gives in
+    let keeps = rw (known.replace-window.ensures.value, known.replace-end.ensures.value) at known.room-window.ensures.keeps in
+    rw (known.end-self, known.if-is_lost.is) (refl, λ past k. malformed _ any keeps k gives)
+
+pub impl-Decoder-frame-returns-in-TooSmall : needs.impl-Decoder-frame-returns-in-TooSmall-goal
+unfolding Answers
+impl-Decoder-frame-returns-in-TooSmall known =
+    let any : 0 < length known.args.sent.now = grind in
+    let room : length known.borrow.new ≡ length known.room-window.result.0 =
+      known.borrow.length ∙ ap (λ (x : List ℕ). length x) known.as_mut_slice.ensures.before in
+    let gives = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.as_mut_slice.ensures.before,
+        known.in-Err.is, known.in-TooSmall.is) at known.blocks.ensures.gives in
+    let keeps = rw (known.replace-window.ensures.value, known.replace-end.ensures.value) at known.room-window.ensures.keeps in
+    rw (known.end-self, known.if-is_lost.is)
+      (refl, λ past k. too_long _ any keeps k known.args.size _ _ (omega (lengths, room)) gives)
+
+pub impl-Decoder-frame-overflow_sub-end : needs.impl-Decoder-frame-overflow_sub-end-goal
+impl-Decoder-frame-overflow_sub-end known =
+    let gives = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.as_mut_slice.ensures.before,
+        known.in-Ok.is) at known.blocks.ensures.gives in
+    omega (flush_longer _ _ _ gives.1, lengths, known.room-window.ensures.fits)
+
+pub impl-Decoder-frame-returns-then-end-size : needs.impl-Decoder-frame-returns-then-end-size-goal
+unfolding Answers
+impl-Decoder-frame-returns-then-end-size known =
+    let any : 0 < length known.args.sent.now = grind in
+    let gives = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.as_mut_slice.ensures.before,
+        known.in-Ok.is) at known.blocks.ensures.gives in
+    let keeps = rw (known.replace-window.ensures.value, known.replace-end.ensures.value) at known.room-window.ensures.keeps in
+    rw (known.end-self, known.if-is_lost.is)
+      (refl, λ past k. other_size _ any keeps k known.args.size _ _ gives.1 λ same.
+        known.if-end-size.is (omega (same, gives.0, lengths, known.room-window.ensures.fits)))
+
+pub impl-Decoder-frame-split_at-2-requires : needs.impl-Decoder-frame-split_at-2-requires-goal
+impl-Decoder-frame-split_at-2-requires known =
+    let gives = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.as_mut_slice.ensures.before,
+        known.in-Ok.is) at known.blocks.ensures.gives in
+    rw (known.split_at.ensures.front, known.as_slice-2.ensures.value, known.as_mut_slice.ensures.after, known.end-value)
+      (omega (flush_longer _ _ _ gives.1, lengths, gives.0, known.room-window.ensures.fits))
+
+pub impl-Decoder-frame-returns : needs.impl-Decoder-frame-returns-goal
+unfolding Answers
+impl-Decoder-frame-returns known =
+    let any : 0 < length known.args.sent.now = grind in
+    let gave = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.as_mut_slice.ensures.before,
+        known.in-Ok.is) at known.blocks.ensures.gives in
+    let keeps = rw (known.replace-window.ensures.value, known.replace-end.ensures.value) at known.room-window.ensures.keeps in
+    let window : known.borrow-as_mut_slice.new ≡ known.borrow.new = known.as_mut_slice.ensures.after ∙ known.end-value in
+    let v = take known.room-window.result.1 known.room-window.result.0 in
+    let o = take known.in-Ok.field-0 known.borrow.new in
+    let out : known.to_vec-out.result ≡ drop (length v) o =
+      equal_clones _ _ known.to_vec-out.ensures.value
+      ∙ rw (known.split_at-2.ensures.rest, known.split_at.ensures.front, known.as_slice-2.ensures.value, window)
+          (ap (λ (n : ℕ). drop n o) (omega (lengths, known.room-window.ensures.fits))) in
+    let less : Keeps o (take known.small-window.result.1 known.small-window.result.0) = rw window at known.small-window.ensures.keeps in
+    rw (known.end-self, known.if-is_lost.is, out)
+      (omega (lengths, known.if-end-size.is, flush_longer _ _ _ gave.1, gave.0), _, refl, λ past k.
+        let (is, on) = gives _ any keeps k o gave.1 in (is, keeps_less _ o _ on less))

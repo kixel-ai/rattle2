@@ -15,6 +15,7 @@
 //! - 15: somebody holds the broadcast, nobody does, or it has closed.
 //!
 //! Each step gives a line with what to do. What concerns no track goes first, then each track's own in its order, and its standby's last.
+//! The next line starts with what others see of the front, if that changed: that it is over, its news, or which routes it excludes.
 
 use std::collections::BTreeMap;
 
@@ -86,6 +87,7 @@ pub fn run(script: &[u8]) -> String {
     let mut now = 0;
     let mut until = None;
     let mut opened = Vec::new();
+    let mut seen = (0, 0);
     tell(&mut machine, &mut until, &mut out);
     'steps: for _ in 0..script.len() {
         if reader.at >= script.len() {
@@ -95,11 +97,31 @@ pub fn run(script: &[u8]) -> String {
         tell(&mut machine, &mut until, &mut out);
         if machine.is_over() {
             put_word(&mut out, "over");
+        } else {
+            let sees = (machine.news(), excluded(&machine));
+            if sees != seen {
+                put(&mut out, "news", sees.0);
+                put(&mut out, "excluded", sees.1);
+                seen = sees;
+            }
         }
     }
     machine.close();
     tell(&mut machine, &mut until, &mut out);
     out
+}
+
+/// A bit for each of the first routes.
+fn excluded(machine: &Machine) -> u64 {
+    let mut bits = 0;
+    let mut bit = 1;
+    for route in 0..16u64 {
+        if machine.is_excluded(route) {
+            bits |= bit;
+        }
+        bit <<= 1;
+    }
+    bits
 }
 
 fn step(machine: &mut Machine, script: &[u8], reader: &mut Reader, opened: &mut Vec<Id>, now: &mut u64, until: Option<u64>) {

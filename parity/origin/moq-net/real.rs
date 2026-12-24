@@ -14,6 +14,8 @@ pub struct Runner {
     /// The number of the next source, as the port counts them.
     next_source: u64,
     tracks: Vec<track::Key>,
+    /// The front's news and excluded routes, as last written.
+    seen: (u64, u64),
 }
 
 fn error(number: u8) -> Error {
@@ -63,6 +65,7 @@ impl Runner {
             now: Instant::ZERO,
             next_source: 0,
             tracks: Vec::new(),
+            seen: (0, 0),
         }
     }
 
@@ -73,6 +76,13 @@ impl Runner {
         self.text.push('\n');
         if self.front.ended {
             self.text.push_str("over ");
+            return;
+        }
+        let excluded = (0..16).filter(|it| self.front.excluded.contains(it)).map(|it| 1 << it).sum();
+        let sees = (self.front.news, excluded);
+        if sees != self.seen {
+            self.text.push_str(&format!("news {} excluded {} ", sees.0, sees.1));
+            self.seen = sees;
         }
     }
 

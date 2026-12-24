@@ -78,8 +78,8 @@ impl Owed {
     }
 }
 
-/// A route that was asked for the broadcast, and has yet to answer. It is linear too, and ends by Rust's answer or by
-/// [`Command::Abandon`].
+/// A route that was asked for the broadcast, and has yet to answer. It is linear too, and ends by Rust's answer, by
+/// [`Command::Abandon`] or by [`Command::AbandonAlternate`].
 pub struct Flight {
     route: u64,
 }
@@ -153,6 +153,8 @@ pub enum Command {
     RequestAlternate { route: u64 },
     /// Nobody waits for this route's answer any more. One that still comes changes nothing.
     Abandon(Flight),
+    /// The same for `RequestAlternate`. The same route may still be asked to serve.
+    AbandonAlternate(Flight),
     /// Let go of this source. With `is_draining`, what it was asked for tracks may still be answered.
     Detach { source: Source, is_draining: bool },
     /// The broadcast has a source.

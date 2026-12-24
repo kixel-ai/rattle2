@@ -146,3 +146,19 @@ fn a_closing_source_that_was_replaced_leaves_nobody_waiting() {
     let why = FINAL;
     assert!(orders(&mut machine).contains(&Order::Abort { track, why }));
 }
+
+/// One route may be asked twice at once: to serve, and for a track's standby.
+#[test]
+fn a_standby_that_nobody_needs_leaves_the_request_to_serve() {
+    let (mut machine, _, _) = reading();
+    machine.alternates(vec![route(2)]);
+    assert!(orders(&mut machine).contains(&Order::RequestAlternate(2)));
+    machine.selected(&[], Some(route(2)), false, false);
+    assert_eq!(orders(&mut machine), [Order::Request(2)]);
+    machine.alternates(vec![route(1)]);
+    let last = orders(&mut machine);
+    assert!(last.contains(&Order::AbandonAlternate(2)));
+    assert!(!last.contains(&Order::Abandon(2)));
+    assert_eq!(machine.alternate_attached(2), None);
+    assert!(machine.attached(2).is_some(), "it is still asked to serve");
+}

@@ -129,7 +129,7 @@ pub fn did(front: &Front, before: &Before, answered: Option<u64>, actions: &[Act
     }
     for (route, held) in &before.alternates {
         if *held == Alternate::Asking && (is_over || front.held_alternates.get(route) == None) {
-            add(&format!("abandon {route}"), String::new());
+            add(&format!("abandon-alternate {route}"), String::new());
         }
     }
     if is_over {
@@ -433,6 +433,9 @@ impl Port {
                     (Some(format!("alternate {route}")), String::new())
                 }
                 Order::Abandon(route) => (Some(format!("abandon {route}")), String::new()),
+                Order::AbandonAlternate(route) => {
+                    (Some(format!("abandon-alternate {route}")), String::new())
+                }
                 Order::Detach {
                     source,
                     is_draining,

@@ -315,12 +315,13 @@ impl Runner {
                     format!("{} {of} ", if line == "true" { "drain" } else { "detach" }),
                 ),
                 "abandon" => (2, number(of), format!("abandon {of} ")),
-                "alternate" => (3, number(of), format!("alternate {of} ")),
+                "abandon-alternate" => (3, number(of), format!("abandon-alternate {of} ")),
+                "alternate" => (4, number(of), format!("alternate {of} ")),
                 "track" | "standby" => {
                     let found = self.tracks.iter().position(|it| format!("{it:?}") == of);
                     let index = found.expect("a track") as u64;
                     (
-                        if what == "track" { 4 } else { 5 },
+                        if what == "track" { 5 } else { 6 },
                         index,
                         told(index, &line),
                     )

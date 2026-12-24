@@ -17,6 +17,9 @@ public_type moq_origin::export::Order {
     variant "Abandon" tuple
     doc Nobody waits for this route's answer any more.
     field "0" "u64" private
+    variant "AbandonAlternate" tuple
+    doc The same for `RequestAlternate`. The same route may still be asked to serve.
+    field "0" "u64" private
     variant "Detach" named
     doc Let go of this source. With `is_draining`, what it was asked for tracks may still be answered.
     field "source" "u64" private

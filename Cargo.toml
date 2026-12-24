@@ -64,6 +64,10 @@ opt-level = 3
 [profile.dev.package.rattle-ir]
 opt-level = 3
 
+# Its test hashes tens of thousands of requests, which takes 20 times as long without. Overflows are still checked.
+[profile.dev.package.snek_ledger]
+opt-level = 1
+
 [profile.release.package.mir2rs]
 opt-level = 3
 

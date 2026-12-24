@@ -2,7 +2,7 @@
 
 use crate::Digest;
 use crate::explain::{Record, Was};
-use crate::plan::{Aim, Claim, Kind, StepId};
+use crate::plan::{Aim, Claim, Kind, RATTLE, Step, StepId};
 use crate::session::{Session, State};
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeSet;
@@ -302,14 +302,16 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
         };
     }
     let output = |(id, path): &(StepId, String)| session.outputs(*id)?.get(path).copied();
+    // A proof only shows what its own steps wrote.
+    let proven = |it: &(StepId, String)| output(it).filter(|_| aim.needs.contains(&it.0));
     let standing = match &aim.claim {
         Claim::Proven { mir } => {
-            let mir = mir.as_ref().map(output);
+            let mir = mir.as_ref().map(proven);
             (rests_on_proofs(session, aim) && mir != Some(None))
                 .then(|| Standing::Proven(Proven { mir: mir.flatten() }))
         }
         Claim::Conditional { foreign, axioms } => {
-            let list = axioms.as_ref().map(output);
+            let list = axioms.as_ref().map(proven);
             (rests_on_proofs(session, aim) && list != Some(None)).then(|| {
                 Standing::Conditional(Conditional {
                     foreign: foreign.clone(),
@@ -330,6 +332,49 @@ pub fn settle(session: &Session<'_>, aim: &Aim) -> Standing {
         steps: Vec::new(),
         blocked: Vec::new(),
     })
+}
+
+/// The options that a step of a proof can have. A trial is the command of a proof with one more, so what a step is called
+/// doesn't tell. One that the plan starts to use has to be here first, and in `rattle/snek_ledger/src/command.rt`.
+const OPTIONS: [&str; 20] = [
+    "--output",
+    "--checked-logic",
+    "--logic-hashes",
+    "--logic",
+    "--interface",
+    "--codegen-interface",
+    "--codegen-output",
+    "--export-output",
+    "--contracts",
+    "--antt",
+    "--spec",
+    "--bodies",
+    "--threads",
+    "--crate-name",
+    "--library-crates",
+    "--tests",
+    "--untracked",
+    "--mir",
+    "-O3",
+    "--whole-program",
+];
+/// Those that it has besides if it takes contracts of foreign functions as given.
+const ASSUMING: [&str; 3] = ["--image", "--foreign-stack", "--axiom"];
+
+/// Whether this runs a step of Rattle's that proves, from nothing but its inputs, and is called what it runs.
+fn is_proof(step: &Step, may_assume: bool) -> bool {
+    let is_known = |it: &String| {
+        !it.starts_with('-')
+            || OPTIONS.contains(&it.as_str())
+            || may_assume && ASSUMING.contains(&it.as_str())
+    };
+    let [rattle, first, rest @ ..] = step.command.as_slice() else {
+        return false;
+    };
+    rattle == RATTLE
+        && step.kind.proof() == Some(first)
+        && rest.iter().all(is_known)
+        && step.kept.is_none()
 }
 
 /// Whether the steps are only those of a proof, with the last ones of each crate, and with all that those read. One that takes
@@ -355,7 +400,7 @@ fn rests_on_proofs(session: &Session<'_>, aim: &Aim) -> bool {
         && steps.len() == needs.len()
         && steps.iter().all(|it| {
             let is_conditional = matches!(aim.claim, Claim::Conditional { .. });
-            it.kind.proves() || is_conditional && it.kind.serves_foreign()
+            is_proof(it, is_conditional) || is_conditional && it.kind.serves_foreign()
         })
         && crates.into_iter().all(|it| {
             // Either of the last two reads the theorem.

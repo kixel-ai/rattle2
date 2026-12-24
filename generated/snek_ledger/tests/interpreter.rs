@@ -1,0 +1,14 @@
+//! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote.
+
+#[test]
+fn replayed() {
+    let cases = include_str!("../../../rattle/snek_ledger/mir/cases.txt");
+    let answers = include_str!("../../../rattle/snek_ledger/mir/replayed.txt");
+    assert_eq!(cases.lines().count(), answers.lines().count());
+    for (case, answer) in cases.lines().zip(answers.lines()) {
+        let bytes: Vec<u8> = (0..case.len() / 2)
+            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
+            .collect();
+        assert_eq!(snek_ledger::replayed(&bytes).to_string(), answer, "{case}");
+    }
+}

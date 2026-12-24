@@ -238,6 +238,92 @@ fn nothing_but_whole_proofs_makes_a_claim_proven() {
 }
 
 #[test]
+fn what_a_step_runs_says_whether_it_is_a_proof() {
+    let (libraries, program) = ([library("a"), library("b")], [library("a"), program("c")]);
+    let joined = Mode::Joined {
+        image: file("image"),
+        axioms: Some(["a".to_owned()].into()),
+    };
+    let o3 = Mode::Prove {
+        executable: Some(Level::O3),
+    };
+    let mut theorem = None;
+    for (crates, mode) in [
+        (&libraries, &PROVE),
+        (&program, &o3),
+        (&libraries, &Mode::Tests),
+        (&program, &joined),
+        (&libraries, &trial(&["f"])),
+    ] {
+        for (_, step) in plan(crates, mode).steps() {
+            let takes_axioms = step.command.iter().any(|it| it == "--axiom");
+            assert_eq!(
+                is_proof(step, true),
+                step.kind.proof().is_some(),
+                "{step:?}"
+            );
+            assert_eq!(
+                is_proof(step, false),
+                step.kind.proof().is_some() && !takes_axioms,
+                "{step:?}"
+            );
+            // Under the name of a theorem, a trial is still none.
+            if step.kind == Kind::Trial {
+                let kind = Kind::Theorem;
+                let kept = None;
+                let named = Step {
+                    kind,
+                    kept,
+                    ..step.clone()
+                };
+                assert!(!is_proof(&named, true));
+            }
+            if step.kind == Kind::Theorem {
+                theorem = Some(step.clone());
+            }
+        }
+    }
+    let theorem = theorem.unwrap();
+    for word in [
+        "--trial",
+        "--no-callees",
+        "--only",
+        "--unproved",
+        "--new",
+        "-",
+    ] {
+        let mut other = theorem.clone();
+        other.command.push(word.to_owned());
+        assert!(!is_proof(&other, true), "{word}");
+    }
+    let kept = Some("/proofs/cache".to_owned());
+    assert!(!is_proof(
+        &Step {
+            kept,
+            ..theorem.clone()
+        },
+        true
+    ));
+    let mut other = theorem.clone();
+    other.command[0] = "bash".to_owned();
+    assert!(!is_proof(&other, true));
+}
+
+#[test]
+fn a_claim_names_a_file_of_its_own_steps() {
+    let plan = plan(&[library("a"), program("c")], &PROVE);
+    let mut world = World::default();
+    let session = world.run(&plan, Policy::Reuse, 3, &mut Random(1));
+    let [below, program] = plan.aims() else {
+        panic!()
+    };
+    let mut lying = below.clone();
+    assert!(settle(&session, &lying).is_good());
+    lying.claim = program.claim.clone();
+    assert!(!settle(&session, &lying).is_good());
+}
+
+#[test]
 fn a_failed_theorem_below_a_finished_crate_leaves_it_unproven() {
     let plan = plan(&[library("a"), library("b"), program("c")], &PROVE);
     for failing in ["a.theorem", "a.typing"] {

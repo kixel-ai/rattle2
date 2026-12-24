@@ -67,8 +67,8 @@ one() {
 	return 1
 }
 
-# The same tests see nothing wrong without a mistake. A doctest would have none, and another Cargo can replace what it links.
-cargo test -q -p snek-ffi --lib --tests --features planted >"$out/right" 2>&1 || { cat "$out/right" >&2 && exit 1; }
+# The same tests see nothing wrong without a mistake.
+cargo test -q -p snek-ffi --features planted >"$out/right" 2>&1 || { cat "$out/right" >&2 && exit 1; }
 failed=0
 while IFS='|' read -r mistake test message; do
 	read -r mistake <<<"$mistake"

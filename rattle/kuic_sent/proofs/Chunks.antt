@@ -1,0 +1,351 @@
+-- Chunks in order.
+from RattleGenerated.Prelude use ThisTarget
+mod Chunks ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_sent.crate.needs as needs
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.kuic_sent.specs.Chunks use All, IsPlace, Ordered, Value, flat, held
+from Rattle.kuic_sent.specs.Entries use replaced, Each, EndsBefore, Last, Next, find, without
+from Rattle.kuic_sent.specs.Lemmas.Flat use
+    replaced_at, all_at, all_but, all_map, at_one, back_over, dropped, each_flat, find_at, flat_join, flat_rising, front_next, front_under, held_from, is_place, last_in, next_in, none_flat, not_none,
+    order_before, ordered_out, ordered_pair, ordered_push, ordered_room, ordered_set, same_at, set_one, whole_front, without_at
+from Rattle.kuic_sent.specs.Lemmas.Held use ends_there, is_empty_as, starts_there, unchanged
+from Rattle.kuic_sent.specs.Lemmas.Listed use length_replaced, each_map, each_split, join, leads, listed_find, nil_right, none_kept, together
+from Rattle.kuic_sent.types use chunk-Chunk
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, eqb, false, inl, inr, length, refl, take, true, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?, length-append, set
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub chunks-impl-Chunks-is_empty-returns {𝓁} : needs.chunks-impl-Chunks-is_empty-returns-goal {𝓁}
+chunks-impl-Chunks-is_empty-returns known =
+    known.is_empty.ensures.value ∙ is_empty_as known.args.self.now.list known.ranges.self-invariant.ordered
+
+pub chunks-impl-Chunks-last-returns {𝓁} : needs.chunks-impl-Chunks-last-returns-goal {𝓁}
+chunks-impl-Chunks-last-returns known =
+    let chunks = known.args.self.now.list in
+    let it = known.in_ok-back.field-0.now in
+    let there : (0 < length chunks) × (get_elem? chunks (length chunks - 1) ≡ Some it) = grind only (known.back.ensures.value, known.in_ok-back.is) in
+    last_in chunks (length chunks - 1) known.last.result it known.ranges.self-invariant.ordered there.1 (omega there.0) known.last.ensures.value
+
+-- ---- The place of a number
+
+pub chunks-impl-Chunks-place-returns-then-number-offset {𝓁} : needs.chunks-impl-Chunks-place-returns-then-number-offset-goal {𝓁}
+chunks-impl-Chunks-place-returns-then-number-offset known =
+    let chunks = known.args.self.now.list in
+    let at = known.in_ok-last.field-0 in
+    let end : suc at ≡ length chunks = grind only (known.checked_sub-last.ensures.value, known.in_ok-last.is, known.len.ensures.value) in
+    is_place chunks known.args.number at known.ranges.self-invariant.ordered (omega end)
+      (λ it is. inl (subst {A = chunk-Chunk} (λ c. c.offset ≤ known.args.number) (same_at chunks at known.index-list.result.now it known.index-list.ensures.value is) known.if-number-offset.is))
+      (λ it is. absurd (omega (at_bound chunks (suc at) is, end)))
+
+pub chunks-impl-Chunks-place-returns-then-number-offset-2 {𝓁} : needs.chunks-impl-Chunks-place-returns-then-number-offset-2-goal {𝓁}
+chunks-impl-Chunks-place-returns-then-number-offset-2 known =
+    let chunks = known.args.self.now.list in
+    let first = known.index-list-2.result.now in
+    let is_first = known.index-list-2.ensures.value in
+    is_place chunks known.args.number 0 known.ranges.self-invariant.ordered (at_bound chunks 0 is_first) (λ it is. inr refl)
+      (λ it is. omega (ordered_pair chunks 0 1 first it known.ranges.self-invariant.ordered omega is_first is, known.if-number-offset-2.is))
+
+pub chunks-impl-Chunks-place-returns {𝓁} : needs.chunks-impl-Chunks-place-returns-goal {𝓁}
+chunks-impl-Chunks-place-returns known =
+    let chunks = known.args.self.now.list in
+    let low = known.search.low in
+    let invariant = known.search.invariant in
+    let next : known.search.high ≡ suc low = omega (invariant.0, known.search-test.is) in
+    is_place chunks known.args.number low known.ranges.self-invariant.ordered (omega (invariant.0, invariant.1)) (λ it is. inl (invariant.2 it is))
+      (λ it is. invariant.3 it (subst (λ n. get_elem? chunks n ≡ Some it) (sym next) is))
+
+-- ---- Look
+
+pub chunks-impl-Chunks-get-returns-in_err-slot {𝓁} : needs.chunks-impl-Chunks-get-returns-in_err-slot-goal {𝓁}
+chunks-impl-Chunks-get-returns-in_err-slot known =
+    let chunks = known.args.self.now.list in
+    let place : IsPlace chunks known.args.number known.in_ok-place.field-0 = grind only (known.place.ensures.value, known.in_ok-place.is) in
+    let none : find known.args.number (held known.index-list.result.now) ≡ None = grind only (known.slot.ensures.value, known.in_err-slot.is) in
+    sym (find_at chunks known.args.number known.in_ok-place.field-0 known.index-list.result.now known.ranges.self-invariant.ordered place known.index-list.ensures.value ∙ none)
+
+pub chunks-impl-Chunks-get-returns {𝓁} : needs.chunks-impl-Chunks-get-returns-goal {𝓁}
+chunks-impl-Chunks-get-returns known =
+    let chunks = known.args.self.now.list in
+    let it = known.index-list.result.now in
+    let at = known.in_ok-slot.field-0 in
+    let place : IsPlace chunks known.args.number known.in_ok-place.field-0 = grind only (known.place.ensures.value, known.in_ok-place.is) in
+    let is : known.args.number ≡ it.offset + at = grind only (known.slot.ensures.value, known.in_ok-slot.is) in
+    sym (find_at chunks known.args.number known.in_ok-place.field-0 it known.ranges.self-invariant.ordered place known.index-list.ensures.value
+      ∙ ap (λ n. find n (held it)) is ∙ listed_find it.offset at it.slots ∙ ap join known.at.ensures.value)
+
+pub chunks-impl-Chunks-next-returns-in-Some {𝓁} : needs.chunks-impl-Chunks-next-returns-in-Some-goal {𝓁}
+chunks-impl-Chunks-next-returns-in-Some known =
+    let chunks = known.args.self.now.list in
+    let low = known.args.low in
+    let at = known.in_ok-at.field-0 in
+    let ordered = known.ranges.self-invariant.ordered in
+    let place : IsPlace chunks low at = grind only (known.place-at.ensures.value, known.in_ok-at.is) in
+    next_in chunks low at known.in-Some.field-0 known.index-list.result.now ordered known.index-list.ensures.value (front_under chunks low at ordered place)
+      (subst (λ it. Next (held known.index-list.result.now) low it) known.in-Some.is known.next.ensures.value)
+
+pub chunks-impl-Chunks-next-returns-in_err-get {𝓁} : needs.chunks-impl-Chunks-next-returns-in_err-get-goal {𝓁}
+chunks-impl-Chunks-next-returns-in_err-get known =
+    let chunks = known.args.self.now.list in
+    let low = known.args.low in
+    let at = known.in_ok-at.field-0 in
+    let place : IsPlace chunks low at = grind only (known.place-at.ensures.value, known.in_ok-at.is) in
+    let past : length chunks ≤ suc at = grind only (known.get.ensures.value, known.in_err-get.is) in
+    whole_front {P = λ n. n < low} chunks (suc at) past (front_next {P = λ n. n < low} chunks at known.index-list.result.now known.index-list.ensures.value
+      (front_under chunks low at known.ranges.self-invariant.ordered place)
+      (subst (λ it. Next (held known.index-list.result.now) low it) known.in-None.is known.next.ensures.value))
+
+pub chunks-impl-Chunks-next-returns {𝓁} : needs.chunks-impl-Chunks-next-returns-goal {𝓁}
+chunks-impl-Chunks-next-returns known =
+    let chunks = known.args.self.now.list in
+    let low = known.args.low in
+    let at = known.in_ok-at.field-0 in
+    let ordered = known.ranges.self-invariant.ordered in
+    let two = known.in_ok-get.field-0.now in
+    let place : IsPlace chunks low at = grind only (known.place-at.ensures.value, known.in_ok-at.is) in
+    let there : get_elem? chunks (suc at) ≡ Some two = grind only (known.get.ensures.value, known.in_ok-get.is) in
+    let over : low < two.offset = place.2 (suc at) two there omega in
+    let front = front_next {P = λ n. n < low} chunks at known.index-list.result.now known.index-list.ensures.value (front_under chunks low at ordered place)
+      (subst (λ it. Next (held known.index-list.result.now) low it) known.in-None.is known.next.ensures.value) in
+    let some = all_at {P = λ c. (length c.slots ≤ 64) × (0 < length (held c))} chunks (suc at) two (ordered_room chunks ordered) there in
+    result known.next-2.result known.next-2.ensures.value (λ none. not_none (held two) low some.1 (each_map (held two) (λ n from. omega (from, over)) (held_from two)) none)
+      (λ number next. next_in chunks low (suc at) number two ordered there front next)
+  where
+    result : (it : Option ℕ) → Next (held known.in_ok-get.field-0.now) known.args.low it
+        → (Next (held known.in_ok-get.field-0.now) known.args.low None → ⊥)
+        → ((number : ℕ) → Next (held known.in_ok-get.field-0.now) known.args.low (Some number) → Next (flat known.args.self.now.list) known.args.low (Some number))
+        → Next (flat known.args.self.now.list) known.args.low it
+    result None next none some = absurd (none next)
+    result (Some number) next none some = some number next
+
+-- ---- Changes
+
+pub chunks-impl-Chunks-push-overflow_sub-at {𝓁} : needs.chunks-impl-Chunks-push-overflow_sub-at-goal {𝓁}
+chunks-impl-Chunks-push-overflow_sub-at known =
+    let chunks = known.args.self.old.list in
+    let it = known.in-Some.field-0.old in
+    let there : (0 < length chunks) × (get_elem? chunks (length chunks - 1) ≡ Some it) = grind only (known.back_mut-chunk.ensures.value, known.in-Some.is) in
+    let some = all_at {P = λ c. (length c.slots ≤ 64) × (0 < length (held c))} chunks (length chunks - 1) it (ordered_room chunks known.ranges.self-invariant.ordered) there.1 in
+    starts_there it known.args.number some.1 (ends_there chunks (length chunks - 1) known.args.number it there.1 known.requires.last)
+
+pub chunks-impl-Chunks-push-push-requires-clause-last {𝓁} : needs.chunks-impl-Chunks-push-push-requires-clause-last-goal {𝓁}
+chunks-impl-Chunks-push-push-requires-clause-last known =
+    let chunks = known.args.self.old.list in
+    let it = known.in-Some.field-0.old in
+    let there : (0 < length chunks) × (get_elem? chunks (length chunks - 1) ≡ Some it) = grind only (known.back_mut-chunk.ensures.value, known.in-Some.is) in
+    let some = all_at {P = λ c. (length c.slots ≤ 64) × (0 < length (held c))} chunks (length chunks - 1) it (ordered_room chunks known.ranges.self-invariant.ordered) there.1 in
+    let ends = ends_there chunks (length chunks - 1) known.args.number it there.1 known.requires.last in
+    let at : it.offset + known.at.result ≡ known.args.number = omega (known.at.is, starts_there it known.args.number some.1 ends) in
+    rw at ends
+
+pub chunks-impl-Chunks-push-invariant_of-self-then-at {𝓁} : needs.chunks-impl-Chunks-push-invariant_of-self-then-at-goal {𝓁}
+chunks-impl-Chunks-push-invariant_of-self-then-at known =
+    let chunks = known.args.self.old.list in
+    let it = known.in-Some.field-0 in
+    let lent : (get_elem? chunks (length chunks - 1) ≡ Some it.old) × (known.borrow-back_mut.new ≡ set chunks (length chunks - 1) it.new) =
+      grind only (known.back_mut-chunk.ensures.value, known.in-Some.is) in
+    rw (lent.1, known.end-chunk, unchanged chunks (length chunks - 1) it.old lent.0) known.ranges.self-invariant
+
+pub chunks-impl-Chunks-push-returns-then-at {𝓁} : needs.chunks-impl-Chunks-push-returns-then-at-goal {𝓁}
+chunks-impl-Chunks-push-returns-then-at known =
+    let chunks = known.args.self.old.list in
+    let ordered = known.ranges.self-invariant.ordered in
+    let it = known.in-Some.field-0 in
+    let lent : (0 < length chunks) × (get_elem? chunks (length chunks - 1) ≡ Some it.old) × (known.borrow-back_mut.new ≡ set chunks (length chunks - 1) it.new) =
+      grind only (known.back_mut-chunk.ensures.value, known.in-Some.is) in
+    let number = known.args.number in
+    let far : it.old.offset + 64 ≤ number = omega (known.if-at.is, known.at.is) in
+    (refl, rw (known.end-self, lent.2, known.end-chunk) (unchanged chunks (length chunks - 1) it.old lent.1),
+      all_but {P = λ c. c.offset + 64 ≤ number} chunks (length chunks - 1) it.old lent.1 (omega lent.0)
+        (all_map (take (length chunks - 1) chunks) (λ c before. omega (before, far)) (order_before chunks (length chunks - 1) it.old ordered lent.1)) far)
+
+pub chunks-impl-Chunks-push-invariant_of-self-2 {𝓁} : needs.chunks-impl-Chunks-push-invariant_of-self-2-goal {𝓁}
+chunks-impl-Chunks-push-invariant_of-self-2 known =
+    let chunks = known.args.self.old.list in
+    let it = known.in-Some.field-0 in
+    let lent : (get_elem? chunks (length chunks - 1) ≡ Some it.old) × (known.borrow-back_mut.new ≡ set chunks (length chunks - 1) it.new) =
+      grind only (known.back_mut-chunk.ensures.value, known.in-Some.is) in
+    let more : length (held it.new) ≡ length (held it.old) + 1 =
+      ap length known.push.ensures.value ∙ length-append (held it.old) [ (it.old.offset + known.at.result, known.args.value) ] in
+    rw lent.1 (record { ordered =
+      ordered_set chunks (length chunks - 1) it.old it.new known.ranges.self-invariant.ordered lent.0 known.push.ensures.place known.push.ensures.room (omega more) })
+
+pub chunks-impl-Chunks-push-returns {𝓁} : needs.chunks-impl-Chunks-push-returns-goal {𝓁}
+chunks-impl-Chunks-push-returns known =
+    let chunks = known.args.self.old.list in
+    let last = length chunks - 1 in
+    let it = known.in-Some.field-0 in
+    let lent : (0 < length chunks) × (get_elem? chunks (length chunks - 1) ≡ Some it.old) × (known.borrow-back_mut.new ≡ set chunks (length chunks - 1) it.new) =
+      grind only (known.back_mut-chunk.ensures.value, known.in-Some.is) in
+    let some = all_at {P = λ c. (length c.slots ≤ 64) × (0 < length (held c))} chunks last it.old (ordered_room chunks known.ranges.self-invariant.ordered) lent.1 in
+    let from = starts_there it.old known.args.number some.1 (ends_there chunks last known.args.number it.old lent.1 known.requires.last) in
+    let at : it.old.offset + known.at.result ≡ known.args.number = omega (known.at.is, from) in
+    let none : drop (suc last) chunks ≡ [] = dropped chunks (suc last) (omega lent.0) in
+    let before : flat chunks ≡ flat (take last chunks) ++ held it.old = at_one chunks last it.old lent.1 ∙ rw none (ap (λ all. flat (take last chunks) ++ all) (nil_right (held it.old))) in
+    let after : flat (set chunks last it.new) ≡ flat (take last chunks) ++ held it.new =
+      set_one chunks last it.new (omega lent.0) ∙ rw none (ap (λ all. flat (take last chunks) ++ all) (nil_right (held it.new))) in
+    let grew : held it.new ≡ held it.old ++ [ (known.args.number, known.args.value) ] = known.push.ensures.value ∙ rw at refl in
+    rw (known.end-self, lent.2, after, grew, before) (sym (together (flat (take last chunks)) (held it.old) [ (known.args.number, known.args.value) ]))
+
+pub chunks-impl-Chunks-push_apart-invariant_of-self {𝓁} : needs.chunks-impl-Chunks-push_apart-invariant_of-self-goal {𝓁}
+chunks-impl-Chunks-push_apart-invariant_of-self known =
+    let new = known.new.result in
+    rw known.push_back.ensures.value (record { ordered =
+      ordered_push known.args.self.old.list new known.ranges.self-invariant.ordered (rw known.new.ensures.place.0 known.requires.last) (omega known.new.ensures.place.1)
+        (omega (ap length known.new.ensures.value)) })
+
+pub chunks-impl-Chunks-push_apart-returns {𝓁} : needs.chunks-impl-Chunks-push_apart-returns-goal {𝓁}
+chunks-impl-Chunks-push_apart-returns known =
+    let chunks = known.args.self.old.list in
+    rw (known.end-self, known.push_back.ensures.value)
+      (flat_join chunks [ known.new.result ] ∙ ap (λ all. flat chunks ++ all) (nil_right (held known.new.result) ∙ known.new.ensures.value))
+
+pub chunks-impl-Chunks-pop-returns {𝓁} : needs.chunks-impl-Chunks-pop-returns-goal {𝓁}
+chunks-impl-Chunks-pop-returns known =
+    let all = flat known.args.self.old.list in
+    let number = known.in_ok-number.field-0 in
+    let next : Next all 0 (Some number) = subst (λ it. Next all 0 it) known.in_ok-number.is known.next-number.ensures.value in
+    let least : Each (λ it. number ≤ it) all = each_map all (λ n is. is omega) next.2 in
+    let found : find number all ≡ Some known.in_ok-value.field-0 = sym known.remove-value.ensures.value ∙ known.in_ok-value.is in
+    leads number known.in_ok-value.field-0 all (flat_rising known.args.self.old.list known.ranges.self-invariant.ordered) least found
+    ∙ ap (λ rest. (number, known.in_ok-value.field-0) ∷ rest) (sym known.remove-value.ensures.rest)
+
+-- ---- remove
+
+pub chunks-impl-Chunks-remove-returns-in_err-at {𝓁} : needs.chunks-impl-Chunks-remove-returns-in_err-at-goal {𝓁}
+chunks-impl-Chunks-remove-returns-in_err-at known =
+    let chunks = known.args.self.old.list in
+    let place : IsPlace chunks known.args.number known.in_ok-index.field-0 = grind only (known.place-index.ensures.value, known.in_ok-index.is) in
+    let none : find known.args.number (held known.index-list.result.now) ≡ None = grind only (known.slot-at.ensures.value, known.in_err-at.is) in
+    sym (find_at chunks known.args.number known.in_ok-index.field-0 known.index-list.result.now known.ranges.self-invariant.ordered place known.index-list.ensures.value ∙ none)
+
+pub chunks-impl-Chunks-remove-returns-in_err-at-clause-rest {𝓁} : needs.chunks-impl-Chunks-remove-returns-in_err-at-clause-rest-goal {𝓁}
+chunks-impl-Chunks-remove-returns-in_err-at-clause-rest known =
+    let chunks = known.args.self.old.list in
+    let place : IsPlace chunks known.args.number known.in_ok-index.field-0 = grind only (known.place-index.ensures.value, known.in_ok-index.is) in
+    let none : find known.args.number (held known.index-list.result.now) ≡ None = grind only (known.slot-at.ensures.value, known.in_err-at.is) in
+    rw known.end-self (sym (none_kept known.args.number (flat chunks)
+      (find_at chunks known.args.number known.in_ok-index.field-0 known.index-list.result.now known.ranges.self-invariant.ordered place known.index-list.ensures.value ∙ none)))
+
+pub chunks-impl-Chunks-remove-invariant_of-self {𝓁} : needs.chunks-impl-Chunks-remove-invariant_of-self-goal {𝓁}
+chunks-impl-Chunks-remove-invariant_of-self known =
+    let chunks = known.args.self.old.list in
+    let index = known.in_ok-index.field-0 in
+    let next : suc index ≡ index + 1 = omega in
+    rw known.remove-chunk.ensures.rest
+      (record { ordered = subst (λ n. Ordered (take index chunks ++ drop n chunks)) next (ordered_out chunks index known.ranges.self-invariant.ordered) })
+
+pub chunks-impl-Chunks-remove-returns-then-is_only {𝓁} : needs.chunks-impl-Chunks-remove-returns-then-is_only-goal {𝓁}
+chunks-impl-Chunks-remove-returns-then-is_only known =
+    let chunks = known.args.self.old.list in
+    let index = known.in_ok-index.field-0 in
+    let it = known.in-Some.field-0 in
+    let place : IsPlace chunks known.args.number index = grind only (known.place-index.ensures.value, known.in_ok-index.is) in
+    let there : get_elem? chunks index ≡ Some it = sym known.remove-chunk.ensures.value ∙ known.in-Some.is in
+    let same_ : known.index-list.result.now ≡ it = same_at chunks index known.index-list.result.now it known.index-list.ensures.value there in
+    let at : known.args.number ≡ known.index-list.result.now.offset + known.in_ok-at.field-0 = grind only (known.slot-at.ensures.value, known.in_ok-at.is) in
+    known.take_only.ensures.value
+    ∙ ap (λ n. find n (held it)) (sym (at ∙ ap (λ c. c.offset + known.in_ok-at.field-0) same_))
+    ∙ sym (find_at chunks known.args.number index it known.ranges.self-invariant.ordered place there)
+
+pub chunks-impl-Chunks-remove-returns-then-is_only-clause-rest {𝓁} : needs.chunks-impl-Chunks-remove-returns-then-is_only-clause-rest-goal {𝓁}
+chunks-impl-Chunks-remove-returns-then-is_only-clause-rest known =
+    let chunks = known.args.self.old.list in
+    let index = known.in_ok-index.field-0 in
+    let number = known.args.number in
+    let it = known.in-Some.field-0 in
+    let place : IsPlace chunks number index = grind only (known.place-index.ensures.value, known.in_ok-index.is) in
+    let there : get_elem? chunks index ≡ Some it = sym known.remove-chunk.ensures.value ∙ known.in-Some.is in
+    let same_ : known.index-list.result.now ≡ it = same_at chunks index known.index-list.result.now it known.index-list.ensures.value there in
+    let at : number ≡ known.index-list.result.now.offset + known.in_ok-at.field-0 = grind only (known.slot-at.ensures.value, known.in_ok-at.is) in
+    let none : without number (held it) ≡ [] =
+      ap (λ n. without n (held it)) (at ∙ ap (λ c. c.offset + known.in_ok-at.field-0) same_) ∙ known.take_only.ensures.rest in
+    let next : index + 1 ≡ suc index = omega in
+    rw (known.end-self, known.remove-chunk.ensures.rest, next)
+      (flat_join (take index chunks) (drop (suc index) chunks)
+        ∙ ap (λ all. flat (take index chunks) ++ (all ++ flat (drop (suc index) chunks))) (sym none)
+        ∙ sym (without_at chunks number index it known.ranges.self-invariant.ordered place there))
+
+pub chunks-impl-Chunks-remove-invariant_of-self-2 {𝓁} : needs.chunks-impl-Chunks-remove-invariant_of-self-2-goal {𝓁}
+chunks-impl-Chunks-remove-invariant_of-self-2 known =
+    let chunks = known.args.self.old.list in
+    let it = known.index_mut-list in
+    rw it.ensures.value.1 (record { ordered =
+      ordered_set chunks known.in_ok-index.field-0 it.result.old it.result.new known.ranges.self-invariant.ordered it.ensures.value.0
+        known.take.ensures.place known.take.ensures.room.0 known.take.ensures.room.1 })
+
+pub chunks-impl-Chunks-remove-returns {𝓁} : needs.chunks-impl-Chunks-remove-returns-goal {𝓁}
+chunks-impl-Chunks-remove-returns known =
+    let chunks = known.args.self.old.list in
+    let index = known.in_ok-index.field-0 in
+    let it = known.index_mut-list.result.old in
+    let place : IsPlace chunks known.args.number index = grind only (known.place-index.ensures.value, known.in_ok-index.is) in
+    let there : get_elem? chunks index ≡ Some it = known.index_mut-list.ensures.value.0 in
+    let same_ : known.index-list.result.now ≡ it = same_at chunks index known.index-list.result.now it known.index-list.ensures.value there in
+    let at : known.args.number ≡ known.index-list.result.now.offset + known.in_ok-at.field-0 = grind only (known.slot-at.ensures.value, known.in_ok-at.is) in
+    known.take.ensures.value
+    ∙ ap (λ n. find n (held it)) (sym (at ∙ ap (λ c. c.offset + known.in_ok-at.field-0) same_))
+    ∙ sym (find_at chunks known.args.number index it known.ranges.self-invariant.ordered place there)
+
+pub chunks-impl-Chunks-remove-returns-clause-rest {𝓁} : needs.chunks-impl-Chunks-remove-returns-clause-rest-goal {𝓁}
+chunks-impl-Chunks-remove-returns-clause-rest known =
+    let chunks = known.args.self.old.list in
+    let index = known.in_ok-index.field-0 in
+    let number = known.args.number in
+    let it = known.index_mut-list.result.old in
+    let new = known.index_mut-list.result.new in
+    let place : IsPlace chunks number index = grind only (known.place-index.ensures.value, known.in_ok-index.is) in
+    let there : get_elem? chunks index ≡ Some it = known.index_mut-list.ensures.value.0 in
+    let same_ : known.index-list.result.now ≡ it = same_at chunks index known.index-list.result.now it known.index-list.ensures.value there in
+    let at : number ≡ known.index-list.result.now.offset + known.in_ok-at.field-0 = grind only (known.slot-at.ensures.value, known.in_ok-at.is) in
+    let less : held new ≡ without number (held it) =
+      known.take.ensures.rest ∙ ap (λ n. without n (held it)) (sym (at ∙ ap (λ c. c.offset + known.in_ok-at.field-0) same_)) in
+    rw (known.end-self, known.index_mut-list.ensures.value.1)
+      (set_one chunks index new place.0
+        ∙ ap (λ all. flat (take index chunks) ++ (all ++ flat (drop (suc index) chunks))) less
+        ∙ sym (without_at chunks number index it known.ranges.self-invariant.ordered place there))
+
+-- ---- A value lent to be changed
+
+pub chunks-impl-Chunks-get_mut-returns-in_err-at {𝓁} : needs.chunks-impl-Chunks-get_mut-returns-in_err-at-goal {𝓁}
+chunks-impl-Chunks-get_mut-returns-in_err-at known =
+    let chunks = known.args.self.old.list in
+    let place : IsPlace chunks known.args.number known.in_ok-index.field-0 = grind only (known.place-index.ensures.value, known.in_ok-index.is) in
+    let none : find known.args.number (held known.index-list.result.now) ≡ None = grind only (known.slot-at.ensures.value, known.in_err-at.is) in
+    rw known.end-self
+      (find_at chunks known.args.number known.in_ok-index.field-0 known.index-list.result.now known.ranges.self-invariant.ordered place known.index-list.ensures.value ∙ none, refl)
+
+pub chunks-impl-Chunks-get_mut-invariant_of-self {𝓁} : needs.chunks-impl-Chunks-get_mut-invariant_of-self-goal {𝓁}
+chunks-impl-Chunks-get_mut-invariant_of-self known =
+    let chunks = known.args.self.old.list in
+    let it = known.index_mut-list in
+    let place = known.value_mut.ensures.place in
+    let some = all_at {P = λ c. (length c.slots ≤ 64) × (0 < length (held c))} chunks known.in_ok-index.field-0 it.result.old (ordered_room chunks known.ranges.self-invariant.ordered) it.ensures.value.0 in
+    let more : length (held it.result.new) ≡ length (held it.result.old) =
+      ap length known.value_mut.ensures.changes ∙ length_replaced (it.result.old.offset + known.in_ok-at.field-0) known.value_mut.result.new (held it.result.old) in
+    rw it.ensures.value.1 (record { ordered =
+      ordered_set chunks known.in_ok-index.field-0 it.result.old it.result.new known.ranges.self-invariant.ordered it.ensures.value.0
+        place.0 (omega (place.1, some.0)) (omega (more, some.1)) })
+
+pub chunks-impl-Chunks-get_mut-returns {𝓁} : needs.chunks-impl-Chunks-get_mut-returns-goal {𝓁}
+chunks-impl-Chunks-get_mut-returns known =
+    let chunks = known.args.self.old.list in
+    let index = known.in_ok-index.field-0 in
+    let number = known.args.number in
+    let it = known.index_mut-list.result.old in
+    let new = known.index_mut-list.result.new in
+    let ordered = known.ranges.self-invariant.ordered in
+    let place : IsPlace chunks number index = grind only (known.place-index.ensures.value, known.in_ok-index.is) in
+    let there : get_elem? chunks index ≡ Some it = known.index_mut-list.ensures.value.0 in
+    let same_ : known.index-list.result.now ≡ it = same_at chunks index known.index-list.result.now it known.index-list.ensures.value there in
+    let at : number ≡ known.index-list.result.now.offset + known.in_ok-at.field-0 = grind only (known.slot-at.ensures.value, known.in_ok-at.is) in
+    let is : it.offset + known.in_ok-at.field-0 ≡ number = sym (at ∙ ap (λ c. c.offset + known.in_ok-at.field-0) same_) in
+    let found : find number (held it) ≡ Some known.value_mut.result.old = subst (λ n. find n (held it) ≡ Some known.value_mut.result.old) is known.value_mut.ensures.value in
+    let changed : held new ≡ replaced number known.value_mut.result.new (held it) =
+      known.value_mut.ensures.changes ∙ ap (λ n. replaced n known.value_mut.result.new (held it)) is in
+    rw (known.end-self, known.index_mut-list.ensures.value.1)
+      (find_at chunks number index it ordered place there ∙ found,
+        set_one chunks index new place.0
+          ∙ ap (λ all. flat (take index chunks) ++ (all ++ flat (drop (suc index) chunks))) changed
+          ∙ sym (replaced_at chunks number index it known.value_mut.result.new ordered place there (λ none. absurd (grind only (none, found)))))

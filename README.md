@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [144 mistakes](mir2rs/tests/planted.txt) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [150 mistakes](mir2rs/tests/planted.txt) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -42,6 +42,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | They do the same as moq's own `kuic` | **Tested**, [as below](#quic-wire) |
 | [QUIC's connection IDs, tokens and settings](#quic-ids-and-settings): the peer's IDs always have one in use, an ID of ours that was retired never comes back, a token reads back, and a rate holds | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
 | They answer as moq's own `kuic` does | **Tested**, [as below](#quic-ids-and-settings) |
+| [QUIC's loss recovery](#quic-recovery): a packet number is accepted at most once, those sent only grow, and the bytes in flight are the sum over the packets that are tracked | **Proven** by Rattle, about its MIR |
+| It answers as moq's own `kuic` does | **Tested**, [as below](#quic-recovery) |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints come to rest on every small schedule | **Tested**, [as below](#qmux) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
@@ -759,6 +761,64 @@ Three more crates hold the small parts that `kuic`'s recovery, connection and en
 - The old tag that `HashedConnectionIdGenerator` still knows is always the 64-bit one. On a 32-bit machine `kuic` computes another.
 
 The congestion controller and `qlog` in a transport's settings aren't ported. We haven't compared speeds.
+
+## QUIC recovery
+
+Seven more crates know what a connection sent and received, and when it has to act, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
+
+| Crate | Holds | Ports |
+|---|---|---|
+| [`kuic_numbers`](rattle/kuic_numbers) | Which packet numbers came, which to acknowledge, and which to send | `spaces.rs`, `receive_timestamps.rs` |
+| [`kuic_resend`](rattle/kuic_resend) | The frames to send again | `spaces.rs` |
+| [`kuic_sent`](rattle/kuic_sent) | The packets that wait for an answer, and what of them is in flight | `slots.rs`, `sent_packets.rs`, `paths.rs` |
+| [`kuic_timing`](rattle/kuic_timing) | Timers, RTT, keep-alive, ACK frequency, counters and the phases of a connection | `timer.rs`, `paths.rs`, `keep_alive.rs`, `ack_frequency.rs`, `stats.rs`, `state.rs` |
+| [`kuic_probe`](rattle/kuic_probe) | The searches for the MTU and for more bandwidth | `mtud.rs`, `bandwidth_probe.rs` |
+| [`kuic_spaces`](rattle/kuic_spaces) | Packet number spaces, their keys, and the packets that count as lost | `spaces.rs`, `packet_crypto.rs`, `lost_packets.rs` |
+| [`kuic_paths`](rattle/kuic_paths) | Paths, and the addresses that each was at | `paths.rs` |
+
+[`kuic_recovery`](rattle/kuic_recovery) is the program that runs them.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds** (`#![never_panics]`), and every method ends (`#[total]`), for a 32-bit and a 64-bit `usize`. The scripts aren't total | **Proven** |
+| **A packet number is accepted at most once** over any run of packets ([`at_most_once`](rattle/kuic_numbers/lemmas/Once.antt)). One that is too old to tell is refused, and any other that didn't come is accepted ([`Inserts`](rattle/kuic_numbers/specs/Dedup.antt)) | **Proven** |
+| **The numbers sent in a space only grow,** also with the ones that are skipped ([`grows`](rattle/kuic_numbers/lemmas/Growing.antt)) | **Proven** |
+| **The bytes in flight are the sum over the packets that are tracked** ([`Outstanding`](rattle/kuic_sent/src/flight.rt)), for the address that a path is at and for the one before. That stays so when a packet is acknowledged or lost, keys are discarded, or the path moves, goes back or stays | **Proven**, as an invariant of its type |
+| **Packets are found by their numbers** as in [a sorted list](rattle/kuic_sent/specs/Entries.antt), and the mask of each 64 [agrees with its slots](rattle/kuic_sent/specs/Slots.antt) | **Proven** |
+| A path's packets are all dropped with it. A slot never drops its value, and to leak is safe, so only [one contract](rattle/kuic_sent/src/chunks.rt) says so | **Proven** for `Chunks::clear`, and **tested** with AddressSanitizer and Miri |
+| The next deadline is the first one that is set. A connection's phase only moves forward, and it keeps its first reason to close | **Proven** |
+| The MTU rises only when a probe is acknowledged, and no probe is larger than what the peer takes | **Proven** |
+| Which packets an ACK is the first to acknowledge, and that one of a skipped number is an error ([`newly_acked`](rattle/kuic_spaces/src/numbers.rt)). What waits to be sent again. When a path asks for fewer ACKs | Only **tested**, as in the last row. No contract says what they do, only that they end and never panic |
+| What a key does. [`OpenKey`](rattle/kuic_spaces/src/keys.rt) says what we ask of one | Trusted. The tests' keys only mix bytes |
+| When a loss is found, what an ACK does to the round trip, and which timer is set then. That is `kuic`'s connection, which [isn't ported yet](quest/m10/kuic-connection.md) | Neither |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just kuic-recovery` on 200,000 random inputs of each kind |
+
+The scripts reach every function of the seven crates.
+
+`just kuic-recovery-bugs` plants 51 bugs. Rattle refuses 43 of them, such as a window that is off by one, a loss that counts twice, and a timer that is set once and never again. Its contracts say nothing of the other 8, such as an ACK's timer that is never set again, or an ACK that leaves out the last packet of each range. Those give other answers than `kuic` in the scripts, as do most that Rattle refuses.
+
+**It differs from `kuic` in shape, and in a few answers:**
+
+- **What it takes from the connection is an argument** or a small trait: the streams, randomness, and comparing reset tokens in constant time.
+- What is in flight is in `Outstanding`, with the packets that it counts, and not in each address. No caller can forget to subtract one.
+- Where `kuic` asserts, as when it runs out of packet numbers, sequence numbers or generations, ours returns `None` or `false`.
+- ACK frequency compares two delays in integers, and `kuic` with an `f32`. The scripts avoid delays where only the rounding decides.
+- The scripts keep to what `kuic`'s connection does, such as to find losses from the oldest packet up. Late packets come in another order.
+- `qlog`'s metrics, the route's hooks and what streams count of their credit aren't ported.
+
+### What a packet costs
+
+`just kuic-recovery-bench sim` counts the instructions of a steady flow, with those of the script around it, which is the same on both sides. This is measured, and not proven.
+
+| Instructions for each packet | `kuic` | Ours | |
+|---|---:|---:|---:|
+| Sent and acknowledged, 10 in flight | 812 | 970 | +19% |
+| The same, 1,000 in flight | 820 | 985 | +20% |
+| The same, and one in 10 is lost. Each ACK is held against the hundreds that were lost before | 1,134 | 1,419 | +25% |
+| The same as the second, without stream data | 780 | 809 | +4% |
+| Received, with an ACK for every other one | 407 | 349 | -14% |
+
+Without losses, nearly all of the difference is the stream frames of a packet. `kuic` keeps the first one inline, and ours are a `Vec`, which allocates. With losses, the script copies each ACK for `kuic`, and the 214 instructions of that are left out here. Ours has what reading the ACK costs.
 
 ## QMux
 
@@ -2056,6 +2116,10 @@ just kuic-wire-bugs             # check that Rattle refuses planted bugs in the 
 just kuic-ids                   # the same three for the QUIC IDs, tokens and settings
 just kuic-ids-record
 just kuic-ids-bugs
+just kuic-recovery              # the same three for QUIC's loss recovery
+just kuic-recovery-record
+just kuic-recovery-bugs
+just kuic-recovery-bench sim    # count what a packet costs beside kuic's own code
 just qmux                       # compare QMux with moq's own kuic on random scripts
 just qmux-record                # record kuic's answers again, for `just ci` to compare with
 just qmux-bugs                  # check that Rattle refuses planted bugs in the crates below rattle/qmux

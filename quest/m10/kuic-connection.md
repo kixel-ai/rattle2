@@ -17,10 +17,6 @@ A QUIC connection, from the handshake to its close, is proven never to panic on 
 - Compare with `kuic` in its own simulator, in the lockstep way of [`kongest`](/README.md#inside-moq): both get the same events and have to give the same datagrams, timers and errors. Test the translation in debug, release, ASan and Miri.
 - Prove the crates bottom-up, so that each rests only on contracts that hold.
 
-## Required
-
-- [Loss recovery](/quest/m10/kuic-recovery.md) - packet spaces, paths and timers
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

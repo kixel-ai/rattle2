@@ -1,0 +1,22 @@
+-- The numbers of sent packets only grow.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_numbers.specs.Filter use Grows, Taken, Takes
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, ◌+◌, ◌<◌, ◌^◌, ◌≡◌, ◌⊎◌, ◌≤◌, ◌∷◌
+from native.Bits use two-pow-le-two-pow
+
+lower : (low high : ℕ) (all : List (Option ℕ)) → low ≤ high → Grows high all → Grows low all
+lower low high [] under grows = _
+lower low high (None ∷ rest) under grows = lower low high rest under grows
+lower low high (Some it ∷ rest) under grows = (omega (under, grows.0), grows.1)
+
+-- Whatever is taken, by a space or a filter over it, each number is above the last.
+pub grows : (old : ℕ) (all : List (Option ℕ)) (new : ℕ) → Taken old all new → Grows old all
+grows old [] new taken = _
+grows old (None ∷ rest) new (after, one, more) = lower old after rest one (grows after rest new more)
+grows old (Some it ∷ rest) new (after, one, more) = (one.0, lower (it + 1) after rest (omega one.2) (grows after rest new more))
+
+-- ---- How far the filter skips
+
+pub below : (a b : ℕ) → 2 ^ a < 2 ^ b → a < b
+below a b less = let cases : (a < b) ⊎ (b ≤ a) = omega in
+    elim cases [ inl is ↦ is | inr over ↦ absurd (omega (less, two-pow-le-two-pow b a over)) ]

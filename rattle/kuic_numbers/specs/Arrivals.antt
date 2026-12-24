@@ -1,0 +1,22 @@
+-- When packets came.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kio.types use clock-Instant
+from RattleGenerated.Prelude use List, [], ◌-◌, ◌/◌, ◌^◌, ◌≤◌, ◌∷◌
+
+-- None came before the one before it, nor after `latest`.
+abbrev pub Rising : (low : ℕ) → List (ℕ × clock-Instant) → (latest : ℕ) → Type 0
+Rising low [] latest = low ≤ latest
+Rising low (it ∷ rest) latest = (low ≤ it.1.nanos) × Rising it.1.nanos rest latest
+
+-- How a time is reported.
+abbrev pub units : (basis exponent time : ℕ) → ℕ
+units basis exponent time = (time - basis) / 1000 / 2 ^ exponent
+
+-- The time of the last of the first so many, or 0.
+abbrev pub up_to_from : (low count : ℕ) → List (ℕ × clock-Instant) → ℕ
+up_to_from low zero _ = low
+up_to_from low (suc _) [] = low
+up_to_from low (suc count) (it ∷ rest) = up_to_from it.1.nanos count rest
+
+abbrev pub up_to : (count : ℕ) → List (ℕ × clock-Instant) → ℕ
+up_to = up_to_from 0

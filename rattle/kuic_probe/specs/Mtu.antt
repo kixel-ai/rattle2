@@ -1,0 +1,41 @@
+-- The search for the largest datagram.
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_probe.types use mtu-MtuDiscovery, mtu-Phase, mtu-Search
+from RattleGenerated.Prelude use None, Option, Some, cond, eqb, ◌≡◌
+
+-- The largest size that was acknowledged. The last one was, if nothing says that its probe is in flight or was lost.
+abbrev pub confirmed_of : (low last : ℕ) → Option ℕ → (lost : ℕ) → ℕ
+confirmed_of low last None lost = cond (eqb lost 0) last low
+confirmed_of low last (Some _) lost = low
+
+abbrev pub confirmed : mtu-Search → ℕ
+confirmed it = confirmed_of it.low it.last it.in_flight it.lost
+
+-- The largest size that isn't ruled out.
+abbrev pub limit : mtu-Search → ℕ
+limit it = cond (eqb it.lost 0) it.high (it.last - 1)
+
+abbrev pub Orders : (low high last : ℕ) → Option ℕ → (lost : ℕ) → Type 0
+Orders low high last (Some _) lost = (low < last) × (last ≤ high) × (lost < 3)
+Orders low high last None lost = (low ≤ last) × (last ≤ high) × (lost ≤ 3) × (0 < lost → low < last)
+
+-- What a search starts from is what the path carries, and it stays within what the peer takes.
+abbrev pub Confirms : mtu-Phase → (current peer_max : ℕ) → Type 0
+Confirms mtu-Phase.Initial current peer_max = Unit {0}
+Confirms (mtu-Phase.Searching it) current peer_max = (confirmed it ≡ current) × (it.high ≤ peer_max)
+Confirms (mtu-Phase.Complete _) current peer_max = Unit {0}
+
+abbrev pub probe_of : mtu-Phase → Option ℕ
+probe_of mtu-Phase.Initial = None
+probe_of (mtu-Phase.Searching it) = it.in_flight
+probe_of (mtu-Phase.Complete _) = None
+
+-- The probe in flight.
+abbrev pub probe : mtu-MtuDiscovery → Option ℕ
+probe it = elim it.search [ Some discovery ↦ probe_of discovery.phase | None ↦ None ]
+
+abbrev pub probe_in : mtu-MtuDiscovery → SpaceId → Option ℕ
+probe_in it SpaceId.Data = probe it
+probe_in it SpaceId.Initial = None
+probe_in it SpaceId.Handshake = None

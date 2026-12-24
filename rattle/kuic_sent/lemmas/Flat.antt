@@ -1,0 +1,285 @@
+-- Chunks in order, and all of their values.
+mod Flat {𝓁} where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.kuic_sent.specs.Chunks {𝓁} use All, IsPlace, Ordered, Value, flat, held
+from Rattle.kuic_sent.specs.Slots use listed
+from Rattle.kuic_sent.specs.Entries use replaced, Each, EndsBefore, Last, Next, Rising, find, without
+from Rattle.kuic_sent.specs.Lemmas.Listed use
+    first_replaced, second_replaced, together, absent, each_both, each_full, each_join, each_map, each_split, find_first, find_join, find_second, full_within, holds_at, kept, listed_from, listed_rising, rising_join, without_join
+from Rattle.kuic_sent.types {𝓁} use chunk-Chunk
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, inl, inr, length, refl, take, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?, length-append, set
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub some_same : (one two : chunk-Chunk) → Some one ≡ Some two → one ≡ two
+some_same one two is = grind only (is)
+
+pub same_at : (chunks : List chunk-Chunk) (at : ℕ) (one two : chunk-Chunk) → get_elem? chunks at ≡ Some one → get_elem? chunks at ≡ Some two → one ≡ two
+same_at chunks at one two first second = some_same one two (sym first ∙ second)
+
+pub flat_join : (first second : List chunk-Chunk) → flat (first ++ second) ≡ flat first ++ flat second
+flat_join [] second = refl
+flat_join (chunk ∷ rest) second = ap (λ all. held chunk ++ all) (flat_join rest second) ∙ sym (together (held chunk) (flat rest) (flat second))
+
+pub all_map : {P Q : chunk-Chunk → Type 0} (chunks : List chunk-Chunk) → ((it : chunk-Chunk) → P it → Q it) → All P chunks → All Q chunks
+all_map [] gives holds = _
+all_map (chunk ∷ rest) gives holds = (gives chunk holds.0, all_map rest gives holds.1)
+
+pub all_at : {P : chunk-Chunk → Type 0} (chunks : List chunk-Chunk) (at : ℕ) (it : chunk-Chunk) → All P chunks → get_elem? chunks at ≡ Some it → P it
+all_at [] at it holds is = absurd (grind only (is))
+all_at {P} (chunk ∷ rest) zero it holds is = subst P (grind only (is)) holds.0
+all_at {P} (chunk ∷ rest) (suc at) it holds is = all_at {P = P} rest at it holds.1 is
+
+pub all_join : {P : chunk-Chunk → Type 0} (first second : List chunk-Chunk) → All P first → All P second → All P (first ++ second)
+all_join [] second one two = two
+all_join (chunk ∷ rest) second one two = (one.0, all_join rest second one.1 two)
+
+pub all_take : {P : chunk-Chunk → Type 0} (count : ℕ) (chunks : List chunk-Chunk) → All P chunks → All P (take count chunks)
+all_take zero chunks holds = _
+all_take (suc count) [] holds = _
+all_take (suc count) (chunk ∷ rest) holds = (holds.0, all_take count rest holds.1)
+
+pub all_drop : {P : chunk-Chunk → Type 0} (count : ℕ) (chunks : List chunk-Chunk) → All P chunks → All P (drop count chunks)
+all_drop zero chunks holds = holds
+all_drop (suc count) [] holds = _
+all_drop (suc count) (chunk ∷ rest) holds = all_drop count rest holds.1
+
+pub all_set : {P : chunk-Chunk → Type 0} (at : ℕ) (chunks : List chunk-Chunk) (it : chunk-Chunk) → All P chunks → P it → All P (set chunks at it)
+all_set at [] it holds one = _
+all_set zero (chunk ∷ rest) it holds one = (one, holds.1)
+all_set (suc at) (chunk ∷ rest) it holds one = (holds.0, all_set at rest it holds.1 one)
+
+-- What holds of each chunk's numbers holds of all.
+pub each_flat : {P : ℕ → Type 0} (chunks : List chunk-Chunk) → All (λ it. Each P (held it)) chunks → Each P (flat chunks)
+each_flat [] holds = _
+each_flat (chunk ∷ rest) holds = each_join (held chunk) (flat rest) holds.0 (each_flat rest holds.1)
+
+pub held_from : (chunk : chunk-Chunk) → Each (λ it. chunk.offset ≤ it) (held chunk)
+held_from chunk = listed_from chunk.offset chunk.slots
+
+pub held_to : (chunk : chunk-Chunk) → length chunk.slots ≤ 64 → Each (λ it. it < chunk.offset + 64) (held chunk)
+held_to chunk room = each_full chunk.offset chunk.slots (λ at is. omega (full_within chunk.slots at is, room))
+
+-- ---- Order
+
+pub ordered_room : (chunks : List chunk-Chunk) → Ordered chunks → All (λ it. (length it.slots ≤ 64) × (0 < length (held it))) chunks
+ordered_room [] ordered = _
+ordered_room (chunk ∷ rest) ordered = ((ordered.0, ordered.1), ordered_room rest ordered.3)
+
+-- Those before one end before it starts.
+pub order_before : (chunks : List chunk-Chunk) (at : ℕ) (it : chunk-Chunk) → Ordered chunks → get_elem? chunks at ≡ Some it
+    → All (λ other. other.offset + 64 ≤ it.offset) (take at chunks)
+order_before [] at it ordered is = absurd (grind only (is))
+order_before (chunk ∷ rest) zero it ordered is = _
+order_before (chunk ∷ rest) (suc at) it ordered is =
+    (all_at {P = λ other. chunk.offset + 64 ≤ other.offset} rest at it ordered.2 is, order_before rest at it ordered.3 is)
+
+-- Those after one start after it ends.
+pub order_after : (chunks : List chunk-Chunk) (at : ℕ) (it : chunk-Chunk) → Ordered chunks → get_elem? chunks at ≡ Some it
+    → All (λ other. it.offset + 64 ≤ other.offset) (drop (suc at) chunks)
+order_after [] at it ordered is = absurd (grind only (is))
+order_after (chunk ∷ rest) zero it ordered is = subst (λ n. All (λ other. n + 64 ≤ other.offset) rest) (ap (λ c. c.offset) (some_same chunk it is)) ordered.2
+order_after (chunk ∷ rest) (suc at) it ordered is = order_after rest at it ordered.3 is
+
+pub ordered_set : (chunks : List chunk-Chunk) (at : ℕ) (old new : chunk-Chunk) → Ordered chunks → get_elem? chunks at ≡ Some old
+    → new.offset ≡ old.offset → length new.slots ≤ 64 → 0 < length (held new) → Ordered (set chunks at new)
+ordered_set [] at old new ordered is same_ room some = absurd (grind only (is))
+ordered_set (chunk ∷ rest) zero old new ordered is same_ room some =
+    let here : new.offset ≡ chunk.offset = grind only (is, same_) in
+    (room, some, rw here ordered.2, ordered.3)
+ordered_set (chunk ∷ rest) (suc at) old new ordered is same_ room some =
+    let after : chunk.offset + 64 ≤ new.offset = rw same_ (all_at {P = λ it. chunk.offset + 64 ≤ it.offset} rest at old ordered.2 is) in
+    (ordered.0, ordered.1, all_set {P = λ it. chunk.offset + 64 ≤ it.offset} at rest new ordered.2 after,
+      ordered_set rest at old new ordered.3 is same_ room some)
+
+pub ordered_out : (chunks : List chunk-Chunk) (at : ℕ) → Ordered chunks → Ordered (take at chunks ++ drop (suc at) chunks)
+ordered_out [] zero ordered = _
+ordered_out [] (suc at) ordered = _
+ordered_out (chunk ∷ rest) zero ordered = ordered.3
+ordered_out (chunk ∷ rest) (suc at) ordered =
+    (ordered.0, ordered.1,
+      all_join {P = λ it. chunk.offset + 64 ≤ it.offset} (take at rest) (drop (suc at) rest) (all_take at rest ordered.2) (all_drop (suc at) rest ordered.2),
+      ordered_out rest at ordered.3)
+
+pub ordered_push : (chunks : List chunk-Chunk) (new : chunk-Chunk) → Ordered chunks → All (λ it. it.offset + 64 ≤ new.offset) chunks
+    → length new.slots ≤ 64 → 0 < length (held new) → Ordered (chunks ++ [ new ])
+ordered_push [] new ordered before room some = (room, some, _, _)
+ordered_push (chunk ∷ rest) new ordered before room some =
+    (ordered.0, ordered.1, all_join {P = λ it. chunk.offset + 64 ≤ it.offset} rest [ new ] ordered.2 (before.0, _), ordered_push rest new ordered.3 before.1 room some)
+
+-- ---- Around one chunk
+
+pub at_one : (chunks : List chunk-Chunk) (at : ℕ) (it : chunk-Chunk) → get_elem? chunks at ≡ Some it
+    → flat chunks ≡ flat (take at chunks) ++ (held it ++ flat (drop (suc at) chunks))
+at_one [] at it is = absurd (grind only (is))
+at_one (chunk ∷ rest) zero it is = ap (λ c. held c ++ flat rest) (some_same chunk it is)
+at_one (chunk ∷ rest) (suc at) it is =
+    ap (λ all. held chunk ++ all) (at_one rest at it is) ∙ sym (together (held chunk) (flat (take at rest)) (held it ++ flat (drop (suc at) rest)))
+
+pub set_one : (chunks : List chunk-Chunk) (at : ℕ) (new : chunk-Chunk) → at < length chunks
+    → flat (set chunks at new) ≡ flat (take at chunks) ++ (held new ++ flat (drop (suc at) chunks))
+set_one [] at new within = absurd omega
+set_one (chunk ∷ rest) zero new within = refl
+set_one (chunk ∷ rest) (suc at) new within =
+    ap (λ all. held chunk ++ all) (set_one rest at new (omega within)) ∙ sym (together (held chunk) (flat (take at rest)) (held new ++ flat (drop (suc at) rest)))
+
+-- ---- The place of a number
+
+pub ordered_pair : (chunks : List chunk-Chunk) (i j : ℕ) (one two : chunk-Chunk) → Ordered chunks → i < j → get_elem? chunks i ≡ Some one
+    → get_elem? chunks j ≡ Some two → one.offset + 64 ≤ two.offset
+ordered_pair [] i j one two ordered less first second = absurd (grind only (first))
+ordered_pair (chunk ∷ rest) i zero one two ordered less first second = absurd omega
+ordered_pair (chunk ∷ rest) zero (suc j) one two ordered less first second =
+    subst {A = chunk-Chunk} (λ c. c.offset + 64 ≤ two.offset) (some_same chunk one first) (all_at {P = λ it. chunk.offset + 64 ≤ it.offset} rest j two ordered.2 second)
+ordered_pair (chunk ∷ rest) (suc i) (suc j) one two ordered less first second = ordered_pair rest i j one two ordered.3 (omega less) first second
+
+all_front : {P : chunk-Chunk → Type 0} (chunks : List chunk-Chunk) (at : ℕ) → ((i : ℕ) (it : chunk-Chunk) → get_elem? chunks i ≡ Some it → i < at → P it)
+    → All P (take at chunks)
+all_front chunks zero holds = _
+all_front [] (suc at) holds = _
+all_front {P} (chunk ∷ rest) (suc at) holds = (holds 0 chunk refl omega, all_front {P = P} rest at (λ i it is under. holds (suc i) it is (omega under)))
+
+all_back : {P : chunk-Chunk → Type 0} (chunks : List chunk-Chunk) (from : ℕ) → ((i : ℕ) (it : chunk-Chunk) → get_elem? chunks i ≡ Some it → from ≤ i → P it)
+    → All P (drop from chunks)
+all_back [] zero holds = _
+all_back {P} (chunk ∷ rest) zero holds = (holds 0 chunk refl omega, all_back {P = P} rest zero (λ i it is over. holds (suc i) it is omega))
+all_back [] (suc from) holds = _
+all_back {P} (chunk ∷ rest) (suc from) holds = all_back {P = P} rest from (λ i it is over. holds (suc i) it is (omega over))
+
+pub is_place : (chunks : List chunk-Chunk) (number at : ℕ) → Ordered chunks → at < length chunks
+    → ((it : chunk-Chunk) → get_elem? chunks at ≡ Some it → (it.offset ≤ number) ⊎ (at ≡ 0))
+    → ((it : chunk-Chunk) → get_elem? chunks (suc at) ≡ Some it → number < it.offset)
+    → IsPlace chunks number at
+is_place chunks number at ordered within here next =
+    let this_ = has_some chunks at within in
+    (within,
+      (λ i it is under. let gap = ordered_pair chunks i at it this_.0 ordered under is this_.1 in elim (here this_.0 this_.1) [
+        inl low ↦ omega (gap, low) | inr none ↦ absurd (omega (none, under)) ]),
+      (λ i it is over.
+        let cases : (i ≡ suc at) ⊎ (suc at < i) = omega over in
+        elim cases [
+          inl same_ ↦ next it (subst (λ n. get_elem? chunks n ≡ Some it) same_ is)
+          | inr more ↦
+            let after = has_some chunks (suc at) (omega (more, at_bound chunks i is)) in
+            omega (next after.0 after.1, ordered_pair chunks (suc at) i after.0 it ordered more after.1 is)
+        ]))
+
+all_two : (number : ℕ) (some : List chunk-Chunk) → All (λ it. it.offset + 64 ≤ number) some
+    → All (λ it. (length it.slots ≤ 64) × (0 < length (held it))) some → All (λ it. Each (λ n. n < number) (held it)) some
+all_two number [] one two = _
+all_two number (chunk ∷ rest) one two = (each_map (held chunk) (λ n under. omega (under, one.0)) (held_to chunk two.0.0), all_two number rest one.1 two.1)
+
+pub front_under : (chunks : List chunk-Chunk) (number at : ℕ) → Ordered chunks → IsPlace chunks number at → Each (λ it. it < number) (flat (take at chunks))
+front_under chunks number at ordered place =
+    each_flat (take at chunks) (all_two number (take at chunks)
+      (all_front {P = λ it. it.offset + 64 ≤ number} chunks at place.1) (all_take at chunks (ordered_room chunks ordered)))
+
+pub back_over : (chunks : List chunk-Chunk) (number at : ℕ) → IsPlace chunks number at → Each (λ it. number < it) (flat (drop (suc at) chunks))
+back_over chunks number at place =
+    each_flat (drop (suc at) chunks) (all_map (drop (suc at) chunks) (λ chunk over. each_map (held chunk) (λ n from. omega (from, over)) (held_from chunk))
+      (all_back {P = λ it. number < it.offset} chunks (suc at) (λ i it is over. place.2 i it is over)))
+
+around : (front middle back : List (ℕ × Value)) (number : ℕ) → Each (λ it. it < number) front → Each (λ it. number < it) back
+    → (find number (front ++ (middle ++ back)) ≡ find number middle) × (without number (front ++ (middle ++ back)) ≡ front ++ (without number middle ++ back))
+around front middle back number under over =
+    let before = each_map front (λ it less. omega less) under in
+    let after = each_map back (λ it more. omega more) over in
+    (find_join number front (middle ++ back) ∙ rw (absent number front before) (find_join number middle back ∙ rw (absent number back after) (either (find number middle))),
+      without_join number front (middle ++ back)
+      ∙ ap₂ (λ one two. one ++ two) (kept number front before) (without_join number middle back ∙ ap (λ it. without number middle ++ it) (kept number back after)))
+  where
+    either : (it : Option Value) → elim it [ Some value ↦ Some value | None ↦ None ] ≡ it
+    either None = refl
+    either (Some value) = refl
+
+pub find_at : (chunks : List chunk-Chunk) (number at : ℕ) (it : chunk-Chunk) → Ordered chunks → IsPlace chunks number at → get_elem? chunks at ≡ Some it
+    → find number (flat chunks) ≡ find number (held it)
+find_at chunks number at it ordered place is =
+    rw (at_one chunks at it is) (around (flat (take at chunks)) (held it) (flat (drop (suc at) chunks)) number (front_under chunks number at ordered place) (back_over chunks number at place)).0
+
+pub without_at : (chunks : List chunk-Chunk) (number at : ℕ) (it : chunk-Chunk) → Ordered chunks → IsPlace chunks number at → get_elem? chunks at ≡ Some it
+    → without number (flat chunks) ≡ flat (take at chunks) ++ (without number (held it) ++ flat (drop (suc at) chunks))
+without_at chunks number at it ordered place is =
+    rw (at_one chunks at it is) (around (flat (take at chunks)) (held it) (flat (drop (suc at) chunks)) number (front_under chunks number at ordered place) (back_over chunks number at place)).1
+
+-- ---- The first number from one on
+
+pub front_next : {P : ℕ → Type 0} (chunks : List chunk-Chunk) (at : ℕ) (it : chunk-Chunk) → get_elem? chunks at ≡ Some it → Each P (flat (take at chunks))
+    → Each P (held it) → Each P (flat (take (suc at) chunks))
+front_next [] at it is front here = absurd (grind only (is))
+front_next {P} (chunk ∷ rest) zero it is front here = each_join (held chunk) [] (subst {A = chunk-Chunk} (λ c. Each P (held c)) (sym (some_same chunk it is)) here) _
+front_next {P} (chunk ∷ rest) (suc at) it is front here =
+    let both = each_split (held chunk) (flat (take at rest)) front in
+    each_join (held chunk) (flat (take (suc at) rest)) both.0 (front_next {P = P} rest at it is both.1 here)
+
+pub next_in : (chunks : List chunk-Chunk) (low at number : ℕ) (it : chunk-Chunk) → Ordered chunks → get_elem? chunks at ≡ Some it
+    → Each (λ it. it < low) (flat (take at chunks)) → Next (held it) low (Some number) → Next (flat chunks) low (Some number)
+next_in chunks low at number it ordered is front next =
+    let rooms = all_at {P = λ c. (length c.slots ≤ 64) × (0 < length (held c))} chunks at it (ordered_room chunks ordered) is in
+    let near : number < it.offset + 64 = holds_at {P = λ n. n < it.offset + 64} number (held it) (held_to it rooms.0) next.1 in
+    let back = each_flat {P = λ n. low ≤ n → number ≤ n} (drop (suc at) chunks)
+      (all_map (drop (suc at) chunks) (λ other over. each_map (held other) (λ n from _. omega (from, over, near)) (held_from other)) (order_after chunks at it ordered is)) in
+    rw (at_one chunks at it is) (next.0,
+      rw (find_second number (flat (take at chunks)) (held it ++ flat (drop (suc at) chunks)) (each_map (flat (take at chunks)) (λ n under. omega (under, next.0)) front))
+        (find_first number (held it) (flat (drop (suc at) chunks)) next.1),
+      each_join (flat (take at chunks)) (held it ++ flat (drop (suc at) chunks)) (each_map (flat (take at chunks)) (λ n under from. omega (under, from)) front)
+        (each_join (held it) (flat (drop (suc at) chunks)) next.2 back))
+
+pub dropped : (chunks : List chunk-Chunk) (at : ℕ) → length chunks ≤ at → drop at chunks ≡ []
+dropped [] zero past = refl
+dropped [] (suc at) past = refl
+dropped (chunk ∷ rest) zero past = absurd omega
+dropped (chunk ∷ rest) (suc at) past = dropped rest at (omega past)
+
+pub whole_front : {P : ℕ → Type 0} (chunks : List chunk-Chunk) (at : ℕ) → length chunks ≤ at → Each P (flat (take at chunks)) → Each P (flat chunks)
+whole_front [] at past holds = _
+whole_front (chunk ∷ rest) zero past holds = absurd omega
+whole_front {P} (chunk ∷ rest) (suc at) past holds =
+    let both = each_split (held chunk) (flat (take at rest)) holds in each_join (held chunk) (flat rest) both.0 (whole_front {P = P} rest at (omega past) both.1)
+
+pub not_none : (all : List (ℕ × Value)) (low : ℕ) → 0 < length all → Each (λ it. low ≤ it) all → Each (λ it. it < low) all → ⊥
+not_none [] low some from under = omega some
+not_none (it ∷ rest) low some from under = omega (from.0, under.0)
+
+pub last_in : (chunks : List chunk-Chunk) (at number : ℕ) (it : chunk-Chunk) → Ordered chunks → get_elem? chunks at ≡ Some it → suc at ≡ length chunks
+    → Last (held it) number → Last (flat chunks) number
+last_in chunks at number it ordered is end last =
+    let from : it.offset ≤ number = holds_at {P = λ n. it.offset ≤ n} number (held it) (held_from it) last.0 in
+    let rooms = all_take at chunks (ordered_room chunks ordered) in
+    let front : Each (λ n. n < it.offset) (flat (take at chunks)) = each_flat (take at chunks) (all_two it.offset (take at chunks) (order_before chunks at it ordered is) rooms) in
+    let whole : flat chunks ≡ flat (take at chunks) ++ (held it ++ []) = at_one chunks at it is ∙ rw (dropped chunks (suc at) (omega end)) refl in
+    rw whole (rw (find_second number (flat (take at chunks)) (held it ++ []) (each_map (flat (take at chunks)) (λ n under. omega (under, from)) front))
+        (find_first number (held it) [] last.0),
+      each_join (flat (take at chunks)) (held it ++ []) (each_map (flat (take at chunks)) (λ n under. omega (under, from)) front) (each_join (held it) [] last.1 _))
+
+pub flat_rising : (chunks : List chunk-Chunk) → Ordered chunks → Rising (flat chunks)
+flat_rising [] ordered = _
+flat_rising (chunk ∷ rest) ordered =
+    let after = each_flat {P = λ n. chunk.offset + 64 ≤ n} rest
+      (all_map rest (λ other over. each_map (held other) (λ n from. omega (from, over)) (held_from other)) ordered.2) in
+    rising_join (held chunk) (flat rest) (listed_rising chunk.offset chunk.slots) (flat_rising rest ordered.3)
+      (each_map (held chunk) (λ low under. each_map (flat rest) (λ high over. omega (under, over)) after) (held_to chunk ordered.0))
+
+pub none_flat : (chunks : List chunk-Chunk) → Ordered chunks → length (flat chunks) ≡ 0 → chunks ≡ []
+none_flat [] ordered none = refl
+none_flat (chunk ∷ rest) ordered none = absurd (omega (length-append (held chunk) (flat rest), ordered.1, none))
+
+-- What holds for those before the last and the last one does for all.
+pub all_but : {P : chunk-Chunk → Type 0} (chunks : List chunk-Chunk) (at : ℕ) (it : chunk-Chunk) → get_elem? chunks at ≡ Some it → suc at ≡ length chunks
+    → All P (take at chunks) → P it → All P chunks
+all_but [] at it is end front last = _
+all_but {P} (chunk ∷ []) zero it is end front last = (subst {A = chunk-Chunk} P (sym (some_same chunk it is)) last, _)
+all_but (chunk ∷ (next ∷ rest)) zero it is end front last = absurd (omega end)
+all_but {P} (chunk ∷ rest) (suc at) it is end front last = (front.0, all_but {P = P} rest at it is (omega end) front.1 last)
+
+-- A value that changed did so in its chunk.
+pub replaced_at : (chunks : List chunk-Chunk) (number at : ℕ) (it : chunk-Chunk) (new : Value) → Ordered chunks → IsPlace chunks number at → get_elem? chunks at ≡ Some it
+    → find number (held it) ≢ None → replaced number new (flat chunks) ≡ flat (take at chunks) ++ (replaced number new (held it) ++ flat (drop (suc at) chunks))
+replaced_at chunks number at it new ordered place is there =
+    let front = flat (take at chunks) in
+    let back = flat (drop (suc at) chunks) in
+    rw (at_one chunks at it is)
+      (second_replaced number new front (held it ++ back) (absent number front (each_map front (λ n under. omega under) (front_under chunks number at ordered place)))
+        ∙ ap (λ all. front ++ all) (first_replaced number new (held it) back there))

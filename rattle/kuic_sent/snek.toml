@@ -1,0 +1,8 @@
+deps = [
+  "kio",
+  "rangemap",
+  "kuic_frame",
+  "kuic_packet",
+  "kongest",
+  "kuic_resend",
+]

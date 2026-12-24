@@ -4149,13 +4149,13 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 | [`snek_file`](rattle/snek_file) | What one file says, once all that it has to have is there |
 | [`snek_manifest`](rattle/snek_manifest) | All files together, with the chain of crates that each is proved with, or what is wrong |
 
-**What is proven** is about any bytes at all. Each always ends and never panics, though a process may run out of memory. Each function gives what its specification computes, and these theorems say what that comes to, in words that say nothing of how a file is read:
+**What is proven** is about any bytes at all. Each always ends and never panics, though a process may run out of memory, or of stack, as each crate in a chain takes one more call. Each function gives what its specification computes, and these theorems say what that comes to, in words that say nothing of how a file is read:
 
 | Theorem | It says |
 |---|---|
 | [`reads_what_it_says`, `says_one_thing`](rattle/snek_toml/lemmas/Meaning.antt) | The lines that are read of a text are those that [the grammar](rattle/snek_toml/specs/Grammar.antt) has for it, which are never two different lists. A text that isn't in the grammar is refused, and none that is |
 | [`nothing_is_lost`, `all_known`](rattle/snek_tables/lemmas/Places.antt) | The tables, written down again, are exactly those lines in their order. Each key is one that its table has, with a value of its kind |
-| [`crate_says`, `root_says`](rattle/snek_file/specs/Meaning.antt) | Each thing that is read of a file is what a line sets, below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
+| [`crate_says`](rattle/snek_file/lemmas/Says.antt), [`root_says`](rattle/snek_file/lemmas/SaysRoot.antt) | Each thing that is read of a file is [what a line sets](rattle/snek_file/specs/Meaning.antt), below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
 | [`whole_goes_together`](rattle/snek_manifest/lemmas/Together.antt) | If all is well, then each name can be one and is there once, each pin and each crate that a file names is there, and each chain has [what its crate uses, all of it, each once and after what it uses itself](rattle/snek_manifest/specs/Chains.antt). Each stand-in is for a crate in that chain |
 | [`wrong_is_there`](rattle/snek_manifest/lemmas/Together.antt) | If something is refused, then just that is wrong. A cycle is one |
 
@@ -4165,6 +4165,8 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 | Whoever calls it | That it gets every `snek.toml` there is, whole, each with its folder |
 
 **What is only tested** is that Rust takes and refuses the same, that a fault has the right line, the rules of `[oracle]`, of the benchmarks and of an upstream's `url`, where the paths of these and of `[c]` lead, and the costs. [A test](parity/tests/manifest/main.rs) compares both on every `snek.toml` here, as they are and damaged, on random sets with one thing wrong, and on every table with every key, kind of value and short path. It found that the Rust read a benchmark's pair of three names as one of the first two, which it now refuses. No file had one.
+
+**Only the Rust refuses** two crates whose `[oracle]` name one harness with other sources, and one file that is ported from two commits. That is about comparisons alone, and no proof depends on it.
 
 **It reads less TOML than Rust does,** and refuses the rest with its line and a reason. Nothing of it is skipped:
 

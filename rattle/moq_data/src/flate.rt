@@ -65,7 +65,7 @@ impl Output {
         ensures gives {
             cond result
                 (specs.written self.new ≡ specs.written self.old ++ bytes.now)
-                (self.old.size < length (specs.written self.old) + length bytes.now)
+                ((self.new ≡ self.old) × self.old.size < length (specs.written self.old) + length bytes.now)
         }
         ensures size { self.new.size ≡ self.old.size }
     {

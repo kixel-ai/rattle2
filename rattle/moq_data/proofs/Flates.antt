@@ -7,6 +7,7 @@ from Rattle.core.specs.Lemmas.Unsafe.Holes use are_full, contents_filled, is_fil
 from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, vacant
 from Rattle.moq_data.specs.Flate use AreSegments, IsFilled, joined, written
 from Rattle.moq_data.types use flate-Output as Output
+from Rattle.moq_data.specs.Written use count, length-written
 from RattleGenerated.Prelude use None, Some, inl, inr
 from native.List use
     drop, drop-append, length, length-append, length-drop, length-map, length-take_of_le, lengths, take, take-append,
@@ -24,11 +25,6 @@ unfolding joined
 joined-push [] x = append-nil x
 joined-push (y ∷ xs) x = ap (λ (l : List ℕ). y ++ l) (joined-push xs x) ∙ sym (append_assoc y (joined xs) x)
 
-pub joined-length : (xs : List (List ℕ)) → AreSegments xs → length (joined xs) ≡ length xs * 1048576
-unfolding joined
-joined-length [] h = refl
-joined-length (x ∷ xs) h = omega (length-append x (joined xs), h.0, joined-length xs h.1)
-
 pub segments-push : (xs : List (List ℕ)) (x : List ℕ) → AreSegments xs → length x ≡ 1048576 → AreSegments (xs ++ [ x ])
 segments-push [] x h l = (l, tt)
 segments-push (y ∷ xs) x h l = (h.0, segments-push xs x h.1 l)
@@ -38,16 +34,6 @@ segments-push (y ∷ xs) x h l = (h.0, segments-push xs x h.1 l)
 filled-append : (xs ys : List ℕ) → filled (xs ++ ys) ≡ filled xs ++ filled ys
 filled-append [] ys = refl
 filled-append (x ∷ xs) ys = ap (λ (l : List (Option ℕ)). some x ∷ l) (filled-append xs ys)
-
-count : (slots : List (Option ℕ)) (n : ℕ) → IsFilled (take n slots) → n ≤ length slots → length (contents (take n slots)) ≡ n
-count slots n full h =
-    sym (length-map (contents (take n slots)) some) ∙ sym (ap (λ (l : List (Option ℕ)). length l) full)
-    ∙ length-take_of_le n slots h
-
-mod _ (o : Output) (segments : AreSegments o.sealed) (whole : IsFilled (take o.filled o.part)) (within : o.filled ≤ length o.part) where
-  pub length-written : length (written o) ≡ length o.sealed * 1048576 + o.filled
-  length-written = omega (length-append (joined o.sealed) (contents (take o.filled o.part)), joined-length o.sealed segments,
-      count o.part o.filled whole within)
 
 -- Bytes that were copied behind the first ones.
 mod _ (old new : List (Option ℕ)) (from end : ℕ) (bytes : List ℕ)

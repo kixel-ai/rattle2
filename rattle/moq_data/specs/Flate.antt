@@ -1,5 +1,5 @@
 -- The numbers of `flate.rt`, and what a frame has so far.
-from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.core.specs.Unsafe.Slot use contents
 pub from Rattle.core.specs.Sequences.Sorting use IsFilled
 from Rattle.moq_data.types use flate-Output as Output, flate-SEGMENT
@@ -21,3 +21,7 @@ AreSegments (x ∷ xs) = (length x ≡ flate-SEGMENT) × AreSegments xs
 
 abbrev pub written : Output → List ℕ
 written o = joined o.sealed ++ contents (take o.filled o.part)
+
+-- the bytes that its segments have room for
+abbrev pub allocated : Output → ℕ
+allocated o = length o.sealed * flate-SEGMENT + length o.part

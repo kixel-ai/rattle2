@@ -3,6 +3,7 @@ pub mod Flate
 pub mod Ordered
 pub mod Seeds
 pub mod Slots
+pub mod Written
 pub from Chain use *
 pub from Flate use *
 pub from Ordered use *

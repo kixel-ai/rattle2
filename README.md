@@ -2,7 +2,7 @@
 
 Experiments that take [Rattle](https://github.com/anthropics/rattle)'s proven MIR to other platforms and languages, through Rust.
 
-Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so [`mir2rs`](mir2rs) translates it to `unsafe` Rust, which `rustc` takes to any platform and [rust2](https://github.com/kixel-ai/rust2) to any language. Around that it writes a safe API, or refuses.
+Rattle proves a program, but only compiles it for x86-64 Linux. Its MIR is small and structured, so [`mir2rs`](mir2rs) translates it to `unsafe` Rust, which `rustc` takes to any platform, and [`snek ffi`](#other-languages-without-rust2) and [rust2](https://github.com/kixel-ai/rust2) to other languages. Around that it writes a safe API, or refuses.
 
 `sum` is proven in Rattle, [translated to Rust](generated/build.rs), and called from Python:
 
@@ -23,7 +23,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [185 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
-| rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
+| rustc, LLVM, rust2, Node and Python | Trusted. A [test](snek-ffi/python/test.py) calls `sum` from Python |
 | [TypeScript, Python and C](#other-languages) get the same as Rust does from the codecs, the frame cache, the auth decisions and the media parsers | **Tested**, [as below](#other-languages) |
 | [Cryptography that others wrote in Rattle](#cryptography-in-rattle) computes what its definitions say | **Proven** by Rattle, about its MIR and the executables that Rattle itself makes of it, with no axiom. What `mir2rs` makes of it is only tested |
 | Those definitions are what the standards say, and it works with `rustls` | **Tested**, [as below](#what-we-tested). Nothing says how long it takes, or that a secret can't leak that way |
@@ -1855,7 +1855,7 @@ That test found a difference that no test of Rust alone had: a declared length a
 **What still stands in the way:**
 
 - A `GroupId`, a `TrackId` and a `Frame` have padding, so rust2 makes each a handle on the heap and not a value.
-- The rust2 that we pin returns the `&mut [u8]` of `StreamSlab::tail` as a copy, so what other languages write to it is lost. Newer ones lend it, but only to read. That's why `StreamSlab` isn't exported.
+- The rust2 that we pin returns the `&mut [u8]` of `StreamSlab::tail` as a copy, so what other languages write to it is lost. Newer ones lend it, but only to read. That's why `StreamSlab` isn't exported. [`snek ffi`'s Python](#python) can write to it.
 - `messages.rt` has its own type for most messages, such as `Datagram` and `Subscribe`. Those of `moq_lite` borrow or keep an invariant, and rust2 has no records that do.
 
 ### Beside moq's own TypeScript
@@ -1882,7 +1882,7 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 ## Other languages without rust2
 
-`snek ffi` writes the C of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It is [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Nothing here uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
+`snek ffi` writes the C or the [Python](#python) of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It is [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Only [`sum`](snek-ffi/rattle2_spike/src/lib.rs) uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
 
 ```bash
 rattle/snek.sh ffi slab --lang c --out FOLDER # slab.h, snek/std.h and the Rust under them
@@ -1925,9 +1925,58 @@ snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, 
 
 These are medians of nine rounds on a shared Core Ultra 7 270K, and we don't know why rust2's push is slower. 84 of the 91 functions that rust2 has for `slab` are the same in both headers but for the prefix `snek_` for its `std_`.
 
+### Python
+
+`--lang python` writes a CPython extension that calls the safe Rust directly, with no C between, and the package around it with [its types](snek-ffi/src/python/stub.rs). One build works on every CPython from 3.11 on, and another, with `--no-default-features --features abi3t`, from 3.15 on also without a GIL.
+
+```bash
+rattle/snek.sh ffi slab --lang python --out FOLDER
+PYO3_NO_PYTHON=1 cargo build --release --manifest-path FOLDER/python/Cargo.toml
+cp FOLDER/python/target/release/libslab_native.so FOLDER/python/slab/_native.abi3.so # .dylib on a Mac
+```
+
+```python
+cache = slab.Cache.new(65536, 64, 1 << 20)
+group = cache.begin(cache.open())
+cache.push(group, b"frame")
+with cache.chunk(group, 0) as chunk:  # a memoryview of Rust's own bytes, not a copy
+    cache.push(group, b"next")  # BorrowError: ... already borrowed by what Cache.chunk() returned
+```
+
+| Claim | How we know |
+|---|---|
+| The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle, and nothing after that is |
+| Each of the 265 functions of `moq_wire`, `moq_auth`, `slab`, `moq_track` and `moq_mux_core` does what Rattle's interpreter does | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.11, 3.15 and 3.15 without a GIL: each recorded call, by position and by name, and 58,204 other inputs. On Linux, AddressSanitizer checks the Rust and finds what leaks. The interpreter has no calls of the 11 functions that make or take apart an enum with an object in it, so [other tests](snek-ffi/python/test.py) do those |
+| Threads may use one handle, close it and read what it lent, all at once | **Tested** [there](snek-ffi/python/test.py), with eight threads |
+| A call or a drop that waits for another thread lets that one have the GIL | **Tested** with [a library written by hand](snek-ffi/waits/src/lib.rs), as no proven crate waits yet |
+| The types fit | **Tested**: `mypy --strict` checks each recorded call, and `stubtest` the names |
+| Those tests see mistakes | [`snek-ffi/python/planted.sh`](snek-ffi/python/planted.sh) plants five: the GIL kept across a wait, a handle freed twice, a view that outlives its loan, swapped arguments and a wrong discriminant |
+
+- **A record or an enum is a value of Python's own.** A struct is an immutable tuple with names, an enum without fields an `IntEnum`, and any other one class for each variant, for `match`. A `Result` raises an exception of its error's class, whose `error` has the value.
+- **An object is a class that only Rust makes.** `with` drops its value, and so does losing the last reference. A call that breaks a rule of Rust's borrows raises `BorrowError` and does nothing.
+- **Bytes are never copied on the way out.** What a function returns is a `memoryview`. One of what an object still has borrows it until the view is released, and one of a `&mut [u8]` can be written to. On the way in, `bytes` and the package's own views are read in place, and other buffers are copied first, as another thread may write to them.
+- **It refuses, by name:** callbacks, floats, integers of 128 bits, arrays, types with a lifetime, that aren't `Send` or that have a `==` of their own, and `&mut` of anything but an object. The five crates have none of these.
+
+**It costs no more than rust2's.** `just snek-ffi-python-measure` makes [the calls above](#other-languages) through both, in turn and in one process:
+
+| With a payload of 1,200 bytes | Copies of it | By rust2 | `snek ffi` | rust2 | `snek ffi` without a GIL |
+|---|---:|---:|---:|---:|---:|
+| Read a `GROUP` | | | 222 ns | 219 ns | 231 ns |
+| Write one | | | 133 ns | 206 ns | 147 ns |
+| Read a datagram | 1 | 1 | 315 ns | 335 ns | 331 ns |
+| Write one | 2 | 2 | 194 ns | 296 ns | 181 ns |
+| Put a frame in the cache | 1 | 1 | 158 ns | 180 ns | 197 ns |
+| Get one | 0 | 1 | 100 ns | 152 ns | 124 ns |
+| Find the sample of a fragment | 0 | 0 | 266 ns | 501 ns | 278 ns |
+| Find an Annex B unit | 0 | 0 | 293 ns | 482 ns | 301 ns |
+| Rescale a timestamp | | | 61 ns | 315 ns | 85 ns |
+| Authorize a path | | | 336 ns | 493 ns | 358 ns |
+
+These are medians of nine rounds on a shared Core Ultra 7 270K, with CPython 3.15 and fat LTO for both.
+
 ### Leaf calls
 
-Python's GIL or a garbage collector may wait for a call that never waits itself. So each function in `api.json` has two facts, for the languages that need them. C only has them in the file:
+Python's GIL or a garbage collector may wait for a call that never waits itself. So each function in `api.json` has two facts, for the languages that need them. C only has them in the file, and Python keeps the GIL across a call that has both:
 
 | Fact | What the crate's function never does, with all that it calls |
 |---|---|
@@ -1936,7 +1985,7 @@ Python's GIL or a garbage collector may wait for a call that never waits itself.
 
 [The walk](snek-ffi/src/leaf.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A `_homed` form always waits, whatever these say.
 
-**These facts are about the crate's code, and not about the glue around it.** C's copies what crosses, allocates a handle for each object, and takes the locks of the allocator and of its own pools for that. No thread runs anything but an allocation while it holds one of those, and a check of a borrow fails instead of waiting. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue.
+**These facts are about the crate's code, and not about the glue around it.** C's copies what crosses, allocates a handle for each object, and takes the locks of the allocator and of its own pools for that. No thread runs anything but an allocation while it holds one of those, and a check of a borrow fails instead of waiting. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) only allocates while it has the GIL, and lets go of it to drop an object.
 
 This is **tested**, and not proven. [Its tests](snek-ffi/src/leaf/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. The eight mistakes that we planted in the walk and around it are seen. 18 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
 
@@ -3034,6 +3083,9 @@ just ffi-measure                # measure what TypeScript and Python cost: the .
 just ffi-bench                  # time the same calls from Rust
 just ffi-bugs                   # check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant
 just snek-ffi-bugs              # check that the tests of `snek ffi` see each mistake planted in it, or name some
+just snek-ffi-python            # test the Python that `snek ffi` writes, or name some crates and tests
+just snek-ffi-python-bugs       # check that those tests see each mistake planted in it, or name some
+just snek-ffi-python-measure    # time the same calls through that and through rust2's Python, and count copies
 just ffi-js                     # compare the same calls with moq's own TypeScript, and list how that differs (needs the network)
 just fanout                     # prove rattle/fanout, and run it
 just native-ffi                 # prove rattle/native_ffi, given its axioms, and run it

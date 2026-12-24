@@ -3,16 +3,21 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
 from Rattle.hls_escape.types use text-Token as Token
-from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named, rendition-LowLatency as LowLatency
+from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named, rendition-LowLatency as LowLatency, rendition-Rendition as Rendition
 from Rattle.hls_mpd.specs use Text, read
 from Rattle.hls_mpd.types use mpd-Span as Span
 pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
+from Rattle.hls_parts.specs use HasAll
+pub from Rattle.hls_parts.specs use Answers, AreOf, Changes, Finishes, Goes, Loses, Pushes, Shows
+from Rattle.hls_parts.types use cut-Cut as Cut
 from Rattle.hls_playlist.specs use Query, SaysFirst, segment_url
+pub from Rattle.hls_playlist.types use media-Part as Part
+from Rattle.hls_playlist.types use media-Segment as Segment, media-Snapshot as Snapshot
 pub from Rattle.hls_rendition.specs use KeepRows, OnlyLeave, Finds, entries, map, uninit
 from Rattle.hls_rendition.specs use Each, Entry, IsPlaylist, Unserved, newest_track, tag_of
 pub from Rattle.hls_rendition.specs use OnlyGaps, all_shown
 pub from Rattle.hls_window.specs use raised
-pub from Rattle.hls_rendition.specs use counted
+pub from Rattle.hls_rendition.specs use counted, epoch_of
 from Rattle.std.specs.Collections.BTree use BTreeMap, entries as entries_of, lookup
 from Rattle.hls_rendition.types use listed-Playlist as Playlist, track-Track as Track, tracks-Tracks as Tracks
 from Rattle.hls_window.specs use NoneAt, get_elem?, starts_at
@@ -36,7 +41,29 @@ abbrev pub ReadsTracks : Tracks → Query → Option LowLatency → Option (List
 ReadsTracks _ _ _ None = ⊤
 ReadsTracks it query low_latency (Some text) = (playlist : Playlist) × IsPlaylist it playlist × SaysFirst playlist.sequence text
     × (skipped count : ℕ) × (low_latency ≡ None → (skipped ≡ 0) × OnlyGaps (drop count (all_shown playlist.rows)))
-    × Reads (drop skipped (entry_urls it.generation query (all_shown (take count playlist.rows)))) text
+    × Reads (drop skipped (entry_urls it.generation query (take count (all_shown playlist.rows)))) text
+
+-- The segment of a row, with all of its parts or none.
+abbrev pub IsSegment : (cuts : List Cut) → Entry → Segment → Type 0
+IsSegment cuts row it = (it.segment ≡ row.row.segment) × (it.tag ≡ tag_of row) × HasAll cuts row it.parts
+
+abbrev pub AreSegments : (cuts : List Cut) → List Entry → List Segment → Type 0
+AreSegments _ [] [] = ⊤
+AreSegments cuts (row ∷ rows) (it ∷ its) = IsSegment cuts row it × AreSegments cuts rows its
+AreSegments _ _ _ = ⊥
+
+-- What a playlist says before it is written. Its segments are the first `count` rows, and the others are gaps or wait for their
+-- parts. The parts of each segment are those that the index has for it: all of them, or so far for the one that isn't complete.
+abbrev pub Lists : Rendition → Option LowLatency → Snapshot → Type 0
+Lists it low_latency result = (playlist : Playlist) × (count : ℕ) × IsPlaylist it.tracks playlist
+    × (result.media_sequence ≡ playlist.sequence) × (result.generation ≡ it.tracks.generation)
+    × (low_latency ≡ None → (result.is_delta ≡ false) × OnlyGaps (drop count (all_shown playlist.rows)))
+    × Shows it.tracks it.parts.cuts (all_shown playlist.rows) count result.«open»
+    × AreSegments it.parts.cuts (take count (all_shown playlist.rows)) result.segments
+
+-- The index of the parts goes on, and the tracks stay as they are.
+abbrev pub Follows : (old new : Rendition) → Type 0
+Follows old new = (new.tracks ≡ old.tracks) × Goes old.parts new.parts
 
 -- The source and the groups of the row with this number and tag, or `None` if there is none.
 abbrev pub Fetches : (tag : List ℕ) (segment : ℕ) → List Entry → Option (ℕ × RefValue (List ℕ)) → Type 0

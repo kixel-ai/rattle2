@@ -294,6 +294,7 @@ public_fn "hls_export::rendition::impl-Rendition::set_max_age" {
     parameter max_age "Option<u128>"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::set_init" {
     doc The init segment of the source that `id` names, once it is built. There is no playlist without that of each of its rows, also
@@ -305,6 +306,7 @@ public_fn "hls_export::rendition::impl-Rendition::set_init" {
     parameter init "Option<Token>" "hls_escape::text::Token"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::label" {
     doc Names the run of the publisher that is under way.
@@ -312,6 +314,7 @@ public_fn "hls_export::rendition::impl-Rendition::label" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter generation "Option<Token>" "hls_escape::text::Token"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::discontinuity" {
     doc How many discontinuities its playlist had so far, which never goes down. `Counts` keeps it for the next rendition of the
@@ -337,6 +340,7 @@ public_fn "hls_export::rendition::impl-Rendition::raise_target_duration" {
     parameter target "u64"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::replace" {
     doc Another track, or another config of the same, goes on under this playlist.
@@ -347,6 +351,7 @@ public_fn "hls_export::rendition::impl-Rendition::replace" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter source "Source" "hls_rendition::track::Source"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -364,6 +369,7 @@ public_fn "hls_export::rendition::impl-Rendition::retire" {
     receiver "&mut self" "hls_export::rendition::Rendition"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::restart" {
     doc Another run of the publisher starts. The playlist drops all rows, and a discontinuity comes before the next.
@@ -373,12 +379,14 @@ public_fn "hls_export::rendition::impl-Rendition::restart" {
     parameter generation "Option<Token>" "hls_escape::text::Token"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::cut" {
     doc Another rendition lists what the publisher sends from now on, so this one ends with what it has.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -395,6 +403,7 @@ public_fn "hls_export::rendition::impl-Rendition::group" {
     parameter size "Option<Size>" "hls_rendition::track::Size"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::reach" {
     doc The newest group has a frame at `at`.
@@ -404,6 +413,7 @@ public_fn "hls_export::rendition::impl-Rendition::reach" {
     parameter at "Timestamp" "hls_grid::time::Timestamp"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::end" {
     doc The newest group ended at `at`.
@@ -411,6 +421,7 @@ public_fn "hls_export::rendition::impl-Rendition::end" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter at "Timestamp" "hls_grid::time::Timestamp"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -423,6 +434,7 @@ public_fn "hls_export::rendition::impl-Rendition::stop" {
     parameter at "Timestamp" "hls_grid::time::Timestamp"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::doubt" {
     doc Whether groups may be missing after the newest, until `break_continuity` says that they are. Until then no playlist lists the
@@ -432,12 +444,14 @@ public_fn "hls_export::rendition::impl-Rendition::doubt" {
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter is_doubtful "bool"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::break_continuity" {
     doc Groups are missing after the newest.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -450,6 +464,7 @@ public_fn "hls_export::rendition::impl-Rendition::finish" {
     parameter end "Option<Timestamp>" "hls_grid::time::Timestamp"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::fail" {
     doc The track that is read failed. So there is no playlist anymore, unless another track goes on.
@@ -458,12 +473,14 @@ public_fn "hls_export::rendition::impl-Rendition::fail" {
     receiver "&mut self" "hls_export::rendition::Rendition"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::fail_all" {
     doc The catalog failed, so there is no playlist anymore, unless it is complete. None says that it ended.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -496,6 +513,7 @@ public_fn "hls_export::rendition::impl-Rendition::declare_rate" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter rate "u64"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::part_target_so_far" {
     doc The longest that a part is, in nanoseconds, or an estimate until there is one. See `LowLatency`.
@@ -513,12 +531,16 @@ public_fn "hls_export::rendition::impl-Rendition::follow_parts" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter is_caught_up "bool"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::clear_parts" {
     doc Lets go of all parts, once nobody reads them.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::cutting" {
     doc The segments that wait for their parts, oldest first, by a name that no other ever has. The number of each is beside it.
@@ -544,6 +566,8 @@ public_fn "hls_export::rendition::impl-Rendition::part" {
     parameter duration "u128"
     parameter length "u64"
     parameter is_independent "bool"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::finish_parts" {
     doc A segment has all its parts.
@@ -551,6 +575,8 @@ public_fn "hls_export::rendition::impl-Rendition::finish_parts" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter id "u64"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::lose_parts" {
     doc The media of a segment is gone, so it is listed without parts.
@@ -558,6 +584,8 @@ public_fn "hls_export::rendition::impl-Rendition::lose_parts" {
     total
     receiver "&mut self" "hls_export::rendition::Rendition"
     parameter id "u64"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::epoch" {
     doc Changes whenever the playlist starts anew. For `reload`, as of when the request came.
@@ -565,6 +593,7 @@ public_fn "hls_export::rendition::impl-Rendition::epoch" {
     total
     receiver "&self" "hls_export::rendition::Rendition"
     result "Epoch" "hls_rendition::tracks::Epoch"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::reload" {
     doc Whether a request for a playlist waits. One may ask for a segment (`_HLS_msn`), and for a part of it (`_HLS_part`).
@@ -573,6 +602,7 @@ public_fn "hls_export::rendition::impl-Rendition::reload" {
     receiver "&self" "hls_export::rendition::Rendition"
     parameter request "Option<Request>" "hls_parts::reload::Request"
     result "Answer" "hls_parts::reload::Answer"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::last_part" {
     doc The newest segment and part, for the `EXT-X-RENDITION-REPORT` in the playlists of other renditions.

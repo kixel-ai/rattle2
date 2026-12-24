@@ -1,31 +1,58 @@
 -- The URLs of a playlist and the spans of a manifest, one by one.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
 from Rattle.hls_escape.types use text-Token as Token
-from Rattle.hls_export.specs use AreSpans, entry_urls
+from Rattle.hls_export.specs use AreSegments, AreSpans, IsSegment, Shows, entry_urls
+from Rattle.hls_parts.types use cut-Cut as Cut
 from Rattle.hls_mpd.types use mpd-Span as Span
 from Rattle.hls_playlist.specs use Query, segment_url, segment_urls
 from Rattle.hls_playlist.types use media-Segment as Segment
-from Rattle.hls_rendition.specs use Entry, all_shown, shown_as, tag_of
-from Rattle.hls_rendition.types use listed-Listed as Listed
+from Rattle.hls_rendition.specs use Entry, all_shown, is_gap, shown_as, tag_of
+from Rattle.hls_rendition.types use listed-Listed as Listed, tracks-Tracks as Tracks
 from Rattle.hls_window.specs use get_elem?, length
 from Rattle.hls_window.types use listing-Row as Row
-from RattleGenerated.Prelude use List, None, Option, Some, [], refl, ◌++◌, ◌∷◌, ◌≡◌
-from native.List use drop, take
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use drop, drop-length, take
 from std.Path use ap, ◌∙◌
 
-pub segments-more : (generation : Option Token) (query : Query) (segments : List Segment) (it : Segment)
-    → segment_urls generation query (segments ++ [ it ])
-        ≡ segment_urls generation query segments ++ [ segment_url generation it.tag it.segment query ]
-segments-more generation query [] it = refl
-segments-more generation query (segment ∷ segments) it =
-    ap (λ rest. segment_url generation segment.tag segment.segment query ∷ rest) (segments-more generation query segments it)
+-- The segments that a playlist says have the URLs of the rows that they are.
+pub segments-are : (generation : Option Token) (query : Query) (cuts : List Cut) (rows : List Entry) (segments : List Segment)
+    → AreSegments cuts rows segments → segment_urls generation query segments ≡ entry_urls generation query rows
+segments-are generation query cuts [] [] _ = refl
+segments-are generation query cuts (_ ∷ _) [] never = absurd never
+segments-are generation query cuts [] (_ ∷ _) never = absurd never
+segments-are generation query cuts (row ∷ rows) (it ∷ segments) ((segment, tag, _), are) =
+    ap (λ tag. segment_url generation tag it.segment query ∷ segment_urls generation query segments) tag
+    ∙ ap (λ segment. segment_url generation (tag_of row) segment query ∷ segment_urls generation query segments) segment
+    ∙ ap (λ rest. segment_url generation (tag_of row) row.row.segment query ∷ rest) (segments-are generation query cuts rows segments are)
 
-pub entries-more : (generation : Option Token) (query : Query) (rows : List Listed) (it : Listed)
-    → entry_urls generation query (all_shown (rows ++ [ it ]))
-        ≡ entry_urls generation query (all_shown rows) ++ [ segment_url generation (tag_of (shown_as it)) it.row.now.segment query ]
-entries-more generation query [] it = refl
-entries-more generation query (row ∷ rows) it =
-    ap (λ rest. segment_url generation (tag_of (shown_as row)) row.row.now.segment query ∷ rest) (entries-more generation query rows it)
+pub segments-push : (cuts : List Cut) (rows : List Entry) (segments : List Segment) (row : Entry) (it : Segment)
+    → AreSegments cuts rows segments → IsSegment cuts row it → AreSegments cuts (rows ++ [ row ]) (segments ++ [ it ])
+segments-push cuts [] [] row it _ is = (is, _)
+segments-push cuts (_ ∷ _) [] row it never _ = absurd never
+segments-push cuts [] (_ ∷ _) row it never _ = absurd never
+segments-push cuts (_ ∷ rows) (_ ∷ segments) row it (one, are) is = (one, segments-push cuts rows segments row it are is)
+
+-- ---- What is listed
+
+pub shown-at : (rows : List Listed) (at : ℕ) {it : Listed} → get_elem? rows at ≡ Some it → get_elem? (all_shown rows) at ≡ Some (shown_as it)
+shown-at [] at is = absurd (cc (is))
+shown-at (one ∷ rows) zero is = ap (λ found. elim found [ None ↦ Some (shown_as one) | Some it ↦ Some (shown_as it) ]) is
+shown-at (one ∷ rows) (suc at) is = shown-at rows at is
+
+drop-at : {A : Type 0} (list : List A) (at : ℕ) {it : A} → get_elem? list at ≡ Some it → drop at list ≡ it ∷ drop (suc at) list
+drop-at [] at is = absurd (cc (is))
+drop-at (one ∷ list) zero is = ap (λ found. elim found [ None ↦ one ∷ list | Some it ↦ it ∷ list ]) is
+drop-at (_ ∷ list) (suc at) is = drop-at list at is
+
+pub shows-all : (tracks : Tracks) (cuts : List Cut) (rows : List Entry) (count : ℕ) → count ≡ length rows → Shows tracks cuts rows count None
+shows-all tracks cuts rows count is =
+    (omega (is), rw (ap (λ count. drop count rows) is ∙ drop-length rows) _, λ _ never. absurd (cc (never)))
+
+-- A gap at the end is left out.
+pub shows-less : (tracks : Tracks) (cuts : List Cut) (rows : List Entry) (count : ℕ) {row : Entry} → Shows tracks cuts rows (suc count) None
+    → get_elem? rows count ≡ Some row → is_gap row.row ≡ true → Shows tracks cuts rows count None
+shows-less tracks cuts rows count (le, others, _) here gap =
+    (omega le, rw (drop-at rows count here) (inl gap, others), λ _ never. absurd (cc (never)))
 
 pub segments-drop : (generation : Option Token) (query : Query) (count : ℕ) (segments : List Segment)
     → segment_urls generation query (drop count segments) ≡ drop count (segment_urls generation query segments)

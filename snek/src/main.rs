@@ -911,16 +911,31 @@ fn caches() -> Result<PathBuf> {
         .context("neither HOME nor XDG_CACHE_HOME is set")
 }
 
-/// The folders of the programs that these words name, or of all.
+/// The folders of the programs that these words name, or of all, of which Rust is made.
 fn programs(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
+    picked(manifest, manifest.programs(), words, "no [rs]")
+}
+
+/// Those of the programs whose MIR we keep, for Rust or for LLVM.
+fn kept(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
+    picked(manifest, manifest.kept(), words, "neither [rs] nor [c]")
+}
+
+fn picked<'m>(
+    manifest: &'m Manifest,
+    all: impl Iterator<Item = (&'m str, &'m str)>,
+    words: &[String],
+    lack: &str,
+) -> Result<Vec<String>> {
+    let all: Vec<&str> = all.map(|it| it.1).collect();
     if words.is_empty() {
-        return Ok(manifest.kept().map(|it| it.1.to_owned()).collect());
+        return Ok(all.into_iter().map(ToOwned::to_owned).collect());
     }
     let folder = |it: &String| {
         let folder = manifest.folder(it)?;
         ensure!(
-            manifest.kept_in(folder).is_some(),
-            "we translate no crate {it}, whose snek.toml has neither [rs] nor [c]"
+            all.contains(&folder),
+            "we translate no crate {it}, whose snek.toml has {lack}"
         );
         Ok(folder.to_owned())
     };
@@ -940,7 +955,7 @@ fn committed(repo: &Repo, manifest: &Manifest, folders: &[String]) -> Result<Nam
 fn fetch(words: &[String]) -> Result<()> {
     let repo = Repo::find()?;
     let manifest = repo.manifest()?;
-    let folders = programs(&manifest, words)?;
+    let folders = kept(&manifest, words)?;
     let (mut sources, mut stale) = (repo.sources()?, Vec::new());
     for package in folders.iter().filter_map(|it| manifest.program_in(it)) {
         // Cargo would ignore these, or take them for the shared ones.
@@ -988,13 +1003,13 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
         let repo = Repo::find()?;
         let manifest = repo.manifest()?;
         let releases = Releases::of(&manifest.root().repository);
-        let folders = programs(&manifest, words)?;
+        let folders = kept(&manifest, words)?;
         releases.check(&committed(&repo, &manifest, &folders)?)?;
         println!("the releases have the MIR of all {}", folders.len());
         return Ok(ExitCode::SUCCESS);
     }
     let host = Host::open()?;
-    let folders = programs(&host.manifest, words)?;
+    let folders = kept(&host.manifest, words)?;
     let chains = folders.iter().map(|it| host.chain(it));
     let chains = chains.collect::<Result<Vec<_>>>()?;
     let mode = Mode::Prove { executable: None };

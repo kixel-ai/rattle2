@@ -719,15 +719,19 @@ fn theirs(code: &mut Code, form: &Form, way: &Way, registers: &[String]) -> Vec<
     match way {
         Way::Parts(parts) if is_same(form, parts) => registers.to_vec(),
         Way::Parts(parts) => {
-            let from = memory(code, form, registers, end(parts), 8);
+            let from = memory(code, form, registers, end(parts), 8, true);
             let load = |it: &Part| {
                 let from = at(code, &from, it.offset);
                 code.value(format_args!("load {}, ptr {from}, align 8", it.ty))
             };
             parts.iter().map(load).collect()
         }
-        // The stack has nothing with a smaller alignment.
-        Way::Address(_) => vec![memory(code, form, registers, 0, 8)],
+        // C may write to what it gets, so it needs a copy, which LLVM makes only for `byval`. The stack has nothing with a smaller
+        // alignment.
+        Way::Address(attributes) => {
+            let is_copied = !attributes.is_empty();
+            vec![memory(code, form, registers, 0, 8, is_copied)]
+        }
     }
 }
 
@@ -778,17 +782,24 @@ fn room(code: &mut Code, layout: &Layout, bytes: u64, align: u64) -> String {
     ))
 }
 
-/// Where a value is that our own call passes, with at least this many bytes there, and this alignment.
-fn memory(code: &mut Code, form: &Form, registers: &[String], bytes: u64, align: u64) -> String {
+/// Where a value is that our own call passes, with at least this many bytes there, and this alignment. Our caller may use it again, so
+/// it is only the caller's own if it `is_read` there and nothing more.
+fn memory(
+    code: &mut Code,
+    form: &Form,
+    registers: &[String],
+    bytes: u64,
+    align: u64,
+    is_read: bool,
+) -> String {
     let layout = &form.layout;
     if form.registers().is_some() {
         let room = room(code, layout, bytes, align);
         value::put(code, form, registers, &room);
         return room;
     }
-    // The callee has it for itself.
     let own = registers.first().cloned().unwrap_or_default();
-    if bytes <= layout.size && align <= layout.align {
+    if is_read && bytes <= layout.size && align <= layout.align {
         return own;
     }
     let room = room(code, layout, bytes, align);

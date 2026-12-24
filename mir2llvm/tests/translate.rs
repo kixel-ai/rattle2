@@ -561,6 +561,33 @@ fn a_binding_names_what_there_is() {
     }
 }
 
+/// C may write to a struct that it gets by its address, which our caller may use again. LLVM copies it only for `byval`.
+#[test]
+fn c_gets_a_copy_of_a_large_struct() {
+    let folder = folder("c_abi_models");
+    let binding = kit::foreign(&folder).expect("its [c]").binding;
+    let text = proof::interface(&folder).expect("its interface");
+    let interface = interface::parse("c_abi_models", &text).expect("an interface");
+    let mir = proof::mir(&folder).expect("its MIR, which `just fetch` gets");
+    for target in Target::ALL {
+        let request = Request {
+            binding: Some(&binding),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        let options = Options {
+            target,
+            ..Options::default()
+        };
+        let text = mir2llvm::translate(&mir, &request, &options).expect("all of it");
+        let (before, call) = text.split_once(" @c_abi_shifted(").expect("a call");
+        let (call, _) = call.split_once('\n').expect("a line");
+        let body = before.rsplit_once("define ").expect("a function").1;
+        let has_copy = body.contains("call void @llvm.memcpy") || call.contains("byval");
+        assert!(has_copy, "{target:?}: {body}{call}");
+    }
+}
+
 /// What a proof takes as given of C is in a file that someone read, with a reason for each function.
 #[test]
 fn each_contract_of_c_has_a_reason() {

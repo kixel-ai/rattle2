@@ -1,6 +1,7 @@
 //! Random functions that cross to C and back, as MIR and as C, with a value for each argument and result.
 //!
-//! C calls `f0`, which is ours and only calls `g0`, which is C's again. So each field crosses twice in each direction.
+//! C calls `f0`, which is ours and only calls `g0`, which is C's again. So each field crosses twice in each direction. It calls that
+//! twice with the same values, and C overwrites its own copies of them, as it may.
 //! `clang` says how it calls both on each target, and this host runs them.
 
 use mir2llvm::{Binding, Target};
@@ -303,7 +304,7 @@ impl Cases {
             let terms = written(&terms);
             let _ = write!(
                 text,
-                "fn t::f{index}({own}) -> {result} {{ {terms} let _{last}: {result} _{last} = call \"t::extern-g{index}\"({given}) return _{last} }}\n\
+                "fn t::f{index}({own}) -> {result} {{ {terms} let _{last}: {result} _{last} = call \"t::extern-g{index}\"({given}) _{last} = call \"t::extern-g{index}\"({given}) return _{last} }}\n\
                  fn \"t::extern-g{index}\"({own}) -> {result} {{ {terms} let _{last}: {result} return _{last} }}\n"
             );
         }
@@ -581,7 +582,9 @@ impl Cases {
         text += "int printf(const char *format, ...);\n\
                  static int failures;\n\
                  static void check(bool is_so, int number, const char *what) {\n  \
-                 if (!is_so) failures += 1, printf(\"%d: %s\\n\", number, what);\n}\n";
+                 if (!is_so) failures += 1, printf(\"%d: %s\\n\", number, what);\n}\n\
+                 static void overwrite(volatile void *it, size_t size) {\n  \
+                 for (size_t at = 0; at < size; at += 1) ((volatile char *)it)[at] = 0x55;\n}\n";
         let mut main = String::new();
         let check = |to: &mut String, number: usize, condition: &str| {
             let _ = writeln!(to, "  check({condition}, {number}, \"{condition}\");");
@@ -590,6 +593,7 @@ impl Cases {
         for (index, it) in self.signatures.iter().enumerate() {
             let (mut own, mut given) = (Vec::new(), Vec::new());
             let (mut checks, mut before) = (String::new(), String::new());
+            let mut after = String::new();
             for (at, kind) in it.parameters.iter().enumerate() {
                 let name = format!("a{at}");
                 if *kind == Kind::Token {
@@ -634,6 +638,7 @@ impl Cases {
                     let _ = writeln!(before, "  {place} = {value};");
                     check(&mut checks, index, &format!("{place} == {value}"));
                 }
+                let _ = writeln!(after, "  overwrite(&{name}, sizeof {name});");
                 given.push(name);
             }
             let own = if own.is_empty() {
@@ -644,7 +649,7 @@ impl Cases {
             let result = it.result.map_or("void".into(), |it| self.c_of(it));
             let _ = writeln!(
                 text,
-                "{result} f{index}({own});\n{result} g{index}({own}) {{\n{checks}"
+                "{result} f{index}({own});\n{result} g{index}({own}) {{\n{checks}{after}"
             );
             let call = format!("f{index}({})", given.join(", "));
             let _ = write!(calls, "static void call{index}(void) {{\n{before}");

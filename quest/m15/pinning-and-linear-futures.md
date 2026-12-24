@@ -14,7 +14,6 @@ Determine whether Rattle's built-in pinning (`&pin mut`, `pin` fields, `PinBox`,
 ## Related
 
 - [Spike moq-lite's session as a proven state machine](/quest/m11/moq-sessions-sansio-spike.md) - sans-IO `&mut self` baseline to compare against
-- [Relay cluster links, handoff and shutdown](/quest/m11/moq-edge-protocols-and-relay/relay-handoff.md) - cancellation-sensitive drain/handoff flows
 
 ## Hosts
 

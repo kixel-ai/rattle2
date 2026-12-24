@@ -1,0 +1,203 @@
+-- A patch is JSON, and so is what it gives.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, text_cmp, text_eq
+from Rattle.moq_json_doc.specs.Document use Ascends, Before, IsKey, IsValue, Members, Valid, add, end, flat, one
+from Rattle.moq_json_doc.specs.Lemmas.Checking use container_value
+from Rattle.moq_json_doc.specs.Lemmas.Order use key_after, key_before, key_same
+from Rattle.moq_json_patch.specs.Lemmas.Restores use flag, is_number, order, starts
+from Rattle.moq_json_patch.specs.Lemmas.Sizes use diff_size, inside_size, merge_size, size, size_add
+from Rattle.moq_json_patch.specs.Patch use diff, inside, into, merge, put
+from native.Bool use eqb
+from native.List use length, length-append
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ascends : (m : Members) → Valid 8 m → Ascends m
+ascends end _ = tt
+ascends (add key tag bytes inner rest) (_, _, is_key, _, inside, after) =
+    (is_key.ascends refl, λ is. ascends inner (rw is at inside), ascends rest after)
+
+-- What comes before a member comes before those that follow it.
+pub further : (key next : List ℕ) (rest : Members) → text_cmp key next ≡ Less → Before next rest → Before key rest
+further key next end _ _ = tt
+further key next (add last _ _ _ _) one two = key_before key next last one two
+
+abbrev Later : (key : List ℕ) (patch : Members) → Type 0
+Later key patch = (old : Members) → Before key old → Before key patch → Ascends old → Before key (merge old patch)
+
+later_added : (key k : List ℕ) (t : ℕ) (b : List ℕ) (i r : Members)
+    → Before k r → Later key r → Later key (add k t b i r)
+later_added key k t b i r up far old before first ups = placed old before ups
+  where
+    after : Before key r
+    after = further key k r first up
+    put_before : (merged next : Members) → Before key next → Before key (put k t b i merged next)
+    put_before merged next so = elim (flag (eqb t 0)) [
+      | inl null ↦ rw null so
+      | inr some ↦ rw some first
+      ]
+    placed : (old : Members) → Before key old → Ascends old → Before key (merge old (add k t b i r))
+    placed end _ _ = put_before (merge end i) (merge end r) (far end tt after tt)
+    placed (add o t' b' i' r') before (up', deep, ups) = elim (order (text_cmp o k)) [
+      | inl less ↦ rw less before
+      | inr (inl equal) ↦ rw equal
+          (put_before (merge (inside t' i') i) (merge r' r) (far r' (further key o r' before up') after ups))
+      | inr (inr greater) ↦ rw greater
+          (put_before (merge end i) (merge (add o t' b' i' r') r) (far (add o t' b' i' r') before after (up', deep, ups)))
+      ]
+
+pub merge_before : (key : List ℕ) (patch : Members) → Ascends patch → Later key patch
+merge_before key end _ old before _ _ = before
+merge_before key (add k t b i r) (up, _, ups) old before first ups_old =
+    later_added key k t b i r up (merge_before key r ups) old before first ups_old
+
+abbrev Good : (patch : Members) → Type 0
+Good patch = (old : Members) → Valid 8 old → size old + size patch < 0x100000000 → Valid 8 (merge old patch)
+
+-- One member after which others follow.
+pub valid_add : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → length key < 0x10000000 → length (bytes ++ flat inner) < 0x100000000
+    → IsKey 8 key end → Before key rest → IsValue tag bytes inner → Valid tag inner → Valid 8 rest
+    → Valid 8 (add key tag bytes inner rest)
+valid_add key tag bytes inner rest short small is_key before value inside after =
+    (short, small, record { element = is_key.element; text = is_key.text; ascends = λ _. before; }, value, inside, after)
+
+alone : (key : List ℕ) (rest : Members) → IsKey 8 key rest → IsKey 8 key end
+alone key rest is_key = record { element = is_key.element; text = is_key.text; ascends = λ _. tt; }
+
+good_added : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → Valid 8 (add key tag bytes inner rest) → (tag ≡ 8 → Good inner) → Good rest → Good (add key tag bytes inner rest)
+good_added key tag bytes inner rest (short, small, is_key, is_value, is_inside, after) deep far = into_good
+  where
+    value : (base after : Members) → Members
+    value base after = put key tag bytes inner (merge base inner) after
+    ups : Ascends rest
+    ups = ascends rest after
+    placed : (base left : Members) → Valid 8 base → Valid 8 left → Before key left
+        → size base + size left + size (add key tag bytes inner rest) < 0x100000000
+        → Valid 8 (value base (merge left rest))
+    placed base left base_good left_good before fits =
+        let total = size_add key tag bytes inner rest in
+        let next = far left left_good (omega (fits, total)) in
+        let next_before = merge_before key rest ups left before (is_key.ascends refl) (ascends left left_good) in
+        elim (flag (eqb tag 0)) [
+        | inl null ↦ rw null next
+        | inr some ↦ elim (flag (eqb tag 8)) [
+            | inl object ↦
+                let is : tag ≡ 8 = is_number tag 8 object in
+                let bare : bytes ≡ [] = is_value.nested (omega is) in
+                let merged = deep is base base_good (omega (fits, total)) in
+                let long : length (bytes ++ flat (merge base inner)) < 0x100000000 =
+                  omega (length-append bytes (flat (merge base inner)), merge_size inner base, fits, total) in
+                rw (some, object) (valid_add key tag bytes (merge base inner) (merge left rest) short long
+                  (alone key rest is_key) next_before
+                  (rw (is, bare) (container_value 8 (merge base inner) omega omega)) (rw is merged) next)
+            | inr other ↦ rw (some, other)
+                (valid_add key tag bytes inner (merge left rest) short small (alone key rest is_key) next_before
+                  is_value is_inside next)
+            ]
+        ]
+    inside_good : (tag : ℕ) (inner : Members) → Valid tag inner → Valid 8 (inside tag inner)
+    inside_good tag inner good = elim (flag (eqb tag 8)) [
+      | inl is ↦ rw is (rw (is_number tag 8 is) at good)
+      | inr other ↦ rw other tt
+      ]
+    into_good : Good (add key tag bytes inner rest)
+    into_good end _ fits = placed end end tt tt tt (omega fits)
+    into_good (add k t b i r) (short', small', is_key', value', inside', after') fits =
+        let all : Valid 8 (add k t b i r) = (short', small', is_key', value', inside', after') in
+        let total = size_add k t b i r in
+        elim (order (text_cmp k key)) [
+        | inl less ↦
+            let next = into_good r after' (omega (fits, total)) in
+            let before = merge_before k (add key tag bytes inner rest)
+              (is_key.ascends refl, λ is. ascends inner (rw is at is_inside), ups) r (is_key'.ascends refl) less (ascends r after') in
+            rw less (valid_add k t b i (merge r (add key tag bytes inner rest)) short' small' (alone k r is_key') before
+              value' inside' next)
+        | inr (inl equal) ↦
+            let before : Before key r = rw (key_same k key equal) at (is_key'.ascends refl) in
+            rw equal (placed (inside t i) r (inside_good t i inside') after' before
+              (omega (fits, total, inside_size t i)))
+        | inr (inr greater) ↦
+            rw greater (placed end (add k t b i r) tt all (key_after k key greater) (omega fits))
+        ]
+
+pub merge_valid : (patch : Members) → Valid 8 patch → Good patch
+merge_valid end _ old good _ = good
+merge_valid (add key tag bytes inner rest) valid old good fits =
+    good_added key tag bytes inner rest valid
+      (λ is. merge_valid inner (rw is at (valid.4))) (merge_valid rest valid.5) old good fits
+
+-- ---- And for `diff`
+
+null_value : IsValue 0 [] end
+null_value = record {
+  known = omega;
+  bare = λ _. refl;
+  number = λ large _. absurd (omega large);
+  negative = λ is. absurd (omega is);
+  finite = λ is. absurd (omega is);
+  text = λ is. absurd (omega is);
+  nested = λ large. absurd (omega large);
+  leaf = λ _. refl;
+}
+
+abbrev Fine : (old : Members) → Type 0
+Fine old = (new : Members) → Valid 8 new → size old + size new < 0x100000000 → Valid 8 (diff old new)
+
+fine_added : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → Valid 8 (add key tag bytes inner rest) → (tag ≡ 8 → Fine inner) → Fine rest → Fine (add key tag bytes inner rest)
+fine_added k t b i r (short, small, is_key, is_value, is_inside, after) deep far end _ fits =
+    valid_add k 0 [] end (diff r end) short omega (alone k r is_key)
+      (starts k r end (is_key.ascends refl) tt (ascends r after) tt) null_value tt
+      (far end tt (omega (fits, size_add k t b i r)))
+fine_added k t b i r (short, small, is_key, is_value, is_inside, after) deep far
+    (add k' t' b' i' r') (short', small', is_key', is_value', is_inside', after') fits =
+    let old : Valid 8 (add k t b i r) = (short, small, is_key, is_value, is_inside, after) in
+    let new : Valid 8 (add k' t' b' i' r') = (short', small', is_key', is_value', is_inside', after') in
+    let up : Before k r = is_key.ascends refl in
+    let up' : Before k' r' = is_key'.ascends refl in
+    let ups = ascends r after in
+    let ups' = ascends r' after' in
+    let total = size_add k t b i r in
+    let total' = size_add k' t' b' i' r' in
+    elim (order (text_cmp k k')) [
+    | inl less ↦ rw less
+        (valid_add k 0 [] end (diff r (add k' t' b' i' r')) short omega (alone k r is_key)
+          (starts k r (add k' t' b' i' r') up less ups (ascends (add k' t' b' i' r') new)) null_value tt
+          (far (add k' t' b' i' r') new (omega (fits, total))))
+    | inr (inl equal) ↦
+        let rests = far r' after' (omega (fits, total, total')) in
+        let moved : Before k' r = rw (key_same k k' equal) at up in
+        let before = starts k' r r' moved up' ups ups' in
+        elim (flag (text_eq (one k t (b ++ flat i)) (one k' t' (b' ++ flat i')))) [
+        | inl same ↦ rw (equal, same) rests
+        | inr other ↦ elim (flag (eqb t 8 && eqb t' 8)) [
+            | inl both ↦
+                let is : (t ≡ 8) × (t' ≡ 8) = (grind only both, grind only both) in
+                let bare : b' ≡ [] = is_value'.nested (omega (is.1)) in
+                let patch = deep is.0 i' (rw is.1 at is_inside') (omega (fits, total, total')) in
+                let long : length (b' ++ flat (diff i i')) < 0x100000000 =
+                  omega (length-append b' (flat (diff i i')), diff_size i i', fits, total, total') in
+                rw (equal, other, both) (valid_add k' t' b' (diff i i') (diff r r') short' long (alone k' r' is_key') before
+                  (rw (is.1, bare) (container_value 8 (diff i i') omega omega)) (rw is.1 patch) rests)
+            | inr not_both ↦ rw (equal, other, not_both)
+                (valid_add k' t' b' i' (diff r r') short' small' (alone k' r' is_key') before is_value' is_inside' rests)
+            ]
+        ]
+    | inr (inr greater) ↦ rw greater
+        (valid_add k' t' b' i' (diff (add k t b i r) r') short' small' (alone k' r' is_key')
+          (starts k' (add k t b i r) r' (key_after k k' greater) up' (ascends (add k t b i r) old) ups')
+          is_value' is_inside'
+          (fine_added k t b i r old deep far r' after' (omega (fits, total'))))
+    ]
+
+pub diff_valid : (old : Members) → Valid 8 old → Fine old
+diff_valid end _ new good _ = good
+diff_valid (add key tag bytes inner rest) valid new good fits =
+    fine_added key tag bytes inner rest valid
+      (λ is. diff_valid inner (rw is at (valid.4))) (diff_valid rest valid.5) new good fits

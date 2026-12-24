@@ -1,0 +1,42 @@
+-- What the table of deadlines says of the sessions.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Soonest ⦃this_target : ThisTarget⦄ where
+
+use Rattle.moq_drain.crate.needs as needs
+from RattleGenerated.Prelude use None, Option, Some, true, ℕ, ◌≡◌, refl
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_drain.specs.Drain use has, is_moving, is_moving_in
+from Rattle.moq_drain.types use Cut, Ending, Fresh, Moving, Pending, Told, drain-Phase as Phase, drain-Session as Session
+from std.Path use ap, sym, ◌∙◌
+
+moves_by : (phase : Phase) (by : Instant) → is_moving_in phase by ≡ true → phase ≡ Moving by
+moves_by (Moving at) by is = ap Moving (λ i. record { nanos = same i })
+  where
+    same : at.nanos ≡ by.nanos
+    same = grind only is
+moves_by Pending _ is = absurd (grind only is)
+moves_by Fresh _ is = absurd (grind only is)
+moves_by Told _ is = absurd (grind only is)
+moves_by Cut _ is = absurd (grind only is)
+moves_by (Ending _) _ is = absurd (grind only is)
+
+who_moves : (it : Option Session) (by : Instant) → is_moving it by ≡ true
+    → (session : Session) × (it ≡ Some session) × (session.phase ≡ Moving by)
+who_moves None _ is = absurd (grind only is)
+who_moves (Some session) by is = (session, refl, moves_by session.phase by is)
+
+is_moved : (it : Option Session) (session : Session) (by : Instant) → it ≡ Some session → session.phase ≡ Moving by
+    → is_moving it by ≡ true
+is_moved it session by is moves = ap (λ it. is_moving it by) is ∙ ap (λ it. is_moving_in it by) moves ∙ grind
+
+pub drain-impl-Drain-soonest-returns-clause-some {𝓁} : needs.drain-impl-Drain-soonest-returns-clause-some-goal {𝓁}
+drain-impl-Drain-soonest-returns-clause-some known first is =
+    let firsts = known.first.ensures.some first is in
+    let moving = known.ranges.self-invariant.moving in
+    (who_moves _ first.0 (sym (moving first.0 first.1) ∙ firsts.0),
+      λ id session by has moves. firsts.1 by id (moving by id ∙ is_moved _ session by has moves))
+
+pub drain-impl-Drain-soonest-returns-clause-none {𝓁} : needs.drain-impl-Drain-soonest-returns-clause-none-goal {𝓁}
+drain-impl-Drain-soonest-returns-clause-none known is id session by has moves =
+    absurd (grind only (known.first.ensures.none is by id, known.ranges.self-invariant.moving by id, is_moved _ session by has moves))

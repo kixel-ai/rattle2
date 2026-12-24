@@ -1,0 +1,69 @@
+-- JSON Merge Patch, RFC 7396, on the members of objects whose keys ascend.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, text_cmp, text_eq
+from Rattle.moq_json_doc.specs.Document use Members, add, end, flat, one
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌
+
+-- What a patch of an object merges into: the members of an object, or none if there is another value.
+abbrev pub inside : (tag : ℕ) → Members → Members
+inside tag inner = cond (eqb tag 8) inner end
+
+-- A member of a patch, whose value merges to `merged`. Null deletes.
+abbrev pub put : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner merged after : Members) → Members
+put key tag bytes inner merged after =
+    cond (eqb tag 0) after (add key tag bytes (cond (eqb tag 8) merged inner) after)
+
+-- Puts a value at a key, given what was inside the old one, and goes on with what follows.
+abbrev pub into : (key : List ℕ) (value : (base after : Members) → Members) (further : Members → Members) → Members → Members
+into key value further end = value end (further end)
+into key value further (add old tag bytes inner rest) = elim (text_cmp old key) [
+  | Less ↦ add old tag bytes inner (into key value further rest)
+  | Equal ↦ value (inside tag inner) (further rest)
+  | Greater ↦ value end (further (add old tag bytes inner rest))
+  ]
+
+-- The members after a patch.
+abbrev pub merge : (old patch : Members) → Members
+merge old end = old
+merge old (add key tag bytes inner rest) =
+    into key (λ base after. put key tag bytes inner (merge base inner) after) (λ left. merge left rest) old
+
+-- No member is null, also in the objects among them. In an array, null is a value like any other.
+abbrev pub no_null : Members → Bool
+no_null end = true
+no_null (add _ tag _ inner rest) = not (eqb tag 0) && (cond (eqb tag 8) (no_null inner) true && no_null rest)
+
+abbrev pub is_plain : (tag : ℕ) (inner : Members) → Bool
+is_plain tag inner = not (eqb tag 0) && cond (eqb tag 8) (no_null inner) true
+
+-- What `diff` does with an old member: `deeper` is the patch of what is inside, and `further` of what follows.
+abbrev pub against : (key : List ℕ) (tag : ℕ) (payload : List ℕ) (deeper further : Members → Members) → Members → Members
+against key _ _ _ further end = add key 0 [] end (further end)
+against key tag payload deeper further (add new tag' bytes inner rest) = elim (text_cmp key new) [
+  | Less ↦ add key 0 [] end (further (add new tag' bytes inner rest))
+  | Equal ↦ cond (text_eq (one key tag payload) (one new tag' (bytes ++ flat inner))) (further rest)
+      (add new tag' bytes (cond (eqb tag 8 && eqb tag' 8) (deeper inner) inner) (further rest))
+  | Greater ↦ add new tag' bytes inner (against key tag payload deeper further rest)
+  ]
+
+-- The patch from the old members to the new ones.
+abbrev pub diff : (old new : Members) → Members
+diff end new = new
+diff (add key tag bytes inner rest) new = against key tag (bytes ++ flat inner) (diff inner) (diff rest) new
+
+abbrev pub fits_against : (key : List ℕ) (tag : ℕ) (payload : List ℕ) (deeper further : Members → Bool) → Members → Bool
+fits_against _ _ _ _ further end = further end
+fits_against key tag payload deeper further (add new tag' bytes inner rest) = elim (text_cmp key new) [
+  | Less ↦ further (add new tag' bytes inner rest)
+  | Equal ↦ cond (text_eq (one key tag payload) (one new tag' (bytes ++ flat inner))) (further rest)
+      (cond (eqb tag 8 && eqb tag' 8) (deeper inner) (is_plain tag' inner) && further rest)
+  | Greater ↦ is_plain tag' inner && fits_against key tag payload deeper further rest
+  ]
+
+-- Whether that patch has no null but those that delete. A null that the old members have too isn't in it.
+abbrev pub fits : (old new : Members) → Bool
+fits end new = no_null new
+fits (add key tag bytes inner rest) new = fits_against key tag (bytes ++ flat inner) (fits inner) (fits rest) new

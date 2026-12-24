@@ -1,0 +1,38 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌-◌, ◌≤◌, ◌^◌
+from Rattle.kuic_buffer.specs use or_else, stored
+from Rattle.kuic_receive.crate.given use arriving-fill-given, inbound-impl-Inbound-is_lively-given,
+  inbound-impl-Inbound-unstick-given
+from Rattle.kuic_receive.specs use behind, front, here
+from Rattle.std.specs.Collections.BTree use entries
+from RattleGenerated.Prelude use None, ⊤, ◌≡◌, ◌≢◌
+from native.List use length
+
+abbrev pub arriving-fill {𝓁} : arriving-fill-given {𝓁, _}
+arriving-fill = record {
+  fill = λ now.
+      (front now.reading.old < 2 ^ 64)
+      × (now.later.old.base + now.later.old.bytes.read ≡ front now.reading.old)
+      × ((at : ℕ) → at < now.later.old.bytes.read → stored now.later.old.bytes at ≡ None)
+      × ((at : ℕ) → stored now.later.old.bytes at ≢ None → now.later.old.base + at + 1 < 2 ^ 64)
+      × (now.reading.old.taken ≡ now.args.reading.old.taken)
+      × (now.reading.old.seen ≡ now.args.reading.old.seen)
+      × ((at : ℕ) → or_else (here now.reading.old at) (behind now.later.old at)
+          ≡ or_else (here now.args.reading.old at) (behind now.args.later.old at));
+  fill-measure = λ now. 2 ^ 64 - now.later.bytes.read;
+}
+
+abbrev pub inbound-impl-Inbound-is_lively {𝓁} : inbound-impl-Inbound-is_lively-given {𝓁, _}
+inbound-impl-Inbound-is_lively = record {
+  lively = λ _. ⊤;
+  lively-measure = λ now. length (entries now.self.lively);
+}
+
+abbrev pub inbound-impl-Inbound-unstick {𝓁} : inbound-impl-Inbound-unstick-given {𝓁, _}
+inbound-impl-Inbound-unstick = record {
+  stuck = λ _. ⊤;
+  stuck-measure = λ now. length (entries now.self.ranks);
+}

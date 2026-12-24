@@ -27,6 +27,7 @@ import tomllib
 import xml.etree.ElementTree
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -567,9 +568,14 @@ class Built:
     tests: dict = field(default_factory=dict)
     # rustc's errors in each crate.
     errors: dict = field(default_factory=dict)
-    # Our files that rustc read for each, and for its tests.
-    read: dict = field(default_factory=dict)
+    # What rustc made of each, and of its tests.
+    made: dict = field(default_factory=dict)
     printed: str = ""
+
+    @cached_property
+    def read(self):
+        """Our files that rustc read for each, and for its tests. In Miri it reads a test only when that runs."""
+        return {it: set().union(*map(files_read, made)) for it, made in self.made.items()}
 
 
 def spec(name):
@@ -605,7 +611,7 @@ def build(workspace, target, folder, names, select, extra=(), environment=None, 
             is_test = message["profile"]["test"]
             # `cargo build` leaves Cargo's own lists instead, which also have what build scripts read. `debug` checks those crates.
             if not target.is_only_built and (is_test or "bin" not in message["target"]["kind"]):
-                built.read.setdefault((name, is_test), set()).update(files_read(message["filenames"]))
+                built.made.setdefault((name, is_test), []).append(message["filenames"])
             if message["executable"] and message["profile"]["test"]:
                 built.tests.setdefault(name, {})[message["target"]["name"]] = message["executable"]
     if status != 0 and is_out_of_room(errors):
@@ -631,6 +637,8 @@ def files_read(made):
                 file = REPO / file.replace("\\ ", " ")
                 if file.is_relative_to(REPO) and not file.is_relative_to(REPO / ".tmp"):
                     found.add(str(Path(os.path.normpath(file)).relative_to(REPO)))
+    if not found:
+        raise Failure(f"rustc's list for {made} has none of our files")
     return found
 
 
@@ -730,17 +738,18 @@ def gate(kind, workspace, translator, passes, folder):
         return True
 
     problems, passed, counts = [], [], {}
-    crates = [it for it in missing if it in names]
-    jobs = []
+    # For Miri also `mir2rs`, as nextest builds all that it runs at once, and with others Cargo may choose other features.
+    crates = [it for it in missing if it in names or target.is_miri]
+    jobs, checks = [], []
     if crates:
         built = build(workspace, target, folder / kind, crates, target.select)
         if not built.is_whole:
             problems.append("".join(built.errors.values()) or built.printed)
             crates = []
+        checks = [(name, built) for name in crates if name in names]
         for name in crates:
-            workspace.check_read(name, built)
             jobs += [(name, test, path, ()) for test, path in built.tests.get(name, {}).items() if (kind, name, test) not in SKIPPED]
-    if "mir2rs" in missing:
+    if "mir2rs" in missing and not target.is_miri:
         built = build(workspace, target, folder / kind, ["mir2rs"], ("--lib",))
         if not built.is_whole:
             problems.append(built.errors.get("mir2rs") or built.printed)
@@ -762,6 +771,8 @@ def gate(kind, workspace, translator, passes, folder):
             if status != 0:
                 failed.add(name)
                 problems.append(f"{name}'s {test} failed with {status}:\n{output[-20000:]}")
+    for name, built in checks:
+        workspace.check_read(name, built)
     documented = [it for it in crates if it != "mir2rs" and target.has_docs and has_docs(workspace, translator, it)]
     if documented:
         command = [target.cargo, "test", "--doc", *target.arguments, "--target-dir", folder / kind, *map(spec, documented)]

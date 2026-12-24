@@ -21,7 +21,7 @@ Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding lan
 - **m8** spikes a Rattle-native relay, without Rust in its hot path: a proven x86-64 binary on `epoll` and threads that makes only a short list of system calls, foreign calls to `rustls`, `rind` and batched UDP with their axioms audited, and an audit of TLS and cryptography that others wrote in Rattle.
 - **m9** gives Rust, TypeScript, Python and C the proven auth and media cores, finishes the H.265, AV1 and archive ports, makes the vector kernels as fast as hand-written ones, catches up with `moq`, and ports `moq-e2ee` if the maintainer still wants it.
 - **m10** ports the rest of sans-IO `kuic`: connection IDs and settings, loss recovery, the connection and the endpoint.
-- **m11** brings `moq-net` to parity (tracks, then origins and resuming, with a spike of its sessions), and ports what media packaging, `moq-json`, the relay, `moq-webrtc` and the codec parsers decide.
+- **m11** brings `moq-net` to parity (tracks, then origins and resuming, after [one path of its sessions](/README.md#sessions)), and ports what media packaging, `moq-json`, the relay, `moq-webrtc` and the codec parsers decide.
 - **m12** shortens what has to be trusted: `snek`'s core as a native Rattle binary, a spike that proves `mir2wasm` keeps a program's meaning, and Lean proofs of three more compiled leaves.
 
 Rules for every port:

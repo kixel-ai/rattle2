@@ -63,6 +63,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_model` answers as `moq-net` does | **Tested**, [as below](#groups-and-frames) |
 | [`moq_track`](#tracks), an engine for a worker's tracks and their cache, strands no reader that waits for a chunk or a group, and never costs more than its maximum | **Proven** by Rattle, about its MIR, [as below](#tracks) |
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
+| [`moq_session`](#sessions), one path of a moq-lite session as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
+| Two of these come to rest, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of one varint reader, from `mir2rs`, `rustc` and LLVM for wasm32, return the right number and the right count of bytes left, and never trap | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
@@ -1303,6 +1305,47 @@ What we tried and left out:
 - **`extend_zeroed`** saves clearing memory, which none of these paths do.
 - **`std::algebra::Half`** is only there for proofs, and is no code. The engine has one owner, so there is nobody to agree with.
 
+## Sessions
+
+One path of a `moq-lite` session, version 07, as steps for one owner: setup, SUBSCRIBE and its answers, groups with their frames, an update, an unsubscribe, and the end of a track, from both sides. Bytes, and what happened to a stream, go in. `next` gives what to open, write, finish, reset or stop. There is no IO, future, lock or clock. It is a spike, to see whether `moq-net`'s session drivers can be ported so. [They can](rattle/PORTING.md#6-session-drivers).
+
+- [`session_parts`](rattle/session_parts) has the send halves, the buffers and the messages.
+- [`session_tracks`](rattle/session_tracks) publishes a track to a peer or takes one from it, on the [track engine](#tracks), and [codes its messages](#wire-codecs) with `moq_lite`.
+- [`moq_session`](rattle/moq_session) gives each stream its role.
+
+| Claim | How we know |
+|---|---|
+| Every step ends, and none panics, overflows or reads out of bounds, whatever a peer sends and whatever the order of calls | **Proven** by Rattle |
+| A session has at most 256 streams, and buffers at most 65,553 bytes from the peer and 8,192 for it on each. Its tracks are in the engine, which has a maximum of its own | **Proven** ([`held`](rattle/moq_session/src/session.rt)) |
+| A message is only written where the protocol allows it: SUBSCRIBE before its updates, one START for each range, no DROP before the first one, one END, no frame within another, and nothing after the end of a stream | **Proven** ([`talk`](rattle/session_parts/src/talk.rt)) |
+| A send half is finished or reset once, or the connection closes, and the driver is told of that once. It isn't finished while bytes wait | **Proven**: [`Half` and `Ending`](rattle/session_parts/src/half.rt) are linear |
+| The driver does what it is told | **Tested**. It is Rust, after the proof |
+| Answers are the right ones: which groups are sent, what is called lost, when a subscription is over | **Tested** by the three checks below |
+| Two endpoints come to rest, and the subscriber gets the whole track or a reason | **Tested** with `klaw`, below |
+
+**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most two groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in seven scenes: a whole track, one without groups, one that isn't there, full streams, a subscriber that leaves, one that asks for less, and a check of the model itself. Six of them have 7,484 to 43,739 states. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, and a planted reset of a group that should have ended. This says nothing of longer tracks, of time, or of a delivery that takes a part of what waits.
+
+**It talks with `moq-net`.** `just session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, join a live edge, update, unsubscribe and refuse.
+
+**The Rust is tested** on [207 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
+
+**It sees mistakes.** `just session-bugs` plants 22 bugs. Rattle refuses 17. Three of these are no failed proof but a value that can't be dropped and is lost. The other five are proven all the same, for no contract speaks of them, such as a START that is never sent. The interpreter sees each of those.
+
+Tests found six mistakes that the proof allowed, while we wrote it. A GROUP in two pieces closed the session. After an update, a START left out groups that were still under way, groups were named twice, and a DROP of an old range closed the session. A stream that the peer had stopped was never reset. A STOP that came before its RESET hid the reason. All six are about what a session should say, and none of them is a panic, a leak or an endless loop.
+
+**It takes fewer instructions than `moq-net`.** `just session-sim` sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
+
+| Frames of a group | `moq-net` | ours | | steps |
+|---|---:|---:|---:|---:|
+| 1 of 64 B | 138,974 | 28,389 | −80% | 16,990 |
+| 30 of 64 B | 471,215 | 80,547 | −83% | 68,275 |
+| 30 of 1200 B | 474,808 | 263,757 | −44% | 139,949 |
+| 30 of 1200 B, each as it comes | 1,260,237 | 392,248 | −69% | 181,774 |
+
+These don't do the same work. `moq-net` also has announcements, timestamps, statistics, bandwidth estimates and timers, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
+
+**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, announcements, fetches, probes and tokens. It refuses such a SUBSCRIBE with a reason, and resets such a stream. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
+
 ## Authorization
 
 What moq's [`moq-auth`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-auth) decides, in [`moq_auth`](rattle/moq_auth): what a token, a key's scope and an auth server's grant allow, and when a lease is due or over. It stands on [`kixel_net`](rattle/kixel_net)'s prefixes, which the wire codecs use too.
@@ -1614,6 +1657,9 @@ just track                      # compare which groups the track engine evicts w
 just track-bugs                 # check that Rattle refuses planted bugs in it, and that its interpreter sees them
 just track-sim                  # compare its instructions with moq-net's for 1, 64 and 512 readers
 just track-record               # record the answers of moq-net's cache again, for `just ci` to compare with
+just session                    # have the moq-lite session talk with moq-net's own, in both directions
+just session-bugs               # check that Rattle refuses planted bugs in it, and that its interpreter sees them
+just session-sim                # compare its instructions for a group with moq-net's
 just route-algebra              # translate the rule and cases of kixel-net's Agda proof again, which `just prove` checks
 just route-algebra-bugs         # check that Rattle refuses planted differences between that rule and ours
 just route-record               # record their answers again, for `just ci` to compare with

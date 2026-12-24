@@ -17,7 +17,7 @@ read -ra interpreted <<<"$5"
 work=$(mktemp -d)
 cat >"$work/cases.txt"
 cd /proofs
-"./$crate"
+"./$crate" 5<&-
 
 ./mirtext list "$crate.mir" >"$work/list.txt"
 # How safe Rust makes a type that has an invariant, and reads it.
@@ -45,7 +45,7 @@ for name in "${interpreted[@]}"; do
 done | xargs -0 -r -n 3 -P "$(nproc)" bash -euc '
 	read -rN 1 -u 5 _
 	trap "printf . >&5" EXIT
-	./mirtext run "$0.mir" "$1" 1 <"$2" >"$3"' "$crate"
+	./mirtext run "$0.mir" "$1" 1 <"$2" >"$3" 5<&-' "$crate"
 for name in "${interpreted[@]}"; do
 	echo "== ${name##*::}.txt"
 	cat "$work/${name##*::}".??

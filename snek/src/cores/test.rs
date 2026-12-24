@@ -33,7 +33,7 @@ fn print(count: usize, function: &str) -> [(bool, String); 2] {
         fs::write(own.join("mirtext.sh"), MIRTEXT).unwrap();
         // A test that runs a file that it wrote fails if another one forks in between.
         let script = script.replace("./mirtext ", "bash ./mirtext.sh ");
-        let script = script.replace("\"./$crate\"\n", "");
+        let script = script.replace("\"./$crate\" 5<&-\n", "");
         let mut command = cores.bash().unwrap();
         let cases: String = (0..64).map(|it| format!("{it:02x}\n")).collect();
         fs::write(own.join("cases"), &cases).unwrap();

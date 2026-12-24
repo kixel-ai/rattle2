@@ -8,10 +8,13 @@ Non-goals: exporting a crate that is written in Rust, Dart/C# (deferred until re
 
 ## Plan
 
-- **Port, don't redesign.** rust2's generators and runtimes for these languages work and are tested. Only what feeds them changes: Rattle's `interface.txt` in place of `rust2-extract`, 11,703 lines on nightly `rustc`.
-- **The path stays** `.rt` → MIR → `mir2rs` → `rustc`, with the glue around the safe functions that `mir2rs` writes. Rattle's proof ends at the MIR. The glue, the runtimes and each language's compiler are only tested.
+- **Port, don't redesign.** rust2's generators and runtimes for these languages work and are tested. What feeds them changes to Rattle's `interface.txt`, in place of `rust2-extract`, 11,703 lines on nightly `rustc`, and what is under them to proven Rattle.
+- **The path** becomes `.rt` → MIR → LLVM, by [`mir2llvm`](/README.md#straight-to-llvm), with the runtime and the glue in Rattle and proven too. Rust is a poor intermediate for a language that is about correctness and quick builds: it adds rules that MIR doesn't have, and `rustc` to what is trusted. `mir2rs` stays for Rust callers. Rattle's proof ends at the MIR, and all after it is only tested.
+- **As few intermediates as each language allows:** Python, Kotlin, Node and React Native load native modules, so theirs call the crate directly. React Native's interface is C++, so a thin file of it stays there. C and C++ get a header over the library, with no C source in between. Swift and Go use that header, as cgo is Go's way into native code.
+- **Order:** C, C++, Python and Go began on `mir2rs`, `rustc` and glue in Rust. First [C's calls through `mir2llvm`](/quest/m13/llvm-c-functions.md), [fewer shapes](/quest/m13/ffi-fewer-shapes.md), [types of our own](/quest/m13/ffi-own-types.md) and [the runtime](/quest/m13/ffi-runtime.md), then [the C functions](/quest/m13/ffi-glue-c.md) and [Python's extension](/quest/m13/ffi-glue-direct.md) replace that. Kotlin, Swift, Node and React Native wait for it, so that no glue is written twice. [Every platform](/quest/m13/llvm-platforms.md) goes beside it.
+- **Make costly operations explicit.** What a call returns is a type of ours, and the next call takes it as it is, without a copy. To turn it into the language's own `str` or `list`, or back, the caller writes a call. A number that is the same in both, such as a `u32`, needs none. Decided 2026-12-24: ✅ this, for `snek ffi` and [`snek js`](/quest/m14/README.md), since callers are LLMs, which can write a conversion but can't remove a hidden one (rejected: a `str` or a `std::string` in the signatures, documented as a copy).
 - **What a proof gives a binding:** `#[total]` proves that a function ends. That it is short, waits on nothing and calls nothing of the host isn't in that, so [`snek-ffi`](/README.md#leaf-calls) checks it on the MIR.
-- **Hosts:** nothing here needs Rattle. It works from the MIR and [the recorded calls](/README.md#what-is-tested) of each crate. `just ci` passes on ARM64 Linux and [on a Mac](/README.md#on-a-mac), so run it on `azure-arm`, `mini`, `fedora` or `desktop`, and leave `azure-x64` to proofs.
+- **Hosts:** the bindings need no Rattle, but the quests that write Rattle do. The rest works from the MIR and [the recorded calls](/README.md#what-is-tested) of each crate. `just ci` passes on ARM64 Linux and [on a Mac](/README.md#on-a-mac), so run it on `azure-arm`, `mini`, `fedora` or `desktop`, and leave `azure-x64` to proofs.
 
 ### Where rust2's parts go
 
@@ -33,6 +36,8 @@ Paths are those of rust2's [`4c9ccf9e`](https://github.com/kixel-ai/rust2/tree/4
 | `bench/build`, `bench/generation` | Dropped. They time rust2's own builds |
 | `sh/` | Dropped. It is rust2's own CI, and `snek` and `swole` do that work here |
 
+Decided 2026-12-24: ✅ LLVM builds every native binding, with the runtime and the glue in Rattle, and `mir2rs` is for Rust callers (rejected: Rust in between, and Rattle's own compiler on x86-64 beside LLVM, which would be a second path to test).
+Decided 2026-12-24: ✅ Go stays on cgo for now (rejected: translating MIR to plain Go).
 Decided 2026-12-23: ✅ drop `driver/pub`, `driver/lean`, `bench/build`, `bench/generation`, `sh/` and the pure-Go translator without a port (rejected: porting any of them).
 Decided 2026-12-23: ✅ narrow `snek ffi` to the 8 languages `moq` ships, dropping Dart and C# unless requested (rejected: restoring Dart and C# from rust2 history).
 

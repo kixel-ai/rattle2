@@ -260,7 +260,7 @@ public_fn "slab::store::impl-SliceRef::truncate" {
 public_type slab::store::StreamSlab {
     doc The slabs. What is only for speed, such as `free`, is a guess: `writable` looks at the slab itself before it uses it.
     derive "Drop"
-    field "slabs" "Vec<Slab>" private
+    field "slabs" "Vec<Slab>" private invariant
     field "free" "Vec<u32>" private
     field "stream" "Option<u32>" private
     field "small" "Option<u32>" private
@@ -268,10 +268,14 @@ public_type slab::store::StreamSlab {
     doc `None` too once its slab was emptied, for then the offset says nothing.
     field "size" "u32" private
     field "limit" "u32" private
-    field "in_use" "u32" private
+    field "in_use" "u32" private invariant
     doc How many slabs have readers.
     field "heap" "u64" private
     doc The bytes that all slabs take.
+    field "is_short" "bool" private
+    doc Whether the last `None` was for memory.
+    ghost "counted"
+    ghost "few"
     send
     sync
     drop "slab::store::StreamSlab::impl-Drop::drop"
@@ -299,6 +303,32 @@ public_fn "slab::store::impl-StreamSlab::fits" {
     receiver "&self" "slab::store::StreamSlab"
     parameter len "usize"
     result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::size" {
+    doc How large a new slab is.
+    on "StreamSlab" "slab::store::StreamSlab"
+    total
+    receiver "&self" "slab::store::StreamSlab"
+    result "u32"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::limit" {
+    doc How many slabs may have readers.
+    on "StreamSlab" "slab::store::StreamSlab"
+    total
+    receiver "&self" "slab::store::StreamSlab"
+    result "u32"
+    clause "ensures"
+}
+public_fn "slab::store::impl-StreamSlab::is_short" {
+    doc Whether the last write that got no slab got none because there was no memory for it.
+    on "StreamSlab" "slab::store::StreamSlab"
+    total
+    receiver "&self" "slab::store::StreamSlab"
+    result "bool"
+    clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::in_use" {
     doc How many slabs have readers.
@@ -336,6 +366,8 @@ public_fn "slab::store::impl-StreamSlab::append_whole" {
     result "Option<SliceRef>" "slab::store::SliceRef"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::extend" {
     doc Publishes more bytes right behind a piece, which grows by them. Returns how many: 0 if something else is there by
@@ -357,6 +389,7 @@ public_fn "slab::store::impl-StreamSlab::get" {
     receiver "&self" "slab::store::StreamSlab"
     parameter piece "&SliceRef" "slab::store::SliceRef"
     result "Option<&[u8]>"
+    clause "ensures"
     clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::advance" {
@@ -385,6 +418,7 @@ public_fn "slab::store::impl-StreamSlab::release" {
     total
     receiver "&mut self" "slab::store::StreamSlab"
     parameter piece "SliceRef" "slab::store::SliceRef"
+    clause "ensures"
     clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::release_and_free" {
@@ -417,7 +451,7 @@ public_fn "slab::store::impl-StreamSlab::publish" {
     clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::trim" {
-    doc Frees the bytes of each slab that nobody reads.
+    doc Frees the bytes of each slab that nobody reads. It also finds those that `free` had no memory for.
     on "StreamSlab" "slab::store::StreamSlab"
     total
     receiver "&mut self" "slab::store::StreamSlab"

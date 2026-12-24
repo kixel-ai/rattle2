@@ -1,0 +1,93 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use None, Option, Some, drop, length, take, true, ◌-◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.snek_key.types use request-Entry as Entry
+from Rattle.snek_ledger.crate.given use
+    command-proves-given, ledger-copies-given, ledger-find-given, ledger-has_all-given, ledger-impl-Ledger-new-given, ledger-read_all-given,
+    settle-has-given, settle-has_run-given, settle-is_closed-given, settle-marked-given, settle-rests-given, settle-settle-given
+from Rattle.snek_ledger.specs.Steps use ahead
+from Rattle.snek_ledger.specs.Commands use are_known, proves
+from Rattle.snek_ledger.specs.Steps use IsMarked, IsSound, at, find, read_all
+from Rattle.snek_ledger.types use Done
+use Rattle.snek_ledger.types as types
+
+abbrev pub command-proves {𝓁} : command-proves-given {𝓁, _}
+command-proves = record {
+  words = λ now. (proves now.assumes now.command.now ≡ are_known now.assumes (drop now.i now.command.now)) × (now.i ≤ length now.command.now);
+  words-measure = λ now. length now.command - now.i;
+}
+
+abbrev pub ledger-impl-Ledger-new {𝓁} : ledger-impl-Ledger-new-given {𝓁, _}
+ledger-impl-Ledger-new = record {
+  steps = λ now. ((id : _) (files : _) → at now.states id ≡ Some (Done files) → ⊥) × (now.i ≤ length now.steps);
+  steps-measure = λ now. length now.steps - now.i;
+}
+
+abbrev pub ledger-find {𝓁} : ledger-find-given {𝓁, _}
+ledger-find = record {
+  files = λ now. (find now.files.now now.path.now ≡ find (drop now.i now.files.now) now.path.now) × (now.i ≤ length now.files.now);
+  files-measure = λ now. length now.files - now.i;
+}
+
+abbrev pub ledger-has_all {𝓁} : ledger-has_all-given {𝓁, _}
+ledger-has_all = record {
+  outputs = λ now. now.i ≤ length now.outputs.now;
+  outputs-measure = λ now. length now.outputs - now.i;
+}
+
+abbrev pub ledger-read_all {𝓁} : ledger-read_all-given {𝓁, _}
+ledger-read_all = record {
+  inputs = λ now.
+    (read_all now.states.now now.inputs.now ≡ ahead now.files (read_all now.states.now (drop now.i now.inputs.now)))
+    × (now.i ≤ length now.inputs.now);
+  inputs-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub ledger-copies {𝓁} : ledger-copies-given {𝓁, _}
+ledger-copies = record {
+  words = λ now. (now.all ≡ take now.i now.words.now) × (now.i ≤ length now.words.now);
+  words-measure = λ now. length now.words - now.i;
+}
+
+abbrev pub settle-settle {𝓁} : settle-settle-given {𝓁, _}
+settle-settle = record {
+  needs = λ now. now.i ≤ length now.aim.now.needs;
+  needs-measure = λ now. length now.aim.needs - now.i;
+}
+
+abbrev pub settle-has {𝓁} : settle-has-given {𝓁, _}
+settle-has = record {
+  needs = λ now. now.i ≤ length now.needs.now;
+  needs-measure = λ now. length now.needs - now.i;
+}
+
+abbrev pub settle-rests {𝓁} : settle-rests-given {𝓁, _}
+settle-rests = record {
+  needs = λ now.
+    ((k id : _) → k < now.i → at now.needs.now k ≡ Some id → IsSound now.assumes now.it.now now.needs.now id)
+    × (now.i ≤ length now.needs.now);
+  needs-measure = λ now. length now.needs - now.i;
+}
+
+abbrev pub settle-is_closed {𝓁} : settle-is_closed-given {𝓁, _}
+settle-is_closed = record {
+  inputs = λ now.
+    ((k id : _) (input : _) → k < now.i → at now.inputs.now k ≡ Some input → input.source ≡ types.Step id → at now.marks.now id ≡ Some true)
+    × (now.i ≤ length now.inputs.now);
+  inputs-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub settle-has_run {𝓁} : settle-has_run-given {𝓁, _}
+settle-has_run = record {
+  needs = λ now. now.i ≤ length now.needs.now;
+  needs-measure = λ now. length now.needs - now.i;
+}
+
+abbrev pub settle-marked {𝓁} : settle-marked-given {𝓁, _}
+settle-marked = record {
+  steps = λ now. IsMarked now.needs.now now.marks × (now.i ≤ now.count);
+  steps-measure = λ now. now.count - now.i;
+  needs = λ now. IsMarked now.needs.now now.marks × (now.i ≤ length now.needs.now);
+  needs-measure = λ now. length now.needs - now.i;
+}

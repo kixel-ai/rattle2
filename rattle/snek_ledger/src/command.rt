@@ -1,0 +1,119 @@
+//! Which commands are proofs. What a plan calls its steps isn't asked: a trial is the command of a proof with one more word.
+
+/// What `snek`'s plan starts for a proof.
+pub const RATTLE: [u8; 14] = *b"/stdlib/rattle";
+
+// The steps of Rattle's that a proof is made of.
+pub const INTERFACE: [u8; 9] = *b"interface";
+pub const BODIES: [u8; 6] = *b"bodies";
+pub const CONTRACTS: [u8; 9] = *b"contracts";
+pub const THEOREM: [u8; 7] = *b"theorem";
+pub const TYPING: [u8; 6] = *b"typing";
+pub const VERDICT: [u8; 7] = *b"verdict";
+
+// The options that such a step can have, and still be a proof. Rattle takes no short forms of its options, so one that isn't here
+// is `--trial`, or one that nobody has looked at yet.
+pub const AN_OUTPUT: [u8; 8] = *b"--output";
+pub const AN_THREADS: [u8; 9] = *b"--threads";
+pub const AN_CRATE_NAME: [u8; 12] = *b"--crate-name";
+pub const AN_LIBRARY_CRATES: [u8; 16] = *b"--library-crates";
+pub const AN_TESTS: [u8; 7] = *b"--tests";
+pub const AN_CHECKED_LOGIC: [u8; 15] = *b"--checked-logic";
+pub const AN_LOGIC_HASHES: [u8; 14] = *b"--logic-hashes";
+pub const AN_LOGIC: [u8; 7] = *b"--logic";
+pub const AN_INTERFACE: [u8; 11] = *b"--interface";
+pub const AN_CODEGEN_INTERFACE: [u8; 19] = *b"--codegen-interface";
+pub const AN_CODEGEN_OUTPUT: [u8; 16] = *b"--codegen-output";
+pub const AN_EXPORT_OUTPUT: [u8; 15] = *b"--export-output";
+pub const AN_CONTRACTS: [u8; 11] = *b"--contracts";
+pub const AN_UNTRACKED: [u8; 11] = *b"--untracked";
+pub const AN_ANTT: [u8; 6] = *b"--antt";
+pub const AN_SPEC: [u8; 6] = *b"--spec";
+pub const AN_BODIES: [u8; 8] = *b"--bodies";
+pub const AN_MIR: [u8; 5] = *b"--mir";
+pub const AN_O3: [u8; 3] = *b"-O3";
+pub const AN_WHOLE_PROGRAM: [u8; 15] = *b"--whole-program";
+
+// Those that a proof has if it takes contracts of foreign code as given.
+pub const AN_IMAGE: [u8; 7] = *b"--image";
+pub const AN_FOREIGN_STACK: [u8; 15] = *b"--foreign-stack";
+pub const AN_AXIOM: [u8; 7] = *b"--axiom";
+
+/// Whether this command is a step of a proof. If it `assumes`, the proof may take axioms.
+pub fn proves(command: &[Vec<u8>], assumes: bool) -> bool
+    ensures { result ≡ specs.proves assumes command.now }
+{
+    if command.len() < 2 || command[0].as_slice() != RATTLE.as_slice() || !is_step(&command[1]) {
+        return false;
+    }
+    let mut i = 2;
+    'words: while i < command.len() {
+        if !is_known(assumes, &command[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether this command is this step of Rattle's.
+pub fn runs(command: &[Vec<u8>], step: &[u8]) -> bool
+    ensures { result ≡ specs.runs command.now step.now }
+{
+    command.len() >= 2 && command[1].as_slice() == step
+}
+
+fn is_known(assumes: bool, word: &[u8]) -> bool
+    ensures { result ≡ specs.is_known assumes word.now }
+{
+    word.len() == 0 || word[0] != b'-' || names_files(word) || is_setting(word) || assumes && is_assuming(word)
+}
+
+fn is_step(word: &[u8]) -> bool
+    ensures { result ≡ specs.is_one_of specs.STEPS word.now }
+{
+    word == INTERFACE.as_slice()
+        || word == BODIES.as_slice()
+        || word == CONTRACTS.as_slice()
+        || word == THEOREM.as_slice()
+        || word == TYPING.as_slice()
+        || word == VERDICT.as_slice()
+}
+
+fn names_files(word: &[u8]) -> bool
+    ensures { result ≡ specs.is_one_of specs.NAMING word.now }
+{
+    word == AN_OUTPUT.as_slice()
+        || word == AN_CHECKED_LOGIC.as_slice()
+        || word == AN_LOGIC_HASHES.as_slice()
+        || word == AN_LOGIC.as_slice()
+        || word == AN_INTERFACE.as_slice()
+        || word == AN_CODEGEN_INTERFACE.as_slice()
+        || word == AN_CODEGEN_OUTPUT.as_slice()
+        || word == AN_EXPORT_OUTPUT.as_slice()
+        || word == AN_CONTRACTS.as_slice()
+        || word == AN_ANTT.as_slice()
+        || word == AN_SPEC.as_slice()
+        || word == AN_BODIES.as_slice()
+}
+
+fn is_setting(word: &[u8]) -> bool
+    ensures { result ≡ specs.is_one_of specs.SETTINGS word.now }
+{
+    word == AN_THREADS.as_slice()
+        || word == AN_CRATE_NAME.as_slice()
+        || word == AN_LIBRARY_CRATES.as_slice()
+        || word == AN_TESTS.as_slice()
+        || word == AN_UNTRACKED.as_slice()
+        || word == AN_MIR.as_slice()
+        || word == AN_O3.as_slice()
+        || word == AN_WHOLE_PROGRAM.as_slice()
+}
+
+fn is_assuming(word: &[u8]) -> bool
+    ensures { result ≡ specs.is_one_of specs.ASSUMING word.now }
+{
+    word == AN_IMAGE.as_slice()
+        || word == AN_FOREIGN_STACK.as_slice()
+        || word == AN_AXIOM.as_slice()
+}

@@ -1,0 +1,97 @@
+//! Which prefixes to ask a peer for, given what is wanted of it and what it may be asked for.
+
+use std::collections::BTreeSet;
+
+use kixel_net::Path;
+use kixel_route::prefix::{within_any, within_set};
+use moq_lite::Version;
+use moq_lite::announce::RequestSize;
+
+/// Whether one of `set` is above `path`.
+fn is_under(set: &BTreeSet<Path>, path: &Path) -> bool {
+    'heads: for head in path.heads() {
+        if head.len() < path.len() && set.contains(head) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The paths of `set` that lie in no other.
+fn widest(set: BTreeSet<Path>) -> BTreeSet<Path> {
+    let mut widest = BTreeSet::new();
+    'paths: for path in set.iter() {
+        if !is_under(&set, path) {
+            widest.insert(path.clone());
+        }
+    }
+    widest
+}
+
+/// What is wanted, each cut to the regions: a region inside a want, and a want inside a region.
+pub fn exact(wants: &BTreeSet<Path>, regions: &BTreeSet<Path>) -> BTreeSet<Path> {
+    let mut all = BTreeSet::new();
+    'wants: for want in wants {
+        if within_any(want, regions) {
+            all.insert(want.clone());
+        }
+        'regions: for region in within_set(regions, want) {
+            all.insert(region.clone());
+        }
+    }
+    widest(all)
+}
+
+/// Whether one ANNOUNCE_REQUEST could ask for all of these, as a peer requires of what is in effect.
+fn fits(set: &BTreeSet<Path>) -> bool {
+    let mut size = RequestSize::new(Version::Lite07);
+    'paths: for path in set {
+        size.add(path);
+    }
+    size.fits()
+}
+
+/// The longest prefix that both have.
+fn shared(a: &Path, b: &Path) -> Path {
+    let mut longest = Path::empty();
+    'heads: for above in a.ancestors() {
+        if b.has_prefix(&above) && above.len() > longest.len() {
+            longest = above;
+        }
+    }
+    longest
+}
+
+/// For each region, the longest prefix that all of `set` in it have.
+fn merged(set: &BTreeSet<Path>, regions: &BTreeSet<Path>) -> BTreeSet<Path> {
+    let mut merged = BTreeSet::new();
+    'regions: for region in regions {
+        let mut all: Option<Path> = None;
+        'inside: for path in within_set(set, region) {
+            all = match all {
+                None => Some(path.clone()),
+                Some(so_far) => Some(shared(&so_far, path)),
+            };
+        }
+        if let Some(path) = all {
+            merged.insert(path);
+        }
+    }
+    merged
+}
+
+/// What to ask for: just what is wanted if that fits one ANNOUNCE_REQUEST, or else one prefix in each region, or else all. A
+/// peer answers a prefix that is wider than its grant region by region, so none asks for more than is granted.
+pub fn asks(wants: &BTreeSet<Path>, regions: &BTreeSet<Path>) -> BTreeSet<Path> {
+    let exact = exact(wants, regions);
+    if fits(&exact) {
+        return exact;
+    }
+    let merged = widest(merged(&exact, regions));
+    if fits(&merged) {
+        return merged;
+    }
+    let mut all = BTreeSet::new();
+    all.insert(Path::empty());
+    all
+}

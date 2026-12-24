@@ -1,0 +1,12 @@
+//! A moq-lite-07 session as one neighbour of its origin's node. A port of what moq-net's `lite/subscriber/route_stream.rs`
+//! does with its two Announce Streams.
+//!
+//! It does no IO and has no lock. The session has the streams, and passes in what it writes with, what it read, and the node.
+//! [`Routes::write`] and [`Routes::hear`] take one message each.
+
+#![total]
+#![never_panics]
+
+pub mod routes;
+
+pub use routes::{Link, Routes};

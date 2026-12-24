@@ -288,7 +288,8 @@ impl Commands<'_> {
     }
 
     /// Writes some of a frame, of which `left` bytes follow later. `None` if the group is gone or finished, or if that isn't
-    /// what the frame's first bytes said. After [`Taken::Part`], the rest goes with the same `left`.
+    /// what the frame's first bytes said. After [`Taken::Part`], the rest goes with the same `left`, but nothing here
+    /// wakes a writer once there is room for it.
     pub fn write(&mut self, group: Group, bytes: &[u8], left: u64) -> Option<Taken> {
         self.tracks.engine.write(group, bytes, left)
     }

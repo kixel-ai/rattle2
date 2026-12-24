@@ -76,7 +76,7 @@ pub fn answers(script: &[u8], mut decoder: impl Range) -> Vec<[u32; 4]> {
         [answer, range, tell, tell_frac]
     };
     let mut all = vec![answer(&decoder, 0)];
-    for it in script.chunks_exact(4) {
+    for it in script.as_chunks::<4>().0 {
         let number = u32::from_le_bytes([it[1], it[2], it[3], 0]);
         let given = match it[0] % 9 {
             0 => decoder.bit_logp(number % 20).into(),
@@ -95,7 +95,7 @@ pub fn answers(script: &[u8], mut decoder: impl Range) -> Vec<[u32; 4]> {
                 decoder.truncate(decoder.len().saturating_sub((number % 4) as usize));
                 decoder.len() as u32
             }
-            7 if number % 16 == 0 && decoder.len() > 0 => {
+            7 if number.is_multiple_of(16) && decoder.len() > 0 => {
                 decoder.skip_to_end();
                 0
             }

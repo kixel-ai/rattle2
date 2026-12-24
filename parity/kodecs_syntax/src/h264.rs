@@ -255,7 +255,7 @@ struct Writer<'a> {
 impl Writer<'_> {
     fn bits(&mut self, count: u32, value: u32) {
         for i in (0..count).rev() {
-            if self.count % 8 == 0 {
+            if self.count.is_multiple_of(8) {
                 self.bytes.push(0);
             }
             *self.bytes.last_mut().expect("a byte") |=
@@ -688,9 +688,9 @@ fn generated(rng: &mut StdRng) -> Vec<u8> {
             count: 0,
             wrong,
         };
-        let id = (0..=255).filter(|id| parser.pps(*id).is_some());
+        let mut id = (0..=255).filter(|id| parser.pps(*id).is_some());
         let sets = id
-            .last()
+            .next_back()
             .and_then(|id| parser.pps(id))
             .and_then(|it| Some((parser.sps(it.sps_id)?, it)));
         let header = match (sets, w.rng.random_range(0..20)) {

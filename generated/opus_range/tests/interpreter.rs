@@ -48,6 +48,8 @@ fn real_opus_agrees() {
         let input = bytes(hex);
         let (script, frame) = script::parts(&input);
         let answers = script::answers(script, Decoder::new(frame));
+        // Rattle's own script says the same.
+        assert_eq!(script::hash(&answers), opus_range::range_cases(&input));
         let said = script::fnv(answers.iter().flatten().flat_map(|it| it.to_le_bytes()));
         assert_eq!(said.to_string(), answer, "{line}\n{answers:?}");
     }

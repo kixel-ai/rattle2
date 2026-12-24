@@ -29,15 +29,22 @@ pub struct Kind {
     pub muxer: Muxer,
     /// How long a frame lasts, in nanoseconds.
     pub cadence: Option<u64>,
+    /// How many frames ahead its codec can decode one at most.
+    pub deepest: u8,
     /// Whether the catalog alone describes it. Otherwise its frames count from the first one that does.
     pub is_described: bool,
 }
 
 #[derive(Drop)]
 pub struct Lane {
+    /// Which of two that start at once is written first.
+    name: Vec<u8>,
     muxer: Muxer,
+    deepest: u8,
     track: Track,
     clock: Option<Clock>,
+    /// The clock of before the catalog left out the depth.
+    idle: Option<Clock>,
     /// Frames that the clock released.
     pending: VecDeque<Frame>,
     /// The frames of the next fragment.
@@ -56,16 +63,21 @@ pub struct Lane {
     is_full: bool,
     /// What it read before the init segment was written.
     held: u64,
+    /// The track is gone for good, and another one can have its place.
+    is_gone: bool,
 }
 
 impl Lane {
-    pub fn new(kind: Kind) -> Lane
+    pub fn new(name: Vec<u8>, kind: Kind) -> Lane
         ensures { (specs.lane_sizes result ≡ []) × (result.payload ≡ []) × (result.muxer ≡ kind.muxer) × (result.track.muxer ≡ kind.muxer) }
     {
         Lane {
+            name,
             muxer: kind.muxer,
+            deepest: kind.deepest,
             track: Track::new(kind.muxer, kind.cadence),
             clock: None,
+            idle: None,
             pending: VecDeque::new(),
             run: Vec::new(),
             opens_group: false,
@@ -76,7 +88,73 @@ impl Lane {
             is_finished: false,
             is_full: false,
             held: 0,
+            is_gone: false,
         }
+    }
+
+    /// Forgets the track, with all that it has.
+    pub fn clear(&mut self) {
+        *self = Lane {
+            is_described: true,
+            is_finished: true,
+            is_gone: true,
+            ..Lane::new(Vec::new(), Kind { muxer: self.muxer, cadence: None, deepest: 0, is_described: true })
+        };
+    }
+
+    /// The track's number in the file.
+    pub fn number(&self) -> u32 {
+        self.muxer.track
+    }
+
+    pub fn is_gone(&self) -> bool {
+        self.is_gone
+    }
+
+    pub fn name(&self) -> &[u8] {
+        self.name.as_slice()
+    }
+
+    /// Something of it is written.
+    pub fn is_written(&self) -> bool {
+        self.track.end().is_some()
+    }
+
+    /// Takes on what the catalog says now.
+    pub fn configure(&mut self, kind: Kind) {
+        let own = kind.muxer;
+        self.muxer = Muxer { cadence: own.cadence, depth: own.depth, may_reorder: own.may_reorder, ..self.muxer };
+        self.deepest = kind.deepest;
+        self.track.configure(own, kind.cadence);
+    }
+
+    /// The init segment can declare it.
+    pub fn describe(&mut self) {
+        self.is_described = true;
+    }
+
+    /// Ends its group and reads no more. True if no more of that group can follow.
+    pub fn leave(&mut self) -> Result<bool, MuxError> {
+        self.close()?;
+        self.is_finished = true;
+        Ok(match &self.clock {
+            Some(clock) => clock.is_forced(),
+            None => false,
+        })
+    }
+
+    /// Reads no more. What it has is still written.
+    pub fn lose(&mut self) {
+        self.is_finished = true;
+    }
+
+    /// Reads on from another source, by this name, once something describes that.
+    pub fn rejoin(&mut self, name: Vec<u8>) -> Result<(), MuxError> {
+        self.close()?;
+        self.name = name;
+        self.is_finished = false;
+        self.is_described = false;
+        Ok(())
     }
 
     pub fn is_described(&self) -> bool {
@@ -170,7 +248,7 @@ impl Lane {
             self.track.observe(frame.at, frame.is_keyframe)?;
             if frame.is_keyframe {
                 self.release()?;
-                self.start_group();
+                self.start_group()?;
             }
         }
         match &mut self.clock {
@@ -182,22 +260,32 @@ impl Lane {
     }
 
     /// Starts the clock of the next group, behind the end of what is written.
-    fn start_group(&mut self)
+    fn start_group(&mut self) -> Result<(), MuxError>
         requires { specs.clock_sizes self.old.clock ≡ [] }
-        ensures { specs.Same self.old self.new }
+        ensures { (it : _) → result ≡ Ok it → specs.Same self.old self.new }
     {
-        let Some(depth) = self.muxer.depth else { return };
-        let mut clock = match self.clock.take() {
-            Some(mut clock) => {
+        let Some(depth) = self.muxer.depth else {
+            if let Some(clock) = self.clock.take() {
+                self.idle = Some(clock);
+            }
+            return Ok(());
+        };
+        if depth > self.deepest {
+            return Err(MuxError::Depth);
+        }
+        let mut clock = match (self.clock.take(), self.idle.take()) {
+            (Some(mut clock), _) => {
                 clock.start(depth);
                 clock
             }
-            None => Clock::whole(depth),
+            (None, Some(idle)) => idle.restart(depth),
+            (None, None) => Clock::whole(depth),
         };
         if let Some(end) = self.track.end() {
             clock.keep_behind(end);
         }
         self.clock = Some(clock);
+        Ok(())
     }
 
     /// Where the latest frame ends.

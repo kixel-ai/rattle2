@@ -38,6 +38,12 @@ impl Track {
         Track { muxer, cadence, recent: (None, None), latest: None, end: None }
     }
 
+    /// Takes on what the catalog says now. The fragments stay those of the same track.
+    pub fn configure(&mut self, muxer: Muxer, cadence: Option<u64>) {
+        self.muxer = Muxer { cadence: muxer.cadence, depth: muxer.depth, may_reorder: muxer.may_reorder, ..self.muxer };
+        self.cadence = cadence;
+    }
+
     /// When the latest frame is shown, or packet played.
     pub fn latest(&self) -> Option<Timestamp> {
         self.latest

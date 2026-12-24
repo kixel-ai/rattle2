@@ -1,0 +1,828 @@
+//! The tracks of an export while its catalog changes, in steps without IO: moq-mux's `Export`, but for its subscriptions.
+//!
+//! The caller has a subscription for each track, and keeps it until it gets the track's [`Handle`] back. Each step may add to a list
+//! of what to do with them, in this order. A pass starts with `begin`. Then every track that `wants` more is given what its
+//! subscription has, and `next` says what is written. After an error, only `close` is of use.
+
+use crate::rendition::{self, DeclareError, Declared, Rendition};
+use moq_mux_core::time::{Timescale, Timestamp};
+use mux_cut::export::Cut;
+use mux_order::lane;
+use mux_order::order::{self, Order};
+use mux_timing::timing::Frame;
+use std::collections::BTreeSet;
+
+/// How long the init segment waits for what describes each track, in nanoseconds, from the first frame that any track read.
+const INIT_WAIT: u64 = 30_000_000_000;
+
+/// The duty to keep a subscription, or where one stopped. It's linear, so that losing one doesn't compile.
+pub struct Handle {
+    id: u64,
+}
+
+impl Handle {
+    /// The subscription's number, of which there is nothing left to keep.
+    pub fn close(self) -> u64 {
+        let Handle { id } = self;
+        id
+    }
+}
+
+/// What a subscription knows of its track.
+#[derive(Clone, Drop)]
+pub struct Learnt {
+    /// The codec's record: the catalog's, or one that was made of the first keyframe.
+    pub record: Option<Vec<u8>>,
+    /// How large its pictures are.
+    pub size: Option<(u32, u32)>,
+    /// It lacks no record.
+    pub is_ready: bool,
+    /// The record was made of the catalog's codec string and size, so it changes with them.
+    pub is_derived: bool,
+}
+
+/// A rendition of the catalog that can be read.
+#[derive(Drop)]
+pub struct Listed {
+    pub name: Vec<u8>,
+    /// Which track of which broadcast it reads: the same number for the same track.
+    pub place: u64,
+    pub config: Rendition,
+    /// What a new subscription would know at once.
+    pub fresh: Learnt,
+}
+
+/// Where a subscription starts.
+pub enum Origin {
+    New,
+    /// After what this one delivered, which failed or read another track.
+    Continued(Handle),
+    /// Where this one stopped.
+    Resumed(Handle),
+}
+
+/// What to do with a subscription.
+pub enum Act {
+    /// Subscribe to the track that this rendition of the catalog names.
+    Open { id: u64, name: Vec<u8>, origin: Origin },
+    /// Stop it, and keep where it stopped. If it did so within the group `past`, that is after this group.
+    Leave { id: u64, past: Option<u64> },
+    /// Drop it.
+    Close(Handle),
+}
+
+/// What a subscription has next.
+#[derive(Drop)]
+pub enum Event<'a> {
+    /// A frame, its bytes and its group, and what the subscription knows since if that changed.
+    Frame { frame: Frame, bytes: &'a [u8], group: u64, learnt: Option<Learnt> },
+    /// It read something that isn't a frame of its own, such as parameter sets.
+    Read,
+    /// The latest frame ends here.
+    End(Timestamp),
+    /// The group ended, or broke off.
+    Close,
+    /// The track ended.
+    Finish,
+    /// The track failed.
+    Fail,
+}
+
+/// What is next.
+#[derive(Drop)]
+pub enum Step {
+    /// Start another pass.
+    Again,
+    /// Write this init segment.
+    Init(Vec<u8>),
+    /// Write this fragment, of the track with this number.
+    Fragment(u32, Cut),
+    /// Wait for more of any track, or for the time that `deadline` says.
+    Wait,
+    /// All is written.
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Refusal {
+    /// The fragments can't be written.
+    Order(order::Refusal),
+    /// A track can't be declared.
+    Declare(DeclareError),
+    /// A track isn't what the init segment says.
+    Changed,
+    /// A rendition was added after the init segment, and no track failed or left that it could continue.
+    Added,
+    /// Nothing described each track in time.
+    Undescribed,
+    /// No track reads any more, and the last one failed.
+    Failed,
+    /// No number is left for another track.
+    Numbers,
+    /// The init segment is too large.
+    TooLarge,
+}
+
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+enum State {
+    Reading,
+    /// The track ended.
+    Ended,
+    /// The track failed.
+    Lost,
+}
+
+struct Subscription {
+    handle: Handle,
+    state: State,
+    place: u64,
+    learnt: Learnt,
+    /// It read something.
+    is_read: bool,
+}
+
+enum Phase {
+    Subscribed(Subscription),
+    /// The rendition left the catalog, and may return.
+    Departed(Handle),
+    Stopped,
+}
+
+impl Phase {
+    fn subscription(&self) -> Option<&Subscription> {
+        match self {
+            Phase::Subscribed(it) => Some(it),
+            Phase::Departed(_) | Phase::Stopped => None,
+        }
+    }
+
+    fn state(&self) -> Option<State> {
+        match self {
+            Phase::Subscribed(it) => Some(it.state),
+            Phase::Departed(_) | Phase::Stopped => None,
+        }
+    }
+
+    fn close(self, acts: &mut Vec<Act>) {
+        match self {
+            Phase::Subscribed(it) => {
+                let Subscription { handle, .. } = it;
+                acts.push(Act::Close(handle));
+            }
+            Phase::Departed(handle) => acts.push(Act::Close(handle)),
+            Phase::Stopped => {}
+        }
+    }
+}
+
+struct Entry {
+    name: Vec<u8>,
+    /// Its place in the order.
+    lane: usize,
+    /// Its number in the file, and its ticks per second. These never change.
+    number: u32,
+    scale: Timescale,
+    config: Rendition,
+    phase: Phase,
+    declared: Option<Declared>,
+    /// The group that its clock last started with.
+    group: Option<u64>,
+    /// The last catalog has it.
+    is_active: bool,
+    /// It left, and all that it read is written.
+    is_aside: bool,
+    /// It failed since the last pass.
+    is_failed: bool,
+}
+
+/// Where a track is with its subscription.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Stage {
+    Reading,
+    /// The track ended.
+    Ended,
+    Failed,
+    /// Its rendition left the catalog, and something of it is still to be written.
+    Leaving,
+    /// Its rendition left, and all of it is written.
+    Aside,
+    Stopped,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Look<'a> {
+    pub name: &'a [u8],
+    /// Its number in the file.
+    pub number: u32,
+    pub stage: Stage,
+    /// The subscription that it has, or that stopped.
+    pub id: Option<u64>,
+    /// The init segment can say what its subscription reads.
+    pub is_described: bool,
+    /// What the init segment says of it.
+    pub declared: Option<&'a Declared>,
+}
+
+/// The track that continues with another rendition.
+#[derive(Clone, Copy, Drop)]
+enum Vacancy {
+    Track(usize),
+    /// None yet, but one of that kind still reads.
+    Later,
+    Never,
+}
+
+pub struct Tracks {
+    order: Order,
+    entries: Vec<Entry>,
+    /// Renditions that wait for a track to fail or to leave, videos first, by name.
+    spares: Vec<Listed>,
+    /// The names of renditions that failed. No catalog brings one back that has had it all along.
+    retired: Vec<Vec<u8>>,
+    /// Renditions may be added after the init segment, which someone else then declares.
+    takes_late: bool,
+    next_number: u32,
+    /// The first number that the init segment didn't declare, once it's written.
+    first_late: u32,
+    next_id: u64,
+    /// When the init segment is given up.
+    deadline: Option<u64>,
+}
+
+impl Tracks {
+    /// `cap` is how long a fragment lasts, in nanoseconds, within a group, and 0 writes each frame by itself. No track reads more
+    /// than `share` before the init segment is written.
+    pub fn new(cap: Option<u64>, share: u64, takes_late: bool) -> Tracks {
+        Tracks {
+            order: Order::new(cap, share),
+            entries: Vec::new(),
+            spares: Vec::new(),
+            retired: Vec::new(),
+            takes_late,
+            next_number: 1,
+            first_late: 0,
+            next_id: 0,
+            deadline: None,
+        }
+    }
+
+    fn find(&self, name: &Vec<u8>) -> Option<usize> {
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            if self.entries[at].name == *name {
+                return Some(at);
+            }
+            at += 1;
+        }
+        None
+    }
+
+    fn fresh_id(&mut self) -> u64 {
+        self.next_id = self.next_id.wrapping_add(1);
+        self.next_id
+    }
+
+    /// Changes what a track reads. Whoever takes its handle does so before.
+    fn turn(&mut self, at: usize, phase: Phase, acts: &mut Vec<Act>) {
+        match self.entries.get_mut(at) {
+            Some(entry) => std::mem::replace(&mut entry.phase, phase).close(acts),
+            None => phase.close(acts),
+        }
+    }
+
+    /// What a track read until now, which reads nothing from now on.
+    fn take(&mut self, at: usize) -> Phase {
+        match self.entries.get_mut(at) {
+            Some(entry) => std::mem::replace(&mut entry.phase, Phase::Stopped),
+            None => Phase::Stopped,
+        }
+    }
+
+    /// Forgets a track, whose number no other one gets.
+    fn remove(&mut self, at: usize, acts: &mut Vec<Act>) {
+        if at < self.entries.len() {
+            let Entry { lane, phase, .. } = self.entries.swap_remove(at);
+            self.order.remove(lane);
+            phase.close(acts);
+        }
+    }
+
+    /// A new catalog. It lists the renditions that are enabled and can be read, the videos by name and then the audio by name.
+    pub fn update(&mut self, list: Vec<Listed>, acts: &mut Vec<Act>) -> Result<(), Refusal> {
+        if !self.order.is_live() {
+            return Ok(());
+        }
+        let mut at = 0;
+        'inactive: while at < self.entries.len() {
+            self.entries[at].is_active = false;
+            at += 1;
+        }
+        let mut listed: BTreeSet<Vec<u8>> = BTreeSet::new();
+        let mut spares = Vec::new();
+        'list: for it in list {
+            // A name that both kinds have is the video's.
+            if !listed.insert(it.name.clone()) || self.retired.contains(&it.name) {
+                continue 'list;
+            }
+            match self.find(&it.name) {
+                Some(at) => self.list_again(at, it, acts)?,
+                None => {
+                    if self.order.is_written() && !self.takes_late { spares.push(it) } else { self.declare(it, acts)? }
+                }
+            }
+        }
+        if self.order.is_written() { self.put_aside(acts)? } else { self.drop_inactive(acts) }
+        let retired = std::mem::replace(&mut self.retired, Vec::new());
+        'retired: for it in retired {
+            if listed.contains(&it) {
+                self.retired.push(it);
+            }
+        }
+        self.spares = spares;
+        self.settle(acts)?;
+        Ok(())
+    }
+
+    /// Adds a track, with the next number.
+    fn declare(&mut self, it: Listed, acts: &mut Vec<Act>) -> Result<(), Refusal> {
+        let Listed { name, place, config, fresh } = it;
+        let number = self.next_number;
+        self.next_number = number.checked_add(1).ok_or(Refusal::Numbers)?;
+        let (scale, _) = rendition::scale(&config);
+        let scale = Timescale::new(scale).ok_or(Refusal::Order(order::Refusal::Scale))?;
+        let lane = self.order.add(name.clone(), rendition::kind(number, scale, &config));
+        let id = self.fresh_id();
+        acts.push(Act::Open { id, name: name.clone(), origin: Origin::New });
+        let at = self.entries.len();
+        self.entries.push(Entry {
+            name,
+            lane,
+            number,
+            scale,
+            config,
+            phase: Phase::Subscribed(Subscription { handle: Handle { id }, state: State::Reading, place, learnt: fresh, is_read: false }),
+            declared: None,
+            group: None,
+            is_active: true,
+            is_aside: false,
+            is_failed: false,
+        });
+        self.describe(at)
+    }
+
+    /// A track that the last catalog had, or one that returns.
+    fn list_again(&mut self, at: usize, it: Listed, acts: &mut Vec<Act>) -> Result<(), Refusal> {
+        let Some(entry) = self.entries.get_mut(at) else { return Ok(()) };
+        entry.is_aside = false;
+        entry.is_active = true;
+        let place = match entry.phase.subscription() {
+            Some(subscription) => Some(subscription.place),
+            None => None,
+        };
+        if place == Some(it.place) {
+            return self.reconfigure(at, it.config, it.fresh);
+        }
+        if place.is_some() && !self.order.is_written() {
+            // Nothing of it is written yet, so it starts over.
+            self.remove(at, acts);
+            return self.declare(it, acts);
+        }
+        self.reopen(at, it, acts)
+    }
+
+    /// Goes on with another subscription, by the name of `it`.
+    fn reopen(&mut self, at: usize, it: Listed, acts: &mut Vec<Act>) -> Result<(), Refusal> {
+        let Some(entry) = self.entries.get_mut(at) else { return Ok(()) };
+        let Listed { name, place, config, fresh } = it;
+        self.order.rejoin(entry.lane, name.clone()).map_err(Refusal::Order)?;
+        entry.name = name.clone();
+        entry.is_active = true;
+        entry.is_aside = false;
+        let origin = match self.take(at) {
+            Phase::Subscribed(it) => {
+                let Subscription { handle, .. } = it;
+                Origin::Continued(handle)
+            }
+            Phase::Departed(handle) => Origin::Resumed(handle),
+            Phase::Stopped => Origin::New,
+        };
+        let id = self.fresh_id();
+        acts.push(Act::Open { id, name, origin });
+        let learnt = fresh.clone();
+        let subscription = Subscription { handle: Handle { id }, state: State::Reading, place, learnt, is_read: false };
+        self.turn(at, Phase::Subscribed(subscription), acts);
+        self.reconfigure(at, config, fresh)
+    }
+
+    /// Takes on what the catalog says of a track that has a subscription.
+    fn reconfigure(&mut self, at: usize, config: Rendition, fresh: Learnt) -> Result<(), Refusal> {
+        let Some(entry) = self.entries.get_mut(at) else { return Ok(()) };
+        if config.is_video() != entry.config.is_video() {
+            return Err(Refusal::Changed);
+        }
+        if config.is_video() {
+            if let Phase::Subscribed(it) = &mut entry.phase {
+                if it.learnt.is_derived {
+                    if !fresh.is_derived {
+                        return Err(Refusal::Changed);
+                    }
+                    it.learnt.record = fresh.record;
+                }
+            }
+        }
+        self.order.configure(entry.lane, rendition::kind(entry.number, entry.scale, &config));
+        entry.config = config;
+        self.describe(at)
+    }
+
+    /// Declares a track if its catalog and its subscription say enough. One that was declared has to stay what it was.
+    fn describe(&mut self, at: usize) -> Result<(), Refusal> {
+        let Some(entry) = self.entries.get_mut(at) else { return Ok(()) };
+        let Some(subscription) = entry.phase.subscription() else { return Ok(()) };
+        let Some(config) = resolved(&entry.config, &subscription.learnt) else { return Ok(()) };
+        let new = rendition::declared(entry.number, entry.scale.units(), &config).map_err(Refusal::Declare)?;
+        entry.declared = Some(match entry.declared.take() {
+            Some(old) => changed(old, new, config.is_video())?,
+            None => new,
+        });
+        self.order.describe(entry.lane);
+        Ok(())
+    }
+
+    /// Those that the catalog left out read no more. They keep their numbers, for when they return or another one takes them.
+    fn put_aside(&mut self, acts: &mut Vec<Act>) -> Result<(), Refusal> {
+        let mut at = 0;
+        'departs: while at < self.entries.len() {
+            if !self.entries[at].is_active {
+                self.depart(at, acts)?;
+            }
+            at += 1;
+        }
+        let mut at = 0;
+        'aside: while at < self.entries.len() {
+            let entry = &mut self.entries[at];
+            let is_drained = entry.phase.subscription().is_none() && self.order.is_drained(entry.lane);
+            if is_drained && !entry.is_aside {
+                if !self.order.has_written(entry.lane) && entry.number >= self.first_late {
+                    // Nobody heard of it.
+                    self.remove(at, acts);
+                    continue 'aside;
+                }
+                entry.is_aside = true;
+            }
+            at += 1;
+        }
+        Ok(())
+    }
+
+    /// Ends a track's group, and remembers where it stopped.
+    fn depart(&mut self, at: usize, acts: &mut Vec<Act>) -> Result<(), Refusal> {
+        let Some(entry) = self.entries.get_mut(at) else { return Ok(()) };
+        if !matches!(entry.phase.state(), Some(State::Reading | State::Ended)) {
+            return Ok(());
+        }
+        let is_forced = self.order.leave(entry.lane).map_err(Refusal::Order)?;
+        let past = if is_forced { entry.group } else { None };
+        match self.take(at) {
+            Phase::Subscribed(it) => {
+                let Subscription { handle, .. } = it;
+                acts.push(Act::Leave { id: handle.id, past });
+                self.turn(at, Phase::Departed(handle), acts);
+            }
+            other => other.close(acts),
+        }
+        Ok(())
+    }
+
+    /// Before the init segment, one that the catalog left out was never there.
+    fn drop_inactive(&mut self, acts: &mut Vec<Act>) {
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            if self.entries[at].is_active { at += 1 } else { self.remove(at, acts) }
+        }
+    }
+
+    /// The track that a new rendition of a kind continues: the lowest number of those that failed, and if none reads any more, of
+    /// those that left.
+    fn vacancy(&self, is_video: bool) -> Vacancy {
+        let mut best: Option<(u8, u32, usize)> = None;
+        let mut is_reading = false;
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            let entry = &self.entries[at];
+            if entry.config.is_video() == is_video {
+                let rank = match &entry.phase {
+                    Phase::Subscribed(it) => {
+                        is_reading = is_reading || it.state == State::Reading;
+                        if it.state == State::Lost { 0 } else { 3 }
+                    }
+                    Phase::Departed(_) => if entry.is_aside { 2 } else { 1 },
+                    Phase::Stopped => 3,
+                };
+                let is_better = match best {
+                    Some((other, number, _)) => rank < other || rank == other && entry.number < number,
+                    None => true,
+                };
+                if rank < 3 && is_better {
+                    best = Some((rank, entry.number, at));
+                }
+            }
+            at += 1;
+        }
+        match best {
+            Some((0, _, at)) => Vacancy::Track(at),
+            _ if is_reading => Vacancy::Later,
+            Some((_, _, at)) => Vacancy::Track(at),
+            None => Vacancy::Never,
+        }
+    }
+
+    /// Lets the spares continue what failed or left. True if one did.
+    fn settle(&mut self, acts: &mut Vec<Act>) -> Result<bool, Refusal> {
+        let spares = std::mem::replace(&mut self.spares, Vec::new());
+        let mut is_continued = false;
+        'spares: for it in spares {
+            match self.vacancy(it.config.is_video()) {
+                Vacancy::Later => self.spares.push(it),
+                Vacancy::Never => return Err(Refusal::Added),
+                Vacancy::Track(at) => {
+                    if let Some(entry) = self.entries.get(at) {
+                        if entry.phase.state() == Some(State::Lost) {
+                            self.retired.push(entry.name.clone());
+                        }
+                    }
+                    self.reopen(at, it, acts)?;
+                    is_continued = true;
+                }
+            }
+        }
+        Ok(is_continued)
+    }
+
+    /// Goes on without the tracks that failed. True if a spare continued one.
+    fn survive(&mut self, acts: &mut Vec<Act>) -> Result<bool, Refusal> {
+        let mut is_failed = false;
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            let entry = &mut self.entries[at];
+            if entry.is_failed {
+                entry.is_failed = false;
+                is_failed = true;
+                if !self.order.is_written() && !self.order.is_described(entry.lane) {
+                    // The init segment can do without it.
+                    self.retired.push(entry.name.clone());
+                    self.remove(at, acts);
+                    continue 'entries;
+                }
+            }
+            at += 1;
+        }
+        let is_continued = self.settle(acts)?;
+        if is_failed && !self.is_reading() {
+            return Err(Refusal::Failed);
+        }
+        Ok(is_continued)
+    }
+
+    fn is_reading(&self) -> bool {
+        let mut is_reading = false;
+        'entries: for it in self.entries.iter() {
+            is_reading = is_reading || it.phase.state() == Some(State::Reading);
+        }
+        is_reading
+    }
+
+    /// No other catalog comes.
+    pub fn end(&mut self) {
+        self.order.end();
+    }
+
+    /// Reads no more, and writes what was read if the init segment was written.
+    pub fn stop(&mut self, acts: &mut Vec<Act>) {
+        self.order.stop();
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            // moq-mux leaves alone those that are put aside.
+            if !self.entries[at].is_aside {
+                self.turn(at, Phase::Stopped, acts);
+            }
+            at += 1;
+        }
+    }
+
+    /// What a track is now.
+    pub fn look(&self, at: usize) -> Option<Look<'_>> {
+        let entry = self.entries.get(at)?;
+        let (stage, id) = match &entry.phase {
+            Phase::Subscribed(it) => {
+                let stage = match it.state {
+                    State::Reading => Stage::Reading,
+                    State::Ended => Stage::Ended,
+                    State::Lost => Stage::Failed,
+                };
+                (stage, Some(it.handle.id))
+            }
+            Phase::Departed(handle) => (if entry.is_aside { Stage::Aside } else { Stage::Leaving }, Some(handle.id)),
+            Phase::Stopped => (Stage::Stopped, None),
+        };
+        let is_described = entry.phase.subscription().is_some() && self.order.is_described(entry.lane);
+        Some(Look { name: entry.name.as_slice(), number: entry.number, stage, id, is_described, declared: entry.declared.as_ref() })
+    }
+
+    /// How many tracks there are. `wants` and `push` take their places until the next `update` or `next`.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn begin(&mut self) -> Result<(), Refusal> {
+        self.order.begin().map_err(Refusal::Order)
+    }
+
+    /// The subscription that a track reads on from in this pass.
+    pub fn wants(&self, at: usize) -> Option<u64> {
+        let entry = self.entries.get(at)?;
+        match &entry.phase {
+            Phase::Subscribed(it) if it.state == State::Reading && self.order.wants(entry.lane) => Some(it.handle.id),
+            _ => None,
+        }
+    }
+
+    /// Takes what a track's subscription has next.
+    pub fn push(&mut self, at: usize, event: Event<'_>) -> Result<(), Refusal> {
+        let Some(entry) = self.entries.get_mut(at) else { return Err(Refusal::Order(order::Refusal::NoTrack)) };
+        let Phase::Subscribed(subscription) = &mut entry.phase else { return Err(Refusal::Order(order::Refusal::NoTrack)) };
+        if subscription.state != State::Reading {
+            return Err(Refusal::Order(order::Refusal::NoTrack));
+        }
+        let lane = entry.lane;
+        let event = match event {
+            Event::Frame { frame, bytes, group, learnt } => {
+                subscription.is_read = true;
+                if let Some(learnt) = learnt {
+                    subscription.learnt = learnt;
+                }
+                if frame.is_keyframe || !self.order.is_described(lane) {
+                    self.describe(at)?;
+                    if !self.order.is_described(lane) {
+                        return Ok(());
+                    }
+                }
+                if let Some(entry) = self.entries.get_mut(at) {
+                    if frame.is_keyframe && entry.config.is_video() {
+                        entry.group = Some(group);
+                    }
+                }
+                lane::Event::Frame(frame, bytes, true)
+            }
+            Event::Read => {
+                subscription.is_read = true;
+                return Ok(());
+            }
+            Event::End(end) => lane::Event::End(end),
+            Event::Close => lane::Event::Close,
+            Event::Finish => {
+                subscription.state = State::Ended;
+                lane::Event::Finish
+            }
+            Event::Fail => {
+                entry.is_failed = true;
+                subscription.state = State::Lost;
+                self.order.lose(lane);
+                return Ok(());
+            }
+        };
+        self.order.push(lane, event).map_err(Refusal::Order)?;
+        Ok(())
+    }
+
+    /// When `next` gives up on the init segment, unless that is written.
+    pub fn deadline(&self) -> Option<u64> {
+        if self.order.is_written() { None } else { self.deadline }
+    }
+
+    /// Whether the init segment waited for too long. The time starts with the first frame that any track read.
+    fn is_expired(&mut self, now: u64) -> bool {
+        if self.deadline.is_none() {
+            let mut is_read = false;
+            'entries: for it in self.entries.iter() {
+                is_read = is_read || it.phase.subscription().is_some_and(|it| it.is_read);
+            }
+            if is_read {
+                self.deadline = Some(now.saturating_add(INIT_WAIT));
+            }
+        }
+        match self.deadline {
+            Some(deadline) => now >= deadline,
+            None => false,
+        }
+    }
+
+    /// The init segment of all tracks, the videos first, and then by their numbers.
+    fn segment(&self) -> Result<Vec<u8>, Refusal> {
+        let mut places = Vec::with_capacity(self.entries.len());
+        let mut at = 0;
+        'places: while at < self.entries.len() {
+            let entry = &self.entries[at];
+            places.push((!entry.config.is_video(), entry.number, at));
+            at += 1;
+        }
+        places.sort_unstable();
+        let mut all = Vec::with_capacity(places.len());
+        'all: for (_, _, at) in places.iter() {
+            if let Some(entry) = self.entries.get(*at) {
+                all.push(entry.declared.clone().ok_or(Refusal::Undescribed)?);
+            }
+        }
+        rendition::segment(all).ok_or(Refusal::TooLarge)
+    }
+
+    /// What is next, after each track was given what it has. `now` is in nanoseconds.
+    pub fn next(&mut self, now: u64, acts: &mut Vec<Act>) -> Result<Step, Refusal> {
+        if self.survive(acts)? {
+            return Ok(Step::Again);
+        }
+        let step = match self.order.open().map_err(Refusal::Order)? {
+            Some(order::Step::Init) => {
+                self.first_late = self.next_number;
+                return Ok(Step::Init(self.segment()?));
+            }
+            Some(step) => step,
+            None => {
+                if !self.order.is_written() && self.is_expired(now) {
+                    return Err(Refusal::Undescribed);
+                }
+                self.order.choose().map_err(Refusal::Order)?
+            }
+        };
+        Ok(match step {
+            order::Step::Fragment(lane, cut) => Step::Fragment(self.order.number(lane), cut),
+            order::Step::Wait => Step::Wait,
+            order::Step::Done => Step::Done,
+            _ => Step::Again,
+        })
+    }
+
+    /// Ends it, and closes each subscription.
+    pub fn close(self) -> Vec<Act> {
+        let Tracks { entries, .. } = self;
+        let mut entries = entries;
+        let mut acts = Vec::new();
+        'entries: while let Some(entry) = entries.pop() {
+            let Entry { phase, .. } = entry;
+            phase.close(&mut acts);
+        }
+        entries.destroy_empty();
+        acts
+    }
+}
+
+/// A rendition with what its subscription knows, or `None` if that isn't enough to declare it.
+fn resolved(config: &Rendition, learnt: &Learnt) -> Option<Rendition> {
+    let mut config = config.clone();
+    if !config.is_video() || config.init.is_some() {
+        return Some(config);
+    }
+    let has_size = config.width.is_some_and(|it| it != 0) && config.height.is_some_and(|it| it != 0);
+    if !has_size {
+        match learnt.size {
+            Some((width, height)) => {
+                config.width = Some(width);
+                config.height = Some(height);
+            }
+            // No picture of another codec is declared anyway.
+            None if config.codec < 5 => return None,
+            None => {}
+        }
+    }
+    if !learnt.is_ready {
+        return None;
+    }
+    let has_record = match &config.record {
+        Some(record) => !record.is_empty(),
+        None => false,
+    };
+    if !has_record {
+        config.record = learnt.record.clone();
+        config.is_catalogs = false;
+    }
+    Some(config)
+}
+
+/// What a declared track becomes when its catalog or its record changes. Its decoder was set up by the sample entry, so only what
+/// doesn't matter to that may differ, and what was guessed gives way to what is known.
+fn changed(old: Declared, new: Declared, is_video: bool) -> Result<Declared, Refusal> {
+    let is_guess = old.is_guess || new.is_guess;
+    if !mux_carry::changing::is_same(old.track.handler.as_slice(), new.track.handler.as_slice(), is_guess) {
+        return Err(Refusal::Changed);
+    }
+    if old.is_guess && !new.is_guess {
+        return Ok(new);
+    }
+    let mut old = old;
+    old.track.header.matrix = new.track.header.matrix;
+    if is_video {
+        let handler = mux_carry::changing::with_entry(old.track.handler.as_slice(), new.track.handler.as_slice());
+        old.track.handler = handler.ok_or(Refusal::TooLarge)?;
+    }
+    Ok(old)
+}

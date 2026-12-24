@@ -30,6 +30,8 @@ pub enum Refusal {
     Mux(MuxError),
     /// There is no such track.
     NoTrack,
+    /// It has no ticks, or more than a time can have.
+    Scale,
     /// The tracks ended before each was described.
     Undescribed,
 }
@@ -49,12 +51,11 @@ struct Queued {
     cut: Cut,
 }
 
-/// A track that could be next: when it starts, and whether it is video, which leads if both start at once.
+/// A track that could be next, and when it starts.
 #[derive(Clone, Copy, Drop)]
 struct Candidate {
     track: usize,
     start: u128,
-    is_video: bool,
 }
 
 #[derive(Drop)]
@@ -70,16 +71,26 @@ pub struct Order {
     catalog: Catalog,
 }
 
-/// The one that starts first. Of two that start at once, video leads, and then the first one.
-fn first(best: Option<Candidate>, start: Option<u128>, is_video: bool, track: usize) -> Option<Candidate>
+/// Whether the first of two tracks leads if both start at once: video does, and then the first name.
+fn leads(lanes: &Vec<Lane>, one: usize, other: usize) -> bool {
+    let (Some(one), Some(other)) = (lanes.get(one), lanes.get(other)) else { return false };
+    match (one.is_video(), other.is_video()) {
+        (true, false) => true,
+        (false, true) => false,
+        _ => one.name() < other.name(),
+    }
+}
+
+/// The one that starts first.
+fn first(lanes: &Vec<Lane>, best: Option<Candidate>, start: Option<u128>, track: usize) -> Option<Candidate>
     ensures { (it : _) → result ≡ Some it → (best ≡ Some it) ⊎ (it.track ≡ track) }
 {
     let Some(start) = start else { return best };
     let is_better = match best {
-        Some(best) => start < best.start || (start == best.start && is_video && !best.is_video),
+        Some(best) => start < best.start || start == best.start && leads(lanes, track, best.track),
         None => true,
     };
-    if is_better { Some(Candidate { track, start, is_video }) } else { best }
+    if is_better { Some(Candidate { track, start }) } else { best }
 }
 
 impl Order {
@@ -97,13 +108,103 @@ impl Order {
         Order { sequence, is_written: true, ..Order::new(cap, INIT_SHARE) }
     }
 
-    /// Adds a track, whose number here is how many there were.
-    pub fn add(&mut self, kind: Kind)
+    /// Adds a track, and gives its place here. It may be that of one that is gone.
+    pub fn add(&mut self, name: Vec<u8>, kind: Kind) -> usize
         ensures kept { specs.Keeps self.old self.new }
         ensures queue { self.new.queued ≡ self.old.queued }
         ensures added { self.old.queued ≡ [] → specs.Left self.new (length self.old.lanes) kind.muxer [] [] }
     {
-        self.lanes.push(Lane::new(kind));
+        let lane = Lane::new(name, kind);
+        let mut place = 0;
+        'lanes: while place < self.lanes.len() && !self.lanes[place].is_gone() {
+            place += 1;
+        }
+        if place < self.lanes.len() { self.lanes[place] = lane } else { self.lanes.push(lane) }
+        place
+    }
+
+    /// Forgets a track, with what it read and its fragments that wait for the init segment.
+    pub fn remove(&mut self, track: usize) {
+        let Some(lane) = self.lanes.get_mut(track) else { return };
+        lane.clear();
+        let all = std::mem::replace(&mut self.queued, VecDeque::new());
+        'queued: for it in all {
+            if it.track != track {
+                self.queued.push_back(it);
+            }
+        }
+    }
+
+    /// Takes on what the catalog says of a track now.
+    pub fn configure(&mut self, track: usize, kind: Kind) {
+        if let Some(lane) = self.lanes.get_mut(track) {
+            lane.configure(kind);
+        }
+    }
+
+    /// The init segment can declare a track.
+    pub fn describe(&mut self, track: usize) {
+        if let Some(lane) = self.lanes.get_mut(track) {
+            lane.describe();
+        }
+    }
+
+    /// A track left. What it read is still written, at the end of its group. True if no more of that group can follow.
+    pub fn leave(&mut self, track: usize) -> Result<bool, Refusal> {
+        let Some(lane) = self.lanes.get_mut(track) else { return Err(Refusal::NoTrack) };
+        lane.leave().map_err(Refusal::Mux)
+    }
+
+    /// A track failed. What it read is still written.
+    pub fn lose(&mut self, track: usize) {
+        if let Some(lane) = self.lanes.get_mut(track) {
+            lane.lose();
+        }
+    }
+
+    /// A track goes on from another source, by this name, once something describes that.
+    pub fn rejoin(&mut self, track: usize, name: Vec<u8>) -> Result<(), Refusal> {
+        let Some(lane) = self.lanes.get_mut(track) else { return Err(Refusal::NoTrack) };
+        lane.rejoin(name).map_err(Refusal::Mux)
+    }
+
+    /// The number of a track in the file.
+    pub fn number(&self, track: usize) -> u32 {
+        match self.lanes.get(track) {
+            Some(lane) => lane.number(),
+            None => 0,
+        }
+    }
+
+    pub fn is_written(&self) -> bool {
+        self.is_written
+    }
+
+    pub fn is_live(&self) -> bool {
+        self.catalog == Catalog::Live
+    }
+
+    pub fn is_described(&self, track: usize) -> bool {
+        match self.lanes.get(track) {
+            Some(lane) => lane.is_described(),
+            None => false,
+        }
+    }
+
+    /// A track has nothing left to write.
+    pub fn is_drained(&self, track: usize) -> bool {
+        match self.lanes.get(track) {
+            Some(lane) => lane.is_drained(),
+            None => true,
+        }
+    }
+
+    /// Something of a track is written.
+    pub fn has_written(&self, track: usize) -> bool {
+        match self.lanes.get(track) {
+            Some(lane) => lane.is_written(),
+            None => false,
+        }
     }
 
     /// No other track comes.
@@ -159,11 +260,13 @@ impl Order {
     }
 
     fn all_described(&self) -> bool {
-        let mut all = !self.lanes.is_empty();
+        let mut all = true;
+        let mut is_none = true;
         'lanes: for it in self.lanes.iter() {
             all = all && it.is_described();
+            is_none = is_none && it.is_gone();
         }
-        all
+        all && !is_none
     }
 
     fn all_finished(&self) -> bool {
@@ -194,9 +297,9 @@ impl Order {
         'lanes: while track < self.lanes.len() {
             let lane = &self.lanes[track];
             let start = lane.run_start();
-            earliest = first(earliest, start.or(lane.pending_start()), lane.is_video(), track);
+            earliest = first(&self.lanes, earliest, start.or(lane.pending_start()), track);
             if lane.is_complete(self.cap == Some(0)) {
-                best = first(best, start, lane.is_video(), track);
+                best = first(&self.lanes, best, start, track);
             }
             track += 1;
         }
@@ -214,7 +317,7 @@ impl Order {
         let mut track = 0;
         'lanes: while track < self.lanes.len() {
             let lane = &self.lanes[track];
-            best = first(best, lane.pending_start(), lane.is_video(), track);
+            best = first(&self.lanes, best, lane.pending_start(), track);
             track += 1;
         }
         match best {
@@ -232,7 +335,7 @@ impl Order {
         'lanes: while track < self.lanes.len() {
             let lane = &self.lanes[track];
             if lane.is_ended() {
-                best = first(best, lane.run_start(), lane.is_video(), track);
+                best = first(&self.lanes, best, lane.run_start(), track);
             }
             track += 1;
         }
@@ -266,27 +369,35 @@ impl Order {
         ensures wait { result ≡ Ok types.Wait → specs.Keeps self.old self.new }
         ensures done { result ≡ Ok types.Done → self.new.is_written ≡ true → specs.Over self.old }
     {
-        if self.is_written {
-            if let Some(it) = self.queued.pop_front() {
-                return Ok(Step::Fragment(it.track, it.cut));
-            }
-        } else {
-            if self.all_described() {
-                self.is_written = true;
-                return Ok(Step::Init);
-            }
-            if self.catalog != Catalog::Live && self.all_finished() {
-                if !self.queued.is_empty() && self.catalog != Catalog::Stopped {
-                    return Err(Refusal::Undescribed);
-                }
-                return Ok(Step::Done);
-            }
+        match self.open()? {
+            Some(step) => Ok(step),
+            None => self.choose(),
         }
-        self.choose()
+    }
+
+    /// What is next, if it's the init segment, a fragment that waited for that, or the end of a stream that has none.
+    pub fn open(&mut self) -> Result<Option<Step>, Refusal> {
+        if self.is_written {
+            return Ok(match self.queued.pop_front() {
+                Some(it) => Some(Step::Fragment(it.track, it.cut)),
+                None => None,
+            });
+        }
+        if self.all_described() {
+            self.is_written = true;
+            return Ok(Some(Step::Init));
+        }
+        if self.catalog != Catalog::Live && self.all_finished() {
+            if !self.queued.is_empty() && self.catalog != Catalog::Stopped {
+                return Err(Refusal::Undescribed);
+            }
+            return Ok(Some(Step::Done));
+        }
+        Ok(None)
     }
 
     /// What is next, once no fragment waits for the init segment that is written.
-    fn choose(&mut self) -> Result<Step, Refusal>
+    pub fn choose(&mut self) -> Result<Step, Refusal>
         requires { self.old.is_written ≡ true → self.old.queued ≡ [] }
         ensures fragment { (track : ℕ) (cut : _) → result ≡ Ok (types.Fragment track cut) → specs.Gives self.old track cut self.new }
         ensures again { result ≡ Ok types.Again → specs.Keeps self.old self.new }

@@ -1,0 +1,488 @@
+//! A whole export behind plain types: its catalog changes, its subscriptions are queues here, and `poll` says what is written.
+//! `cases.rt` calls this by names that moq-mux has too in `parity/mux`.
+
+use crate::heads::{self, Rendition};
+use crate::writer::{frame, piece, refusal, time, Given, Piece, PASSES};
+use mux_catalog::rendition;
+use mux_catalog::tracks::{self, Act, Event, Origin, Refusal, Stage, Step, Tracks};
+use mux_order::order::INIT_SHARE;
+use mux_timing::timing::nanos;
+use std::collections::VecDeque;
+use std::slot::{self, Slot};
+
+/// What a frame says that its catalog left out, or that changed: the codec's record, and how large the pictures are.
+#[derive(Clone, Drop)]
+pub struct Learnt {
+    pub record: Option<Vec<u8>>,
+    pub size: Option<(u32, u32)>,
+}
+
+/// A rendition of the catalog.
+#[derive(Clone, Drop)]
+pub struct Listed {
+    pub name: Vec<u8>,
+    /// Which track it names.
+    pub place: u64,
+    pub config: Rendition,
+}
+
+/// What a track has.
+#[derive(Drop)]
+pub enum Mark {
+    /// A frame and its group.
+    Frame(Given, u64, Option<Learnt>),
+    /// Something that isn't a frame of its own.
+    Read,
+    End((u64, u64)),
+    Close,
+    Finish,
+    Fail,
+}
+
+#[derive(Drop)]
+pub enum Next {
+    Init(Vec<u8>),
+    Fragment(Piece),
+    Wait,
+    Done,
+}
+
+/// Where a subscription is in its track: in a group after so many frames, or behind it.
+#[derive(Clone, Copy, Drop)]
+pub enum Cursor {
+    Start,
+    Within(u64, u64),
+    After(u64),
+}
+
+/// What a track is now.
+#[derive(Drop)]
+pub struct State {
+    pub name: Vec<u8>,
+    pub number: u32,
+    /// 0 to 4 read, ended, failed, left and stopped. 5 left and has nothing to write.
+    pub stage: u8,
+    pub is_described: bool,
+    /// How often another subscription took over.
+    pub skips: u64,
+    /// The latest time that was read, in nanoseconds.
+    pub latest: Option<u64>,
+    pub cursor: Cursor,
+    /// An init segment of it alone.
+    pub declared: Option<Vec<u8>>,
+}
+
+/// A subscription.
+#[derive(Clone, Drop)]
+struct Source {
+    id: u64,
+    name: Vec<u8>,
+    place: u64,
+    is_opus: bool,
+    skips: u64,
+    latest: Option<u64>,
+    cursor: Cursor,
+    needs_record: bool,
+    is_derived: bool,
+}
+
+/// What arrived of a track, by the name of its rendition.
+#[derive(Drop)]
+struct Queue {
+    name: Vec<u8>,
+    place: u64,
+    marks: VecDeque<Mark>,
+}
+
+/// The export. It is full for as long as it's open, and gives back its subscriptions when it goes.
+pub struct Broadcast {
+    slot: Slot<Tracks>,
+    is_open: bool,
+    ghost full: { is_open ≡ true → specs.IsFull slot },
+    catalogs: VecDeque<Vec<Listed>>,
+    is_ended: bool,
+    /// No catalog is taken any more.
+    is_over: bool,
+    /// The last catalog.
+    listed: Vec<Listed>,
+    sources: Vec<Source>,
+    queues: Vec<Queue>,
+    now: u64,
+}
+
+impl Drop for Broadcast {
+    fn drop(&mut self) {
+        if self.is_open {
+            self.is_open = false;
+            let mut acts = self.slot.take().close();
+            while let Some(act) = acts.pop() {
+                let _ = close(act);
+            }
+            acts.destroy_empty();
+        }
+    }
+}
+
+/// Takes the duty that an act has.
+fn close(act: Act) -> u64 {
+    match act {
+        Act::Open { id, name: _, origin } => match origin {
+            Origin::New => id,
+            Origin::Continued(handle) => handle.close(),
+            Origin::Resumed(handle) => handle.close(),
+        },
+        Act::Leave { id, past: _ } => id,
+        Act::Close(handle) => handle.close(),
+    }
+}
+
+fn number(error: Refusal) -> u8 {
+    match error {
+        Refusal::Order(error) => refusal(error),
+        Refusal::Declare(error) => heads::number(error),
+        Refusal::Undescribed => 60,
+        Refusal::Changed => 63,
+        Refusal::Added => 64,
+        Refusal::Failed => 65,
+        Refusal::Numbers | Refusal::TooLarge => 21,
+    }
+}
+
+/// The record that moq-mux makes of an H.264 codec string and a size, if they say enough.
+fn derived(it: &Rendition) -> Option<Vec<u8>> {
+    let [profile, constraints, level, ..] = it.details;
+    let has_size = it.width.is_some_and(|it| it != 0) && it.height.is_some_and(|it| it != 0);
+    if it.codec != 0 || !it.is_in_band || it.record.is_some() || it.init.is_some() || !has_size {
+        return None;
+    }
+    let mut record = Vec::new();
+    record.extend_from_slice(&[1, profile, constraints, level, 0xff, 0xe0, 0]);
+    match profile {
+        66 | 77 | 88 => {}
+        100 => record.extend_from_slice(&[0xfd, 0xf8, 0xf8, 0]),
+        _ => return None,
+    }
+    Some(record)
+}
+
+/// What a subscription to this rendition knows at once.
+fn fresh(it: &Rendition) -> tracks::Learnt {
+    let size = match (it.width, it.height) {
+        (Some(width), Some(height)) if width != 0 && height != 0 => Some((width, height)),
+        _ => None,
+    };
+    let derived = derived(it);
+    let is_derived = derived.is_some();
+    let record = if is_derived { derived } else { it.record.clone() };
+    let is_ready = !(it.codec < 2) || record.is_some();
+    tracks::Learnt { record, size, is_ready, is_derived }
+}
+
+impl Broadcast {
+    /// `share` is how much each track reads before the init segment is written, if not the usual.
+    pub fn new(cap: Option<u64>, share: Option<u64>, takes_late: bool) -> Broadcast {
+        let [slot] = slot::from_array([Tracks::new(cap, share.unwrap_or(INIT_SHARE), takes_late)]);
+        Broadcast {
+            slot,
+            is_open: true,
+            catalogs: VecDeque::new(),
+            is_ended: false,
+            is_over: false,
+            listed: Vec::new(),
+            sources: Vec::new(),
+            queues: Vec::new(),
+            now: 0,
+        }
+    }
+
+    /// The next catalog, the videos first.
+    pub fn update(&mut self, list: Vec<Listed>) {
+        self.catalogs.push_back(list);
+    }
+
+    /// No other catalog comes.
+    pub fn end(&mut self) {
+        self.is_ended = true;
+    }
+
+    pub fn stop(&mut self) {
+        if self.is_open {
+            let mut acts = Vec::new();
+            self.is_over = true;
+            self.slot.get_mut().stop(&mut acts);
+            self.perform(acts);
+        }
+    }
+
+    /// Time passes, in nanoseconds.
+    pub fn wait(&mut self, nanos: u64) {
+        self.now = self.now.saturating_add(nanos);
+    }
+
+    pub fn arrive(&mut self, name: &[u8], place: u64, mark: Mark) {
+        for it in self.queues.iter_mut() {
+            if it.place == place && it.name.as_slice() == name {
+                it.marks.push_back(mark);
+                return;
+            }
+        }
+        let mut marks = VecDeque::new();
+        marks.push_back(mark);
+        self.queues.push(Queue { name: name.to_vec(), place, marks });
+    }
+
+    /// The subscription with this number, which is gone from here.
+    fn forget(&mut self, id: u64) -> Option<Source> {
+        let mut at = 0;
+        'sources: while at < self.sources.len() {
+            if self.sources[at].id == id {
+                return Some(self.sources.swap_remove(at));
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// Does what the export wants of its subscriptions, in order.
+    fn perform(&mut self, acts: Vec<Act>) {
+        let mut acts = acts;
+        acts.reverse();
+        'acts: while let Some(act) = acts.pop() {
+            match act {
+                Act::Open { id, name, origin } => {
+                    let (old, is_moved) = match origin {
+                        Origin::New => (None, false),
+                        Origin::Continued(handle) => (self.forget(handle.close()), true),
+                        Origin::Resumed(handle) => (self.forget(handle.close()), false),
+                    };
+                    self.open(id, name, old, is_moved);
+                }
+                Act::Leave { id, past } => {
+                    for it in self.sources.iter_mut() {
+                        if it.id == id {
+                            if let (Some(past), Cursor::Within(group, _)) = (past, it.cursor) {
+                                if past == group {
+                                    it.cursor = Cursor::After(group);
+                                }
+                            }
+                        }
+                    }
+                }
+                Act::Close(handle) => {
+                    self.forget(handle.close());
+                }
+            }
+        }
+        acts.destroy_empty();
+    }
+
+    fn open(&mut self, id: u64, name: Vec<u8>, old: Option<Source>, is_moved: bool) {
+        for it in self.listed.iter() {
+            if it.name == name {
+                let known = fresh(&it.config);
+                let mut source = Source {
+                    id,
+                    name,
+                    place: it.place,
+                    is_opus: it.config.codec == 5,
+                    skips: 0,
+                    latest: None,
+                    cursor: Cursor::Start,
+                    needs_record: it.config.codec < 2 && it.config.record.is_none(),
+                    is_derived: known.is_derived,
+                };
+                if let Some(old) = old {
+                    source.latest = old.latest;
+                    if is_moved {
+                        source.skips = old.skips.saturating_add(1);
+                    }
+                    if old.place == it.place {
+                        source.cursor = old.cursor;
+                    }
+                }
+                self.sources.push(source);
+                return;
+            }
+        }
+    }
+
+    /// What a subscription has next.
+    fn read(&mut self, id: u64) -> Option<(Mark, bool)> {
+        for source in self.sources.iter_mut() {
+            if source.id == id {
+                for queue in self.queues.iter_mut() {
+                    if queue.place == source.place && queue.name == source.name {
+                        let mark = queue.marks.pop_front()?;
+                        source.follow(&mark);
+                        return Some((mark, source.is_opus));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn learnt(&self, id: u64, it: Learnt) -> tracks::Learnt {
+        for source in self.sources.iter() {
+            if source.id == id {
+                let is_ready = !source.needs_record || it.record.is_some();
+                return tracks::Learnt { record: it.record, size: it.size, is_ready, is_derived: source.is_derived };
+            }
+        }
+        tracks::Learnt { record: it.record, size: it.size, is_ready: true, is_derived: false }
+    }
+
+    fn feed(&mut self, at: usize) -> Result<bool, u8> {
+        if !self.is_open {
+            return Ok(false);
+        }
+        let Some(id) = self.slot.get().wants(at) else { return Ok(false) };
+        let Some((mark, is_opus)) = self.read(id) else { return Ok(false) };
+        match mark {
+            Mark::Frame(it, group, learnt) => {
+                let learnt = match learnt {
+                    Some(learnt) => Some(self.learnt(id, learnt)),
+                    None => None,
+                };
+                let event = Event::Frame { frame: frame(&it, is_opus)?, bytes: &it.bytes, group, learnt };
+                self.slot.get_mut().push(at, event).map_err(number)?;
+            }
+            Mark::Read => self.slot.get_mut().push(at, Event::Read).map_err(number)?,
+            Mark::End(end) => self.slot.get_mut().push(at, Event::End(time(end)?)).map_err(number)?,
+            Mark::Close => self.slot.get_mut().push(at, Event::Close).map_err(number)?,
+            Mark::Finish => self.slot.get_mut().push(at, Event::Finish).map_err(number)?,
+            Mark::Fail => self.slot.get_mut().push(at, Event::Fail).map_err(number)?,
+        }
+        Ok(true)
+    }
+
+    /// Takes the catalogs that came.
+    fn follow(&mut self) -> Result<(), u8> {
+        if self.is_over {
+            return Ok(());
+        }
+        'catalogs: while let Some(list) = self.catalogs.pop_front() {
+            if !self.is_open {
+                return Ok(());
+            }
+            let mut all = Vec::new();
+            for it in list.iter() {
+                all.push(tracks::Listed {
+                    name: it.name.clone(),
+                    place: it.place,
+                    config: it.config.clone(),
+                    fresh: fresh(&it.config),
+                });
+            }
+            self.listed = list;
+            let mut acts = Vec::new();
+            let done = self.slot.get_mut().update(all, &mut acts);
+            self.perform(acts);
+            done.map_err(number)?;
+        }
+        if self.is_ended && self.is_open {
+            self.is_over = true;
+            self.slot.get_mut().end();
+        }
+        Ok(())
+    }
+
+    pub fn poll(&mut self) -> Result<Next, u8> {
+        'passes: for _ in 0..PASSES {
+            self.follow()?;
+            if !self.is_open {
+                break 'passes;
+            }
+            self.slot.get_mut().begin().map_err(number)?;
+            for at in 0..self.slot.get().len() {
+                'reads: for _ in 0..PASSES {
+                    if !self.feed(at)? {
+                        break 'reads;
+                    }
+                }
+            }
+            let mut acts = Vec::new();
+            let now = self.now;
+            let step = self.slot.get_mut().next(now, &mut acts);
+            self.perform(acts);
+            match step.map_err(number)? {
+                Step::Again => {}
+                Step::Init(bytes) => return Ok(Next::Init(bytes)),
+                Step::Fragment(_, cut) => return Ok(Next::Fragment(piece(cut))),
+                Step::Wait => return Ok(Next::Wait),
+                Step::Done => return Ok(Next::Done),
+            }
+        }
+        Err(62)
+    }
+
+    /// What each track is now, in no order.
+    pub fn states(&self) -> Vec<State> {
+        let mut all = Vec::new();
+        if !self.is_open {
+            return all;
+        }
+        let tracks = self.slot.get();
+        for at in 0..tracks.len() {
+            let Some(it) = tracks.look(at) else { break };
+            let mut state = State {
+                name: it.name.to_vec(),
+                number: it.number,
+                stage: match it.stage {
+                    Stage::Reading => 0,
+                    Stage::Ended => 1,
+                    Stage::Failed => 2,
+                    Stage::Leaving => 3,
+                    Stage::Stopped => 4,
+                    Stage::Aside => 5,
+                },
+                is_described: it.is_described,
+                skips: 0,
+                latest: None,
+                cursor: Cursor::Start,
+                declared: match it.declared {
+                    Some(declared) => {
+                        let mut one = Vec::new();
+                        one.push(declared.clone());
+                        rendition::segment(one)
+                    }
+                    None => None,
+                },
+            };
+            for source in self.sources.iter() {
+                if Some(source.id) == it.id {
+                    state.skips = if it.stage == Stage::Leaving || it.stage == Stage::Aside { 0 } else { source.skips };
+                    state.latest = source.latest;
+                    state.cursor = source.cursor;
+                }
+            }
+            all.push(state);
+        }
+        all
+    }
+}
+
+impl Source {
+    /// Notes where it is once this was read.
+    fn follow(&mut self, mark: &Mark) {
+        match mark {
+            Mark::Frame(it, group, _) => {
+                let taken = match self.cursor {
+                    Cursor::Within(own, taken) if own == *group => taken,
+                    _ => 0,
+                };
+                self.cursor = Cursor::Within(*group, taken.saturating_add(1));
+                if let Ok(at) = time(it.at) {
+                    let at = u64::try_from(nanos(at)).unwrap_or(u64::MAX);
+                    self.latest = Some(at.max(self.latest.unwrap_or(0)));
+                }
+            }
+            Mark::Close => {
+                if let Cursor::Within(group, _) = self.cursor {
+                    self.cursor = Cursor::After(group);
+                }
+            }
+            _ => {}
+        }
+    }
+}

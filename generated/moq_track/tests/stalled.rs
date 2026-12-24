@@ -77,6 +77,16 @@ fn read(engine: &mut Engine, reader: Reader) -> Vec<u8> {
 }
 
 #[test]
+fn a_frame_too_long_to_count_is_refused() {
+    let mut engine = engine(2);
+    let track = engine.open_track(None, 0, false).unwrap();
+    let group = engine.begin(track, 0).unwrap();
+    assert_eq!(engine.write(group, &[1; 2], u64::MAX - 1), None);
+    assert_eq!(engine.write(group, &[1; 2], u64::MAX - 2), Some(Taken::All));
+    engine.end();
+}
+
+#[test]
 fn what_can_go_now_is_tried_each_tick() {
     let mut engine = engine(2);
     // The newest group of a track stays.
@@ -153,10 +163,36 @@ fn one_that_gets_nowhere_is_dropped() {
 }
 
 #[test]
+fn no_more_are_dropped_than_have_to_be() {
+    let mut engine = engine(3);
+    hog(&mut engine, SLAB);
+    // Two that came at once, and each holds what the other needs.
+    let mut half = || {
+        let track = engine.open_track(None, 0, false).unwrap();
+        let group = engine.begin(track, 0).unwrap();
+        let taken = engine.write(group, &[1; SLAB], SLAB as u64);
+        assert_eq!(taken, Some(Taken::All));
+        group
+    };
+    let (a, b) = (half(), half());
+    for (group, waker) in [(a, 1), (b, 2)] {
+        assert_eq!(engine.write(group, &[2; SLAB], 0), Some(Taken::Part(0)));
+        assert!(engine.hold(group, 0, u64::MAX, waker));
+    }
+    engine.advance(10);
+    assert_eq!(woken(&mut engine), [1, 2]);
+    assert_eq!(engine.write(a, &[2; SLAB], 0), None);
+    assert_eq!(engine.write(b, &[2; SLAB], 0), Some(Taken::All));
+    engine.end();
+}
+
+#[test]
 fn each_way_out_of_the_line_wakes() {
     for way in 0..4 {
         let mut engine = engine(2);
         hog(&mut engine, 2 * SLAB);
+        // It leaves from behind another one, which stays.
+        stuck(&mut engine, 2);
         let (track, group) = stuck(&mut engine, 1);
         match way {
             0 => engine.abort(group),
@@ -164,8 +200,9 @@ fn each_way_out_of_the_line_wakes() {
             2 => assert!(engine.finish(group)),
             _ => engine.end(),
         }
-        assert_eq!(woken(&mut engine), [1], "{way}");
-        assert_eq!(woken(&mut engine), [], "{way}");
+        let mut all = woken(&mut engine);
+        all.sort();
+        assert_eq!(all, if way < 3 { vec![1] } else { vec![1, 2] }, "{way}");
         engine.end();
     }
 }

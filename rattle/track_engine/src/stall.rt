@@ -3,7 +3,7 @@
 //! Whoever is first is woken once there is room, and once a tick to evict what can go by now, if nobody else did.
 //!
 //! What they all wait for may be what one of them holds. So a group whose writer got nowhere for
-//! [`Config::grace`](crate::config::Config) is dropped.
+//! [`Config::grace`](crate::config::Config) is dropped, unless there is room by then.
 
 use crate::engine::Engine;
 use crate::parts::Cached;
@@ -156,8 +156,11 @@ impl Engine {
         }
     }
 
+    /// Wakes a group's writer, if it waits for room.
+    #[cold]
+    #[inline(never)]
     #[total]
-    fn unstall(&mut self, id: Id) {
+    pub(crate) fn unstall(&mut self, id: Id) {
         let Some(cached) = self.groups.get_mut(id) else { return };
         let queued = cached.queued.take();
         self.leave_line(queued);
@@ -188,7 +191,10 @@ impl Engine {
             }
         }
         'late: for id in late.iter() {
-            self.abort(*id);
+            // One that went may have made room for the others.
+            if !self.has_room(*id) {
+                self.abort(*id);
+            }
         }
         self.line.tries = !self.line.turns.is_empty();
         if self.line.tries {

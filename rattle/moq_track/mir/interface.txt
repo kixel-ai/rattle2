@@ -85,6 +85,8 @@ public_fn "moq_track::config::impl-Config::with_floor" {
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_grace" {
+    doc How long readers wait for a late group. A group whose writer finds no room for that long is dropped too, so with
+    doc `u64::MAX` none is.
     on "Config" "moq_track::config::Config"
     total
     receiver "self" "moq_track::config::Config"

@@ -630,6 +630,8 @@ impl Engine {
     #[total]
     pub fn write_frame(&mut self, id: Id, frame: Frame<'_>) -> Option<Taken> {
         let cached = self.groups.get(id)?;
+        // How long the frame is has to fit in a number too.
+        frame.left.checked_add(frame.bytes.len() as u64)?;
         if !cached.group.takes(&frame) {
             return None;
         }
@@ -744,6 +746,9 @@ impl Engine {
             return false;
         }
         cached.group.finish(&mut self.woken);
+        if cached.queued.is_some() {
+            self.unstall(id);
+        }
         self.refresh(id);
         true
     }

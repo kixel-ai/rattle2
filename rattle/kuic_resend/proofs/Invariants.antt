@@ -1,0 +1,25 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_resend.crate.given use frames-queue_all-given, frames-queue_crypto-given, retransmits-impl-Retransmits-retire_range-given
+from Rattle.kuic_resend.specs.Order use All, Ordered
+from RattleGenerated.Prelude use drop, length, take, ◌*◌, ◌<◌, ◌≡◌, ◌≤◌
+
+-- All from `at` on start later than the new one.
+abbrev pub frames-queue_crypto {𝓁} : frames-queue_crypto-given {𝓁, _}
+frames-queue_crypto = record {
+  search = λ now. (now.at ≤ length now.queue.old) × All (λ it. now.frame.offset < it.offset) (drop now.at now.queue.old);
+  search-measure = λ now. now.at;
+}
+
+abbrev pub retransmits-impl-Retransmits-retire_range {𝓁} : retransmits-impl-Retransmits-retire_range-given {𝓁, _}
+retransmits-impl-Retransmits-retire_range = record {
+  sequences = λ now.
+      let old = now.args.self.old.retire_cids in
+      let new = now.self.old.retire_cids in
+      (take (length old) new ≡ old) × (length new ≤ 50 * now.args.paths);
+}
+
+abbrev pub frames-queue_all {𝓁} : frames-queue_all-given {𝓁, _}
+frames-queue_all = record { frames = λ now. Ordered now.queue.old; }

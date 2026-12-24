@@ -1,0 +1,116 @@
+-- What a sorted map says, for values by number.
+mod Sorted where
+
+from RattleOwnership.References use MutValue
+from Prim.Native.Nat use ℕ, suc
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp
+from Rattle.kuic_sent.specs.Entries use Lent, replaced, Each, EndsBefore, Last, Rising, find, without
+from Rattle.kuic_sent.specs.Lemmas.Listed use absent, each_map, eq_false, eq_true, find_first, kept, same
+from Rattle.std.specs.Collections.BTree use is_some, altered, lookup
+use Rattle.std.specs.Collections.BTree as BTree
+from RattleGenerated.Prelude use Bool, true, false, Bool, List, None, Option, Some, [], cond, eqb, inl, inr, length, refl, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The map compares numbers.
+abbrev pub Compares : (ℕ → ℕ → Ordering) → Type 0
+Compares cmp = (a b : ℕ) → (a < b → cmp a b ≡ Less) × (a ≡ b → cmp a b ≡ Equal) × (b < a → cmp a b ≡ Greater)
+
+pub order : (a b : ℕ) → (a < b) ⊎ (a ≡ b) ⊎ (b < a)
+order a b = omega
+
+mod _ {T : Type 0} (cmp : ℕ → ℕ → Ordering) (is : Compares cmp) where
+  pub looks_up : (number : ℕ) (all : List (ℕ × T)) → Rising all → lookup (cmp number) all ≡ find number all
+  looks_up number [] rising = refl
+  looks_up number (it ∷ rest) rising = elim (order number it.0) [
+      inl under ↦ rw ((is number it.0).0 under, eq_false it.0 number (λ same_. omega (same_, under)))
+        (sym (absent number rest (each_map rest (λ n over. omega (over, under)) rising.0)))
+      | inr (inl here) ↦ rw ((is number it.0).1 here, eq_true it.0 number (sym here)) refl
+      | inr (inr over) ↦ rw ((is number it.0).2 over, eq_false it.0 number (λ same_. omega (same_, over))) (looks_up number rest rising.1)
+    ]
+
+  pub takes_out : (number : ℕ) (all : List (ℕ × T)) → Rising all → altered (cmp number) None None all ≡ without number all
+  takes_out number [] rising = refl
+  takes_out number (it ∷ rest) rising = elim (order number it.0) [
+      inl under ↦ rw ((is number it.0).0 under, eq_false it.0 number (λ same_. omega (same_, under)))
+        (ap (λ all. it ∷ all) (sym (kept number rest (each_map rest (λ n over. omega (over, under)) rising.0))))
+      | inr (inl here) ↦ rw ((is number it.0).1 here, eq_true it.0 number (sym here))
+        (sym (kept number rest (each_map rest (λ n over. omega (over, here)) rising.0)))
+      | inr (inr over) ↦ rw ((is number it.0).2 over, eq_false it.0 number (λ same_. omega (same_, over))) (ap (λ all. it ∷ all) (takes_out number rest rising.1))
+    ]
+
+  pub gives_back : (number : ℕ) (new : T) (all : List (ℕ × T)) → Rising all → find number all ≢ None → altered (cmp number) None (Some new) all ≡ replaced number new all
+  gives_back number new [] rising there = absurd (there refl)
+  gives_back number new (it ∷ rest) rising there = elim (order number it.0) [
+      inl under ↦ absurd (there (rw (eq_false it.0 number (λ same_. omega (same_, under)))
+        (absent number rest (each_map rest (λ n over. omega (over, under)) rising.0))))
+      | inr (inl here) ↦ rw ((is number it.0).1 here, eq_true it.0 number (sym here)) refl
+      | inr (inr over) ↦ rw ((is number it.0).2 over, eq_false it.0 number (λ same_. omega (same_, over)))
+        (ap (λ all. it ∷ all) (gives_back number new rest rising.1 (subst (λ b. cond b (Some it.1) (find number rest) ≢ None) (eq_false it.0 number (λ same_. omega (same_, over))) there)))
+    ]
+
+  pub adds_last : (number : ℕ) (value : T) (all : List (ℕ × T)) → EndsBefore all number
+      → altered (cmp number) (Some (number, value)) (Some value) all ≡ all ++ [ (number, value) ]
+  adds_last number value [] ends = refl
+  adds_last number value (it ∷ rest) ends = rw ((is number it.0).2 ends.0) (ap (λ all. it ∷ all) (adds_last number value rest ends.1))
+
+mod _ {T : Type 0} where
+  -- What holds for each number that is found does for all.
+  pub each_found : {P : ℕ → Type 0} (all : List (ℕ × T)) → Rising all → ((number : ℕ) (value : T) → find number all ≡ Some value → P number) → Each P all
+  each_found [] rising holds = _
+  each_found {P} (it ∷ rest) rising holds =
+      (holds it.0 it.1 (rw (eq_true it.0 it.0 refl) refl),
+        each_found {P = P} rest rising.1 (λ number value is. elim (same it.0 number) [
+          inl here ↦ holds number it.1 (rw (eq_true it.0 number here) refl)
+          | inr other ↦ holds number value (rw (eq_false it.0 number other) is)
+        ]))
+
+  -- The last one of a sorted list has the highest number.
+  pub ends_last : (all : List (ℕ × T)) (it : ℕ × T) → Rising all → get_elem? all (length all - 1) ≡ Some it → Last all it.0
+  ends_last [] it rising is = absurd (grind only (is))
+  ends_last (first ∷ []) it rising is =
+      let here : first ≡ it = grind only (is) in
+      let number : first.0 ≡ it.0 = ap (λ n. n.0) here in
+      ((λ none. absurd (grind only (none, eq_true first.0 it.0 number))), (omega number, _))
+  ends_last (first ∷ (next ∷ rest)) it rising is =
+      let more = ends_last (next ∷ rest) it rising.1 (inner is) in
+      let over : first.0 < it.0 = omega (rising.0.0, more.1.0) in
+      (subst (λ b. cond b (Some first.1) (find it.0 (next ∷ rest)) ≢ None) (sym (eq_false first.0 it.0 (λ same_. omega (same_, over)))) more.0,
+        (omega over, more.1))
+    where
+      inner : get_elem? (first ∷ (next ∷ rest)) (length (first ∷ (next ∷ rest)) - 1) ≡ Some it → get_elem? (next ∷ rest) (length (next ∷ rest) - 1) ≡ Some it
+      inner is =
+          let at : (length rest ≡ length (next ∷ rest) - 1) × (suc (length rest) ≡ length (first ∷ (next ∷ rest)) - 1) = (omega, omega) in
+          subst (λ n. get_elem? (next ∷ rest) n ≡ Some it) at.0 (subst (λ n. get_elem? (first ∷ (next ∷ rest)) n ≡ Some it) (sym at.1) is)
+
+-- ---- The order of `u64`
+
+pub compares : Compares nat_cmp
+compares a b = grind
+
+pub above : (low n : ℕ) → nat_cmp low n ≡ Greater → n < low
+above low n is = elim (order low n) [
+    inl under ↦ absurd (grind only ((compares low n).0 under, is))
+    | inr (inl here) ↦ absurd (grind only ((compares low n).1 here, is))
+    | inr (inr over) ↦ over
+  ]
+
+pub not_above : (low n : ℕ) → nat_cmp low n ≢ Greater → low ≤ n
+not_above low n is = elim (order low n) [
+    inl under ↦ omega under
+    | inr (inl here) ↦ omega here
+    | inr (inr over) ↦ absurd (is ((compares low n).2 over))
+  ]
+
+pub lends : {T : Type 0} (number : ℕ) (old new : BTree.BTreeMap ℕ T) (it : Option (MutValue T)) → Rising old → find number old ≢ None
+    → BTree.Lends nat_cmp old new (nat_cmp number) it → Lent number old new it
+lends number old new None rising there lent = absurd (there (sym (looks_up nat_cmp compares number old rising) ∙ lent.0))
+lends number old new (Some it) rising there lent =
+    (sym (looks_up nat_cmp compares number old rising) ∙ lent.0, lent.1.1 ∙ gives_back nat_cmp compares number it.new old rising there)
+
+pub has : {T : Type 0} (number : ℕ) (all : List (ℕ × T)) (answer : Bool) (it : Option T) → answer ≡ BTree.is_some it → it ≡ find number all
+    → elim answer [ true ↦ find number all ≢ None | false ↦ find number all ≡ None ]
+has number all true (Some it) is found = λ none. absurd (grind only (found, none))
+has number all false None is found = sym found
+has number all true None is found = absurd (grind only (is))
+has number all false (Some it) is found = absurd (grind only (is))

@@ -1,0 +1,133 @@
+-- Lists of lost packets, as some come and go.
+mod Lost where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_spaces.specs.Lost use Above, Below, Rising, Sized, sizes
+from Rattle.kuic_spaces.types use lost-LostPacket
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, refl, take, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from native.List use get_elem?
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+abbrev Lost : Type 0
+Lost = List lost-LostPacket
+
+pub sizes_join : (one two : Lost) → sizes (one ++ two) ≡ sizes one + sizes two
+sizes_join [] two = omega
+sizes_join (it ∷ rest) two = omega (sizes_join rest two)
+
+-- So a count of them doesn't overflow.
+pub sizes_few : (all : Lost) → Sized all → sizes all ≤ length all * 2 ^ 16
+sizes_few [] sized = omega
+sizes_few (it ∷ rest) sized = omega (sizes_few rest sized.1, sized.0)
+
+pub sized_join : (one two : Lost) → Sized one → Sized two → Sized (one ++ two)
+sized_join [] two first second = second
+sized_join (it ∷ rest) two first second = (first.0, sized_join rest two first.1 second)
+
+pub sized_first : (one two : Lost) → Sized (one ++ two) → Sized one
+sized_first [] two sized = _
+sized_first (it ∷ rest) two sized = (sized.0, sized_first rest two sized.1)
+
+pub sized_second : (one two : Lost) → Sized (one ++ two) → Sized two
+sized_second [] two sized = sized
+sized_second (it ∷ rest) two sized = sized_second rest two sized.1
+
+pub above_push : (all : Lost) (low : ℕ) (it : lost-LostPacket) → Above low all → low < it.number → Above low (all ++ [ it ])
+above_push [] low it above over = (over, _)
+above_push (one ∷ rest) low it above over = (above.0, above_push rest low it above.1 over)
+
+pub rising_push : (all : Lost) (it : lost-LostPacket) → Rising all → Below it.number all → Rising (all ++ [ it ])
+rising_push [] it rising below = (_, _)
+rising_push (one ∷ rest) it rising below = (above_push rest one.number it rising.0 below.0, rising_push rest it rising.1 below.1)
+
+pub above_without : (one : Lost) (it : lost-LostPacket) (two : Lost) (low : ℕ) → Above low (one ++ (it ∷ two)) → Above low (one ++ two)
+above_without [] it two low above = above.1
+above_without (first ∷ rest) it two low above = (above.0, above_without rest it two low above.1)
+
+pub rising_without : (one : Lost) (it : lost-LostPacket) (two : Lost) → Rising (one ++ (it ∷ two)) → Rising (one ++ two)
+rising_without [] it two rising = rising.1
+rising_without (first ∷ rest) it two rising = (above_without rest it two first.number rising.0, rising_without rest it two rising.1)
+
+pub none_left : (all : Lost) → length all ≡ 0 → all ≡ []
+none_left [] none = refl
+none_left (it ∷ rest) none = absurd (omega none)
+
+-- Whatever is above the last one is above all.
+pub below_last : (all : Lost) (n : ℕ) (last : lost-LostPacket) (number : ℕ) → length all ≡ suc n → Rising all → get_elem? all n ≡ Some last → last.number < number → Below number all
+below_last [] n last number long rising is over = _
+below_last (it ∷ rest) zero last number long rising is over =
+    let same : it ≡ last = grind only (is) in
+    let none : rest ≡ [] = none_left rest (omega long) in
+    (subst (λ it. it.number < number) (sym same) over, rw none _)
+below_last (it ∷ []) (suc n) last number long rising is over = absurd (omega long)
+below_last (it ∷ next ∷ rest) (suc n) last number long rising is over =
+    let more = below_last (next ∷ rest) n last number (omega long) rising.1 is over in
+    (omega (rising.0.0, more.0), more)
+
+pub together : (one two three : Lost) → (one ++ two) ++ three ≡ one ++ (two ++ three)
+together [] two three = refl
+together (it ∷ rest) two three = ap (λ all. it ∷ all) (together rest two three)
+
+pub join_nil : (one : Lost) → one ++ [] ≡ one
+join_nil [] = refl
+join_nil (it ∷ rest) = ap (λ all. it ∷ all) (join_nil rest)
+
+pub length_join : (one two : Lost) → length (one ++ two) ≡ length one + length two
+length_join [] two = omega
+length_join (it ∷ rest) two = omega (length_join rest two)
+
+-- ---- A list whose last packets went to its front one by one
+
+-- `moved` came from the back, so all are in order once none is left.
+abbrev pub Turned : (packets : Lost) (left : ℕ) → Type 0
+Turned packets left = (moved rest : Lost) × (packets ≡ moved ++ rest) × (length rest ≡ left) × Rising (rest ++ moved)
+
+pub turned_start : (packets : Lost) → Rising packets → Turned packets (length packets)
+turned_start packets rising = ([], packets, refl, refl, subst Rising (sym (join_nil packets)) rising)
+
+pub turned_end : (packets : Lost) → Turned packets 0 → Rising packets
+turned_end packets (moved, [], is, count, rising) = subst Rising (sym (is ∙ join_nil moved)) rising
+turned_end packets (moved, it ∷ rest, is, count, rising) = absurd (omega count)
+
+take_first : (one : Lost) (last : lost-LostPacket) → take (length one) (one ++ [ last ]) ≡ one
+take_first [] last = refl
+take_first (it ∷ rest) last = ap (λ all. it ∷ all) (take_first rest last)
+
+at_last : (one : Lost) (last : lost-LostPacket) → get_elem? (one ++ [ last ]) (length one) ≡ Some last
+at_last [] last = refl
+at_last (it ∷ rest) last = at_last rest last
+
+abbrev Final : Lost → Type 0
+Final rest = (last : lost-LostPacket) × (before : Lost) × (rest ≡ before ++ [ last ])
+
+final : (rest : Lost) → 0 < length rest → Final rest
+final [] some = absurd (omega some)
+final (it ∷ []) some = (it, [], refl)
+final (it ∷ next ∷ rest) some =
+    let (last, before, is) = final (next ∷ rest) omega in
+    (last, it ∷ before, ap (λ all. it ∷ all) is)
+
+-- The last one, taken off: without it the rest is still in turn, and with it at the front too.
+pub turned_pop : (packets : Lost) (left n : ℕ) (it : lost-LostPacket) → 0 < left → n ≡ length packets - 1 → Turned packets left → get_elem? packets n ≡ Some it
+    → Turned (take n packets) (left - 1) × Turned (it ∷ take n packets) (left - 1) × (packets ≡ take n packets ++ [ it ])
+turned_pop packets left n it some at (moved, rest, is, count, rising) found =
+    let (last, before, ends) = final rest (omega (some, count)) in
+    let shape : packets ≡ (moved ++ before) ++ [ last ] = is ∙ ap (λ rest. moved ++ rest) ends ∙ sym (together moved before [ last ]) in
+    let at_ : n ≡ length (moved ++ before) = omega (at, ap (λ all. length all) shape, length_join (moved ++ before) [ last ]) in
+    let same : Some last ≡ Some it = sym (at_last (moved ++ before) last) ∙ subst (λ all. get_elem? all (length (moved ++ before)) ≡ Some it) shape (subst (λ i. get_elem? packets i ≡ Some it) at_ found) in
+    let last_ : last ≡ it = grind only (same) in
+    let shorter : take n packets ≡ moved ++ before = rw (at_, shape) (take_first (moved ++ before) last) in
+    let less : length before ≡ left - 1 = omega (length_join before [ last ], ap (λ all. length all) ends, count) in
+    let order : Rising (before ++ (last ∷ moved)) = subst Rising (ap (λ rest. rest ++ moved) ends ∙ together before [ last ] moved) rising in
+    ((moved, before, shorter, less, rising_without before last moved order),
+      (it ∷ moved, before, ap (λ all. it ∷ all) shorter, less, subst (λ it. Rising (before ++ (it ∷ moved))) last_ order),
+      shape ∙ ap₂ (λ all it. all ++ [ it ]) (sym shorter) last_)
+
+there : (packets : Lost) (n : ℕ) → n < length packets → get_elem? packets n ≢ None
+there [] n below = absurd (omega below)
+there (it ∷ rest) zero below = λ is. grind only (is)
+there (it ∷ rest) (suc n) below = there rest n (omega below)
+
+pub turned_none : (packets : Lost) (left n : ℕ) → 0 < left → n ≡ length packets - 1 → Turned packets left → get_elem? packets n ≢ None
+turned_none packets left n some at (moved, rest, is, count, rising) =
+    there packets n (omega (at, ap (λ all. length all) is, length_join moved rest, count, some))

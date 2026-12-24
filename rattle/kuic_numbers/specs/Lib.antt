@@ -1,0 +1,13 @@
+-- The names that the crate's clauses use.
+pub mod Acks
+pub mod Arrivals
+pub mod Dedup
+pub mod Filter
+pub mod Lemmas
+
+pub from Acks use *
+pub from Arrivals use *
+pub from Dedup use *
+pub from Filter use *
+pub from Rattle.core.specs.Numbers.Int.Duration use nanos
+pub from Rattle.kuic_base.specs.Sets use All, Apart, Intervals, covers

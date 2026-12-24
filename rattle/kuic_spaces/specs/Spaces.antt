@@ -1,0 +1,9 @@
+-- Which spaces a path has.
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_spaces.types use spaces-Spaces
+from RattleGenerated.Prelude use Bool, None, Some, false, true
+
+abbrev pub has : spaces-Spaces → SpaceId → Bool
+has it SpaceId.Data = true
+has it SpaceId.Initial = elim it.handshake [ Some _ ↦ true | None ↦ false ]
+has it SpaceId.Handshake = elim it.handshake [ Some _ ↦ true | None ↦ false ]

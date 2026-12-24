@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads kuic's files that `rattle/kuic_base`, `rattle/kuic_buffer`, `rattle/kuic_wire` and `rattle/kuic_ids` port into `.tmp/kuic`, as they were when `rattle/moq.tsv` pinned them.
+# Downloads kuic's files that `rattle/kuic_base`, `rattle/kuic_buffer`, `rattle/kuic_wire`, `rattle/kuic_ids` and `rattle/kuic_recovery` port into `.tmp/kuic`, as they were when `rattle/moq.tsv` pinned them.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -18,5 +18,6 @@ while read -r commit blob path; do
 done <rattle/moq.tsv
 # Its own keeps what it writes to, which no setting that we port reads.
 echo '#[derive(Clone)] pub struct Stream;' >.tmp/kuic/config/transport/qlog.rs
-# Private there, so it needs a door.
+# Private there, so these need doors.
 cat .tmp/kuic/transport_parameters.rs parity/kuic_wire/src/reserved.rs >.tmp/kuic/opened_parameters.rs
+cat .tmp/kuic/connection/spaces.rs parity/kuic_recovery/src/opened.rs >.tmp/kuic/connection/opened_spaces.rs

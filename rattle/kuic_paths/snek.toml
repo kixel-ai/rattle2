@@ -1,0 +1,14 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_frame",
+  "kuic_packet",
+  "kongest",
+  "kuic_numbers",
+  "kuic_resend",
+  "kuic_sent",
+  "kuic_timing",
+  "kuic_probe",
+  "kuic_spaces",
+]

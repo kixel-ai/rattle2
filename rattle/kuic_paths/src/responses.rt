@@ -1,0 +1,171 @@
+//! The answers to PATH_CHALLENGE that are still to be sent (RFC 9000, section 8.2.2).
+
+use std::net::{IpAddr, SocketAddr};
+
+/// The most answers to keep. Others are dropped.
+const MOST: usize = 16;
+
+/// The size that a datagram has to have to show what a path carries.
+const MIN_INITIAL_SIZE: u16 = 1200;
+
+#[derive(Copy, Clone)]
+struct Pending {
+    /// The packet that had the challenge.
+    packet: u64,
+    token: u64,
+    remote: SocketAddr,
+    local: Option<IpAddr>,
+    /// How many bytes came with challenges from there.
+    heard: u64,
+}
+
+/// An answer to an address that the path isn't at.
+#[derive(Copy, Clone, Debug)]
+pub struct Response {
+    pub token: u64,
+    pub remote: SocketAddr,
+    pub local: Option<IpAddr>,
+    /// How many bytes its datagram may be padded to.
+    pub pad: u16,
+}
+
+#[derive(Drop)]
+pub struct PathResponses {
+    pending: Vec<Pending>,
+    ghost few: { length pending ≤ 16 },
+}
+
+fn canonical(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(it) => it.to_canonical(),
+    }
+}
+
+/// Whether two of our addresses may be one. A socket may not say its own, or say an IPv4 address as IPv6.
+pub fn same_local(a: Option<IpAddr>, b: Option<IpAddr>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => canonical(a) == canonical(b),
+        _ => true,
+    }
+}
+
+impl PathResponses {
+    pub fn new() -> PathResponses
+        ensures { result.pending ≡ [] }
+    {
+        PathResponses { pending: Vec::new() }
+    }
+
+    /// Queues the answer to a challenge from `remote`, that came to `local` with a packet of `heard` bytes. `at` is where the path is.
+    ///
+    /// Each challenge there gets an answer. Elsewhere only the newest of an address does, as the answer is padded, and many challenges
+    /// must not send much to an address that asked for none.
+    pub fn push(&mut self, packet: u64, token: u64, remote: SocketAddr, local: Option<IpAddr>, heard: u64, at: (SocketAddr, Option<IpAddr>)) {
+        let is_at = remote == at.0 && same_local(local, at.1);
+        if !is_at {
+            let mut i = 0;
+            'pending: while i < self.pending.len() {
+                let mut it = self.pending[i];
+                if it.remote == remote && it.local == local {
+                    it.heard = it.heard.saturating_add(heard);
+                    if it.packet <= packet {
+                        it.packet = packet;
+                        it.token = token;
+                    }
+                    self.pending[i] = it;
+                    return;
+                }
+                i += 1;
+            }
+        }
+        if self.pending.len() < MOST {
+            self.pending.push(Pending { packet, token, remote, local, heard });
+        }
+    }
+
+    /// Takes the newest answer to the first address that isn't `remote`, and drops the others to it.
+    ///
+    /// It may be padded to three times what came from there, or in full to the address that the path left after it was `validated`. One
+    /// that may have no bytes is dropped.
+    pub fn pop_off_path(&mut self, remote: SocketAddr, local: Option<IpAddr>, validated: Option<(SocketAddr, Option<IpAddr>)>) -> Option<Response>
+        ensures { elim result [ Some it ↦ (0 < it.pad) × (it.pad ≤ 1200) | None ↦ ⊤ ] }
+    {
+        'addresses: while let Some(at) = self.first_off(remote, local) {
+            let mut newest = self.pending.remove(at);
+            let mut left = at;
+            'same: while left < self.pending.len() {
+                let it = self.pending[left];
+                if it.remote != newest.remote || it.local != newest.local {
+                    left += 1;
+                    continue;
+                }
+                let _ = self.pending.remove(left);
+                let heard = newest.heard.saturating_add(it.heard);
+                newest = if it.packet >= newest.packet { Pending { heard, ..it } } else { Pending { heard, ..newest } };
+            }
+            let is_validated = match validated {
+                Some((remote, local)) => remote == newest.remote && local == newest.local,
+                None => false,
+            };
+            let pad = if is_validated { MIN_INITIAL_SIZE } else { newest.heard.saturating_mul(3).min(MIN_INITIAL_SIZE as u64) as u16 };
+            if pad > 0 {
+                return Some(Response { token: newest.token, remote: newest.remote, local: newest.local, pad });
+            }
+        }
+        None
+    }
+
+    /// Where the first answer to another address is.
+    fn first_off(&self, remote: SocketAddr, local: Option<IpAddr>) -> Option<usize>
+        ensures { elim result [ Some at ↦ at < length self.now.pending | None ↦ ⊤ ] }
+    {
+        let mut at = 0;
+        'pending: while at < self.pending.len() {
+            let it = &self.pending[at];
+            if it.remote != remote || !same_local(it.local, local) {
+                return Some(at);
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// Where the first answer to this address is.
+    fn first_on(&self, remote: SocketAddr, local: Option<IpAddr>, from: usize) -> Option<usize>
+        ensures { elim result [ Some at ↦ (from ≤ at) × (at < length self.now.pending) | None ↦ ⊤ ] }
+    {
+        let mut at = from;
+        'pending: while at < self.pending.len() {
+            let it = &self.pending[at];
+            if it.remote == remote && same_local(it.local, local) {
+                return Some(at);
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// Drops the answers to an address that the path left before it was validated. What came from there counted for the path, which
+    /// spent it.
+    pub fn forget(&mut self, remote: SocketAddr, local: Option<IpAddr>) {
+        let mut from = 0;
+        'pending: while let Some(at) = self.first_on(remote, local, from) {
+            let _ = self.pending.remove(at);
+            from = at;
+        }
+    }
+
+    /// Takes the oldest answer to this address.
+    pub fn pop_on_path(&mut self, remote: SocketAddr, local: Option<IpAddr>) -> Option<u64> {
+        let at = self.first_on(remote, local, 0)?;
+        Some(self.pending.remove(at).token)
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length self.now.pending) 0 }
+    {
+        self.pending.is_empty()
+    }
+}

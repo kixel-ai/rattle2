@@ -1,0 +1,19 @@
+//! When a connection has to act, and where it is in its life: its timers, RTT, keep-alive, ACK frequency and counters.
+
+#![total]
+
+pub mod ack_frequency;
+pub mod keep_alive;
+pub mod rtt;
+pub mod state;
+pub mod stats;
+pub mod timer;
+
+pub use ack_frequency::AckFrequencyState;
+pub use keep_alive::{Jitter, Liveness};
+pub use rtt::RttEstimator;
+pub use state::{Phase, State};
+pub use timer::{PathTimer, PathTimerTable, Timer, TimerTable};
+
+/// The finest step that timers are told apart by (RFC 9002, section 6.1.2), in nanoseconds.
+pub const TIMER_GRANULARITY: u64 = 1_000_000;

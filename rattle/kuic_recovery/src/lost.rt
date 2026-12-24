@@ -1,0 +1,112 @@
+//! Packets that are lost, and what an ACK says of them and of congestion marks.
+
+use crate::log::{note_flag, note_some, var};
+use crate::script::Ack;
+use kio::clock::Instant;
+use kuic_ack::{Blocks, EcnCounts};
+use kuic_base::coding::Reader;
+use kuic_spaces::marks::EcnError;
+use kuic_spaces::{LostPacket, LostPackets, Marks};
+use std::time::Duration;
+
+/// An ACK as the peer sent it. None if it acknowledges a packet below 0, which no script makes.
+pub fn frame(ack: &Ack) -> Option<kuic_frame::Ack<'_>> {
+    let Ok(blocks) = Blocks::read(&mut Reader::new(&ack.2), ack.0, ack.1) else { return None };
+    let ecn = match ack.3 {
+        Some((ect0, ect1, ce)) => Some(counts(ect0, ect1, ce)),
+        None => None,
+    };
+    Some(kuic_frame::Ack { delay: var(0), blocks, ecn, timestamps: None })
+}
+
+pub fn counts(ect0: u64, ect1: u64, ce: u64) -> EcnCounts {
+    EcnCounts { ect0: var(ect0), ect1: var(ect1), ce: var(ce) }
+}
+
+fn note_lost(log: &mut Vec<u64>, packets: &[LostPacket]) {
+    for packet in packets {
+        log.push(packet.number);
+        log.push(packet.size as u64);
+        note_flag(log, packet.ecn);
+        note_flag(log, packet.answered);
+    }
+    log.push(packets.len() as u64);
+}
+
+#[derive(Drop)]
+pub struct Lost {
+    packets: LostPackets,
+    marks: Marks,
+}
+
+impl Lost {
+    pub fn new() -> Lost {
+        Lost { packets: LostPackets::new(), marks: Marks::new() }
+    }
+
+    /// A packet is lost, whose number is above all others.
+    pub fn insert(&mut self, number: u64, now: u64, generation: u64, size: u16, ecn: bool, answered: bool) {
+        let time_sent = Instant::from_nanos(now);
+        let _ = self.packets.insert(LostPacket { number, time_sent, generation, size, ecn, answered });
+    }
+
+    /// Takes out those that an ACK shows weren't.
+    pub fn acked(&mut self, ack: &Ack, log: &mut Vec<u64>) {
+        if let Some(ack) = frame(ack) {
+            let late = self.packets.take_acked(&ack);
+            note_lost(log, &late);
+        }
+    }
+
+    pub fn expire(&mut self, now: u64, age: u64) {
+        self.packets.expire(Instant::from_nanos(now), Duration::from_nanos(age));
+    }
+
+    pub fn make_room(&mut self, now: u64, window: u64, in_flight: u64, log: &mut Vec<u64>) {
+        let forgotten = self.packets.make_room(Instant::from_nanos(now), window, in_flight);
+        note_lost(log, &forgotten);
+    }
+
+    pub fn forget_answers(&mut self) {
+        self.packets.forget_answers();
+    }
+
+    /// The peer's counts of marks grew, or shrank.
+    pub fn detect(&mut self, newly: u64, ect0: u64, ect1: u64, ce: u64, log: &mut Vec<u64>) {
+        log.push(match self.marks.detect(newly, counts(ect0, ect1, ce)) {
+            Ok(congested) => congested as u64,
+            Err(EcnError::Ect0Regression) => 2,
+            Err(EcnError::Ect1Regression) => 3,
+            Err(EcnError::CeRegression) => 4,
+            Err(EcnError::Bleaching) => 5,
+            Err(EcnError::Corruption) => 6,
+        });
+    }
+
+    /// So many marked packets were acknowledged, and so many of an earlier path given up. Then an ACK has these counts.
+    pub fn count(&mut self, acked: u64, forgotten: u64, marks: Option<(u64, u64, u64)>) {
+        self.marks.on_acked(acked);
+        self.marks.on_forgotten(forgotten);
+        let marks = match marks {
+            Some((ect0, ect1, ce)) => Some(counts(ect0, ect1, ce)),
+            None => None,
+        };
+        if forgotten == 0 {
+            self.marks.on_prior_acked(marks);
+        } else {
+            self.marks.on_forgotten_marks(marks);
+        }
+    }
+
+    pub fn note(&self, generation: u64, log: &mut Vec<u64>) {
+        note_flag(log, self.packets.all_spurious(generation));
+        note_some(log, self.packets.first());
+        note_flag(log, self.packets.is_empty());
+        let feedback = self.marks.feedback();
+        log.push(feedback.ect0.into_inner());
+        log.push(feedback.ect1.into_inner());
+        log.push(feedback.ce.into_inner());
+        log.push(self.marks.prior_ce());
+        log.push(self.marks.prior_forgotten());
+    }
+}

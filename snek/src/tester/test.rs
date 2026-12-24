@@ -43,6 +43,7 @@ fn checkout() -> (TempDir, PathBuf) {
         ("mir2rs/Cargo.toml", ""),
         ("mir2rs/src/config.rs", ""),
         ("mir2rs/src/lib.rs", ""),
+        ("rattle-ir/src/proof.rs", ""),
         ("rattle/low/snek.toml", "[rs]\nexports = []\n"),
         ("rattle/low/mir/calls.txt", "1"),
         ("README.md", ""),
@@ -365,6 +366,8 @@ fn a_checkout_below_the_home_reads_the_same_settings_as_another() {
         let checkout = root.join(checkout);
         fs::create_dir_all(&checkout).unwrap();
         let found = cargo_configs(home, &checkout).into_iter();
+        // The user's own, if the folder for temporary files is below the home.
+        let found = found.filter(|it| it.starts_with(&root));
         found.map(|it| fs::read_to_string(it).unwrap()).collect()
     };
     write(&home, "home");

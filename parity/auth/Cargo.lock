@@ -982,8 +982,8 @@ dependencies = [
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-ir",
  "serde",
- "sha2",
  "toml",
 ]
 
@@ -1298,6 +1298,13 @@ name = "rangemap"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
+name = "rattle-ir"
+version = "0.0.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "redox_syscall"

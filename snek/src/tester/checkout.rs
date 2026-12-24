@@ -72,8 +72,8 @@ impl Checkout {
         };
         for file in checkout.workspace.files() {
             // What the Rust comes from. The MIR itself isn't here, but its hash is.
-            let is_source = file.starts_with("mir2rs/")
-                || file.starts_with("snek/")
+            let folders = ["mir2rs/", "rattle-ir/", "snek/"];
+            let is_source = folders.iter().any(|it| file.starts_with(it))
                 || file.contains("/mir/")
                 || file.ends_with("snek.toml");
             if is_source {

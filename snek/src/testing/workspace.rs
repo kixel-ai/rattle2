@@ -243,6 +243,7 @@ impl Workspace {
                     "generated/lib.rs",
                     "mir2rs/Cargo.toml",
                     "mir2rs/src/config.rs",
+                    "rattle-ir/src/proof.rs",
                 ];
                 found.extend(between.map(ToOwned::to_owned));
             }

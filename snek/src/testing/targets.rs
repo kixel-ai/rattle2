@@ -15,11 +15,12 @@ use alloc::{format, vec};
 mod test;
 
 /// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `record` and its `marks` have none.
-pub const TOOLS: [&str; 7] = [
+pub const TOOLS: [&str; 8] = [
     "marks",
     "migrate",
     "mir2rs",
     "parity",
+    "rattle-ir",
     "rattle-native",
     "record",
     "snek",

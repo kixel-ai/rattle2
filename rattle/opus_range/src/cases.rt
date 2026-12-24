@@ -1,0 +1,81 @@
+//! A script of calls, for tests to compare with the interpreter and with `kodecs-opus`.
+
+use crate::decoder::Decoder;
+
+/// Each table falls and ends in 0.
+const TABLES: [[u8; 8]; 4] = [
+    [224, 192, 160, 128, 96, 64, 32, 0],
+    [255, 254, 3, 2, 1, 0, 0, 0],
+    [120, 0, 0, 0, 0, 0, 0, 0],
+    [64, 63, 40, 16, 7, 3, 1, 0],
+];
+
+/// The first byte is how many bytes of calls follow, 4 for each, and the rest is the frame. It gives a hash of all answers.
+pub fn range_cases(bytes: &[u8]) -> u64 {
+    let Some(count) = bytes.first() else { return 0 };
+    let (script, frame) = bytes.split_at(1).1.split_at((*count as usize).min(bytes.len() - 1));
+    let mut decoder = Decoder::new(frame);
+    let mut hash = add(0xcbf2_9ce4_8422_2325, &decoder, 0);
+    let mut at = 0;
+    'calls: while script.len() - at >= 4 {
+        let number = script[at + 1] as u32 + 256 * script[at + 2] as u32 + 65536 * script[at + 3] as u32;
+        let answer = call(&mut decoder, script[at] % 9, number);
+        hash = add(hash, &decoder, answer);
+        at += 4;
+    }
+    hash
+}
+
+fn call(decoder: &mut Decoder<'_>, kind: u8, number: u32) -> u32
+    requires { number < 0x1000000 }
+{
+    match kind {
+        0 => if decoder.bit_logp(number % 20) { 1 } else { 0 },
+        1 => decoder.icdf(&TABLES[(number % 4) as usize], 8).map_or(99, |it| it as u32),
+        2 => decoder.uint(number + 2).unwrap_or(0),
+        3 => decoder.bits(number % 26).unwrap_or(0),
+        4 => part(decoder, number % 32768 + 1, number / 256),
+        5 => match decoder.decode_bin(number % 16) {
+            Some(it) => {
+                let index = it.index();
+                decoder.update(it, index, index + 1);
+                index
+            }
+            None => 0,
+        },
+        6 => {
+            decoder.truncate(decoder.len().saturating_sub((number % 4) as usize));
+            decoder.len().min(0xffff) as u32
+        }
+        // Rare, as after it little is left to compare. A frame has a byte at least when `kodecs-opus` does this.
+        7 if number % 16 == 0 && decoder.len() > 0 => {
+            decoder.skip_to_end();
+            0
+        }
+        _ => decoder.uint(number * 256 + 255).unwrap_or(0),
+    }
+}
+
+/// A symbol with a few parts around it.
+fn part(decoder: &mut Decoder<'_>, total: u32, around: u32) -> u32
+    requires { total ≤ 0x8000 }
+{
+    match decoder.decode(total) {
+        Some(it) => {
+            let index = it.index();
+            let start = index.saturating_sub(around % 7);
+            decoder.update(it, start, (index + 1 + around % 5).min(total));
+            index
+        }
+        None => 0,
+    }
+}
+
+/// FNV-1a, of a word at a time.
+fn add(hash: u64, decoder: &Decoder<'_>, answer: u32) -> u64 {
+    let mut hash = hash;
+    for it in [answer, decoder.range(), decoder.tell(), decoder.tell_frac()] {
+        hash = (hash ^ it as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    hash
+}

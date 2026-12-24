@@ -1,0 +1,106 @@
+-- What the names in a list point to, and which init data each track has.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Decimal use of_natural
+from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
+from Rattle.moq_msf.types use inits-Entry as Entry, inits-MAX_INIT_BYTES as MAX_INIT_BYTES, inits-Wired as Wired
+from Rattle.std.specs.Collections.BTree use BTreeMap, entries, lookup
+from RattleGenerated.Prelude use None, Option, Some, length, ⊤
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- A name is the last that has it
+
+abbrev pub found_in : BTreeMap (RefValue (List ℕ)) ℕ → (sought : List ℕ) → Option ℕ
+found_in map sought = lookup (λ (it : RefValue (List ℕ)). list_cmp nat_cmp sought it.now) (entries map)
+
+mod _ {A : Type 0} (name : A → List ℕ) (all : List A) where
+  -- The one at this index has this name.
+  abbrev pub IsNamed : ℕ → List ℕ → Type 0
+  IsNamed at sought = (it : A) × (get_elem? all at ≡ Some it) × (name it ≡ sought)
+
+  -- Of those below `end`, the last with this name, or that none has it.
+  abbrev pub IsLast : (end : ℕ) (sought : List ℕ) → Option ℕ → Type 0
+  IsLast end sought None = (at : ℕ) → at < end → IsNamed at sought → ⊥
+  IsLast end sought (Some last) =
+      (last < end) × IsNamed last sought × ((at : ℕ) → at < end → IsNamed at sought → at ≤ last)
+
+  -- No two of those below `end` have one name.
+  abbrev pub IsApart : (end : ℕ) → Type 0
+  IsApart end =
+      (i j : ℕ) (sought : List ℕ) → i < end → j < end → IsNamed i sought → IsNamed j sought → i ≡ j
+
+  -- A map that knows the last of each name.
+  abbrev pub IsIndex : (end : ℕ) → BTreeMap (RefValue (List ℕ)) ℕ → Type 0
+  IsIndex end map = (sought : List ℕ) → IsLast end sought (found_in map sought)
+
+-- ---- Init data
+
+abbrev pub id_of : Entry → List ℕ
+id_of entry = entry.id
+
+-- What a track says itself is what the entry has, or nothing.
+abbrev pub Agrees : (own : Option (List ℕ)) → List ℕ → Type 0
+Agrees own init = (own ≡ None) ⊎ (own ≡ Some init)
+
+abbrev pub HasBy : List Entry → (reference own init : Option (List ℕ)) → Type 0
+HasBy all None own init = init ≡ own
+HasBy all (Some id) own init =
+    (at : ℕ) × (entry : Entry) × (get_elem? all at ≡ Some entry) × (entry.id ≡ id) × (entry.kind ≡ bytes "inline")
+      × Agrees own entry.«data» × (init ≡ Some entry.«data»)
+
+-- The init data that a track has, if any, among these entries.
+abbrev pub Has : List Entry → Wired → (init : Option (List ℕ)) → Type 0
+Has all track init = HasBy all track.reference track.«data» init
+
+-- What a borrowed text says.
+abbrev pub text_of : Option (RefValue (List ℕ)) → Option (List ℕ)
+text_of None = None
+text_of (Some text) = Some text.now
+
+abbrev pub size : Option (List ℕ) → ℕ
+size None = 0
+size (Some init) = length init
+
+abbrev pub total : List (Option (List ℕ)) → ℕ
+total [] = 0
+total (init ∷ rest) = size init + total rest
+
+abbrev pub Resolves : List Entry → List Wired → List (Option (List ℕ)) → (end : ℕ) → Type 0
+Resolves all tracks found end =
+    (at : ℕ) (track : Wired) (init : Option (List ℕ)) → at < end → get_elem? tracks at ≡ Some track
+      → get_elem? found at ≡ Some init → Has all track init
+
+-- A catalog with these entries and tracks is valid, and gives each track this init data.
+abbrev pub Means : List Entry → List Wired → List (Option (List ℕ)) → Type 0
+Means all tracks found =
+    IsApart id_of all (length all) × (length found ≡ length tracks) × Resolves all tracks found (length tracks)
+      × (total found ≤ MAX_INIT_BYTES)
+
+-- The identifier that we write for the entry with this index.
+abbrev pub name : ℕ → List ℕ
+name at = bytes "init" ++ of_natural at
+
+-- What `read` knows of the tracks below `end`: what it found is right, and no other answer would be.
+abbrev pub Reads : List Entry → List Wired → (found : List (Option (List ℕ))) → (left end : ℕ) → Type 0
+Reads all tracks found left end =
+    (length found ≡ end) × Resolves all tracks found end × (total found + left ≡ MAX_INIT_BYTES)
+      × ((other : List (Option (List ℕ))) → Means all tracks other → take end other ≡ found)
+
+-- What `write` has done for the tracks below `end`: its map leads each data to an entry that has it.
+abbrev pub IsNumbered : List Entry → Type 0
+IsNumbered all = (at : ℕ) (entry : Entry) → get_elem? all at ≡ Some entry
+    → (entry.id ≡ name at) × (entry.kind ≡ bytes "inline")
+
+abbrev pub Leads : List Entry → (init : List ℕ) → Option ℕ → Type 0
+Leads all init None = ⊤
+Leads all init (Some at) = (entry : Entry) × (get_elem? all at ≡ Some entry) × (entry.«data» ≡ init)
+
+abbrev pub WritesTo : List (Option (List ℕ)) → BTreeMap (RefValue (List ℕ)) ℕ → List Entry → List Wired → (end : ℕ) → Type 0
+WritesTo inits places all tracks end =
+    (length tracks ≡ end) × IsNumbered all × ((init : List ℕ) → Leads all init (found_in places init))
+      × Resolves all tracks inits end

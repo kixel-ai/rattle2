@@ -1,0 +1,45 @@
+-- What each loop keeps true, and what gets smaller.
+
+from RattleGenerated.Prelude use ThisTarget, length, ⊤
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.moq_msf.crate.given use
+    inits-read-given, inits-write-given, tracks-join_interval-given, tracks-list-given, tracks-names_catalog-given,
+    tracks-renditions_fit-given
+from Rattle.moq_msf.specs.Inits use IsApart, IsIndex, Reads, WritesTo, id_of
+from Rattle.moq_msf.specs.Names use IsShown, interval_after, name_of, renditions
+from Rattle.moq_msf.types use tracks-MAX_RENDITIONS as MAX_RENDITIONS
+from RattleGenerated.Prelude use None, Some
+from std.Path use ◌≡◌
+
+abbrev pub tracks-names_catalog {𝓁} : tracks-names_catalog-given {𝓁, _}
+tracks-names_catalog = record {
+  loop-below = λ _. ⊤;
+  loop-below-measure = λ now. length now.below;
+}
+
+abbrev pub tracks-renditions_fit {𝓁} : tracks-renditions_fit-given {𝓁, _}
+tracks-renditions_fit = record {
+  tracks = λ now. (now.left ≤ MAX_RENDITIONS) × (renditions now.args.tracks + now.left ≡ renditions now.tracks-iterator + MAX_RENDITIONS);
+}
+
+abbrev pub tracks-join_interval {𝓁} : tracks-join_interval-given {𝓁, _}
+tracks-join_interval = record {
+  listed = λ now. interval_after (Some now.longest) now.listed-iterator ≡ interval_after (Some 0) now.args.listed.now;
+}
+
+abbrev pub inits-read {𝓁} : inits-read-given {𝓁, _}
+inits-read = record {
+  entries = λ now. IsIndex id_of now.entries now.at now.ids × IsApart id_of now.entries now.at;
+  tracks = λ now. Reads now.entries now.tracks now.found now.left now.at;
+}
+
+abbrev pub inits-write {𝓁} : inits-write-given {𝓁, _}
+inits-write = record { tracks = λ now. WritesTo now.all now.places now.entries now.tracks now.at; }
+
+abbrev pub tracks-list {𝓁} : tracks-list-given {𝓁, _}
+tracks-list = record {
+  names = λ now. IsIndex name_of now.tracks now.at now.last;
+  tracks = λ now. (length now.listed ≡ now.at) × IsShown now.tracks now.listed now.at;
+}

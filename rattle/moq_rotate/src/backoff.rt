@@ -1,0 +1,33 @@
+//! How long to wait between dials that fail.
+
+/// The first wait is shorter than this, in nanoseconds.
+pub const FIRST: u64 = 1_000_000_000;
+
+/// Every wait is shorter than this.
+pub const CAP: u64 = 30_000_000_000;
+
+/// Waits that a die picks below a ceiling, which doubles with each, so that many relays don't all dial at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Backoff {
+    ceiling: u64,
+    ghost sound: { (types.backoff-FIRST ≤ ceiling) × (ceiling ≤ types.backoff-CAP) },
+}
+
+impl Backoff {
+    pub fn new() -> Backoff
+        ensures { result.ceiling ≡ types.backoff-FIRST }
+    {
+        Backoff { ceiling: FIRST }
+    }
+
+    /// The wait before the next dial, in nanoseconds. A link that `connected` before starts from the first ceiling again.
+    pub fn next(&mut self, connected: bool, die: u32) -> u64
+        ensures below { result < cond connected types.backoff-FIRST self.old.ceiling }
+        ensures even { result ≡ cond connected types.backoff-FIRST self.old.ceiling * die / 2 ^ 32 }
+        ensures doubles { self.new.ceiling ≡ min (2 * cond connected types.backoff-FIRST self.old.ceiling) types.backoff-CAP }
+    {
+        let ceiling = if connected { FIRST } else { self.ceiling };
+        self.ceiling = (2 * ceiling).min(CAP);
+        ((ceiling as u128 * die as u128) >> 32) as u64
+    }
+}

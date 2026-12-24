@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # print.sh FOLDER LIBRARIES SHOWN EXPORTS INTERPRETED
 #
-# Runs in the sandbox, with the inputs on stdin. The folders are in rattle/, and each list has spaces between: of the
-# folders of our crates that are translated with this one, and then of functions. Runs the proven crate, and
-# prints the MIR that its verdict covers, what its public items ask of a caller, and what the interpreter answers. Each
-# result goes to stdout after a line with its name.
+# Runs in the sandbox. The folders are in rattle/, and each list has spaces between: of the folders of our crates that are
+# translated with this one, and then of functions. Runs the proven crate, and prints the MIR that its verdict covers and what
+# its public items ask of a caller. Each result goes to stdout after a line with its name. The MIR of each function that the
+# interpreter runs goes to a file beside the proofs, for `interpret.sh`.
 set -euo pipefail
 
 exec 3>&1 >&2
@@ -15,7 +15,6 @@ read -ra shown <<<"$3"
 read -ra exports <<<"$4"
 read -ra interpreted <<<"$5"
 work=$(mktemp -d)
-cat >"$work/cases.txt"
 cd /proofs
 "./$crate"
 
@@ -36,13 +35,4 @@ mapfile -t destructors < <(sed -n 's/^    drop "\(.*\)"$/\1/p' "$work/interface.
 	echo "== interface.txt"
 	cat "$work/interface.txt"
 } >&3
-# The interpreter uses one core, and no case sees another. Some take far longer than others.
-split -n l/32 "$work/cases.txt" "$work/part."
-# shellcheck disable=SC2016 # The inner Bash expands it.
-for name in "${interpreted[@]}"; do
-	for part in "$work"/part.??; do printf '%s\0' "$name" "$part" "$work/${name##*::}.${part##*.}"; done
-done | xargs -0 -r -n 3 -P "$(nproc)" bash -euc './mirtext run "$0.mir" "$1" 1 <"$2" >"$3"' "$crate"
-for name in "${interpreted[@]}"; do
-	echo "== ${name##*::}.txt"
-	cat "$work/${name##*::}".??
-done >&3
+for name in "${interpreted[@]}"; do ./mirtext slice "$crate.mir" "$name" "$crate.${name##*::}.slice"; done

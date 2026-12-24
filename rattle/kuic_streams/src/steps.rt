@@ -86,7 +86,7 @@ pub fn varint(number: u64) -> VarInt {
 }
 
 fn count(list: &[u64], at: u8) -> usize {
-    usize::try_from(pick(list, at)).unwrap_or(usize::MAX)
+    usize::try_from(pick(list, at)).unwrap_or(u32::MAX as usize)
 }
 
 pub fn pick(list: &[u64], at: u8) -> u64 {

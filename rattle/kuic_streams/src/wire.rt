@@ -93,7 +93,9 @@ impl Peer {
                 let mut fin = kind % 4 == 1;
                 if obeys {
                     let most = next.saturating_add(room).saturating_sub(offset);
-                    len = len.min(usize::try_from(most).unwrap_or(usize::MAX));
+                    if let Ok(most) = usize::try_from(most) {
+                        len = len.min(most);
+                    }
                 }
                 match self.ends.get(&id) {
                     Some((end, _)) if obeys => {

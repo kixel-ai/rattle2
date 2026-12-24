@@ -68,7 +68,13 @@ impl Side {
     fn new(side: usize, config: Config, peer: Config, left: [u64; 2]) -> Side {
         let mut it = Endpoint::new(config).expect("the limits are fine");
         it.start(peer);
-        let all = [Task::Open(false), Task::Open(true), Task::Accept(false), Task::Accept(true), Task::Transmit];
+        let all = [
+            Task::Open(false),
+            Task::Open(true),
+            Task::Accept(false),
+            Task::Accept(true),
+            Task::Transmit,
+        ];
         Side {
             side,
             it,
@@ -106,7 +112,12 @@ impl Side {
         match task {
             Task::Open(uni) => {
                 while self.left[usize::from(uni)] > 0 {
-                    let Some(id) = self.it.open(uni, None, random.below(3) as i64).ok().expect("nothing ended") else {
+                    let Some(id) = self
+                        .it
+                        .open(uni, None, random.below(3) as i64)
+                        .ok()
+                        .expect("nothing ended")
+                    else {
                         return;
                     };
                     self.left[usize::from(uni)] -= 1;
@@ -131,7 +142,8 @@ impl Side {
                 while at < size {
                     let end = size.min(at + 1 + random.below(900) as usize);
                     let bytes: Vec<u8> = (at..end).map(|it| byte(self.side, id, it)).collect();
-                    let Some(count) = self.it.write(varint(id), &bytes).ok().expect("it is open") else {
+                    let Some(count) = self.it.write(varint(id), &bytes).ok().expect("it is open")
+                    else {
                         return;
                     };
                     assert!(count > 0);
@@ -143,8 +155,16 @@ impl Side {
             }
             Task::Read(id) => {
                 let (mut at, is_done) = self.readers[&id];
-                while !is_done {
-                    let Some(lease) = self.it.lease(varint(id), 1).ok().expect("the peer finishes it") else {
+                if is_done {
+                    return;
+                }
+                loop {
+                    let Some(lease) = self
+                        .it
+                        .lease(varint(id), 1)
+                        .ok()
+                        .expect("the peer finishes it")
+                    else {
                         return;
                     };
                     let count = 1 + random.below(lease.len.max(1) as u64) as usize;
@@ -152,7 +172,12 @@ impl Side {
                     let bytes = self.it.leased(varint(id));
                     assert_eq!(bytes.len(), lease.len);
                     for (index, it) in bytes[..count].iter().enumerate() {
-                        assert_eq!(*it, byte(1 - self.side, id, at + index), "{id} at {}", at + index);
+                        assert_eq!(
+                            *it,
+                            byte(1 - self.side, id, at + index),
+                            "{id} at {}",
+                            at + index
+                        );
                     }
                     let is_done = lease.fin && count == lease.len;
                     self.it.give_back(varint(id), count, None);
@@ -167,15 +192,12 @@ impl Side {
                 if self.ended.contains(&id) {
                     return;
                 }
-                match self.it.ended(varint(id)).ok().expect("it is known") {
-                    Some(end) => {
-                        assert!(matches!(end, End::Finished));
-                        let progress = self.it.progress(varint(id));
-                        assert_eq!(progress.acked as usize, self.writers[&id].0);
-                        self.it.release(varint(id));
-                        self.ended.insert(id);
-                    }
-                    None => return,
+                if let Some(end) = self.it.ended(varint(id)).ok().expect("it is known") {
+                    assert!(matches!(end, End::Finished));
+                    let progress = self.it.progress(varint(id));
+                    assert_eq!(progress.acked as usize, self.writers[&id].0);
+                    self.it.release(varint(id));
+                    self.ended.insert(id);
                 }
             }
             Task::Transmit => {}
@@ -225,7 +247,10 @@ fn run(seed: u64, most: u64) -> Option<usize> {
         let left = [random.below(6), random.below(12)];
         Side::new(side, configs[side], configs[1 - side], left)
     });
-    let mut network = Network { to: [vec![], vec![]], trouble: 2 + random.below(20) };
+    let mut network = Network {
+        to: [vec![], vec![]],
+        trouble: 2 + random.below(20),
+    };
     let mut now = 0;
     for _ in 0..most {
         let side = random.below(2) as usize;
@@ -233,7 +258,12 @@ fn run(seed: u64, most: u64) -> Option<usize> {
         now += random.below(100_000);
         match random.below(4) {
             0 => {
-                let tasks: Vec<Task> = this.awake.iter().copied().filter(|it| *it != Task::Transmit).collect();
+                let tasks: Vec<Task> = this
+                    .awake
+                    .iter()
+                    .copied()
+                    .filter(|it| *it != Task::Transmit)
+                    .collect();
                 if !tasks.is_empty() {
                     let task = tasks[random.below(tasks.len() as u64) as usize];
                     this.awake.remove(&task);
@@ -251,7 +281,10 @@ fn run(seed: u64, most: u64) -> Option<usize> {
                             if !is_lost {
                                 if random.one_in(network.trouble) {
                                     let bytes = packet.bytes.clone();
-                                    network.to[1 - side].push(Packet { number: packet.number, bytes });
+                                    network.to[1 - side].push(Packet {
+                                        number: packet.number,
+                                        bytes,
+                                    });
                                 }
                                 network.to[1 - side].push(packet);
                             }
@@ -273,7 +306,9 @@ fn run(seed: u64, most: u64) -> Option<usize> {
             _ => {
                 // It hears of a packet that arrived. Now and then it takes one for lost that wasn't.
                 if !this.open.is_empty() {
-                    let (number, is_lost) = this.open.swap_remove(random.below(this.open.len() as u64) as usize);
+                    let (number, is_lost) = this
+                        .open
+                        .swap_remove(random.below(this.open.len() as u64) as usize);
                     let is_on_its_way = network.to[1 - side].iter().any(|it| it.number == number);
                     if is_lost || random.one_in(network.trouble) {
                         this.it.lost(number);
@@ -288,21 +323,42 @@ fn run(seed: u64, most: u64) -> Option<usize> {
             }
         }
         let stats = this.it.stats();
-        if [stats.grant_deadline, stats.rate_deadline].iter().flatten().any(|it| *it <= now) {
+        if [stats.grant_deadline, stats.rate_deadline]
+            .iter()
+            .flatten()
+            .any(|it| *it <= now)
+        {
             this.it.handle_timeout(now);
             this.awake.insert(Task::Transmit);
         }
         this.wakes();
         if sides.iter().all(Side::is_done) {
-            return Some(sides.iter().flat_map(|it| it.readers.values()).map(|it| it.0).sum());
+            return Some(
+                sides
+                    .iter()
+                    .flat_map(|it| it.readers.values())
+                    .map(|it| it.0)
+                    .sum(),
+            );
         }
-        if sides.iter().all(|it| it.awake.is_empty() && it.open.is_empty()) && network.to.iter().all(Vec::is_empty) {
+        if sides
+            .iter()
+            .all(|it| it.awake.is_empty() && it.open.is_empty())
+            && network.to.iter().all(Vec::is_empty)
+        {
             let stats = sides.iter().map(|it| it.it.stats());
-            match stats.flat_map(|it| [it.grant_deadline, it.rate_deadline]).flatten().min() {
+            match stats
+                .flat_map(|it| [it.grant_deadline, it.rate_deadline])
+                .flatten()
+                .min()
+            {
                 Some(at) => now = now.max(at),
                 None => {
                     for it in &sides {
-                        eprintln!("{} {:?} {:?} {:?} {:?}", it.side, it.left, it.writers, it.readers, it.ended);
+                        eprintln!(
+                            "{} {:?} {:?} {:?} {:?}",
+                            it.side, it.left, it.writers, it.readers, it.ended
+                        );
                     }
                     panic!("seed {seed}: everyone sleeps");
                 }
@@ -326,7 +382,10 @@ fn all_bytes_arrive(part: u64) {
     let sum: usize = seeds
         .map(|seed| run(seed, 5_000_000).unwrap_or_else(|| panic!("seed {seed} goes on for long")))
         .sum();
-    assert!(sum > 1000 * PAIRS as usize || cfg!(miri), "only {sum} bytes");
+    assert!(
+        sum > 1000 * PAIRS as usize || cfg!(miri),
+        "only {sum} bytes"
+    );
 }
 
 /// In four parts, which run at the same time.

@@ -155,7 +155,8 @@ fn fill(reading: &mut Receiving, later: &mut Later)
             ≡ specs.or_else (specs.here reading.old at) (specs.behind later.old at)
     }
 {
-    'fill: while let Some(next) = later.bytes.read(usize::MAX) {
+    // Not `usize::MAX`, which is 2^64 - 1 in the MIR and fits no 32-bit target. The loop reads what is longer in parts.
+    'fill: while let Some(next) = later.bytes.read(u32::MAX as usize) {
         reading.push(&next);
     }
 }

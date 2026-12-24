@@ -815,7 +815,7 @@ impl Endpoint {
         self.config.datagram_receive_buffer?;
         let path = payload(Some(self.config.packet_size as u64))?;
         let peer = payload(self.peer_datagram)?;
-        Some(usize::try_from(path.min(peer)).unwrap_or(usize::MAX))
+        usize::try_from(path.min(peer)).ok()
     }
 
     pub fn send_datagram(&mut self, bytes: &[u8], group: Option<u64>, priority: i64) -> Result<(), Fail> {

@@ -112,7 +112,7 @@ bump = record { with_level-count-ghosts = record { level = some 0 } }
 - **Never `drop(guard)`.** Through that bound it pays no debt, and `owes_nothing` stays open. End the scope, or call `guard.unlock()`, which only a `Mutex`'s guard has.
 - Nothing is poisoned: `lock()` gives the guard and a thread's `join()` its value, with no `unwrap()`.
 - Take what you need, unlock, and only then wake or call back.
-- **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused, as [`hls/bugs.py`](hls/bugs.py) shows. Put each lock's level in a `ghost` field, and `auto` does the rest.
+- **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused. Put each lock's level in a `ghost` field, and `auto` does the rest.
 - `Weak::upgrade` isn't total, so call it under no lock with a level. Under one, keep an `Arc` to a part that has no way back, and prune by `strong_count`.
 - `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`.
 

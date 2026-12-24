@@ -982,11 +982,6 @@ impl Plan {
             has_checkout: false,
             kept: None,
         });
-        self.export(
-            format!("{}.foreign/image", own.stem),
-            image,
-            IMAGE.to_owned(),
-        );
         // Which of their functions it takes is what the committed list says.
         let declaring = foreign_of(below, [own]);
         let stack = foreign.stack.to_string();

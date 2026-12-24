@@ -10,6 +10,7 @@ pub mod Readers
 pub mod Steps
 pub mod Stores
 pub mod Totals
+pub mod Zeroed
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.slab.crate.proofs.Stores use wide

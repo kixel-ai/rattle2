@@ -66,7 +66,7 @@ from RattleGenerated.Prelude use
     List, None, Option, Some, [], drop, inl, inr, length, min, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
 from RattleLanguage.Target use address_space
 from RattleStatements.ThisTarget use usize_bits_cases, usize_range
-from native.List use drop-drop, get_elem?, length-append, length-drop, length-take, set, take_of_length-le
+from native.List use drop-drop, get_elem?, length-append, length-drop, length-replicate, length-take, set, take_of_length-le
 from std.List use append-nil
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -545,7 +545,7 @@ store-impl-StreamSlab-empty-returns-clause-ready known =
     let bytes : t.bytes ≡ known.if-len-size.slab-bytes = ap (λ (it : store-Slab). it.bytes) known.end-slab in
     let size : known.args.self.old.size ≤ length t.bytes =
       elim known.if-len-size.branch [
-        | inl way ↦ omega (ap length (bytes ∙ way.slab-bytes-is), way.zeros-bytes.ensures.value _ way.in-Some-zeros.is, known.size.is)
+        | inl way ↦ omega (ap length (bytes ∙ way.slab-bytes-is), way.zeros-bytes.ensures.len _ way.in-Some-zeros.is, known.size.is)
         | inr way ↦ omega (ap length (bytes ∙ way.slab-bytes-is), known.len.ensures.value, way.if-len-size.is, known.size.is)
         ] in
     let front : t.published ≡ 0 = ap (λ (it : store-Slab). it.published) known.end-slab in
@@ -614,6 +614,7 @@ store-impl-StreamSlab-vacant-returns-clause-ready known =
     let t = known.in_ok-slab.field-0 in
     let n = known.len-index.result in
     let fresh = known.new-slab.ensures.value t known.in_ok-slab.is in
+    let long = ap length fresh.0 ∙ length-replicate _ 0 in
     let grown : known.borrow-try_push-2.new ≡ mid ++ [ t ] =
       grind (known.try_push-2.ensures.value, known.ok.ensures.value, known.in_ok-ok.is) in
     let last : n ≡ length mid = known.len-index.ensures.value in
@@ -624,4 +625,4 @@ store-impl-StreamSlab-vacant-returns-clause-ready known =
     λ index found.
       let here : n ≡ index = grind only found in
       subst (λ k. Ready known.args.self.new.slabs k known.args.self.old.size) here
-        (t, at, omega (fresh, size), omega fresh)
+        (t, at, omega (long, fresh.1, size), omega fresh)

@@ -125,6 +125,7 @@ place-alignment | place-alignment | mir2rs | runs | debug | misaligned pointer
 pointer-units | pointer-units | mir2rs | runs | debug | an_enum_with_a_pointer
 wake-count | wake-count | mir2rs | runs | debug | a_wake_has_its_count
 non-null | non-null | mir2rs | runs | debug | unsafe precondition
+non-null-field | non-null-field | mir2rs | runs | debug | unsafe precondition
 field-alignment | field-alignment | spike boundary | interpreter | debug | another alignment
 bitmask | bitmask | boundary | interpreter | debug | left == right
 lane-order | lane-order | h264_transform | interpreter | debug | left == right

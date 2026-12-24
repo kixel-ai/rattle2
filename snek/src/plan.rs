@@ -1075,6 +1075,7 @@ impl Plan {
         command.push(libraries);
         command
             .extend([&wanted.shown, &wanted.exports, &wanted.interpreted].map(|it| it.join(" ")));
+        command.push(wanted.calls.clone().unwrap_or_default());
         let mut draft = Draft {
             kind: Kind::Answers,
             crate_name: own.stem.clone(),

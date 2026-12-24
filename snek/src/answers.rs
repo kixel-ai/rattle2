@@ -1,6 +1,7 @@
 //! What `rattle/print.sh` prints of a proven program: the MIR to translate, its interface and the interpreter's answers.
 
 use alloc::borrow::ToOwned;
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -17,6 +18,8 @@ pub struct Wanted {
     pub exports: Vec<String>,
     /// Those that the interpreter runs.
     pub interpreted: Vec<String>,
+    /// The one that prints `calls.txt`, if any does.
+    pub calls: Option<String>,
 }
 
 impl Wanted {
@@ -28,7 +31,38 @@ impl Wanted {
             let name = it.rsplit("::").next().unwrap_or(it);
             format!("{name}.txt")
         });
-        shown.into_iter().chain(fixed).chain(ran).collect()
+        let calls = self.calls.is_some().then(|| "calls.txt".to_owned());
+        shown
+            .into_iter()
+            .chain(fixed)
+            .chain(ran)
+            .chain(calls)
+            .collect()
+    }
+
+    /// The exports that no line of `calls.txt` calls. The interpreter's answers are calls of those that it ran.
+    pub fn uncalled(&self, calls: &str) -> Vec<&str> {
+        let called: BTreeSet<_> = calls.lines().filter_map(called).collect();
+        let is_called =
+            |it: &&String| self.interpreted.contains(it) || called.contains(&*name_in_rust(it));
+        let left = self.exports.iter().filter(|it| !is_called(it));
+        left.map(String::as_str).collect()
+    }
+}
+
+/// The function that a line of `calls.txt` calls.
+fn called(line: &str) -> Option<&str> {
+    let (name, _) = line.strip_prefix("{\"call\":\"")?.split_once('"')?;
+    Some(name)
+}
+
+/// `Reader::next` for `boundary::owned::impl-Reader-a::next`, and `cut` for `boundary::crossing::cut`.
+fn name_in_rust(path: &str) -> String {
+    let (module, name) = path.rsplit_once("::").unwrap_or(("", path));
+    let last = module.rsplit("::").next().unwrap_or(module);
+    match last.strip_prefix("impl-") {
+        Some(it) => format!("{}::{name}", it.split('-').next().unwrap_or(it)),
+        None => name.to_owned(),
     }
 }
 

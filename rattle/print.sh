@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# print.sh FOLDER LIBRARIES SHOWN EXPORTS INTERPRETED
+# print.sh FOLDER LIBRARIES SHOWN EXPORTS INTERPRETED CALLS
 #
 # Runs in the sandbox, with the inputs on stdin. The folders are in rattle/, and each list has spaces between: of the
-# folders of our crates that are translated with this one, and then of functions. Runs the proven crate, and
+# folders of our crates that are translated with this one, and then of functions. CALLS is one function or none. Runs the proven crate, and
 # prints the MIR that its verdict covers, what its public items ask of a caller, and what the interpreter answers. Each
 # result goes to stdout after a line with its name.
 set -euo pipefail
@@ -14,10 +14,12 @@ read -ra libraries <<<"$2"
 read -ra shown <<<"$3"
 read -ra exports <<<"$4"
 read -ra interpreted <<<"$5"
+calls=$6
 work=$(mktemp -d)
 cat >"$work/cases.txt"
 cd /proofs
-"./$crate"
+# What it prints is in calls.txt too.
+"./$crate" >/dev/null
 
 ./mirtext list "$crate.mir" >"$work/list.txt"
 # How safe Rust makes a type that has an invariant, and reads it.
@@ -46,3 +48,7 @@ for name in "${interpreted[@]}"; do
 	echo "== ${name##*::}.txt"
 	cat "$work/${name##*::}".??
 done >&3
+if [ -n "$calls" ]; then
+	echo "== calls.txt" >&3
+	./mirtext calls "$crate.mir" "$calls" >&3
+fi

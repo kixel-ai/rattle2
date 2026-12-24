@@ -11,6 +11,7 @@ mod interface;
 mod names;
 mod print;
 mod run;
+mod written;
 
 use base::{IdVec, ItemId};
 use codegen::Unit;
@@ -26,6 +27,7 @@ type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
 /// `program` also prints what the functions call.
 const USAGE: &str = "usage: mirtext list FILE | (print | program) FILE FUNCTION... | run FILE FUNCTION SEED < CASES \
+    | calls FILE FUNCTION \
     | interface CRATE ROOT EXPANSION INTERFACE [CRATE ROOT INTERFACE]...";
 
 #[unconfined]
@@ -70,6 +72,7 @@ fn execute(words: &[String]) -> Result<String, String> {
         ("list", 2) => Ok(print::list(units)),
         ("print", 3..) => print::items(units, &hints, &words[2..], false),
         ("program", 3..) => print::items(units, &hints, &words[2..], true),
+        ("calls", 3) => run::printed(units, limits, &words[2]),
         ("run", 4) => {
             let seed = words[3].parse::<u64>().map_err(|_| String::from(USAGE))?;
             let mut cases = String::new();

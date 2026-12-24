@@ -714,9 +714,19 @@ impl Host {
             .and_then(|it| it.get(path))
             .context("the answers are gone")?;
         let text = fs::read_to_string(self.store.file(*digest)?)?;
-        let files = repo::wanted(&self.manifest, &before.folder)?.files();
-        let files =
-            answers::split(&text, &files).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
+        let wanted = repo::wanted(&self.manifest, &before.folder)?;
+        let files = answers::split(&text, &wanted.files())
+            .map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
+        if let Some((_, calls)) = files.iter().find(|it| it.0 == "calls.txt") {
+            let uncalled = wanted.uncalled(calls);
+            ensure!(
+                uncalled.is_empty(),
+                "`{}` calls no {}, so {folder}/mir/calls.txt would lack {}",
+                wanted.calls.as_deref().unwrap_or_default(),
+                uncalled.join(", "),
+                if uncalled.len() == 1 { "it" } else { "them" },
+            );
+        }
         ensure!(
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"

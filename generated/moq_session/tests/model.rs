@@ -18,14 +18,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use moq_session as session;
 use moq_session::{
-    Announced, Config, DatagramTrack, Endpoint, Event, Identity, Info, Limits, Listed, Origin,
-    Probing, Reader, Rights, Start, Stream, Token, Track,
+    Announced, Config, DatagramReader, DatagramTrack, Endpoint, Event, Found, Identity, Info,
+    Limits, Listed, Origin, Probing, Reader, Rights, Sending, Start, Stream, Token, Track, Written,
 };
 
 #[path = "../../session_model.rs"]
 mod session_model;
 
-use session_model::{Ended, FEW, Lane, NOTHING_SAID, Name, PUBLISHER, SUBSCRIBER, group};
+use session_model::{Ended, FEW, Lane, NOTHING_SAID, Name, PUBLISHER, SUBSCRIBER, frame, group};
 
 /// What both sides call their Announce Stream, after the one with their SETUP.
 const ANNOUNCE: u64 = 1;
@@ -38,6 +38,9 @@ const SUBSCRIBE: u64 = 2;
 
 /// What a peer says that has no such broadcast.
 const UNROUTABLE: u32 = 0x36;
+
+/// Why it resets a track of datagrams that failed.
+const INTERNAL: u32 = 0x0;
 
 /// What it says of a listing that a newer one replaces.
 const CANCEL: u32 = 0x1;
@@ -57,6 +60,7 @@ const RIVAL: u64 = 9;
 
 const OTHER_SHOWN: &str = "an end shows something else than what the other announces";
 const OTHER_HEARD: &str = "a listing has other tracks than the broadcast";
+const OTHER_FED: &str = "a datagram is missing, or came when nobody waited for it";
 const CLOSED: &str = "the connection was closed";
 const OTHER_GIVEN: &str = "the subscriber got a group of another broadcast";
 
@@ -168,6 +172,8 @@ struct Scene {
     is_setup_late: bool,
     /// There is a track.
     has_track: bool,
+    /// It is one of datagrams, and each of its groups is one of those. They get lost, come in any order, and one comes twice.
+    is_fed: bool,
     /// Which ends carry the announcements of others. Two that do trade routes.
     forwards: [bool; 2],
     /// What each application says, in this order, and each of it at any time. If there is a track too, it is said at the
@@ -199,6 +205,7 @@ const SCENE: Scene = Scene {
     at_once: 32,
     is_setup_late: false,
     has_track: true,
+    is_fed: false,
     forwards: [false; 2],
     says: [&[]; 2],
     shown: [&[]; 2],
@@ -223,6 +230,7 @@ enum Input {
     Update(u64),
     Say(Say),
     Advance(u64),
+    Datagram(Vec<u8>),
     /// The subscriber may have the track now.
     Subscribe,
     /// The publisher decides on the token of this stream.
@@ -254,6 +262,9 @@ enum Act {
     Tick(usize),
     Withdraw,
     Depart,
+    /// One of the datagrams under way comes, and may come again.
+    Arrive(usize, bool),
+    Lose(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -281,6 +292,11 @@ struct World {
     /// Its reader may have gone on without a group that was late.
     has_skipped: bool,
     has_withdrawn: bool,
+    /// The datagrams under way, how many the publisher sent, whether one came twice, and which the subscriber has to have.
+    wire: Vec<Vec<u8>>,
+    sent: usize,
+    has_repeated: bool,
+    owed: Vec<u64>,
     /// When the session of the side that leaves has to end.
     deadline: Option<u64>,
     closed: Option<u32>,
@@ -307,6 +323,10 @@ struct End {
     shown: BTreeMap<String, u64>,
     listings: Vec<Listing>,
     feeds: Feeds,
+    /// The track of datagrams, what this end sent of it, and who reads it.
+    feed: Option<DatagramTrack>,
+    sent: Vec<Vec<u8>>,
+    input: Option<DatagramReader>,
     broken: Option<&'static str>,
 }
 
@@ -389,13 +409,26 @@ impl End {
         if has_tokens && side == SUBSCRIBER {
             token = Some(end.present(b"t").expect("room"));
         }
+        end.set_datagram_max(1200);
         let mut feeds = Feeds::new();
+        let (mut feed, mut input) = (None, None);
         if side == PUBLISHER {
             for it in scene.first {
                 assert!(say(&mut end, &mut feeds, it), "{it:?}");
             }
         }
         if !scene.has_track {
+        } else if scene.is_fed {
+            let it = end.open_datagrams().expect("room");
+            feed = Some(it);
+            if side == SUBSCRIBER {
+                input = end.read_datagrams(it);
+                if !has_tokens {
+                    subscription = end.subscribe_datagrams("a", names.as_ref(), "v", 0, it);
+                }
+            } else if scene.is_offered {
+                assert!(end.publish_datagrams("a", &named("a"), "v", 0, None, it));
+            }
         } else if side == PUBLISHER {
             if scene.is_offered {
                 assert!(end.publish("a", &named("a"), "v", Info::new(), track));
@@ -434,12 +467,20 @@ impl End {
             shown: BTreeMap::new(),
             listings: Vec::new(),
             feeds,
+            feed,
+            sent: Vec::new(),
+            input,
             broken: None,
         }
     }
 
     /// Gives how many bytes it took.
     fn tell(&mut self, groups: &mut u64, input: &Input) -> u64 {
+        if let Some(feed) = self.feed
+            && self.tell_feed(feed, groups, input)
+        {
+            return 0;
+        }
         let stream = |name: &u64| self.streams[name];
         match input {
             Input::Say(Say::List) => {
@@ -472,11 +513,72 @@ impl End {
         0
     }
 
+    /// What it does with a track of datagrams instead. False if that is the same as with any other.
+    fn tell_feed(&mut self, feed: DatagramTrack, groups: &mut u64, input: &Input) -> bool {
+        match input {
+            Input::Group => {
+                let bytes = frame(*groups, self.size);
+                let sent = self.end.write_datagram(feed, *groups, &bytes);
+                assert!(sent == Written::Held || sent == Written::Unread);
+                *groups += 1;
+            }
+            Input::End => self.end.finish_datagrams(feed),
+            Input::Close => self.end.abort_datagrams(feed),
+            Input::Update(_) => {
+                self.end
+                    .update_datagrams(self.subscription.expect("it did"), 1);
+            }
+            Input::Subscribe => {
+                let names = self.names.as_ref();
+                self.subscription = self.end.subscribe_datagrams("a", names, "v", 0, feed);
+            }
+            Input::Datagram(bytes) => self.end.recv_datagram(bytes),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Takes the datagrams that it has for the peer.
+    fn send(&mut self) {
+        loop {
+            match self.end.next_datagram() {
+                Sending::Idle => return,
+                Sending::Busy => {}
+                Sending::Ready { .. } => self.sent.push(self.end.datagram().to_vec()),
+            }
+        }
+    }
+
+    /// Reads the datagrams that came.
+    fn read_feed(&mut self) {
+        let Some(input) = self.input else { return };
+        loop {
+            match self.end.poll_datagram(input, 0) {
+                Found::Wait => return,
+                Found::End => {
+                    self.is_read = true;
+                    return;
+                }
+                Found::Failed => {
+                    self.broken = Some("our side of the track failed");
+                    return;
+                }
+                Found::Datagram { time, .. } => {
+                    if self.end.datagram_bytes(input) != Some(&frame(time, self.size)) {
+                        self.broken = Some("a datagram has other bytes");
+                    }
+                    self.groups.push(time);
+                }
+            }
+        }
+    }
+
     /// The next thing that the driver has to do.
     fn next(&mut self) -> Option<Event> {
         loop {
             match self.end.next() {
-                Event::Busy => {}
+                Event::Busy | Event::DatagramsInfo(_) => {}
+                Event::Datagrams => self.send(),
                 Event::Idle => {
                     self.read();
                     // To read may lead to more.
@@ -528,6 +630,7 @@ impl End {
             }
         }
         self.read_track();
+        self.read_feed();
         if self.groups.contains(&RIVAL) {
             self.broken = Some(OTHER_GIVEN);
         }
@@ -616,6 +719,10 @@ impl World {
             has_asked: !matches!(scene.life, Life::Expires | Life::Retries),
             has_skipped: false,
             has_withdrawn: false,
+            wire: Vec::new(),
+            sent: 0,
+            has_repeated: false,
+            owed: Vec::new(),
             deadline: None,
             closed: None,
             broken: None,
@@ -657,6 +764,15 @@ impl World {
                 self.told[side].push(answer);
             }
         }
+        for it in &end.sent[self.sent.min(end.sent.len())..] {
+            if self.clocks[side] >= self.until {
+                self.broken = Some("a datagram went to a peer without rights");
+            }
+            self.wire.push(it.clone());
+            self.sent += 1;
+        }
+        // Their order is nobody's.
+        self.wire.sort_unstable();
         if self.closed.is_none() && end.end.due() <= self.clocks[side] {
             self.broken = Some("something is due already");
         }
@@ -755,6 +871,29 @@ impl Machine for World {
                 self.deadline = Some(self.clocks[side] + most);
                 self.act(side, input);
             }
+            Act::Arrive(at, is_kept) => {
+                let bytes = self.wire[at].clone();
+                if is_kept {
+                    self.has_repeated = true;
+                } else {
+                    self.wire.remove(at);
+                }
+                let mut end = self.end(SUBSCRIBER);
+                let is_live = (end.subscription)
+                    .is_some_and(|it| end.end.datagrams_info(it).is_some())
+                    && self.outcome.is_none();
+                if is_live {
+                    // Its type, its ID, and then its time.
+                    self.owed.push(bytes[2].into());
+                }
+                self.tell(SUBSCRIBER, &mut end, Input::Datagram(bytes));
+                if end.groups != self.owed {
+                    self.broken = Some(OTHER_FED);
+                }
+            }
+            Act::Lose(at) => {
+                self.wire.remove(at);
+            }
             _ => return self.step_any(event),
         }
         Ok(())
@@ -783,6 +922,10 @@ impl World {
                     matches!(scene.life, Life::Drains(_) | Life::Closes(_))
                         && self.deadline.is_none()
                 }
+                Act::Arrive(at, is_kept) => {
+                    *at < self.wire.len() && !(*is_kept && self.has_repeated)
+                }
+                Act::Lose(at) => *at < self.wire.len(),
                 _ => self.can_any(act),
             }
     }
@@ -803,18 +946,20 @@ impl World {
         let has_control = says.any(|it| *it == Say::Ask)
             || listings.any(|it| matches!(it.how, How::Open | How::Synced));
         self.closed.is_some()
-            || self.lanes.iter().all(|(name, it)| {
-                let is_over = it.is_over && (it.fin || it.reset.is_some());
-                let may_stay = if it.is_bidi {
-                    has_control
-                } else {
-                    name.1 == ANNOUNCE
-                };
-                let stays = may_stay && !it.fin && it.reset.is_none();
-                it.stop.is_none() && (is_over || stays && it.bytes.is_empty() && !it.is_full)
-            }) && [PUBLISHER, SUBSCRIBER]
-                .into_iter()
-                .all(|side| has_control || self.end(side).end.is_quiet())
+            || self.wire.is_empty()
+                && self.lanes.iter().all(|(name, it)| {
+                    let is_over = it.is_over && (it.fin || it.reset.is_some());
+                    let may_stay = if it.is_bidi {
+                        has_control
+                    } else {
+                        name.1 == ANNOUNCE
+                    };
+                    let stays = may_stay && !it.fin && it.reset.is_none();
+                    it.stop.is_none() && (is_over || stays && it.bytes.is_empty() && !it.is_full)
+                })
+                && [PUBLISHER, SUBSCRIBER]
+                    .into_iter()
+                    .all(|side| has_control || self.end(side).end.is_quiet())
     }
 
     /// What an end shows once nothing is under way. Rights that ended and a session that did take it all away.
@@ -857,6 +1002,9 @@ impl Explore for World {
         out.extend([Act::Say(PUBLISHER), Act::Say(SUBSCRIBER)]);
         out.extend([Act::Tick(PUBLISHER), Act::Tick(SUBSCRIBER)]);
         out.extend([Act::Withdraw, Act::Depart]);
+        for at in 0..self.wire.len() {
+            out.extend([Act::Arrive(at, false), Act::Arrive(at, true), Act::Lose(at)]);
+        }
         // To refuse one has `klaw` compare whole states.
         out.retain(|it| self.can(it));
     }
@@ -902,6 +1050,13 @@ impl Explore for World {
         if !is_read {
             return Err("a reader waits for a track that is over");
         }
+        if self.scene.is_fed && outcome == Ended::Complete {
+            return if groups == self.owed {
+                Ok(())
+            } else {
+                Err(OTHER_FED)
+            };
+        }
         // What an update left out may have come before.
         let owed = match self.has_updated {
             true => self.groups.min(self.scene.ends.expect("it had one")),
@@ -919,6 +1074,11 @@ impl Explore for World {
             Ended::Unsubscribed if !self.has_left => Err("it never left"),
             Ended::Refused(code) => {
                 let is_right = match self.scene.life {
+                    // A track of datagrams that ended has nothing left for whoever asks then.
+                    _ if self.scene.is_fed && self.is_ended && code == UNROUTABLE => true,
+                    _ if self.has_closed && self.scene.is_fed => {
+                        [UNROUTABLE, INTERNAL].contains(&code)
+                    }
                     _ if self.has_closed => [UNROUTABLE, EVICTED].contains(&code),
                     Life::Forever => !self.scene.is_offered && code == UNROUTABLE,
                     Life::Expires | Life::Retries => code == UNAUTHORIZED,
@@ -940,7 +1100,7 @@ impl Fair for World {
 
     fn fairness(&self, event: &Act) -> Option<Act> {
         match event {
-            Act::Close | Act::Leave | Act::Update | Act::Depart => None,
+            Act::Close | Act::Leave | Act::Update | Act::Depart | Act::Arrive(_, true) => None,
             _ => Some(*event),
         }
     }
@@ -1437,4 +1597,92 @@ fn an_early_reset_is_found() {
     })
     .expect_err("the bug passes");
     assert_eq!(error.rule(), Some(NOTHING_SAID), "{error}");
+}
+
+/// A track of two datagrams, whose subscriber is there from the start.
+const FED: Scene = Scene {
+    is_fed: true,
+    before: 0,
+    later: 2,
+    ..SCENE
+};
+
+/// Each datagram that comes after DATAGRAMS_INFO is read once for each time that it comes, and no other. The stream ends for both
+/// sides, however few streams or bytes there is room for.
+#[test]
+fn a_track_of_datagrams_comes_as_it_comes() {
+    let few = Scene {
+        streams: FEW.streams,
+        later: 1,
+        ..FED
+    };
+    for scene in [FED, few, Scene { room: 3, ..few }] {
+        holds(scene, &[Ended::Complete]);
+        let mut finds = 0;
+        for wanted in [&[][..], &[0], &[0, 0]] {
+            let has = |it: &World, _: bool| it.owed == wanted;
+            let found = klaw::checker(World::new(scene)).find(has);
+            finds += usize::from(found.expect("no bound").is_some());
+        }
+        assert_eq!(finds, 3, "{scene:?}");
+    }
+    let is_swapped = |it: &World, _: bool| it.owed == [1, 0];
+    let found = klaw::checker(World::new(FED)).find(is_swapped);
+    assert!(found.expect("no bound").is_some());
+}
+
+#[test]
+fn a_track_of_datagrams_can_end_early() {
+    let one = Scene { later: 1, ..FED };
+    let leaves = Scene {
+        leaves: true,
+        ends: Some(0),
+        ..one
+    };
+    holds(leaves, &[Ended::Complete, Ended::Unsubscribed]);
+    let closes = Scene {
+        closes: true,
+        ..one
+    };
+    let refused = [UNROUTABLE, INTERNAL].map(Ended::Refused);
+    holds(closes, &[Ended::Complete, refused[0], refused[1]]);
+    let unknown = Scene {
+        is_offered: false,
+        later: 0,
+        is_setup_late: true,
+        ..FED
+    };
+    holds(unknown, &[Ended::Refused(UNROUTABLE)]);
+}
+
+/// No datagram leaves once the rights to it ended.
+#[test]
+fn rights_to_datagrams_end_at_the_worst_moment() {
+    let scene = Scene {
+        life: Life::Expires,
+        later: 1,
+        ..FED
+    };
+    holds(scene, &[Ended::Complete, Ended::Refused(UNAUTHORIZED)]);
+}
+
+#[test]
+fn a_session_can_end_with_a_track_of_datagrams() {
+    for side in [PUBLISHER, SUBSCRIBER] {
+        let scene = Scene {
+            life: Life::Closes(side),
+            later: 1,
+            ..FED
+        };
+        holds(scene, &[Ended::Complete]);
+    }
+}
+
+#[test]
+fn a_lost_answer_about_datagrams_is_found() {
+    let scene = Scene {
+        bug: Bug::LostAnswer,
+        ..FED
+    };
+    assert!(live(scene).is_err());
 }

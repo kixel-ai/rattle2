@@ -43,6 +43,7 @@ pub fn library(name: &str) -> Crate {
         folder: format!("rattle/{name}"),
         files: files.into(),
         below: Vec::new(),
+        is_foreign: false,
     }
 }
 

@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.native_relay.crate.given use mail-impl-Mail-new-given
+from RattleGenerated.Prelude use ⊤
+from std.Option use some
+
+-- A worker holds one box at a time, so they all have the same level.
+abbrev pub mail-impl-Mail-new {𝓁} : mail-impl-Mail-new-given {𝓁, _}
+mail-impl-Mail-new = record {
+  loop-boxes = λ _. ⊤;
+  loop-descriptor = λ _. ⊤;
+  with_level-ghosts = λ _. record { level = some 0 };
+}

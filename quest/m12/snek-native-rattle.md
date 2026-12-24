@@ -17,9 +17,9 @@ The part of `snek` that decides what is `proven` is itself proven: no `trial` or
 - Plant a ledger that takes a trial for a verdict and a key that leaves out an option.
 - `mir2rs` and the hosts without Rattle still need Rust, so say what remains.
 
-## Required
+## Related
 
-- [Foreign calls](/quest/m8/native-ffi-crypto-udp-spike.md) - settles how a verdict with foreign code is built and audited
+- [Foreign calls](/README.md#foreign-calls) - how a verdict with foreign code is built and audited
 
 ## Hosts
 

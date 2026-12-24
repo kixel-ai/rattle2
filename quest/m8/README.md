@@ -2,7 +2,7 @@
 
 ## Goal
 
-Find out what a relay that Rattle itself compiles to x86-64 needs, and what it costs. Three spikes run side by side: sockets and threads with no foreign code, calls into C and Rust for what Rattle's library lacks, and cryptography written in Rattle.
+Find out what a relay that Rattle itself compiles to x86-64 needs, and what it costs. One spike has [calls into C and Rust](/README.md#foreign-calls) for what Rattle's library lacks. Two are left: sockets and threads with no foreign code, and cryptography written in Rattle.
 
 **We want to be Rattle-native eventually.** These spikes ship nothing, and `mir2rs` stays the one backend that ships until the maintainer decides otherwise.
 

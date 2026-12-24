@@ -95,6 +95,11 @@
               pkgs.wasmtime
             ]
             ++ lib.optionals isLinux [ pkgs.perf ];
+            # For native/bench/ring.c.
+            env = lib.optionalAttrs isLinux {
+              LIBURING_INCLUDE = "${pkgs.liburing.dev}/include";
+              LIBURING_LIB = "${pkgs.liburing}/lib";
+            };
           };
           shell.packages =
             lib.optionals isLinux [

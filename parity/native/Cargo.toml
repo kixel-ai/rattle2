@@ -1,0 +1,17 @@
+# Not a member of the root's workspace, whose profiles and features it would share.
+[workspace]
+members = ["shard"]
+
+[package]
+name = "parity-native"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+libc = "0.2"
+shard = { path = "shard" }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"

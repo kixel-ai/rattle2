@@ -1,0 +1,239 @@
+//! What goes to peers.
+
+use moq_lite::Range;
+use worker::engine::Reader;
+
+use crate::note::Name;
+use crate::peer::{Peer, Sub};
+use crate::state::{Owner, Shard};
+use crate::wire::{self, Body, Kind};
+
+impl Shard {
+    /// Does all that there is to do without a socket: what this worker told itself, and whose turn it is to read.
+    pub fn turn(&mut self) {
+        self.settle();
+        while let Some(reader) = self.engine.poll() {
+            let Some(Some(owner)) = self.owners.get(reader.slot() as usize).copied() else {
+                self.engine.done(reader);
+                continue;
+            };
+            if owner.is_datagrams {
+                self.datagrams.push_back(reader.slot());
+            } else if let Some(peer) = self.peer(owner.peer) {
+                let is_next = !peer.is_blocked && peer.ready.is_empty() && peer.output.takes_group();
+                peer.ready.push_back(reader.slot());
+                if !is_next {
+                    self.engine.hold(reader);
+                }
+                self.touch(owner.peer);
+            }
+        }
+    }
+
+    /// The next peer that may have something to write. The loop calls `front` and `body`, writes, and then calls `wrote`.
+    pub fn next_writer(&mut self) -> Option<u32> {
+        let slot = self.dirty.pop_front()?;
+        if let Some(peer) = self.peer(slot) {
+            peer.is_dirty = false;
+        }
+        self.prepare(slot);
+        Some(slot)
+    }
+
+    /// Queues a record for a peer.
+    pub(crate) fn say(&mut self, slot: u32, kind: Kind, body: Body<'_>) {
+        let mut record = Vec::new();
+        if !wire::record(&mut record, kind, body) {
+            return;
+        }
+        let Some(peer) = self.peer(slot) else { return };
+        if peer.output.control(&record) {
+            self.touch(slot);
+        } else {
+            self.refuse(slot);
+        }
+    }
+
+    /// The reader in this slot, and whose it is, if it still has a subscription.
+    fn reader(&self, reader: u32) -> Option<(Reader, Owner)> {
+        let owner = (*self.owners.get(reader as usize)?)?;
+        let peer = self.peers.get(owner.peer as usize)?.as_ref()?;
+        match peer.reads.get(&owner.id)? {
+            Sub::Open(reader, _) => Some((*reader, owner)),
+            Sub::Asked => None,
+        }
+    }
+
+    /// Asks a publisher for its tracks, as far as there is room.
+    fn ask(&mut self, slot: u32) {
+        loop {
+            let Some(peer) = self.peer(slot) else { return };
+            peer.output.settle();
+            if !peer.output.takes_request() {
+                return;
+            }
+            let Some((track, name)) = peer.asks.pop_front() else { return };
+            let Name { broadcast: (path, identity), track: text, is_datagrams } = name;
+            if is_datagrams {
+                let it = moq_lite::Datagrams {
+                    id: track as u64,
+                    broadcast: path,
+                    identity: Some(identity),
+                    node: None,
+                    track: &text,
+                    priority: 0,
+                };
+                self.say(slot, Kind::Request, Body::Datagrams(&it));
+            } else {
+                let mut ranges = Vec::new();
+                ranges.push(Range::OPEN);
+                let it = moq_lite::Subscribe {
+                    id: track as u64,
+                    broadcast: path,
+                    identity: Some(identity),
+                    node: None,
+                    track: &text,
+                    priority: 0,
+                    max_delay: None,
+                    ranges,
+                    order: moq_coding::Order::Descending,
+                    meta: false,
+                };
+                self.say(slot, Kind::Request, Body::Subscribe(&it));
+            }
+        }
+    }
+
+    /// Fills a peer's output with requests, and from the groups that its readers have.
+    fn prepare(&mut self, slot: u32) {
+        if let Some(Peer { asks, .. }) = self.peer(slot) {
+            if !asks.is_empty() {
+                self.ask(slot);
+            }
+        }
+        loop {
+            let Some(peer) = self.peer(slot) else { return };
+            peer.output.settle();
+            if !peer.output.takes_group() {
+                return;
+            }
+            let Some(next) = peer.ready.pop_front() else { return };
+            let Some((reader, owner)) = self.reader(next) else { continue };
+            if self.engine.bytes(reader).is_none() && !self.engine.resume(reader) {
+                continue;
+            }
+            // Not `self.peer`, for the engine lends the bytes.
+            let Some(Some(peer)) = self.peers.get_mut(slot as usize) else { return };
+            let is_done = match self.engine.bytes(reader) {
+                Some(tail) => peer.output.group(reader, owner.id, tail),
+                None => true,
+            };
+            if is_done {
+                self.engine.done(reader);
+            }
+        }
+    }
+
+    /// What to write to a peer first.
+    pub fn front(&self, slot: u32) -> &[u8] {
+        match self.peers.get(slot as usize) {
+            Some(Some(peer)) => peer.output.front(),
+            _ => &[],
+        }
+    }
+
+    /// And right after that.
+    pub fn body(&self, slot: u32) -> &[u8] {
+        let Some(Some(peer)) = self.peers.get(slot as usize) else { return &[] };
+        let Some((reader, at)) = peer.output.body() else { return &[] };
+        match self.engine.bytes(reader) {
+            Some(tail) => tail.get(at..).unwrap_or(&[]),
+            None => &[],
+        }
+    }
+
+    /// So many bytes went out. The peer has another turn if there is more.
+    pub fn wrote(&mut self, slot: u32, count: usize) {
+        let len = self.body(slot).len();
+        let Some(peer) = self.peer(slot) else { return };
+        if let Some(reader) = peer.output.wrote(count, len) {
+            self.finish(reader);
+        }
+        self.prepare(slot);
+        if !self.front(slot).is_empty() || !self.body(slot).is_empty() {
+            self.touch(slot);
+        }
+    }
+
+    /// The group that a reader sent is out, or copied.
+    fn finish(&mut self, reader: Reader) {
+        self.engine.done(reader);
+        // Its subscription ended in the middle of the group, whose length the peer knew already.
+        if self.reader(reader.slot()).is_none() {
+            self.engine.close(reader);
+        }
+    }
+
+    /// The peer's socket takes nothing more, until `unblock`.
+    pub fn block(&mut self, slot: u32) {
+        let Some(Some(peer)) = self.peers.get_mut(slot as usize) else { return };
+        peer.is_blocked = true;
+        let Some((reader, at)) = peer.output.body() else { return };
+        let rest = match self.engine.bytes(reader) {
+            Some(tail) => tail.get(at..).unwrap_or(&[]),
+            None => &[],
+        };
+        if peer.output.keep(rest) {
+            self.finish(reader);
+        }
+    }
+
+    pub fn unblock(&mut self, slot: u32) {
+        if let Some(peer) = self.peer(slot) {
+            peer.is_blocked = false;
+        }
+        self.touch(slot);
+    }
+
+    /// Ends a subscription's reader.
+    pub(crate) fn stop(&mut self, sub: Sub) {
+        let Sub::Open(reader, track) = sub else { return };
+        if let Some(state) = self.tracks.get_mut(track as usize) {
+            state.readers.remove(&reader.slot());
+        }
+        let owner = match self.owners.get_mut(reader.slot() as usize) {
+            Some(place) => place.take(),
+            None => None,
+        };
+        if let Some(owner) = owner {
+            if let Some(peer) = self.peer(owner.peer) {
+                peer.ready.retain(|it| *it != reader.slot());
+                if let Some((sending, _)) = peer.output.body() {
+                    if sending.slot() == reader.slot() {
+                        // `wrote` closes it once the group is out.
+                        return;
+                    }
+                }
+            }
+        }
+        self.engine.close(reader);
+    }
+
+    /// The next datagram, and where it goes.
+    pub fn next_datagram(&mut self, out: &mut Vec<u8>) -> Option<(u32, u16)> {
+        loop {
+            let slot = self.datagrams.pop_front()?;
+            let Some((reader, owner)) = self.reader(slot) else { continue };
+            let is_written = match self.engine.bytes(reader) {
+                Some(tail) => wire::put_datagram(out, owner.id, tail),
+                None => false,
+            };
+            self.engine.done(reader);
+            let Some(Some(peer)) = self.peers.get(owner.peer as usize) else { continue };
+            let Some(port) = peer.port else { continue };
+            if is_written {
+                return Some((peer.address, port));
+            }
+        }
+    }
+}

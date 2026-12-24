@@ -2,10 +2,40 @@ use super::*;
 use crate::simulate::{library, logic, plan, printing, program, stacked, tools};
 use alloc::collections::BTreeSet;
 
-const PROVE: Mode = Mode::Prove { executable: false };
+const PROVE: Mode = Mode::Prove { executable: None };
 
 fn step<'a>(plan: &'a Plan, name: &str) -> &'a Step {
     plan.steps().find(|it| it.1.name() == name).unwrap().1
+}
+
+fn joined(axiom: Option<&str>) -> Mode {
+    Mode::Joined {
+        image: crate::simulate::file("image"),
+        axioms: axiom.map(|it| vec![it.to_owned()]),
+    }
+}
+
+#[test]
+fn a_verdict_takes_only_the_axioms_that_it_was_given() {
+    let axioms = |mode: &Mode| {
+        let plan = plan(&[library("a"), program("b")], mode);
+        let steps: Vec<_> = plan.steps().map(|it| it.1.clone()).collect();
+        let words = steps.iter().flat_map(|it| it.command.windows(2));
+        let named: Vec<_> = words
+            .filter(|it| it[0] == "--axiom")
+            .map(|it| it[1].clone())
+            .collect();
+        // Whatever takes the image shows it in its key.
+        for step in steps {
+            let is_named = step.command.iter().any(|it| it == "/image");
+            assert_eq!(is_named, step.inputs.contains_key("/image"));
+        }
+        named
+    };
+    assert_eq!(axioms(&joined(Some("b::f"))), ["b::f"]);
+    for mode in [PROVE, joined(None), Mode::Foreign, Mode::Unproved] {
+        assert!(axioms(&mode).is_empty());
+    }
 }
 
 #[test]
@@ -13,7 +43,12 @@ fn each_file_that_a_command_names_is_there() {
     let ends = [
         (library("b"), PROVE),
         (program("b"), PROVE),
-        (program("b"), Mode::Prove { executable: true }),
+        (
+            program("b"),
+            Mode::Prove {
+                executable: Some(Level::Default),
+            },
+        ),
         (library("b"), Mode::Tests),
         (
             library("b"),
@@ -23,12 +58,18 @@ fn each_file_that_a_command_names_is_there() {
         ),
         (program("b"), Mode::Trial { only: Vec::new() }),
         (program("b"), Mode::Unproved),
+        (program("b"), Mode::Foreign),
+        (library("b"), Mode::Foreign),
+        (library("b"), joined(None)),
+        (program("b"), joined(Some("b::f"))),
     ];
     for (last, mode) in ends {
         let mut plan = Plan::new();
         let printing = printing();
         let printing = (last.has("src/main.rt") && mode == PROVE).then_some(&printing);
-        let crates = stacked(&[library("a"), last]);
+        let mut below = library("a");
+        below.is_foreign = true;
+        let crates = stacked(&[below, last]);
         plan.add(&crates, &mode, &logic(), &tools(), printing)
             .unwrap();
         for (id, step) in plan.steps() {
@@ -92,7 +133,12 @@ fn a_proof_sees_only_what_it_should() {
 fn only_a_trial_can_try() {
     for mode in [
         PROVE,
-        Mode::Prove { executable: true },
+        Mode::Prove {
+            executable: Some(Level::Default),
+        },
+        Mode::Prove {
+            executable: Some(Level::O3),
+        },
         Mode::Tests,
         Mode::Unproved,
     ] {
@@ -133,6 +179,29 @@ fn only_a_trial_can_try() {
 }
 
 #[test]
+fn only_o3_optimizes_and_never_the_mir() {
+    for (level, wanted) in [(Level::Default, false), (Level::O3, true)] {
+        let mode = Mode::Prove {
+            executable: Some(level),
+        };
+        let plan = plan(&[library("a"), program("b")], &mode);
+        for (_, it) in plan.steps() {
+            let is_program = it.outputs == ["/proofs/b"];
+            let is_fast =
+                ["-O3", "--whole-program"].map(|word| it.command.iter().any(|it| it == word));
+            assert_eq!(is_fast, [wanted && is_program; 2], "{}", it.name());
+        }
+        // Without the executable, the program isn't proven.
+        let needs = &plan.aims()[plan.newest()].needs;
+        assert!(
+            needs
+                .iter()
+                .any(|it| plan.step(*it).unwrap().outputs == ["/proofs/b"])
+        );
+    }
+}
+
+#[test]
 fn crates_that_programs_share_are_proved_once() {
     let mut plan = Plan::new();
     for name in ["b", "c", "b"] {
@@ -155,9 +224,15 @@ fn a_mode_that_does_not_fit_is_refused() {
             .unwrap_err()
     };
     let b = "rattle/b".to_owned();
-    let executable = Mode::Prove { executable: true };
+    let executable = Mode::Prove {
+        executable: Some(Level::Default),
+    };
     assert_eq!(
         refused(&[library("b")], executable),
+        Error::NotAProgram(b.clone())
+    );
+    assert_eq!(
+        refused(&[library("b")], joined(Some("b"))),
         Error::NotAProgram(b.clone())
     );
     assert_eq!(

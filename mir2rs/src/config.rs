@@ -28,15 +28,17 @@ struct Config {
     stand_ins: BTreeMap<String, String>,
 }
 
-/// Has the build script of a package in `generated/` write the crate of that name to `OUT_DIR`, whose `lib.rs` the package
+/// Has the build script of a package in this repository write the crate of that name to `OUT_DIR`, whose `lib.rs` the package
 /// includes.
 pub fn build() -> ExitCode {
     let variable = |name: &str| std::env::var_os(name).ok_or(format!("Cargo sets no {name}"));
     let run = || {
         let package = variable("CARGO_PKG_NAME")?;
         let package = package.to_str().ok_or("the package's name isn't UTF-8")?;
-        let rattle = Path::new(&variable("CARGO_MANIFEST_DIR")?).join("../../rattle");
-        let folder = find(&rattle, package)?;
+        let here = PathBuf::from(variable("CARGO_MANIFEST_DIR")?);
+        let root = here.ancestors().find(|it| it.join("snek.toml").exists());
+        let root = root.ok_or("no folder above the package has a snek.toml")?;
+        let folder = find(&root.join("rattle"), package)?;
         #[cfg(feature = "planted")]
         println!("cargo::rerun-if-env-changed={}", crate::planted::VARIABLE);
         // Cargo itself runs a build script again when the translator changes.

@@ -1,0 +1,39 @@
+//! Each function here is an axiom of any program that uses this crate. See `rattle/native_ffi/native_ffi.verdict.axioms`.
+
+ghost { from native.List use get_elem? };
+
+/// One entry of a batch.
+#[derive(Copy, Clone)]
+#[repr(C)]
+pub struct Entry {
+    /// An IPv4 one is mapped, as `::ffff:a.b.c.d`.
+    pub address: [u8; 16],
+    /// Its place in the bytes.
+    pub start: u32,
+    pub len: u32,
+    /// How long each datagram is that it is cut into, or 0 if it is one.
+    pub segment: u16,
+    /// 0 for the peer that the socket is connected to.
+    pub port: u16,
+    pub ecn: u32,
+}
+
+unsafe extern "C" {
+    #[total]
+    #[link_name = "rattle2_udp_setup"]
+    pub safe fn setup(socket: i32, is_v6: bool, coalesces: bool) -> i32;
+
+    #[total]
+    #[link_name = "rattle2_udp_send"]
+    pub safe fn send(socket: i32, is_v6: bool, entries: &[Entry], bytes: &[u8]) -> i32
+        ensures { result ≤ℤ pos (length entries.now) };
+
+    #[total]
+    #[link_name = "rattle2_udp_receive"]
+    pub safe fn receive(socket: i32, entries: &mut [Entry], bytes: &mut [u8]) -> i32
+        ensures count { result ≤ℤ pos (length entries.new) }
+        ensures within {
+            (i : ℕ) (it : types.foreign-Entry) → pos i <ℤ result → get_elem? entries.new i ≡ Some it
+            → it.start + it.len ≤ length bytes.new
+        };
+}

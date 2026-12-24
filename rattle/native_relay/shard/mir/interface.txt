@@ -1,0 +1,502 @@
+public_type shard::home::Home {
+    derive "Drop"
+    field "router" "Router" private
+    field "tracks" "BTreeMap<Name, (u32, Key)>" private
+    field "published" "BTreeMap<Key, Vec<(Name, u32)>>" private
+    field "known" "BTreeSet<Key>" private
+    field "next" "u32" private
+    send
+    sync
+    drop "shard::home::Home::impl-Drop::drop"
+}
+public_type shard::home::Answer {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Nobody" unit
+    variant "Old" tuple
+    field "0" "u32" private
+    variant "New" tuple
+    field "0" "u32" private
+    field "1" "Key" private
+    send
+    sync
+    drop "shard::home::Answer::impl-Drop::drop"
+}
+public_fn "shard::home::impl-Home::new" {
+    on "Home" "shard::home::Home"
+    parameter "NodeId"
+    result "Home" "shard::home::Home"
+}
+public_fn "shard::home::impl-Home::claim" {
+    on "Home" "shard::home::Home"
+    receiver "&mut self" "shard::home::Home"
+    parameter "Key"
+    parameter "Broadcast"
+    parameter "Change"
+    result "Result<(), Error>"
+}
+public_fn "shard::home::impl-Home::ask" {
+    on "Home" "shard::home::Home"
+    receiver "&mut self" "shard::home::Home"
+    parameter "&Name" "shard::note::Name"
+    result "Answer" "shard::home::Answer"
+}
+public_fn "shard::home::impl-Home::gone" {
+    on "Home" "shard::home::Home"
+    receiver "&mut self" "shard::home::Home"
+    parameter "Key"
+    result "Vec<u32>" "alloc::vec::Vec"
+}
+public_fn "shard::home::impl-Home::tick" {
+    on "Home" "shard::home::Home"
+    receiver "&mut self" "shard::home::Home"
+    parameter "u64"
+}
+public_fn "shard::inbound::impl-Shard::receive" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "u32"
+    parameter "&[u8]"
+    result "bool"
+}
+public_fn "shard::inbound::impl-Shard::receive_datagram" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "(u32, u16)"
+    parameter "&[u8]"
+}
+public_type shard::note::Name {
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    field "broadcast" "Broadcast" public
+    field "track" "Arc<str>" public
+    field "is_datagrams" "bool" public
+    send
+    sync
+    drop "shard::note::Name::impl-Drop::drop"
+}
+public_type shard::note::Note {
+    derive "Drop"
+    enum
+    variant "Claim" named
+    field "peer" "u64" private
+    field "broadcast" "Broadcast" private
+    field "change" "Change" private
+    variant "Gone" named
+    field "peer" "u64" private
+    variant "Decline" named
+    field "track" "u32" private
+    variant "Ask" named
+    field "peer" "u64" private
+    field "id" "u64" private
+    field "name" "Name" private
+    variant "Track" named
+    field "track" "u32" private
+    field "publisher" "u64" private
+    field "name" "Name" private
+    variant "Found" named
+    field "peer" "u64" private
+    field "id" "u64" private
+    field "track" "Option<u32>" private
+    variant "End" named
+    field "track" "u32" private
+    variant "Refuse" named
+    field "peer" "u64" private
+    send
+    sync
+    drop "shard::note::Note::impl-Drop::drop"
+}
+public_type shard::note::Batch {
+    derive "Drop"
+    derive "Default"
+    field "notes" "Vec<Note>" public
+    field "messages" "Vec<(Message, usize)>" public
+    field "bytes" "Vec<u8>" public
+    send
+    sync
+    drop "shard::note::Batch::impl-Drop::drop"
+}
+public_fn "shard::note::impl-Batch::new" {
+    on "Batch" "shard::note::Batch"
+    result "Batch" "shard::note::Batch"
+}
+public_fn "shard::note::impl-Batch::is_empty" {
+    on "Batch" "shard::note::Batch"
+    receiver "&self" "shard::note::Batch"
+    result "bool"
+}
+public_fn "shard::notes::impl-Shard::fill" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "u32"
+    parameter "&mut Batch" "shard::note::Batch"
+}
+public_fn "shard::notes::impl-Shard::take" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "u32"
+    parameter "&mut Batch" "shard::note::Batch"
+}
+public_fn "shard::notes::impl-Shard::settle" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+}
+public_fn "shard::outbound::impl-Shard::turn" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+}
+public_fn "shard::outbound::impl-Shard::next_writer" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    result "Option<u32>"
+}
+public_fn "shard::outbound::impl-Shard::front" {
+    on "Shard" "shard::state::Shard"
+    receiver "&self" "shard::state::Shard"
+    parameter "u32"
+    result "&[u8]"
+}
+public_fn "shard::outbound::impl-Shard::body" {
+    on "Shard" "shard::state::Shard"
+    receiver "&self" "shard::state::Shard"
+    parameter "u32"
+    result "&[u8]"
+}
+public_fn "shard::outbound::impl-Shard::wrote" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "u32"
+    parameter "usize"
+}
+public_fn "shard::outbound::impl-Shard::block" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "u32"
+}
+public_fn "shard::outbound::impl-Shard::unblock" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "u32"
+}
+public_fn "shard::outbound::impl-Shard::next_datagram" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    result "Option<(u32, u16)>"
+}
+public_type shard::peer::Input {
+    derive "Drop"
+    field "bytes" "Vec<u8>" private invariant
+    ghost "bounded"
+    send
+    sync
+    drop "shard::peer::Input::impl-Drop::drop"
+}
+public_fn "shard::peer::impl-Input::new" {
+    on "Input" "shard::peer::Input"
+    result "Input" "shard::peer::Input"
+}
+public_fn "shard::peer::impl-Input::as_slice" {
+    on "Input" "shard::peer::Input"
+    receiver "&self" "shard::peer::Input"
+    result "&[u8]"
+}
+public_fn "shard::peer::impl-Input::is_empty" {
+    on "Input" "shard::peer::Input"
+    receiver "&self" "shard::peer::Input"
+    result "bool"
+}
+public_fn "shard::peer::impl-Input::extend" {
+    on "Input" "shard::peer::Input"
+    receiver "&mut self" "shard::peer::Input"
+    parameter "&[u8]"
+    result "bool"
+}
+public_fn "shard::peer::impl-Input::clear" {
+    on "Input" "shard::peer::Input"
+    receiver "&mut self" "shard::peer::Input"
+}
+public_type shard::peer::Output {
+    derive "Drop"
+    field "front" "Vec<u8>" private invariant
+    field "sent" "usize" private
+    field "body" "Option<(Reader, usize)>" private
+    field "back" "Vec<u8>" private invariant
+    ghost "front_bounded"
+    ghost "back_bounded"
+    send
+    sync
+    drop "shard::peer::Output::impl-Drop::drop"
+}
+public_fn "shard::peer::impl-Output::new" {
+    on "Output" "shard::peer::Output"
+    result "Output" "shard::peer::Output"
+}
+public_fn "shard::peer::impl-Output::control" {
+    on "Output" "shard::peer::Output"
+    receiver "&mut self" "shard::peer::Output"
+    parameter "&[u8]"
+    result "bool"
+}
+public_fn "shard::peer::impl-Output::takes_request" {
+    on "Output" "shard::peer::Output"
+    receiver "&self" "shard::peer::Output"
+    result "bool"
+}
+public_fn "shard::peer::impl-Output::takes_group" {
+    on "Output" "shard::peer::Output"
+    receiver "&self" "shard::peer::Output"
+    result "bool"
+}
+public_fn "shard::peer::impl-Output::settle" {
+    on "Output" "shard::peer::Output"
+    receiver "&mut self" "shard::peer::Output"
+}
+public_fn "shard::peer::impl-Output::group" {
+    on "Output" "shard::peer::Output"
+    receiver "&mut self" "shard::peer::Output"
+    parameter "Reader"
+    parameter "u64"
+    parameter "&[u8]"
+    result "bool"
+}
+public_fn "shard::peer::impl-Output::keep" {
+    on "Output" "shard::peer::Output"
+    receiver "&mut self" "shard::peer::Output"
+    parameter "&[u8]"
+    result "bool"
+}
+public_fn "shard::peer::impl-Output::front" {
+    on "Output" "shard::peer::Output"
+    receiver "&self" "shard::peer::Output"
+    result "&[u8]"
+}
+public_fn "shard::peer::impl-Output::body" {
+    on "Output" "shard::peer::Output"
+    receiver "&self" "shard::peer::Output"
+    result "Option<(Reader, usize)>"
+}
+public_fn "shard::peer::impl-Output::wrote" {
+    on "Output" "shard::peer::Output"
+    receiver "&mut self" "shard::peer::Output"
+    parameter "usize"
+    parameter "usize"
+    result "Option<Reader>"
+}
+public_type shard::peer::Sub {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Asked" unit
+    variant "Open" tuple
+    field "0" "Reader" private
+    field "1" "u32" private
+    send
+    sync
+    drop "shard::peer::Sub::impl-Drop::drop"
+}
+public_type shard::peer::Peer {
+    derive "Drop"
+    field "key" "u64" public
+    field "address" "u32" public
+    field "port" "Option<u16>" public
+    field "input" "Input" public
+    field "output" "Output" public
+    field "is_blocked" "bool" public
+    field "is_dirty" "bool" public
+    field "ready" "VecDeque<u32>" public
+    field "reads" "BTreeMap<u64, Sub>" public
+    field "last" "Option<u64>" public
+    field "asks" "VecDeque<(u32, Name)>" public
+    field "claims" "Vec<Option<Broadcast>>" public
+    send
+    sync
+    drop "shard::peer::Peer::impl-Drop::drop"
+}
+public_fn "shard::peer::impl-Peer::new" {
+    on "Peer" "shard::peer::Peer"
+    parameter "u64"
+    parameter "u32"
+    result "Peer" "shard::peer::Peer"
+}
+public_type shard::state::Setup {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "worker" "u32" public
+    field "workers" "u32" public
+    field "port" "u16" public
+    field "node" "u64" public
+    send
+    sync
+    drop "shard::state::Setup::impl-Drop::drop"
+}
+public_type shard::state::Shard {
+    derive "Drop"
+    field "setup" "Setup" private
+    field "engine" "Engine" private
+    field "parts" "edge::Engine" private
+    field "peers" "Vec<Option<Peer>>" private
+    field "free" "Vec<u32>" private
+    field "serial" "u64" private
+    field "slots" "BTreeMap<u64, u32>" private
+    field "senders" "BTreeMap<Address, u32>" private
+    field "tracks" "Vec<Track>" private
+    field "owners" "Vec<Option<Owner>>" private
+    field "home" "Option<Home>" private
+    field "notes" "Vec<VecDeque<Note>>" private
+    field "early" "Vec<(u32, Message)>" private
+    field "dirty" "VecDeque<u32>" private
+    field "closing" "Vec<u64>" private
+    field "datagrams" "VecDeque<u32>" private
+    send
+    sync
+    drop "shard::state::Shard::impl-Drop::drop"
+}
+public_fn "shard::state::impl-Shard::new" {
+    on "Shard" "shard::state::Shard"
+    parameter "Setup" "shard::state::Setup"
+    result "Shard" "shard::state::Shard"
+}
+public_fn "shard::state::impl-Shard::open" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "u32"
+    result "Option<u32>"
+}
+public_fn "shard::state::impl-Shard::close" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "u32"
+}
+public_fn "shard::state::impl-Shard::next_closing" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    result "Option<u32>"
+}
+public_fn "shard::state::impl-Shard::tick" {
+    on "Shard" "shard::state::Shard"
+    receiver "&mut self" "shard::state::Shard"
+    parameter "u64"
+}
+public_type shard::wire::Kind {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Stream" unit
+    variant "Part" unit
+    variant "Request" unit
+    variant "Answer" unit
+    variant "Port" unit
+    variant "Stop" unit
+    send
+    sync
+    drop "shard::wire::Kind::impl-Drop::drop"
+}
+public_fn shard::wire::open {
+    parameter "&[u8]"
+    result "Option<(Kind, &[u8])>" "shard::wire::Kind"
+}
+public_type shard::wire::Length {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Unknown" unit
+    variant "Is" tuple
+    field "0" "usize" private
+    variant "TooLong" unit
+    send
+    sync
+    drop "shard::wire::Length::impl-Drop::drop"
+}
+public_fn shard::wire::length {
+    parameter "&[u8]"
+    result "Length" "shard::wire::Length"
+    clause "ensures"
+}
+public_fn shard::wire::record {
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter "Kind" "shard::wire::Kind"
+    parameter "Body<'_>" "shard::wire::Body"
+    result "bool"
+}
+public_type shard::wire::Body {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Subscribe" tuple
+    field "0" "&'a moq_lite::Subscribe<'a>" private
+    variant "Datagrams" tuple
+    field "0" "&'a moq_lite::Datagrams<'a>" private
+    variant "Response" tuple
+    field "0" "u64" private
+    field "1" "&'a moq_lite::SubscribeResponse" private
+    variant "End" tuple
+    field "0" "u64" private
+    variant "Port" tuple
+    field "0" "u16" private
+    send
+    sync
+    drop "shard::wire::Body::impl-Drop::drop"
+}
+public_type shard::wire::Part {
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "subscribe" "u64" public
+    field "key" "u64" public
+    field "frame_start" "u64" public
+    field "tail" "&'a [u8]" public
+    field "frames" "&'a [u8]" public
+    send
+    sync
+    drop "shard::wire::Part::impl-Drop::drop"
+}
+public_fn shard::wire::group {
+    lifetime "'a"
+    parameter "&mut Decoder<'a>"
+    result "Result<Part<'a>, DecodeError>" "shard::wire::Part"
+}
+public_fn shard::wire::head {
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter "u64"
+    parameter "&[u8]"
+    result "bool"
+}
+public_fn shard::wire::datagram {
+    parameter "&[u8]"
+    result "Result<(u64, &[u8]), DecodeError>"
+}
+public_fn shard::wire::put_datagram {
+    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter "u64"
+    parameter "&[u8]"
+    result "bool"
+}
+crate kio
+crate paths
+crate kixel_net
+crate kixel_route
+crate kixel_relay
+crate moq_coding
+crate moq_ietf
+crate moq_lite
+crate rangemap
+crate slab
+crate track_parts
+crate moq_track
+crate worker

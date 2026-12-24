@@ -12,6 +12,8 @@ pub(crate) enum At {
     Parked(usize),
     /// In no list, for it sends this group.
     Sending(u64),
+    /// In no list, for whoever has the reader can't send yet.
+    Held,
 }
 
 /// A reader that was taken out of a list.
@@ -51,6 +53,13 @@ impl Wake {
     pub fn send(self, at: &mut At, sequence: u64) {
         let Wake { slot: _ } = self;
         *at = At::Sending(sequence);
+    }
+
+    /// It has a group to send, but not yet.
+    #[total]
+    pub fn hold(self, at: &mut At) {
+        let Wake { slot: _ } = self;
+        *at = At::Held;
     }
 
     /// Nobody has it any more, so its place is free.

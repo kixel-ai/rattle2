@@ -1,11 +1,13 @@
 use super::*;
 use crate::explain::record;
-use crate::plan::{Crate, From, Mode, Plan, Step};
+use crate::plan::{Crate, From, Level, Mode, Plan, Step};
 use crate::session::{Policy, State};
-use crate::simulate::{Random, World, file, library, plan, printing, program};
+use crate::simulate::{
+    Random, World, file, library, logic, plan, printing, program, stacked, tools,
+};
 use alloc::string::ToString;
 
-const PROVE: Mode = Mode::Prove { executable: false };
+const PROVE: Mode = Mode::Prove { executable: None };
 
 fn trial(only: &[&str]) -> Mode {
     Mode::Trial {
@@ -29,7 +31,12 @@ fn only_a_proof_says_proven() {
     assert!(matches!(last(&crates, &PROVE), Standing::Proven(it) if it.mir().is_none()));
     assert!(matches!(last(&program, &PROVE), Standing::Proven(it) if it.mir().is_some()));
     assert!(matches!(
-        last(&program, &Mode::Prove { executable: true }),
+        last(
+            &program,
+            &Mode::Prove {
+                executable: Some(Level::Default)
+            }
+        ),
         Standing::Proven(_)
     ));
     // Even right after a proof of the same crates.
@@ -39,6 +46,39 @@ fn only_a_proof_says_proven() {
         matches!(last(&crates, &trial(&["b::f", "b::g"])), Standing::Trial(it) if it.only() == ["b::f", "b::g"])
     );
     assert_eq!(last(&program, &Mode::Unproved), Standing::Unproved);
+    assert_eq!(last(&program, &Mode::Foreign), Standing::Unproved);
+}
+
+#[test]
+fn what_rests_on_foreign_code_never_says_proven() {
+    let mut world = World::default();
+    let mut foreign = library("a");
+    foreign.is_foreign = true;
+    let mut standings =
+        |crates: &[Crate], mode: &Mode| world.standings(&plan(crates, mode), Policy::Reuse);
+    // Neither do the crates above it.
+    let all = standings(&[library("z"), foreign.clone(), library("b")], &PROVE);
+    assert!(matches!(all["rattle/z"], Standing::Proven(_)));
+    for name in ["rattle/a", "rattle/b"] {
+        assert!(matches!(&all[name], Standing::Conditional(it) if it.axioms().is_none()));
+        assert_eq!(all[name].was(), Some(Was::Conditional));
+    }
+    // One that comes after it in a list and doesn't use it isn't above it.
+    let mut plan = Plan::new();
+    let mut crates = stacked(&[foreign.clone(), library("other"), program("c")]);
+    crates[1].below.clear();
+    plan.add(&crates, &PROVE, &logic(), &tools(), None).unwrap();
+    let all = world.standings(&plan, Policy::Reuse);
+    assert!(matches!(all["rattle/other"], Standing::Proven(_)));
+    let mut joined = |axioms| {
+        let image = file("image");
+        let crates = [foreign.clone(), program("c")];
+        let plan = crate::simulate::plan(&crates, &Mode::Joined { image, axioms });
+        world.standings(&plan, Policy::Reuse).remove("rattle/c")
+    };
+    let proven = joined(Some(["a".to_owned()].into()));
+    assert!(matches!(proven, Some(Standing::Conditional(it)) if it.axioms().is_some()));
+    assert_eq!(joined(None), Some(Standing::Unproved));
 }
 
 #[test]

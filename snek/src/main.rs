@@ -31,7 +31,7 @@ use serde::Serialize;
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
-use snek::plan::{Aim, Claim, Crate, Kind, Logic, Mode, Plan, Printing, Tools};
+use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
 use std::collections::{BTreeMap, BTreeSet};
@@ -124,12 +124,29 @@ enum Task {
         /// Also compile the last crate, a program, to .tmp/proofs/NAME
         #[arg(long, group = "mode")]
         executable: bool,
+        /// The same, and as fast as Rattle can make it
+        #[arg(long, group = "mode")]
+        o3: bool,
         /// Prove the last crate, a library, with its #[test] functions, and run them
         #[arg(long, group = "mode")]
         tests: bool,
         /// Only compile the last crate, a program, to .tmp/proofs/NAME-unproved. This proves nothing
         #[arg(long, group = "mode")]
         unproved: bool,
+        /// Only write what the foreign code of the last crate is linked with, to .tmp/proofs/NAME.foreign. This proves nothing
+        #[arg(long, group = "mode")]
+        foreign: bool,
+        /// Add the last crate to this result of that link, and write .tmp/proofs/NAME, whose proof rests on axioms
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["write", "check", "executable", "o3", "tests", "foreign"])]
+        image: Option<PathBuf>,
+        /// Take the contracts of this crate's or module's foreign functions as axioms, and list them in NAME.axioms
+        #[arg(
+            long,
+            value_name = "PATH",
+            requires = "image",
+            conflicts_with = "unproved"
+        )]
+        axiom: Vec<String>,
         /// Put programs and MIR into this folder instead of .tmp/proofs, such as for a run beside others
         #[arg(long, value_name = "FOLDER")]
         out: Option<PathBuf>,
@@ -315,6 +332,27 @@ impl Host {
         self.manifest.crates().map(|it| self.chain(it)).collect()
     }
 
+    /// Leaves out the programs that call foreign code, each with a note. They get no verdict without that code and its axioms.
+    fn without_images(&self, chains: Vec<Chain>) -> Result<(Vec<Chain>, Vec<Note>)> {
+        let (mut known, mut kept, mut notes) = (BTreeMap::new(), Vec::new(), Vec::new());
+        for chain in chains {
+            let crates = self.read(&chain, &mut known)?;
+            let is_program = crates
+                .last()
+                .is_some_and(|it| it.files.contains_key("src/main.rt"));
+            match crates.last() {
+                Some(last) if is_program && crates.iter().any(|it| it.is_foreign) => {
+                    notes.push(Note {
+                        step: last.name().to_owned(),
+                        text: "not proved here: it calls foreign code, and needs --image and --axiom\n".to_owned(),
+                    });
+                }
+                _ => kept.push(chain),
+            }
+        }
+        Ok((kept, notes))
+    }
+
     /// Finds the crates that these words name.
     fn chains(&self, words: &[String]) -> Result<Vec<Chain>> {
         if !words.iter().any(|it| it.contains('/')) {
@@ -396,7 +434,7 @@ impl Host {
                 let record = self.repo.record(&last.folder, *target)?;
                 let only = record.as_ref().map(|it| it.only.clone());
                 let mode = match target {
-                    Target::Mir => Mode::Prove { executable: false },
+                    Target::Mir => Mode::Prove { executable: None },
                     Target::Linux if last.files.contains_key("src/lib.rt") => Mode::Tests,
                     Target::Trial => match only {
                         Some(only) => Mode::Trial { only },
@@ -513,7 +551,11 @@ impl Host {
                 State::Passed(_) => {
                     outcome.ran.push(step.name());
                     // A build always notes that it proves nothing, which its result says too.
-                    if step.kind != Kind::Build && !text.trim().is_empty() {
+                    let is_known = matches!(step.kind, Kind::Build | Kind::Object | Kind::Link);
+                    // And what it says of its axioms is in their list.
+                    let is_known =
+                        is_known || step.outputs.iter().any(|it| it.ends_with(".axioms"));
+                    if !is_known && !text.trim().is_empty() {
                         outcome.notes.push(Note {
                             step: step.name(),
                             text,
@@ -560,7 +602,11 @@ impl Host {
                     .get(&self.repo.root.join(&aim.folder))
                     .is_some_and(|it| it.files.contains_key("src/main.rt"));
                 // A program that others use as a library is another crate there.
-                if !(is_program && aim.claim == Claim::Proven { mir: None }) {
+                let is_library = matches!(
+                    aim.claim,
+                    Claim::Proven { mir: None } | Claim::Conditional { axioms: None }
+                );
+                if !(is_program && is_library) {
                     let rank = self.is_usual(&plan, aim);
                     let best = recorded
                         .entry((aim.folder.as_str(), target))
@@ -586,7 +632,7 @@ impl Host {
                 .and_then(|it| it.get(&export.path))
             {
                 let to = self.out.join(&export.name);
-                self.copy_out(*digest, &to, !export.name.ends_with(".mir"))?;
+                self.copy_out(*digest, &to, !export.name.contains('.'))?;
             }
         }
         let mut sources = self.repo.sources()?;
@@ -787,7 +833,7 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
     let folders = programs(&host.manifest, words)?;
     let chains = folders.iter().map(|it| host.chain(it));
     let chains = chains.collect::<Result<Vec<_>>>()?;
-    let mode = Mode::Prove { executable: false };
+    let mode = Mode::Prove { executable: None };
     let ran = host.run(&chains, &mode, Policy::Reuse, Answers::Check)?;
     if !ran.0.ok {
         return finish(ran, false, false);
@@ -903,8 +949,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             write,
             check,
             executable,
+            o3,
             tests,
             unproved,
+            foreign,
+            image,
+            axiom,
             out,
             raw,
         } => {
@@ -912,19 +962,35 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if let Some(out) = out {
                 host.out = out;
             }
-            let mode = match (tests, unproved) {
-                (true, _) => Mode::Tests,
-                (_, true) => Mode::Unproved,
-                _ => Mode::Prove { executable },
+            let level = match o3 {
+                true => Some(Level::O3),
+                false => executable.then_some(Level::Default),
+            };
+            let mode = match (tests, unproved, image) {
+                (_, _, Some(image)) => {
+                    let image = fs::read(&image)
+                        .with_context(|| format!("can't read {}", image.display()))?;
+                    Mode::Joined {
+                        image: host.store.add_bytes(&image)?,
+                        axioms: (!unproved).then_some(axiom),
+                    }
+                }
+                (true, ..) => Mode::Tests,
+                (_, true, _) => Mode::Unproved,
+                _ if foreign => Mode::Foreign,
+                _ => Mode::Prove { executable: level },
             };
             let answers = match (write, check) {
                 (true, _) => Answers::Write,
                 (_, true) => Answers::Check,
                 _ => Answers::Skip,
             };
+            let mut left_out = Vec::new();
             let chains = if chosen.crates.is_empty() {
-                ensure!(mode == Mode::Prove { executable: false }, "say which crate");
-                host.all()?
+                ensure!(mode == Mode::Prove { executable: None }, "say which crate");
+                let (chains, foreign) = host.without_images(host.all()?)?;
+                left_out = foreign;
+                chains
             } else {
                 let chains = host.chains(&chosen.crates)?;
                 ensure!(
@@ -938,8 +1004,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 Policy::Reuse
             };
-            let ran = host.run(&chains, &mode, policy, answers);
+            let mut ran = host.run(&chains, &mode, policy, answers);
             tidy(&host.store, limits);
+            if let Ok((outcome, _)) = &mut ran {
+                outcome.notes.extend(left_out);
+            }
             finish(ran?, chosen.json, raw)
         }
         Task::Status { chosen, target } => {

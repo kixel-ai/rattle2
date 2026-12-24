@@ -1,0 +1,17 @@
+//! One worker of a relay, without its sockets: bytes from peers go in, and bytes for them come out. It is all of
+//! `native_relay` but the system calls, so that a loop in Rust can have it too, as `mir2rs` translates it.
+//!
+//! Nothing here panics, whatever comes.
+#![never_panics]
+
+pub mod home;
+mod inbound;
+pub mod note;
+mod notes;
+mod outbound;
+pub mod peer;
+pub mod state;
+pub mod wire;
+
+pub use note::Batch;
+pub use state::{Setup, Shard};

@@ -7,12 +7,12 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Trail {
     /// An endpoint that this run has left.
-    mark: Option<u64>,
+    pub mark: Option<u64>,
     /// How many hops the mark stays.
-    span: u64,
+    pub span: u64,
     /// How many hops it has stayed.
-    hops: u64,
-    looped: bool,
+    pub hops: u64,
+    pub looped: bool,
     ghost sound: { hops < span },
 }
 

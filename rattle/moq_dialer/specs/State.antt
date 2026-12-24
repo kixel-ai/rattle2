@@ -54,6 +54,11 @@ abbrev pub asked : Answer → Option Flight
 asked (Asked flight) = Some flight
 asked _ = None
 
+abbrev pub question : Answer → ℕ
+question (Asked flight) = flight.id
+question (Signed id) = id
+question (Refused id _) = id
+
 abbrev pub in_probing : Probing → Option Flight
 in_probing (Due _) = None
 in_probing (Signing _ answer) = asked answer
@@ -259,8 +264,8 @@ Answers id refused old new is_right =
     ⊎ ((is_right ≡ false) × (new ≡ old) × (old ≢ Asked (record { id = id; })))
   where
     said : Option ℕ → Answer
-    said None = Signed
-    said (Some why) = Refused why
+    said None = Signed id
+    said (Some why) = Refused id why
 
 -- The next probe waits twice as long.
 abbrev pub Later : Instant → (old new : Probe) → Type 0

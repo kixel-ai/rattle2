@@ -8,7 +8,7 @@ from Rattle.moq_dialer.crate.needs use
     policy-impl-Policy-drained-returns-goal, policy-impl-Policy-drained-returns-then-matches-goal, policy-impl-Policy-dropped-returns-goal,
     policy-impl-Policy-go-returns-goal, policy-impl-Policy-leave-returns-clause-leaves-goal, policy-impl-Policy-next-returns-clause-goes-goal, policy-impl-Policy-next-returns-in-Some-clause-toils-goal,
     policy-impl-Policy-next-returns-then-not-is_empty-clause-toils-goal,
-    policy-impl-Policy-serve-returns-goal
+    policy-impl-Policy-serve-returns-goal, policy-impl-Policy-sign-returns-then-goal
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.moq_dialer.specs.State use releases
 from RattleGenerated.Prelude use None, [], ◌++◌, ◌+◌, ◌≡◌, ◌∷◌
@@ -56,6 +56,28 @@ policy-impl-Policy-go-returns known = record {
   walks = grind default_tactic;
   ends = grind default_tactic;
   flies = grind default_tactic;
+  blames = grind default_tactic;
+  rests = grind default_tactic;
+  toils = grind default_tactic;
+}
+
+pub policy-impl-Policy-sign-returns-then {𝓁} : policy-impl-Policy-sign-returns-then-goal {𝓁}
+policy-impl-Policy-sign-returns-then known = record {
+  config = grind default_tactic;
+  given = grind default_tactic;
+  waits = grind default_tactic;
+  retries = grind default_tactic;
+  old_stays = grind default_tactic;
+  old_comes = grind default_tactic;
+  live_stays = grind default_tactic;
+  obeys = grind default_tactic;
+  moves = grind default_tactic;
+  trails = grind default_tactic;
+  loops = grind default_tactic;
+  walks = grind default_tactic;
+  ends = grind default_tactic;
+  flies = grind default_tactic;
+  blames = grind default_tactic;
   rests = grind default_tactic;
   toils = grind default_tactic;
 }
@@ -76,6 +98,7 @@ policy-impl-Policy-serve-returns known = record {
   walks = grind default_tactic;
   ends = grind default_tactic;
   flies = grind default_tactic;
+  blames = grind default_tactic;
   rests = grind default_tactic;
   toils = grind default_tactic;
 }
@@ -96,6 +119,7 @@ policy-impl-Policy-drained-returns known = record {
   walks = grind default_tactic;
   ends = grind default_tactic;
   flies = grind default_tactic;
+  blames = grind default_tactic;
   rests = grind default_tactic;
   toils = grind default_tactic;
 }
@@ -116,6 +140,7 @@ policy-impl-Policy-drained-returns-then-matches known = record {
   walks = grind default_tactic;
   ends = grind default_tactic;
   flies = grind default_tactic;
+  blames = grind default_tactic;
   rests = grind default_tactic;
   toils = grind default_tactic;
 }
@@ -136,6 +161,7 @@ policy-impl-Policy-dropped-returns known = record {
   walks = grind default_tactic;
   ends = grind default_tactic;
   flies = grind default_tactic;
+  blames = grind default_tactic;
   rests = grind default_tactic;
   toils = grind default_tactic;
 }

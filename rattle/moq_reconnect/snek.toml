@@ -14,6 +14,7 @@ exports = [
   "moq_reconnect::export::impl-Machine::end",
   "moq_reconnect::export::impl-Machine::failed",
   "moq_reconnect::export::impl-Machine::fallback",
+  "moq_reconnect::export::impl-Machine::forget",
   "moq_reconnect::export::impl-Machine::goaway",
   "moq_reconnect::export::impl-Machine::handover",
   "moq_reconnect::export::impl-Machine::idle",
@@ -23,8 +24,11 @@ exports = [
   "moq_reconnect::export::impl-Machine::old",
   "moq_reconnect::export::impl-Machine::probed",
   "moq_reconnect::export::impl-Machine::revoked",
+  "moq_reconnect::export::impl-Machine::set_clock",
   "moq_reconnect::export::impl-Machine::signed",
+  "moq_reconnect::export::impl-Machine::state",
   "moq_reconnect::export::impl-Machine::synced",
+  "moq_reconnect::export::impl-Machine::told",
   "moq_reconnect::export::impl-Machine::unsigned",
 ]
 

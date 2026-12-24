@@ -230,12 +230,6 @@ thread_local! {
     static DIE: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Our jitter, which draws an integer.
-fn between(least: u128, most: u128) -> Duration {
-    let wait = least + (((most - least) * u128::from(DIE.get())) >> 32);
-    Duration::from_nanos(u64::try_from(wait).expect("a span"))
-}
-
 impl Sessions<Held> for Io {
     type Handle = u64;
     fn handle(&self, it: &Held) -> u64 {
@@ -306,14 +300,17 @@ impl Sessions<Held> for Io {
 }
 
 impl Signer<Address, Text, Flight, Flight> for Io {
+    fn is_signed(&self) -> bool {
+        self.is_signed
+    }
     fn urls(&self) -> Option<&Urls<Address>> {
         (!self.is_direct).then_some(&URLS)
     }
     fn probe_jitter(delay: Duration) -> Duration {
-        between(delay.as_nanos().div_ceil(2), delay.as_nanos())
+        lockstep::probe_wait(delay, DIE.get())
     }
     fn retry_jitter(delay: Duration) -> Duration {
-        between(delay.as_nanos().div_ceil(4), delay.as_nanos())
+        lockstep::retry_wait(delay, DIE.get())
     }
     fn ended(&self) -> Option<Error> {
         let revoked = self.world.borrow().revoked;
@@ -458,8 +455,9 @@ struct Caller {
     out: String,
 }
 
-/// What moq's own policy does.
-pub fn real(script: &[u8]) -> String {
+/// What moq's own policy does. Whether the port runs beside it changes nothing of that, but it has to know the same at each step.
+pub fn real(script: &[u8], is_beside: bool) -> String {
+    lockstep::IS_ON.store(is_beside, std::sync::atomic::Ordering::Relaxed);
     let world = World::default();
     let (is_signed, is_direct) = (at(script, 2) / 4 % 2 == 1, at(script, 2) / 16 % 4 == 3);
     let io = Io {

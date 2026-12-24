@@ -9,6 +9,8 @@ use crate::action::{Action, End, Fate, Flight, Goaway, News, Session, Verdict, W
 use crate::config::{Config, Invalid};
 use crate::session::{Answer, Cap, Deadline, Duty, Fact, Live, Need, Old, Peer, Probe, Probing, Stage, earliest, is_due};
 
+pub mod state;
+
 /// How long an address gets before the next one is tried. An address that answers nothing would hold up the others.
 pub const ATTEMPT: u64 = 5_000_000_000;
 
@@ -656,8 +658,7 @@ impl Policy {
         let (index, deadline) = (*index, *deadline);
         if let Some(it) = deadline {
             if it.at <= now {
-                // It never got to the dial, and has no number if it was answered.
-                let id = if let Answer::Asked(flight) = answer { flight.id() } else { self.next_id };
+                let id = answer.id();
                 self.abandon(Phase::Start);
                 self.missed(now, index, it.why(id), Verdict::Retry, die);
                 // With an answer there was nothing to abandon, so no news leads to the next address.
@@ -669,12 +670,12 @@ impl Policy {
         }
         match answer {
             Answer::Asked(_) => None,
-            Answer::Refused(why) => {
+            Answer::Refused { id: _, why } => {
                 let why = *why;
                 self.finish(End::Failed(Why::Said(why)));
                 None
             }
-            Answer::Signed => self.ask(index, deadline, false),
+            Answer::Signed(_) => self.ask(index, deadline, false),
         }
     }
 

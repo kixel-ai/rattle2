@@ -8,6 +8,7 @@ use kio::clock::Instant;
 use moq_dialer::action::{Action, End, Fate, Goaway, News, Verdict, Why};
 use moq_dialer::config::{Config, Invalid};
 use moq_dialer::policy::{Next, Policy};
+use moq_dialer::policy::state::{Clock, State};
 use moq_redial::place::Address;
 
 /// What Rust does next. An id is the number of a dial, a probe or a question, and a session has that of its dial.
@@ -224,6 +225,51 @@ impl Machine {
         let (id, at) = self.it()?.old()?;
         Some((id, at.to_nanos()))
     }
+
+    // ---- Only for tests, and no part of what is proven
+
+    /// All that it knows, but for `told` and the numbers of its sessions and dials.
+    pub fn state(&self) -> Option<State> {
+        Some(self.it()?.state())
+    }
+
+    /// What the next calls of `next` give, before anything else.
+    pub fn told(&self) -> Vec<Order> {
+        let mut orders = Vec::new();
+        if let Some(it) = self.it() {
+            let news = it.news();
+            for index in 0..news.len() {
+                orders.push(telling(&news[index]));
+            }
+        }
+        orders
+    }
+
+    /// Has one of its times come at `at`, so that a model checker can let the times come in any order.
+    pub fn set_clock(&mut self, clock: Clock, at: u64) {
+        if let Some(it) = self.it_mut() {
+            it.set_clock(clock, Instant::from_nanos(at));
+        }
+    }
+
+    /// Forgets the last failure, the trail of redirects, and how many probes failed.
+    pub fn forget(&mut self) {
+        if let Some(it) = self.it_mut() {
+            it.forget();
+        }
+    }
+}
+
+fn telling(news: &News) -> Order {
+    match news {
+        News::Abandon(flight) => Order::Abandon(flight.id()),
+        News::Leave(id) => Order::Leave(*id),
+        News::Release(session, fate) => Order::Release { id: session.id(), fate: *fate },
+        News::Migrating => Order::Migrating,
+        News::Retired => Order::Retired,
+        News::Offline(why) => Order::Offline(*why),
+        News::Retrying(why) => Order::Retrying(*why),
+    }
 }
 
 /// The linear handles end here. Rust has only their numbers.
@@ -236,14 +282,14 @@ fn order(action: Action) -> Order {
         Action::Finish(id) => Order::Finish(id),
         Action::Wait(None) => Order::Wait(None),
         Action::Wait(Some(at)) => Order::Wait(Some(at.to_nanos())),
-        Action::News(news) => match news {
-            News::Abandon(flight) => Order::Abandon(flight.land()),
-            News::Leave(id) => Order::Leave(id),
-            News::Release(session, fate) => Order::Release { id: session.end(), fate },
-            News::Migrating => Order::Migrating,
-            News::Retired => Order::Retired,
-            News::Offline(why) => Order::Offline(why),
-            News::Retrying(why) => Order::Retrying(why),
-        },
+        Action::News(news) => {
+            let it = telling(&news);
+            match news {
+                News::Abandon(flight) => { flight.land(); }
+                News::Release(session, _) => { session.end(); }
+                News::Leave(_) | News::Migrating | News::Retired | News::Offline(_) | News::Retrying(_) => {}
+            }
+            it
+        }
     }
 }

@@ -229,6 +229,34 @@ public_fn "moq_reconnect::export::impl-Machine::old" {
     receiver "&self" "moq_reconnect::export::Machine"
     result "Option<(u64, u64)>"
 }
+public_fn "moq_reconnect::export::impl-Machine::state" {
+    doc All that it knows, but for `told` and the numbers of its sessions and dials.
+    on "Machine" "moq_reconnect::export::Machine"
+    total
+    receiver "&self" "moq_reconnect::export::Machine"
+    result "Option<State>" "moq_dialer::policy::state::State"
+}
+public_fn "moq_reconnect::export::impl-Machine::told" {
+    doc What the next calls of `next` give, before anything else.
+    on "Machine" "moq_reconnect::export::Machine"
+    total
+    receiver "&self" "moq_reconnect::export::Machine"
+    result "Vec<Order>" "alloc::vec::Vec" "moq_reconnect::export::Order"
+}
+public_fn "moq_reconnect::export::impl-Machine::set_clock" {
+    doc Has one of its times come at `at`, so that a model checker can let the times come in any order.
+    on "Machine" "moq_reconnect::export::Machine"
+    total
+    receiver "&mut self" "moq_reconnect::export::Machine"
+    parameter clock "Clock" "moq_dialer::policy::state::Clock"
+    parameter at "u64"
+}
+public_fn "moq_reconnect::export::impl-Machine::forget" {
+    doc Forgets the last failure, the trail of redirects, and how many probes failed.
+    on "Machine" "moq_reconnect::export::Machine"
+    total
+    receiver "&mut self" "moq_reconnect::export::Machine"
+}
 public_fn moq_reconnect::reconnect {
     doc What a policy does, by the script that `scripts.rt` describes.
     total
@@ -584,6 +612,194 @@ public_type moq_dialer::config::Invalid {
     doc There is no address.
     variant "Healthy" unit
     doc Every session would be healthy, however short, and nothing would ever slow the dials down.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_dialer::policy::state::Doing {
+    doc What a policy does now, or its probe.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Start" unit
+    variant "Next" unit
+    variant "Asking" unit
+    doc It waits for credentials.
+    variant "Answered" unit
+    doc They came, or there are none.
+    variant "Dialing" unit
+    variant "Pending" unit
+    doc The peer hasn't answered the credential.
+    variant "Serving" unit
+    variant "Observed" tuple
+    doc A GOAWAY established the session at this time, and is acted on next.
+    field "0" "u64" private
+    variant "Handoff" unit
+    doc The peer restarts, and the policy waits until it closes the session.
+    variant "Waiting" unit
+    doc It waits, until the next walk or probe.
+    variant "Restarting" unit
+    doc It waits after a restart.
+    variant "Over" unit
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_dialer::policy::state::Facts {
+    doc What Rust said of a session.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "is_told" "bool" public
+    field "is_closed" "bool" public
+    field "is_idle" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_dialer::policy::state::Probe {
+    doc The probe of a live session.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "doing" "Doing" public
+    field "delay" "u64" public
+    field "by" "Option<u64>" public
+    doc When it is due, or late.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_dialer::policy::state::Newest {
+    doc The live session, but for its stage.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "facts" "Facts" public
+    field "since" "u64" public
+    field "is_silent" "bool" public
+    field "is_accepted" "bool" public
+    field "is_synced" "bool" public
+    field "probe" "Option<Probe>" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_dialer::policy::state::Former {
+    doc The session before it.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "facts" "Facts" public
+    field "by" "u64" public
+    doc When its time is up.
+    field "is_fixed" "bool" public
+    doc Its peer said so.
+    field "is_running" "bool" public
+    doc That time counts now.
+    field "is_closing" "bool" public
+    field "watch" "Option<u64>" public
+    doc The endpoint that a redirect of its peer would leave.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_dialer::policy::state::Hops {
+    doc A trail of redirects.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "mark" "Option<u64>" public
+    field "span" "u64" public
+    field "hops" "u64" public
+    field "looped" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_dialer::policy::state::State {
+    doc A policy, without the numbers of its sessions and dials.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "doing" "Doing" public
+    field "index" "Option<usize>" public
+    doc Which address that is about.
+    field "by" "Option<u64>" public
+    doc When it ends by itself.
+    field "is_slow" "bool" public
+    doc That is only so soon as there are other addresses.
+    field "live" "Option<Newest>" public
+    field "old" "Option<Former>" public
+    field "is_moved" "bool" public
+    field "is_established" "bool" public
+    field "is_wanted" "bool" public
+    field "delay" "u64" public
+    doc The delay of the next wait, and when the window for giving up began.
+    field "start" "u64" public
+    field "last" "Option<Why>" public
+    field "failure" "Option<Why>" public
+    field "walk" "Option<Why>" public
+    field "trail" "Hops" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_dialer::policy::state::Clock {
+    doc A time that a policy has.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "By" unit
+    doc When what it does ends by itself.
+    variant "Since" unit
+    doc When the live session came.
+    variant "Probe" unit
+    doc When the probe is due, or late.
+    variant "Old" unit
+    doc When the time of the old session is up.
     send
     sync
     implements "Clone"

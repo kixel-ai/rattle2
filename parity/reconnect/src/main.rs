@@ -1,7 +1,9 @@
-//! Compares moq-net's policy for the connection to one peer with our translation of the port, on random scripts, or records what
-//! moq's does. `parity/words.rs` has what it is told, and `moq-net/real.rs` does a script's steps with moq's own policy.
+//! Compares moq-net's policy for the connection to one peer with our translation of the port, on random scripts and in moq's own tests,
+//! or records what moq's does. `parity/words.rs` has what it is told, `moq-net/real.rs` does a script's steps with moq's own policy, and
+//! `moq-net/lockstep.rs` runs the port beside that.
 
 use std::collections::BTreeMap;
+use std::process::{Command, Stdio};
 
 use moq_net::reconnect::parity::real;
 
@@ -140,6 +142,31 @@ fn hash(text: &str) -> u64 {
     })
 }
 
+/// moq's own tests of its policy, and those that search its model with `klaw`, each with the port beside.
+fn tests() {
+    // The search is long, so what it runs is optimized.
+    let search = ["moq-net", "moq-tokio", "moq_reconnect", "klaw", "kio"];
+    for (package, feature, name, optimized) in [
+        ("moq-net", "async", "reconnect::", &[][..]),
+        ("moq-tokio", "default", "connection::handover::", &search),
+    ] {
+        let mut command = Command::new("cargo");
+        command.current_dir(".tmp/reconnect/moq");
+        for it in optimized {
+            command.args(["--config", &format!("profile.dev.package.{it}.opt-level=2")]);
+        }
+        command.args(["test", "--lib", "--package", package, "--features", feature]);
+        let ran = command.args(["--", name]).stderr(Stdio::inherit()).output();
+        let ran = ran.expect("cargo");
+        let text = String::from_utf8_lossy(&ran.stdout);
+        let passed = text.split(" passed").next().and_then(|it| it.rsplit(' ').next());
+        let passed: Option<u64> = passed.and_then(|it| it.parse().ok());
+        let is_good = ran.status.success() && passed.is_some_and(|it| it > 0);
+        assert!(is_good, "{text}\n{package} fails, or has no such test");
+        println!("{} of {package}'s own tests pass", passed.unwrap_or_default());
+    }
+}
+
 fn main() {
     let (_, work) = words::asked();
     let (count, is_record) = match work {
@@ -151,7 +178,7 @@ fn main() {
     let mut words = BTreeMap::<String, u64>::new();
     for _ in 0..count {
         let script = script(&mut random);
-        let answer = real(&script);
+        let answer = real(&script, !is_record);
         let hexadecimal: String = script.iter().map(|it| format!("{it:02x}")).collect();
         if is_record {
             println!("{hexadecimal} {}", hash(&answer));
@@ -183,5 +210,6 @@ fn main() {
     }
     if !is_record {
         println!("{count} scripts agree: {words:?}");
+        tests();
     }
 }

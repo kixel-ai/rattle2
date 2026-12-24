@@ -124,11 +124,96 @@ paths = [
   "rattle/interpret.sh",
   "rattle/slab/mir/**",
   "rust-toolchain.toml",
+  "snek-ffi/*/Cargo.toml",
   "snek.toml",
   "snek/**",
 ]
 after = ["mir"]
 run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
+
+# That each `api.json` is of its crate's MIR, what a leaf call is, and the runtime that the C glue of all crates shares.
+[tests.snek-ffi]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "mir2rs/**",
+  "rattle-ir/**",
+  "rattle/**/api.json",
+  "rattle/**/snek.toml",
+  "rattle/boundary/mir/**",
+  "rattle/moq_wire/mir/**",
+  "rattle/slab/mir/**",
+  "rust-toolchain.toml",
+  "snek-ffi/**",
+  "snek-std/**",
+  "snek.toml",
+  "stand-ins/**",
+]
+after = ["mir"]
+run = "cargo test -p snek-ffi -p snek-std"
+
+# Every exported function of three crates, called from C with AddressSanitizer.
+[tests.snek-ffi-c]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "generated/boundary/**",
+  "generated/moq_wire/**",
+  "generated/slab/**",
+  "mir2rs/**",
+  "rattle-ir/**",
+  "rattle/**/snek.toml",
+  "rattle/snek.sh",
+  "rattle/boundary/mir/**",
+  "rattle/moq_wire/mir/**",
+  "rattle/slab/mir/**",
+  "rust-toolchain.toml",
+  "snek-ffi/**",
+  "snek-std/**",
+  "snek.toml",
+  "snek/**",
+  "stand-ins/**",
+]
+after = ["mir"]
+run = "snek-ffi/test.sh"
+
+# That the two tests above would see a mistake in `snek-ffi`.
+[tests.snek-ffi-planted]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "generated/boundary/**",
+  "generated/moq_wire/**",
+  "generated/slab/**",
+  "mir2rs/**",
+  "rattle-ir/**",
+  "rattle/**/api.json",
+  "rattle/**/snek.toml",
+  "rattle/snek.sh",
+  "rattle/boundary/mir/**",
+  "rattle/moq_wire/mir/**",
+  "rattle/slab/mir/**",
+  "rust-toolchain.toml",
+  "snek-ffi/**",
+  "snek-std/**",
+  "snek.toml",
+  "snek/**",
+  "stand-ins/**",
+]
+after = ["mir"]
+run = "snek-ffi/planted.sh"
 
 # That the 32-bit catalog names every program that we translate, and no other.
 [tests.catalog]

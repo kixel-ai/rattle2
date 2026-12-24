@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 -- From an entry to what the decoder does with it.
 from Rattle.common.specs.Codes use lengths_of
@@ -15,10 +16,10 @@ from Rattle.format.specs.Tables use
     length_extra, length_extras
 from Rattle.inflate.crate.proofs.Lemmas.Entries use number_is
 from Rattle.inflate.specs.Entries use
-    Entry, Filled, Number, Numbered, Whole, from, literals, number, stepped
+    Entry, Filled, Number, Numbered, Whole, from, literals, number, stepped, table
 from Rattle.inflate.specs.Symbols use Looked, Moved, Splits, Went
 from Rattle.inflate.types use
-    symbols-Place as Place, table-Step as Step, table-Table as Table, tables-Tables as Tables
+    symbols-Place as Place, table-Step as Step, table-Table as Table, tables-Views as Views
 from Rattle.lemmas.specs.Base use
     List, and_le_l, ap, append-nil, cases_eq, get_elem?, get_or, inl, inr, le-leb, leb, length,
     lt-leb, mod-lt, ne_eqb, none, pow_pos, read_at, refl, some, split, sym, take, ℕ, ◌%◌, ◌*◌, ◌++◌,
@@ -271,16 +272,16 @@ mod _ {main back : Table} {s : List ℕ} {p q : Place} (it : Splits main back s 
             (as_number _ _ _ _ _ _ _ (entry_at it.distances it.second.1 far e) it.second.2).1,
           run_some _ (lengths_of back.code) s out it.first.0 c omega split_length)
 
-mod _ (t : Tables) (s : List ℕ) (b : Bits) (out : List ℕ) where
+mod _ (t : Views) (s : List ℕ) (b : Bits) (out : List ℕ) where
   -- the fast loop's state
   abbrev pub Running : (n : ℕ) (window : List ℕ) → Place → Type 0
   Running n window p =
-      Went t s 0 n b out window (some (p.bits, p.end)) × Looked t.main s p × 128 < p.end
+      Went t s 0 n b out window (some (p.bits, p.end)) × Looked (table t.main) s p × 128 < p.end
 
   pub running_on : {n m taken put : ℕ} {w w' : List ℕ} {p q : Place}
       → Running n w p
-      → Moved t.main (lengths_of t.back.code) s p w taken put m w' q
+      → Moved (table t.main) (lengths_of t.back.code.now) s p w taken put m w' q
       → p.end + put ≤ length w'
       → Running m w' q
   running_on r v room =
-      ((v.reads, omega (r.0.1, v.bits), omega v.end, r.0.3 ∙ v.same), v.looked, omega (r.2, v.end))
+      ((v.reads, omega (r.0.1, v.bits), omega v.end, r.0.3 ∙ v.same, omega (r.0.4, v.end)), v.looked, omega (r.2, v.end))

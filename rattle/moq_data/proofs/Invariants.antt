@@ -1,9 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
 from Rattle.core.contracts use option-Option-read
-from Rattle.moq_data.crate.given {𝓁} use chain-Chain-is_parametric-goal
+from Rattle.moq_data.crate.given {𝓁} use chain-Chain-is_parametric-goal, flate-impl-Output-put-given
 from Rattle.moq_data.specs.Chain use IsLinked, IsSpare, Linked, Spare, full, is_there, next_of, prev_of
+from Rattle.moq_data.specs.Flate use written
 from Rattle.moq_data.types use chain-Ends as Ends, chain-Node as Node
 from RattleDescriptions.Reader use Reader
 from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
@@ -12,9 +13,18 @@ from RattleOwnership.Model use Model, number, pair, left_of, right_of, unlisted
 from RattleOwnership.References use decode_list
 from native.List use get_elem?, length
 from std.Bool use Bool, true, false
-from std.List use List, [], map, ◌∷◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, fun_ext, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What is written and what is left are all the bytes, and they fit.
+abbrev pub flate-impl-Output-put : flate-impl-Output-put-given {_}
+flate-impl-Output-put = record {
+  segments = λ now. (written now.self.old ++ now.rest.now ≡ written now.args.self.old ++ now.args.bytes.now)
+    × (now.self.old.size ≡ now.args.self.old.size)
+    × length (written now.self.old) + length now.rest.now ≤ now.self.old.size;
+  segments-measure = λ now. length now.rest;
+}
 
 -- What the invariant sees of a node doesn't depend on how its value is read.
 pub record Alike {A B : Type 0} (old : List (Node A)) (new : List (Node B)) : Type 0 where

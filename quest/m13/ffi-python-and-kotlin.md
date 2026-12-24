@@ -10,7 +10,7 @@
 
 - Port `ffi/py`, which calls Rust directly: one `cp311-abi3` extension with type stubs, and zero-copy `memoryview`s of what Rust lends.
 - Free-threaded CPython gets its own `abi3t` build. rust2 [dropped that](https://github.com/kixel-ai/rust2/pull/1613), so take it from the commit before, [`61a6a765`](https://github.com/kixel-ai/rust2/tree/61a6a76556fd6aade73d12089f0676c82df87048/ffi). There is no GIL to keep there.
-- Keep the GIL across [a leaf call](/quest/m13/rattle-ir-and-ffi-core.md), and release it for any other.
+- Keep the GIL across [a leaf call](/README.md#leaf-calls), and release it for any other. Those facts leave out the glue, so say of Python's own why it waits for nothing that a thread holds while it wants the GIL, as [rust2 does](https://github.com/kixel-ai/rust2/blob/4c9ccf9ea9084dae84224e42905ab7071a5cb441/ffi/c/src/abi/class.rs).
 
 **Kotlin and Java**
 
@@ -21,7 +21,7 @@
 
 **Checks**
 
-- Compare each exported function with the interpreter's answers, and with what [`ffi/test.py`](/ffi/test.py) and [`python/test.sh`](/python/test.sh) check. Then those two use `snek ffi`.
+- Compare each exported function with the interpreter's answers, and with what [`ffi/test.py`](/ffi/test.py) and [`python/test.sh`](/python/test.sh) check. Then `python/test.sh` uses `snek ffi`. `ffi/test.py` does too once [`ffi` is one library of several crates](/quest/m13/rattle-ir-and-ffi-core.md), so whichever of the two quests lands second moves it.
 - Call from many threads while others close the same handles, on a CPython with a GIL, on one without, on HotSpot, and on ART in an emulator.
 - Test `suspend` and `Flow` on `moq_track`, with a cancelled reader and one that is woken before it waits.
 - Plant a kept GIL around a call that waits, a `@FastNative` on one with a loop, a handle freed twice, a `memoryview` that outlives its owner, and a lost wake. See each caught.
@@ -31,10 +31,6 @@
 
 - Decided 2026-12-23: ✅ ship `abi3t` again beside `cp311-abi3` (rejected: refusing free-threaded CPython, as rust2 does now).
 - Decided 2026-12-23: ✅ call Rust directly from both languages (rejected: Kotlin over the C ABI).
-
-## Required
-
-- [The core](/quest/m13/rattle-ir-and-ffi-core.md) - has the `Api`, the glue and the runtime
 
 ## Hosts
 

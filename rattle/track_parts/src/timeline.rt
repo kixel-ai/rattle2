@@ -3,8 +3,8 @@
 //! Its invariants are why no reader misses a group: whoever waits here waits for a key that has none. To show a group,
 //! [`Timeline::land`] has to wake whoever waited for it first.
 
-use crate::owed::Ticket;
-use crate::table::Id;
+use crate::owed::{Moment, Ticket};
+use track_ledger::table::Id;
 use crate::tail::{Gap, Tail};
 use rangemap::one_sided::at_or_after;
 use std::collections::{BTreeMap, VecDeque};
@@ -37,17 +37,26 @@ pub struct Timeline {
     tail: Tail,
     /// The oldest first.
     gaps: VecDeque<Gap>,
-    /// Where the track starts, if that is known. Then groups may be late before any landed.
+    /// The lowest group that landed, or where the track starts if that is known. Then groups may be late before any landed.
     first: Option<u64>,
+    /// When the first group landed.
+    began: u64,
+    /// The newest key that it had, plus one. The next one may have to be later still, as `reach` says.
+    newest: u64,
+    /// No gap was opened before this.
+    oldest: u64,
+    /// Groups that never come, from the first to before the end, with some before them that still may. Only of the last skip.
+    ahead: Option<(u64, u64)>,
     ghost landed: { specs.KeysBelow tail.next groups },
     ghost behind: { specs.GapsBelow tail.next gaps },
     ghost apart: { specs.KeysOutside gaps groups },
+    ghost above: { specs.KeysFrom tail.next first groups },
 }
 
 impl Timeline {
     #[total]
     pub fn new() -> Timeline {
-        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None }
+        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None, began: 0, newest: 0, oldest: u64::MAX, ahead: None }
     }
 
     #[inline]
@@ -66,7 +75,7 @@ impl Timeline {
     #[inline]
     #[total]
     pub fn next(&self) -> u64 {
-        self.tail.next()
+        self.newest
     }
 
     #[inline]
@@ -84,7 +93,9 @@ impl Timeline {
     /// The track starts at this group. If a later one lands first, those between are late, and not gone.
     #[total]
     pub fn expect(&mut self, first: u64) {
-        self.first = Some(first);
+        if self.tail.next() == 0 {
+            self.first = Some(first);
+        }
     }
 
     /// The first group that is missing if this one is the newest, or this one if that isn't known.
@@ -107,21 +118,83 @@ impl Timeline {
         let next = self.tail.next();
         if key < next {
             self.close_gaps(key, key, woken);
+            self.lower(key);
             self.groups.insert(key, id);
             return Landed::Late;
         }
         let start = self.start(key);
+        if next == 0 {
+            self.first = Some(start.min(key));
+            self.began = now;
+        }
         self.tail.land(key + 1, woken);
+        self.newest = key + 1;
         let mut leaves_gap = false;
         if key > start {
             if let Some(gap) = Gap::new(start, key - 1, now, 0) {
                 self.gaps.push_back(gap);
+                self.oldest = self.oldest.min(now);
                 leaves_gap = true;
             }
         }
         prove! { specs.Fine (key + 1) key self.old.groups self.old.gaps };
         self.groups.insert(key, id);
+        prove! { specs.Held self.old };
+        if let Some((first, end)) = self.ahead {
+            if first <= key {
+                self.ahead = None;
+                self.close_gaps(first, end.saturating_sub(1), woken);
+            }
+        }
         Landed::Newest { leaves_gap }
+    }
+
+    /// The groups from `from` to before `end` never come. Those who wait for one are woken.
+    #[total]
+    pub fn skip(&mut self, from: u64, end: u64, woken: &mut Vec<u64>)
+        requires { from < end }
+        ensures { self.new.groups ≡ self.old.groups }
+    {
+        if !self.gaps.is_empty() {
+            self.close_gaps(from, end - 1, woken);
+        }
+        let next = self.tail.next();
+        if next == 0 || end <= next {
+            return;
+        }
+        let (mut first, mut last) = (from, end);
+        if let Some((from, end)) = self.ahead {
+            if from <= last && first <= end {
+                first = first.min(from);
+                last = last.max(end);
+            }
+        }
+        if first <= next {
+            self.ahead = None;
+            self.tail.land(last, woken);
+        } else {
+            self.ahead = Some((first, last));
+        }
+    }
+
+    /// A group came late that is before all others. Those between are late too, for as long as the first one is here.
+    #[total]
+    fn lower(&mut self, key: u64)
+        requires past { key < self.old.tail.next }
+        requires out { specs.Outside key self.old.gaps }
+        ensures out { specs.Outside key self.new.gaps }
+        ensures same { (self.new.groups ≡ self.old.groups) × (self.new.tail ≡ self.old.tail) }
+        ensures first { specs.StartsBy key self.new.first }
+    {
+        let Some(first) = self.first else { return };
+        if key >= first {
+            return;
+        }
+        if let Some(gap) = Gap::new(key + 1, first - 1, self.began, 0) {
+            self.gaps.push_front(gap);
+            self.oldest = self.oldest.min(self.began);
+        }
+        self.first = Some(key);
     }
 
     /// The groups from `from` to `to` aren't late any more: they come now, or never. A gap with some of them is two, one or none.
@@ -159,6 +232,14 @@ impl Timeline {
         self.groups.remove(&key)
     }
 
+    /// The same for one that its publisher dropped. What was too late because of it may not be, so who waits for a late group
+    /// is woken.
+    #[total]
+    pub fn abandon(&mut self, key: u64, woken: &mut Vec<u64>) -> Option<Id> {
+        self.wake_late(0, u64::MAX, woken);
+        self.groups.remove(&key)
+    }
+
     /// Doesn't show any of them any more, and gives them.
     #[total]
     pub fn take(&mut self) -> BTreeMap<u64, Id> {
@@ -189,24 +270,71 @@ impl Timeline {
         }
     }
 
-    /// Wakes the readers of late groups whose time is up, and gives up on the gaps that are older than `grace`. Gives when
-    /// to call this next.
+    /// Wakes the readers of late groups whose time is up. The gaps that are older than `grace` stay until `fold`, for a more
+    /// patient reader may come. Gives when to call this next: until then nobody has to be woken.
     #[total]
-    pub fn expire(&mut self, now: u64, grace: u64, woken: &mut Vec<u64>) -> u64 {
-        let mut due = u64::MAX;
-        let mut kept = VecDeque::new();
-        'gaps: while let Some(gap) = self.gaps.pop_front() {
-            let mut gap = gap;
+    pub fn expire(&mut self, now: Moment, grace: u64, woken: &mut Vec<u64>) -> Moment
+        ensures now { specs.Quiet now self.new.gaps }
+        ensures until {
+            (time : types.owed-Moment) → time.wall < result.wall → time.media < result.media → specs.Quiet time self.new.gaps
+        }
+    {
+        let mut due = Moment::never();
+        let mut at = 0;
+        'gaps: while at < self.gaps.len() {
+            let Some(gap) = self.gaps.get_mut(at) else { return due };
             let end = gap.opened().saturating_add(grace);
-            if end <= now {
+            if end <= now.wall {
+                gap.wake(woken);
+            } else {
+                due = due.min(gap.expire(now, woken));
+                due.wall = due.wall.min(end);
+            }
+            at += 1;
+        }
+        due
+    }
+
+    /// Gives up on the gaps that are older than `grace`. Any landing calls it, so it only looks at them if there is one.
+    #[inline]
+    #[total]
+    pub fn fold(&mut self, now: u64, grace: u64, woken: &mut Vec<u64>) {
+        if self.oldest.saturating_add(grace) <= now && !self.gaps.is_empty() {
+            self.fold_old(now, grace, woken);
+        }
+    }
+
+    #[cold]
+    #[total]
+    fn fold_old(&mut self, now: u64, grace: u64, woken: &mut Vec<u64>) {
+        let mut kept = VecDeque::new();
+        let mut oldest = u64::MAX;
+        'gaps: while let Some(gap) = self.gaps.pop_front() {
+            let opened = gap.opened();
+            if opened.saturating_add(grace) <= now {
                 gap.close(woken);
                 continue;
             }
-            due = due.min(end).min(gap.expire(now, woken));
+            oldest = oldest.min(opened);
             kept.push_back(gap);
         }
         std::mem::replace(&mut self.gaps, kept).destroy_empty();
-        due
+        self.oldest = oldest;
+    }
+
+    /// The first gap that has this key or a later one. They are in the order of their keys, which only tests say.
+    #[total]
+    fn seek(&self, key: u64) -> usize {
+        let mut low = 0;
+        let mut high = self.gaps.len();
+        'seek: while low < high {
+            let middle = low + (high - low) / 2;
+            match self.gaps.get(middle) {
+                Some(gap) if gap.last() < key => low = middle + 1,
+                _ => high = middle,
+            }
+        }
+        low
     }
 
     #[total]
@@ -221,13 +349,11 @@ impl Timeline {
             }
             found = found.min(*first);
         }
-        'gaps: for gap in self.gaps.iter() {
+        if let Some(gap) = self.gaps.get(self.seek(key)) {
             if gap.contains(key) {
                 return Spot::Late { opened: gap.opened(), last: gap.last() };
             }
-            if gap.first() > key {
-                found = found.min(gap.first());
-            }
+            found = found.min(gap.first());
         }
         Spot::Gone(found)
     }
@@ -242,12 +368,8 @@ impl Timeline {
     /// The same for those who wait for this late group. `None` if it isn't late any more.
     #[total]
     pub fn late_epoch(&self, key: u64) -> Option<u64> {
-        'gaps: for gap in self.gaps.iter() {
-            if gap.contains(key) {
-                return Some(gap.epoch());
-            }
-        }
-        None
+        let gap = self.gaps.get(self.seek(key))?;
+        if gap.contains(key) { Some(gap.epoch()) } else { None }
     }
 
     /// Waits for a group that the track isn't at yet. `None` if it is, or if none comes.
@@ -258,18 +380,9 @@ impl Timeline {
 
     /// Waits for a late group. `None` if it isn't one.
     #[total]
-    pub fn park_late(&mut self, key: u64, reader: u32, waker: u64, until: u64) -> Option<Ticket> {
-        let mut parked = None;
-        let mut kept = VecDeque::new();
-        'gaps: while let Some(gap) = self.gaps.pop_front() {
-            let mut gap = gap;
-            if parked.is_none() {
-                parked = gap.park(key, reader, waker, until);
-            }
-            kept.push_back(gap);
-        }
-        std::mem::replace(&mut self.gaps, kept).destroy_empty();
-        parked
+    pub fn park_late(&mut self, key: u64, reader: u32, waker: u64, until: Moment) -> Option<Ticket> {
+        let at = self.seek(key);
+        self.gaps.get_mut(at)?.park(key, reader, waker, until)
     }
 
     /// The reader waits no more for a group that the track isn't at, if nothing woke it since it got its ticket.
@@ -283,22 +396,40 @@ impl Timeline {
     /// The reader waits no more for a late group.
     #[total]
     pub fn cancel_late(&mut self, key: u64, reader: u32, woken: &mut Vec<u64>) {
-        let mut kept = VecDeque::new();
-        'gaps: while let Some(gap) = self.gaps.pop_front() {
-            let mut gap = gap;
+        let at = self.seek(key);
+        if let Some(gap) = self.gaps.get_mut(at) {
             if gap.contains(key) {
                 gap.cancel(reader, woken);
             }
-            kept.push_back(gap);
         }
-        std::mem::replace(&mut self.gaps, kept).destroy_empty();
+    }
+
+    /// Wakes whoever waits for a late group from `from` to `to`, and leaves the gaps.
+    #[total]
+    pub fn wake_late(&mut self, from: u64, to: u64, woken: &mut Vec<u64>) {
+        let mut at = self.seek(from);
+        'gaps: while at < self.gaps.len() {
+            let Some(gap) = self.gaps.get_mut(at) else { return };
+            if gap.first() > to {
+                return;
+            }
+            gap.wake(woken);
+            at += 1;
+        }
+    }
+
+    /// Wakes whoever waits for a group, and leaves the gaps.
+    #[total]
+    pub fn wake(&mut self, woken: &mut Vec<u64>) {
+        self.tail.wake(woken);
+        self.wake_late(0, u64::MAX, woken);
     }
 
     /// Wakes whoever waits.
     #[total]
     pub fn end_of(mut self, woken: &mut Vec<u64>) {
         self.finish(woken);
-        let Timeline { groups: _, tail, gaps, first: _ } = self;
+        let Timeline { groups: _, tail, gaps, first: _, began: _, newest: _, oldest: _, ahead: _ } = self;
         tail.end_of(woken);
         gaps.destroy_empty();
     }

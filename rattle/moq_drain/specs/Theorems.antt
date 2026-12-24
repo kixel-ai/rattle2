@@ -5,7 +5,7 @@ from RattleGenerated.Prelude use
 from Rattle.moq_drain.specs.Drain use has
 from Rattle.moq_drain.specs.Run use Moves, Waits, is_open
 from Rattle.moq_drain.types use
-    Cut, Ending, Fresh, Pending, Told, drain-Drain as Drain, drain-Phase as Phase, drain-Session as Session, drain-Window as Window
+    Cut, Ending, Fresh, Moving, Pending, Told, drain-Drain as Drain, drain-Phase as Phase, drain-Session as Session, drain-Window as Window
 from std.Bool use Bool
 from std.Path use ap, sym, ◌∙◌
 
@@ -91,6 +91,7 @@ waits_or_not it id = by (has it id) refl
     of session is Fresh fresh = inl (session, is, fresh)
     of session is Pending other = inr λ waits. grind only (is, other, waits.1, waits.2)
     of session is Told other = inr λ waits. grind only (is, other, waits.1, waits.2)
+    of session is (Moving by) other = inr λ waits. grind only (is, other, waits.1, waits.2)
     of session is Cut other = inr λ waits. grind only (is, other, waits.1, waits.2)
     of session is (Ending at) other = inr λ waits. grind only (is, other, waits.1, waits.2)
     by : (session : Option Session) → has it id ≡ session → Waits it id ⊎ (Waits it id → ⊥)

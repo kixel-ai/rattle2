@@ -14,8 +14,9 @@ use alloc::{format, vec};
 #[cfg(test)]
 mod test;
 
-/// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `record` and its `marks` have none.
-pub const TOOLS: [&str; 8] = [
+/// These have tests that no generated crate is in, which `quest.toml` runs by themselves. `record`, its `marks` and `ffi-replay` have none.
+pub const TOOLS: [&str; 11] = [
+    "ffi-replay",
     "marks",
     "migrate",
     "mir2rs",
@@ -24,6 +25,8 @@ pub const TOOLS: [&str; 8] = [
     "rattle-native",
     "record",
     "snek",
+    "snek-ffi",
+    "snek-std",
 ];
 
 /// These aren't tested on 32 bits.

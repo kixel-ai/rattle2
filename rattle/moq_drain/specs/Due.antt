@@ -1,0 +1,18 @@
+-- What a table of numbers by time has.
+from RattleGenerated.Prelude use Bool, Some, None, Option, List, eqb, false, true, ℕ, ◌&&◌
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, nat_cmp
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.std.specs.Collections.BTree use lookup
+
+abbrev pub due_cmp : Instant × ℕ → Instant × ℕ → Ordering
+due_cmp one two = and_then (and_then (nat_cmp one.0.nanos two.0.nanos) Equal) (and_then (nat_cmp one.1 two.1) Equal)
+
+abbrev pub is_there : Option (Unit {0}) → Bool
+is_there None = false
+is_there (Some _) = true
+
+abbrev pub is_due : List ((Instant × ℕ) × Unit {0}) → Instant → ℕ → Bool
+is_due map by id = is_there (lookup (due_cmp (by, id)) map)
+
+abbrev pub is_pair : Instant → ℕ → Instant → ℕ → Bool
+is_pair at k by id = eqb at.nanos by.nanos && eqb k id

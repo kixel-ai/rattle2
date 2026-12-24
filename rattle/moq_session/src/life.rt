@@ -1,8 +1,10 @@
 //! Two endpoints whose rights, estimates and time change while a track goes from one to the other, for Rattle's interpreter
 //! and the translation. What the peer may have is kept here a second time, to check each byte that is sent.
 
-use crate::cases::{Pair, Script, fold, write};
 use crate::edge::{Announced, Config, Endpoint, Estimate, Event, Identity, Info, Limits, Origin, Probing, Rights, Start, Stream, Token};
+use session_checks::pair::{Pair, write};
+use crate::cases::FIRST_GROUP;
+use session_checks::script::{Script, fold};
 
 /// What is less than this isn't a hash, but says what went wrong.
 pub const WRONG: u64 = 100;
@@ -57,7 +59,7 @@ fn rights(is_right: bool) -> Rights {
 }
 
 /// The first end decides on the tokens that came, as their first byte says.
-fn decide(pair: &mut Pair, ledger: &mut Ledger, streams: &mut Vec<Stream>, now: u64) {
+fn decide(pair: &mut Pair<Endpoint, Event>, ledger: &mut Ledger, streams: &mut Vec<Stream>, now: u64) {
     let mut left: u32 = 1000;
     'heard: while left > 0 {
         left -= 1;
@@ -90,7 +92,7 @@ fn decide(pair: &mut Pair, ledger: &mut Ledger, streams: &mut Vec<Stream>, now: 
 }
 
 /// Whether an end has something to do by now. Neither has once it did all.
-fn is_due(pair: &mut Pair, now: u64) -> bool {
+fn is_due(pair: &mut Pair<Endpoint, Event>, now: u64) -> bool {
     let first = match pair.end(0) {
         Some(it) => it.due() <= now,
         None => true,
@@ -266,24 +268,23 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
                 pair.drive(more % 2);
             }
             _ => {
-                let lanes = pair.lanes.len().max(1);
-                pair.deliver(more % lanes, op / 16 * 4 + 1);
+                pair.deliver_any(more, op / 16 * 4 + 1);
             }
         }
-        pair.is_barred = !ledger.allows(now);
+        pair.barred = if ledger.allows(now) { None } else { Some(FIRST_GROUP) };
         if op / 18 % 3 == 0 {
             pair.settle(64);
         }
         decide(&mut pair, &mut ledger, &mut presented, now);
         // A token that was withdrawn or refused has nothing, whatever the ledger says, so the ledger only errs on the safe side.
-        pair.is_barred = !ledger.allows(now);
+        pair.barred = if ledger.allows(now) { None } else { Some(FIRST_GROUP) };
         if pair.is_wrong || pair.closed.is_some() {
             return 4;
         }
     }
     pair.settle(16);
     decide(&mut pair, &mut ledger, &mut presented, now);
-    pair.is_barred = !ledger.allows(now);
+    pair.barred = if ledger.allows(now) { None } else { Some(FIRST_GROUP) };
     pair.settle(16);
     if pair.is_wrong || is_due(&mut pair, now) {
         return 5;
@@ -335,7 +336,7 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
 }
 
 /// One end leaves.
-fn end(pair: &mut Pair, how: usize, now: u64, hash: u64) -> u64 {
+fn end(pair: &mut Pair<Endpoint, Event>, how: usize, now: u64, hash: u64) -> u64 {
     let who = how % 2;
     let Some(it) = pair.end(who) else { return 6 };
     let is_drain = how / 2 % 2 == 0;

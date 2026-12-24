@@ -5,6 +5,8 @@ deps = [
   "track_ledger",
   "track_engine",
   "session_parts",
+  "session_checks",
+  "session_edge",
   "session_streams",
   "session_tracks",
   "ietf_tracks",
@@ -46,7 +48,7 @@ exports = [
   "moq_ietf_session::edge::impl-Endpoint::with_limits",
   "moq_ietf_session::edge::impl-Endpoint::write",
   "moq_ietf_session::edge::impl-Endpoint::wrote",
-  "moq_ietf_session::edge::impl-Stream::serial",
+  "session_edge::impl-Stream::serial",
   "moq_ietf_session::cases::pair_cases",
   "moq_ietf_session::cases::peer_cases",
 ]

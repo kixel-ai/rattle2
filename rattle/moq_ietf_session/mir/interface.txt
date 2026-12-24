@@ -1,8 +1,7 @@
-public_impl moq_ietf_session::cases "Drop" for "Script<'a>"
+public_impl moq_ietf_session::cases "End<()>" for "Endpoint"
 public_fn moq_ietf_session::cases::pair_cases {
-    doc One end publishes a track, and the other subscribes to it, over lanes of 40 bytes. The script says what each end does, and
-    doc which bytes arrive when, and how many streams there may be. In the end the subscription is over, both ends have no stream left, and each byte that
-    doc was read is right.
+    doc One end publishes a track, and the other subscribes to it, as [`script::pair`] says. The script also says how many streams there
+    doc may be.
     total
     parameter bytes "&[u8]"
     result "u64"
@@ -13,65 +12,6 @@ public_fn moq_ietf_session::cases::peer_cases {
     total
     parameter bytes "&[u8]"
     result "u64"
-}
-public_type moq_ietf_session::edge::Stream {
-    doc A stream of the session, until `next` said how both of its halves ended.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    field "0" "Id" private
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
-}
-public_fn "moq_ietf_session::edge::impl-Stream::serial" {
-    doc What tells it from any other that this endpoint has or had.
-    on "Stream" "moq_ietf_session::edge::Stream"
-    total
-    receiver "self" "moq_ietf_session::edge::Stream"
-    result "u64"
-}
-public_type moq_ietf_session::edge::Track {
-    doc A track in the engine, until it is closed.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    field "0" "Id" private
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
-}
-public_type moq_ietf_session::edge::Group {
-    doc A group in the engine, until it is evicted.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    field "0" "Id" private
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
-}
-public_type moq_ietf_session::edge::Reader {
-    doc A reader of one track, until it is closed.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    field "0" "Id" private
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
 }
 public_type moq_ietf_session::edge::Event {
     doc What the driver does next.
@@ -145,52 +85,6 @@ public_type moq_ietf_session::edge::Start {
     implements "PartialEq"
     implements "Eq"
 }
-public_type moq_ietf_session::edge::Step {
-    doc What a reader finds next.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "Wait" unit
-    doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
-    variant "Chunk" named
-    doc Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
-    field "len" "u32" private
-    field "left" "u64" private
-    variant "Group" tuple
-    field "0" "u64" private
-    variant "Finished" tuple
-    doc The group ends, and that was all of it.
-    field "0" "u64" private
-    variant "Cut" tuple
-    doc The group ends, but its publisher may have had more of it.
-    field "0" "u64" private
-    variant "Lost" unit
-    doc The group's front, the group, or some groups are gone.
-    variant "End" unit
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
-}
-public_type moq_ietf_session::edge::Limits {
-    doc How many streams an endpoint has.
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    field "streams" "u32" public
-    doc All of them, at least 12 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
-    field "groups" "u32" public
-    doc The groups of one of the peer's subscriptions, at least 1 and at most 32.
-    send
-    sync
-    implements "Clone"
-    implements "PartialEq"
-    implements "Eq"
-}
 public_type moq_ietf_session::edge::Endpoint {
     doc One end of a connection. After any call, ask `next` until it says [`Event::Idle`].
     field "slot" "Slot<Both>" private invariant
@@ -223,7 +117,7 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::with_limits" {
     parameter slab "u32"
     parameter slabs "u32"
     parameter is_client "bool"
-    parameter limits "Limits" "moq_ietf_session::edge::Limits"
+    parameter limits "Limits" "session_edge::Limits"
     result "Endpoint" "moq_ietf_session::edge::Endpoint"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::accept" {
@@ -236,14 +130,14 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::accept" {
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
     parameter is_bidi "bool"
-    result "Option<Stream>" "moq_ietf_session::edge::Stream"
+    result "Option<Stream>" "session_edge::Stream"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::recv" {
     doc Bytes came on a stream. Gives how many it took. `next` says when to offer the rest again.
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter bytes "&[u8]"
     result "usize"
 }
@@ -252,14 +146,14 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::fin" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::reset" {
     doc The peer reset its half.
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter code "u32"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::stopped" {
@@ -267,7 +161,7 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::stopped" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter code "u32"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::bytes" {
@@ -275,7 +169,7 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::bytes" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&self" "moq_ietf_session::edge::Endpoint"
-    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     result "&[u8]"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::wrote" {
@@ -283,7 +177,7 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::wrote" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter count "usize"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::advance" {
@@ -328,7 +222,7 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::publish" {
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
     parameter broadcast "&str"
     parameter name "&str"
-    parameter track "Track" "moq_ietf_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
     result "bool"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::unpublish" {
@@ -336,7 +230,7 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::unpublish" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter track "Track" "moq_ietf_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::subscribe" {
     doc Subscribes to a track from `start` to before `end`, and puts its groups in `track`, which takes no more once that is
@@ -349,8 +243,8 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::subscribe" {
     parameter start "Start" "moq_ietf_session::edge::Start"
     parameter end "Option<u64>"
     parameter priority "i8"
-    parameter track "Track" "moq_ietf_session::edge::Track"
-    result "Option<Stream>" "moq_ietf_session::edge::Stream"
+    parameter track "Track" "session_edge::Track"
+    result "Option<Stream>" "session_edge::Stream"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::update" {
     doc Changes a subscription's priority and end. The publisher hears of it once it answered what it heard before. False if the
@@ -358,7 +252,7 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::update" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
     parameter priority "i8"
     parameter end "Option<u64>"
     result "bool"
@@ -368,21 +262,21 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::unsubscribe" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter stream "Stream" "session_edge::Stream"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::open_track" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    result "Option<Track>" "moq_ietf_session::edge::Track"
+    result "Option<Track>" "session_edge::Track"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::begin" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter track "Track" "moq_ietf_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
     parameter key "u64"
-    result "Option<Group>" "moq_ietf_session::edge::Group"
+    result "Option<Group>" "session_edge::Group"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::write" {
     doc Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
@@ -390,7 +284,7 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::write" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter group "Group" "moq_ietf_session::edge::Group"
+    parameter group "Group" "session_edge::Group"
     parameter bytes "&[u8]"
     parameter left "u64"
     result "Option<usize>"
@@ -399,57 +293,57 @@ public_fn "moq_ietf_session::edge::impl-Endpoint::finish" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter group "Group" "moq_ietf_session::edge::Group"
+    parameter group "Group" "session_edge::Group"
     result "bool"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::abort" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter group "Group" "moq_ietf_session::edge::Group"
+    parameter group "Group" "session_edge::Group"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::finish_track" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter track "Track" "moq_ietf_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::close_track" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter track "Track" "moq_ietf_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::open_reader" {
     doc Reads a track's groups from `start` on, or from its newest.
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter track "Track" "moq_ietf_session::edge::Track"
+    parameter track "Track" "session_edge::Track"
     parameter start "Option<u64>"
-    result "Option<Reader>" "moq_ietf_session::edge::Reader"
+    result "Option<Reader>" "session_edge::Reader"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::close_reader" {
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter reader "Reader" "moq_ietf_session::edge::Reader"
+    parameter reader "Reader" "session_edge::Reader"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::poll" {
     doc What the reader gets next. After `Wait`, `waker` comes out of `pop_woken` when it has to be called again.
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_ietf_session::edge::Endpoint"
-    parameter reader "Reader" "moq_ietf_session::edge::Reader"
+    parameter reader "Reader" "session_edge::Reader"
     parameter waker "u32"
-    result "Step" "moq_ietf_session::edge::Step"
+    result "Step" "session_edge::Step"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::chunk" {
     doc The bytes of the chunk that `poll` gave last.
     on "Endpoint" "moq_ietf_session::edge::Endpoint"
     total
     receiver "&self" "moq_ietf_session::edge::Endpoint"
-    parameter reader "Reader" "moq_ietf_session::edge::Reader"
+    parameter reader "Reader" "session_edge::Reader"
     result "Option<&[u8]>"
 }
 public_fn "moq_ietf_session::edge::impl-Endpoint::pop_woken" {
@@ -670,6 +564,13 @@ public_fn "moq_ietf_session::session::impl-Session::close" {
     parameter engine "&mut Engine" "track_engine::engine::Engine"
 }
 public_impl moq_ietf_session::stream "streams::Role" for "Role"
+public_fn "session_edge::impl-Stream::serial" {
+    doc What tells it from any other that this endpoint has or had.
+    on "Stream" "session_edge::Stream"
+    total
+    receiver "self" "session_edge::Stream"
+    result "u64"
+}
 crate kio
 public_type kio::clock::Instant {
     doc A point on the monotonic clock, in nanoseconds from the clock's origin.
@@ -740,6 +641,106 @@ public_type track_engine::engine::Engine {
     sync
 }
 crate session_parts
+crate session_edge
+public_type session_edge::Stream {
+    doc A stream of the session, until `next` said how both of its halves ended.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Track {
+    doc A track in the engine, until it is closed.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Group {
+    doc A group in the engine, until it is evicted.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Reader {
+    doc A reader of one track, until it is closed.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Step {
+    doc What a reader finds next.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    variant "Chunk" named
+    doc Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
+    field "len" "u32" private
+    field "left" "u64" private
+    variant "Group" tuple
+    field "0" "u64" private
+    variant "Finished" tuple
+    doc The group ends, and that was all of it.
+    field "0" "u64" private
+    variant "Cut" tuple
+    doc The group ends, but its publisher may have had more of it.
+    field "0" "u64" private
+    variant "Lost" unit
+    doc The group's front, the group, or some groups are gone.
+    variant "End" unit
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type session_edge::Limits {
+    doc How many streams an endpoint has.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "streams" "u32" public
+    doc All of them, at least 12 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
+    field "groups" "u32" public
+    doc The groups of one of the peer's subscriptions, at least 1 and at most 32.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+crate session_checks
 crate session_streams
 crate session_tracks
 public_type session_tracks::subscribe::Outcome {

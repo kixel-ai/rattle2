@@ -1,8 +1,9 @@
 //! What Rattle's interpreter and the translation both run of the tracks that a broadcast has: one end tells, and the other
 //! keeps a list by what it hears, which has to be that of the first in the end.
 
-use crate::cases::{Pair, Script, fold};
 use crate::edge::{Config, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream, Track};
+use session_checks::pair::Pair;
+use session_checks::script::{Script, fold};
 use kixel_net::identity::wire::{decoded, minted};
 use moq_coding::{SessionError, StreamError};
 use std::collections::{BTreeMap, BTreeSet};
@@ -112,7 +113,7 @@ impl Mirror {
 /// Everything that a script did.
 #[derive(Drop)]
 struct Scene {
-    pair: Pair,
+    pair: Pair<Endpoint, Event>,
     shows: BTreeMap<Key, Show>,
     /// Those that weren't there at some time.
     lacks: BTreeSet<Key>,

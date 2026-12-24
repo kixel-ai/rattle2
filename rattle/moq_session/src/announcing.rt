@@ -1,7 +1,9 @@
 //! What Rattle's interpreter and the translation both run of announcements, to compare them.
 
-use crate::cases::{Pair, Script, fold};
 use crate::edge::{Announced, Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, Rights, Start, Stream, Token};
+use session_checks::pair::Pair;
+use crate::cases::FIRST_GROUP;
+use session_checks::script::{Script, fold};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How long an end shows a broadcast that it lost as one that isn't available, in milliseconds: 32 hops of 25 each.
@@ -301,7 +303,7 @@ fn wanted(teller: &Side, reader: &Side, show: &Vec<&'static str>, limit: &Vec<&'
 }
 
 /// The ends decide on the tokens that came, and hear what became of theirs. Gives whether the second may have the track then.
-fn attend(pair: &mut Pair, sides: &mut [Side; 2], now: u64) -> bool {
+fn attend(pair: &mut Pair<Endpoint, Event>, sides: &mut [Side; 2], now: u64) -> bool {
     'heard: for _ in 0..1000 {
         let Some((at, event)) = pair.heard.pop() else { break };
         let Some(end) = pair.end(at) else { break };
@@ -314,13 +316,13 @@ fn attend(pair: &mut Pair, sides: &mut [Side; 2], now: u64) -> bool {
     }
     let Some(publisher) = pair.ends.get(0) else { return false };
     let may = sides[0].allowed(publisher, false, now).iter().any(|region| is_in("a/b", region));
-    pair.is_barred = !may;
+    pair.barred = if may { None } else { Some(FIRST_GROUP) };
     may
 }
 
 /// Whether each end shows just what the other announces of what it wants and what the rights let through, and says that it is
 /// synced. Folds that into the hash.
-fn agree(pair: &mut Pair, sides: &mut [Side; 2], now: u64, is_routing: bool) -> bool {
+fn agree(pair: &mut Pair<Endpoint, Event>, sides: &mut [Side; 2], now: u64, is_routing: bool) -> bool {
     let mut allowed = Vec::new();
     'allowed: for (side, end) in sides.iter().zip(pair.ends.iter()) {
         allowed.push((side.allowed(end, false, now), side.allowed(end, true, now)));
@@ -357,7 +359,7 @@ fn agree(pair: &mut Pair, sides: &mut [Side; 2], now: u64, is_routing: bool) -> 
 }
 
 /// All arrives, and what follows from that. Gives whether the second may have had the track at all times.
-fn rest(pair: &mut Pair, sides: &mut [Side; 2], now: u64) -> bool {
+fn rest(pair: &mut Pair<Endpoint, Event>, sides: &mut [Side; 2], now: u64) -> bool {
     let mut may = true;
     'rounds: for _ in 0..4 {
         pair.settle(24);

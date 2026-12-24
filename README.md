@@ -1975,7 +1975,7 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 
 What differs from `moq-net`, which the scripts leave out:
 
-- **Room.** Ours has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
+- **Room.** Ours has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. Small groups that moved to the heap can take up to half of the slabs' room beside them, which `allocated` leaves out. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
 - **Two tracks can't show one group.** It is in one track.
 - **What one reader reads.** `moq-net`'s has any number of ranges by time, finds their groups itself, and can take the newest first, or each as it comes. Ours reads one run of groups by their keys, in order. So its caller finds the first and last one of a range, and opens a reader for each range. What all of them ask the publisher for adds up to the same in both. Ours can't yet say [which group has a time](quest/m11/moq-track-session-api.md), nor take [the newest first](https://github.com/kixel-ai/rattle2/issues/206).
 - **Batches.** `moq-net` takes frames in batches, counts them as read before it gives them, and still gives them once their group is aborted. The scripts' readers take whole batches, or all that is there, where both count the same.

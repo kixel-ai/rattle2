@@ -94,7 +94,9 @@ impl Tracks {
     }
 
     /// The init segment of the newest track is built.
-    pub fn set_init(&mut self, init: Option<Token>) {
+    pub fn set_init(&mut self, init: Option<Token>)
+        ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old)) (specs.map specs.uninit (specs.entries self.new)) }
+    {
         match &mut self.next {
             Some(next) => next.init = init,
             None => self.now.set_init(init),
@@ -102,7 +104,9 @@ impl Tracks {
     }
 
     /// How long the newest track serves a group after it is replaced, in nanoseconds.
-    pub fn set_max_age(&mut self, max_age: Option<u128>) {
+    pub fn set_max_age(&mut self, max_age: Option<u128>)
+        ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
+    {
         match &mut self.next {
             Some(next) => next.max_age = max_age,
             None => self.now.set_max_age(max_age),
@@ -115,7 +119,9 @@ impl Tracks {
     }
 
     /// It is at least this, and never less than it was.
-    pub fn raise_target(&mut self, target: u64) {
+    pub fn raise_target(&mut self, target: u64)
+        ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
+    {
         self.now.raise_target(target);
     }
 
@@ -305,49 +311,65 @@ impl Tracks {
 
     /// A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
     /// its newest so far at `reach`. `size` is what its keyframe says of the picture.
-    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<Size>) {
+    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<Size>)
+        ensures { specs.KeepRows self.old self.new }
+    {
         self.now.group(start, pts, media, reach, size);
         self.go_on();
     }
 
     /// The newest group has a frame at `at`.
-    pub fn reach(&mut self, at: Timestamp) {
+    pub fn reach(&mut self, at: Timestamp)
+        ensures { specs.KeepRows self.old self.new }
+    {
         self.now.reach(at);
         self.go_on();
     }
 
     /// The newest group ended at `at`.
-    pub fn end(&mut self, at: Timestamp) {
+    pub fn end(&mut self, at: Timestamp)
+        ensures { specs.KeepRows self.old self.new }
+    {
         self.now.group_end(at);
         self.go_on();
     }
 
     /// The content stopped at `at`, as a marker says, which is the only frame of the group at `start` if it is one of its own.
-    pub fn stop(&mut self, start: Option<u64>, at: Timestamp) {
+    pub fn stop(&mut self, start: Option<u64>, at: Timestamp)
+        ensures { specs.KeepRows self.old self.new }
+    {
         self.now.stop(start, at);
         self.go_on();
     }
 
     /// Groups are missing after the newest.
-    pub fn break_continuity(&mut self) {
+    pub fn break_continuity(&mut self)
+        ensures { specs.KeepRows self.old self.new }
+    {
         self.now.break_continuity();
         self.go_on();
     }
 
     /// The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
-    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>) {
+    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>)
+        ensures { specs.KeepRows self.old self.new }
+    {
         self.now.finish(reach, end);
         self.go_on();
     }
 
     /// The track that is read failed. So there is no playlist anymore, unless another track goes on.
-    pub fn fail(&mut self) {
+    pub fn fail(&mut self)
+        ensures { specs.KeepRows self.old self.new }
+    {
         self.now.fail();
         self.go_on();
     }
 
     /// The catalog failed, so there is no playlist anymore, unless it is complete. None says that it ended.
-    pub fn fail_all(&mut self) {
+    pub fn fail_all(&mut self)
+        ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
+    {
         if self.phase() == Phase::Live {
             self.over = Some(Phase::Failed);
         }
@@ -355,7 +377,10 @@ impl Tracks {
     }
 
     /// Another run of the publisher starts. The playlist drops all rows, and a discontinuity comes before the next.
-    pub fn restart(&mut self, generation: Option<Token>) {
+    pub fn restart(&mut self, generation: Option<Token>)
+        ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old)) (specs.map specs.uninit (specs.entries self.new)) }
+        ensures drops { specs.IsLive self.old.now.lister.window ⊎ (self.old.next ≢ None) → self.old.over ≡ None → specs.entries self.new ≡ [] }
+    {
         if self.over.is_some() {
             return;
         }

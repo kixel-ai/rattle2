@@ -9,7 +9,8 @@ from Rattle.hls_rendition.crate.proofs.Chain use
     tracks-front, IsPassed, tracks-start, limit-all, tracks-stops, each-append
 from Rattle.hls_rendition.crate.proofs.Entries use
     shown-append, joins-none, joins-next, shown-at, joins-all, shown-length, drop-at, leave-now, leave-none, leave-then,
-    leave-front, entries-start, at-within, at-append
+    leave-front, entries-start, at-within, at-append, keep-then, keep-now, leave-init, restart-leaves, restart-drops,
+    leave-uninit
 from Rattle.hls_rendition.crate.proofs.Order use few-inherited, listed-playlist, ordered, only-one
 from Rattle.hls_rendition.crate.proofs.Starts use
     sound-new, sound-target, sound-restart, ends-front, below-open, rows-below, sound-turned
@@ -59,7 +60,12 @@ from Rattle.hls_rendition.crate.needs use
     tracks-impl-Tracks-left-left-requires-goal, tracks-impl-Tracks-playlist-left-at-requires-goal,
     tracks-impl-Tracks-playlist-end-end-requires-goal, tracks-impl-Tracks-playlist-listed-preserved-goal,
     tracks-impl-Tracks-playlist-returns-goal, tracks-impl-Tracks-find-served-preserved-goal,
-    tracks-impl-Tracks-find-returns-then-eq-goal
+    tracks-impl-Tracks-find-returns-then-eq-goal, tracks-impl-Tracks-group-returns-goal, tracks-impl-Tracks-reach-returns-goal,
+    tracks-impl-Tracks-end-returns-goal, tracks-impl-Tracks-stop-returns-goal, tracks-impl-Tracks-break_continuity-returns-goal,
+    tracks-impl-Tracks-finish-returns-goal, tracks-impl-Tracks-fail-returns-goal, tracks-impl-Tracks-raise_target-returns-goal,
+    tracks-impl-Tracks-fail_all-returns-goal, tracks-impl-Tracks-set_max_age-returns-goal,
+    tracks-impl-Tracks-set_init-returns-goal, tracks-impl-Tracks-restart-returns-goal,
+    tracks-impl-Tracks-restart-returns-clause-drops-goal
 from Rattle.hls_rendition.crate.proofs.Calls use
     IsTaken, gathered-anew, gathered-before, gathered-row, gathered-skip, last-after, last-before, last-none, last-row,
     listed-none, listed-row, adds-anew, pushed-row, raises, runs-slot, taken-nothing, taken-part, taken-whole, moved
@@ -69,15 +75,15 @@ from Rattle.hls_rendition.crate.proofs.Sounds use pushed-drops, runs-last, runs-
 from Rattle.hls_rendition.specs use
     Ends, Gathered, Gathers, IsLast, IsListing, Sound, limit, newest, Stays, Restarts, groups_of, held, state, Shares, Below,
     IsOpenGroup, IsLive, Entry, rows_shown, all_shown, Joins, shown_as, OnlyGaps, drop, Goes, Keeps, Moves, OnlyLeave, entries,
-    Stops, IsAfter, earlier, inherited, Unserved, Each
+    Stops, IsAfter, earlier, inherited, Unserved, Each, KeepRows, uninit
 from Rattle.hls_rendition.types use
     All, Part, Whole, lister-Lister as Lister, share-Share as Share, tracks-Tracks as Tracks, track-Track as Track,
     tracks-Waiting as Waiting, listed-Listed as Listed
 from Rattle.hls_window.specs use length
-from Rattle.hls_window.types use listing-Row as Row, Live, Ended, Failed, window-Phase as Phase
+from Rattle.hls_window.types use listing-Row as Row, Live, Ended, Failed, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use List, [], inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
 from native.List use drop-length
-from std.List use append-nil, append_assoc
+from std.List use append-nil, append_assoc, map
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
@@ -1015,3 +1021,113 @@ tracks-impl-Tracks-find-returns-then-eq known =
       ap (λ it. it.text) (sym known.tag.ensures.value) ∙ sym known.bytes.ensures.value
         ∙ same_if_list_eq _ known.bytes.result.now known.args.tag.now (sym known.eq.ensures.value ∙ known.if-eq.is) (λ x y same. grind (same)),
       λ other one there segment. only-one rows (length (all_shown done)) other order here there (segment ∙ sym known.if-segment-segment.is))
+
+keeps : (old new : Tracks) (now : Track) (last : Tracks) → Goes old.now now → OnlyLeave (entries (record old { now = now })) (entries last)
+    → new ≡ last → KeepRows old new
+keeps old new now last goes leaves is =
+    subst (KeepRows old) (sym is) (keep-then old (record old { now = now }) last (keep-now old now goes) leaves)
+
+pub tracks-impl-Tracks-group-returns {𝓁} : tracks-impl-Tracks-group-returns-goal {𝓁}
+tracks-impl-Tracks-group-returns known =
+    keeps known.args.self.old known.args.self.new known.borrow-group.new known.borrow-go_on.new known.group.ensures.value known.go_on.ensures.value known.end-self
+
+pub tracks-impl-Tracks-reach-returns {𝓁} : tracks-impl-Tracks-reach-returns-goal {𝓁}
+tracks-impl-Tracks-reach-returns known =
+    keeps known.args.self.old known.args.self.new known.borrow-reach.new known.borrow-go_on.new known.reach.ensures.value known.go_on.ensures.value known.end-self
+
+pub tracks-impl-Tracks-end-returns {𝓁} : tracks-impl-Tracks-end-returns-goal {𝓁}
+tracks-impl-Tracks-end-returns known =
+    keeps known.args.self.old known.args.self.new known.borrow-group_end.new known.borrow-go_on.new known.group_end.ensures.value known.go_on.ensures.value known.end-self
+
+pub tracks-impl-Tracks-stop-returns {𝓁} : tracks-impl-Tracks-stop-returns-goal {𝓁}
+tracks-impl-Tracks-stop-returns known =
+    keeps known.args.self.old known.args.self.new known.borrow-stop.new known.borrow-go_on.new known.stop.ensures.value known.go_on.ensures.value known.end-self
+
+pub tracks-impl-Tracks-break_continuity-returns {𝓁} : tracks-impl-Tracks-break_continuity-returns-goal {𝓁}
+tracks-impl-Tracks-break_continuity-returns known =
+    keeps known.args.self.old known.args.self.new known.borrow-break_continuity.new known.borrow-go_on.new known.break_continuity.ensures.value known.go_on.ensures.value known.end-self
+
+pub tracks-impl-Tracks-finish-returns {𝓁} : tracks-impl-Tracks-finish-returns-goal {𝓁}
+tracks-impl-Tracks-finish-returns known =
+    keeps known.args.self.old known.args.self.new known.borrow-finish.new known.borrow-go_on.new known.finish.ensures.value known.go_on.ensures.value known.end-self
+
+pub tracks-impl-Tracks-fail-returns {𝓁} : tracks-impl-Tracks-fail-returns-goal {𝓁}
+tracks-impl-Tracks-fail-returns known =
+    keeps known.args.self.old known.args.self.new known.borrow-fail.new known.borrow-go_on.new known.fail.ensures.value.0 known.go_on.ensures.value known.end-self
+
+pub tracks-impl-Tracks-raise_target-returns {𝓁} : tracks-impl-Tracks-raise_target-returns-goal {𝓁}
+tracks-impl-Tracks-raise_target-returns known =
+    let old = known.args.self.old in
+    let ((source, turn, init, _, _, _, _, _), rows) = known.raise_target.ensures.value in
+    subst (λ new. OnlyLeave (entries old) (entries new)) (sym known.end-self)
+        (leave-now old known.borrow-raise_target.new old.next source turn init rows (fresh old (tracks-of {𝓁} old known.ranges.self-invariant))
+            (λ none. none))
+
+pub tracks-impl-Tracks-fail_all-returns {𝓁} : tracks-impl-Tracks-fail_all-returns-goal {𝓁}
+tracks-impl-Tracks-fail_all-returns known =
+    let old = known.args.self.old in
+    let ((source, turn, init, _, _, _, _, _), rows) = known.end.ensures.value in
+    subst (λ new. OnlyLeave (entries old) (entries new)) (sym known.end-self)
+        (leave-now old known.borrow-end.new old.next source turn init rows (fresh old (tracks-of {𝓁} old known.ranges.self-invariant))
+            (λ none. none))
+
+pub tracks-impl-Tracks-set_max_age-returns {𝓁} : tracks-impl-Tracks-set_max_age-returns-goal {𝓁}
+tracks-impl-Tracks-set_max_age-returns known =
+    let old = known.args.self.old in
+    let from = fresh old (tracks-of {𝓁} old known.ranges.self-invariant) in
+    subst (λ new. OnlyLeave (entries old) (entries new)) (sym known.end-self) (elim known.match-next.branch [
+      | inl some ↦ leave-now old known.match-next.self-now known.borrow-next.new (ap (λ it. it.source) some.self-now-is)
+          (ap (λ it. it.turn) some.self-now-is) (ap (λ it. it.init) some.self-now-is) (ap (λ it. it.lister.window.rows) some.self-now-is) from
+          (λ none. absurd (cc (none, some.end-value)))
+      | inr none ↦
+          let ((source, turn, init, _, _, _, _, _), rows) = none.set_max_age.ensures.value in
+          let is = none.self-now-is in
+          leave-now old known.match-next.self-now known.borrow-next.new (ap (λ it. it.source) is ∙ source) (ap (λ it. it.turn) is ∙ turn)
+            (ap (λ it. it.init) is ∙ init) (ap (λ it. it.lister.window.rows) is ∙ rows) from (λ _. none.in-None.is)
+    ])
+
+pub tracks-impl-Tracks-set_init-returns {𝓁} : tracks-impl-Tracks-set_init-returns-goal {𝓁}
+tracks-impl-Tracks-set_init-returns known =
+    let old = known.args.self.old in
+    let from = fresh old (tracks-of {𝓁} old known.ranges.self-invariant) in
+    subst (λ new. OnlyLeave (map uninit (entries old)) (map uninit (entries new))) (sym known.end-self) (elim known.match-next.branch [
+      | inl some ↦ leave-uninit (entries old) _ (leave-now old known.match-next.self-now known.borrow-next.new
+          (ap (λ it. it.source) some.self-now-is) (ap (λ it. it.turn) some.self-now-is) (ap (λ it. it.init) some.self-now-is)
+          (ap (λ it. it.lister.window.rows) some.self-now-is) from (λ none. absurd (cc (none, some.end-value))))
+      | inr none ↦ rw (none.end-value, none.self-now-is, none.set_init.ensures.value) (leave-init old known.args.init)
+    ])
+
+all-or-none : (old new : Window) → (IsLive old → new.rows ≡ []) → ((IsLive old → ⊥) → new.rows ≡ old.rows)
+    → (new.rows ≡ []) ⊎ (new.rows ≡ old.rows)
+all-or-none old new gone stays = go old.phase refl
+  where
+    go : (is : Phase) → old.phase ≡ is → (new.rows ≡ []) ⊎ (new.rows ≡ old.rows)
+    go Live live = inl (gone live)
+    go Ended is = inr (stays (λ live. absurd (cc (is, live))))
+    go Failed is = inr (stays (λ live. absurd (cc (is, live))))
+
+pub tracks-impl-Tracks-restart-returns {𝓁} : tracks-impl-Tracks-restart-returns-goal {𝓁}
+tracks-impl-Tracks-restart-returns known =
+    let old = known.args.self.old in
+    let from = fresh old (tracks-of {𝓁} old known.ranges.self-invariant) in
+    let now = known.borrow-restart.new in
+    let after = known.after-match-next in
+    subst (λ new. OnlyLeave (map uninit (entries old)) (map uninit (entries new))) (sym known.end-self) (rw known.clear.ensures.value
+        (restart-leaves old now known.borrow-next.new after.self-is_stale known.restart.ensures.value from (elim after.branch [
+          | inl some ↦ inl (some.self-is_stale-is, λ none. absurd (cc (none, some.end-value)))
+          | inr none ↦ inr (none.end-value ∙ none.in-None.is, none.in-None.is, none.self-is_stale-is,
+              all-or-none old.now.lister.window now.lister.window known.restart.ensures.drops known.restart.ensures.stays)
+        ])))
+
+pub tracks-impl-Tracks-restart-returns-clause-drops {𝓁} : tracks-impl-Tracks-restart-returns-clause-drops-goal {𝓁}
+tracks-impl-Tracks-restart-returns-clause-drops known why _ =
+    let old = known.args.self.old in
+    let after = known.after-match-next in
+    ap entries known.end-self ∙ rw known.clear.ensures.value (restart-drops old known.borrow-restart.new known.borrow-next.new after.self-is_stale
+        (elim after.branch [
+          | inl some ↦ inl (some.self-is_stale-is, λ none. absurd (cc (none, some.end-value)))
+          | inr none ↦ inr (none.end-value ∙ none.in-None.is, elim why [
+              | inl live ↦ known.restart.ensures.drops live
+              | inr some ↦ absurd (some none.in-None.is)
+            ])
+        ]))

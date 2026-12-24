@@ -1,14 +1,16 @@
 -- The rows of all tracks, as one list.
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌-◌
+from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_rendition.crate.proofs.Chain use IsPassed
 from Rattle.hls_rendition.specs use
-    Entry, Joins, all_shown, drop, get_elem?, length, shown_as, OnlyLeave, earlier, entries, fixed, of_now, rows_shown
+    Entry, Joins, all_shown, drop, get_elem?, length, shown_as, OnlyLeave, earlier, entries, fixed, of_now, rows_shown, Goes,
+    KeepRows, uninit
 from Rattle.hls_rendition.types use
-    listed-Listed as Listed, track-Track as Track, tracks-Tracks as Tracks, tracks-Waiting as Waiting
+    listed-Listed as Listed, track-Track as Track, tracks-Tracks as Tracks, tracks-Waiting as Waiting, track-Source as Source
 from Rattle.hls_window.types use listing-Row as Row
-from RattleGenerated.Prelude use List, None, Option, Some, [], refl, ◌++◌, ◌∷◌, ◌≡◌, inl, inr, ◌⊎◌, Bool, cond, false, true
+from RattleGenerated.Prelude use List, None, Option, Some, [], refl, ◌++◌, ◌∷◌, ◌≡◌, inl, inr, ◌⊎◌, Bool, cond, false, true, ◌≢◌
 from native.Decide use dec_lt
-from native.List use drop-drop
+from native.List use drop-drop, drop-append, map-drop, drop-length
 from std.List use append_assoc, map, map-append, append-nil
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -147,3 +149,118 @@ entries-start old next now before is none passed =
 pub at-append : (front : List Entry) (it : Entry) (back : List Entry) → get_elem? (front ++ (it ∷ back)) (length front) ≡ Some it
 at-append [] it back = refl
 at-append (_ ∷ front) it back = at-append front it back
+
+-- ---- What a call adds
+
+abbrev Fixed : Type 0
+Fixed = Row × Source × ℕ × Option Token
+
+shown-drop : (is_inherited : Bool) (track : Track) (count : ℕ) (rows : List Row)
+    → rows_shown is_inherited track (drop count rows) ≡ drop count (rows_shown is_inherited track rows)
+shown-drop is_inherited track zero rows = refl
+shown-drop is_inherited track (suc count) [] = refl
+shown-drop is_inherited track (suc count) (_ ∷ rows) = shown-drop is_inherited track count rows
+
+shown-more : (is_inherited : Bool) (track : Track) (rows more : List Row)
+    → rows_shown is_inherited track (rows ++ more) ≡ rows_shown is_inherited track rows ++ rows_shown is_inherited track more
+shown-more is_inherited track [] more = refl
+shown-more is_inherited track (row ∷ rows) more =
+    ap (λ rest. record { row = row; track = track; is_inherited = is_inherited } ∷ rest) (shown-more is_inherited track rows more)
+
+-- What an event does to the rows of the track that is read.
+moved-now : (is_inherited : Bool) (old now : Track) → Goes old now → (cut : ℕ) × (more : List Fixed)
+    × (map fixed (rows_shown is_inherited now now.lister.window.rows) ≡ drop cut (map fixed (rows_shown is_inherited old old.lister.window.rows) ++ more))
+moved-now is_inherited old now (source, turn, init, _, _, _, _, (cut, more, rows)) =
+    let was = old.lister.window.rows in
+    let shown = rows_shown is_inherited in
+    (cut, map fixed (shown old more),
+      ap (λ rows. map fixed (shown now rows)) rows ∙ rows-same is_inherited is_inherited old now source turn init (drop cut (was ++ more))
+      ∙ ap (map fixed) (shown-drop is_inherited old cut (was ++ more) ∙ ap (drop cut) (shown-more is_inherited old was more))
+      ∙ map-drop fixed cut (shown old was ++ shown old more) ∙ ap (drop cut) (map-append fixed (shown old was) (shown old more)))
+
+pub keep-now : (old : Tracks) (now : Track) → Goes old.now now → KeepRows old (record old { now = now })
+keep-now old now goes = go old.next refl old.is_stale refl
+  where
+    all : (cut : ℕ) × (more : List Fixed) × (map fixed (of_now (record old { now = now })) ≡ drop cut (map fixed (of_now old) ++ more))
+        → KeepRows old (record old { now = now })
+    all (cut, more, is) = (0, cut, more, map-append fixed (earlier old.before) (of_now (record old { now = now }))
+        ∙ ap (λ rows. map fixed (earlier old.before) ++ rows) is)
+    go : (next : Option Waiting) → old.next ≡ next → (is : Bool) → old.is_stale ≡ is → KeepRows old (record old { now = now })
+    go None none _ _ = all (rw none (moved-now false old.now now goes))
+    go (Some _) some false fresh = all (rw (some, fresh) (moved-now true old.now now goes))
+    go (Some _) some true stale = all (rw (some, stale) (0, [], refl))
+
+pub keep-then : (old mid new : Tracks) → KeepRows old mid → OnlyLeave (entries mid) (entries new) → KeepRows old new
+keep-then old mid new (gone, cut, more, is) (count, leaves) =
+    let front = map fixed (earlier old.before) in
+    let back = map fixed (of_now old) ++ more in
+    (gone + count, (cut + (count - length (drop gone front))), more,
+      leaves ∙ ap (drop count) is ∙ drop-append count (drop gone front) (drop cut back)
+      ∙ ap (λ rows. rows ++ drop (count - length (drop gone front)) (drop cut back)) (drop-drop count gone front)
+      ∙ ap (λ rows. drop (gone + count) front ++ rows) (drop-drop (count - length (drop gone front)) cut back))
+
+-- ---- What a restart leaves
+
+uninit-append : (one other : List Entry) → map uninit (one ++ other) ≡ map uninit one ++ map uninit other
+uninit-append one other = map-append uninit one other
+
+-- The init segment of the track that is read is another.
+rows-init : (is_inherited : Bool) (track : Track) (init : Option Token) (rows : List Row)
+    → map uninit (rows_shown is_inherited (record track { init = init }) rows) ≡ map uninit (rows_shown is_inherited track rows)
+rows-init is_inherited track init [] = refl
+rows-init is_inherited track init (row ∷ rows) =
+    ap (λ rest. record { row = row; track = record track { init = None }; is_inherited = is_inherited } ∷ rest) (rows-init is_inherited track init rows)
+
+pub leave-init : (old : Tracks) (init : Option Token)
+    → OnlyLeave (map uninit (entries old)) (map uninit (entries (record old { now = record old.now { init = init } })))
+leave-init old init = leave-none (uninit-append (earlier old.before) (of_now (record old { now = record old.now { init = init } }))
+    ∙ ap (λ rows. map uninit (earlier old.before) ++ rows) (go old.next old.is_stale) ∙ sym (uninit-append (earlier old.before) (of_now old)))
+  where
+    rows : List Row
+    rows = old.now.lister.window.rows
+    go : (next : Option Waiting) (is : Bool)
+        → map uninit (elim next [ None ↦ rows_shown false (record old.now { init = init }) rows
+            | Some _ ↦ cond is [] (rows_shown true (record old.now { init = init }) rows) ])
+          ≡ map uninit (elim next [ None ↦ rows_shown false old.now rows | Some _ ↦ cond is [] (rows_shown true old.now rows) ])
+    go None _ = rows-init false old.now init rows
+    go (Some _) true = refl
+    go (Some _) false = rows-init true old.now init rows
+
+abbrev bare : Fixed → Fixed
+bare (row, source, turn, _) = (row, source, turn, None)
+
+uninit-fixed : (rows : List Entry) → map fixed (map uninit rows) ≡ map bare (map fixed rows)
+uninit-fixed [] = refl
+uninit-fixed (row ∷ rows) = ap (λ rest. fixed (uninit row) ∷ rest) (uninit-fixed rows)
+
+pub leave-uninit : (old new : List Entry) → OnlyLeave old new → OnlyLeave (map uninit old) (map uninit new)
+leave-uninit old new (count, is) = (count, uninit-fixed new ∙ ap (map bare) is
+    ∙ map-drop bare count (map fixed old) ∙ ap (drop count) (sym (uninit-fixed old)))
+
+leave-all : (old : List Entry) {new : List Entry} → new ≡ [] → OnlyLeave old new
+leave-all old none = (length (map fixed old), ap (map fixed) none ∙ sym (drop-length (map fixed old)))
+
+pub restart-drops : (old : Tracks) (now : Track) (next : Option Waiting) (is_stale : Bool)
+    → ((is_stale ≡ true) × (next ≢ None)) ⊎ ((next ≡ None) × (now.lister.window.rows ≡ []))
+    → entries (record old { before = []; now = now; next = next; is_stale = is_stale }) ≡ []
+restart-drops old now None is_stale (inl (_, some)) = absurd (some refl)
+restart-drops old now (Some _) is_stale (inl (on, _)) = rw on refl
+restart-drops old now next is_stale (inr (none, empty)) = rw (none, empty) refl
+
+pub restart-leaves : (old : Tracks) (now : Track) (next : Option Waiting) (is_stale : Bool) → Goes (record old.now { init = None }) now
+    → (old.next ≡ None → old.is_stale ≡ false)
+    → ((is_stale ≡ true) × (next ≢ None))
+      ⊎ ((next ≡ None) × (old.next ≡ None) × (is_stale ≡ old.is_stale) × ((now.lister.window.rows ≡ []) ⊎ (now.lister.window.rows ≡ old.now.lister.window.rows)))
+    → OnlyLeave (map uninit (entries old)) (map uninit (entries (record old { before = []; now = now; next = next; is_stale = is_stale })))
+restart-leaves old now next is_stale _ _ (inl why) =
+    leave-all (map uninit (entries old)) (ap (map uninit) (restart-drops old now next is_stale (inl why)))
+restart-leaves old now next is_stale _ _ (inr (none, _, _, inl empty)) =
+    leave-all (map uninit (entries old)) (ap (map uninit) (restart-drops old now next is_stale (inr (none, empty))))
+restart-leaves old now next is_stale (source, turn, init, _, _, _, _, _) fresh (inr (none, was, same, inr rows)) =
+    let front = record old { before = [] } in
+    let without = record front { now = record old.now { init = None } } in
+    leave-then (leave-uninit (entries old) (entries front) (leave-front old old.before [] (sym (append-nil old.before))))
+      (leave-then (leave-init front None)
+        (leave-uninit (entries without) (entries (record old { before = []; now = now; next = next; is_stale = is_stale }))
+          (subst (λ is. OnlyLeave (entries without) (entries (record old { before = []; now = now; next = next; is_stale = is }))) (sym same)
+            (leave-now without now next source turn init rows fresh (λ _. was)))))

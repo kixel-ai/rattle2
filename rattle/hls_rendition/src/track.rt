@@ -310,6 +310,10 @@ impl Track {
     /// track that is complete keeps its rows.
     pub fn restart(&mut self)
         ensures { specs.Goes (record self.old { init = None }) self.new }
+        ensures drops { specs.IsLive self.old.lister.window → self.new.lister.window.rows ≡ [] }
+        ensures stays {
+            (specs.IsLive self.old.lister.window → ⊥) → self.new.lister.window.rows ≡ self.old.lister.window.rows
+        }
     {
         self.lister.restart();
         self.init = None;

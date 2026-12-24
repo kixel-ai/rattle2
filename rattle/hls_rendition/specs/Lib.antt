@@ -10,7 +10,7 @@ from Rattle.hls_rendition.types use All, Nothing, Part, Through, Whole, lister-L
     listed-Listed as Listed, listed-Playlist as Playlist, tracks-Tracks as Tracks, tracks-Waiting as Waiting
 from Rattle.hls_window.specs use Consecutive, Follows, upcoming
 from RattleOwnership.References use RefValue
-from std.List use map
+pub from std.List use map
 from Rattle.hls_window.types use Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 pub from Rattle.hls_grid.specs use Count, empty, held, state
@@ -343,6 +343,15 @@ fixed it = (it.row, it.track.source, it.track.turn, it.track.init)
 -- Rows only leave, oldest first.
 abbrev pub OnlyLeave : (old new : List Entry) → Type 0
 OnlyLeave old new = (count : ℕ) × (map fixed new ≡ drop count (map fixed old))
+
+-- Rows come after all others and none changes. Those of the track that is read leave oldest first, and so do those before them.
+abbrev pub KeepRows : (old new : Tracks) → Type 0
+KeepRows old new = (gone cut : ℕ) × (more : List _)
+    × (map fixed (entries new) ≡ drop gone (map fixed (earlier old.before)) ++ drop cut (map fixed (of_now old) ++ more))
+
+-- The same rows, of tracks that have no init segment yet.
+abbrev pub uninit : Entry → Entry
+uninit it = record it { track = record it.track { init = None } }
 
 -- ---- What a playlist has
 

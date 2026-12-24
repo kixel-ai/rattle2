@@ -54,7 +54,9 @@ pub(crate) enum Answer {
 
 impl Answer {
     /// Rust answered the question of this number. Says whether it was this one.
-    pub fn settle(&mut self, id: u64, refused: Option<u64>) -> bool {
+    pub fn settle(&mut self, id: u64, refused: Option<u64>) -> bool
+        ensures { specs.Answers id refused self.old self.new result }
+    {
         let Answer::Asked(flight) = self else { return false };
         if flight.id() != id {
             return false;
@@ -134,7 +136,9 @@ pub(crate) enum Need {
 }
 
 impl Probe {
-    pub fn new(now: Instant, die: u32) -> Probe {
+    pub fn new(now: Instant, die: u32) -> Probe
+        ensures { specs.Begins now result }
+    {
         let pace = Pace::new();
         let at = pace.first(now, die);
         Probe { pace, state: Probing::Due(at) }
@@ -191,7 +195,9 @@ impl Probe {
         }
     }
 
-    pub fn wake(&self) -> Option<Instant> {
+    pub fn wake(&self) -> Option<Instant>
+        ensures { result ≡ specs.probe_wakes self.now.state }
+    {
         match &self.state {
             Probing::Due(at) => Some(*at),
             Probing::Signing { deadline, answer: _ } => *deadline,

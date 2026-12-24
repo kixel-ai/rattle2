@@ -3,13 +3,14 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, leb, min, not, true, ℕ, ◌&&◌, ⊤, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.kio.types use clock-Instant as Instant
 from Rattle.moq_dialer.specs.State use
-    abandons, answer_by, count, due, finished, gives_back, healthy_at, in_flight, in_probe, is_due, is_established, is_live, is_over, is_serving, settled, stopped, time
+    Later, abandons, answer_by, asked, count, due, finished, gives_back, healthy_at, in_flight, in_probe, in_probing, is_due, is_established, is_live, is_over, is_serving, is_some, settled, stopped, time, wakes
+from Rattle.moq_dialer.specs.Work use Slowly, Toils
 from Rattle.moq_dialer.types use
-    Abandon, Asked, Backoff, Clean, Dial, Dialing, Drained, Dropped, Establish, Established, Exhausted, Failed, Finish, Fixed, HandOver, Handoff, Leave, Live, Loop,
-    Migrating, Next, Nothing, Observed, Offline, Ours, Over, Overdue, Peer, Pending, Probe, Refused, Release, Retired, Retrying, Said, Serving, Sign, Signed, Signing, Slow,
-    Spent, Start, Unanswered, Wait, action-Action as Action, action-End as End, action-Fate as Fate, action-Flight as Flight, action-Goaway as Goaway, action-News as News,
-    action-Why as Why, config-Config as Config, policy-Phase as Phase, policy-Policy as Policy, session-Answer as Answer,
-    session-Cap as Cap, session-Deadline as Deadline, session-Duty as Duty, session-Live as LiveSession, session-Old as Old, session-Stage as Stage
+    Abandon, Asked, Backoff, Ask, Clean, Dial, Dialing, Do, Done, Drained, Dropped, Due, Establish, Established, Exhausted, Failed, Finish, Fixed, HandOver, Handoff, Leave, Live, Loop,
+    Migrating, News, Next, Nothing, Observed, Offline, Ours, Over, Overdue, Peer, Pending, Probe, Refused, Release, Retired, Retrying, Said, Serving, Sign, Signed, Signing, Slow,
+    Spent, Start, Unanswered, Wait, action-Action as Action, action-End as End, action-Fate as Fate, action-Flight as Flight, action-Goaway as Goaway, action-News as Word,
+    action-Why as Why, config-Config as Config, policy-Next as Outcome, policy-Phase as Phase, policy-Policy as Policy, session-Answer as Answer,
+    session-Cap as Cap, session-Deadline as Deadline, session-Duty as Duty, session-Live as LiveSession, session-Need as Need, session-Old as Old, session-Probe as Attempt, session-Probing as Probing, session-Stage as Stage
 from Rattle.moq_redial.specs.Loops use departed, start
 from Rattle.moq_redial.specs.Pacing use Until, after, fresh, grown, is_spent
 from Rattle.moq_redial.specs.Places use Allows, Breaks
@@ -209,9 +210,66 @@ Flies old new action = flies (asking action)
         × (in_flight new.phase ≡ Some (record { id = old.next_id; })) × (new.news ≡ [])
         × ((index : ℕ) × (address : Address) × (index_of new.phase ≡ Some index) × At new index address × (asked.1 ≡ address.id))
 
-abbrev pub Says : News → List News → Type 0
+abbrev pub Says : Word → List Word → Type 0
 Says _ [] = ⊥
 Says it (first ∷ rest) = (first ≡ it) ⊎ Says it rest
+
+-- The clock has a last instant, after 584 years of nanoseconds. Until then, this is later than now.
+abbrev pub IsLater : Instant → Instant → Type 0
+IsLater now at = (now.nanos < at.nanos) ⊎ (2 ^ 64 - 1 ≤ now.nanos)
+
+-- Nothing is left to do for the old session now.
+abbrev pub OldRests : Instant → Option Old → Phase → Type 0
+OldRests _ None _ = ⊤
+OldRests now (Some it) phase =
+    (it.peer.closed ≡ None) × (is_due (due it.cap) now ≡ false)
+    × ((live : LiveSession) → phase ≡ Live live → is_established live.stage ≡ true → live.is_synced ≡ true
+       → live.peer.closed ≡ None → it.peer.is_idle ≡ true → it.is_closing ≡ true)
+
+-- Nor for a probe.
+abbrev pub ProbeRests : Instant → Option Attempt → Type 0
+ProbeRests _ None = ⊤
+ProbeRests now (Some it) = rests it.state
+  where
+    rests : Probing → Type 0
+    rests (Due at) = IsLater now at
+    rests (Signing deadline answer) = (asked answer ≢ None) × (is_due deadline now ≡ false)
+    rests (Dialing deadline _) = is_due deadline now ≡ false
+
+-- What a probe needs is so.
+abbrev pub Needs : Instant → (old new : Attempt) → Need → Type 0
+Needs now old new Ask = (new ≡ old) × ((at : Instant) × (old.state ≡ Due at) × (at.nanos ≤ now.nanos))
+Needs now old new (Dial deadline) = (new ≡ old) × (old.state ≡ Signing deadline Signed)
+Needs now old new (Abandon flight) = (in_probing old.state ≡ Some flight) × Later now old new
+Needs now old new Nothing =
+    ProbeRests now (Some new) ×
+    ((new ≡ old) ⊎ ((in_probing old.state ≡ None) × Later now old new))
+
+-- Nor for the live session itself.
+abbrev pub LiveRests : Instant → Policy → LiveSession → Type 0
+LiveRests now it live = Calls it.config now (it.is_wanted && not (is_some it.old)) live Nothing
+
+-- Nor for what else the policy does: a dial or a question is in flight, or it waits, or a session serves of which all that Rust told is
+-- dealt with. The caller's wish for another one has to wait only for the old one, and for a peer that restarts.
+abbrev pub PhaseRests : Instant → Policy → Phase → Type 0
+PhaseRests now _ (Signing _ deadline answer) = (asked answer ≢ None) × (is_due (time deadline) now ≡ false)
+PhaseRests now _ (Dialing _ deadline _) = is_due (time deadline) now ≡ false
+PhaseRests now _ (Backoff until _) = now.nanos < until.nanos
+PhaseRests now it (Live live) =
+    LiveRests now it live
+    × (is_established live.stage ≡ true → it.old ≡ None → ProbeRests now live.probe)
+PhaseRests _ _ (Over _) = ⊤
+PhaseRests _ _ _ = ⊥
+
+-- A step that does nothing and tells nothing keeps the sessions as they are, and leaves nothing to do.
+abbrev pub Rests : Instant → (old new : Policy) → Type 0
+Rests now old new =
+    PhaseRests now new new.phase
+    × ((is_over new.phase ≡ true)
+       ⊎ ((new.old ≡ old.old)
+          × ((still : LiveSession) → new.phase ≡ Live still
+             → (was : LiveSession) × (old.phase ≡ Live was) × (still.peer ≡ was.peer) × (still.is_synced ≡ was.is_synced)
+               × (is_established still.stage ≡ is_established was.stage))))
 
 -- All that one step may do.
 pub record Step (now : Instant) (old new : Policy) (action : Option Action) : Type 0 where
@@ -228,6 +286,8 @@ pub record Step (now : Instant) (old new : Policy) (action : Option Action) : Ty
   pub walks : Walks now old new
   pub ends : Ends now old new
   pub flies : Flies old new action
+  pub rests : action ≡ None → new.news ≡ [] → Rests now old new
+  pub toils : Slowly now old → Toils now old new action
 
 -- One address is asked for, or no number is left.
 abbrev pub Asks : ℕ → Option Deadline → Bool → (old new : Policy) → Option Action → Type 0
@@ -263,21 +323,13 @@ Heeds now old new (Some id) =
     × (is_established live.stage ≡ true) × (live.is_synced ≡ true) × (live.peer.closed ≡ None)
     × (it.peer.is_idle ≡ true) × (it.peer.closed ≡ None) × (it.is_closing ≡ false)
 Heeds now old new None =
-    ((new.news ≡ []) × ((new ≡ old) ⊎ (new ≡ record old { old = stopped old.old; })) × Rested now new.old new.phase)
+    ((new.news ≡ []) × ((new ≡ old) ⊎ (new ≡ record old { old = stopped old.old; })) × OldRests now new.old new.phase)
     ⊎ ((it : Old) × (fate : Fate) × (old.old ≡ Some it) × ((it.peer.closed ≢ None) ⊎ (is_due (due it.cap) now ≡ true))
        × (new
           ≡ record old {
               old = None;
               news = gives_back old.old fate ++ Retired ∷ cond (is_serving old.phase) [] [ Offline None ];
             }))
-  where
-    -- Nothing is left to do for the old session now.
-    Rested : Instant → Option Old → Phase → Type 0
-    Rested _ None _ = ⊤
-    Rested now (Some it) phase =
-        (it.peer.closed ≡ None) × (is_due (due it.cap) now ≡ false)
-        × ((live : LiveSession) → phase ≡ Live live → is_established live.stage ≡ true → live.is_synced ≡ true
-           → live.peer.closed ≡ None → it.peer.is_idle ≡ true → it.is_closing ≡ true)
 
 -- The predecessor's peer may still send us elsewhere, once, and only while nothing is live. Our rule has to allow it.
 abbrev pub Follows : (old new : Policy) → Type 0
@@ -313,3 +365,35 @@ Leaves now it old new =
     is_sitting_out : Stage → Bool
     is_sitting_out Handoff = true
     is_sitting_out _ = false
+
+-- All that a turn does: it heeds the old session, follows its peer's redirect, and takes one step. It stops where there is news to tell.
+abbrev pub Turn : Instant → (old new : Policy) → Option Action → Type 0
+Turn now old new action =
+    ((id : ℕ) × (action ≡ Some (Finish id)) × Heeds now old new (Some id))
+    ⊎ ((new.news ≢ []) × (action ≡ None) × Heeds now old new None)
+    ⊎ ((heeded : Policy) × Heeds now old heeded None × (heeded.news ≡ [])
+       × (((new.news ≢ []) × (action ≡ None) × Follows heeded new)
+          ⊎ ((followed : Policy) × Follows heeded followed × (followed.news ≡ []) × Step now followed new action)))
+
+-- The policy waits: nothing is left to do now, and the wait ends as soon as something is due, which is later than now.
+pub record Idles (now : Instant) (it : Policy) (at : Option Instant) : Type 0 where
+  pub news : it.news ≡ []
+  pub phase : PhaseRests now it it.phase
+  pub lasts : is_over it.phase ≡ false
+  pub old : OldRests now it.old it.phase
+  pub wakes : at ≡ wakes it
+  pub later : (until : Instant) → at ≡ Some until → IsLater now until
+
+-- One call tells the first news. Without any it takes a turn, and gives that turn's action, its first news, or a wait. A policy that is
+-- over and has told all of its news ends, and has nothing left.
+abbrev pub Nexts : Instant → Policy → Outcome → Type 0
+Nexts now old (Do new action) =
+    (Turned old new (Some action))
+    ⊎ ((mid : Policy) × (it : Word) × (Turned old mid None ⊎ (mid ≡ old)) × (mid.news ≡ it ∷ new.news) × (action ≡ News it)
+       × (new ≡ record mid { news = new.news; }))
+    ⊎ ((at : Option Instant) × Turned old new None × (action ≡ Wait at) × Idles now new at)
+  where
+    Turned : (old new : Policy) → Option Action → Type 0
+    Turned old new action = (old.news ≡ []) × Turn now old new action
+Nexts now old (Done end) =
+    (last : Policy) × (old.news ≡ []) × Turn now old last None × (last.news ≡ []) × (last.phase ≡ Over end) × (last.old ≡ None)

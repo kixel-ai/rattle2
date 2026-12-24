@@ -1,0 +1,160 @@
+//! What a video's frames say that its catalog left out, and their samples: what moq-mux's `ExportSource` and `Muxer` do with each
+//! frame that they read.
+
+use moq_mux_core::annexb;
+use mux_sets::transform::{self, Keep, Transform};
+
+use crate::size::{self, declared, shown, Codec};
+
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Error {
+    Sets(transform::Error),
+    Size(size::Error),
+}
+
+/// What becomes of a frame.
+#[derive(Debug, Drop)]
+pub enum Sample {
+    /// Its bytes are the sample.
+    Same,
+    New(Vec<u8>),
+    /// It has no picture, so it isn't written.
+    Absorbed,
+}
+
+#[derive(Debug, Drop)]
+pub struct Taken {
+    pub sample: Sample,
+    /// Also if it follows a keyframe that had no picture.
+    pub is_keyframe: bool,
+    /// The record or the size changed.
+    pub is_news: bool,
+}
+
+/// A video track with a codec that this knows, or with another one, of which it knows nothing.
+#[derive(Debug, Drop)]
+pub struct Track {
+    codec: Option<Codec>,
+    is_in_band: bool,
+    transform: Option<Transform>,
+    record: Option<Vec<u8>>,
+    /// Which one of the transform's records this is.
+    version: u64,
+    size: Option<(u32, u32)>,
+    ghost real: { (w h : ℕ) → size ≡ Some (w, h) → (1 ≤ w) × (1 ≤ h) },
+    /// The last keyframe had no picture.
+    is_absorbed: bool,
+}
+
+/// What the catalog says of a track.
+#[derive(Drop)]
+pub struct Said {
+    pub codec: Option<Codec>,
+    /// The samples have the parameter sets of H.264 or H.265.
+    pub is_in_band: bool,
+    /// The codec's record, if it isn't empty.
+    pub record: Option<Vec<u8>>,
+    /// A record that the codec's string says, so that H.264 and H.265 keep their sets in the samples.
+    pub derived: Option<Vec<u8>>,
+    pub size: Option<(u32, u32)>,
+}
+
+impl Track {
+    /// `max_bytes` is how much its parameter sets may take, of all that its publisher sends.
+    pub fn new(said: Said, max_bytes: usize) -> Result<Track, Error> {
+        let Said { codec, is_in_band, record, derived, size } = said;
+        let units = match codec {
+            Some(Codec::H264) => Some(annexb::Codec::H264),
+            Some(Codec::H265) => Some(annexb::Codec::H265),
+            _ => None,
+        };
+        let has_record = record.is_some();
+        let (record, keep) = match derived {
+            Some(derived) if !has_record => (Some(derived), Keep::Samples),
+            _ => (record, Keep::Record),
+        };
+        let transform = match units {
+            Some(units) if !has_record => Some(Transform::new(units, keep, max_bytes)),
+            _ => None,
+        };
+        let size = match size {
+            Some((width, height)) if width != 0 && height != 0 => Some((width, height)),
+            _ => None,
+        };
+        let mut track = Track { codec, is_in_band, transform, record, version: 0, size, is_absorbed: false };
+        track.resolve(&[])?;
+        Ok(track)
+    }
+
+    /// The catalog's record, or the one that was made of the last sets.
+    pub fn record(&self) -> Option<&[u8]> {
+        match &self.record {
+            Some(it) => Some(it.as_slice()),
+            None => None,
+        }
+    }
+
+    /// The first size that was known. A later one doesn't change it.
+    pub fn size(&self) -> Option<(u32, u32)>
+        ensures { (w h : ℕ) → result ≡ Some (w, h) → (1 ≤ w) × (1 ≤ h) }
+    {
+        self.size
+    }
+
+    /// Whether it has the record that its samples need.
+    pub fn is_ready(&self) -> bool {
+        self.transform.is_none() || self.record.is_some()
+    }
+
+    fn resolve(&mut self, frame: &[u8]) -> Result<(), Error> {
+        let (Some(codec), None) = (self.codec, self.size) else { return Ok(()) };
+        self.size = declared(codec, self.record().unwrap_or(&[]), frame).map_err(Error::Size)?;
+        Ok(())
+    }
+
+    /// Takes the next frame.
+    ///
+    /// Costs a few scans of the frame. A frame that changes a parameter set also makes a record of all that the track has, and a
+    /// keyframe that keeps them gets a copy of each, so both add up to `max_bytes`.
+    pub fn take(&mut self, frame: &[u8], is_keyframe: bool) -> Result<Taken, Error> {
+        let had_size = self.size.is_some();
+        let Some(transform) = &mut self.transform else {
+            // The record doesn't change, so only a codec without one says more.
+            if !matches!(self.codec, Some(Codec::H264 | Codec::H265)) {
+                self.resolve(frame)?;
+            }
+            return Ok(Taken { sample: Sample::Same, is_keyframe, is_news: self.size.is_some() != had_size });
+        };
+        let is_keyframe = is_keyframe || self.is_absorbed;
+        self.is_absorbed = false;
+        let sample = transform.take(frame, is_keyframe).map_err(Error::Sets)?;
+        let version = transform.version();
+        let is_news = version != self.version;
+        if is_news {
+            self.record = transform.record().map(|it| it.to_vec());
+            self.version = version;
+            self.resolve(&[])?;
+        }
+        let sample = match sample {
+            Some(sample) => Sample::New(sample),
+            None => {
+                self.is_absorbed = is_keyframe;
+                Sample::Absorbed
+            }
+        };
+        Ok(Taken { sample, is_keyframe, is_news })
+    }
+
+    /// How large the picture of this keyframe is. It counts as the last keyframe for the sets, but changes neither the record nor
+    /// the size that the track has.
+    pub fn picture_size(&mut self, keyframe: &[u8]) -> Result<Option<(u32, u32)>, Error>
+        ensures { (w h : ℕ) → result ≡ Ok (Some (w, h)) → (1 ≤ w) × (1 ≤ h) }
+    {
+        let Some(codec) = self.codec else { return Ok(None) };
+        if let Some(transform) = &mut self.transform {
+            transform.take(keyframe, true).map_err(Error::Sets)?;
+            return declared(codec, transform.record().unwrap_or(&[]), keyframe).map_err(Error::Size);
+        }
+        shown(codec, self.is_in_band, self.record().unwrap_or(&[]), keyframe).map_err(Error::Size)
+    }
+}

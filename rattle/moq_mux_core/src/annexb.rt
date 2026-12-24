@@ -85,7 +85,9 @@ impl StartCode {
 
 /// How long the start code is that the buffer begins with, or `None` if that takes more bytes.
 pub fn after_start_code(data: &[u8]) -> Result<Option<usize>, NalError>
-    ensures { (len : ℕ) → result ≡ Ok (Some len) → (3 ≤ len) × (len ≤ 4) × (len ≤ length data.now) }
+    ensures inside { (len : ℕ) → result ≡ Ok (Some len) → (3 ≤ len) × (len ≤ 4) × (len ≤ length data.now) }
+    ensures code { (len : ℕ) → result ≡ Ok (Some len) → specs.StartCode (take len data.now) }
+    ensures short { result ≡ Ok None → length data.now ≤ 3 }
 {
     if data.len() < 3 {
         return Ok(None);
@@ -130,7 +132,12 @@ pub fn find_start_code(data: &[u8]) -> Option<StartCode>
 ///
 /// `None` if no start code follows, unless the buffer `is_whole`, so that its last unit runs to its end.
 pub fn next_unit(data: &[u8], is_whole: bool) -> Result<Option<Span>, NalError>
-    ensures { (it : _) → result ≡ Ok (Some it) → (3 ≤ it.start) × (it.end ≤ length data.now) }
+    ensures inside { (it : _) → result ≡ Ok (Some it) → (3 ≤ it.start) × (it.end ≤ length data.now) }
+    ensures code { (it : _) → result ≡ Ok (Some it) → specs.StartCode (take it.start data.now) }
+    ensures clear {
+        (it : _) → result ≡ Ok (Some it) → (i : ℕ) → it.start ≤ i → i + 3 ≤ it.end → ¬ (specs.IsCode data.now i)
+    }
+    ensures short { is_whole ≡ true → result ≡ Ok None → length data.now ≤ 3 }
 {
     let Some(start) = after_start_code(data)? else { return Ok(None) };
     let end = match find_start_code(data.split_at(start).1) {

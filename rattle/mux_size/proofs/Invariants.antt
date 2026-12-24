@@ -1,0 +1,16 @@
+-- Why each loop ends: each unit takes a byte or more of what is left.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ⊤
+from Rattle.mux_size.crate.given use size-av1_shown-given, size-in_band-given, size-recorded-given
+from native.List use length
+
+abbrev pub size-in_band {𝓁} : size-in_band-given {𝓁, _}
+size-in_band = record { units = λ now. ⊤; units-measure = λ now. length now.rest; }
+
+abbrev pub size-recorded {𝓁} : size-recorded-given {𝓁, _}
+size-recorded = record { sequences = λ now. ⊤; units = λ now. ⊤; units-measure = λ now. length now.rest; }
+
+abbrev pub size-av1_shown {𝓁} : size-av1_shown-given {𝓁, _}
+size-av1_shown = record { units = λ now. ⊤; units-measure = λ now. length now.rest; }

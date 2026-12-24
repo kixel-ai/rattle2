@@ -902,6 +902,7 @@ dependencies = [
 name = "moq_mux_fmp4"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
 ]
 

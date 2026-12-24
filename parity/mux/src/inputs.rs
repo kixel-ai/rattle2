@@ -12,12 +12,12 @@ pub fn bytes(random: &mut Pcg64Mcg, count: usize) -> Vec<u8> {
     all
 }
 
-fn pick<T: Copy>(random: &mut Pcg64Mcg, all: &[T]) -> T {
+pub fn pick<T: Copy>(random: &mut Pcg64Mcg, all: &[T]) -> T {
     all[random.random_range(0..all.len())]
 }
 
 /// Changes, repeats or cuts off a few bytes.
-fn damage(random: &mut Pcg64Mcg, data: &mut Vec<u8>) {
+pub fn damage(random: &mut Pcg64Mcg, data: &mut Vec<u8>) {
     for _ in 0..random.random_range(1..4) {
         if data.is_empty() {
             return;

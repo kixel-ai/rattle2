@@ -234,5 +234,12 @@ public_fn worker::cases::worker_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn worker::quiet::quiet_cases {
+    doc Puts, shares and clears as the bytes say. A group may only be lost if all together have more than half of what the slabs
+    doc take. 0 if something was wrong, and else how many were lost, plus one.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 crate record
 crate slab

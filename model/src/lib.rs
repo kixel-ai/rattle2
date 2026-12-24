@@ -13,7 +13,8 @@
 //! ```
 //!
 //! Rattle proved of the codec's MIR that a frame comes back as it was, what an answer or an error says of its bytes, and how
-//! much a frame may allocate. This crate and the translation of that MIR to Rust are only tested.
+//! far its window and segments may grow. All else that a frame allocates, this crate, and the translation of that MIR to
+//! Rust are only tested.
 
 #![forbid(unsafe_code)]
 #![deny(

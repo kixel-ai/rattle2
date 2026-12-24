@@ -1,0 +1,71 @@
+-- What each step of a call keeps true.
+mod Step {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_keys.specs use Keys, sent
+from Rattle.kuic_loss.specs {𝓁} use Armed, Joined, Timed
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_out.specs.Span {𝓁} use Spans
+from Rattle.kuic_packets_out.specs.Number use is
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_sent.specs {𝓁} use Drains, Under, Value
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs use SameDates, SameNumbers, next_of
+from Rattle.kuic_timing.specs use at, path_timer
+from Rattle.kuic_timing.types use timer-PathTimer
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, true, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+
+-- The packet joined those in flight. If the peer is to acknowledge it, it counts for all its bytes.
+unfoldable pub Joins : (old new : flight-Outstanding) → SpaceId → (number : ℕ) (asks : Bool) (bytes : ℕ) → Type 0
+Joins old new space number asks bytes = (packet : Value) × Joined old new space number packet × (packet.ack_eliciting ≡ asks) × (asks ≡ true → packet.size ≡ bytes)
+
+mod _ {C : Type 0} where
+  -- What the limits of the path's address go by.
+  abbrev pub SameAddress : (old new : path-Path C) → Type 0
+  SameAddress old new =
+      (new.«data».validated ≡ old.«data».validated) × (new.«data».total_recvd ≡ old.«data».total_recvd) × (new.«data».total_sent ≡ old.«data».total_sent)
+      × (new.«data».remote ≡ old.«data».remote) × (new.«data».mtud.peer_max ≡ old.«data».mtud.peer_max)
+      × (new.«data».mtud.current ≡ old.«data».mtud.current)
+
+  -- The path sent nothing, and took no number.
+  unfoldable pub Idles : (old new : path-Path C) → Type 0
+  Idles old new =
+      Drains old.tracked new.tracked × (new.tracked.current.bytes ≤ old.tracked.current.bytes)
+      × SameDates old.spaces new.spaces × SameNumbers old.spaces new.spaces
+      × (at new.timers.table.deadlines (path_timer timer-PathTimer.LossDetection) ≡ at old.timers.table.deadlines (path_timer timer-PathTimer.LossDetection))
+      × SameAddress old new
+
+pub record State (C O : Type 0) : Type 0 where
+  pub path : path-Path C
+  pub keys : Keys O
+  -- The space and number of a packet that isn't sealed yet.
+  pub held : Option (SpaceId × ℕ)
+
+mod _ {C O : Type 0} where
+  abbrev pub state : path-Path C → Keys O → Option (SpaceId × ℕ) → State C O
+  state path keys held = record { path = path; keys = keys; held = held }
+
+  -- What a space sends next has this number at least.
+  abbrev pub floor : State C O → SpaceId → ℕ
+  floor it space = elim it.held [ Some held ↦ cond (is held.0 space) held.1 (next_of it.path.spaces space) | None ↦ next_of it.path.spaces space ]
+
+  -- No key sealed a number that the path is still to send, nor is one in flight, and the timer of loss detection is right.
+  unfoldable pub Good : timer-Context → State C O → Type 0
+  Good context it =
+      Timed it.path × Armed context it.path × ((space : SpaceId) → next (sent it.keys space) context.path.field-0 ≤ floor it space)
+      × elim it.held [ Some held ↦ held.1 < next_of it.path.spaces held.0 | None ↦ ⊤ ] × ((space : SpaceId) → Under it.path.tracked space (floor it space))
+
+  -- 1. The next step may go by the same.
+  -- 2. Each packet that joined those in flight has a number of its own, above all that its space took before.
+  -- 3. No key sealed a packet of another path.
+  unfoldable pub Moves : timer-Context → (old new : State C O) → Type 0
+  Moves context old new =
+      (Good context old → Good context new)
+      × ((space : SpaceId) → Spans space (floor old space) old.path.tracked new.path.tracked (floor new space))
+      × ((space : SpaceId) (other : ℕ) → other ≢ context.path.field-0 → next (sent new.keys space) other ≤ next (sent old.keys space) other)
+
+  -- The bytes that go to the address aren't counted yet.
+  unfoldable pub Steps : timer-Context → (old new : State C O) → Type 0
+  Steps context old new = Moves context old new × SameAddress old.path new.path

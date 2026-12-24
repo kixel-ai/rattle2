@@ -1145,8 +1145,8 @@ if let Some(it) = sent.transmit {
 
 **It differs from `kuic`:**
 
-- **An answer to another address goes alone,** before all that the path has to send. `kuic` puts a PATH_RESPONSE behind Initial and Handshake packets that wait, which then go to the other address with it. An answer that has no room under that address's limit is dropped.
-- **A fault keeps the datagrams that are ready.** `kuic` returns an error and drops them, though it has counted their packets. A key with one seal left builds no packet, so that seal is there for the close.
+- **An answer to another address goes alone,** before all that the path has to send. In `kuic` it follows what waits in the Initial and Handshake spaces. A server has nothing there by the time it takes a packet from another address, so no peer sees the difference. An answer that has no room under that address's limit is dropped.
+- **A fault keeps the datagrams that are ready.** `kuic` ends the call without them, as the connection ends too. A key with one seal left builds no packet, so that seal is there for the close.
 - What went to the address before counts, and its PATH_CHALLENGE waits until the limit has room for it.
 - An Initial or Handshake packet with nothing else to ask gets a PING too, so a probe always asks for an ACK.
 - `qlog`, several paths and the counters that nothing reads yet aren't ported.

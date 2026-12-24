@@ -17,9 +17,9 @@ mapfile -t crates < <(python3 -I "$script/crates.py")
 rattle/snek.sh prove --unproved "${crates[@]/#/rattle/}" "$script"
 case ${1-} in
 bulk)
-    run bulk
-    exit
-    ;;
+	run bulk
+	exit
+	;;
 record) run >"$script/expected.txt" ;;
 esac
 

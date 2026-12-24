@@ -12,8 +12,8 @@ use kodecs_h265::{
     ShortTermRefPicSet, SliceHeader, Sps, SpsRangeExtension, SpsSccExtension, SubLayerHrd, Vps,
     Vui,
 };
+use rand::RngExt;
 use rand::rngs::StdRng;
-use rand::{Rng, RngExt};
 
 use crate::Target;
 

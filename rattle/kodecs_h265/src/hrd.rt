@@ -1,6 +1,6 @@
 //! Parameters of the hypothetical reference decoder.
 
-use crate::bits::BitReader;
+use rbsp::bits::BitReader;
 use crate::error::{ensure, ParseError};
 use crate::ptl::MAX_SUB_LAYERS;
 use crate::trace::Trace;

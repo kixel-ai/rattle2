@@ -306,6 +306,7 @@ mod _ (reading : Reading) where
   -- The same in the table's own words.
   pub record Aggregate (table : List TypeAt) (ty : ℕ) (own : Concrete) (layout : Layout) : Type 0 where
     pub shape : Shape
+    pub at_shape : shape_of reading.declarations own ≡ some shape
     pub like : Like reading.declarations.target own shape layout
     pub laid : All_laid (types_variants table ty) shape.variants
     pub tag : shape.tag ≡ tag_range (tag_of table ty)
@@ -327,6 +328,7 @@ mod _ (reading : Reading) where
           let same : entry.layout ≡ layout = the_some (sym entry.at_layout ∙ ap (layout_of reading.declarations) same_own ∙ at_layout) in
           record {
             shape = entry.shape;
+            at_shape = ap (shape_of reading.declarations) (sym same_own) ∙ entry.shaped.at_shape;
             like = subst (λ (it : Concrete × Layout). Like reading.declarations.target it.0 entry.shape it.1) (λ i. (same_own i, same i)) entry.like;
             laid = rw is entry.laid;
             tag = rw is entry.shaped.tag;

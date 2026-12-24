@@ -3,8 +3,8 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.mir2wasm.specs.Lower use
-    count_of, element_of, element_type, field_of, fields_of, holds, is_float, larger, module_of, scalar_of, scope_of, size_of, slot_of, table_of, tag_of, type_of,
-    variants_of
+    count_of, element_of, element_type, field_of, fields_of, holds, is_float, larger, module_of, most_depth, scalar_of,
+    scope_of, size_of, slot_of, table_of, tag_of, type_at, type_of, variants_of
 from Rattle.mir2wasm.specs.Runs use Within
 from Rattle.mir2wasm.types use
     Abort, Addr, AddressOf, AnyNan, Arm, Assign, Call, Cond, Construct, Element, Exit, Extract, Field, Further, Load, Local,
@@ -593,6 +593,12 @@ covers_value scope target (WithAddr pointer address) =
 covers_value scope target (Construct ty variant sources) =
     eqb ty target && covers_construct (table_of scope) ty variant && covers_all scope sources (parts_in (table_of scope) ty variant)
 covers_value scope target (Repeat ty source) = eqb ty target && covers_repeat scope ty source
+covers_value scope target (Load place) =
+    covers_place scope place && eqb (type_at scope place) target && lays (table_of scope) most_depth (type_at scope place)
+covers_value scope target (AddressOf place) = holds_scalar (table_of scope) target is_address && covers_place scope place
+covers_value scope target (VariantAt place) =
+    holds_scalar (table_of scope) target is_u32 && covers_place scope place && is_some (get_elem? (table_of scope) (type_at scope place))
+    && not (is_some (element_of (table_of scope) (type_at scope place))) && lays_variants (table_of scope) (type_at scope place)
 covers_value _ _ _ = false
 
 -- A number has this many bits at most, and is one of the scalar's.
@@ -617,7 +623,7 @@ covers_storage table ty = elim (get_elem? table ty) [ some it ↦ is_frame_align
 
 mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (result : ℕ) where
   abbrev mutual
-    -- It uses no float, reads and writes no memory, and calls only functions that do the same.
+    -- It uses no float, writes no memory, and calls only functions that do the same.
     pub covers_statement : Statement → Bool
     covers_statement (Assign local value) =
         covers_type (table_of scope) (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value

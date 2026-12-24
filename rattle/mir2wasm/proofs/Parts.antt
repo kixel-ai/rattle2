@@ -142,7 +142,7 @@ only_variant [] (suc index) a is = absurd cc
 only_variant (_ ∷ list) zero a is = omega
 only_variant (_ ∷ list) (suc index) a is = omega (only_variant list index a is)
 
-only_u32 : (it : Scalar) → is_u32 it ≡ true → it ≡ Scalar.U32
+pub only_u32 : (it : Scalar) → is_u32 it ≡ true → it ≡ Scalar.U32
 only_u32 Scalar.U32 is = refl
 only_u32 Scalar.Bool is = absurd (false≢true is)
 only_u32 _ is = absurd (false≢true is)

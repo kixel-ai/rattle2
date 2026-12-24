@@ -141,7 +141,7 @@ mod _ (calls : Calls) (signatures : List Signature) (locals stack : List wasm.Va
       → steps calls signatures [ constant Scalar.Address bits ] (at locals stack world) ≡ goes (at locals (i64 bits ∷ stack) world)
   constant_address bits small = ap (λ x. goes (at locals (i64 x ∷ stack) world)) grind_qf
 
-is_some-only_if : {A : Type 0} (holds : Bool) (a : A) → is_some (only_if holds a) ≡ true → holds ≡ true
+pub is_some-only_if : {A : Type 0} (holds : Bool) (a : A) → is_some (only_if holds a) ≡ true → holds ≡ true
 is_some-only_if true a is = refl
 is_some-only_if false a is = absurd (false≢true is)
 

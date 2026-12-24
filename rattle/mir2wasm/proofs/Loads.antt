@@ -337,6 +337,21 @@ joined-variants load (fields ∷ variants) first offset =
     ap (load_fields load fields first offset ++◌) (joined-variants load variants first offset)
     ∙ sym (joined-fields load fields (all_fields variants) first offset)
 
+-- The rule's parts, taken from the last one on.
+pub lays-parts : (table : List TypeAt) (ty : ℕ) → lays_variants table ty ≡ true
+    → (0 < length (variants_of table ty)) × (covers_parts table ty ≡ true) × (lays_tag table (tag_of table ty) (variants_of table ty) (size_of table ty) ≡ true)
+      × (fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty) (all_fields (variants_of table ty)) ≡ true)
+      × (all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields (variants_of table ty)) ≡ true)
+      × (all (are_apart table) (variants_of table ty) ≡ true)
+lays-parts table ty covered =
+    let (covered, inside) = both _ (all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields (variants_of table ty))) covered in
+    let (covered, apart) = both _ (all (are_apart table) (variants_of table ty)) covered in
+    let (covered, fit) = both _ (fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty) (all_fields (variants_of table ty))) covered in
+    let (covered, tag) = both _ (lays_tag table (tag_of table ty) (variants_of table ty) (size_of table ty)) covered in
+    let (covered, _) = both _ (not (eqb ty 0)) covered in
+    let (some_variant, parts) = both (ltb 0 (length (variants_of table ty))) (covers_parts table ty) covered in
+    ((ltb-eq-true_iff 0 (length (variants_of table ty))).0 some_variant, parts, tag, fit, inside, apart)
+
 mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (world : World)
     (small : (address : ℕ) → world.memory address < 256) where
   abbrev target : Target
@@ -612,18 +627,11 @@ mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (w
     abbrev low : ℕ
     low = cond (is_enum table ty) 1 0
 
-    -- The rule's parts, from the last one on.
     parts : (0 < length variants) × (covers_parts table ty ≡ true) × (lays_tag table (tag_of table ty) variants (size_of table ty) ≡ true)
         × (fields_fit table low (count_of table ty) (all_fields variants) ≡ true)
         × (all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields variants) ≡ true)
-    parts =
-        let (covered, inside) = both _ (all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields variants)) covered in
-        let (covered, _) = both _ (all (are_apart table) variants) covered in
-        let (covered, fit) = both _ (fields_fit table low (count_of table ty) (all_fields variants)) covered in
-        let (covered, tag) = both _ (lays_tag table (tag_of table ty) variants (size_of table ty)) covered in
-        let (covered, _) = both _ (not (eqb ty 0)) covered in
-        let (some_variant, parts) = both (ltb 0 (length variants)) (covers_parts table ty) covered in
-        ((ltb-eq-true_iff 0 (length variants)).0 some_variant, parts, tag, fit, inside)
+        × (all (are_apart table) variants ≡ true)
+    parts = lays-parts table ty covered
 
     -- An enum's first variable is the variant that its bytes stand for.
     abbrev Told : List wasm.Value → Type 0
@@ -805,12 +813,4 @@ mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (w
               aggregate_right depth ty own layout it locals address first offset start no_element is here_lays all_lay here before bound one
             where
               some_variants : lays_variants table ty ≡ true → 0 < length (variants_of table ty)
-              some_variants covered = (ltb-eq-true_iff 0 (length (variants_of table ty))).0 (first_of covered)
-                where
-                  first_of : lays_variants table ty ≡ true → ltb 0 (length (variants_of table ty)) ≡ true
-                  first_of covered =
-                      let (covered, _) = both _ (all (λ (field : FieldAt). leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields (variants_of table ty))) covered in
-                      let (covered, _) = both _ (all (are_apart table) (variants_of table ty)) covered in
-                      let (covered, _) = both _ (fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty) (all_fields (variants_of table ty))) covered in
-                      let (covered, _) = both _ (lays_tag table (tag_of table ty) (variants_of table ty) (size_of table ty)) covered in
-                      let (covered, _) = both _ (not (eqb ty 0)) covered in (both _ (covers_parts table ty) covered).0
+              some_variants covered = (lays-parts table ty covered).0

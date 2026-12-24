@@ -1,0 +1,139 @@
+//! Init data: draft-01 keeps it in a list of the root, which tracks point into by an identifier.
+
+use std::collections::BTreeMap;
+
+use crate::tracks::{Reason, Refused};
+
+/// The most bytes of init data that all tracks have together, where one that several share counts for each.
+pub const MAX_INIT_BYTES: usize = 32 * 1024 * 1024;
+
+/// An entry of `initDataList`.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Entry {
+    /// What a track's `initRef` says.
+    pub id: String,
+    /// Only `inline` is known, whose data is base64.
+    pub kind: String,
+    /// The data.
+    pub data: String,
+}
+
+/// What a track in a catalog says of its init data.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Wired {
+    /// Its `initData`, which draft-00 has.
+    pub data: Option<String>,
+    /// Its `initRef`, which draft-01 has.
+    pub reference: Option<String>,
+}
+
+/// What a catalog has to say so that each track has the init data that it was given.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Written {
+    /// The list of the root, where equal data is one entry.
+    pub entries: Vec<Entry>,
+    /// What each track says.
+    pub tracks: Vec<Wired>,
+}
+
+/// Which init data a track has.
+fn resolve<'a>(
+    entries: &'a [Entry],
+    ids: &BTreeMap<&str, usize>,
+    track: &'a Wired,
+) -> Result<Option<&'a str>, Reason>
+    requires { specs.IsIndex specs.id_of entries.now (length entries.now) ids.now }
+    ensures has { (init : _) → result ≡ Ok init → specs.Has entries.now track.now (specs.text_of init) }
+    ensures refuses {
+        (reason : _) → result ≡ Err reason → (init : _)
+            → specs.IsApart specs.id_of entries.now (length entries.now) → specs.Has entries.now track.now init → ⊥
+    }
+{
+    let Some(reference) = &track.reference else {
+        return Ok(track.data.as_deref());
+    };
+    let Some(at) = ids.get(reference.as_str()) else {
+        return Err(Reason::MissingEntry);
+    };
+    let entry = &entries[*at];
+    if entry.kind != "inline" {
+        return Err(Reason::UnknownEntry);
+    }
+    if let Some(data) = &track.data {
+        if *data != entry.data {
+            return Err(Reason::Conflict);
+        }
+    }
+    Ok(Some(entry.data.as_str()))
+}
+
+/// Finds each track's init data. Refuses two entries with one identifier, a track that points nowhere or contradicts itself,
+/// and too much in all. It accepts all else.
+pub fn read(entries: Vec<Entry>, tracks: Vec<Wired>) -> Result<Vec<Option<String>>, Refused>
+    ensures means { (all : _) → result ≡ Ok all → specs.Means entries tracks all }
+    ensures accepts { (all : _) → specs.Means entries tracks all → result ≡ Ok all }
+{
+    let mut ids: BTreeMap<&str, usize> = BTreeMap::new();
+    'entries: for at in 0..entries.len() {
+        if ids.insert(entries[at].id.as_str(), at).is_some() {
+            return Err(Refused { reason: Reason::DuplicateEntry, at });
+        }
+    }
+    let mut found: Vec<Option<String>> = Vec::new();
+    let mut left = MAX_INIT_BYTES;
+    'tracks: for at in 0..tracks.len() {
+        let data = match resolve(&entries, &ids, &tracks[at]) {
+            Ok(data) => data,
+            Err(reason) => return Err(Refused { reason, at }),
+        };
+        let Some(data) = data else {
+            found.push(None);
+            continue;
+        };
+        // Before the copy, so that a short catalog can't ask for much memory.
+        if data.len() > left {
+            return Err(Refused { reason: Reason::TooMuchInit, at });
+        }
+        left -= data.len();
+        found.push(Some(data.to_string()));
+    }
+    Ok(found)
+}
+
+/// Moves each track's init data into the list, and points the track there. [`read`] gives the same data again, unless it
+/// is over [`MAX_INIT_BYTES`] in all.
+pub fn write(all: Vec<Option<String>>) -> Written
+    ensures {
+        specs.total all ≤ types.inits-MAX_INIT_BYTES → specs.Means result.entries result.tracks all
+    }
+{
+    let mut places: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut tracks: Vec<Wired> = Vec::new();
+    'tracks: for at in 0..all.len() {
+        let Some(data) = &all[at] else {
+            tracks.push(Wired { data: None, reference: None });
+            continue;
+        };
+        let place = match places.get(data.as_str()) {
+            Some(place) => *place,
+            None => {
+                let place = entries.len();
+                places.insert(data.as_str(), place);
+                entries.push(Entry { id: name(place), kind: "inline".to_string(), data: data.clone() });
+                place
+            }
+        };
+        tracks.push(Wired { data: None, reference: Some(name(place)) });
+    }
+    Written { entries, tracks }
+}
+
+/// The identifier that we give the entry with this index.
+fn name(at: usize) -> String
+    ensures { result ≡ specs.name at }
+{
+    let mut name = "init".to_string();
+    name.push_str(&at.to_string());
+    name
+}

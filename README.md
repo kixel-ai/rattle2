@@ -3435,7 +3435,7 @@ For a changing catalog, we planted a returning track with another sample entry, 
 
 For what frames say, we planted an SPS without its cropping, a size from the first of two SPS, the first of two sets with one number, and a keyframe that loses its sets. The comparison and the recorded inputs saw all four. Only the last one breaks a proof.
 
-**What a hostile frame costs**, for one of 1 MiB with the sets in a record, in instructions of x86-64: 4 million if it's a picture, 20 million if it's all empty units, and 84 million if it's all tiny parameter sets, which are also sorted. A tiny frame that changes one set makes the whole record anew, which is a million instructions if 1 MiB of sets is held.
+**What a hostile frame costs**, for one of 1 MiB with the sets in a record, in instructions of x86-64: 0.9 million if it's a picture, 25 million if it's all empty units, and 82 million if it's all tiny parameter sets, which are also sorted. A tiny frame that changes one set makes the whole record anew, which is a million instructions if 1 MiB of sets is held.
 
 A few things differ from moq-mux:
 

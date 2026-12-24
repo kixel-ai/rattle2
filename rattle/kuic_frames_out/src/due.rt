@@ -1,0 +1,33 @@
+//! What a path has to send.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_packet::SpaceId;
+use kuic_paths::Path;
+use kuic_spaces::numbers::SendableFrames;
+use std::net::IpAddr;
+
+use crate::acks;
+use crate::fill::Sources;
+
+/// Whether 1-RTT has more to send than a space knows of itself.
+pub fn has_1rtt<C: Controller, T>(path: &Path<C>, sources: &Sources<'_, T>, local: Option<IpAddr>, room: usize) -> bool {
+    sources.streams.can_send_frames(room) || sources.streams.owes_streams_blocked() || path.owes_address(local)
+}
+
+/// What is due in a space whose keys are there. `room` is that for frames in a 1-RTT packet.
+pub fn due<C: Controller, T>(path: &Path<C>, sources: &mut Sources<'_, T>, local: Option<IpAddr>, space: SpaceId, room: usize) -> SendableFrames {
+    let (Some(numbers), Some(packets)) = (path.spaces.get(space), sources.packets.get_mut(space)) else { return SendableFrames::NONE };
+    let mut due = packets.can_send(numbers, sources.streams);
+    if space == SpaceId::Data && !due.other {
+        due.other = has_1rtt(path, sources, local, room);
+    }
+    due
+}
+
+/// Whether an ACK is due, and fits a 1-RTT packet that has nothing else.
+#[cold]
+pub fn acks_fit<C>(path: &Path<C>, now: Instant, room: usize) -> bool {
+    let numbers = &path.spaces.data;
+    numbers.acks.can_send() && acks::fits(numbers, path.receiving_ecn, now, room)
+}

@@ -1,0 +1,24 @@
+//! Sends on one path: builds packets, seals them, and packs them into datagrams.
+//!
+//! It follows `transmit_on` and `packet_builder` of `kuic::connection`. What goes in a packet is up to [`kuic_frames_out`].
+//!
+//! - [`gate`] says how much may be in flight. Nothing passes the window but by a method there that names why.
+//! - [`open`] is a packet from its header to its seal. It can't be forgotten halfway.
+//! - [`batch`] packs packets into datagrams of one size.
+//! - [`single`] is the datagrams that go alone.
+//! - [`transmit`] is what a connection calls.
+
+#![never_panics]
+#![total]
+
+pub mod batch;
+pub mod gate;
+pub mod open;
+pub mod room;
+pub mod sender;
+pub mod single;
+pub mod transmit;
+
+pub use gate::Beyond;
+pub use sender::{Ask, Envelope, Fault, Sender};
+pub use transmit::{Outcome, Target, Transmit, transmit};

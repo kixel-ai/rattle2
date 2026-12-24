@@ -45,6 +45,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | They answer as moq's own `kuic` does | **Tested**, [as below](#quic-ids-and-settings) |
 | [QUIC's loss recovery](#quic-recovery): a packet number is accepted at most once, those sent only grow, and the bytes in flight are the sum over the packets that are tracked | **Proven** by Rattle, about its MIR |
 | It answers as moq's own `kuic` does | **Tested**, [as below](#quic-recovery) |
+| [What a QUIC path sends](#quic-sending) fits the MTU, goes in flight beyond the congestion window only by a name that says why, and is at most 3 times what came from an address that isn't validated | **Proven** by Rattle, about its MIR, for each call. [A script](#quic-sending) reads the datagrams, but nothing compares them with `kuic` yet |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints come to rest on every small schedule | **Tested**, [as below](#qmux) |
 | [QUIC's streams](#quic-streams) over a network that loses, repeats and reorders packets never panic, never send or take more than was granted, and give a stream's reader each byte once and in order | **Proven** by Rattle, about their MIR, [as below](#quic-streams) |
@@ -1070,7 +1071,7 @@ Eight more crates know what a connection sent and received, and when it has to a
 | [`kuic_paths`](rattle/kuic_paths) | Paths, and the addresses that each was at | `paths.rs` |
 | [`kuic_loss`](rattle/kuic_loss) | What an ACK, a loss and a timeout do to a path | `connection/mod.rs`, `packet_builder.rs` |
 
-[`kuic_recovery`](rattle/kuic_recovery) is the program that runs the first seven, and [the keys](#the-keys-of-a-connection). Nothing runs `kuic_loss` yet: its translation to Rust and its comparison with `kuic` come with [the connection](quest/m10/kuic-connection.md).
+[`kuic_recovery`](rattle/kuic_recovery) is the program that runs the first seven, and [the keys](#the-keys-of-a-connection). Nothing compares `kuic_loss` with `kuic` yet, and only [the script that sends](#quic-sending) runs it: its translation to Rust and that comparison come with [the connection](quest/m10/kuic-connection.md).
 
 | | |
 |---|---|
@@ -1085,7 +1086,7 @@ Eight more crates know what a connection sent and received, and when it has to a
 | The next deadline is the first one that is set. A connection's phase only moves forward, and it keeps its first reason to close | **Proven** |
 | The MTU rises only when a probe is acknowledged, and no probe is larger than what the peer takes | **Proven** |
 | Which packets an ACK is the first to acknowledge, and that one of a skipped number is an error ([`newly_acked`](rattle/kuic_spaces/src/numbers.rt)). What waits to be sent again. When a path asks for fewer ACKs | Only **tested**, as in the last row. No contract says what they do, only that they end and never panic |
-| Which packets count as lost, what an ACK does to the round trip and tells the congestion controller, and to when that timer is set ([`kuic_loss`](rattle/kuic_loss)). No contract says that, only that each call ends | Neither: it follows `kuic` line by line, and is **not tested** yet |
+| Which packets count as lost, what an ACK does to the round trip and tells the congestion controller, and to when that timer is set ([`kuic_loss`](rattle/kuic_loss)). No contract says that, only that each call ends | Neither: it follows `kuic` line by line, and what it decides is **not tested** yet |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 2 million random inputs of each kind |
 
 The scripts reach every function of the first seven crates, but for the few that only `kuic_loss` calls.
@@ -1114,6 +1115,45 @@ No contract says that an ACK's timer is set again after an ACK, or that an ACK h
 | Received, with an ACK for every other one | 407 | 349 | -14% |
 
 Without losses, nearly all of the difference is the stream frames of a packet. `kuic` keeps the first one inline, and ours are a `Vec`, which allocates. With losses, the script copies each ACK for `kuic`, and the 214 instructions of that are left out here. Ours has what reading the ACK costs.
+
+## QUIC sending
+
+Two crates make the datagrams of one path, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
+
+| Crate | Holds | Ports |
+|---|---|---|
+| [`kuic_frames_out`](rattle/kuic_frames_out) | What goes in a packet, and what to send again if it's lost | `populate_packet` and the close, in `connection/mod.rs` |
+| [`kuic_packets_out`](rattle/kuic_packets_out) | Packets from header to seal, how they share datagrams, and what holds them back | `transmit_on` and `packet_builder.rs` |
+
+[`transmit`](rattle/kuic_packets_out/src/transmit.rt) fills a buffer for one address, and says which, how much went beyond the window, and whether the connection has to end:
+
+```rust
+let sent = transmit(&mut path, &mut ring, &ask, &mut sender, &mut out);
+if let Some(it) = sent.transmit {
+    socket.send(it.remote, &out, it.segment);
+}
+```
+
+| | |
+|---|---|
+| **No panic, overflow or index out of bounds** (`#![never_panics]`), and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any congestion controller, cipher and source of tokens that do so | **Proven** |
+| **A datagram fits** ([`Goes`](rattle/kuic_packets_out/specs/Target.antt)): the path's MTU, or what the peer takes if it probes for a larger MTU. One to another address has 1,200 bytes at most | **Proven** |
+| **An address that isn't validated gets at most 3 times what came from it** ([`Pays`](rattle/kuic_packets_out/specs/Address.antt)). That goes for the path's address, the one that it left, and any other that gets a PATH_RESPONSE, for which the datagram with the PATH_CHALLENGE counts | **Proven** |
+| **Nothing goes in flight beyond the congestion window but by name.** After a call, no more bytes are in flight than before, or than the largest window that the controller gave, but for what [`Beyond`](rattle/kuic_packets_out/src/gate.rt) lists: loss probes, only where a space owes one, a keep-alive probe, only if one is owed, and ACKs that had to be padded | **Proven** |
+| **A packet with frames counts as in flight,** under its number and with all its bytes ([`Held::send`](rattle/kuic_packets_out/src/open.rt)). Only a close and the probe of the address before aren't tracked, which you can read, but no contract says | **Proven** |
+| **No key seals a number twice, and numbers only grow** ([`Moves`](rattle/kuic_packets_out/specs/Step.antt)), so a call adds to the history by which [each packet leaves flight once](#quic-recovery). The timer of loss detection stays right | **Proven** for each call. That a connection only does such steps is for [the next crates](quest/m10/kuic-connection.md) |
+| A packet has room for its tag and for the sample that hides its header, and a frame stays inside its packet | **Proven** |
+| The peer can read each packet. An Initial and a PATH_CHALLENGE are padded, and each packet that asks for an ACK repeats the challenge until its answer, if it has room. A close goes at each level that the peer may read. What is due goes in the end, and nothing goes on for good | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh): [64 calls](rattle/kuic_packets_script/expected.txt) that we read one by one, in an unproved build and in Rattle's interpreter, and 240,000 calls on random connections, with toy keys |
+| Which frame goes first, that the controller's `window()` is what it means by that, pacing, how many datagrams a call has, and which space goes when | No contract says so. The same script **tests** some of it |
+| It sends what `kuic` sends | **Not tested** yet. That, and the translation to Rust, come with [the connection](quest/m10/kuic-connection.md) |
+
+**It differs from `kuic`:**
+
+- **An answer to another address goes alone,** before all that the path has to send. In `kuic` it follows what waits in the Initial and Handshake spaces, so the two can only differ until the handshake is confirmed, which ends both. An answer that has no room under that address's limit is dropped.
+- **A fault keeps the datagrams that are ready.** `kuic` ends the call without them, as the connection ends too. A key with one seal left builds no packet, so that seal is there for the close.
+- What went to the address before counts, and its PATH_CHALLENGE waits until the limit has room for it.
+- An Initial or Handshake packet with nothing else to ask gets a PING too, so a probe always asks for an ACK.
+- `qlog`, several paths and the counters that nothing reads yet aren't ported.
 
 ## QMux
 

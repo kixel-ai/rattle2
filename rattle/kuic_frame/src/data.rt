@@ -104,6 +104,7 @@ pub struct NewToken<'a> {
 impl<'a> NewToken<'a> {
     pub fn write(&self, out: &mut Vec<u8>)
         requires { length self.now.token.now < 2 ^ 62 }
+        ensures { out.new ≡ out.old ++ (specs.varint 7 ++ specs.prefixed self.now.token.now) }
     {
         put(out, kind::NEW_TOKEN, &self.token);
     }
@@ -111,6 +112,7 @@ impl<'a> NewToken<'a> {
     /// How many bytes it is written as.
     pub fn size(&self) -> usize
         requires { length self.now.token.now < 2 ^ 31 }
+        ensures { result ≡ length (specs.varint 7 ++ specs.prefixed self.now.token.now) }
     {
         1 + size(self.token.len() as u64) + self.token.len()
     }
@@ -125,8 +127,17 @@ pub struct Datagram<'a> {
 impl<'a> Datagram<'a> {
     pub fn write(&self, out: &mut Vec<u8>)
         requires { length self.now.bytes.now < 2 ^ 62 }
+        ensures { out.new ≡ out.old ++ (specs.varint 0x31 ++ specs.prefixed self.now.bytes.now) }
     {
         put(out, kind::DATAGRAM_LEN, &self.bytes);
+    }
+
+    /// How many bytes it is written as.
+    pub fn size(&self) -> usize
+        requires { length self.now.bytes.now < 2 ^ 31 }
+        ensures { result ≡ length (specs.varint 0x31 ++ specs.prefixed self.now.bytes.now) }
+    {
+        1 + size(self.bytes.len() as u64) + self.bytes.len()
     }
 
     /// The most bytes that fit in a frame with a length of at most `budget` bytes, if any frame does.

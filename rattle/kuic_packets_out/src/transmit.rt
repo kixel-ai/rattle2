@@ -1,0 +1,321 @@
+//! What a connection calls to send on a path.
+
+use kongest::Controller;
+use kuic_frames_out::{Tokens, has_1rtt, unacked};
+use kuic_keys::{Keyring, NextKeys, OpenKey};
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_paths::{CongestionLimit, Path};
+use kuic_spaces::numbers::Probe;
+use kuic_timing::Timer;
+use std::net::{IpAddr, SocketAddr};
+
+use crate::batch::{Batch, Closing, queue_probe};
+use crate::gate::{Allowance, Beyond};
+use crate::room::in_1rtt;
+use crate::sender::{Ask, Fault, Sender};
+use crate::single::{Answer, answer, challenge_previous, keep_alive, probe_mtu};
+
+/// No system call takes more bytes at once.
+const MOST_BYTES: usize = 65_507;
+
+/// Which address datagrams go to.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Target {
+    Path,
+    /// The one that the path has left.
+    Previous,
+    /// Another, which got a PATH_RESPONSE. So many bytes came from there with the PATH_CHALLENGE.
+    Other { heard: u64, is_validated: bool },
+}
+
+/// Datagrams for one address. All have `segment` bytes but the last, which may have fewer.
+#[derive(Copy, Clone, Debug)]
+pub struct Transmit {
+    pub target: Target,
+    pub remote: SocketAddr,
+    pub local: Option<IpAddr>,
+    /// How many bytes there are.
+    pub size: usize,
+    pub segment: usize,
+    pub datagrams: usize,
+    /// To be marked ECT(0).
+    pub ecn: bool,
+    /// It's longer than the path is known to carry.
+    pub probes_mtu: bool,
+}
+
+/// What came of a call.
+#[derive(Copy, Clone)]
+pub struct Outcome {
+    /// To be sent, whatever else is here.
+    pub transmit: Option<Transmit>,
+    /// The connection has to close, or is over.
+    pub fault: Option<Fault>,
+    /// The close went out.
+    pub closed: bool,
+    /// A packet that the peer is to acknowledge went out, first in this space. That may put off the idle timeout.
+    pub asked: Option<SpaceId>,
+    /// The largest window that the controller gave.
+    pub window: u64,
+    /// What went in flight without room in it.
+    pub beyond: Beyond,
+}
+
+impl Outcome {
+    fn new(transmit: Option<Transmit>, fault: Option<Fault>, asked: Option<SpaceId>, allowance: &Allowance) -> Outcome
+        ensures { (result.transmit ≡ transmit) × (result.window ≡ allowance.now.window) × (result.beyond ≡ allowance.now.beyond) }
+    {
+        Outcome { transmit, fault, closed: false, asked, window: allowance.window(), beyond: allowance.beyond() }
+    }
+}
+
+/// Counts what goes to the path's address.
+fn pay<C>(path: &mut Path<C>, bytes: usize)
+    requires { path.old.«data».validated ≡ false → bytes ≢ 0 → path.old.«data».total_sent + bytes ≤ 3 * path.old.«data».total_recvd }
+    ensures { specs.Pays path.old.«data» path.new.«data» bytes }
+    ensures rest { path.new ≡ record path.old { «data» = record path.old.«data» { total_sent = path.new.«data».total_sent } } }
+{
+    path.data.total_sent = path.data.total_sent.saturating_add(bytes as u64);
+}
+
+/// Gives each space that owes a loss probe something to send.
+fn queue_probes<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(path: &mut Path<C>, ring: &Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, size: usize)
+    ensures { specs.Idles path.old path.new }
+    ensures steps { specs.Steps ask.now.context (specs.state path.old ring.now None) (specs.state path.new ring.now None) }
+{
+    let (initial, handshake) = match path.spaces.handshake.as_deref() {
+        Some(numbers) => (numbers.initial.loss_probes, numbers.handshake.loss_probes),
+        None => (0, 0),
+    };
+    if initial > 0 {
+        queue_probe(path, sender, SpaceId::Initial, Probe { immediate_ack: false, has_datagram: false, data: true });
+    }
+    if handshake > 0 {
+        queue_probe(path, sender, SpaceId::Handshake, Probe { immediate_ack: false, has_datagram: false, data: true });
+    }
+    if path.spaces.data.loss_probes > 0 {
+        let room = in_1rtt(path, ring, &ask.envelope.dst_cid, size);
+        let has_datagram = has_1rtt(path, &sender.sources, ask.envelope.local, room);
+        let immediate_ack = sender.sources.limits.is_some();
+        queue_probe(path, sender, SpaceId::Data, Probe { immediate_ack, has_datagram, data: true });
+    }
+}
+
+/// How many datagrams of this size one call may have.
+fn most_datagrams<C: Controller>(path: &Path<C>, ask: &Ask<'_>, mtu: usize, offload: bool) -> usize
+    requires { mtu ≤ 65535 }
+    ensures { (size : ℕ) → size ≤ mtu → size * result ≤ 65535 }
+{
+    let mut most = if offload { ask.datagrams } else { 1 };
+    if mtu == 0 {
+        return 1;
+    }
+    if let Some(burst) = path.data.congestion.burst() {
+        most = most.min(usize::try_from(burst / mtu as u64).unwrap_or(usize::MAX).max(1));
+    }
+    most.min((MOST_BYTES / mtu).max(1))
+}
+
+/// Whether a client that closes has to give the server the end of the handshake first, or that couldn't read the close.
+fn finishes_first<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(path: &Path<C>, ring: &Keyring<H, S, O>, ask: &Ask<'_>, sender: &Sender<'_, N, R, T>) -> bool {
+    ask.is_client()
+        && ask.context.highest == SpaceId::Data
+        && ring.has(SpaceId::Handshake)
+        && !unacked(path, sender.sources.packets, SpaceId::Handshake).is_empty()
+}
+
+/// Tells the controller what held the batch back, or that nothing did.
+fn tell_controller<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey>(path: &mut Path<C>, ring: &Keyring<H, S, O>, ask: &Ask<'_>, batch: &Batch, is_drained: bool)
+    ensures { specs.Steps ask.now.context (specs.state path.old ring.now None) (specs.state path.new ring.now None) }
+    ensures bytes { path.new.tracked ≡ path.old.tracked }
+{
+    path.app_limited = batch.rate_blocked || is_drained;
+    let in_flight = path.tracked().current().bytes();
+    let data = &mut path.data;
+    if path.app_limited {
+        data.congestion.on_app_limited(in_flight, &mut data.delivery);
+    } else if batch.probes {
+        data.congestion.on_probe_filled(in_flight, &mut data.delivery);
+    }
+    if batch.window_blocked {
+        data.congestion.on_cwnd_limited();
+    }
+    // What was checked is a whole datagram, so the window is only full if none has room now.
+    let limit = if batch.window_blocked && path.window_full() {
+        Some(CongestionLimit::Window)
+    } else {
+        batch.paced.map(|until| CongestionLimit::Pacing { until })
+    };
+    path.congestion_wait = limit.map(|limit| (ask.context.now, limit));
+}
+
+/// What came of asking the address that the path has left.
+fn to_previous<C: Controller, N, R, T>(path: &Path<C>, sender: &mut Sender<'_, N, R, T>, done: Result<usize, Fault>) -> Outcome
+    ensures { (result.window ≡ 0) × (result.beyond ≡ record { loss_probe = 0; keep_alive = 0; acks = 0 }) }
+    ensures transmit {
+        elim result.transmit [
+            Some it ↦ (done ≡ Ok it.size) × (it.segment ≡ it.size) × (it.datagrams ≡ 1) × (it.target ≡ types.transmit-Target.Previous)
+              × (elim path.now.prev [ Some was ↦ it.remote ≡ was.«data».remote | None ↦ ⊥ ])
+            | None ↦ elim done [ Ok _ ↦ path.now.prev ≡ None | Err _ ↦ ⊤ ]
+        ]
+    }
+{
+    let allowance = Allowance::new();
+    let size = match done {
+        Ok(size) => size,
+        Err(fault) => return Outcome::new(None, Some(fault), None, &allowance),
+    };
+    let Some(previous) = path.previous() else { return Outcome::new(None, None, None, &allowance) };
+    sender.udp.on_sent(1, size);
+    let transmit = Transmit { target: Target::Previous, remote: previous.data.remote, local: previous.local, size, segment: size, datagrams: 1, ecn: false, probes_mtu: false };
+    Outcome::new(Some(transmit), None, None, &allowance)
+}
+
+/// Counts what goes to the path's address, in datagrams of at most `most` bytes.
+fn finish<C, N, R, T>(path: &mut Path<C>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, allowance: &Allowance, fault: Option<Fault>, asked: Option<SpaceId>, most: usize, probes_mtu: bool, out: &Vec<u8>) -> Outcome
+    requires { path.old.«data».validated ≡ false → length out.now ≢ 0 → path.old.«data».total_sent + length out.now ≤ 3 * path.old.«data».total_recvd }
+    requires some { length out.now ≢ 0 → most ≢ 0 }
+    ensures { (result.window ≡ allowance.now.window) × (result.beyond ≡ allowance.now.beyond) }
+    ensures transmit {
+        elim result.transmit [
+            Some it ↦ (it.size ≡ length out.now) × (0 < it.size) × (it.segment ≤ most) × (it.size ≤ it.segment * it.datagrams) × (it.target ≡ types.transmit-Target.Path)
+              × (it.remote ≡ path.old.«data».remote) × (it.probes_mtu ≡ probes_mtu)
+            | None ↦ length out.now ≡ 0
+        ]
+    }
+    ensures pays { specs.Pays path.old.«data» path.new.«data» (length out.now) }
+    ensures rest { path.new ≡ record path.old { «data» = record path.old.«data» { total_sent = path.new.«data».total_sent } } }
+{
+    let size = out.len();
+    pay(path, size);
+    if size == 0 {
+        return Outcome::new(None, fault, asked, allowance);
+    }
+    let segment = most.min(size);
+    // A fault may have ended the batch right before its last.
+    let datagrams = size.div_ceil(segment);
+    sender.udp.on_sent(datagrams as u64, size);
+    let transmit = Transmit { target: Target::Path, remote: path.data.remote, local: ask.envelope.local, size, segment, datagrams, ecn: path.data.sending_ecn, probes_mtu };
+    Outcome::new(Some(transmit), fault, asked, allowance)
+}
+
+/// Fills `out` with the datagrams that may go now. What was in there is dropped.
+///
+/// A path that has to be closed, or has a close to send, is for the caller to know: this sends a close each time while
+/// `context.closed` is set.
+pub fn transmit<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T: Tokens>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    ask: &Ask<'_>,
+    sender: &mut Sender<'_, N, R, T>,
+    out: &mut Vec<u8>,
+) -> Outcome
+    requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+    ensures { specs.Moves ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new None) }
+    ensures window { min path.new.tracked.current.bytes (2 ^ 64 - 1) ≤ max path.old.tracked.current.bytes result.window + specs.total result.beyond }
+    ensures owed { result.beyond.keep_alive ≢ 0 → path.old.keep_alive_probe ≡ true }
+    ensures fits { elim result.transmit [ Some it ↦ (it.size ≡ length out.new) × specs.Goes path.old path.new it | None ↦ length out.new ≡ 0 ] }
+{
+    out.clear();
+    let mtu = path.data.current_mtu() as usize;
+    let budget = path.data.anti_amplification_budget().unwrap_or(u64::MAX);
+    let segment = mtu.min(usize::try_from(budget).unwrap_or(usize::MAX));
+    if !ask.context.closed {
+        if let Some(done) = challenge_previous(path, ring, ask, sender, out) {
+            return to_previous(path, sender, done);
+        }
+        let mut allowance = Allowance::new();
+        if let Some(done) = keep_alive(path, ring, ask, sender, &mut allowance, segment, out) {
+            return match done {
+                Ok(()) => finish(path, ask, sender, &allowance, None, Some(SpaceId::Data), segment, false, out),
+                Err(fault) => Outcome::new(None, Some(fault), None, &allowance),
+            };
+        }
+    }
+    send_batch(path, ring, ask, sender, mtu, budget, out)
+}
+
+/// Fills datagrams of the path's MTU, or answers another address if that waits for an answer. `budget` is what the path's address may get.
+fn send_batch<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T: Tokens>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    ask: &Ask<'_>,
+    sender: &mut Sender<'_, N, R, T>,
+    mtu: usize,
+    budget: u64,
+    out: &mut Vec<u8>,
+) -> Outcome
+    requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+    requires empty { length out.old ≡ 0 }
+    requires mtu { (mtu ≡ path.old.«data».mtud.current) × (mtu ≤ 65535) }
+    requires budget { path.old.«data».validated ≡ false → 0 < budget → path.old.«data».total_sent + budget ≤ 3 * path.old.«data».total_recvd }
+    ensures { specs.Moves ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new None) }
+    ensures window { min path.new.tracked.current.bytes (2 ^ 64 - 1) ≤ max path.old.tracked.current.bytes result.window + specs.total result.beyond }
+    ensures none { result.beyond.keep_alive ≡ 0 }
+    ensures fits { elim result.transmit [ Some it ↦ (it.size ≡ length out.new) × specs.Goes path.old path.new it | None ↦ length out.new ≡ 0 ] }
+{
+    let segment = mtu.min(usize::try_from(budget).unwrap_or(usize::MAX));
+    let min_mtu = (sender.sources.config.min_mtu as usize).min(mtu);
+    queue_probes(path, ring, ask, sender, segment.min(min_mtu));
+    // Whatever still holds a packet back sets it again.
+    sender.timers.stop(Timer::Pacing);
+    let most = most_datagrams(path, ask, mtu, sender.sources.config.segmentation_offload);
+    let mut batch = Batch::new(segment, most, min_mtu, budget);
+    if !ask.context.closed {
+        match answer(path, ring, ask, sender, &mut batch.allowance, out) {
+            Answer::None => {}
+            Answer::Held(block) => batch.held(block),
+            Answer::Failed(fault) => return Outcome::new(None, Some(fault), None, &batch.allowance),
+            Answer::Sent(response) => {
+                sender.udp.on_sent(1, out.len());
+                let target = Target::Other { heard: response.heard, is_validated: response.is_validated };
+                let transmit = Transmit { target, remote: response.remote, local: response.local, size: out.len(), segment: out.len(), datagrams: 1, ecn: false, probes_mtu: false };
+                return Outcome::new(Some(transmit), None, Some(SpaceId::Data), &batch.allowance);
+            }
+        }
+    }
+    let closing = if ask.context.closed { Some(Closing { reason: ask.reason, finish_first: finishes_first(path, ring, ask, sender) }) } else { None };
+    let is_done = batch.run(path, ring, ask, sender, closing, out);
+    tell_controller(path, ring, ask, &batch, is_done && !batch.blocked && !ask.is_full);
+    let probes_mtu = try_mtu(path, ring, ask, sender, &mut batch, out);
+    let outcome = finish(path, ask, sender, &batch.allowance, batch.fault, batch.asked, batch.segment, probes_mtu, out);
+    Outcome { closed: batch.closed, ..outcome }
+}
+
+/// Probes for a larger MTU if there was nothing else to send.
+fn try_mtu<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    ask: &Ask<'_>,
+    sender: &mut Sender<'_, N, R, T>,
+    batch: &mut Batch,
+    out: &mut Vec<u8>,
+) -> bool
+    requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+    ensures { specs.Steps ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new None) }
+    ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes batch.old.allowance batch.new.allowance }
+    ensures sized {
+        cond result
+          ((path.old.«data».validated ≡ true) × (0 < length out.new) × (length out.new ≤ path.old.«data».mtud.peer_max) × (batch.new.segment ≡ length out.new))
+          ((length out.new ≡ length out.old) × (batch.new.segment ≡ batch.old.segment))
+    }
+{
+    // A path that isn't validated needs its bytes for PATH_CHALLENGE, and one that is challenged again may not even carry the least.
+    let may_probe = out.is_empty() && ask.established && !ask.context.closed && path.data.validated && path.data.challenge.is_none();
+    if !may_probe || batch.blocked || batch.rate_blocked || batch.fault.is_some() {
+        return false;
+    }
+    match probe_mtu(path, ring, ask, sender, &mut batch.allowance, out) {
+        Some(Ok(())) => {
+            batch.asked = Some(SpaceId::Data);
+            batch.segment = out.len();
+            true
+        }
+        Some(Err(fault)) => {
+            batch.fault = Some(fault);
+            false
+        }
+        None => false,
+    }
+}

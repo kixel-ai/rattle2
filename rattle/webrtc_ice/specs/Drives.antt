@@ -1,0 +1,130 @@
+-- What the agent's driver does next, and which addresses are proven by what happened.
+from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.webrtc_ice.types use
+    Accepted, Answered, Close, Closed, Connected, Establishing, Event, Expired, Failed, Full, Refused, Send, Sent, Stop, Timeout,
+    TimedOut, Wait,
+    driver-Action as Action, driver-Check as Check, driver-Driver as Driver, driver-Outgoing as Outgoing,
+    driver-Phase as Phase, driver-Reason as Reason, driver-Sending as Sending, driver-Step as Step
+from Rattle.webrtc_mux.types use key-Addr as Addr
+from native.Bool use leb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- Addresses and checks
+
+abbrev pub same : Addr → Addr → Bool
+same x y = is_eq (nat_cmp x.ip y.ip) && (is_eq (nat_cmp x.port y.port) && true)
+
+abbrev pub among : List Addr → Addr → Bool
+among [] _ = false
+among (first ∷ rest) addr = same first addr || among rest addr
+
+abbrev pub is_check : ℕ → Addr → Check → Bool
+is_check id dst check = is_eq (nat_cmp check.id id) && same check.dst dst
+
+abbrev pub has_check : List Check → ℕ → Addr → Bool
+has_check [] _ _ = false
+has_check (first ∷ rest) id dst = is_check id dst first || has_check rest id dst
+
+abbrev pub answered : Phase → List Addr
+answered (Establishing _ none _) = []
+answered (Establishing _ (some addrs) _) = addrs
+answered (Connected _) = []
+answered (Failed _) = []
+
+pub record IsBounded (outbox : List Outgoing) (recent : List Check) (phase : Phase) : Type 0 where
+  pub outbox_few : length outbox ≤ 256
+  pub recent_few : length recent ≤ 64
+  pub answered_few : length (answered phase) ≤ 64
+
+-- ---- What happened, the last thing first
+
+-- The socket took a check with this ID to this address.
+abbrev pub is_sent : List Step → ℕ → Addr → Bool
+is_sent [] _ _ = false
+is_sent (Sent own dst ∷ before) id addr = (is_eq (nat_cmp own id) && same dst addr) || is_sent before id addr
+is_sent (Answered _ _ ∷ before) id addr = is_sent before id addr
+
+-- A successful response came from this address, to a check that went there before. Only who is there saw its ID.
+abbrev pub is_proven : List Step → Addr → Bool
+is_proven [] _ = false
+is_proven (Sent _ _ ∷ before) addr = is_proven before addr
+is_proven (Answered id src ∷ before) addr = (same src addr && is_sent before id src) || is_proven before addr
+
+-- The driver remembers no check that wasn't sent, and no address that isn't proven.
+pub record Justified (trace : List Step) (it : Driver) : Type 0 where
+  pub checks : (id : ℕ) (addr : Addr) → has_check it.recent id addr ≡ true → is_sent trace id addr ≡ true
+  pub proofs : (addr : Addr) → among (answered it.phase) addr ≡ true → is_proven trace addr ≡ true
+
+abbrev pub sent : Sending → Option ℕ → Addr → List Step → List Step
+sent Accepted (some id) dst trace = Sent id dst ∷ trace
+sent Accepted none _ trace = trace
+sent Refused _ _ trace = trace
+sent Full _ _ trace = trace
+
+abbrev pub first : {A : Type 0} → List A → Option A
+first [] = none
+first (it ∷ _) = some it
+
+abbrev pub completed : Bool → Option Outgoing → List Step → List Step
+completed true (some it) trace = sent Accepted it.check it.dst trace
+completed true none trace = trace
+completed false _ trace = trace
+
+-- ---- What comes next
+
+abbrev pub reason : Phase → Option Reason
+reason (Establishing _ _ _) = none
+reason (Connected _) = none
+reason (Failed it) = some it
+
+abbrev pub first_reason : Phase → Reason → Option Reason
+first_reason (Failed it) _ = some it
+first_reason (Establishing _ _ _) new = some new
+first_reason (Connected _) new = some new
+
+abbrev pub is_establishing : Phase → Bool
+is_establishing (Establishing _ _ _) = true
+is_establishing (Connected _) = false
+is_establishing (Failed _) = false
+
+abbrev pub is_closing : Phase → Bool
+is_closing (Establishing _ _ closing) = closing
+is_closing (Connected closing) = closing
+is_closing (Failed _) = false
+
+-- Thirty seconds after the start, but no later than the clock goes.
+abbrev pub deadline_of : ℕ → ℕ
+deadline_of started = min (started + 30000000000) (2 ^ 64 - 1)
+
+abbrev pub due : (now deadline : ℕ) (connected closing : Bool) → Action
+due now deadline connected closing =
+    cond (leb deadline now) Timeout (cond (connected && closing) Close (Wait deadline))
+
+abbrev pub in_phase : Phase → (timeout now : ℕ) (alive connected : Bool) → Action
+in_phase (Failed it) _ _ _ _ = Stop it
+in_phase (Connected closing) timeout now alive connected = cond alive (due now timeout connected closing) (Stop Closed)
+in_phase (Establishing started _ closing) timeout now alive connected =
+    cond alive (cond (leb (deadline_of started) now) Expired (due now (min timeout (deadline_of started)) connected closing)) (Stop Closed)
+
+-- Events first, then what waits for the socket, and only then why it failed.
+abbrev pub from_queues : List ℕ → List Outgoing → Action → Action
+from_queues (event ∷ _) _ _ = Event event
+from_queues [] (_ ∷ _) _ = Send
+from_queues [] [] rest = rest
+
+abbrev pub next : Driver → (now : ℕ) (alive connected : Bool) → Action
+next it now alive connected = from_queues it.events it.outbox (in_phase it.phase it.timeout now alive connected)
+
+abbrev pub dies : List ℕ → List Outgoing → Phase → Bool → Option Reason
+dies (_ ∷ _) _ phase _ = reason phase
+dies [] (_ ∷ _) phase _ = reason phase
+dies [] [] phase true = reason phase
+dies [] [] phase false = first_reason phase Closed
+
+abbrev pub reason_after : Driver → (alive : Bool) → Option Reason
+reason_after it alive = dies it.events it.outbox it.phase alive

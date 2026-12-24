@@ -1,0 +1,29 @@
+//! The addresses that a session holds or claims, the least recently signed first.
+
+use crate::key::Addr;
+use moq_data::seeds::Tagged;
+
+/// Takes an address off the list.
+pub(crate) fn unlist(list: &mut Vec<Tagged<Addr>>, addr: Tagged<Addr>)
+    ensures { list.new ≡ specs.without addr list.old }
+{
+    let mut i = 0;
+    while i < list.len() {
+        if list[i] == addr {
+            list.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+}
+
+pub(crate) fn is_listed(list: &[Tagged<Addr>], addr: Tagged<Addr>) -> bool
+    ensures { result ≡ specs.lists list.now addr }
+{
+    for listed in list {
+        if *listed == addr {
+            return true;
+        }
+    }
+    false
+}

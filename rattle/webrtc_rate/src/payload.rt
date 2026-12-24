@@ -1,0 +1,21 @@
+//! How many bytes of payload an RTP packet has.
+
+/// Leaves out the padding, whose last byte counts it (RFC 3550 §5.1), and the original sequence number that starts a
+/// repair (RFC 4588 §4), which a probe of nothing but padding doesn't have. `None` if the packet has no such form.
+pub fn payload_size(payload: &[u8], padded: bool, resend: bool) -> Option<u64>
+    ensures { result ≡ specs.payload_size payload.now padded resend }
+    ensures some { (size : _) → result ≡ Some size → size ≤ length payload.now }
+{
+    let mut len = payload.len();
+    if padded {
+        let count = *payload.last()? as usize;
+        if count == 0 {
+            return None;
+        }
+        len = len.checked_sub(count)?;
+    }
+    if resend && len > 0 {
+        len = len.checked_sub(2)?;
+    }
+    Some(len as u64)
+}

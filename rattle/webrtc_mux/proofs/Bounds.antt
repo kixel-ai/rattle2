@@ -1,0 +1,149 @@
+-- How large the tables get: a table is no longer than a list that has each of its keys.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Lemmas.Traits.Hash use both, same_nat
+from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.std.specs.Collections.Hashed use AreDistinct, is_some, lookup, value_of
+from Rattle.webrtc_mux.crate.proofs.Lists use lists_append, same_addr, same_refl
+from Rattle.webrtc_mux.specs.Keys use lists, same
+from Rattle.webrtc_mux.specs.Tables use Valid, addrs, addrs_of, has, is_named, named, same_id, same_name, session, who
+from Rattle.webrtc_mux.types use key-Addr as Addr, registry-Hold as Hold, registry-Session as Session
+from native.List use length, length-append
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub same_own : (id : ℕ) → same_id id id ≡ true
+same_own id = grind
+
+pub same_name_refl : (x : Tagged (List ℕ)) → same_name x x ≡ true
+same_name_refl x = grind only (same_own x.tag, list_eq_itself same_id x.key same_own)
+
+pub same_name_is : (x y : Tagged (List ℕ)) → same_name x y ≡ true → x ≡ y
+same_name_is x y e =
+    let (tags, keys) = both (same_id x.tag y.tag) (list_eq same_id x.key y.key && true) e in
+    λ i. record {
+      tag = same_nat x.tag y.tag tags i;
+      key = same_if_list_eq same_id x.key y.key (both (list_eq same_id x.key y.key) true keys).0 same_nat i;
+    }
+
+abbrev pub among : {K : Type 0} → (K → K → Bool) → List K → K → Bool
+among _ [] _ = false
+among eq (first ∷ rest) key = eq key first || among eq rest key
+
+abbrev pub minus : {K : Type 0} → (K → K → Bool) → List K → K → List K
+minus _ [] _ = []
+minus eq (first ∷ rest) key = cond (eq key first) rest (first ∷ minus eq rest key)
+
+mod _ {K : Type 0} {eq : K → K → Bool} (own : (x : K) → eq x x ≡ true) (equal : (x y : K) → eq x y ≡ true → x ≡ y) where
+  minus_length : (list : List K) (key : K) → among eq list key ≡ true → suc (length (minus eq list key)) ≡ length list
+  minus_length [] _ e = absurd (grind only e)
+  minus_length (first ∷ rest) key e = by_bool (eq key first)
+      (λ here. grind only here)
+      λ here. grind only (here, e, minus_length rest key (grind only (here, e)))
+
+  minus_others : (list : List K) (key other : K) → eq other key ≡ false → among eq list other ≡ true → among eq (minus eq list key) other ≡ true
+  minus_others [] _ _ _ e = e
+  minus_others (first ∷ rest) key other apart e = by_bool (eq key first)
+      (λ here.
+        let not_first : eq other first ≡ false = ap (eq other) (sym (equal key first here)) ∙ apart in
+        grind only (here, e, not_first))
+      λ here. by_bool (eq other first)
+        (λ there. grind only (here, there))
+        λ there. grind only (here, there, minus_others rest key other apart (grind only (there, e)))
+
+  -- A table with distinct keys, each of which the list has.
+  pub no_longer : {V : Type 0} (table : List (K × V)) (cover : List K) → AreDistinct eq table
+      → ((key : K) → is_some (value_of (eq key) table) ≡ true → among eq cover key ≡ true)
+      → length table ≤ length cover
+  no_longer [] _ _ _ = omega
+  no_longer (first ∷ rest) cover (alone, distinct) covers =
+      let has_first : among eq cover first.0 ≡ true = covers first.0 (grind only (own first.0)) in
+      let shorter = minus_length cover first.0 has_first in
+      let fits = no_longer rest (minus eq cover first.0) distinct λ key there.
+        let apart : eq key first.0 ≡ false = by_bool (eq key first.0)
+          (λ e. absurd (grind only (there, alone, ap (λ k. value_of (eq k) rest) (equal key first.0 e)))) λ e. e in
+        minus_others cover first.0 key apart (covers key (grind only (apart, there))) in
+      omega only (shorter, fits)
+
+-- ---- The addresses that sessions list, and the names that they have
+
+all_addrs : List (ℕ × Session) → List (Tagged Addr)
+all_addrs [] = []
+all_addrs (first ∷ rest) = first.1.addrs ++ all_addrs rest
+
+all_names : List (ℕ × Session) → List (Tagged (List ℕ))
+all_names [] = []
+all_names (first ∷ rest) = first.1.name ∷ all_names rest
+
+listed_among : (list : List (Tagged Addr)) (addr : Tagged Addr) → lists list addr ≡ among same list addr
+listed_among [] _ = refl
+listed_among (first ∷ rest) addr = ap (λ b. same addr first || b) (listed_among rest addr)
+
+in_all : (sessions : List (ℕ × Session)) (id : ℕ) (addr : Tagged Addr) → lists (addrs_of sessions id) addr ≡ true
+    → lists (all_addrs sessions) addr ≡ true
+unfolding all_addrs
+in_all [] _ _ e = absurd (grind only e)
+in_all (first ∷ rest) id addr e = lists_append first.1.addrs (all_addrs rest) addr ∙ by_bool (same_id id first.0)
+    (λ here. grind only (here, e))
+    λ here. grind only (in_all rest id addr (grind only (here, e)))
+
+names_all : (sessions : List (ℕ × Session)) (id : ℕ) (name : Tagged (List ℕ)) → is_named name (session sessions id) ≡ true
+    → among same_name (all_names sessions) name ≡ true
+unfolding all_names
+names_all [] _ _ e = absurd (grind only e)
+names_all (first ∷ rest) id name e = by_bool (same_id id first.0)
+    (λ here. grind only (here, e))
+    λ here. grind only (names_all rest id name (grind only (here, e)))
+
+names_length : (sessions : List (ℕ × Session)) → length (all_names sessions) ≡ length sessions
+unfolding all_names
+names_length [] = refl
+names_length (first ∷ rest) = grind only (names_length rest)
+
+few_all : (sessions : List (ℕ × Session)) → AreDistinct same_id sessions → ((id : ℕ) → length (addrs_of sessions id) ≤ 16)
+    → length (all_addrs sessions) ≤ 16 * length sessions
+unfolding all_addrs
+few_all [] _ _ = omega
+few_all (first ∷ rest) (alone, distinct) few =
+    let here : length first.1.addrs ≤ 16 = grind only (few first.0, same_own first.0) in
+    let later = few_all rest distinct λ id. by_bool (same_id id first.0)
+      (λ e. grind only (alone, ap (λ n. session rest n) (same_nat id first.0 e)))
+      λ e. grind only (few id, e) in
+    omega only (here, later, length-append first.1.addrs (all_addrs rest))
+
+mod _ {next : ℕ} {sessions : List (ℕ × Session)} {names : List (Tagged (List ℕ) × ℕ)} {held : List (Tagged Addr × Hold)}
+    (it : Valid next sessions names held) where
+  pub few_names : AreDistinct same_name names → length names ≤ length sessions
+  few_names distinct =
+      let fits = no_longer same_name_refl same_name_is names (all_names sessions) distinct λ name there.
+        let (id, is) = found (named names name) there in names_all sessions id name (it.named name id is) in
+      omega only (fits, names_length sessions)
+    where
+      found : (it : Option ℕ) → is_some it ≡ true → (id : ℕ) × (it ≡ some id)
+      found none e = absurd (grind only e)
+      found (some id) _ = (id, refl)
+
+  pub few_held : AreDistinct same_id sessions → AreDistinct same held → length held ≤ 16 * length sessions
+  few_held numbers distinct =
+      let fits = no_longer same_refl same_addr held (all_addrs sessions) distinct λ addr there.
+          let (hold, is) = found (lookup held (λ key. same addr key)) there in
+          let (id, holds) = somebody hold (it.full addr hold is) in
+          let here : has (who held addr) id ≡ true = grind only (is, holds) in
+          sym (listed_among (all_addrs sessions) addr) ∙ in_all sessions id addr (it.listed addr id here) in
+      omega only (fits, few_all sessions numbers it.few)
+    where
+      found : (it : Option Hold) → is_some it ≡ true → (hold : Hold) × (it ≡ some hold)
+      found none e = absurd (grind only e)
+      found (some hold) _ = (hold, refl)
+      somebody : (hold : Hold) → (is_some hold.holder || is_some hold.claim) ≡ true → (id : ℕ) × (has hold id ≡ true)
+      somebody hold e = who_is hold.holder hold.claim refl refl
+        where
+          who_is : (holder claim : Option ℕ) → hold.holder ≡ holder → hold.claim ≡ claim → (id : ℕ) × (has hold id ≡ true)
+          who_is (some id) _ h _ = (id, grind only (h, same_own id))
+          who_is none (some id) h c = (id, grind only (h, c, same_own id))
+          who_is none none h c = absurd (grind only (h, c, e))

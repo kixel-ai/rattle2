@@ -1,0 +1,63 @@
+-- What a thread's system calls look like while it locks itself down, and after that.
+
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from Rattle.std.specs.System.Files use is_among
+from Rattle.std.specs.System.Io use Exchange
+from Rattle.std.specs.System.Linux use request
+from RattleIntegers.Integer use pos
+from RattleLanguage.Options use all
+from std.Bool use true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- `PR_SET_NO_NEW_PRIVS`
+abbrev pub NoNewPrivileges : Exchange → Type 0
+NoNewPrivileges call = call.request ≡ request "prctl_set_no_new_privs" [ 38, 1, 0, 0, 0 ] []
+
+-- Its header says version 3 and this thread, and all three sets are empty.
+abbrev pub NoCapabilities : Exchange → Type 0
+NoCapabilities call =
+    call.request ≡ request "capset" [ 1, 1 ] [
+      [ 0x22, 0x05, 0x08, 0x20, 0, 0, 0, 0 ],
+      [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+    ]
+
+-- The rights that the rules are about: 16 on files, 2 on TCP ports, and 2 on abstract sockets and signals.
+abbrev pub MakesRules : Exchange → Type 0
+MakesRules call =
+    call.request ≡ request "landlock_create_ruleset" [ 1, 24, 0 ] [
+      [ 0xff, 0xff, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0 ]
+    ]
+
+-- No call adds a rule between the two, so nothing that they are about is allowed.
+abbrev pub TakesRules : (made : Exchange) → Exchange → Type 0
+TakesRules made call =
+    (rules : ℕ) × (made.result ≡ pos rules) × (call.request ≡ request "landlock_restrict_self" [ rules, 0 ] [])
+
+abbrev pub Worked : Exchange → Type 0
+Worked call = call.result ≡ pos 0
+
+-- Each step waits for the one before it to work, and there is no other call.
+abbrev pub IsLocking : List Exchange → Type 0
+IsLocking [] = Unit {0}
+IsLocking [ a ] = NoNewPrivileges a
+IsLocking [ a, b ] = (NoNewPrivileges a × Worked a) × NoCapabilities b
+IsLocking [ a, b, c ] = (NoNewPrivileges a × Worked a) × (NoCapabilities b × Worked b) × MakesRules c
+IsLocking [ a, b, c, d ] =
+    (NoNewPrivileges a × Worked a) × (NoCapabilities b × Worked b) × MakesRules c × TakesRules c d
+IsLocking _ = ⊥
+
+-- All four worked, and then came only calls with these names.
+abbrev pub IsLockedFor : (names : List String) → List Exchange → Type 0
+IsLockedFor names (a ∷ b ∷ c ∷ d ∷ rest) =
+    IsLocking [ a, b, c, d ] × Worked d × (all (λ call. is_among call names) rest ≡ true)
+IsLockedFor _ _ = ⊥
+
+abbrev pub IsLocked : List Exchange → Type 0
+IsLocked = IsLockedFor []
+
+-- For a thread's whole life: it locks itself down, or it has done so.
+abbrev pub LocksFirst : (names : List String) → List Exchange → Type 0
+LocksFirst names calls = IsLocking calls ⊎ IsLockedFor names calls

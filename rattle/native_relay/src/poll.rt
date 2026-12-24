@@ -35,7 +35,12 @@ pub struct Event {
 /// Reports a descriptor by this number from now on. False if Linux refuses.
 #[partial]
 #[unconfined]
-pub fn watch(poll: u32, descriptor: u32, token: u64, how: Watch) -> bool {
+pub fn watch(poll: u32, descriptor: u32, token: u64, how: Watch) -> bool
+    spec { λ run. limited_to (λ _ _ _ _ _. call_named "epoll_ctl_add") this-clauses run }
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
     let flags = match how {
         Watch::Reads => IN,
         Watch::Stream => IN + OUT + RDHUP + EDGE,
@@ -50,7 +55,11 @@ pub fn watch(poll: u32, descriptor: u32, token: u64, how: Watch) -> bool {
 /// Waits until something happens, or not at all. `None` if that fails.
 #[partial]
 #[unconfined]
-pub fn wait(poll: u32, may_sleep: bool, events: &mut Vec<Event>) -> Option<()> {
+pub fn wait(poll: u32, may_sleep: bool, events: &mut Vec<Event>) -> Option<()>
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
     let mut bytes = [0; EVENTS * EVENT];
     events.clear();
     let count = linux::epoll_wait(poll, &mut bytes, EVENTS as u32, if may_sleep { u32::MAX } else { 0 });
@@ -58,16 +67,20 @@ pub fn wait(poll: u32, may_sleep: bool, events: &mut Vec<Event>) -> Option<()> {
         // A signal came first.
         return if count == -4 { Some(()) } else { None };
     }
-    for event in bytes.chunks_exact(EVENT).take(count.cast_unsigned()) {
+    'events: for event in bytes.chunks_exact(EVENT).take(count.cast_unsigned()) {
         let &[a, b, c, d, e, f, g, h, i, j, k, l] = event else { continue };
         let flags = u32::from_le_bytes([a, b, c, d]);
-        let has = |flag: u32| flags & flag != 0;
         events.push(Event {
             token: u64::from_le_bytes([e, f, g, h, i, j, k, l]),
-            reads: has(IN),
-            writes: has(OUT),
-            ends: has(ERR) || has(HUP) || has(RDHUP),
+            reads: has(flags, IN),
+            writes: has(flags, OUT),
+            ends: has(flags, ERR | HUP | RDHUP),
         });
     }
     Some(())
+}
+
+/// Whether it has one of these.
+fn has(flags: u32, wanted: u32) -> bool {
+    flags & wanted != 0
 }

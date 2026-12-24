@@ -740,6 +740,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_archive_objects"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_auth"
 version = "0.0.0"
 dependencies = [

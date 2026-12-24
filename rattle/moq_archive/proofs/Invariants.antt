@@ -11,6 +11,9 @@ from Rattle.rangemap.specs.Ranges use covers
 from Rattle.moq_archive.specs.Keys use digits, encoded, has_slash, place, read
 from Rattle.moq_archive.specs.Loads use held, is, queued, total
 from Rattle.moq_archive.specs.Tables use Apart, Laid, Ordered, after, entries_end, runs_end
+from Rattle.moq_archive.specs.Written use
+    Behind, FramesStand, IsWritten, Left, LeftFrames, LeftRuns, Passed, RunsFit, frames_bytes, quic_end, skips_bytes, version
+from Rattle.moq_archive.types use table-Entry, table-Frame, table-Run, table-Table
 from RattleOwnership.References use MutValue
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], false, leb, length, ltb, not, take, ℕ, ◌&&◌, ◌||◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
@@ -52,6 +55,9 @@ table-frames = record {
     size : length now.frames.old + length now.rest.now ≤ length now.args.frames.old + length now.args.bytes.now;
     all : length now.frames.old + now.left ≡ length now.args.frames.old + now.args.count;
     laid : Laid 0 now.args.frames.old now.args.before → Laid 0 now.frames.old now.total;
+    inverse : (these : List table-Frame) (more : List ℕ) (sum : ℕ) → now.args.bytes.now ≡ frames_bytes these ++ more
+      → length these ≡ now.args.count → FramesStand now.args.timed now.args.end these → Laid now.args.before these sum → sum < 2 ^ 64
+      → LeftFrames now.args.timed now.args.end these now.args.frames.old more now.rest.now sum now.frames.old now.total now.left;
   };
   each-measure = λ now. now.left;
 }
@@ -62,14 +68,23 @@ table-runs = record {
     size : length now.runs + length now.rest.now < length now.args.bytes.now;
     apart : Apart 0 now.runs;
     last : runs_end 0 now.runs ≡ after now.last;
+    inverse : (these : List table-Run) (more : List ℕ) → now.args.bytes.now ≡ skips_bytes these ++ more → Apart 0 these
+      → length these < quic_end → LeftRuns these more now.rest.now now.last now.runs now.left;
   };
   each-measure = λ now. now.left;
 }
 
 abbrev pub table-fit {𝓁} : table-fit-given {𝓁, _}
 table-fit = record {
-  each = λ now. now.at ≤ length now.args.entries.now;
-  pass = λ now. now.at ≤ length now.args.entries.now;
+  each = λ now. record {
+    inside : now.at ≤ length now.args.entries.now;
+    behind : Apart 0 now.args.runs.now → Behind now.at now.args.entries.now now.each-iterator;
+    sound : Ordered 0 now.args.entries.now → Apart 0 now.args.runs.now → RunsFit now.args.frame_start now.args.entries.now now.each-iterator
+      → RunsFit now.args.frame_start now.args.entries.now now.args.runs.now;
+    complete : RunsFit now.args.frame_start now.args.entries.now now.args.runs.now
+      → RunsFit now.args.frame_start now.args.entries.now now.each-iterator;
+  };
+  pass = λ now. (now.at ≤ length now.args.entries.now) × (Apart 0 now.args.runs.now → Passed now.at now.args.entries.now now.run.now.start);
   pass-measure = λ now. length now.args.entries - now.at;
 }
 
@@ -80,6 +95,9 @@ table-decode = record {
     ordered : Ordered 0 now.entries;
     last : entries_end 0 now.entries ≡ after now.last;
     laid : Laid 0 now.table now.total;
+    inverse : (table : table-Table) (is : IsWritten now.args.timed table now.args.bytes.now)
+      → (now.frame_start ≡ table.frame_start) × (now.count ≡ length is.0) × (now.version ≡ version table.skips)
+        × Left now.args.timed now.frame_start now.count table is.1 now.rest.now now.last now.entries now.table now.total now.left;
   };
   each-measure = λ now. now.left;
 }

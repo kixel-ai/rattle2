@@ -380,6 +380,20 @@ public_type moq_archive::index::Skips {
     sync
     drop "moq_archive::index::Skips::impl-Drop::drop"
 }
+public_fn moq_archive::index::without {
+    doc The groups of the range that the set lacks.
+    parameter set "&RangeSet" "rangemap::set::Set"
+    parameter start "u64"
+    parameter end "u64"
+    result "RangeSet" "rangemap::set::Set"
+    clause "ensures"
+}
+public_fn moq_archive::index::take_runs {
+    doc Takes these runs out of the set.
+    parameter set "&mut RangeSet" "rangemap::set::Set"
+    parameter runs "&[Run]" "moq_archive::table::Run"
+    clause "ensures"
+}
 public_fn "moq_archive::index::impl-Skips::new" {
     on "Skips" "moq_archive::index::Skips"
     parameter limit "usize"
@@ -459,6 +473,12 @@ public_type moq_archive::index::Fate {
     implements "PartialEq"
     implements "Eq"
     drop "moq_archive::index::Fate::impl-Drop::drop"
+}
+public_fn "moq_archive::index::impl-Verdict::hole" {
+    on "Verdict" "moq_archive::index::Verdict"
+    receiver "&self" "moq_archive::index::Verdict"
+    result "&Hole" "moq_archive::index::Hole"
+    clause "ensures"
 }
 public_fn "moq_archive::index::impl-Verdict::fate" {
     on "Verdict" "moq_archive::index::Verdict"
@@ -990,11 +1010,21 @@ public_fn "moq_archive::table::impl-Table::skip" {
     parameter at "usize"
     result "Option<Run>" "moq_archive::table::Run"
 }
+public_fn moq_archive::table::fit {
+    doc Whether the runs are within the object's groups and are none of them.
+    parameter runs "&[Run]" "moq_archive::table::Run"
+    parameter entries "&[Entry]" "moq_archive::table::Entry"
+    parameter frame_start "u64"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
 public_fn moq_archive::table::decode {
     doc Reads a whole object's table, before any payload. `timed` says whether its frames have timestamps.
     parameter bytes "&[u8]"
     parameter timed "bool"
     result "Result<Table, Broken>" "moq_archive::table::Table" "moq_archive::table::Broken"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
     clause "ensures"
@@ -1026,6 +1056,7 @@ public_fn moq_archive::table::decode_skips {
     doc Reads a record of only skips.
     parameter bytes "&[u8]"
     result "Result<SkipRecord, Broken>" "moq_archive::table::SkipRecord" "moq_archive::table::Broken"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }

@@ -152,6 +152,9 @@ impl Table {
 }
 
 fn number(bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
+    ensures inverse {
+        (value : ℕ) (rest : List ℕ) → bytes.now ≡ specs.quic value ++ rest → value < specs.quic_end → specs.Gives result value rest
+    }
     ensures { (it : _) → result ≡ Ok it → length it.1.now < length bytes.now }
 {
     match varint::read(bytes, Form::Quic) {
@@ -162,6 +165,9 @@ fn number(bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
 
 /// A number that is an id, or a time.
 fn id(bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
+    ensures inverse {
+        (value : ℕ) (rest : List ℕ) → bytes.now ≡ specs.quic value ++ rest → value ≤ specs.id_max → specs.Gives result value rest
+    }
     ensures { (it : _) → result ≡ Ok it → (length it.1.now < length bytes.now) × (it.0 ≤ specs.id_max) }
 {
     let (id, rest) = number(bytes)?;
@@ -170,6 +176,10 @@ fn id(bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
 
 /// The next id after `last`, by how many are left out between them.
 fn next_id(last: Option<u64>, bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
+    ensures inverse {
+        (value : ℕ) (rest : List ℕ) → bytes.now ≡ specs.quic (value - specs.after last) ++ rest → specs.after last ≤ value
+        → value ≤ specs.id_max → specs.Gives result value rest
+    }
     ensures {
         (it : _) → result ≡ Ok it
         → (length it.1.now < length bytes.now) × (it.0 ≤ specs.id_max) × (specs.after last ≤ it.0)
@@ -191,6 +201,10 @@ fn next_id(last: Option<u64>, bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
 /// A count of things that take at least `least` bytes each, refused if there is no room for them.
 fn count(bytes: &[u8], least: usize) -> Result<(usize, &[u8]), Broken>
     requires { 0 < least }
+    ensures inverse {
+        (value : ℕ) (rest : List ℕ) → bytes.now ≡ specs.quic value ++ rest → value < specs.quic_end → value * least ≤ length rest
+        → specs.Gives result value rest
+    }
     ensures { (it : _) → result ≡ Ok it → length it.1.now < length bytes.now }
 {
     let (count, rest) = number(bytes)?;
@@ -198,12 +212,105 @@ fn count(bytes: &[u8], least: usize) -> Result<(usize, &[u8]), Broken>
 }
 
 fn big_endian(bytes: &[u8]) -> Result<(u64, &[u8]), Broken>
+    ensures inverse {
+        (value : ℕ) (rest : List ℕ) → bytes.now ≡ specs.big_endian 8 value ++ rest → value < 2 ^ 64
+        → specs.Gives result value rest
+    }
     ensures { (it : _) → result ≡ Ok it → length it.1.now < length bytes.now }
 {
     match bytes.split_first_chunk::<8>() {
         Some((word, rest)) => Ok((u64::from_be_bytes(*word), rest)),
         None => Err(Broken::Table),
     }
+}
+
+/// A frame's timestamp, which is no later than the group's end.
+fn timestamp(bytes: &[u8], timed: bool, end: Option<u64>) -> Result<(Option<u64>, &[u8]), Broken>
+    ensures inverse {
+        (value : _) (rest : List ℕ) → bytes.now ≡ specs.stamp_bytes value ++ rest → specs.StampStands timed end value
+        → specs.Gives result value rest
+    }
+    ensures { (it : _) → result ≡ Ok it → length it.1.now ≤ length bytes.now }
+{
+    if !timed {
+        return Ok((None, bytes));
+    }
+    let (timestamp, rest) = id(bytes)?;
+    if let Some(end) = end {
+        if timestamp > end {
+            return Err(Broken::Table);
+        }
+    }
+    Ok((Some(timestamp), rest))
+}
+
+/// A group's end, which is no earlier than its sequence.
+fn end_of(bytes: &[u8], sequence: u64) -> Result<(Option<u64>, &[u8]), Broken>
+    ensures inverse {
+        (value : _) (rest : List ℕ) → bytes.now ≡ specs.end_bytes value ++ rest → specs.EndStands sequence value
+        → specs.Gives result value rest
+    }
+    ensures { (it : _) → result ≡ Ok it → length it.1.now < length bytes.now }
+{
+    let (ended, rest) = number(bytes)?;
+    if ended > 1 {
+        return Err(Broken::Table);
+    }
+    if ended == 0 {
+        return Ok((None, rest));
+    }
+    let (end, rest) = big_endian(rest)?;
+    if end < sequence { Err(Broken::Table) } else { Ok((Some(end), rest)) }
+}
+
+/// A frame's timestamp, and how long its payload is.
+fn frame(bytes: &[u8], timed: bool, end: Option<u64>) -> Result<((Option<u64>, u64), &[u8]), Broken>
+    ensures inverse {
+        (value : _) (rest : List ℕ) → bytes.now ≡ specs.stamp_bytes value.0 ++ (specs.quic value.1 ++ rest)
+        → specs.StampStands timed end value.0 → value.1 < specs.quic_end → specs.Gives result value rest
+    }
+    ensures { (it : _) → result ≡ Ok it → length it.1.now < length bytes.now }
+{
+    let (timestamp, rest) = timestamp(bytes, timed, end)?;
+    let (len, rest) = number(rest)?;
+    Ok(((timestamp, len), rest))
+}
+
+/// The run of skips after one that ends at `last`. No two of them touch.
+fn run(bytes: &[u8], last: Option<u64>) -> Result<(Run, &[u8]), Broken>
+    ensures inverse {
+        (run : _) (rest : List ℕ)
+        → bytes.now ≡ specs.quic (run.start - specs.after last) ++ (specs.quic (run.end - run.start - 1) ++ rest)
+        → specs.after last ≤ run.start → run.start < run.end → run.end ≤ specs.id_max + 1 → specs.Gives result run rest
+    }
+    ensures stands {
+        (it : _) → result ≡ Ok it
+        → (length it.1.now + 1 < length bytes.now) × (specs.after last ≤ it.0.start) × (it.0.start < it.0.end)
+          × (it.0.end ≤ specs.id_max + 1)
+    }
+{
+    let (start, rest) = next_id(last, bytes)?;
+    let (more, rest) = id(rest)?;
+    if start + more > ID_MAX { Err(Broken::Id) } else { Ok((Run { start, end: start + more + 1 }, rest)) }
+}
+
+/// A group's row, before its frames.
+fn head(bytes: &[u8], last: Option<u64>, timed: bool) -> Result<(Entry, &[u8]), Broken>
+    ensures inverse {
+        (entry : _) (rest : List ℕ)
+        → bytes.now ≡ specs.quic (entry.sequence - specs.after last) ++ (specs.end_bytes entry.end ++ (specs.quic entry.frames ++ rest))
+        → specs.after last ≤ entry.sequence → entry.sequence ≤ specs.id_max → specs.EndStands entry.sequence entry.end
+        → entry.frames < specs.quic_end → entry.frames * specs.least timed ≤ length rest → specs.Gives result entry rest
+    }
+    ensures stands {
+        (it : _) → result ≡ Ok it
+        → (length it.1.now + 1 < length bytes.now) × (specs.after last ≤ it.0.sequence) × (it.0.sequence ≤ specs.id_max)
+    }
+{
+    let (sequence, rest) = next_id(last, bytes)?;
+    let (end, rest) = end_of(rest, sequence)?;
+    let (frames, rest) = count(rest, if timed { 2 } else { 1 })?;
+    Ok((Entry { sequence, end, frames }, rest))
 }
 
 /// Reads `left` frames, and adds them. `total` is how much the payloads before them take.
@@ -222,24 +329,17 @@ fn frames<'a>(
         (it : _) → result ≡ Ok it → specs.Laid 0 frames.old before → specs.Laid 0 frames.new it.0
     }
     ensures all { (it : _) → result ≡ Ok it → length frames.new ≡ length frames.old + count }
+    ensures inverse {
+        (these : _) (more : List ℕ) (total : ℕ) → bytes.now ≡ specs.frames_bytes these ++ more → length these ≡ count
+        → specs.FramesStand timed end these → specs.Laid before these total → total < 2 ^ 64
+        → specs.Gives result total more × (frames.new ≡ frames.old ++ these)
+    }
 {
     let mut rest = bytes;
     let mut total = before;
     let mut left = count;
     'each: while left > 0 {
-        let timestamp = if timed {
-            let (timestamp, after) = id(rest)?;
-            rest = after;
-            if let Some(end) = end {
-                if timestamp > end {
-                    return Err(Broken::Table);
-                }
-            }
-            Some(timestamp)
-        } else {
-            None
-        };
-        let (len, after) = number(rest)?;
+        let ((timestamp, len), after) = frame(rest, timed, end)?;
         rest = after;
         let Some(sum) = total.checked_add(len) else { return Err(Broken::Table) };
         frames.push(Frame { timestamp, start: total, len });
@@ -253,6 +353,10 @@ fn frames<'a>(
 fn runs(bytes: &[u8]) -> Result<(Vec<Run>, &[u8]), Broken>
     ensures size { (it : _) → result ≡ Ok it → length it.0 + length it.1.now < length bytes.now }
     ensures apart { (it : _) → result ≡ Ok it → specs.Apart 0 it.0 }
+    ensures inverse {
+        (these : _) (more : List ℕ) → bytes.now ≡ specs.skips_bytes these ++ more → specs.Apart 0 these
+        → length these < specs.quic_end → specs.Gives result these more
+    }
 {
     let (count, after) = count(bytes, 2)?;
     let mut rest = after;
@@ -260,22 +364,22 @@ fn runs(bytes: &[u8]) -> Result<(Vec<Run>, &[u8]), Broken>
     let mut last = None;
     let mut left = count;
     'each: while left > 0 {
-        let (start, after) = next_id(last, rest)?;
-        let (more, after) = id(after)?;
+        let (run, after) = run(rest, last)?;
         rest = after;
-        if start + more > ID_MAX {
-            return Err(Broken::Id);
-        }
-        let end = start + more + 1;
-        runs.push(Run { start, end });
-        last = Some(end);
+        runs.push(run);
+        last = Some(run.end);
         left -= 1;
     }
     Ok((runs, rest))
 }
 
 /// Whether the runs are within the object's groups and are none of them.
-pub fn fit(runs: &[Run], entries: &[Entry], frame_start: u64) -> bool {
+pub fn fit(runs: &[Run], entries: &[Entry], frame_start: u64) -> bool
+    ensures sound {
+        specs.Ordered 0 entries.now → specs.Apart 0 runs.now → result ≡ true → specs.RunsFit frame_start entries.now runs.now
+    }
+    ensures complete { 0 < length entries.now → specs.RunsFit frame_start entries.now runs.now → result ≡ true }
+{
     let (Some(first), Some(last)) = (entries.first(), entries.last()) else { return false };
     let mut at = 0;
     'each: for run in runs {
@@ -304,6 +408,7 @@ pub fn decode(bytes: &[u8], timed: bool) -> Result<Table, Broken>
         → (total : ℕ) × specs.Laid 0 it.frames total × (it.payload + total ≡ length bytes.now)
     }
     ensures apart { (it : _) → result ≡ Ok it → specs.SkipsApart it.skips }
+    ensures inverse { (table : _) → specs.IsWritten timed table bytes.now → result ≡ Ok table }
 {
     let (version, rest) = number(bytes)?;
     if version < 2 || version > 3 {
@@ -321,30 +426,15 @@ pub fn decode(bytes: &[u8], timed: bool) -> Result<Table, Broken>
     let mut last = None;
     let mut left = count;
     'each: while left > 0 {
-        let (sequence, after) = next_id(last, rest)?;
-        let (ended, after) = number(after)?;
-        rest = after;
-        let end = if ended == 0 {
-            None
-        } else if ended == 1 {
-            let (end, after) = big_endian(rest)?;
-            rest = after;
-            if end < sequence {
-                return Err(Broken::Table);
-            }
-            Some(end)
-        } else {
-            return Err(Broken::Table);
-        };
-        let (held, after) = self::count(rest, if timed { 2 } else { 1 })?;
-        if held == 0 && (end.is_none() || count != 1 || frame_start == 0) {
+        let (entry, after) = head(rest, last, timed)?;
+        if entry.frames == 0 && (entry.end.is_none() || count != 1 || frame_start == 0) {
             return Err(Broken::Table);
         }
-        let (sum, after) = frames(after, held, timed, end, total, &mut table)?;
+        let (sum, after) = frames(after, entry.frames, timed, entry.end, total, &mut table)?;
         rest = after;
         total = sum;
-        entries.push(Entry { sequence, end, frames: held });
-        last = Some(sequence);
+        entries.push(entry);
+        last = Some(entry.sequence);
         left -= 1;
     }
     let mut skips = None;
@@ -385,6 +475,9 @@ impl SkipRecord {
 pub fn decode_skips(bytes: &[u8]) -> Result<SkipRecord, Broken>
     ensures size { (it : _) → result ≡ Ok it → length it.runs < length bytes.now }
     ensures apart { (it : _) → result ≡ Ok it → specs.Apart 0 it.runs }
+    ensures inverse {
+        (these : _) → bytes.now ≡ specs.record_bytes these → specs.RecordStands these → result ≡ Ok (record { runs = these })
+    }
 {
     let (version, rest) = number(bytes)?;
     if version != 3 {

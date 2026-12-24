@@ -1,0 +1,457 @@
+//! One end of a connection, with all that sending needs, and what its peer reads of each datagram.
+
+use crate::toys::{check, fail, Draw, Mask, Opener, Seal, Session, Steady, Tickets, millis};
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_base::varint::VarInt;
+use kuic_cids::CidState;
+use kuic_fields::{ConnectionId, PathId, Side};
+use kuic_frame::{Close, Frame, Frames};
+use kuic_frames_out::Sources;
+use kuic_keys::{Arrival, Keyring};
+use kuic_loss::{Context, Received, Shared, on_ack, on_timeout};
+use kuic_numbers::PacketNumberFilter;
+use kuic_packet::{FixedLength, PartialDecode, SpaceId};
+use kuic_packets_out::{Ask, Envelope, Fault, Outcome, Sender, transmit};
+use kuic_paths::{Path, PathData};
+use kuic_probe::{BandwidthProbe, MtuDiscovery};
+use kuic_settings::Bucket;
+use kuic_settings::transport::Config;
+use kuic_spaces::{PacketSpace, PacketSpaces, Spaces};
+use kuic_stream_state::{Params, StreamsState};
+use kuic_timing::stats::{FrameStats, UdpStats};
+use kuic_timing::{AckFrequencyState, Liveness, TimerTable};
+use kuic_timing::ack_frequency::Limits;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::time::Duration;
+
+pub const START: u64 = 1_000_000_000;
+
+pub fn address(last: u8) -> SocketAddr {
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, last)), 443)
+}
+
+pub fn at(space: SpaceId) -> usize {
+    match space {
+        SpaceId::Initial => 0,
+        SpaceId::Handshake => 1,
+        SpaceId::Data => 2,
+    }
+}
+
+/// What the peer reads of a packet.
+#[derive(Drop)]
+pub struct Seen {
+    pub space: SpaceId,
+    pub number: u64,
+    /// Which datagram of the call it was in.
+    pub datagram: usize,
+    /// Its frames by letter, one for each, but only one for all of PADDING.
+    pub frames: String,
+    /// Bytes of streams.
+    pub streams: usize,
+    /// Bytes of the handshake.
+    pub crypto: usize,
+    /// Bytes of PADDING.
+    pub padding: usize,
+}
+
+pub struct End {
+    pub config: Config,
+    pub now: Instant,
+    pub side: Side,
+    pub closed: bool,
+    pub confirmed: bool,
+    pub established: bool,
+    pub highest: SpaceId,
+    pub path: Path<Steady>,
+    pub packets: PacketSpaces,
+    pub streams: StreamsState,
+    pub frequency: AckFrequencyState,
+    pub limits: Option<Limits>,
+    pub probe: BandwidthProbe,
+    pub ids: CidState,
+    pub tickets: Tickets,
+    pub frames: FrameStats,
+    pub udp: UdpStats,
+    pub ring: Keyring<Mask, Seal, Opener>,
+    pub session: Session,
+    pub draw: Draw,
+    pub timers: TimerTable,
+    pub liveness: Liveness,
+    pub rate: Option<Bucket>,
+    pub token: Vec<u8>,
+    /// The most datagrams of a call.
+    pub datagrams: usize,
+    pub ping: Option<Duration>,
+    /// The peer's keys, and the highest number that it got of each space.
+    peer: Keyring<Mask, Seal, Opener>,
+    peer_session: Session,
+    highest_read: [Option<u64>; 3],
+    /// What the last call wrote.
+    pub out: Vec<u8>,
+}
+
+/// What came of a call, as the peer sees it.
+#[derive(Drop)]
+pub struct Got {
+    pub outcome: Outcome,
+    pub packets: Vec<Seen>,
+    pub sizes: Vec<usize>,
+}
+
+impl Got {
+    /// Each datagram with its size, and in it each packet with its number and frames.
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        for (index, size) in self.sizes.iter().enumerate() {
+            if index > 0 {
+                out.push_str(" | ");
+            }
+            out.push_str(&size.to_string());
+            for packet in self.packets.iter().filter(|it| it.datagram == index) {
+                out.push(' ');
+                out.push(match packet.space {
+                    SpaceId::Initial => 'I',
+                    SpaceId::Handshake => 'H',
+                    SpaceId::Data => 'D',
+                });
+                out.push_str(&packet.number.to_string());
+                out.push('[');
+                out.push_str(&packet.frames);
+                out.push(']');
+            }
+        }
+        if let Some(fault) = self.outcome.fault {
+            out.push_str(match fault {
+                Fault::LastSeal => " LastSeal",
+                Fault::Unheard => " Unheard",
+                Fault::NoSeal => " NoSeal",
+                Fault::NoNumber => " NoNumber",
+                Fault::Cramped => " Cramped",
+            });
+        }
+        if out.is_empty() {
+            out.push('-');
+        }
+        out
+    }
+
+    pub fn has(&self, letter: char) -> bool {
+        self.packets.iter().any(|it| it.frames.contains(letter))
+    }
+}
+
+fn letter(frame: &Frame<'_>) -> char {
+    match frame {
+        Frame::Padding => '.',
+        Frame::Ping => 'p',
+        Frame::Ack(_) => 'a',
+        Frame::Crypto(_) => 'c',
+        Frame::Stream(_) => 's',
+        Frame::Datagram(_) => 'g',
+        Frame::NewToken(_) => 't',
+        Frame::NewConnectionId(_) => 'n',
+        Frame::RetireConnectionId(_) => 'r',
+        Frame::PathChallenge(_) => 'q',
+        Frame::PathResponse(_) => 'v',
+        Frame::Close(_) => 'x',
+        Frame::ImmediateAck => 'i',
+        Frame::AckFrequency(_) => 'f',
+        Frame::HandshakeDone => 'h',
+        Frame::ObservedAddress(_) => 'o',
+        _ => 'm',
+    }
+}
+
+impl End {
+    /// An end that has sent and heard nothing. A server's address isn't validated.
+    pub fn new(side: Side, config: Config, window: u64, seed: u64) -> End {
+        let now = Instant::from_nanos(START);
+        let mut draw = Draw(seed);
+        let congestion = Steady { window, paced: None, burst: None, probe: None, full: 0, idle: 0 };
+        let mtud = MtuDiscovery::disabled(config.initial_mtu, config.min_mtu);
+        let mut data = PathData::new(address(1), config.initial_rtt, config.packet_threshold, mtud, congestion);
+        data.validated = side == Side::Client;
+        let filter = PacketNumberFilter::new(&mut draw);
+        let session = Session { secret: 9, seals: 1 << 23 };
+        let mut end = End {
+            now,
+            side,
+            closed: false,
+            confirmed: false,
+            established: false,
+            highest: SpaceId::Initial,
+            path: Path::new(data, Spaces::with_handshake(now), filter),
+            packets: PacketSpaces::new(PacketSpace::new(0), 0),
+            streams: StreamsState::new(side, VarInt::from_u32(100), VarInt::from_u32(100), 10 << 20, VarInt::from_u32(1 << 20), VarInt::from_u32(1 << 20), VarInt::from_u32(1 << 20)),
+            frequency: AckFrequencyState::new(millis(25), millis(25)),
+            limits: None,
+            probe: BandwidthProbe::new(config.initial_mtu, now),
+            ids: CidState::new(8, None, now, 1),
+            tickets: Tickets(2),
+            frames: FrameStats::ZERO,
+            udp: UdpStats::ZERO,
+            ring: Keyring::new(1 << 20),
+            session,
+            draw,
+            timers: TimerTable::new(),
+            liveness: Liveness::new(now),
+            rate: None,
+            token: Vec::new(),
+            datagrams: 10,
+            ping: None,
+            peer: Keyring::new(1 << 20),
+            peer_session: session,
+            highest_read: [None; 3],
+            out: Vec::new(),
+            config,
+        };
+        end.install(SpaceId::Initial);
+        end
+    }
+
+    /// One whose handshake is over.
+    pub fn established(side: Side, config: Config, window: u64, seed: u64) -> End {
+        let mut end = End::new(side, config, window, seed);
+        end.install(SpaceId::Data);
+        end.establish();
+        end
+    }
+
+    pub fn establish(&mut self) {
+        self.ring.confirm();
+        self.confirmed = true;
+        self.established = true;
+        self.path.spaces.end_handshake();
+        self.packets.end_handshake();
+        self.path.data.validated = true;
+        self.streams.set_params(params());
+    }
+
+    /// The handshake gives the keys of a level.
+    pub fn install(&mut self, space: SpaceId) {
+        let secret = 3 * at(space) as u8 + 1;
+        let keys = self.session.level(secret);
+        self.ring.install(space, keys, &mut self.session);
+        let keys = self.peer_session.level(secret);
+        self.peer.install(space, keys, &mut self.peer_session);
+        self.highest = space;
+    }
+
+    pub fn context(&self) -> Context {
+        Context { now: self.now, path: PathId(0), side: self.side, closed: self.closed, confirmed: self.confirmed, highest: self.highest }
+    }
+
+    pub fn pass(&mut self, time: Duration) {
+        self.now = self.now.saturating_add(time);
+    }
+
+    /// Queues so many bytes of the handshake.
+    pub fn crypto(&mut self, space: SpaceId, len: usize) {
+        let Some(packets) = self.packets.get_mut(space) else { return };
+        let mut data = Vec::new();
+        data.resize(len, 5);
+        packets.pending.queue_crypto(kuic_resend::Crypto { offset: packets.crypto_offset, data });
+        packets.crypto_offset += len as u64;
+    }
+
+    /// A packet came, which the peer wants acknowledged at once.
+    pub fn hears(&mut self, space: SpaceId, number: u64) {
+        let now = self.now;
+        if let Some(numbers) = self.path.spaces.get_mut(space) {
+            numbers.dedup.insert(number);
+            numbers.acks.insert(number, now);
+            numbers.acks.set_due();
+        }
+    }
+
+    /// The peer's ACK of these packets comes.
+    pub fn acked(&mut self, space: SpaceId, low: u64, high: u64) -> bool {
+        let mut ranges = kuic_base::array_range_set::ArrayRangeSet::new();
+        ranges.insert(low..high + 1);
+        let mut bytes = Vec::new();
+        kuic_frame::ack::write(&mut bytes, VarInt::from_u32(0), &ranges, None, false);
+        let Ok(mut frames) = Frames::new(&bytes, false) else { return false };
+        let Some(Ok(Frame::Ack(ack))) = frames.next() else { return false };
+        let received = Received { ack: &ack, space, at: self.now, exponent: 3 };
+        let context = self.context();
+        let mut shared = Shared { config: &self.config, packets: &mut self.packets, streams: &mut self.streams, frequency: &mut self.frequency };
+        on_ack(&mut self.path, context, &received, &mut shared).is_ok()
+    }
+
+    /// The timer of loss detection fires.
+    pub fn timeout(&mut self) {
+        let context = self.context();
+        let mut shared = Shared { config: &self.config, packets: &mut self.packets, streams: &mut self.streams, frequency: &mut self.frequency };
+        on_timeout(&mut self.path, context, &mut shared);
+    }
+
+    pub fn in_flight(&self) -> u64 {
+        self.path.tracked().current().bytes()
+    }
+
+    /// Lifts all limits, and sends until nothing is due. Says whether that comes to an end with nothing left.
+    pub fn drain(&mut self) -> bool {
+        let congestion = &mut self.path.data.congestion;
+        (congestion.window, congestion.paced, congestion.burst, congestion.probe) = (1 << 40, None, None, None);
+        self.path.data.validated = true;
+        self.rate = None;
+        for _ in 0..2000 {
+            self.pass(millis(200));
+            let got = self.send();
+            if got.outcome.fault.is_some() {
+                return true;
+            }
+            if got.sizes.is_empty() {
+                let left = |space: SpaceId| match (self.ring.has(space), self.packets.get(space)) {
+                    (true, Some(it)) => !it.pending.is_empty(&self.streams),
+                    _ => false,
+                };
+                let streams = self.ring.has(SpaceId::Data) && self.streams.can_send_frames(1100);
+                return !left(SpaceId::Initial) && !left(SpaceId::Handshake) && !left(SpaceId::Data) && !streams;
+            }
+        }
+        false
+    }
+
+    pub fn send(&mut self) -> Got {
+        self.send_with(None)
+    }
+
+    /// Sends, and checks nothing.
+    pub fn transmit(&mut self, reason: Option<&Close<'_>>) -> Outcome {
+        let context = self.context();
+        let envelope = Envelope {
+            dst_cid: ConnectionId::new(&[7; 8]),
+            src_cid: ConnectionId::new(&[8; 8]),
+            token: &self.token,
+            version: 1,
+            grease: false,
+            spins: true,
+            local: None,
+        };
+        let ask = Ask { context, envelope, datagrams: self.datagrams, established: self.established, reason, is_full: false, ping: self.ping };
+        let mut sender = Sender {
+            sources: Sources {
+                config: &self.config,
+                packets: &mut self.packets,
+                streams: &mut self.streams,
+                frequency: &mut self.frequency,
+                limits: self.limits,
+                probe: &mut self.probe,
+                arrivals: None,
+                ids: &self.ids,
+                tokens: &mut self.tickets,
+                stats: &mut self.frames,
+            },
+            session: &mut self.session,
+            random: &mut self.draw,
+            timers: &mut self.timers,
+            liveness: &mut self.liveness,
+            rate: self.rate.as_mut(),
+            udp: &mut self.udp,
+        };
+        transmit(&mut self.path, &mut self.ring, &ask, &mut sender, &mut self.out)
+    }
+
+    /// Sends, and checks what no call may get wrong.
+    pub fn send_with(&mut self, reason: Option<&Close<'_>>) -> Got {
+        let before = (self.in_flight(), self.path.data.total_sent, self.path.keep_alive_probe);
+        let probes: u32 = [SpaceId::Initial, SpaceId::Handshake, SpaceId::Data].iter().map(|&it| self.path.spaces.get(it).map_or(0, |it| it.loss_probes)).sum();
+        let mtu = self.path.data.current_mtu() as usize;
+        let outcome = self.transmit(reason);
+
+        let mut got = Got { outcome, packets: Vec::new(), sizes: Vec::new() };
+        let len = self.out.len();
+        match outcome.transmit {
+            None => check(len == 0, "bytes without a datagram"),
+            Some(it) => {
+                check(it.size == len && len > 0 && it.segment > 0, "the size is wrong");
+                let size = if it.probes_mtu { self.path.data.mtud.current_mtu() as usize + 1000 } else { mtu };
+                check(it.segment <= size, "a datagram is longer than the MTU");
+                check(it.datagrams == len.div_ceil(it.segment), "the count of datagrams is wrong");
+                let bytes = self.out.clone();
+                for (index, datagram) in bytes.chunks(it.segment).enumerate() {
+                    got.sizes.push(datagram.len());
+                    self.read(index, datagram, &mut got.packets);
+                }
+                let own = it.remote == self.path.data.remote;
+                if own && !self.path.data.validated {
+                    check(self.path.data.total_sent == before.1 + len as u64, "bytes that weren't counted");
+                    check(self.path.data.total_sent <= 3 * self.path.data.total_recvd, "too much for an address that isn't validated");
+                }
+            }
+        }
+        for (index, &size) in got.sizes.iter().enumerate() {
+            let starts = |letter: char| got.packets.iter().any(|it| it.datagram == index && it.frames.contains(letter));
+            let initial = got.packets.iter().any(|it| {
+                it.datagram == index && it.space == SpaceId::Initial && (self.side == Side::Client || it.frames.contains(['p', 'c']))
+            });
+            check(!initial || self.closed || outcome.fault.is_some() || size >= 1200, "an Initial isn't padded");
+            let is_short = self.path.data.challenge.is_some_and(|it| it.short);
+            let elsewhere = outcome.transmit.is_some_and(|it| it.remote != self.path.data.remote);
+            check(!starts('q') || size >= 1200 || is_short || elsewhere, "a PATH_CHALLENGE isn't padded");
+        }
+        check(got.sizes.len() <= self.datagrams.max(1), "too many datagrams");
+        if let Some(previous) = self.path.previous() {
+            let data = &previous.data;
+            check(data.validated || data.total_sent <= 3 * data.total_recvd, "too much for the address before");
+        }
+        // What went in flight has to be the window's, or be named.
+        let beyond = outcome.beyond;
+        let all = beyond.loss_probe + beyond.keep_alive + beyond.acks;
+        check(self.in_flight() <= before.0.max(outcome.window) + all, "too much is in flight");
+        check(beyond.keep_alive == 0 || before.2, "a keep-alive probe that nobody asked for");
+        check(beyond.loss_probe == 0 || probes > 0, "a loss probe that no space owed");
+        got
+    }
+
+    /// Opens each packet of a datagram, as the peer does.
+    fn read(&mut self, index: usize, datagram: &[u8], packets: &mut Vec<Seen>) {
+        let mut rest = datagram;
+        while !rest.is_empty() {
+            let Ok(partial) = PartialDecode::new(rest, &FixedLength::new(8), false) else { fail("a header is wrong") };
+            check(partial.start() == 0 || partial.header().space().is_some(), "a packet starts late");
+            let (from, len) = (partial.start(), partial.len());
+            let mut packet = rest[from..from + len].to_vec();
+            rest = &rest[from + len..];
+            let Some(shown) = self.peer.show(partial, &mut packet, None) else { fail("a header doesn't open") };
+            let Some(read) = shown.packet else { fail("no packet") };
+            let space = read.header.space();
+            let highest = &mut self.highest_read[at(space)];
+            let arrival = Arrival { path: PathId(0), highest: *highest, phase_start: None, at: self.now };
+            let Ok(opened) = self.peer.open(&read, &mut packet, &arrival, &mut self.peer_session) else { fail("a packet doesn't open") };
+            check(highest.is_none_or(|it| opened.number > it), "a number came twice");
+            *highest = Some(opened.number);
+            let mut seen = Seen { space, number: opened.number, datagram: index, frames: String::new(), streams: 0, crypto: 0, padding: 0 };
+            let Ok(mut frames) = Frames::new(&packet[read.header_len..read.header_len + opened.payload_len], false) else { fail("no frames") };
+            while let Some(frame) = frames.next() {
+                let Ok(frame) = frame else { fail("a frame is wrong") };
+                match &frame {
+                    Frame::Padding => seen.padding += 1,
+                    Frame::Stream(it) => seen.streams += it.bytes.len(),
+                    Frame::Crypto(it) => seen.crypto += it.bytes.len(),
+                    _ => {}
+                }
+                if !matches!(frame, Frame::Padding) || !seen.frames.ends_with('.') {
+                    seen.frames.push(letter(&frame));
+                }
+            }
+            check(!seen.frames.is_empty(), "a packet is empty");
+            packets.push(seen);
+        }
+    }
+
+    pub fn finish(self) {
+        let End { ring, peer, path: _, packets: _, streams: _, .. } = self;
+        ring.retire();
+        peer.retire();
+    }
+}
+
+/// What the peer allows on streams.
+pub fn params() -> Params {
+    let limits = qmux_streams::Limits { bidi_local: 1 << 20, bidi_remote: 1 << 20, uni: 1 << 20, reset_at: true };
+    Params { limits, max_data: 10 << 20, max_bi: 100, max_uni: 100 }
+}

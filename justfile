@@ -312,6 +312,10 @@ paths: toolchain
 kongest: toolchain
     quest gate rattle/kongest.sh
 
+# Run rattle/kuic_packets_out through what a connection asks of it, unproved and in Rattle's interpreter, and then that many random connections. `record` writes down what the first two print, and `bulk` times packets.
+kuic-packets *args: toolchain
+    quest gate rattle/kuic_packets.sh {{ args }}
+
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
     rattle/snek.sh upstream parity/wire

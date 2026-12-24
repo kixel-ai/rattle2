@@ -4,7 +4,7 @@
 
 One command (`snek test`) runs a crate's tests on any target with per-crate pass caching, replacing `mir2rs/tests/gate.py` and the target scripts in `mir2rs/tests`.
 
-Non-goals: Rattle proof mutant runners (`rattle/mutants.py`, `rattle/*/bugs.py`, `snek bugs`, `snek mutate`), which [drop planted-bug runners](/quest/m7/drop-planted-bug-runners.md) deletes. Translator negative tests stay in `mir2rs/tests/planted.py`.
+Non-goals: Rattle proof mutant runners (`snek bugs`, `snek mutate`). Translator negative tests stay in `mir2rs/tests/planted.py`.
 
 ## Plan
 
@@ -17,10 +17,6 @@ Non-goals: Rattle proof mutant runners (`rattle/mutants.py`, `rattle/*/bugs.py`,
 **Decisions**
 
 - Decided 2026-12-23: ✅ drop `snek bugs` and `snek mutate` (reversing the earlier report-only `snek mutate` pick) per [#124](https://github.com/kixel-ai/rattle2/issues/124) — Rattle's proofs replace proof-contract mutants; keep only `mir2rs/tests/planted.py` for translator bugs and fast unit tests inside `snek` (rejected: porting 27 `bugs.py` suites into `snek.toml` or keeping `snek mutate`).
-
-## Related
-
-- [Drop planted-bug and mutant runners](/quest/m7/drop-planted-bug-runners.md) - deletes `rattle/mutants.py` and `rattle/*/bugs.py` and supersedes `#67`
 
 ## Hosts
 

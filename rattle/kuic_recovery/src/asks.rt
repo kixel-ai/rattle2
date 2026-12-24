@@ -1,0 +1,143 @@
+//! How often the peer acknowledges, and what each frame counts for.
+
+use crate::log::{nanos, note_flag, var};
+use kuic_fields::PathId;
+use kuic_frame::Frames;
+use kuic_frame::control::AckFrequency;
+use kuic_settings::transport;
+use kuic_timing::AckFrequencyState;
+use kuic_timing::ack_frequency::{BadDelay, Flow, Limits};
+use kuic_timing::stats::{FrameStats, PathCounters, UdpStats};
+use std::time::Duration;
+
+/// What the path says: its round trip, how far packets are out of order, the window, the MTU, and if the controller needs each ACK.
+pub type Seen = (u64, u32, u64, u16, bool);
+
+#[derive(Drop)]
+pub struct Frequency {
+    state: AckFrequencyState,
+    limits: Limits,
+    config: Option<transport::AckFrequency>,
+}
+
+impl Frequency {
+    /// Delays in milliseconds. The config has a threshold, a delay and how far packets may be out of order.
+    pub fn new(peer: u64, own: u64, least: u64, config: Option<(u64, Option<u64>, u64)>) -> Frequency {
+        let config = match config {
+            Some((eliciting, delay, reordering)) => Some(transport::AckFrequency {
+                ack_eliciting_threshold: var(eliciting),
+                max_ack_delay: match delay {
+                    Some(it) => Some(Duration::from_millis(it)),
+                    None => None,
+                },
+                reordering_threshold: var(reordering),
+            }),
+            None => None,
+        };
+        let peer = Duration::from_millis(peer);
+        let limits = Limits { min_ack_delay: Duration::from_millis(least), max_ack_delay: peer };
+        Frequency { state: AckFrequencyState::new(peer, Duration::from_millis(own)), limits, config }
+    }
+
+    /// Asks the peer, if there is a reason to.
+    pub fn send(&mut self, seen: Seen, pending: bool, path: u32, packet: u64, log: &mut Vec<u64>) {
+        let (rtt, reordering, window, mtu, needs_dense_acks) = seen;
+        let flow = Flow { rtt: Duration::from_nanos(rtt), reordering, window, mtu: mtu.max(1200), needs_dense_acks };
+        let should = self.state.should_send(pending, &flow, self.config.as_ref(), &self.limits);
+        note_flag(log, should);
+        let Some(request) = self.state.request(&flow, self.config.as_ref(), &self.limits) else { return log.push(9) };
+        log.push(request.ack_eliciting_threshold);
+        log.push(nanos(request.max_ack_delay));
+        log.push(request.reordering_threshold);
+        if should {
+            if let Some(sequence) = self.state.sent(PathId(path), packet, request) {
+                log.push(sequence.into_inner());
+            }
+        }
+    }
+
+    pub fn acked(&mut self, path: u32, packet: u64) {
+        self.state.on_acked(PathId(path), packet);
+    }
+
+    pub fn lost(&mut self, path: u32, packet: u64) {
+        self.state.on_lost(PathId(path), packet);
+    }
+
+    pub fn forget(&mut self, path: u32) {
+        self.state.forget_path(PathId(path));
+    }
+
+    /// The peer asks us, with a delay in microseconds.
+    pub fn received(&mut self, sequence: u64, delay: u64, log: &mut Vec<u64>) {
+        let frame = AckFrequency {
+            sequence: var(sequence),
+            ack_eliciting_threshold: var(0),
+            request_max_ack_delay: var(delay),
+            reordering_threshold: var(0),
+        };
+        log.push(match self.state.received(&frame) {
+            Ok(new) => new as u64,
+            Err(BadDelay::Short) => 2,
+            Err(BadDelay::Long) => 3,
+        });
+    }
+
+    pub fn note(&self, log: &mut Vec<u64>) {
+        log.push(nanos(self.state.max_ack_delay()));
+        log.push(nanos(self.state.max_ack_delay_for_pto()));
+    }
+}
+
+/// Counts the frames of a packet, twice.
+pub fn count(payload: &[u8], log: &mut Vec<u64>) {
+    let mut udp = UdpStats::ZERO;
+    udp.on_sent(2, payload.len());
+    log.push(udp.datagrams);
+    log.push(udp.bytes);
+    log.push(udp.ios);
+    let mut it = FrameStats::ZERO;
+    if let Ok(mut frames) = Frames::new(payload, true) {
+        'frames: while let Some(Ok(frame)) = frames.next() {
+            it.record(&frame);
+            it.record(&frame);
+        }
+    }
+    let counters = [
+        it.acks, it.ack_frequency, it.crypto, it.connection_close, it.data_blocked, it.datagram, it.immediate_ack, it.max_data,
+        it.max_stream_data, it.max_streams_bidi, it.max_streams_uni, it.new_connection_id, it.new_token, it.observed_address,
+        it.path_challenge, it.path_response, it.ping, it.reset_stream, it.retire_connection_id, it.stream_data_blocked,
+        it.streams_blocked_bidi, it.streams_blocked_uni, it.stop_sending, it.stream, it.handshake_done as u64,
+    ];
+    log.extend_from_slice(&counters);
+}
+
+/// The sum of what two paths counted.
+pub fn sum(a: u64, b: u64, log: &mut Vec<u64>) {
+    let mut one = counters(a);
+    one.add(&counters(b));
+    let all = [
+        one.congestion_events, one.spurious_congestion_events, one.lost_packets, one.lost_bytes, one.sent_packets,
+        one.sent_plpmtud_probes, one.lost_plpmtud_probes, one.sent_bandwidth_probes, one.sent_bandwidth_probe_bytes,
+        one.black_holes_detected, nanos(one.cwnd_blocked), nanos(one.pacing_blocked),
+    ];
+    log.extend_from_slice(&all);
+}
+
+fn counters(it: u64) -> PathCounters {
+    let it = it % 0x100_0000;
+    PathCounters {
+        congestion_events: it,
+        spurious_congestion_events: it + 1,
+        lost_packets: it + 2,
+        lost_bytes: it + 3,
+        sent_packets: it + 4,
+        sent_plpmtud_probes: it + 5,
+        lost_plpmtud_probes: it + 6,
+        sent_bandwidth_probes: it + 7,
+        sent_bandwidth_probe_bytes: it + 8,
+        black_holes_detected: it + 9,
+        cwnd_blocked: Duration::from_nanos(it + 10),
+        pacing_blocked: Duration::from_nanos(it + 11),
+    }
+}

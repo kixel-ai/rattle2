@@ -1,0 +1,82 @@
+//! How large the packets of a path may be.
+
+use crate::log::{note_flag, note_some};
+use kio::clock::Instant;
+use kuic_packet::SpaceId;
+use kuic_probe::MtuDiscovery;
+use kuic_settings::transport;
+use std::time::Duration;
+
+#[derive(Drop)]
+pub struct Mtu(MtuDiscovery);
+
+impl Mtu {
+    /// `initial` is from `min` on. The settings are the largest to try, the least change, and the times between searches and after a
+    /// black hole. None is no search.
+    pub fn new(initial: u16, min: u16, settings: Option<(u16, u16, u64, u64)>) -> Mtu {
+        Mtu(match settings {
+            Some((upper_bound, minimum_change, interval, cooldown)) => {
+                let interval = Duration::from_nanos(interval);
+                let black_hole_cooldown = Duration::from_nanos(cooldown);
+                let settings = transport::MtuDiscovery { interval, upper_bound, minimum_change, black_hole_cooldown };
+                MtuDiscovery::new(initial, min, settings)
+            }
+            None => MtuDiscovery::disabled(initial, min),
+        })
+    }
+
+    /// The peer's limit, before any search.
+    pub fn limit(&mut self, most: u16) {
+        self.0.on_peer_max(most);
+    }
+
+    /// Sends the probe that is due, with this number. Returns whether there was one.
+    pub fn send(&mut self, now: u64, number: u64, log: &mut Vec<u64>) -> bool {
+        match self.0.poll_transmit(Instant::from_nanos(now)) {
+            Some(size) => {
+                log.push(size as u64);
+                self.0.on_probe_sent(number);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn acked(&mut self, number: u64, size: u16, log: &mut Vec<u64>) {
+        note_flag(log, self.0.on_acked(SpaceId::Data, number, size));
+        note_flag(log, self.0.on_acked(SpaceId::Initial, number, size));
+    }
+
+    pub fn lost(&mut self, number: u64, size: u16) {
+        self.0.on_non_probe_lost(SpaceId::Data, number, size);
+        self.0.on_non_probe_lost(SpaceId::Handshake, number, size);
+    }
+
+    pub fn probe_lost(&mut self) {
+        if self.0.in_flight_probe(SpaceId::Data).is_some() {
+            self.0.on_probe_lost();
+        }
+    }
+
+    pub fn detect(&mut self, now: u64, log: &mut Vec<u64>) {
+        note_flag(log, self.0.black_hole_detected(Instant::from_nanos(now)));
+    }
+
+    pub fn fork(&mut self) {
+        self.0 = self.0.fork();
+    }
+
+    pub fn probe(&self) -> Option<u64> {
+        self.0.in_flight_probe(SpaceId::Data)
+    }
+
+    pub fn size(&self) -> u16 {
+        self.0.current_mtu()
+    }
+
+    pub fn note(&self, log: &mut Vec<u64>) {
+        log.push(self.size() as u64);
+        note_some(log, self.probe());
+        note_some(log, self.0.in_flight_probe(SpaceId::Initial));
+    }
+}

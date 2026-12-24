@@ -1,13 +1,20 @@
 //! What `script.rt` calls, by the names that `rattle/kuic_recovery/src/api.rt` has too, with `kuic`'s own code behind it.
 
+mod asks;
+mod clock;
+mod control;
 mod keys;
 mod lost;
+mod mtu;
 mod numbers;
 mod resend;
 mod sent;
 
+pub(crate) use asks::{Frequency, count, sum};
+pub(crate) use clock::{Clock, Life};
 pub(crate) use keys::{Keyring, protect};
 pub(crate) use lost::Lost;
+pub(crate) use mtu::Mtu;
 pub(crate) use numbers::{Received, Sending};
 pub(crate) use resend::Queue;
 pub(crate) use sent::Sent;

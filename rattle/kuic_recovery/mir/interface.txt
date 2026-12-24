@@ -22,6 +22,18 @@ public_fn kuic_recovery::script::key_cases {
     parameter "&[u8]"
     result "u64"
 }
+public_fn kuic_recovery::script::clock_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_recovery::script::frequency_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_recovery::script::mtu_cases {
+    parameter "&[u8]"
+    result "u64"
+}
 public_impl kuic_recovery::streams "kuic_resend::Streams" for "Toy"
 public_impl kuic_recovery::streams "kuic_probe::bandwidth::Streams" for "Toy"
 crate kio

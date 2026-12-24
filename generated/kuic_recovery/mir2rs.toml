@@ -8,6 +8,9 @@ exports = [
   "kuic_recovery::script::lost_cases",
   "kuic_recovery::script::queue_cases",
   "kuic_recovery::script::key_cases",
+  "kuic_recovery::script::clock_cases",
+  "kuic_recovery::script::frequency_cases",
+  "kuic_recovery::script::mtu_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -17,4 +20,7 @@ interpreted = [
   "kuic_recovery::script::lost_cases",
   "kuic_recovery::script::queue_cases",
   "kuic_recovery::script::key_cases",
+  "kuic_recovery::script::clock_cases",
+  "kuic_recovery::script::frequency_cases",
+  "kuic_recovery::script::mtu_cases",
 ]

@@ -103,6 +103,24 @@ fn main() {
                 port: kuic_recovery::key_cases,
                 distinct: 50,
             },
+            Script {
+                name: "clock",
+                kuic: script::clock_cases,
+                port: kuic_recovery::clock_cases,
+                distinct: 50,
+            },
+            Script {
+                name: "frequency",
+                kuic: script::frequency_cases,
+                port: kuic_recovery::frequency_cases,
+                distinct: 50,
+            },
+            Script {
+                name: "mtu",
+                kuic: script::mtu_cases,
+                port: kuic_recovery::mtu_cases,
+                distinct: 50,
+            },
         ],
         work.as_deref(),
     );

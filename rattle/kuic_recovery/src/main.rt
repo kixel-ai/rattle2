@@ -5,9 +5,12 @@
 #![never_panics]
 
 mod api;
+mod asks;
+mod clock;
 mod keys;
 mod log;
 mod lost;
+mod mtu;
 mod numbers;
 mod resend;
 pub mod script;
@@ -17,6 +20,7 @@ mod streams;
 fn main() -> u8 {
     let bytes = [6, 9, 2, 5, 1, 7, 3, 8, 0, 4, 12, 11, 1, 1, 30, 7, 0, 2, 5, 3, 1, 9, 8, 200, 7, 4, 250, 17, 6, 6];
     let first = script::number_cases(&bytes) ^ script::sent_cases(&bytes) ^ script::lost_cases(&bytes);
-    let second = script::queue_cases(&bytes) ^ script::key_cases(&bytes);
-    if first == second { 1 } else { 0 }
+    let second = script::queue_cases(&bytes) ^ script::key_cases(&bytes) ^ script::clock_cases(&bytes);
+    let third = script::frequency_cases(&bytes) ^ script::mtu_cases(&bytes);
+    if first == second ^ third { 1 } else { 0 }
 }

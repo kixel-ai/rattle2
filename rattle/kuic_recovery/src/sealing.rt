@@ -1,19 +1,35 @@
-//! A connection that seals packets on its paths, while keys change and paths come and go.
+//! A connection that seals and opens packets on its paths, while keys change and paths come and go.
 
-use crate::keys::{Mask, Seal};
-use crate::log::note_bytes;
+use crate::keys::{Mask, Opener, Seal, Session};
+use crate::log::{note_bytes, note_flag, note_time};
 use crate::numbers::Draw;
+use kio::clock::Instant;
 use kuic_fields::{ConnectionId, PathId};
+use kuic_keys::{Arrival, Keyring, Limits, Opened, Refused, Room};
 use kuic_numbers::{PacketNumberFilter, SentNumbers};
-use kuic_packet::{Header, PacketNumber};
-use kuic_seal::SealingKey;
+use kuic_packet::{FixedLength, Header, PacketNumber, PartialDecode, SpaceId};
+use kuic_timing::{Timer, TimerTable};
+use std::time::Duration;
 
 ghost { from Rattle.kuic_numbers.specs use Takes };
 ghost { from Rattle.kuic_packet.specs use MaySeal };
+ghost { use Rattle.kuic_keys.specs as key_specs };
 ghost { from native.List use get_elem? };
 
 /// The most paths that there ever are.
 const PATHS: usize = 1000;
+
+/// Three times how long a probe takes to time out.
+const DISCARD: Duration = Duration::from_millis(300);
+
+/// What a path keeps of the 1-RTT packets that came.
+#[derive(Copy, Clone)]
+struct Arrived {
+    /// The highest number.
+    highest: Option<u64>,
+    /// The lowest number of a key phase that came while the keys before were kept, behind which phase that was.
+    phase_start: Option<(u64, u64)>,
+}
 
 /// What an open path keeps of its numbers.
 #[derive(Copy, Clone)]
@@ -37,76 +53,283 @@ impl Lane {
     }
 }
 
-/// The 1-RTT key of now, and the paths that share it.
+/// The keys of a connection, and the paths that share them.
 pub struct Sealing {
-    key: SealingKey<Seal>,
+    keys: Keyring<Mask, Seal, Opener>,
+    session: Session,
+    /// The numbers of the handshake's two levels, which only path 0 has.
+    initial: SentNumbers,
+    handshake: SentNumbers,
+    highest: (Option<u64>, Option<u64>),
     /// By path ID. One that was closed leaves its place empty, so no path has its ID again.
     lanes: Vec<Option<Lane>>,
-    phase: bool,
-    ghost ahead: { specs.Ahead key.sent lanes },
+    arrived: Vec<Arrived>,
+    timers: TimerTable,
+    /// How many key phases there were, so that no path has to be told of a new one.
+    phases: u64,
+    ghost behind: { specs.Behind keys initial.next handshake.next lanes },
+}
+
+/// The number of a packet that is begun, and how many its path left out before it.
+#[derive(Copy, Clone)]
+struct Begun {
+    number: u64,
+    skipped: u64,
 }
 
 impl Sealing {
-    pub fn new(secret: u8, draw: u64) -> Sealing {
+    /// `first` is how many numbers the first key phase has, and `seals` how many a key may have.
+    pub fn new(first: u64, seals: u64, failures: u64, draw: u64) -> Sealing {
         let mut lanes = Vec::new();
         lanes.push(Some(Lane::new(draw)));
-        Sealing { key: SealingKey::new(Seal::new(secret)), lanes, phase: false }
+        let mut arrived = Vec::new();
+        arrived.push(Arrived { highest: None, phase_start: None });
+        Sealing {
+            keys: Keyring::new(first),
+            session: Session { secret: 0, limits: Limits { seals, failures } },
+            initial: SentNumbers::new(),
+            handshake: SentNumbers::new(),
+            highest: (None, None),
+            lanes,
+            arrived,
+            timers: TimerTable::new(),
+            phases: 0,
+        }
+    }
+
+    /// The handshake gives the keys of a level. An Initial's may come again, after a Retry.
+    pub fn install(&mut self, at: u8, secret: u8) {
+        let space = space(at);
+        if self.keys.is_confirmed() || space != SpaceId::Initial && self.keys.has(space) {
+            return;
+        }
+        if space == SpaceId::Data {
+            self.session.secret = secret.wrapping_add(1);
+        }
+        let level = self.session.level(secret);
+        self.keys.install(space, level, &mut self.session);
+    }
+
+    pub fn discard_initial(&mut self) {
+        self.keys.discard_initial();
+    }
+
+    pub fn confirm(&mut self) {
+        self.keys.confirm();
     }
 
     pub fn open(&mut self, draw: u64) {
         if self.lanes.len() < PATHS {
             self.lanes.push(Some(Lane::new(draw)));
+            self.arrived.push(Arrived { highest: None, phase_start: None });
         }
     }
 
     pub fn close(&mut self, path: usize) {
-        if path < self.lanes.len() {
+        // The handshake runs on path 0.
+        if path < self.lanes.len() && path < PATHS && (path != 0 || self.keys.is_confirmed()) {
             self.lanes[path] = None;
+            self.keys.forget_path(PathId(path as u32));
+        }
+    }
+
+    /// The bit of the key phase, and the secret of its keys.
+    pub fn phase(&self) -> (bool, u8) {
+        (self.keys.phase(), self.session.secret.wrapping_sub(2))
+    }
+
+    pub fn note(&self, log: &mut Vec<u64>) {
+        let (bit, secret) = self.phase();
+        note_flag(log, bit);
+        log.push(secret as u64);
+        note_flag(log, self.keys.is_confirmed());
+        note_time(log, self.timers.get(Timer::KeyDiscard));
+    }
+
+    /// The next key phase, if we may start one.
+    pub fn update(&mut self, log: &mut Vec<u64>) {
+        let is_new = self.keys.update(&mut self.session);
+        note_flag(log, is_new);
+        if is_new {
+            self.phases = self.phases.wrapping_add(1);
         }
     }
 
     /// A packet is begun, and takes the next number of its path. It may be dropped before it is sealed.
-    pub fn begin(&mut self, path: usize, draw: u64) -> Option<u64>
-        ensures same { self.new.key ≡ self.old.key }
+    fn begin(&mut self, space: SpaceId, path: usize, draw: u64) -> Option<Begun>
+        ensures same { self.new.keys ≡ self.old.keys }
         ensures takes {
-            (number : _) → result ≡ Some number
-            → MaySeal self.new.key.sent path number × specs.AheadOn (number + 1) (get_elem? self.new.lanes path)
+            (it : _) → result ≡ Some it
+            → MaySeal (key_specs.sent self.new.keys space) path it.number
+              × specs.Past space self.new.initial.next self.new.handshake.next self.new.lanes path it.number
         }
     {
-        let Some(Some(lane)) = self.lanes.get(path) else { return None };
-        let mut lane = *lane;
-        let number = lane.take(draw)?;
-        self.lanes[path] = Some(lane);
-        Some(number)
+        let before = match space {
+            SpaceId::Data => {
+                let Some(Some(lane)) = self.lanes.get(path) else { return None };
+                let mut lane = *lane;
+                let before = lane.numbers.next();
+                let number = lane.take(draw)?;
+                self.lanes[path] = Some(lane);
+                return Some(Begun { number, skipped: number.saturating_sub(before) });
+            }
+            SpaceId::Initial => &mut self.initial,
+            SpaceId::Handshake => &mut self.handshake,
+        };
+        if path != 0 {
+            return None;
+        }
+        Some(Begun { number: before.take()?, skipped: 0 })
     }
 
-    /// The next key phase. The numbers go on.
-    pub fn update(&mut self, secret: u8) {
-        self.key.update(SealingKey::new(Seal::new(secret)));
-        self.phase = !self.phase;
+    /// Drops a packet that was begun.
+    pub fn skip(&mut self, at: u8, path: usize, draw: u64) {
+        let _ = self.begin(space(at), path, draw);
     }
 
     /// Seals a packet on an open path, whose peer acknowledged all but the last `distance`.
-    pub fn seal(&mut self, path: usize, draw: u64, distance: u64, payload: &[u8], log: &mut Vec<u64>) {
+    pub fn seal(&mut self, at: u8, path: usize, draw: u64, distance: u64, payload: &[u8], log: &mut Vec<u64>) {
+        let space = space(at);
+        if path >= PATHS || payload.len() > 1000 {
+            return;
+        }
+        let phase = self.keys.phase();
+        let room = self.keys.prepare(space, &mut self.session);
+        if self.keys.phase() != phase {
+            self.phases = self.phases.wrapping_add(1);
+        }
+        log.push(match room {
+            Room::Free => 0,
+            Room::Last => 1,
+            Room::Used => 2,
+        });
+        if room == Room::Used {
+            return;
+        }
+        let Some(begun) = self.begin(space, path, draw) else { return };
+        let number = begun.number;
+        let Some(short) = PacketNumber::new(number, number.saturating_sub(distance % 0x4000_0000)) else { return };
+        let cid = ConnectionId::new(&[7; 8]);
+        let header = match space {
+            SpaceId::Data => Header::Short { spin: distance % 2 == 1, key_phase: self.keys.phase(), dst_cid: cid, number: short },
+            SpaceId::Handshake => Header::Handshake { dst_cid: cid, src_cid: cid, number: short, version: 1 },
+            SpaceId::Initial => Header::Initial { dst_cid: cid, src_cid: cid, token_at: 0, token_len: 0, number: short, version: 1 },
+        };
+        let Some(sizes) = self.keys.sizes(space) else { return };
+        let mut out = Vec::new();
+        let partial = header.write(&mut out, &[], 1200);
+        // The header's key looks at bytes that start four after the number.
+        out.extend_from_copies(payload);
+        out.resize_with_copies(out.len() + 4 + sizes.sample + sizes.tag, 0);
+        self.keys.seal(space, PathId(path as u32), number, begun.skipped, partial, &mut out);
+        note_bytes(log, &out);
+    }
+
+    /// The peer acknowledged the packet of a path that many before its last.
+    pub fn acked(&mut self, path: usize, distance: u64) {
         if path >= PATHS {
             return;
         }
-        let Some(number) = self.begin(path, draw) else { return };
-        let Some(short) = PacketNumber::new(number, number.saturating_sub(distance)) else { return };
-        let header = Header::Short { spin: distance % 2 == 1, key_phase: self.phase, dst_cid: ConnectionId::new(&[7; 8]), number: short };
-        let mut out = Vec::new();
-        let partial = header.write(&mut out, &[], 1200);
-        out.extend_from_copies(payload);
-        // The header's key looks at bytes that start four after the number.
-        out.extend_from_copies(&[0; 6]);
-        out.resize_with_copies(out.len() + self.key.tag_len(), 0);
-        self.key.seal(PathId(path as u32), number, partial, &mut out, &Mask);
-        note_bytes(log, &out);
+        let Some(Some(lane)) = self.lanes.get(path) else { return };
+        let Some(number) = lane.numbers.next().checked_sub(1) else { return };
+        let Some(number) = number.checked_sub(distance) else { return };
+        self.keys.on_acked(PathId(path as u32), number);
+    }
+
+    /// Time passes, and a timer may be due.
+    pub fn advance(&mut self, now: u64) {
+        let now = Instant::from_nanos(now);
+        if self.timers.is_expired(Timer::KeyDiscard, now) {
+            self.timers.stop(Timer::KeyDiscard);
+            self.keys.forget_prev();
+        }
+    }
+
+    /// Reads one packet, whose reset token may be 16 times a byte.
+    pub fn receive(&mut self, datagram: &[u8], path: usize, token: Option<u8>, now: u64, log: &mut Vec<u64>) {
+        let now = Instant::from_nanos(now);
+        let Some(Some(_)) = self.lanes.get(path) else { return };
+        let Some(arrived) = self.arrived.get(path) else { return };
+        let arrived = *arrived;
+        let Ok(partial) = PartialDecode::new(datagram, &FixedLength::new(8), false) else { return log.push(50) };
+        let (_, from) = datagram.split_at(partial.start());
+        let (packet, _) = from.split_at(partial.len());
+        let mut packet = packet.to_vec();
+        let token = match token {
+            Some(it) => Some([it; 16]),
+            None => None,
+        };
+        let Some(shown) = self.keys.show(partial, &mut packet, token.as_ref()) else { return log.push(51) };
+        note_flag(log, shown.stateless_reset);
+        let Some(read) = shown.packet else { return log.push(52) };
+        let space = read.header.space();
+        if space != SpaceId::Data && path != 0 || path >= PATHS {
+            return log.push(53);
+        }
+        let highest = match space {
+            SpaceId::Data => arrived.highest,
+            SpaceId::Initial => self.highest.0,
+            SpaceId::Handshake => self.highest.1,
+        };
+        let phase_start = match arrived.phase_start {
+            Some((phase, start)) if phase == self.phases => Some(start),
+            _ => None,
+        };
+        let arrival = Arrival { path: PathId(path as u32), highest, phase_start, at: now };
+        match self.keys.open(&read, &mut packet, &arrival, &mut self.session) {
+            Ok(it) => {
+                log.push(it.number);
+                note_bytes(log, &packet[read.header_len..read.header_len + it.payload_len]);
+                self.opened(space, path, it, now);
+            }
+            Err(Refused::Forged) | Err(Refused::NoKeys) => log.push(60),
+            Err(Refused::Unprotected) => log.push(61),
+            Err(Refused::ReservedBits) => log.push(62),
+            Err(Refused::KeyUpdate) => log.push(63),
+            Err(Refused::Exhausted) => log.push(64),
+        }
+    }
+
+    /// Notes a packet that was opened.
+    fn opened(&mut self, space: SpaceId, path: usize, it: Opened, now: Instant) {
+        let higher = |old: Option<u64>| Some(match old {
+            Some(old) => old.max(it.number),
+            None => it.number,
+        });
+        if it.is_update {
+            self.phases = self.phases.wrapping_add(1);
+        }
+        if it.is_update || it.update_acked {
+            self.timers.set(Timer::KeyDiscard, now.saturating_add(DISCARD));
+        }
+        match space {
+            SpaceId::Initial => self.highest.0 = higher(self.highest.0),
+            SpaceId::Handshake => self.highest.1 = higher(self.highest.1),
+            SpaceId::Data => {
+                let Some(arrived) = self.arrived.get_mut(path) else { return };
+                arrived.highest = higher(arrived.highest);
+                if it.is_current && self.keys.keeps_prev() {
+                    let start = match arrived.phase_start {
+                        Some((phase, start)) if phase == self.phases => start.min(it.number),
+                        _ => it.number,
+                    };
+                    arrived.phase_start = Some((self.phases, start));
+                }
+            }
+        }
     }
 
     /// The connection is over.
     pub fn finish(self) {
-        let Sealing { key, lanes: _, phase: _ } = self;
-        key.retire();
+        let Sealing { keys, session: _, initial: _, handshake: _, highest: _, lanes: _, arrived: _, timers: _, phases: _ } = self;
+        keys.retire();
+    }
+}
+
+fn space(number: u8) -> SpaceId {
+    match number % 3 {
+        0 => SpaceId::Initial,
+        1 => SpaceId::Handshake,
+        _ => SpaceId::Data,
     }
 }

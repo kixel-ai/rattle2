@@ -8,6 +8,7 @@
 #![total]
 #![never_panics]
 
+pub mod changing;
 pub mod dropped;
 pub mod reading;
 pub mod sample;

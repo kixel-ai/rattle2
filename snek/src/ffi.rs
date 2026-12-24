@@ -4,14 +4,19 @@
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::{Args, ValueEnum};
-use snek_ffi::Library;
 use snek_ffi::lock::Lock;
+use snek_ffi::{Files, Library};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Language {
+    /// The C ABI and its header
     C,
+    /// C++23 over the C ABI, with that
+    Cpp,
+    /// A CPython extension, which calls the Rust directly
+    Python,
 }
 
 #[derive(Args)]
@@ -45,15 +50,34 @@ pub fn run(task: Task) -> Result<()> {
         task.lock,
         task.breaking,
     )?;
-    if task.lang.contains(&Language::C) {
-        for (path, text) in snek_ffi::files(&library).map_err(|it| anyhow!(it))? {
-            let path = out.join(path);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
+    for lang in task.lang {
+        match lang {
+            Language::C => write(&out, snek_ffi::files(&library))?,
+            Language::Cpp => {
+                write(&out, snek_ffi::files(&library))?;
+                write(&out, snek_ffi::cpp::files(&library))?;
             }
-            fs::write(&path, text).with_context(|| path.display().to_string())?;
-            println!("wrote {}", path.display());
+            Language::Python => {
+                let paths = snek_ffi::python::Paths {
+                    runtime: repo.root.join("snek-python").display().to_string(),
+                    crates: repo.root.join("generated").display().to_string(),
+                };
+                let files = snek_ffi::python::files(&library, &paths);
+                write(&out.join("python"), files)?;
+            }
         }
+    }
+    Ok(())
+}
+
+fn write(out: &Path, files: Result<Files, String>) -> Result<()> {
+    for (path, text) in files.map_err(|it| anyhow!(it))? {
+        let path = out.join(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&path, text).with_context(|| path.display().to_string())?;
+        println!("wrote {}", path.display());
     }
     Ok(())
 }

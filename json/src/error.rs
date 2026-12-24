@@ -16,6 +16,16 @@ pub enum Error {
     TooLarge,
     /// A delta came before any snapshot.
     MissingSnapshot,
+    /// It is JSON, but not a frame of a window.
+    NotAFrame,
+    /// An index of a window would be more than 2^53 - 1.
+    TooFar,
+    /// A window's header is older than what was read.
+    Backwards,
+    /// More entries are popped than the window has.
+    TooFew,
+    /// A push or a pop came before any header, or after a frame of its group that was refused.
+    MissingHeader,
 }
 
 impl fmt::Display for Error {
@@ -26,6 +36,11 @@ impl fmt::Display for Error {
             Self::TooDeep => "the value is nested too deeply",
             Self::TooLarge => "the value is too large",
             Self::MissingSnapshot => "a delta came before any snapshot",
+            Self::NotAFrame => "the value isn't a frame of a window",
+            Self::TooFar => "an index is more than 2^53 - 1",
+            Self::Backwards => "the header is older than what was read",
+            Self::TooFew => "more entries are popped than there are",
+            Self::MissingHeader => "a push or a pop came without its header",
         })
     }
 }
@@ -50,17 +65,37 @@ impl From<serde_json::Error> for Error {
     }
 }
 
+impl From<moq_json::Refusal> for Error {
+    fn from(it: moq_json::Refusal) -> Self {
+        match it {
+            // Only a mistake in this crate makes such a block.
+            moq_json::Refusal::Malformed => Self::Json("the block is malformed".to_owned()),
+            moq_json::Refusal::DuplicateKey => Self::DuplicateKey,
+            moq_json::Refusal::TooDeep => Self::TooDeep,
+        }
+    }
+}
+
 impl From<moq_json::Error> for Error {
     fn from(error: moq_json::Error) -> Self {
         match error {
-            moq_json::Error::Refused(it) => match it {
-                // Only a mistake in this crate makes such a block.
-                moq_json::Refusal::Malformed => Self::Json("the block is malformed".to_owned()),
-                moq_json::Refusal::DuplicateKey => Self::DuplicateKey,
-                moq_json::Refusal::TooDeep => Self::TooDeep,
-            },
+            moq_json::Error::Refused(it) => it.into(),
             moq_json::Error::TooLarge => Self::TooLarge,
             moq_json::Error::MissingSnapshot => Self::MissingSnapshot,
+        }
+    }
+}
+
+impl From<moq_json::WindowError> for Error {
+    fn from(error: moq_json::WindowError) -> Self {
+        match error {
+            moq_json::WindowError::Refused(it) => it.into(),
+            moq_json::WindowError::NotAFrame => Self::NotAFrame,
+            moq_json::WindowError::TooLarge => Self::TooLarge,
+            moq_json::WindowError::TooFar => Self::TooFar,
+            moq_json::WindowError::Backwards => Self::Backwards,
+            moq_json::WindowError::TooFew => Self::TooFew,
+            moq_json::WindowError::MissingHeader => Self::MissingHeader,
         }
     }
 }

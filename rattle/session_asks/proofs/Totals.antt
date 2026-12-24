@@ -1,0 +1,92 @@
+-- How the size of a map, and the sum over it, change with one of its entries.
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering
+from Rattle.session_asks.specs use total
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, Lends, altered, entries, lookup
+from RattleGenerated.Prelude use None, Option, Some, length
+from RattleOwnership.References use MutValue
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+
+mod _ {K V : Type 0} (part : V → ℕ) where
+  abbrev pub of : Option V → ℕ
+  of None = 0
+  of (Some value) = part value
+
+  -- The old entry leaves the sum and the new one joins it. `added` is only for a key that isn't there.
+  pub alters : (query : K → Ordering) (key : K) (value : V) (list : List (K × V))
+      → total part (altered query (Some (key, value)) (Some value) list) + of (lookup query list) ≡ total part list + part value
+  alters query key value [] = omega
+  alters query key value (first ∷ rest) = by (query first.0) refl (alters query key value rest)
+    where
+      by : (it : Ordering) → query first.0 ≡ it
+          → total part (altered query (Some (key, value)) (Some value) rest) + of (lookup query rest) ≡ total part rest + part value
+          → total part (altered query (Some (key, value)) (Some value) (first ∷ rest)) + of (lookup query (first ∷ rest))
+              ≡ total part (first ∷ rest) + part value
+      by Less is more = grind only is
+      by Equal is more = grind only is
+      by Greater is more = grind only (is, more)
+
+  pub sets : (query : K → Ordering) (old new : V) (list : List (K × V)) → lookup query list ≡ Some old
+      → total part (altered query None (Some new) list) + part old ≡ total part list + part new
+  sets query old new [] found = absurd (grind only found)
+  sets query old new (first ∷ rest) found = by (query first.0) refl (sets query old new rest)
+    where
+      by : (it : Ordering) → query first.0 ≡ it
+          → (lookup query rest ≡ Some old
+              → total part (altered query None (Some new) rest) + part old ≡ total part rest + part new)
+          → total part (altered query None (Some new) (first ∷ rest)) + part old ≡ total part (first ∷ rest) + part new
+      by Less is more = absurd (grind only (is, found))
+      by Equal is more = let same : first.1 ≡ old = grind only (is, found) in grind only (is, ap part same)
+      by Greater is more = let deep : lookup query rest ≡ Some old = grind only (is, found) in grind only (is, more deep)
+
+  pub drops : (query : K → Ordering) (list : List (K × V))
+      → total part (altered query None None list) + of (lookup query list) ≡ total part list
+  drops query [] = refl
+  drops query (first ∷ rest) = by (query first.0) refl (drops query rest)
+    where
+      by : (it : Ordering) → query first.0 ≡ it
+          → total part (altered query None None rest) + of (lookup query rest) ≡ total part rest
+          → total part (altered query None None (first ∷ rest)) + of (lookup query (first ∷ rest)) ≡ total part (first ∷ rest)
+      by Less is more = grind only is
+      by Equal is more = grind only is
+      by Greater is more = grind only (is, more)
+
+  mod _ {cmp : K → K → Ordering} {old new : BTreeMap K V} {query : K → Ordering} where
+    abbrev pub Lent : Option (MutValue V) → Type 0
+    Lent None = total part new ≡ total part old
+    Lent (Some value) =
+        (total part new + part value.old ≡ total part old + part value.new) × (part value.old ≤ total part old)
+
+    pub lent : (result : Option (MutValue V)) → Lends cmp old new query result → Lent result
+    lent None lends = ap (total part) lends.1
+    lent (Some value) lends =
+        (omega (ap (total part) lends.1.1, sets query value.old value.new old lends.0),
+         omega (drops query old, ap of lends.0))
+
+    pub removed : Alters cmp old new query None None → total part new + of (lookup query old) ≡ total part old
+    removed is = omega (ap (total part) is.1, drops query old)
+
+    pub put : {key : K} {value : V} → Alters cmp old new query (Some (key, value)) (Some value)
+        → total part new + of (lookup query old) ≡ total part old + part value
+    put {key} {value} is = omega (ap (total part) is.1, alters query key value old)
+
+-- The size is the sum of ones.
+pub size : {K V : Type 0} (list : List (K × V)) → total (λ (_ : V). 1) list ≡ length list
+size [] = refl
+size (first ∷ rest) = omega (size rest)
+
+mod _ {K V : Type 0} {cmp : K → K → Ordering} {old new : BTreeMap K V} {query : K → Ordering} where
+  pub longer : {key : K} {value : V} → Alters cmp old new query (Some (key, value)) (Some value)
+      → length (entries new) ≤ length (entries old) + 1
+  longer is = omega (put (λ (_ : V). 1) is, size (entries old), size (entries new))
+
+  pub shorter : Alters cmp old new query None None → length (entries new) ≤ length (entries old)
+  shorter is = omega (removed (λ (_ : V). 1) is, size (entries old), size (entries new))
+
+  pub as_long : (result : Option (MutValue V)) → Lends cmp old new query result
+      → length (entries new) ≡ length (entries old)
+  as_long None lends = ap length lends.1
+  as_long (Some value) lends =
+      omega ((lent (λ (_ : V). 1) (Some value) lends).0, size (entries old), size (entries new))

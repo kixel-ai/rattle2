@@ -288,7 +288,7 @@ fn only_a_trial_can_try() {
     let all = self::plan(&[library("a")], &Mode::Trial { only: Vec::new() });
     let whole = &step(&all, "a.trial").command;
     assert!(!whole.contains(&"--only".to_owned()) && !whole.contains(&"--no-callees".to_owned()));
-    assert!(trial.outputs.is_empty() && !trial.kind.is_reusable() && !trial.kind.proves());
+    assert!(trial.outputs.is_empty() && !trial.kind.is_reusable() && trial.kind.proof().is_none());
     // It doesn't wait for a proof of those below.
     assert!(plan.steps().all(|it| it.1.kind != Kind::Theorem));
 }
@@ -449,7 +449,7 @@ fn only_a_count_outlives_its_run() {
     for (id, is_reusable) in [(count, true), (time, false)] {
         let step = plan.step(id).unwrap();
         assert_eq!(step.kind.is_reusable(), is_reusable);
-        assert!(!step.kind.proves() && step.outputs == [MEASURED]);
+        assert!(step.kind.proof().is_none() && step.outputs == [MEASURED]);
         let inputs: Vec<_> = step.inputs.keys().map(String::as_str).collect();
         assert_eq!(inputs, ["/cases.txt", "/programs/0", "/programs/1"]);
     }

@@ -3,7 +3,7 @@ mod Vectors ⦃this_target : ThisTarget⦄ where
 
 from Rattle.h264_transform.crate.needs use vectors-core_transform-returns-clause-is-goal, vectors-differences-returns-clause-bounds-goal,
     vectors-differences-returns-clause-is-goal, vectors-forward-invariant_of-result-goal, vectors-forward-returns-goal,
-    vectors-hadamard-returns-clause-bounds-goal, vectors-hadamard-returns-clause-is-goal, vectors-widened-returns-goal
+    vectors-hadamard-returns-clause-bounds-goal, vectors-hadamard-returns-clause-is-goal, vectors-joined-returns-goal, vectors-widened-returns-goal
 use Rattle.h264_transform.crate.proofs.Exact as Exact
 from Rattle.h264_transform.crate.proofs.Matrices use core-is, core-lanes, hadamard-is, hadamard-lanes, rows-are-columns, transposed-within
 from Rattle.h264_transform.specs use Within, core, product, transform, transposed
@@ -15,6 +15,9 @@ from native.List use get_elem?, length
 from std.List use List, [], map, zip_with, ◌++◌, ◌∷◌
 from std.Option use some
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+length-both : (a b : List ℤ) → length a ≡ 8 → length b ≡ 8 → length (a ++ b) ≡ 16
+length-both a b p q = grind
 
 mod _ {a b s d even odd x y : List ℤ} (a8 : length a ≡ 8) (b8 : length b ≡ 8) (small : Within 255 (a ++ b))
     (s-is : s ≡ zip_with Simd.i16.add a b) (d-is : d ≡ zip_with Simd.i16.sub a b)
@@ -171,13 +174,13 @@ mod _ (d c t r w : List ℤ) (small : Within 255 d)
       (w-is ∙ ap transposed (r'.0 ∙ ap (product core) (t-is ∙ ap transposed c'.0)) ∙ rows-are-columns core d,
         subst (Within 9180) (sym w-is) (transposed-within 9180 r r'.1))
 
+pub vectors-joined-returns {𝓁} : vectors-joined-returns-goal {𝓁}
+unfolding Exact.shuffled
+vectors-joined-returns known =
+    Exact.whole16 known.args.first known.args.second (length-both known.args.first known.args.second known.requires.0 known.requires.1)
+
 pub vectors-forward-returns {𝓁} : vectors-forward-returns-goal {𝓁}
 vectors-forward-returns known =
-    let listed = ap₂ ◌++◌
-      (Exact.elements8 known.to_array.result known.to_array.range-length known.element-a.is known.element-a-2.is known.element-a-3.is known.element-a-4.is
-        known.element-a-5.is known.element-a-6.is known.element-a-7.is known.element-a-8.is ∙ known.to_array.ensures.value)
-      (Exact.elements8 known.to_array-2.result known.to_array-2.range-length known.element-b.is known.element-b-2.is known.element-b-3.is known.element-b-4.is
-        known.element-b-5.is known.element-b-6.is known.element-b-7.is known.element-b-8.is ∙ known.to_array-2.ensures.value) in
     let it = forward-exact (known.differences.result.0 ++ known.differences.result.1)
       (known.core_transform-columns.result.0 ++ known.core_transform-columns.result.1)
       (known.transposed.result.0 ++ known.transposed.result.1)
@@ -185,15 +188,10 @@ vectors-forward-returns known =
       (known.transposed-a.result.0 ++ known.transposed-a.result.1)
       known.differences.ensures.bounds known.core_transform-columns.ensures.is known.transposed.ensures.is
       known.core_transform.ensures.is known.transposed-a.ensures.is in
-    listed ∙ it.0 ∙ ap (transform core) known.differences.ensures.is
+    known.to_array.ensures.value ∙ known.joined.ensures.value ∙ it.0 ∙ ap (transform core) known.differences.ensures.is
 
 pub vectors-forward-invariant_of-result {𝓁} : vectors-forward-invariant_of-result-goal {𝓁}
 vectors-forward-invariant_of-result known =
-    let listed = ap₂ ◌++◌
-      (Exact.elements8 known.to_array.result known.to_array.range-length known.element-a.is known.element-a-2.is known.element-a-3.is known.element-a-4.is
-        known.element-a-5.is known.element-a-6.is known.element-a-7.is known.element-a-8.is ∙ known.to_array.ensures.value)
-      (Exact.elements8 known.to_array-2.result known.to_array-2.range-length known.element-b.is known.element-b-2.is known.element-b-3.is known.element-b-4.is
-        known.element-b-5.is known.element-b-6.is known.element-b-7.is known.element-b-8.is ∙ known.to_array-2.ensures.value) in
     let it = forward-exact (known.differences.result.0 ++ known.differences.result.1)
       (known.core_transform-columns.result.0 ++ known.core_transform-columns.result.1)
       (known.transposed.result.0 ++ known.transposed.result.1)
@@ -201,4 +199,4 @@ vectors-forward-invariant_of-result known =
       (known.transposed-a.result.0 ++ known.transposed-a.result.1)
       known.differences.ensures.bounds known.core_transform-columns.ensures.is known.transposed.ensures.is
       known.core_transform.ensures.is known.transposed-a.ensures.is in
-    record { small = subst (Within 9180) (sym listed) it.1 }
+    record { small = subst (Within 9180) (sym (known.to_array.ensures.value ∙ known.joined.ensures.value)) it.1 }

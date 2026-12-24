@@ -1,0 +1,405 @@
+//! The two sessions that a policy can have, and what it knows of each.
+
+use kio::clock::Instant;
+use moq_redial::pacing::{after, elapsed};
+use moq_redial::place::{Named, Place};
+use moq_redial::probing::Pace;
+
+use crate::action::{Flight, Goaway, Session, Why};
+use crate::config::{Config, Restart};
+
+/// When a dial fails by itself.
+#[derive(Clone, Copy)]
+pub(crate) struct Deadline {
+    pub at: Instant,
+    /// Only because there are other addresses to try.
+    pub is_slow: bool,
+}
+
+impl Deadline {
+    /// Why the dial of this number failed at its deadline.
+    pub fn why(self, id: u64) -> Why
+        ensures { result ≡ specs.why_of self id }
+    {
+        if self.is_slow { Why::Slow(id) } else { Why::Late(id) }
+    }
+}
+
+pub(crate) fn earliest(one: Option<Instant>, two: Option<Instant>) -> Option<Instant>
+    ensures { result ≡ specs.earliest one two }
+{
+    match (one, two) {
+        (Some(one), Some(two)) => Some(if two < one { two } else { one }),
+        (None, two) => two,
+        (one, None) => one,
+    }
+}
+
+pub(crate) fn is_due(at: Option<Instant>, now: Instant) -> bool
+    ensures { result ≡ specs.is_due at now }
+{
+    match at {
+        Some(at) => at <= now,
+        None => false,
+    }
+}
+
+/// A question for credentials. It keeps its number, in case that the time for the dial is up too.
+pub(crate) enum Answer {
+    Asked(Flight),
+    Signed(u64),
+    /// There are none, by Rust's number of the error.
+    Refused { id: u64, why: u64 },
+}
+
+impl Answer {
+    /// Rust answered the question of this number. Says whether it was this one.
+    pub fn settle(&mut self, id: u64, refused: Option<u64>) -> bool
+        ensures { specs.Answers id refused self.old self.new result }
+    {
+        let Answer::Asked(flight) = self else { return false };
+        if flight.id() != id {
+            return false;
+        }
+        let answer = match refused {
+            Some(why) => Answer::Refused { id, why },
+            None => Answer::Signed(id),
+        };
+        if let Answer::Asked(flight) = std::mem::replace(self, answer) {
+            flight.land();
+        }
+        true
+    }
+
+    /// The question, if it is still open.
+    pub fn flight(self) -> Option<Flight>
+        ensures { result ≡ specs.asked self }
+    {
+        match self {
+            Answer::Asked(flight) => Some(flight),
+            Answer::Signed(_) | Answer::Refused { .. } => None,
+        }
+    }
+
+    pub fn id(&self) -> u64
+        ensures { result ≡ specs.question self.now }
+    {
+        match self {
+            Answer::Asked(flight) => flight.id(),
+            Answer::Signed(id) => *id,
+            Answer::Refused { id, why: _ } => *id,
+        }
+    }
+}
+
+/// A session, and what Rust said of it.
+pub(crate) struct Peer {
+    pub session: Session,
+    /// The first GOAWAY of its peer.
+    pub goaway: Option<Goaway>,
+    pub closed: Option<u64>,
+    /// It carries nothing now.
+    pub is_idle: bool,
+}
+
+/// What Rust says of a session.
+#[derive(Clone, Copy)]
+pub(crate) enum Fact {
+    Goes(Goaway),
+    Closes(u64),
+    Idle(bool),
+}
+
+impl Peer {
+    /// Rust said this of the session with this number. A first GOAWAY and a first close stay.
+    pub fn hear(&mut self, id: u64, fact: Fact)
+        ensures { self.new ≡ specs.peer_heard id fact self.old }
+    {
+        if self.session.id() != id {
+            return;
+        }
+        match fact {
+            Fact::Goes(goaway) => {
+                if self.goaway.is_none() {
+                    self.goaway = Some(goaway);
+                }
+            }
+            Fact::Closes(why) => {
+                if self.closed.is_none() {
+                    self.closed = Some(why);
+                }
+            }
+            Fact::Idle(is_idle) => self.is_idle = is_idle,
+        }
+    }
+}
+
+/// How far the live session is.
+#[derive(Clone, Copy)]
+pub(crate) enum Stage {
+    /// The peer may still refuse the credential. The deadline of the dial goes on until it answers.
+    Pending(Option<Deadline>),
+    Serving,
+    /// A GOAWAY established the session at this time, and is acted on next.
+    Observed(Instant),
+    /// The peer restarts, and the policy waits until it closes this session.
+    Handoff,
+}
+
+impl Stage {
+    pub fn is_established(self) -> bool
+        ensures { result ≡ specs.is_established self }
+    {
+        !matches!(self, Stage::Pending(_))
+    }
+}
+
+pub(crate) enum Probing {
+    Due(Instant),
+    Signing { deadline: Option<Instant>, answer: Answer },
+    Dialing { deadline: Option<Instant>, flight: Flight },
+}
+
+/// Tries of the better transport, while the live session runs on a fallback.
+pub(crate) struct Probe {
+    pub pace: Pace,
+    pub state: Probing,
+}
+
+/// What a probe needs.
+pub(crate) enum Need {
+    Nothing,
+    /// It is due.
+    Ask,
+    /// It has its credentials.
+    Dial(Option<Instant>),
+    /// It took too long.
+    Abandon(Flight),
+}
+
+impl Probe {
+    pub fn new(now: Instant, die: u32) -> Probe
+        ensures { specs.Begins now result }
+    {
+        let pace = Pace::new();
+        let at = pace.first(now, die);
+        Probe { pace, state: Probing::Due(at) }
+    }
+
+    /// Goes on to `state`, and gives what was in flight.
+    pub fn enter(&mut self, state: Probing) -> Option<Flight>
+        ensures enters { self.new ≡ record self.old { state = state; } }
+        ensures flight { result ≡ specs.in_probing self.old.state }
+    {
+        match std::mem::replace(&mut self.state, state) {
+            Probing::Due(_) => None,
+            Probing::Signing { deadline: _, answer } => answer.flight(),
+            Probing::Dialing { deadline: _, flight } => Some(flight),
+        }
+    }
+
+    /// It didn't get through, so the next one waits longer. Gives what was in flight.
+    pub fn fail(&mut self, now: Instant, die: u32) -> Option<Flight>
+        ensures flight { result ≡ specs.in_probing self.old.state }
+        ensures later { specs.Later now self.old self.new }
+    {
+        let at = self.pace.failed(now, die);
+        self.enter(Probing::Due(at))
+    }
+
+    /// Gives what was in flight.
+    pub fn end(self) -> Option<Flight>
+        ensures { result ≡ specs.in_probing self.state }
+    {
+        let Probe { pace: _, state } = self;
+        match state {
+            Probing::Due(_) => None,
+            Probing::Signing { deadline: _, answer } => answer.flight(),
+            Probing::Dialing { deadline: _, flight } => Some(flight),
+        }
+    }
+
+    pub fn step(&mut self, now: Instant, die: u32) -> Need
+        ensures { specs.Needs now self.old self.new result }
+    {
+        let (deadline, answer) = match &self.state {
+            Probing::Due(at) => return if *at <= now { Need::Ask } else { Need::Nothing },
+            Probing::Dialing { deadline, flight: _ } => (*deadline, None),
+            Probing::Signing { deadline, answer } => (*deadline, Some(answer)),
+        };
+        let is_refused = matches!(answer, Some(Answer::Refused { .. }));
+        if !is_due(deadline, now) && !is_refused {
+            return if matches!(answer, Some(Answer::Signed(_))) { Need::Dial(deadline) } else { Need::Nothing };
+        }
+        match self.fail(now, die) {
+            Some(flight) => Need::Abandon(flight),
+            None => Need::Nothing,
+        }
+    }
+
+    pub fn wake(&self) -> Option<Instant>
+        ensures { result ≡ specs.probe_wakes self.now.state }
+    {
+        match &self.state {
+            Probing::Due(at) => Some(*at),
+            Probing::Signing { deadline, answer: _ } => *deadline,
+            Probing::Dialing { deadline, flight: _ } => *deadline,
+        }
+    }
+}
+
+/// The newest session.
+pub(crate) struct Live {
+    pub peer: Peer,
+    pub since: Instant,
+    /// Which address it was dialed at.
+    pub index: usize,
+    /// Its version has no answer to the credential, so it is established once it was healthy for long enough.
+    pub is_silent: bool,
+    pub is_accepted: bool,
+    /// It has all that its peer announced at first.
+    pub is_synced: bool,
+    pub stage: Stage,
+    /// Only on a fallback.
+    pub probe: Option<Probe>,
+}
+
+/// What the live session calls for.
+#[derive(Clone, Copy)]
+pub(crate) enum Duty {
+    Nothing,
+    Establish(Stage),
+    /// Its peer told it to go.
+    Drained(Goaway),
+    Dropped(u64),
+    /// The caller wants another session.
+    HandOver,
+    /// Its peer didn't answer the credential in time.
+    Unanswered(Deadline),
+}
+
+impl Live {
+    /// When a session whose peer can't answer counts as established.
+    pub fn healthy_at(&self, config: &Config) -> Option<Instant>
+        ensures { result ≡ specs.healthy_at config.now self.now }
+    {
+        if self.is_silent { Some(after(self.since, config.backoff.healthy)) } else { None }
+    }
+
+    /// When the peer has to have answered the credential.
+    pub fn deadline(&self) -> Option<Deadline>
+        ensures { result ≡ specs.answer_by self.now }
+    {
+        match self.stage {
+            Stage::Pending(deadline) if !self.is_silent => deadline,
+            _ => None,
+        }
+    }
+
+    /// A young session that is told to go, but nowhere else, came from the process that restarts. Another dial would only reach that
+    /// one again, so the policy waits until the peer closes this one.
+    pub fn sit_out(&mut self, config: &Config, now: Instant)
+        ensures { specs.SitsOut config.now now self.old self.new }
+    {
+        let Some(goaway) = self.peer.goaway else { return };
+        let at = match self.stage {
+            Stage::Pending(_) | Stage::Handoff => return,
+            Stage::Observed(at) => at,
+            Stage::Serving => now,
+        };
+        let stays = config.is_direct || matches!(goaway.to, Named::Nothing);
+        if matches!(config.restart, Restart::Handoff)
+            && !config.is_once
+            && stays
+            && elapsed(self.since, at) < config.backoff.healthy
+        {
+            self.stage = Stage::Handoff;
+        }
+    }
+
+    /// What to do now. `is_wanted` says that the caller wants another session, and that no old one is left.
+    pub fn duty(&self, config: &Config, now: Instant, is_wanted: bool) -> Duty
+        ensures { specs.Calls config.now now is_wanted self.now result }
+    {
+        // The peer's answer counts even if it has closed the session since: that is no refusal.
+        if !self.stage.is_established() && (self.is_accepted || is_due(self.healthy_at(config), now)) {
+            return Duty::Establish(Stage::Serving);
+        }
+        if let Some(goaway) = self.peer.goaway {
+            match self.stage {
+                Stage::Pending(_) => return Duty::Establish(Stage::Observed(now)),
+                Stage::Serving | Stage::Observed(_) => return Duty::Drained(goaway),
+                Stage::Handoff => {}
+            }
+        }
+        if let Some(why) = self.peer.closed {
+            return Duty::Dropped(why);
+        }
+        if is_wanted && self.stage.is_established() && !matches!(self.stage, Stage::Handoff) {
+            return Duty::HandOver;
+        }
+        match self.deadline() {
+            Some(deadline) if deadline.at <= now => Duty::Unanswered(deadline),
+            _ => Duty::Nothing,
+        }
+    }
+}
+
+/// When the time of an old session is up.
+#[derive(Clone, Copy)]
+pub(crate) enum Cap {
+    /// Its peer told it to go, so this stays, whatever replaces it.
+    Peer(Instant),
+    /// We left it, and its peer would keep it. So it only has a limit while a successor serves.
+    Ours { at: Instant, is_running: bool },
+}
+
+impl Cap {
+    pub fn at(self) -> Instant
+        ensures { result ≡ specs.at self }
+    {
+        match self {
+            Cap::Peer(at) => at,
+            Cap::Ours { at, is_running: _ } => at,
+        }
+    }
+
+    pub fn due(self) -> Option<Instant>
+        ensures { result ≡ specs.due self }
+    {
+        match self {
+            Cap::Peer(at) => Some(at),
+            Cap::Ours { at, is_running } => if is_running { Some(at) } else { None },
+        }
+    }
+
+    /// A successor serves from now on.
+    pub fn started(self, now: Instant, handover: u64) -> Cap
+        ensures { result ≡ specs.started self now handover }
+    {
+        match self {
+            Cap::Peer(at) => Cap::Peer(at),
+            Cap::Ours { .. } => Cap::Ours { at: after(now, handover), is_running: true },
+        }
+    }
+
+    /// The successor closed, so the old session serves until there is another one.
+    pub fn stopped(self) -> Cap
+        ensures { result ≡ specs.rests self }
+    {
+        match self {
+            Cap::Peer(at) => Cap::Peer(at),
+            Cap::Ours { at, is_running: _ } => Cap::Ours { at, is_running: false },
+        }
+    }
+}
+
+/// The session before the live one, which serves until its readers have moved.
+pub(crate) struct Old {
+    pub peer: Peer,
+    pub cap: Cap,
+    /// It closes gracefully.
+    pub is_closing: bool,
+    /// Where it was dialed, while a redirect of its peer still counts.
+    pub watch: Option<Place>,
+}

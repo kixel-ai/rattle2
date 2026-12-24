@@ -11,18 +11,31 @@ from std.Path use ◌≡◌
 
 -- ---- Blocks
 
--- Where the rows of a block are, in a slice of samples that has them this far apart.
-abbrev pub block : (samples : List ℕ) (stride : ℕ) → List ℕ
-block samples stride =
-    take 4 samples ++ take 4 (drop stride samples) ++ take 4 (drop (2 * stride) samples)
-    ++ take 4 (drop (3 * stride) samples)
-
-abbrev pub has_block : (samples : List ℕ) (stride : ℕ) → Bool
-has_block samples stride = leb (3 * stride + 4) (length samples)
-
 abbrev pub joined : {A : Type 0} → List (List A) → List A
 joined [] = []
 joined (first ∷ rest) = first ++ joined rest
+
+-- Four rows this wide, in a slice of samples that has them this far apart.
+abbrev pub rows : (width : ℕ) (samples : List ℕ) (stride : ℕ) → List (List ℕ)
+rows width samples stride =
+    [ take width samples, take width (drop stride samples), take width (drop (2 * stride) samples), take width (drop (3 * stride) samples) ]
+
+abbrev pub has_rows : (width : ℕ) (samples : List ℕ) (stride : ℕ) → Bool
+has_rows width samples stride = leb (3 * stride + width) (length samples)
+
+abbrev pub block : (samples : List ℕ) (stride : ℕ) → List ℕ
+block samples stride = joined (rows 4 samples stride)
+
+abbrev pub has_block : (samples : List ℕ) (stride : ℕ) → Bool
+has_block = has_rows 4
+
+-- A strip is four blocks side by side, whose rows are 16 samples.
+abbrev pub blocks : (samples : List ℕ) (stride : ℕ) → List (List ℕ)
+blocks samples stride =
+    [ block samples stride, block (drop 4 samples) stride, block (drop 8 samples) stride, block (drop 12 samples) stride ]
+
+abbrev pub has_strip : (samples : List ℕ) (stride : ℕ) → Bool
+has_strip = has_rows 16
 
 abbrev pub differences : (src pred : List ℕ) → List ℤ
 differences = zip_with λ s p. pos s -ℤ pos p
@@ -37,6 +50,55 @@ Of_blocks Is src src_stride pred pred_stride (some it) =
     (has_block src src_stride ≡ true) × (has_block pred pred_stride ≡ true)
     × Is it (block src src_stride) (block pred pred_stride)
 Of_blocks Is src src_stride pred pred_stride none = has_block src src_stride && has_block pred pred_stride ≡ false
+
+-- What a kernel gives for the slices of two strips: `None` unless both have theirs.
+abbrev pub Of_strips : {A : Type 0} (Is : A → (src pred : List (List ℕ)) → Type 0) (src : List ℕ) (src_stride : ℕ)
+    (pred : List ℕ) (pred_stride : ℕ) → Option A → Type 0
+Of_strips Is src src_stride pred pred_stride (some it) =
+    (has_strip src src_stride ≡ true) × (has_strip pred pred_stride ≡ true)
+    × Is it (blocks src src_stride) (blocks pred pred_stride)
+Of_strips Is src src_stride pred pred_stride none = has_strip src src_stride && has_strip pred pred_stride ≡ false
+
+-- A macroblock is four strips, one below another.
+abbrev pub macroblock : (samples : List ℕ) (stride : ℕ) → List (List ℕ)
+macroblock samples stride =
+    blocks samples stride ++ (blocks (drop (4 * stride) samples) stride
+      ++ (blocks (drop (8 * stride) samples) stride ++ blocks (drop (12 * stride) samples) stride))
+
+abbrev pub has_macroblock : (samples : List ℕ) (stride : ℕ) → Bool
+has_macroblock samples stride = leb (15 * stride + 16) (length samples)
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (first ∷ rest) = first + total rest
+
+-- ---- Lanes of a strip
+
+abbrev pub quad : {A : Type 0} (default : A) (row : List A) (at : ℕ) → List A
+quad default row at = [ get_or row at default, get_or row (at + 1) default, get_or row (at + 2) default, get_or row (at + 3) default ]
+
+-- The four blocks that four rows of 16 are.
+abbrev pub split : {A : Type 0} (default : A) (a b c d : List A) → List (List A)
+split {A} default a b c d =
+    let one : ℕ → List A = λ at. quad default a at ++ quad default b at ++ quad default c at ++ quad default d at in
+    [ one 0, one 4, one 8, one 12 ]
+
+abbrev pub split_rows : List (List ℕ) → List (List ℕ)
+split_rows rows = split 0 (get_or rows 0 []) (get_or rows 1 []) (get_or rows 2 []) (get_or rows 3 [])
+
+-- The sum of each four lanes.
+abbrev pub sums : (lanes : List ℤ) → List ℤ
+sums lanes =
+    let one : ℕ → ℤ = λ at. get_or lanes at (pos 0) +ℤ get_or lanes (at + 1) (pos 0) +ℤ get_or lanes (at + 2) (pos 0) +ℤ get_or lanes (at + 3) (pos 0) in
+    [ one 0, one 4, one 8, one 12 ]
+
+abbrev pub sum : (lanes : List ℤ) → ℤ
+sum [] = pos 0
+sum (first ∷ rest) = first +ℤ sum rest
+
+abbrev pub Each : {A : Type 0} (Is : A → Type 0) → List A → Type 0
+Each Is [] = Unit {0}
+Each Is (first ∷ rest) = Is first × Each Is rest
 
 -- ---- Matrices
 
@@ -73,6 +135,12 @@ each_row a x = transposed (product a (transposed x))
 -- `a x aᵀ`, which transforms the columns of `x` and then its rows.
 abbrev pub transform : (a x : List ℤ) → List ℤ
 transform a x = product (product a x) (transposed a)
+
+-- The first and the second half of the first and the third of four, and then of the second and the fourth.
+abbrev pub halves_of : List (List ℤ) → List (List ℤ)
+halves_of blocks =
+    let half : (n at : ℕ) → List ℤ = λ n at. quad (pos 0) (get_or blocks n []) at ++ quad (pos 0) (get_or blocks n []) (at + 4) in
+    [ half 0 0 ++ half 2 0, half 0 8 ++ half 2 8, half 1 0 ++ half 3 0, half 1 8 ++ half 3 8 ]
 
 abbrev pub hadamard : List ℤ
 hadamard = [

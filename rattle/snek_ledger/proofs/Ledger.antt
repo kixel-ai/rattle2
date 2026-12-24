@@ -1,0 +1,188 @@
+-- The goals of `src/ledger.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Ledger ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, drop_next, same_or_not, take_next
+from Rattle.snek_key.types use request-Entry as Entry
+use Rattle.snek_ledger.crate.needs as needs
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed, same_some, shown, shown_by_key, was_asked
+from Rattle.snek_ledger.specs.Runs use Grounded, Run, Shown, any
+from Rattle.snek_ledger.specs.Steps use ahead, ask, at, find, found_in, put, read, read_all
+from Rattle.snek_ledger.types use
+    Done, Failed, Missing, Open, ledger-Input as Input, ledger-Ledger as Ledger, ledger-State as State
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌, ◌++◌
+from native.List use drop_of_length-le, get_elem?-eq-none, set, take, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub ledger-impl-Ledger-new-steps-preserved {𝓁} : needs.ledger-impl-Ledger-new-steps-preserved-goal {𝓁}
+ledger-impl-Ledger-new-steps-preserved known =
+    (λ id files is. elim (at_pushed known.steps.states Open id (sym (ap (λ it. at it id) known.push.ensures.value) ∙ is)) [
+        | inl before ↦ known.steps.invariant.0 id files before
+        | inr same ↦ absurd (grind_qf only same)
+      ],
+      omega)
+
+pub ledger-impl-Ledger-asked-returns-then-id-len {𝓁} : needs.ledger-impl-Ledger-asked-returns-then-id-len-goal {𝓁}
+ledger-impl-Ledger-asked-returns-then-id-len known =
+    let it = known.args.self.now in
+    sym (ap (λ step. ask it.toolchain step (λ step. read_all it.states step.inputs))
+      (get_elem?-eq-none it.steps omega))
+
+pub ledger-written-returns-then-id-len {𝓁} : needs.ledger-written-returns-then-id-len-goal {𝓁}
+ledger-written-returns-then-id-len known =
+    sym (ap (λ it. found_in it known.args.path.now) (get_elem?-eq-none known.args.states.now omega))
+
+-- ---- What came of a step
+
+same_done : {a b : List Entry} → Done a ≡ Done b → a ≡ b
+same_done is = cc
+
+grounded_set : (h : List Run) (old : Ledger) (states : List State) (id : ℕ) (value : State)
+    → Grounded h old → states ≡ set old.states id value → id < length old.states
+    → ((files : List Entry) → value ≡ Done files → Shown h old.toolchain old.steps any id files)
+    → Grounded h (record { toolchain = old.toolchain; steps = old.steps; states = states })
+grounded_set h old states id value grounded is below new k files done =
+    let now : at (set old.states id value) k ≡ Some (Done files) = sym (ap (λ it. at it k) is) ∙ done in
+    elim (same_or_not k id) [
+    | inl same ↦
+      subst (λ it. Shown h old.toolchain old.steps any it files) (sym same)
+        (new files (same_some (sym (at_set_same old.states id value below) ∙ sym (ap (at (set old.states id value)) same) ∙ now)))
+    | inr other ↦ grounded k files (sym (at_set_other old.states id k value other) ∙ now)
+    ]
+
+pub ledger-impl-Ledger-passed-returns {𝓁} : needs.ledger-impl-Ledger-passed-returns-goal {𝓁}
+ledger-impl-Ledger-passed-returns known h grounded promise =
+    let old = known.args.self.old in
+    let ready = known.is_ready.ensures.value known.if-not-is_ready.is in
+    let before = known.deref_mut.ensures.before in
+    subst (Grounded h) (sym known.end-self)
+      (grounded_set h old known.borrow-deref_mut.new known.args.id known.if-has_all.value grounded
+        (sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it known.args.id known.if-has_all.value) before)
+        ready.0
+        (elim known.if-has_all.branch [
+          | inl way ↦ λ files is.
+            subst (Shown h old.toolchain old.steps any known.args.id) (same_done (sym way.value-is ∙ is))
+              (shown h old known.args.id ready.3.0 ready.3.0 known.args.files grounded ready.3.1 (promise ready.3.0 ready.3.1) (inl refl))
+          | inr way ↦ λ files is. absurd (grind_qf only (way.value-is, is))
+        ]))
+
+pub ledger-impl-Ledger-found-returns {𝓁} : needs.ledger-impl-Ledger-found-returns-goal {𝓁}
+ledger-impl-Ledger-found-returns known h grounded promise =
+    let old = known.args.self.old in
+    let ready = known.is_ready.ensures.value known.if-not-is_ready.is in
+    subst (Grounded h) (sym known.end-self)
+      (grounded_set h old known.borrow-deref_mut.new known.args.id (Done known.args.files) grounded
+        (sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it known.args.id (Done known.args.files)) known.deref_mut.ensures.before)
+        ready.0
+        (λ files is.
+          subst (Shown h old.toolchain old.steps any known.args.id) (same_done is)
+            (shown_by_key h old known.args.id ready.3.0 known.args.files grounded ready.3.1 (promise ready.3.0 ready.3.1))))
+
+pub ledger-impl-Ledger-failed-returns {𝓁} : needs.ledger-impl-Ledger-failed-returns-goal {𝓁}
+ledger-impl-Ledger-failed-returns known h grounded =
+    subst (Grounded h) (sym known.end-self)
+      (grounded_set h known.args.self.old known.borrow-deref_mut.new known.args.id Failed grounded
+        (sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it known.args.id Failed) known.deref_mut.ensures.before)
+        (known.is_ready.ensures.value known.if-not-is_ready.is).0
+        (λ files is. absurd (grind_qf only is)))
+
+pub ledger-impl-Ledger-missed-returns {𝓁} : needs.ledger-impl-Ledger-missed-returns-goal {𝓁}
+ledger-impl-Ledger-missed-returns known h grounded =
+    subst (Grounded h) (sym known.end-self)
+      (grounded_set h known.args.self.old known.borrow-deref_mut.new known.args.id Missing grounded
+        (sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it known.args.id Missing) known.deref_mut.ensures.before)
+        (known.is_ready.ensures.value known.if-not-is_ready.is).0
+        (λ files is. absurd (grind_qf only is)))
+
+pub ledger-impl-Ledger-is_ready-returns {𝓁} : needs.ledger-impl-Ledger-is_ready-returns-goal {𝓁}
+ledger-impl-Ledger-is_ready-returns known yes_it_is =
+    elim known.match-deref.branch [
+    | inl waits ↦
+      elim waits.match-asked.branch [
+      | inl some ↦
+        let it = known.args.self.now in
+        let asks = sym waits.asked.ensures.value ∙ some.in-Some.is in
+        let step = was_asked it.toolchain (at it.steps known.args.id) (λ step. read_all it.states step.inputs) asks in
+        (omega, at_bound it.steps known.args.id step.2,
+          ap (λ list. at list known.args.id) (sym known.deref.ensures.value) ∙ known.element-value.is ∙ ap Some waits.in-Open.is,
+          (some.in-Some.field-0, asks))
+      | inr none ↦ absurd (grind_qf only (yes_it_is, waits.value-is, none.value-is))
+      ]
+    | inr other ↦ absurd (grind_qf only (yes_it_is, other.value-is))
+    ]
+
+-- ---- Files
+
+find_next : (files : List Entry) (i : ℕ) (one : Entry) (text path : Text) {is_it : Bool} → at files i ≡ Some one
+    → text ≡ one.path → is_it ≡ is_same text path
+    → find (drop i files) path ≡ cond is_it (Some one.digest) (find (drop (i + 1) files) path)
+find_next files i one text path there same is =
+    ap (λ it. find it path) (drop_next files i there)
+    ∙ (λ j. cond (sym (is ∙ ap (λ it. is_same it path) same) j) (Some one.digest) (find (drop (i + 1) files) path))
+
+pub ledger-find-returns-then-eq {𝓁} : needs.ledger-find-returns-then-eq-goal {𝓁}
+ledger-find-returns-then-eq known =
+    let files = known.args.files.now in let path = known.args.path.now in let i = known.files.i in
+    let same : known.eq.result ≡ is_same known.as_slice.result.now path = grind_qf in
+    sym (known.files.invariant.0
+      ∙ find_next files i known.element-files.value _ path known.element-files.is known.as_slice.ensures.value same
+      ∙ ap (λ it. cond it (Some known.element-files.value.digest) (find (drop (i + 1) files) path)) known.if-eq.is)
+
+pub ledger-find-files-preserved {𝓁} : needs.ledger-find-files-preserved-goal {𝓁}
+ledger-find-files-preserved known =
+    let files = known.args.files.now in let path = known.args.path.now in let i = known.files.i in
+    let same : known.eq.result ≡ is_same known.as_slice.result.now path = grind_qf in
+    (known.files.invariant.0
+      ∙ find_next files i known.element-files.value _ path known.element-files.is known.as_slice.ensures.value same
+      ∙ ap (λ it. cond it (Some known.element-files.value.digest) (find (drop (i + 1) files) path)) known.if-eq.is
+      ∙ ap (λ n. find (drop n files) path) (sym known.i.is),
+      omega)
+
+ahead_put : (files : List Entry) (path digest : Text) (rest : Option (List Entry))
+    → ahead files (put path (Some digest) rest) ≡ ahead (files ++ [ record { path = path; digest = digest } ]) rest
+ahead_put files path digest None = refl
+ahead_put files path digest (Some more) = ap Some (sym (append_assoc files [ record { path = path; digest = digest } ] more))
+
+pub ledger-read_all-returns-in_err-digest {𝓁} : needs.ledger-read_all-returns-in_err-digest-goal {𝓁}
+ledger-read_all-returns-in_err-digest known =
+    let states = known.args.states.now in let inputs = known.args.inputs.now in let one = known.element-inputs.value in
+    let rest = read_all states (drop (known.inputs.i + 1) inputs) in
+    sym (known.inputs.invariant.0
+      ∙ ap (λ it. ahead known.inputs.files (read_all states it)) (drop_next inputs known.inputs.i known.element-inputs.is)
+      ∙ ap (λ it. ahead known.inputs.files (put one.path it rest)) (sym known.read-digest.ensures.value ∙ known.in_err-digest.is))
+
+pub ledger-read_all-inputs-preserved {𝓁} : needs.ledger-read_all-inputs-preserved-goal {𝓁}
+ledger-read_all-inputs-preserved known =
+    let states = known.args.states.now in let inputs = known.args.inputs.now in let one = known.element-inputs.value in
+    let digest = known.in_ok-digest.field-0 in
+    let rest = read_all states (drop (known.inputs.i + 1) inputs) in
+    let path : known.copy.result ≡ one.path = known.copy.ensures.value ∙ known.deref.ensures.value in
+    (known.inputs.invariant.0
+      ∙ ap (λ it. ahead known.inputs.files (read_all states it)) (drop_next inputs known.inputs.i known.element-inputs.is)
+      ∙ ap (λ it. ahead known.inputs.files (put one.path it rest)) (sym known.read-digest.ensures.value ∙ known.in_ok-digest.is)
+      ∙ ahead_put known.inputs.files one.path digest rest
+      ∙ ap (λ it. ahead (known.inputs.files ++ [ record { path = it; digest = digest } ]) rest) (sym path)
+      ∙ ap (λ it. ahead it rest) (sym known.push.ensures.value)
+      ∙ ap (λ n. ahead known.borrow-push.new (read_all states (drop n inputs))) (sym known.i.is),
+      omega)
+
+pub ledger-read_all-returns {𝓁} : needs.ledger-read_all-returns-goal {𝓁}
+ledger-read_all-returns known =
+    sym (known.inputs.invariant.0
+      ∙ ap (λ it. ahead known.inputs.files (read_all known.args.states.now it))
+        (drop_of_length-le known.args.inputs.now {i = known.inputs.i} omega)
+      ∙ ap Some (append-nil known.inputs.files))
+
+pub ledger-copies-words-preserved {𝓁} : needs.ledger-copies-words-preserved-goal {𝓁}
+ledger-copies-words-preserved known =
+    let words = known.args.words.now in
+    (known.push.ensures.value
+      ∙ (λ j. known.words.invariant.0 j ++ [ (known.copy.ensures.value ∙ known.deref.ensures.value) j ])
+      ∙ sym (ap (λ n. take n words) known.i.is ∙ take_next words known.words.i known.element-words.is),
+      omega)
+
+pub ledger-copies-returns {𝓁} : needs.ledger-copies-returns-goal {𝓁}
+ledger-copies-returns known = known.words.invariant.0 ∙ take_of_length-le known.args.words.now {i = known.words.i} omega

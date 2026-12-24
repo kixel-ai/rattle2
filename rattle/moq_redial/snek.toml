@@ -1,0 +1,5 @@
+deps = ["kio"]
+
+# What it is a port of.
+[oracle.files."moq.reconnect"]
+"rs/moq-net/src/reconnect/redirect.rs" = "46c3fae736639d31a6e6b4fde06b23af5407927f"

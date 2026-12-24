@@ -4,22 +4,22 @@
 //! A script starts with a byte for the limit of a group, in 16 bytes, and one for that of the reader, in 32 bytes. An odd one
 //! has deltas. Then each step has a byte for what it does, 2 for the length of its block, and the block.
 
-use moq_json_doc::{Elements, Members, Value};
+use moq_json_doc::{Elements, Members, Refusal, Value};
 
 use crate::decoder::Decoder;
 use crate::encoder::{Encoder, Kind, Offer};
 use crate::{read, Error};
 
 /// How deep to look into a value.
-const DEPTH: u32 = 5;
+pub const DEPTH: u32 = 5;
 
 #[derive(Clone, Copy, Drop)]
-struct Hash {
-    value: u64,
+pub struct Hash {
+    pub value: u64,
 }
 
 impl Hash {
-    fn number(&mut self, it: u64) {
+    pub fn number(&mut self, it: u64) {
         self.value = self.value.wrapping_mul(0x100_0000_01b3).wrapping_add(it ^ (it >> 32));
     }
 
@@ -30,14 +30,20 @@ impl Hash {
         }
     }
 
-    fn error(&mut self, error: Error) {
-        self.number(match error {
-            Error::Refused(moq_json_doc::Refusal::Malformed) => 11,
-            Error::Refused(moq_json_doc::Refusal::DuplicateKey) => 12,
-            Error::Refused(moq_json_doc::Refusal::TooDeep) => 13,
-            Error::TooLarge => 14,
-            Error::MissingSnapshot => 15,
+    pub fn refusal(&mut self, refusal: Refusal) {
+        self.number(match refusal {
+            Refusal::Malformed => 11,
+            Refusal::DuplicateKey => 12,
+            Refusal::TooDeep => 13,
         });
+    }
+
+    fn error(&mut self, error: Error) {
+        match error {
+            Error::Refused(refusal) => self.refusal(refusal),
+            Error::TooLarge => self.number(14),
+            Error::MissingSnapshot => self.number(15),
+        }
     }
 
     fn result(&mut self, result: Result<(), Error>) {
@@ -47,7 +53,7 @@ impl Hash {
         }
     }
 
-    fn value(&mut self, value: Option<Value<'_>>, depth: u32) {
+    pub fn value(&mut self, value: Option<Value<'_>>, depth: u32) {
         let Some(value) = value else {
             self.number(20);
             return;
@@ -76,7 +82,7 @@ impl Hash {
         }
     }
 
-    fn elements(&mut self, elements: Elements<'_>, depth: u32) {
+    pub fn elements(&mut self, elements: Elements<'_>, depth: u32) {
         self.number(28);
         if depth == 0 {
             return;
@@ -108,13 +114,13 @@ impl Hash {
 
 /// One step, and the script after it.
 #[derive(Clone, Copy, Drop)]
-struct Step<'a> {
-    what: u8,
-    block: &'a [u8],
-    rest: &'a [u8],
+pub struct Step<'a> {
+    pub what: u8,
+    pub block: &'a [u8],
+    pub rest: &'a [u8],
 }
 
-fn step(script: &[u8]) -> Option<Step<'_>>
+pub fn step(script: &[u8]) -> Option<Step<'_>>
     ensures { (it : _) → result ≡ Some it → length it.rest.now < length script.now }
 {
     if script.len() < 3 {

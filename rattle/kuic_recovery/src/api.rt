@@ -5,7 +5,7 @@
 pub use crate::asks::{Frequency, count, sum};
 pub use crate::clock::{Clock, Life};
 pub use crate::duplicates::{Numbers, Probing};
-pub use crate::keys::{Keyring, protect};
+pub use crate::keys::protect;
 pub use crate::lost::Lost;
 pub use crate::mtu::Mtu;
 pub use crate::numbers::{Received, Sending};

@@ -3,16 +3,18 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc
 from Rattle.kuic_buffer.crate.given use
-    assembler-impl-Assembler-is_contiguous_to-given, assembler-impl-Assembler-read_into-given, assembler-keep-given, assembler-pad-given, assembler-place-given,
-    assembler-spread-given, assembler-take-given, assembler-write-given,
+    assembler-impl-Assembler-append-given, assembler-impl-Assembler-insert-given, assembler-impl-Assembler-is_contiguous_to-given,
+    assembler-impl-Assembler-read_into-given, assembler-impl-Assembler-truncate-given,
+    page-fill-given, page-run-given, page-set-given,
     pieces-impl-Pieces-cut-given, pieces-impl-Pieces-find-given, pieces-impl-Pieces-skip-given,
     send_buffer-impl-SendBuffer-retransmit-given, send_buffer-impl-SendBuffer-write-given
 from Rattle.kuic_base.specs.Sets use Apart, covers, within
 from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Tiles, byte_at, cut, end_of, last_end, look, or_else, skip, total
 from Rattle.kuic_buffer.specs.Chunks use Kept, spans_of
-from Rattle.kuic_buffer.specs.State use Reads, cells_of, filled, flat, nones, somes, stored
+from Rattle.kuic_buffer.specs.State use Reads, between, in_pages, is_set, ones, paged, stored
 from RattleGenerated.Prelude use
-    None, Some, drop, not, length, max, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌^◌, ◌&&◌, ◌||◌
+    None, Some, [], cond, drop, false, true, not, length, max, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌*◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌^◌, ◌&&◌, ◌||◌
+from native.Bool use ltb
 from native.List use get_elem?
 
 abbrev pub pieces-impl-Pieces-find {𝓁} : pieces-impl-Pieces-find-given {𝓁, _}
@@ -49,58 +51,76 @@ pieces-impl-Pieces-cut = record {
   cut-measure = λ now. length now.fields_of-self.chunks;
 }
 
+-- ---- Pages
+
+abbrev pub page-run {𝓁} : page-run-given {𝓁, _}
+page-run = record {
+  words = λ now. (now.start ≤ now.at) × (now.at ≤ 1024) × ((i : ℕ) → now.start ≤ i → i < now.at → is_set now.present.now i ≡ true);
+  words-measure = λ now. now.end - now.at;
+}
+
+abbrev pub page-set {𝓁} : page-set-given {𝓁, _}
+page-set = record {
+  words = λ now. record {
+    within : (now.start ≤ now.at) × (now.at ≤ now.end);
+    bits : (i : ℕ) → is_set now.present.old i ≡ cond (between now.start now.at i) now.to (is_set now.args.present.old i);
+    count : now.before + ones now.args.present.old now.at (now.end - now.at) ≡ ones now.args.present.old now.start (now.end - now.start);
+  };
+  words-measure = λ now. now.end - now.at;
+}
+
+abbrev pub page-fill {𝓁} : page-fill-given {𝓁, _}
+page-fill = record {
+  bytes = λ now. record {
+    within : (now.args.at ≤ now.at) × (now.at + length now.bytes-iterator ≡ now.args.at + length now.args.bytes.now);
+    rest : now.bytes-iterator ≡ drop (now.at - now.args.at) now.args.bytes.now;
+    holds : (i : ℕ) → get_elem? now.into.old i
+      ≡ cond (between now.args.at now.at i && not (is_set now.present.now i)) (byte_at now.args.at now.args.bytes.now i) (get_elem? now.args.into.old i);
+  };
+}
+
 -- ---- The assembler
 
-abbrev pub assembler-take {𝓁} : assembler-take-given {𝓁, _}
-assembler-take = record {
-  cells = λ now. (somes now.out ++ now.cells.old ≡ now.args.cells.old) × (length now.out ≤ now.most);
-  cells-measure = λ now. now.most - length now.out;
+abbrev pub assembler-impl-Assembler-insert {𝓁} : assembler-impl-Assembler-insert-given {𝓁, _}
+assembler-impl-Assembler-insert = record {
+  pages = λ now.
+      let it = now.args.self.old in
+      record {
+        within : (now.args.offset ≤ now.offset) × (now.offset + length now.bytes.now ≡ now.args.offset + length now.args.bytes.now);
+        front : now.self.old.front ≤ now.offset;
+        same : (now.self.old.read ≡ it.read) × (now.self.old.window ≡ it.window);
+        holds : (o : ℕ) → or_else (stored now.self.old o) (byte_at now.offset now.bytes.now o)
+          ≡ or_else (stored it o) (cond (ltb o it.read) None (byte_at now.args.offset now.args.bytes.now o));
+      };
+  pages-measure = λ now. length now.bytes;
 }
 
-abbrev pub assembler-keep {𝓁} : assembler-keep-given {𝓁, _}
-assembler-keep = record {
-  cells = λ now. (take now.len now.cells.old ≡ take now.len now.args.cells.old) × (filled now.cells.old + now.count ≡ filled now.args.cells.old)
-      × (now.count + length now.cells.old ≤ length now.args.cells.old);
-  cells-measure = λ now. length now.cells;
+abbrev pub assembler-impl-Assembler-append {𝓁} : assembler-impl-Assembler-append-given {𝓁, _}
+assembler-impl-Assembler-append = record {
+  slabs = λ now.
+      let it = now.args.self.old in
+      record {
+        ends : now.done + length now.rest.now ≡ length now.args.bytes.now;
+        rest : now.rest.now ≡ drop now.done now.args.bytes.now;
+        same : now.self.old ≡ record it { pieces = now.self.old.pieces; front = now.self.old.front; buffered = now.self.old.buffered };
+        front : now.self.old.front ≡ it.front + now.done;
+        exact : now.self.old.buffered ≡ now.self.old.front - it.read;
+        whole : Tiles it.read now.self.old.front now.self.old.pieces;
+        holds : (o : ℕ) → look now.self.old.pieces o ≡ or_else (look it.pieces o) (byte_at it.front (take now.done now.args.bytes.now) o);
+      };
+  slabs-measure = λ now. length now.rest;
 }
 
-abbrev pub assembler-pad {𝓁} : assembler-pad-given {𝓁, _}
-assembler-pad = record {
-  cells = λ now. now.cells.old ++ nones (now.len - length now.cells.old) ≡ now.args.cells.old ++ nones (now.len - length now.args.cells.old);
-  cells-measure = λ now. now.len - length now.cells;
-}
-
-abbrev pub assembler-spread {𝓁} : assembler-spread-given {𝓁, _}
-assembler-spread = record {
-  pieces = λ now.
-      (now.pieces-end ≡ length now.pieces.now) × (now.index ≤ length now.pieces.now)
-      × (now.cells ≡ cells_of now.read (take now.index now.pieces.now));
-  bytes-2 = λ now. now.cells ++ somes now.bytes-iterator ≡ cells_of now.read (take (suc now.index) now.pieces.now);
-}
-
-abbrev pub assembler-write {𝓁} : assembler-write-given {𝓁, _}
-assembler-write = record {
-  bytes = λ now. record {
-    ends : now.at + length now.bytes-iterator ≡ now.start + length now.args.bytes.now;
-    len : length now.cells.old ≡ max (length now.args.cells.old) now.at;
-    exact : now.buffered.old ≡ filled now.cells.old;
-    holds : (i : ℕ) → or_else (flat (get_elem? now.cells.old i)) (byte_at now.at now.bytes-iterator i)
-      ≡ or_else (flat (get_elem? now.args.cells.old i)) (byte_at now.start now.args.bytes.now i);
-  };
-}
-
-abbrev pub assembler-place {𝓁} : assembler-place-given {𝓁, _}
-assembler-place = record {
-  gaps = λ now. record {
-    ends : (now.args.offset ≤ now.at) × (now.at + length now.rest.now ≡ now.args.offset + length now.args.bytes.now);
-    rest : now.rest.now ≡ drop (now.at - now.args.offset) now.args.bytes.now;
-    exact : now.buffered.old ≡ total now.pieces.old;
-    ordered : (from_ : ℕ) → Ordered from_ now.args.pieces.old → from_ ≤ now.args.offset
-      → Ordered from_ now.pieces.old × (last_end from_ now.pieces.old ≤ max (last_end from_ now.args.pieces.old) now.at);
-    holds : (o : ℕ) → look now.pieces.old o
-      ≡ or_else (look now.args.pieces.old o) (byte_at now.args.offset (take (now.at - now.args.offset) now.args.bytes.now) o);
-  };
-  gaps-measure = λ now. length now.rest;
+abbrev pub assembler-impl-Assembler-truncate {𝓁} : assembler-impl-Assembler-truncate-given {𝓁, _}
+assembler-impl-Assembler-truncate = record {
+  pages = λ now.
+      let it = now.args.self.old in
+      record {
+        same : now.self.old ≡ record it { buffered = now.self.old.buffered; pages = now.self.old.pages };
+        holds : (o : ℕ) → o < (now.last + 1) * 1024 → paged now.self.old.pages o ≡ paged it.pages o;
+        none : (o : ℕ) → paged now.self.old.pages o ≢ None → paged it.pages o ≡ paged now.self.old.pages o;
+      };
+  pages-measure = λ now. now.self.buffered;
 }
 
 abbrev pub assembler-impl-Assembler-read_into {𝓁} : assembler-impl-Assembler-read_into-given {𝓁, _}
@@ -117,16 +137,10 @@ assembler-impl-Assembler-read_into = record {
 
 abbrev pub assembler-impl-Assembler-is_contiguous_to {𝓁} : assembler-impl-Assembler-is_contiguous_to-given {𝓁, _}
 assembler-impl-Assembler-is_contiguous_to = record {
-  cells = λ now.
+  pages = λ now.
       let self = now.self.now in
-      (self.read ≤ now.cursor) × (now.cursor ≤ self.read + length self.cells)
-      × ((o : ℕ) → self.read ≤ o → o < now.cursor → stored self o ≢ None);
-  cells-measure = λ now. now.end - now.cursor;
-  pieces = λ now.
-      let self = now.self.now in
-      (now.index ≤ length self.pieces) × (now.cursor ≡ last_end self.read (take now.index self.pieces))
-      × ((o : ℕ) → self.read ≤ o → o < now.cursor → stored self o ≢ None);
-  pieces-measure = λ now. length now.self.pieces - now.index;
+      (self.front ≤ now.cursor) × ((o : ℕ) → self.front ≤ o → o < now.cursor → paged self.pages o ≢ None);
+  pages-measure = λ now. now.end - now.cursor;
 }
 
 -- ---- The send buffer

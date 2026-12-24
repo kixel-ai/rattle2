@@ -1,0 +1,16 @@
+-- How the counts of what is under way change with a queue.
+
+from Prim.Native.Nat use ◌+◌
+from Rattle.session_answer.specs use answers, asked, one
+from Rattle.session_answer.types use answer-Marker, answer-Step
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+pub asked-append : (a b : List answer-Marker) → asked (a ++ b) ≡ asked a + asked b
+asked-append [] b = omega
+asked-append (answer-Marker.Request ∷ rest) b = omega (asked-append rest b)
+asked-append (answer-Marker.Grant _ ∷ rest) b = asked-append rest b
+
+pub answers-append : (a b : List answer-Step) → answers (a ++ b) ≡ answers a + answers b
+answers-append [] b = omega
+answers-append (step ∷ rest) b = omega (answers-append rest b)

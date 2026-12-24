@@ -1,0 +1,12 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ⊤, ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_keys.crate.given use phases-position-given
+from RattleGenerated.Prelude use length, ◌-◌
+
+abbrev pub phases-position {𝓁} : phases-position-given {𝓁, _}
+phases-position = record {
+  marks = λ now. ⊤;
+  marks-measure = λ now. length now.marks - now.at;
+}

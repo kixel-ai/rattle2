@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub mod Commands
+pub from Commands use *
+pub mod Ledger
+pub mod Settle
+pub from Ledger use *
+pub from Settle use *

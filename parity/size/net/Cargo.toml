@@ -1,4 +1,4 @@
-# moq's side of `wire-port`, from the checkout of `parity/net`. The rest needs that of `parity/wire`, and no lockfile takes two
+# moq's side of `wire-port` and `route-port`, from the checkout of `parity/net`. The rest needs that of `parity/wire`, and no lockfile takes two
 # crates of one name and version that are both in a folder.
 [workspace]
 
@@ -16,7 +16,12 @@ path = "../src/lib.rs"
 name = "wire-moq"
 path = "wire-moq.rs"
 
+[[bin]]
+name = "route-moq"
+path = "route-moq.rs"
+
 [dependencies]
+kixel-net = { path = "../../../.tmp/net/moq/rs/kixel-net", features = ["_fuzz"] }
 moq-net = { path = "../../../.tmp/net/moq/rs/moq-net", features = ["_fuzz"] }
 
 # As in the folder above.

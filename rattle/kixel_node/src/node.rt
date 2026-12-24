@@ -665,7 +665,9 @@ impl Node {
 
     /// How many claims broader than a prefix the peer asks for are told it, one counted once for each such prefix. The node
     /// holds each until the peer drops it, however slowly it reads, so a session limits them as it does the claims it reads.
-    pub fn presented(&self, key: Key) -> usize {
+    pub fn presented(&self, key: Key) -> usize
+        ensures { result ≡ specs.presented self.now key }
+    {
         match self.queues.get(&key) {
             Some(queue) => queue.presented,
             None => 0,

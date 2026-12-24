@@ -813,7 +813,10 @@ fn an_update_is_answered_without_a_group() {
     assert_eq!(whole(&mut pair.ends[1], sink), [0, 1, 2, 3, 4]);
 }
 
-/// So many tracks of 40 groups each, which `pair.ends[from]` publishes and the other one gets.
+/// How many groups a track has. Ten are already more than Miri's sessions have streams for.
+const GROUPS: u64 = if cfg!(miri) { 10 } else { 40 };
+
+/// So many tracks of `GROUPS` groups each, which `pair.ends[from]` publishes and the other one gets.
 fn tracks(pair: &mut Pair, from: usize, count: usize) -> Vec<(Stream, Track)> {
     (0..count)
         .map(|at| {
@@ -830,7 +833,7 @@ fn track(pair: &mut Pair, from: usize, at: usize) -> (Track, Stream, Track) {
     let publisher = &mut pair.ends[from];
     let source = publisher.open_track().unwrap();
     assert!(publisher.publish("a", &name, source));
-    for key in 0..40 {
+    for key in 0..GROUPS {
         put(publisher, source, key, &[key as u8; 100]);
     }
     let subscriber = &mut pair.ends[1 - from];
@@ -843,7 +846,7 @@ fn all_came(pair: &mut Pair, from: usize, tracks: &[(Stream, Track)]) {
     for (stream, sink) in tracks {
         let is_its = |(at, it): &(usize, Event)| *at != from && is_complete(it, *stream);
         assert!(pair.events.iter().any(is_its));
-        let all: Vec<u64> = (0..40).collect();
+        let all: Vec<u64> = (0..GROUPS).collect();
         assert_eq!(whole(&mut pair.ends[1 - from], *sink), all);
     }
 }
@@ -898,7 +901,7 @@ fn a_track_stream_comes_first() {
     let all = [0, 1].map(|at| track(&mut pair, 0, at));
     pair.settle();
     for (source, _, sink) in all {
-        let there: Vec<u64> = (0..40).collect();
+        let there: Vec<u64> = (0..GROUPS).collect();
         assert_eq!(whole(&mut pair.ends[1], sink), there);
         pair.ends[0].finish_track(source);
     }

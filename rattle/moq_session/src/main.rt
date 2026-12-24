@@ -4,6 +4,7 @@
 //! to `generated/moq_session`.
 #![total]
 
+mod announce;
 pub mod cases;
 pub mod edge;
 mod hear;

@@ -67,6 +67,7 @@ impl Session {
         }
         let left = match &stream.role {
             Role::GroupIn(_) => self.recv_group(engine, id, rest),
+            Role::RoutesIn => self.recv_routes(id, rest),
             // The first number, or the GROUP, isn't whole yet.
             Role::Fresh(_) | Role::Group => rest.len(),
             _ => self.recv_message(engine, id, rest),
@@ -107,6 +108,7 @@ impl Session {
             Role::Fresh(None) => match kind {
                 0 => Role::Group,
                 1 => Role::SetupIn(false),
+                2 => Role::RoutesIn,
                 _ => {
                     is_known = false;
                     Role::Over(None)
@@ -115,6 +117,7 @@ impl Session {
             role => role,
         };
         let is_setup = matches!(role, Role::SetupIn(_));
+        let is_routes = matches!(role, Role::RoutesIn);
         stream.put(role);
         if !is_known {
             // The peer can live without it. Its reset says so.
@@ -125,6 +128,9 @@ impl Session {
                 self.fail(SessionError::ProtocolViolation);
             }
             self.heard_setup = true;
+        }
+        if is_routes {
+            self.meet_routes(id);
         }
         rest
     }
@@ -276,14 +282,17 @@ impl Session {
                 let mut r = Decoder::new(stream.inbox.unread(), VERSION.form());
                 let read: Result<Setup, DecodeError> = decode(&mut r, VERSION);
                 let count = r.position();
-                if let Err(error) = read {
-                    return wrong(error);
-                }
+                let setup = match read {
+                    Ok(it) => it,
+                    Err(error) => return wrong(error),
+                };
                 stream.inbox.skip(count);
                 match stream.take() {
                     Role::SetupIn(_) => stream.put(Role::SetupIn(true)),
                     role => stream.put(role),
                 }
+                self.peer_setup = Some(setup);
+                self.reroute();
                 Ok(Heard::More)
             }
             Role::Asked(_) => self.hear_subscribe(engine, id),
@@ -504,6 +513,10 @@ impl Session {
         let is_whole = stream.inbox.is_empty();
         match &mut stream.role {
             Role::GroupIn(_) => stream.is_ending = true,
+            Role::RoutesIn => {
+                stream.is_ending = true;
+                self.reroute();
+            }
             Role::Publication(it) => {
                 it.answers.hear_end();
                 if !is_whole {
@@ -598,7 +611,7 @@ impl Session {
                 }
                 self.leave_info(id);
             }
-            Role::SetupIn(_) => self.fail(SessionError::ProtocolViolation),
+            Role::SetupIn(_) | Role::RoutesIn => self.fail(SessionError::ProtocolViolation),
             _ => self.cut(id, StreamError::Cancel),
         }
         self.touch(id);
@@ -613,6 +626,8 @@ impl Session {
         match &mut stream.role {
             Role::GroupOut(it) => it.cancel(code),
             Role::Publication(_) => self.withdraw(engine, id, StreamError::Cancel),
+            // It has to read what we announce for as long as we do.
+            Role::RoutesOut(_) => self.fail(SessionError::ProtocolViolation),
             // A subscription hears why when the peer's half ends, and gets what it sends until then.
             _ => {}
         }
@@ -649,6 +664,13 @@ impl Session {
         let Some(stream) = self.streams.get_mut(id) else { return };
         match &mut stream.role {
             Role::GroupOut(it) => it.wrote(engine, count),
+            Role::RoutesOut(it) => {
+                it.pipe_mut().wrote(count);
+                if count > 0 {
+                    self.stall = None;
+                    self.is_routing = true;
+                }
+            }
             _ => {
                 if let Some(pipe) = stream.pipe_mut() {
                     pipe.wrote(count);

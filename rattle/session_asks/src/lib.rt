@@ -1,0 +1,18 @@
+//! The subscriber's half of an Announce Stream since moq-lite-07: it asks the peer for prefixes, and files what the peer
+//! says of them with the origin's node. A port of moq-net's `lite/subscriber/routed.rs`, without its mounts and exact paths.
+//!
+//! It does no IO and has no lock. What is wanted goes in with [`Routed::want`], the peer's messages with [`Routed::hear`],
+//! and [`Routed::step`] writes one part of an edit at a time while there is room.
+
+#![total]
+#![never_panics]
+
+mod batch;
+mod held;
+mod into;
+pub mod routed;
+pub mod shows;
+mod wants;
+
+pub use routed::{Limits, Routed};
+pub use shows::{Announced, Shows};

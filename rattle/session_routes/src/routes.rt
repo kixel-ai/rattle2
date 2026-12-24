@@ -1,0 +1,311 @@
+//! Both halves of a session's announcements, on one key of the node.
+
+use std::collections::BTreeSet;
+
+use kixel_net::Path;
+use kixel_node::Node;
+use kixel_node::node::Output;
+use kixel_route::{Key, Msg, NodeName, Port, Role};
+use moq_coding::{Identity, SessionError};
+use moq_lite::setup::DEFAULT_COST;
+use moq_lite::{AnnounceBroadcast, Setup, Version, route};
+use session_answer::Answer;
+use session_asks::{Announced, Limits, Routed, Shows};
+use session_parts::announce::{Says, Stepped};
+
+/// What this end makes of the link to its peer.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub struct Link {
+    /// The node carries claims between its peers. Its SETUP says so, and it exchanges routes with a peer whose SETUP does too.
+    pub forwards: bool,
+    /// What the link costs, or else as the peer says.
+    pub cost: Option<u64>,
+    pub limits: Limits,
+}
+
+/// How many messages of the peer's the node takes before it tells its other sessions.
+const BURST: u32 = 32;
+
+/// The announcements of one session.
+#[derive(Drop)]
+pub struct Routes {
+    link: Link,
+    /// What every key of this session on the node shares.
+    tag: u64,
+    /// Its key, once it is known what the peer is.
+    key: Option<Key>,
+    /// The peer's SETUP came, so its messages can be read: what they say costs what that says.
+    is_met: bool,
+    routing: bool,
+    answer: Answer,
+    routed: Routed,
+    shows: Shows,
+    /// How many messages the node took since it last told its other sessions.
+    unflushed: u32,
+    /// This side finishes its stream after the message under way.
+    is_leaving: bool,
+    /// It did.
+    is_silent: bool,
+    is_closed: bool,
+}
+
+fn whole() -> BTreeSet<Path> {
+    let mut all = BTreeSet::new();
+    all.insert(Path::empty());
+    all
+}
+
+impl Routes {
+    /// The announcements of the session that `tag` names, for the node that calls itself `me`. The peer may be told all, may
+    /// be asked for all, and may announce anywhere.
+    pub fn new(me: NodeName, tag: u64, link: Link, version: Version) -> Routes {
+        Routes {
+            link,
+            tag,
+            key: None,
+            is_met: false,
+            routing: false,
+            answer: Answer::new(whole(), version),
+            routed: Routed::new(me.relay, link.forwards, link.limits),
+            shows: Shows::default(),
+            unflushed: 0,
+            is_leaving: false,
+            is_silent: false,
+            is_closed: false,
+        }
+    }
+
+    /// Makes the session a neighbour of the node.
+    fn join(node: &mut Node, tag: u64, link: Link, cost: u64, peer: Option<NodeName>) -> Result<Key, SessionError> {
+        let role = match peer {
+            Some(peer) => Role::Routing(peer),
+            // It is asked as something is wanted.
+            None => Role::Scoped(Vec::new()),
+        };
+        // A node that doesn't forward marks every link, so that nothing that it learns on one goes out on another.
+        let port = Port { cost: cost.max(1), priority: 0, upstream: !link.forwards, local: false, view_local: false, role };
+        match node.connect(tag, port) {
+            Ok(key) => Ok(key),
+            Err(_) => Err(SessionError::ProtocolViolation),
+        }
+    }
+
+    /// What our SETUP says.
+    pub fn setup(&self, me: NodeName) -> Setup {
+        let node = if self.link.forwards { Some(route::NodeName { relay: me.relay, marked: me.marked }) } else { None };
+        Setup { cost: self.link.cost, node, ..Setup::default() }
+    }
+
+    /// The peer's SETUP came. Only from then on does [`Routes::hear`] take its messages.
+    pub fn meet(&mut self, node: &mut Node, setup: &Setup) -> Result<(), SessionError> {
+        if self.is_closed || self.is_met {
+            return Ok(());
+        }
+        self.is_met = true;
+        let cost = match self.link.cost {
+            Some(cost) => cost,
+            None => setup.cost.unwrap_or(DEFAULT_COST),
+        };
+        if let Some(key) = self.key {
+            // It was asked already.
+            return if node.price(key, cost.max(1)).is_err() { Err(SessionError::ProtocolViolation) } else { Ok(()) };
+        }
+        let peer = match setup.node {
+            Some(peer) if self.link.forwards => Some(NodeName { relay: peer.relay, marked: peer.marked }),
+            _ => None,
+        };
+        if peer.is_some() {
+            self.routing = true;
+            // Such a peer is told all, and may tell all.
+            if !self.answer.set_routing() || !self.routed.set_routing() {
+                return Err(SessionError::Unauthorized);
+            }
+        }
+        self.key = Some(Routes::join(node, self.tag, self.link, cost, peer)?);
+        Ok(())
+    }
+
+    /// Whether the peer's messages can be read.
+    pub fn is_met(&self) -> bool {
+        self.is_met
+    }
+
+    // ---- The peer's stream and ours
+
+    /// Writes the next message, if there is one and room for it. Says whether it did something. If it didn't, then either the
+    /// peer has to read first, or nothing is left to say until something else comes in.
+    pub fn write(&mut self, node: &mut Node, says: &mut Says) -> Result<bool, SessionError> {
+        if self.is_closed || self.is_silent {
+            return Ok(false);
+        }
+        // A batch ends with its floor, and an edit with its last part, before anything else is said.
+        if self.is_leaving && !says.is_batching() && !says.is_editing() {
+            self.is_silent = true;
+            if let Some(key) = self.key {
+                self.answer.withdraw(node, key);
+            }
+            self.routed.silence();
+            says.finish();
+            return Ok(true);
+        }
+        let key = match self.key {
+            Some(key) => key,
+            // Whether it sends routes is for its SETUP to say.
+            None if self.link.forwards => return Ok(false),
+            None => {
+                let key = Routes::join(node, self.tag, self.link, self.link.cost.unwrap_or(DEFAULT_COST), None)?;
+                self.key = Some(key);
+                key
+            }
+        };
+        if self.routing && !says.is_routing() && !says.is_answered() {
+            says.set_routing();
+        }
+        let stepped = if self.routed.has_parts() && !says.is_batching() { self.routed.step(says)? } else { self.answer.step(says)? };
+        match stepped {
+            Stepped::More => return Ok(true),
+            Stepped::Full => return Ok(false),
+            Stepped::Idle => {}
+        }
+        self.routed.reask(node, key)?;
+        match node.wire(key) {
+            Some(Msg::Ask(edit)) => self.routed.ask(edit)?,
+            Some(msg) => self.answer.take(node, key, msg)?,
+            None => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// Takes in one message of the peer's, once [`Routes::is_met`]. After our stream is over, there is nothing left to answer
+    /// with. An error ends the session.
+    pub fn hear(&mut self, node: &mut Node, says: Option<&mut Says>, msg: AnnounceBroadcast) -> Result<(), SessionError> {
+        let Some(key) = self.key else { return Err(SessionError::Internal) };
+        if self.is_closed {
+            return Ok(());
+        }
+        match msg {
+            AnnounceBroadcast::Request { more, remove, add } => {
+                if self.answer.request(node, key, more, remove, add)? {
+                    match says {
+                        Some(says) if !says.is_owing() => says.hear_request(),
+                        _ => return Err(SessionError::Internal),
+                    }
+                }
+            }
+            // Nothing comes between the parts of one edit.
+            _ if self.answer.is_continuing() => return Err(SessionError::ProtocolViolation),
+            msg => self.routed.hear(node, key, says, msg)?,
+        }
+        self.unflushed = self.unflushed.saturating_add(1);
+        if self.unflushed >= BURST {
+            self.flush(node);
+        }
+        Ok(())
+    }
+
+    /// Has the node tell its other sessions, and this one, what the peer's last messages changed. False if there were none.
+    pub fn flush(&mut self, node: &mut Node) -> bool {
+        if self.unflushed == 0 {
+            return false;
+        }
+        self.unflushed = 0;
+        node.flush();
+        true
+    }
+
+    /// The peer finished its stream: what it told is gone.
+    pub fn finish(&mut self, node: &mut Node) -> Result<(), SessionError> {
+        if self.answer.is_continuing() {
+            return Err(SessionError::ProtocolViolation);
+        }
+        if let Some(key) = self.key {
+            self.routed.finish(node, key)?;
+        }
+        Ok(())
+    }
+
+    /// Finishes our stream, after which the peer has nothing of what it was told.
+    pub fn leave(&mut self) {
+        self.is_leaving = true;
+    }
+
+    /// The session is over.
+    pub fn close(&mut self, node: &mut Node) {
+        if self.is_closed {
+            return;
+        }
+        self.is_closed = true;
+        if let Some(key) = self.key.take() {
+            node.disconnect(key);
+            node.flush();
+        }
+        self.shows.close();
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.is_closed
+    }
+
+    // ---- What is announced to this end
+
+    /// Takes the next change to what the node serves through this session. False if there is none.
+    pub fn serve(&mut self, node: &mut Node) -> bool {
+        let Some(key) = self.key else { return false };
+        match node.serve(key) {
+            Some(Output::Serve { origin, path, identity, served }) => {
+                let broadcast = (path, identity);
+                let is_carried = self.routed.carries(&broadcast.0);
+                node.serving(key, origin, &broadcast, is_carried);
+                if is_carried {
+                    self.shows.serve(origin, broadcast, served);
+                } else {
+                    self.shows.refuse(origin, broadcast);
+                }
+                true
+            }
+            Some(Output::Unserve { origin, path, identity, gone }) => {
+                self.shows.unserve(origin, (path, identity), gone);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Wants whatever is announced at a path and below it. False if that is wanted already.
+    pub fn want(&mut self, prefix: Path) -> bool {
+        self.routed.want(prefix)
+    }
+
+    /// No longer wants that. False if it wasn't wanted.
+    pub fn unwant(&mut self, prefix: &Path) -> bool {
+        self.routed.unwant(prefix)
+    }
+
+    /// The next broadcast that isn't as it was last said to be.
+    pub fn announced(&mut self) -> Option<((Path, Identity), Announced)> {
+        self.shows.next()
+    }
+
+    /// Whether [`Routes::announced`] gave all that the peer had at a path and below it when it was asked for that, or when it
+    /// let this side ask. Nothing may be left to do, as [`Routes::write`], [`Routes::flush`] and [`Routes::serve`] say.
+    pub fn is_synced(&self, prefix: &Path) -> bool {
+        self.is_closed || self.key.is_some() && self.shows.is_empty() && self.routed.is_synced(prefix)
+    }
+
+    // ---- Grants
+
+    /// The peer may be told what is announced in these regions, none of which may lie in another.
+    pub fn show(&mut self, node: &mut Node, regions: BTreeSet<Path>) -> Result<(), SessionError> {
+        self.answer.set_regions(node, self.key, regions)
+    }
+
+    /// The peer may be asked for these regions, none of which may lie in another.
+    pub fn grant(&mut self, regions: BTreeSet<Path>) -> Result<(), SessionError> {
+        self.routed.set_granted(regions)
+    }
+
+    /// The peer may announce in these regions, none of which may lie in another.
+    pub fn limit(&mut self, node: &mut Node, regions: BTreeSet<Path>) -> Result<(), SessionError> {
+        self.routed.set_limit(node, self.key, regions)
+    }
+}

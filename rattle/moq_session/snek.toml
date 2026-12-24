@@ -5,6 +5,15 @@ deps = [
   "moq_track",
   "session_parts",
   "session_tracks",
+  "kio",
+  "kixel_net",
+  "kixel_route",
+  "kixel_relay",
+  "kixel_node",
+  "moq_net",
+  "session_answer",
+  "session_asks",
+  "session_routes",
 ]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.

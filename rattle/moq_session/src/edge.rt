@@ -4,11 +4,21 @@
 use crate::session::{Action, Next, STREAMS_MAX, Session};
 use session_tracks::publish::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
-use moq_coding::Order;
+use kio::clock::Instant;
+use kixel_node::Node;
+use kixel_node::node::Filing;
+use kixel_net::identity::wire::decoded;
+use kixel_route::{Attr, Broadcast, Change, Claim, NodeName};
+use moq_coding::{NodeId, Order, Path};
 use moq_lite::{Anchor, Position, Range};
 use moq_track::config::Config;
 use moq_track::engine::{Engine, Event as Told, Taken};
 use moq_track::read::Step as Found;
+pub use session_asks::Announced;
+use session_asks::Limits as Caps;
+use session_routes::Link;
+use session_routes::regions::regions;
+use std::collections::BTreeSet;
 use std::slot::{self, Slot};
 use std::time::Duration;
 use track_parts::table::Id;
@@ -93,18 +103,52 @@ pub enum Step {
     End,
 }
 
+/// How an endpoint takes part in announcements.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Origin {
+    /// The name of this run of it: a random number that isn't 0.
+    pub id: u64,
+    /// It carries what one peer announces to others, as a relay does. A peer that does too then has to be told all, and trades
+    /// routes with it.
+    pub forwards: bool,
+    /// What it costs to go through the link to the peer, at least 1. Without it, the peer says, or else it is 1.
+    pub cost: Option<u64>,
+    /// How many announcements the peer may have at once, and the bytes that their paths may take.
+    pub claims: usize,
+    pub bytes: usize,
+}
+
+impl Origin {
+    /// One that only announces its own.
+    pub fn new(id: u64) -> Origin {
+        Origin { id, forwards: false, cost: None, claims: 100_000, bytes: 16 * 1024 * 1024 }
+    }
+}
+
 /// How many streams an endpoint has.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// All of them, at least 8 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
+    /// All of them, at least 12 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
     pub streams: u32,
     /// The groups of one of the peer's subscriptions, at least 1 and at most 32.
     pub groups: u32,
 }
 
+/// The name of an endpoint that was given none. No random one is this high, and it is told to nobody.
+const UNNAMED: u64 = u64::MAX;
+
+fn paths(prefixes: &[&str]) -> Option<BTreeSet<Path>> {
+    let mut paths = BTreeSet::new();
+    'prefixes: for prefix in prefixes {
+        paths.insert(Path::new(prefix).ok()?);
+    }
+    Some(regions(paths))
+}
+
 struct Both {
     session: Session,
     engine: Engine,
+    node: Node,
 }
 
 /// One end of a connection. After any call, ask `next` until it says [`Event::Idle`].
@@ -114,6 +158,8 @@ pub struct Endpoint {
     is_open: bool,
     /// The readers' wakers that came out.
     woken: Vec<u64>,
+    /// The broadcast that `announced` gave last.
+    last: Option<Broadcast>,
     ghost full: { is_open ≡ true → specs.IsFull slot },
 }
 
@@ -121,7 +167,7 @@ impl Drop for Endpoint {
     fn drop(&mut self) {
         if self.is_open {
             self.is_open = false;
-            let Both { session, engine } = self.slot.take();
+            let Both { session, engine, node: _ } = self.slot.take();
             let mut engine = engine;
             session.close(&mut engine);
             engine.close();
@@ -137,10 +183,25 @@ impl Endpoint {
 
     /// The same with lower limits. Each works with fewer streams at once, and gets all the same groups.
     pub fn with_limits(capacity: u64, slab: u32, slabs: u32, limits: Limits) -> Endpoint {
+        Endpoint::with_origin(capacity, slab, slabs, limits, Origin::new(UNNAMED))
+    }
+
+    /// The same, which takes part in announcements as `origin` says.
+    pub fn with_origin(capacity: u64, slab: u32, slabs: u32, limits: Limits, origin: Origin) -> Endpoint {
         let mut engine = Engine::new(Config::new(capacity).with_slabs(slab, slabs));
-        let session = Session::new(&mut engine, 1, limits.streams, limits.groups as usize);
-        let [slot] = slot::from_array([Both { session, engine }]);
-        Endpoint { slot, is_open: true, woken: Vec::new() }
+        let id = match NodeId::new(origin.id) {
+            Some(id) => id,
+            None => NodeId::random(UNNAMED),
+        };
+        let node = Node::new(NodeName::new(id), origin.forwards, Instant::ZERO);
+        let cost = match origin.cost {
+            Some(cost) => Some(cost.max(1)),
+            None => None,
+        };
+        let link = Link { forwards: origin.forwards, cost, limits: Caps { claims: origin.claims, bytes: origin.bytes } };
+        let session = Session::new(&mut engine, &node, 1, limits.streams, limits.groups as usize, link);
+        let [slot] = slot::from_array([Both { session, engine, node }]);
+        Endpoint { slot, is_open: true, woken: Vec::new(), last: None }
     }
 
     fn it(&self) -> Option<&Both> {
@@ -206,12 +267,27 @@ impl Endpoint {
         let Some(it) = self.it_mut() else { return };
         it.engine.advance(now / 100);
         it.session.advance(&it.engine);
+        let now = Instant::from_nanos(now.saturating_mul(1_000_000));
+        it.node.clock(now);
+        let is_due = match it.node.deadline() {
+            Some(at) => at <= now,
+            None => false,
+        };
+        if is_due {
+            it.node.timeout(now);
+            it.session.reroute();
+        }
     }
 
     /// When `advance` has something to do.
     pub fn due(&self) -> u64 {
         let Some(it) = self.it() else { return u64::MAX };
-        it.engine.due().min(it.session.due(&it.engine)).saturating_mul(100)
+        let due = it.engine.due().min(it.session.due(&it.engine)).saturating_mul(100);
+        match it.node.deadline() {
+            // Not before it, for `advance` counts in milliseconds.
+            Some(at) => due.min(at.to_nanos().div_ceil(1_000_000)),
+            None => due,
+        }
     }
 
     /// What to do next.
@@ -230,6 +306,9 @@ impl Endpoint {
             if let Told::Evicted { track, key, passed } = event {
                 it.session.evicted(track, key, passed);
             }
+            return Event::Busy;
+        }
+        if it.session.route(&mut it.node) {
             return Event::Busy;
         }
         match it.session.next(&mut it.engine) {
@@ -256,7 +335,7 @@ impl Endpoint {
         it.session.held()
     }
 
-    /// Whether every stream ended.
+    /// Whether every stream ended that doesn't stay for the whole session.
     pub fn is_quiet(&self) -> bool {
         let Some(it) = self.it() else { return true };
         it.session.is_quiet()
@@ -309,6 +388,127 @@ impl Endpoint {
     pub fn unsubscribe(&mut self, stream: Stream) {
         let Some(it) = self.it_mut() else { return };
         it.session.unsubscribe(&mut it.engine, stream.0);
+    }
+
+    // ---- Announcements
+
+    /// Announces a broadcast to a peer that wants its path. `epoch` says which run of its publisher this is, and grows with each.
+    /// Another path or identity is another broadcast. False if either isn't one.
+    pub fn announce(&mut self, path: &str, identity: &str, epoch: u64) -> bool {
+        let claim = Claim {
+            item: Attr { epoch, above: 0 },
+            cost: 0,
+            priority: i8::MAX,
+            draining: false,
+            unavailable: false,
+            chain: Vec::new(),
+            marked: false,
+        };
+        self.own(path, identity, Change::Live(claim))
+    }
+
+    /// Announces it no more: it ended.
+    pub fn unannounce(&mut self, path: &str, identity: &str) -> bool {
+        self.own(path, identity, Change::Ended)
+    }
+
+    fn own(&mut self, path: &str, identity: &str, change: Change) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        let Ok(path) = Path::new(path) else { return false };
+        let Ok(identity) = decoded(identity, false) else { return false };
+        it.node.own(Filing::default(), (path, identity), change);
+        it.session.reroute();
+        true
+    }
+
+    /// Wants whatever the peer announces at a path and below it, which `announced` then gives. False if it isn't a path, or is
+    /// wanted already.
+    pub fn want(&mut self, prefix: &str) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        let Ok(prefix) = Path::new(prefix) else { return false };
+        it.session.reroute();
+        it.session.routes.want(prefix)
+    }
+
+    /// No longer wants that. What is announced there and wanted by nothing else is lost.
+    pub fn unwant(&mut self, prefix: &str) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        let Ok(prefix) = Path::new(prefix) else { return false };
+        it.session.reroute();
+        it.session.routes.unwant(&prefix)
+    }
+
+    /// The next broadcast that isn't as it was last said to be, or that is new. `path` and `identity` say which. One that
+    /// changes more often than this is called is given once, as it is now.
+    pub fn announced(&mut self) -> Option<Announced> {
+        let (broadcast, announced) = self.it_mut()?.session.routes.announced()?;
+        self.last = Some(broadcast);
+        Some(announced)
+    }
+
+    /// The path of the broadcast that `announced` gave last.
+    pub fn path(&self) -> &str {
+        match &self.last {
+            Some((path, _)) => path.as_str(),
+            None => "",
+        }
+    }
+
+    /// Its identity.
+    pub fn identity(&self) -> &str {
+        match &self.last {
+            Some((_, identity)) => identity.as_str(),
+            None => "",
+        }
+    }
+
+    /// Whether `announced` gave all that the peer had at a path and below it when it was asked. Ask once `next` is idle and
+    /// `announced` has nothing more.
+    pub fn is_synced(&self, prefix: &str) -> bool {
+        let Some(it) = self.it() else { return true };
+        let Ok(prefix) = Path::new(prefix) else { return true };
+        it.session.routes.is_synced(&prefix)
+    }
+
+    /// The peer may be told only what is announced at these paths and below them. What it was told of others is lost to it. The
+    /// session ends if the peer trades routes, unless all is among them. False if one isn't a path.
+    pub fn show(&mut self, prefixes: &[&str]) -> bool {
+        let Some(regions) = paths(prefixes) else { return false };
+        let Some(it) = self.it_mut() else { return false };
+        if let Err(error) = it.session.routes.show(&mut it.node, regions) {
+            it.session.fail(error);
+        }
+        it.session.reroute();
+        true
+    }
+
+    /// The peer lets this end ask only for these paths and what is below them, as it said when it granted a token.
+    pub fn grant(&mut self, prefixes: &[&str]) -> bool {
+        let Some(regions) = paths(prefixes) else { return false };
+        let Some(it) = self.it_mut() else { return false };
+        if let Err(error) = it.session.routes.grant(regions) {
+            it.session.fail(error);
+        }
+        it.session.reroute();
+        true
+    }
+
+    /// The peer may announce only at these paths and below them. What it announces above is there at each of them.
+    pub fn limit(&mut self, prefixes: &[&str]) -> bool {
+        let Some(regions) = paths(prefixes) else { return false };
+        let Some(it) = self.it_mut() else { return false };
+        if let Err(error) = it.session.routes.limit(&mut it.node, regions) {
+            it.session.fail(error);
+        }
+        it.session.reroute();
+        true
+    }
+
+    /// Announces nothing more, and asks for nothing more. The peer loses all that it was told, and the tracks go on.
+    pub fn leave(&mut self) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.routes.leave();
+        it.session.reroute();
     }
 
     // ---- The engine

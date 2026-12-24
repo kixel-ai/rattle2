@@ -1,0 +1,13 @@
+deps = [
+  "kixel_net",
+  "moq_coding",
+  "moq_lite",
+  "kixel_route",
+  "kixel_relay",
+  "kio",
+  "kixel_node",
+  "moq_net",
+  "session_parts",
+  "session_answer",
+  "session_asks",
+]

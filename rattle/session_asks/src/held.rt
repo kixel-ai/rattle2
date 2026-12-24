@@ -1,0 +1,247 @@
+//! The live claims that a peer sent.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+
+use kixel_net::{Identity, Path};
+use kixel_route::claim::{Precedence, precedence};
+use kixel_route::prefix::{below, within_any, within_set};
+use kixel_route::{Broadcast, Change, Claim, NodeName};
+use moq_net::route::Moved;
+
+/// One live claim.
+#[derive(Drop)]
+pub struct Held {
+    /// None if it is no path that this node can hold. Then the node never hears of it.
+    pub path: Option<Path>,
+    pub identity: Identity,
+    pub claim: Claim,
+    /// The node whose claim it is, once a floor said so.
+    pub origin: Option<NodeName>,
+    /// Where the node has it: at its path if the peer may announce there, and otherwise at each region below.
+    pub filed: BTreeSet<Path>,
+}
+
+/// The live claims by their Announce IDs.
+#[derive(Drop, Default)]
+pub struct Claims {
+    all: BTreeMap<u64, Held>,
+    /// The ID of each by its path and identity, of a peer that sends no routes: it has at most one for both.
+    ids: BTreeMap<Path, BTreeMap<Identity, u64>>,
+    /// Those without a path.
+    pathless: BTreeSet<u64>,
+    /// How many bytes all of the paths have.
+    bytes: usize,
+}
+
+/// How the node ranks a peer's claims with one identity at one place: by precedence, and then the deepest first.
+type Rank = (Precedence, Reverse<usize>);
+
+/// A claim shown at a path `depth` segments deep, as filed at `at`, which is there or below.
+fn ranked(claim: &Claim, depth: usize, at: &Path) -> (Rank, Claim) {
+    let claim = claim.clone().lowered(at.depth().saturating_sub(depth) as u64);
+    ((precedence(claim.item), Reverse(depth)), claim)
+}
+
+/// Where the node has a claim at `path`, given where the peer may announce.
+pub fn filing(path: &Path, limit: &BTreeSet<Path>) -> BTreeSet<Path> {
+    let mut filed = BTreeSet::new();
+    if within_any(path, limit) {
+        filed.insert(path.clone());
+        return filed;
+    }
+    'regions: for region in within_set(limit, path) {
+        filed.insert(region.clone());
+    }
+    filed
+}
+
+/// What is in both.
+pub fn common(a: &BTreeSet<Path>, b: &BTreeSet<Path>) -> BTreeSet<Path> {
+    let mut common = BTreeSet::new();
+    'paths: for path in a {
+        if b.contains(path) {
+            common.insert(path.clone());
+        }
+    }
+    common
+}
+
+impl Claims {
+    pub fn len(&self) -> usize {
+        self.all.len()
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Held> {
+        self.all.get(&id)
+    }
+
+    pub fn get_mut(&mut self, id: u64) -> Option<&mut Held> {
+        self.all.get_mut(&id)
+    }
+
+    /// Adds a claim. With `is_single`, the peer has at most one with its path and identity: false if it has one already.
+    pub fn insert(&mut self, id: u64, held: Held, is_single: bool) -> bool {
+        match &held.path {
+            Some(path) => {
+                self.bytes = self.bytes.saturating_add(path.len());
+                if is_single {
+                    let ids = self.ids.entry(path.clone()).or_default();
+                    if ids.insert(held.identity.clone(), id).is_some() {
+                        return false;
+                    }
+                }
+            }
+            None => {
+                self.pathless.insert(id);
+            }
+        }
+        self.all.insert(id, held);
+        true
+    }
+
+    pub fn remove(&mut self, id: u64) -> Option<Held> {
+        let held = self.all.remove(&id)?;
+        match &held.path {
+            Some(path) => {
+                self.bytes = self.bytes.saturating_sub(path.len());
+                if let Some(ids) = self.ids.get_mut(path) {
+                    ids.remove(&held.identity);
+                    if ids.is_empty() {
+                        self.ids.remove(path);
+                    }
+                }
+            }
+            None => {
+                self.pathless.remove(&id);
+            }
+        }
+        Some(held)
+    }
+
+    pub fn pathless(&self) -> &BTreeSet<u64> {
+        &self.pathless
+    }
+
+    /// The IDs of the claims at a path and below it.
+    pub fn within(&self, prefix: &Path) -> Vec<u64> {
+        let mut found = Vec::new();
+        if let Some(ids) = self.ids.get(prefix) {
+            'here: for id in ids.values() {
+                found.push(*id);
+            }
+        }
+        'below: for (_, ids) in below(&self.ids, prefix) {
+            'ids: for id in ids.values() {
+                found.push(*id);
+            }
+        }
+        found
+    }
+
+    /// The IDs of the claims that a moved region reaches.
+    pub fn reached(&self, moved: &Moved) -> Vec<u64> {
+        let mut found = Vec::new();
+        'paths: for (_, ids) in moved.reach(&self.ids) {
+            'ids: for id in ids.values() {
+                found.push(*id);
+            }
+        }
+        found
+    }
+
+    /// The best of the peer's claims with this identity at a place, other than one.
+    fn other(&self, at: &Path, identity: &Identity, except: u64) -> Option<(Rank, Claim)> {
+        let mut best: Option<(Rank, Claim)> = None;
+        'heads: for head in at.heads() {
+            let Some(ids) = self.ids.get(head) else { continue };
+            let Some(id) = ids.get(identity) else { continue };
+            if *id == except {
+                continue;
+            }
+            let Some(held) = self.all.get(id) else { continue };
+            let Some(path) = &held.path else { continue };
+            if !held.filed.contains(at) {
+                continue;
+            }
+            let next = ranked(&held.claim, path.depth(), at);
+            let is_better = match &best {
+                Some((rank, _)) => next.0 < *rank,
+                None => true,
+            };
+            if is_better {
+                best = Some(next);
+            }
+        }
+        best
+    }
+
+    /// What the node is told as claim `id` of `identity` at `path` changes from what it `was`, and where, to what it is
+    /// `now`. The node has one claim for each identity and place, the best of those filed there. A place that is left with
+    /// none is told `gone`.
+    pub fn reconcile(
+        &self,
+        id: u64,
+        identity: &Identity,
+        path: &Path,
+        was: (&BTreeSet<Path>, &Claim),
+        now: (&BTreeSet<Path>, &Claim),
+        gone: Change,
+    ) -> Vec<(Broadcast, Change)> {
+        let depth = path.depth();
+        let is_same = was.1 == now.1;
+        let mut places = was.0.clone();
+        'now: for at in now.0 {
+            places.insert(at.clone());
+        }
+        let mut changes = Vec::new();
+        'places: for at in places.iter() {
+            let is_before = was.0.contains(at);
+            let is_after = now.0.contains(at);
+            if is_before && is_after && is_same {
+                continue;
+            }
+            let other = self.other(at, identity, id);
+            let before = if is_before { Some(ranked(was.1, depth, at)) } else { None };
+            let after = if is_after { Some(ranked(now.1, depth, at)) } else { None };
+            let has_won = wins(&before, &other);
+            let change = if wins(&after, &other) {
+                match after {
+                    Some((_, claim)) => {
+                        let is_held = match &before {
+                            Some((_, held)) => has_won && *held == claim,
+                            None => false,
+                        };
+                        if is_held {
+                            continue;
+                        }
+                        Change::Live(claim)
+                    }
+                    None => continue,
+                }
+            } else if has_won {
+                match other {
+                    Some((_, claim)) => Change::Live(claim),
+                    None => gone.clone(),
+                }
+            } else {
+                continue;
+            };
+            changes.push(((at.clone(), identity.clone()), change));
+        }
+        changes
+    }
+}
+
+/// Whether the node would have this claim rather than the other.
+fn wins(this: &Option<(Rank, Claim)>, other: &Option<(Rank, Claim)>) -> bool {
+    match (this, other) {
+        (Some((rank, _)), Some((theirs, _))) => rank < theirs,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}

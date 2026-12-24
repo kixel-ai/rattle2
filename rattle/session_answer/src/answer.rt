@@ -11,7 +11,7 @@ use moq_lite::Version;
 use moq_lite::announce::RequestSize;
 use moq_lite::compress::AnnounceEncoder;
 use moq_net::route::Moved;
-use session_parts::announce::Says;
+use session_parts::announce::{Says, Stepped};
 
 use crate::out;
 
@@ -94,17 +94,6 @@ enum Step {
     Sync(Broadcast),
     /// A prefix may have all that there was.
     Synced(u64),
-}
-
-/// What a step came to.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
-pub enum Stepped {
-    /// It did something, and there may be more.
-    More,
-    /// There is more once the peer read some.
-    Full,
-    /// Nothing is left of what the node said.
-    Idle,
 }
 
 /// Answers the prefixes that one peer asks for.
@@ -342,7 +331,13 @@ impl Answer {
 
     /// From now on, the peer may be told claims in these regions, none of which may lie in another. What it has elsewhere
     /// is lost to it.
-    pub fn set_regions(&mut self, node: &mut Node, key: Key, regions: BTreeSet<Path>) -> Result<(), SessionError> {
+    pub fn set_regions(&mut self, node: &mut Node, key: Option<Key>, regions: BTreeSet<Path>) -> Result<(), SessionError> {
+        let Some(key) = key else {
+            // The node was asked for nothing yet.
+            self.issued = regions.clone();
+            self.regions = regions;
+            return Ok(());
+        };
         let gone = without(&self.regions, &regions);
         let came = without(&regions, &self.regions);
         self.regions = regions;

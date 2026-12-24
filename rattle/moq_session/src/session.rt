@@ -11,7 +11,10 @@ use session_tracks::subscribe::{Outcome, Subscription};
 use session_tracks::wire::{VERSION, place};
 use moq_coding::{Path, SessionError, StreamError};
 use moq_lite::{Range, Setup, Subscribe, Track};
+use kixel_node::Node;
 use moq_track::engine::Engine;
+use session_parts::announce::Says;
+use session_routes::{Link, Routes};
 use session_parts::half::How;
 use session_parts::inbox::IN_MAX;
 use session_parts::pipe::{OUT_MAX, Pipe};
@@ -22,8 +25,8 @@ use track_parts::table::{Id, Table};
 /// How many streams there are at once, in both directions.
 pub const STREAMS_MAX: u32 = 256;
 
-/// The least streams of one kind that a session works with: a Subscribe Stream and its Track Stream, or a group and a SETUP.
-const SHARE_MIN: u32 = 2;
+/// The least streams of one kind that a session works with: a SETUP, an Announce Stream, which stays, and a group.
+const SHARE_MIN: u32 = 3;
 
 /// How many tracks a session offers.
 pub const OFFERS_MAX: usize = 256;
@@ -120,16 +123,27 @@ pub struct Session {
     pub(crate) subscriptions: BTreeMap<u64, Id>,
     subscribe: u64,
     pub(crate) heard_setup: bool,
-    closing: Option<SessionError>,
+    pub(crate) closing: Option<SessionError>,
     pub(crate) is_closed: bool,
+    pub(crate) routes: Routes,
+    /// Our Announce Stream, and the peer's.
+    pub(crate) routes_out: Option<Id>,
+    pub(crate) routes_in: Option<Id>,
+    /// The peer's SETUP, until [`Session::route`] takes it.
+    pub(crate) peer_setup: Option<Setup>,
+    /// [`Session::route`] may have something to do.
+    pub(crate) is_routing: bool,
+    /// When the peer has to have read some of our Announce Stream, in the engine's ticks.
+    pub(crate) stall: Option<u64>,
     ghost bounded: { streams.max ≡ types.session-STREAMS_MAX },
     ghost few: { length offers ≤ types.session-OFFERS_MAX },
 }
 
 impl Session {
     /// Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot. It has about
-    /// `streams` streams at most, and `groups` of them for one subscription of the peer's.
-    pub fn new(engine: &mut Engine, tag: u32, streams: u32, groups: usize) -> Session {
+    /// `streams` streams at most, and `groups` of them for one subscription of the peer's. It announces what `node` has, as
+    /// `link` says.
+    pub fn new(engine: &mut Engine, node: &Node, tag: u32, streams: u32, groups: usize, link: Link) -> Session {
         let mut session = Session {
             tag,
             streams: Table::bounded(STREAMS_MAX),
@@ -145,15 +159,32 @@ impl Session {
             heard_setup: false,
             closing: None,
             is_closed: false,
+            routes: Routes::new(node.me(), tag as u64, link, VERSION),
+            routes_out: None,
+            routes_in: None,
+            peer_setup: None,
+            is_routing: true,
+            stall: None,
         };
         let mut setup = Once::new(Pipe::new());
-        if setup.say(Some(1), &Setup::default(), VERSION) {
+        if setup.say(Some(1), &session.routes.setup(node.me()), VERSION) {
             setup.finish();
         } else {
             setup.pipe_mut().reset(StreamError::Internal.to_code());
         }
         let stream = Stream::ours(Role::SetupOut(setup), Opened { is_bidi: false, priority: CONTROL });
         session.add(engine, stream);
+        match Says::new(Pipe::new(), VERSION) {
+            Ok(says) => {
+                let stream = Stream::ours(Role::RoutesOut(says), Opened { is_bidi: false, priority: CONTROL });
+                session.routes_out = session.add(engine, stream);
+            }
+            Err(pipe) => {
+                // There was room.
+                pipe.abandon(0);
+                session.fail(SessionError::Internal);
+            }
+        }
         session
     }
 
@@ -174,7 +205,7 @@ impl Session {
 
     /// When `advance` has something to do: a group's time is up, whose stream may be stuck.
     pub fn due(&self, engine: &Engine) -> u64 {
-        let mut due = u64::MAX;
+        let mut due = self.routes_due(engine);
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             if let Some(stream) = self.streams.get(id) {
@@ -205,6 +236,7 @@ impl Session {
 
     /// Goes on with the groups whose time is up.
     pub fn advance(&mut self, engine: &Engine) {
+        self.advance_routes(engine);
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let is_late = match self.streams.get(id) {
@@ -220,10 +252,11 @@ impl Session {
         }
     }
 
-    /// Whether every stream ended and the driver heard of it.
+    /// Whether every stream ended and the driver heard of it, but for the two Announce Streams, which stay.
     pub fn is_quiet(&self) -> bool {
         'streams: for slot in 0..self.streams.slots() {
-            if self.streams.at(slot).is_some() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            if self.routes_out != Some(id) && self.routes_in != Some(id) {
                 return false;
             }
         }
@@ -444,6 +477,12 @@ impl Session {
             heard_setup: _,
             closing: _,
             is_closed: _,
+            routes: _,
+            routes_out: _,
+            routes_in: _,
+            peer_setup: _,
+            is_routing: _,
+            stall: _,
         } = self;
         let mut streams = streams;
         'streams: while let Some(stream) = streams.pop() {

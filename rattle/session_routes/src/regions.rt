@@ -1,0 +1,20 @@
+//! Regions as every grant has them: none lies in another.
+
+use std::collections::BTreeSet;
+
+use kixel_net::Path;
+
+/// The paths that lie in no other.
+pub fn regions(paths: BTreeSet<Path>) -> BTreeSet<Path> {
+    let mut widest = BTreeSet::new();
+    'paths: for path in paths.iter() {
+        let mut is_inside = false;
+        'heads: for head in path.heads() {
+            is_inside = is_inside || head.len() < path.len() && paths.contains(head);
+        }
+        if !is_inside {
+            widest.insert(path.clone());
+        }
+    }
+    widest
+}

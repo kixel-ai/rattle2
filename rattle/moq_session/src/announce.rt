@@ -1,0 +1,173 @@
+//! The session's two Announce Streams, one each way, and the origin's node that they lead to.
+
+use crate::session::Session;
+use crate::stream::Role;
+use session_tracks::wire::VERSION;
+use kixel_node::Node;
+use moq_coding::SessionError;
+use moq_coding::coding::{DecodeError, Decoder};
+use moq_lite::AnnounceBroadcast;
+use moq_track::engine::Engine;
+use track_parts::table::Id;
+
+/// How long the peer may leave our Announce Stream unread, in the engine's ticks of 100 milliseconds. What waits for it grows
+/// with what changed and not with time, so a slow peer isn't cut off, but one that stopped reading is.
+const STALL: u64 = 100;
+
+impl Session {
+    /// Has [`Session::route`] look again.
+    pub fn reroute(&mut self) {
+        self.is_routing = true;
+    }
+
+    /// The peer opened its Announce Stream. It has one for the whole session.
+    pub(crate) fn meet_routes(&mut self, id: Id) {
+        if self.routes_in.is_some() {
+            self.fail(SessionError::ProtocolViolation);
+            return;
+        }
+        self.routes_in = Some(id);
+    }
+
+    /// Bytes came on it. Gives how many are left.
+    pub(crate) fn recv_routes(&mut self, id: Id, bytes: &[u8]) -> usize {
+        let Some(stream) = self.streams.get_mut(id) else { return 0 };
+        let left = bytes.len().saturating_sub(stream.inbox.take(bytes));
+        // They are taken once what is there was read.
+        stream.is_waiting = left > 0;
+        self.reroute();
+        left
+    }
+
+    /// Goes on with the announcements, by a message at most. False if nothing is left to do until something comes in, and
+    /// [`Session::next`] says what that led to.
+    pub fn route(&mut self, node: &mut Node) -> bool {
+        if self.is_closed || self.closing.is_some() {
+            if self.routes.is_closed() {
+                return false;
+            }
+            self.routes.close(node);
+            return true;
+        }
+        if !self.is_routing {
+            return false;
+        }
+        match self.route_once(node) {
+            Ok(is_busy) => {
+                self.is_routing = is_busy;
+                is_busy
+            }
+            Err(error) => {
+                self.fail(error);
+                true
+            }
+        }
+    }
+
+    fn route_once(&mut self, node: &mut Node) -> Result<bool, SessionError> {
+        if let Some(setup) = self.peer_setup.take() {
+            self.routes.meet(node, &setup)?;
+            return Ok(true);
+        }
+        if self.routes.serve(node) {
+            return Ok(true);
+        }
+        // What the node has goes out before more is read, and the peer is read whether or not it reads us, so two peers that
+        // both fell behind don't wait for each other.
+        if let Some(id) = self.routes_out {
+            if let Some(stream) = self.streams.get_mut(id) {
+                if let Role::RoutesOut(says) = &mut stream.role {
+                    if self.routes.write(node, says)? {
+                        self.mark(id);
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        if self.read_routes(node)? {
+            return Ok(true);
+        }
+        Ok(self.routes.flush(node))
+    }
+
+    /// Reads one message of the peer's Announce Stream, or its end.
+    fn read_routes(&mut self, node: &mut Node) -> Result<bool, SessionError> {
+        let Some(id) = self.routes_in else { return Ok(false) };
+        if !self.routes.is_met() {
+            return Ok(false);
+        }
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
+        if !stream.inbox.is_empty() {
+            let mut r = Decoder::new(stream.inbox.unread(), VERSION.form());
+            let read = AnnounceBroadcast::decode(&mut r, VERSION);
+            let count = r.position();
+            match read {
+                Ok(msg) => {
+                    stream.inbox.skip(count);
+                    self.hear_routes(node, msg)?;
+                    return Ok(true);
+                }
+                Err(DecodeError::Short) => {}
+                Err(_) => return Err(SessionError::ProtocolViolation),
+            }
+        }
+        if stream.is_ending {
+            stream.is_ending = false;
+            if !stream.inbox.is_empty() {
+                return Err(SessionError::ProtocolViolation);
+            }
+            self.routes.finish(node)?;
+            self.mark(id);
+            return Ok(true);
+        }
+        stream.inbox.compact();
+        if stream.is_waiting {
+            stream.is_waiting = false;
+            stream.rereads = true;
+            self.mark(id);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    fn hear_routes(&mut self, node: &mut Node, msg: AnnounceBroadcast) -> Result<(), SessionError> {
+        if let Some(id) = self.routes_out {
+            if let Some(stream) = self.streams.get_mut(id) {
+                if let Role::RoutesOut(says) = &mut stream.role {
+                    return self.routes.hear(node, Some(says), msg);
+                }
+            }
+        }
+        self.routes.hear(node, None, msg)
+    }
+
+    /// Whether some of our Announce Stream waits for the peer to read.
+    fn has_routes(&self) -> bool {
+        let Some(id) = self.routes_out else { return false };
+        match self.streams.get(id) {
+            Some(stream) => stream.has_bytes(),
+            None => false,
+        }
+    }
+
+    /// When the peer has to have read some of it. At once if [`Session::advance`] doesn't know yet that it waits.
+    pub(crate) fn routes_due(&self, engine: &Engine) -> u64 {
+        if self.is_closed || !self.has_routes() {
+            return u64::MAX;
+        }
+        self.stall.unwrap_or(engine.now())
+    }
+
+    pub(crate) fn advance_routes(&mut self, engine: &Engine) {
+        if !self.has_routes() {
+            self.stall = None;
+            return;
+        }
+        match self.stall {
+            None => self.stall = Some(engine.now().saturating_add(STALL)),
+            Some(at) => if at <= engine.now() {
+                self.fail(SessionError::Timeout);
+            },
+        }
+    }
+}

@@ -1,0 +1,716 @@
+//! What this side asked for, and what the peer said of it.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use kixel_net::Path;
+use kixel_node::Node;
+use kixel_route::claim::{precedence, takes};
+use kixel_route::prefix::{within_any, within_set};
+use kixel_route::{Broadcast, Change, Claim, Edit, Id, Key, Msg, NodeName, Rev};
+use moq_coding::{Identity, SessionError};
+use moq_lite::compress::AnnounceDecoder;
+use moq_lite::{AnnounceBroadcast, PathRef, route};
+use moq_net::route::Moved;
+use session_parts::announce::{PART_MAX, Says, Stepped};
+
+use crate::batch::Batch;
+use crate::held::{Claims, Held, common, filing};
+use crate::into;
+use crate::wants::asks;
+
+/// The peer sent what no peer that follows the protocol does.
+const VIOLATION: SessionError = SessionError::ProtocolViolation;
+
+/// What this half made sure of isn't so.
+const INTERNAL: SessionError = SessionError::Internal;
+
+/// How much of what the peer announces is kept. A peer that announces more is cut off.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Routes and claims together, and also the places that the claims are filed at.
+    pub claims: usize,
+    /// The bytes of the paths of all claims.
+    pub bytes: usize,
+}
+
+/// A prefix that the peer was asked for.
+#[derive(Drop)]
+struct Asked {
+    path: Path,
+    /// The peer's OK put it in effect.
+    live: bool,
+    /// The peer said that this is all that there was.
+    synced: bool,
+}
+
+/// An edit that the peer hasn't answered.
+#[derive(Drop)]
+struct Editing {
+    remove: Vec<u64>,
+    add: Vec<u64>,
+    /// What was granted before it was sent, and after the one before.
+    gains: BTreeSet<Path>,
+}
+
+/// One ANNOUNCE_REQUEST of an edit.
+#[derive(Drop)]
+struct Part {
+    more: bool,
+    remove: Vec<u64>,
+    add: Vec<(Path, bool)>,
+}
+
+/// A route of the peer's.
+#[derive(Drop)]
+struct Route {
+    origin: NodeName,
+    /// The Announce IDs of the claims under it.
+    claims: BTreeSet<u64>,
+}
+
+/// Why a claim is filed anew.
+#[derive(Drop)]
+enum Cause {
+    Start,
+    /// It was this before.
+    Change(Claim),
+    /// The peer may announce elsewhere.
+    Limit,
+}
+
+/// Asks one peer for prefixes, and files what it says of them.
+#[derive(Drop)]
+pub struct Routed {
+    /// How the origin's node names itself.
+    me: Id,
+    /// The origin's node carries claims between its peers.
+    forwards: bool,
+    /// The peer sends routes, with the claims under them.
+    routing: bool,
+    limits: Limits,
+    wants: BTreeSet<Path>,
+    /// What the peer lets this side ask for. No region lies in another.
+    granted: BTreeSet<Path>,
+    /// Where the peer may announce. No region lies in another.
+    limit: BTreeSet<Path>,
+    /// What the node asks for, with the edit under way.
+    asking: BTreeSet<Path>,
+    /// What to ask for may have changed since.
+    is_moved: bool,
+    /// What was granted since the last edit.
+    gains: BTreeSet<Path>,
+    /// The prefixes by their Prefix IDs, and the last ID of each.
+    asked: BTreeMap<u64, Asked>,
+    ids: BTreeMap<Path, u64>,
+    next_prefix: u64,
+    editing: Option<Editing>,
+    /// What is left to write of it.
+    parts: VecDeque<Part>,
+    /// The peer said its first OK.
+    answered: bool,
+    routes: BTreeMap<u64, Route>,
+    named: BTreeMap<NodeName, u64>,
+    next_route: u64,
+    claims: Claims,
+    /// How many places all claims are filed at.
+    places: usize,
+    batch: Batch,
+    decoder: AnnounceDecoder,
+    /// The peer finished its stream.
+    finished: bool,
+    /// This side finished its stream.
+    silent: bool,
+}
+
+/// Splits an edit into parts that each fit in the writer's room.
+fn split(remove: Vec<u64>, add: Vec<(Path, bool)>) -> VecDeque<Part> {
+    let mut parts = VecDeque::new();
+    let mut part = Part { more: false, remove: Vec::new(), add: Vec::new() };
+    let mut size: usize = 0;
+    'removes: for id in remove {
+        // The most that a number takes.
+        let next = size.saturating_add(9);
+        if next > PART_MAX {
+            part.more = true;
+            parts.push_back(part);
+            part = Part { more: false, remove: Vec::new(), add: Vec::new() };
+            size = 9;
+        } else {
+            size = next;
+        }
+        part.remove.push(id);
+    }
+    'adds: for it in add {
+        // Its length, its text and its flag.
+        let len = it.0.len().saturating_add(10);
+        let next = size.saturating_add(len);
+        if next > PART_MAX {
+            part.more = true;
+            parts.push_back(part);
+            part = Part { more: false, remove: Vec::new(), add: Vec::new() };
+            size = len;
+        } else {
+            size = next;
+        }
+        part.add.push(it);
+    }
+    parts.push_back(part);
+    parts
+}
+
+/// Whether one of `set` is at, above or below `path`.
+fn overlaps(set: &BTreeSet<Path>, path: &Path) -> bool {
+    !set.is_empty() && (within_any(path, set) || !within_set(set, path).is_empty())
+}
+
+fn whole() -> BTreeSet<Path> {
+    let mut all = BTreeSet::new();
+    all.insert(Path::empty());
+    all
+}
+
+/// The paths of `these` that `others` lacks.
+fn without(these: &BTreeSet<Path>, others: &BTreeSet<Path>) -> BTreeSet<Path> {
+    let mut rest = BTreeSet::new();
+    'paths: for path in these {
+        if !others.contains(path) {
+            rest.insert(path.clone());
+        }
+    }
+    rest
+}
+
+impl Routed {
+    /// For a node named `me`, which carries claims between its peers if it `forwards`. Both sides may ask for all, and announce
+    /// anywhere.
+    pub fn new(me: Id, forwards: bool, limits: Limits) -> Routed {
+        Routed {
+            me,
+            forwards,
+            routing: false,
+            limits,
+            wants: BTreeSet::new(),
+            granted: whole(),
+            limit: whole(),
+            asking: BTreeSet::new(),
+            is_moved: false,
+            gains: BTreeSet::new(),
+            asked: BTreeMap::new(),
+            ids: BTreeMap::new(),
+            next_prefix: 0,
+            editing: None,
+            parts: VecDeque::new(),
+            answered: false,
+            routes: BTreeMap::new(),
+            named: BTreeMap::new(),
+            next_route: 0,
+            claims: Claims::default(),
+            places: 0,
+            batch: Batch::default(),
+            decoder: AnnounceDecoder::default(),
+            finished: false,
+            silent: false,
+        }
+    }
+
+    /// The peer sends routes. False unless it may be asked for all and announce anywhere, as such a peer must.
+    pub fn set_routing(&mut self) -> bool {
+        self.routing = true;
+        self.granted.contains(&Path::empty()) && self.limit.contains(&Path::empty())
+    }
+
+    // ---- What is wanted
+
+    /// Wants all claims at a path and below it. False if they were wanted already.
+    pub fn want(&mut self, prefix: Path) -> bool {
+        let is_new = self.wants.insert(prefix);
+        self.is_moved = self.is_moved || is_new;
+        is_new
+    }
+
+    /// No longer wants what [`Routed::want`] wanted. False if it wasn't.
+    pub fn unwant(&mut self, prefix: &Path) -> bool {
+        let was = self.wants.remove(prefix);
+        self.is_moved = self.is_moved || was;
+        was
+    }
+
+    /// The peer lets this side ask for these regions, none of which may lie in another. What it asked for elsewhere is
+    /// withdrawn.
+    pub fn set_granted(&mut self, granted: BTreeSet<Path>) -> Result<(), SessionError> {
+        if self.routing && !granted.contains(&Path::empty()) {
+            return Err(SessionError::Unauthorized);
+        }
+        // A prefix that was asked for already may show more now, and says so with the OK of the next edit.
+        'came: for region in granted.iter() {
+            if !within_any(region, &self.granted) {
+                self.gains.insert(region.clone());
+            }
+        }
+        self.is_moved = self.is_moved || granted != self.granted;
+        self.granted = granted;
+        Ok(())
+    }
+
+    /// Has the node ask for what is wanted now, if that changed and the peer answered the last edit. So however often it
+    /// changes, one edit is under way.
+    pub fn reask(&mut self, node: &mut Node, key: Key) -> Result<(), SessionError> {
+        if !self.is_moved || self.routing || self.finished || self.silent || !node.answered(key) {
+            return Ok(());
+        }
+        self.is_moved = false;
+        let wanted = asks(&self.wants, &self.granted);
+        let mut edit = Edit { remove: Vec::new(), add: Vec::new() };
+        'removes: for path in without(&self.asking, &wanted) {
+            edit.remove.push(path);
+        }
+        'adds: for path in without(&wanted, &self.asking) {
+            edit.add.push(path);
+        }
+        let mut is_gained = false;
+        'gains: for region in self.gains.iter() {
+            is_gained = is_gained || overlaps(&self.asking, region);
+        }
+        if edit.remove.is_empty() && edit.add.is_empty() && !is_gained {
+            return Ok(());
+        }
+        self.asking = wanted;
+        if node.ask(key, edit).is_err() { Err(INTERNAL) } else { Ok(()) }
+    }
+
+    /// Whether all that the peer had at a path and below it when it was asked is here, or nothing more will come.
+    pub fn is_synced(&self, want: &Path) -> bool {
+        if self.finished || self.silent {
+            return true;
+        }
+        if self.routing {
+            return self.is_whole_synced();
+        }
+        if overlaps(&self.gains, want) {
+            return false;
+        }
+        if let Some(editing) = &self.editing {
+            if overlaps(&editing.gains, want) {
+                return false;
+            }
+        }
+        if within_any(want, &self.granted) {
+            return self.has(want);
+        }
+        'regions: for region in within_set(&self.granted, want) {
+            if !self.has(region) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn is_whole_synced(&self) -> bool {
+        match self.ids.get(&Path::empty()) {
+            Some(id) => match self.asked.get(id) {
+                Some(asked) => asked.live && asked.synced,
+                None => false,
+            },
+            None => false,
+        }
+    }
+
+    /// Whether a prefix at or above this path was asked for, and synced.
+    fn has(&self, path: &Path) -> bool {
+        'heads: for head in path.heads() {
+            if self.asking.contains(head) {
+                if let Some(id) = self.ids.get(head) {
+                    if let Some(asked) = self.asked.get(id) {
+                        return asked.live && asked.synced;
+                    }
+                }
+                return false;
+            }
+        }
+        false
+    }
+
+    // ---- What goes to the peer
+
+    /// The node asks the peer for other prefixes.
+    pub fn ask(&mut self, edit: Edit) -> Result<(), SessionError> {
+        if self.finished || self.silent {
+            return Ok(());
+        }
+        if self.editing.is_some() {
+            return Err(INTERNAL);
+        }
+        let mut editing = Editing { remove: Vec::new(), add: Vec::new(), gains: std::mem::take(&mut self.gains) };
+        'removes: for path in edit.remove.iter() {
+            if let Some(id) = self.ids.remove(path) {
+                editing.remove.push(id);
+            }
+        }
+        let mut add = Vec::new();
+        'adds: for path in edit.add {
+            let id = self.next_prefix;
+            self.next_prefix = id.saturating_add(1);
+            self.ids.insert(path.clone(), id);
+            self.asked.insert(id, Asked { path: path.clone(), live: false, synced: false });
+            editing.add.push(id);
+            // Hidden claims too: whoever reads them here says whether to show these.
+            add.push((path, true));
+        }
+        self.parts = split(editing.remove.clone(), add);
+        self.editing = Some(editing);
+        Ok(())
+    }
+
+    /// Writes the next part of the edit under way.
+    pub fn step(&mut self, says: &mut Says) -> Result<Stepped, SessionError> {
+        if self.parts.is_empty() {
+            return Ok(Stepped::Idle);
+        }
+        if !says.has_room() {
+            return Ok(Stepped::Full);
+        }
+        if says.is_asking() || says.is_batching() {
+            return Err(INTERNAL);
+        }
+        let Some(part) = self.parts.pop_front() else { return Ok(Stepped::Idle) };
+        if says.request(part.more, part.remove, part.add) { Ok(Stepped::More) } else { Err(INTERNAL) }
+    }
+
+    /// Whether the edit goes on with the next message, so that nothing else may be said.
+    pub fn has_parts(&self) -> bool {
+        !self.parts.is_empty()
+    }
+
+    /// Asks for nothing more, as this side finishes its stream.
+    pub fn silence(&mut self) {
+        self.silent = true;
+        self.parts = VecDeque::new();
+    }
+
+    // ---- What the peer says
+
+    /// Tells the node, which refuses what no node that follows the protocol sends.
+    fn tell(node: &mut Node, key: Key, msg: Msg) -> Result<(), SessionError> {
+        if node.recv(key, msg).is_err() { Err(VIOLATION) } else { Ok(()) }
+    }
+
+    /// Takes in a message that isn't an ANNOUNCE_REQUEST. An error ends the session.
+    pub fn hear(&mut self, node: &mut Node, key: Key, says: Option<&mut Says>, msg: AnnounceBroadcast) -> Result<(), SessionError> {
+        if self.finished {
+            return Err(VIOLATION);
+        }
+        // Only a floor ends a batch.
+        let is_claim = matches!(
+            msg,
+            AnnounceBroadcast::Start { .. }
+                | AnnounceBroadcast::Change { .. }
+                | AnnounceBroadcast::End { .. }
+                | AnnounceBroadcast::Floor { .. }
+        );
+        if !is_claim && !self.batch.is_empty() {
+            return Err(VIOLATION);
+        }
+        let is_route = matches!(
+            msg,
+            AnnounceBroadcast::Route { .. }
+                | AnnounceBroadcast::RouteEnd { .. }
+                | AnnounceBroadcast::Dead { .. }
+                | AnnounceBroadcast::Drain { .. }
+                | AnnounceBroadcast::Floor { .. }
+        );
+        if is_route && !self.routing {
+            return Err(VIOLATION);
+        }
+        match msg {
+            AnnounceBroadcast::Ok => self.ok(node, key, says),
+            AnnounceBroadcast::Synced { prefix } => self.synced(node, key, prefix),
+            AnnounceBroadcast::Route { offer } => self.route(node, key, offer),
+            AnnounceBroadcast::RouteEnd { id } => self.route_end(node, key, id),
+            AnnounceBroadcast::Dead { hop, far } => Routed::tell(node, key, Msg::Dead { hop: into::hop(hop), far: into::node(far) }),
+            AnnounceBroadcast::Drain { node: far } => Routed::tell(node, key, Msg::Drain { node: into::node(far) }),
+            AnnounceBroadcast::Floor { id, revision } => self.floor(node, key, id, revision),
+            AnnounceBroadcast::Start { suffix, identity, claim } => self.start(node, key, suffix, identity, claim),
+            AnnounceBroadcast::Change { id, claim } => self.change(node, key, id, claim),
+            AnnounceBroadcast::End { id, lost } => self.end(node, key, id, lost),
+            _ => Err(VIOLATION),
+        }
+    }
+
+    /// The edit takes effect: both sides forget the claims within the prefixes that it removed.
+    fn ok(&mut self, node: &mut Node, key: Key, says: Option<&mut Says>) -> Result<(), SessionError> {
+        if let Some(says) = says {
+            if !says.is_asking() {
+                return Err(VIOLATION);
+            }
+            says.hear_ok();
+        }
+        let Some(editing) = self.editing.take() else { return Err(VIOLATION) };
+        self.answered = true;
+        let mut gone = Vec::new();
+        'removes: for id in editing.remove.iter() {
+            let Some(asked) = self.asked.remove(id) else { continue };
+            'claims: for claim in self.claims.within(&asked.path) {
+                gone.push(claim);
+            }
+        }
+        // IDs only grow, so the prefixes that stay come first.
+        let is_any_left = match self.asked.values().next() {
+            Some(asked) => asked.live,
+            None => false,
+        };
+        'adds: for id in editing.add.iter() {
+            if let Some(asked) = self.asked.get_mut(id) {
+                asked.live = true;
+            }
+        }
+        // A claim without a path may lie in any prefix. The peer ends it by its ID, unless none is left that it could lie in.
+        if !editing.remove.is_empty() && !is_any_left {
+            'pathless: for claim in self.claims.pathless() {
+                gone.push(*claim);
+            }
+        }
+        // The node lets go of these itself.
+        'gone: for claim in gone {
+            self.retire(claim)?;
+        }
+        Routed::tell(node, key, Msg::Edited)
+    }
+
+    fn synced(&mut self, node: &mut Node, key: Key, prefix: u64) -> Result<(), SessionError> {
+        let Some(asked) = self.asked.get_mut(&prefix) else { return Err(VIOLATION) };
+        if !asked.live || asked.synced {
+            return Err(VIOLATION);
+        }
+        asked.synced = true;
+        Routed::tell(node, key, Msg::Synced(asked.path.clone()))
+    }
+
+    fn route(&mut self, node: &mut Node, key: Key, offer: route::Offer) -> Result<(), SessionError> {
+        let offer = into::offer(offer);
+        let Some(first) = offer.path.first() else { return Err(VIOLATION) };
+        let origin = first.node;
+        if !self.named.contains_key(&origin) {
+            if self.count() >= self.limits.claims {
+                return Err(SessionError::TooManyRequests);
+            }
+            let id = self.next_route;
+            self.next_route = id.saturating_add(1);
+            self.named.insert(origin, id);
+            self.routes.insert(id, Route { origin, claims: BTreeSet::new() });
+        }
+        Routed::tell(node, key, Msg::Route { origin, offer: Some(offer) })
+    }
+
+    /// A route ends with all claims under it.
+    fn route_end(&mut self, node: &mut Node, key: Key, id: u64) -> Result<(), SessionError> {
+        let Some(route) = self.routes.remove(&id) else { return Err(VIOLATION) };
+        self.named.remove(&route.origin);
+        'claims: for claim in route.claims {
+            self.retire(claim)?;
+        }
+        Routed::tell(node, key, Msg::Route { origin: route.origin, offer: None })
+    }
+
+    /// The claims that changed since the last floor are of the node that this route leads to.
+    fn floor(&mut self, node: &mut Node, key: Key, id: u64, revision: Rev) -> Result<(), SessionError> {
+        let Some(route) = self.routes.get_mut(&id) else { return Err(VIOLATION) };
+        let origin = route.origin;
+        let mut changes = Vec::new();
+        'changes: for pending in self.batch.take() {
+            if let Some(held) = self.claims.get_mut(pending.id) {
+                // A claim stays under the route that it started under.
+                if let Some(was) = held.origin {
+                    if was != origin {
+                        return Err(VIOLATION);
+                    }
+                }
+                held.origin = Some(origin);
+                route.claims.insert(pending.id);
+            }
+            changes.push((pending.broadcast, pending.change));
+        }
+        Routed::tell(node, key, Msg::Claims { origin, changes, floor: revision })
+    }
+
+    fn count(&self) -> usize {
+        self.claims.len().saturating_add(self.routes.len())
+    }
+
+    /// No claim is made further above its path than the path is deep.
+    fn is_above_well(path: &Option<Path>, claim: &Claim) -> bool {
+        match path {
+            Some(path) => claim.item.above <= path.depth() as u64,
+            None => true,
+        }
+    }
+
+    fn start(&mut self, node: &mut Node, key: Key, suffix: PathRef, identity: Identity, claim: route::Claim) -> Result<(), SessionError> {
+        if !self.answered {
+            return Err(VIOLATION);
+        }
+        let path = match self.decoder.start(Some(suffix)) {
+            Ok(path) => path,
+            Err(_) => return Err(VIOLATION),
+        };
+        let id = self.decoder.last();
+        let claim = into::claim(claim);
+        if !Routed::is_above_well(&path, &claim) {
+            return Err(VIOLATION);
+        }
+        // A few bytes can name a long path, so what a path takes is counted.
+        let len = match &path {
+            Some(path) => path.len(),
+            None => 0,
+        };
+        if self.count() >= self.limits.claims || self.claims.bytes().saturating_add(len) > self.limits.bytes {
+            return Err(SessionError::TooManyRequests);
+        }
+        let held = Held { path, identity, claim, origin: None, filed: BTreeSet::new() };
+        if !self.claims.insert(id, held, !self.routing) {
+            return Err(VIOLATION);
+        }
+        self.refile(node, key, id, Cause::Start)
+    }
+
+    fn change(&mut self, node: &mut Node, key: Key, id: u64, claim: route::Claim) -> Result<(), SessionError> {
+        let claim = into::claim(claim);
+        let Some(held) = self.claims.get_mut(id) else { return Err(VIOLATION) };
+        if !Routed::is_above_well(&held.path, &claim) {
+            return Err(VIOLATION);
+        }
+        let was = std::mem::replace(&mut held.claim, claim);
+        self.refile(node, key, id, Cause::Change(was))
+    }
+
+    fn end(&mut self, node: &mut Node, key: Key, id: u64, lost: bool) -> Result<(), SessionError> {
+        let Some(held) = self.retire(id)? else { return Err(VIOLATION) };
+        let change = if lost { Change::Lost } else { Change::Ended };
+        let Held { path, identity, claim, origin, filed } = held;
+        let Some(path) = path else {
+            // Every node that forwards has every path that another has.
+            return if self.routing { Err(VIOLATION) } else { Ok(()) };
+        };
+        if self.routing {
+            if let Some(origin) = origin {
+                if let Some(id_of) = self.named.get(&origin) {
+                    if let Some(route) = self.routes.get_mut(id_of) {
+                        route.claims.remove(&id);
+                    }
+                }
+            }
+            self.batch.end(id, (path, identity), change, origin.is_some());
+            return Ok(());
+        }
+        // Another of the peer's claims with this identity may be filed where this was.
+        let nowhere = BTreeSet::new();
+        let changes = self.claims.reconcile(id, &identity, &path, (&filed, &claim), (&nowhere, &claim), change);
+        Routed::announce(node, key, changes)
+    }
+
+    /// Forgets a claim. None if there is none with this ID.
+    fn retire(&mut self, id: u64) -> Result<Option<Held>, SessionError> {
+        if self.decoder.end(id).is_err() {
+            return Err(VIOLATION);
+        }
+        let held = self.claims.remove(id);
+        if let Some(held) = &held {
+            self.places = self.places.saturating_sub(held.filed.len());
+        }
+        Ok(held)
+    }
+
+    fn announce(node: &mut Node, key: Key, changes: Vec<(Broadcast, Change)>) -> Result<(), SessionError> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        Routed::tell(node, key, Msg::Announce { changes })
+    }
+
+    /// Files a claim where the peer may announce it. The claims of a peer that sends routes wait for their floor.
+    fn refile(&mut self, node: &mut Node, key: Key, id: u64, cause: Cause) -> Result<(), SessionError> {
+        let Some(held) = self.claims.get_mut(id) else { return Err(INTERNAL) };
+        let Some(path) = held.path.clone() else {
+            return if self.routing { Err(VIOLATION) } else { Ok(()) };
+        };
+        let identity = held.identity.clone();
+        let claim = held.claim.clone();
+        if self.routing {
+            self.batch.live(id, (path, identity), Change::Live(claim));
+            return Ok(());
+        }
+        let was = match cause {
+            Cause::Change(was) => Some(was),
+            Cause::Start | Cause::Limit => None,
+        };
+        let mut filed = filing(&path, &self.limit);
+        if !takes(&claim.chain, self.me, self.forwards) {
+            filed = BTreeSet::new();
+        } else if claim.unavailable {
+            // Only what was filed can become unavailable, and only the same run of it.
+            let is_same = match &was {
+                Some(was) => precedence(was.item) == precedence(claim.item),
+                None => true,
+            };
+            filed = if is_same { common(&held.filed, &filed) } else { BTreeSet::new() };
+        }
+        let before = std::mem::replace(&mut held.filed, filed.clone());
+        self.places = self.places.saturating_sub(before.len()).saturating_add(filed.len());
+        if self.places > self.limits.claims {
+            return Err(SessionError::TooManyRequests);
+        }
+        let was = match was {
+            Some(was) => was,
+            None => claim.clone(),
+        };
+        let changes = self.claims.reconcile(id, &identity, &path, (&before, &was), (&filed, &claim), Change::Lost);
+        Routed::announce(node, key, changes)
+    }
+
+    /// From now on, the peer may announce in these regions, none of which may lie in another. Its claims elsewhere are lost.
+    pub fn set_limit(&mut self, node: &mut Node, key: Option<Key>, limit: BTreeSet<Path>) -> Result<(), SessionError> {
+        if self.routing && !limit.contains(&Path::empty()) {
+            return Err(SessionError::Unauthorized);
+        }
+        let gone = without(&self.limit, &limit);
+        let came = without(&limit, &self.limit);
+        self.limit = limit;
+        let Some(key) = key else { return Ok(()) };
+        if self.finished || self.routing {
+            return Ok(());
+        }
+        let mut reached = BTreeSet::new();
+        'moved: for moved in Moved::between(&gone, &came) {
+            'reached: for id in self.claims.reached(&moved) {
+                reached.insert(id);
+            }
+        }
+        // One at a time, so that each is held against the others as the node has them.
+        'refiled: for id in reached {
+            self.refile(node, key, id, Cause::Limit)?;
+        }
+        node.flush();
+        Ok(())
+    }
+
+    /// Whether the peer may announce a claim here.
+    pub fn carries(&self, path: &Path) -> bool {
+        within_any(path, &self.limit)
+    }
+
+    /// The peer finished its stream. All that it gave goes, and it answers nothing more. Fails in the midst of a batch.
+    pub fn finish(&mut self, node: &mut Node, key: Key) -> Result<(), SessionError> {
+        if !self.batch.is_empty() {
+            return Err(VIOLATION);
+        }
+        self.finished = true;
+        self.parts = VecDeque::new();
+        self.editing = None;
+        self.routes = BTreeMap::new();
+        self.named = BTreeMap::new();
+        self.claims = Claims::default();
+        self.places = 0;
+        self.decoder = AnnounceDecoder::default();
+        node.finished(key);
+        Ok(())
+    }
+}

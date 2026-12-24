@@ -17,6 +17,17 @@ pub const PART_MAX: usize = 4608;
 /// The number that starts the stream.
 const ANNOUNCE: u64 = 2;
 
+/// What a step that writes came to.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Stepped {
+    /// It did something, and there may be more.
+    More,
+    /// There is more once the peer read some.
+    Full,
+    /// Nothing is left.
+    Idle,
+}
+
 /// The send half of an Announce Stream. It lives as long as the session.
 ///
 /// Nothing is said between the parts of one edit, or between claims and the floor that ends their batch. An OK answers one

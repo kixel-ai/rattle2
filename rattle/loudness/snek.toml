@@ -2,6 +2,9 @@
 [rs]
 # `core`'s `*_faithful` on lanes uses `usize::MAX`, which its MIR has as a number that no 32-bit target has room for.
 targets = ["host", "asan"]
+# Whether each export that reaches a vector is compiled a second time for AVX2 and FMA, with all that it calls. A program then
+# picks one as it runs.
+avx2 = true
 # What safe Rust can call.
 exports = ["loudness::levels::amplitudes", "loudness::levels::decibels"]
 

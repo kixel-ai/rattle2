@@ -41,3 +41,17 @@ macro_rules! agree {
 }
 
 agree! { frames_cases 1 writes_cases 2 packets_cases 3 parameters_cases 4 }
+
+/// kuic has no function like it, so it is compared with Rattle's interpreter alone.
+#[test]
+fn leaf_cases() {
+    let answers = include_str!("../../../rattle/kuic_wire/mir/leaf_cases.txt");
+    assert_eq!(CASES.lines().count(), answers.lines().count());
+    for (index, (case, answer)) in CASES.lines().zip(answers.lines()).enumerate() {
+        // Miri would take hours for all.
+        if cfg!(miri) && (index % 16 != 0 || case.len() > 2 * 60) {
+            continue;
+        }
+        assert_eq!(kuic_wire::leaf_cases(&bytes(case)).to_string(), answer, "{case}");
+    }
+}

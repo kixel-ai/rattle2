@@ -30,14 +30,10 @@ grant-impl-Grant-deadline-returns k = elim k.match-checked_add.branch [
         (k.in-Some.field-0, k.in-Some.is, omega (added, waits))
 ]
 
-pub lease-impl-Clock-due-returns-then-clause-early {𝓁} : needs.lease-impl-Clock-due-returns-then-clause-early-goal {𝓁}
+pub lease-due-returns-then-clause-early {𝓁} : needs.lease-due-returns-then-clause-early-goal {𝓁}
 unfolding Over
-lease-impl-Clock-due-returns-then-clause-early k _ = (k.in-At.field-0, k.in-At.is, grind)
+lease-due-returns-then-clause-early k _ = (k.in-At.field-0, k.in-At.is, grind)
 
-pub lease-impl-Clock-due-returns-then-requested-clause-expired {𝓁} : needs.lease-impl-Clock-due-returns-then-requested-clause-expired-goal {𝓁}
+pub lease-due-returns-clause-expired {𝓁} : needs.lease-due-returns-clause-expired-goal {𝓁}
 unfolding Over
-lease-impl-Clock-due-returns-then-requested-clause-expired k (at, is, past) = grind
-
-pub lease-impl-Clock-due-returns-clause-expired {𝓁} : needs.lease-impl-Clock-due-returns-clause-expired-goal {𝓁}
-unfolding Over
-lease-impl-Clock-due-returns-clause-expired k (at, is, past) = grind
+lease-due-returns-clause-expired k (at, is, past) = grind

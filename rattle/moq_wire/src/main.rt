@@ -10,6 +10,7 @@ mod api;
 mod clock;
 mod codes;
 mod ietf;
+pub mod leaf;
 mod ledger;
 mod lite;
 pub mod messages;
@@ -261,6 +262,6 @@ fn main() -> u8 {
     let codecs = lite_cases(&bytes) ^ message_cases(&bytes) ^ ietf_cases(&bytes) ^ announces_cases(&bytes);
     let scripts = clock_cases(&bytes) ^ ledger_cases(&bytes) ^ paths_cases(&bytes) ^ times_cases(&bytes);
     let more = codes_cases(&bytes) ^ objects_cases(&bytes) ^ options_cases(&bytes) ^ ranges_cases(&bytes) ^ requests_cases(&bytes);
-    let last = adverts_cases(&bytes) ^ sessions_cases(&bytes);
+    let last = adverts_cases(&bytes) ^ sessions_cases(&bytes) ^ leaf::leaf_cases(&bytes);
     if codecs ^ scripts ^ more ^ last == 0 { 1 } else { 0 }
 }

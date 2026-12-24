@@ -444,6 +444,11 @@ mod arch {
 }
 
 #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(mir2rs_scalar)))]
+#[expect(
+    clippy::missing_transmute_annotations,
+    clippy::useless_transmute,
+    reason = "`on!` casts to whatever its instruction takes, which may be the register's own type"
+)]
 mod arch {
     use super::{Kind, Kind::*, Op, Op::*, Register};
     use core::arch::aarch64::*;

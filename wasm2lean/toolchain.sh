@@ -13,12 +13,11 @@ mkdir -p "$(dirname "$WASM2LEAN_CACHE")"
 work=$(mktemp -d "$WASM2LEAN_CACHE.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-name=lean-$LEAN_VERSION-linux
-curl -sSfL -o "$work/$name.tar.zst" "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/$name.tar.zst"
-sha256sum --check <<<"$LEAN_SHA256  $work/$name.tar.zst"
+curl -sSfL -o "$work/$LEAN_NAME.tar.zst" "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/$LEAN_NAME.tar.zst"
+sha256sum --check <<<"$LEAN_SHA256  $work/$LEAN_NAME.tar.zst"
 mkdir "$work/new"
-tar --extract --zstd --file "$work/$name.tar.zst" --directory "$work"
-mv "$work/$name" "$work/new/lean"
+tar --extract --zstd --file "$work/$LEAN_NAME.tar.zst" --directory "$work"
+mv "$work/$LEAN_NAME" "$work/new/lean"
 
 git init -q "$work/new/src"
 git -C "$work/new/src" fetch -q --depth 1 https://github.com/ANRGUSC/wasm2lean "$WASM2LEAN_COMMIT"

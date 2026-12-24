@@ -1460,6 +1460,135 @@ fn "moq_wire::impl-Trace::bytes"(_0: non_null) -> t1 {
     return _1
 }
 
+fn moq_wire::leaf::leaf_cases(_0: t1) -> u64 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = moq_wire::leaf::GroupHeader
+    term t3 = core::option::Option<t2>
+    term t4 = moq_wire::leaf::DatagramHeader
+    term t5 = core::option::Option<t4>
+    let _1: u64
+    let _2: u8
+    let _3: t1
+    let _4: u8
+    let _5: u64
+    let _6: bool
+    let _7: usize
+    let _8: t1
+    let _9: t1
+    let _10: usize
+    let _11: t3
+    let _12: t1
+    let _13: t2
+    let _14: u64
+    let _15: u64
+    let _16: u64
+    let _17: u64
+    let _18: u64
+    let _19: u64
+    let _20: u64
+    let _21: usize
+    let _22: t5
+    let _23: t1
+    let _24: t4
+    let _25: u64
+    let _26: u64
+    let _27: u64
+    let _28: u64
+    let _29: u64
+    let _30: bool
+    let _31: u64
+    let _32: u64
+    let _33: u64
+    let _34: u64
+    let _35: usize
+    let _36: non_null
+    let _37: non_null
+    let _38: usize
+    let _39: u32
+    let _40: unit
+    let _41: raw_pointer
+    let _42: non_null
+    let _43: non_null
+    block {
+        block {
+            _10 = extract _0.0.1
+            _6 = ge usize _10, 1:usize
+            cond _6 {
+            } else {
+                exit 0
+            }
+            _7 = 0:usize
+            _38 = extract _0.0.1
+            _36 = extract _0.0.0
+            _38 = sub.strict usize _38, _7
+            _38 = sub.strict usize _38, 1:usize
+            _42 = address_of *(_36: u8).further(_7)
+            _2 = load *(_42: u8)
+            _8 = _0
+            _9 = call core::slice::patterns::middle<t0>(_8, 1:usize, 0:usize)
+            _3 = _9
+            exit 1
+        }
+        return 0:u64
+    }
+    _4 = rem.strict u8 _2, 10:u8
+    _38 = extract _3.0.1
+    _36 = extract _3.0.0
+    _12 = construct t1.0(_36, _38)
+    _11 = call moq_wire::leaf::group(_4, _12)
+    _39 = variant_of _11
+    switch _39 {
+        1 => {
+            _13 = extract _11.1.0
+            _18 = extract _13.0.0
+            _16 = call moq_wire::leaf::fold(1:u64, _18)
+            _19 = extract _13.0.1
+            _15 = call moq_wire::leaf::fold(_16, _19)
+            _20 = extract _13.0.2
+            _14 = call moq_wire::leaf::fold(_15, _20)
+            _21 = extract _13.0.3
+            _17 = cast usize -> u64 _21
+            _5 = call moq_wire::leaf::fold(_14, _17)
+        }
+        0 => {
+            _5 = 1:u64
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _38 = extract _3.0.1
+    _36 = extract _3.0.0
+    _23 = construct t1.0(_36, _38)
+    _22 = call moq_wire::leaf::datagram(_4, _23)
+    _39 = variant_of _22
+    switch _39 {
+        1 => {
+            _24 = extract _22.1.0
+            _29 = extract _24.0.0
+            _27 = call moq_wire::leaf::fold(_5, _29)
+            _30 = extract _24.0.1
+            _28 = cast bool -> u64 _30
+            _26 = call moq_wire::leaf::fold(_27, _28)
+            _31 = extract _24.0.2
+            _25 = call moq_wire::leaf::fold(_26, _31)
+            _34 = extract _24.0.3
+            _32 = call moq_wire::leaf::fold(_25, _34)
+            _35 = extract _24.0.4
+            _33 = cast usize -> u64 _35
+            _1 = call moq_wire::leaf::fold(_32, _33)
+        }
+        0 => {
+            _1 = _5
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _1
+}
+
 fn "moq_wire::messages::Version::impl-Drop::drop"(_0: non_null) -> unit {
     hint inline
     term t0 = moq_wire::messages::Version
@@ -16198,6 +16327,242 @@ fn "alloc::vec::impl-Vec-T-A::as_slice"<t0, t1, t2>(_0: non_null) -> t3 {
     _4 = extract _2.0.0
     _1 = construct t3.0(_4, _6)
     return _1
+}
+
+fn moq_wire::leaf::group(_0: u8, _1: t3) -> t1 {
+    term t0 = moq_wire::leaf::GroupHeader
+    term t1 = core::option::Option<t0>
+    term t2 = u8
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = moq_coding::lite::Version
+    term t5 = moq_coding::coding::decode::Decoder
+    term t6 = moq_lite::group::Group
+    term t7 = core::option::Option<t4>
+    term t8 = moq_coding::coding::varint::Form
+    term t9 = moq_coding::coding::error::DecodeError
+    term t10 = core::result::Result<t6, t9>
+    term t11 = impl "moq_lite::group::impl-Message-a-for-Group"
+    term t12 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
+    let _2: t1
+    let _3: t4
+    let _4: non_null
+    let _5: t6
+    let _6: t7
+    let _7: t4
+    let _8: t1
+    let _9: t3
+    let _10: t8
+    let _11: t5
+    let _12: t10
+    let _13: non_null
+    let _14: t1
+    let _15: t0
+    let _16: u64
+    let _17: u64
+    let _18: u64
+    let _19: usize
+    let _20: non_null
+    let _21: non_null
+    let _22: non_null
+    let _23: usize
+    let _24: u32
+    let _25: unit
+    let _26: raw_pointer
+    let _27: non_null
+    let _28: non_null
+    with_storage _4: t5 {
+        _6 = call moq_wire::leaf::version(_0)
+        _24 = variant_of _6
+        switch _24 {
+            1 => {
+                _7 = extract _6.1.0
+                _3 = _7
+            }
+            0 => {
+                _8 = construct t1.0()
+                return _8
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _23 = extract _1.0.1
+        _21 = extract _1.0.0
+        _9 = construct t3.0(_21, _23)
+        _10 = call "moq_coding::lite::impl-Version-2::form"(_3)
+        _11 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_9, _10)
+        store *(_4: t5) = _11
+        block {
+            block {
+                _13 = address_of *(_4: t5)
+                _12 = call "moq_lite::group::impl-Message-a-for-Group::decode_msg"(_13, _3)
+                _24 = variant_of _12
+                switch _24 {
+                    0 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _5 = extract _12.0.0
+                exit 1
+            }
+            _14 = construct t1.0()
+            _21 = address_of *(_4: t5)
+            _25 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_21)
+            return _14
+        }
+        _16 = extract _5.0.0
+        _17 = extract _5.0.1
+        _18 = extract _5.0.2
+        _20 = address_of *(_4: t5)
+        _19 = call "moq_coding::coding::decode::impl-Decoder-a::position"(_20)
+        _15 = construct t0.0(_16, _17, _18, _19)
+        _2 = construct t1.1(_15)
+        _21 = address_of *(_4: t5)
+        _25 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_21)
+    }
+    return _2
+}
+
+fn moq_wire::leaf::fold(_0: u64, _1: u64) -> u64 {
+    let _2: u64
+    let _3: u64
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_0, 31:u64)
+    _2 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_3, _1)
+    return _2
+}
+
+fn moq_wire::leaf::datagram(_0: u8, _1: t3) -> t1 {
+    term t0 = moq_wire::leaf::DatagramHeader
+    term t1 = core::option::Option<t0>
+    term t2 = u8
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = moq_coding::lite::Version
+    term t5 = moq_coding::coding::decode::Decoder
+    term t6 = moq_lite::datagram::Datagram
+    term t7 = core::option::Option<t4>
+    term t8 = moq_coding::coding::varint::Form
+    term t9 = moq_coding::coding::error::DecodeError
+    term t10 = core::result::Result<t6, t9>
+    term t11 = bool
+    term t12 = u64
+    term t13 = generated_5515cc7a453fbe40<t11, t12>
+    term t14 = core::option::Option<t12>
+    term t15 = impl "moq_coding::coding::decode::Decoder::impl-Drop"
+    let _2: t1
+    let _3: t4
+    let _4: non_null
+    let _5: non_null
+    let _6: bool
+    let _7: u64
+    let _8: usize
+    let _9: t7
+    let _10: t4
+    let _11: t1
+    let _12: t3
+    let _13: t8
+    let _14: t5
+    let _15: t10
+    let _16: non_null
+    let _17: t6
+    let _18: t1
+    let _19: t13
+    let _20: u64
+    let _21: usize
+    let _22: usize
+    let _23: t3
+    let _24: t0
+    let _25: u64
+    let _26: u64
+    let _27: non_null
+    let _28: non_null
+    let _29: usize
+    let _30: u32
+    let _31: unit
+    let _32: raw_pointer
+    let _33: non_null
+    let _34: non_null
+    with_storage _4: t5 {
+        with_storage _5: t6 {
+            _9 = call moq_wire::leaf::version(_0)
+            _30 = variant_of _9
+            switch _30 {
+                1 => {
+                    _10 = extract _9.1.0
+                    _3 = _10
+                }
+                0 => {
+                    _11 = construct t1.0()
+                    return _11
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _29 = extract _1.0.1
+            _27 = extract _1.0.0
+            _12 = construct t3.0(_27, _29)
+            _13 = call "moq_coding::lite::impl-Version-2::form"(_3)
+            _14 = call "moq_coding::coding::decode::impl-Decoder-a::new"(_12, _13)
+            store *(_4: t5) = _14
+            block {
+                block {
+                    _16 = address_of *(_4: t5)
+                    _15 = call "moq_lite::datagram::impl-Datagram-a::decode"(_16, _3)
+                    _30 = variant_of _15
+                    switch _30 {
+                        0 => {
+                        }
+                        otherwise => {
+                            exit 0
+                        }
+                    }
+                    _17 = extract _15.0.0
+                    store *(_5: t6) = _17
+                    exit 1
+                }
+                _18 = construct t1.0()
+                _27 = address_of *(_4: t5)
+                _31 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_27)
+                return _18
+            }
+            _30 = variant_at *(_5: t6).0.1
+            switch _30 {
+                1 => {
+                    _20 = load *(_5: t6).0.1.1.0
+                    _19 = construct t13.0(1:bool, _20)
+                }
+                0 => {
+                    _19 = construct t13.0(0:bool, 0:u64)
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _6 = extract _19.0.0
+            _7 = extract _19.0.1
+            _21 = call "core::slice::impl-RefSlice-a-T-3::len"<t2>(_1)
+            _23 = load *(_5: t6).0.3
+            _22 = call "core::slice::impl-RefSlice-a-T-3::len"<t2>(_23)
+            _8 = call "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_21, _22)
+            _25 = load *(_5: t6).0.0
+            _26 = load *(_5: t6).0.2
+            _24 = construct t0.0(_25, _6, _7, _26, _8)
+            _2 = construct t1.1(_24)
+            _27 = address_of *(_4: t5)
+            _31 = call "moq_coding::coding::decode::Decoder::impl-Drop::drop"(_27)
+        }
+    }
+    return _2
 }
 
 impl "std::string::String::impl-Drop" {
@@ -46389,6 +46754,141 @@ fn "core::slice::impl-RefSlice-a-T::split_at"<t0>(_0: t1, _1: usize) -> t2 {
     return _2
 }
 
+fn moq_wire::leaf::version(_0: u8) -> t1 {
+    term t0 = moq_coding::lite::Version
+    term t1 = core::option::Option<t0>
+    let _1: t1
+    let _2: u8
+    let _3: t0
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = _0
+    switch _2 {
+        8 => {
+            _3 = construct t0.7()
+            _1 = construct t1.1(_3)
+        }
+        otherwise => {
+            _1 = call moq_wire::lite::version(_0)
+        }
+    }
+    return _1
+}
+
+fn "moq_lite::group::impl-Message-a-for-Group::decode_msg"(_0: non_null, _1: t3) -> t2 {
+    term t0 = moq_lite::group::Group
+    term t1 = moq_coding::coding::error::DecodeError
+    term t2 = core::result::Result<t0, t1>
+    term t3 = moq_coding::lite::Version
+    term t4 = u64
+    term t5 = core::result::Result<t4, t1>
+    term t6 = moq_coding::coding::decode::Decoder
+    let _2: t2
+    let _3: u64
+    let _4: u64
+    let _5: t5
+    let _6: non_null
+    let _7: u64
+    let _8: t1
+    let _9: t2
+    let _10: t5
+    let _11: non_null
+    let _12: u64
+    let _13: t1
+    let _14: t2
+    let _15: t0
+    let _16: u64
+    let _17: t5
+    let _18: non_null
+    let _19: u64
+    let _20: t1
+    let _21: t2
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    _6 = address_of *(_0: t6)
+    _5 = call "moq_coding::coding::decode::impl-Decoder-a::varint"(_6)
+    _25 = variant_of _5
+    switch _25 {
+        0 => {
+            _7 = extract _5.0.0
+            _3 = _7
+        }
+        1 => {
+            _8 = extract _5.1.0
+            _9 = construct t2.1(_8)
+            return _9
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _11 = address_of *(_0: t6)
+    _10 = call "moq_coding::coding::decode::impl-Decoder-a::varint"(_11)
+    _25 = variant_of _10
+    switch _25 {
+        0 => {
+            _12 = extract _10.0.0
+            _4 = _12
+        }
+        1 => {
+            _13 = extract _10.1.0
+            _14 = construct t2.1(_13)
+            return _14
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _18 = address_of *(_0: t6)
+    _17 = call moq_lite::group::decode_frame_start(_18, _1)
+    _25 = variant_of _17
+    switch _25 {
+        0 => {
+            _19 = extract _17.0.0
+            _16 = _19
+        }
+        1 => {
+            _20 = extract _17.1.0
+            _21 = construct t2.1(_20)
+            return _21
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _15 = construct t0.0(_3, _4, _16)
+    _2 = construct t2.0(_15)
+    return _2
+}
+
+fn "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_0: usize, _1: usize) -> usize {
+    hint inline
+    term t0 = usize
+    let _2: usize
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = sub.saturating usize _0, _1
+    return _2
+}
+
 fn "core::option::Option::impl-Drop::drops_nothing"<t0, t1>() -> bool {
     hint inline
     let _0: bool
@@ -49379,98 +49879,6 @@ fn "moq_lite::group::impl-Message-a-for-Group::encode_msg"(_0: non_null, _1: non
     }
     _3 = construct t2.0(0:unit)
     return _3
-}
-
-fn "moq_lite::group::impl-Message-a-for-Group::decode_msg"(_0: non_null, _1: t3) -> t2 {
-    term t0 = moq_lite::group::Group
-    term t1 = moq_coding::coding::error::DecodeError
-    term t2 = core::result::Result<t0, t1>
-    term t3 = moq_coding::lite::Version
-    term t4 = u64
-    term t5 = core::result::Result<t4, t1>
-    term t6 = moq_coding::coding::decode::Decoder
-    let _2: t2
-    let _3: u64
-    let _4: u64
-    let _5: t5
-    let _6: non_null
-    let _7: u64
-    let _8: t1
-    let _9: t2
-    let _10: t5
-    let _11: non_null
-    let _12: u64
-    let _13: t1
-    let _14: t2
-    let _15: t0
-    let _16: u64
-    let _17: t5
-    let _18: non_null
-    let _19: u64
-    let _20: t1
-    let _21: t2
-    let _22: non_null
-    let _23: non_null
-    let _24: usize
-    let _25: u32
-    let _26: unit
-    let _27: raw_pointer
-    let _28: non_null
-    let _29: non_null
-    _6 = address_of *(_0: t6)
-    _5 = call "moq_coding::coding::decode::impl-Decoder-a::varint"(_6)
-    _25 = variant_of _5
-    switch _25 {
-        0 => {
-            _7 = extract _5.0.0
-            _3 = _7
-        }
-        1 => {
-            _8 = extract _5.1.0
-            _9 = construct t2.1(_8)
-            return _9
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _11 = address_of *(_0: t6)
-    _10 = call "moq_coding::coding::decode::impl-Decoder-a::varint"(_11)
-    _25 = variant_of _10
-    switch _25 {
-        0 => {
-            _12 = extract _10.0.0
-            _4 = _12
-        }
-        1 => {
-            _13 = extract _10.1.0
-            _14 = construct t2.1(_13)
-            return _14
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _18 = address_of *(_0: t6)
-    _17 = call moq_lite::group::decode_frame_start(_18, _1)
-    _25 = variant_of _17
-    switch _25 {
-        0 => {
-            _19 = extract _17.0.0
-            _16 = _19
-        }
-        1 => {
-            _20 = extract _17.1.0
-            _21 = construct t2.1(_20)
-            return _21
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _15 = construct t0.0(_3, _4, _16)
-    _2 = construct t2.0(_15)
-    return _2
 }
 
 fn "moq_lite::group::Group::impl-Drop::drop"(_0: non_null) -> unit {
@@ -104546,22 +104954,6 @@ fn "moq_lite::track::impl-Framing::stamped"(_0: non_null) -> bool {
     return _1
 }
 
-fn "core::num::unsigned::arithmetic::impl-usize::saturating_sub"(_0: usize, _1: usize) -> usize {
-    hint inline
-    term t0 = usize
-    let _2: usize
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = sub.saturating usize _0, _1
-    return _2
-}
-
 impl "core::str::index::impl-SliceIndex-a-str-for-RangeTo-usize" {
     trait #61658d6f8d179538
     term t0 = usize
@@ -105177,6 +105569,36 @@ fn core::slice::element<t0>(_0: non_null, _1: usize) -> non_null {
     _4 = add.strict usize _5, _6
     _8 = intrinsic with_addr(_3, _4)
     _2 = _8
+    return _2
+}
+
+fn moq_lite::group::decode_frame_start(_0: non_null, _1: t3) -> t2 {
+    term t0 = u64
+    term t1 = moq_coding::coding::error::DecodeError
+    term t2 = core::result::Result<t0, t1>
+    term t3 = moq_coding::lite::Version
+    term t4 = moq_coding::coding::decode::Decoder
+    let _2: t2
+    let _3: bool
+    let _4: bool
+    let _5: t2
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _4 = call "moq_coding::lite::impl-Version::has_frame_bounds"(_1)
+    _3 = not bool _4
+    cond _3 {
+        _5 = construct t2.0(0:u64)
+        return _5
+    }
+    _6 = address_of *(_0: t4)
+    _2 = call "moq_coding::coding::decode::impl-Decoder-a::varint"(_6)
     return _2
 }
 
@@ -109895,36 +110317,6 @@ fn moq_lite::subscribe::decode_groups(_0: non_null, _1: t3) -> t2 {
     }
     _24 = construct t0.0(_3, _7)
     _2 = construct t2.0(_24)
-    return _2
-}
-
-fn moq_lite::group::decode_frame_start(_0: non_null, _1: t3) -> t2 {
-    term t0 = u64
-    term t1 = moq_coding::coding::error::DecodeError
-    term t2 = core::result::Result<t0, t1>
-    term t3 = moq_coding::lite::Version
-    term t4 = moq_coding::coding::decode::Decoder
-    let _2: t2
-    let _3: bool
-    let _4: bool
-    let _5: t2
-    let _6: non_null
-    let _7: non_null
-    let _8: non_null
-    let _9: usize
-    let _10: u32
-    let _11: unit
-    let _12: raw_pointer
-    let _13: non_null
-    let _14: non_null
-    _4 = call "moq_coding::lite::impl-Version::has_frame_bounds"(_1)
-    _3 = not bool _4
-    cond _3 {
-        _5 = construct t2.0(0:u64)
-        return _5
-    }
-    _6 = address_of *(_0: t4)
-    _2 = call "moq_coding::coding::decode::impl-Decoder-a::varint"(_6)
     return _2
 }
 
@@ -200477,6 +200869,15 @@ type moq_wire::messages::Message {
 
 type generated_5515cc7a453fbe40<t0, t1> {
     variant(t0, t1)
+}
+
+type moq_wire::leaf::GroupHeader {
+    variant(u64, u64, u64, usize)
+}
+
+type moq_wire::leaf::DatagramHeader {
+    variant(u64, bool, u64, u64, usize)
+    order [0, 2, 3, 4, 1]
 }
 
 type moq_wire::messages::Datagram {

@@ -58,6 +58,29 @@ public_fn "moq_auth::claims::impl-Scope::authorize" {
     clause "ensures"
     clause "ensures"
 }
+public_type moq_auth::claims::Role {
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Publish" unit
+    variant "Subscribe" unit
+    send
+    sync
+    drop "moq_auth::claims::Role::impl-Drop::drop"
+}
+public_fn "moq_auth::claims::impl-Role::of" {
+    on "Role" "moq_auth::claims::Role"
+    generic "T"
+    receiver "self" "moq_auth::claims::Role"
+    parameter "T"
+    parameter "T"
+    result "T"
+    clause "ensures"
+}
 public_type moq_auth::claims::Permissions {
     derive "Debug"
     derive "Clone"
@@ -259,6 +282,32 @@ public_fn "moq_auth::grant::impl-Grant::validate" {
     clause "ensures"
     clause "ensures"
 }
+public_fn moq_auth::leaf::asked {
+    parameter "bool"
+    parameter "u64"
+    parameter "u64"
+    result "u64"
+    clause "ensures"
+}
+public_fn moq_auth::leaf::ends {
+    parameter "bool"
+    parameter "u8"
+    parameter "bool"
+    result "bool"
+}
+public_fn moq_auth::leaf::due {
+    parameter "bool"
+    parameter "u64"
+    parameter "u8"
+    parameter "u64"
+    parameter "u64"
+    parameter "bool"
+    result "u8"
+}
+public_fn moq_auth::leaf::leaf_cases {
+    parameter "&[u8]"
+    result "u64"
+}
 public_type moq_auth::lease::Reason {
     derive "Debug"
     derive "Clone"
@@ -393,6 +442,15 @@ public_fn "moq_auth::lease::impl-Clock::failed" {
 public_fn "moq_auth::lease::impl-Clock::immediate" {
     on "Clock" "moq_auth::lease::Clock"
     receiver "&mut self" "moq_auth::lease::Clock"
+    clause "ensures"
+}
+public_fn moq_auth::lease::due {
+    parameter "Option<Instant>"
+    parameter "Deadline" "moq_auth::grant::Deadline"
+    parameter "Instant"
+    parameter "bool"
+    result "Option<Due>" "moq_auth::lease::Due"
+    clause "ensures"
     clause "ensures"
 }
 public_type moq_auth::lease::Lease {
@@ -761,6 +819,7 @@ public_fn moq_auth::lease_cases {
 }
 public_impl moq_auth "crate::fmt::Debug" for "Access < >"
 public_impl moq_auth "crate::fmt::Debug" for "Scope < >"
+public_impl moq_auth "crate::fmt::Debug" for "Role < >"
 public_impl moq_auth "crate::fmt::Debug" for "Permissions < >"
 public_impl moq_auth "crate::fmt::Debug" for "Claims < >"
 public_impl moq_auth "crate::fmt::Debug" for "Error < >"

@@ -3,7 +3,9 @@
 //!
 //! This is a model: it has the steps of `rattle/fanout/src/{home,bell,reader}.rt`, and not their code. Contracts say nothing
 //! of wakes, so without it only the other tests would. Each `Bug` has to fail.
-#![cfg(all(target_os = "linux", target_pointer_width = "64", not(miri)))]
+//!
+//! `loom` switches stacks, which AddressSanitizer takes for a bug on aarch64, and there is no code of ours here to check.
+#![cfg(all(target_os = "linux", target_pointer_width = "64", not(any(miri, asan))))]
 
 use loom::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use loom::sync::{Arc, Condvar, Mutex};

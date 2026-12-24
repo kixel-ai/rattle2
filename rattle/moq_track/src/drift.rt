@@ -3,6 +3,7 @@
 //!
 //! This side also polls readers that nothing woke, which must have nothing to find.
 
+use crate::words::{at, mixed, pair};
 use track_engine::config::Config;
 use track_engine::engine::Engine;
 use track_engine::read::Step;
@@ -97,22 +98,6 @@ fn want(engine: &mut Engine, it: &mut Waiting, budget: u64, end: u64) {
     engine.ask(it.id, Some(Range { start, end: last, priority: 0, order: Order::Ascending }));
 }
 
-#[total]
-fn tell(words: &mut Vec<u8>, word: u64, more: u64) {
-    words.extend_from_slice(&word.to_le_bytes());
-    words.extend_from_slice(&more.to_le_bytes());
-}
-
-#[total]
-fn at(bytes: &[u8], index: usize) -> u64
-    ensures { result < 256 }
-{
-    match bytes.get(index) {
-        Some(it) => *it as u64,
-        None => 0,
-    }
-}
-
 /// Does what the bytes say, two for each step, and gives what each reader found.
 #[total]
 pub fn late_trace(bytes: &[u8]) -> Vec<u8> {
@@ -127,12 +112,7 @@ pub fn late_trace(bytes: &[u8]) -> Vec<u8> {
 /// The same as one number, for the tests.
 #[total]
 pub fn late_cases(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 1;
-    let words = late_trace(bytes);
-    'words: for it in words.iter() {
-        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
-    }
-    hash
+    mixed(&late_trace(bytes))
 }
 
 #[total]
@@ -161,7 +141,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
         let op = at(bytes, step) % 256;
         let more = at(bytes, step.saturating_add(1)) % 256;
         step = step.saturating_add(2);
-        tell(words, op, more);
+        pair(words, op, more);
         settled.now = now;
         settled.grace = settled.grace.min(grace(&readers, age));
         if let Some(it) = readers.get(3) {
@@ -310,7 +290,7 @@ fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: Settled
     let Some(group) = engine.begin(track, key) else { return };
     let mut it = Made { key, high: key, is_dropped: false, has_end: false, is_next, start: None, came: settled.now, group: Some(group) };
     if !is_new {
-        tell(words, 20, key);
+        pair(words, 20, key);
     }
     if more < 192 {
         write(engine, &mut it, key.saturating_add(if is_new { more / 8 % 4 } else { 0 }), words);
@@ -339,7 +319,7 @@ fn again(engine: &mut Engine, track: Id, made: &mut Vec<Made>, key: u64, words: 
             }
             it.group = engine.begin(track, key);
             it.is_dropped = false;
-            tell(words, 21, key);
+            pair(words, 21, key);
             write(engine, it, it.high, words);
             return true;
         }
@@ -381,7 +361,7 @@ fn write(engine: &mut Engine, it: &mut Made, time: u64, words: &mut Vec<u8>) {
         it.high = time.max(it.key);
         it.start = it.start.or(Some(time));
     }
-    tell(words, 22, is_right as u64);
+    pair(words, 22, is_right as u64);
 }
 
 /// Ends a group at a time, which drops it if that isn't one that it can have now.
@@ -394,7 +374,7 @@ fn finish_at(engine: &mut Engine, it: &mut Made, end: u64, words: &mut Vec<u8>) 
     if is_right {
         it.high = it.high.max(end.saturating_sub(1));
     }
-    tell(words, 22, is_right as u64);
+    pair(words, 22, is_right as u64);
 }
 
 /// Writes to an open group, or ends it.
@@ -441,23 +421,23 @@ fn drain(engine: &mut Engine, reader: Id, waker: u64, most: u64, words: &mut Vec
         }
         match step {
             Step::Wait(_) => {
-                tell(words, 6, 0);
+                pair(words, 6, 0);
                 return true;
             }
             Step::Chunk { .. } => {
                 // moq-net has taken more of them at once, and still gives those if the group is aborted. So a reader takes all.
-                tell(words, 2, engine.time(reader).unwrap_or(u64::MAX));
+                pair(words, 2, engine.time(reader).unwrap_or(u64::MAX));
                 frames -= 1;
                 continue;
             }
-            Step::Group(key) => tell(words, 1, key),
-            Step::Finished(key) => tell(words, 3, key),
-            Step::Dropped(key) => tell(words, 4, key),
-            Step::Cut(key) => tell(words, 9, key),
-            Step::Shed(position) => tell(words, 10, position),
-            Step::Skipped(last) => tell(words, 5, last),
+            Step::Group(key) => pair(words, 1, key),
+            Step::Finished(key) => pair(words, 3, key),
+            Step::Dropped(key) => pair(words, 4, key),
+            Step::Cut(key) => pair(words, 9, key),
+            Step::Shed(position) => pair(words, 10, position),
+            Step::Skipped(last) => pair(words, 5, last),
             Step::End => {
-                tell(words, 7, 0);
+                pair(words, 7, 0);
                 return false;
             }
         }
@@ -492,7 +472,7 @@ fn wake(engine: &mut Engine, readers: &mut Vec<Waiting>, words: &mut Vec<u8>) {
                 engine.pop_woken();
             }
             if !matches!(found, Step::Wait(_)) {
-                tell(words, 99, index);
+                pair(words, 99, index);
             }
         }
     }

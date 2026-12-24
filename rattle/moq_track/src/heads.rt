@@ -2,6 +2,7 @@
 //! lose their middle and keep their first frames for new readers. Both have to use the same bytes after each step, and each
 //! reader has to get as many frames before one that is gone.
 
+use crate::words::{at, mixed, tell};
 use track_engine::config::Config;
 use track_engine::engine::Engine;
 use track_engine::read::Step;
@@ -26,19 +27,6 @@ struct Written {
     readers: [Option<Id>; READERS],
 }
 
-#[total]
-fn at(bytes: &[u8], index: usize) -> u64 {
-    match bytes.get(index) {
-        Some(it) => *it as u64,
-        None => 0,
-    }
-}
-
-#[total]
-fn tell(words: &mut Vec<u8>, word: u64) {
-    words.extend_from_slice(&word.to_le_bytes());
-}
-
 /// Does what the bytes say, two for each step, and gives what that changed.
 #[total]
 pub fn heads_trace(bytes: &[u8]) -> Vec<u8> {
@@ -58,12 +46,7 @@ pub fn heads_trace(bytes: &[u8]) -> Vec<u8> {
 
 #[total]
 pub fn heads_cases(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 1;
-    let words = heads_trace(bytes);
-    'words: for it in words.iter() {
-        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
-    }
-    hash
+    mixed(&heads_trace(bytes))
 }
 
 #[total]

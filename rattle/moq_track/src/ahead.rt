@@ -4,6 +4,7 @@
 //!
 //! This side also asks for the writers that nothing woke, which must still have to wait.
 
+use crate::words::{at, mixed, pair};
 use track_engine::config::Config;
 use track_engine::engine::Engine;
 use track_engine::read::Step;
@@ -41,12 +42,7 @@ pub fn ahead_trace(bytes: &[u8]) -> Vec<u8> {
 
 #[total]
 pub fn ahead_cases(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 1;
-    let words = ahead_trace(bytes);
-    'words: for it in words.iter() {
-        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
-    }
-    hash
+    mixed(&ahead_trace(bytes))
 }
 
 #[total]
@@ -72,7 +68,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
     'steps: while step < bytes.len() {
         let (op, more) = (at(bytes, step), at(bytes, step.saturating_add(1)));
         step = step.saturating_add(2);
-        tell(words, op, more);
+        pair(words, op, more);
         let chosen = if writers.is_empty() { usize::MAX } else { (op / 16) as usize % writers.len() };
         let next = newest(&keys).saturating_add(1);
         match op % 16 {
@@ -82,7 +78,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
                 if let Some(it) = writers.get(chosen).copied() {
                     let size = (more % 8 + 1) * UNIT;
                     let waits = engine.hold(it.id, size, window(bytes, it.key), 1000);
-                    tell(words, 20, waits as u64);
+                    pair(words, 20, waits as u64);
                     if !waits || kind > 4 {
                         engine.write(it.id, frame.as_slice().split_at((size as usize).min(FRAME)).0, true);
                     }
@@ -165,28 +161,28 @@ fn read(engine: &mut Engine, reader: Id, words: &mut Vec<u8>) -> bool {
         match engine.poll(reader, 2000) {
             Step::Chunk { len: _, last } => frames = frames.saturating_add(last as u64),
             Step::Group(key) => {
-                tell(words, 1, key);
+                pair(words, 1, key);
                 return true;
             }
             Step::Finished(key) => {
-                tell(words, 2, frames);
-                tell(words, 3, key);
+                pair(words, 2, frames);
+                pair(words, 3, key);
                 return true;
             }
             Step::Skipped(_) => {}
             Step::Wait(_) | Step::End => {
-                tell(words, 2, frames);
-                tell(words, 6, 0);
+                pair(words, 2, frames);
+                pair(words, 6, 0);
                 return true;
             }
             Step::Shed(_) | Step::Dropped(_) | Step::Cut(_) => {
-                tell(words, 2, frames);
-                tell(words, 4, 0);
+                pair(words, 2, frames);
+                pair(words, 4, 0);
                 return false;
             }
         }
     }
-    tell(words, 2, frames);
+    pair(words, 2, frames);
     true
 }
 
@@ -210,29 +206,12 @@ fn look(engine: &mut Engine, bytes: &[u8], writers: &mut Vec<Writer>, words: &mu
         it.waits = engine.hold(it.id, UNIT, window, it.key);
         if was_waiting && !it.waits {
             // Nothing woke it.
-            tell(words, 99, it.key);
+            pair(words, 99, it.key);
         }
         let room = match engine.room(it.id, 0, window) {
             Some(room) => room / UNIT,
             None => 99,
         };
-        tell(words, it.waits as u64, room);
+        pair(words, it.waits as u64, room);
     }
-}
-
-/// 0 at the end.
-#[total]
-fn at(bytes: &[u8], index: usize) -> u64
-    ensures { result < 256 }
-{
-    match bytes.get(index) {
-        Some(it) => *it as u64,
-        None => 0,
-    }
-}
-
-#[total]
-fn tell(words: &mut Vec<u8>, word: u64, more: u64) {
-    words.extend_from_slice(&word.to_le_bytes());
-    words.extend_from_slice(&more.to_le_bytes());
 }

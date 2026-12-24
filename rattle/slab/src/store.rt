@@ -134,7 +134,9 @@ impl StreamSlab {
 
     /// How many slabs have readers.
     #[total]
-    pub fn in_use(&self) -> u32 {
+    pub fn in_use(&self) -> u32
+        ensures { result ≡ self.now.in_use }
+    {
         self.in_use
     }
 

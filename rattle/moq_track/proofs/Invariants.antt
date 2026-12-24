@@ -4,9 +4,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.moq_track.crate.given use
     ahead-look-given, ahead-read-given, ahead-trace-given, cases-answer_all-given, cases-ends-given,
     cases-read_all-given, cases-read_one-given, cases-run-given, drift-choose-given, drift-create-given,
-    drift-drain-given, drift-trace-given, drift-wake-given, moves-look-given, moves-read-given, moves-trace-given,
-    moves-write-given, quiet-is_whole-given, quiet-run-given, script-cache_cases-given, script-read-given,
-    script-trace-given
+    drift-drain-given, drift-trace-given, drift-wake-given, heads-take-given, heads-trace-given, moves-look-given,
+    moves-read-given, moves-trace-given, moves-write-given, quiet-is_whole-given, quiet-run-given,
+    script-finish_read-given, script-trace-given, words-mixed-given
 from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 abbrev pub cases-answer_all {𝓁} : cases-answer_all-given {𝓁, _}
@@ -25,10 +25,13 @@ cases-ends = record {
 
 abbrev pub cases-read_all {𝓁} : cases-read_all-given {𝓁, _}
 cases-read_all = record {
+  rounds = λ _. 0 ≤ 0;
+  rounds-measure = λ now. now.rounds;
   woken = λ _. 0 ≤ 0;
   woken-measure = λ now. now.left;
   watchers = λ _. 0 ≤ 0;
   watchers-measure = λ now. length now.watchers - now.at;
+  asks = λ _. 0 ≤ 0;
 }
 
 abbrev pub cases-read_one {𝓁} : cases-read_one-given {𝓁, _}
@@ -50,13 +53,26 @@ cases-run = record {
   spares-measure = λ now. length now.engine.spares;
 }
 
-abbrev pub script-cache_cases {𝓁} : script-cache_cases-given {𝓁, _}
-script-cache_cases = record {
+abbrev pub words-mixed {𝓁} : words-mixed-given {𝓁, _}
+words-mixed = record {
   words = λ _. 0 ≤ 0;
 }
 
-abbrev pub script-read {𝓁} : script-read-given {𝓁, _}
-script-read = record {
+abbrev pub heads-take {𝓁} : heads-take-given {𝓁, _}
+heads-take = record {
+  frames = λ _. 0 ≤ 0;
+  frames-measure = λ now. now.frames - now.count;
+}
+
+abbrev pub heads-trace {𝓁} : heads-trace-given {𝓁, _}
+heads-trace = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. length now.bytes - now.step;
+  tracks = λ _. 0 ≤ 0;
+}
+
+abbrev pub script-finish_read {𝓁} : script-finish_read-given {𝓁, _}
+script-finish_read = record {
   frames = λ _. 0 ≤ 0;
   frames-measure = λ now. now.frames - now.count;
 }
@@ -66,6 +82,7 @@ script-trace = record {
   opens = λ _. 0 ≤ 0;
   steps = λ _. 0 ≤ 0;
   steps-measure = λ now. length now.bytes - now.step;
+  asked = λ _. 0 ≤ 0;
   tracks = λ _. 0 ≤ 0;
   keys = λ _. 0 ≤ 0;
 }

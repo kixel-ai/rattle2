@@ -2,6 +2,7 @@
 //! another one replaces at any time. Each new source has to be asked for the same groups from the same frames on, and each
 //! reader gets every byte once.
 
+use crate::words::{at, mixed, pair};
 use track_engine::config::Config;
 use track_engine::engine::{Engine, Event};
 use track_engine::read::Step;
@@ -49,12 +50,7 @@ pub fn moves_trace(bytes: &[u8]) -> Vec<u8> {
 
 #[total]
 pub fn moves_cases(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 1;
-    let words = moves_trace(bytes);
-    'words: for it in words.iter() {
-        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
-    }
-    hash
+    mixed(&moves_trace(bytes))
 }
 
 #[total]
@@ -77,7 +73,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
     'steps: while step < bytes.len() {
         let (op, more) = (at(bytes, step), at(bytes, step.saturating_add(1)));
         step = step.saturating_add(2);
-        tell(words, op, more);
+        pair(words, op, more);
         let index = (op / 16) as usize % SLOTS;
         let mut it = slots[index];
         match op % 16 {
@@ -140,7 +136,7 @@ fn answer(engine: &mut Engine, track: Id, it: &mut Slot, words: &mut Vec<u8>) {
         it.group = engine.begin(track, it.key);
         if let Some(id) = it.group {
             if let Some(came) = engine.came(id) {
-                tell(words, 5, came.frames);
+                pair(words, 5, came.frames);
             }
         }
         it.asked = false;
@@ -215,7 +211,7 @@ fn look(engine: &mut Engine, slots: &mut [Slot; 4], moved: bool, words: &mut Vec
         }
     }
     'asks: for index in 0..SLOTS {
-        tell(words, slots[index].asked as u64, index as u64);
+        pair(words, slots[index].asked as u64, index as u64);
     }
 }
 
@@ -234,7 +230,7 @@ fn read(engine: &mut Engine, index: u64, it: &mut Slot, words: &mut Vec<u8>) {
         }
         if it.waits {
             // Nothing woke it.
-            tell(words, 99, index);
+            pair(words, 99, index);
         }
         match step {
             Step::Chunk { len: _, last: _ } => {
@@ -256,27 +252,10 @@ fn read(engine: &mut Engine, index: u64, it: &mut Slot, words: &mut Vec<u8>) {
             }
         }
     }
-    tell(words, it.bytes, it.hash);
+    pair(words, it.bytes, it.hash);
     if end > 0 {
-        tell(words, end, it.key);
+        pair(words, end, it.key);
         engine.close_reader(reader);
         *it = next(*it);
     }
-}
-
-/// 0 at the end.
-#[total]
-fn at(bytes: &[u8], index: usize) -> u64
-    ensures { result < 256 }
-{
-    match bytes.get(index) {
-        Some(it) => *it as u64,
-        None => 0,
-    }
-}
-
-#[total]
-fn tell(words: &mut Vec<u8>, word: u64, more: u64) {
-    words.extend_from_slice(&word.to_le_bytes());
-    words.extend_from_slice(&more.to_le_bytes());
 }

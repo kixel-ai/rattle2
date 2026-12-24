@@ -427,9 +427,12 @@ impl Engine {
     /// Moves groups from their slabs to the heap until an eighth of the slabs is free, the smallest groups first. False,
     /// and nothing moves, if more than half of the slabs' room is in use, for then they are too few and not too empty.
     ///
-    /// So a quiet track keeps what it published and no more, and what is on the heap is at most half of the slabs' room.
+    /// So a quiet track keeps what it published and no more, and what is on the heap is at most half of the slabs' room. If
+    /// this says that it was enough, the quiet ones left a slab for whoever writes.
     #[total]
-    fn move_out(&mut self) -> bool {
+    fn move_out(&mut self) -> bool
+        ensures { result ≡ true → 0 < self.new.config.slabs → self.new.store.in_use < self.new.config.slabs }
+    {
         let room = self.config.slabs as u64 * self.config.slab as u64;
         let mut held: u64 = 0;
         'sizes: for slot in 0..self.groups.slots() {

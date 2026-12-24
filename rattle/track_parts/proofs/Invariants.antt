@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_parts.crate.given use
-    group-impl-Group-close-given, group-impl-Group-drop_head-given, group-impl-Group-shed-given, group-move_all-given, owed-due-given,
+    group-impl-Group-close-given, group-impl-Group-drop_head-given, group-impl-Group-keep-given, group-impl-Group-shed-given, group-move_all-given, owed-due-given,
     owed-settle_all-given, tail-cancel-given, timeline-impl-Timeline-close_gaps-given,
     timeline-impl-Timeline-expire-given, timeline-impl-Timeline-finish-given, timeline-impl-Timeline-fold_old-given, timeline-impl-Timeline-seek-given,
     timeline-impl-Timeline-wake_late-given
@@ -71,10 +71,23 @@ group-impl-Group-close = record {
   chunks-measure = λ now. length now.self.chunks;
 }
 
+abbrev pub group-impl-Group-keep {𝓁} : group-impl-Group-keep-given {𝓁, _}
+group-impl-Group-keep = record {
+  frames = λ _. 0 ≤ 0;
+  frames-measure = λ now. length now.self.chunks - now.self.start;
+}
+
+-- The frame that goes is still there once the head before it moved.
 abbrev pub group-impl-Group-shed {𝓁} : group-impl-Group-shed-given {𝓁, _}
 group-impl-Group-shed = record {
   frames = λ now. SameWait now.args.self.old now.self.old;
   frames-measure = λ now. length now.self.chunks;
+  head = λ now. record {
+    same : SameWait now.args.self.old now.self.old;
+    there : now.kept + now.count ≤ length now.self.old.chunks;
+    fewer : length now.self.old.chunks ≤ length now.self-initial.old.chunks;
+  };
+  head-measure = λ now. now.kept;
   chunks = λ now. record {
     same : SameWait now.args.self.old now.self.old;
     fewer : length now.self.old.chunks ≡ length now.self-initial.old.chunks - now.chunks-counter;

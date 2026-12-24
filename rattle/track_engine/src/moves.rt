@@ -2,14 +2,15 @@
 //! copy that all sources write to.
 
 use crate::engine::{Engine, Event};
+use crate::parts::Cached;
 use std::collections::VecDeque;
 use track_ledger::table::Id;
 use track_parts::group::Came;
 
 impl Engine {
     /// The track has another source, which is asked for each group that the last one didn't finish and a reader is in, as
-    /// `retry` does. The live edge stays: its subscription goes on where `came` says. Nothing may write for the last source
-    /// any more. Does nothing if evicted groups can't be asked for.
+    /// `retry` does. The live edge stays unless it was asked for: its subscription goes on where `came` says. Nothing may
+    /// write for the last source any more. Does nothing if evicted groups can't be asked for.
     #[total]
     pub fn reroute(&mut self, track: Id) {
         let Some(it) = self.tracks.get_mut(track) else { return };
@@ -23,8 +24,11 @@ impl Engine {
             self.retry(*id);
             at += 1;
         }
-        if let Some(it) = self.tracks.get_mut(track) {
-            it.order = order;
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        it.order = order;
+        let Some(latest) = it.latest else { return };
+        if let Some(Cached { asked: true, .. }) = self.groups.get(latest) {
+            self.retry(latest);
         }
     }
 

@@ -2,6 +2,7 @@
 #![never_panics]
 
 pub mod ahead;
+pub mod below;
 pub mod cases;
 pub mod config;
 pub mod drift;
@@ -10,8 +11,10 @@ pub mod heads;
 pub mod moves;
 pub mod quiet;
 pub mod script;
+mod words;
 
 pub use ahead::ahead_cases;
+pub use below::{asked_cases, datagram_cases};
 pub use cases::engine_cases;
 pub use drift::late_cases;
 pub use heads::heads_cases;

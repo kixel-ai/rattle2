@@ -1,6 +1,7 @@
 //! What moq-net's own cache runs too, in `parity/wire/moq-net/cached.rs`: groups, frames, reads, pins, floors, budgets,
 //! time and capacity. The two have to use the same bytes for the same groups after each step.
 
+use crate::words::{at, mixed, tell};
 use track_engine::engine::Engine;
 use track_engine::config::Config;
 use track_engine::read::Step;
@@ -33,19 +34,6 @@ struct Written {
     asker: Option<Id>,
 }
 
-#[total]
-fn tell(words: &mut Vec<u8>, word: u64) {
-    words.extend_from_slice(&word.to_le_bytes());
-}
-
-#[total]
-fn at(bytes: &[u8], index: usize) -> u64 {
-    match bytes.get(index) {
-        Some(it) => *it as u64,
-        None => 0,
-    }
-}
-
 /// Does what the bytes say, two for each step, and gives all that a step changed.
 #[total]
 pub fn cache_trace(bytes: &[u8]) -> Vec<u8> {
@@ -72,12 +60,7 @@ pub fn cache_trace(bytes: &[u8]) -> Vec<u8> {
 /// The same as one number, for the tests.
 #[total]
 pub fn cache_cases(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 1;
-    let words = cache_trace(bytes);
-    'words: for it in words.iter() {
-        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
-    }
-    hash
+    mixed(&cache_trace(bytes))
 }
 
 #[total]

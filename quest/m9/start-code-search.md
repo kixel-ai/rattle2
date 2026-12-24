@@ -16,9 +16,6 @@
 
 - [Find start codes 32 places at a time in rbsp and moq_mux_core](https://github.com/kixel-ai/rattle2/issues/176)
 
-## Related
-
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux, and the times on ARM64 come from `azure-arm`

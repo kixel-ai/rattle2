@@ -20,6 +20,7 @@ pub struct Cid {
 ///
 /// The one with sequence number `n` is in slot `n % LEN`, with `n + 1` in `ends`. So a larger `offset` is all that it takes to
 /// retire those before it.
+#[derive(Drop)]
 pub struct CidQueue {
     slots: [Slot<Cid>; LEN],
     /// One more than the sequence number of what a slot has, or 0 if it has nothing.

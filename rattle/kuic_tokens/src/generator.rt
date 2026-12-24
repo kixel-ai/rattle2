@@ -120,7 +120,7 @@ const TAG_LEN: usize = 3;
 const LEGACY_NONCE_LEN: usize = 3;
 
 /// The tag that older servers wrote, which `rustc_hash` 2.1 makes on 64 bits.
-fn legacy_tag(key: u64, b0: u8, b1: u8, b2: u8) -> [u8; 5]
+pub fn legacy_tag(key: u64, b0: u8, b1: u8, b2: u8) -> [u8; 5]
     ensures { result ≡ specs.fx_tag key b0 b1 b2 }
 {
     const FACTOR: u64 = 0xf135_7aea_2e62_a9c5;

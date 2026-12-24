@@ -6,6 +6,7 @@ use kio::clock::Wall;
 use kuic_base::coding::Reader;
 use kuic_fields::{ConnectionId, RESET_TOKEN_SIZE, ResetToken};
 use std::net::IpAddr;
+use std::time::Duration;
 
 /// The second in which a token was issued.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -25,6 +26,17 @@ impl Issued {
         ensures { result.nanos ≡ self.secs * 1_000_000_000 }
     {
         Wall::from_unix_secs(self.secs)
+    }
+
+    /// If what was issued then and lives for `lifetime` isn't past it. Nothing lives longer than a `Wall` can say.
+    pub fn lasts(self, lifetime: Duration, now: Wall) -> bool
+        ensures { elim result [ true ↦ specs.Lasts self (specs.nanos lifetime) now.nanos | false ↦ specs.Lasts self (specs.nanos lifetime) now.nanos → ⊥ ] }
+    {
+        let Ok(lifetime) = u64::try_from(lifetime.as_nanos()) else { return false };
+        match self.to_wall().to_nanos().checked_add(lifetime) {
+            Some(expires) => now.to_nanos() <= expires,
+            None => false,
+        }
     }
 }
 

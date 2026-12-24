@@ -242,20 +242,12 @@ state-impl-CidState-on_cid_retirement-invariant_of-self known =
       known.forget.ensures.value ∙ ap (pruned sequence retire self.batches) (known.deref-2.ensures.value ∙ gone_.1) in
     let oldest : known.forget.result ≡ ends_first sequence retire self.batches after =
       known.forget.ensures.first ∙ ap (ends_first sequence retire self.batches) (known.deref-2.ensures.value ∙ gone_.1) in
-    let turned : is_rotating known.if-replace.self-rotation ≡ true
-        → (known.if-replace.self-rotation ≡ self.rotation) × (known.forget.result ≡ false) =
-      λ turns.
-        let same : known.if-replace.self-rotation ≡ known.if-forget.self-rotation = elim known.if-replace.branch [
-          inl way ↦ way.self-rotation-is
-          | inr way ↦ elim way.after-match-rotation.branch [
-              inl idle ↦ absurd (grind only (way.self-rotation-is, idle.self-rotation-is, turns))
-              | inr kept ↦ way.self-rotation-is ∙ kept.self-rotation-is
-            ]
-        ] in
-        elim known.if-forget.branch [
-          inl way ↦ absurd (grind only (same, way.self-rotation-is, turns))
-          | inr way ↦ (same ∙ way.self-rotation-is, way.if-forget.is)
-        ] in
+    let turned : is_rotating known.if-forget.self-rotation ≡ true
+        → (known.if-forget.self-rotation ≡ self.rotation) × (known.forget.result ≡ false) =
+      λ turns. elim known.if-forget.branch [
+        inl way ↦ absurd (grind only (way.self-rotation-is, turns))
+        | inr way ↦ (way.self-rotation-is, way.if-forget.is)
+      ] in
     let fits = fits_after self.active self.batches sequence retire self.issued self.requested self.limit self.rotation gone_.0 invariant.fits invariant.waits in
     let more : (count_from retire after + known.if-replace.self-requested ≤ self.limit) × (self.requested ≤ known.if-replace.self-requested) =
       elim known.if-replace.branch [
@@ -307,3 +299,43 @@ state-impl-CidState-on_cid_retirement-returns-clause-stays_retired known number 
     let gone_ = removed self.active known.borrow-remove.new known.args.sequence known.in-Some.field-0 known.position-at.result known.in-Some.is
       (rw (← known.deref.ensures.value) known.position-at.ensures.value) known.remove.ensures.rest in
     rw (known.end-self, gone_.1) (before, still_gone number known.args.sequence self.active none)
+
+-- While a rotation waits for an ID, the peer has retired all that we asked for. So all that are active count for its limit, and there
+-- is room for another once it retires one.
+counted : (retire low : ℕ) (active : List ℕ) (high : ℕ) → retire ≤ low → Rising low active high → length active ≤ count_from retire active
+counted retire low [] high below rising = omega
+counted retire low (first ∷ rest) high below rising =
+    let later = counted retire (first + 1) rest high (omega (below, rising.0)) rising.1 in
+    let one : cond {A = ℕ} (leb retire first) 1 0 ≡ 1 = grind only (below, rising.0) in
+    omega (later, one)
+
+pub state-impl-CidState-on_cid_retirement-returns-then-sequence-issued-clause-carries {𝓁} : needs.state-impl-CidState-on_cid_retirement-returns-then-sequence-issued-clause-carries-goal {𝓁}
+state-impl-CidState-on_cid_retirement-returns-then-sequence-issued-clause-carries known named is _ =
+    let self = known.args.self.old in
+    let issued = (has_within known.args.sequence 0 self.active self.issued known.ranges.self-invariant.rising is).1 in
+    absurd (elim known.after-if-cid_len-eq0-2.branch [
+      inl way ↦ omega (way.if-cid_len-eq0.is, named)
+      | inr way ↦ omega (way.if-sequence-issued.is, issued)
+    ])
+
+pub state-impl-CidState-on_cid_retirement-returns-clause-carries {𝓁} : needs.state-impl-CidState-on_cid_retirement-returns-clause-carries-goal {𝓁}
+state-impl-CidState-on_cid_retirement-returns-clause-carries known named is deferred =
+    let self = known.args.self.old in
+    let sequence = known.args.sequence in
+    let invariant = known.ranges.self-invariant in
+    let gone_ = removed self.active known.borrow-remove.new sequence known.in-Some.field-0 known.position-at.result known.in-Some.is
+      (rw (← known.deref.ensures.value) known.position-at.ensures.value) known.remove.ensures.rest in
+    let all = counted self.retire_seq self.retire_seq self.active self.issued (omega) (invariant.waits (grind only (deferred))).1 in
+    let still : cond {A = ℕ} (is_asked self.rotation) 1 0 ≡ 0 = grind only (deferred) in
+    let fewer = len_without sequence self.active is in
+    let room : length known.borrow-remove.new + self.requested < self.limit = omega (ap length gone_.1, fewer, all, invariant.fits.0, still) in
+    elim known.if-replace.branch [
+      inl way ↦ ap (λ it. it.requested) known.end-self ∙ way.self-requested-is
+      | inr way ↦ absurd (elim known.after-if-len-limit.branch [
+          inl more ↦ grind only (more.replace-is, way.if-replace.is)
+          | inr none ↦ elim none.not-then-len-limit.branch [
+              inl one ↦ omega (one.if-len-limit.is, known.len.ensures.value, room)
+              | inr two ↦ omega (two.if-len-limit-then-len-limit.is, two.len-then-len-limit.ensures.value, room)
+            ]
+        ])
+    ]

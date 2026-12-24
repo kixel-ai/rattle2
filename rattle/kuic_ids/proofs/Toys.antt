@@ -1,0 +1,42 @@
+-- The toy key and signature do what a crypto provider has to.
+from RattleGenerated.Prelude use ThisTarget
+mod Toys ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_ids.crate.needs as needs
+from Prim.Native.Nat use ◌-◌
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.kuic_fields.specs.Lemmas.Lists use splits
+from RattleGenerated.Prelude use Bool, List, drop, false, length, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌≡◌
+from native.List use length-append, replicate, take-append-drop
+from std.Path use ap, sym, ◌∙◌
+
+ends : (all plain nonce : List ℕ) (len : ℕ) → all ≡ plain ++ nonce → length nonce ≡ 16 → len ≡ length all - 16
+    → (take len all ≡ plain) × (drop len all ≡ nonce)
+ends all plain nonce len is sized at =
+    let both = splits len all plain nonce is (omega (ap length is, length-append plain nonce, sized, at)) in
+    (both.0, both.1)
+
+pub tokens-impl-HandshakeTokenKey-for-Key-open-returns-then-not-eq {𝓁} : needs.tokens-impl-HandshakeTokenKey-for-Key-open-returns-then-not-eq-goal {𝓁}
+tokens-impl-HandshakeTokenKey-for-Key-open-returns-then-not-eq known = record {
+    own = λ is. absurd (grind only (is));
+    opens = λ plain is.
+      let both = ends known.args.data.old plain known.args.nonce.now known.in-Some.field-0 is known.requires (grind (known.len.ensures.value, known.checked_sub-len.ensures.value, known.in-Some.is)) in
+      let same : known.index.result.now ≡ known.args.nonce.now = known.index.ensures.value ∙ ap (drop known.in-Some.field-0) known.deref.ensures.value ∙ both.1 in
+      absurd (grind (with_lists, same, known.eq.ensures.value, known.if-not-eq.is)) }
+
+pub tokens-impl-HandshakeTokenKey-for-Key-open-returns {𝓁} : needs.tokens-impl-HandshakeTokenKey-for-Key-open-returns-goal {𝓁}
+tokens-impl-HandshakeTokenKey-for-Key-open-returns known =
+    let same : known.index.result.now ≡ known.args.nonce.now = grind (with_lists, known.eq.ensures.value, known.if-not-eq.is) in
+    let back : drop known.in-Some.field-0 known.args.data.old ≡ known.args.nonce.now = ap (drop known.in-Some.field-0) (sym known.deref.ensures.value) ∙ sym known.index.ensures.value ∙ same in
+    record {
+      own = λ is. sym (take-append-drop known.in-Some.field-0 known.args.data.old) ∙ ap (λ l. l ++ drop known.in-Some.field-0 known.args.data.old) (sym known.truncate.ensures.keeps) ∙ ap (λ l. known.args.data.new ++ l) back;
+      opens = λ plain is.
+        let both = ends known.args.data.old plain known.args.nonce.now known.in-Some.field-0 is known.requires (grind (known.len.ensures.value, known.checked_sub-len.ensures.value, known.in-Some.is)) in
+        (refl, known.truncate.ensures.keeps ∙ both.0) }
+
+pub tokens-impl-HmacKey-for-Hmac-sign-returns {𝓁} : needs.tokens-impl-HmacKey-for-Hmac-sign-returns-goal {𝓁}
+unfolding replicate
+tokens-impl-HmacKey-for-Hmac-sign-returns known =
+    let all = known.deref.ensures.value ∙ known.extend_from_copies-2.ensures.value
+      ∙ ap (λ l. l ++ replicate 64 7) (known.extend_from_copies.ensures.value ∙ ap (λ l. l ++ known.args.data.now) known.new-all.ensures.value) in
+    known.end-out ∙ known.copy_from_slice.ensures.value ∙ known.index.ensures.value ∙ ap (take known.args.self.now.len) all

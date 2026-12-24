@@ -1,8 +1,10 @@
 -- What a token's bytes are, and what a server makes of one.
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use big_endian, little_endian
-from Rattle.kuic_tokens.types use token-Issued, token-Payload, token-Token
-from RattleGenerated.Prelude use inl, inr, ◌≡◌, ◌⊎◌
+from Rattle.kuic_tokens.types use incoming-IncomingToken, incoming-InvalidRetryToken, token-Issued, token-Payload, token-Token
+from Rattle.std.specs.System.Net use SocketV4, SocketV6
+from Rattle.std.specs.System.NetRanges use ip_of, socket
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some, false, inl, inr, true, ◌≡◌, ◌⊎◌
 from native.List use length
 from std.List use List, ◌++◌, ◌∷◌
 
@@ -32,3 +34,25 @@ token sealed it = sealed (little_endian 16 it.nonce) (payload it.payload) ++ lit
 
 abbrev pub TokenFits : token-Token → Type 0
 TokenFits it = PayloadFits it.payload × (it.nonce < 2 ^ 128)
+
+-- ---- What a server makes of it
+
+abbrev pub Lasts : (issued : token-Issued) (lifetime now : ℕ) → Type 0
+Lasts issued lifetime now =
+    let expires = issued.secs * 1000000000 + lifetime in (expires < 2 ^ 64) × (now ≤ expires)
+
+abbrev pub unvalidated : (dst_cid : List ℕ) → incoming-IncomingToken
+unvalidated dst_cid = record { retry_src_cid = None; orig_dst_cid = dst_cid; validated = false }
+
+-- A token of a Retry packet is taken from the address that it was given to, for as long as it lives, and refused otherwise. A
+-- token of a NEW_TOKEN frame is only taken from its IP address, for as long as it lives, and counts as none otherwise.
+abbrev pub Judged : (retry_lifetime validation_lifetime : ℕ) (dst_cid : List ℕ) (remote : SocketV4 ⊎ SocketV6) (now : ℕ)
+    → token-Payload → Result incoming-IncomingToken incoming-InvalidRetryToken → Type 0
+Judged retry_lifetime _ dst_cid remote now (token-Payload.Retry address port cid issued) result =
+    ((socket address port ≡ remote) × Lasts issued retry_lifetime now
+      × (result ≡ Ok (record { retry_src_cid = Some dst_cid; orig_dst_cid = cid; validated = true })))
+    ⊎ (((socket address port ≡ remote) × Lasts issued retry_lifetime now → ⊥) × (result ≡ Err _))
+Judged _ validation_lifetime dst_cid remote now (token-Payload.Validation address issued) result =
+    ((address ≡ ip_of remote) × Lasts issued validation_lifetime now
+      × (result ≡ Ok (record { retry_src_cid = None; orig_dst_cid = dst_cid; validated = true })))
+    ⊎ (result ≡ Ok (unvalidated dst_cid))

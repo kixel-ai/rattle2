@@ -24,6 +24,7 @@ enum Rotation {
 }
 
 /// Our connection IDs on one path.
+#[derive(Drop)]
 pub struct CidState {
     /// The oldest first, each with an ID that is active. So there are no more than there are active IDs.
     batches: Vec<Batch>,
@@ -304,6 +305,10 @@ impl CidState {
             ((self.new.active ≡ self.old.active) ⊎ (self.new.active ≡ specs.without sequence self.old.active))
             × (self.new.issued ≡ self.old.issued) × (self.new.limit ≡ self.old.limit) × (self.new.retire_seq ≡ self.old.retire_seq)
         }
+        ensures carries {
+            0 < self.old.cid_len → specs.has sequence self.old.active ≡ true → self.old.rotation ≡ types.state-Rotation.Deferred
+            → self.new.requested ≡ self.old.requested + 1
+        }
         ensures gone { result ≢ Err (record {}) → specs.has sequence self.new.active ≡ false }
         ensures expires { specs.Expires self.old → specs.Expires self.new }
     {
@@ -319,9 +324,6 @@ impl CidState {
         let replace = self.active.len() < self.limit as usize && self.active.len() as u32 + self.requested < self.limit as u32;
         if replace {
             self.requested += 1;
-        } else if let Rotation::Deferred = self.rotation {
-            // The peer retired an ID that we don't replace, so the rotation can ask for one itself.
-            self.rotation = Rotation::Idle;
         }
         Ok(Retirement::Retired { replace })
     }

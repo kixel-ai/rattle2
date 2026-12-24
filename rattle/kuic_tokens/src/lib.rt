@@ -5,10 +5,12 @@
 
 pub mod crypto;
 pub mod generator;
+pub mod incoming;
 pub mod part;
 pub mod siphash;
 pub mod token;
 
 pub use crypto::{HandshakeTokenKey, HmacKey};
 pub use generator::{HashedConnectionIdGenerator, RandomConnectionIdGenerator};
+pub use incoming::{IncomingToken, InvalidRetryToken, TokenLog, TokenPolicy};
 pub use token::{Issued, Payload, Token, reset_token};

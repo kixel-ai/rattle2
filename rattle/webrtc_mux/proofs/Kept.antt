@@ -1,0 +1,157 @@
+-- Between two calls, a live session holds or claims each address that it lists.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.webrtc_mux.crate.proofs.Bounds use same_own
+from Rattle.webrtc_mux.crate.proofs.Lists use lists_append, lists_without, same_addr, same_refl
+from Rattle.webrtc_mux.specs.Keys use lists, same, without
+from Rattle.webrtc_mux.specs.Tables use
+    Kept, KeptBut, Relists, addrs, addrs_of, claimed, claims, has, if_live, is, is_live, latest, less, lives, one, only, other_than, relisted, same_id,
+    session, settled, who
+from Rattle.webrtc_mux.types use key-Addr as Addr, registry-Hold as Hold, registry-Session as Session
+from Rattle.std.specs.Collections.Hashed use is_some
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+relisted_live : (change : List (Tagged Addr) → List (Tagged Addr)) (it : Option Session)
+    → is_live (relisted change it) ≡ is_live it
+relisted_live _ none = refl
+relisted_live _ (some _) = refl
+
+unlisted : (addr other : Tagged Addr) (it : Option Session) → lists (addrs (relisted (without addr) it)) other ≡ true
+    → (lists (addrs it) other ≡ true) × (same other addr ≡ false)
+unlisted _ _ none e = absurd (grind only e)
+unlisted addr other (some it) e =
+    let is = sym (lists_without addr it.addrs other) ∙ e in
+    (grind only is, grind only is)
+
+appended : (addr other : Tagged Addr) (it : Option Session) → lists (addrs (relisted (latest addr) it)) other ≡ true
+    → same other addr ≡ false → lists (addrs it) other ≡ true
+appended _ _ none e _ = absurd (grind only e)
+appended addr other (some it) e apart =
+    grind only (sym (lists_append (without addr it.addrs) [ addr ] other) ∙ e, lists_without addr it.addrs other, apart)
+
+weaker : (x y z : Bool) → (x ≡ true → y ≡ true) → (x || z) ≡ true → (y || z) ≡ true
+weaker true y z so _ = grind only (so refl)
+weaker false y z _ e = grind only e
+
+-- What a change to who holds one address needs to show.
+pub kept_set : {sessions : List (ℕ × Session)} {held new : List (Tagged Addr × Hold)} {before after : ℕ → Tagged Addr → Bool}
+    (addr : Tagged Addr) (hold : Hold)
+    → ((other : Tagged Addr) → who new other ≡ cond (same other addr) hold (who held other))
+    → ((id : ℕ) → (before id addr || has (who held addr) id) ≡ true → (after id addr || has hold id) ≡ true)
+    → ((id : ℕ) (other : Tagged Addr) → same other addr ≡ false → before id other ≡ true → after id other ≡ true)
+    → KeptBut sessions held before → KeptBut sessions new after
+kept_set {sessions} {held} {new} {before} {after} addr hold each here others kept id other live listed = by_bool (same other addr)
+    (λ e.
+      let is : other ≡ addr = same_addr other addr e in
+      let had = here id (ap (λ a. before id a || has (who held a) id) (sym is) ∙ kept id other live listed) in
+      ap (λ h. after id other || has h id) (each other ∙ ap (λ b. cond b hold (who held other)) e)
+        ∙ ap (λ a. after id a || has hold id) is ∙ had)
+    λ e.
+      ap (λ h. after id other || has h id) (each other ∙ ap (λ b. cond b hold (who held other)) e)
+        ∙ weaker (before id other) (after id other) (has (who held other) id) (others id other e) (kept id other live listed)
+
+pub less_has : (id other : ℕ) (addr : Tagged Addr) (hold : Hold) → has hold other ≡ true → (one id addr other addr || has (less id hold) other) ≡ true
+less_has id other addr hold e = by_bool (same_id id other)
+    (λ same_one. grind only (same_one, same_refl addr))
+    λ apart. grind only (leaves hold.holder apart, leaves hold.claim apart, e)
+  where
+    leaves : (it : Option ℕ) → same_id id other ≡ false → is (other_than id it) other ≡ is it other
+    leaves none _ = refl
+    leaves (some own) apart = by_bool (same_id own id)
+      (λ o. grind only (o, apart, same_nat own id o))
+      λ o. grind only o
+
+mod _ {sessions new : List (ℕ × Session)} {held : List (Tagged Addr × Hold)} (id : ℕ) (addr : Tagged Addr) where
+  -- What a change to one session's list needs to show.
+  relists : (change : List (Tagged Addr) → List (Tagged Addr)) → Relists change id sessions new
+      → (before after : ℕ → Tagged Addr → Bool)
+      → ((other : ℕ) (it : Tagged Addr) → same_id id other ≡ false → before other it ≡ true → after other it ≡ true)
+      → ((it : Tagged Addr) → lists (addrs (relisted change (session sessions id))) it ≡ true
+          → ((lists (addrs_of sessions id) it ≡ true) × (before id it ≡ true → after id it ≡ true)) ⊎ (after id it ≡ true))
+      → KeptBut sessions held before → KeptBut new held after
+  relists change each before after others own kept other it live listed = by_bool (same_id id other)
+      (λ e.
+        let is : session new other ≡ relisted change (session sessions id) =
+          each other ∙ ap (λ b. cond b (relisted change (session sessions id)) (session sessions other)) e in
+        let live_id : lives sessions id ≡ true = sym (relisted_live change (session sessions id)) ∙ ap is_live (sym is) ∙ live in
+        let same_one = same_nat id other e in
+        let listed_id = ap (λ s. lists (addrs s) it) (sym is) ∙ listed in
+        subst (λ n. (after n it || has (who held it) n) ≡ true) same_one
+          (elim (own it listed_id) [
+            | inl was ↦ let had = kept id it live_id was.0 in weaker (before id it) (after id it) (has (who held it) id) was.1 had
+            | inr is ↦ grind only is
+          ]))
+      λ e.
+        let is : session new other ≡ session sessions other =
+          each other ∙ ap (λ b. cond b (relisted change (session sessions id)) (session sessions other)) e in
+        weaker (before other it) (after other it) (has (who held it) other) (others other it e)
+          (kept other it (ap is_live (sym is) ∙ live) (ap (λ s. lists (addrs s) it) (sym is) ∙ listed))
+
+  pub kept_unlisted : Relists (without addr) id sessions new → KeptBut sessions held (one id addr) → Kept new held
+  kept_unlisted each = relists (without addr) each (one id addr) (λ _ _. false)
+      (λ other it apart e. absurd (grind only (apart, e)))
+      λ it listed.
+        let was = unlisted addr it (session sessions id) listed in
+        inl (was.0, λ e. absurd (grind only (was.1, e)))
+
+  pub kept_appended : Relists (latest addr) id sessions new → Kept sessions held → KeptBut new held (one id addr)
+  kept_appended each = relists (latest addr) each (λ _ _. false) (one id addr)
+      (λ _ _ _ e. absurd (grind only e))
+      λ it listed. by_bool (same it addr)
+        (λ e. inr (grind only (e, same_own id)))
+        λ e. inl (appended addr it (session sessions id) listed e, λ no. absurd (grind only no))
+
+-- ---- A claim
+
+-- A claim that another one replaced.
+abbrev pub is_out : (id : ℕ) (hold : Hold) (other : ℕ) → Bool
+is_out id hold other = is hold.claim other && not (is (claims id hold.holder hold).claim other)
+
+holds_next : (id other : ℕ) (holder claim : Option ℕ) → (same_id id other || has (record { holder = holder; claim = claim }) other) ≡ true
+    → (is_out id (record { holder = holder; claim = claim }) other || has (claims id holder (record { holder = holder; claim = claim })) other) ≡ true
+holds_next id other none none e = grind only e
+holds_next id other none (some old) e = by_bool (same_id id other) (λ o. grind only o) λ o. grind only (o, e)
+holds_next id other (some own) claim e = by_bool (same_id own id)
+    (λ o. by_bool (same_id id other)
+      (λ same_one. grind only (o, ap (same_id own) (sym (same_nat id other same_one)) ∙ o, ap (λ n. same_id n other) (same_nat own id o)))
+      λ apart. grind only (o, apart, e))
+    λ o. by_bool (same_id id other) (λ same_one. grind only (o, same_one)) λ apart. grind only (o, apart, e)
+
+mod _ {sessions : List (ℕ × Session)} {held new : List (Tagged Addr × Hold)} {id : ℕ} {addr : Tagged Addr} {hold : Hold}
+    (is_hold : who held addr ≡ hold)
+    (each : (other : Tagged Addr) → who new other ≡ cond (same other addr) (claims id hold.holder hold) (who held other)) where
+  pub kept_claimed : (after : ℕ → Tagged Addr → Bool) → ((other : ℕ) → is_out id hold other ≡ true → after other addr ≡ true)
+      → KeptBut sessions held (one id addr) → KeptBut sessions new after
+  kept_claimed after outs = kept_set addr (claims id hold.holder hold) each
+      (λ other e.
+        let was : (same_id id other || has hold other) ≡ true =
+          grind only (sym (ap (λ h. one id addr other addr || has h other) is_hold) ∙ e, same_refl addr) in
+        weaker (is_out id hold other) (after other addr) (has (claims id hold.holder hold) other) (outs other)
+          (holds_next id other hold.holder hold.claim was))
+      λ other it apart e. absurd (grind only (apart, e))
+
+pub out_of : (id replaced : ℕ) (addr : Tagged Addr) (hold : Hold) → hold.claim ≡ some replaced
+    → (other : ℕ) → is_out id hold other ≡ true → one replaced addr other addr ≡ true
+out_of id replaced addr hold was other e = grind only (ap (λ c. is c other) was, e, same_refl addr)
+
+pub none_out : (id : ℕ) (hold : Hold) → (claims id hold.holder hold).claim ≡ hold.claim → (other : ℕ) → is_out id hold other ≡ true → false ≡ true
+none_out id hold same_claim other e = absurd (grind only (ap (λ c. is c other) same_claim, e))
+
+pub no_claim : (id : ℕ) (hold : Hold) → hold.claim ≡ none → (other : ℕ) → is_out id hold other ≡ true → false ≡ true
+no_claim id hold is_none other e = absurd (grind only (ap (λ c. is c other) is_none, e))
+
+-- ---- A claim that is confirmed
+
+pub confirmed_has : (id other : ℕ) (addr : Tagged Addr) (hold : Hold) → hold.claim ≡ some id → (replaced : ℕ) → hold.holder ≡ some replaced
+    → has hold other ≡ true → (one replaced addr other addr || has (only id) other) ≡ true
+confirmed_has id other addr hold claim replaced holder e =
+    grind only (ap (λ c. is c other) claim, ap (λ c. is c other) holder, same_refl addr, e)
+
+pub confirmed_alone : (id other : ℕ) (hold : Hold) → hold.claim ≡ some id → hold.holder ≡ none → has hold other ≡ true → has (only id) other ≡ true
+confirmed_alone id other hold claim holder e = grind only (ap (λ c. is c other) claim, ap (λ c. is c other) holder, e)

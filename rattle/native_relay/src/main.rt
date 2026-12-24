@@ -1,7 +1,7 @@
 //! A MoQ relay in Rattle alone, on `epoll`: `native_relay PORT WORKERS` serves 127.0.0.1. It has no TLS, no QUIC and no
 //! authorization, and its framing is ours, so it is for experiments only. See `shard` for all that isn't a system call.
 //!
-//! `specs/Allows.antt` limits what `relay` does, and the modules that it uses. `setup` may do more, and `main` starts the threads.
+//! `specs/Lib.antt` has all that a worker does, and `specs/Allows.antt` what `setup` may. `main` starts the threads.
 #![never_panics]
 
 mod alarm;
@@ -10,6 +10,7 @@ mod mail;
 mod poll;
 mod relay;
 mod setup;
+mod socket;
 
 use mail::Mail;
 use std::ffi::OsString;
@@ -35,24 +36,40 @@ fn main() -> u8 {
         complain("native_relay: there can be 1 to 16 workers\n");
         return 2;
     }
-    let Some(mut setup) = setup::prepare(port, workers) else {
+    let Some(setup::Setup { port, workers: mut files, bells }) = setup::prepare(port, workers) else {
         complain("native_relay: can't open the sockets\n");
         return 1;
     };
-    writeln!(io::stdout(), "native_relay: 127.0.0.1:{} with {} workers", setup.port, workers).ok();
-    let mail = Arc::new(Mail::new(std::mem::take(&mut setup.bells)));
+    // Each worker does this for itself too, as its contract says. This is for the thread that only waits for them.
+    if !lockdown::lock_down() {
+        complain("native_relay: ");
+        complain(relay::REFUSED);
+        complain("\n");
+        // SAFETY: the process ends.
+        unsafe { std::mem::forget_linear(files) };
+        unsafe { std::mem::forget_linear(bells) };
+        return 1;
+    }
+    writeln!(io::stdout(), "native_relay: 127.0.0.1:{} with {} workers", port, workers).ok();
+    let mail = Arc::new(Mail::new(bells));
     let mut threads = Vec::new();
-    for files in std::mem::take(&mut setup.workers) {
+    while let Some(files) = files.pop() {
         let mail = Arc::clone(&mail);
         // A relay without one of its workers is none.
         threads.push(thread::spawn(move || {
-            relay::run(files, &mail);
+            let why = relay::run(files, &mail);
+            complain("native_relay: ");
+            complain(why);
+            complain("\n");
             std::process::exit(1)
         }));
     }
+    files.destroy_empty();
     for thread in threads {
         thread.join();
     }
+    // SAFETY: the process ends.
+    unsafe { std::mem::forget_linear(mail) };
     1
 }
 

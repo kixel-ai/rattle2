@@ -1,0 +1,427 @@
+//! What `cases.rt` calls, by names that moq-webrtc has too in `parity/webrtc`.
+
+use crate::cases::{self, Place};
+use crate::codec::{Codec, Convert, Sets};
+use crate::edge::{self, Action, Addr, Answer, Cap, Flaw, Media, Offer, Publisher, Ready, Reason, Routed, Sending, State, Unmapped};
+use crate::signature::Signature;
+
+const KEYS: (u64, u64) = (0x0706_0504_0302_0100, 0x0f0e_0d0c_0b0a_0908);
+
+fn addr(place: Place) -> Addr {
+    Addr { ip: place.0, port: place.1 }
+}
+
+fn places(addrs: &[Addr]) -> Vec<Place> {
+    let mut all = Vec::new();
+    for it in addrs {
+        all.push((it.ip, it.port));
+    }
+    all
+}
+
+/// Four sessions, each with a name and a password that have its number.
+#[derive(Drop)]
+pub struct Mux {
+    inner: edge::Mux,
+    ids: [Option<u64>; 4],
+}
+
+fn name(who: u8) -> [u8; 2] {
+    [b'u', b'0' + who % 10]
+}
+
+fn pass(who: u8) -> [u8; 2] {
+    [b'p', b'0' + who % 10]
+}
+
+fn copy(bytes: &[u8]) -> Vec<u8> {
+    let mut all = Vec::new();
+    all.extend_from_slice(bytes);
+    all
+}
+
+impl Mux {
+    pub fn new() -> Mux {
+        Mux { inner: edge::Mux::new(KEYS.0, KEYS.1), ids: [None; 4] }
+    }
+
+    fn id(&self, who: u8) -> Option<u64> {
+        self.ids[who as usize % 4]
+    }
+
+    /// 1 more than the session's number, or 0.
+    fn who(&self, id: Option<u64>) -> u8 {
+        if id.is_none() {
+            return 0;
+        }
+        for who in 0..4_u8 {
+            if self.id(who) == id {
+                return who + 1;
+            }
+        }
+        9
+    }
+
+    pub fn register(&mut self, who: u8) -> bool {
+        if self.id(who).is_some() {
+            return false;
+        }
+        let id = self.inner.register(&name(who), copy(&pass(who)));
+        self.ids[who as usize % 4] = id;
+        id.is_some()
+    }
+
+    fn whom(&self, routed: Routed) -> (u8, u8, bool) {
+        (self.who(routed.first), self.who(routed.second), routed.signed)
+    }
+
+    /// A binding request that names one session, signed with the password of another or of the same.
+    pub fn request(&mut self, src: Place, named: u8, signer: u8) -> (u8, u8, bool) {
+        let name = name(named);
+        let ufrag = if named == 5 { None } else { Some(name.as_slice()) };
+        let signature = match self.inner.password(&name) {
+            Some(own) => Signature::new(copy(own), own == pass(signer).as_slice()),
+            None => Signature::none(),
+        };
+        let routed = self.inner.request(addr(src), ufrag, &signature);
+        self.whom(routed)
+    }
+
+    pub fn answer(&mut self, src: Place, _success: bool) -> (u8, u8, bool) {
+        let routed = self.inner.answer(addr(src));
+        self.whom(routed)
+    }
+
+    pub fn datagram(&mut self, src: Place, data: &[u8]) -> (u8, u8, bool) {
+        let routed = self.inner.datagram(addr(src), data);
+        self.whom(routed)
+    }
+
+    pub fn confirm(&mut self, who: u8, src: Place) {
+        if let Some(id) = self.id(who) {
+            self.inner.confirm(id, addr(src));
+        }
+    }
+
+    pub fn close(&mut self, who: u8) {
+        if let Some(id) = self.id(who) {
+            self.inner.close(id);
+        }
+    }
+
+    pub fn end(&mut self, who: u8) {
+        if let Some(id) = self.id(who) {
+            self.inner.end(id);
+            self.ids[who as usize % 4] = None;
+        }
+    }
+
+    pub fn shut(&mut self) {
+        self.inner.shut();
+        self.ids = [None; 4];
+    }
+
+    pub fn sizes(&self) -> (u64, u64) {
+        let sizes = self.inner.sizes();
+        (sizes.0 as u64, sizes.1 as u64)
+    }
+
+    pub fn hold(&self, src: Place) -> (u8, u8) {
+        let hold = self.inner.hold(addr(src));
+        (self.who(hold.0), self.who(hold.1))
+    }
+
+    pub fn listed(&self, who: u8) -> Vec<Place> {
+        match self.id(who) {
+            Some(id) => places(&self.inner.listed(id)),
+            None => Vec::new(),
+        }
+    }
+}
+
+#[derive(Drop)]
+pub struct Paths {
+    inner: edge::Paths,
+}
+
+impl Paths {
+    pub fn new() -> Paths {
+        Paths { inner: edge::Paths::new() }
+    }
+
+    pub fn learn(&mut self, peer: Place, candidate: Place, ip: u128) {
+        self.inner.learn(addr(peer), addr(candidate), ip);
+    }
+
+    pub fn source(&self, peer: Place, candidate: Place) -> Option<u128> {
+        self.inner.source(addr(peer), addr(candidate))
+    }
+}
+
+/// The local address that goes with this source. There has to be one.
+pub fn pick_local(locals: &[Place], src: Place) -> Place {
+    let mut all = Vec::new();
+    for it in locals {
+        all.push(addr(*it));
+    }
+    match locals.get(edge::pick_local(all, addr(src))) {
+        Some(it) => *it,
+        None => (0, 0),
+    }
+}
+
+#[derive(Drop)]
+pub struct Driver {
+    inner: edge::Driver,
+}
+
+impl Driver {
+    pub fn new(now: u64, shared: bool) -> Driver {
+        Driver { inner: edge::Driver::new(now, shared) }
+    }
+
+    pub fn push(&mut self, event: u64) {
+        self.inner.push(event);
+    }
+
+    pub fn set_timeout(&mut self, at: u64) {
+        self.inner.set_timeout(at);
+    }
+
+    pub fn close(&mut self) {
+        self.inner.close();
+    }
+
+    /// Which action it is, and its number.
+    pub fn next(&mut self, now: u64, alive: bool, connected: bool) -> (u8, u64) {
+        match self.inner.next(now, alive, connected) {
+            Action::Event(event) => (1, event),
+            Action::Send => (2, self.front()),
+            Action::Close => (3, 0),
+            Action::Timeout => (4, 0),
+            Action::Wait(at) => (5, at),
+            Action::Expired => (6, 0),
+            Action::Stop(Reason::Closed) => (7, 1),
+            Action::Stop(Reason::TimedOut) => (7, 2),
+            Action::Stop(Reason::Lost) => (7, 3),
+            Action::Stop(Reason::Other(number)) => (7, number.saturating_add(4)),
+        }
+    }
+
+    /// The port that the next datagram goes to.
+    fn front(&self) -> u64 {
+        match self.inner.front() {
+            Some((_, dst, _)) => dst.port as u64,
+            None => 0,
+        }
+    }
+
+    /// A check with this ID, or any other datagram, that the socket took (0), refused (1) or had no room for (2).
+    pub fn transmit(&mut self, check: Option<u8>, dst: Place, sending: u8) {
+        let sending = match sending {
+            0 => Sending::Accepted,
+            1 => Sending::Refused,
+            _ => Sending::Full,
+        };
+        let check = match check {
+            Some(id) => Some(id as u128),
+            None => None,
+        };
+        self.inner.transmit(&[1, 2, 3], addr(dst), None, check, sending);
+    }
+
+    pub fn complete(&mut self, accepted: bool) {
+        if self.inner.front().is_some() {
+            self.inner.complete(accepted);
+        }
+    }
+
+    pub fn receive(&mut self, id: u8, src: Place, success: bool) -> u8 {
+        match self.inner.receive(id as u128, addr(src), success) {
+            Answer::Unmatched => 0,
+            Answer::Matched => 1,
+            Answer::Learn => 2,
+        }
+    }
+
+    /// Connected (0), completed (1), disconnected (2), or neither yet.
+    pub fn ice(&mut self, state: u8) -> Vec<Place> {
+        let state = match state {
+            0 | 1 => State::Up,
+            2 => State::Down,
+            _ => State::Between,
+        };
+        places(&self.inner.ice(state))
+    }
+
+    pub fn expire(&mut self) {
+        self.inner.expire();
+    }
+
+    pub fn fail(&mut self, why: u64) {
+        self.inner.fail(Reason::Other(why));
+    }
+
+    pub fn sizes(&self) -> (u64, u64) {
+        let sizes = self.inner.sizes();
+        (sizes.0 as u64, sizes.1 as u64)
+    }
+}
+
+/// The transaction ID of an answer without XOR-MAPPED-ADDRESS, and whether `cases::mac` signed it with this password.
+pub fn unmapped(data: &[u8], password: &[u8]) -> Option<(Vec<u8>, bool)> {
+    let answer = Unmapped::parse(data)?;
+    let signed = answer.has_mac(cases::mac(password, &answer.message()));
+    Some((copy(answer.id()), signed))
+}
+
+fn cap(it: Option<(u64, u64)>) -> Option<Cap> {
+    let (bps, burst) = it?;
+    Some(Cap { bps, burst })
+}
+
+pub use crate::edge::{cap_answer, payload_size, steer, whole};
+
+#[derive(Drop)]
+pub struct History {
+    inner: Publisher,
+}
+
+impl History {
+    pub fn new(limit: Option<(u64, u64)>, now: u64) -> History {
+        History { inner: Publisher::new(cap(limit), KEYS.0, KEYS.1, now) }
+    }
+
+    pub fn set(&mut self, limit: Option<(u64, u64)>, now: u64) {
+        self.inner.set(cap(limit), now);
+    }
+
+    /// Whether a packet passes: one of a codec without repairs (0), of one with them (1), or a repair (2). The repairs of
+    /// SSRC 1 come from 2, and those of 11 from 12.
+    pub fn charge(&mut self, kind: u8, ssrc: u32, seq: u16, timestamp: u32, data: &[u8], now: u64) -> bool {
+        let media = match kind {
+            0 => Media::Plain,
+            1 => Media::Primary(96),
+            _ => Media::Repair(96),
+        };
+        let related = match ssrc {
+            2 => Some(1),
+            12 => Some(11),
+            _ => None,
+        };
+        self.inner.charge(media, seq, timestamp, ssrc, related, data, now)
+    }
+}
+
+#[derive(Drop)]
+pub struct Egress {
+    inner: edge::Egress,
+}
+
+impl Egress {
+    pub fn new(limit: Option<(u64, u64)>, now: u64) -> Egress {
+        Egress { inner: edge::Egress::new(cap(limit), now) }
+    }
+
+    pub fn set_cap(&mut self, limit: Option<(u64, u64)>, now: u64) {
+        self.inner.set_cap(cap(limit), now);
+    }
+
+    pub fn admit(&mut self, line: u8, start: bool, bytes: u64, now: u64) -> bool {
+        self.inner.admit(line, start, bytes, now)
+    }
+
+    pub fn offer_audio(&mut self, bytes: u64, expires: u64, now: u64) -> bool {
+        self.inner.offer_audio(bytes, expires, now)
+    }
+
+    pub fn take_ready_audio(&mut self, now: u64) -> bool {
+        self.inner.take_ready_audio(now)
+    }
+
+    pub fn push(&mut self, is_audio: bool, tag: u8, bytes: u64) -> bool {
+        self.inner.push(is_audio, copy(&[tag]), Addr { ip: 1, port: 1 }, None, bytes)
+    }
+
+    pub fn packetized(&mut self, is_audio: bool, bill: u64) {
+        self.inner.packetized(is_audio, Some(bill));
+    }
+
+    /// Whether a repair went out. The socket takes it, refuses it (2) or is full (3).
+    pub fn repair(&mut self, bytes: u64, now: u64, how: u8) -> bool {
+        if !self.inner.repair(bytes, now) {
+            return false;
+        }
+        self.inner.sent(now, how < 2);
+        how < 2
+    }
+
+    /// Sends one packet, if one may go: its tag, and what it bills. The socket takes it, refuses it (6) or is full (7).
+    pub fn flush(&mut self, now: u64, how: u8) -> (u64, u64) {
+        let Ready::Send = self.inner.ready(now) else { return (0, 0) };
+        let tag = self.front();
+        if how == 7 {
+            return (tag, 0);
+        }
+        match self.inner.sent(now, how < 6) {
+            Some(bill) => (tag, bill.saturating_add(1)),
+            None => (tag, 0),
+        }
+    }
+
+    /// The first packet's tag plus 1, or 0.
+    fn front(&self) -> u64 {
+        match self.inner.front() {
+            Some((&[tag], _, _)) => tag as u64 + 1,
+            _ => 0,
+        }
+    }
+
+    /// Whether audio waits and whether anything does, and the first packet's tag.
+    pub fn state(&self) -> (bool, bool, u64) {
+        (!self.inner.is_audio_idle(), self.inner.is_pending(), self.front())
+    }
+}
+
+/// An offer without what is refused, or why it can't be answered.
+#[derive(Drop)]
+pub struct Parsed {
+    pub error: u8,
+    inner: Option<Offer>,
+}
+
+pub fn parse_offer(offer: &str, every: bool) -> Parsed {
+    match Offer::parse(offer, every) {
+        Ok(it) => Parsed { error: 0, inner: Some(it) },
+        Err(Flaw::Empty) => Parsed { error: 1, inner: None },
+        Err(Flaw::TooMany) => Parsed { error: 2, inner: None },
+        Err(Flaw::NoProtocol) => Parsed { error: 3, inner: None },
+        Err(Flaw::NoFormat) => Parsed { error: 4, inner: None },
+        Err(Flaw::NoMid) => Parsed { error: 5, inner: None },
+    }
+}
+
+impl Parsed {
+    /// What str0m gets, and how many sections that has.
+    pub fn text(&self, offer: &str) -> (String, u64) {
+        let Some(it) = &self.inner else { return (String::new(), 0) };
+        (String::from(it.text().unwrap_or(offer)), it.sections() as u64)
+    }
+
+    pub fn password(&self) -> Option<&str> {
+        self.inner.as_ref()?.password()
+    }
+
+    /// The answer, if the offer has one.
+    pub fn render_answer(&self, answer: &str) -> Option<String> {
+        Some(self.inner.as_ref()?.render_answer(answer))
+    }
+}
+
+/// How long each length is, and what goes in front of a keyframe.
+pub fn convert(is_h265: bool, in_band: bool, size: usize, vps: Vec<Vec<u8>>, sps: Vec<Vec<u8>>, pps: Vec<Vec<u8>>) -> Option<(usize, Vec<u8>)> {
+    let codec = if is_h265 { Codec::H265 } else { Codec::H264 };
+    let it = Convert::new(codec, in_band, size, Sets { vps, sps, pps })?;
+    let prefix = copy(it.prefix(true)?);
+    Some((it.size(), prefix))
+}

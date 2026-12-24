@@ -1,0 +1,590 @@
+//! What safe Rust calls: the library crates, with types of this crate, which `mir2rs` can pass. Times are in nanoseconds.
+
+use kio::clock::Instant;
+use webrtc_ice::driver::{self, Outgoing};
+use webrtc_ice::{answer, local};
+use webrtc_mux::datagram::{Datagram, First};
+use webrtc_mux::key::{self, Seeds};
+use webrtc_mux::paths::{self, Path};
+use webrtc_mux::registry::{self, Registry};
+use webrtc_rate::egress;
+use webrtc_rate::history::{self, Header};
+use webrtc_rate::meter::{self, Meter};
+use webrtc_rate::payload;
+use webrtc_sdp::Refused;
+
+use crate::signature::Signature;
+
+/// A UDP address. An IPv4 address is its IPv4-mapped IPv6 one, so each peer has one form.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Addr {
+    pub ip: u128,
+    pub port: u16,
+}
+
+fn inner(addr: Addr) -> key::Addr {
+    key::Addr { ip: addr.ip, port: addr.port }
+}
+
+fn outer(addr: key::Addr) -> Addr {
+    Addr { ip: addr.ip, port: addr.port }
+}
+
+fn outer_all(addrs: &[key::Addr]) -> Vec<Addr> {
+    let mut all = Vec::with_capacity(addrs.len());
+    for addr in addrs {
+        all.push(outer(*addr));
+    }
+    all
+}
+
+/// Which sessions a datagram goes to. `signed` says that it is a request that the first one's own peer signed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Routed {
+    pub first: Option<u64>,
+    pub second: Option<u64>,
+    pub signed: bool,
+}
+
+/// Who gets each datagram of the shared port. `webrtc_mux::registry::Registry` says what is proven of it.
+#[derive(Drop)]
+pub struct Mux {
+    registry: Registry,
+}
+
+impl Mux {
+    /// The keys have to be random, and mustn't leave the process.
+    pub fn new(key0: u64, key1: u64) -> Mux {
+        Mux { registry: Registry::new(Seeds { key0, key1 }) }
+    }
+
+    /// Adds a session, and gives its number. None if there is one with that ufrag, or after `shut`.
+    pub fn register(&mut self, ufrag: &[u8], password: Vec<u8>) -> Option<u64> {
+        self.registry.register(ufrag, password)
+    }
+
+    /// What to check a request's MESSAGE-INTEGRITY with, by the local half of its USERNAME.
+    pub fn password(&self, ufrag: &[u8]) -> Option<&[u8]> {
+        self.registry.password(ufrag)
+    }
+
+    /// Whether str0m's parser has to look at it. If so it may be a `request` or an `answer`, or else it is a `datagram`.
+    pub fn is_stun(data: &[u8]) -> bool {
+        First::of(data) == First::Stun
+    }
+
+    fn route(&mut self, src: Addr, datagram: Datagram<'_>, signature: &Signature) -> Routed {
+        let registry::Routed { first, second, signed } = self.registry.route(inner(src), datagram, signature);
+        Routed { first, second, signed }
+    }
+
+    /// A STUN binding request.
+    pub fn request(&mut self, src: Addr, ufrag: Option<&[u8]>, signature: &Signature) -> Routed {
+        self.route(src, Datagram::Request(ufrag), signature)
+    }
+
+    /// A successful or failed STUN binding response.
+    pub fn answer(&mut self, src: Addr) -> Routed {
+        self.route(src, Datagram::Answer, &Signature::none())
+    }
+
+    /// Any other datagram.
+    pub fn datagram(&mut self, src: Addr, data: &[u8]) -> Routed {
+        let datagram = if First::of(data) == First::Dtls { Datagram::Dtls } else { Datagram::Other };
+        self.route(src, datagram, &Signature::none())
+    }
+
+    /// The session's ICE connected after this address answered one of its checks. True if that moved the address to it.
+    pub fn confirm(&mut self, id: u64, src: Addr) -> bool {
+        self.registry.confirm(id, inner(src))
+    }
+
+    /// Nobody reads the session's inbox any more.
+    pub fn close(&mut self, id: u64) {
+        self.registry.close(id);
+    }
+
+    /// Removes a session and all of its addresses.
+    pub fn end(&mut self, id: u64) {
+        self.registry.end(id);
+    }
+
+    /// Removes every session, and refuses new ones.
+    pub fn shut(&mut self) {
+        self.registry.shut();
+    }
+
+    /// How many sessions and how many addresses it has.
+    pub fn sizes(&self) -> (usize, usize) {
+        let sizes = self.registry.sizes();
+        (sizes.sessions, sizes.addrs)
+    }
+
+    /// Who holds an address, and who claims it.
+    pub fn hold(&self, src: Addr) -> (Option<u64>, Option<u64>) {
+        let hold = self.registry.hold(inner(src));
+        (hold.holder, hold.claim)
+    }
+
+    /// A session's addresses, the least recently signed first.
+    pub fn listed(&self, id: u64) -> Vec<Addr> {
+        outer_all(&self.registry.listed(id))
+    }
+}
+
+/// Which of our addresses each of a peer's checks reached.
+#[derive(Drop)]
+pub struct Paths {
+    paths: paths::Paths,
+}
+
+impl Paths {
+    pub fn new() -> Paths {
+        Paths { paths: paths::Paths::new() }
+    }
+
+    pub fn learn(&mut self, peer: Addr, candidate: Addr, ip: u128) {
+        self.paths.learn(Path { peer: inner(peer), candidate: inner(candidate), ip });
+    }
+
+    pub fn source(&self, peer: Addr, candidate: Addr) -> Option<u128> {
+        self.paths.source(inner(peer), inner(candidate))
+    }
+}
+
+/// The index of the candidate that a datagram from `src` came to: the first of its family, or else the first.
+pub fn pick_local(locals: Vec<Addr>, src: Addr) -> usize {
+    let mut all = Vec::with_capacity(locals.len());
+    for addr in &locals {
+        all.push(inner(*addr));
+    }
+    local::pick_local(&all, inner(src))
+}
+
+/// Why a connection ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    Closed,
+    TimedOut,
+    /// ICE disconnected.
+    Lost,
+    /// The caller's own number for it.
+    Other(u64),
+}
+
+fn inner_reason(it: Reason) -> driver::Reason {
+    match it {
+        Reason::Closed => driver::Reason::Closed,
+        Reason::TimedOut => driver::Reason::TimedOut,
+        Reason::Lost => driver::Reason::Lost,
+        Reason::Other(number) => driver::Reason::Other(number),
+    }
+}
+
+fn outer_reason(it: driver::Reason) -> Reason {
+    match it {
+        driver::Reason::Closed => Reason::Closed,
+        driver::Reason::TimedOut => Reason::TimedOut,
+        driver::Reason::Lost => Reason::Lost,
+        driver::Reason::Other(number) => Reason::Other(number),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Hand this event out, by the number that `push` had.
+    Event(u64),
+    /// Send `front`, and then call `complete`.
+    Send,
+    Close,
+    Timeout,
+    Wait(u64),
+    /// Read what already arrived, and then call `expire`.
+    Expired,
+    Stop(Reason),
+}
+
+/// What the socket did with a datagram.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sending {
+    Accepted,
+    Refused,
+    /// It is full, so the datagram waits.
+    Full,
+}
+
+/// How a binding response belongs to a check, and whether to remember the path it came by.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Unmatched,
+    Matched,
+    Learn,
+}
+
+/// ICE's state, as far as it matters here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Up,
+    Down,
+    Between,
+}
+
+/// What to do next for one connection. `webrtc_ice::driver::Driver` says what is proven of it.
+#[derive(Drop)]
+pub struct Driver {
+    driver: driver::Driver,
+}
+
+impl Driver {
+    pub fn new(now: u64, shared: bool) -> Driver {
+        Driver { driver: driver::Driver::new(now, shared) }
+    }
+
+    pub fn push(&mut self, event: u64) {
+        self.driver.push(event);
+    }
+
+    pub fn queued(&mut self) -> Option<u64> {
+        self.driver.queued()
+    }
+
+    pub fn set_timeout(&mut self, timeout: u64) {
+        self.driver.set_timeout(timeout);
+    }
+
+    pub fn close(&mut self) {
+        self.driver.close();
+    }
+
+    pub fn next(&mut self, now: u64, alive: bool, connected: bool) -> Action {
+        match self.driver.next(now, alive, connected) {
+            driver::Action::Event(event) => Action::Event(event),
+            driver::Action::Send => Action::Send,
+            driver::Action::Close => Action::Close,
+            driver::Action::Timeout => Action::Timeout,
+            driver::Action::Wait(at) => Action::Wait(at),
+            driver::Action::Expired => Action::Expired,
+            driver::Action::Stop(reason) => Action::Stop(outer_reason(reason)),
+        }
+    }
+
+    /// The datagram to send, where it goes, and which of our addresses it leaves from.
+    pub fn front(&self) -> Option<(&[u8], Addr, Option<u128>)> {
+        let Outgoing { data, dst, ip, .. } = self.driver.front()?;
+        Some((data, outer(*dst), *ip))
+    }
+
+    /// `check` is the transaction ID, if it is a binding request.
+    pub fn transmit(&mut self, data: &[u8], dst: Addr, ip: Option<u128>, check: Option<u128>, sending: Sending) {
+        let sending = match sending {
+            Sending::Accepted => driver::Sending::Accepted,
+            Sending::Refused => driver::Sending::Refused,
+            Sending::Full => driver::Sending::Full,
+        };
+        self.driver.transmit(data, inner(dst), ip, check, sending);
+    }
+
+    pub fn complete(&mut self, accepted: bool) {
+        self.driver.complete(accepted);
+    }
+
+    /// A binding response with this transaction ID.
+    pub fn receive(&mut self, id: u128, src: Addr, success: bool) -> Answer {
+        match self.driver.receive(id, inner(src), success) {
+            driver::Answer::Unmatched => Answer::Unmatched,
+            driver::Answer::Matched => Answer::Matched,
+            driver::Answer::Learn => Answer::Learn,
+        }
+    }
+
+    /// The addresses to `confirm`, once ICE connects.
+    pub fn ice(&mut self, state: State) -> Vec<Addr> {
+        let state = match state {
+            State::Up => driver::State::Up,
+            State::Down => driver::State::Down,
+            State::Between => driver::State::Between,
+        };
+        outer_all(&self.driver.ice(state))
+    }
+
+    pub fn expire(&mut self) {
+        self.driver.expire();
+    }
+
+    pub fn fail(&mut self, reason: Reason) {
+        self.driver.fail(inner_reason(reason));
+    }
+
+    pub fn fail_output(&mut self, dtls: bool, reason: Reason) {
+        self.driver.fail_output(dtls, inner_reason(reason));
+    }
+
+    pub fn failed(&self) -> Option<Reason> {
+        Some(outer_reason(self.driver.failed()?))
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.driver.is_connected()
+    }
+
+    /// How many datagrams wait and how many checks it remembers.
+    pub fn sizes(&self) -> (usize, usize) {
+        self.driver.sizes()
+    }
+}
+
+/// A binding success response without XOR-MAPPED-ADDRESS, which str0m refuses.
+#[derive(Clone, Copy, Drop)]
+pub struct Unmapped<'a> {
+    answer: answer::Unmapped<'a>,
+}
+
+impl<'a> Unmapped<'a> {
+    pub fn parse(data: &'a [u8]) -> Option<Unmapped<'a>> {
+        Some(Unmapped { answer: answer::Unmapped::parse(data)? })
+    }
+
+    /// What the peer signs with its ICE password, by HMAC-SHA1.
+    pub fn message(&self) -> Vec<u8> {
+        self.answer.message()
+    }
+
+    /// Whether this is the HMAC that it carries. Only then may it be rewritten for str0m.
+    pub fn has_mac(&self, mac: [u8; 20]) -> bool {
+        self.answer.has_mac(&mac)
+    }
+
+    /// The transaction ID, 12 bytes.
+    pub fn id(&self) -> &'a [u8] {
+        self.answer.id()
+    }
+}
+
+/// Bits per second, and how many nanoseconds' worth of them may go at once.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Cap {
+    pub bps: u64,
+    pub burst: u64,
+}
+
+fn inner_cap(cap: Option<Cap>) -> Option<meter::Cap> {
+    let Cap { bps, burst } = cap?;
+    Some(meter::Cap { bps, burst })
+}
+
+/// The rate to ask a peer for, which leaves room below the limit.
+pub fn steer(bps: u64) -> u64 {
+    meter::steer(bps)
+}
+
+/// A packet's codec: one without repairs, or the payload type of one with them, whether or not this packet is one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Media {
+    Plain,
+    Primary(u8),
+    Repair(u8),
+}
+
+/// The credit of a peer that publishes.
+#[derive(Drop)]
+pub struct Publisher {
+    meter: Meter,
+    history: history::History,
+}
+
+impl Publisher {
+    /// The keys have to be random, and mustn't leave the process.
+    pub fn new(cap: Option<Cap>, key0: u64, key1: u64, now: u64) -> Publisher {
+        let now = Instant::from_nanos(now);
+        Publisher { meter: Meter::new(inner_cap(cap), now), history: history::History::new(key0, key1) }
+    }
+
+    pub fn set(&mut self, cap: Option<Cap>, now: u64) {
+        self.meter.set(inner_cap(cap), Instant::from_nanos(now));
+    }
+
+    /// Whether an RTP packet with this payload is within the limit. `related` is the SSRC whose repairs come from this
+    /// one, by str0m, and an exact repeat of a packet from there or from this SSRC itself is free.
+    pub fn charge(&mut self, media: Media, seq: u16, timestamp: u32, ssrc: u32, related: Option<u32>, data: &[u8], now: u64) -> bool {
+        if self.meter.cap().is_none() {
+            return true;
+        }
+        let media = match media {
+            Media::Plain => history::Media::Plain,
+            Media::Primary(pt) => history::Media::Primary(pt),
+            Media::Repair(pt) => history::Media::Repair(pt),
+        };
+        let Some(seen) = self.history.read(media, Header { seq, timestamp, ssrc }, data) else { return true };
+        let repeated = self.history.repeats(&seen);
+        let is_related = repeated.is_some() && repeated == related;
+        self.history.charge(&mut self.meter, seen, is_related, Instant::from_nanos(now))
+    }
+}
+
+/// What a packet costs: its payload without padding, and without the number that a repair has in front.
+pub fn payload_size(payload: &[u8], padded: bool, resend: bool) -> Option<u64> {
+    payload::payload_size(payload, padded, resend)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ready {
+    /// Nothing waits. Only a new limit matters.
+    Idle,
+    /// Something changed, so poll for audio, and ask again.
+    Again,
+    /// Send `front`, and then call `sent`.
+    Send,
+    /// Wait until one of these, or for a new limit. No `at` means that this limit never lets it go.
+    Wait { at: Option<u64>, expires: Option<u64> },
+}
+
+/// When each packet to a peer that watches goes. `webrtc_rate::egress::Egress` says what is proven of it.
+#[derive(Drop)]
+pub struct Egress {
+    egress: egress::Egress,
+}
+
+fn nanos(at: Option<Instant>) -> Option<u64> {
+    Some(at?.to_nanos())
+}
+
+impl Egress {
+    pub fn new(cap: Option<Cap>, now: u64) -> Egress {
+        Egress { egress: egress::Egress::new(inner_cap(cap), Instant::from_nanos(now)) }
+    }
+
+    pub fn set_cap(&mut self, cap: Option<Cap>, now: u64) {
+        self.egress.set_cap(inner_cap(cap), Instant::from_nanos(now));
+    }
+
+    pub fn admit(&mut self, line: u8, start: bool, bytes: u64, now: u64) -> bool {
+        self.egress.admit(line, start, bytes, Instant::from_nanos(now))
+    }
+
+    pub fn is_audio_idle(&self) -> bool {
+        self.egress.is_audio_idle()
+    }
+
+    pub fn is_pending(&self) -> bool {
+        self.egress.is_pending()
+    }
+
+    pub fn offer_audio(&mut self, bytes: u64, expires: u64, now: u64) -> bool {
+        self.egress.offer_audio(bytes, Instant::from_nanos(expires), Instant::from_nanos(now))
+    }
+
+    pub fn take_ready_audio(&mut self, now: u64) -> bool {
+        self.egress.take_ready_audio(Instant::from_nanos(now))
+    }
+
+    /// Queues a packet with this much payload. False if it is of audio that nobody admitted.
+    pub fn push(&mut self, is_audio: bool, data: Vec<u8>, dst: Addr, ip: Option<u128>, bytes: u64) -> bool {
+        self.egress.push(is_audio, egress::Packet { data, dst: inner(dst), ip, bytes, bill: None })
+    }
+
+    pub fn packetized(&mut self, is_audio: bool, bill: Option<u64>) {
+        self.egress.packetized(is_audio, bill);
+    }
+
+    pub fn repair(&mut self, bytes: u64, now: u64) -> bool {
+        self.egress.repair(bytes, Instant::from_nanos(now))
+    }
+
+    pub fn ready(&mut self, now: u64) -> Ready {
+        match self.egress.ready(Instant::from_nanos(now)) {
+            egress::Ready::Idle => Ready::Idle,
+            egress::Ready::Again => Ready::Again,
+            egress::Ready::Send => Ready::Send,
+            egress::Ready::Wait { at, expires } => Ready::Wait { at: nanos(at), expires: nanos(expires) },
+        }
+    }
+
+    /// The packet to send, where it goes, and which of our addresses it leaves from.
+    pub fn front(&self) -> Option<(&[u8], Addr, Option<u128>)> {
+        let egress::Packet { data, dst, ip, .. } = self.egress.front()?;
+        Some((data, outer(*dst), *ip))
+    }
+
+    /// The socket took the packet, or failed. Gives what to bill.
+    pub fn sent(&mut self, now: u64, accepted: bool) -> Option<u64> {
+        self.egress.sent(Instant::from_nanos(now), accepted)
+    }
+}
+
+/// Why an offer can't be answered.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Flaw {
+    /// It has no audio or video section.
+    Empty,
+    /// It has more than 256 of them.
+    TooMany,
+    /// A refused section lacks its protocol, its format or its name.
+    NoProtocol,
+    NoFormat,
+    NoMid,
+}
+
+/// An offer as str0m may take it, and what the answer needs from it beside str0m.
+#[derive(Drop)]
+pub struct Offer {
+    text: Option<String>,
+    sections: usize,
+    password: Option<String>,
+    refused: Refused,
+}
+
+impl Offer {
+    /// `every` accepts each audio and video section, or else only the first of each kind.
+    pub fn parse(body: &str, every: bool) -> Result<Offer, Flaw> {
+        let lines = if every { webrtc_sdp::Lines::Every } else { webrtc_sdp::Lines::FirstOfKind };
+        match webrtc_sdp::parse_offer(body, lines) {
+            Ok(webrtc_sdp::Offer { text, sections, refused, password }) => Ok(Offer { text, sections, password, refused }),
+            Err(webrtc_sdp::Flaw::Empty) => Err(Flaw::Empty),
+            Err(webrtc_sdp::Flaw::TooMany) => Err(Flaw::TooMany),
+            Err(webrtc_sdp::Flaw::NoProtocol(_)) => Err(Flaw::NoProtocol),
+            Err(webrtc_sdp::Flaw::NoFormat(_)) => Err(Flaw::NoFormat),
+            Err(webrtc_sdp::Flaw::NoMid(_)) => Err(Flaw::NoMid),
+        }
+    }
+
+    /// The offer without its refused sections, if it had any.
+    pub fn text(&self) -> Option<&str> {
+        match &self.text {
+            Some(text) => Some(text),
+            None => None,
+        }
+    }
+
+    /// How many sections str0m has to find.
+    pub fn sections(&self) -> usize {
+        self.sections
+    }
+
+    /// The peer's ICE password.
+    pub fn password(&self) -> Option<&str> {
+        match &self.password {
+            Some(password) => Some(password),
+            None => None,
+        }
+    }
+
+    /// str0m's answer, with a rejection for each refused section and the rest as browsers want it.
+    pub fn render_answer(&self, answer: &str) -> String {
+        webrtc_sdp::render_answer(answer, &self.refused)
+    }
+}
+
+/// The text with a section behind it that str0m only finds if it read all of the text.
+pub fn whole(text: &str) -> String {
+    webrtc_sdp::whole(text)
+}
+
+/// The answer with a line of bandwidth in each section it accepts.
+pub fn cap_answer(answer: &str, bps: u64) -> String {
+    webrtc_sdp::cap_answer(answer, bps)
+}
+
+/// The end of a path, which names a session.
+pub fn last_segment(path: &str) -> Option<&str> {
+    webrtc_sdp::last_segment(path)
+}

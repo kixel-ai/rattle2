@@ -9,7 +9,7 @@ use session_frames::kind::Kind;
 use track_engine::engine::Engine;
 use track_engine::read::{Ended, Step};
 use session_parts::cover::{Cover, RUNS_MAX};
-use session_parts::talk::{ANSWER_MAX, Answers};
+use lite_parts::talk::{ANSWER_MAX, Answers};
 use std::time::Duration;
 use track_ledger::table::Id;
 use track_parts::owed::Moment;

@@ -4,10 +4,10 @@ use crate::access::Rights;
 use kio::clock::Instant;
 use moq_coding::SessionError;
 use moq_lite::{Auth, AuthOk};
-use session_parts::control::Verdicts;
+use lite_parts::control::Verdicts;
 use session_parts::inbox::Inbox;
 use session_parts::pipe::Pipe;
-use session_parts::read;
+use lite_parts::read;
 use session_tracks::wire::VERSION;
 
 /// The longest reason that a refusal of ours has.

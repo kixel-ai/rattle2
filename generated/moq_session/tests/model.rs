@@ -16,16 +16,22 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
+use moq_session as session;
 use moq_session::{
     Announced, Config, Endpoint, Event, Head, HeadersReader, Identity, Inflated, Inflater, Info,
     Limits, Listed, Origin, Probing, Reader, Rights, Start, Step, Stream, Token, Track,
 };
 
-const PUBLISHER: usize = 0;
-const SUBSCRIBER: usize = 1;
+#[path = "../../session_model.rs"]
+mod session_model;
+
+use session_model::{Ended, FEW, Lane, NOTHING_SAID, Name, PUBLISHER, SUBSCRIBER, frame, group};
 
 /// What both sides call their Announce Stream, after the one with their SETUP.
 const ANNOUNCE: u64 = 1;
+
+/// What the publisher calls the first stream that has a group.
+const FIRST_GROUP: u64 = 2;
 
 /// What the subscriber calls its Subscribe Stream.
 const SUBSCRIBE: u64 = 2;
@@ -49,13 +55,6 @@ const EVICTED: u32 = 0x35;
 /// The only group of the other broadcast's track.
 const RIVAL: u64 = 9;
 
-/// What the publisher writes into each group: one frame.
-fn frame(key: u64, size: u64) -> Vec<u8> {
-    (0..size).map(|it| (key * 50 + it) as u8).collect()
-}
-
-/// The rule that the planted bugs break.
-const NOTHING_SAID: &str = "the subscriber got neither the track nor a reason";
 const OTHER_SHOWN: &str = "an end shows something else than what the other announces";
 const OTHER_HEARD: &str = "a listing has other tracks than the broadcast";
 const CLOSED: &str = "the connection was closed";
@@ -221,13 +220,6 @@ const SCENE: Scene = Scene {
     life: Life::Forever,
 };
 
-/// As few streams as an endpoint works with: three of each kind, and one group at once.
-const FEW: Scene = Scene {
-    streams: 12,
-    at_once: 1,
-    ..SCENE
-};
-
 /// What an endpoint was told.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Input {
@@ -252,37 +244,6 @@ enum Input {
     Withdraw,
     Goaway(u64),
     Finish,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Ended {
-    Complete,
-    Unsubscribed,
-    Refused(u32),
-}
-
-/// One direction of a stream, by who sends and its name there.
-type Name = (usize, u64);
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Lane {
-    /// What the receiver calls it, once it knows of it.
-    receiver: Option<u64>,
-    /// Its place among those that the sender opened.
-    order: usize,
-    is_bidi: bool,
-    bytes: Vec<u8>,
-    /// The sender has more.
-    is_full: bool,
-    /// The receiver takes nothing now.
-    is_held: bool,
-    fin: bool,
-    reset: Option<u32>,
-    stop: Option<u32>,
-    /// Its opener wants no answer, and the peer hasn't heard of the stream.
-    answer: Option<u32>,
-    /// The receiver knows its end, or wants no more.
-    is_over: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -345,15 +306,17 @@ struct End {
     end: Endpoint,
     streams: BTreeMap<u64, Stream>,
     track: Track,
-    /// How long each frame is, and what it carries.
+    /// How long each frame is.
     size: u64,
     carries: Carries,
     names: Option<Identity>,
     subscription: Option<Stream>,
     token: Option<Token>,
-    reader: Option<Reads>,
-    /// The group that the reader is in, what it has of that, the groups that it had, and whether it saw the end.
+    reader: Option<Reader>,
+    /// What it reads a timed track with, and the group that it is in.
+    timed: Option<Timed>,
     key: u64,
+    /// What the reader has of a group, the groups that it had, and whether it saw the end.
     bytes: Vec<u8>,
     groups: Vec<u64>,
     is_read: bool,
@@ -363,9 +326,8 @@ struct End {
     broken: Option<&'static str>,
 }
 
-/// What a subscriber reads with.
-enum Reads {
-    Payloads(Reader),
+/// What a subscriber reads a timed track with.
+enum Timed {
     Inflated(Reader, Inflater),
     Headers(HeadersReader),
 }
@@ -451,6 +413,7 @@ impl End {
         let names = scene.names.filter(|_| scene.bug != Bug::Unnamed);
         let names = names.map(named);
         let (mut reader, mut subscription, mut token) = (None, None, None);
+        let mut timed = None;
         if has_tokens && side == SUBSCRIBER {
             token = Some(end.present(b"t").expect("room"));
         }
@@ -470,7 +433,10 @@ impl End {
                 assert!(end.publish("a", &named("a"), "v", info, track));
             }
             for key in 0..scene.before {
-                group(&mut end, track, key, scene.size, scene.carries);
+                match scene.carries {
+                    Carries::Payloads => group(&mut end, track, key, scene.size),
+                    _ => timed_group(&mut end, track, key, scene.size),
+                }
             }
             if scene.is_over {
                 end.finish_track(track);
@@ -478,26 +444,25 @@ impl End {
             if let Some(name) = scene.rival {
                 let other = end.open_track().expect("room");
                 assert!(end.publish("a", &named("b"), name, Info::new(), other));
-                group(&mut end, other, RIVAL, scene.size, Carries::Payloads);
+                group(&mut end, other, RIVAL, scene.size);
                 end.finish_track(other);
             }
+        } else if scene.carries == Carries::Headers {
+            let headers = end.open_headers().expect("room");
+            let reads = end.open_headers_reader(headers, Some(0)).expect("room");
+            timed = Some(Timed::Headers(reads));
+            let (names, start) = (names.as_ref(), Start::Oldest);
+            subscription = end.subscribe_headers("a", names, "v", start, None, 0, headers);
         } else {
-            if scene.carries == Carries::Headers {
-                let headers = end.open_headers().expect("room");
-                let reads = end.open_headers_reader(headers, Some(0)).expect("room");
-                reader = Some(Reads::Headers(reads));
-                let (names, start) = (names.as_ref(), Start::Oldest);
-                subscription = end.subscribe_headers("a", names, "v", start, None, 0, headers);
+            let reads = end.open_reader(track, Some(0)).expect("room");
+            if scene.carries == Carries::Timed {
+                timed = Some(Timed::Inflated(reads, Inflater::new(scene.size)));
             } else {
-                let reads = end.open_reader(track, Some(0)).expect("room");
-                reader = Some(match scene.carries {
-                    Carries::Timed => Reads::Inflated(reads, Inflater::new(scene.size)),
-                    _ => Reads::Payloads(reads),
-                });
-                if !has_tokens {
-                    subscription =
-                        end.subscribe("a", names.as_ref(), "v", Start::Oldest, None, 0, track);
-                }
+                reader = Some(reads);
+            }
+            if !has_tokens {
+                subscription =
+                    end.subscribe("a", names.as_ref(), "v", Start::Oldest, None, 0, track);
             }
         }
         End {
@@ -510,6 +475,7 @@ impl End {
             subscription,
             token,
             reader,
+            timed,
             key: 0,
             bytes: Vec::new(),
             groups: Vec::new(),
@@ -520,36 +486,10 @@ impl End {
         }
     }
 
-    /// Accepts a stream, if it has room for one.
-    fn accept(&mut self, is_bidi: bool) -> Option<u64> {
-        let stream = self.end.accept(is_bidi)?;
-        self.streams.insert(stream.serial(), stream);
-        Some(stream.serial())
-    }
-
     /// Gives how many bytes it took.
     fn tell(&mut self, groups: &mut u64, input: &Input) -> u64 {
         let stream = |name: &u64| self.streams[name];
         match input {
-            Input::Accept(is_bidi) => {
-                self.accept(*is_bidi).expect("it had room");
-            }
-            Input::Recv(name, bytes) => return self.end.recv(stream(name), bytes) as u64,
-            Input::Fin(name) => self.end.fin(stream(name)),
-            Input::Reset(name, code) => self.end.reset(stream(name), *code),
-            Input::Stopped(name, code) => self.end.stopped(stream(name), *code),
-            Input::Wrote(name, count) => self.end.wrote(stream(name), *count),
-            Input::Group => {
-                group(&mut self.end, self.track, *groups, self.size, self.carries);
-                *groups += 1;
-            }
-            Input::End => self.end.finish_track(self.track),
-            Input::Close => self.end.close_track(self.track),
-            Input::Leave => self.end.unsubscribe(self.subscription.expect("it did")),
-            Input::Update(end) => {
-                self.end
-                    .update(self.subscription.expect("it did"), 1, Some(*end));
-            }
             Input::Say(Say::List) => {
                 let stream = self.end.list("a", Some(&named("a"))).expect("room");
                 self.listings.push(Listing::new(stream));
@@ -560,7 +500,7 @@ impl End {
                 self.end.unlist(it.stream);
             }
             Input::Say(it) => assert!(say(&mut self.end, it), "{it:?}"),
-            Input::Advance(now) => self.end.advance(*now),
+            Input::Close => self.end.close_track(self.track),
             Input::Subscribe => {
                 let (names, start) = (self.names.as_ref(), Start::Oldest);
                 self.subscription =
@@ -575,6 +515,11 @@ impl End {
             Input::Withdraw => self.end.withdraw(self.token.expect("it had one")),
             Input::Goaway(millis) => assert!(self.end.goaway("", Some(*millis))),
             Input::Finish => self.end.finish_session(),
+            Input::Group if self.carries != Carries::Payloads => {
+                timed_group(&mut self.end, self.track, *groups, self.size);
+                *groups += 1;
+            }
+            _ => return self.tell_any(groups, input),
         }
         0
     }
@@ -634,71 +579,62 @@ impl End {
                 }
             }
         }
-        let Some(mut reads) = self.reader.take() else {
-            return;
-        };
-        while self.read_one(&mut reads) {}
-        self.reader = Some(reads);
+        self.read_track();
+        if self.groups.contains(&RIVAL) {
+            self.broken = Some(OTHER_GIVEN);
+        }
+        if let Some(mut timed) = self.timed.take() {
+            while self.read_timed(&mut timed) {}
+            self.timed = Some(timed);
+        }
     }
 
-    /// Reads one step of the track. False if there is nothing now.
-    fn read_one(&mut self, reads: &mut Reads) -> bool {
-        let (reader, inflater) = match reads {
-            Reads::Payloads(it) => (*it, None),
-            Reads::Inflated(it, inflater) => (*it, Some(inflater)),
-            Reads::Headers(it) => {
-                match self.end.poll_headers(it, 0) {
-                    Head::Wait => return false,
-                    Head::End => {
-                        self.is_read = true;
-                        return false;
-                    }
-                    Head::Group(key) => self.enter(key),
-                    // As if it had come.
-                    Head::Frame { time, size } => {
-                        let is_right = size == self.size && time == Some(self.key);
-                        self.bytes = vec![0; if is_right { size as usize } else { 0 }];
-                    }
-                    Head::Finished(_) => {
-                        let is_whole = self.bytes.len() as u64 == self.size;
-                        self.finish(is_whole);
-                    }
-                    Head::Cut(_) => self.broken = Some("a whole group ended as if it was cut"),
-                    Head::Lost => {}
+    /// Reads one step of a timed track. False if there is nothing now.
+    fn read_timed(&mut self, timed: &mut Timed) -> bool {
+        match timed {
+            Timed::Inflated(reader, inflater) => match self.end.poll(*reader, 0) {
+                Step::Wait => return false,
+                Step::End => {
+                    self.is_read = true;
+                    return false;
                 }
-                return true;
-            }
-        };
-        match self.end.poll(reader, 0) {
-            Step::Wait => return false,
-            Step::End => {
-                self.is_read = true;
-                return false;
-            }
-            Step::Group(key) => self.enter(key),
-            Step::Chunk { left, .. } => match inflater {
-                Some(inflater) => {
-                    if self.end.time(reader) != Some(self.key) {
+                Step::Group(key) => self.enter(key),
+                Step::Chunk { left, .. } => {
+                    if self.end.time(*reader) != Some(self.key) {
                         self.broken = Some("a frame has another time");
                     }
-                    match self.end.inflate(reader, left, inflater) {
+                    match self.end.inflate(*reader, left, inflater) {
                         Inflated::More => {}
                         Inflated::Frame(_) => self.bytes.extend(inflater.next_part().expect("one")),
                         _ => self.broken = Some("a frame can't be inflated"),
                     }
                 }
-                None => {
-                    let chunk = self.end.chunk(reader).expect("it is there");
-                    self.bytes.extend(chunk);
+                Step::Finished(_) => {
+                    let is_right = self.bytes == frame(self.key / APART, self.size);
+                    self.finish(is_right);
                 }
+                Step::Cut(_) => self.broken = Some("a whole group ended as if it was cut"),
+                Step::Lost => {}
             },
-            Step::Finished(RIVAL) => self.broken = Some(OTHER_GIVEN),
-            Step::Finished(_) => {
-                let is_right = self.bytes == frame(self.number(), self.size);
-                self.finish(is_right);
-            }
-            Step::Cut(_) => self.broken = Some("a whole group ended as if it was cut"),
-            Step::Lost => {}
+            Timed::Headers(reader) => match self.end.poll_headers(reader, 0) {
+                Head::Wait => return false,
+                Head::End => {
+                    self.is_read = true;
+                    return false;
+                }
+                Head::Group(key) => self.enter(key),
+                // As if it had come.
+                Head::Frame { time, size } => {
+                    let is_right = size == self.size && time == Some(self.key);
+                    self.bytes = vec![0; if is_right { size as usize } else { 0 }];
+                }
+                Head::Finished(_) => {
+                    let is_whole = self.bytes.len() as u64 == self.size;
+                    self.finish(is_whole);
+                }
+                Head::Cut(_) => self.broken = Some("a whole group ended as if it was cut"),
+                Head::Lost => {}
+            },
         }
         true
     }
@@ -708,21 +644,22 @@ impl End {
         self.bytes.clear();
     }
 
-    /// Which group it reads, counted from the first.
-    fn number(&self) -> u64 {
-        match self.carries {
-            Carries::Payloads => self.key,
-            Carries::Timed | Carries::Headers => self.key / APART,
-        }
-    }
-
     fn finish(&mut self, is_right: bool) {
         if is_right {
-            self.groups.push(self.number());
+            self.groups.push(self.key / APART);
         } else {
             self.broken = Some("a group has other bytes");
         }
     }
+}
+
+/// The same group on a timed track, compressed.
+fn timed_group(end: &mut Endpoint, track: Track, number: u64, size: u64) {
+    let time = number * APART;
+    let group = end.append(track, time).expect("room");
+    let bytes = end.deflate(group, &frame(number, size)).expect("room");
+    assert_eq!(end.write_at(group, time, &bytes, 0), Some(bytes.len()));
+    assert!(end.finish_at(group, time + 1));
 }
 
 fn say(end: &mut Endpoint, it: &Say) -> bool {
@@ -750,22 +687,33 @@ fn say(end: &mut Endpoint, it: &Say) -> bool {
     }
 }
 
-fn group(end: &mut Endpoint, track: Track, key: u64, size: u64, carries: Carries) {
-    let bytes = frame(key, size);
-    if carries == Carries::Payloads {
-        let group = end.begin(track, key).expect("room");
-        assert_eq!(end.write(group, &bytes, 0), Some(bytes.len()));
-        assert!(end.finish(group));
-        return;
-    }
-    let time = key * APART;
-    let group = end.append(track, time).expect("room");
-    let bytes = end.deflate(group, &bytes).expect("room");
-    assert_eq!(end.write_at(group, time, &bytes, 0), Some(bytes.len()));
-    assert!(end.finish_at(group, time + 1));
-}
-
 impl World {
+    /// Whether these bytes, which are the next on this lane, get lost.
+    fn loses(&mut self, name: Name) -> bool {
+        let is_ours = name.0 == PUBLISHER;
+        let is_bidi = self.lanes[&name].is_bidi;
+        match self.scene.bug {
+            Bug::LostAnswer => is_ours && self.lanes[&name].receiver == Some(SUBSCRIBE),
+            Bug::LostNews(before) if name == (PUBLISHER, ANNOUNCE) => {
+                self.news += 1;
+                self.news - 1 == before
+            }
+            Bug::LostTracks(before) if is_ours && is_bidi && !self.scene.heard.is_empty() => {
+                self.news += 1;
+                self.news - 1 == before
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether nothing may be sent on it now, as it has a group and the peer has no rights.
+    fn is_barred(&self, name: Name) -> bool {
+        name.0 == PUBLISHER
+            && name.1 >= FIRST_GROUP
+            && !self.lanes[&name].is_bidi
+            && self.clocks[name.0] >= self.until
+    }
+
     fn new(scene: Scene) -> World {
         let mut world = World {
             scene,
@@ -819,27 +767,6 @@ impl World {
         world
     }
 
-    /// An endpoint as it is now.
-    fn end(&self, side: usize) -> End {
-        let mut end = End::new(self.scene, side);
-        let mut groups = self.scene.before;
-        while end.next().is_some() {}
-        for input in &self.told[side] {
-            end.tell(&mut groups, input);
-            while end.next().is_some() {}
-        }
-        end
-    }
-
-    /// Tells an endpoint, and does what it asks for.
-    fn tell(&mut self, side: usize, end: &mut End, input: Input) -> u64 {
-        let mut groups = self.groups;
-        let answer = end.tell(&mut groups, &input);
-        self.told[side].push(input);
-        self.drive(side, end);
-        answer
-    }
-
     fn drive(&mut self, side: usize, end: &mut End) {
         loop {
             let answers = self.drive_once(side, end);
@@ -863,40 +790,10 @@ impl World {
             if self.closed.is_some() {
                 self.broken = Some("a closed session goes on");
             }
+            let Some(event) = self.carry(side, end, event) else {
+                continue;
+            };
             match event {
-                Event::Open {
-                    stream, is_bidi, ..
-                } => {
-                    let is_its =
-                        |(name, it): &(&Name, &Lane)| name.0 == side && it.is_bidi == is_bidi;
-                    let order = self.lanes.iter().filter(is_its).count();
-                    self.lanes
-                        .insert((side, stream.serial()), Lane::new(None, is_bidi, order));
-                }
-                Event::Write(stream) => self.write(side, end, stream),
-                Event::Finish(stream) => self.end_lane((side, stream.serial()), None),
-                Event::Reset(stream, code) => {
-                    self.end_lane((side, stream.serial()), Some(code));
-                }
-                Event::Stop(stream, code) => {
-                    let Some(lane) = self.incoming(side, stream.serial()) else {
-                        self.lane((side, stream.serial())).answer = Some(code);
-                        continue;
-                    };
-                    if !lane.is_over {
-                        lane.is_over = true;
-                        lane.stop = Some(code);
-                        lane.bytes.clear();
-                    }
-                }
-                Event::Read(stream) => {
-                    self.incoming(side, stream.serial())
-                        .expect("it sent some")
-                        .is_held = false;
-                }
-                Event::Complete(_) => self.end_with(Ended::Complete),
-                Event::Unsubscribed(_) => self.end_with(Ended::Unsubscribed),
-                Event::Refused(_, code) => self.end_with(Ended::Refused(code)),
                 Event::Close(code) => self.close(side, code),
                 Event::Token(stream) => {
                     let is_late = self.scene.life == Life::Retries;
@@ -915,7 +812,7 @@ impl World {
                 }
                 Event::Granted(_) | Event::Denied(_, _) | Event::Goaway(_) | Event::Setup(_) => {}
                 Event::Estimate(_) | Event::Target(_) => self.broken = Some("nobody probes"),
-                Event::Listed(_) | Event::Busy | Event::Idle => unreachable!("`next` handles it"),
+                _ => unreachable!("`next` or `carry` handles it"),
             }
         }
         answers
@@ -936,182 +833,6 @@ impl World {
         }
         self.closed = Some(code);
     }
-
-    /// The sender finished a lane, or reset it.
-    fn end_lane(&mut self, name: Name, reset: Option<u32>) {
-        let bug = self.scene.bug;
-        let lane = self.lane(name);
-        let is_group = name.0 == PUBLISHER && name.1 > ANNOUNCE && !lane.is_bidi;
-        if lane.fin || lane.reset.is_some() {
-            self.broken = Some("a stream ended twice");
-        } else if reset.is_none() && !(bug == Bug::EarlyReset && is_group) {
-            lane.fin = true;
-        } else {
-            lane.reset = Some(reset.unwrap_or(1));
-        }
-    }
-
-    fn end_with(&mut self, outcome: Ended) {
-        if self.outcome.replace(outcome).is_some() {
-            self.broken = Some("the subscription ended twice");
-        }
-    }
-
-    fn lane(&mut self, name: Name) -> &mut Lane {
-        self.lanes.get_mut(&name).expect("it was opened")
-    }
-
-    /// The lane on which `side` receives what it calls so, unless the peer hasn't heard of the stream.
-    fn incoming(&mut self, side: usize, name: u64) -> Option<&mut Lane> {
-        self.lanes
-            .iter_mut()
-            .find(|((from, _), lane)| *from != side && lane.receiver == Some(name))
-            .map(|(_, lane)| lane)
-    }
-
-    /// Writes as much as there is room for.
-    fn write(&mut self, side: usize, end: &mut End, stream: Stream) {
-        let room = self.scene.room;
-        // Each later stream with one direction has a group.
-        let is_group = side == PUBLISHER
-            && stream.serial() > ANNOUNCE
-            && !self.lanes[&(side, stream.serial())].is_bidi;
-        let is_answer =
-            side == PUBLISHER && self.lanes[&(side, stream.serial())].receiver == Some(SUBSCRIBE);
-        let is_tracks = side == PUBLISHER
-            && !self.scene.heard.is_empty()
-            && self.lanes[&(side, stream.serial())].is_bidi;
-        loop {
-            let bytes = end.end.bytes(stream).to_vec();
-            if is_group && !bytes.is_empty() && self.clocks[side] >= self.until {
-                self.broken = Some("a group went to a peer without rights");
-            }
-            let lane = self.lane((side, stream.serial()));
-            let count = bytes.len().min(room - lane.bytes.len());
-            lane.is_full = count < bytes.len();
-            if lane.is_full && count == 0 {
-                return;
-            }
-            let is_news = (side, stream.serial()) == (PUBLISHER, ANNOUNCE) && count > 0;
-            let is_lost = match self.scene.bug {
-                Bug::LostAnswer => is_answer && count > 0,
-                Bug::LostNews(before) => is_news && self.news == before,
-                Bug::LostTracks(before) => is_tracks && count > 0 && self.news == before,
-                _ => false,
-            };
-            match self.scene.bug {
-                Bug::LostNews(_) if is_news => self.news += 1,
-                Bug::LostTracks(_) if is_tracks && count > 0 => self.news += 1,
-                _ => {}
-            }
-            if is_lost && !self.has_lost {
-                self.has_lost = true;
-            } else {
-                self.lane((side, stream.serial()))
-                    .bytes
-                    .extend(&bytes[..count]);
-            }
-            let input = Input::Wrote(stream.serial(), count);
-            end.tell(&mut 0, &input);
-            self.told[side].push(input);
-            if bytes.is_empty() {
-                return;
-            }
-        }
-    }
-
-    /// What the receiver calls a lane, which it accepts if it has to and can. Before that it accepts those of the same kind
-    /// that were opened earlier, as QUIC gives them in order. `None` if it had room for some of them only.
-    fn accept(&mut self, name: Name, end: &mut End) -> Result<Option<u64>, Disabled> {
-        if let Some(receiver) = self.lanes[&name].receiver {
-            return Ok(Some(receiver));
-        }
-        let (to, is_bidi) = (1 - name.0, self.lanes[&name].is_bidi);
-        let mut before: Vec<(usize, Name)> = (self.lanes.iter())
-            .filter(|(it, lane)| it.0 == name.0 && lane.is_bidi == is_bidi)
-            .filter(|(_, lane)| lane.receiver.is_none())
-            .map(|(it, lane)| (lane.order, *it))
-            .collect();
-        before.sort_unstable();
-        for (index, (_, it)) in before.into_iter().enumerate() {
-            let Some(receiver) = end.accept(is_bidi) else {
-                return if index > 0 { Ok(None) } else { Err(Disabled) };
-            };
-            self.told[to].push(Input::Accept(is_bidi));
-            self.lane(it).receiver = Some(receiver);
-            if is_bidi {
-                let stop = self.lane(it).answer.take();
-                let mut lane = Lane::new(Some(it.1), true, 0);
-                lane.stop = stop;
-                lane.is_over = stop.is_some();
-                self.lanes.insert((to, receiver), lane);
-            }
-            self.drive(to, end);
-            if it == name {
-                return Ok(Some(receiver));
-            }
-        }
-        unreachable!("it isn't accepted yet")
-    }
-
-    fn deliver(&mut self, name: Name) -> Result<(), Disabled> {
-        if !self.can(&Act::Deliver(name)) {
-            return Err(Disabled);
-        }
-        let is_end = self.lanes[&name].bytes.is_empty();
-        let to = 1 - name.0;
-        let mut end = self.end(to);
-        let Some(receiver) = self.accept(name, &mut end)? else {
-            return Ok(());
-        };
-        if !is_end {
-            self.receive(name, receiver, &mut end);
-        }
-        // The end comes with the last bytes.
-        let lane = self.lane(name);
-        if lane.fin && !lane.is_over && !lane.is_full && lane.bytes.is_empty() {
-            lane.is_over = true;
-            self.tell(to, &mut end, Input::Fin(receiver));
-        }
-        Ok(())
-    }
-
-    fn receive(&mut self, name: Name, receiver: u64, end: &mut End) {
-        let to = 1 - name.0;
-        // Before the endpoint asks for the rest.
-        let bytes = std::mem::take(&mut self.lane(name).bytes);
-        self.lane(name).is_held = true;
-        let input = Input::Recv(receiver, bytes.clone());
-        let taken = end.tell(&mut 0, &input) as usize;
-        self.told[to].push(input);
-        let lane = self.lane(name);
-        lane.is_held = taken < bytes.len();
-        lane.bytes = bytes[taken..].to_vec();
-        self.drive(to, end);
-    }
-
-    fn act(&mut self, side: usize, input: Input) {
-        let mut end = self.end(side);
-        self.tell(side, &mut end, input);
-    }
-}
-
-impl Lane {
-    fn new(receiver: Option<u64>, is_bidi: bool, order: usize) -> Lane {
-        Lane {
-            receiver,
-            order,
-            is_bidi,
-            bytes: Vec::new(),
-            is_full: false,
-            is_held: false,
-            fin: false,
-            reset: None,
-            stop: None,
-            answer: None,
-            is_over: false,
-        }
-    }
 }
 
 impl Machine for World {
@@ -1123,53 +844,9 @@ impl Machine for World {
             return Err(Disabled);
         }
         match event {
-            Act::Deliver(name) => self.deliver(name)?,
-            Act::Cut(name) => {
-                let to = 1 - name.0;
-                let mut end = self.end(to);
-                let Some(receiver) = self.accept(name, &mut end)? else {
-                    return Ok(());
-                };
-                let lane = self.lane(name);
-                let code = lane.reset.expect("it was reset");
-                lane.is_over = true;
-                lane.bytes.clear();
-                self.tell(to, &mut end, Input::Reset(receiver, code));
-            }
-            Act::Stop(name) => {
-                let lane = self.lane(name);
-                let code = lane.stop.take().expect("it was stopped");
-                // A sender that ended already has nothing to stop.
-                if !lane.fin && lane.reset.is_none() {
-                    self.act(name.0, Input::Stopped(name.1, code));
-                }
-            }
-            Act::Write(name) => {
-                let mut end = self.end(name.0);
-                let stream = end.streams[&name.1];
-                self.write(name.0, &mut end, stream);
-                self.drive(name.0, &mut end);
-            }
-            Act::Group => {
-                self.act(PUBLISHER, Input::Group);
-                self.groups += 1;
-            }
-            Act::End => {
-                self.is_ended = true;
-                self.act(PUBLISHER, Input::End);
-            }
             Act::Close => {
                 self.has_closed = true;
                 self.act(PUBLISHER, Input::Close);
-            }
-            Act::Leave => {
-                self.has_left = true;
-                self.act(SUBSCRIBER, Input::Leave);
-            }
-            Act::Update => {
-                let end = self.scene.ends.expect("it asks for one");
-                self.has_updated = true;
-                self.act(SUBSCRIBER, Input::Update(end));
             }
             Act::Say(side) => {
                 let say = self.scene.says[side][self.said[side]];
@@ -1199,6 +876,7 @@ impl Machine for World {
                 self.deadline = Some(self.clocks[side] + most);
                 self.act(side, input);
             }
+            _ => return self.step_any(event),
         }
         Ok(())
     }
@@ -1212,30 +890,11 @@ impl World {
     /// Whether this may happen now, but for a stream that the receiver has no room for yet, and a timer that isn't set.
     fn can(&self, act: &Act) -> bool {
         let scene = &self.scene;
-        let groups = scene.before + scene.later;
-        let lane = |name| self.lanes.get(name);
         self.broken.is_none()
             && self.closed.is_none()
             && match act {
-                Act::Deliver(name) => lane(name).is_some_and(|it| {
-                    let has_more = !it.bytes.is_empty() || it.fin && !it.is_full;
-                    has_more && !it.is_over && !it.is_held
-                }),
-                Act::Cut(name) => lane(name).is_some_and(|it| it.reset.is_some() && !it.is_over),
-                Act::Stop(name) => lane(name).is_some_and(|it| it.stop.is_some()),
-                Act::Write(name) => lane(name).is_some_and(|it| {
-                    let has_room = it.bytes.len() < scene.room;
-                    it.is_full && has_room && !it.is_over && it.reset.is_none()
-                }),
-                Act::Group => {
-                    scene.has_track && self.groups < groups && !self.is_ended && !self.has_closed
-                }
-                Act::End => {
-                    scene.has_track && self.groups == groups && !self.is_ended && !self.has_closed
-                }
+                Act::Group | Act::End if !scene.has_track || self.has_closed => false,
                 Act::Close => scene.closes && !self.has_closed,
-                Act::Leave => scene.leaves && !self.has_left && self.outcome.is_none(),
-                Act::Update => scene.ends.is_some() && !self.has_updated && self.outcome.is_none(),
                 Act::Say(side) => self.said[*side] < scene.says[*side].len(),
                 // A reader that waits for a gap also has a timer, after which it goes on without. So has nobody else in
                 // `Forever`.
@@ -1245,6 +904,7 @@ impl World {
                     matches!(scene.life, Life::Drains(_) | Life::Closes(_))
                         && self.deadline.is_none()
                 }
+                _ => self.can_any(act),
             }
     }
 
@@ -1313,15 +973,8 @@ impl World {
 
 impl Explore for World {
     fn events(&self, out: &mut Vec<Act>) {
-        for name in self.lanes.keys() {
-            out.extend([
-                Act::Deliver(*name),
-                Act::Cut(*name),
-                Act::Stop(*name),
-                Act::Write(*name),
-            ]);
-        }
-        out.extend([Act::Group, Act::End, Act::Close, Act::Leave, Act::Update]);
+        self.acts(out);
+        out.push(Act::Close);
         out.extend([Act::Say(PUBLISHER), Act::Say(SUBSCRIBER)]);
         out.extend([Act::Tick(PUBLISHER), Act::Tick(SUBSCRIBER)]);
         out.extend([Act::Withdraw, Act::Depart]);
@@ -1437,17 +1090,29 @@ fn holds(scene: Scene, outcomes: &[Ended]) {
     }
 }
 
+/// A timed track of compressed frames, with holes that nobody waits for: if only a timer got the reader past one, it would never end.
 #[test]
-fn a_track_comes_whole() {
-    holds(SCENE, &[Ended::Complete]);
+fn a_timed_track_comes_whole() {
+    let scene = Scene {
+        carries: Carries::Timed,
+        ..SCENE
+    };
+    holds(scene, &[Ended::Complete]);
 }
 
 #[test]
-fn an_empty_track_ends() {
+fn few_streams_stop_no_timed_track() {
     let scene = Scene {
-        before: 0,
-        later: 0,
-        is_setup_late: true,
+        carries: Carries::Timed,
+        ..FEW
+    };
+    holds(scene, &[Ended::Complete]);
+}
+
+#[test]
+fn headers_alone_come_whole() {
+    let scene = Scene {
+        carries: Carries::Headers,
         ..SCENE
     };
     holds(scene, &[Ended::Complete]);
@@ -1504,109 +1169,6 @@ fn no_other_broadcast_takes_over_from_one_that_ends() {
     };
     let refused = [UNROUTABLE, EVICTED].map(Ended::Refused);
     holds(scene, &[&[Ended::Complete], &refused[..]].concat());
-}
-
-/// A lane holds less than a message, so that every sender has to wait for room.
-#[test]
-fn a_full_lane_stops_nobody() {
-    let scene = Scene {
-        later: 0,
-        room: 9,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-/// A timed track of compressed frames, with holes that nobody waits for: if only a timer got the reader past one, it would never end.
-#[test]
-fn a_timed_track_comes_whole() {
-    let scene = Scene {
-        carries: Carries::Timed,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-#[test]
-fn few_streams_stop_no_timed_track() {
-    let scene = Scene {
-        carries: Carries::Timed,
-        ..FEW
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-#[test]
-fn headers_alone_come_whole() {
-    let scene = Scene {
-        carries: Carries::Headers,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-/// Every group waits for the stream of the one before it.
-#[test]
-fn few_streams_stop_nobody() {
-    holds(FEW, &[Ended::Complete]);
-}
-
-/// Two groups, of which the subscriber then wants those before `end`. Each is longer than its lane, so the one that has the
-/// subscription's stream ends only once the subscriber reads it, and it does so after an answer.
-fn updated(end: u64) -> Scene {
-    Scene {
-        before: 2,
-        later: 0,
-        is_over: true,
-        ends: Some(end),
-        size: 70,
-        ..FEW
-    }
-}
-
-/// Nor do they once the subscriber asks for another end, in whatever order both hear of it.
-#[test]
-fn few_streams_stop_no_update() {
-    holds(updated(2), &[Ended::Complete]);
-}
-
-#[test]
-fn few_streams_stop_no_update_to_less() {
-    holds(updated(1), &[Ended::Complete]);
-}
-
-/// Here the session has no stream left before the subscription has all that it may.
-#[test]
-fn a_full_table_stops_no_update() {
-    let scene = Scene {
-        before: 3,
-        later: 0,
-        is_over: true,
-        ends: Some(3),
-        at_once: 32,
-        ..FEW
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-#[test]
-fn a_subscriber_can_leave() {
-    let scene = Scene {
-        leaves: true,
-        later: 0,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete, Ended::Unsubscribed]);
-}
-
-#[test]
-fn a_subscriber_can_ask_for_less() {
-    let scene = Scene {
-        ends: Some(1),
-        later: 0,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete]);
 }
 
 /// Only announcements.
@@ -1959,17 +1521,6 @@ fn either_side_can_close_the_session() {
         };
         holds(scene, outcomes);
     }
-}
-
-/// The model keeps `klaw`'s own rules, and no two states share a fingerprint.
-#[test]
-fn the_model_is_sound() {
-    let scene = Scene { later: 0, ..SCENE };
-    klaw::checker(World::new(scene))
-        .audit()
-        .exact()
-        .check()
-        .unwrap_or_else(|error| panic!("{error}"));
 }
 
 #[test]

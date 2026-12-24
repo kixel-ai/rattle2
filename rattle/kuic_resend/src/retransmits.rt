@@ -107,8 +107,15 @@ impl Retransmits {
         MAX_RETIRED.saturating_mul(paths).saturating_sub(self.retire_cids.len() as u64)
     }
 
+    /// Adds a retirement that was queued before, so it isn't limited again.
+    pub fn add_retired(&mut self, path: PathId, sequence: u64) {
+        add_retired(&mut self.retire_cids, path, sequence);
+    }
+
     /// Takes out one of the peer's connection IDs to retire, the last that was added.
-    pub fn pop_retired(&mut self) -> Option<(PathId, u64)> {
+    pub fn pop_retired(&mut self) -> Option<(PathId, u64)>
+        ensures { elim result [ Some _ ↦ length self.old.retire_cids ≡ length self.new.retire_cids + 1 | None ↦ ⊤ ] }
+    {
         self.retire_cids.pop()
     }
 
@@ -244,9 +251,7 @@ impl Retransmits {
         queue_all(&mut self.crypto, sent.crypto);
         self.new_cids.extend(sent.new_cids);
         for (path, sequence) in sent.retire_cids {
-            if !retires(&self.retire_cids, path, sequence) {
-                self.retire_cids.push((path, sequence));
-            }
+            add_retired(&mut self.retire_cids, path, sequence);
         }
         self.ack_frequency |= sent.ack_frequency;
         self.handshake_done |= sent.handshake_done;
@@ -257,6 +262,12 @@ impl Retransmits {
 /// Whether the retirement of a connection ID is queued.
 fn retires(queue: &[(PathId, u64)], path: PathId, sequence: u64) -> bool {
     queue.iter().any(|it| it.0.0 == path.0 && it.1 == sequence)
+}
+
+fn add_retired(queue: &mut Vec<(PathId, u64)>, path: PathId, sequence: u64) {
+    if !retires(queue, path, sequence) {
+        queue.push((path, sequence));
+    }
 }
 
 /// The stream with this number.

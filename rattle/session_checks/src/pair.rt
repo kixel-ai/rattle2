@@ -1,0 +1,461 @@
+//! Two endpoints, and a transport between them that a script moves.
+
+use crate::script::{START, fold};
+use session_edge::{Group, Reader, Step, Stream, Track};
+
+/// What the driver does next, and what only the application hears.
+pub enum Event<H> {
+    Open { stream: Stream, is_bidi: bool },
+    Write(Stream),
+    Finish(Stream),
+    Reset(Stream, u32),
+    Stop(Stream, u32),
+    Read(Stream),
+    Complete(Stream),
+    Unsubscribed(Stream),
+    Refused(Stream, u32),
+    Close(u32),
+    /// It says something of its own protocol.
+    Heard(H),
+    /// The same, but nobody has to act on it.
+    Quiet,
+    Busy,
+    Idle,
+}
+
+/// One end of a connection, whatever its protocol. `H` is what only that protocol says.
+pub trait End<H> {
+    fn happened(&mut self) -> Event<H>;
+    fn accept(&mut self, is_bidi: bool) -> Option<Stream>;
+    fn recv(&mut self, stream: Stream, bytes: &[u8]) -> usize;
+    fn fin(&mut self, stream: Stream);
+    fn reset(&mut self, stream: Stream, code: u32);
+    fn stopped(&mut self, stream: Stream, code: u32);
+    fn bytes(&self, stream: Stream) -> &[u8];
+    fn wrote(&mut self, stream: Stream, count: usize);
+    fn advance(&mut self, now: u64);
+    fn due(&self) -> u64;
+    fn held(&self) -> usize;
+    fn is_quiet(&self) -> bool;
+    fn unsubscribe(&mut self, stream: Stream);
+    fn update(&mut self, stream: Stream, priority: i8, end: Option<u64>) -> bool;
+    fn begin(&mut self, track: Track, key: u64) -> Option<Group>;
+    fn write(&mut self, group: Group, bytes: &[u8], left: u64) -> Option<usize>;
+    fn finish(&mut self, group: Group) -> bool;
+    fn abort(&mut self, group: Group);
+    fn finish_track(&mut self, track: Track);
+    fn close_track(&mut self, track: Track);
+    fn poll(&mut self, reader: Reader, waker: u32) -> Step;
+    fn chunk(&self, reader: Reader) -> Option<&[u8]>;
+
+    /// Acts on what it said of its own protocol, for [`peer`](crate::script::peer).
+    fn heed(&mut self, it: H, now: u64, hash: u64) -> u64;
+
+    /// What else it is told at a new time.
+    fn retime(&mut self, _now: u64) {}
+
+    /// Reads what else it has.
+    fn read_more(&mut self, hash: u64) -> u64 {
+        hash
+    }
+}
+
+/// One direction of a stream. It holds few bytes, so that writers have to wait.
+#[derive(Drop)]
+struct Lane {
+    /// Which end sends.
+    from: usize,
+    sender: Stream,
+    /// `None` until the receiver has room for the stream.
+    receiver: Option<Stream>,
+    is_bidi: bool,
+    /// Its opener wants no answer, and the peer hasn't heard of the stream.
+    unwanted: Option<u32>,
+    bytes: Vec<u8>,
+    fin: bool,
+    reset: Option<u32>,
+    /// The sender has more, or the receiver takes nothing now.
+    is_full: bool,
+    is_held: bool,
+    /// Nothing goes through it any more.
+    is_over: bool,
+}
+
+const LANE_MAX: usize = 40;
+
+impl Lane {
+    fn new(from: usize, sender: Stream, receiver: Option<Stream>, is_bidi: bool) -> Lane {
+        Lane {
+            from,
+            sender,
+            receiver,
+            is_bidi,
+            unwanted: None,
+            bytes: Vec::new(),
+            fin: false,
+            reset: None,
+            is_full: false,
+            is_held: false,
+            is_over: false,
+        }
+    }
+}
+
+/// Two endpoints, and what is between them.
+#[derive(Drop)]
+pub struct Pair<E, H> {
+    pub ends: Vec<E>,
+    lanes: Vec<Lane>,
+    /// For each kind of lane, how many of the first ones all have a receiver.
+    accepted: Vec<usize>,
+    pub hash: u64,
+    /// How the subscription ended: 0 if it didn't, or a code after 10.
+    pub outcome: u64,
+    /// How many did.
+    pub ended: usize,
+    pub is_wrong: bool,
+    /// What the ends heard that isn't about a subscription, and which end.
+    pub heard: Vec<(usize, H)>,
+    /// The first end may send nothing now on its streams with one direction from this one on, which have groups.
+    pub barred: Option<u64>,
+    /// Which end closed the connection, and with what code. Nothing arrives any more.
+    pub closed: Option<(usize, u32)>,
+}
+
+/// The byte at a place of a group.
+pub fn wanted(key: u64, at: u64) -> u8 {
+    (key.wrapping_mul(31).wrapping_add(at.wrapping_mul(7)) % 251) as u8
+}
+
+impl<E: End<H>, H> Pair<E, H> {
+    pub fn new(ends: Vec<E>) -> Pair<E, H> {
+        let accepted = [0, 0, 0, 0].to_vec();
+        Pair { ends, lanes: Vec::new(), accepted, hash: START, outcome: 0, ended: 0, is_wrong: false, heard: Vec::new(), barred: None, closed: None }
+    }
+
+    /// Lets some bytes of any lane arrive.
+    pub fn deliver_any(&mut self, which: usize, most: usize) {
+        let lanes = self.lanes.len().max(1);
+        self.deliver(which % lanes, most);
+    }
+
+    /// Moves both ends to `now`.
+    pub fn advance(&mut self, now: u64) {
+        'ends: for end in self.ends.iter_mut() {
+            end.advance(now);
+        }
+    }
+
+    pub fn end(&mut self, at: usize) -> Option<&mut E> {
+        self.ends.get_mut(at)
+    }
+
+    fn lane(&self, from: usize, sender: Stream) -> usize {
+        let mut at = 0;
+        'lanes: while at < self.lanes.len() {
+            if self.lanes[at].from == from && self.lanes[at].sender == sender {
+                break;
+            }
+            at += 1;
+        }
+        at
+    }
+
+    fn lane_to(&self, to: usize, receiver: Stream) -> usize {
+        let mut at = 0;
+        'lanes: while at < self.lanes.len() {
+            if self.lanes[at].from != to && self.lanes[at].receiver == Some(receiver) {
+                break;
+            }
+            at += 1;
+        }
+        at
+    }
+
+    /// Writes as much as the lane takes.
+    fn write(&mut self, from: usize, stream: Stream) {
+        let at = self.lane(from, stream);
+        let Some(lane) = self.lanes.get_mut(at) else {
+            self.is_wrong = true;
+            return;
+        };
+        let Some(end) = self.ends.get_mut(from) else { return };
+        let mut left: u32 = 100;
+        'writes: while left > 0 {
+            left -= 1;
+            let bytes = end.bytes(stream);
+            let count = bytes.len().min(LANE_MAX.saturating_sub(lane.bytes.len()));
+            let is_empty = bytes.is_empty();
+            if let Some(first) = self.barred {
+                if from == 0 && !lane.is_bidi && lane.sender.serial() >= first && !is_empty {
+                    self.is_wrong = true;
+                }
+            }
+            if count == 0 && !is_empty {
+                lane.is_full = true;
+                return;
+            }
+            lane.bytes.extend_from_slice(bytes.split_at(count.min(bytes.len())).0);
+            end.wrote(stream, count);
+            if is_empty {
+                lane.is_full = false;
+                return;
+            }
+        }
+    }
+
+    /// What the receiver calls a lane. It takes those of a kind in order, and none while it has too many.
+    fn accept(&mut self, at: usize) -> Option<Stream> {
+        let lane = self.lanes.get(at)?;
+        if lane.receiver.is_some() {
+            return lane.receiver;
+        }
+        let (from, is_bidi) = (lane.from, lane.is_bidi);
+        let to = 1 - from.min(1);
+        let kind = from.min(1) * 2 + if is_bidi { 1 } else { 0 };
+        let first = self.accepted.get(kind).copied().unwrap_or(0);
+        'lanes: for before in first..at.saturating_add(1) {
+            if let Some(it) = self.accepted.get_mut(kind) {
+                *it = before;
+            }
+            let Some(lane) = self.lanes.get_mut(before) else { break };
+            if lane.from != from || lane.is_bidi != is_bidi || lane.receiver.is_some() {
+                continue;
+            }
+            let receiver = self.ends.get_mut(to)?.accept(is_bidi)?;
+            lane.receiver = Some(receiver);
+            if is_bidi {
+                let unwanted = lane.unwanted;
+                let mut back = Lane::new(to, receiver, Some(lane.sender), true);
+                back.is_over = unwanted.is_some();
+                self.lanes.push(back);
+                if let Some(code) = unwanted {
+                    self.ends.get_mut(to)?.stopped(receiver, code);
+                }
+            }
+        }
+        self.lanes.get(at)?.receiver
+    }
+
+    /// Does what one end asks for, until it is idle. False if it was.
+    pub fn drive(&mut self, from: usize) -> bool {
+        let mut moved = false;
+        let mut left: u32 = 100000;
+        'events: while left > 0 {
+            left -= 1;
+            let Some(end) = self.end(from) else { return moved };
+            let word = match end.happened() {
+                Event::Busy => continue,
+                Event::Idle => return moved,
+                Event::Open { stream, is_bidi } => {
+                    self.lanes.push(Lane::new(from, stream, None, is_bidi));
+                    1
+                }
+                Event::Write(stream) => {
+                    self.write(from, stream);
+                    2
+                }
+                Event::Finish(stream) => {
+                    let at = self.lane(from, stream);
+                    match self.lanes.get_mut(at) {
+                        Some(lane) if !lane.fin && lane.reset.is_none() => lane.fin = true,
+                        _ => self.is_wrong = true,
+                    }
+                    3
+                }
+                Event::Reset(stream, code) => {
+                    let at = self.lane(from, stream);
+                    match self.lanes.get_mut(at) {
+                        Some(lane) if !lane.fin && lane.reset.is_none() => {
+                            // What is on its way is lost.
+                            lane.bytes = Vec::new();
+                            lane.reset = Some(code);
+                        }
+                        _ => self.is_wrong = true,
+                    }
+                    100 + code as u64
+                }
+                Event::Stop(stream, code) => {
+                    let at = self.lane_to(from, stream);
+                    if let Some(lane) = self.lanes.get_mut(at) {
+                        lane.is_over = true;
+                        lane.is_held = false;
+                        lane.bytes = Vec::new();
+                        let sender = lane.sender;
+                        if !lane.fin && lane.reset.is_none() {
+                            if let Some(end) = self.ends.get_mut(1 - from.min(1)) {
+                                end.stopped(sender, code);
+                            }
+                        }
+                    } else {
+                        let at = self.lane(from, stream);
+                        match self.lanes.get_mut(at) {
+                            Some(lane) if lane.is_bidi => lane.unwanted = Some(code),
+                            _ => self.is_wrong = true,
+                        }
+                    }
+                    200 + code as u64
+                }
+                Event::Read(stream) => {
+                    let at = self.lane_to(from, stream);
+                    if let Some(lane) = self.lanes.get_mut(at) {
+                        lane.is_held = false;
+                    }
+                    4
+                }
+                Event::Complete(_) => {
+                    self.ended = self.ended.saturating_add(1);
+                    self.outcome = 1;
+                    5
+                }
+                Event::Unsubscribed(_) => {
+                    self.ended = self.ended.saturating_add(1);
+                    self.outcome = 2;
+                    6
+                }
+                Event::Refused(_, code) => {
+                    self.ended = self.ended.saturating_add(1);
+                    self.outcome = 10 + code as u64;
+                    7
+                }
+                Event::Close(code) => {
+                    if self.closed.is_some() {
+                        self.is_wrong = true;
+                    }
+                    self.closed = Some((from, code));
+                    8
+                }
+                Event::Quiet => 20,
+                Event::Heard(it) => {
+                    self.heard.push((from, it));
+                    21
+                }
+            };
+            self.hash = fold(self.hash, word * 2 + from as u64 % 2);
+            moved = true;
+        }
+        self.is_wrong = true;
+        moved
+    }
+
+    /// Lets some bytes of a lane arrive, or its end. False if there is nothing on it.
+    fn deliver(&mut self, at: usize, most: usize) -> bool {
+        if self.closed.is_some() {
+            return false;
+        }
+        match self.lanes.get(at) {
+            Some(lane) => if lane.is_over || lane.is_held || (lane.bytes.is_empty() && !lane.fin && lane.reset.is_none()) { return false },
+            None => return false,
+        }
+        let Some(receiver) = self.accept(at) else { return false };
+        let Some(lane) = self.lanes.get_mut(at) else { return false };
+        let from = lane.from;
+        let to = 1 - from.min(1);
+        let Some(end) = self.ends.get_mut(to) else { return false };
+        if lane.bytes.is_empty() {
+            if let Some(code) = lane.reset {
+                lane.is_over = true;
+                end.reset(receiver, code);
+                return true;
+            }
+            lane.is_over = true;
+            end.fin(receiver);
+            return true;
+        }
+        let count = lane.bytes.len().min(most.max(1));
+        let taken = end.recv(receiver, lane.bytes.as_slice().split_at(count).0).min(lane.bytes.len());
+        lane.is_held = taken < count;
+        lane.bytes = lane.bytes.as_slice().split_at(taken).1.to_vec();
+        if lane.is_full && taken > 0 {
+            let sender = lane.sender;
+            self.write(from, sender);
+        }
+        true
+    }
+
+    /// Lets all arrive.
+    pub fn settle(&mut self, most: usize) {
+        let mut left: u32 = 2000;
+        'rounds: while left > 0 {
+            left -= 1;
+            let mut moved = self.drive(0);
+            moved = self.drive(1) || moved;
+            let mut at = 0;
+            let count = self.lanes.len();
+            'lanes: while at < count {
+                moved = self.deliver(at, most) || moved;
+                at += 1;
+            }
+            if !moved {
+                return;
+            }
+        }
+        self.is_wrong = true;
+    }
+}
+
+/// Reads until it has to wait, and checks each byte. 0 if one is wrong.
+pub fn read<E: End<H>, H>(end: &mut E, reader: Reader, state: &mut (u64, u64), hash: u64) -> u64 {
+    let mut hash = hash;
+    let mut left: u32 = 5000;
+    'steps: while left > 0 {
+        left -= 1;
+        match end.poll(reader, 7) {
+            Step::Wait => return hash,
+            Step::End => return fold(hash, 1),
+            Step::Lost => hash = fold(hash, 2),
+            Step::Group(key) => {
+                *state = (key, 0);
+                hash = fold(hash, key.saturating_add(3));
+            }
+            Step::Finished(key) => hash = fold(hash, key.saturating_add(4)),
+            Step::Cut(key) => hash = fold(hash, key.wrapping_mul(3).wrapping_add(5)),
+            Step::Chunk { len: _, left } => {
+                let (key, at) = *state;
+                let mut at = at;
+                let Some(bytes) = end.chunk(reader) else { return 0 };
+                'bytes: for byte in bytes.iter() {
+                    if *byte != wanted(key, at) {
+                        return 0;
+                    }
+                    at = at.saturating_add(1);
+                }
+                hash = fold(fold(hash, at), left);
+                *state = (key, at);
+            }
+        }
+    }
+    0
+}
+
+/// Writes some of a frame. False if there is no room for it.
+pub fn write<E: End<H>, H>(end: &mut E, group: Group, key: u64, at: u64, len: u64, left: u64) -> bool {
+    let mut bytes = Vec::new();
+    'fill: for index in 0..len.min(300) {
+        bytes.push(wanted(key, at.saturating_add(index)));
+    }
+    end.write(group, bytes.as_slice(), left) == Some(bytes.len())
+}
+
+/// Reads whatever a peer sent.
+pub fn hear<E: End<H>, H>(end: &mut E, reader: Reader, hash: u64) -> u64 {
+    let mut hash = hash;
+    'steps: for _ in 0..5000 {
+        let word = match end.poll(reader, 7) {
+            Step::Wait | Step::End => break,
+            Step::Lost => 1,
+            Step::Group(key) => key.wrapping_mul(4).wrapping_add(2),
+            Step::Finished(key) => key.wrapping_mul(4).wrapping_add(3),
+            Step::Cut(key) => key.wrapping_mul(4).wrapping_add(4),
+            Step::Chunk { len: _, left } => {
+                let Some(bytes) = end.chunk(reader) else { return 0 };
+                'bytes: for byte in bytes.iter() {
+                    hash = fold(hash, *byte as u64);
+                }
+                left
+            }
+        };
+        hash = fold(hash, word);
+    }
+    hash
+}

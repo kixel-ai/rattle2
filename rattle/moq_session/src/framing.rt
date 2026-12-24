@@ -1,9 +1,10 @@
 //! A track of any kind between two endpoints, as in `cases.rt`: with times or without, compressed or not, with payloads or
 //! headers alone.
 
-use crate::cases::{Pair, Script, fold, wanted};
 use crate::edge::{Endpoint, Group, Identity, Info, Limits, Reader, Start, Step};
 use crate::frames::{Head, HeadersReader, Inflated, Inflater};
+use session_checks::pair::{Pair, wanted};
+use session_checks::script::{Script, fold};
 
 /// A frame that was written: of which group, how many the group had before, when it is, and how long.
 #[derive(Clone, Copy)]

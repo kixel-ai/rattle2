@@ -115,7 +115,7 @@ first-programs *names: toolchain
 mir2wasm: toolchain
     quest gate rattle/mir2wasm.sh
 
-# Check that the engines or the encoder see planted bugs in rattle/mir2wasm, which Rattle proves all the same.
+# Check that Rattle refuses the bugs planted in what rattle/mir2wasm writes, that it can't see two in its parser, and that the engines or the encoder see them all.
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
 
@@ -339,6 +339,10 @@ paths: toolchain
 # Prove rattle/kongest and its stand-ins with the pinned Rattle, and compare them with moq's kongest and the real crates.
 kongest: toolchain
     quest gate rattle/kongest.sh
+
+# Run rattle/kuic_packets_out through what a connection asks of it, unproved and in Rattle's interpreter, and then that many random connections. `record` writes down what the first two print, and `bulk` times packets.
+kuic-packets *args: toolchain
+    quest gate rattle/kuic_packets.sh {{ args }}
 
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:

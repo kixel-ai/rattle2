@@ -84,7 +84,7 @@ impl Endpoint {
     /// As `write`, with the time of the frame. A group starts at its key, and that is the time of its first frame. `None` also if
     /// it is before the last frame's, or not between the groups around it.
     pub fn write_at(&mut self, group: Group, time: u64, bytes: &[u8], left: u64) -> Option<usize> {
-        match self.it_mut()?.engine.write_frame(group.0, Frame { bytes, left, time: Some(time) })? {
+        match self.it_mut()?.engine.write_frame(group.id(), Frame { bytes, left, time: Some(time) })? {
             Taken::All => Some(bytes.len()),
             Taken::Part(count) => Some(count),
         }
@@ -94,23 +94,23 @@ impl Endpoint {
     /// dropped.
     pub fn finish_at(&mut self, group: Group, end: u64) -> bool {
         let Some(it) = self.it_mut() else { return false };
-        it.coders.stop(&mut it.engine, group.0);
-        it.engine.finish_at(group.0, end)
+        it.coders.stop(&mut it.engine, group.id());
+        it.engine.finish_at(group.id(), end)
     }
 
     /// The time of the frame that the last chunk is of, if it has one.
     pub fn time(&self, reader: Reader) -> Option<u64> {
-        self.it()?.engine.time(reader.0)
+        self.it()?.engine.time(reader.id())
     }
 
     /// Where a group of a track with times ends, if its publisher said so and it is still here. A reader that gets
     /// `Step::Finished` knows as much without it.
     pub fn ends_at(&self, track: Track, key: u64) -> Option<u64> {
-        self.it()?.engine.closes(track.0, key)
+        self.it()?.engine.closes(track.id(), key)
     }
 
     pub fn headers_end_at(&self, track: Headers, key: u64) -> Option<u64> {
-        self.ends_at(Track(track.0), key)
+        self.ends_at(Track::new(track.0), key)
     }
 
     // ---- Compressed frames
@@ -122,7 +122,7 @@ impl Endpoint {
     /// `chunk` gives of a compressed track is what `write` takes.
     pub fn deflate(&mut self, group: Group, frame: &[u8]) -> Option<Vec<u8>> {
         let it = self.it_mut()?;
-        it.coders.deflate(&mut it.engine, group.0, frame)
+        it.coders.deflate(&mut it.engine, group.id(), frame)
     }
 
     /// Inflates the chunk that `poll` gave last, for the reader whose `Inflater` this is. Give it each one.
@@ -131,8 +131,8 @@ impl Endpoint {
     /// dropped, and its stream is stopped if that is still open.
     pub fn inflate(&mut self, reader: Reader, left: u64, inflater: &mut Inflater) -> Inflated {
         let Some(it) = self.it_mut() else { return Inflated::Lost };
-        let Some((group, place)) = it.engine.place(reader.0) else { return Inflated::Lost };
-        let Some(bytes) = it.engine.bytes(reader.0) else { return Inflated::Lost };
+        let Some((group, place)) = it.engine.place(reader.id()) else { return Inflated::Lost };
+        let Some(bytes) = it.engine.bytes(reader.id()) else { return Inflated::Lost };
         match inflater.0.take(group, place, bytes, left) {
             Came::More => Inflated::More,
             Came::Frame(size) => Inflated::Frame(size),
@@ -152,7 +152,7 @@ impl Endpoint {
     }
 
     pub fn close_headers(&mut self, track: Headers) {
-        self.close_track(Track(track.0));
+        self.close_track(Track::new(track.0));
     }
 
     /// As `subscribe`, but only the headers of the frames come: when each is, and how large. They get lost as the frames would.
@@ -163,11 +163,11 @@ impl Endpoint {
     }
 
     pub fn open_headers_reader(&mut self, track: Headers, start: Option<u64>) -> Option<HeadersReader> {
-        Some(HeadersReader { id: self.open_reader(Track(track.0), start)?.0, start: Vec::new() })
+        Some(HeadersReader { id: self.open_reader(Track::new(track.0), start)?.id(), start: Vec::new() })
     }
 
     pub fn close_headers_reader(&mut self, reader: HeadersReader) {
-        self.close_reader(Reader(reader.id));
+        self.close_reader(Reader::new(reader.id));
     }
 
     /// What the reader gets next, as `poll`.

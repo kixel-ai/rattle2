@@ -1,0 +1,8 @@
+-- What a writer of frames does with a packet that ends at some byte.
+from Prim.Native.Nat use ℕ, ◌≤◌
+from native.List use length
+from std.List use List
+
+-- It only grew, and it doesn't pass its end if it didn't before.
+abbrev pub Stays : (end : ℕ) → (old new : List ℕ) → Type 0
+Stays end old new = (length old ≤ length new) × (length old ≤ end → length new ≤ end)

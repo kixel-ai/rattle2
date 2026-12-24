@@ -7,3 +7,7 @@ from native.List use length
 -- A number never takes more bytes than a larger one.
 pub no_longer : (small big : ℕ) → small ≤ big → big < 2 ^ 62 → length (varint small) ≤ size big
 no_longer small big below fits = grind (below, fits)
+
+-- None takes more than eight.
+pub short : (value : ℕ) → length (varint value) ≤ 8
+short value = grind

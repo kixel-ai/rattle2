@@ -28,7 +28,7 @@ impl Val {
 #[derive(Drop)]
 pub struct Signature {
     pub params: Vec<Val>,
-    pub result: Option<Val>,
+    pub results: Vec<Val>,
 }
 
 #[derive(Drop)]

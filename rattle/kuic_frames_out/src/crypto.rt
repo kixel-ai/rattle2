@@ -1,0 +1,72 @@
+//! The handshake's bytes.
+
+use kongest::Controller;
+use kuic_base::varint::VarInt;
+use kuic_frame::Crypto;
+use kuic_packet::SpaceId;
+use kuic_paths::Path;
+use kuic_resend::{Crypto as Queued, Retransmits, ThinRetransmits};
+use kuic_spaces::PacketSpaces;
+use kuic_timing::stats::FrameStats;
+
+/// CRYPTO has at most so many bytes besides its data, and only starts in a packet with more room than that.
+pub const CRYPTO_ROOM: usize = 25;
+
+/// The most bytes that a length of two bytes gives.
+const MOST: usize = (1 << 14) - 1;
+
+/// Writes CRYPTO, the lowest offset first.
+pub fn write_crypto(pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+    ensures { specs.Stays end out.old out.new }
+{
+    'frames: while end.saturating_sub(out.len()) > CRYPTO_ROOM {
+        let Some(Queued { offset: at, mut data }) = pending.pop_crypto() else { break };
+        // Never fails, as no stream is that long.
+        let Ok(offset) = VarInt::from_u64(at) else { break };
+        let most = (end - out.len() - 3 - offset.size()).min(MOST);
+        if data.len() > most {
+            pending.queue_crypto(Queued { offset: at + most as u64, data: data.split_off(most) });
+        }
+        Crypto { offset, bytes: &data }.write(out);
+        stats.crypto = stats.crypto.saturating_add(1);
+        sent.get_or_create().queue_crypto(Queued { offset: at, data });
+    }
+}
+
+/// The CRYPTO that the peer has no ACK of: what is in flight, then what is queued.
+pub fn unacked<'a, C: Controller>(path: &'a Path<C>, packets: &'a PacketSpaces, space: SpaceId) -> Vec<&'a Queued> {
+    let mut all = Vec::new();
+    if let Some(tracked) = path.tracked().packets(space) {
+        let mut low = 0;
+        'packets: while let Some(number) = tracked.next(low) {
+            let Some(packet) = tracked.get(number) else { break };
+            if let Some(frames) = packet.retransmits.get() {
+                all.extend(frames.crypto().iter());
+            }
+            let Some(next) = number.checked_add(1) else { break };
+            low = next;
+        }
+    }
+    if let Some(packets) = packets.get(space) {
+        all.extend(packets.pending.crypto().iter());
+    }
+    all
+}
+
+/// Writes all of these again, which stay where they are, if they leave `spare` bytes. Says whether they did.
+pub fn write_again(frames: &[&Queued], spare: usize, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>) -> bool
+    ensures { specs.Stays end out.old out.new }
+{
+    let start = out.len();
+    'frames: for frame in frames {
+        let room = end.saturating_sub(spare).saturating_sub(out.len());
+        let len = frame.data.len();
+        let (true, Ok(offset)) = (len <= MOST && CRYPTO_ROOM + len <= room, VarInt::from_u64(frame.offset)) else {
+            out.truncate(start);
+            return false;
+        };
+        Crypto { offset, bytes: &frame.data }.write(out);
+    }
+    stats.crypto = stats.crypto.saturating_add(frames.len() as u64);
+    true
+}

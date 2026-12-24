@@ -11,7 +11,7 @@ pub mod Slots
 
 pub from Chunks {𝓁} use Value, held, flat, all, All, Ordered, IsPlace
 pub from Entries use *
-pub from Flight {𝓁} use Drains, OnlyData, SameFlight, Tracks, size_to, asks_to, after, in_space, tracked, sent, Changes, Bounded, total, Holds, Counts, Uncounted, UncountedBefore
+pub from Flight {𝓁} use Drains, OnlyData, SameFlight, Tracks, Under, size_to, asks_to, after, in_space, tracked, sent, Changes, Bounded, total, Holds, Counts, Uncounted, UncountedBefore
 pub from Leaving use *
 pub from Sent {𝓁} use packets, sum, counts, Fit, Forgets, Inserts, Load, loads, Same
 pub from Slots use *

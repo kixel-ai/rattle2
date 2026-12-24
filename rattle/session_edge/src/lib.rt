@@ -1,0 +1,116 @@
+//! What a driver names of any session: its streams, and the tracks of its engine.
+#![total]
+
+use track_engine::read::Step as Found;
+use track_ledger::table::Id;
+
+/// A stream of the session, until `next` said how both of its halves ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Stream(Id);
+
+impl Stream {
+    #[inline]
+    pub fn new(id: Id) -> Stream {
+        Stream(id)
+    }
+
+    #[inline]
+    pub fn id(self) -> Id {
+        self.0
+    }
+
+    /// What tells it from any other that this endpoint has or had.
+    pub fn serial(self) -> u64 {
+        self.0.serial()
+    }
+}
+
+/// A track in the engine, until it is closed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Track(Id);
+
+impl Track {
+    #[inline]
+    pub fn new(id: Id) -> Track {
+        Track(id)
+    }
+
+    #[inline]
+    pub fn id(self) -> Id {
+        self.0
+    }
+}
+
+/// A group in the engine, until it is evicted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Group(Id);
+
+impl Group {
+    #[inline]
+    pub fn new(id: Id) -> Group {
+        Group(id)
+    }
+
+    #[inline]
+    pub fn id(self) -> Id {
+        self.0
+    }
+}
+
+/// A reader of one track, until it is closed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Reader(Id);
+
+impl Reader {
+    #[inline]
+    pub fn new(id: Id) -> Reader {
+        Reader(id)
+    }
+
+    #[inline]
+    pub fn id(self) -> Id {
+        self.0
+    }
+}
+
+/// What a reader finds next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    Wait,
+    /// Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
+    Chunk { len: u32, left: u64 },
+    Group(u64),
+    /// The group ends, and that was all of it.
+    Finished(u64),
+    /// The group ends, but its publisher may have had more of it.
+    Cut(u64),
+    /// The group's front, the group, or some groups are gone. On a track with times this also comes where no group ever was.
+    Lost,
+    End,
+}
+
+impl Step {
+    /// What the engine found, without the reasons for a loss.
+    #[inline]
+    pub fn of(found: Found) -> Step {
+        match found {
+            Found::Wait(_) => Step::Wait,
+            Found::Chunk { len, left } => Step::Chunk { len, left },
+            Found::Group(key) => Step::Group(key),
+            Found::Finished(key) => Step::Finished(key),
+            Found::Cut(key) => Step::Cut(key),
+            Found::Shed(_) | Found::Dropped { key: _, is_late: _ } | Found::Skipped(_) => Step::Lost,
+            Found::End(_) => Step::End,
+        }
+    }
+}
+
+/// How many streams an endpoint has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// All of them, at least 12 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
+    pub streams: u32,
+    /// The groups of one of the peer's subscriptions, at least 1 and at most 32.
+    pub groups: u32,
+}

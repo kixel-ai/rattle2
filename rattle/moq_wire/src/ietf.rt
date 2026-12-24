@@ -8,7 +8,7 @@ use moq_ietf::{
     RequestError, RequestOk, Subscribe, SubscribeNamespace, SubscribeOk, SubscribeTracks, SubscribeUpdate, TrackStatus,
     Version, message,
 };
-use moq_lite::handshake::Setup;
+use moq_framing::handshake::Setup;
 
 use crate::Decoded;
 

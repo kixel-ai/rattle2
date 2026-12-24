@@ -11,7 +11,7 @@ use session_frames::kind::Kind;
 use session_frames::pack::{SIZE_MAX, size};
 use session_frames::times::Times;
 use session_parts::pipe::Pipe;
-use session_parts::talk::Frames;
+use lite_parts::talk::Frames;
 
 /// Where it is in the engine's chunks.
 #[derive(Clone, Copy, PartialEq, Eq)]

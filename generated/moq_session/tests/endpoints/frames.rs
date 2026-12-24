@@ -290,7 +290,7 @@ fn a_hole_is_named_once() {
         let wire = asking("a", "v");
         assert_eq!(end_0.recv(asks, &wire), wire.len());
         let mut said = Vec::new();
-        let mut finish = |it: &mut Endpoint, group: Group| match end {
+        let finish = |it: &mut Endpoint, group: Group| match end {
             Some(end) => assert!(it.finish_at(group, end)),
             None => assert!(it.finish(group)),
         };

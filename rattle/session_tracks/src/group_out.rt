@@ -3,7 +3,7 @@
 
 use crate::lite::Lite;
 use crate::publish::Lost;
-use session_parts::talk::HEAD_MAX;
+use lite_parts::talk::HEAD_MAX;
 use crate::wire::{Slice, VERSION, ticks};
 use moq_coding::StreamError;
 use moq_lite::{Group, Groups};

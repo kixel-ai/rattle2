@@ -1,0 +1,17 @@
+-- The room that CRYPTO takes.
+from RattleGenerated.Prelude use ThisTarget
+mod Crypto ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_frames_out.crate.needs use crypto-write_crypto-frames-preserved-goal
+from Rattle.kuic_frames_out.specs.Lemmas.Crypto use two
+from native.List use length, length-append
+from std.Logic use inl, inr
+from std.Path use ap
+
+pub crypto-write_crypto-frames-preserved {𝓁} : crypto-write_crypto-frames-preserved-goal {𝓁}
+crypto-write_crypto-frames-preserved known =
+    let written = ap length known.write.ensures.value in
+    elim known.if-len-most.branch [
+      inl way ↦ grind (written, length-append, way.split_off.ensures.keeps, way.data-is, known.deref.ensures.value, two (length known.deref.result.now))
+      | inr way ↦ grind (written, length-append, way.if-len-most.is, way.data-is, known.deref.ensures.value, two (length known.deref.result.now))
+    ]

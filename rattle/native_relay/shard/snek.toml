@@ -4,6 +4,7 @@ deps = [
   "kixel_relay",
   "kixel_route",
   "moq_coding",
+  "moq_framing",
   "moq_lite",
   "moq_track",
   "track_engine",

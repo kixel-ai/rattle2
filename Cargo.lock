@@ -1335,6 +1335,8 @@ dependencies = [
  "memchr",
  "mir2rs",
  "moq_mux_core",
+ "rbsp",
+ "record",
  "swole",
 ]
 

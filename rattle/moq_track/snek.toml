@@ -1,4 +1,4 @@
-deps = ["track_demand", "track_engine", "track_ledger", "track_parts"]
+deps = ["record", "track_demand", "track_engine", "track_ledger", "track_parts"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -59,6 +59,9 @@ interpreted = [
   "moq_track::cases::engine_cases",
   "moq_track::script::cache_cases",
 ]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "moq_track::recorded"
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]

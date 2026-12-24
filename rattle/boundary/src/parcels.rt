@@ -66,6 +66,7 @@ pub fn slip_number(slip: Slip<'_>) -> u64 {
 }
 
 /// Does what the bytes say. `tests/parcels.rs` does the same from safe Rust, and has to get the same.
+#[partial]
 pub fn parcels_cases(bytes: &[u8]) -> u64 {
     let mut stamps: Vec<parcel::Stamp> = Vec::new();
     let mut all = bag();

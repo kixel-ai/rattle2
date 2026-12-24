@@ -165,6 +165,7 @@ fn vectors(hash: &mut Hash, x: u128, y: u128) {
     hash.add(c.simd_gt(d).to_bitmask());
 }
 
+#[partial]
 fn atomics(hash: &mut Hash, x: u128, y: u128) {
     let wide = AtomicU64::new(x as u64);
     hash.add(wide.fetch_add(y as u64, Ordering::Relaxed));
@@ -205,6 +206,7 @@ fn number(bytes: &[u8], start: usize) -> u128 {
     number
 }
 
+#[partial]
 pub fn numbers(bytes: &[u8]) -> u64 {
     let mut hash = Hash(bytes.len() as u64);
     // Small ones too, so that some are equal, and some don't overflow.

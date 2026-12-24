@@ -60,6 +60,7 @@ public_type moq_msf::inits::Written {
 public_fn moq_msf::inits::read {
     doc Finds each track's init data. Refuses two entries with one identifier, a track that points nowhere or contradicts itself,
     doc and too much in all. It accepts all else.
+    total
     parameter entries "Vec<Entry>" "alloc::vec::Vec" "moq_msf::inits::Entry"
     parameter tracks "Vec<Wired>" "alloc::vec::Vec" "moq_msf::inits::Wired"
     result "Result<Vec<Option<String>>, Refused>" "alloc::vec::Vec" "std::string::String" "moq_msf::tracks::Refused"
@@ -69,6 +70,7 @@ public_fn moq_msf::inits::read {
 public_fn moq_msf::inits::write {
     doc Moves each track's init data into the list, and points the track there. [`read`] gives the same data again, unless it
     doc is over [`MAX_INIT_BYTES`] in all.
+    total
     parameter all "Vec<Option<String>>" "alloc::vec::Vec" "std::string::String"
     result "Written" "moq_msf::inits::Written"
     clause "ensures"
@@ -109,6 +111,7 @@ public_type moq_msf::names::Packaging {
 public_fn "moq_msf::names::impl-Packaging::parse" {
     doc Every text is some packaging. Case matters.
     on "Packaging" "moq_msf::names::Packaging"
+    total
     parameter text "&str"
     result "Packaging" "moq_msf::names::Packaging"
     clause "ensures"
@@ -116,6 +119,7 @@ public_fn "moq_msf::names::impl-Packaging::parse" {
 public_fn "moq_msf::names::impl-Packaging::name" {
     doc Its name in a catalog. What that parses as is the same packaging.
     on "Packaging" "moq_msf::names::Packaging"
+    total
     receiver "self" "moq_msf::names::Packaging"
     result "Option<&'static str>"
     clause "ensures"
@@ -124,6 +128,7 @@ public_fn "moq_msf::names::impl-Packaging::name" {
 public_fn "moq_msf::names::impl-Packaging::is_container" {
     doc Whether moq has a container for it. Any other is a timeline, a whole multiplex, or unknown.
     on "Packaging" "moq_msf::names::Packaging"
+    total
     receiver "self" "moq_msf::names::Packaging"
     result "bool"
     clause "ensures"
@@ -160,6 +165,7 @@ public_type moq_msf::names::Role {
 public_fn "moq_msf::names::impl-Role::parse" {
     doc Every text is some role. Case matters.
     on "Role" "moq_msf::names::Role"
+    total
     parameter text "&str"
     result "Role" "moq_msf::names::Role"
     clause "ensures"
@@ -167,6 +173,7 @@ public_fn "moq_msf::names::impl-Role::parse" {
 public_fn "moq_msf::names::impl-Role::name" {
     doc Its name in a catalog. What that parses as is the same role.
     on "Role" "moq_msf::names::Role"
+    total
     receiver "self" "moq_msf::names::Role"
     result "Option<&'static str>"
     clause "ensures"
@@ -174,11 +181,13 @@ public_fn "moq_msf::names::impl-Role::name" {
 }
 public_fn moq_msf::names::is_reserved {
     doc Whether MSF defines this member of the root, so that an extension can't have it.
+    total
     parameter name "&str"
     result "bool"
 }
 public_fn moq_msf::names::is_text_codec {
     doc Whether a codec is one of text, which makes a track of an unknown role text.
+    total
     parameter codec "&str"
     result "bool"
     clause "ensures"
@@ -201,6 +210,7 @@ public_type moq_msf::numbers::Number {
 public_fn moq_msf::numbers::reads_version {
     doc Whether a catalog's version is one we read. draft-00 has the number 1, however it is written, and any text is a later
     doc draft's.
+    total
     parameter version "Option<Number>" "moq_msf::numbers::Number"
     result "bool"
     clause "ensures"
@@ -208,12 +218,14 @@ public_fn moq_msf::numbers::reads_version {
 }
 public_fn moq_msf::numbers::read_group {
     doc Reads a `maxGroupDuration`: from 0 to 2^53 - 1 milliseconds, or `None`. A fraction of a nanosecond rounds up.
+    total
     parameter millis "Number" "moq_msf::numbers::Number"
     result "Option<u128>"
     clause "ensures"
 }
 public_fn moq_msf::numbers::write_group {
     doc Writes a `maxGroupDuration`, in milliseconds that round up, so that none is understated. `None` if it can't be read again.
+    total
     parameter nanos "u128"
     result "Option<u64>"
     clause "ensures"
@@ -222,6 +234,7 @@ public_fn moq_msf::numbers::write_group {
 }
 public_fn moq_msf::numbers::video {
     doc What a video track's frame rate means, if its numbers are valid: 0 says nothing, and a size of 0 is an error.
+    total
     parameter width "Option<u32>"
     parameter height "Option<u32>"
     parameter framerate "Option<MaybeNan<f64>>"
@@ -231,6 +244,7 @@ public_fn moq_msf::numbers::video {
 public_fn moq_msf::numbers::audio {
     doc An audio track's sample rate and channels: what the track says, and else what its init data does. There is no default, so
     doc `MissingAudio` asks the caller to read the init data and to try again.
+    total
     parameter rate "Option<u32>"
     parameter channels "Option<&str>"
     parameter derived "Option<(u32, u32)>"
@@ -382,18 +396,21 @@ public_type moq_msf::tracks::Catalog {
 }
 public_fn moq_msf::tracks::fits {
     doc Whether a catalog's JSON is short enough to read or write.
+    total
     parameter bytes "usize"
     result "bool"
     clause "ensures"
 }
 public_fn moq_msf::tracks::renditions_fit {
     doc Whether there are few enough tracks with a role, given for each track whether it has one and its packaging.
+    total
     parameter tracks "Vec<(bool, Packaging)>" "alloc::vec::Vec" "moq_msf::names::Packaging"
     result "bool"
     clause "ensures"
 }
 public_fn moq_msf::tracks::place {
     doc A namespace as a reference from the catalog's broadcast, or `None` for that itself.
+    total
     parameter namespace "&str"
     parameter base "&str"
     result "Result<Option<String>, Reason>" "std::string::String" "moq_msf::tracks::Reason"
@@ -403,6 +420,7 @@ public_fn moq_msf::tracks::list {
     doc most the last is listed. Any track that can't be read refuses the whole catalog.
     doc
     doc The caller leaves out a whole MPEG-2 multiplex, and gives the path of the catalog's broadcast.
+    total
     parameter tracks "Vec<Track>" "alloc::vec::Vec" "moq_msf::tracks::Track"
     parameter base "&str"
     result "Result<Catalog, Refused>" "moq_msf::tracks::Catalog" "moq_msf::tracks::Refused"
@@ -412,28 +430,34 @@ public_fn moq_msf::tracks::list {
 }
 public_fn moq_msf::run_tracks {
     doc What a catalog's tracks are, by the text that `cases.rt` describes.
+    total
     parameter bytes "&[u8]"
     result "String" "std::string::String"
 }
 public_fn moq_msf::run_inits {
     doc Which init data each track has, and how it is written, by the text that `cases.rt` describes.
+    total
     parameter bytes "&[u8]"
     result "String" "std::string::String"
 }
 public_fn moq_msf::run_values {
     doc What single texts and numbers mean, by the text that `cases.rt` describes.
+    total
     parameter bytes "&[u8]"
     result "String" "std::string::String"
 }
 public_fn moq_msf::tracks_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_msf::inits_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_msf::values_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }

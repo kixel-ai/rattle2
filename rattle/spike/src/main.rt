@@ -2,6 +2,8 @@
 
 #![targets("x86_64-linux")]
 
+mod calls;
+
 #[derive(Clone, Copy)]
 pub struct Rect {
     width: u32,
@@ -102,8 +104,16 @@ pub fn tally(bytes: &[u8]) -> u64 {
     hash
 }
 
+/// Prints `mir/calls.txt`.
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
 /// Reaches all of them, since a verdict keeps only what `main` uses.
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     let mut inbox = Vec::new();
     route(Packet { payload: Vec::new() }, true, &mut inbox);
     route(Packet { payload: Vec::new() }, false, &mut inbox);

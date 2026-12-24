@@ -1,0 +1,150 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/moq_track` compile this same file as Rust.
+
+use crate::config::Config;
+use crate::edge::{Engine, Event, Group, Pin, Reader, Session, Step, Taken, Track};
+use crate::script::cache_trace;
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Config, Engine, Group, Pin, Reader, Session, Track }
+shown! { enum Event { Fetch { track, key }, Evicted { track, key }, Fold { track, bytes }, Asked { track } } }
+shown! { enum Step { Wait, Chunk { len, last }, Group(key), Finished(key), Cut(key), Shed(count), Dropped(key), Skipped(key), End } }
+shown! { enum Taken { All, Part(count) } }
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    let config = config(&mut log);
+    log.gives("engine");
+    let mut engine = call!(log, Engine::new(log.object("config", config)));
+    commands(&mut log, &mut engine);
+    call!(log, cache_trace(&[]));
+    log.into_text()
+}
+
+/// Each call gives the next one.
+fn config(log: &mut Log<Here>) -> Config {
+    log.gives("config");
+    let mut it = call!(log, Config::new(4096));
+    log.gives("config");
+    it = call!(log, Config::with_max(log.object("config", it), 8192));
+    log.gives("config");
+    it = call!(log, Config::with_slabs(log.object("config", it), 64, 32));
+    log.gives("config");
+    it = call!(log, Config::with_expiry(log.object("config", it), 40));
+    log.gives("config");
+    it = call!(log, Config::with_floor(log.object("config", it), 0));
+    log.gives("config");
+    it = call!(log, Config::with_grace(log.object("config", it), 3));
+    log.gives("config");
+    it = call!(log, Config::with_pins(log.object("config", it), 600));
+    log.gives("config");
+    it = call!(log, Config::with_tail(log.object("config", it), 700));
+    log.gives("config");
+    it = call!(log, Config::with_warm(log.object("config", it), 0));
+    log.gives("config");
+    call!(log, Config::with_costs(log.object("config", it), 40, 8, 8, 4, 2))
+}
+
+fn commands(log: &mut Log<Here>, engine: &mut Engine) {
+    log.gives("session");
+    let Some(session) = call!(log, Engine::open_session(log.object("engine", &mut *engine), Some(3000), true)) else { return };
+    let to = log.object("engine", &mut *engine);
+    log.gives("track");
+    let Some(track) = call!(log, Engine::open_track(to, log.object("session", Some(session)), 1, true)) else { return };
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::set_rank(to, log.object("track", track), 2));
+    let to = log.object("engine", &mut *engine);
+    log.gives("reader");
+    let Some(reader) = call!(log, Engine::open_reader(to, log.object("track", track), Some(1), 9, 100)) else { return };
+    // It asks for the group, and waits.
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::poll(to, log.object("reader", reader), 7));
+    log.gives("track");
+    call!(log, Engine::pop_event(log.object("engine", &mut *engine)));
+    call!(log, Engine::pop_event(log.object("engine", &mut *engine)));
+
+    let to = log.object("engine", &mut *engine);
+    log.gives("group");
+    let Some(group) = call!(log, Engine::begin(to, log.object("track", track), 1)) else { return };
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::write(to, log.object("group", group), &[1, 2, 3], true));
+    call!(log, Engine::pop_woken(log.object("engine", &mut *engine)));
+    call!(log, Engine::pop_woken(log.object("engine", &mut *engine)));
+    for _ in [1, 2] {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::poll(to, log.object("reader", reader), 8));
+    }
+    let to = log.object("engine", &*engine);
+    call!(log, Engine::bytes(to, log.object("reader", reader)));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::finish(to, log.object("group", group)));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::poll(to, log.object("reader", reader), 8));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::record(to, log.object("reader", reader), 50));
+    let to = log.object("engine", &*engine);
+    call!(log, Engine::next_key(to, log.object("track", track)));
+    let to = log.object("engine", &*engine);
+    call!(log, Engine::group_size(to, log.object("track", track), 1));
+    let to = log.object("engine", &*engine);
+    call!(log, Engine::tab(to, log.object("session", session)));
+
+    let to = log.object("engine", &mut *engine);
+    log.gives("pin");
+    if let Some(pin) = call!(log, Engine::pin(to, log.object("track", track), 1, 1)) {
+        call!(log, Engine::pinned(log.object("engine", &*engine)));
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::unpin(to, log.object("pin", pin)));
+    }
+    call!(log, Engine::pinned(log.object("engine", &*engine)));
+    call!(log, Engine::park_encoder(log.object("engine", &mut *engine), 64));
+    call!(log, Engine::take_encoder(log.object("engine", &mut *engine)));
+    call!(log, Engine::take_encoder(log.object("engine", &mut *engine)));
+
+    let to = log.object("engine", &mut *engine);
+    log.gives("second group");
+    if let Some(second) = call!(log, Engine::begin(to, log.object("track", track), 2)) {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::abort(to, log.object("second group", second)));
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::write(to, log.object("second group", second), &[4], true));
+    }
+    // The third has less than its publisher had, and its reader gets that.
+    let to = log.object("engine", &mut *engine);
+    log.gives("third group");
+    if let Some(third) = call!(log, Engine::begin(to, log.object("track", track), 3)) {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::write(to, log.object("third group", third), &[5], true));
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::cut(to, log.object("third group", third)));
+    }
+    for _ in [1, 2, 3, 4] {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::poll(to, log.object("reader", reader), 8));
+    }
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::refuse(to, log.object("track", track), 4));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::finish_track(to, log.object("track", track)));
+    for _ in [1, 2, 3] {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::poll(to, log.object("reader", reader), 9));
+    }
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::close_reader(to, log.object("reader", reader)));
+
+    call!(log, Engine::used(log.object("engine", &*engine)));
+    call!(log, Engine::allocated(log.object("engine", &*engine)));
+    call!(log, Engine::due(log.object("engine", &*engine)));
+    call!(log, Engine::advance(log.object("engine", &mut *engine), 1000));
+    call!(log, Engine::sweep(log.object("engine", &mut *engine)));
+    call!(log, Engine::resize(log.object("engine", &mut *engine), 0));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::close_track(to, log.object("track", track)));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::close_session(to, log.object("session", session)));
+    call!(log, Engine::used(log.object("engine", &*engine)));
+    call!(log, Engine::end(log.object("engine", &mut *engine)));
+    call!(log, Engine::open_session(log.object("engine", &mut *engine), None, false));
+}

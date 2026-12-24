@@ -32,18 +32,21 @@ public_type slab::cache::Frame {
 public_fn "slab::cache::impl-Frame::first" {
     doc The number of its first chunk.
     on "Frame" "slab::cache::Frame"
+    total
     receiver "&self" "slab::cache::Frame"
     result "u32"
 }
 public_fn "slab::cache::impl-Frame::end" {
     doc The number behind that of its last chunk.
     on "Frame" "slab::cache::Frame"
+    total
     receiver "&self" "slab::cache::Frame"
     result "u32"
 }
 public_fn "slab::cache::impl-Frame::is_finished" {
     doc Whether it has all of its chunks.
     on "Frame" "slab::cache::Frame"
+    total
     receiver "&self" "slab::cache::Frame"
     result "bool"
 }
@@ -68,6 +71,7 @@ public_fn "slab::cache::impl-Cache::new" {
     doc What eviction spares may take more of both. The slabs should have room for more than `capacity`: when they run
     doc out, a write looks at all groups, though not each does.
     on "Cache" "slab::cache::Cache"
+    total
     parameter slab_size "u32"
     parameter slabs "u32"
     parameter capacity "u64"
@@ -76,42 +80,49 @@ public_fn "slab::cache::impl-Cache::new" {
 public_fn "slab::cache::impl-Cache::used" {
     doc What all groups cost: their bytes and their bookkeeping.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&self" "slab::cache::Cache"
     result "u64"
 }
 public_fn "slab::cache::impl-Cache::kept" {
     doc What the groups cost that eviction spares: each track's newest one, and those with a pin.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&self" "slab::cache::Cache"
     result "u64"
 }
 public_fn "slab::cache::impl-Cache::allocated" {
     doc Bytes of slabs on the heap.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&self" "slab::cache::Cache"
     result "u64"
 }
 public_fn "slab::cache::impl-Cache::advance" {
     doc The time, in ticks of the caller. It never goes back.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter tick "u64"
 }
 public_fn "slab::cache::impl-Cache::open" {
     doc A new track. `None` if 2^32 are open.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     result "Option<TrackId>" "slab::cache::TrackId"
 }
 public_fn "slab::cache::impl-Cache::close" {
     doc Evicts all of a track, also what has a pin.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter track "TrackId" "slab::cache::TrackId"
 }
 public_fn "slab::cache::impl-Cache::begin" {
     doc Starts a track's next group. The one before it may be evicted from now on.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter track "TrackId" "slab::cache::TrackId"
     result "Option<GroupId>" "slab::arena::GroupId"
@@ -119,6 +130,7 @@ public_fn "slab::cache::impl-Cache::begin" {
 public_fn "slab::cache::impl-Cache::contains" {
     doc Whether the group is still here.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&self" "slab::cache::Cache"
     parameter id "GroupId" "slab::arena::GroupId"
     result "bool"
@@ -127,6 +139,7 @@ public_fn "slab::cache::impl-Cache::append" {
     doc Adds to the frame at a group's end, and returns how many of the bytes it took. It is less than all of them at the
     doc end of a slab, and 0 only if the group is gone. If as many slabs as may be have readers, it evicts for one.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter id "GroupId" "slab::arena::GroupId"
     parameter bytes "&[u8]"
@@ -136,6 +149,7 @@ public_fn "slab::cache::impl-Cache::push" {
     doc Adds a whole frame, in one piece, and evicts as `append` does. False if the group is gone, or if the frame is
     doc larger than a slab.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter id "GroupId" "slab::arena::GroupId"
     parameter bytes "&[u8]"
@@ -144,6 +158,7 @@ public_fn "slab::cache::impl-Cache::push" {
 public_fn "slab::cache::impl-Cache::finish" {
     doc Ends the frame that `append` added to.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter id "GroupId" "slab::arena::GroupId"
     result "bool"
@@ -151,6 +166,7 @@ public_fn "slab::cache::impl-Cache::finish" {
 public_fn "slab::cache::impl-Cache::frame" {
     doc The chunks of a frame, which may still grow if it isn't finished. `None` if it has none yet.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&self" "slab::cache::Cache"
     parameter id "GroupId" "slab::arena::GroupId"
     parameter index "u32"
@@ -159,6 +175,7 @@ public_fn "slab::cache::impl-Cache::frame" {
 public_fn "slab::cache::impl-Cache::chunk" {
     doc The bytes of a chunk.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&self" "slab::cache::Cache"
     parameter id "GroupId" "slab::arena::GroupId"
     parameter index "u32"
@@ -168,6 +185,7 @@ public_fn "slab::cache::impl-Cache::chunk" {
 public_fn "slab::cache::impl-Cache::touch" {
     doc Someone read the group, so it is evicted later.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter id "GroupId" "slab::arena::GroupId"
 }
@@ -175,6 +193,7 @@ public_fn "slab::cache::impl-Cache::pin" {
     doc Keeps a group when the cache is too full, until as many `unpin`. It still goes when it expires or its track closes,
     doc so that whoever stalls with a pin doesn't keep it forever.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter id "GroupId" "slab::arena::GroupId"
     result "bool"
@@ -182,12 +201,14 @@ public_fn "slab::cache::impl-Cache::pin" {
 public_fn "slab::cache::impl-Cache::unpin" {
     doc Undoes one `pin`.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter id "GroupId" "slab::arena::GroupId"
 }
 public_fn "slab::cache::impl-Cache::resize" {
     doc Changes the capacity, and evicts down to it at once, for no later write may come.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter capacity "u64"
     clause "ensures"
@@ -195,6 +216,7 @@ public_fn "slab::cache::impl-Cache::resize" {
 public_fn "slab::cache::impl-Cache::trim" {
     doc Frees the slabs that no group is in, such as after `expire`.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     clause "ensures"
 }
@@ -202,6 +224,7 @@ public_fn "slab::cache::impl-Cache::expire" {
     doc Looks at the next `scan` groups, and evicts those that nobody used since `since`, also with a pin. It spares
     doc each track's newest one. Returns how many went.
     on "Cache" "slab::cache::Cache"
+    total
     receiver "&mut self" "slab::cache::Cache"
     parameter since "u64"
     parameter scan "u32"
@@ -221,6 +244,7 @@ public_type slab::store::SliceRef {
 }
 public_fn "slab::store::impl-SliceRef::len" {
     on "SliceRef" "slab::store::SliceRef"
+    total
     receiver "&self" "slab::store::SliceRef"
     result "u32"
     clause "ensures"
@@ -228,6 +252,7 @@ public_fn "slab::store::impl-SliceRef::len" {
 public_fn "slab::store::impl-SliceRef::truncate" {
     doc Lets go of all but its first bytes.
     on "SliceRef" "slab::store::SliceRef"
+    total
     receiver "&mut self" "slab::store::SliceRef"
     parameter len "u32"
     clause "ensures"
@@ -252,6 +277,7 @@ public_type slab::store::StreamSlab {
 public_fn "slab::store::impl-StreamSlab::new" {
     doc Slabs of `size` bytes, of which at most `limit` have readers. It allocates none until it is written to.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     parameter size "u32"
     parameter limit "u32"
     result "StreamSlab" "slab::store::StreamSlab"
@@ -260,12 +286,14 @@ public_fn "slab::store::impl-StreamSlab::new" {
 public_fn "slab::store::impl-StreamSlab::allocated" {
     doc Bytes on the heap for payload: exactly the slabs.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&self" "slab::store::StreamSlab"
     result "u64"
 }
 public_fn "slab::store::impl-StreamSlab::fits" {
     doc Whether `append_whole` can ever take so many bytes.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&self" "slab::store::StreamSlab"
     parameter len "usize"
     result "bool"
@@ -273,6 +301,7 @@ public_fn "slab::store::impl-StreamSlab::fits" {
 public_fn "slab::store::impl-StreamSlab::append" {
     doc Publishes the front of `bytes`, as much as fits in one slab. `None` if there is no room for a single byte.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&mut self" "slab::store::StreamSlab"
     parameter bytes "&[u8]"
     result "Option<SliceRef>" "slab::store::SliceRef"
@@ -282,6 +311,7 @@ public_fn "slab::store::impl-StreamSlab::append" {
 public_fn "slab::store::impl-StreamSlab::append_whole" {
     doc Publishes all of `bytes` in one piece. `None` if they are more than a slab, or if there is no room.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&mut self" "slab::store::StreamSlab"
     parameter bytes "&[u8]"
     result "Option<SliceRef>" "slab::store::SliceRef"
@@ -291,6 +321,7 @@ public_fn "slab::store::impl-StreamSlab::extend" {
     doc Publishes more bytes right behind a piece, which grows by them. Returns how many: 0 if something else is there by
     doc now, or the slab is full.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&mut self" "slab::store::StreamSlab"
     parameter piece "&mut SliceRef" "slab::store::SliceRef"
     parameter bytes "&[u8]"
@@ -302,6 +333,7 @@ public_fn "slab::store::impl-StreamSlab::extend" {
 public_fn "slab::store::impl-StreamSlab::get" {
     doc The bytes. `None` only for a piece of another store.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&self" "slab::store::StreamSlab"
     parameter piece "&SliceRef" "slab::store::SliceRef"
     result "Option<&[u8]>"
@@ -310,6 +342,7 @@ public_fn "slab::store::impl-StreamSlab::get" {
 public_fn "slab::store::impl-StreamSlab::advance" {
     doc Lets a piece go of its first bytes, which stay in the slab until the piece is released.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&self" "slab::store::StreamSlab"
     parameter piece "&mut SliceRef" "slab::store::SliceRef"
     parameter count "u32"
@@ -318,6 +351,7 @@ public_fn "slab::store::impl-StreamSlab::advance" {
 public_fn "slab::store::impl-StreamSlab::slice" {
     doc One more reader of a part of a piece. `None` if the piece has no such part, or if there are 2^32 readers.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&mut self" "slab::store::StreamSlab"
     parameter piece "&SliceRef" "slab::store::SliceRef"
     parameter start "u32"
@@ -328,6 +362,7 @@ public_fn "slab::store::impl-StreamSlab::slice" {
 public_fn "slab::store::impl-StreamSlab::release" {
     doc Gives a piece back. The slab's last one makes all of it writable again.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&mut self" "slab::store::StreamSlab"
     parameter piece "SliceRef" "slab::store::SliceRef"
     clause "ensures"
@@ -337,6 +372,7 @@ public_fn "slab::store::impl-StreamSlab::release_and_free" {
     doc that it takes next. For a store whose use comes and goes. `trim` frees that one too. The one that `append_whole` fills
     doc is kept as well.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&mut self" "slab::store::StreamSlab"
     parameter piece "SliceRef" "slab::store::SliceRef"
     clause "ensures"
@@ -345,6 +381,7 @@ public_fn "slab::store::impl-StreamSlab::tail" {
     doc The writable rest of a slab, of at least `least` bytes, to receive into with no copy. `publish` then makes its
     doc front readable, if nothing else was written there and the slab wasn't emptied in between.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&mut self" "slab::store::StreamSlab"
     parameter least "u32"
     result "Option<&mut [u8]>"
@@ -353,6 +390,7 @@ public_fn "slab::store::impl-StreamSlab::tail" {
 public_fn "slab::store::impl-StreamSlab::publish" {
     doc Publishes the first `count` bytes of what `tail` lent, once.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&mut self" "slab::store::StreamSlab"
     parameter count "u32"
     result "Option<SliceRef>" "slab::store::SliceRef"
@@ -361,17 +399,27 @@ public_fn "slab::store::impl-StreamSlab::publish" {
 public_fn "slab::store::impl-StreamSlab::trim" {
     doc Frees the bytes of each slab that nobody reads.
     on "StreamSlab" "slab::store::StreamSlab"
+    total
     receiver "&mut self" "slab::store::StreamSlab"
     clause "ensures"
 }
 public_fn slab::cases::store_cases {
     doc Does what the bytes say to a store of 4 slabs of 64 bytes. `generated/slab/tests/interpreter.rs` does the same from
     doc safe Rust, and has to get the same.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn slab::cases::cache_cases {
     doc Does what the bytes say to a cache of 4 slabs of 64 bytes, and 3 tracks. A track that is closed is followed by another.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
+public_impl slab "Show < Here >" for "Cache"
+public_impl slab "Show < Here >" for "Frame"
+public_impl slab "Show < Here >" for "GroupId"
+public_impl slab "Show < Here >" for "SliceRef"
+public_impl slab "Show < Here >" for "StreamSlab"
+public_impl slab "Show < Here >" for "TrackId"
+crate record

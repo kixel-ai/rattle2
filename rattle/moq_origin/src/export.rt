@@ -99,6 +99,7 @@ pub struct Machine {
     is_open: bool,
     orders: VecDeque<Order>,
     ghost full: { is_open ≡ true → specs.IsFull slot },
+    ghost ready: { is_open ≡ true → specs.Ready slot },
 }
 
 impl Drop for Machine {

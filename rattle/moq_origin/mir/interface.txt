@@ -88,6 +88,7 @@ public_type moq_origin::export::Machine {
     field "is_open" "bool" private invariant
     field "orders" "VecDeque<Order>" private
     ghost "full"
+    ghost "ready"
     send
     sync
     drop "moq_origin::export::impl-Drop-for-Machine::drop"

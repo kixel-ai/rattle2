@@ -1,9 +1,9 @@
 use super::*;
 use crate::explain::record;
-use crate::plan::{Crate, From, Level, Mode, Plan, Step};
+use crate::plan::{Crate, Foreign, From, Level, Mode, Plan, Step};
 use crate::session::{Policy, State};
 use crate::simulate::{
-    Random, World, file, library, logic, plan, printing, program, stacked, tools,
+    Random, World, file, foreign, library, logic, plan, printing, program, stacked, tools,
 };
 use alloc::string::ToString;
 
@@ -60,7 +60,9 @@ fn what_rests_on_foreign_code_never_says_proven() {
     let all = standings(&[library("z"), foreign.clone(), library("b")], &PROVE);
     assert!(matches!(all["rattle/z"], Standing::Proven(_)));
     for name in ["rattle/a", "rattle/b"] {
-        assert!(matches!(&all[name], Standing::Conditional(it) if it.axioms().is_none()));
+        assert!(
+            matches!(&all[name], Standing::Conditional(it) if it.list().is_none() && it.foreign() == ["a"])
+        );
         assert_eq!(all[name].was(), Some(Was::Conditional));
     }
     // One that comes after it in a list and doesn't use it isn't above it.
@@ -77,8 +79,122 @@ fn what_rests_on_foreign_code_never_says_proven() {
         world.standings(&plan, Policy::Reuse).remove("rattle/c")
     };
     let proven = joined(Some(["a".to_owned()].into()));
-    assert!(matches!(proven, Some(Standing::Conditional(it)) if it.axioms().is_some()));
+    assert!(matches!(proven, Some(Standing::Conditional(it)) if it.list().is_some()));
     assert_eq!(joined(None), Some(Standing::Unproved));
+}
+
+/// A program that says which foreign code it has, and which axioms it takes.
+fn declared(edit: impl FnOnce(&mut Foreign)) -> Mode {
+    let mut foreign = foreign();
+    edit(&mut foreign);
+    Mode::Linked(foreign)
+}
+
+fn calling() -> [Crate; 2] {
+    let mut below = library("a");
+    below.is_foreign = true;
+    [below, program("c")]
+}
+
+#[test]
+fn declared_foreign_code_is_conditional_and_any_edit_of_it_stale() {
+    let mode = declared(|_| {});
+    let mut world = World::default();
+    let good = after(&mut world, &mode, &calling(), &mode, &calling());
+    assert!(
+        matches!(&good, Standing::Conditional(it) if it.list().is_some()),
+        "{good:?}"
+    );
+
+    let source = |name: &'static str| {
+        declared(move |it| {
+            it.sources.insert(name.to_owned(), file("edited"));
+        })
+    };
+    let axioms = declared(|it| it.axioms.1 = file("edited"));
+    for (edited, step, changed) in [
+        (source("native/udp.c"), "c.image", "native/udp.c"),
+        (source("image.sh"), "c.image", "image.sh"),
+        (source("native/new.c"), "c.image", "native/new.c"),
+        (
+            declared(|it| it.sources.remove("native/udp.c").map_or((), |_| ())),
+            "c.image",
+            "native/udp.c",
+        ),
+        (axioms, "c.axioms", "/crates/c/list.axioms"),
+        (declared(|it| it.stack += 1), "c.executable", "the command"),
+    ] {
+        let mut world = World::default();
+        let standing = after(&mut world, &mode, &calling(), &edited, &calling());
+        let Standing::Stale(stale) = &standing else {
+            panic!("{changed}: {standing:?}")
+        };
+        assert_eq!(
+            (stale.was(), stale.step(), stale.changed()),
+            (Was::Conditional, step, &[changed.to_owned()][..])
+        );
+    }
+    // The declarations in Rattle, which decide what Rattle writes for the link too.
+    let mut crates = calling();
+    crates[0]
+        .files
+        .insert("src/lib.rt".to_owned(), file("edited"));
+    let mut world = World::default();
+    let standing = after(&mut world, &mode, &calling(), &mode, &crates);
+    assert!(matches!(standing, Standing::Stale(_)), "{standing:?}");
+}
+
+#[test]
+fn a_proof_whose_foreign_code_or_axioms_fail_shows_nothing() {
+    let plan = plan(&calling(), &declared(|_| {}));
+    for name in [
+        "c.image",
+        "c.axioms",
+        "c.executable",
+        "c.imports",
+        "a.shims",
+        "a.typing",
+    ] {
+        let mut world = World::default();
+        world.failing.insert(name.to_owned());
+        let standing = world.standings(&plan, Policy::Reuse).remove("rattle/c");
+        assert!(matches!(standing, Some(Standing::Failed { .. })), "{name}");
+        // Nor does the cache, once one of them is gone from there.
+        let standing = world.standings(&plan, Policy::OnlyLook).remove("rattle/c");
+        assert_eq!(standing, Some(Standing::Unknown), "{name}");
+    }
+    // The same steps make nothing proven without a condition.
+    let mut world = World::default();
+    let session = world.run(&plan, Policy::Reuse, 3, &mut Random(1));
+    let mut lying = plan.aims().last().unwrap().clone();
+    assert!(settle(&session, &lying).is_good());
+    lying.claim = Claim::Proven { mir: None };
+    assert!(!settle(&session, &lying).is_good());
+}
+
+#[test]
+fn only_the_list_of_a_verdict_names_its_axioms() {
+    let list = "this verdict is conditional\n\naxiom a::f, of the symbol `f`\n    // axiom z\n    fn f();\n\naxiom <a::T as Drop>::drop, of the symbol `g`\n";
+    let with = |list: &str| {
+        Standing::Conditional(Conditional {
+            foreign: ["a".to_owned()].into(),
+            axioms: Vec::new(),
+            list: Some(file(list)),
+        })
+    };
+    let Ok(Standing::Conditional(named)) = with(list).named(list) else {
+        panic!()
+    };
+    assert_eq!(named.axioms(), ["a::f", "<a::T as Drop>::drop"]);
+    let written = serde_json::to_string(&Standing::Conditional(named)).unwrap();
+    assert!(
+        written
+            .starts_with("{\"status\":\"conditional\",\"foreign\":[\"a\"],\"axioms\":[\"a::f\","),
+        "{written}"
+    );
+    assert_eq!(with("another").named(list), Err(NotItsList));
+    assert_eq!(with("no axiom").named("no axiom"), Err(NotItsList));
+    assert_eq!(Standing::Unproved.named(list), Err(NotItsList));
 }
 
 #[test]
@@ -151,7 +267,7 @@ fn a_failed_theorem_below_a_finished_crate_leaves_it_unproven() {
 }
 
 /// What a status says after a run and then an edit.
-fn after(world: &mut World, mode: &Mode, before: &[Crate], now: &[Crate]) -> Standing {
+fn after(world: &mut World, mode: &Mode, before: &[Crate], new: &Mode, now: &[Crate]) -> Standing {
     let ran = plan(before, mode);
     let session = world.run(&ran, Policy::Reuse, 3, &mut Random(1));
     let aim = ran.aims().last().unwrap();
@@ -161,7 +277,7 @@ fn after(world: &mut World, mode: &Mode, before: &[Crate], now: &[Crate]) -> Sta
         _ => Vec::new(),
     };
     let record = record(&session, aim, was, only, None, false);
-    let plan = plan(now, mode);
+    let plan = plan(now, new);
     let session = world.run(&plan, Policy::OnlyLook, 3, &mut Random(1));
     standing(&session, plan.aims().last().unwrap(), Some(&record))
 }
@@ -175,12 +291,12 @@ fn an_edit_makes_it_stale_and_says_what_changed() {
         (trial(&[]), Was::Trial),
     ] {
         let mut world = World::default();
-        assert!(after(&mut world, &mode, &crates, &crates).is_good());
+        assert!(after(&mut world, &mode, &crates, &mode, &crates).is_good());
         let mut edited = crates.clone();
         edited[1]
             .files
             .insert("proofs/lib/f.antt".to_owned(), file("another"));
-        let Standing::Stale(stale) = after(&mut world, &mode, &crates, &edited) else {
+        let Standing::Stale(stale) = after(&mut world, &mode, &crates, &mode, &edited) else {
             panic!("{mode:?}")
         };
         assert_eq!(
@@ -192,7 +308,7 @@ fn an_edit_makes_it_stale_and_says_what_changed() {
     // One that failed did so for the inputs that are there.
     let mut world = World::default();
     world.failing.insert("b.theorem".to_owned());
-    let Standing::Failed { steps, .. } = after(&mut world, &PROVE, &crates, &crates) else {
+    let Standing::Failed { steps, .. } = after(&mut world, &PROVE, &crates, &PROVE, &crates) else {
         panic!()
     };
     assert_eq!(steps, ["b.theorem"]);

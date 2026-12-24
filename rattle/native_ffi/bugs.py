@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Plants one change at a time in copies of the crates that call foreign code, and checks that Rattle refuses each for its
-own reason. It proves a false axiom, which only the tests in native/tests/contracts can see. Run native_ffi.sh first."""
+own reason. It proves a false axiom, which only the tests in native/tests/contracts can see. Run native_ffi.sh first, which
+leaves the image there."""
 
 import shutil
 import subprocess
@@ -15,7 +16,7 @@ from mutants import check_all, prove  # noqa: E402
 CRATES = subprocess.run([RATTLE / "snek.sh", "list", "native_ffi"], capture_output=True, text=True, check=True).stdout.split()
 OURS = ["native_crypto", "native_udp", "native_ffi"]
 BELOW = [RATTLE / it for it in CRATES if it not in OURS]
-IMAGE = RATTLE.parent / ".tmp/native/image/target/release/native-image"
+IMAGE = RATTLE.parent / ".tmp/proofs/native_ffi.foreign/image"
 AXIOMS = ["native_crypto", "native_udp"]
 
 UDP, CRYPTO, MAIN = "native_udp/src/foreign.rt", "native_crypto/src/foreign.rt", "native_ffi/src/main.rt"

@@ -1,5 +1,5 @@
 use super::*;
-use crate::simulate::{library, logic, plan, printing, program, stacked, tools};
+use crate::simulate::{foreign, library, logic, plan, printing, program, stacked, tools};
 use alloc::collections::BTreeSet;
 
 const PROVE: Mode = Mode::Prove { executable: None };
@@ -29,13 +29,47 @@ fn a_verdict_takes_only_the_axioms_that_it_was_given() {
         for step in steps {
             let is_named = step.command.iter().any(|it| it == "/image");
             assert_eq!(is_named, step.inputs.contains_key("/image"));
+            assert_eq!(
+                is_named,
+                step.command.iter().any(|it| it == "--foreign-stack")
+            );
         }
         named
     };
     assert_eq!(axioms(&joined(Some("b::f"))), ["b::f"]);
-    for mode in [PROVE, joined(None), Mode::Foreign, Mode::Unproved] {
+    // Neither crate declares a foreign function here, so there is nothing to take.
+    for mode in [
+        PROVE,
+        joined(None),
+        Mode::Foreign,
+        Mode::Unproved,
+        Mode::Linked(foreign()),
+    ] {
         assert!(axioms(&mode).is_empty());
     }
+    let mut below = library("a");
+    below.is_foreign = true;
+    let plan = plan(
+        &[below, library("z"), program("b")],
+        &Mode::Linked(foreign()),
+    );
+    let verdict = &step(&plan, "b.executable").command;
+    let taken: Vec<_> = verdict.windows(2).filter(|it| it[0] == "--axiom").collect();
+    assert_eq!(taken, [["--axiom", "a"]]);
+    // Someone committed each that it took, and what they are is from that verdict.
+    let compared = step(&plan, "b.axioms");
+    assert_eq!(
+        compared.inputs["/crates/b/list.axioms"],
+        From::File(foreign().axioms.1)
+    );
+    let Some(Claim::Conditional {
+        axioms: Some((id, list)),
+        ..
+    }) = plan.aims().last().map(|it| &it.claim)
+    else {
+        panic!()
+    };
+    assert_eq!(compared.inputs[list], From::Step(*id));
 }
 
 #[test]
@@ -62,6 +96,7 @@ fn each_file_that_a_command_names_is_there() {
         (library("b"), Mode::Foreign),
         (library("b"), joined(None)),
         (program("b"), joined(Some("b::f"))),
+        (program("b"), Mode::Linked(foreign())),
     ];
     for (last, mode) in ends {
         let mut plan = Plan::new();
@@ -249,6 +284,10 @@ fn a_mode_that_does_not_fit_is_refused() {
     );
     assert_eq!(
         refused(&[library("b")], joined(Some("b"))),
+        Error::NotAProgram(b.clone())
+    );
+    assert_eq!(
+        refused(&[library("b")], Mode::Linked(foreign())),
         Error::NotAProgram(b.clone())
     );
     assert_eq!(

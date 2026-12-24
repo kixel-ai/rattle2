@@ -3,7 +3,7 @@
 use crate::Digest;
 use crate::answers::Wanted;
 use crate::ledger::{self, Standing};
-use crate::plan::{Crate, Kind, Logic, Mode, Plan, Printing, Step, StepId, Tools};
+use crate::plan::{Crate, Foreign, Kind, Logic, Mode, Plan, Printing, Step, StepId, Tools};
 use crate::session::{Ended, Found, Order, Outputs, Policy, Session, State, Toolchain};
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -52,6 +52,17 @@ pub fn program(name: &str) -> Crate {
     let root = it.files.remove("src/lib.rt").unwrap();
     it.files.insert("src/main.rt".to_owned(), root);
     it
+}
+
+/// What a program's `snek.toml` says of its foreign code.
+pub fn foreign() -> Foreign {
+    let sources = ["image.sh", "native/udp.c"];
+    Foreign {
+        image: "image.sh".to_owned(),
+        sources: sources.map(|it| (it.to_owned(), file(it))).into(),
+        axioms: ("list.axioms".to_owned(), file("axioms")),
+        stack: 1 << 20,
+    }
 }
 
 pub fn tools() -> Tools {

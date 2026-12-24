@@ -299,3 +299,71 @@ fn a_foreign_declaration_is_seen() {
         assert!(!declares_foreign(it.as_bytes()), "{it}");
     }
 }
+
+#[test]
+fn the_sources_of_foreign_code_are_all_that_git_would_have() {
+    let (folder, repo) = program();
+    let store = Store::open(&folder.path().join("foreign"), std::time::SystemTime::now()).unwrap();
+    for (path, text) in [
+        ("rattle/p/image.sh", "script"),
+        ("rattle/p/p.axioms", "axiom"),
+        ("native/a.c", "a"),
+        ("native/target/b.o", "b"),
+        (".gitignore", "target"),
+    ] {
+        let path = repo.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let read = |sources: &[&str]| {
+        let declared = manifest::Foreign {
+            image: "rattle/p/image.sh".to_owned(),
+            sources: sources.iter().map(|it| (*it).to_owned()).collect(),
+            axioms: "p.axioms".to_owned(),
+            stack: 1,
+        };
+        repo.foreign("p", &declared, &store)
+    };
+    let names = |it: &Foreign| it.sources.keys().cloned().collect::<Vec<_>>();
+    let before = read(&["native"]).unwrap();
+    // The script is one of them, and what a build left isn't.
+    assert_eq!(names(&before), ["native/a.c", "rattle/p/image.sh"]);
+    for (path, text) in [
+        ("native/a.c", "another"),
+        ("native/new.c", "new"),
+        ("rattle/p/image.sh", "another"),
+        ("rattle/p/p.axioms", "another"),
+    ] {
+        let path = repo.root.join(path);
+        let old = fs::read(&path).ok();
+        fs::write(&path, text).unwrap();
+        assert_ne!(read(&["native"]).unwrap(), before, "{}", path.display());
+        match old {
+            Some(old) => fs::write(&path, old).unwrap(),
+            None => fs::remove_file(&path).unwrap(),
+        }
+    }
+    assert_eq!(read(&["native"]).unwrap(), before);
+
+    let refused = read(&["native", "nativ"]).unwrap_err().to_string();
+    assert_eq!(
+        refused,
+        "rattle/p/snek.toml names nativ, and Git knows no such file"
+    );
+    // One that Git still knows can be gone.
+    let git =
+        |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root)).unwrap();
+    fs::write(repo.root.join("native/b.c"), "b").unwrap();
+    git(&["add", "native"]);
+    fs::remove_file(repo.root.join("native/b.c")).unwrap();
+    assert_eq!(read(&["native"]).unwrap(), before);
+    symlink("/etc/passwd", repo.root.join("native/link")).unwrap();
+    let refused = read(&["native"]).unwrap_err().to_string();
+    assert!(
+        refused.ends_with("native/link is no file or folder"),
+        "{refused}"
+    );
+    fs::remove_file(repo.root.join("native/link")).unwrap();
+    fs::remove_file(repo.root.join("rattle/p/p.axioms")).unwrap();
+    read(&["native"]).unwrap_err();
+}

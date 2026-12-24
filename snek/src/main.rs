@@ -12,6 +12,7 @@
 )]
 
 mod drive;
+mod image;
 mod mir;
 mod repo;
 mod report;
@@ -332,7 +333,30 @@ impl Host {
         self.manifest.crates().map(|it| self.chain(it)).collect()
     }
 
-    /// Leaves out the programs that call foreign code, each with a note. They get no verdict without that code and its axioms.
+    /// How to prove these crates, which is with their foreign code if the last one's `snek.toml` has any.
+    fn proving(&self, chain: &Chain, executable: Option<Level>) -> Result<Mode> {
+        let ours = chain.folders.last().and_then(|it| self.ours(it));
+        let declared = ours.and_then(|it| Some((it, self.manifest.foreign(it)?)));
+        Ok(match declared {
+            Some((folder, it)) => Mode::Linked(self.repo.foreign(folder, it, &self.store)?),
+            None => Mode::Prove { executable },
+        })
+    }
+
+    /// The same standing with the names of its axioms, if it has a list of them.
+    fn named(&self, standing: Standing) -> Result<Standing> {
+        let list = match &standing {
+            Standing::Conditional(it) => it.list(),
+            _ => None,
+        };
+        let Some(list) = list else {
+            return Ok(standing);
+        };
+        let list = fs::read_to_string(self.store.file(list)?)?;
+        Ok(standing.named(&list)?)
+    }
+
+    /// Leaves out the programs that call foreign code and don't say which, each with a note. They get no verdict.
     fn without_images(&self, chains: Vec<Chain>) -> Result<(Vec<Chain>, Vec<Note>)> {
         let (mut known, mut kept, mut notes) = (BTreeMap::new(), Vec::new(), Vec::new());
         for chain in chains {
@@ -341,10 +365,14 @@ impl Host {
                 .last()
                 .is_some_and(|it| it.files.contains_key("src/main.rt"));
             match crates.last() {
-                Some(last) if is_program && crates.iter().any(|it| it.is_foreign) => {
+                Some(last)
+                    if is_program
+                        && crates.iter().any(|it| it.is_foreign)
+                        && matches!(self.proving(&chain, None)?, Mode::Prove { .. }) =>
+                {
                     notes.push(Note {
                         step: last.name().to_owned(),
-                        text: "not proved here: it calls foreign code, and needs --image and --axiom\n".to_owned(),
+                        text: "not proved: it calls foreign code, and its snek.toml has no [foreign]\n".to_owned(),
                     });
                 }
                 _ => kept.push(chain),
@@ -434,7 +462,7 @@ impl Host {
                 let record = self.repo.record(&last.folder, *target)?;
                 let only = record.as_ref().map(|it| it.only.clone());
                 let mode = match target {
-                    Target::Mir => Mode::Prove { executable: None },
+                    Target::Mir => self.proving(chain, None)?,
                     Target::Linux if last.files.contains_key("src/lib.rt") => Mode::Tests,
                     Target::Trial => match only {
                         Some(only) => Mode::Trial { only },
@@ -458,7 +486,7 @@ impl Host {
         let mut lines = Vec::new();
         for (folder, target, record, aim) in wanted {
             let aim = plan.aims().get(aim).context("every plan has an aim")?;
-            let standing = ledger::standing(&session, aim, record.as_ref());
+            let standing = self.named(ledger::standing(&session, aim, record.as_ref()))?;
             // Nobody tested most crates.
             if standing != Standing::Unknown || target == Target::Mir {
                 lines.push(Line {
@@ -507,7 +535,11 @@ impl Host {
                     it.name()
                 );
             }
-            plan.add(&crates, mode, &self.logic, &self.tools, printing.as_ref())?;
+            let own = match mode {
+                Mode::Prove { executable } => self.proving(chain, *executable)?,
+                _ => mode.clone(),
+            };
+            plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
         }
         // What fails leaves no older result behind, not even an executable that this run wouldn't make.
         for export in plan.exports() {
@@ -552,8 +584,11 @@ impl Host {
                 }
                 State::Passed(_) => {
                     outcome.ran.push(step.name());
-                    // A build always notes that it proves nothing, which its result says too.
-                    let is_known = matches!(step.kind, Kind::Build | Kind::Object | Kind::Link);
+                    // A build always notes that it proves nothing, which its result says too, and Cargo what it compiles.
+                    let is_known = matches!(
+                        step.kind,
+                        Kind::Build | Kind::Object | Kind::Link | Kind::Image
+                    );
                     // And what it says of its axioms is in their list.
                     let is_known =
                         is_known || step.outputs.iter().any(|it| it.ends_with(".axioms"));
@@ -606,7 +641,7 @@ impl Host {
                 // A program that others use as a library is another crate there.
                 let is_library = matches!(
                     aim.claim,
-                    Claim::Proven { mir: None } | Claim::Conditional { axioms: None }
+                    Claim::Proven { mir: None } | Claim::Conditional { axioms: None, .. }
                 );
                 if !(is_program && is_library) {
                     let rank = self.is_usual(&plan, aim);
@@ -622,7 +657,7 @@ impl Host {
             outcome.crates.push(Line {
                 folder: aim.folder.clone(),
                 target,
-                standing,
+                standing: self.named(standing)?,
             });
         }
         for ((_, target), (_, aim, was)) in recorded {

@@ -5,8 +5,8 @@ use snek::Digest;
 use snek::answers::Wanted;
 use snek::explain::Record;
 use snek::ledger::Target;
-use snek::manifest::{Entry, Manifest, Root};
-use snek::plan::{Crate, Logic, Tools};
+use snek::manifest::{self, Entry, Manifest, Root};
+use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -141,6 +141,50 @@ impl Repo {
         })
     }
 
+    /// Reads what the crate in this folder of rattle/ says of its foreign code.
+    pub fn foreign(
+        &self,
+        folder: &str,
+        declared: &manifest::Foreign,
+        store: &Store,
+    ) -> Result<Foreign> {
+        let mut sources = BTreeMap::new();
+        for path in declared.sources.iter().chain([&declared.image]) {
+            let mut found = BTreeMap::new();
+            for file in self.listed(path)? {
+                // Git still knows one that was just deleted.
+                if fs::symlink_metadata(self.root.join(&file)).is_ok() {
+                    read_into(&self.root, &file, store, &mut found)?;
+                }
+            }
+            ensure!(
+                !found.is_empty(),
+                "rattle/{folder}/snek.toml names {path}, and Git knows no such file"
+            );
+            sources.append(&mut found);
+        }
+        let axioms = self.root.join("rattle").join(folder).join(&declared.axioms);
+        let bytes =
+            fs::read(&axioms).with_context(|| format!("can't read {}", axioms.display()))?;
+        Ok(Foreign {
+            image: declared.image.clone(),
+            sources,
+            axioms: (declared.axioms.clone(), store.add_bytes(&bytes)?),
+            stack: declared.stack,
+        })
+    }
+
+    /// The files below this path that Git knows or would add.
+    fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
+        let listed = output(
+            Command::new("git")
+                .args(["--literal-pathspecs", "ls-files", "-coz"])
+                .args(["--exclude-standard", "--", path])
+                .current_dir(&self.root),
+        )?;
+        Ok(listed.split_terminator('\0').map(str::to_owned).collect())
+    }
+
     /// The files of `rattle/print.sh`, and of what it uses.
     pub fn printing(&self, store: &Store) -> Result<BTreeMap<String, Digest>> {
         let ours = self.root.join("rattle");
@@ -176,15 +220,9 @@ impl Repo {
 
     /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.
     pub fn sources(&self) -> Result<Sources<'_>> {
-        let listed = output(
-            Command::new("git")
-                .args(["ls-files", "-coz", "--exclude-standard", "--", "rattle"])
-                .current_dir(&self.root),
-        )?;
-        let files = listed.split_terminator('\0').map(str::to_owned);
         Ok(Sources {
             repo: self,
-            files: files.collect(),
+            files: self.listed("rattle")?,
             hashes: BTreeMap::new(),
         })
     }

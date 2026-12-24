@@ -1,0 +1,215 @@
+-- What holds of a track, whatever happens. `next` is the number of the front's next source, so each source so far is below it.
+from RattleGenerated.Prelude use
+    Bool, None, Option, [], Some, eqb, false, not, true, ℕ, ⊤, ◌&&◌, ◌<◌, ◌≤◌, ◌||◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.front_track.specs.State use is_over, reading, serves, source_of
+from Rattle.front_track.types use
+    Idle, Querying, Spliced, track-Around as Around, track-Detour as Detour, track-Reading as Reading, track-Served as Served,
+    track-Track as Track
+
+-- The source that a track asks for its copy.
+abbrev pub asks : Option Reading → Option ℕ
+asks (Some (Querying source)) = Some source
+asks _ = None
+
+-- The source whose copy it reads.
+abbrev pub reads : Option Reading → Option ℕ
+reads (Some (Spliced source)) = Some source
+reads _ = None
+
+abbrev pub asked : Track → Option ℕ
+asked it = asks (reading it.life)
+
+abbrev pub copy : Track → Option ℕ
+copy it = reads (reading it.life)
+
+abbrev pub is : Option ℕ → ℕ → Bool
+is None _ = false
+is (Some one) other = eqb one other
+
+abbrev pub is_idle : Option Reading → Bool
+is_idle (Some Idle) = true
+is_idle _ = false
+
+abbrev pub is_none : {A : Type 0} → Option A → Bool
+is_none None = true
+is_none (Some _) = false
+
+abbrev pub is_closing : Option Served → Bool
+is_closing None = false
+is_closing (Some it) = it.is_closing
+
+-- Whether the source that serves is this one.
+abbrev pub is_that : Option ℕ → Option ℕ → Bool
+is_that (Some one) (Some other) = eqb one other
+is_that _ _ = false
+
+-- Why a track that is read may have no copy, and ask for none. It waits for a source, for the route that is asked, for the table, for
+-- a claim that only another session can serve again, for the source that is about to close, or for news of the route that lost it.
+abbrev pub is_excused : Around → Track → Bool
+is_excused around it =
+    is_none around.serving || not (is_none around.upstream) || around.is_due || around.is_adrift || is_closing around.serving
+    || is_that (source_of around.serving) it.stranded || is_that (source_of around.serving) it.doomed
+
+abbrev pub Below : ℕ → Option ℕ → Type 0
+Below next at = (source : ℕ) → at ≡ Some source → source < next
+
+abbrev pub detoured : Option Detour → Option ℕ
+detoured None = None
+detoured (Some it) = Some it.source
+
+-- This source, which served, isn't asked, and it reads none of its copies. The source of a detour never served.
+abbrev pub Away : Option ℕ → Track → Type 0
+Away at it =
+    (source : ℕ) → at ≡ Some source
+    → (it.draining ≢ Some source) × (detoured it.detour ≢ Some source)
+      × (it.detour ≡ None → (asked it ≢ Some source) × (copy it ≢ Some source))
+
+-- `next` is the number of the front's next source, so each that it had is below it.
+abbrev pub Numbered : ℕ → Option ℕ → Track → Type 0
+Numbered next serving it =
+    Below next serving × Below next (asked it) × Below next (copy it) × Below next it.draining × Below next (detoured it.detour)
+    × Below next it.refused × Below next it.stranded
+
+-- It asks the source that serves, or that of its detour. While nothing serves, one that did may still answer.
+abbrev pub Asks : Option ℕ → Track → Type 0
+Asks serving it =
+    (source : ℕ) → asked it ≡ Some source → it.detour ≡ None → (serving ≡ Some source) ⊎ (serving ≡ None)
+
+-- It reads the copy of the source that serves, or of its detour, or one that it still drains.
+abbrev pub Reads : Option ℕ → Track → Type 0
+Reads serving it =
+    (source : ℕ) → copy it ≡ Some source → it.detour ≡ None
+    → (serving ≡ Some source) ⊎ (serving ≡ None) ⊎ (it.draining ≡ Some source)
+
+-- What it drains isn't from the source that serves, unless it asks for that of a detour.
+abbrev pub Drains : Option ℕ → Track → Type 0
+Drains serving it =
+    (source : ℕ) → it.draining ≡ Some source → serving ≡ Some source → (it.detour ≢ None) × (asked it ≢ None)
+
+-- The source of its detour isn't the one that serves.
+abbrev pub Strays : Option ℕ → Track → Type 0
+Strays serving it = (source : ℕ) → detoured it.detour ≡ Some source → serving ≢ Some source
+
+-- One that nobody reads drains nothing.
+abbrev pub Rests : Track → Type 0
+Rests it = reading it.life ≡ None → it.draining ≡ None
+
+-- The source that refused it isn't asked again, and neither is one whose route lost it, until that is forgotten.
+abbrev pub Rid : Track → Type 0
+Rid it =
+    is_over it.life ≡ false
+    → Away it.refused it × Away it.stranded it × ((source : ℕ) → it.refused ≡ Some source → it.stranded ≢ Some source)
+
+-- All of it but whose copy it reads.
+abbrev pub Firm : ℕ → Option ℕ → Track → Type 0
+Firm next serving it =
+    Numbered next serving it × Asks serving it × Drains serving it × Strays serving it × Rests it × Rid it
+
+abbrev pub Sane : ℕ → Option ℕ → Track → Type 0
+Sane next serving it = Firm next serving it × Reads serving it
+
+-- If it is read, and has no copy and asks for none, then it waits for something that will come.
+abbrev pub Excused : Around → Track → Type 0
+Excused around it = is_idle (reading it.life) ≡ true → is_excused around it ≡ true
+
+abbrev pub Sound : Around → Track → Type 0
+Sound around it = Sane around.next (source_of around.serving) it × Excused around it
+
+-- With a detour, it asks or reads the source of that.
+abbrev pub Detours : Option Detour → Option Reading → Type 0
+Detours None _ = ⊤
+Detours (Some detour) at =
+    ((source : ℕ) → asks at ≡ Some source → source ≡ detour.source) × ((source : ℕ) → reads at ≡ Some source → source ≡ detour.source)
+
+-- What a track goes back to is the detour whose copy it drains, and that isn't of the source that serves.
+abbrev pub Backs : Around → Option ℕ → Option Detour → Type 0
+Backs around draining back =
+    (it : Detour) → back ≡ Some it
+    → (source_of around.serving ≢ Some it.source) × ((source : ℕ) → draining ≡ Some source → it.source ≡ source)
+
+-- A track may move to this detour.
+abbrev pub Joins : Around → Track → Detour → Type 0
+Joins around it to =
+    (to.source < around.next) × (source_of around.serving ≢ Some to.source) × (it.refused ≢ Some to.source) × (it.stranded ≢ Some to.source)
+
+-- Whether it reads or drains this source's copy.
+abbrev pub uses : ℕ → Track → Bool
+uses source it = is (copy it) source || is it.draining source
+
+-- Its detour is an old one or the one that it went back to, and only the source that serves can refuse it or lose its way to it.
+abbrev pub Carries : Around → Option Detour → Track → Track → Type 0
+Carries around back old new =
+    ((it : Detour) → new.detour ≡ Some it → (old.detour ≡ Some it) ⊎ (back ≡ Some it))
+    × ((source : ℕ) → (new.refused ≡ Some source) ⊎ (new.stranded ≡ Some source)
+       → (old.refused ≡ Some source) ⊎ (old.stranded ≡ Some source) ⊎ (source_of around.serving ≡ Some source))
+
+-- It uses no other copy than before.
+abbrev pub Keeps : Track → Track → Type 0
+Keeps old new = (source : ℕ) → uses source new ≡ true → uses source old ≡ true
+
+-- The same, but for the copy of the source that has just answered.
+abbrev pub Gains : ℕ → Track → Track → Type 0
+Gains answered old new = (source : ℕ) → uses source new ≡ true → (uses source old ≡ true) ⊎ (source ≡ answered)
+
+-- A step that leaves a track in order.
+abbrev pub Settles : Around → Track → Track → Type 0
+Settles around old new = Sane around.next (source_of around.serving) old → Sound around new
+
+-- The same for one that may do nothing.
+abbrev pub Stays : Around → Track → Track → Type 0
+Stays around old new = Sound around old → Sound around new
+
+-- It loses its way to the source that serves, which it neither asks nor reads any more.
+abbrev pub Strands : ℕ → Around → Track → Track → Type 0
+Strands source around old new =
+    Sane around.next (source_of around.serving) old → asked old ≡ None → copy old ≢ Some source
+    → (is_over old.life ≡ false → old.refused ≢ Some source) → Sound around new
+
+-- It asks that one again.
+abbrev pub Again : ℕ → Around → Track → Track → Type 0
+Again source around old new =
+    Sane around.next (source_of around.serving) old → source_of around.serving ≡ Some source
+    → (is_over old.life ≡ false → old.refused ≢ Some source) → Sound around new
+
+-- Another source serves now, which is newer than all that it knew, whichever of them served `before`.
+abbrev pub Follows : Around → Track → Track → Type 0
+Follows around old new =
+    (before : Option ℕ) (serving : Served) → around.serving ≡ Some serving → Sane serving.source before old → serving.source < around.next
+    → Sound around new
+
+-- Nothing serves now, and unless it `keeps` what it asks, that and what it reads are only of a detour.
+abbrev pub Leaves : Bool → Track → Track → Type 0
+Leaves keeps old new =
+    (next : ℕ) (before : Option ℕ) → Sane next before old
+    → Sane next None new × (new.detour ≡ None → (copy new ≡ None) × (keeps ≡ false → asked new ≡ None))
+
+-- This source, which it asks or reads by no detour, won't serve it.
+abbrev pub Loses : ℕ → Around → Track → Track → Type 0
+Loses source around old new =
+    Firm around.next (source_of around.serving) old → old.detour ≡ None → (asked old ≡ Some source) ⊎ (copy old ≡ Some source)
+    → Sound around new
+
+-- Its detour is over, and what it drains isn't from the source that serves.
+abbrev pub Returns : Around → Track → Track → Type 0
+Returns around old new =
+    Sane around.next (source_of around.serving) old → ((source : ℕ) → old.draining ≡ Some source → source_of around.serving ≢ Some source)
+    → Sound around new
+
+-- It uses no copy but what it drained.
+abbrev pub Drained : Track → Track → Type 0
+Drained old new = (source : ℕ) → uses source new ≡ true → old.draining ≡ Some source
+
+-- It moves to this detour, if it may.
+abbrev pub Diverts : Detour → Around → Track → Track → Type 0
+Diverts to around old new = Sound around old → Joins around old to → Sound around new
+
+-- This detour is gone, and it isn't on it.
+abbrev pub Deserts : Detour → Around → Track → Track → Type 0
+Deserts gone around old new =
+    Sound around old → ((it : Detour) → old.detour ≡ Some it → it.route ≡ gone.route → it ≡ gone) → Sound around new
+
+-- Nobody has read it yet, and nothing has happened to it.
+abbrev pub Fresh : Track → Type 0
+Fresh it =
+    (reading it.life ≡ None) × (it.draining ≡ None) × (it.detour ≡ None) × (it.refused ≡ None) × (it.stranded ≡ None)
+    × (it.watching ≡ None) × (it.needs ≡ [])

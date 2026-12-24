@@ -14,9 +14,5 @@ mod exit;
 )]
 #[path = "runtime/owner.rs"]
 mod owner;
-#[expect(
-    clippy::undocumented_unsafe_blocks,
-    reason = "each test keeps what its borrows are of, and the runtime checks the rest, which is what it tests"
-)]
 #[path = "runtime/refs.rs"]
 mod refs;

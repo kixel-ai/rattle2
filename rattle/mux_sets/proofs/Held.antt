@@ -1,0 +1,24 @@
+-- How many bytes the parameter sets take.
+from RattleGenerated.Prelude use ThisTarget
+mod Held ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.mux_sets.specs use held_of, sets, sized
+from Rattle.mux_sets.types use sets-Set as Set
+from native.List use length, length-append
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub sets-push : (all : List Set) (it : Set) → sets (all ++ (it ∷ [])) ≡ sets all ++ sized it.bytes
+sets-push [] it = append-nil (sized it.bytes)
+sets-push (one ∷ rest) it = ap (λ all. sized one.bytes ++ all) (sets-push rest it) ∙ sym (append_assoc (sized one.bytes) (sets rest) (sized it.bytes))
+
+pub held-push : (all : List Set) (it : Set) → length (sets (all ++ (it ∷ []))) ≡ length (sets all) + (4 + length it.bytes)
+held-push all it = grind (sets-push all it, length-append (sets all) (sized it.bytes))
+
+-- A set is of one kind.
+pub held-apart : (all : List Set) → held_of 1 all + held_of 2 all + held_of 3 all ≤ length (sets all)
+held-apart [] = omega
+held-apart (it ∷ rest) =
+    let size : length (sets (it ∷ rest)) ≡ 4 + length it.bytes + length (sets rest) = grind (length-append (sized it.bytes) (sets rest)) in
+    grind only (size, held-apart rest)

@@ -1,0 +1,11 @@
+deps = ["av1_sequence", "kodecs_h264", "moq_mux_core", "mux_sets", "rbsp"]
+
+# What it is a port of.
+[oracle.files."moq.mux"]
+"rs/moq-mux/src/codec/av1/import.rs" = "81eb3990a7b86ce8c73cebe94a14d39864fcce21"
+"rs/moq-mux/src/codec/h264/mod.rs" = "2147771e4ccc8bd035e9bfe24a987c252854600d"
+"rs/moq-mux/src/codec/h265/mod.rs" = "0ea600b7183f87e4f71c674d29c5ff1d18c19600"
+"rs/moq-mux/src/codec/vp8/mod.rs" = "de4eeae707eadd2b457aae559e0d0194b862abd5"
+"rs/moq-mux/src/codec/vp9/mod.rs" = "4679a94fce625e9d6746dceb4ddf73747ca9d9d3"
+"rs/moq-mux/src/container/fmp4/muxer.rs" = "2dc695981f9ab5eca30c4e6382115a6f0945d232"
+"rs/moq-mux/src/container/source.rs" = "9c101146af4e63fc8ce174ea6eb03e69044ca76e"

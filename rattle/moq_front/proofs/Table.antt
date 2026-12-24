@@ -1,0 +1,89 @@
+-- What a change of one entry does to the standby table.
+from RattleGenerated.Prelude use
+    None, Option, Some, [], cond, eqb, false, true, ℕ, ⊤, ◌++◌, ◌||◌, ◌<◌, ◌≡◌, ◌≢◌, ◌∷◌, length, refl
+from Prim.Native.Nat use suc, zero
+from Rattle.moq_front.specs.Held use Apart, Alike, Puts, has, seek, source_on
+from Rattle.moq_front.types use standby-Held as Held
+from native.List use drop, get_elem?, set, take
+from std.List use List
+
+-- An entry that is there is the only one on its route.
+pub there : (held : List Held) (at : ℕ) (one : Held) → get_elem? held at ≡ Some one → has held one.route ≡ true
+there [] at one is = grind
+there (it ∷ rest) zero one is = grind
+there (it ∷ rest) (suc at) one is = grind (there rest at one is)
+
+pub first :
+  (held : List Held) (at : ℕ) (one : Held) → Apart held → get_elem? held at ≡ Some one → seek held one.route ≡ source_on one.hold
+first [] at one apart is = grind
+first (it ∷ rest) zero one apart is = grind
+first (it ∷ rest) (suc at) one apart is = grind (first rest at one apart.1 is, there rest at one is)
+
+-- A route that isn't there has no source.
+pub absent : (held : List Held) (route : ℕ) → has held route ≡ false → seek held route ≡ None
+absent [] route none = refl
+absent (it ∷ rest) route none = grind (absent rest route)
+
+-- A look at one more.
+pub looks :
+  (held : List Held) (at route : ℕ) (one : Held) → get_elem? held at ≡ Some one → has (take at held) route ≡ false
+  → one.route ≢ route → has (take (suc at) held) route ≡ false
+looks [] at route one is none other = grind
+looks (it ∷ rest) zero route one is none other = grind
+looks (it ∷ rest) (suc at) route one is none other = grind (looks rest at route one is)
+
+-- The entry of a route is replaced.
+pub has-set :
+  (held : List Held) (at : ℕ) (one new : Held) → get_elem? held at ≡ Some one → new.route ≡ one.route
+  → (route : ℕ) → has (set held at new) route ≡ has held route
+has-set [] at one new is same route = refl
+has-set (it ∷ rest) zero one new is same route = grind
+has-set (it ∷ rest) (suc at) one new is same route = grind (has-set rest at one new is same route)
+
+pub seek-set :
+  (held : List Held) (at : ℕ) (one new : Held) → Apart held → get_elem? held at ≡ Some one → new.route ≡ one.route
+  → Puts one.route (source_on new.hold) held (set held at new)
+seek-set [] at one new apart is same route = grind
+seek-set (it ∷ rest) zero one new apart is same route = grind
+seek-set (it ∷ rest) (suc at) one new apart is same route = grind (seek-set rest at one new apart.1 is same route, there rest at one is)
+
+pub apart-set :
+  (held : List Held) (at : ℕ) (one new : Held) → Apart held → get_elem? held at ≡ Some one → new.route ≡ one.route
+  → Apart (set held at new)
+apart-set [] at one new apart is same = apart
+apart-set (it ∷ rest) zero one new apart is same = grind
+apart-set (it ∷ rest) (suc at) one new apart is same =
+  (grind (has-set rest at one new is same it.route) , apart-set rest at one new apart.1 is same)
+
+-- One more, which has no source yet.
+pub has-push : (held : List Held) (new : Held) (route : ℕ) → has (held ++ [ new ]) route ≡ has held route || eqb new.route route
+has-push [] new route = grind
+has-push (it ∷ rest) new route = grind (has-push rest new route)
+
+pub seek-push :
+  (held : List Held) (new : Held) → source_on new.hold ≡ None → Alike held (held ++ [ new ])
+seek-push [] new none route = grind
+seek-push (it ∷ rest) new none route = grind (seek-push rest new none route)
+
+pub apart-push : (held : List Held) (new : Held) → Apart held → has held new.route ≡ false → Apart (held ++ [ new ])
+apart-push [] new apart none = grind
+apart-push (it ∷ rest) new apart none = (grind (has-push rest new it.route) , apart-push rest new apart.1 (grind))
+
+-- One fewer.
+pub has-remove :
+  (held : List Held) (at route : ℕ) → has (take at held ++ drop (suc at) held) route ≡ true → has held route ≡ true
+has-remove [] at route is = grind
+has-remove (it ∷ rest) zero route is = grind
+has-remove (it ∷ rest) (suc at) route is = grind (has-remove rest at route)
+
+pub seek-remove :
+  (held : List Held) (at : ℕ) (one : Held) → Apart held → get_elem? held at ≡ Some one
+  → Puts one.route None held (take at held ++ drop (suc at) held)
+seek-remove [] at one apart is route = grind
+seek-remove (it ∷ rest) zero one apart is route = grind (absent rest route)
+seek-remove (it ∷ rest) (suc at) one apart is route = grind (seek-remove rest at one apart.1 is route, there rest at one is)
+
+pub apart-remove : (held : List Held) (at : ℕ) → Apart held → Apart (take at held ++ drop (suc at) held)
+apart-remove [] at apart = grind
+apart-remove (it ∷ rest) zero apart = grind
+apart-remove (it ∷ rest) (suc at) apart = (grind (has-remove rest at it.route) , apart-remove rest at apart.1)

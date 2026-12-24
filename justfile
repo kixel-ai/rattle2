@@ -110,6 +110,10 @@ mir2wasm: toolchain
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
 
+# Check that Rattle refuses each planted mistake in how rattle/cpython_bytes treats an object of CPython's, the GIL or an exception.
+cpython-bugs: toolchain
+    quest gate python3 -I rattle/cpython_bytes/bugs.py
+
 # Compile the leaves in wasm2lean to WebAssembly, or only these, and check the Lean proofs about those bytes. Only azure-x64
 # and azure-arm may run Lean.
 wasm2lean *leaves:
@@ -169,6 +173,11 @@ miri *args:
 llvm *args:
     cargo build -p mir2llvm --example check
     nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" {{ args }}
+
+# Make a shared and a static library that C calls of these crates, which have a `[c]` in their snek.toml, from their MIR and with no Rust. It goes to .tmp/c, and `just fetch` gets the MIR.
+c +arguments:
+    cargo build -p snek
+    nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/snek" c {{ arguments }}
 
 # Compare `mir2llvm` with `mir2rs` through `rustc`, and with Rattle's own compiler where that runs: `run` for the code, `compile` for the time to make it.
 llvm-bench part *args:

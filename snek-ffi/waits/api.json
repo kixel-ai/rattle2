@@ -27,7 +27,7 @@
           "no_block": true,
           "loans": [
             {
-              "lenders": [],
+              "lender": null,
               "strict": false
             }
           ],
@@ -56,7 +56,6 @@
       ],
       "docs": "It opens once, and stays open.",
       "sync": true,
-      "send": true,
       "copy": false,
       "lifetimes": 0,
       "variants": [],
@@ -79,7 +78,7 @@
           "no_block": false,
           "loans": [
             {
-              "lenders": [],
+              "lender": null,
               "strict": false
             }
           ],
@@ -101,7 +100,7 @@
           "no_block": false,
           "loans": [
             {
-              "lenders": [],
+              "lender": null,
               "strict": false
             }
           ],
@@ -124,7 +123,7 @@
           "no_block": false,
           "loans": [
             {
-              "lenders": [],
+              "lender": null,
               "strict": false
             }
           ],
@@ -149,7 +148,7 @@
           "no_block": false,
           "loans": [
             {
-              "lenders": [],
+              "lender": null,
               "strict": false
             }
           ],
@@ -173,7 +172,7 @@
           "no_block": false,
           "loans": [
             {
-              "lenders": [],
+              "lender": null,
               "strict": false
             }
           ],
@@ -195,7 +194,6 @@
       ],
       "docs": "It leaves only through an open gate: its drop waits for that.",
       "sync": true,
-      "send": true,
       "copy": false,
       "lifetimes": 0,
       "variants": [],
@@ -218,7 +216,7 @@
           "no_block": false,
           "loans": [
             {
-              "lenders": [],
+              "lender": null,
               "strict": false
             }
           ],
@@ -242,7 +240,7 @@
           "no_block": true,
           "loans": [
             {
-              "lenders": [],
+              "lender": null,
               "strict": false
             }
           ],
@@ -266,7 +264,88 @@
           "no_block": false,
           "loans": [
             {
-              "lenders": [],
+              "lender": null,
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        }
+      ],
+      "traits": {
+        "copy": false,
+        "borrows": false,
+        "clone": false,
+        "eq": false,
+        "debug": false
+      }
+    },
+    {
+      "path": [
+        "waits",
+        "Count"
+      ],
+      "docs": "A count that one call at a time may use, as it isn't `Sync`.",
+      "sync": false,
+      "copy": false,
+      "lifetimes": 0,
+      "variants": [],
+      "methods": [
+        {
+          "path": [
+            "waits",
+            "Count",
+            "new"
+          ],
+          "receiver": null,
+          "params": [],
+          "ok": {
+            "Object": 2
+          },
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": true,
+          "loans": [
+            {
+              "lender": null,
+              "strict": false
+            }
+          ],
+          "access": "Call"
+        },
+        {
+          "path": [
+            "waits",
+            "Count",
+            "after"
+          ],
+          "docs": "Counts one more once the gate is open, and returns how many there were.",
+          "receiver": "Ref",
+          "params": [
+            {
+              "name": "gate",
+              "ty": {
+                "Ref": [
+                  "Not",
+                  {
+                    "Object": 0
+                  }
+                ]
+              }
+            }
+          ],
+          "ok": {
+            "Int": "U64"
+          },
+          "err": null,
+          "holds": false,
+          "total": false,
+          "no_foreign_callback": true,
+          "no_block": false,
+          "loans": [
+            {
+              "lender": null,
               "strict": false
             }
           ],
@@ -301,7 +380,7 @@
       "no_block": true,
       "loans": [
         {
-          "lenders": [],
+          "lender": null,
           "strict": false
         }
       ],
@@ -332,7 +411,7 @@
       "no_block": true,
       "loans": [
         {
-          "lenders": [],
+          "lender": null,
           "strict": false
         }
       ],

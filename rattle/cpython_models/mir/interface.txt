@@ -1,0 +1,98 @@
+crate cpython_models "x86_64-linux"
+public_impl cpython_models::calls "Show<Here>" for "Object"
+public_impl cpython_models::calls "Show<Here>" for "Owned"
+public_impl cpython_models::calls "Show<Here>" for "Raised"
+public_import cpython_raw::PyBytes_FromStringAndSize {
+    source #[never_panics]
+    source pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised>
+    source     ensures { elim result [ Ok object ↦ object ≡ Some bytes.now | Err _ ↦ ⊤ ] };
+    parameter python "Python<'_>" "cpython_raw::Python"
+    parameter bytes "&[u8]"
+    result "Result<Owned, Raised>" "cpython_raw::Owned" "cpython_raw::Raised"
+    clause "ensures"
+}
+public_import cpython_raw::PyBytes_Size {
+    source #[never_panics]
+    source pub safe fn PyBytes_Size(python: Python<'_>, object: &Object) -> Length
+    source     ensures { result.number ≡ specs.size_of object.now };
+    parameter python "Python<'_>" "cpython_raw::Python"
+    parameter object "&Object" "cpython_raw::Object"
+    result "Length" "cpython_raw::Length"
+    clause "ensures"
+}
+public_import cpython_raw::Py_DecRef {
+    source #[never_panics]
+    source pub safe fn Py_DecRef(python: Python<'_>, object: Owned);
+    parameter python "Python<'_>" "cpython_raw::Python"
+    parameter object "Owned" "cpython_raw::Owned"
+}
+public_import cpython_raw::PyErr_Clear {
+    source #[never_panics]
+    source pub safe fn PyErr_Clear(python: Python<'_>, raised: Raised);
+    parameter python "Python<'_>" "cpython_raw::Python"
+    parameter raised "Raised" "cpython_raw::Raised"
+}
+public_fn cpython_bytes::length_or {
+    doc The length of a `bytes` object, and `otherwise` for any other object. No exception is left.
+    parameter python "Python<'_>" "cpython_raw::Python"
+    parameter object "&Object" "cpython_raw::Object"
+    parameter otherwise "usize"
+    result "usize"
+    clause "ensures"
+}
+public_fn cpython_bytes::measured {
+    doc The length of a `bytes` object as another one of 8 bytes, the lowest first. It raises CPython's `TypeError` for any other object.
+    parameter python "Python<'_>" "cpython_raw::Python"
+    parameter object "&Object" "cpython_raw::Object"
+    result "Result<Owned, Raised>" "cpython_raw::Owned" "cpython_raw::Raised"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn cpython_bytes::is_kept {
+    doc Makes an object, looks at it through a borrow and gives it back. It has the right length, unless there was no memory for one.
+    parameter python "Python<'_>" "cpython_raw::Python"
+    parameter bytes "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+crate cpython_raw "x86_64-linux"
+public_type cpython_raw::Object {
+    doc An object of Python's. Only CPython knows what is in one, so `mir2llvm` refuses code that looks inside, or needs its size. What
+    doc this has there is for the models of the functions below. A clause sees the bytes of a `bytes` object, and `None` of any other.
+    derive "Drop"
+    field "bytes" "Option<Vec<u8>>" private
+    send
+    sync
+    drop "cpython_raw::Object::impl-Drop::drop"
+}
+public_type cpython_raw::Owned {
+    doc A strong reference. [`Py_DecRef`] takes it back, or a function that gives it to Python does.
+    repr "transparent"
+    field "object" "Box<Object>" private
+    send
+    sync
+}
+public_type cpython_raw::Python {
+    doc That this thread holds the GIL. It has no bytes, so C passes nothing for it. A function that Python calls takes one, which it
+    doc can't keep for longer than the call or give to another thread.
+    lifetime "'py"
+    derive "Clone"
+    derive "Copy"
+    field "held" "PhantomData<&'py *mut ()>" private
+    implements "Clone"
+}
+public_type cpython_raw::Raised {
+    doc That an exception is set. It has no bytes either. [`PyErr_Clear`] takes it, or a function that gives it to Python does.
+    field "set" "()" private
+    send
+    sync
+}
+public_type cpython_raw::Length {
+    doc A length, or -1 with an exception that is set.
+    repr "transparent"
+    field "number" "isize" private
+    send
+    sync
+}
+crate cpython_bytes "x86_64-linux"
+crate record

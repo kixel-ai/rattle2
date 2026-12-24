@@ -192,13 +192,13 @@ impl Writer<'_> {
     }
 
     /// A C function whose body returns early with `?` when a check fails, which it then says through `status`.
-    fn checked(&mut self, name: &str, params: &[String], ret: &str, before: &str, body: &str) {
+    fn checked(&mut self, name: &str, params: &[String], ret: &str, body: &str) {
         self.function(
             name,
             params,
             ret,
             &format!(
-                "{before}let checked = (|| -> ::std::result::Result<{ret}, rt::Status> {{\n\tOk({{\n\t{body}\n\t}})\n\t}})();\n\t\
+                "let checked = (|| -> ::std::result::Result<{ret}, rt::Status> {{\n\tOk({{\n\t{body}\n\t}})\n\t}})();\n\t\
                  match checked {{\n\t\tOk(v) => v,\n\t\tErr(s) => unsafe {{ rt::failed(status, s, w) }},\n\t}}"
             ),
         );
@@ -257,23 +257,8 @@ pub unsafe extern "C" fn {p}_str_as_ref(buf: rt::Buf) -> rt::StrRef {{
             &format!("{p}_ref_bytes"),
             &["borrowed: rt::BytesRef".into(), "status: *mut i32".into()],
             "rt::Buf",
-            "",
             "unsafe { rt::ref_bytes(borrowed, w) }?",
         );
-        if self.abi.api.unsent() {
-            self.line(format!(
-                r#"#[unsafe(no_mangle)]
-pub unsafe extern "C" fn {p}_thread_wake(wake: rt::ForeignWake) {{
-	wake.set_here()
-}}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn {p}_thread_drain() {{
-	rt::Thread::drain_here()
-}}
-"#
-            ));
-        }
     }
 
     // ---- Types
@@ -335,15 +320,8 @@ pub extern "C" fn {p}_thread_drain() {{
 
     /// The runtime's type of object `i`'s handles, to call its functions on.
     fn holder(&self, i: usize) -> String {
-        let object = &self.abi.api.objects[i];
-        let ty = self.rust(&Type::Object(i));
-        if self.is_plain(i) {
-            format!("rt::Plain::<{ty}>")
-        } else if object.send {
-            format!("rt::Object::<{ty}>")
-        } else {
-            format!("rt::Object::<rt::Unsent<{ty}>>")
-        }
+        let holder = if self.is_plain(i) { "Plain" } else { "Object" };
+        format!("rt::{holder}::<{}>", self.rust(&Type::Object(i)))
     }
 
     /// Whether a handle of object `i` holds a `Copy` value that no call borrows for longer.
@@ -354,45 +332,28 @@ pub extern "C" fn {p}_thread_drain() {{
 
     /// A new handle of object `i`, of the value `e`, which holds `loan` if any.
     fn handle(&self, i: usize, e: &str, loan: Option<&str>) -> String {
-        let ty = self.rust(&Type::Object(i));
-        match (loan, self.is_plain(i), self.abi.api.objects[i].send) {
-            (Some(loan), ..) => format!("rt::Object::<{ty}>::holding({e}, {loan})"),
-            (None, true, _) => format!("rt::Plain::<{ty}>::new({e})"),
-            (None, false, true) => format!("rt::Object::<{ty}>::new({e})"),
-            (None, false, false) => format!("rt::Object::<rt::Unsent<{ty}>>::unsent({e})"),
+        let holder = self.holder(i);
+        match loan {
+            Some(loan) => format!("{holder}::holding({e}, {loan})"),
+            None => format!("{holder}::new({e})"),
         }
     }
 
-    /// What borrows the handle `c` of object `i` for a call that the C function `name` makes, whether that may fail, and what
-    /// leads from its local to the value.
-    fn borrow(&self, i: usize, m: Mutability, c: &str, name: &str) -> (String, bool, &'static str) {
-        let object = &self.abi.api.objects[i];
+    /// What borrows the handle `c` of object `i` for a call that the C function `name` makes, and whether that may fail.
+    fn borrow(&self, i: usize, m: Mutability, c: &str, name: &str) -> (String, bool) {
         let holder = self.holder(i);
-        let deref = if object.send { "*" } else { "**" };
-        match m {
-            Mutability::Not if !self.abi.checked[i] => {
-                (format!("unsafe {{ {holder}::peek({c}, w) }}"), false, deref)
-            }
-            Mutability::Not => {
-                let borrow = if object.sync {
-                    "borrow"
-                } else {
-                    "borrow_local"
-                };
-                (
-                    format!("unsafe {{ {holder}::{borrow}({c}, w) }}?"),
-                    true,
-                    deref,
-                )
-            }
-            Mutability::Mut => (
-                format!(
-                    "unsafe {{ {holder}::borrow_mut({c}, w) }}.map(|b| b.held_by(c\"{name}\"))?"
-                ),
-                true,
-                deref,
-            ),
+        if m == Mutability::Not && !self.abi.checked[i] {
+            return (format!("unsafe {{ {holder}::peek({c}, w) }}"), false);
         }
+        let borrow = match (m, self.abi.api.objects[i].sync) {
+            (Mutability::Not, true) => {
+                return (format!("unsafe {{ {holder}::borrow({c}, w) }}?"), true);
+            }
+            (Mutability::Not, false) => "borrow_alone",
+            (Mutability::Mut, _) => "borrow_mut",
+        };
+        let borrow = format!("unsafe {{ {holder}::{borrow}({c}, w) }}?.held_by(c\"{name}\")");
+        (borrow, true)
     }
 
     // ---- Values from C
@@ -447,11 +408,10 @@ pub extern "C" fn {p}_thread_drain() {{
             Type::Object(i) => {
                 let object = &self.abi.api.objects[*i];
                 let holder = self.holder(*i);
-                let inner = if object.send { "" } else { ".into_inner()" };
                 match (object.copy, self.abi.checked[*i]) {
                     (true, false) => format!("*unsafe {{ {holder}::peek({e}, w) }}"),
-                    (true, true) => format!("unsafe {{ {holder}::held({e}) }}{inner}"),
-                    (false, _) => format!("unsafe {{ {holder}::taken({e}) }}{inner}"),
+                    (true, true) => format!("unsafe {{ {holder}::held({e}) }}"),
+                    (false, _) => format!("unsafe {{ {holder}::taken({e}) }}"),
                 }
             }
             Type::Ref(_, inner) => self.lift(inner, e, take),
@@ -476,28 +436,24 @@ pub extern "C" fn {p}_thread_drain() {{
     }
 
     /// What reserves each value that lifting the C value `e` moves out of a handle, and borrows each that it copies out of a
-    /// checked one, so that nothing moves unless every check passes. `is_ending` if the call ends each such value, so that one
-    /// which holds a loan may move.
-    fn reserve(&self, ty: &Type, e: &str, is_ending: bool) -> String {
+    /// checked one, so that nothing moves unless every check passes.
+    fn reserve(&self, ty: &Type, e: &str) -> String {
         let part = |ty: &Type, e: &str| match self.reserves(ty) {
-            true => self.reserve(ty, e, is_ending),
+            true => self.reserve(ty, e),
             false => String::new(),
         };
         match ty {
             Type::Object(i) => {
-                let object = &self.abi.api.objects[*i];
-                let reserve = match (object.copy, object.sync, is_ending) {
-                    (true, true, _) => "hold",
-                    (true, false, _) => "hold_local",
-                    (false, _, true) => "reserve_ending",
-                    (false, _, false) => "reserve",
+                let reserve = match self.abi.api.objects[*i].copy {
+                    true => "hold",
+                    false => "reserve",
                 };
                 format!(
                     "unsafe {{ {}::{reserve}({e}, takes, w) }}?;",
                     self.holder(*i)
                 )
             }
-            Type::Ref(_, inner) => self.reserve(inner, e, is_ending),
+            Type::Ref(_, inner) => self.reserve(inner, e),
             Type::Option(inner) => {
                 let (is_some, value) = self.present(inner, e);
                 format!("if {is_some} {{ {} }}", part(inner, &value))
@@ -1012,9 +968,9 @@ pub extern "C" fn {p}_thread_drain() {{
             for (n, c) in names.iter().enumerate() {
                 match object {
                     Some(i) if !matches!(part, "free" | "drop") => {
-                        let (borrow, _, deref) = self.borrow(i, Mutability::Not, c, &sig.name);
+                        let (borrow, _) = self.borrow(i, Mutability::Not, c, &sig.name);
                         let _ = write!(binds, "let b{n} = {borrow};\n\t");
-                        all.push(format!("&{deref}b{n}"));
+                        all.push(format!("&*b{n}"));
                     }
                     _ => {
                         let c = format!("unsafe {{ *{c} }}");
@@ -1047,15 +1003,7 @@ pub extern "C" fn {p}_thread_drain() {{
             };
             if sig.has_status() {
                 params.push("status: *mut i32".into());
-                let home = object.and_then(|i| self.home(&Type::Object(i), names[0]));
-                let before = away(&sig.name, &params, home.as_slice());
-                // A drop on another thread is queued there.
-                let before = if part == "drop" {
-                    String::new()
-                } else {
-                    before
-                };
-                self.checked(&sig.name, &params, &ret, &before, &body);
+                self.checked(&sig.name, &params, &ret, &body);
             } else {
                 self.function(&sig.name, &params, &ret, &body);
             }
@@ -1063,30 +1011,6 @@ pub extern "C" fn {p}_thread_drain() {{
     }
 
     // ---- Functions
-
-    /// The thread that the value of the handle in the C value `e` stays on, if it has one: an `Option<&rt::Thread>`.
-    fn home(&self, ty: &Type, e: &str) -> Option<String> {
-        let object = match ty {
-            Type::Option(inner) | Type::Ref(_, inner) => inner.base(),
-            ty => ty,
-        };
-        match object {
-            Type::Object(i) if !self.abi.api.objects[*i].send => {
-                Some(format!("unsafe {{ {}::owner({e}) }}", self.holder(*i)))
-            }
-            _ => None,
-        }
-    }
-
-    /// As [`Self::home`], of a checked borrow.
-    fn ref_home(&self, lent: Lent, e: &str) -> Option<String> {
-        match lent {
-            Lent::Object(i) if !self.abi.api.objects[i].sync => {
-                Some(format!("unsafe {{ {}::ref_owner({e}) }}", self.holder(i)))
-            }
-            _ => None,
-        }
-    }
 
     /// One form of `function`: the plain one, or its twin.
     fn export(
@@ -1100,17 +1024,14 @@ pub extern "C" fn {p}_thread_drain() {{
         let name = &sig.name;
         let mut steps = Steps::default();
         let mut args = Vec::new();
-        let mut homes = Vec::new();
         // The Rust name of each C parameter, as a C name may be a Rust keyword.
         let mut locals = Vec::new();
         // What Rust writes back once the call returned.
         let mut writes = Vec::new();
-        let lends = |arg: Arg| {
-            let mut loans = function.loans.iter();
-            function.holds && loans.any(|it| it.lenders.contains(&arg))
-        };
+        let lends =
+            |arg: Arg| function.holds && function.loans.iter().any(|it| it.lender == Some(arg));
         // What a returned value goes on borrowing.
-        let mut kept = Vec::new();
+        let mut kept = None;
 
         if let (Some(receiver), Some(owner)) = (function.receiver, owner) {
             locals.push("this".to_string());
@@ -1125,19 +1046,17 @@ pub extern "C" fn {p}_thread_drain() {{
             };
             let is_object = matches!(owner, Type::Object(_));
             let made = if let Some(lent) = lent {
-                homes.extend(self.ref_home(lent, "this"));
                 self.lent(lent, m, sig, 0, "a_self", name)
             } else if is_object {
-                homes.extend(self.home(owner, "this"));
                 if lends(Arg::Receiver) && receiver != Receiver::Owned {
-                    kept.push("a_self".to_string());
+                    kept = Some("a_self".to_string());
                     self.kept(owner, "this", "a_self", name)
                 } else {
                     self.argument(&as_param, "this", "a_self", name)
                 }
             } else {
                 if lends(Arg::Receiver) && receiver != Receiver::Owned {
-                    kept.push("a_self".to_string());
+                    kept = Some("a_self".to_string());
                 }
                 let value = self.lift(owner, "unsafe { *this }", "false");
                 let (bind, pass) = match (receiver, lends(Arg::Receiver)) {
@@ -1146,9 +1065,9 @@ pub extern "C" fn {p}_thread_drain() {{
                     (Receiver::Ref, true) => ("let a_self", "unsafe { a_self.lent() }"),
                     (Receiver::Mut, _) => ("let mut a_self", "&mut a_self"),
                 };
-                let value = match kept.is_empty() {
-                    true => value,
-                    false => format!("rt::Kept::<{}>::new({value})", self.rust(owner)),
+                let value = match kept {
+                    None => value,
+                    Some(_) => format!("rt::Kept::<{}>::new({value})", self.rust(owner)),
                 };
                 if receiver == Receiver::Mut {
                     let free = self
@@ -1186,14 +1105,11 @@ pub extern "C" fn {p}_thread_drain() {{
                     Type::Ref(m, _) => *m,
                     _ => Mutability::Not,
                 };
-                homes.extend(self.ref_home(lent, &c));
                 self.lent(lent, m, sig, place, &local, name)
             } else if let (true, Type::Ref(_, inner)) = (lends(Arg::Param(n)), ty) {
-                kept.push(local.clone());
-                homes.extend(self.home(ty, &c));
+                kept = Some(local.clone());
                 self.kept(inner, &c, &local, name)
             } else {
-                homes.extend(self.home(ty, &c));
                 self.argument(ty, &c, &local, name)
             };
             if !made.reserve.is_empty() {
@@ -1220,8 +1136,7 @@ pub extern "C" fn {p}_thread_drain() {{
         locals.extend(rest.map(|it| it.0.clone()));
 
         let call = self.call(function, owner, &args);
-        let loan =
-            (!kept.is_empty()).then(|| format!("Some(rt::Loan::new(({},)))", kept.join(", ")));
+        let loan = kept.map(|it| format!("Some(rt::Loan::new({it}))"));
         let finish = self.finish(function, twin, loan.as_deref());
         let mut body = steps.lines();
         body.push(format!("let result = {call};"));
@@ -1240,14 +1155,10 @@ pub extern "C" fn {p}_thread_drain() {{
             .map(|(name, (_, ty))| format!("{name}: {}", rs(ty)))
             .collect();
         let ret = rs(&sig.ret);
-        let before = away(name, &params, &homes);
         let body = body.join("\n\t");
         match sig.has_status() {
-            true => self.checked(name, &params, &ret, &before, &body),
+            true => self.checked(name, &params, &ret, &body),
             false => self.function(name, &params, &ret, &body),
-        }
-        if export.homed {
-            self.homed(sig, &params, &ret, &homes);
         }
     }
 
@@ -1271,25 +1182,6 @@ pub extern "C" fn {p}_thread_drain() {{
         }
     }
 
-    /// The twin of `sig` that runs it on a home, unless a handle that it takes has one.
-    fn homed(&mut self, sig: &Sig, params: &[String], ret: &str, homes: &[String]) {
-        let name = &sig.name;
-        let args = params_as_args(params);
-        let present = match homes {
-            [] => String::new(),
-            homes => format!(
-                "if {}.is_some() {{\n\t\treturn unsafe {{ {name}({args}) }};\n\t}}\n\t",
-                first(homes)
-            ),
-        };
-        self.function(
-            &sig.homed().name,
-            params,
-            ret,
-            &format!("{present}unsafe {{ rt::Thread::on_home(move || {name}({args})) }}"),
-        );
-    }
-
     /// An argument that a returned value goes on borrowing: a handle's borrow, or a copy.
     fn kept(&self, inner: &Type, c: &str, local: &str, name: &str) -> Made {
         let shared = match inner {
@@ -1305,11 +1197,8 @@ pub extern "C" fn {p}_thread_drain() {{
                 true,
             ),
             None => {
-                let value = match inner {
-                    Type::Object(_) => self.lift(inner, c, "true"),
-                    // Taken once lifted, so that no buffer leaks.
-                    inner => self.lift(inner, c, "true"),
-                };
+                // Taken once lifted, so that no buffer leaks.
+                let value = self.lift(inner, c, "true");
                 (
                     format!("rt::Kept::<{}>::new({value})", self.rust(inner)),
                     false,
@@ -1344,30 +1233,25 @@ pub extern "C" fn {p}_thread_drain() {{
                 (format!("unsafe {{ {c}.lift(w) }}?"), format!("&*{local}"))
             }
             (Lent::Str, _) => (
-                format!("unsafe {{ rt::UsedStr::of({c}, w) }}?"),
+                format!("unsafe {{ rt::Lent::text({c}, w) }}?"),
                 format!("&*{local}"),
             ),
             (Lent::Bytes, _) => (
-                format!("unsafe {{ rt::UsedBytes::of({c}, w) }}?"),
+                format!("unsafe {{ rt::Lent::bytes({c}, w) }}?"),
                 format!("&*{local}"),
             ),
             (Lent::Object(i), _) => {
-                let object = &self.abi.api.objects[i];
-                let holder = self.holder(i);
-                let deref = if object.send { "*" } else { "**" };
-                match m {
-                    Mutability::Not => {
-                        let used = if object.sync { "used" } else { "used_local" };
-                        (
-                            format!("unsafe {{ {holder}::{used}({c}, w) }}?"),
-                            format!("&{deref}{local}"),
-                        )
-                    }
-                    Mutability::Mut => (
-                        format!("unsafe {{ {holder}::used_mut({c}, w) }}?.held_by(c\"{name}\")"),
-                        format!("&mut {deref}{local}"),
-                    ),
-                }
+                let (holder, held) = (self.holder(i), format!(".held_by(c\"{name}\")"));
+                let (used, held) = match (m, self.abi.api.objects[i].sync) {
+                    (Mutability::Not, true) => ("used", ""),
+                    (Mutability::Not, false) => ("used_alone", &*held),
+                    (Mutability::Mut, _) => ("used_mut", &*held),
+                };
+                let mutable = if m == Mutability::Mut { "mut " } else { "" };
+                (
+                    format!("unsafe {{ {holder}::{used}({c}, w) }}?{held}"),
+                    format!("&{mutable}*{local}"),
+                )
             }
         };
         Made {
@@ -1384,11 +1268,11 @@ pub extern "C" fn {p}_thread_drain() {{
         let (bind, pass) = match ty {
             Type::Ref(m, inner) => match (&**inner, m) {
                 (Type::Object(i), m) => {
-                    let (borrow, may_fail, deref) = self.borrow(*i, *m, c, name);
+                    let (borrow, may_fail) = self.borrow(*i, *m, c, name);
                     is_checked = may_fail;
                     let pass = match m {
-                        Mutability::Not => format!("&{deref}{local}"),
-                        Mutability::Mut => format!("&mut {deref}{local}"),
+                        Mutability::Not => format!("&*{local}"),
+                        Mutability::Mut => format!("&mut *{local}"),
                     };
                     (format!("let mut {local} = {borrow};"), pass)
                 }
@@ -1423,11 +1307,11 @@ pub extern "C" fn {p}_thread_drain() {{
                 let (is_some, _) = self.present(inner, c);
                 match &**inner {
                     Type::Object(i) => {
-                        let (borrow, may_fail, deref) = self.borrow(*i, *m, c, name);
+                        let (borrow, may_fail) = self.borrow(*i, *m, c, name);
                         is_checked = may_fail;
                         let pass = match m {
-                            Mutability::Not => format!("{local}.as_ref().map(|v| &*{deref}v)"),
-                            Mutability::Mut => format!("{local}.as_mut().map(|v| &mut *{deref}v)"),
+                            Mutability::Not => format!("{local}.as_ref().map(|v| &**v)"),
+                            Mutability::Mut => format!("{local}.as_mut().map(|v| &mut **v)"),
                         };
                         (
                             format!(
@@ -1469,8 +1353,7 @@ pub extern "C" fn {p}_thread_drain() {{
         let is_borrow = matches!(ty, Type::Ref(_, inner) if matches!(**inner, Type::Object(_)))
             || matches!(ty, Type::Option(it) if matches!(**it, Type::Ref(..)) && matches!(it.base(), Type::Object(_)));
         let reserve = match !is_borrow && self.reserves(ty) {
-            // A value that the call takes ends in it, with any loan that it holds.
-            true => self.reserve(ty, c, matches!(ty, Type::Object(i) if self.abi.held[*i])),
+            true => self.reserve(ty, c),
             false => String::new(),
         };
         Made {
@@ -1583,7 +1466,7 @@ pub extern "C" fn {p}_thread_drain() {{
         let mut reads = Vec::new();
         let mut makes = Vec::new();
         let mut error = String::new();
-        for (n, (ty, loans)) in slots.iter().enumerate() {
+        for (n, (ty, lent)) in slots.iter().enumerate() {
             let is_err = function.err.is_some() && n + 1 == slots.len();
             let (v, out) = match (is_err, is_tuple) {
                 (true, _) => ("v".to_string(), "err".to_string()),
@@ -1593,8 +1476,7 @@ pub extern "C" fn {p}_thread_drain() {{
             let back = twin.and_then(|it| it.returns[n]);
             let (read, make) = match back {
                 Some(back) => {
-                    let Some(twin) = twin else { continue };
-                    let (read, made) = self.borrowed(function, twin, back, &loans.lenders);
+                    let (read, made) = self.borrowed(function, back, lent.lender);
                     let carrier = rs(&self.abi.ref_ty(back.m, back.lent));
                     let read = format!("let slot{n} = {{ let v = {v}; {read} }};");
                     let made = format!("{{ let slot = slot{n}; {made} }}");
@@ -1649,47 +1531,21 @@ pub extern "C" fn {p}_thread_drain() {{
     }
 
     /// How a borrow `v` that a twin returns crosses: what reads its address and length, and what then makes the C value of
-    /// them, lent by `lenders`.
-    fn borrowed(
-        &self,
-        function: &Function,
-        twin: &Twin,
-        back: Back,
-        lenders: &[Arg],
-    ) -> (String, String) {
-        let objects = &self.abi.api.objects;
-        let is_send = |lent: Lent| !matches!(lent, Lent::Object(i) if !objects[i].send);
-        let is_sync = |lent: Lent| !matches!(lent, Lent::Object(i) if !objects[i].sync);
-        // The locks of lenders that are `Send` but not `Sync` keep a borrow on one thread at a time, so a call may act as the
-        // one that made it.
-        let mut is_acting = is_send(back.lent);
-        let mut lends = Vec::new();
-        for lender in lenders {
-            let (local, lent, m) = match lender {
-                Arg::Static => continue,
-                Arg::Receiver => {
-                    let m = match function.receiver {
-                        Some(Receiver::Mut) => Mutability::Mut,
-                        _ => Mutability::Not,
-                    };
-                    ("a_self".to_string(), twin.receiver, m)
-                }
-                Arg::Param(n) => {
-                    let m = match function.params[*n].ty {
-                        Type::Ref(m, _) => m,
-                        _ => Mutability::Not,
-                    };
-                    (format!("a{n}"), twin.params[*n], m)
-                }
-            };
-            let Some(lent) = lent else { continue };
-            is_acting &= is_send(lent) && !is_sync(lent);
-            lends.push(match m {
-                Mutability::Not => format!("{local}.lends()"),
-                Mutability::Mut => format!("{local}.lends_mut({})", !is_sync(lent)),
-            });
-        }
-        let lends = lends.join(", ");
+    /// them, lent by `lender`.
+    fn borrowed(&self, function: &Function, back: Back, lender: Option<Arg>) -> (String, String) {
+        let (local, is_mut) = match lender {
+            None | Some(Arg::Static) => (String::new(), false),
+            Some(Arg::Receiver) => ("a_self".into(), function.receiver == Some(Receiver::Mut)),
+            Some(Arg::Param(n)) => {
+                let ty = &function.params[n].ty;
+                (format!("a{n}"), matches!(ty, Type::Ref(Mutability::Mut, _)))
+            }
+        };
+        let lends = match (local.is_empty(), is_mut) {
+            (true, _) => "rt::Lend::STATIC".to_string(),
+            (_, false) => format!("{local}.lends()"),
+            (_, true) => format!("{local}.lends_mut()"),
+        };
         // The type is written out, so that `v` can't deref to another than the next call reads.
         let (ty, len) = match back.lent {
             Lent::Str => ("str".to_string(), "v.len()"),
@@ -1700,15 +1556,7 @@ pub extern "C" fn {p}_thread_drain() {{
             Mutability::Not => format!("::std::ptr::from_ref::<{ty}>(v).cast()"),
             Mutability::Mut => format!("::std::ptr::from_mut::<{ty}>(v).cast_const().cast()"),
         };
-        let made = match back.m {
-            Mutability::Mut => {
-                format!("rt::Ref::new_mut(p, n, &[{lends}], {})", is_send(back.lent))
-            }
-            Mutability::Not if !is_sync(back.lent) => {
-                format!("rt::Ref::new_local(p, n, &[{lends}], {is_acting})")
-            }
-            Mutability::Not => format!("rt::Ref::new(p, n, &[{lends}])"),
-        };
+        let made = format!("rt::Ref::new(p, n, {lends})");
         let wrap = |raw: &str| match back.lent {
             Lent::Str => format!("rt::StrRef {{ bytes: rt::BytesRef {{ raw: {raw} }} }}"),
             Lent::Bytes => format!("rt::BytesRef {{ raw: {raw} }}"),
@@ -1740,31 +1588,6 @@ fn swapped(function: &Function, args: &[String]) -> Vec<String> {
         args.swap(first, first + 1);
     }
     args
-}
-
-/// The first of `homes` that there is.
-fn first(homes: &[String]) -> String {
-    let mut homes = homes.iter();
-    let first = homes.next().cloned().unwrap_or_default();
-    homes.fold(first, |all, it| format!("{all}.or_else(|| {it})"))
-}
-
-/// What runs the C function `name` on the thread of the first of `homes` that there is, if Rust owns that thread and it is
-/// another.
-fn away(name: &str, params: &[String], homes: &[String]) -> String {
-    match homes {
-        [] => String::new(),
-        homes => format!(
-            "if let Some(home) = {}.filter(|it| it.away()) {{\n\t\treturn unsafe {{ home.run(move || {name}({})) }};\n\t}}\n\t",
-            first(homes),
-            params_as_args(params)
-        ),
-    }
-}
-
-fn params_as_args(params: &[String]) -> String {
-    let names = params.iter().map(|it| it.split(": ").next().unwrap_or(it));
-    names.collect::<Vec<_>>().join(", ")
 }
 
 fn names(stem: &str, n: usize) -> Vec<String> {

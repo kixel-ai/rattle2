@@ -114,9 +114,6 @@ impl Direct<'_> {
     pub fn check(&self) -> Result<()> {
         for it in &self.api.objects {
             let at = it.path.join("::");
-            if !it.send {
-                return refuse(&at, "it isn't `Send`");
-            }
             if it.lifetimes > 0 || it.traits.borrows {
                 return refuse(&at, "it has a lifetime");
             }
@@ -247,9 +244,7 @@ impl Direct<'_> {
         let Type::Ref(mutability, inner) = bytes else {
             return None;
         };
-        let [lender] = function.loans.first()?.lenders[..] else {
-            return None;
-        };
+        let lender = function.loans.first()?.lender?;
         let of = match lender {
             Arg::Receiver => {
                 let mut all = self.api.all();
@@ -304,7 +299,7 @@ impl Direct<'_> {
                 (Receiver::Ref, false) => {
                     let borrow = match self.api.objects[i].sync {
                         true => "borrow",
-                        false => "borrow_local",
+                        false => "borrow_alone",
                     };
                     borrows.push(format!(
                         "let b{n} = unsafe {{ {holder}::{borrow}({handle}, W) }}?;"

@@ -1,0 +1,23 @@
+the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C
+
+axiom cpython_raw::PyBytes_FromStringAndSize, of the symbol `PyBytes_FromStringAndSize`
+    // Why: its documentation says that it gives a new reference to an object with a copy, which nobody changes later, or null with an exception that is set. It only reads the bytes.
+    #[never_panics]
+    pub safe fn PyBytes_FromStringAndSize(python: Python<'_>, bytes: &[u8]) -> Result<Owned, Raised>
+        ensures { elim result [ Ok object ↦ object ≡ Some bytes.now | Err _ ↦ ⊤ ] };
+
+axiom cpython_raw::PyBytes_Size, of the symbol `PyBytes_Size`
+    // Why: it gives the length of a `bytes` object, also of a subclass. For any other object it sets a `TypeError` and gives -1. It keeps no reference.
+    #[never_panics]
+    pub safe fn PyBytes_Size(python: Python<'_>, object: &Object) -> Length
+        ensures { result.number ≡ specs.size_of object.now };
+
+axiom cpython_raw::PyErr_Clear, of the symbol `PyErr_Clear`
+    // Why: it drops the exception. That may run code of Python's, so nothing says that it ends.
+    #[never_panics]
+    pub safe fn PyErr_Clear(python: Python<'_>, raised: Raised);
+
+axiom cpython_raw::Py_DecRef, of the symbol `Py_DecRef`
+    // Why: it takes one reference, and frees the object with the last. That may run code of Python's, so nothing says that it ends.
+    #[never_panics]
+    pub safe fn Py_DecRef(python: Python<'_>, object: Owned);

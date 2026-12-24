@@ -37,6 +37,7 @@ msf = "b4a2b70402c241f63eccb6137e95ab20c5137caa"
 mux = "ed17f7d78b3229b9f5ecf359b1d1b74a91225427"
 # What moq_wire and moq_model are compared with: the messages of moq-net, and what its model decides. `wire` has the rest of it.
 net = "e54eebe875009541acfb8c8ca45a0dfe40c4c987"
+origin = "2c067cc4821e546c96d6683da7357dbd63a26d1c"
 paths = "e54eebe875009541acfb8c8ca45a0dfe40c4c987"
 priority = "b4a2b70402c241f63eccb6137e95ab20c5137caa"
 qmux = "4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0"

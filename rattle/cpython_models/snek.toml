@@ -1,0 +1,23 @@
+deps = ["cpython_bytes", "record"]
+
+# The library that `just c` makes, which CPython loads. It has no Rust in it, and no C of ours but the runtime.
+[c]
+# It prints a line for each call in `mir/calls.txt`.
+calls = "cpython_models::recorded"
+# Only CPython knows what is in one. The proven crates have its address, and code that needs more is refused.
+opaque = ["cpython_raw::Object"]
+# The names that only the process has which loads the library.
+host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
+
+# What Python can call, and its name there.
+[c.exports]
+"cpython_bytes::is_kept" = "cpython_bytes_is_kept"
+"cpython_bytes::length_or" = "cpython_bytes_length_or"
+"cpython_bytes::measured" = "cpython_bytes_measured"
+
+# What `cpython_raw` declares, and CPython's function in the place of its model. `imports.axioms` says what each has to do.
+[c.imports]
+"cpython_raw::PyBytes_FromStringAndSize" = "PyBytes_FromStringAndSize"
+"cpython_raw::PyBytes_Size" = "PyBytes_Size"
+"cpython_raw::PyErr_Clear" = "PyErr_Clear"
+"cpython_raw::Py_DecRef" = "Py_DecRef"

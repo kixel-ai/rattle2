@@ -6,141 +6,76 @@
 //! the lender went: [`Node::free`] bumps it before the node is reused, and a reused node's
 //! state never repeats one an earlier lender lent at, so the use fails before it locks.
 //!
-//! A use racing the free may still hold the node once another value took it. Within one
-//! mode of lock, a `Sync` value's count or a value held on one thread, it only refuses the
-//! next value meanwhile; across modes it would corrupt the
-//! next value's lock. So a node goes free only where no use races it: a handle's at its
-//! last free, which no use of it may race.
+//! A use racing the free may still hold the node once another value took it, and then only
+//! refuses the next value meanwhile. A handle's last free races no use of it, by the contract of
+//! the C ABI.
 //!
 //! A use through a value's `&mut` loan holds its lock shared, as a direct shared use does, so
 //! the lock cannot tell them apart. It also enters the loan, counted in the state beside the
 //! epoch, and a direct use ends the loan only while none is in progress, else it fails with
 //! [`Status::Exclusive`], as Rust refuses to use a value while it is mutably lent.
 
-use std::cell::UnsafeCell;
 use std::ffi::c_char;
 
 use super::atomic::Ordering::{AcqRel, Acquire, Relaxed, Release};
 use super::atomic::{AtomicPtr, AtomicU64};
 use super::borrow::{Borrow, TAKEN};
-use super::{Arc, StaticMutex, Status, Thread, exiting};
+use super::{StaticMutex, Status, exiting};
 
 /// The bit of a node's state set while it is lent mutably, which a direct use of it ends, as
 /// using a lender ends its `&mut` loan under Rust's non-lexical lifetimes.
 pub(crate) const LENT_MUT: u64 = 1;
-/// Set while a `RefMut`'s use holds its derived node alone (`refs.rs`).
-pub(crate) const EXCL: u64 = 2;
-/// Set while a use of a referent that is not `Sync` holds a `RefMut`'s derived node, which keeps
-/// such uses on its thread until the last of them leaves (`refs.rs`).
-pub(crate) const ONE: u64 = 4;
-/// One use in progress through a borrow lent from the node: through its `&mut` loan, for a
-/// value's own node, which a direct use waits out before it ends the loan.
-pub(crate) const USER: u64 = 8;
+/// Set once a borrow names the epoch, so that what ends the epoch knows whether it has to.
+const PUBLISHED: u64 = 2;
+/// One use in progress through the value's `&mut` loan, which a direct use waits out before it
+/// ends the loan.
+const USER: u64 = 4;
 /// The bits counting uses in progress, up to 1023 at once.
-pub(crate) const USERS: u64 = 0x3FF * USER;
-/// The bits of a state saying who holds the node now, which a borrow lent from it never names.
-pub(crate) const HELD: u64 = EXCL | ONE | USERS;
-/// On a value's own node (never held exclusively through this word), a shared
-/// loan names this epoch. Like EXCL, this is invisible to borrowers.
-const PUBLISHED: u64 = EXCL;
-/// One epoch, in a node's state, where the epoch sits above the rest: 51 bits, which no
+const USERS: u64 = 0x3FF * USER;
+/// One epoch, in a node's state, where the epoch sits above the rest: 52 bits, which no
 /// process bumps one node through.
-pub(crate) const EPOCH: u64 = USERS + USER;
+const EPOCH: u64 = USERS + USER;
 
 /// What a borrow lent at `state` names of it: its epoch and loan, not who holds it.
 #[inline(always)]
-pub(crate) const fn lent(state: u64) -> u64 {
-    state & !HELD
+const fn lent(state: u64) -> u64 {
+    state & !(PUBLISHED | USERS)
 }
 
-/// The tag of a lender's address naming a derived node (`refs.rs`), not a value's own.
-pub(crate) const DERIVED: usize = 1;
-/// The tag of a value's own node whose value is not `Sync`, so a use holds it on one thread,
-/// or pins it for a `Sync` referent or a `RefMut`'s own use.
-pub(crate) const LOCAL: usize = 2;
-/// The bits of a lender's address its tags take: every node is 8-aligned.
-pub(crate) const TAGS: usize = 7;
-
-/// A lender and its state when it lent, which a borrow lent from it names: the borrow stands
-/// while the state does. The lender is a value's own node or a derived one, its address
-/// tagged as [`DERIVED`] and [`LOCAL`] say; either begins with its state.
+/// The node of the value that lent a borrow, and its state then: the borrow stands while the
+/// state does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Lend {
-    pub(crate) at: *const (),
+    pub(crate) node: *const Node,
     pub(crate) state: u64,
 }
 
 impl Lend {
-    /// What a `'static` borrow names: no node, which nothing ends.
-    pub(crate) const STATIC: Self = Self {
-        at: std::ptr::without_provenance(DERIVED),
+    /// What a `'static` borrow names: no node, so that nothing ends it. No node has this address.
+    pub const STATIC: Self = Self {
+        node: std::ptr::without_provenance(1),
         state: 0,
     };
 
-    /// A borrow of the value whose node is `node`, now: held on one thread if `local`.
+    /// The node, but for a `'static` borrow.
     #[inline(always)]
-    pub fn owned(node: &'static Node, local: bool) -> Self {
-        Self {
-            at: std::ptr::from_ref(node)
-                .cast::<()>()
-                .map_addr(|at| at | if local { LOCAL } else { 0 }),
-            state: node.publish(local),
-        }
-    }
-
-    /// The value's own node it names, and whether that value is held on one thread: none for
-    /// a derived node.
-    #[inline(always)]
-    pub fn node(self) -> Option<(&'static Node, bool)> {
-        (self.at.addr() & DERIVED == 0).then(|| {
-            // SAFETY: an untagged address is a node's, whose memory stays a node's.
-            let node = unsafe { &*self.at.map_addr(|at| at & !TAGS).cast::<Node>() };
-            (node, self.at.addr() & LOCAL != 0)
-        })
-    }
-
-    /// Whether the lender is still as it was when it lent.
-    #[inline(always)]
-    pub fn stands(self) -> bool {
-        let at = self.at.map_addr(|at| at & !TAGS);
-        // SAFETY: every node, a value's or a derived one, begins with its state, in memory
-        // that stays a node's.
-        at.is_null() || lent(unsafe { &*at.cast::<AtomicU64>() }.load(Acquire)) == self.state
+    pub fn node(self) -> Option<&'static Node> {
+        // SAFETY: any other address is a node's, whose memory stays a node's.
+        (self.node != Self::STATIC.node).then(|| unsafe { &*self.node })
     }
 }
 
-/// The borrow state of one value, an owned handle's or a lent one's.
-#[repr(C)]
+/// The borrow state of one value.
 pub struct Node {
     /// The epoch, shifted above [`LENT_MUT`] and the count of [`USERS`]. A published
     /// epoch ends on mutation, move, drop, handle release or node recycling.
-    /// First, as a derived node's is, so a [`Lend`] reads either alike.
     state: AtomicU64,
     /// The value's lock.
     pub borrow: Borrow,
-    /// For a value that is not `Sync`, its thread's count of local borrows: touched only by
-    /// the thread the lock names.
-    pub depth: UnsafeCell<usize>,
     /// The C function whose call or returned value holds the value exclusively, or
-    /// borrows it shared for a future, as a refused check reports: the last to take it that
-    /// still holds it, or null if none is known.
+    /// keeps it borrowed, as a refused check reports: the last to take it that still holds it,
+    /// or null if none is known.
     pub holder: AtomicPtr<c_char>,
-    /// What its maker set as it took the node, which holds while the node is live: written
-    /// only while the lock is [`TAKEN`], which no use passes, and published by the store that
-    /// gives the lock out.
-    live: UnsafeCell<Live>,
-}
-
-// SAFETY: `depth` is touched only by the thread the lock names, and `live` only while the lock
-// is taken, or read by a use that holds it.
-unsafe impl Sync for Node {}
-
-/// What a value's maker sets of its node.
-#[derive(Default)]
-pub struct Live {
-    /// For a value that is not `Send`, the thread it stays on, which alone borrows, moves, or
-    /// drops it.
-    pub owner: Option<Arc<Thread>>,
 }
 
 /// How many nodes a thread takes from or gives back to the shared pool at once.
@@ -194,25 +129,15 @@ impl Node {
         Self {
             state: AtomicU64::new(0),
             borrow: Borrow::new(TAKEN),
-            depth: UnsafeCell::new(0),
             holder: AtomicPtr::new(std::ptr::null_mut()),
-            live: UnsafeCell::new(Live::default()),
         }
     }
 
-    /// A free node for a new value, whose lock starts at `lock` with `depth` local borrows:
-    /// the node's state is one no borrow names.
-    pub fn make(lock: usize, depth: usize, live: Live) -> &'static Self {
+    /// A free node for a new value: the node's state is one no borrow names.
+    pub fn make() -> &'static Self {
         let node = Self::pooled();
-        // SAFETY: a free node's lock is taken, so no use reads these, and this thread alone
-        // holds the node until the store below publishes it.
-        unsafe {
-            *node.live.get() = live;
-            *node.depth.get() = depth;
-        }
         node.holder.store(std::ptr::null_mut(), Relaxed);
-        node.borrow.pinnable.store(false, Relaxed);
-        node.borrow.set(lock);
+        node.borrow.set(0);
         node
     }
 
@@ -242,16 +167,14 @@ impl Node {
     }
 
     /// Give the node back once its value is gone: its epoch moves on, so every borrow naming
-    /// it fails, and its owner, if any, goes back to the caller.
+    /// it fails.
     ///
     /// # Safety
     /// The caller took the lock, [`TAKEN`], as the value's last holder, and no value holds the
     /// node from here on.
-    pub unsafe fn free(&'static self) -> Option<Arc<Thread>> {
+    pub unsafe fn free(&'static self) {
         debug_assert_eq!(self.borrow.state.load(Relaxed), TAKEN);
         self.bump();
-        // SAFETY: the lock is taken, so no use reads it, and no value holds the node.
-        let live = std::mem::take(unsafe { &mut *self.live.get() });
         let kept = KEPT.try_with(|kept| {
             let mut kept = kept.0.borrow_mut();
             kept.push(self);
@@ -265,33 +188,16 @@ impl Node {
         if kept.is_err() && !exiting() {
             pool().push(self);
         }
-        live.owner
     }
 
-    /// What its maker set, while a value holds it.
-    ///
-    /// # Safety
-    /// The caller holds the lock, or the value it belongs to, which keeps the node live.
+    /// Whether the value is still as it was at `state`.
     #[inline(always)]
-    pub unsafe fn live(&self) -> &Live {
-        // SAFETY: the caller's contract: `live` changes only while the lock is taken, and
-        // then by no value's holder.
-        unsafe { &*self.live.get() }
+    pub fn stands(&self, state: u64) -> bool {
+        lent(self.state.load(Acquire)) == state
     }
 
-    /// The state a borrow lent now names: the epoch, above [`LENT_MUT`].
-    #[inline(always)]
-    pub fn state(&self) -> u64 {
-        lent(self.state.load(Acquire))
-    }
-
-    /// Only a local lender can be pinned. Publish that fact under its lock, before
-    /// the loan escapes. Even a handle release with a future still holding the
-    /// value must not clear it: it lasts until the node is recycled.
-    fn publish(&self, local: bool) -> u64 {
-        if local {
-            self.borrow.pinnable.store(true, Relaxed);
-        }
+    /// The state that a borrow lent now names, as the caller holds the lock.
+    pub fn publish(&self) -> u64 {
         let now = self.state.load(Acquire);
         if now & (PUBLISHED | LENT_MUT) != 0 {
             return lent(now);
@@ -303,7 +209,7 @@ impl Node {
     #[inline]
     pub fn bump(&self) {
         if self.state.load(Acquire) & (PUBLISHED | LENT_MUT) != 0 {
-            advance(&self.state, false, PUBLISHED);
+            self.advance(0);
         }
     }
 
@@ -311,7 +217,7 @@ impl Node {
     /// state a borrow of that loan names.
     #[inline]
     pub fn lend_mut(&self) -> u64 {
-        advance(&self.state, true, PUBLISHED)
+        self.advance(LENT_MUT)
     }
 
     /// Whether the value is lent mutably now, which [`Self::touch`] would end.
@@ -321,31 +227,31 @@ impl Node {
     }
 
     /// End the value's mutable loan, if any, as a direct use of it does, which holds its lock:
-    /// the state a borrow lent by that use names, or [`Status::Exclusive`] while a use through
-    /// the loan runs.
+    /// it fails with [`Status::Exclusive`] while a use through the loan runs. Direct uses may
+    /// race, so the first to see the loan ends it.
     #[inline(always)]
-    pub fn touch(&self) -> Result<u64, Status> {
-        touch(&self.state)
+    pub fn touch(&self) -> Result<(), Status> {
+        if !self.loaned() {
+            return Ok(());
+        }
+        let ended = self.update(|now| {
+            (now & LENT_MUT != 0 && now & USERS == 0).then_some((now & !LENT_MUT) + EPOCH)
+        });
+        match ended {
+            Err(now) if now & LENT_MUT != 0 => Err(Status::Exclusive),
+            _ => Ok(()),
+        }
     }
 
-    /// Enter a use through the value's `&mut` loan at `lent`, holding the value's lock shared:
+    /// Enter a use through the value's `&mut` loan at `at`, holding the value's lock shared:
     /// until [`Self::leave`], no direct use ends the loan.
-    pub fn enter(&self, lent: u64) -> Result<(), Status> {
-        let mut now = self.state.load(Acquire);
-        loop {
-            if self::lent(now) != lent {
-                return Err(Status::Outlived);
-            }
-            if now & USERS == USERS {
-                return Err(Status::Borrowed);
-            }
-            match self
-                .state
-                .compare_exchange_weak(now, now + USER, Acquire, Acquire)
-            {
-                Ok(_) => return Ok(()),
-                Err(was) => now = was,
-            }
+    pub fn enter(&self, at: u64) -> Result<(), Status> {
+        let entered =
+            self.update(|now| (lent(now) == at && now & USERS != USERS).then_some(now + USER));
+        match entered {
+            Ok(_) => Ok(()),
+            Err(now) if lent(now) == at => Err(Status::Borrowed),
+            Err(_) => Err(Status::Outlived),
         }
     }
 
@@ -353,45 +259,24 @@ impl Node {
     pub fn leave(&self) {
         self.state.fetch_sub(USER, Release);
     }
-}
 
-/// Publish a derived mutable loan without clearing its exclusive hold.
-pub fn lend_derived(state: &AtomicU64) -> u64 {
-    advance(state, true, 0)
-}
-
-#[inline(never)]
-fn advance(state: &AtomicU64, lent_mut: bool, clear: u64) -> u64 {
-    let mut now = state.load(Relaxed);
-    loop {
-        // Handle release and a returned value ending its write can both pass the
-        // fast check. Only the first to retire their publication advances it.
-        if !lent_mut && now & (PUBLISHED | LENT_MUT) == 0 {
-            return lent(now);
-        }
-        let next = ((now & !(LENT_MUT | clear)) + EPOCH) | if lent_mut { LENT_MUT } else { 0 };
-        match state.compare_exchange_weak(now, next, Release, Relaxed) {
-            Ok(_) => return lent(next),
-            Err(was) => now = was,
-        }
+    /// Move to the next epoch, lent mutably if `loan` is [`LENT_MUT`]: the state a borrow of that loan names.
+    #[inline(never)]
+    fn advance(&self, loan: u64) -> u64 {
+        let next = |now| Some(((now & !(LENT_MUT | PUBLISHED)) + EPOCH) | loan);
+        let (Ok(state) | Err(state)) = self.update(next);
+        lent(state)
     }
-}
 
-/// End `state`'s mutable loan, if any, by moving it to its next epoch, unless a use through
-/// the loan is in progress: what a borrow lent after names. Direct uses may race, so the first
-/// to see the loan ends it, and the rest read what it left.
-#[inline(always)]
-pub fn touch(state: &AtomicU64) -> Result<u64, Status> {
-    let mut now = state.load(Acquire);
-    while now & LENT_MUT != 0 {
-        if now & USERS != 0 {
-            return Err(Status::Exclusive);
+    /// Replace the state with what `next` makes of it, which this returns, or fail with one that it makes nothing of.
+    fn update(&self, next: impl Fn(u64) -> Option<u64>) -> Result<u64, u64> {
+        let mut now = self.state.load(Acquire);
+        while let Some(then) = next(now) {
+            match (self.state).compare_exchange_weak(now, then, AcqRel, Acquire) {
+                Ok(_) => return Ok(then),
+                Err(was) => now = was,
+            }
         }
-        let next = (now & !LENT_MUT) + EPOCH;
-        match state.compare_exchange_weak(now, next, AcqRel, Acquire) {
-            Ok(_) => return Ok(lent(next)),
-            Err(was) => now = was,
-        }
+        Err(now)
     }
-    Ok(lent(now))
 }

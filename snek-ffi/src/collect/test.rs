@@ -28,7 +28,6 @@ fn types() -> Vec<Named> {
     vec![
         opaque("Page", ""),
         opaque("Cell", "unsync"),
-        opaque("Local", "unsent"),
         opaque("Tail", "borrows"),
         opaque("Word", "borrows copy"),
         opaque("Mark", "copy"),
@@ -119,12 +118,6 @@ fn what_c_has_no_form_of() {
     );
     refuses(
         "",
-        &["Vec<Local>"],
-        "()",
-        "it has Local, which isn't `Send`, inside another type",
-    );
-    refuses(
-        "",
         &["&[Page]"],
         "()",
         "it borrows what holds Page, which isn't `Copy`",
@@ -174,7 +167,7 @@ fn borrows_that_no_handle_can_keep() {
         "&'a Cell",
         &[],
         "Tail<'a>",
-        "its result borrows from `self`, which isn't `Send` and `Sync`",
+        "its result borrows from `self`, which isn't `Sync`",
     );
     refuses(
         "",
@@ -193,9 +186,8 @@ fn what_an_option_of_a_borrow_holds() {
         "Option<Word<'a>>",
     ] {
         let it = collected("&'a Page", &["u32"], result).unwrap_or_else(|error| panic!("{error}"));
-        let lenders = vec![Arg::Receiver];
-        let strict = false;
-        assert!(it.holds && it.loans == [Loan { lenders, strict }], "{it:?}");
+        let (lender, strict) = (Some(Arg::Receiver), false);
+        assert!(it.holds && it.loans == [Loan { lender, strict }], "{it:?}");
     }
 }
 
@@ -211,11 +203,6 @@ fn what_the_glue_drops() {
     assert!(facts("Page", &["Page", "Vec<Mark>"], "Page"));
     assert!(facts("&Cell", &[], "()"));
     assert!(facts("&Tail<'_>", &["&Word<'_>"], "()"));
-    // Other threads may have left values for this one to drop.
-    assert!(!facts("&Local", &[], "()"));
-    assert!(!facts("", &["u32"], "Local"));
-    assert!(!facts("", &["&Local"], "()"));
-    assert!(!facts("", &["Option<Local>"], "()"));
     // The page may drop with the last that borrows it.
     assert!(!facts("Tail<'_>", &[], "()"));
     assert!(!facts("", &["Tail<'_>"], "()"));
@@ -223,17 +210,71 @@ fn what_the_glue_drops() {
 }
 
 #[test]
-fn a_result_of_either() {
-    let lenders = |receiver: &str, params: &[&str], result: &str| {
+fn what_a_result_borrows() {
+    let lender = |receiver: &str, params: &[&str], result: &str| {
         let it = collected(receiver, params, result).unwrap_or_else(|error| panic!("{error}"));
-        it.loans[0].lenders.clone()
+        it.loans[0].lender
     };
-    let both = [Arg::Receiver, Arg::Param(0)];
-    assert_eq!(lenders("&'a Page", &["&'a [u8]"], "&'a [u8]"), both);
+    let [own, param] = [Arg::Receiver, Arg::Param(0)].map(Some);
     // One without a name is of `self`.
-    assert_eq!(lenders("&Page", &["&[u8]"], "&[u8]"), both[..1]);
-    assert_eq!(lenders("&Page", &["&'a [u8]"], "&'a [u8]"), both[1..]);
+    assert_eq!(lender("&Page", &["&[u8]"], "&[u8]"), own);
+    assert_eq!(lender("&Page", &["&'a [u8]"], "&'a [u8]"), param);
     // Or else of the only argument that has one.
-    assert_eq!(lenders("", &["&[u8]"], "&[u8]"), both[1..]);
-    assert_eq!(lenders("", &["&[u8]"], "&'static [u8]"), [Arg::Static]);
+    assert_eq!(lender("", &["&[u8]"], "&[u8]"), param);
+    assert_eq!(lender("", &["&[u8]"], "&'static [u8]"), Some(Arg::Static));
+    assert_eq!(lender("", &["&[u8]"], "Vec<u8>"), None);
+    // What only one call at a time uses can lend a part of it.
+    assert_eq!(lender("&Cell", &[], "&[u8]"), own);
+    assert_eq!(lender("&mut Page", &[], "&mut [u8]"), own);
+}
+
+/// No crate of ours needs these shapes, so the runtime has nothing for them.
+#[test]
+fn borrows_that_no_crate_needs() {
+    let both = "its result borrows from both `self` and `p0`";
+    for result in [
+        "&'a [u8]",
+        "&'a Page",
+        "Option<&'a str>",
+        "Tail<'a>",
+        "Result<u8, &'a [u8]>",
+    ] {
+        refuses("&'a Page", &["&'a [u8]"], result, both);
+    }
+    // Each of several may be of another.
+    collected("", &["&'a Page", "&'b Page"], "(&'a [u8], &'b [u8])")
+        .unwrap_or_else(|error| panic!("{error}"));
+    for (receiver, result) in [
+        ("&'b Tail<'a>", "&'b Tail<'a>"),
+        ("&'a Page", "&'a Tail<'a>"),
+        ("&'a Page", "Option<&'a Word<'a>>"),
+    ] {
+        refuses(receiver, &[], result, ", which borrows itself");
+    }
+    refuses(
+        "&'a Tail<'a>",
+        &[],
+        "Tail<'a>",
+        "its result borrows from `self`, which borrows itself",
+    );
+    refuses("&Page", &[], "&Cell", "it borrows Cell, which isn't `Sync`");
+    for result in ["&mut Page", "Option<&mut Page>"] {
+        refuses("&mut Page", &[], result, "it borrows Page as a `&mut`");
+    }
+    collected("&mut Page", &[], "(&mut Mark, &mut [Mark])")
+        .unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[test]
+fn a_value_that_stays_on_one_thread() {
+    let made = api::Api {
+        functions: Vec::new(),
+        types: vec![opaque("Local", "unsent")],
+        conversions: Vec::new(),
+    };
+    let refused = convert("c", &made, &HashMap::new()).err();
+    assert!(
+        refused.is_some_and(|it| it.contains("the type Local: it isn't `Send`")),
+        "no thread of its own"
+    );
 }

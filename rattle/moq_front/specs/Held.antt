@@ -1,0 +1,36 @@
+-- What the standby table holds: at most one source on each route.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, true, ℕ, ⊤, ◌||◌, ◌≡◌, ◌≢◌, ◌∷◌
+from Rattle.front_track.types use track-Detour as Detour
+from Rattle.moq_front.types use Asking, Attached, Spent, standby-Held as Held, standby-Hold as Hold
+
+abbrev pub source_on : Hold → Option ℕ
+source_on (Attached source) = Some source.id
+source_on (Asking _) = None
+source_on Spent = None
+
+abbrev pub has : List Held → ℕ → Bool
+has [] _ = false
+has (one ∷ rest) route = eqb one.route route || has rest route
+
+-- The source on this route.
+abbrev pub seek : List Held → ℕ → Option ℕ
+seek [] _ = None
+seek (one ∷ rest) route = cond (eqb one.route route) (source_on one.hold) (seek rest route)
+
+-- Each route is there once.
+abbrev pub Apart : List Held → Type 0
+Apart [] = ⊤
+Apart (one ∷ rest) = (has rest one.route ≡ false) × Apart rest
+
+abbrev pub Alike : List Held → List Held → Type 0
+Alike old new = (route : ℕ) → seek new route ≡ seek old route
+
+-- This is what this route has now.
+abbrev pub Puts : ℕ → Option ℕ → List Held → List Held → Type 0
+Puts route source old new = (other : ℕ) → seek new other ≡ cond (eqb route other) source (seek old other)
+
+-- What it let go of.
+abbrev pub Drops : List Held → List Held → Option Detour → Type 0
+Drops old new None = Alike old new
+Drops old new (Some gone) = (seek old gone.route ≡ Some gone.source) × Puts gone.route None old new

@@ -1,0 +1,222 @@
+-- What `next` knows on its way through a plan, and why each step is over if it finds none that could start and none is on its way.
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, same_or_not
+from Rattle.snek_key.types use request-Request as Request
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some, was_asked
+from Rattle.snek_ledger.specs.Runs use Grounded, Run
+from Rattle.snek_ledger.specs.Steps use Has, ask, asked, at, found_in, put, read, read_all, read_from, request as request_of
+from Rattle.snek_ledger.types use
+    File, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Source as Source, ledger-State as State, ledger-Step as Step
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_schedule.specs.Lemmas.Stories use gave_up, goes_on, same_keeps
+from Rattle.snek_schedule.specs.Marks use
+    HasCause, IsIdle, IsIdleAt, IsOrdered, IsOver, IsReady, IsSame, IsSound, Marked, Reads, Sound, Starts, Told, gives_up, how_many_run, is_gone, is_looking,
+    is_open, is_over, is_running, is_there, moved, to_come
+from Rattle.snek_schedule.specs.Story use Event, Held, Keeps, What, event, fits, last, looked, may_follow, started
+from Rattle.snek_schedule.types use Looking, Missing, Running, Waiting, schedule-Mark as Mark, schedule-Policy as Policy,
+    schedule-Schedule as Schedule
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, true
+from native.List use length, set
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- After it came to step `id`, if `best` is the best of those that could start.
+pub record Scanned (old new : Schedule) (best : Option ℕ) (id : ℕ) : Type 0 where
+  pub sound : Sound new
+  pub kept : IsSame old new
+  pub grounded : (h : List Run) → Grounded h old.ledger → Grounded h new.ledger
+  pub held : (h : List Event) → Held h old → Held h new
+  pub starts : (one : ℕ) → best ≡ Some one → (one < id) × Starts new one
+  pub idle : best ≡ None → (one : ℕ) → one < id → IsIdleAt new.ledger.steps new.marks one
+
+-- ---- One step further
+
+pub goes_by : (old new : Schedule) (best now : Option ℕ) (id next : ℕ) → next ≡ id + 1 → Scanned old new best id
+    → ((one : ℕ) → now ≡ Some one → (one < next) × Starts new one)
+    → (now ≡ None → (best ≡ None) × IsIdleAt new.ledger.steps new.marks id)
+    → Scanned old new now next
+goes_by old new best now id next is scanned starts idle = record {
+  sound = scanned.sound; kept = scanned.kept; grounded = scanned.grounded; held = scanned.held; starts = starts;
+  idle = λ none one below. elim (same_or_not one id) [
+    | inl same ↦ subst (IsIdleAt new.ledger.steps new.marks) (sym same) (idle none).1
+    | inr other ↦ scanned.idle (idle none).0 one (omega (is, below, other))
+  ]
+}
+
+still_marked : (marks : List Mark) (id one : ℕ) (from to : Mark) (what : Mark → Bool) (value : Bool)
+    → at marks id ≡ Some from → (what from ≡ value → ⊥) → Marked marks one what value → Marked (set marks id to) one what value
+still_marked marks id one from to what value there isnt it = elim (same_or_not one id) [
+  | inl same ↦ absurd (isnt (ap what (same_some (sym there ∙ sym (ap (at marks) same) ∙ it.1)) ∙ it.2))
+  | inr other ↦ (it.0, at_set_other marks id one to other ∙ it.1, it.2)
+]
+
+open_isnt_there : (mark : Mark) → is_open mark ≡ true → is_there mark ≡ true → ⊥
+open_isnt_there mark waits there = grind_qf
+
+gives_up_is_shut : (mark : Mark) → gives_up mark ≡ true → is_open mark ≡ false
+gives_up_is_shut mark gives = grind_qf
+
+read_same : (states now : List State) (id : ℕ) (path : Text) (source : Source) → ((k : ℕ) → (k ≡ id → ⊥) → at now k ≡ at states k)
+    → ((from : ℕ) → source ≡ ledger.Step from → from ≡ id → ⊥) → read_from now path source ≡ read_from states path source
+read_same states now id path (File digest) others apart = refl
+read_same states now id path (ledger.Step from) others apart = ap (λ it. found_in it path) (others from (apart from refl))
+
+all_read_same : (states now : List State) (id : ℕ) (inputs : List Input) → ((k : ℕ) → (k ≡ id → ⊥) → at now k ≡ at states k)
+    → ((input : Input) (from : ℕ) → Has inputs input → input.source ≡ ledger.Step from → from ≡ id → ⊥)
+    → read_all now inputs ≡ read_all states inputs
+all_read_same states now id [] others apart = refl
+all_read_same states now id (first ∷ rest) others apart =
+    ap (λ it. put first.path it (read_all now rest)) (read_same states now id first.path first.source others (λ from. apart first from (0, refl)))
+    ∙ ap (put first.path (read states first))
+        (all_read_same states now id rest others (λ input from there. apart input from (suc there.0, there.1)))
+
+-- What a step asks for stays the same, if it reads nothing of the one that was told.
+asks_same : (it book : Ledger) (id one : ℕ) (request : Request) → Told id it book → ((from : ℕ) → Reads it.steps one from → from ≡ id → ⊥)
+    → asked it one ≡ Some request → asked book one ≡ Some request
+asks_same it book id one request told apart asks =
+    let was = was_asked it.toolchain (at it.steps one) (λ step. read_all it.states step.inputs) asks in
+    ap (λ tools. ask tools (at book.steps one) (λ step. read_all book.states step.inputs)) told.toolchain
+    ∙ ap (λ steps. ask it.toolchain (at steps one) (λ step. read_all book.states step.inputs)) told.steps
+    ∙ ap (λ found. ask it.toolchain found (λ step. read_all book.states step.inputs)) was.2
+    ∙ ap (λ files. elim files [ None ↦ None | Some files ↦ Some (request_of it.toolchain was.0 files) ])
+        (all_read_same it.states book.states id was.0.inputs told.others
+          (λ input from there source. apart from (was.0, input, was.2, there, source)))
+    ∙ sym (ap (λ found. ask it.toolchain found (λ step. read_all it.states step.inputs)) was.2)
+    ∙ asks
+
+-- A step on the way was settled, which changes nothing for those before it.
+pub settles : (old it : Schedule) (best : Option ℕ) (id next : ℕ) (from to : Mark) (book : Ledger) → next ≡ id + 1 → Scanned old it best id
+    → at it.marks id ≡ Some from → is_open from ≡ true → gives_up to ≡ true → (to ≡ Missing → IsReady it id) → Told id it.ledger book
+    → Sound (moved (record it { ledger = book }) id to) → Scanned old (moved (record it { ledger = book }) id to) best next
+settles old it best id next from to book is scanned there waits gives whole told sound = record {
+  sound = sound; kept = (told.toolchain ∙ scanned.kept.0, told.steps ∙ scanned.kept.1, scanned.kept.2, scanned.kept.3, scanned.kept.4); grounded = λ h grounded. told.grounded h (scanned.grounded h grounded);
+  held = λ h held.
+    same_keeps h told.steps refl
+      (gave_up h it.ledger.steps it.marks id from to (scanned.held h held) there waits gives (λ missing. (whole missing).all));
+  starts = λ one best_is.
+    let before = scanned.starts one best_is in
+    let other : one ≢ id = λ same. omega (before.0, same) in
+    let mark = before.1.waits in
+    let ready = before.1.ready in
+    (omega (is, before.0),
+      record {
+        waits = (mark.0, at_set_other it.marks id one to other ∙ mark.1, mark.2);
+        ready = record {
+          all = λ source reads.
+            still_marked it.marks id source from to is_there true there (open_isnt_there from waits)
+              (ready.all source (subst (λ steps. Reads steps one source) told.steps reads));
+          request = ready.request;
+          asks = asks_same it.ledger book id one ready.request told
+            (λ source reads same.
+              let come = ready.all source reads in
+              open_isnt_there from waits (ap is_there (same_some (sym there ∙ sym (ap (at it.marks) same) ∙ come.1)) ∙ come.2))
+            ready.asks
+        }
+      });
+  idle = λ none one below. subst (λ steps. IsIdleAt steps (set it.marks id to) one) (sym told.steps) (λ mark at_one.
+    elim (same_or_not one id) [
+    | inl same ↦
+      let one_is : to ≡ mark =
+        same_some (sym (at_set_same it.marks id to (at_bound it.marks id there)) ∙ sym (ap (at (set it.marks id to)) same) ∙ at_one) in
+      inl (ap is_open (sym one_is) ∙ gives_up_is_shut to gives)
+    | inr other ↦
+      elim (scanned.idle none one (omega (is, below, other)) mark (sym (at_set_other it.marks id one to other) ∙ at_one)) [
+      | inl shut ↦ inl shut
+      | inr later ↦
+        let reads = later.1 in
+        let before = scanned.sound.ordered one reads.0 reads.2 reads.1 later.0 reads.3 reads.4 in
+        let mine : later.0 ≢ id = λ same. omega (is, below, other, before, same) in
+        inr (later.0, reads, (later.2.0, at_set_other it.marks id later.0 to mine ∙ later.2.1, later.2.2))
+      ]
+    ])
+}
+
+-- ---- Causes
+
+not_over_isnt_lost : (mark : Mark) → is_over mark ≡ false → (is_gone mark ≡ true → ⊥) × (is_there mark ≡ true → ⊥)
+not_over_isnt_lost mark on_its_way = (λ is. grind_qf, λ is. grind_qf)
+
+-- A cause stays one, whatever becomes of a step that isn't over.
+pub cause_stays : (it book : Ledger) (marks : List Mark) (id one : ℕ) (from to : Mark) → at marks id ≡ Some from → is_over from ≡ false
+    → book.steps ≡ it.steps → ((k : ℕ) → (k ≡ id → ⊥) → at book.states k ≡ at it.states k)
+    → HasCause it marks one → HasCause book (set marks id to) one
+cause_stays it book marks id one from to there on_its_way steps others cause = record {
+  step = cause.step; input = cause.input; from = cause.from; is_step = ap (λ it. at it one) steps ∙ cause.is_step;
+  is_input = cause.is_input; is_from = cause.is_from;
+  lost = elim cause.lost [
+    | inl gone ↦ inl (still_marked marks id cause.from from to is_gone true there (not_over_isnt_lost from on_its_way).0 gone)
+    | inr nothing ↦
+      let other : cause.from ≢ id = λ same.
+        (not_over_isnt_lost from on_its_way).1
+          (ap is_there (same_some (sym there ∙ sym (ap (at marks) same) ∙ nothing.0.1)) ∙ nothing.0.2) in
+      inr (still_marked marks id cause.from from to is_there true there (not_over_isnt_lost from on_its_way).1 nothing.0,
+        ap (λ it. found_in it cause.input.path) (others cause.from other) ∙ nothing.1)
+  ]
+}
+
+set_itself : (marks : List Mark) (id : ℕ) (one : Mark) → at marks id ≡ Some one → set marks id one ≡ marks
+set_itself [] id one there = absurd (grind_qf only there)
+set_itself (first ∷ rest) zero one there = ap (λ it. it ∷ rest) (sym (same_some there))
+set_itself (first ∷ rest) (suc id) one there = ap (λ it. first ∷ it) (set_itself rest id one there)
+
+-- A schedule stays sound when its ledger hears of a step that isn't over.
+pub hears : (it book : Ledger) (marks : List Mark) (policy : Policy) (jobs running id : ℕ) (one : Mark)
+    → IsSound it marks policy jobs running → at marks id ≡ Some one → is_over one ≡ false
+    → book.steps ≡ it.steps → ((k : ℕ) → (k ≡ id → ⊥) → at book.states k ≡ at it.states k)
+    → IsSound book marks policy jobs running
+hears it book marks policy jobs running id one sound there on_its_way steps others = record {
+  marked = sound.marked ∙ ap length (sym steps); ordered = subst IsOrdered (sym steps) sound.ordered; counted = sound.counted;
+  few = sound.few; some = sound.some; missing = sound.missing;
+  blocked = λ k is.
+    subst (λ marks. HasCause book marks k) (set_itself marks id one there)
+      (cause_stays it book marks id k one one there on_its_way steps others (sound.blocked k is))
+}
+
+-- ---- Orders
+
+new_can_look : (said : Option What) → fits Waiting said ≡ true → may_follow said looked ≡ true
+new_can_look said fit = grind_qf
+
+pub looks : (h : List Event) (it : Schedule) (id : ℕ) → Held h it → at it.marks id ≡ Some Waiting → IsReady it id
+    → Held (event id looked ∷ h) (moved it id Looking)
+looks h it id held there ready =
+    goes_on h it.ledger.steps it.marks id Waiting Looking looked held there new_can_look refl refl omega (λ _. ready.all)
+
+can_run : (mark : Mark) (said : Option What) → is_open mark ≡ true → fits mark said ≡ true → may_follow said started ≡ true
+can_run mark said waits fit = grind_qf
+
+one_to_come : (mark : Mark) → is_open mark ≡ true → 1 < to_come mark
+one_to_come mark waits = grind
+
+pub runs : (h : List Event) (it : Schedule) (id : ℕ) → Held h it → Starts it id → Held (event id started ∷ h) (moved it id Running)
+runs h it id held starts =
+    let mark = starts.waits in
+    goes_on h it.ledger.steps it.marks id mark.0 Running started held mark.1 (λ said. can_run mark.0 said mark.2) refl refl
+      (one_to_come mark.0 mark.2) (λ _. starts.ready.all)
+
+-- ---- The end
+
+shut_is_over : (mark : Mark) → is_open mark ≡ false → is_looking mark ≡ false → is_running mark ≡ false → is_over mark ≡ true
+shut_is_over mark shut looks runs = grind_qf
+
+-- If each step had its turn, none could start and none is on its way, then each is over. For one that isn't reads from one before it that
+-- isn't.
+pub all_over : (steps : List Step) (marks : List Mark) → IsOrdered steps
+    → ((id : ℕ) → id < length marks → IsIdleAt steps marks id) → IsIdle marks → IsOver marks
+all_over steps marks ordered idle none id mark is = go (suc id) id omega mark is
+  where
+    go : (end id : ℕ) → id < end → (mark : Mark) → at marks id ≡ Some mark → is_over mark ≡ true
+    go zero id below mark is = absurd omega
+    go (suc end) id below mark is = elim (idle id (at_bound marks id is) mark is) [
+      | inl shut ↦ shut_is_over mark shut (none id mark is).0 (none id mark is).1
+      | inr later ↦
+        let reads = later.1 in
+        let before = ordered id reads.0 reads.2 reads.1 later.0 reads.3 reads.4 in
+        absurd (grind_qf only (go end later.0 (omega (before, below)) later.2.0 later.2.1, later.2.2))
+    ]
+
+pub none_run : (marks : List Mark) → ((id : ℕ) (mark : Mark) → at marks id ≡ Some mark → is_running mark ≡ false) → how_many_run marks ≡ 0
+none_run [] none = refl
+none_run (first ∷ rest) none = grind only (none 0 first refl, none_run rest (λ id. none (suc id)))

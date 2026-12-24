@@ -71,6 +71,17 @@ public_type av1_sequence::error::Error {
     drop "av1_sequence::error::Error::impl-Drop::drop"
 }
 public_impl av1_sequence::error "From<rbsp::Error>" for "Error"
+public_fn av1_sequence::frame::intra_size {
+    doc The size of an intra frame, whose header is in this unit: its own, or else the sequence's. It's the one after superres.
+    doc
+    doc `None` if the header isn't all there, or if the frame has its size from another one.
+    total
+    parameter sequence "&SequenceHeader" "av1_sequence::sequence::SequenceHeader"
+    parameter unit "&[u8]"
+    result "Option<(u32, u32)>"
+    clause "requires"
+    clause "ensures"
+}
 public_type av1_sequence::obu::Extension {
     doc Which layer a unit is of (5.3.3).
     derive "Clone"

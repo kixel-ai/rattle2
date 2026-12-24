@@ -1,0 +1,148 @@
+//! `avcC` and `hvcC` records (ISO/IEC 14496-15) with a track's parameter sets, or of a catalog's codec string alone.
+
+use kodecs_h265::nal::Nalu;
+use kodecs_h265::sps::Sps;
+use rbsp::escape::unescape;
+
+use crate::sets::{kind_of, layer_of, Set, Sets};
+use crate::transform::Error;
+use crate::units::{PPS, SPS};
+
+/// How many sets are of this kind.
+fn count(all: &[Set], kind: u8) -> usize
+    ensures { result ≤ length all.now }
+{
+    let mut count = 0;
+    'sets: for it in all {
+        if kind_of(it.place) == kind {
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Copies the sets of a kind, each behind its length in 2 bytes.
+fn put_kind(out: &mut Vec<u8>, all: &[Set], kind: u8) -> Result<(), Error>
+    ensures { length out.new ≤ length out.old + specs.held_of kind all.now }
+{
+    'sets: for it in all {
+        if kind_of(it.place) == kind {
+            let Ok(len) = u16::try_from(it.bytes.len()) else { return Err(Error::TooLarge) };
+            out.extend_from_slice(&len.to_be_bytes());
+            out.extend_from_slice(it.bytes.as_slice());
+        }
+    }
+    Ok(())
+}
+
+/// An array of the sets with this `nal_unit_type`: 32 to 34, a VPS, an SPS and a PPS.
+fn put_array(out: &mut Vec<u8>, all: &[Set], number: u8) -> Result<(), Error>
+    requires { (32 ≤ number) × (number ≤ 34) }
+    ensures { length out.new ≤ length out.old + 3 + specs.held_of (number - 31) all.now }
+{
+    let kind = number - 31;
+    // It's whole.
+    out.push(0x80 | number);
+    let Ok(count) = u16::try_from(count(all, kind)) else { return Err(Error::TooLarge) };
+    out.extend_from_slice(&count.to_be_bytes());
+    put_kind(out, all, kind)
+}
+
+/// The first SPS, of the base layer.
+fn first_sps(all: &[Set]) -> Result<&[u8], Error> {
+    'sets: for it in all {
+        if kind_of(it.place) == SPS && layer_of(it.place) == 0 {
+            return Ok(it.bytes.as_slice());
+        }
+    }
+    Err(Error::NoSps)
+}
+
+/// A record of the H.264 sets, or an error if it can't have them all.
+pub fn avcc(sets: &Sets) -> Result<Vec<u8>, Error>
+    ensures { (it : _) → result ≡ Ok it → length it ≤ sets.now.max_bytes + 32 }
+{
+    let all = sets.all();
+    let &[_, profile, constraints, level, ..] = first_sps(all)? else { return Err(Error::Sps) };
+    // 5 bits, and a byte.
+    let sequences = count(all, SPS);
+    let pictures = count(all, PPS);
+    if sequences > 31 || pictures > 255 {
+        return Err(Error::TooLarge);
+    }
+    let mut out = Vec::with_capacity(sets.held().saturating_add(8));
+    out.extend_from_slice(&[1, profile, constraints, level, 0xff, 0xe0 | sequences as u8]);
+    put_kind(&mut out, all, SPS)?;
+    out.push(pictures as u8);
+    put_kind(&mut out, all, PPS)?;
+    Ok(out)
+}
+
+/// The profile, tier, compatibility, constraints and level of an SPS, as a record has them.
+fn general(sps: &[u8]) -> Option<[u8; 12]> {
+    let (_, payload) = sps.split_at_checked(2)?;
+    // 13 bytes, and at most one more for each two.
+    let (lead, _) = unescape(payload.split_at(payload.len().min(24)).0);
+    match lead.as_slice() {
+        &[_, a, b, c, d, e, f, g, h, i, j, k, l, ..] => Some([a, b, c, d, e, f, g, h, i, j, k, l]),
+        _ => None,
+    }
+}
+
+/// Reads an SPS, without its VUI if that or what follows is wrong, as encoders write such.
+pub fn parse_sps(unit: &[u8]) -> Option<Sps> {
+    let nalu = Nalu::new(unit, unit.len()).ok()?;
+    match Sps::parse(&nalu) {
+        Ok(it) => Some(it),
+        Err(_) => Sps::parse_without_vui(&nalu).ok(),
+    }
+}
+
+/// A record of the H.265 sets, or an error if it can't have them all.
+pub fn hvcc(sets: &Sets) -> Result<Vec<u8>, Error>
+    ensures { (it : _) → result ≡ Ok it → length it ≤ sets.now.max_bytes + 32 }
+{
+    let all = sets.all();
+    let first = first_sps(all)?;
+    let sps = parse_sps(first).ok_or(Error::Sps)?;
+    let general = general(first).ok_or(Error::Sps)?;
+    let mut out = Vec::with_capacity(sets.held().saturating_add(32));
+    out.push(1);
+    out.extend_from_slice(&general);
+    // It says neither how pictures are cut for threads nor how many come per second.
+    out.extend_from_slice(&[0xf0, 0, 0xfc, 0xfc | sps.chroma_format_idc]);
+    out.extend_from_slice(&[0xf8 | sps.bit_depth_luma_minus8, 0xf8 | sps.bit_depth_chroma_minus8, 0, 0]);
+    let nested = if sps.temporal_id_nesting_flag { 4 } else { 0 };
+    out.push(sps.max_sub_layers_minus1.wrapping_add(1) % 8 * 8 | nested | 3);
+    out.push(3);
+    put_array(&mut out, all, 32)?;
+    put_array(&mut out, all, 33)?;
+    put_array(&mut out, all, 34)?;
+    Ok(out)
+}
+
+/// What the codec string says of an H.264 track that has its sets in the samples, if that is all that a record needs.
+pub fn declared_avcc(profile: u8, constraints: u8, level: u8) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&[1, profile, constraints, level, 0xff, 0xe0, 0]);
+    match profile {
+        66 | 77 | 88 => {}
+        // High has 8 bits, and mostly half the colour each way.
+        100 => out.extend_from_slice(&[0xfd, 0xf8, 0xf8, 0]),
+        _ => return None,
+    }
+    Some(out)
+}
+
+/// The same of H.265, by the profile, tier, compatibility, constraints and level as a record has them.
+pub fn declared_hvcc(general: &[u8; 12]) -> Option<Vec<u8>> {
+    // Only Main and Main Still Picture always have 8 bits and half the colour each way. No other space has either.
+    if general[0] / 64 != 0 || !matches!(general[0] % 32, 1 | 3) {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.push(1);
+    out.extend_from_slice(general);
+    out.extend_from_slice(&[0xf0, 0, 0xfc, 0xfd, 0xf8, 0xf8, 0, 0, 3, 0]);
+    Some(out)
+}

@@ -9,7 +9,7 @@ from Rattle.moq_mux_core.types use annexb-Span as Span, fmp4-Placed as Placed, f
 from Rattle.rangemap.specs use Runs, covers
 from native.List use get_elem?
 from std.Bool use true
-from std.List use List
+from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use some
 from std.Path use ◌≡◌
@@ -17,6 +17,10 @@ from std.Path use ◌≡◌
 -- `0 0 1` begins here.
 abbrev pub IsCode : List ℕ → ℕ → Type 0
 IsCode bytes i = (get_elem? bytes i ≡ some 0) × (get_elem? bytes (i + 1) ≡ some 0) × (get_elem? bytes (i + 2) ≡ some 1)
+
+-- 3 or 4 bytes that begin a unit.
+abbrev pub StartCode : List ℕ → Type 0
+StartCode bytes = (bytes ≡ 0 ∷ 0 ∷ 1 ∷ []) ⊎ (bytes ≡ 0 ∷ 0 ∷ 0 ∷ 1 ∷ [])
 
 -- Two spans that share no byte.
 abbrev pub Apart : Span → Span → Type 0

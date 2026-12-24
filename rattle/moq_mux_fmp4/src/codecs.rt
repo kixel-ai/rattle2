@@ -1,0 +1,192 @@
+//! What a video's frames say of it, behind plain types: samples made of units with start codes, records of parameter sets, and sizes.
+//! `codec_cases.rt` calls this by names that moq-mux has too in `parity/mux`.
+
+use crate::heads::{self, Rendition};
+use moq_mux_core::annexb::{self, NalError};
+use mux_sets::records::{declared_avcc, declared_hvcc};
+use mux_sets::transform::{self, Keep, Transform};
+use mux_size::size::{self, Codec};
+use mux_size::track::{self, Said, Sample, Track};
+use mux_size::vpx::VpxError;
+
+/// How many bytes the parameter sets of a track may take. A stream has a few hundred, and a publisher could send any number.
+pub const MAX_SETS: usize = 1 << 20;
+
+fn unit_error(error: NalError) -> u8 {
+    match error {
+        NalError::MissingStartCode => 1,
+        NalError::InvalidStartCode => 2,
+        NalError::InvalidLengthSize => 3,
+        NalError::Truncated => 4,
+        NalError::TooLarge => 5,
+    }
+}
+
+fn sets_error(error: transform::Error) -> u8 {
+    match error {
+        transform::Error::Unit(error) => unit_error(error),
+        transform::Error::Number(_) => 6,
+        transform::Error::Missing(_) => 7,
+        transform::Error::NoSps => 8,
+        transform::Error::Sps => 9,
+        transform::Error::TooLarge => 10,
+        transform::Error::Budget => 11,
+    }
+}
+
+fn size_error(error: size::Error) -> u8 {
+    match error {
+        size::Error::Unit(error) => unit_error(error),
+        size::Error::NoSps => 8,
+        size::Error::Sps => 9,
+        size::Error::Vpx(VpxError::Truncated) => 12,
+        size::Error::Vpx(VpxError::Marker) => 13,
+        size::Error::Vpx(VpxError::StartCode) => 14,
+        size::Error::Sequence(_) => 15,
+        size::Error::Record => 16,
+    }
+}
+
+pub(crate) fn number(error: track::Error) -> u8 {
+    match error {
+        track::Error::Sets(error) => sets_error(error),
+        track::Error::Size(error) => size_error(error),
+    }
+}
+
+fn known(codec: u8) -> Option<Codec> {
+    match codec {
+        0 => Some(Codec::H264),
+        1 => Some(Codec::H265),
+        2 => Some(Codec::Av1),
+        3 => Some(Codec::Vp8),
+        4 => Some(Codec::Vp9),
+        _ => None,
+    }
+}
+
+fn sides(it: &Rendition) -> Option<(u32, u32)> {
+    match (it.width, it.height) {
+        (Some(width), Some(height)) if width != 0 && height != 0 => Some((width, height)),
+        _ => None,
+    }
+}
+
+/// The record that the codec's string says, if it and the size are all that a sample entry needs.
+fn derived(it: &Rendition) -> Option<Vec<u8>> {
+    if !it.is_in_band || it.record.is_some() || it.init.is_some() || sides(it).is_none() {
+        return None;
+    }
+    let [profile, constraints, level, ..] = it.details;
+    match it.codec {
+        0 => declared_avcc(profile, constraints, level),
+        1 => declared_hvcc(&it.details),
+        _ => None,
+    }
+}
+
+fn has_record(it: &Rendition) -> bool {
+    match &it.record {
+        Some(record) => !record.is_empty(),
+        None => false,
+    }
+}
+
+/// A video as an `Export` reads it, or as a `Muxer`, which always takes the parameter sets out of the samples.
+pub(crate) fn track(it: &Rendition, is_export: bool) -> Result<Track, u8> {
+    let said = Said {
+        codec: known(it.codec),
+        is_in_band: it.is_in_band,
+        record: match &it.record {
+            Some(record) if !record.is_empty() => Some(record.clone()),
+            _ => None,
+        },
+        derived: if is_export { derived(it) } else { None },
+        size: sides(it),
+    };
+    Track::new(said, MAX_SETS).map_err(number)
+}
+
+/// Whether an `Export` makes this one's record of its codec's string.
+pub(crate) fn is_derived(it: &Rendition) -> bool {
+    derived(it).is_some()
+}
+
+/// Samples of H.264 or H.265 made of frames that have start codes.
+#[derive(Drop)]
+pub struct Units {
+    own: Transform,
+}
+
+impl Units {
+    /// `is_kept` says that the parameter sets stay in the samples, or else they go to a record.
+    pub fn new(is_h265: bool, is_kept: bool) -> Units {
+        let codec = if is_h265 { annexb::Codec::H265 } else { annexb::Codec::H264 };
+        Units { own: Transform::new(codec, if is_kept { Keep::Samples } else { Keep::Record }, MAX_SETS) }
+    }
+
+    /// The sample of a frame, or `None` if it has no picture.
+    pub fn take(&mut self, frame: &[u8], is_keyframe: bool) -> Result<Option<Vec<u8>>, u8> {
+        self.own.take(frame, is_keyframe).map_err(sets_error)
+    }
+
+    pub fn record(&self) -> Option<Vec<u8>> {
+        self.own.record().map(|it| it.to_vec())
+    }
+}
+
+/// The size that the record says, or else a keyframe of a codec without one.
+pub fn declared(codec: u8, record: &[u8], frame: &[u8]) -> Result<Option<(u32, u32)>, u8> {
+    let Some(codec) = known(codec) else { return Ok(None) };
+    size::declared(codec, record, frame).map_err(size_error)
+}
+
+/// What a `Muxer` knows of its rendition, and what it does with each frame.
+#[derive(Drop)]
+pub struct Muxer {
+    config: Rendition,
+    track: Track,
+}
+
+impl Muxer {
+    /// The rendition's record is the catalog's.
+    pub fn new(config: Rendition) -> Result<Muxer, u8> {
+        let track = track(&config, false)?;
+        // A `Muxer` can't have such a scale, which has to fit a QUIC varint.
+        if !matches!(heads::scale(&config).0, 1..=0x3fff_ffff_ffff_ffff) {
+            return Err(44);
+        }
+        Ok(Muxer { config, track })
+    }
+
+    /// The sample of a frame, or `None` if it has no picture.
+    pub fn take(&mut self, frame: &[u8]) -> Result<Option<Vec<u8>>, u8> {
+        Ok(match self.track.take(frame, false).map_err(number)?.sample {
+            Sample::Same => Some(frame.to_vec()),
+            Sample::New(sample) => Some(sample),
+            Sample::Absorbed => None,
+        })
+    }
+
+    /// How large the picture of a keyframe is, which leaves `init` as it is.
+    pub fn picture_size(&mut self, keyframe: &[u8]) -> Result<Option<(u32, u32)>, u8> {
+        self.track.picture_size(keyframe).map_err(number)
+    }
+
+    /// The init segment, or `None` until a frame says what the catalog leaves out. It doesn't turn the picture.
+    pub fn init(&self) -> Result<Option<Vec<u8>>, u8> {
+        let it = &self.config;
+        if !self.track.is_ready() || it.is_video() && it.init.is_none() && self.track.size().is_none() {
+            return Ok(None);
+        }
+        let mut config = Rendition { turns: 0, is_catalogs: has_record(it), ..it.clone() };
+        if let Some((width, height)) = self.track.size() {
+            config.width = Some(width);
+            config.height = Some(height);
+        }
+        if it.is_video() {
+            config.record = self.track.record().map(|it| it.to_vec());
+        }
+        heads::alone(&config).map(Some)
+    }
+}

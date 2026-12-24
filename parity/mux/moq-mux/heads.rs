@@ -16,13 +16,14 @@ use super::{
 use mp4_atom::Decode;
 
 use crate::codec::{flac, opus};
+use crate::codecs;
 use crate::container::fmp4::{self, Error, muxer};
 use crate::container::rotation::Rotation;
 
 #[derive(Clone)]
 pub(crate) struct Rendition {
     pub codec: u8,
-    pub details: [u8; 8],
+    pub details: [u8; 12],
     pub is_in_band: bool,
     pub width: Option<u32>,
     pub height: Option<u32>,
@@ -68,6 +69,51 @@ pub(crate) fn number(error: Error) -> u8 {
     }
 }
 
+/// A video's codec by its number.
+pub(crate) fn codec(number: u8, details: [u8; 12], is_in_band: bool) -> VideoCodec {
+    let [a, b, c, d, e, f, g, h, ..] = details;
+    match number {
+        0 => VideoCodec::H264(H264 {
+            profile: a,
+            constraints: b,
+            level: c,
+            in_band: is_in_band,
+        }),
+        1 => VideoCodec::H265(H265 {
+            in_band: is_in_band,
+            profile_space: a >> 6,
+            profile_idc: a & 31,
+            profile_compatibility_flags: [b, c, d, e],
+            tier: if a & 32 == 0 { Tier::Main } else { Tier::High },
+            level_idc: details[11],
+            constraint_flags: details[5..11].try_into().expect("6 bytes"),
+        }),
+        2 => VideoCodec::AV1(AV1 {
+            profile: a,
+            level: b,
+            tier: if c % 2 == 1 { Tier::High } else { Tier::Main },
+            bit_depth: d,
+            mono_chrome: e % 2 == 1,
+            chroma_subsampling_x: f % 2 == 1,
+            chroma_subsampling_y: g % 2 == 1,
+            chroma_sample_position: h,
+            ..AV1::default()
+        }),
+        3 => VideoCodec::VP8,
+        4 => VideoCodec::VP9(VP9 {
+            profile: a,
+            level: b,
+            bit_depth: c,
+            chroma_subsampling: d,
+            color_primaries: e,
+            transfer_characteristics: f,
+            matrix_coefficients: g,
+            full_range: h % 2 == 1,
+        }),
+        _ => VideoCodec::Unknown("other".into()),
+    }
+}
+
 impl Rendition {
     pub(crate) fn is_video(&self) -> bool {
         self.codec < 5 || self.codec == 8
@@ -83,47 +129,7 @@ impl Rendition {
     }
 
     pub(crate) fn video(&self) -> VideoConfig {
-        let [a, b, c, d, e, f, g, h] = self.details;
-        let mut config = VideoConfig::new(match self.codec {
-            0 => VideoCodec::H264(H264 {
-                profile: a,
-                constraints: b,
-                level: c,
-                in_band: self.is_in_band,
-            }),
-            1 => VideoCodec::H265(H265 {
-                in_band: self.is_in_band,
-                profile_space: a,
-                profile_idc: b,
-                profile_compatibility_flags: [c, d, e, f],
-                tier: Tier::Main,
-                level_idc: g,
-                constraint_flags: [h; 6],
-            }),
-            2 => VideoCodec::AV1(AV1 {
-                profile: a,
-                level: b,
-                tier: if c % 2 == 1 { Tier::High } else { Tier::Main },
-                bit_depth: d,
-                mono_chrome: e % 2 == 1,
-                chroma_subsampling_x: f % 2 == 1,
-                chroma_subsampling_y: g % 2 == 1,
-                chroma_sample_position: h,
-                ..AV1::default()
-            }),
-            3 => VideoCodec::VP8,
-            4 => VideoCodec::VP9(VP9 {
-                profile: a,
-                level: b,
-                bit_depth: c,
-                chroma_subsampling: d,
-                color_primaries: e,
-                transfer_characteristics: f,
-                matrix_coefficients: g,
-                full_range: h % 2 == 1,
-            }),
-            _ => VideoCodec::Unknown("other".into()),
-        });
+        let mut config = VideoConfig::new(codec(self.codec, self.details, self.is_in_band));
         config.coded_width = self.width;
         config.coded_height = self.height;
         config.framerate = self.framerate;
@@ -254,16 +260,17 @@ fn extended(init: Bytes) -> crate::Result<Bytes> {
 
 /// `Muxer::init`, before any group was read.
 pub(crate) fn single(it: &Rendition) -> Result<Option<Vec<u8>>, u8> {
-    let timescale = moq_net::Timescale::new(scale(it).0).map_err(|_| 44)?;
     let muxer = if it.is_video() {
         let mut config = it.video();
         config.description = it.record.clone().map(Bytes::from);
-        muxer::open::of_video(config, timescale)
+        muxer::Muxer::video(&config)
     } else {
-        muxer::open::of_audio(it.audio(), timescale)
-    };
+        muxer::Muxer::audio(&it.audio())
+    }
+    .map_err(codecs::number)?;
     let init = muxer.init().and_then(|it| it.map(extended).transpose());
-    init.map(|it| it.map(|it| it.to_vec())).map_err(cmaf)
+    init.map(|it| it.map(|it| it.to_vec()))
+        .map_err(codecs::number)
 }
 
 pub(crate) fn scale(it: &Rendition) -> (u64, Option<u128>) {

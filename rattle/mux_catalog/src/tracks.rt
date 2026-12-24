@@ -42,8 +42,8 @@ pub enum Act {
 pub enum Event<'a> {
     /// A frame, its bytes and its group, and what the subscription knows since if that changed.
     Frame { frame: Frame, bytes: &'a [u8], group: u64, learnt: Option<Learnt> },
-    /// It read something that isn't a frame of its own, such as parameter sets.
-    Read,
+    /// It read something that isn't a frame of its own, such as parameter sets, and knows this since if that changed.
+    Read(Option<Learnt>),
     /// The latest frame ends here.
     End(Timestamp),
     /// The group ended, or broke off.
@@ -651,8 +651,8 @@ impl Tracks {
                 }
                 lane::Event::Frame(frame, bytes, true)
             }
-            Event::Read => {
-                self.read(at, None);
+            Event::Read(learnt) => {
+                self.read(at, learnt);
                 return Ok(());
             }
             Event::End(end) => lane::Event::End(end),

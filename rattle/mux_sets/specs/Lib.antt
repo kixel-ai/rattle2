@@ -1,0 +1,108 @@
+-- What a frame's units are, and what a sample has of them.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+pub from Rattle.moq_mux_core.specs use IsCode, StartCode
+pub from Rattle.moq_mux_core.specs.Written use word
+from Rattle.moq_mux_core.types use annexb-Codec as Codec, annexb-Span as Span
+from Rattle.mux_sets.types use sets-Set as Set, transform-Keep as Keep, transform-Transform as Transform, units-Which as Which
+pub from native.List use get_elem?
+from native.List use drop, length, take
+from RattleGenerated.Prelude use Bool, cond, eqb, false, ltb, leb, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- ---- Units
+
+-- `nal_unit_type`.
+abbrev pub kind : Codec → (header : ℕ) → ℕ
+kind Codec.H264 header = header % 32
+kind Codec.H265 header = header / 2 % 64
+
+-- 1 to 3 are a VPS, an SPS and a PPS.
+abbrev pub set_kind : Codec → (header : ℕ) → ℕ
+set_kind Codec.H264 header = cond (eqb (header % 32) 7) 2 (cond (eqb (header % 32) 8) 3 0)
+set_kind Codec.H265 header =
+    cond (eqb (header / 2 % 64) 32) 1 (cond (eqb (header / 2 % 64) 33) 2 (cond (eqb (header / 2 % 64) 34) 3 0))
+
+abbrev pub is_delimiter : Codec → (header : ℕ) → Bool
+is_delimiter Codec.H264 header = eqb (header % 32) 9
+is_delimiter Codec.H265 header = eqb (header / 2 % 64) 35
+
+abbrev pub is_slice : Codec → (header : ℕ) → Bool
+is_slice Codec.H264 header = leb 1 (header % 32) && leb (header % 32) 5
+is_slice Codec.H265 header = ltb (header / 2 % 64) 32
+
+abbrev pub takes : Which → Codec → (header : ℕ) → Bool
+takes Which.All codec header = true
+takes Which.NoSets codec header = eqb (set_kind codec header) 0
+takes Which.Delimiters codec header = is_delimiter codec header
+takes Which.Others codec header = eqb (set_kind codec header) 0 && not (is_delimiter codec header)
+
+abbrev pub unit : (frame : List ℕ) → Span → List ℕ
+unit frame it = drop it.start (take it.end frame)
+
+-- From `at` on, the frame is a start code and a unit, again and again, and at most three bytes that begin another code. No start
+-- code is in a unit. So each byte is in one of them.
+abbrev pub Splits : (frame : List ℕ) → (at : ℕ) → List Span → Type 0
+Splits frame at [] = (at ≤ length frame) × (length frame ≤ at + 3)
+Splits frame at (it ∷ rest) =
+    (at ≤ it.start) × (it.end ≤ length frame) × StartCode (drop at (take it.start frame))
+    × ((i : ℕ) → it.start ≤ i → i + 3 ≤ it.end → ¬ (IsCode frame i))
+    × Splits frame it.end rest
+
+abbrev pub Within : (frame : List ℕ) → List Span → Type 0
+Within frame [] = Unit {0}
+Within frame (it ∷ rest) = (it.end ≤ length frame) × Within frame rest
+
+-- ---- Samples
+
+abbrev pub sized : (unit : List ℕ) → List ℕ
+sized bytes = word (length bytes) ++ bytes
+
+abbrev pub written_one : Which → Codec → (unit : List ℕ) → List ℕ
+written_one which codec [] = []
+written_one which codec (header ∷ rest) = cond (takes which codec header) (sized (header ∷ rest)) []
+
+-- Those that `which` takes, in the frame's order.
+abbrev pub written : Which → Codec → (frame : List ℕ) → List Span → List ℕ
+written which codec frame [] = []
+written which codec frame (it ∷ rest) = written_one which codec (unit frame it) ++ written which codec frame rest
+
+abbrev pub sets : List Set → List ℕ
+sets [] = []
+sets (it ∷ rest) = sized it.bytes ++ sets rest
+
+abbrev pub slice_in : Codec → (unit : List ℕ) → Bool
+slice_in codec [] = false
+slice_in codec (header ∷ _) = is_slice codec header
+
+abbrev pub has_slice : Codec → (frame : List ℕ) → List Span → Bool
+has_slice codec frame [] = false
+has_slice codec frame (it ∷ rest) = slice_in codec (unit frame it) || has_slice codec frame rest
+
+abbrev pub sample : Transform → (is_keyframe : Bool) → (frame : List ℕ) → List Span → List ℕ
+sample it is_keyframe frame units = elim it.keep [
+    Keep.Record ↦ written Which.NoSets it.codec frame units
+    | Keep.Samples ↦ cond is_keyframe
+        (written Which.Delimiters it.codec frame units ++ (sets it.sets.all ++ written Which.Others it.codec frame units))
+        (written Which.All it.codec frame units)
+  ]
+
+-- The sample has each unit of the frame that isn't a parameter set, in order. A keyframe has the sets that the track has now, if
+-- they stay in the samples, behind its delimiters.
+abbrev pub Kept : Transform → (is_keyframe : Bool) → (frame out : List ℕ) → Type 0
+Kept it is_keyframe frame out = (units : List Span) × Splits frame 0 units × (out ≡ sample it is_keyframe frame units)
+
+-- The frame has nothing for a sample: only parameter sets for a record, or no slice of a picture.
+abbrev pub Skipped : Transform → (frame : List ℕ) → Type 0
+Skipped it frame = (units : List Span) × Splits frame 0 units × (elim it.keep [
+    Keep.Record ↦ written Which.NoSets it.codec frame units ≡ []
+    | Keep.Samples ↦ has_slice it.codec frame units ≡ false
+  ])
+
+abbrev pub Has : List Set → (kind : ℕ) → Type 0
+Has all kind = (at : ℕ) × (it : Set) × (get_elem? all at ≡ some it) × (it.place / 16384 ≡ kind)
+
+abbrev pub HasEach : Transform → Type 0
+HasEach it = (elim it.codec [ Codec.H264 ↦ Unit {0} | Codec.H265 ↦ Has it.sets.all 1 ]) × Has it.sets.all 2 × Has it.sets.all 3

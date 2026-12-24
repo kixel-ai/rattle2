@@ -1,0 +1,274 @@
+//! The parameter sets that a track has now.
+//!
+//! Each has the place that a decoder keeps it in: which kind it is, its layer and its number. A frame's set replaces the one in
+//! its place, and the frame's sets of a kind and a layer replace all of that kind and layer.
+
+use moq_mux_core::annexb::{within, Codec, Span};
+use rbsp::annex_b::trim;
+use rbsp::bits::BitReader;
+use rbsp::escape::unescape;
+
+use crate::transform::Error;
+use crate::units::{put_unit, set_kind, PPS, SPS, VPS};
+
+/// All that is read of a set to find its number: up to 90 bytes of an SPS, and what keeps start codes out of them.
+const LEAD: usize = 256;
+
+/// A parameter set with its header.
+#[derive(Debug, Clone, Drop)]
+pub struct Set {
+    /// The kind, 6 bits of layer and 8 of number.
+    pub place: u16,
+    pub bytes: Vec<u8>,
+}
+
+/// A parameter set of a frame.
+#[derive(Debug, Clone, Copy, Drop)]
+struct Found<'a> {
+    place: u16,
+    bytes: &'a [u8],
+}
+
+/// The kind and the layer.
+fn group(place: u16) -> u16 {
+    place / 256
+}
+
+/// Reads past the profile and level of an H.265 SPS (7.3.3), which has these many sub-layers.
+fn skip_levels(r: &mut BitReader<'_>, count: u8) -> Option<()> {
+    if count > 6 {
+        return None;
+    }
+    // The general profile, and its level.
+    r.skip(96).ok()?;
+    let mut bits: u32 = 0;
+    'present: for _ in 0..count {
+        bits += if r.flag().ok()? { 88 } else { 0 };
+        bits += if r.flag().ok()? { 8 } else { 0 };
+    }
+    if count > 0 {
+        r.skip(2 * (8 - count as u32)).ok()?;
+    }
+    r.skip(bits).ok()
+}
+
+/// The number of an H.265 SPS (7.3.2.2.1 and F.7.3.2.2.1).
+fn sps_number(r: &mut BitReader<'_>, layer: u8) -> Option<u8>
+    ensures { (it : _) → result ≡ Some it → it < 256 }
+{
+    r.skip(4).ok()?;
+    let count = r.bits8(3).ok()?;
+    // An enhancement layer can take its profile and level from another.
+    if layer == 0 || count != 7 {
+        r.skip(1).ok()?;
+        skip_levels(r, count)?;
+    }
+    r.upto8(15).ok()
+}
+
+/// Which place this set takes, or `None` if it ends before its number.
+fn place(codec: Codec, kind: u8, unit: &[u8]) -> Option<u16>
+    requires { kind ≤ 3 }
+{
+    let (header, layer) = match codec {
+        Codec::H264 => (1, 0),
+        Codec::H265 => {
+            let [first, second, ..] = unit else { return None };
+            (2, *first % 2 * 32 + *second / 8)
+        }
+    };
+    let payload = trim(unit.split_at_checked(header)?.1);
+    let (lead, _) = unescape(payload.split_at(payload.len().min(LEAD)).0);
+    let mut r = BitReader::new(lead.as_slice()).ok()?;
+    let number = match codec {
+        Codec::H264 => {
+            if kind == SPS {
+                // The profile, its constraints and the level.
+                r.skip(24).ok()?;
+                r.upto8(31).ok()?
+            } else {
+                r.upto8(255).ok()?
+            }
+        }
+        Codec::H265 => {
+            if kind == VPS {
+                r.bits8(4).ok()?
+            } else if kind == SPS {
+                sps_number(&mut r, layer)?
+            } else {
+                r.upto8(63).ok()?
+            }
+        }
+    };
+    Some(kind as u16 * 16384 + layer as u16 * 256 + number as u16)
+}
+
+/// The sets of a frame by their place, of several in the same the last.
+fn find<'a>(codec: Codec, data: &'a [u8], units: &[Span]) -> Result<Vec<Found<'a>>, Error>
+    requires { specs.Within data.now units.now }
+{
+    // Each has its place above its index, so that a sort puts the last of a place behind the others.
+    let mut order: Vec<u64> = Vec::new();
+    'units: for (index, span) in units.iter().enumerate() {
+        let unit = within(data, *span);
+        let Some(header) = unit.first() else { continue 'units };
+        let kind = set_kind(codec, *header);
+        if kind != 0 {
+            let Some(place) = place(codec, kind, unit) else { return Err(Error::Number(kind)) };
+            let Ok(index) = u32::try_from(index) else { return Err(Error::TooLarge) };
+            order.push(place as u64 * 0x1_0000_0000 + index as u64);
+        }
+    }
+    order.sort_unstable();
+    let mut found = Vec::new();
+    'places: for at in 0..order.len() {
+        let it = order[at];
+        let place = it / 0x1_0000_0000;
+        if at + 1 < order.len() && order[at + 1] / 0x1_0000_0000 == place {
+            continue 'places;
+        }
+        if let (Ok(place), Some(span)) = (u16::try_from(place), units.get((it % 0x1_0000_0000) as usize)) {
+            found.push(Found { place, bytes: within(data, *span) });
+        }
+    }
+    Ok(found)
+}
+
+/// The parameter sets that a track has, by their place.
+#[derive(Debug, Drop)]
+pub struct Sets {
+    all: Vec<Set>,
+    held: usize,
+    max_bytes: usize,
+    ghost counted: { length (specs.sets all) ≡ held },
+    ghost bounded: { held ≤ max_bytes },
+}
+
+impl Sets {
+    /// None yet. They never take more than `max_bytes`, with 4 bytes of each for its length.
+    pub fn new(max_bytes: usize) -> Sets {
+        Sets { all: Vec::new(), held: 0, max_bytes }
+    }
+
+    pub fn all(&self) -> &[Set]
+        ensures { result.now ≡ self.now.all }
+    {
+        self.all.as_slice()
+    }
+
+    /// How many bytes they are, each with 4 bytes for its length.
+    pub fn held(&self) -> usize
+        ensures { (result ≡ length (specs.sets self.now.all)) × (result ≤ self.now.max_bytes) }
+    {
+        self.held
+    }
+
+    pub fn has(&self, kind: u8) -> bool
+        ensures { result ≡ true → specs.Has self.now.all kind }
+    {
+        'sets: for at in 0..self.all.len() {
+            if kind_of(self.all[at].place) == kind {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Puts one behind the others, unless that is too much.
+    fn add(&mut self, set: Set) -> Result<(), Error>
+        ensures { self.new.max_bytes ≡ self.old.max_bytes }
+    {
+        let size = set.bytes.len().checked_add(4).ok_or(Error::Budget)?;
+        let held = self.held.checked_add(size).ok_or(Error::Budget)?;
+        if held > self.max_bytes || u32::try_from(set.bytes.len()).is_err() {
+            return Err(Error::Budget);
+        }
+        self.held = held;
+        self.all.push(set);
+        Ok(())
+    }
+
+    /// Whether a frame with these sets changes nothing. Reads no more bytes than those have.
+    fn is_same(&self, found: &[Found<'_>]) -> bool {
+        let mut next = 0;
+        let mut same = 0;
+        'sets: for it in self.all.iter() {
+            'behind: while next < found.len() && group(found[next].place) < group(it.place) {
+                next += 1;
+            }
+            if next < found.len() && group(found[next].place) == group(it.place) {
+                match found.get(same) {
+                    Some(new) if new.place == it.place && new.bytes == it.bytes.as_slice() => same += 1,
+                    _ => return false,
+                }
+            }
+        }
+        same == found.len()
+    }
+
+    /// Takes on a frame's sets, and says whether that changed any. If they are too many or too large, it has none after.
+    ///
+    /// Costs a comparison with each set that it has, and copies a frame's sets only if one changed.
+    pub fn adopt(&mut self, codec: Codec, data: &[u8], units: &[Span]) -> Result<bool, Error>
+        requires { specs.Within data.now units.now }
+        ensures { self.new.max_bytes ≡ self.old.max_bytes }
+    {
+        let found = find(codec, data, units)?;
+        if found.is_empty() || self.is_same(found.as_slice()) {
+            return Ok(false);
+        }
+        let old = std::mem::replace(self, Sets::new(self.max_bytes));
+        match self.merge(old.all, found.as_slice()) {
+            Ok(()) => Ok(true),
+            Err(error) => {
+                *self = Sets::new(self.max_bytes);
+                Err(error)
+            }
+        }
+    }
+
+    /// Adds both in the order of their places, but no old one of a group that has a new one.
+    fn merge(&mut self, old: Vec<Set>, found: &[Found<'_>]) -> Result<(), Error>
+        ensures { self.new.max_bytes ≡ self.old.max_bytes }
+    {
+        let mut next = 0;
+        'old: for set in old {
+            'behind: while next < found.len() && group(found[next].place) < group(set.place) {
+                self.add(Set { place: found[next].place, bytes: found[next].bytes.to_vec() })?;
+                next += 1;
+            }
+            if next == found.len() || group(found[next].place) != group(set.place) {
+                self.add(set)?;
+            }
+        }
+        'rest: while next < found.len() {
+            self.add(Set { place: found[next].place, bytes: found[next].bytes.to_vec() })?;
+            next += 1;
+        }
+        Ok(())
+    }
+
+    /// Writes them all as units of a sample, a VPS first and a PPS last.
+    pub fn put(&self, out: &mut Vec<u8>) -> Option<()>
+        ensures { result ≡ Some tt → out.new ≡ out.old ++ specs.sets self.now.all }
+    {
+        'sets: for it in self.all.iter() {
+            put_unit(out, it.bytes.as_slice())?;
+        }
+        Some(())
+    }
+}
+
+/// The kind of the set in this place.
+pub fn kind_of(place: u16) -> u8
+    ensures { (result ≡ place / 16384) × (result ≤ 3) }
+{
+    (place / 16384) as u8
+}
+
+/// The layer of the set in this place.
+pub fn layer_of(place: u16) -> u8 {
+    (place / 256 % 64) as u8
+}
+
+pub const KINDS: [u8; 3] = [VPS, SPS, PPS];

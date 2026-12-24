@@ -1,6 +1,7 @@
 //! How renditions of a catalog are declared, behind plain types. `cases.rt` calls this by names that moq-mux has too in
 //! `parity/mux`.
 
+use crate::codecs::Muxer;
 pub use mux_catalog::rendition::{scale, takes, Rendition};
 use mux_carry::CarryError;
 use mux_catalog::rendition::{self, DeclareError, Declared};
@@ -67,24 +68,14 @@ pub fn init(all: &[Rendition]) -> Result<Vec<u8>, u8> {
     rendition::segment(tracks).ok_or(if all.len() == 1 { 21 } else { 255 })
 }
 
-/// The init segment of a track by itself, as a `Muxer` writes it, or `None` until a keyframe says what the catalog leaves out. It
-/// doesn't turn the picture.
-pub fn single(it: &Rendition) -> Result<Option<Vec<u8>>, u8> {
-    // A `Muxer` can't have such a scale, which has to fit a QUIC varint.
-    if !matches!(scale(it).0, 1..=0x3fff_ffff_ffff_ffff) {
-        return Err(44);
-    }
-    let has_side = |side: Option<u32>| side.is_some_and(|it| it != 0);
-    let has_record = match &it.record {
-        Some(record) => !record.is_empty(),
-        None => false,
-    };
-    let is_waiting = it.codec < 2 && !has_record
-        || it.is_video() && it.init.is_none() && !(has_side(it.width) && has_side(it.height));
-    if is_waiting {
-        return Ok(None);
-    }
+/// The init segment of a track by itself.
+pub(crate) fn alone(it: &Rendition) -> Result<Vec<u8>, u8> {
     let mut tracks = Vec::new();
-    tracks.push(declared(1, &Rendition { turns: 0, is_catalogs: true, ..it.clone() })?);
-    Ok(Some(rendition::segment(tracks).ok_or(21)?))
+    tracks.push(declared(1, it)?);
+    rendition::segment(tracks).ok_or(21)
+}
+
+/// The init segment of a track as a `Muxer` writes it, or `None` until a keyframe says what the catalog leaves out.
+pub fn single(it: &Rendition) -> Result<Option<Vec<u8>>, u8> {
+    Muxer::new(it.clone())?.init()
 }

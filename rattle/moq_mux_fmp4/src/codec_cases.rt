@@ -1,0 +1,172 @@
+//! Reads frames of each codec for what they say of a track, and gives all of that.
+//!
+//! `parity/mux` compiles this file as Rust, with moq-mux behind `codecs`. So the two run the same steps, and their answers have to
+//! be the same bytes.
+
+use crate::codecs;
+use crate::heads;
+
+/// Bytes that say what to do.
+#[derive(Clone, Copy)]
+struct Script<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Script<'a> {
+    /// 0 at the end.
+    fn byte(&mut self) -> u8 {
+        let Some((first, rest)) = self.rest.split_first() else {
+            return 0;
+        };
+        self.rest = rest;
+        *first
+    }
+
+    /// Bytes behind their length in two, or all that are left if that's less.
+    fn bytes(&mut self) -> &'a [u8] {
+        let size = self.byte() as usize * 256 + self.byte() as usize;
+        let (own, rest) = self.rest.split_at(size.min(self.rest.len()));
+        self.rest = rest;
+        own
+    }
+}
+
+fn put(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+    out.extend_from_slice(bytes);
+}
+
+fn put_bytes(out: &mut Vec<u8>, bytes: Option<&[u8]>) {
+    match bytes {
+        Some(bytes) => {
+            out.push(1);
+            put(out, bytes);
+        }
+        None => out.push(0),
+    }
+}
+
+fn put_size(out: &mut Vec<u8>, size: Result<Option<(u32, u32)>, u8>) {
+    match size {
+        Ok(Some((width, height))) => {
+            out.push(1);
+            out.extend_from_slice(&width.to_le_bytes());
+            out.extend_from_slice(&height.to_le_bytes());
+        }
+        Ok(None) => out.push(0),
+        Err(error) => {
+            out.push(2);
+            out.push(error);
+        }
+    }
+}
+
+fn put_answer(out: &mut Vec<u8>, answer: Result<Option<Vec<u8>>, u8>) {
+    match answer {
+        Ok(it) => put_bytes(out, it.as_deref()),
+        Err(error) => {
+            out.push(2);
+            out.push(error);
+        }
+    }
+}
+
+/// Makes samples of up to 255 frames, with the parameter sets in them or in a record.
+pub fn sets(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let options = script.byte();
+    let mut units = codecs::Units::new(options % 2 == 1, options / 2 % 2 == 1);
+    for _ in 0..255 {
+        if script.rest.is_empty() {
+            break;
+        }
+        let is_keyframe = script.byte() % 4 != 0;
+        // It goes on after an error, though an export doesn't.
+        put_answer(&mut out, units.take(script.bytes(), is_keyframe));
+        put_bytes(&mut out, units.record().as_deref());
+    }
+    out
+}
+
+/// A video whose catalog has this record, and a size or not.
+fn video(codec: u8, options: u8, record: &[u8]) -> heads::Rendition {
+    let has_size = options / 4 % 4 == 3;
+    heads::Rendition {
+        // The last is another video.
+        codec: if codec % 6 == 5 { 8 } else { codec % 6 },
+        details: [if options / 64 == 0 { 77 } else { 100 }, 0, 40, 0, 0, 0, 0, 0, 0, 0, 0, 93],
+        is_in_band: options % 2 == 1,
+        width: if has_size { Some(640) } else { None },
+        height: if has_size || options / 4 % 4 == 2 { Some(360) } else { None },
+        framerate: None,
+        reorder: None,
+        colour: None,
+        turns: 0,
+        aspect: (None, None),
+        sample_rate: 0,
+        channels: 0,
+        has_layout: false,
+        bitrate: None,
+        language: None,
+        record: if options / 2 % 2 == 1 { Some(record.to_vec()) } else { None },
+        is_catalogs: true,
+        init: None,
+    }
+}
+
+/// Reads the size in a record and in a frame of each codec, apart and together.
+pub fn sizes(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let codec = script.byte();
+    let options = script.byte();
+    let record = script.bytes();
+    let frame = script.rest;
+    let config = video(codec, options, record);
+    put_size(&mut out, codecs::declared(config.codec, record, frame));
+    match codecs::Muxer::new(config) {
+        Ok(mut muxer) => put_size(&mut out, muxer.picture_size(frame)),
+        Err(error) => {
+            out.push(3);
+            out.push(error);
+        }
+    }
+    out
+}
+
+/// Runs a `Muxer` over up to 255 frames: what each one's picture is, its sample, and the init segment behind it.
+pub fn muxer(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let codec = script.byte();
+    let options = script.byte();
+    let record = script.bytes();
+    let mut muxer = match codecs::Muxer::new(video(codec, options, record)) {
+        Ok(muxer) => muxer,
+        Err(error) => {
+            out.push(error);
+            return out;
+        }
+    };
+    put_answer(&mut out, muxer.init());
+    for _ in 0..255 {
+        if script.rest.is_empty() {
+            break;
+        }
+        let what = script.byte();
+        let frame = script.bytes();
+        // An empty one is no picture, but an end.
+        if frame.is_empty() {
+            continue;
+        }
+        if what % 4 != 0 {
+            put_size(&mut out, muxer.picture_size(frame));
+        }
+        if what % 4 != 1 {
+            put_answer(&mut out, muxer.take(frame));
+        }
+        put_answer(&mut out, muxer.init());
+    }
+    out
+}

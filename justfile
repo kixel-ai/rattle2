@@ -145,6 +145,11 @@ stdlib:
 stdlib32: toolchain
     quest gate --timeout 2h rattle/stdlib32/run.sh
 
+# Rewrite just what the catalog says of these programs, or of all that we translate, from their MIR. Takes a second for each.
+stdlib32-programs *programs:
+    rattle/snek.sh fetch {{ programs }}
+    quest gate python3 -I rattle/stdlib32/reach.py {{ programs }}
+
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 on host +recipe:
     rattle/on.sh {{ host }} just {{ recipe }}

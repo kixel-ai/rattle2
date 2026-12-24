@@ -2,6 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌
 from Rattle.wait.specs.State use eval
 from RattleGenerated.Prelude use min
+from RattleOwnership.Model use Model, number, pair
 from RattleOwnership.References use MutValue
 from Rattle.wait.types use
     state-State as State, state-WaitKey as WaitKey, table-Waiter as Waiter
@@ -73,14 +74,23 @@ first (x ∷ _) = some x
 
 -- ---- Histories
 
+abbrev pub bit : Bool → ℕ
+bit true = 1
+bit false = 0
+
+-- What the log of a source keeps of a state.
+abbrev pub item_of : State → Model
+item_of state =
+    pair (pair (number state.version) (number state.items)) (pair (number state.room) (number (bit state.closed)))
+
 -- A generation counts the changes, and stops at the largest `u64`.
-abbrev pub CountsTo : ℕ → List State → Type 0
-CountsTo generation states = min (length states) (2 ^ 64) ≡ generation + 1
+abbrev pub CountsTo : ℕ → List Model → Type 0
+CountsTo generation items = min (length items) (2 ^ 64) ≡ generation + 1
 
-abbrev pub Ends : List State → State → Type 0
+abbrev pub Ends : List Model → Model → Type 0
 Ends [] _ = ⊥
-Ends (s ∷ []) state = s ≡ state
-Ends (_ ∷ s ∷ rest) state = Ends (s ∷ rest) state
+Ends (it ∷ []) last = it ≡ last
+Ends (_ ∷ it ∷ rest) last = Ends (it ∷ rest) last
 
-abbrev pub UnmetAt : WaitKey → List State → Type 0
-UnmetAt key states = (state : State) × Ends states state × (eval key state ≡ false)
+abbrev pub UnmetAt : WaitKey → List Model → Type 0
+UnmetAt key items = (state : State) × Ends items (item_of state) × (eval key state ≡ false)

@@ -132,6 +132,7 @@ pub struct Answer {
     claims: BTreeMap<Path, BTreeMap<Identity, Entry>>,
     steps: VecDeque<Step>,
     withdrawn: bool,
+    ghost owed: { specs.Owed request markers steps },
 }
 
 /// The paths of `these` that `others` lacks.
@@ -304,15 +305,17 @@ impl Answer {
             added.push((next, Prefix { path, hidden, reads, waiting, synced: false }));
             next = next.saturating_add(1);
         }
-        self.ask(node, key, edit, Marker::Request)?;
+        self.ask(node, key, edit, false)?;
         self.next_prefix = next;
+        self.markers.push_back(Marker::Request);
         self.request = Some(Request { remove, add: added });
         Ok(true)
     }
 
-    /// Has the node read something else, which it says it does where `marker` is of.
-    fn ask(&mut self, node: &mut Node, key: Key, edit: Edit, marker: Marker) -> Result<(), SessionError> {
-        let is_grant = matches!(marker, Marker::Grant(_));
+    /// Has the node read something else. The caller adds the marker of where it says that it does.
+    fn ask(&mut self, node: &mut Node, key: Key, edit: Edit, is_grant: bool) -> Result<(), SessionError>
+        ensures { self.new ≡ record self.old { reads = self.new.reads } }
+    {
         let asked = if is_grant { node.reshape(key, edit.clone()) } else { node.recv(key, Msg::Ask(edit.clone())) };
         if asked.is_err() {
             return Err(VIOLATION);
@@ -323,7 +326,6 @@ impl Answer {
         'adds: for read in edit.add {
             self.reads.insert(read);
         }
-        self.markers.push_back(marker);
         Ok(())
     }
 
@@ -380,7 +382,9 @@ impl Answer {
         }
     }
 
-    fn reread(&mut self, node: &mut Node, key: Key) -> Result<(), SessionError> {
+    fn reread(&mut self, node: &mut Node, key: Key) -> Result<(), SessionError>
+        ensures { self.new.request ≡ self.old.request }
+    {
         if !self.regrants || self.routing {
             return Ok(());
         }
@@ -411,7 +415,8 @@ impl Answer {
             }
         }
         // It has a marker of its own even if nothing moves, where the claims that it hides go.
-        self.ask(node, key, edit, Marker::Grant(edits))?;
+        self.ask(node, key, edit, true)?;
+        self.markers.push_back(Marker::Grant(edits));
         node.flush();
         Ok(())
     }
@@ -444,8 +449,8 @@ impl Answer {
             return Ok(());
         }
         self.resync();
-        'unsynced: for id in self.unsynced.iter() {
-            self.steps.push_back(Step::Synced(*id));
+        'unsynced: for id in self.unsynced.clone() {
+            self.later(Step::Synced(id));
         }
         Ok(())
     }
@@ -456,17 +461,25 @@ impl Answer {
         'stale: for broadcast in std::mem::take(&mut self.stale) {
             let Some(entry) = self.entry(&broadcast) else { continue };
             if entry.sent.is_some() && (entry.told.is_none() || !self.shows(&broadcast.0)) {
-                self.steps.push_back(Step::Sync(broadcast));
+                self.later(Step::Sync(broadcast));
             } else {
                 rest.push(broadcast);
             }
         }
         'rest: for broadcast in rest {
-            self.steps.push_back(Step::Sync(broadcast));
+            self.later(Step::Sync(broadcast));
         }
     }
 
     // ---- What the node says
+
+    /// Has something done after all that is left. The peer's edit takes effect only where the node says so.
+    fn later(&mut self, step: Step)
+        requires { specs.one step ≡ 0 }
+        ensures { self.new ≡ record self.old { steps = self.new.steps } }
+    {
+        self.steps.push_back(step);
+    }
 
     /// Takes the node's next message. Call it once [`Answer::step`] says that nothing is left of the one before.
     pub fn take(&mut self, node: &mut Node, key: Key, msg: Msg) -> Result<(), SessionError> {
@@ -474,31 +487,37 @@ impl Answer {
             return Ok(());
         }
         match msg {
-            Msg::Route { origin, offer } => self.steps.push_back(Step::Route(origin, offer)),
+            Msg::Route { origin, offer } => self.later(Step::Route(origin, offer)),
             Msg::Claims { origin, changes, floor } => {
                 'claims: for (broadcast, change) in changes {
-                    self.steps.push_back(Step::Claim(origin, broadcast, change));
+                    self.later(Step::Claim(origin, broadcast, change));
                 }
-                self.steps.push_back(Step::Floor(origin, floor));
+                self.later(Step::Floor(origin, floor));
             }
-            Msg::Dead { hop, far } => self.steps.push_back(Step::Dead(hop, far)),
-            Msg::Drain { node } => self.steps.push_back(Step::Drain(node)),
+            Msg::Dead { hop, far } => self.later(Step::Dead(hop, far)),
+            Msg::Drain { node } => self.later(Step::Drain(node)),
             Msg::Announce { changes } => {
                 'changes: for (broadcast, change) in changes {
-                    self.steps.push_back(Step::Change(broadcast, change));
+                    self.later(Step::Change(broadcast, change));
                 }
             }
-            Msg::Edited => match self.markers.pop_front() {
-                Some(Marker::Grant(edits)) => {
-                    self.answering = false;
-                    return self.regranted(node, key, edits);
-                }
-                _ => {
-                    self.answering = true;
+            Msg::Edited => {
+                if matches!(self.markers.front(), Some(Marker::Request)) {
                     self.resync();
-                    self.steps.push_back(Step::Edited);
                 }
-            },
+                match self.markers.pop_front() {
+                    Some(Marker::Request) => {
+                        self.steps.push_back(Step::Edited);
+                        self.answering = true;
+                    }
+                    Some(Marker::Grant(edits)) => {
+                        self.answering = false;
+                        return self.regranted(node, key, edits);
+                    }
+                    // The node was asked for nothing else.
+                    None => return Err(INTERNAL),
+                }
+            }
             Msg::Synced(path) => return self.synced(node, key, &path),
             // The other half asks.
             Msg::Ask(_) => {}
@@ -521,7 +540,7 @@ impl Answer {
         let Some(prefix) = self.prefixes.get_mut(&id) else { return Ok(()) };
         if !prefix.synced && (self.answering || prefix.reads.contains(path)) {
             prefix.waiting = prefix.waiting.saturating_sub(1);
-            self.steps.push_back(Step::Synced(id));
+            self.later(Step::Synced(id));
         }
         Ok(())
     }
@@ -554,16 +573,23 @@ impl Answer {
     // ---- What the peer is told
 
     /// Does the next of what is left of the node's last message.
-    pub fn step(&mut self, says: &mut Says) -> Result<Stepped, SessionError> {
+    ///
+    /// Once nothing is left, no batch waits for its floor, and a peer whose edit has no OK yet gets it where the node says
+    /// that it reads by that edit.
+    pub fn step(&mut self, says: &mut Says) -> Result<Stepped, SessionError>
+        ensures {
+            elim result [ Ok it ↦ specs.Rests self.new says.old says.new it | Err _ ↦ ⊤ ]
+        }
+    {
+        // Nothing comes between the parts of our own edit, and the floor of a batch comes with it.
+        if says.is_editing() || self.steps.is_empty() && says.is_batching() {
+            return Err(INTERNAL);
+        }
         if self.steps.is_empty() {
             return Ok(Stepped::Idle);
         }
         if !says.has_room() {
             return Ok(Stepped::Full);
-        }
-        // Nothing comes between the parts of our own edit.
-        if says.is_editing() {
-            return Err(INTERNAL);
         }
         let Some(step) = self.steps.pop_front() else { return Ok(Stepped::Idle) };
         if self.steps.is_empty() {
@@ -571,7 +597,10 @@ impl Answer {
             self.steps = VecDeque::new();
         }
         let is_said = match step {
-            Step::Edited => self.edited(says),
+            Step::Edited => match self.request.take() {
+                Some(request) => self.edited(says, request),
+                None => false,
+            },
             // Whatever else there is answers an edit.
             _ if !says.is_answered() => false,
             Step::Claim(origin, broadcast, change) => self.claim(says, origin, broadcast, change),
@@ -589,10 +618,9 @@ impl Answer {
     }
 
     /// The peer's edit takes effect: both sides forget the claims within the prefixes that it removed.
-    fn edited(&mut self, says: &mut Says) -> bool
+    fn edited(&mut self, says: &mut Says, request: Request) -> bool
         requires { (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
     {
-        let Some(request) = self.request.take() else { return true };
         if !says.is_owing() || says.is_batching() || !says.ok() {
             return false;
         }
@@ -607,15 +635,11 @@ impl Answer {
         }
         if is_any {
             // A peer with routes asked for all, and now for nothing.
-            'routes: for (_, sent) in std::mem::take(&mut self.routes) {
-                'claims: for (_, id) in sent.claims {
-                    self.encoder.end(id);
-                }
-            }
+            self.retire_routes();
         }
         'adds: for (id, prefix) in add {
             if prefix.waiting == 0 {
-                self.steps.push_back(Step::Synced(id));
+                self.later(Step::Synced(id));
             }
             self.ids.insert(prefix.path.clone(), id);
             self.size.add(&prefix.path);
@@ -623,6 +647,15 @@ impl Answer {
             self.prefixes.insert(id, prefix);
         }
         true
+    }
+
+    /// Forgets the routes, with the claims under them.
+    fn retire_routes(&mut self) {
+        'routes: for (_, sent) in std::mem::take(&mut self.routes) {
+            'claims: for (_, id) in sent.claims {
+                self.encoder.end(id);
+            }
+        }
     }
 
     /// Forgets the claims at a path and below it.
@@ -784,11 +817,19 @@ impl Answer {
 
     // ---- The end
 
-    /// Tells the peer nothing more. The end of the stream ends what it has. The node goes on until it is muted.
-    pub fn withdraw(&mut self) {
+    /// The node has nothing more for the peer. What is left of its last message is still said, as a batch needs its floor.
+    pub fn conclude(&mut self) {
         self.withdrawn = true;
         self.regrants = false;
         self.stale = BTreeSet::new();
+    }
+
+    /// Tells the peer nothing more. The end of the stream ends what it has. The node goes on until it is muted.
+    pub fn withdraw(&mut self) {
+        self.conclude();
+        self.request = None;
+        self.parts = None;
+        self.markers = VecDeque::new();
         self.routes = BTreeMap::new();
         self.claims = BTreeMap::new();
         self.steps = VecDeque::new();

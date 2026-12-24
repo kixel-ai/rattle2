@@ -88,6 +88,7 @@ impl Says {
     /// Whether another message can go, whichever it is.
     pub fn has_room(&self) -> bool
         ensures { result ≡ true → self.now.pipe.ends ≡ false }
+        ensures no { result ≡ false → specs.Room self.now → ⊥ }
     {
         self.pipe.is_open() && self.pipe.held() <= OUT_MAX - MESSAGE_MAX
     }

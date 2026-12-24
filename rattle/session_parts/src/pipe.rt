@@ -77,6 +77,7 @@ impl Pipe {
     /// Whether more may be written. Nothing follows the end.
     pub fn is_open(&self) -> bool
         ensures { result ≡ true → self.now.ends ≡ false }
+        ensures open { result ≡ specs.is_open self.now }
     {
         !self.ends && matches!(self.life, Life::Open(_))
     }

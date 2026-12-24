@@ -139,7 +139,9 @@ impl Routes {
 
     /// Writes the next message, if there is one and room for it. Says whether it did something. If it didn't, then either the
     /// peer has to read first, or nothing is left to say until something else comes in.
-    pub fn write(&mut self, node: &mut Node, says: &mut Says) -> Result<bool, SessionError> {
+    pub fn write(&mut self, node: &mut Node, says: &mut Says) -> Result<bool, SessionError>
+        ensures { result ≡ Ok false → specs.Rests self.new says.new }
+    {
         if self.is_closed || self.is_silent {
             return Ok(false);
         }
@@ -228,7 +230,7 @@ impl Routes {
             self.routed.finish(node, key)?;
             // The node says nothing more of what it served through this session, and has nothing more for the peer.
             self.shows.close();
-            self.answer.withdraw();
+            self.answer.conclude();
         }
         Ok(())
     }

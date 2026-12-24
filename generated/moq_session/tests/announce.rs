@@ -1,0 +1,467 @@
+//! One endpoint, and a peer on its Announce Stream that is slow, says too much, or breaks the protocol.
+
+use moq_session::{Announced, Endpoint, Event, Limits, Origin, Stream};
+
+/// Why the endpoint closes the connection.
+const VIOLATION: u32 = 0x3;
+const TOO_MANY: u32 = 0x7;
+const TIMEOUT: u32 = 0x11;
+
+/// The start of a stream with announcements, and a SETUP that says nothing.
+const ANNOUNCE: &[u8] = &[3];
+const SETUP: &[u8] = &[1, 1, 0];
+const OK: &[u8] = &[6, 0];
+/// The peer asks for all.
+const ALL: &[u8] = &[5, 5, 0, 0, 1, 0, 1];
+
+struct Peer {
+    end: Endpoint,
+    /// Our stream, and what the peer has read of it.
+    ours: Stream,
+    said: Vec<u8>,
+    theirs: Stream,
+    closed: Option<u32>,
+    /// Our side finished its stream.
+    has_finished: bool,
+}
+
+fn origin() -> Origin {
+    Origin::new(7)
+}
+
+/// A claim that takes the next ID, whose path starts with so many segments of the one before it.
+fn start(keep: u8, path: &str, identity: &str) -> Vec<u8> {
+    let mut body = vec![u8::from(keep > 0), keep, path.len() as u8];
+    body.extend(path.as_bytes());
+    body.push(identity.len() as u8);
+    body.extend(identity.as_bytes());
+    // It wasn't minted, and this is its first run. It costs nothing, and its priority is the default.
+    body.extend([0, 1, 0, 0, 0, 128, 0]);
+    let mut msg = vec![0, body.len() as u8];
+    msg.extend(body);
+    msg
+}
+
+impl Peer {
+    /// The peer said its SETUP and opened its Announce Stream.
+    fn new(origin: Origin) -> Peer {
+        Peer::with_setup(origin, SETUP)
+    }
+
+    fn with_setup(origin: Origin, said: &[u8]) -> Peer {
+        let limits = Limits {
+            streams: 256,
+            groups: 32,
+        };
+        let mut end = Endpoint::with_origin(1 << 16, 256, 16, limits, origin);
+        let mut opened = Vec::new();
+        loop {
+            match end.next() {
+                Event::Open { stream, .. } => opened.push(stream),
+                Event::Idle => break,
+                _ => {}
+            }
+        }
+        let setup = end.accept(false).unwrap();
+        assert_eq!(end.recv(setup, said), said.len());
+        end.fin(setup);
+        let theirs = end.accept(false).unwrap();
+        let mut peer = Peer {
+            end,
+            ours: opened[1],
+            said: Vec::new(),
+            theirs,
+            closed: None,
+            has_finished: false,
+        };
+        peer.say(ANNOUNCE);
+        // A relay asks for all at once.
+        let said = peer.read();
+        assert!(
+            said == ANNOUNCE || said == [ANNOUNCE, ALL].concat(),
+            "{said:?}"
+        );
+        peer
+    }
+
+    fn drive(&mut self) {
+        loop {
+            match self.end.next() {
+                Event::Idle => return,
+                Event::Close(code) => assert_eq!(self.closed.replace(code), None),
+                Event::Finish(stream) if stream.serial() == self.ours.serial() => {
+                    assert!(!std::mem::replace(&mut self.has_finished, true));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn say(&mut self, bytes: &[u8]) {
+        assert_eq!(self.end.recv(self.theirs, bytes), bytes.len());
+        self.drive();
+    }
+
+    /// Reads all that our side says, and gives it.
+    fn read(&mut self) -> Vec<u8> {
+        self.drive();
+        let before = self.said.len();
+        loop {
+            let bytes = self.end.bytes(self.ours);
+            let count = bytes.len();
+            self.said.extend(bytes);
+            self.end.wrote(self.ours, count);
+            self.drive();
+            if count == 0 {
+                return self.said[before..].to_vec();
+            }
+        }
+    }
+
+    /// The endpoint wants all and asked for it, and the peer allowed that.
+    fn wants_all(&mut self) {
+        assert!(self.end.want(""));
+        assert_eq!(self.read(), ALL);
+        self.say(OK);
+    }
+}
+
+/// These messages, each with its type and its body.
+fn messages(mut said: &[u8]) -> Vec<(u8, &[u8])> {
+    let mut messages = Vec::new();
+    while let [kind, first, rest @ ..] = said {
+        // Lengths of one byte, or of two.
+        let (len, rest) = match (first, rest) {
+            (0..128, rest) => (usize::from(*first), rest),
+            (128..192, [second, rest @ ..]) => {
+                (usize::from(first - 128) << 8 | usize::from(*second), rest)
+            }
+            _ => panic!("a length that starts with {first}"),
+        };
+        messages.push((*kind, &rest[..len]));
+        said = &rest[len..];
+    }
+    messages
+}
+
+/// The types of these messages.
+fn types(said: &[u8]) -> Vec<u8> {
+    messages(said).iter().map(|it| it.0).collect()
+}
+
+#[test]
+fn a_peer_that_reads_nothing_is_cut_off() {
+    let mut peer = Peer::new(origin());
+    assert!(peer.end.announce("a", "one", 1));
+    peer.say(ALL);
+    assert_eq!(peer.end.due(), 0);
+    peer.end.advance(5000);
+    peer.drive();
+    assert_eq!((peer.end.due(), peer.closed), (15_000, None));
+    peer.end.advance(14_999);
+    peer.drive();
+    assert_eq!(peer.closed, None);
+    peer.end.advance(15_000);
+    peer.drive();
+    assert_eq!(peer.closed, Some(TIMEOUT));
+}
+
+/// It gets a byte every nine seconds.
+#[test]
+fn a_peer_that_reads_slowly_is_not() {
+    let mut peer = Peer::new(origin());
+    assert!(peer.end.announce("a", "one", 1));
+    peer.say(ALL);
+    let mut now = 0;
+    while !peer.end.bytes(peer.ours).is_empty() {
+        peer.end.advance(now);
+        peer.drive();
+        peer.said.push(peer.end.bytes(peer.ours)[0]);
+        peer.end.wrote(peer.ours, 1);
+        peer.drive();
+        now += 9000;
+    }
+    assert_eq!(peer.closed, None, "{now}");
+    // OK, the claim, and that this was all.
+    assert_eq!(types(&peer.said[ANNOUNCE.len()..]), [6, 0, 4]);
+    assert_eq!(peer.end.due(), u64::MAX);
+    assert!(now > 150_000, "{now}");
+}
+
+/// What waits for the peer grows with what there is, and not with how often it changed.
+#[test]
+fn changes_that_a_peer_never_read_are_gone() {
+    let mut peer = Peer::new(origin());
+    peer.say(ALL);
+    let ended = "y".repeat(100);
+    let kept = "x".repeat(100);
+    let count = if cfg!(miri) { 100 } else { 2000 };
+    for epoch in 1..count {
+        assert!(peer.end.announce(&kept, "one", epoch));
+        assert!(peer.end.announce(&ended, "two", epoch));
+        assert!(peer.end.unannounce(&ended, "two"));
+        peer.drive();
+    }
+    let held = peer.end.held();
+    assert!(held < 1 << 14, "{held}");
+    let said = peer.read();
+    assert!(said.len() < 1 << 15, "{}", said.len());
+    // Whoever reads it all knows what there is now.
+    let mut reader = Peer::new(origin());
+    assert!(reader.end.want(""));
+    assert_eq!(reader.read(), ALL);
+    reader.say(&said);
+    let mut shown = Vec::new();
+    while let Some(Announced::Live { epoch, .. }) = reader.end.announced() {
+        shown.push((reader.end.path().to_owned(), epoch));
+    }
+    assert_eq!((shown, reader.closed), (vec![(kept, count - 1)], None));
+}
+
+#[test]
+fn a_peer_may_announce_only_so_much() {
+    let few = Origin {
+        claims: 3,
+        ..origin()
+    };
+    let short = Origin {
+        bytes: 30,
+        ..origin()
+    };
+    for origin in [few, short] {
+        let mut peer = Peer::new(origin);
+        peer.wants_all();
+        // A few bytes name a path of ten.
+        for path in ["01234567/a", "b", "c"] {
+            peer.say(&start(u8::from(path.len() == 1), path, "one"));
+            assert_eq!(peer.closed, None, "{path}");
+        }
+        let mut shown = Vec::new();
+        while let Some(Announced::Live { epoch: 1, .. }) = peer.end.announced() {
+            shown.push(peer.end.path().to_owned());
+        }
+        assert_eq!(peer.closed, None);
+        assert_eq!(shown.len(), 3, "{shown:?}");
+        // One that ends makes room for another.
+        peer.say(&[1, 2, 0, 0]);
+        peer.say(&start(1, "d", "one"));
+        assert_eq!(peer.closed, None);
+        peer.say(&start(1, "e", "one"));
+        assert_eq!(peer.closed, Some(TOO_MANY));
+        // Nothing leads to them any more.
+        while let Some(news) = peer.end.announced() {
+            assert!(matches!(news, Announced::Lost | Announced::Ended));
+        }
+    }
+}
+
+/// What no peer sends that follows the protocol.
+#[test]
+fn a_peer_that_breaks_the_protocol_is_cut_off() {
+    let claim = start(0, "a", "one");
+    let ended: &[u8] = &[1, 2, 0, 0];
+    let cases: [(&str, &[&[u8]]); 14] = [
+        ("a type that there isn't", &[&[11, 0]]),
+        ("an OK that answers nothing", &[OK]),
+        ("a claim before any OK", &[&claim]),
+        ("the end of a claim that there isn't", &[ended]),
+        ("a claim that ends twice", &[&claim, ended, ended]),
+        (
+            "a change of a claim that ended",
+            &[&claim, ended, &[2, 7, 0, 2, 0, 0, 0, 128, 0]],
+        ),
+        ("SYNCED for what wasn't asked", &[&[4, 1, 1]]),
+        ("SYNCED twice", &[&[4, 1, 0], &[4, 1, 0]]),
+        (
+            "a route without a node",
+            &[&[7, 8, 1, 9, 0, 1, 0, 128, 1, 0]],
+        ),
+        ("a floor without a route", &[&[3, 2, 0, 1]]),
+        ("two edits at once", &[ALL, ALL]),
+        ("a prefix in another", &[ALL, &[5, 6, 0, 0, 1, 1, b'a', 1]]),
+        ("no such prefix to remove", &[&[5, 4, 0, 1, 5, 0]]),
+        (
+            "something between the parts of an edit",
+            &[&[5, 5, 1, 0, 1, 0, 1], &claim],
+        ),
+    ];
+    for (name, says) in cases {
+        let mut peer = Peer::new(origin());
+        // Two of them need no OK of the peer's.
+        if !name.contains("any OK") && !name.contains("answers nothing") {
+            peer.wants_all();
+        }
+        let (last, first) = says.split_last().unwrap();
+        for msg in first {
+            peer.say(msg);
+            // An edit is over once our side answered it.
+            if !name.contains("at once") {
+                peer.read();
+            }
+            assert_eq!(peer.closed, None, "{name}");
+        }
+        let _ = peer.end.recv(peer.theirs, last);
+        peer.drive();
+        assert_eq!(peer.closed, Some(VIOLATION), "{name}");
+    }
+}
+
+/// Neither side's stream can end but by its FIN, and there is one of each.
+#[test]
+fn only_a_whole_stream_can_end() {
+    type Act = fn(&mut Peer);
+    let acts: [(&str, Act); 5] = [
+        ("a second stream", |peer| {
+            let second = peer.end.accept(false).unwrap();
+            peer.end.recv(second, ANNOUNCE);
+        }),
+        ("its reset", |peer| peer.end.reset(peer.theirs, 1)),
+        ("a stop of ours", |peer| peer.end.stopped(peer.ours, 1)),
+        ("an end in a message", |peer| {
+            peer.say(&start(0, "b", "one")[..5]);
+            peer.end.fin(peer.theirs);
+        }),
+        ("an end in an edit", |peer| {
+            peer.say(&[5, 5, 1, 0, 1, 0, 1]);
+            peer.end.fin(peer.theirs);
+        }),
+    ];
+    for (name, act) in acts {
+        let mut peer = Peer::new(origin());
+        peer.wants_all();
+        act(&mut peer);
+        peer.drive();
+        assert_eq!(peer.closed, Some(VIOLATION), "{name}");
+    }
+}
+
+/// The peer leaves: what it announced is lost at once, and the connection goes on.
+#[test]
+fn a_peer_can_leave() {
+    let mut peer = Peer::new(origin());
+    peer.wants_all();
+    peer.say(&start(0, "a", "one"));
+    assert!(matches!(peer.end.announced(), Some(Announced::Live { .. })));
+    assert!(!peer.end.is_synced("a"));
+    peer.end.fin(peer.theirs);
+    peer.drive();
+    assert_eq!(peer.end.announced(), Some(Announced::Lost));
+    assert_eq!((peer.end.path(), peer.end.identity()), ("a", "one"));
+    assert_eq!(peer.end.announced(), None);
+    assert!(peer.end.is_synced("a"));
+    // Whatever this side does from now on goes nowhere.
+    assert!(peer.end.announce("b", "two", 1));
+    assert!(peer.end.want("c"));
+    peer.end.leave();
+    peer.drive();
+    assert_eq!(peer.closed, None);
+}
+
+/// Our side leaves in the midst of an edit of the peer's. Nobody answers the rest of it.
+#[test]
+fn we_can_leave_in_an_edit() {
+    let mut peer = Peer::new(origin());
+    assert!(peer.end.want(""));
+    assert_eq!(peer.read(), ALL);
+    peer.say(&[5, 6, 1, 0, 1, 1, b'a', 1]);
+    peer.end.leave();
+    assert_eq!(peer.read(), []);
+    assert!(peer.has_finished);
+    peer.say(&[5, 6, 0, 0, 1, 1, b'b', 1]);
+    peer.say(OK);
+    assert_eq!(peer.closed, None);
+}
+
+/// The peer finishes its stream and hasn't read all of our edit. It gets the rest, and then our side can leave.
+#[test]
+fn a_peer_can_leave_in_our_edit() {
+    let mut peer = Peer::new(origin());
+    let wants: Vec<String> = (0..9).map(|it| it.to_string().repeat(1000)).collect();
+    for want in &wants {
+        assert!(peer.end.want(want));
+    }
+    peer.drive();
+    peer.end.fin(peer.theirs);
+    peer.drive();
+    peer.end.leave();
+    let said = peer.read();
+    let messages = messages(&said);
+    // Each says whether there is more.
+    let more: Vec<_> = messages.iter().map(|it| (it.0, it.1[0])).collect();
+    assert_eq!(more, [(5, 1), (5, 1), (5, 0)]);
+    assert_eq!((peer.closed, peer.has_finished), (None, true));
+}
+
+/// So it is with claims that go through a relay: their floor follows.
+#[test]
+fn a_peer_can_leave_in_a_batch() {
+    let relay = |id| Origin {
+        forwards: true,
+        ..Origin::new(id)
+    };
+    let limits = Limits {
+        streams: 256,
+        groups: 32,
+    };
+    // What a relay says in its SETUP.
+    let mut other = Endpoint::with_origin(1 << 16, 256, 16, limits, relay(8));
+    let setup = loop {
+        if let Event::Write(stream) = other.next() {
+            let bytes = other.bytes(stream);
+            if bytes[0] == SETUP[0] {
+                break bytes.to_vec();
+            }
+        }
+    };
+    let mut peer = Peer::with_setup(relay(7), &setup);
+    let count = 9;
+    for path in 0..count {
+        assert!(peer.end.announce(&path.to_string().repeat(1000), "one", 1));
+    }
+    peer.say(ALL);
+    peer.end.fin(peer.theirs);
+    peer.drive();
+    peer.end.leave();
+    let said = types(&peer.read());
+    let claims = said.iter().filter(|it| **it == 0).count();
+    assert_eq!((claims, said.last()), (count, Some(&3)), "{said:?}");
+    assert_eq!((peer.closed, peer.has_finished), (None, true));
+}
+
+/// Its messages may come in any pieces, and before its SETUP.
+#[test]
+fn a_peer_can_say_it_in_any_pieces() {
+    let mut said = ANNOUNCE.to_vec();
+    said.extend(OK);
+    said.extend(start(0, "a", "one"));
+    said.extend(start(1, "b", "two"));
+    said.extend([4, 1, 0]);
+    for size in 1..said.len() {
+        let mut end = Endpoint::with_origin(
+            1 << 16,
+            256,
+            16,
+            Limits {
+                streams: 256,
+                groups: 32,
+            },
+            origin(),
+        );
+        assert!(end.want(""));
+        while !matches!(end.next(), Event::Idle) {}
+        let theirs = end.accept(false).unwrap();
+        for piece in said.chunks(size) {
+            assert_eq!(end.recv(theirs, piece), piece.len());
+            while !matches!(end.next(), Event::Idle) {}
+        }
+        assert_eq!(end.announced(), None);
+        let setup = end.accept(false).unwrap();
+        assert_eq!(end.recv(setup, SETUP), SETUP.len());
+        while !matches!(end.next(), Event::Idle) {}
+        for path in ["a", "a/b"] {
+            assert!(matches!(end.announced(), Some(Announced::Live { .. })));
+            assert_eq!(end.path(), path);
+        }
+        assert!(end.is_synced(""));
+    }
+}

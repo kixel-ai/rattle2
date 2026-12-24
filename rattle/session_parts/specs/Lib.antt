@@ -1,5 +1,5 @@
-from RattleGenerated.Prelude use false, true, ◌≡◌
-from Rattle.session_parts.types use announce-Says
+from RattleGenerated.Prelude use Bool, false, length, not, true, ◌&&◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.session_parts.types use announce-MESSAGE_MAX, announce-Says, pipe-Life, pipe-OUT_MAX, pipe-Pipe
 
 -- The next message may be of any kind: no edit goes on, and no batch of claims waits for its floor.
 abbrev pub Idle : announce-Says → Type 0
@@ -13,3 +13,15 @@ Routes it = (it.routing ≡ true) × (it.answered ≡ true) × Idle it
 abbrev pub Silent : announce-Says → Type 0
 Silent it =
   (it.routing ≡ false) × (it.owes ≡ false) × (it.answered ≡ false) × (it.asking ≡ false) × Idle it × (it.pipe.ends ≡ false)
+
+-- Whether more may be written.
+abbrev pub is_live : pipe-Life → Bool
+is_live (pipe-Life.Open _) = true
+is_live _ = false
+
+abbrev pub is_open : pipe-Pipe → Bool
+is_open pipe = not pipe.ends && is_live pipe.life
+
+-- Any message fits.
+abbrev pub Room : announce-Says → Type 0
+Room it = (is_open it.pipe ≡ true) × (length it.pipe.out + announce-MESSAGE_MAX ≤ pipe-OUT_MAX)

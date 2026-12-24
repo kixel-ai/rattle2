@@ -1015,7 +1015,7 @@ public_type kixel_node::node::Node {
 crate moq_net
 crate session_answer
 crate session_asks
-public_type session_asks::routed::Limits {
+public_type session_asks::held::Limits {
     doc How much of what the peer announces is kept. A peer that announces more is cut off.
     derive "Clone"
     derive "Copy"
@@ -1033,7 +1033,7 @@ public_type session_asks::routed::Limits {
     implements "Debug"
     implements "PartialEq"
     implements "Eq"
-    drop "session_asks::routed::Limits::impl-Drop::drop"
+    drop "session_asks::held::Limits::impl-Drop::drop"
 }
 public_type session_asks::shows::Announced {
     doc What became of a broadcast.

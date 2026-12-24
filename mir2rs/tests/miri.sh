@@ -16,4 +16,5 @@ done
 PATH=$(tr ':' '\n' <<<"$PATH" | grep -v mbx | paste -sd:)
 export PATH MIRIFLAGS=-Zmiri-strict-provenance
 unset RUSTC_WRAPPER
-exec nix develop "$(dirname "$0")/../..#nightly" --command cargo miri "$@"
+root=$(cd "$(dirname "$0")/../.." && pwd)
+exec nix develop "$root#nightly" --command cargo miri "$@"

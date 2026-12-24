@@ -512,10 +512,8 @@ class Passes:
 
     @staticmethod
     def of_miri():
-        """Its version, which has the commit of rustc and `core` too, and what says how it runs the tests. It also builds that
-        `core`, so that no two do at once."""
+        """Its version, which has the commit of rustc and `core` too, and what says how it runs the tests."""
         script = f"{TESTS}/miri.sh"
-        output_of(script, "setup", "--target", INTERPRETED)
         asked = [output_of(script, *it) for it in [("--version",), ("nextest", "--version")]]
         return [*asked, *((REPO / it).read_bytes() for it in [script, ".config/nextest.toml"])]
 
@@ -814,9 +812,13 @@ def main(kinds):
         kinds = [it for it in gated if it not in FOREIGN]
         skipped = "".join(f"\n  {name}: {why}" for name, why in FOREIGN.items())
         print(f"{len(FOREIGN)} of {len(gated)} targets are skipped on this host{skipped}", flush=True)
+    has_miri = any(TARGETS[it].is_miri for it in kinds)
+    if has_miri:
+        # Builds its `core` once for all of them. Cargo would take that for a crate of ours in the folder below.
+        output_of(f"{TESTS}/miri.sh", "setup", "--target", INTERPRETED)
     folder = scratch()
     workspace, passes = Workspace(), Passes()
-    if any(TARGETS[it].is_miri for it in kinds):
+    if has_miri:
         passes.miri = passes.of_miri()
     translator = Translator(workspace, folder)
     translator.digests = digests_of(translator, sorted({TARGETS[it].goal for it in kinds} | {"speed"}))

@@ -542,7 +542,7 @@ impl Programs {
     }
 }
 
-/// Makes a library of `c_abi`, and of `wide.mir` for what LLVM calls by itself. The names are all that it exports.
+/// Makes a library of `c_abi`, and of `wide.mir` and `local.mir` for what LLVM calls by itself. The names are all that it exports.
 pub fn shipped(
     root: &Path,
     name: &str,
@@ -557,14 +557,25 @@ pub fn shipped(
         exports: &wide,
         ..Request::default()
     };
+    let mut modules = vec![
+        library::module(&own, &foreign.binding, options)?,
+        mir2llvm::translate(include_str!("../wide.mir"), &request, options)?,
+    ];
     let mut exports: BTreeSet<String> = foreign.binding.exports.values().cloned().collect();
     exports.extend(wide.iter().map(|it| mir2llvm::symbol(it)));
+    if !options.target.is_windows() && !options.target.is_android() {
+        // Elsewhere a thread-local needs what only the platform's own compiler brings.
+        let request = Request {
+            exports: &["local::next".into()],
+            ..Request::default()
+        };
+        let text = include_str!("../local.mir");
+        modules.push(mir2llvm::translate(text, &request, options)?);
+        exports.insert("local_next".into());
+    }
     let library = Library {
         name,
-        modules: vec![
-            library::module(&own, &foreign.binding, options)?,
-            mir2llvm::translate(include_str!("../wide.mir"), &request, options)?,
-        ],
+        modules,
         sources: foreign.sources,
         exports: exports.clone(),
         host: foreign.host,

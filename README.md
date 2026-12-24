@@ -3493,6 +3493,7 @@ Bytes of `c_abi`'s libraries at `-O3`, and the processor's time over 5 runs on A
 
 - **The oldest Apple systems are macOS 14.4 and iOS 17.4**, the first with a public wait on an address. moq's Swift package goes back to macOS 12.3 and iOS 16.
 - **Android on Linux** has Android's own loader and C library, from AOSP, but Linux's kernel. The emulator has all of Android on ARM64.
+- **A crate with a thread-local** gets a library for Linux and Apple only. On Windows and Android it is refused by the name that LLVM calls.
 - **A library for Windows can't take a name from its process**, as `host` says it for CPython. A DLL has to name the file that has it.
 
 ### CPython's rules as types

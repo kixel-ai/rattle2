@@ -20,6 +20,10 @@ pub fn check(target: Target, built: &Built, exports: &BTreeSet<String>) -> Resul
         // LLVM lists the library's own name with them.
         needs.insert(format!("@rpath/{file}"));
     }
+    if target == Target::LinuxX64 {
+        // The one with a thread-local, which `shipped` has.
+        needs.insert("ld-linux-x86-64.so.2".into());
+    }
     let shown = read(shared, &["--needed-libs"])?;
     let list = shown.split_once("NeededLibraries [").map(|it| it.1);
     let list = list

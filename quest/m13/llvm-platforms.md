@@ -12,7 +12,7 @@ A debugger and a crash report show the functions, the lines of the `.rt` source 
 - **What it costs:** say what an unoptimized build pays. `rustc` spends 40% of its instructions there on `moq_wire`.
 - **Where a library loses it:** `Library::build` keeps one module, so check that `llvm-link` and `internalize,globaldce` keep the marks. Then `ld64.lld` leaves DWARF in the object, from which `dsymutil` makes a `.dSYM`, and `lld-link` writes a `.pdb` only with `/debug`. A `.pdb` and a path in DWARF may differ between two hosts, and today the same input gives the same library on each.
 - **Unwinding:** no function has `uwtable`, so no backtrace goes through ours where the platform needs a table for that: x86-64 Linux, Android, and Windows, whose own exceptions need it too. Say what the tables add to a library.
-- **Thread-locals** aren't covered on Windows (`_tls_index`) and older Android (`__emutls_get_address`). Both names are refused today.
+- **Thread-locals** work on Linux and Apple. On Windows (`_tls_index`) and Android before 10 (`__emutls_get_address`) they need what the platform's own compiler brings, and the library is refused by that name.
 - **Checks:** have `lldb` or `llvm-symbolizer` give the line of an address in a function of `spike`, on Linux, macOS, Android and Windows, and see a planted wrong line fail. [`just platforms`](/README.md#every-platform) sends programs to each.
 
 ## Hosts

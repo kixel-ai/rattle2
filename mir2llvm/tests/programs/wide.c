@@ -1,4 +1,5 @@
-// Calls the functions of wide.mir, for whose operators no processor has an instruction. The answers are Python's.
+// Calls the functions of wide.mir, for whose operators no processor has an instruction, and that of local.mir. The answers for the former
+// are Python's.
 
 #include "system.h"
 
@@ -43,7 +44,28 @@ static const struct {
     {WIDE(0x3099fdf5ab99254a, 0xe901e35cd47d380d), WIDE(0x0, 0x966baea148beab13), WIDE(0x0, 0x52b6f42aed743953), WIDE(0x0, 0x58f0b3fbaef885e4), WIDE(0x0, 0x52b6f42aed743953), WIDE(0x0, 0x58f0b3fbaef885e4), {0x47c84cfefad5cc93, 0x47c84cfefad5cc93}, {0x7e4267f8, 0x7e4267f8}},
 };
 
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+// Adds to a number that each thread has for itself, and gives the sum.
+uint32_t local_next(uint32_t more);
+
+THREAD(counts, own) {
+  *(uint32_t *)own = local_next(5);
+  return 0;
+}
+
+static bool is_local(void) {
+  uint32_t other = 0;
+  thread it;
+  if (local_next(1) != 1 || !starts(&it, counts, &other)) return false;
+  ends(it);
+  return other == 5 && local_next(1) == 2;
+}
+#else
+static bool is_local(void) { return true; }
+#endif
+
 int main(void) {
+  if (!is_local()) return puts("two threads have one number"), 3;
   for (size_t it = 0; it < sizeof rows / sizeof *rows; it++) {
     wide rest = rows[it].by, quotient = 0;
     wide_unsigned(&rows[it].of, &rest, &quotient);

@@ -43,10 +43,17 @@ impl Target {
     /// The system's libraries, and what ours may take of them.
     pub fn system(self) -> &'static [Part] {
         match self {
-            Target::LinuxX64 | Target::LinuxArm64 => &[
+            Target::LinuxArm64 => &[
                 ("libc.so.6", UNIX),
                 ("libc.so.6", &["bcmp", "syscall"]),
                 ("libm.so.6", MATH),
+            ],
+            Target::LinuxX64 => &[
+                ("libc.so.6", UNIX),
+                ("libc.so.6", &["bcmp", "syscall"]),
+                ("libm.so.6", MATH),
+                // For a thread-local, which needs no function on ARM64.
+                ("ld-linux-x86-64.so.2", &["__tls_get_addr"]),
             ],
             Target::AndroidX64 | Target::AndroidArm64 => &[
                 ("libc.so", UNIX),
@@ -95,6 +102,8 @@ impl Target {
 
 const APPLE: &str = "/usr/lib/libSystem.B.dylib";
 const APPLE_ONLY: &[&str] = &[
+    // For a thread-local.
+    "_tlv_bootstrap",
     "bzero",
     "memset_pattern16",
     "memset_pattern4",

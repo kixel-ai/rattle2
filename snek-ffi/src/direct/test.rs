@@ -60,7 +60,6 @@ fn each_type_that_it_lacks_is_refused_by_name() {
 #[test]
 fn each_object_that_it_lacks_is_refused_by_name() {
     let of = |key: &'static str, value: Value| refused(|api| api["objects"][1][key] = value);
-    assert!(of("send", json!(false)).starts_with("waits::Guest: it isn't `Send`"));
     assert!(of("lifetimes", json!(1)).starts_with("waits::Guest: it has a lifetime"));
     let error = refused(|api| api["functions"][0]["holds"] = json!(true));
     assert!(

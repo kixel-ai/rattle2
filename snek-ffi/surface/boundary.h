@@ -16,10 +16,6 @@ BOUNDARY_MUST_USE snek_bytes_ref boundary_buf_as_ref(snek_buf buf);
 
 BOUNDARY_MUST_USE snek_str_ref boundary_str_as_ref(snek_buf buf);
 
-void boundary_thread_wake(snek_wake wake);
-
-void boundary_thread_drain(void);
-
 typedef struct boundary_Journal boundary_Journal;
 
 typedef struct boundary_Journal_ref { snek_ref raw; } boundary_Journal_ref;
@@ -27,8 +23,6 @@ typedef struct boundary_Journal_ref { snek_ref raw; } boundary_Journal_ref;
 typedef struct boundary_Journal_mut { boundary_Journal_ref shared; } boundary_Journal_mut;
 
 typedef struct boundary_Acked boundary_Acked;
-
-typedef struct boundary_Part boundary_Part;
 
 typedef struct boundary_Event boundary_Event;
 
@@ -45,18 +39,6 @@ typedef struct boundary_Counter_ref { snek_ref raw; } boundary_Counter_ref;
 typedef struct boundary_Counter_mut { boundary_Counter_ref shared; } boundary_Counter_mut;
 
 typedef struct boundary_Reader boundary_Reader;
-
-typedef struct boundary_Loan boundary_Loan;
-
-typedef struct boundary_Loan_ref { snek_ref raw; } boundary_Loan_ref;
-
-typedef struct boundary_Loan_mut { boundary_Loan_ref shared; } boundary_Loan_mut;
-
-typedef struct boundary_Shared boundary_Shared;
-
-typedef struct boundary_Shared_ref { snek_ref raw; } boundary_Shared_ref;
-
-typedef struct boundary_Shared_mut { boundary_Shared_ref shared; } boundary_Shared_mut;
 
 typedef struct boundary_Vault boundary_Vault;
 
@@ -456,26 +438,6 @@ uint64_t boundary_Acked_packet(const boundary_Acked *self, snek_status *status);
 
 uint16_t boundary_Acked_size(const boundary_Acked *self, snek_status *status);
 
-void boundary_Part_free(boundary_Part *self);
-
-void boundary_Part_drop(boundary_Part *self, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Part *boundary_Part_clone(const boundary_Part *self, snek_status *status);
-
-uint32_t boundary_Part_which(const boundary_Part *self, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Part *boundary_Part_new_bytes(snek_buf value);
-
-BOUNDARY_MUST_USE snek_buf boundary_Part_into_bytes(const boundary_Part *self, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Part *boundary_Part_new_text(snek_buf value);
-
-BOUNDARY_MUST_USE snek_buf boundary_Part_into_text(const boundary_Part *self, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Part *boundary_Part_new_acks(boundary_vec_Acked acks, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_vec_Acked boundary_Part_into_acks(const boundary_Part *self, snek_status *status);
-
 void boundary_Event_free(boundary_Event *self);
 
 void boundary_Event_drop(boundary_Event *self, snek_status *status);
@@ -530,52 +492,6 @@ boundary_option_u8 boundary_Reader_next(boundary_Reader *self, snek_status *stat
 
 BOUNDARY_MUST_USE snek_buf boundary_Reader_rest(const boundary_Reader *self, snek_status *status);
 
-void boundary_Loan_free(boundary_Loan *self);
-
-void boundary_Loan_drop(boundary_Loan *self, snek_status *status);
-
-static inline boundary_Loan_ref boundary_Loan_as_ref(const boundary_Loan *self);
-
-static inline boundary_Loan_mut boundary_Loan_as_mut(boundary_Loan *self);
-
-BOUNDARY_MUST_USE boundary_Loan *boundary_Loan_new(uint64_t amount, snek_buf notes);
-
-BOUNDARY_MUST_USE boundary_Loan *boundary_Loan_new_homed(uint64_t amount, snek_buf notes);
-
-BOUNDARY_MUST_USE boundary_Loan *boundary_Loan_new_ref(uint64_t amount, snek_bytes_arg notes, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Loan *boundary_Loan_new_ref_homed(uint64_t amount, snek_bytes_arg notes, snek_status *status);
-
-BOUNDARY_MUST_USE snek_buf boundary_Loan_notes(const boundary_Loan *self, snek_status *status);
-
-snek_bytes_ref boundary_Loan_notes_ref(boundary_Loan_ref self, snek_status *status);
-
-snek_bytes_ref boundary_Loan_notes_ref_homed(boundary_Loan_ref self, snek_status *status);
-
-void boundary_Shared_free(boundary_Shared *self);
-
-void boundary_Shared_drop(boundary_Shared *self, snek_status *status);
-
-static inline boundary_Shared_ref boundary_Shared_as_ref(const boundary_Shared *self);
-
-static inline boundary_Shared_mut boundary_Shared_as_mut(boundary_Shared *self);
-
-uint32_t boundary_Shared_add(const boundary_Shared *self, uint32_t amount, snek_status *status);
-
-uint32_t boundary_Shared_add_ref(boundary_Shared_ref self, uint32_t amount, snek_status *status);
-
-uint32_t boundary_Shared_add_ref_homed(boundary_Shared_ref self, uint32_t amount, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Shared *boundary_Shared_again(const boundary_Shared *self, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Shared *boundary_Shared_again_ref(boundary_Shared_ref self, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Shared *boundary_Shared_again_ref_homed(boundary_Shared_ref self, snek_status *status);
-
-BOUNDARY_MUST_USE boundary_Shared *boundary_Shared_new(void);
-
-BOUNDARY_MUST_USE boundary_Shared *boundary_Shared_new_homed(void);
-
 void boundary_Vault_free(boundary_Vault *self);
 
 static inline boundary_Vault_ref boundary_Vault_as_ref(const boundary_Vault *self);
@@ -621,8 +537,6 @@ void boundary_Shelf_drop(boundary_Shelf *self, snek_status *status);
 static inline boundary_Shelf_ref boundary_Shelf_as_ref(const boundary_Shelf *self);
 
 static inline boundary_Shelf_mut boundary_Shelf_as_mut(boundary_Shelf *self);
-
-boundary_Journal_mut boundary_Shelf_note_ref(boundary_Shelf_mut self, uint8_t byte, snek_status *status);
 
 BOUNDARY_MUST_USE boundary_Shelf *boundary_Shelf_from_parts(boundary_Journal *journal, boundary_Column column, snek_status *status);
 
@@ -762,10 +676,6 @@ size_t boundary_logged(boundary_Journal *log, snek_buf line, boundary_vec_tuple_
 
 size_t boundary_logged_ref(boundary_Journal_mut log, snek_bytes_arg line, boundary_vec_tuple_u16_bool ports, snek_status *status);
 
-BOUNDARY_MUST_USE snek_buf boundary_longest(snek_buf first, snek_buf second);
-
-snek_bytes_ref boundary_longest_ref(snek_bytes_ref first, snek_bytes_ref second, snek_status *status);
-
 BOUNDARY_MUST_USE bool boundary_opened(boundary_Route route, uint16_t least, boundary_Route *out, boundary_tuple_u16_bool *err);
 
 uint64_t boundary_count_cases(snek_buf bytes);
@@ -814,8 +724,6 @@ BOUNDARY_MUST_USE snek_buf boundary_extended_ref(snek_buf first, snek_bytes_arg 
 
 void boundary_halve(boundary_vec_Acked acks, boundary_vec_Acked *acks_out, snek_status *status);
 
-BOUNDARY_MUST_USE boundary_Part *boundary_part(snek_buf bytes, boundary_vec_Acked acks, snek_status *status);
-
 boundary_Only boundary_swapped(boundary_Only it);
 
 BOUNDARY_MUST_USE boundary_Event *boundary_turned(boundary_Event *event, snek_status *status);
@@ -830,13 +738,9 @@ uint64_t boundary_hash_ref(snek_bytes_arg bytes, snek_status *status);
 
 BOUNDARY_MUST_USE boundary_Journal *boundary_joined(boundary_Journal *first, const boundary_Journal *second, snek_status *status);
 
-boundary_Journal_ref boundary_longer_ref(boundary_Journal_ref left, boundary_Journal_ref right, snek_status *status);
-
 uint64_t boundary_owned_cases(snek_buf bytes);
 
 uint64_t boundary_owned_cases_ref(snek_bytes_arg bytes, snek_status *status);
-
-uint64_t boundary_returned(void);
 
 BOUNDARY_MUST_USE boundary_Bag *boundary_bag(void);
 

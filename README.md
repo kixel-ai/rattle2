@@ -2005,13 +2005,15 @@ snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, 
 | Claim | How we know |
 |---|---|
 | The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle. That ends at the MIR: no proof covers the Rust, the glue, the runtime, C or C++ |
-| Each of the 721 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](snek-ffi/replay/src/lent.rs) does what Rattle's interpreter does | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and Rust: each call that the interpreter recorded, in each form that the function has. It fails if no test calls a function |
+| Each of the 701 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](snek-ffi/replay/src/lent.rs) does what Rattle's interpreter does | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and Rust: each call that the interpreter recorded, in each form that the function has. It fails if no test calls a function |
 | Each of the 1,300 or so C++ functions over them does too, and every object and buffer is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
 | A borrow that C kept too long is refused, and not read | **Tested** there too, from [C](snek-ffi/replay/handles.c) and [C++](snek-ffi/replay/handles.cpp), with handles used after they moved or were freed, from several threads |
 | The checks behind that hold in every order of a few threads | **Tested** with [`loom`](snek-std/tests/models.rs), about small models of the runtime's own code |
 | Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 37, one at a time: swapped arguments, a wrong discriminant and a missing free in each language, a freed lender, an ignored status and [wrong leaves](#leaf-calls) among them, and 12 in [Go](#go). None hangs |
 
-**A function has up to three forms.** The plain one takes handles and views. `_ref` takes and gives checked borrows, so what it lends isn't copied, and a later use fails with a status once the lender moved on. `_homed` runs a type that isn't `Send` on one thread of Rust's.
+**A function has up to two forms.** The plain one takes handles and views. `_ref` takes and gives checked borrows, so what it lends isn't copied, and a later use fails with a status once the lender moved on.
+
+**Any thread may use a handle**, and many at once may read one. If its type isn't `Sync`, only one call at a time may use it, and another fails with a status, also one within the first.
 
 **C++ is a header over C's**, for C++23 with exceptions:
 
@@ -2027,13 +2029,24 @@ snek::ref<snek::bytes> chunk = cache.as_ref().chunk(group, 0).value(); // no cop
 - An object is a class that moves and never copies, an enum with fields a `std::variant`, and a `Result` a `std::expected`.
 - What Rust's borrow checker would refuse throws a `snek::error`. An object that such a call was to take stays the caller's.
 - An object's own methods copy what they lend. Those of `snek::ref` and `snek::ref_mut` give checked borrows.
-- It has no `_homed` forms and no wakers, which C++ can call through C. It also refuses a callback that returns memory in anything but a buffer or a struct, such as a list.
+- It refuses a callback that returns memory in anything but a buffer or a struct, such as a list.
 
 [All that `boundary` gives C++](snek-ffi/surface/boundary.hpp) is there for a review to read.
 
-**What it refuses, by name**: a callback that takes or gives an object, an optional callback, a result that borrows mutably or from something that isn't `Send` and `Sync`, a struct without fields, and two names that are the same in C. A record or a list that is borrowed crosses as a copy. rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
+**What it refuses, by name**, and the whole crate with it:
 
-**A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](rattle/moq_wire/api.json) and [`slab`](rattle/slab/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles may go to another thread. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its whole C surface](snek-ffi/surface/boundary.h) is there for a review to read.
+- a type that isn't `Send`
+- a borrow of what borrows itself, of one that isn't `Sync`, or from more than one value
+- a `&mut` of an object in a result, where one of bytes is fine
+- an object that keeps a borrow of what it got as a `&mut`, and a type that borrows inside another, such as an `Option` of one
+- a callback that takes or gives an object, and an optional callback
+- a struct without fields, and two names that are the same in C
+
+Five crates never crossed, as each has a function whose result borrows in such a way: `comb`, `kodecs_h264`, `kodecs_h265`, `kodecs_rtmp_wire` and `moq_json`. `boundary` has more shapes than any other crate, to test `mir2rs`. [Nine of its exports](snek-ffi/replay/refused.rs) are refused, [each by its reason](snek-ffi/tests/committed.rs), and the tests here replay the rest.
+
+A record or a list that is borrowed crosses as a copy. rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
+
+**A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](rattle/moq_wire/api.json) and [`slab`](rattle/slab/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles many threads may read at once. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its C surface](snek-ffi/surface/boundary.h) is there for a review to read.
 
 **It costs what rust2's costs.** The same C program over both, each built with `--release`, made the same calls and as many copies of a payload of 1,200 bytes:
 
@@ -2144,6 +2157,7 @@ with cache.chunk(group, 0) as chunk:  # a memoryview of Rust's own bytes, not a 
 | Each of the 295 functions of `moq_wire`, `moq_auth`, `slab`, `moq_track` and `moq_mux_core` does what Rattle's interpreter does | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.11, 3.15 and 3.15 without a GIL: each recorded call, by position and by name, and 61,369 other inputs. AddressSanitizer checks the Rust and finds what leaks. The interpreter has no calls of the 13 functions that make or take apart an enum with an object in it, so [other tests](snek-ffi/python/test.py) do those |
 | Threads may use one handle, close it and read what it lent, all at once | **Tested** [there](snek-ffi/python/test.py), with eight threads |
 | A call or a drop that waits for another thread lets that one have the GIL | **Tested** with [a library written by hand](snek-ffi/waits/src/lib.rs), as no proven crate waits yet |
+| A value that isn't `Sync` has one user at a time | **Tested** with that library too, as none of the five crates has one |
 | The types fit | **Tested**: `mypy --strict` checks each recorded call, and `stubtest` the names |
 | Those tests see mistakes | [`snek-ffi/python/planted.sh`](snek-ffi/python/planted.sh) plants five: the GIL kept across a wait, a handle freed twice, a view that outlives its loan, swapped arguments and a wrong discriminant |
 
@@ -2181,7 +2195,7 @@ Python's GIL or a garbage collector may wait for a call that never waits itself.
 | `no_foreign_callback` | Run code that isn't the crate's own: a callback, or a [stand-in](#stand-ins) |
 | `no_block` | Loop, call itself again, wait on a futex, make a system call, or allocate or free, as an allocator may take a lock |
 
-[The walk](snek-ffi/src/leaf.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A `_homed` form always waits, whatever these say.
+[The walk](snek-ffi/src/leaf.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind.
 
 **These facts are about the crate's code, and not about the glue around it.** C's copies what crosses, allocates a handle for each object, and takes the locks of the allocator and of its own pools for that. No thread runs anything but an allocation while it holds one of those, and a check of a borrow fails instead of waiting. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) only allocates while it has the GIL, and lets go of it to drop an object.
 

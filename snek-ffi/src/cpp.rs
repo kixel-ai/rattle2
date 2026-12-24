@@ -11,12 +11,11 @@
 //! - A record is a struct, an enum without fields an `enum class`, and one with fields a `std::variant` of a struct for each.
 //! - A `Result` is a `std::expected`, and a status that isn't 0 throws a `snek::error`.
 //!
-//! The `_homed` twins are left out, as a C++ thread stays put.
 
 use crate::abi::{Abi, Back, Export, Lent, Sig, Twin, Ty};
 use crate::header::{comment, decl};
 use crate::ir::{
-    Arg, Closure, Collection, Field, Function, Int, Mutability, Param, Receiver, Type, Variant,
+    Closure, Collection, Field, Function, Int, Mutability, Param, Receiver, Type, Variant,
 };
 use crate::name::{escape, join, member, parameter, single};
 use crate::package::{Files, Library};
@@ -1211,13 +1210,7 @@ inline ::{c} *{class}::raw() const {{
         let indent = if is_free { "" } else { "\t" };
         let is_static = !is_free && function.receiver.is_none();
         let mut docs = function.docs.clone();
-        let is_kept = |it: &Arg| *it != Arg::Static;
-        if function.holds
-            && function
-                .loans
-                .iter()
-                .any(|it| it.lenders.iter().any(is_kept))
-        {
+        if function.keeps() {
             docs += "\n\nWhat it returns borrows from its arguments: they stay borrowed until that drops.";
         }
         self.declare(format!(

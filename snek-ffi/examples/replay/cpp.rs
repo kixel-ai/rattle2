@@ -26,7 +26,7 @@ struct Named {
     /// What the interpreter showed of it, if that isn't just its name.
     shown: Option<Value>,
     /// Whether it is a checked borrow.
-    borrow: Option<Mutability>,
+    borrow: bool,
 }
 
 struct Writer<'a> {
@@ -364,7 +364,7 @@ impl Writer<'_> {
                     self.same(ty, &format!("std::get<{n}>({got})"), it)?;
                 }
             }
-            Type::Record(_) if is_name(value) => self.keep(ty, got, value, None, None),
+            Type::Record(_) if is_name(value) => self.keep(ty, got, value, None, false),
             Type::Record(i) => {
                 let it = &self.abi.api.records[*i];
                 if it.opaque.is_some() {
@@ -399,12 +399,12 @@ impl Writer<'_> {
             Type::Object(i) => {
                 let known = self.named.get(&value.to_string());
                 // A checked borrow of what had this name gives way.
-                if let Some(known) = known.filter(|it| it.borrow.is_none()) {
+                if let Some(known) = known.filter(|it| !it.borrow) {
                     let known = known.variable.clone();
                     return self.probe(*i, got, &known);
                 }
                 let shown = (!is_name(value)).then(|| value.clone());
-                self.keep(ty, got, value, shown, None);
+                self.keep(ty, got, value, shown, false);
             }
             Type::Closure(_) => return Err("a callback is no value".into()),
         }
@@ -436,20 +436,12 @@ impl Writer<'_> {
     }
 
     /// Keeps a value for later calls, by what they call it.
-    fn keep(
-        &mut self,
-        ty: &Type,
-        got: &str,
-        value: &Value,
-        shown: Option<Value>,
-        borrow: Option<Mutability>,
-    ) {
+    fn keep(&mut self, ty: &Type, got: &str, value: &Value, shown: Option<Value>, borrow: bool) {
         let optional = self.fresh("kept");
         let of = self.names.owned(ty);
         let of = match borrow {
-            Some(Mutability::Not) => format!("snek::ref<{of}>"),
-            Some(Mutability::Mut) => format!("snek::ref_mut<{of}>"),
-            None => of,
+            true => format!("snek::ref<{of}>"),
+            false => of,
         };
         let _ = writeln!(self.globals, "static std::optional<{of}> {optional};");
         self.line(format!("{optional}.emplace(std::move({got}));"));
@@ -496,7 +488,7 @@ impl Writer<'_> {
     /// Drops what has a name.
     fn end(&mut self, key: &str) -> Result<()> {
         let it = (self.named.remove(key)).ok_or_else(|| format!("nothing is called {key}"))?;
-        let (Type::Object(i), None) = (&it.ty, it.borrow) else {
+        let (Type::Object(i), false) = (&it.ty, it.borrow) else {
             return Ok(());
         };
         let variable = &it.variable;
@@ -581,8 +573,8 @@ impl Writer<'_> {
     fn call(&mut self, owner: Option<&Type>, function: &Function, call: &Value) -> Result<()> {
         let abi = self.abi;
         let all = call["args"].as_array().ok_or("no args")?;
-        let is_borrow = (all.iter())
-            .any(|it| (self.named.get(&it.to_string())).is_some_and(|it| it.borrow.is_some()));
+        let is_borrow =
+            (all.iter()).any(|it| (self.named.get(&it.to_string())).is_some_and(|it| it.borrow));
         let is_lent = |it: &Twin| it.receiver.is_some();
         let has_plain = abi.export(function, owner).is_some();
         let twin = abi.twin(function, owner).filter(|it| {
@@ -614,7 +606,7 @@ impl Writer<'_> {
                     Some(it) => it,
                     None => {
                         let it = self.value(owner, value)?;
-                        (self.bind("made", &it), None)
+                        (self.bind("made", &it), false)
                     }
                 };
                 match receiver {
@@ -623,7 +615,7 @@ impl Writer<'_> {
                         format!("std::move({variable})")
                     }
                     Receiver::Ref | Receiver::Mut
-                        if borrow.is_none() && twin.as_ref().is_some_and(is_lent) =>
+                        if !borrow && twin.as_ref().is_some_and(is_lent) =>
                     {
                         self.lend(&variable, receiver == Receiver::Mut)
                     }
@@ -666,7 +658,7 @@ impl Writer<'_> {
                         return Err("a borrow of no object".into());
                     };
                     match self.named.get(&value.to_string()) {
-                        Some(it) if it.borrow.is_some() => it.variable.clone(),
+                        Some(it) if it.borrow => it.variable.clone(),
                         Some(it) => {
                             let it = it.variable.clone();
                             self.lend(&it, *m == Mutability::Mut)
@@ -840,14 +832,12 @@ impl Writer<'_> {
             return Ok(());
         };
         let known = self.named.get(&value.to_string());
-        match (known.map(|it| it.variable.clone()), back.m) {
-            (Some(known), Mutability::Not) => self.probe(i, &got, &known),
-            // It is what another one holds.
-            _ => {
-                self.keep(&Type::Object(i), &got, value, None, Some(back.m));
-                Ok(())
-            }
+        if let Some(known) = known.map(|it| it.variable.clone()) {
+            return self.probe(i, &got, &known);
         }
+        // It is what another one holds.
+        self.keep(&Type::Object(i), &got, value, None, true);
+        Ok(())
     }
 
     /// A C++ function that answers each call as the recorded callback did, and what counts them.

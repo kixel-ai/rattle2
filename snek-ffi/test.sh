@@ -51,7 +51,7 @@ flags=(-D_GNU_SOURCE -Wall -Wextra -Werror "-fsanitize=address,undefined" "${inc
 if [ "$(uname)" = Darwin ]; then
 	flags+=(-fsanitize-trap=undefined)
 	link=("$runtime/librustc-stable_rt.asan.dylib" "-Wl,-rpath,$runtime")
-	# There it doesn't look into the thread-locals of a thread that still runs, as those that keep values which aren't `Send` do.
+	# There it doesn't look into the thread-locals of a thread that still runs, as the one of `snek-std`'s nodes.
 	echo 'leak:dyld::ThreadLocalVariables' >"$out/reachable"
 	export LSAN_OPTIONS=suppressions=$out/reachable:print_suppressions=0
 else

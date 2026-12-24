@@ -1,15 +1,18 @@
 public_fn moq_mux_fmp4::cases::write {
     doc Writes frames as they are, and reads that again.
+    total
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
 public_fn moq_mux_fmp4::cases::segment {
     doc Writes frames as one segment, as parts of one, and as an export.
+    total
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
 public_fn moq_mux_fmp4::cases::remux {
     doc Reads a fragment, and writes its frames in each of those ways.
+    total
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
@@ -68,6 +71,7 @@ public_type moq_mux_fmp4::writer::Piece {
 }
 public_fn moq_mux_fmp4::writer::write {
     doc Writes frames as they are, and gives also where they end to decode.
+    total
     parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
     parameter track "u32"
     parameter sequence "u32"
@@ -77,12 +81,14 @@ public_fn moq_mux_fmp4::writer::write {
 }
 public_fn moq_mux_fmp4::writer::read {
     doc Reads a fragment with the crate's own reader.
+    total
     parameter bytes "&[u8]"
     parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
     result "Result<Vec<Read>, u8>" "alloc::vec::Vec" "moq_mux_fmp4::writer::Read"
 }
 public_fn moq_mux_fmp4::writer::fragment {
     doc Whole groups in one fragment.
+    total
     parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
     parameter sequence "u32"
     parameter frames "&[Given]" "moq_mux_fmp4::writer::Given"
@@ -100,6 +106,7 @@ public_type moq_mux_fmp4::writer::Parts {
 }
 public_fn "moq_mux_fmp4::writer::impl-Parts::new" {
     on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
     parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
     parameter segment "u64"
     parameter step "u64"
@@ -107,6 +114,7 @@ public_fn "moq_mux_fmp4::writer::impl-Parts::new" {
 }
 public_fn "moq_mux_fmp4::writer::impl-Parts::push" {
     on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
     receiver "&mut self" "moq_mux_fmp4::writer::Parts"
     parameter it "&Given" "moq_mux_fmp4::writer::Given"
     result "Result<Vec<Piece>, u8>" "alloc::vec::Vec" "moq_mux_fmp4::writer::Piece"
@@ -114,17 +122,20 @@ public_fn "moq_mux_fmp4::writer::impl-Parts::push" {
 public_fn "moq_mux_fmp4::writer::impl-Parts::newest" {
     doc When the newest frame is shown, if nothing has timed it.
     on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
     receiver "&self" "moq_mux_fmp4::writer::Parts"
     result "Option<u64>"
 }
 public_fn "moq_mux_fmp4::writer::impl-Parts::time_newest" {
     on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
     receiver "&mut self" "moq_mux_fmp4::writer::Parts"
     parameter duration "(u64, u64)"
     result "Result<(), u8>"
 }
 public_fn "moq_mux_fmp4::writer::impl-Parts::finish" {
     on "Parts" "moq_mux_fmp4::writer::Parts"
+    total
     receiver "self" "moq_mux_fmp4::writer::Parts"
     parameter end "Option<(u64, u64)>"
     result "Result<Vec<Piece>, u8>" "alloc::vec::Vec" "moq_mux_fmp4::writer::Piece"
@@ -149,6 +160,7 @@ public_type moq_mux_fmp4::writer::Export {
 public_fn "moq_mux_fmp4::writer::impl-Export::new" {
     doc `has_cadence` says that the catalog gives it.
     on "Export" "moq_mux_fmp4::writer::Export"
+    total
     parameter kind "Kind" "moq_mux_fmp4::writer::Kind"
     parameter has_cadence "bool"
     parameter cap "Option<u64>"
@@ -157,6 +169,7 @@ public_fn "moq_mux_fmp4::writer::impl-Export::new" {
 }
 public_fn "moq_mux_fmp4::writer::impl-Export::push" {
     on "Export" "moq_mux_fmp4::writer::Export"
+    total
     receiver "&mut self" "moq_mux_fmp4::writer::Export"
     parameter it "&Given" "moq_mux_fmp4::writer::Given"
     result "Result<(), u8>"
@@ -164,22 +177,27 @@ public_fn "moq_mux_fmp4::writer::impl-Export::push" {
 public_fn "moq_mux_fmp4::writer::impl-Export::finish" {
     doc Writes what is left, and gives all.
     on "Export" "moq_mux_fmp4::writer::Export"
+    total
     receiver "self" "moq_mux_fmp4::writer::Export"
     result "Result<Vec<Piece>, u8>" "alloc::vec::Vec" "moq_mux_fmp4::writer::Piece"
 }
 public_fn moq_mux_fmp4::write_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_mux_fmp4::segment_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_mux_fmp4::remux_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 crate rangemap
+crate record
 crate moq_mux_core
 crate mux_write
 crate mux_timing

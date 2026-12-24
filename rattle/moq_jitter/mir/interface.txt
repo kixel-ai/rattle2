@@ -30,6 +30,7 @@ public_type moq_jitter::buffer::Buffer {
 public_fn "moq_jitter::buffer::impl-Buffer-T::new" {
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     parameter delay "u64"
     parameter tracks "usize"
     parameter max_bytes "usize"
@@ -43,6 +44,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::start" {
     doc that was under way is dropped.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter keys "Vec<usize>" "alloc::vec::Vec"
     parameter expect "&Vec<usize>" "alloc::vec::Vec"
@@ -54,6 +56,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::reading" {
     doc The engine that a track's frames go to.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     result "&Engine<T>" "jitter_engine::engine::Engine"
@@ -62,6 +65,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::push" {
     doc Takes a frame for its publisher. An error for a replacement ends it, and leaves the active publisher as it is.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter arrival "Arrival<T>" "jitter_store::queue::Arrival"
     parameter now "u64"
@@ -73,6 +77,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::poll" {
     doc The active publisher's next frame, or a replacement's once it plays.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter now "u64"
     parameter gone "&mut Vec<T>" "alloc::vec::Vec"
@@ -87,6 +92,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::poll_pending" {
     doc The replacement's next frame, as a preview. It passes over tracks whose preview came back.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter now "u64"
     parameter gone "&mut Vec<T>" "alloc::vec::Vec"
@@ -100,6 +106,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::hold_pending" {
     doc Takes back a preview, and keeps its track from going on.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter ready "Ready<T>" "jitter_engine::engine::Ready"
     parameter gone "&mut Vec<T>" "alloc::vec::Vec"
@@ -111,6 +118,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::take_pending" {
     doc Gives all previews that came back.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     result "VecDeque<Ready<T>>" "jitter_engine::engine::Ready"
     clause "ensures"
@@ -121,6 +129,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::resume_pending" {
     doc Gives the preview that goes first of those that came back.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter gone "&mut Vec<T>" "alloc::vec::Vec"
     result "Option<Ready<T>>" "jitter_engine::engine::Ready"
@@ -132,6 +141,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::commit" {
     doc Goes on with the replacement, whose first frame this is. What the active publisher has queued is dropped.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter ready "Ready<T>" "jitter_engine::engine::Ready"
     parameter now "u64"
@@ -143,6 +153,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::cancel" {
     doc Goes back to the publisher from before, or drops the replacement.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter gone "&mut Vec<T>" "alloc::vec::Vec"
     clause "ensures"
@@ -152,6 +163,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::adopted" {
     doc The switch is out, so the publisher from before is forgotten.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter gone "&mut Vec<T>" "alloc::vec::Vec"
     clause "ensures"
@@ -161,12 +173,14 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::add" {
     doc Adds a track, after all others.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
 }
 public_fn "moq_jitter::buffer::impl-Buffer-T::expect_pending" {
     doc The tracks of the replacement, and those that it waits to hear from.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter tracks "Vec<usize>" "alloc::vec::Vec"
     parameter expect "&Vec<usize>" "alloc::vec::Vec"
@@ -174,6 +188,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::expect_pending" {
 public_fn "moq_jitter::buffer::impl-Buffer-T::await_pending_held" {
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter keys "&Vec<usize>" "alloc::vec::Vec"
     parameter span "u64"
@@ -182,6 +197,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::shed" {
     doc Drops every frame of the active engine that is due before `before`, now and later.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter before "u64"
     parameter gone "&mut Vec<T>" "alloc::vec::Vec"
@@ -192,6 +208,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::discard" {
     doc Counts a frame that the caller dropped after it was released.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     parameter first "bool"
@@ -200,6 +217,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::lose" {
     doc Counts a frame that the caller dropped before it was pushed.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     parameter ahead "bool"
@@ -208,6 +226,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::forget" {
     doc Forgets a track that pushes no more, and drops what it has queued.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&mut self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     parameter gone "&mut Vec<T>" "alloc::vec::Vec"
@@ -218,6 +237,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::full" {
     doc Whether to stop reading a track, and when to ask again if no frame goes out before.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     parameter now "u64"
@@ -226,6 +246,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::full" {
 public_fn "moq_jitter::buffer::impl-Buffer-T::holds" {
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     result "bool"
@@ -233,6 +254,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::holds" {
 public_fn "moq_jitter::buffer::impl-Buffer-T::peek" {
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     result "Option<T>"
@@ -241,6 +263,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::peek" {
 public_fn "moq_jitter::buffer::impl-Buffer-T::follows_loss" {
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     result "bool"
@@ -249,6 +272,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::placement" {
     doc When a frame would go out that decodes then, if no clock is being sought and the track is on the latest.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&self" "moq_jitter::buffer::Buffer"
     parameter key "usize"
     parameter restart "u64"
@@ -258,6 +282,7 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::placement" {
 public_fn "moq_jitter::buffer::impl-Buffer-T::at" {
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&self" "moq_jitter::buffer::Buffer"
     parameter generation "u64"
     parameter decode "i128"
@@ -267,11 +292,13 @@ public_fn "moq_jitter::buffer::impl-Buffer-T::reporting" {
     doc The clock that the frames go out by, or did until the switch is out.
     on "Buffer<T>" "moq_jitter::buffer::Buffer"
     generic "T"
+    total
     receiver "&self" "moq_jitter::buffer::Buffer"
     result "&Pilot" "jitter_clock::pilot::Pilot"
 }
 public_fn moq_jitter::cases::jitter {
     doc Runs a script, and gives its log.
+    total
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
@@ -408,6 +435,7 @@ public_type moq_jitter::jitter::Jitter {
 public_fn "moq_jitter::jitter::impl-Jitter::new" {
     doc `delay` is in nanoseconds, and `max_bytes` is for each track.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     parameter delay "u64"
     parameter tracks "usize"
     parameter max_bytes "usize"
@@ -417,16 +445,19 @@ public_fn "moq_jitter::jitter::impl-Jitter::new" {
 public_fn "moq_jitter::jitter::impl-Jitter::dropped" {
     doc The tickets of all frames that were dropped since the last call.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     result "Vec<u64>" "alloc::vec::Vec"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::add" {
     doc Adds a track, after all others.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::push" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter it "Given" "moq_jitter::jitter::Given"
     parameter now "u64"
@@ -434,6 +465,7 @@ public_fn "moq_jitter::jitter::impl-Jitter::push" {
 }
 public_fn "moq_jitter::jitter::impl-Jitter::poll" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter now "u64"
     result "Next" "moq_jitter::jitter::Next"
@@ -441,6 +473,7 @@ public_fn "moq_jitter::jitter::impl-Jitter::poll" {
 public_fn "moq_jitter::jitter::impl-Jitter::full" {
     doc Whether to stop reading a track. Then when to ask again, if it isn't after the next frame.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     parameter track "usize"
     parameter now "u64"
@@ -448,6 +481,7 @@ public_fn "moq_jitter::jitter::impl-Jitter::full" {
 }
 public_fn "moq_jitter::jitter::impl-Jitter::holds" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     parameter track "usize"
     result "bool"
@@ -455,6 +489,7 @@ public_fn "moq_jitter::jitter::impl-Jitter::holds" {
 public_fn "moq_jitter::jitter::impl-Jitter::peek" {
     doc The ticket of a track's next frame.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     parameter track "usize"
     result "Option<u64>"
@@ -462,18 +497,21 @@ public_fn "moq_jitter::jitter::impl-Jitter::peek" {
 public_fn "moq_jitter::jitter::impl-Jitter::follows_loss" {
     doc Whether frames were dropped just before a track's next.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     parameter track "usize"
     result "bool"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::front_deadline" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     result "Option<u64>"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::placement" {
     doc When a frame on the latest clock would be due.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     parameter track "usize"
     parameter restart "u64"
@@ -482,6 +520,7 @@ public_fn "moq_jitter::jitter::impl-Jitter::placement" {
 }
 public_fn "moq_jitter::jitter::impl-Jitter::projected" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     parameter track "usize"
     parameter restart "u64"
@@ -490,6 +529,7 @@ public_fn "moq_jitter::jitter::impl-Jitter::projected" {
 }
 public_fn "moq_jitter::jitter::impl-Jitter::at" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     parameter generation "u64"
     parameter decode "i128"
@@ -497,121 +537,143 @@ public_fn "moq_jitter::jitter::impl-Jitter::at" {
 }
 public_fn "moq_jitter::jitter::impl-Jitter::stats" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     result "Stats" "moq_jitter::jitter::Stats"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::shed" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter before "u64"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::discard" {
     doc Counts a frame that went out and was dropped after.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter track "usize"
     parameter first "bool"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::lose" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter track "usize"
     parameter ahead "bool"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::forget" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter track "usize"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::expect" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter tracks "&[usize]"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::await_held" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter tracks "&[usize]"
     parameter span "u64"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::hold_behind" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter tracks "&[usize]"
     parameter span "u64"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::start" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter tracks "&[usize]"
     parameter expect "&[usize]"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::expect_pending" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter tracks "&[usize]"
     parameter expect "&[usize]"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::await_pending_held" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter tracks "&[usize]"
     parameter span "u64"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::poll_pending" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter now "u64"
     result "Next" "moq_jitter::jitter::Next"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::hold_pending" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter it "Out" "moq_jitter::jitter::Out"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::take_pending" {
     doc The previews that came back, in no order.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     result "Vec<Out>" "alloc::vec::Vec" "moq_jitter::jitter::Out"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::resume_pending" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     result "Option<Out>" "moq_jitter::jitter::Out"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::commit" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
     parameter it "Out" "moq_jitter::jitter::Out"
     parameter now "u64"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::cancel" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::adopted" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&mut self" "moq_jitter::jitter::Jitter"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::has_pending" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     result "bool"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::pending_failed" {
     doc Whether the replacement's own clock refused a frame.
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     result "bool"
 }
 public_fn "moq_jitter::jitter::impl-Jitter::is_committed" {
     on "Jitter" "moq_jitter::jitter::Jitter"
+    total
     receiver "&self" "moq_jitter::jitter::Jitter"
     result "bool"
 }
 public_fn moq_jitter::jitter_cases {
     doc Folds what a script gives into a hash.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
@@ -619,8 +681,9 @@ crate jitter_clock
 public_type jitter_clock::fit::Leads {
     doc A track's last leads and their median: how much more slack it had than the track sent latest, in seconds.
     derive "Drop"
-    field "recent" "VecDeque<Real>" private invariant
+    field "recent" "MaybeNan<f64>" private invariant
     field "median" "Real" public
+    alias "Real"
     ghost "bounded"
     send
     sync
@@ -643,7 +706,7 @@ public_type jitter_clock::pilot::JitterError {
     enum
     variant "Drift" named
     doc The source's media runs further off our clock than the output may follow.
-    field "ppm" "Real" private
+    field "ppm" "MaybeNan<f64>" private
     variant "Lag" unit
     doc The source fell the delay behind in a way that no new clock fixes.
     variant "Retired" unit
@@ -740,7 +803,7 @@ public_type jitter_clock::pilot::Clock {
     field "generation" "u64" public
     field "anchor" "u64" public
     field "base" "i128" public
-    field "drift" "Real" public
+    field "drift" "MaybeNan<f64>" public
     doc How much longer ours runs, as a part of the decode time.
     field "resynced" "bool" public
     doc It was set anew on a lag past the delay, and hasn't steered since.
@@ -843,10 +906,10 @@ public_type jitter_clock::pilot::Suspect {
     field "arrived" "u64" public
     doc Its last frame before the step.
     field "decode" "i128" public
-    field "since" "Real" public
+    field "since" "MaybeNan<f64>" public
     doc When its first and its last frame behind the step decode, in seconds.
-    field "latest" "Real" public
-    field "lag" "Real" public
+    field "latest" "MaybeNan<f64>" public
+    field "lag" "MaybeNan<f64>" public
     doc How far its last frame lagged, in seconds.
     field "growing" "Option<u64>" public
     doc When its unbroken run of holds began that each found the lag growing.
@@ -891,12 +954,12 @@ public_type jitter_clock::pilot::Lane {
     doc Every other frame waits behind it.
     field "holding" "Option<Holding>" public
     doc What it has of the acquisition.
-    field "floor" "Option<(Real, Real)>" public
+    field "floor" "Option<(MaybeNan<f64>, MaybeNan<f64>)>" public
     doc Its most slack in this step past the delay, less what the drift moved it, and when that frame decodes.
     field "series" "Series" public
     field "suspect" "Option<Suspect>" public
-    field "shifted" "Option<Real>" public
-    field "absorbed" "Real" public
+    field "shifted" "Option<MaybeNan<f64>>" public
+    field "absorbed" "MaybeNan<f64>" public
     send
     sync
     drop "jitter_clock::pilot::Lane::impl-Drop::drop"
@@ -907,7 +970,7 @@ public_type jitter_clock::pilot::Behind {
     derive "Copy"
     derive "Drop"
     field "since" "u64" public
-    field "lagged" "Real" public
+    field "lagged" "MaybeNan<f64>" public
     send
     sync
     implements "Clone"
@@ -938,22 +1001,22 @@ public_type jitter_clock::pilot::Pilot {
     field "began" "Option<u64>" public
     doc When this step's first floor was read.
     field "phase" "Series" public
-    field "steered" "Real" public
+    field "steered" "MaybeNan<f64>" public
     doc How far the drift moved the deadlines, in seconds.
-    field "source" "Option<Real>" public
+    field "source" "Option<MaybeNan<f64>>" public
     doc The source's rate off ours. Above 0 it runs fast.
-    field "gap" "Option<Real>" public
+    field "gap" "Option<MaybeNan<f64>>" public
     doc How far the clock is off the source's and the delay, in seconds.
-    field "startup" "Option<Real>" public
-    field "skipped" "Option<Real>" public
+    field "startup" "Option<MaybeNan<f64>>" public
+    field "skipped" "Option<MaybeNan<f64>>" public
     doc Where the upstream last skipped media, in seconds.
     field "behind" "Option<Behind>" public
     field "dropped" "u64" public
     field "trimmed" "u64" public
     field "out_of_tolerance" "u64" public
-    field "margin" "Option<(Real, Real)>" public
+    field "margin" "Option<(MaybeNan<f64>, MaybeNan<f64>)>" public
     field "margin_epoch" "u64" public
-    field "spare" "Option<(u64, Real)>" public
+    field "spare" "Option<(u64, MaybeNan<f64>)>" public
     field "failed" "Option<JitterError>" public
     send
     sync

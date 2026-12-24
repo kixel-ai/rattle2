@@ -1,4 +1,4 @@
-//! What a group costs from one session to another, with the translated sessions and with moq-net's own, for `just session-sim`.
+//! What a group costs from one session to another, with the translated sessions and with moq-net's own, for `just rs-bench moq_session`.
 //!
 //! One end publishes a track and the other subscribes. Each round writes a group and reads all of it at the other end. `moq`
 //! is moq-net at both ends, over its in-memory transport and on a tokio thread. `port` are our endpoints over the same

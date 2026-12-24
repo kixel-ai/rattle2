@@ -1,4 +1,4 @@
-//! The loops of `kernels` beside hand-written Rust, for `just simd-bench`.
+//! The loops of `kernels` beside hand-written Rust, for `just rs-bench`.
 
 use kernels::find;
 use std::fmt;

@@ -85,3 +85,15 @@ interpreted = [
   "moq_session::cases::peer_cases",
   "moq_session::life::life_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"
+name = "session"
+pairs = [["delivery[*/port]", "delivery[*/moq]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+test = "session"

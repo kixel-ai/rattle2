@@ -1,0 +1,486 @@
+//! The objects of one track by the order of their keys, with their age: which of them hold a group or are around a time, which
+//! are too old, and which end with a group whose rest was deleted.
+
+use moq_archive::index::Rejected;
+use moq_archive::key::Start;
+
+/// An object of a listing, and when the store last wrote it.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Listed {
+    pub start: Start,
+    pub modified: u64,
+}
+
+/// An object, and a group that it ends with, if the rest of that was deleted.
+#[derive(Clone, Copy, Drop)]
+struct Held {
+    start: Start,
+    modified: u64,
+    torn: Option<u64>,
+}
+
+/// When a group leaves the track.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Deadline {
+    /// It is in the newest object, or nothing expires.
+    Never,
+    /// No object has it.
+    Gone,
+    At(u64),
+}
+
+/// The objects that hold a group from some frame on, oldest first.
+#[derive(Debug, Drop)]
+pub struct Holding {
+    pub objects: Vec<Start>,
+    /// The first object after them, which bounds a gap.
+    pub after: Option<Start>,
+}
+
+/// All times are of the store's clock, in one unit.
+#[derive(Drop)]
+pub struct Shelf {
+    /// Oldest first.
+    objects: Vec<Held>,
+    /// The newest that there ever was.
+    known: Option<Start>,
+    /// How long after it was written an object is of use. The newest group's objects always are.
+    age: Option<u64>,
+    /// How many objects there may be.
+    limit: usize,
+    /// How many the last whole listing had, and how many came since.
+    listed: usize,
+    added: usize,
+    /// Nothing expires before this.
+    quiet: u64,
+    ghost rising: {
+        specs.Rising 0 (specs.starts_of objects) × (specs.ends 0 (specs.starts_of objects) ≤ specs.newer known)
+    },
+    ghost few: { length objects ≤ limit },
+    ghost quiet: { (now : ℕ) → now < quiet → specs.expired age now (specs.protected objects) objects ≡ [] },
+}
+
+fn is_by(start: &Start, group: u64, frame: u64) -> bool
+    ensures { result ≡ leb (specs.place start.now) (specs.at group frame) }
+{
+    start.group() < group || (start.group() == group && start.frame() <= frame)
+}
+
+/// How many of the objects start at or before this frame.
+fn search(objects: &[Held], group: u64, frame: u64) -> usize
+    requires { specs.Rising 0 (specs.starts_of objects.now) }
+    ensures {
+        (result ≤ length objects.now) × specs.Under result (specs.starts_of objects.now) (specs.at group frame)
+          × specs.Over result (specs.starts_of objects.now) (specs.at group frame)
+    }
+{
+    let mut low = 0;
+    let mut high = objects.len();
+    'half: while low < high {
+        let middle = low + (high - low) / 2;
+        if is_by(&objects[middle].start, group, frame) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    low
+}
+
+/// Where this object is, if it is there.
+fn find(objects: &[Held], start: &Start) -> Option<usize>
+    requires { specs.Rising 0 (specs.starts_of objects.now) }
+    ensures {
+        elim result [
+            Some at ↦ specs.HeldAt objects.now at (specs.place start.now)
+            | None ↦ specs.has (specs.starts_of objects.now) (specs.place start.now) ≡ false
+        ]
+    }
+{
+    let count = search(objects, start.group(), start.frame());
+    if count > 0 && objects[count - 1].start.is(start) { Some(count - 1) } else { None }
+}
+
+/// The last object that starts at or before this frame.
+fn last_by(objects: &[Held], group: u64, frame: u64) -> Option<Start>
+    requires { specs.Rising 0 (specs.starts_of objects.now) }
+    ensures { result ≡ specs.last_by (specs.at group frame) (specs.starts_of objects.now) }
+{
+    let count = search(objects, group, frame);
+    if count == 0 { None } else { Some(objects[count - 1].start) }
+}
+
+/// The first object that the newest group still needs. None expires from here on.
+fn protected(objects: &[Held]) -> Option<Start>
+    requires { specs.Rising 0 (specs.starts_of objects.now) }
+    ensures { specs.newest_head (specs.starts_of objects.now) ≡ result }
+{
+    let last = objects.last()?.start;
+    match last_by(objects, last.group(), 0) {
+        Some(head) => Some(head),
+        None => Some(last),
+    }
+}
+
+/// When a listing says that this object was written.
+fn written(found: &[Held], start: &Start) -> Option<u64>
+    requires { specs.Rising 0 (specs.starts_of found.now) }
+    ensures { result ≡ specs.written found.now (specs.place start.now) }
+{
+    let at = find(found, start)?;
+    Some(found[at].modified)
+}
+
+/// The objects of a listing, if they are in the order of their keys.
+fn read(found: &[Listed]) -> Option<Vec<Held>>
+    ensures {
+        (objects : _) → result ≡ Some objects
+        → (objects ≡ specs.fresh found.now) × specs.Rising 0 (specs.starts_of objects)
+    }
+{
+    let mut objects: Vec<Held> = Vec::new();
+    let mut last: Option<Start> = None;
+    'each: for it in found {
+        if let Some(last) = &last {
+            if !last.is_before(&it.start) {
+                return None;
+            }
+        }
+        last = Some(it.start);
+        objects.push(Held { start: it.start, modified: it.modified, torn: None });
+    }
+    Some(objects)
+}
+
+/// The objects that stay. One that stays before a deleted rest of its last group says so.
+fn sweep(objects: &[Held], stays: &[bool]) -> Vec<Held>
+    requires { length stays.now ≡ length objects.now }
+    ensures { result ≡ specs.swept objects.now stays.now }
+{
+    let mut kept: Vec<Held> = Vec::new();
+    let mut at = 0;
+    'each: while at < objects.len() {
+        let it = objects[at];
+        if stays[at] {
+            kept.push(it);
+        } else if it.start.frame() != 0 {
+            if let Some(mut last) = kept.pop() {
+                if last.torn.is_none() {
+                    last.torn = Some(it.start.group());
+                }
+                kept.push(last);
+            }
+        }
+        at += 1;
+    }
+    kept
+}
+
+impl Shelf {
+    /// Of a track whose objects are of use for this long, or for good.
+    pub fn new(age: Option<u64>, limit: usize) -> Shelf
+        ensures { (result.objects ≡ []) × (result.known ≡ None) × (result.limit ≡ limit) × (result.age ≡ age) }
+    {
+        Shelf { objects: Vec::new(), known: None, age, limit, listed: 0, added: 0, quiet: 0 }
+    }
+
+    pub fn len(&self) -> usize
+        ensures { (result ≡ length self.now.objects) × (result ≤ self.now.limit) }
+    {
+        self.objects.len()
+    }
+
+    /// The newest object that there ever was.
+    pub fn known(&self) -> Option<Start>
+        ensures { result ≡ self.now.known }
+    {
+        self.known
+    }
+
+    pub fn oldest(&self) -> Option<Start>
+        ensures { result ≡ specs.first_of (specs.starts_of self.now.objects) }
+    {
+        match self.objects.first() {
+            Some(it) => Some(it.start),
+            None => None,
+        }
+    }
+
+    pub fn newest(&self) -> Option<Start>
+        ensures { result ≡ None → self.now.objects ≡ [] }
+    {
+        match self.objects.last() {
+            Some(it) => Some(it.start),
+            None => None,
+        }
+    }
+
+    pub fn contains(&self, start: &Start) -> bool
+        ensures { result ≡ specs.has (specs.starts_of self.now.objects) (specs.place start.now) }
+    {
+        find(&self.objects, start).is_some()
+    }
+
+    /// The object's last group, if the rest of that was deleted.
+    pub fn torn(&self, start: &Start) -> Option<u64>
+        ensures { result ≡ specs.torn_at self.now.objects (specs.place start.now) }
+    {
+        let at = find(&self.objects, start)?;
+        self.objects[at].torn
+    }
+
+    /// Whether the whole folder should be listed next, since this may hold as many objects that are gone.
+    pub fn is_due(&self) -> bool
+        ensures { result ≡ ltb self.now.listed self.now.added }
+    {
+        self.added > self.listed
+    }
+
+    /// The object that may hold this frame: the last one that starts at or before it.
+    pub fn at(&self, group: u64, frame: u64) -> Option<Start>
+        ensures { result ≡ specs.last_by (specs.at group frame) (specs.starts_of self.now.objects) }
+    {
+        last_by(&self.objects, group, frame)
+    }
+
+    /// Takes in objects of a listing, in the order of their keys. Only those after all that it ever knew are new. The newest
+    /// group's objects may have been written again, so those take their time from the listing if it is later. Says how many are
+    /// new.
+    pub fn add(&mut self, found: &[Listed]) -> Result<usize, Rejected>
+        ensures {
+            (added : _) → result ≡ Ok added
+            → self.new.objects ≡ specs.refreshed self.old.age (specs.protected self.old.objects) (specs.fresh found.now) self.old.objects
+              ++ specs.later (specs.newer self.old.known) (specs.fresh found.now)
+        }
+        ensures refused { (why : _) → result ≡ Err why → self.new ≡ self.old }
+    {
+        let Some(found) = read(found) else { return Err(Rejected::Unsorted) };
+        let new = after(&found, &self.known);
+        if new.len() > self.limit - self.objects.len() {
+            return Err(Rejected::Full);
+        }
+        self.take_in(&found, new);
+        Ok(new.len())
+    }
+
+    fn take_in(&mut self, found: &[Held], new: &[Held])
+        requires { specs.Rising 0 (specs.starts_of found.now) }
+        requires { new.now ≡ specs.later (specs.newer self.old.known) found.now }
+        requires { length new.now + length self.old.objects ≤ self.old.limit }
+        ensures {
+            self.new.objects ≡ specs.refreshed self.old.age (specs.protected self.old.objects) found.now self.old.objects
+              ++ specs.later (specs.newer self.old.known) found.now
+        }
+        ensures same { (self.new.age ≡ self.old.age) × (self.new.limit ≡ self.old.limit) }
+    {
+        self.quiet = 0;
+        if self.age.is_some() {
+            if let Some(from) = protected(&self.objects) {
+                refresh(&mut self.objects, &from, found);
+            }
+        }
+        if let Some(last) = new.last() {
+            self.known = Some(last.start);
+        }
+        self.objects.extend_from_copies(new);
+        self.added = self.added.saturating_add(new.len());
+    }
+
+    /// Takes in a listing of the whole folder, which began when `through` was the newest known. Objects up to that one that it
+    /// lacks are gone. Says whether there are any.
+    pub fn reconcile(&mut self, through: Option<Start>, found: &[Listed]) -> Result<bool, Rejected>
+        ensures {
+            (some : _) → result ≡ Ok some
+            → (let kept = specs.swept self.old.objects (specs.are_listed through (specs.fresh found.now) self.old.objects) in
+                self.new.objects ≡ specs.refreshed self.old.age (specs.protected kept) (specs.fresh found.now) kept
+                  ++ specs.later (specs.newer self.old.known) (specs.fresh found.now))
+        }
+        ensures refused { (why : _) → result ≡ Err why → self.new ≡ self.old }
+    {
+        let Some(found) = read(found) else { return Err(Rejected::Unsorted) };
+        let mut stays = Vec::new();
+        'each: for it in self.objects.as_slice() {
+            let after = match &through {
+                Some(through) => through.is_before(&it.start),
+                None => true,
+            };
+            stays.push(after || written(&found, &it.start).is_some());
+        }
+        let kept = sweep(&self.objects, &stays);
+        let new = after(&found, &self.known);
+        if kept.len() > self.limit || new.len() > self.limit - kept.len() {
+            return Err(Rejected::Full);
+        }
+        let gone = kept.len() < self.objects.len();
+        self.quiet = 0;
+        self.objects = kept;
+        self.take_in(&found, new);
+        self.listed = found.len();
+        self.added = 0;
+        Ok(gone)
+    }
+
+    /// Drops an object that the store has no more, and says whether it was here.
+    pub fn remove(&mut self, start: &Start) -> bool
+        ensures {
+            self.new.objects ≡ specs.swept self.old.objects (specs.are_not (specs.place start.now) self.old.objects)
+        }
+        ensures here { result ≡ specs.has (specs.starts_of self.old.objects) (specs.place start.now) }
+    {
+        let mut stays = Vec::new();
+        'each: for it in self.objects.as_slice() {
+            stays.push(!it.start.is(start));
+        }
+        let kept = sweep(&self.objects, &stays);
+        let gone = kept.len() < self.objects.len();
+        self.quiet = 0;
+        self.objects = kept;
+        gone
+    }
+
+    /// Drops what is too old, and only that, and says what it was. The newest group's objects stay, however old.
+    pub fn expire(&mut self, now: u64) -> Vec<Start>
+        ensures {
+            self.new.objects ≡ specs.swept self.old.objects (specs.are_young self.old.age now (specs.protected self.old.objects) self.old.objects)
+        }
+        ensures gone {
+            result ≡ specs.expired self.old.age now (specs.protected self.old.objects) self.old.objects
+        }
+    {
+        let mut gone = Vec::new();
+        let Some(age) = self.age else { return gone };
+        if now < self.quiet {
+            return gone;
+        }
+        let Some(from) = protected(&self.objects) else { return gone };
+        let mut stays = Vec::new();
+        let mut quiet = u64::MAX;
+        'each: for it in self.objects.as_slice() {
+            if !it.start.is_before(&from) {
+                stays.push(true);
+                continue;
+            }
+            match it.modified.checked_add(age) {
+                Some(at) if at <= now => {
+                    gone.push(it.start);
+                    stays.push(false);
+                }
+                Some(at) => {
+                    if at < quiet {
+                        quiet = at;
+                    }
+                    stays.push(true);
+                }
+                None => stays.push(true),
+            }
+        }
+        if !gone.is_empty() {
+            self.objects = sweep(&self.objects, &stays);
+        }
+        self.quiet = quiet;
+        gone
+    }
+
+    /// When a group leaves the track: every object with a part of it must still be of use.
+    pub fn deadline(&self, sequence: u64) -> Deadline
+        ensures { result ≡ specs.deadline self.now.age sequence self.now.objects }
+    {
+        let Some(age) = self.age else { return Deadline::Never };
+        let Some(last) = self.objects.last() else { return Deadline::Gone };
+        if sequence >= last.start.group() {
+            return Deadline::Never;
+        }
+        let count = search(&self.objects, sequence, 0);
+        if count == 0 {
+            return Deadline::Gone;
+        }
+        let mut soonest = Deadline::Never;
+        let mut at = count - 1;
+        'each: while at < self.objects.len() && is_by(&self.objects[at].start, sequence, u64::MAX) {
+            if let Some(until) = self.objects[at].modified.checked_add(age) {
+                soonest = match soonest {
+                    Deadline::At(sooner) if sooner <= until => Deadline::At(sooner),
+                    _ => Deadline::At(until),
+                };
+            }
+            at += 1;
+        }
+        soonest
+    }
+
+    /// The objects that hold group `sequence` from this frame on: the last that starts at or before it, and then all that go on
+    /// with the group.
+    pub fn holding(&self, sequence: u64, frame: u64) -> Holding
+        ensures objects { result.objects ≡ specs.holding sequence frame (specs.starts_of self.now.objects) }
+        ensures after { result.after ≡ specs.first_after (specs.group_end sequence) (specs.starts_of self.now.objects) }
+    {
+        let count = search(&self.objects, sequence, frame);
+        let mut objects = Vec::new();
+        if count > 0 {
+            objects.push(self.objects[count - 1].start);
+        }
+        let mut at = count;
+        'each: while at < self.objects.len() {
+            let start = self.objects[at].start;
+            if start.group() != sequence {
+                return Holding { objects, after: Some(start) };
+            }
+            objects.push(start);
+            at += 1;
+        }
+        Holding { objects, after: None }
+    }
+
+    /// The objects that may hold the newest group that starts at or before `limit`, newest first: from the last one that starts
+    /// a group by then, or else the oldest. One that goes on with a group, as the next does too, starts none and is left out.
+    pub fn around(&self, limit: u64) -> Vec<Start>
+        ensures { result ≡ specs.around (specs.group_end limit) (specs.starts_of self.now.objects) }
+    {
+        let mut around = Vec::new();
+        let mut at = search(&self.objects, limit, u64::MAX);
+        let mut next: Option<Start> = None;
+        'each: while at > 0 {
+            at -= 1;
+            let start = self.objects[at].start;
+            if start.frame() == 0 {
+                around.push(start);
+                break;
+            }
+            let is_continued = match &next {
+                Some(next) => next.group() == start.group(),
+                None => false,
+            };
+            if !is_continued {
+                around.push(start);
+            }
+            next = Some(start);
+        }
+        around
+    }
+}
+
+/// Those of a listing after this one.
+fn after<'a>(found: &'a [Held], known: &Option<Start>) -> &'a [Held]
+    requires { specs.Rising 0 (specs.starts_of found.now) }
+    ensures { result.now ≡ specs.later (specs.newer known.now) found.now }
+{
+    let Some(known) = known else { return found };
+    found.split_at(search(found, known.group(), known.frame())).1
+}
+
+/// Gives the objects from this one on the time of a listing, if that is later.
+fn refresh(objects: &mut Vec<Held>, from: &Start, found: &[Held])
+    requires { specs.Rising 0 (specs.starts_of objects.old) }
+    requires { specs.Rising 0 (specs.starts_of found.now) }
+    ensures { objects.new ≡ specs.refreshed_from (specs.place from.now) found.now objects.old }
+{
+    let mut at = objects.len();
+    'each: while at > 0 && !objects[at - 1].start.is_before(from) {
+        at -= 1;
+        if let Some(modified) = written(found, &objects[at].start) {
+            if modified > objects[at].modified {
+                objects[at].modified = modified;
+            }
+        }
+    }
+}

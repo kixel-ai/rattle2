@@ -44,3 +44,17 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["moq_jitter::jitter_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/mux"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/mux"
+checkout = "moq.mux"
+answers = "moq.txt"
+count = 1000000
+
+[oracle.files."moq.mux"]
+"rs/moq-mux/src/jitter.rs" = "6152a55da0c6b4364751508194ad1300c5231c70"

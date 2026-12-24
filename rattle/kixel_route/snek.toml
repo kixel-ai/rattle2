@@ -1,1 +1,14 @@
 deps = ["kixel_net"]
+
+# What it is a port of.
+[oracle.files."moq.wire"]
+"rs/kixel-net/src/route/mod.rs" = "79641d419828ea15e1d55ddc8cee03a6b1202a68"
+"rs/kixel-net/src/route/prefix.rs" = "339103ddbcb5174acc1ef0049c56c0cf2721f7fa"
+"rs/kixel-net/src/route/reader.rs" = "071e4bcb8e8c4797dd9113e66119901d4cfded3a"
+"rs/kixel-net/verify/route-algebra/Claim.agda" = "6c20cc99470f1a6c7c4c31ee8a6d54ee4d16d640"
+"rs/kixel-net/verify/route-algebra/ClaimVectors.agda" = "068591637ea48857749ad3ef5907a0cd19f31d50"
+"rs/kixel-net/verify/route-algebra/Increasing.agda" = "4f6132e7d3c1b68987acf5867c0144a34a08f3be"
+"rs/kixel-net/verify/route-algebra/Named.agda" = "ad6572e70d9408ced9053a9e90319c061b34ffb1"
+"rs/kixel-net/verify/route-algebra/Order.agda" = "c5b49253036d6cced9d0fdeac5105dfd5dc1020f"
+"rs/kixel-net/verify/route-algebra/Route.agda" = "18377241109984af34d6b76e7d75d6858d43e679"
+"rs/kixel-net/verify/route-algebra/Vectors.agda" = "e66f2aab8aaddcf19fb52d29dfb8473c0609bb4e"

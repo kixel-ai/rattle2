@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq-msf and moq-mux, which `just msf-record` wrote, and has the rules that
+//! Compares the translation with the answers of moq-msf and moq-mux, which `just record moq_msf` wrote, and has the rules that
 //! those answers don't show.
 
 use moq_msf::{Entry, Packaging, Reason, Refused, Wired};

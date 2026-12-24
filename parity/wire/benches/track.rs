@@ -1,4 +1,4 @@
-//! What a group costs to write and to read, in the translated engine and in moq-net, for `just track-sim`.
+//! What a group costs to write and to read, in the translated engine and in moq-net, for `just rs-bench moq_track`.
 //!
 //! Both write the same frames to one track and evict old groups, and every reader takes every frame. Whoever is woken
 //! asks until it has to wait, after each write, as its task would.

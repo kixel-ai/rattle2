@@ -1,4 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just kuic-recovery-record` wrote with kuic's own answers, each as hexadecimal."""
+"""Prints the inputs in `moq.txt`, which `just record kuic_recovery` wrote with kuic's own answers, each as hexadecimal."""
 
 import pathlib
 

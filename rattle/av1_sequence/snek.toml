@@ -1,0 +1,24 @@
+deps = ["rbsp"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "av1_sequence::obu::impl-ObuHeader::parse",
+  "av1_sequence::sequence::impl-SequenceHeader::parse",
+  "av1_sequence::cases::header_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["av1_sequence::cases::header_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/av1"
+
+# What compares it with moq-mux.
+[oracle]
+harness = "parity/av1"
+checkout = "moq.mux"
+answers = "moq.txt"
+count = 1000000

@@ -1,4 +1,4 @@
-//! What `rattle/track_datagrams/src/script.rt` does, with moq-net's own datagram track. `../fetch.sh` makes this a module of
+//! What `rattle/track_datagrams/src/script.rt` does, with moq-net's own datagram track. `../patch.sh` makes this a module of
 //! `model/datagram.rs`.
 
 use std::sync::Arc;

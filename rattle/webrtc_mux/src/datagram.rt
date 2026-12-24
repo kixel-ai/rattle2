@@ -1,0 +1,42 @@
+//! What a datagram is, as far as routing it goes.
+
+/// Whether a binding request's MESSAGE-INTEGRITY was made with a password. This contract is trusted: no proof here
+/// covers HMAC-SHA1 or str0m's parser.
+pub trait Integrity {
+    ghost signs: { Self → (pass : List ℕ) → Bool };
+
+    fn check(&self, pass: &[u8]) -> bool
+        ensures { result ≡ signs self.now pass.now };
+}
+
+/// The names stand for what str0m's parser gave, but for DTLS, whose first byte says it.
+#[derive(Clone, Copy, Drop)]
+pub enum Datagram<'a> {
+    /// A STUN binding request, and the local half of its USERNAME, if it has one.
+    Request(Option<&'a [u8]>),
+    /// A successful or failed STUN binding response.
+    Answer,
+    /// A DTLS record (RFC 7983).
+    Dtls,
+    /// Traffic for the address's holder, such as STUN keepalives, RTP and RTCP.
+    Other,
+}
+
+/// What the first byte says (RFC 7983), before anything is parsed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum First {
+    /// str0m's parser has to look.
+    Stun,
+    Dtls,
+    Other,
+}
+
+impl First {
+    pub fn of(data: &[u8]) -> First {
+        match data.first() {
+            Some(0..=3) => First::Stun,
+            Some(20..=63) => First::Dtls,
+            _ => First::Other,
+        }
+    }
+}

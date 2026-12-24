@@ -1820,6 +1820,13 @@ public_fn moq_wire::ledger {
     parameter bytes "&[u8]"
     result "Trace" "moq_wire::Trace"
 }
+public_fn moq_wire::ledger_flow {
+    doc Runs a subscriber's own steps on `ledger.rt`, of whose groups `late` in 256 come late. Gives a hash of what it said.
+    total
+    parameter late "u8"
+    parameter groups "u32"
+    result "u64"
+}
 public_fn moq_wire::paths {
     doc Runs the script on `paths.rt`.
     total

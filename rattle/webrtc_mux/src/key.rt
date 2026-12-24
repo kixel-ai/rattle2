@@ -1,0 +1,37 @@
+//! Keys that strangers choose, with a tag that they can't guess.
+//!
+//! The tag is SipHash-2-4 of the key, which is proven, so a contract can say what an address finds.
+
+use kuic_tokens::siphash::siphash24;
+use moq_data::seeds::Tagged;
+
+/// A UDP address. An IPv4 address is its IPv4-mapped IPv6 one, so each peer has one form.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Addr {
+    pub ip: u128,
+    pub port: u16,
+}
+
+/// The keys of one registry's tables. They have to be random, and mustn't leave the process.
+#[derive(Clone, Copy)]
+pub struct Seeds {
+    pub key0: u64,
+    pub key1: u64,
+}
+
+impl Seeds {
+    pub(crate) fn addr(self, addr: Addr) -> Tagged<Addr>
+        ensures { result ≡ specs.tag_addr self addr }
+    {
+        let mut bytes = [0; 18];
+        bytes[..16].copy_from_slice(&addr.ip.to_be_bytes());
+        bytes[16..].copy_from_slice(&addr.port.to_be_bytes());
+        Tagged { tag: siphash24((self.key0, self.key1), &bytes), key: addr }
+    }
+
+    pub(crate) fn name(self, name: &[u8]) -> u64
+        ensures { result ≡ specs.siphash self.key0 self.key1 name.now }
+    {
+        siphash24((self.key0, self.key1), name)
+    }
+}

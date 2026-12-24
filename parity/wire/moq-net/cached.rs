@@ -1,4 +1,4 @@
-//! What `rattle/moq_track/src/script.rt` does, with moq-net's own cache. `../fetch.sh` makes this a module of
+//! What `rattle/moq_track/src/script.rt` does, with moq-net's own cache. `../patch.sh` makes this a module of
 //! `model/track.rs`, whose private parts it reads.
 
 use std::sync::Arc;

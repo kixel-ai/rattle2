@@ -1,7 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+mod Beside
 pub mod Laws
 pub mod Ledgers
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub from Rattle.history.crate.proofs.Beside use beside-by_hand

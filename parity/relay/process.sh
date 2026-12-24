@@ -3,7 +3,7 @@
 #
 # Counts the instructions of a real moq-relay process for each frame it delivers, with moq's own harness and `chat`
 # benchmark: 2,000 viewers over QUIC, on cores of their own. It takes 20 seconds for each design, round and number of
-# workers. PARITY_DESIGNS picks among the designs. `summary.py` prints the medians. `fetch.sh` has to have run.
+# workers. PARITY_DESIGNS picks among the designs. `summary.py` prints the medians. `just relay-process` runs it.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

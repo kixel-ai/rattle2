@@ -1,1 +1,6 @@
 deps = ["kio", "kuic_frame", "kuic_packet", "kuic_settings", "kuic_sent"]
+
+# What it is a port of.
+[oracle.files."moq.quic-recovery"]
+"rs/kuic/src/connection/bandwidth_probe.rs" = "37c983e332634b33a00cfee7662ed31a700e1cfa"
+"rs/kuic/src/connection/mtud.rs" = "a656cd07be89dd3a6d8d83eaeae8b0d8c1c501fe"

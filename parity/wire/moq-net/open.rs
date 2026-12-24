@@ -1,5 +1,5 @@
 //! The scripts that `rattle/moq_wire` and `rattle/moq_model`, and `moved` of `rattle/moq_route`, run on their ports, here on
-//! moq-net's own code. `../fetch.sh` makes this a module of it.
+//! moq-net's own code. `../patch.sh` makes this a module of it.
 
 pub use crate::facade::{ahead, asked, cached, datagrams, deflated, heads, inflated, late, moves};
 

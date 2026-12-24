@@ -1,5 +1,5 @@
 //! What `rattle/track_demand/src/script.rt` does, with moq-net's own track: readers that come, change what they ask for, and go,
-//! and what the publisher sees. `../fetch.sh` makes this a module of `model/track.rs`.
+//! and what the publisher sees. `../patch.sh` makes this a module of `model/track.rs`.
 
 use std::sync::Arc;
 use std::time::Duration;

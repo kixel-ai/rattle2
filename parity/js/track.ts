@@ -1,7 +1,6 @@
-// Asks moq's own TypeScript what the scripts of `parity/wire/moq-net` ask moq-net's track: `node track.ts MOQ_JS PARITY_WIRE
-// [COUNT]`, where MOQ_JS is the `js` folder of moq and PARITY_WIRE the program of `parity/wire`, which says what moq-net gives.
-// It takes the inputs in `rattle/moq_track/moq.txt`, and COUNT random ones of each kind. With a script's name and bytes instead,
-// it takes that one and shows all of both.
+// Asks moq's own TypeScript what the scripts of `parity/wire/moq-net` ask moq-net's track: `node track.ts MOQ_JS [COUNT]`, where
+// MOQ_JS is the `js` folder of moq. It takes the inputs in `rattle/moq_track/moq.txt`, and COUNT random ones of each kind. With a
+// script's name and bytes instead, it takes that one and shows all of both.
 //
 // `asked` and `datagrams` have to give the same. `late` doesn't always, and the README says where, so it only counts. The other
 // scripts depend on what each of the two takes for a group in its cache, on when it asks for one, and on its routes.
@@ -11,7 +10,10 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { resolve } from "node:path";
 
-const [folder, program, count, only] = process.argv.slice(2);
+const [folder, count, only] = process.argv.slice(2);
+/** Says what moq-net gives to each line of its input. */
+const moqNet = "run -q --profile cache --manifest-path parity/wire/Cargo.toml -- trace".split(" ");
+
 // What a script asks and `js/net` has no name for: that nothing comes any more, which `tryNextItem` leaves out, and that a group is
 // too late by now, which only a read that waits finds.
 const patches: Record<string, [string, string]> = {
@@ -434,7 +436,7 @@ for (const [name, script] of Object.entries(scripts)) {
 	for (let left = only ? 0 : Number(count ?? 0); left > 0; left--) {
 		lines.push(Buffer.from(Array.from({ length: (random() % 90) + 4 }, random)).toString("hex"));
 	}
-	const { stdout } = spawnSync(program, ["trace", name], { input: lines.join("\n"), encoding: "utf8", maxBuffer: 2 ** 30 });
+	const { stdout } = spawnSync("cargo", [...moqNet, name], { input: lines.join("\n"), encoding: "utf8", maxBuffer: 2 ** 30 });
 	const answers = stdout.trimEnd().split("\n");
 	let [same, drained] = [0, 0];
 	const wrong: string[] = [];

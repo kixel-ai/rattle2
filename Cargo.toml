@@ -20,6 +20,8 @@ members = [
   "wait",
   "worker",
 ]
+# Checkouts there have workspaces of their own, which Cargo looks for only after it tried one that it already knows.
+exclude = [".tmp"]
 resolver = "3"
 
 [workspace.package]
@@ -52,4 +54,18 @@ toml = "1"
 opt-level = 3
 
 [profile.dev.package.zstd-sys]
+opt-level = 3
+
+# The build of each generated crate translates its MIR, for each target of `snek test`, and `snek test` does it for the keys of its
+# passes. That takes ten times as long without optimizations.
+[profile.dev.package.mir2rs]
+opt-level = 3
+
+[profile.dev.package.rattle-ir]
+opt-level = 3
+
+[profile.release.package.mir2rs]
+opt-level = 3
+
+[profile.release.package.rattle-ir]
 opt-level = 3

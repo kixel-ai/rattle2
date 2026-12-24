@@ -1,4 +1,4 @@
-//! What the translated buffers cost, beside `kuic`'s own, for `just kuic-buffer-bench`.
+//! What the translated buffers cost, beside `kuic`'s own, for `just rs-bench kuic_buffer`.
 //!
 //! `kuic` keeps the datagrams that frames came in, and what the application wrote, without a copy. The port copies both
 //! into slabs. So a datagram and a write are `Bytes` here, which `kuic` only counts one more owner of.

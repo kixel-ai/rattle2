@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq-net's own cache and track to random scripts, which `just track-record` wrote.
+//! Compares the translation with the answers of moq-net's own cache and track to random scripts, which `just record moq_track` wrote.
 
 #[test]
 fn moq_net_agrees() {

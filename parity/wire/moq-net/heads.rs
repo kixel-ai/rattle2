@@ -1,5 +1,5 @@
 //! What `rattle/moq_track/src/heads.rt` does, with moq-net's own track: a session that is over its budget, whose live groups lose
-//! their middle and keep their first frames for new readers. `../fetch.sh` makes this a module of `model/track.rs`.
+//! their middle and keep their first frames for new readers. `../patch.sh` makes this a module of `model/track.rs`.
 
 use std::sync::Arc;
 use std::task::Poll;

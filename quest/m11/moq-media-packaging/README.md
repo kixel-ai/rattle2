@@ -6,5 +6,5 @@ What MoQ decides when it packages media is proven never to panic or lose a frame
 
 ## Plan
 
-- Each part is its own quest, since they share no code. All build on [`moq_mux_core`](/README.md#media-parsers).
+- Each part is its own quest. Only those of the fMP4 writer share code. All build on [`moq_mux_core`](/README.md#media-parsers).
 - HTTP, `serde` and storage stay in thin Rust.

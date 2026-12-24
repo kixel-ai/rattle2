@@ -1,0 +1,24 @@
+//! What Rust gets, beside the methods of `Writer` and `Reader`: those ask nothing of a caller.
+
+ghost { from Rattle.lock_free.specs use padded };
+
+use crate::ring::{Reader, Writer, ring};
+use crate::secret::{Pads, Secret};
+
+/// The two ends of a ring that `blocks` blocks fit, each for any thread. It is `None` for a ring of 0.
+pub fn audio(blocks: usize) -> Option<(Writer, Reader)>
+    total_if { ⊤ }
+    panics_only_if { ⊥ }
+{
+    if blocks == 0 { None } else { Some(ring(blocks)) }
+}
+
+/// Both blocks of a secret, by value: `mir2rs` can't lend them, as `Secret::pads` takes an `&mut Option<Pads>`.
+#[inline]
+#[total]
+pub fn pads(secret: &Secret) -> Pads
+    ensures { (result.inner ≡ padded 0x36 secret.now.pads.key) × (result.outer ≡ padded 0x5c secret.now.pads.key) }
+{
+    let mut spare = None;
+    secret.pads(&mut spare).clone()
+}

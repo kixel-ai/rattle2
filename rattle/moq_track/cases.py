@@ -1,4 +1,4 @@
-"""Prints inputs, each as hexadecimal: every fourth one in `moq.txt`, which `just track-record` wrote with the answers of
+"""Prints inputs, each as hexadecimal: every fourth one in `moq.txt`, which `just record moq_track` wrote with the answers of
 moq-net's cache and track, its last two, which are rare, and random ones for `engine_cases`. The interpreter runs each
 function on all of them."""
 

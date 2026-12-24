@@ -1,0 +1,357 @@
+public_impl av1_sequence::cases "Hasher" for "Fnv"
+public_fn av1_sequence::cases::header_cases {
+    doc A hash of all that a unit says.
+    total
+    parameter unit "&[u8]"
+    result "u64"
+}
+public_type av1_sequence::color::Color {
+    doc What the samples mean, and how many there are of each plane (5.5.2).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "bit_depth" "u8" public
+    doc `BitDepth`: 8, 10 or 12.
+    field "mono_chrome" "bool" public
+    doc `mono_chrome`: there is only luma.
+    field "primaries" "u8" public
+    doc `color_primaries`, or 2 (unspecified) when absent.
+    field "transfer" "u8" public
+    doc `transfer_characteristics`, or 2 (unspecified) when absent.
+    field "matrix" "u8" public
+    doc `matrix_coefficients`, or 2 (unspecified) when absent.
+    field "full_range" "bool" public
+    doc `color_range`: samples use the full range.
+    field "subsampling_x" "bool" public
+    doc `subsampling_x`: chroma has half the columns. Set when there is only luma.
+    field "subsampling_y" "bool" public
+    doc `subsampling_y`: chroma has half the rows, and then `subsampling_x` is set too. Set when there is only luma.
+    field "chroma_sample_position" "u8" public
+    doc `chroma_sample_position`, up to 3, or 0 (unknown) when absent.
+    field "separate_uv_delta_q" "bool" public
+    doc `separate_uv_delta_q`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::color::Color::impl-Drop::drop"
+}
+public_type av1_sequence::error::Error {
+    doc Why a sequence header can't be read.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "Eof" unit
+    doc It ends before all of its fields.
+    variant "Forbidden" unit
+    doc `obu_forbidden_bit` is set.
+    variant "Reduced" unit
+    doc `reduced_still_picture_header` is set, and `still_picture` isn't.
+    variant "PictureInterval" unit
+    doc `num_ticks_per_picture_minus_1` is above 2^32 - 2, the most that AV1 allows.
+    variant "Budget" unit
+    doc The unit has more than [`rbsp::bits::MAX_BYTES`] bytes.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::error::Error::impl-Drop::drop"
+}
+public_impl av1_sequence::error "From<rbsp::Error>" for "Error"
+public_type av1_sequence::obu::Extension {
+    doc Which layer a unit is of (5.3.3).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "temporal_id" "u8" public
+    doc `temporal_id`, up to 7.
+    field "spatial_id" "u8" public
+    doc `spatial_id`, up to 3.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::obu::Extension::impl-Drop::drop"
+}
+public_type av1_sequence::obu::ObuHeader {
+    doc The header of a unit (5.3.2).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "kind" "u8" public
+    doc `obu_type`, up to 15. A sequence header has 1.
+    field "extension" "Option<Extension>" public
+    doc `obu_extension_header`, when present.
+    field "size" "Option<u64>" public
+    doc `obu_size`, when present: below 2^56, as only its first 8 bytes count.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::obu::ObuHeader::impl-Drop::drop"
+}
+public_fn "av1_sequence::obu::impl-ObuHeader::parse" {
+    doc Reads the header at the start of `unit`. The size isn't compared with what follows.
+    on "ObuHeader" "av1_sequence::obu::ObuHeader"
+    total
+    parameter unit "&[u8]"
+    result "Result<ObuHeader, Error>" "av1_sequence::obu::ObuHeader" "av1_sequence::error::Error"
+    clause "ensures"
+}
+public_type av1_sequence::sequence::Timing {
+    doc `timing_info` (5.5.3).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "num_units_in_display_tick" "u32" public
+    doc `num_units_in_display_tick`.
+    field "time_scale" "u32" public
+    doc `time_scale`.
+    field "num_ticks_per_picture" "Option<u32>" public
+    doc `num_ticks_per_picture_minus_1 + 1`, when each picture is shown for as long.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::sequence::Timing::impl-Drop::drop"
+}
+public_type av1_sequence::sequence::DecoderModel {
+    doc `decoder_model_info` (5.5.4).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "buffer_delay_length" "u8" public
+    doc `buffer_delay_length_minus_1 + 1`: 1 to 32.
+    field "num_units_in_decoding_tick" "u32" public
+    doc `num_units_in_decoding_tick`.
+    field "buffer_removal_time_length" "u8" public
+    doc `buffer_removal_time_length_minus_1 + 1`: 1 to 32.
+    field "frame_presentation_time_length" "u8" public
+    doc `frame_presentation_time_length_minus_1 + 1`: 1 to 32.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::sequence::DecoderModel::impl-Drop::drop"
+}
+public_type av1_sequence::sequence::OperatingParameters {
+    doc `operating_parameters_info` (5.5.5).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "decoder_buffer_delay" "u32" public
+    doc `decoder_buffer_delay`, of `buffer_delay_length` bits.
+    field "encoder_buffer_delay" "u32" public
+    doc `encoder_buffer_delay`, of `buffer_delay_length` bits.
+    field "low_delay_mode" "bool" public
+    doc `low_delay_mode_flag`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::sequence::OperatingParameters::impl-Drop::drop"
+}
+public_type av1_sequence::sequence::OperatingPoint {
+    doc A set of layers that a decoder can choose, and what it needs for them.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "idc" "u16" public
+    doc `operating_point_idc`: the layers, as 12 bits.
+    field "level" "u8" public
+    doc `seq_level_idx`, up to 31.
+    field "is_high_tier" "bool" public
+    doc `seq_tier`, only set above level 7.
+    field "parameters" "Option<OperatingParameters>" public
+    doc `operating_parameters_info`, only with a decoder model.
+    field "initial_display_delay" "Option<u8>" public
+    doc `initial_display_delay_minus_1 + 1`, when present: 1 to 16.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::sequence::OperatingPoint::impl-Drop::drop"
+}
+public_type av1_sequence::sequence::FrameIds {
+    doc How long the ID of a frame is.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "delta_length" "u8" public
+    doc `delta_frame_id_length_minus_2 + 2`: 2 to 17.
+    field "additional_length" "u8" public
+    doc `additional_frame_id_length_minus_1 + 1`: 1 to 8.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::sequence::FrameIds::impl-Drop::drop"
+}
+public_type av1_sequence::sequence::Inter {
+    doc What a frame that refers to others may use. None of it is set in a reduced header.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "interintra_compound" "bool" public
+    doc `enable_interintra_compound`.
+    field "masked_compound" "bool" public
+    doc `enable_masked_compound`.
+    field "warped_motion" "bool" public
+    doc `enable_warped_motion`.
+    field "dual_filter" "bool" public
+    doc `enable_dual_filter`.
+    field "jnt_comp" "bool" public
+    doc `enable_jnt_comp`, only with an order hint.
+    field "ref_frame_mvs" "bool" public
+    doc `enable_ref_frame_mvs`, only with an order hint.
+    field "force_screen_content_tools" "u8" public
+    doc `seq_force_screen_content_tools`: 0, 1, or 2 if each frame chooses.
+    field "force_integer_mv" "u8" public
+    doc `seq_force_integer_mv`: 0, 1, or 2 if each frame chooses.
+    field "order_hint_bits" "u8" public
+    doc `OrderHintBits`: 1 to 8, or 0 without `enable_order_hint`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::sequence::Inter::impl-Drop::drop"
+}
+public_type av1_sequence::sequence::SequenceHeader {
+    doc `sequence_header_obu` (5.5).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "obu" "ObuHeader" public
+    doc The header of its unit, whose `obu_type` nobody has compared.
+    field "profile" "u8" public
+    doc `seq_profile`, up to 7. Those above 2 are reserved.
+    field "still_picture" "bool" public
+    doc `still_picture`.
+    field "reduced_still_picture_header" "bool" public
+    doc `reduced_still_picture_header`, only set for a still picture.
+    field "timing" "Option<Timing>" public
+    doc `timing_info`, when present.
+    field "decoder_model" "Option<DecoderModel>" public
+    doc `decoder_model_info`, only with `timing`.
+    field "operating_points" "Vec<OperatingPoint>" public
+    doc 1 to 32 of them.
+    field "frame_width_bits" "u8" public
+    doc `frame_width_bits_minus_1 + 1`: 1 to 16. The size that a frame gives itself has as many.
+    field "frame_height_bits" "u8" public
+    doc `frame_height_bits_minus_1 + 1`: 1 to 16.
+    field "max_frame_width" "u32" public
+    doc `max_frame_width_minus_1 + 1`: 1 to 65536.
+    field "max_frame_height" "u32" public
+    doc `max_frame_height_minus_1 + 1`: 1 to 65536.
+    field "frame_ids" "Option<FrameIds>" public
+    doc Set if frames have IDs.
+    field "use_128x128_superblock" "bool" public
+    doc `use_128x128_superblock`.
+    field "filter_intra" "bool" public
+    doc `enable_filter_intra`.
+    field "intra_edge_filter" "bool" public
+    doc `enable_intra_edge_filter`.
+    field "inter" "Inter" public
+    doc What a frame that refers to others may use.
+    field "superres" "bool" public
+    doc `enable_superres`.
+    field "cdef" "bool" public
+    doc `enable_cdef`.
+    field "restoration" "bool" public
+    doc `enable_restoration`.
+    field "color" "Color" public
+    doc `color_config`.
+    field "film_grain_params_present" "bool" public
+    doc `film_grain_params_present`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "av1_sequence::sequence::SequenceHeader::impl-Drop::drop"
+}
+public_fn "av1_sequence::sequence::impl-SequenceHeader::parse" {
+    doc Reads a whole unit: its header, and then the fields. What follows them isn't read.
+    on "SequenceHeader" "av1_sequence::sequence::SequenceHeader"
+    total
+    parameter unit "&[u8]"
+    result "Result<SequenceHeader, Error>" "av1_sequence::sequence::SequenceHeader" "av1_sequence::error::Error"
+    clause "ensures"
+}
+public_impl av1_sequence "crate::fmt::Debug" for "Color < >"
+public_impl av1_sequence "crate::fmt::Debug" for "Error < >"
+public_impl av1_sequence "crate::fmt::Debug" for "Extension < >"
+public_impl av1_sequence "crate::fmt::Debug" for "ObuHeader < >"
+public_impl av1_sequence "crate::fmt::Debug" for "Timing < >"
+public_impl av1_sequence "crate::fmt::Debug" for "DecoderModel < >"
+public_impl av1_sequence "crate::fmt::Debug" for "OperatingParameters < >"
+public_impl av1_sequence "crate::fmt::Debug" for "OperatingPoint < >"
+public_impl av1_sequence "crate::fmt::Debug" for "FrameIds < >"
+public_impl av1_sequence "crate::fmt::Debug" for "Inter < >"
+public_impl av1_sequence "crate::fmt::Debug" for "SequenceHeader < >"
+crate rbsp

@@ -1,0 +1,52 @@
+-- What is found is there, and stays as it is.
+from RattleGenerated.Prelude use ThisTarget
+mod Copies ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.mux_carry.crate.needs as needs
+from Rattle.mux_carry.specs use Carries, Within, box, word
+from native.List use length, take-append-drop
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.Logic use inl, inr
+from std.Option use some-injective
+from std.Path use subst, sym, ◌∙◌
+from std.List use List, append-nil, append_assoc
+
+-- What is in a box is where that box is.
+within : {body all : List ℕ} → (part : List ℕ) → (kind : ℕ) → Within part body → Within (box kind body) all → Within part all
+within {body} part kind (before, after, is) (before', after', is') =
+    (before' ++ (word (8 + length body) ++ (word kind ++ before)), after ++ after', grind (append_assoc, is, is'))
+
+pub reading-next-returns {𝓁} : needs.reading-next-returns-goal {𝓁}
+reading-next-returns known it is =
+    grind (auto, append_assoc, take-append-drop, is, known)
+
+pub reading-find-boxes-preserved {𝓁} : needs.reading-find-boxes-preserved-goal {𝓁}
+reading-find-boxes-preserved known =
+    let it = known.in-Some.field-0 in
+    let (before, is) = known.boxes.invariant.0 in
+    let next = known.next.ensures.value it known.in-Some.is in
+    ((before ++ box it.kind it.body.now, grind (append_assoc, is, next)),
+     λ body found.
+       elim known.if-kind-kind.branch
+         [ inl way ↦ (before, known.borrow-next.new.now, grind (append_assoc, is, next, found, way.if-kind-kind.is, way.found-is))
+         | inr way ↦ known.boxes.invariant.1 body (sym way.found-is ∙ found) ])
+
+pub impl-Source-of-returns {𝓁} : needs.impl-Source-of-returns-goal {𝓁}
+impl-Source-of-returns known it is =
+    let trak : Within (box 0x7472616b known.in_ok-trak.field-0.now) known.args.init.now
+        = within (box 0x7472616b known.in_ok-trak.field-0.now) 0x6d6f6f76 (known.find-trak.ensures.value known.in_ok-trak.field-0 known.in_ok-trak.is) known.requires in
+    let mdia : Within (box 0x6d646961 known.in_ok-mdia.field-0.now) known.args.init.now
+        = within (box 0x6d646961 known.in_ok-mdia.field-0.now) 0x7472616b (known.find-mdia.ensures.value known.in_ok-mdia.field-0 known.in_ok-mdia.is) trak in
+    let hdlr = known.in_ok-find.field-0 in
+    let minf = known.in_ok-find-2.field-0 in
+    subst (Carries known.args.init.now) (some-injective _ _ is) (record {
+      brands_are = subst (λ brands. Within (box 0x66747970 brands) known.args.init.now) (grind (auto, known.to_vec.ensures))
+        (known.find-brands.ensures.value known.in_ok-brands.field-0 known.in_ok-brands.is);
+      hdlr = hdlr.now;
+      minf = minf.now;
+      handler_is = grind (auto, append-nil, known.put_box.ensures.value, known.put_box-2.ensures.value);
+      has_hdlr = within (box 0x68646c72 hdlr.now) 0x6d646961 (known.find.ensures.value hdlr known.in_ok-find.is) mdia;
+      has_minf = within (box 0x6d696e66 minf.now) 0x6d646961 (known.find-2.ensures.value minf known.in_ok-find-2.is) mdia;
+    })

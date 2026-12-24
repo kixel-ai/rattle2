@@ -1,5 +1,5 @@
 //! What `rattle/moq_track/src/ahead.rt` does, with moq-net's own track: writers that stop while they are a window ahead of their
-//! group's fastest reader, and readers that come to a group late, or never. `../fetch.sh` makes this a module of
+//! group's fastest reader, and readers that come to a group late, or never. `../patch.sh` makes this a module of
 //! `model/track.rs`.
 
 use std::sync::Arc;

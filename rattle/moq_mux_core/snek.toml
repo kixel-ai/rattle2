@@ -94,3 +94,25 @@ calls = "moq_mux_core::recorded"
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
 rattle-mux = ["host", "asan", "wasm32", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/mux"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/mux"
+checkout = "moq.mux"
+answers = "moq.txt"
+count = 4000000
+
+[oracle.files."moq.mux"]
+"rs/moq-mux/src/catalog/timebase.rs" = "a9d6f025d72cedd3d266d011a13fbb738d7e8e45"
+"rs/moq-mux/src/codec/annexb.rs" = "5ef869ee470a964e7e8a8e71dc43219a5e5f64a4"
+"rs/moq-mux/src/codec/av1/import.rs" = "81eb3990a7b86ce8c73cebe94a14d39864fcce21"
+"rs/moq-mux/src/codec/av1/mod.rs" = "5d0eefe43449e0440eae2429eaa386ef5e6ec732"
+"rs/moq-mux/src/codec/av1/split.rs" = "b21dd84a112e41b89ab057d42e93a5d501f1955d"
+"rs/moq-mux/src/container/fmp4/edit.rs" = "9084f8068066b6fa8d0986122fbd55c97065d031"
+"rs/moq-mux/src/container/fmp4/metadata.rs" = "d21da1503724ad09efef5b119ba8ff76e52778b8"
+"rs/moq-mux/src/container/fmp4/mod.rs" = "9562c65d484b3deb17927e1871e7d51a1d4f812c"
+"rs/moq-mux/src/container/fmp4/sample.rs" = "5f18533c9957004f95cb8d0c8815aff79712c649"

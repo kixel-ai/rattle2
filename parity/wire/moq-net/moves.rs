@@ -1,5 +1,5 @@
 //! What `rattle/moq_track/src/moves.rt` does, with moq-net's own track: groups that readers ask for, from a route that another
-//! one replaces at any time. `../fetch.sh` makes this a module of `model/track.rs`.
+//! one replaces at any time. `../patch.sh` makes this a module of `model/track.rs`.
 
 use std::sync::Arc;
 use std::task::Poll;

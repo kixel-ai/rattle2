@@ -2,10 +2,12 @@
 
 use crate::arms;
 use crate::emit::{Dispatch, Emitter, Method, Purpose, number};
+use crate::fold;
+use crate::map;
 use crate::ops::{self, Scalar};
 use crate::syntax::*;
 use crate::types::{Environment, Id, Result, Type, lookup};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
 
 /// What an `exit` can leave or go round.
@@ -48,6 +50,9 @@ struct Body<'e, 't, 'p> {
     depth: usize,
     /// Within `each_lane`, how many lanes there are. A vector then stands for its lane `i`.
     lanes: Option<u64>,
+    numbers: HashMap<*const Statement, usize>,
+    /// The number of the one that it writes.
+    statement: Option<usize>,
 }
 
 /// Tests the top bit of an integer lane.
@@ -113,6 +118,8 @@ pub fn text(
         text: String::new(),
         depth: 1,
         lanes: None,
+        numbers: map::numbers(statements),
+        statement: None,
     };
     body.check_terms()?;
     body.emitter.layouts(result)?;
@@ -180,6 +187,9 @@ impl Body<'_, '_, '_> {
     }
 
     fn line(&mut self, text: &str) {
+        if let Some(number) = self.statement {
+            self.text += &fold::statement(number);
+        }
         self.text += &"    ".repeat(self.depth);
         self.text += text;
         self.text += "\n";
@@ -247,6 +257,14 @@ impl Body<'_, '_, '_> {
     }
 
     fn statement(&mut self, statement: &Statement) -> Result<()> {
+        let number = self.numbers.get(&std::ptr::from_ref(statement)).copied();
+        let around = std::mem::replace(&mut self.statement, number);
+        self.lines_of(statement)?;
+        self.statement = around;
+        Ok(())
+    }
+
+    fn lines_of(&mut self, statement: &Statement) -> Result<()> {
         match statement {
             Statement::Assign(local, rvalue) => {
                 let hint = self.local(*local)?;
@@ -958,7 +976,14 @@ impl Body<'_, '_, '_> {
                     let (value, found) = self.operand(operand)?;
                     let expected = types.get(index).ok_or("a value has too many fields")?;
                     self.same(found, expected)?;
-                    values.push(value);
+                    // MIR faults where a value isn't of its type, and Rattle proves that no program does. A `non_null`'s
+                    // address is at least 1, also after an `offset` that wraps. LLVM can't tell, and would ask of each
+                    // `Some` of one whether it is null, as that is `None`.
+                    let is_non_null = *self.emitter.types.get(expected) == Type::NonNull;
+                    values.push(match plant!(is_non_null, "non-null-field" => is_non_null || expected == pointer) {
+                        true => format!("rt::non_null_field({value})"),
+                        false => value,
+                    });
                 }
                 (self.emitter.construct(ty, *variant, &values)?, ty)
             }

@@ -1,14 +1,14 @@
 -- The laws of `specs/Waiters.antt`: a change wakes everyone whose key it meets, and nobody else.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, written_next
-from Rattle.wait.crate.proofs.Histories use starts_same_length
-from Rattle.wait.specs.History use starts
 from Rattle.wait.specs.State use eval
-from Rattle.wait.specs.Waiters use AllUnsatisfied, CountsTo, Ends, UnmetAt, waiting_from, without, woken_from
+from Rattle.wait.specs.Waiters use
+    AllUnsatisfied, CountsTo, Ends, UnmetAt, bit, item_of, waiting_from, without, woken_from
 from Rattle.wait.types use state-State as State, state-WaitKey as WaitKey, table-Waiter as Waiter
 from RattleGenerated.Prelude use min
+from RattleOwnership.Model use Model, number, pair
 from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
-from native.List use drop, drop-set_of_lt, get_elem?, length, length-append, set, take
+from native.List use drop, drop-set_of_lt, get_elem?, length, length-append, set, take, take-length
 from std.Bool use Bool, cond, false, true
 from std.List use List, Mem, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
@@ -111,33 +111,50 @@ without_unsatisfied state waker (w ∷ rest) (first, others) =
 
 -- ---- Histories
 
-pub counts_next : (generation : ℕ) (states : List State) (next : State)
-    → CountsTo generation states
-    → CountsTo (min (generation + 1) (2 ^ 64 - 1)) (states ++ [ next ])
-counts_next generation states next counts = grind (length-append states [ next ], counts)
+-- An item has all of its state.
+state_in : Model → State
+state_in (pair (pair (number version) (number items)) (pair (number room) (number closed))) =
+    record { version = version; items = items; room = room; closed = eqb closed 1 }
+state_in _ = record { version = 0; items = 0; room = 0; closed = false }
 
-pub ends_append : (states : List State) (next : State) → Ends (states ++ [ next ]) next
+state_kept : (s : State) → state_in (item_of s) ≡ s
+unfolding state_in
+state_kept s = λ i. record { version = s.version; items = s.items; room = s.room; closed = closed s.closed i }
+  where
+    closed : (b : Bool) → eqb (bit b) 1 ≡ b
+    closed true = refl
+    closed false = refl
+
+same_state : (a b : State) → item_of a ≡ item_of b → a ≡ b
+same_state a b is = sym (state_kept a) ∙ ap state_in is ∙ state_kept b
+
+pub counts_next : (generation : ℕ) (items : List Model) (next : Model)
+    → CountsTo generation items
+    → CountsTo (min (generation + 1) (2 ^ 64 - 1)) (items ++ [ next ])
+counts_next generation items next counts = grind (length-append items [ next ], counts)
+
+pub ends_append : (items : List Model) (next : Model) → Ends (items ++ [ next ]) next
 ends_append [] _ = refl
 ends_append (_ ∷ []) _ = refl
-ends_append (_ ∷ s ∷ rest) next = ends_append (s ∷ rest) next
+ends_append (_ ∷ it ∷ rest) next = ends_append (it ∷ rest) next
 
-pub ends_once : (states : List State) (one other : State) → Ends states one → Ends states other → one ≡ other
+ends_once : (items : List Model) (one other : Model) → Ends items one → Ends items other → one ≡ other
 ends_once [] _ _ h _ = absurd h
 ends_once (_ ∷ []) _ _ h k = sym h ∙ k
-ends_once (_ ∷ s ∷ rest) one other h k = ends_once (s ∷ rest) one other h k
+ends_once (_ ∷ it ∷ rest) one other h k = ends_once (it ∷ rest) one other h k
 
 -- A wait of this history, at this generation, was unmet by this very state. So it still is.
-pub still_unmet : (generation seen_gen : ℕ) (key : WaitKey) (old states : List State) (state : State)
-    → starts old states ≡ true
-    → CountsTo generation states
+pub still_unmet : (generation seen_gen : ℕ) (key : WaitKey) (old items : List Model) (state : State)
+    → old ≡ take (length old) items
+    → CountsTo generation items
     → CountsTo seen_gen old
     → seen_gen ≡ generation
     → generation < 2 ^ 64 - 1
     → UnmetAt key old
-    → Ends states state
+    → Ends items (item_of state)
     → eval key state ≡ false
-still_unmet generation seen_gen key old states state prefix counts seen_counts same small (was, ends, unmet) now =
-    let lengths : length old ≡ length states = omega only (counts, seen_counts, same, small) in
-    let is_same = starts_same_length old states prefix lengths in
-    let is_state = ends_once states was state (subst (λ list. Ends list was) is_same ends) now in
-    subst (λ it. eval key it ≡ false) is_state unmet
+still_unmet generation seen_gen key old items state prefix counts seen_counts same small (was, ends, unmet) now =
+    let lengths : length old ≡ length items = omega only (counts, seen_counts, same, small) in
+    let is_same = prefix ∙ ap (λ n. take n items) lengths ∙ take-length items in
+    let is_item = ends_once items (item_of was) (item_of state) (subst (λ list. Ends list (item_of was)) is_same ends) now in
+    subst (λ it. eval key it ≡ false) (same_state was state is_item) unmet

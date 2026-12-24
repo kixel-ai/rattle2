@@ -1,5 +1,5 @@
 //! What `rattle/moq_track/src/drift.rt` does, with moq-net's own track: groups that come late or never, the times of their
-//! frames, and ordered readers that give up on them. `../fetch.sh` makes this a module of `model/track.rs`.
+//! frames, and ordered readers that give up on them. `../patch.sh` makes this a module of `model/track.rs`.
 
 use std::sync::Arc;
 use std::task::Poll;

@@ -6,6 +6,7 @@ use snek::answers::Wanted;
 use snek::explain::Record;
 use snek::ledger::Target;
 use snek::manifest::{self, Entry, Manifest, Root};
+use snek::modules;
 use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -53,7 +54,7 @@ const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
 const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
 
 /// What a command prints, or an error with what it says.
-fn output(command: &mut Command) -> Result<String> {
+pub fn output(command: &mut Command) -> Result<String> {
     let done = command
         .output()
         .with_context(|| format!("can't start {command:?}"))?;
@@ -136,10 +137,12 @@ impl Repo {
                 read_into(folder, part, store, &mut files)?;
             }
         }
-        let mut is_foreign = false;
+        let (mut is_foreign, mut sources) = (false, BTreeMap::new());
         for (path, digest) in &files {
             if path.starts_with("src/") {
-                is_foreign |= declares_foreign(&fs::read(store.file(*digest)?)?);
+                let text = fs::read(store.file(*digest)?)?;
+                is_foreign |= declares_foreign(&text);
+                sources.insert(path.clone(), String::from_utf8_lossy(&text).into_owned());
             }
         }
         Ok(Crate {
@@ -147,6 +150,7 @@ impl Repo {
             files,
             below: Vec::new(),
             is_foreign,
+            of_program: modules::of_program(&sources),
         })
     }
 
@@ -201,17 +205,14 @@ impl Repo {
         Ok(listed.split_terminator('\0').map(str::to_owned).collect())
     }
 
-    /// The files of `rattle/print.sh` and `rattle/interpret.sh`, and of what they use.
-    pub fn printing(&self, store: &Store) -> Result<BTreeMap<String, Digest>> {
+    /// These files and folders in rattle/.
+    fn ours(&self, names: &[&str], store: &Store) -> Result<BTreeMap<String, Digest>> {
         let ours = self.root.join("rattle");
         let mut files = BTreeMap::new();
-        for file in PRINTING {
-            read_into(&ours, file, store, &mut files)?;
+        for name in names {
+            read_into(&ours, name, store, &mut files)?;
         }
-        Ok(files
-            .into_iter()
-            .map(|it| (format!("/ours/{}", it.0), it.1))
-            .collect())
+        Ok(in_sandbox(files))
     }
 
     /// The inputs for the interpreter, which a script of ours prints.
@@ -236,6 +237,7 @@ impl Repo {
             repo: self,
             files: self.listed("rattle")?,
             hashes: BTreeMap::new(),
+            of_programs: BTreeMap::new(),
         })
     }
 
@@ -292,11 +294,60 @@ impl Repo {
     }
 }
 
+/// The files of a commit, in a folder that goes with this.
+pub struct Tree {
+    pub commit: String,
+    folder: tempfile::TempDir,
+}
+
+impl Tree {
+    /// Which commit this names.
+    pub fn commit(repo: &Repo, name: &str) -> Result<String> {
+        let mut git = Command::new("git");
+        git.args(["rev-parse", "--verify", "--end-of-options"]);
+        git.arg(format!("{name}^{{commit}}"));
+        Ok(output(git.current_dir(&repo.root))?.trim().to_owned())
+    }
+
+    /// The files of one that `commit` gave.
+    pub fn of(repo: &Repo, commit: String) -> Result<Self> {
+        let git = |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root));
+        let place = repo.root.join(".tmp/snek");
+        fs::create_dir_all(&place)?;
+        let folder = tempfile::Builder::new().prefix("base-").tempdir_in(place)?;
+        let archive = folder.path().join("tree.tar");
+        let to = archive
+            .to_str()
+            .context("the checkout's folder isn't UTF-8")?;
+        git(&["archive", "--output", to, &commit])?;
+        output(
+            Command::new("tar")
+                .arg("-xf")
+                .arg(&archive)
+                .current_dir(folder.path()),
+        )?;
+        ensure!(
+            folder.path().join("snek.toml").exists(),
+            "{commit} is from before each crate had a snek.toml"
+        );
+        Ok(Tree { commit, folder })
+    }
+
+    /// The same as a checkout, though Git knows nothing of it.
+    pub fn repo(&self) -> Repo {
+        Repo {
+            root: self.folder.path().to_owned(),
+        }
+    }
+}
+
 /// The files behind each program, each hashed once.
 pub struct Sources<'a> {
     repo: &'a Repo,
     files: BTreeSet<String>,
     hashes: BTreeMap<String, Digest>,
+    /// What only the program of a crate has, by the crate's folder.
+    of_programs: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Sources<'_> {
@@ -308,6 +359,12 @@ impl Sources<'_> {
             let owners = manifest.crates().filter(|it| is_below(file, it));
             owners.max_by_key(|it| it.len())
         };
+        for it in &chain {
+            if !self.of_programs.contains_key(it) {
+                let found = self.of_program(it)?;
+                self.of_programs.insert(it.clone(), found);
+            }
+        }
         let own_cases = format!("rattle/{folder}/cases.py");
         let has_own_cases = self.files.contains(&own_cases);
         let is_source = |file: &str| {
@@ -328,6 +385,12 @@ impl Sources<'_> {
                 .strip_prefix(own)
                 .unwrap_or(inside)
                 .trim_start_matches('/');
+            // Of a crate below, only what a step sees of a library.
+            if own != folder {
+                let of_program = self.of_programs.get(own);
+                return PARTS.iter().any(|it| is_below(part, it))
+                    && !of_program.is_some_and(|it| it.contains(part));
+            }
             // What a crate's proof, inputs and MIR don't come from.
             let is_other =
                 ["bugs.py", "snek.toml", "LICENSE"].contains(&part) || part.ends_with(".md");
@@ -344,11 +407,8 @@ impl Sources<'_> {
             let digest = match self.hashes.get(&file) {
                 Some(it) => *it,
                 None => {
-                    let path = self.repo.root.join(&file);
-                    // Git still knows one that was just deleted.
-                    let bytes = match fs::read(&path) {
-                        Err(it) if it.kind() == std::io::ErrorKind::NotFound => continue,
-                        it => it.with_context(|| format!("can't read {}", path.display()))?,
+                    let Some(bytes) = read(&self.repo.root.join(&file))? else {
+                        continue;
                     };
                     let digest = Digest::of(&bytes);
                     self.hashes.insert(file.clone(), digest);
@@ -358,6 +418,29 @@ impl Sources<'_> {
             text.push_str(&format!("{digest}  {file}\n"));
         }
         Ok(text)
+    }
+
+    fn of_program(&self, folder: &str) -> Result<BTreeSet<String>> {
+        let folder = format!("rattle/{folder}/");
+        let mut sources = BTreeMap::new();
+        for file in &self.files {
+            let own = file.strip_prefix(&folder).filter(|it| is_below(it, "src"));
+            if let Some(own) = own
+                && let Some(text) = read(&self.repo.root.join(file))?
+            {
+                sources.insert(own.to_owned(), String::from_utf8_lossy(&text).into_owned());
+            }
+        }
+        Ok(modules::of_program(&sources))
+    }
+}
+
+/// A file that Git knows, unless it was just deleted.
+fn read(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(it) => Ok(Some(it)),
+        Err(it) if it.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(it) => Err(it).with_context(|| format!("can't read {}", path.display())),
     }
 }
 
@@ -422,7 +505,7 @@ fn find(folder: &Path, name: &str, found: &mut Vec<(String, Entry)>) -> Result<(
         if !entry.file_type().with_context(failed)?.is_dir() {
             continue;
         }
-        let is_other = |it: &&str| PARTS.contains(it) || OTHERS.contains(it);
+        let is_other = |it: &&str| (file.is_file() && PARTS.contains(it)) || OTHERS.contains(it);
         if let Some(it) = entry.file_name().to_str().filter(|it| !is_other(it)) {
             find(
                 &entry.path(),
@@ -496,10 +579,23 @@ pub fn harness(pins: &Pins, store: &Store) -> Result<BTreeMap<String, Digest>> {
 
 /// All that a plan may need besides the crates.
 pub fn tools(repo: &Repo, pins: &Pins, store: &Store) -> Result<Tools> {
+    // A checkout may lack these, such as that of an older commit. Then only what needs them fails.
+    let optional = |path| match repo.root.join("rattle").join(path).exists() {
+        true => repo.ours(&["steps.py", path], store),
+        false => Ok(BTreeMap::new()),
+    };
     Ok(Tools {
         harness: harness(pins, store)?,
-        printing: repo.printing(store)?,
+        printing: repo.ours(&PRINTING, store)?,
+        joining: optional("corpus/join")?,
+        marking: optional("lines")?,
     })
+}
+
+/// Where a step sees files of rattle/.
+fn in_sandbox(files: BTreeMap<String, Digest>) -> BTreeMap<String, Digest> {
+    let files = files.into_iter();
+    files.map(|it| (format!("/ours/{}", it.0), it.1)).collect()
 }
 
 fn read_into(

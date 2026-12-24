@@ -41,6 +41,11 @@ fn a_crate_is_its_four_folders() {
     fs::write(foreign, "unsafe extern \"C\" {}").unwrap();
     let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
     assert!(found.is_foreign);
+    assert!(found.of_program.is_empty());
+    fs::write(repo.root.join("rattle/a/src/main.rt"), "mod foreign;").unwrap();
+    let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
+    let of_program: Vec<_> = found.of_program.iter().collect();
+    assert_eq!(of_program, ["src/foreign.rt", "src/main.rt"]);
 }
 
 #[test]
@@ -125,8 +130,13 @@ fn program() -> (TempDir, Repo) {
     for (path, text) in [
         ("snek.toml", ROOT),
         ("rattle/a/snek.toml", ""),
-        ("rattle/a/inner/snek.toml", "deps = [\"a\"]"),
-        ("rattle/a/inner/src/lib.rt", ""),
+        // What only its own program has, which `p` isn't made of.
+        ("rattle/a/src/main.rt", "mod cases;"),
+        ("rattle/a/src/cases.rt", ""),
+        ("rattle/a/cases.py", ""),
+        ("rattle/a/moq.txt", ""),
+        ("rattle/p/inner/snek.toml", "deps = [\"a\"]"),
+        ("rattle/p/inner/src/lib.rt", ""),
         (
             "rattle/p/snek.toml",
             "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]",
@@ -209,7 +219,7 @@ fn the_sources_are_all_that_the_mir_comes_from() {
             true,
         ),
         ("rattle/other/src/lib.rt", "fn g() {}", true),
-        ("rattle/a/inner/src/lib.rt", "fn g() {}", true),
+        ("rattle/p/inner/src/lib.rt", "fn g() {}", true),
         ("snek.toml", &ROOT.replace("3237c149", "4237c149"), false),
         ("snek.toml", &ROOT.replace("o/r", "o/s"), true),
     ] {
@@ -236,6 +246,22 @@ fn a_crate_without_a_manifest_is_noticed() {
 }
 
 #[test]
+fn a_crate_can_be_named_as_a_part() {
+    let folder = tempfile::tempdir().unwrap();
+    for (file, text) in [
+        ("group/lemmas/snek.toml", ""),
+        ("group/lemmas/specs/Lib.antt", ""),
+        ("group/lemmas/lemmas/Lib.antt", ""),
+    ] {
+        write(&folder.path().join(file), text.as_bytes()).unwrap();
+    }
+    let mut found = Vec::new();
+    find(folder.path(), "", &mut found).unwrap();
+    let names: Vec<_> = found.iter().map(|it| it.0.as_str()).collect();
+    assert_eq!(names, ["group/lemmas"]);
+}
+
+#[test]
 fn the_shell_gets_the_pins() {
     let root: Root = toml::from_str(ROOT).unwrap();
     let pins = Repo::pins(&root, Path::new("/home/it's/$HOME")).unwrap();
@@ -246,22 +272,30 @@ fn the_shell_gets_the_pins() {
     assert_eq!(said, format!("{cache}\n{}\n", pins.stdlib.display()));
 }
 
-/// The commits of the files that we ported are pinned, and so is what `parity/kongest` gets with Cargo.
+/// What each `[oracle]` names is here, and `parity/kongest` gets the pinned commit with Cargo.
 #[test]
-fn no_file_has_a_commit_that_isnt_pinned() {
+fn every_oracle_has_its_harness_and_answers() {
     let repo = Repo::find().unwrap();
     let manifest = repo.manifest().unwrap();
-    let upstream = &manifest.root().upstream;
-    for (name, it) in upstream {
-        let text = fs::read_to_string(repo.root.join(format!("rattle/{name}.tsv"))).unwrap();
-        for line in text.lines() {
-            let commit = line.split('\t').next().unwrap();
+    let mut found = 0;
+    for name in manifest.crates() {
+        let Some(oracle) = manifest.oracle(name) else {
+            continue;
+        };
+        if let Some(harness) = &oracle.harness {
+            let folder = repo.root.join(harness);
             assert!(
-                it.pins.values().any(|it| it == commit),
-                "rattle/{name}.tsv has {commit}, which [upstream.{name}.pins] in the root's snek.toml lacks: {line}"
+                folder.join("Cargo.toml").exists() || folder.join("run.sh").exists(),
+                "rattle/{name}/snek.toml has the harness {harness}, which has nothing to run"
             );
+            found += 1;
+        }
+        if let Some(answers) = &oracle.answers {
+            let path = repo.root.join("rattle").join(name).join(answers);
+            assert!(path.exists(), "{} is missing", path.display());
         }
     }
+    assert!(found > 0, "no crate has a harness");
     let kongest = fs::read_to_string(repo.root.join("parity/kongest/Cargo.toml")).unwrap();
     let commit = manifest.root().pin("moq.kongest").unwrap();
     assert!(

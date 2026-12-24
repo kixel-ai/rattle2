@@ -132,11 +132,13 @@ fn facts_are_off_unless_asked_for() {
     }
 }
 
-/// Translates a function of this one parameter, which C calls, for each target.
-fn to_c(ty: &str, types: &str, shapes: &str) -> Result<(), String> {
-    let mir = format!("fn t::f(_0: t0) -> u32 {{ term t0 = {ty} return 0:u32 }} {types}");
-    let mut interface = interface::parse("t", shapes)?;
-    interface.functions.entry("t::f".into()).or_default();
+/// Translates a function of this one parameter, which C calls, for each target. `written` is its type in the source.
+fn to_c(ty: &str, written: &str, types: &str, shapes: &str) -> Result<(), String> {
+    let mir = format!(
+        "fn t::f(_0: t1) -> u32 {{ term t0 = non_null term t1 = {ty} return 0:u32 }} {types}"
+    );
+    let function = format!("public_fn t::f {{\nparameter it {written}\nresult \"u32\"\n}}\n");
+    let interface = interface::parse("t", &(function + shapes))?;
     let binding = Binding {
         exports: BTreeMap::from([("t::f".into(), "f".into())]),
         ..Binding::default()
@@ -160,20 +162,35 @@ fn to_c(ty: &str, types: &str, shapes: &str) -> Result<(), String> {
 #[test]
 fn types_that_c_lacks() {
     let shape = |lines: &str| format!("public_type t::T {{\n{lines}\n}}\n");
+    let own = "\"T\" \"t::T\"";
     let pair = "type t::T { variant(u8, u32) }";
+    let fields = "field \"a\" \"u8\" public\nfield \"b\" \"u32\" private";
     let choice = "type t::T { variant() variant() tag u8 }";
     let enumeration = "enum\nvariant \"A\" unit\nvariant \"B\" unit";
-    let c = shape("repr \"C\"");
-    for (ty, types, shapes) in [
-        ("t::T", pair, &*c),
+    let c = shape(&format!("repr \"C\"\n{fields}"));
+    let floats = |number: &str, [a, b]: [&str; 2]| {
+        shape(&format!(
+            "repr \"{number}\"\nenum\nvariant \"A\" tuple\nfield \"0\" \"{a}\" public\nvariant \"B\" tuple\nfield \"0\" \"{b}\" public"
+        ))
+    };
+    for (types, shapes) in [
+        (pair, &c),
+        (choice, &shape(&format!("repr \"u8\"\n{enumeration}"))),
+        // `clang` takes the type of the second register from the larger one.
         (
-            "t::T",
-            choice,
-            &shape(&format!("repr \"u8\"\n{enumeration}")),
+            "type t::T { variant(f64) variant(f32, f32) tag u32 }",
+            &floats("u32", ["f64", "f32\" public\nfield \"1\" \"f32"]),
         ),
-        ("t::T", "type t::T { term t0 = [u8; 40] variant(t0) }", &c),
+        (
+            "type t::T { variant(f32) variant(f32) tag u64 }",
+            &floats("u64", ["f32", "f32"]),
+        ),
+        (
+            "type t::T { term t0 = [u8; 40] variant(t0) }",
+            &shape("repr \"C\"\nfield \"a\" \"[u8; 40]\" public"),
+        ),
     ] {
-        to_c(ty, types, shapes).unwrap_or_else(|it| panic!("{types}: {it}"));
+        to_c("t::T", own, types, shapes).unwrap_or_else(|it| panic!("{types}: {it}"));
     }
     for (ty, types, shapes, message) in [
         ("u128", "", "", "u128 in C: Windows has no such number"),
@@ -188,14 +205,32 @@ fn types_that_c_lacks() {
         (
             "t::T",
             pair,
-            &shape("send"),
+            &shape(fields),
             "in C: a struct needs `repr(C)`",
         ),
         (
             "t::T",
             pair,
-            &shape("repr \"C\"\nrepr \"packed\""),
+            &shape(&format!("repr \"C\"\nrepr \"packed\"\n{fields}")),
             "in C: a struct needs `repr(C)`, and nothing else in it",
+        ),
+        (
+            "t::T",
+            pair,
+            &shape("repr \"C\"\nfield \"a\" \"u8\" public"),
+            "in C: its interface has other fields",
+        ),
+        (
+            "t::T",
+            pair,
+            &shape(&format!("repr \"C\"\ngeneric \"N\"\n{fields}")),
+            "in C: C has no generic types",
+        ),
+        (
+            "t::T",
+            pair,
+            &shape(&format!("repr \"C\"\nalias \"Small\"\n{fields}")),
+            "`Small` is a type alias",
         ),
         (
             "t::T",
@@ -211,16 +246,109 @@ fn types_that_c_lacks() {
         ),
         (
             "t::T",
+            "type t::T { variant(f32) variant(f64) tag u64 }",
+            &floats("u64", ["f32", "f64"]),
+            "in C: `clang` 23 loses a part of an enum by value",
+        ),
+        (
+            "t::T",
             "type t::T { variant() }",
-            &c,
+            &shape("repr \"C\""),
             "in C: nothing there has no size",
         ),
     ] {
-        let error = to_c(ty, types, shapes).expect_err(message);
+        let error = to_c(ty, own, types, shapes).expect_err(message);
         assert!(
             error.contains("can't export t::f: ") && error.contains(message),
             "{ty} {types}: {error}"
         );
+    }
+}
+
+/// MIR has a reference only as an address, so what it leads to is in the source alone.
+#[test]
+fn a_reference_leads_to_what_c_has() {
+    let types = "type t::T { variant(u8, u32) } type t::U { variant(non_null) }
+        type core::option::Option<t0> { variant() variant(t0) }
+        type core::slice::RefSlice<t0> { variant(non_null, usize) }";
+    let shapes = |repr: &str, field: &str| {
+        format!(
+            "public_type t::T {{\n{repr}field \"a\" \"u8\" public\nfield \"b\" \"u32\" public\n}}\n\
+             public_type t::U {{\nrepr \"C\"\nfield \"a\" \"{field}\" public\n}}\n"
+        )
+    };
+    let (address, optional) = ("non_null", "core::option::Option<t0>");
+    let slice = "core::slice::RefSlice<t0>";
+    // What is fine only as the struct is C's.
+    for (ty, written) in [
+        (address, "&T"),
+        (address, "&'a mut T"),
+        (address, "&[T; 2]"),
+        (address, "&&T"),
+        (address, "&mut MaybeUninit<T>"),
+        (optional, "Option<&T>"),
+        (slice, "&[&T]"),
+    ] {
+        let written = format!("\"{written}\" \"t::T\"");
+        let good = to_c(ty, &written, types, &shapes("repr \"C\"\n", "&u8"));
+        good.unwrap_or_else(|it| panic!("{written}: {it}"));
+        let error = to_c(ty, &written, types, &shapes("", "&u8")).expect_err(&written);
+        assert!(
+            error.contains("t::T in C: a struct needs `repr(C)`"),
+            "{written}: {error}"
+        );
+    }
+    let c = shapes("repr \"C\"\n", "&u8");
+    for written in [
+        "&u32",
+        "&mut [u8; 4]",
+        "NonNull<Vec<u8>>",
+        "&*const Vec<u8>",
+        "&MaybeNan<f32>",
+    ] {
+        let good = to_c(address, &format!("\"{written}\""), types, &c);
+        good.unwrap_or_else(|it| panic!("{written}: {it}"));
+    }
+    for (written, message) in [
+        ("\"&u128\"", "the layout of `u128`"),
+        ("\"&()\"", "the layout of `()`"),
+        (
+            "\"&Vec<u8>\" \"alloc::vec::Vec\"",
+            "the layout of `Vec<u8>`",
+        ),
+        ("\"&T<u8>\" \"t::T\"", "the layout of `T<u8>`"),
+        ("\"&(dyn Fn(u8))\"", "the callback `&(dyn Fn(u8))`"),
+        ("\"&Option<u32>\"", "only an address can be missing"),
+        ("\"&Other\"", "the layout of `Other`"),
+        ("\"Alias\"", "the layout of `Alias`"),
+        ("\"u32\"\nalias \"Alias\"", "`Alias` is a type alias"),
+    ] {
+        let error = to_c(address, written, types, &c).expect_err(message);
+        assert!(error.contains(message), "{written}: {error}");
+    }
+    // A field's text comes without the paths of its types.
+    for (field, message) in [
+        ("&u8", None),
+        ("*const T", None),
+        (
+            "&T",
+            Some("`&T` in C: nothing says that C has the layout of `T`"),
+        ),
+        ("Alias", Some("the layout of `Alias`")),
+    ] {
+        let made = to_c(
+            "t::U",
+            "\"U\" \"t::U\"",
+            types,
+            &shapes("repr \"C\"\n", field),
+        );
+        match message {
+            None => made.unwrap_or_else(|it| panic!("{field}: {it}")),
+            Some(message) => {
+                let error = made.expect_err(message);
+                assert!(error.contains(message), "{field}: {error}");
+            }
+        }
     }
 }
 

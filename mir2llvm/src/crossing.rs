@@ -4,11 +4,12 @@
 //! through memory, which LLVM then removes.
 
 use crate::abi::{self, Convention, Part, Value, Way};
-use crate::code::{Code, POINTER, Scalar, U64};
+use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
 use crate::form::Form;
 use crate::value::{self, at};
 use crate::{Target, planted};
+use rattle_ir::interface::{Shape, Signature, Written, refuse_alias};
 use rattle_ir::layout::Layout;
 use rattle_ir::types::{Id, Result, Type};
 
@@ -27,10 +28,25 @@ struct Boundary {
     convention: Convention,
 }
 
-impl Emitter<'_, '_> {
+impl<'t> Emitter<'t, '_> {
     // ---- What C has a type for
 
-    fn boundary(&mut self, parameters: &[Id], result: Id) -> Result<Boundary> {
+    /// `source` is what the crate says of this function.
+    fn boundary(&mut self, source: &Signature, parameters: &[Id], result: Id) -> Result<Boundary> {
+        refuse_alias(&source.aliases)?;
+        let written = source.receiver.iter();
+        let written: Vec<_> = written
+            .chain(source.parameters.iter().map(|it| &it.ty))
+            .collect();
+        if written.len() != parameters.len() {
+            return Err("its interface has other parameters".into());
+        }
+        for (&ty, it) in parameters.iter().zip(written) {
+            self.check_address(ty, it)?;
+        }
+        if let Some(it) = &source.result {
+            self.check_address(result, it)?;
+        }
         let mut crossings = Vec::new();
         for &ty in parameters {
             crossings.push(self.crossing(ty)?);
@@ -70,8 +86,6 @@ impl Emitter<'_, '_> {
             scalars: vec![(0, scalar)],
             is_aggregate: false,
         };
-        // What it leads to has to have a layout that C knows, too.
-        self.check_c(element, true)?;
         Ok(Crossing {
             ty,
             values: planted!(self.options, SwappedSlice => vec![one(U64), one(POINTER)],
@@ -101,6 +115,12 @@ impl Emitter<'_, '_> {
         self.check_c(ty, false)?;
         let mut scalars = Vec::new();
         self.scalars(ty, 0, &mut scalars)?;
+        if self.layout(ty)?.size <= 16 && self.has_lost_floats(ty)? {
+            return Err(self.no_type(
+                ty,
+                "`clang` 23 loses a part of an enum by value, if its number has 64 bits and only some variants have an `f64` or two `f32` after it. Give it a smaller number, or pass its address",
+            ));
+        }
         scalars.sort_by_key(|it| it.0);
         // The variants of an enum have their tag in one place.
         scalars.dedup();
@@ -123,11 +143,8 @@ impl Emitter<'_, '_> {
 
     /// Refuses a type that C may lay out in another way, or has none of. Rattle allows these for its own `extern "C"`.
     fn check_c(&mut self, ty: Id, is_inside: bool) -> Result<()> {
-        if self.slice_of(ty).is_some() {
-            return match is_inside {
-                true => Ok(()),
-                false => Err(self.no_type(ty, "a slice is only a parameter or a field")),
-            };
+        if let Some(element) = self.slice_of(ty) {
+            return self.check_c(element, true);
         }
         match self.types.get(ty).clone() {
             Type::Bool
@@ -153,11 +170,21 @@ impl Emitter<'_, '_> {
                 _ => Err(self.no_type(ty, "only an address can be missing")),
             },
             Type::Named(path, arguments) => {
-                self.check_repr(ty, &path, is_inside)?;
-                for fields in self.types.variants(&path, &arguments)? {
-                    for it in fields {
-                        self.check_c(it, true)?;
-                    }
+                let shape = self.check_repr(ty, &path, is_inside)?;
+                let written = match &shape.variants {
+                    Some(variants) => variants.iter().map(|it| &it.fields).collect(),
+                    None => vec![&shape.fields],
+                };
+                let variants = self.types.variants(&path, &arguments)?;
+                let counts = variants.iter().map(Vec::len);
+                if !counts.eq(written.iter().map(|it| it.len())) {
+                    return Err(self.no_type(ty, "its interface has other fields"));
+                }
+                for (ty, field) in variants.iter().flatten().zip(written.into_iter().flatten()) {
+                    self.check_c(*ty, true)?;
+                    let text = field.ty.clone();
+                    let paths = Vec::new();
+                    self.check_address(*ty, &Written { text, paths })?;
                 }
                 match self.layout(ty)?.size {
                     0 => Err(self.no_type(ty, "nothing there has no size")),
@@ -168,22 +195,100 @@ impl Emitter<'_, '_> {
         }
     }
 
+    /// Refuses a reference to what C may lay out in another way. MIR has no more of one than that it is an address, so the source
+    /// has to say where it leads. A raw pointer is only an address to both sides, and nobody promised what it leads to.
+    fn check_address(&mut self, ty: Id, written: &Written) -> Result<()> {
+        if !self.has_address(ty) {
+            return Ok(());
+        }
+        self.check_target(written)
+            .map_err(|why| format!("no translation for `{}` in C: {why}", written.text))
+    }
+
+    /// Whether the source may have a reference here.
+    fn has_address(&self, ty: Id) -> bool {
+        match self.types.get(ty) {
+            Type::NonNull => true,
+            Type::MaybeUninit(inner) | Type::Array(inner, _) => self.has_address(*inner),
+            Type::Named(path, _) => path == OPTION || self.slice_of(ty).is_some(),
+            _ => false,
+        }
+    }
+
+    fn check_target(&mut self, written: &Written) -> Result<()> {
+        // Goes past all that is before a number or the name of a type.
+        let mut text = written.text.trim();
+        loop {
+            let inner = |start, end| text.strip_prefix(start)?.strip_suffix(end);
+            if text.starts_with('*') || inner("NonNull<", ">").is_some() {
+                return Ok(());
+            }
+            let next = if let Some(it) = text.strip_prefix('&') {
+                let it = it.trim_start();
+                let it = match it.starts_with('\'') {
+                    true => it.split_once(' ').ok_or("it ends too early")?.1,
+                    false => it,
+                };
+                let it = it.strip_prefix("mut ").unwrap_or(it).trim();
+                match it.strip_prefix('[').and_then(|it| it.strip_suffix(']')) {
+                    Some(element) if !element.contains(';') => element,
+                    _ => it,
+                }
+            } else if let Some(it) = inner("Option<", ">") {
+                if !it.starts_with('&') && !it.starts_with("NonNull<") {
+                    return Err("only an address can be missing".into());
+                }
+                it
+            } else if let Some(it) = inner("MaybeUninit<", ">") {
+                it
+            } else if let Some((it, _)) = inner("[", "]").and_then(|it| it.rsplit_once(';')) {
+                it
+            } else {
+                break;
+            };
+            text = next.trim();
+        }
+        if NUMBERS.contains(&text) {
+            return Ok(());
+        }
+        let (name, arguments) = text.split_once('<').unwrap_or((text, ">"));
+        let is_word = |it: char| it == ':' || it == '_' || it.is_ascii_alphanumeric();
+        let is_lifetime = |it: &str| it.is_empty() || it.trim().starts_with('\'');
+        let is_name = name.chars().all(is_word)
+            && arguments
+                .strip_suffix('>')
+                .is_some_and(|it| it.split(',').all(is_lifetime));
+        match &written.paths[..] {
+            [path] if is_name => {
+                let ty = self.types.intern(Type::Named(path.clone(), Vec::new()));
+                self.check_c(ty, true)
+            }
+            _ => Err(format!(
+                "nothing says that C has the layout of `{text}`. A reference leads to numbers or, but for one in a field, to a public type of our crates"
+            )),
+        }
+    }
+
     /// MIR has each type's layout, and not whether the source promised that it is C's.
-    fn check_repr(&self, ty: Id, path: &str, is_inside: bool) -> Result<()> {
+    fn check_repr(&self, ty: Id, path: &str, is_inside: bool) -> Result<&'t Shape> {
         let shape = self.request.interface.and_then(|it| it.types.get(path));
         let Some(shape) = shape else {
             return Err(self.no_type(ty, "it isn't a public type of our crates, with a `repr`"));
         };
+        refuse_alias(&shape.aliases)?;
+        if !shape.generics.is_empty() {
+            return Err(self.no_type(ty, "C has no generic types"));
+        }
         let reprs: Vec<&str> = shape.reprs.iter().map(String::as_str).collect();
         let is_number = |it: &str| {
             let digits = it.strip_prefix(['u', 'i']).unwrap_or_default();
             ["8", "16", "32", "64"].contains(&digits)
         };
         match (&reprs[..], shape.variants.is_some()) {
-            (["C"], false) => Ok(()),
-            (["transparent"], false) if is_inside => Ok(()),
+            (["C"], false) => Ok(shape),
+            (["transparent"], false) if is_inside => Ok(shape),
             (["transparent"], false) => Err(self.no_type(ty, "it is only a field there")),
-            ([it], true) if is_number(it) => Ok(()),
+            ([it], true) if is_number(it) => Ok(shape),
             (_, true) => Err(self.no_type(ty, "an enum needs a `repr` with just its number")),
             (_, false) => Err(self.no_type(ty, "a struct needs `repr(C)`, and nothing else in it")),
         }
@@ -224,6 +329,39 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
+    /// Whether `clang` may drop half of what comes after the number of an enum in this value. For x86-64 it takes the type of these eight
+    /// bytes from the first of the largest variants. If that has one `f32` there, it passes only four bytes, whatever the others have.
+    fn has_lost_floats(&mut self, ty: Id) -> Result<bool> {
+        let (path, arguments) = match self.types.get(ty).clone() {
+            Type::MaybeUninit(inner) | Type::Array(inner, _) => return self.has_lost_floats(inner),
+            Type::Named(path, _) if path == OPTION || self.slice_of(ty).is_some() => {
+                return Ok(false);
+            }
+            Type::Named(path, arguments) => (path, arguments),
+            _ => return Ok(false),
+        };
+        let layout = self.layout(ty)?;
+        let variants = self.types.variants(&path, &arguments)?;
+        let mut kinds = Vec::new();
+        for (fields, offsets) in variants.iter().zip(&layout.offsets) {
+            let mut scalars = Vec::new();
+            for (&field, &at) in fields.iter().zip(offsets) {
+                if self.has_lost_floats(field)? {
+                    return Ok(true);
+                }
+                self.scalars(field, at, &mut scalars)?;
+            }
+            scalars.sort_by_key(|it| it.0);
+            if !scalars.is_empty() {
+                kinds.push(scalars);
+            }
+        }
+        let is_float = |it: &(u64, Scalar)| matches!(it.1.kind, Kind::Float(_));
+        Ok(layout.tag == (0, 8)
+            && kinds.iter().flatten().all(is_float)
+            && kinds.iter().any(|it| Some(it) != kinds.first()))
+    }
+
     /// An enum's number, which its `repr` says the sign of.
     fn tag_of(&self, ty: Id, bits: u32) -> Scalar {
         let tag = match self.types.get(ty) {
@@ -240,7 +378,9 @@ impl Emitter<'_, '_> {
     pub fn c_export(&mut self, path: &str, symbol: &str) -> Result<String> {
         self.check_callbacks(path)?;
         let (parameters, result) = self.types_of(path, &[])?;
-        let boundary = self.boundary(&parameters, result)?;
+        let source = self.request.interface.and_then(|it| it.functions.get(path));
+        let source = source.ok_or("its interface lacks it")?;
+        let boundary = self.boundary(source, &parameters, result)?;
         let signature = self.signature(&parameters, result)?;
         let name = self.function(path, &[])?;
         let form = self.form(result)?;
@@ -341,8 +481,16 @@ impl Emitter<'_, '_> {
     // ---- We call C
 
     /// The body of a function that a crate only declares: it calls C's, in the place of the program's model.
-    pub fn import_text(&mut self, symbol: &str, parameters: &[Id], result: Id) -> Result<String> {
-        let boundary = self.boundary(parameters, result)?;
+    pub fn import_text(
+        &mut self,
+        path: &str,
+        symbol: &str,
+        parameters: &[Id],
+        result: Id,
+    ) -> Result<String> {
+        let source = self.request.interface.and_then(|it| it.imports.get(path));
+        let source = source.ok_or("its interface lacks it")?;
+        let boundary = self.boundary(source, parameters, result)?;
         let signature = self.signature(parameters, result)?;
         let form = self.form(result)?;
         let mut code = Code::new(self.options);
@@ -414,6 +562,25 @@ impl Emitter<'_, '_> {
 }
 
 const OPTION: &str = "core::option::Option";
+
+/// The numbers that C has too, as the source names them.
+const NUMBERS: [&str; 15] = [
+    "bool",
+    "u8",
+    "u16",
+    "u32",
+    "u64",
+    "usize",
+    "i8",
+    "i16",
+    "i32",
+    "i64",
+    "isize",
+    "f32",
+    "f64",
+    "MaybeNan<f32>",
+    "MaybeNan<f64>",
+];
 
 /// Whether C has the same registers for a value as our own calls.
 fn is_same(form: &Form, parts: &[Part]) -> bool {

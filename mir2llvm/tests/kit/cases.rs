@@ -188,13 +188,21 @@ impl Cases {
                 let first = if is_signed { -1 } else { 3 };
                 let numbers = (0..count).map(|it| first + 2 * it as i64).collect();
                 definition.tag = Some((number.0, number.2, numbers));
+                // Those of both sizes in one place.
+                let has_floats = random.below(3) == 0;
                 for _ in 0..count {
-                    let own = if has_data {
-                        fields(2, random)
-                    } else {
-                        Vec::new()
-                    };
-                    definition.variants.push(own);
+                    let float = |random: &mut Random| field(Kind::Scalar(random.pick(&FLOATS)));
+                    definition.variants.push(match (has_data, has_floats) {
+                        (false, _) => Vec::new(),
+                        (true, true) => (0..1 + random.below(2)).map(|_| float(random)).collect(),
+                        (true, false) => fields(2, random),
+                    });
+                }
+                // `clang` loses some floats of the others, and `mir2llvm` refuses those.
+                if number.0.ends_with("64")
+                    && let Some(first) = definition.variants.first().cloned()
+                {
+                    definition.variants.fill(first);
                 }
             }
             7 => definition.variants.push(fields(7, random)),
@@ -273,12 +281,41 @@ impl Cases {
                 type core::slice::RefSlice<t0> { variant(non_null, usize) }\n"
     }
 
+    /// As the source has it, with the path of the type in it.
+    fn written(&self, kind: Kind) -> String {
+        match kind {
+            Kind::Scalar(it) => format!("\"{}\"", it.0),
+            Kind::Defined(it) => format!("\"T{it}\" \"t::T{it}\""),
+            Kind::Optional => "\"Option<&u8>\"".into(),
+            Kind::Slice(it) => format!("\"&[{}]\"", it.0),
+        }
+    }
+
+    fn field_in_interface(&self, at: usize, it: Field) -> String {
+        let text = self.written(it.kind);
+        let mut text = text.split('"').nth(1).unwrap_or_default().to_string();
+        if let Some(count) = it.count {
+            text = format!("[{text}; {count}]");
+        }
+        if it.is_uninit {
+            text = format!("MaybeUninit<{text}>");
+        }
+        format!("field \"{at}\" \"{text}\" public\n")
+    }
+
     pub fn interface(&self) -> interface::Interface {
         let mut text = String::new();
-        for index in 0..self.signatures.len() {
+        for (index, it) in self.signatures.iter().enumerate() {
+            let mut own = String::new();
+            for it in &it.parameters {
+                let _ = writeln!(own, "parameter it {}", self.written(*it));
+            }
+            if let Some(it) = it.result {
+                let _ = writeln!(own, "result {}", self.written(it));
+            }
             let _ = write!(
                 text,
-                "public_fn t::f{index} {{\n}}\npublic_import t::g{index} {{\n}}\n"
+                "public_fn t::f{index} {{\n{own}}}\npublic_import t::g{index} {{\n{own}}}\n"
             );
         }
         for (index, it) in self.definitions.iter().enumerate() {
@@ -287,7 +324,16 @@ impl Cases {
                 None if it.is_transparent => "repr \"transparent\"".into(),
                 None => "repr \"C\"".into(),
             };
-            let _ = write!(text, "public_type t::T{index} {{\n{repr}\n}}\n");
+            let mut own = String::new();
+            for (variant, fields) in it.variants.iter().enumerate() {
+                if it.tag.is_some() {
+                    let _ = writeln!(own, "variant \"V{variant}\" tuple");
+                }
+                for (at, it) in fields.iter().enumerate() {
+                    own += &self.field_in_interface(at, *it);
+                }
+            }
+            let _ = write!(text, "public_type t::T{index} {{\n{repr}\n{own}}}\n");
         }
         interface::parse("t", &text).expect("an interface")
     }

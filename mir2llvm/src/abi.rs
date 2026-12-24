@@ -235,6 +235,8 @@ fn eightbytes(value: &Value) -> Result<Option<Vec<Part>>, String> {
             [(low, _), (high, _)] if (*low, *high) == (offset, offset + 4) => {
                 ("<2 x float>".into(), 8)
             }
+            // The variants of an enum have floats of both sizes there.
+            _ if scalars.iter().any(|it| it.1.bytes() == 8) => ("double".into(), 8),
             _ => return Err("eight bytes with nothing that says how C passes them".into()),
         };
         parts.push(Part {

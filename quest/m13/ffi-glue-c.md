@@ -11,7 +11,7 @@
 - **Proven of each function:** the `requires` of the crate's function holds when it is called, each argument that the function takes is dropped once, a result is C's to free, and nothing panics. `snek ffi` still refuses an export with a `requires` at once, by its rule, and the proof shows that the rule let none through.
 - **Not proven:** that C keeps its side, what a callback in another language does, and all that is written in that language.
 - A callback is an address, called by `mir2llvm_call`, whose contract says no more than that it returns. That passes the context alone. A callback that takes or gives more gets it through memory that the context leads to, or its own function in the runtime.
-- An enum with data is a `union` in the header. Give it the `repr` of a number: `mir2llvm` passes it as C does its `union`, and `clang` agrees on its layout.
+- An enum with data is a `union` in the header. Give it the `repr` of a number of 32 bits: `mir2llvm` passes it as C does its `union`, and `clang` agrees on its layout. With 64 bits, [`clang` can lose a float](/README.md#a-library-that-c-calls), so that is refused.
 - The header, `api.json` and the C++ and Go code stay byte for byte, but for what the change needs. The replays of C, C++ and Go are the test, and so are their planted mistakes.
 - Then delete `glue.rs`, and what only it used of `snek-std`.
 - Measure a scalar call, a record and lent bytes against the Rust glue, the size of each library, the CPU time to build one, and what the proof of `moq_wire`'s glue costs.

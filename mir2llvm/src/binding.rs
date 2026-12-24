@@ -59,11 +59,11 @@ impl Binding {
         Ok(())
     }
 
-    /// C's names of the imports, by the paths that MIR has for them.
-    pub(crate) fn symbols(&self) -> BTreeMap<String, &str> {
+    /// The path and C's name of each import, by the path that MIR has for it.
+    pub(crate) fn symbols(&self) -> BTreeMap<String, (&str, &str)> {
         let imports = self.imports.iter();
         imports
-            .map(|(path, name)| (declared(path), name.as_str()))
+            .map(|(path, name)| (declared(path), (path.as_str(), name.as_str())))
             .collect()
     }
 

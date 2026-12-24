@@ -89,8 +89,8 @@ pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
     pub options: &'t Options,
     pub request: &'t Request<'t>,
-    /// The names of C's functions that the program calls, by the paths that MIR has for them.
-    symbols: BTreeMap<String, &'t str>,
+    /// The path and C's name of each function there that the program calls, by the path that MIR has for it.
+    symbols: BTreeMap<String, (&'t str, &'t str)>,
     /// Their declarations.
     pub imported: Vec<String>,
     /// Every witness that has a table, by its number.
@@ -364,8 +364,8 @@ impl<'p> Emitter<'_, 'p> {
             self.allocator_text(operation, &parameters, result)?
         } else if path == HAS_KEPT {
             "  ret i1 false\n".into()
-        } else if let Some(symbol) = self.symbols.get(path) {
-            self.import_text(symbol, &parameters, result)?
+        } else if let Some(&(path, symbol)) = self.symbols.get(path) {
+            self.import_text(path, symbol, &parameters, result)?
         } else if is_declared(path) {
             return Err("no translation for a function that its crate only declares, and that no name in C is given to. The program's own definition of it may be a model".into());
         } else {

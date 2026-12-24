@@ -1201,7 +1201,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 let chains = host.chains(&chosen.crates)?;
                 ensure!(
                     answers == Answers::Skip || chains.iter().all(|it| it.program.is_some()),
-                    "--write and --check need programs that we translate, and one of these has no [rs] in its snek.toml"
+                    "--write and --check need programs that we translate, and one of these has neither [rs] nor [c] in its snek.toml"
                 );
                 chains
             };

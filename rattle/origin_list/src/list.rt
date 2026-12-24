@@ -18,6 +18,7 @@ struct List {
     scope: Scope,
     shown: BTreeMap<Path, Current>,
     buffer: Buffer,
+    ghost heard: { specs.IsHeard shown buffer },
 }
 
 /// A session that has yet to send all that it has at or below a prefix.

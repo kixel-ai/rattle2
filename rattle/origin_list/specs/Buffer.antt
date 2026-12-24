@@ -1,0 +1,102 @@
+-- What a reader of a listing has yet to hear of each name.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_list.types use Announce, Renew, Restart, Retract, buffer-Buffer as Buffer, buffer-Current as Current, buffer-Pending as Pending, buffer-Turn as Turn, buffer-Update as Update
+from Rattle.origin_table.specs.Table use path_cmp
+from Rattle.std.specs.Collections.BTree use BTreeMap, has, lookup
+from RattleGenerated.Prelude use None, Option, Some
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use []
+from std.Path use ◌≡◌
+
+pub from Rattle.std.specs.Collections.BTree use is_some
+
+abbrev pub Queue : Type 0
+Queue = BTreeMap Path Pending
+
+-- It tells of an end, and of nothing after that.
+abbrev pub is_end : Update → Bool
+is_end (Announce _) = false
+is_end (Restart _ _ _) = false
+is_end (Retract _ _) = true
+is_end (Renew _ _ _) = false
+
+-- What waits under a name: whether that is an end, and whether it is a change of what the reader knew.
+abbrev pub Mode : Type 0
+Mode = Option (Bool × Bool)
+
+abbrev pub mode : Option Pending → Mode
+mode None = None
+mode (Some it) = Some (is_end it.update, is_some it.before)
+
+abbrev pub mode_at : Queue → Path → Mode
+mode_at pending name = mode (lookup (path_cmp name) pending)
+
+abbrev pub knows : Buffer → Path → Bool
+knows buffer name = has (path_cmp name) buffer.known
+
+abbrev pub with_update : (is_end : Bool) → Mode → Mode
+with_update it None = Some (it, false)
+with_update it (Some was) = Some (it, was.1)
+
+-- Whether what waits is right, by whether the listing shows the name and whether the reader knows it. The reader hears of an end only
+-- if it knows a name that isn't shown any more, and of anything else only if the name is shown. Once nothing waits, it knows just the
+-- names that are shown.
+abbrev pub is_right : (is_shown is_known : Bool) → Mode → Bool
+is_right is_shown is_known None = cond is_shown is_known (not is_known)
+is_right is_shown is_known (Some it) = cond it.0 (not is_shown && is_known) (is_shown && cond it.1 is_known true)
+
+abbrev pub Names : Type 0
+Names = BTreeMap Path Current
+
+abbrev pub IsHeard : (shown : Names) → Buffer → Type 0
+IsHeard shown buffer = (path : Path) → is_right (has (path_cmp path) shown) (knows buffer path) (mode_at buffer.pending path) ≡ true
+
+-- ---- Steps
+
+-- Only this name reads otherwise.
+abbrev pub Elsewhere : (old new : Buffer) → Path → Type 0
+Elsewhere old new name = (path : Path) → is_eq (path_cmp path name) ≡ false
+    → (mode_at new.pending path ≡ mode_at old.pending path) × (knows new path ≡ knows old path)
+
+abbrev pub Says : (old new : Buffer) → Path → Mode → (is_known : Bool) → Type 0
+Says old new name now is_known = (mode_at new.pending name ≡ now) × (knows new name ≡ is_known) × Elsewhere old new name
+
+abbrev pub SaysSame : (old new : Buffer) → Type 0
+SaysSame old new = (path : Path) → (mode_at new.pending path ≡ mode_at old.pending path) × (knows new path ≡ knows old path)
+
+-- Whether or not the name was shown, it is now.
+abbrev pub Shows : (old new : Buffer) → Path → Type 0
+Shows old new name = (was : Bool) → is_right was (knows old name) (mode_at old.pending name) ≡ true
+    → is_right true (knows new name) (mode_at new.pending name) ≡ true
+
+abbrev pub Hides : (old new : Buffer) → Path → Type 0
+Hides old new name = (was : Bool) → is_right was (knows old name) (mode_at old.pending name) ≡ true
+    → is_right false (knows new name) (mode_at new.pending name) ≡ true
+
+-- The reader hears something, and nothing is shown otherwise.
+abbrev pub Reads : (old new : Buffer) → Type 0
+Reads old new = (path : Path) (is_shown : Bool) → is_right is_shown (knows old path) (mode_at old.pending path) ≡ true
+    → is_right is_shown (knows new path) (mode_at new.pending path) ≡ true
+
+-- ---- The order
+
+abbrev pub turn_cmp : Turn → Turn → Ordering
+turn_cmp one other = and_then (nat_cmp one.number other.number) (and_then (path_cmp one.name other.name) Equal)
+
+abbrev pub Order : Type 0
+Order = BTreeMap Turn (Unit {0})
+
+abbrev pub HasTurn : Order → Path → Pending → Type 0
+HasTurn order name it = has (turn_cmp (record { number = it.number; name = name })) order ≡ true
+
+-- Each change has its turn, and nothing else has.
+abbrev pub IsOrdered : Queue → Order → Type 0
+IsOrdered pending order =
+    ((name : Path) (it : Pending) → lookup (path_cmp name) pending ≡ Some it → HasTurn order name it)
+      × ((turn : Turn) → has (turn_cmp turn) order ≡ true → (it : Pending) × (lookup (path_cmp turn.name) pending ≡ Some it) × (it.number ≡ turn.number))
+
+abbrev pub IsEmpty : Buffer → Type 0
+IsEmpty buffer = (buffer.pending ≡ []) × (buffer.known ≡ [])

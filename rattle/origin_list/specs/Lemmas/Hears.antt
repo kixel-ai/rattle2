@@ -1,0 +1,208 @@
+-- What a reader knows once it has read all that waits is what is shown.
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, flipped, tied
+from Rattle.core.specs.Traits.Cmp use Less, is_eq
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_list.specs.Buffer use Elsewhere, IsHeard, Mode, Names, Queue, Reads, Says, is_right, knows, mode, mode_at
+from Rattle.origin_list.specs.Lemmas.Turns use found-now
+from Rattle.origin_list.types use buffer-Buffer as Buffer, buffer-Current as Current, buffer-Pending as Pending
+from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
+from Rattle.origin_table.specs.Lemmas.Counts use Apart, each-found, pigeon
+from Rattle.origin_table.specs.Lemmas.Filed use path-total
+from Rattle.origin_table.specs.Table use path_cmp
+from Rattle.std.specs.Collections.BTree use Alters, Ascends, BTreeMap, Each, has, is_some, keyed, keys, lookup
+from RattleGenerated.Prelude use None, Option, Some, length
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- What the reader knows
+
+-- It knows one name more or less, and nothing else changes.
+pub known-now : (old new : BTreeMap Path Identity) (name : Path) (value : Option Identity) → Alters path_cmp old new (path_cmp name) (keyed name value) value
+    → (path : Path) → is_some (lookup (path_cmp path) new) ≡ is_some (cond (is_eq (path_cmp path name)) value (lookup (path_cmp path) old))
+known-now old new name value alters path = ap is_some (found-now old new name (keyed name value) value (λ _. refl) alters path)
+
+pub known-says : (old new : Buffer) (name : Path) (value : Option Identity) → new.pending ≡ old.pending
+    → Alters path_cmp old.known new.known (path_cmp name) (keyed name value) value → Says old new name (mode_at old.pending name) (is_some value)
+known-says old new name value same alters = (
+    ap (λ (pending : _). mode_at pending name) same,
+    known-now old.known new.known name value alters name
+      ∙ ap (λ it. is_some (cond (is_eq it) value (lookup (path_cmp name) old.known))) (equals_itself path-total name),
+    λ path apart. (ap (λ (pending : _). mode_at pending path) same,
+      known-now old.known new.known name value alters path ∙ ap (λ on. is_some (cond on value (lookup (path_cmp path) old.known))) apart))
+
+-- ---- Steps at one name
+
+pub chain : (one two three : Buffer) (name : Path) → Elsewhere one two name → Elsewhere two three name → Elsewhere one three name
+chain one two three name first second path apart = ((second path apart).0 ∙ (first path apart).0, (second path apart).1 ∙ (first path apart).1)
+
+abbrev pub Goes : (was_known : Bool) → Mode → (is_known : Bool) → Mode → Type 0
+Goes was_known was is_known now = (is_shown : Bool) → is_right is_shown was_known was ≡ true → is_right is_shown is_known now ≡ true
+
+pub reads-by : (old new : Buffer) (name : Path) → Elsewhere old new name → Goes (knows old name) (mode_at old.pending name) (knows new name) (mode_at new.pending name)
+    → Reads old new
+reads-by old new name others here path is_shown right = by_bool (is_eq (path_cmp path name))
+    (λ same. let tie = tied (path_cmp path name) same in
+      ap (λ it. is_right is_shown (is_some it) (mode_at new.pending path)) (same-lookup path-total path name new.known tie)
+        ∙ ap (λ it. is_right is_shown (knows new name) (mode it)) (same-lookup path-total path name new.pending tie)
+        ∙ here is_shown (sym (ap (λ it. is_right is_shown (is_some it) (mode_at old.pending path)) (same-lookup path-total path name old.known tie)
+          ∙ ap (λ it. is_right is_shown (knows old name) (mode it)) (same-lookup path-total path name old.pending tie)) ∙ right))
+    (λ apart. let (mode, known) = others path apart in
+      ap (λ it. is_right is_shown it (mode_at new.pending path)) known ∙ ap (is_right is_shown (knows old path)) mode ∙ right)
+
+-- It hears of what is there, and knows it.
+pub hears-start : (known before : Bool) → Goes known (Some (false, before)) true None
+hears-start _ _ true _ = refl
+hears-start _ _ false is = absurd (grind only is)
+
+-- It hears of an end.
+pub hears-end : (known before : Bool) → Goes known (Some (true, before)) false None
+hears-end _ _ false _ = refl
+hears-end _ _ true is = absurd (grind only is)
+
+-- It hears of the end of what it knew, and what is there now still waits.
+pub hears-renew : (known before : Bool) → Goes known (Some (false, before)) false (Some (false, false))
+hears-renew _ _ true _ = refl
+hears-renew _ _ false is = absurd (grind only is)
+
+-- What waited is taken, and then the reader knows something else.
+pub reads-two : (old mid new : Buffer) (name : Path) (is_known : Bool) (now : Mode) → Says old mid name None (knows old name) → Says mid new name now is_known
+    → Goes (knows old name) (mode_at old.pending name) is_known now → Reads old new
+reads-two old mid new name is_known now (_, _, first) (mode, known, second) goes =
+    reads-by old new name (chain old mid new name first second) (λ is_shown right.
+      ap (λ it. is_right is_shown it (mode_at new.pending name)) known ∙ ap (is_right is_shown is_known) mode ∙ goes is_shown right)
+
+-- ---- A listing
+
+-- What a tie of names leaves the same.
+right-tied : (buffer : Buffer) (path name : Path) (is_shown : Bool) → is_eq (path_cmp path name) ≡ true
+    → is_right is_shown (knows buffer path) (mode_at buffer.pending path) ≡ is_right is_shown (knows buffer name) (mode_at buffer.pending name)
+right-tied buffer path name is_shown same =
+    ap (λ it. is_right is_shown (is_some it) (mode_at buffer.pending path)) (same-lookup path-total path name buffer.known (tied (path_cmp path name) same))
+      ∙ ap (λ it. is_right is_shown (knows buffer name) (mode it)) (same-lookup path-total path name buffer.pending (tied (path_cmp path name) same))
+
+-- It shows something by a name now, or nothing any more, and its reader has yet to hear so.
+pub heard-turns : (shown new : Names) (old buffer : Buffer) (name : Path) (value : Option Current)
+    → Alters path_cmp shown new (path_cmp name) (keyed name value) value → Elsewhere old buffer name
+    → ((was : Bool) → is_right was (knows old name) (mode_at old.pending name) ≡ true → is_right (is_some value) (knows buffer name) (mode_at buffer.pending name) ≡ true)
+    → IsHeard shown old → IsHeard new buffer
+heard-turns shown new old buffer name value alters others here heard path =
+    ap (λ it. is_right (is_some it) (knows buffer path) (mode_at buffer.pending path)) (found-now shown new name (keyed name value) value (λ _. refl) alters path)
+      ∙ by_bool (is_eq (path_cmp path name))
+          (λ same. ap (λ on. is_right (is_some (cond on value (lookup (path_cmp path) shown))) (knows buffer path) (mode_at buffer.pending path)) same
+            ∙ right-tied buffer path name (is_some value) same ∙ here (is_some (lookup (path_cmp name) shown)) (heard name))
+          (λ apart. let (mode, known) = others path apart in
+            ap (λ on. is_right (is_some (cond on value (lookup (path_cmp path) shown))) (knows buffer path) (mode_at buffer.pending path)) apart
+              ∙ ap (λ it. is_right (is_some (lookup (path_cmp path) shown)) it (mode_at buffer.pending path)) known
+              ∙ ap (is_right (is_some (lookup (path_cmp path) shown)) (knows old path)) mode ∙ heard path)
+
+-- It shows the same name, and there is nothing to say of it. Or it showed nothing, and still doesn't.
+pub heard-stays : (shown new : Names) (buffer : Buffer) (name : Path) (value : Option Current)
+    → Alters path_cmp shown new (path_cmp name) (keyed name value) value → is_some (lookup (path_cmp name) shown) ≡ is_some value
+    → IsHeard shown buffer → IsHeard new buffer
+heard-stays shown new buffer name value alters same-shown heard =
+    heard-turns shown new buffer buffer name value alters (λ _ _. (refl, refl))
+      (λ _ _. ap (λ on. is_right on (knows buffer name) (mode_at buffer.pending name)) (sym same-shown) ∙ heard name) heard
+
+-- ---- How much waits
+
+apart-names : (pending : Queue) → Ascends path_cmp pending → Apart path_cmp (keys pending)
+apart-names [] _ = tt
+apart-names (first ∷ rest) (above, sorted) = (each rest above, apart-names rest sorted)
+  where
+    each : (rest : Queue) → Each (λ (it : Path × Pending). path_cmp first.0 it.0 ≡ Less) rest → Each (λ (it : Path). is_eq (path_cmp it first.0) ≡ false) (keys rest)
+    each [] _ = tt
+    each (next ∷ rest) (less, more) = (ap is_eq (flipped path-total {x = first.0} {y = next.0} less), each rest more)
+
+-- The names that a map has, and the rest.
+abbrev pub there : (map : Path → Bool) → List Path → List Path
+there map [] = []
+there map (first ∷ rest) = cond (map first) (first ∷ there map rest) (there map rest)
+
+both-sizes : (has-it : Path → Bool) (names : List Path) → length names ≤ length (there has-it names) + length (there (λ it. not (has-it it)) names)
+both-sizes has-it [] = omega
+both-sizes has-it (first ∷ rest) = by (has-it first) (both-sizes has-it rest)
+  where
+    by : (on : Bool) → length rest ≤ length (there has-it rest) + length (there (λ it. not (has-it it)) rest)
+        → length (first ∷ rest) ≤ length (cond on (first ∷ there has-it rest) (there has-it rest))
+            + length (cond (not on) (first ∷ there (λ it. not (has-it it)) rest) (there (λ it. not (has-it it)) rest))
+    by true less = omega less
+    by false less = omega less
+
+some-of : (P : Path → Type 0) (has-it : Path → Bool) (names : List Path) → Each P names → Each P (there has-it names)
+some-of P has-it [] _ = tt
+some-of P has-it (first ∷ rest) (is, more) = by (has-it first) (some-of P has-it rest more)
+  where
+    by : (on : Bool) → Each P (there has-it rest) → Each P (cond on (first ∷ there has-it rest) (there has-it rest))
+    by true after = (is, after)
+    by false after = after
+
+still-apart : (has-it : Path → Bool) (names : List Path) → Apart path_cmp names → Apart path_cmp (there has-it names)
+still-apart has-it [] _ = tt
+still-apart has-it (first ∷ rest) (apart, more) = by (has-it first) (still-apart has-it rest more)
+  where
+    by : (on : Bool) → Apart path_cmp (there has-it rest) → Apart path_cmp (cond on (first ∷ there has-it rest) (there has-it rest))
+    by true after = (some-of (λ (it : Path). is_eq (path_cmp it first) ≡ false) has-it rest apart, after)
+    by false after = after
+
+all-there : (has-it : Path → Bool) (names : List Path) → Each (λ (it : Path). has-it it ≡ true) (there has-it names)
+all-there has-it [] = tt
+all-there has-it (first ∷ rest) = by (has-it first) refl (all-there has-it rest)
+  where
+    by : (on : Bool) → has-it first ≡ on → Each (λ (it : Path). has-it it ≡ true) (there has-it rest)
+        → Each (λ (it : Path). has-it it ≡ true) (cond on (first ∷ there has-it rest) (there has-it rest))
+    by true is after = (is, after)
+    by false _ after = after
+
+-- However much changes, no more waits than one change for each name that is shown now, or that the reader knew when it last read.
+pub waits-little : (shown : Names) (buffer : Buffer) → Ascends path_cmp shown → Ascends path_cmp buffer.pending → Ascends path_cmp buffer.known
+    → IsHeard shown buffer → length buffer.pending ≤ length shown + length buffer.known
+waits-little shown buffer shown-sorted sorted known-sorted heard =
+    let names = keys buffer.pending in
+    let is-shown : Path → Bool = λ name. has (path_cmp name) shown in
+    let is-known : Path → Bool = λ name. has (path_cmp name) buffer.known in
+    let others = there (λ it. not (is-shown it)) names in
+    let apart = apart-names buffer.pending sorted in
+    let first = pigeon path-total (there is-shown names) shown shown-sorted (still-apart is-shown names apart) (all-there is-shown names) in
+    let second = pigeon path-total others buffer.known known-sorted (still-apart (λ it. not (is-shown it)) names apart)
+          (known others (all-there (λ it. not (is-shown it)) names) (some-of (λ (it : Path). is_some (lookup (path_cmp it) buffer.pending) ≡ true) (λ it. not (is-shown it)) names
+            (waiting buffer.pending sorted))) in
+    omega (first, second, both-sizes is-shown names, sizes buffer.pending)
+  where
+    sizes : (pending : Queue) → length (keys pending) ≡ length pending
+    sizes [] = refl
+    sizes (_ ∷ rest) = omega (sizes rest)
+    waiting : (pending : Queue) → Ascends path_cmp pending → Each (λ (it : Path). is_some (lookup (path_cmp it) pending) ≡ true) (keys pending)
+    waiting pending sorted = over pending (each-found path-total (λ (it : Path) (_ : Pending). is_some (lookup (path_cmp it) pending) ≡ true) pending sorted
+        (λ _ _ is. ap is_some is))
+      where
+        over : (part : Queue) → Each (λ (it : Path × Pending). is_some (lookup (path_cmp it.0) pending) ≡ true) part
+            → Each (λ (it : Path). is_some (lookup (path_cmp it) pending) ≡ true) (keys part)
+        over [] _ = tt
+        over (_ ∷ rest) (is, more) = (is, over rest more)
+    known : (names : List Path) → Each (λ (it : Path). not (has (path_cmp it) shown) ≡ true) names
+        → Each (λ (it : Path). is_some (lookup (path_cmp it) buffer.pending) ≡ true) names → Each (λ (it : Path). is_some (lookup (path_cmp it) buffer.known) ≡ true) names
+    known [] _ _ = tt
+    known (first ∷ rest) (off, more) (is, others) =
+        (by (has (path_cmp first) shown) (knows buffer first) (lookup (path_cmp first) buffer.pending) off is (heard first), known rest more others)
+      where
+        by : (is_shown is_known : Bool) (found : Option Pending) → not is_shown ≡ true → is_some found ≡ true → is_right is_shown is_known (mode found) ≡ true
+            → is_known ≡ true
+        by _ true _ _ _ _ = refl
+        by true false _ off _ _ = absurd (grind only off)
+        by false false None _ is _ = absurd (grind only is)
+        by false false (Some it) _ _ right = absurd (grind only right)
+
+-- A reader that has read all knows just the names that are shown.
+pub knows-shown : (shown : Names) (buffer : Buffer) → length buffer.pending ≡ 0 → IsHeard shown buffer
+    → (name : Path) → knows buffer name ≡ has (path_cmp name) shown
+knows-shown shown buffer none heard name = by (has (path_cmp name) shown) (knows buffer name) buffer.pending none (heard name)
+  where
+    by : (is_shown is_known : Bool) (pending : Queue) → length pending ≡ 0 → is_right is_shown is_known (mode_at pending name) ≡ true → is_known ≡ is_shown
+    by _ _ (_ ∷ _) none _ = absurd (grind only none)
+    by true true [] _ _ = refl
+    by false false [] _ _ = refl
+    by true false [] _ right = absurd (grind only right)
+    by false true [] _ right = absurd (grind only right)

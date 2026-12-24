@@ -1,0 +1,58 @@
+-- The goals of `list.rt`: each look at a name leaves its reader to hear just what is new.
+
+from RattleGenerated.Prelude use ThisTarget
+mod List ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kixel_net.types use path-Path as Path
+use Rattle.origin_list.crate.needs as needs
+from Rattle.origin_list.specs.Buffer use IsHeard, Names
+from Rattle.origin_list.specs.Lemmas.Hears use heard-stays, heard-turns
+from Rattle.origin_list.types use buffer-Buffer as Buffer, buffer-Current as Current
+from Rattle.origin_table.specs.Table use path_cmp
+from Rattle.std.specs.Collections.BTree use Alters, is_some
+from RattleGenerated.Prelude use None, Some, inl, inr, refl, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+same-name : (name clone : Path) → clone.text ≡ name.text → clone ≡ name
+same-name name clone is = λ i. record { text = is i }
+
+pub list-impl-List-look-invariant_of-self {𝓁} : needs.list-impl-List-look-invariant_of-self-goal {𝓁}
+list-impl-List-look-invariant_of-self known =
+    let old = known.args.self.old in
+    let name = known.args.name.now in
+    let gives = known.remove.ensures.removes.1 in
+    record { heard = elim known.after-match-remove.branch [
+      | inl way ↦ subst (IsHeard known.borrow-remove.new) (sym way.self-buffer-is)
+          (heard-turns old.shown known.borrow-remove.new old.buffer way.borrow-retract.new name None gives way.retract.ensures.stays way.retract.ensures.hides
+            known.ranges.self-invariant.heard)
+      | inr way ↦ subst (IsHeard known.borrow-remove.new) (sym way.self-buffer-is)
+          (heard-stays old.shown known.borrow-remove.new old.buffer name None gives
+            (ap is_some (sym known.remove.ensures.removes.0 ∙ way.in-None-remove.is)) known.ranges.self-invariant.heard)
+    ] }
+
+pub list-impl-List-look-invariant_of-self-2 {𝓁} : needs.list-impl-List-look-invariant_of-self-2-goal {𝓁}
+list-impl-List-look-invariant_of-self-2 known =
+    let old = known.args.self.old in
+    let name = known.args.name.now in
+    let it = known.clone-2.result in
+    let new = known.borrow-insert.new in
+    let gets = subst (λ (key : Path). Alters path_cmp old.shown new (path_cmp key) (Some (key, it)) (Some it))
+          (same-name name known.clone.result (grind only (known.clone.ensures.value))) known.insert.ensures.value.1 in
+    let heard = known.ranges.self-invariant.heard in
+    record { heard = elim known.match-insert.branch [
+      | inl way ↦ subst (IsHeard new) (sym way.self-buffer-is)
+          (heard-turns old.shown new old.buffer way.borrow-announce.new name (Some it) gets way.announce.ensures.stays way.announce.ensures.shows heard)
+      | inr way ↦ subst (IsHeard new) (sym way.self-buffer-is) (elim way.if-not-eq.branch [
+          | inl other ↦ subst (IsHeard new) (sym other.self-buffer-is)
+              (heard-turns old.shown new old.buffer other.borrow-restart.new name (Some it) gets other.restart.ensures.stays other.restart.ensures.shows heard)
+          | inr same ↦ subst (IsHeard new) (sym same.self-buffer-is) (elim same.after-if-not-eq.branch [
+              | inl changed ↦ subst (IsHeard new) (sym changed.self-buffer-is)
+                  (heard-turns old.shown new old.buffer changed.borrow-change.new name (Some it) gets changed.change.ensures.stays changed.change.ensures.shows heard)
+              | inr alike ↦ subst (IsHeard new) (sym alike.self-buffer-is)
+                  (heard-stays old.shown new old.buffer name (Some it) gets
+                    (ap (λ (key : Path). is_some (Rattle.std.specs.Collections.BTree.lookup (path_cmp key) old.shown))
+                        (sym (same-name name known.clone.result (grind only (known.clone.ensures.value))))
+                      ∙ ap is_some (sym known.insert.ensures.value.0 ∙ way.in-Some-insert.is)) heard)
+            ])
+        ])
+    ] }

@@ -1,0 +1,221 @@
+-- The goals of `buffer.rt`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Buffer ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_list.contracts use buffer-Buffer-invariant-as-written
+use Rattle.origin_list.crate.needs as needs
+from Rattle.origin_list.specs.Buffer use
+    IsOrdered, Mode, Order, Queue, Reads, Says, is_end, knows, mode, mode_at, turn_cmp, with_update
+from Rattle.origin_list.specs.Lemmas.Hears use Goes, chain, hears-end, hears-renew, hears-start, known-says, reads-by, reads-two
+from Rattle.origin_list.specs.Lemmas.Turns use
+    at, first-waits, found-now, mode-else, mode-here, mode-lent, none-waits, now-lent, ordered-lent, ordered-push, ordered-remove
+from Rattle.origin_list.types use Announce, Renew, Restart, Retract, buffer-Buffer as Buffer, buffer-Pending as Pending, buffer-Update as Update
+from Rattle.origin_table.specs.Lemmas.Filed use altered-none
+from Rattle.origin_table.specs.Table use path_cmp
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, Lends, get_elem?, is_some, keys, lookup, seen
+from RattleGenerated.Prelude use None, Option, Some, false, inl, inr, length, refl, true, ◌≡◌
+from RattleOwnership.References use MutValue
+from std.Bool use Bool
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- A clone of a name is that name.
+same-name : (name clone : Path) → clone.text ≡ name.text → clone ≡ name
+same-name name clone is = λ i. record { text = is i }
+
+-- ---- What waits
+
+none-gone : (old new : Queue) (name : Path) → lookup (path_cmp name) old ≡ None → Alters path_cmp old new (path_cmp name) None None → new ≡ old
+none-gone old new name none alters = alters.1 ∙ altered-none (path_cmp name) old none
+
+pub buffer-impl-Buffer-put-invariant_of-self-2 {𝓁} : needs.buffer-impl-Buffer-put-invariant_of-self-2-goal {𝓁}
+buffer-impl-Buffer-put-invariant_of-self-2 known = elim known.match-get_mut.branch [
+    | inl way ↦ subst (λ (it : Buffer). buffer-Buffer-invariant-as-written {𝓁} it) (sym way.self-is) (record {
+        turns = ordered-lent known.args.self.old.pending known.borrow-get_mut.new known.args.self.old.order known.args.name.now way.in-Some.field-0
+          (subst (Lends path_cmp known.args.self.old.pending known.borrow-get_mut.new (path_cmp known.args.name.now)) way.in-Some.is known.get_mut.ensures.value)
+          (ap (λ (it : Pending). it.number) way.end-pending) known.ranges.self-invariant.turns })
+    | inr way ↦ subst (λ (it : Buffer). buffer-Buffer-invariant-as-written {𝓁} it) (sym way.self-is) way.ranges-returned-self.self-invariant
+  ]
+
+pub buffer-impl-Buffer-put-returns {𝓁} : needs.buffer-impl-Buffer-put-returns-goal {𝓁}
+buffer-impl-Buffer-put-returns known =
+    let old = known.args.self.old in
+    let name = known.args.name.now in
+    let update = known.args.update in
+    subst (λ (it : Buffer). Says old it name (with_update (is_end update) (mode_at old.pending name)) (knows old name)) (sym known.end-self)
+      (elim known.match-get_mut.branch [
+        | inl way ↦
+            let it = way.in-Some.field-0 in
+            let lent = subst (Lends path_cmp old.pending known.borrow-get_mut.new (path_cmp name)) way.in-Some.is known.get_mut.ensures.value in
+            let now = now-lent old.pending known.borrow-get_mut.new name it lent in
+            subst (λ (it : Buffer). Says old it name (with_update (is_end update) (mode_at old.pending name)) (knows old name)) (sym way.self-is) (
+              mode-here old.pending known.borrow-get_mut.new name (Some it.new) now ∙ ap (λ (it : Pending). mode (Some it)) way.end-pending
+                ∙ sym (ap (λ (found : Option Pending). with_update (is_end update) (mode found)) lent.0),
+              refl, λ path apart. (mode-else old.pending known.borrow-get_mut.new name (Some it.new) now path apart, refl))
+        | inr way ↦
+            let none = subst (Lends path_cmp old.pending known.borrow-get_mut.new (path_cmp name)) way.in-None.is known.get_mut.ensures.value in
+            let (mode-is, known-is, others) = way.push.ensures.value in
+            subst (λ (it : Buffer). Says old it name (with_update (is_end update) (mode_at old.pending name)) (knows old name)) (sym way.self-is) (
+              mode-is ∙ sym (ap (λ (found : Option Pending). with_update (is_end update) (mode found)) none.0),
+              known-is, λ path apart. ((others path apart).0 ∙ ap (λ (it : Queue). mode_at it path) none.1, (others path apart).1))
+      ])
+
+pub buffer-impl-Buffer-push-invariant_of-self {𝓁} : needs.buffer-impl-Buffer-push-invariant_of-self-goal {𝓁}
+buffer-impl-Buffer-push-invariant_of-self known =
+    let old = known.args.self.old in
+    let name = known.args.name.now in
+    let it : Pending = record { update = known.args.update; is_owed = known.args.is_owed; number = old.next; before = known.args.before } in
+    record {
+      turns = ordered-push old.pending known.borrow-insert-2.new old.order known.borrow-insert.new name it (none (lookup (path_cmp name) old.pending) known.requires)
+        (subst (λ (key : Path). Alters path_cmp old.pending known.borrow-insert-2.new (path_cmp key) (Some (key, it)) (Some it))
+          (same-name name known.clone-2.result (grind only (known.clone-2.ensures.value))) known.insert-2.ensures.value.1)
+        (subst (λ (key : Path). Alters turn_cmp old.order known.borrow-insert.new (turn_cmp (at old.next key)) (Some (at old.next key, tt)) (Some tt))
+          (same-name name known.clone.result (grind only (known.clone.ensures.value))) known.insert.ensures.value.1)
+        known.ranges.self-invariant.turns }
+  where
+    none : (found : Option Pending) → mode found ≡ None → found ≡ None
+    none None _ = refl
+    none (Some _) is = absurd (grind only is)
+
+pub buffer-impl-Buffer-push-returns {𝓁} : needs.buffer-impl-Buffer-push-returns-goal {𝓁}
+buffer-impl-Buffer-push-returns known =
+    let old = known.args.self.old in
+    let name = known.args.name.now in
+    let it : Pending = record { update = known.args.update; is_owed = known.args.is_owed; number = old.next; before = known.args.before } in
+    let now = found-now old.pending known.borrow-insert-2.new name (Some (name, it)) (Some it) (λ _. refl)
+          (subst (λ (key : Path). Alters path_cmp old.pending known.borrow-insert-2.new (path_cmp key) (Some (key, it)) (Some it))
+            (same-name name known.clone-2.result (grind only (known.clone-2.ensures.value))) known.insert-2.ensures.value.1) in
+    subst (λ (new : Buffer). Says old new name (Some (is_end known.args.update, is_some known.args.before)) (knows old name)) (sym known.end-self)
+      (mode-here old.pending known.borrow-insert-2.new name (Some it) now, refl,
+        λ path apart. (mode-else old.pending known.borrow-insert-2.new name (Some it) now path apart, refl))
+
+pub buffer-impl-Buffer-remove-invariant_of-self {𝓁} : needs.buffer-impl-Buffer-remove-invariant_of-self-goal {𝓁}
+buffer-impl-Buffer-remove-invariant_of-self known = record {
+    turns = subst (λ (it : Queue). IsOrdered it known.args.self.old.order)
+      (sym (none-gone known.args.self.old.pending known.borrow-remove.new known.args.name.now
+        (sym known.remove-pending.ensures.removes.0 ∙ known.in_err-pending.is) known.remove-pending.ensures.removes.1))
+      known.ranges.self-invariant.turns }
+
+gone-says : (old new : Buffer) (name : Path) → Alters path_cmp old.pending new.pending (path_cmp name) None None → new.known ≡ old.known
+    → Says old new name None (knows old name)
+gone-says old new name gives same =
+    let now = found-now old.pending new.pending name None None (λ _. refl) gives in
+    (mode-here old.pending new.pending name None now, ap (λ (it : _). is_some (lookup (path_cmp name) it)) same,
+      λ path apart. (mode-else old.pending new.pending name None now path apart, ap (λ (it : _). is_some (lookup (path_cmp path) it)) same))
+
+pub buffer-impl-Buffer-remove-returns-in_err-pending {𝓁} : needs.buffer-impl-Buffer-remove-returns-in_err-pending-goal {𝓁}
+buffer-impl-Buffer-remove-returns-in_err-pending known =
+    subst (λ (new : Buffer). Says known.args.self.old new known.args.name.now None (knows known.args.self.old known.args.name.now)) (sym known.end-self)
+      (gone-says known.args.self.old (record known.args.self.old { pending = known.borrow-remove.new }) known.args.name.now known.remove-pending.ensures.removes.1 refl)
+
+pub buffer-impl-Buffer-remove-invariant_of-self-2 {𝓁} : needs.buffer-impl-Buffer-remove-invariant_of-self-2-goal {𝓁}
+buffer-impl-Buffer-remove-invariant_of-self-2 known =
+    let name = known.args.name.now in
+    let old = known.args.self.old in
+    let number = known.in_ok-pending.field-0.number in
+    record {
+      turns = ordered-remove old.pending known.borrow-remove.new old.order known.borrow-remove-2.new name known.in_ok-pending.field-0
+        (sym known.remove-pending.ensures.removes.0 ∙ known.in_ok-pending.is) known.remove-pending.ensures.removes.1
+        (subst (λ (key : Path). Alters turn_cmp old.order known.borrow-remove-2.new (turn_cmp (at number key)) None None)
+          (same-name name known.clone.result (grind only (known.clone.ensures.value))) known.remove.ensures.removes.1)
+        known.ranges.self-invariant.turns }
+
+pub buffer-impl-Buffer-remove-returns {𝓁} : needs.buffer-impl-Buffer-remove-returns-goal {𝓁}
+buffer-impl-Buffer-remove-returns known =
+    subst (λ (new : Buffer). Says known.args.self.old new known.args.name.now None (knows known.args.self.old known.args.name.now)) (sym known.end-self)
+      (gone-says known.args.self.old (record known.args.self.old { pending = known.borrow-remove.new; order = known.borrow-remove-2.new }) known.args.name.now known.remove-pending.ensures.removes.1 refl)
+
+-- ---- What the reader knows
+
+pub buffer-impl-Buffer-learn-returns {𝓁} : needs.buffer-impl-Buffer-learn-returns-goal {𝓁}
+buffer-impl-Buffer-learn-returns known =
+    let old = known.args.self.old in
+    let name = known.args.name.now in
+    subst (λ (new : Buffer). Says old new name (mode_at old.pending name) true) (sym known.end-self)
+      (known-says old (record old { known = known.borrow-insert.new }) name (Some known.clone-2.result) refl
+        (subst (λ (key : Path). Alters path_cmp old.known known.borrow-insert.new (path_cmp key) (Some (key, known.clone-2.result)) (Some known.clone-2.result))
+          (same-name name known.clone.result (grind only (known.clone.ensures.value))) known.insert.ensures.value.1))
+
+pub buffer-impl-Buffer-forget-returns {𝓁} : needs.buffer-impl-Buffer-forget-returns-goal {𝓁}
+buffer-impl-Buffer-forget-returns known =
+    let old = known.args.self.old in
+    subst (λ (new : Buffer). Says old new known.args.name.now (mode_at old.pending known.args.name.now) false) (sym known.end-self)
+      (known-says old (record old { known = known.borrow-remove.new }) known.args.name.now None refl known.remove.ensures.removes.1)
+
+-- ---- Reading
+
+pub buffer-impl-Buffer-next-returns-in_err-name-clause-ends {𝓁} : needs.buffer-impl-Buffer-next-returns-in_err-name-clause-ends-goal {𝓁}
+buffer-impl-Buffer-next-returns-in_err-name-clause-ends known = λ _.
+    none-waits known.args.self.old.pending known.args.self.old.order
+      (ap seen (sym known.in_err-name.is) ∙ known.first-name.ensures.value) known.ranges.self-invariant.turns
+
+pub buffer-impl-Buffer-next-returns-clause-ends {𝓁} : needs.buffer-impl-Buffer-next-returns-clause-ends-goal {𝓁}
+buffer-impl-Buffer-next-returns-clause-ends known = λ none.
+    absurd (first-waits known.args.self.old.pending known.args.self.old.order known.in_ok-name.field-0.now
+      (ap seen (sym known.in_ok-name.is) ∙ known.first-name.ensures.value) known.ranges.self-invariant.turns
+      (ap (mode_at known.args.self.old.pending) (sym (same-name known.in_ok-name.field-0.now.name known.clone-name.result (grind only (known.clone-name.ensures.value))))
+        ∙ known.take.ensures.gives none))
+
+pub buffer-impl-Buffer-take-returns-in_err-update {𝓁} : needs.buffer-impl-Buffer-take-returns-in_err-update-goal {𝓁}
+buffer-impl-Buffer-take-returns-in_err-update known =
+    let old = known.args.self.old in
+    let name = known.args.name.now in
+    let (mode-is, known-is, others) = known.remove-update.ensures.value in
+    subst (Reads old) (sym known.end-self)
+      (reads-by old known.borrow-remove.new name others (λ is_shown right. grind only (mode-is, known-is, right, known.remove-update.ensures.gives, known.in_err-update.is)))
+
+pub buffer-impl-Buffer-take-returns {𝓁} : needs.buffer-impl-Buffer-take-returns-goal {𝓁}
+buffer-impl-Buffer-take-returns known =
+    let old = known.args.self.old in
+    let mid = known.borrow-remove.new in
+    let name = known.args.name.now in
+    let took = known.remove-update.ensures.value in
+    let update = known.in_ok-update.field-0.update in
+    let before = is_some known.in_ok-update.field-0.before in
+    let was : (it : Update) → update ≡ it → Some (is_end it, before) ≡ mode_at old.pending name =
+      λ it is. ap (λ (it : Update). Some (is_end it, before)) (sym is) ∙ ap mode (sym known.in_ok-update.is) ∙ known.remove-update.ensures.gives in
+    let from : (it : Update) (is_known : Bool) (now : Mode) → update ≡ it → Goes (knows old name) (Some (is_end it, before)) is_known now
+          → Goes (knows old name) (mode_at old.pending name) is_known now =
+      λ it is_known now is goes. subst (λ (mode : Mode). Goes (knows old name) mode is_known now) (was it is) goes in
+    let read : (new : Buffer) (is_known : Bool) (now : Mode) → Says mid new name now is_known → Goes (knows old name) (mode_at old.pending name) is_known now
+          → known.match-update.self ≡ new → Reads old known.match-update.self =
+      λ new is_known now says goes is. subst (Reads old) (sym is) (reads-two old mid new name is_known now took says goes) in
+    subst (Reads old) (sym known.end-self) (elim known.match-update.branch [
+      | inl way ↦ read way.borrow-learn.new true None (nothing mid way.borrow-learn.new true took.0 way.learn.ensures.value)
+          (from (Announce way.in-Announce.field-0) true None way.in-Announce.is (hears-start (knows old name) before)) way.self-is
+      | inr (inl way) ↦ read way.borrow-learn-in-Restart.new true None (nothing mid way.borrow-learn-in-Restart.new true took.0 way.learn-in-Restart.ensures.value)
+          (from (Restart way.in-Restart.old way.in-Restart.is_lost way.in-Restart.new) true None way.in-Restart.is (hears-start (knows old name) before)) way.self-is
+      | inr (inr (inl way)) ↦ read way.borrow-forget.new false None (nothing mid way.borrow-forget.new false took.0 way.forget.ensures.value)
+          (from (Retract way.in-Retract.old way.in-Retract.gone) false None way.in-Retract.is (hears-end (knows old name) before)) way.self-is
+      | inr (inr (inr way)) ↦
+          let (_, known-is, first) = way.forget-in-Renew.ensures.value in
+          let (mode-is, still, second) = way.push.ensures.value in
+          read way.borrow-push.new false (Some (false, false)) (mode-is, still ∙ known-is, chain mid way.borrow-forget-in-Renew.new way.borrow-push.new name first second)
+            (from (Renew way.in-Renew.old way.in-Renew.gone way.in-Renew.new) false (Some (false, false)) way.in-Renew.is (hears-renew (knows old name) before)) way.self-is
+    ])
+  where
+    nothing : (mid new : Buffer) (is_known : Bool) → mode_at mid.pending known.args.name.now ≡ None
+        → Says mid new known.args.name.now (mode_at mid.pending known.args.name.now) is_known → Says mid new known.args.name.now None is_known
+    nothing mid new is_known none (mode-is, known-is, others) = (mode-is ∙ none, known-is, others)
+
+-- ---- Being in sync
+
+pub buffer-impl-Buffer-owe-names-preserved {𝓁} : needs.buffer-impl-Buffer-owe-names-preserved-goal {𝓁}
+buffer-impl-Buffer-owe-names-preserved known =
+    let before = known.names.self-pending in
+    let name = known.in-Some-next.field-0.0 in
+    let (ordered, same) = known.names.invariant in
+    elim known.after-match-get_mut.branch [
+      | inl way ↦
+          let it = way.in-Some-get_mut.field-0 in
+          let lent = subst (Lends path_cmp before known.borrow-get_mut.new (path_cmp name)) way.in-Some-get_mut.is known.get_mut.ensures.value in
+          (ordered-lent before known.borrow-get_mut.new known.args.self.old.order name it lent (ap (λ (it : Pending). it.number) way.end-pending) ordered,
+            λ path. mode-lent before known.borrow-get_mut.new name it lent (ap (λ (it : Pending). mode (Some it)) way.end-pending) path ∙ same path)
+      | inr way ↦
+          let none = subst (Lends path_cmp before known.borrow-get_mut.new (path_cmp name)) way.in-None-get_mut.is known.get_mut.ensures.value in
+          (subst (λ (it : Queue). IsOrdered it known.args.self.old.order) (sym none.1) ordered,
+            λ path. ap (λ (it : Queue). mode_at it path) none.1 ∙ same path)
+    ]

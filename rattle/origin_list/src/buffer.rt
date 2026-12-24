@@ -1,7 +1,7 @@
 //! What a reader of a listing has yet to hear. A later change replaces an earlier one that it hasn't read, so there is at most one for
 //! each name.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kixel_net::{Identity, Path};
 use kixel_route::NodeName;
@@ -65,7 +65,7 @@ pub struct Event {
     pub is_lost: bool,
 }
 
-#[derive(Clone, Drop)]
+#[derive(Drop)]
 enum Update {
     Announce(Shown),
     /// Another stream replaces the one that the reader knows.
@@ -75,7 +75,7 @@ enum Update {
     Renew { old: Shown, gone: Gone, new: Shown },
 }
 
-#[derive(Clone, Drop)]
+#[derive(Drop)]
 struct Pending {
     update: Update,
     /// The reader isn't in sync before it has read this.
@@ -86,10 +86,17 @@ struct Pending {
     before: Option<Current>,
 }
 
+/// When a change has its turn. The name comes last, for two to differ even if the numbers ran out.
+#[derive(Clone, Drop, PartialEq, Eq, PartialOrd, Ord)]
+struct Turn {
+    number: u64,
+    name: Path,
+}
+
 #[derive(Drop)]
 pub struct Buffer {
     pending: BTreeMap<Path, Pending>,
-    order: BTreeMap<u64, Path>,
+    order: BTreeSet<Turn>,
     /// The number of the next one.
     next: u64,
     /// Which stream the reader knows by each name.
@@ -99,6 +106,7 @@ pub struct Buffer {
     /// How many of the pending ones are owed.
     owed: usize,
     is_closed: bool,
+    ghost turns: { specs.IsOrdered pending order },
 }
 
 fn kind(gone: Gone) -> Phase {
@@ -108,13 +116,57 @@ fn kind(gone: Gone) -> Phase {
     }
 }
 
+/// What to say of a name that has a route now, after what the reader has yet to hear of it.
+fn announced(was: Option<&Update>, new: Shown) -> Update
+    ensures { specs.is_end result ≡ false }
+{
+    match was {
+        None | Some(Update::Announce(_)) => Update::Announce(new),
+        Some(Update::Restart { old, is_lost, .. }) => Update::Restart { old: old.clone(), is_lost: *is_lost, new },
+        Some(Update::Retract { old, gone }) | Some(Update::Renew { old, gone, .. }) => Update::Renew { old: old.clone(), gone: *gone, new },
+    }
+}
+
+/// The same if another stream has taken the name from `last`, given whether the reader knows the new one by it, if it knows any.
+fn restarted(was: Option<&Update>, is_known: Option<bool>, last: Shown, is_lost: bool, new: Shown) -> Update
+    ensures { specs.is_end result ≡ false }
+{
+    match (was, is_known) {
+        (Some(Update::Retract { old, gone }), _) | (Some(Update::Renew { old, gone, .. }), _) =>
+            Update::Renew { old: old.clone(), gone: *gone, new },
+        // The reader never heard of what was there, or it is back at the one that it knows.
+        (_, None) | (_, Some(true)) => Update::Announce(new),
+        (Some(Update::Restart { old, is_lost, .. }), _) => Update::Restart { old: old.clone(), is_lost: *is_lost, new },
+        _ => Update::Restart { old: last, is_lost, new },
+    }
+}
+
+/// The same if there is no route any more, and the reader knows the name.
+fn retracted(was: Option<&Update>, last: Shown, gone: Gone) -> Update
+    ensures { specs.is_end result ≡ true }
+{
+    match was {
+        None | Some(Update::Announce(_)) | Some(Update::Retract { .. }) => Update::Retract { old: last, gone },
+        // The reader never heard of the last one, so it hears of the end of the one that it knows.
+        Some(Update::Restart { old, is_lost, .. }) => Update::Retract { old: old.clone(), gone: if *is_lost { Gone::Offline } else { gone } },
+        Some(Update::Renew { old, gone: first, new }) => {
+            let gone = if old.identity == new.identity { gone } else { *first };
+            Update::Retract { old: old.clone(), gone }
+        }
+    }
+}
+
 impl Buffer {
-    pub fn new(waiting: usize) -> Buffer {
-        Buffer { pending: BTreeMap::new(), order: BTreeMap::new(), next: 0, known: BTreeMap::new(), waiting, owed: 0, is_closed: false }
+    pub fn new(waiting: usize) -> Buffer
+        ensures { specs.IsEmpty result }
+    {
+        Buffer { pending: BTreeMap::new(), order: BTreeSet::new(), next: 0, known: BTreeMap::new(), waiting, owed: 0, is_closed: false }
     }
 
     /// How many the reader has yet to read.
-    pub fn len(&self) -> usize {
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.pending }
+    {
         self.pending.len()
     }
 
@@ -134,7 +186,9 @@ impl Buffer {
     }
 
     /// The origin is gone, and nothing more comes from any session.
-    pub fn close(&mut self) {
+    pub fn close(&mut self)
+        ensures { specs.SaysSame self.old self.new }
+    {
         self.is_closed = true;
         if self.waiting > 0 {
             self.waiting = 0;
@@ -143,12 +197,16 @@ impl Buffer {
     }
 
     /// Another session has yet to send what it has.
-    pub fn wait(&mut self) {
+    pub fn wait(&mut self)
+        ensures { specs.SaysSame self.old self.new }
+    {
         self.waiting = self.waiting.saturating_add(1);
     }
 
     /// One of them has.
-    pub fn landed(&mut self) {
+    pub fn landed(&mut self)
+        ensures { specs.SaysSame self.old self.new }
+    {
         self.waiting = self.waiting.saturating_sub(1);
         if self.waiting == 0 {
             self.owe();
@@ -156,7 +214,9 @@ impl Buffer {
     }
 
     /// From now on, the reader is in sync once it has read all that changes which names there are.
-    pub fn owe(&mut self) {
+    pub fn owe(&mut self)
+        ensures { specs.SaysSame self.old self.new }
+    {
         let mut names = Vec::new();
         let mut owed: usize = 0;
         'pending: for (name, pending) in &self.pending {
@@ -177,7 +237,9 @@ impl Buffer {
     // ---- What changed
 
     /// Queues an update, or puts it where there was one.
-    fn put(&mut self, name: &Path, update: Update) {
+    fn put(&mut self, name: &Path, update: Update)
+        ensures { specs.Says self.old self.new name.now (specs.with_update (specs.is_end update) (specs.mode_at self.old.pending name.now)) (specs.knows self.old name.now) }
+    {
         match self.pending.get_mut(name) {
             Some(pending) => pending.update = update,
             None => self.push(name, update, false, None),
@@ -185,21 +247,29 @@ impl Buffer {
     }
 
     /// Queues an update where there was none.
-    fn push(&mut self, name: &Path, update: Update, is_owed: bool, before: Option<Current>) {
+    fn push(&mut self, name: &Path, update: Update, is_owed: bool, before: Option<Current>)
+        requires { specs.mode_at self.old.pending name.now ≡ None }
+        ensures { specs.Says self.old self.new name.now (Some (specs.is_end update, specs.is_some before)) (specs.knows self.old name.now) }
+    {
         let number = self.next;
         self.next = number.saturating_add(1);
-        self.order.insert(number, name.clone());
+        self.order.insert(Turn { number, name: name.clone() });
         self.pending.insert(name.clone(), Pending { update, is_owed, number, before });
     }
 
-    fn remove(&mut self, name: &Path) -> Option<Pending> {
+    fn remove(&mut self, name: &Path) -> Option<Pending>
+        ensures { specs.Says self.old self.new name.now None (specs.knows self.old name.now) }
+        ensures gives { specs.mode result ≡ specs.mode_at self.old.pending name.now }
+    {
         let pending = self.pending.remove(name)?;
-        self.order.remove(&pending.number);
+        self.order.remove(&Turn { number: pending.number, name: name.clone() });
         Some(pending)
     }
 
     /// The reader never has to hear of it.
-    fn cancel(&mut self, name: &Path) {
+    fn cancel(&mut self, name: &Path)
+        ensures { specs.Says self.old self.new name.now None (specs.knows self.old name.now) }
+    {
         if let Some(pending) = self.remove(name) {
             if pending.is_owed {
                 self.owed = self.owed.saturating_sub(1);
@@ -207,22 +277,37 @@ impl Buffer {
         }
     }
 
-    fn waits(&self, name: &Path) -> Option<Update> {
-        Some(self.pending.get(name)?.update.clone())
+    /// The reader knows this stream by the name from now on. Gives whether it knew any before.
+    fn learn(&mut self, name: &Path, identity: &Identity) -> bool
+        ensures { specs.Says self.old self.new name.now (specs.mode_at self.old.pending name.now) true }
+    {
+        self.known.insert(name.clone(), identity.clone()).is_some()
+    }
+
+    fn forget(&mut self, name: &Path)
+        ensures { specs.Says self.old self.new name.now (specs.mode_at self.old.pending name.now) false }
+    {
+        self.known.remove(name);
+    }
+
+    fn waits(&self, name: &Path) -> Option<&Update> {
+        Some(&self.pending.get(name)?.update)
     }
 
     /// There is a route by this name now, or something about it has changed.
-    pub fn announce(&mut self, name: &Path, new: Shown) {
-        let update = match self.waits(name) {
-            None | Some(Update::Announce(_)) => Update::Announce(new),
-            Some(Update::Restart { old, is_lost, .. }) => Update::Restart { old, is_lost, new },
-            Some(Update::Retract { old, gone }) | Some(Update::Renew { old, gone, .. }) => Update::Renew { old, gone, new },
-        };
+    pub fn announce(&mut self, name: &Path, new: Shown)
+        ensures stays { specs.Elsewhere self.old self.new name.now }
+        ensures shows { specs.Shows self.old self.new name.now }
+    {
+        let update = announced(self.waits(name), new);
         self.put(name, update);
     }
 
     /// The same stream has another route, or its route has changed. If it changed back before the reader knew, there is nothing to say.
-    pub fn change(&mut self, name: &Path, new: &Current, before: Current, is_lookup: bool) {
+    pub fn change(&mut self, name: &Path, new: &Current, before: Current, is_lookup: bool)
+        ensures stays { specs.Elsewhere self.old self.new name.now }
+        ensures shows { specs.Shows self.old self.new name.now }
+    {
         match self.pending.get(name) {
             None => if self.known.contains_key(name) {
                 self.push(name, Update::Announce(new.shown.clone()), false, Some(before));
@@ -240,67 +325,62 @@ impl Buffer {
     }
 
     /// Another stream has taken the name from `old`, which was lost if it went offline.
-    pub fn restart(&mut self, name: &Path, old: Shown, is_lost: bool, new: Shown) {
+    pub fn restart(&mut self, name: &Path, old: Shown, is_lost: bool, new: Shown)
+        ensures stays { specs.Elsewhere self.old self.new name.now }
+        ensures shows { specs.Shows self.old self.new name.now }
+    {
         let is_known = match self.known.get(name) {
             Some(known) => Some(*known == new.identity),
             None => None,
         };
-        let update = match (self.waits(name), is_known) {
-            (Some(Update::Retract { old, gone }), _) | (Some(Update::Renew { old, gone, .. }), _) => Update::Renew { old, gone, new },
-            // The reader never heard of what was there, or it is back at the one that it knows.
-            (_, None) | (_, Some(true)) => Update::Announce(new),
-            (Some(Update::Restart { old, is_lost, .. }), _) => Update::Restart { old, is_lost, new },
-            _ => Update::Restart { old, is_lost, new },
-        };
+        let update = restarted(self.waits(name), is_known, old, is_lost, new);
         self.put(name, update);
     }
 
-    /// There is no route by this name any more.
-    pub fn retract(&mut self, name: &Path, last: Shown, gone: Gone) {
-        let update = match self.waits(name) {
-            Some(Update::Announce(_)) if !self.known.contains_key(name) => {
-                self.cancel(name);
-                return;
-            }
-            None | Some(Update::Announce(_)) | Some(Update::Retract { .. }) => Update::Retract { old: last, gone },
-            // The reader never heard of the last one, so it hears of the end of the one that it knows.
-            Some(Update::Restart { old, is_lost, .. }) => Update::Retract { old, gone: if is_lost { Gone::Offline } else { gone } },
-            Some(Update::Renew { old, gone: first, new }) => {
-                let gone = if old.identity == new.identity { gone } else { first };
-                Update::Retract { old, gone }
-            }
-        };
+    /// There is no route by this name any more. A reader that doesn't know it has nothing to hear.
+    pub fn retract(&mut self, name: &Path, last: Shown, gone: Gone)
+        ensures stays { specs.Elsewhere self.old self.new name.now }
+        ensures hides { specs.Hides self.old self.new name.now }
+    {
+        if !self.known.contains_key(name) {
+            self.cancel(name);
+            return;
+        }
+        let update = retracted(self.waits(name), last, gone);
         self.put(name, update);
     }
 
     // ---- What the reader hears
 
     /// The next change.
-    pub fn next(&mut self) -> Option<Event> {
-        let (_, name) = self.order.first_key_value()?;
+    pub fn next(&mut self) -> Option<Event>
+        ensures { specs.Reads self.old self.new }
+        ensures ends { result ≡ None → length self.old.pending ≡ 0 }
+    {
+        let Turn { name, .. } = self.order.first()?;
         let name = name.clone();
         self.take(&name)
     }
 
     /// The change by this name, before its turn. A caller may hold others back.
-    pub fn take(&mut self, name: &Path) -> Option<Event> {
+    pub fn take(&mut self, name: &Path) -> Option<Event>
+        ensures { specs.Reads self.old self.new }
+        ensures gives { result ≡ None → specs.mode_at self.old.pending name.now ≡ None }
+    {
         let Pending { update, is_owed, .. } = self.remove(name)?;
         let mut is_left = false;
         let (kind, shown, was_lost) = match update {
-            Update::Announce(new) => match self.known.insert(name.clone(), new.identity.clone()) {
-                None => (Phase::Start, new, false),
-                Some(_) => (Phase::Update, new, false),
-            },
+            Update::Announce(new) => (if self.learn(name, &new.identity) { Phase::Update } else { Phase::Start }, new, false),
             Update::Restart { is_lost, new, .. } => {
-                self.known.insert(name.clone(), new.identity.clone());
+                self.learn(name, &new.identity);
                 (Phase::Restart, new, is_lost)
             }
             Update::Retract { old, gone } => {
-                self.known.remove(name);
+                self.forget(name);
                 (kind(gone), old, false)
             }
             Update::Renew { old, gone, new } => {
-                self.known.remove(name);
+                self.forget(name);
                 self.push(name, Update::Announce(new), is_owed, None);
                 is_left = true;
                 (kind(gone), old, false)

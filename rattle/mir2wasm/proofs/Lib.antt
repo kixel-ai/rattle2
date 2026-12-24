@@ -9,6 +9,7 @@ pub mod Values
 pub mod Expressions
 pub mod Switches
 pub mod Statements
+pub mod Functions
 pub mod Trees
 
 from Rattle.core.specs.Lemmas.Auto use auto

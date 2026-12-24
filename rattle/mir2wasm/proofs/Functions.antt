@@ -1,0 +1,315 @@
+-- A covered function's code in its module does what the function does.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌%◌
+from Rattle.mir2wasm.crate.proofs.Locals use Stored
+from Rattle.mir2wasm.crate.proofs.Numbers use at, the
+from Rattle.mir2wasm.crate.proofs.Operators use only_if-some, the_some
+from Rattle.mir2wasm.crate.proofs.Statements use Correct, Ends, Returned, body_right, get-map_some
+from Rattle.mir2wasm.crate.proofs.Trees use within-bind, within-fault, within-or_fault, within-pure, within-reserving
+from Rattle.mir2wasm.crate.proofs.Values use apart, both, context_here, holds-length, not_true, scope_here
+from Rattle.mir2wasm.specs.Lower use
+    align_up, all_vals, body_code, count_of, frame_of, frame_of_arms, frame_of_statement, function_code, is_float, larger, leaves_of,
+    module_of, scalar_of, scope_of, signature_of, val_of, vals_of, width
+use Rattle.mir2wasm.specs.Lower as specs
+from Rattle.mir2wasm.specs.Means use
+    HoldAll, Holds, Is, IsClosed, IsRight, Meets, Names, arms_of, body_of, covers_arms, covers_body, covers_function, covers_statement,
+    covers_type, covers_types, function_of, holds_scalar, is_number, some_keys, types_of, whole_of
+from Rattle.mir2wasm.specs.Runs use Within
+from Rattle.mir2wasm.types use
+    Abort, Arm, Assign, Cond, Exit, Otherwise, Return, Seq, Skip, Store, Switch, Unreachable, WithStorage, lower-Lower as Scope,
+    mir-Arms as Arms, mir-Body as Body, mir-Function as Function, mir-Program as Program, mir-Statement as Statement,
+    types-Scalar as Scalar, types-Type as TypeAt, types-Types as Types
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, gives, goes, invoke, jumps, result_of, returns, run, traps, zero_of
+from Rattle.wasm.types use I32, Plain, Then, code-Code as Code, code-Instr as Instr, types-Signature as Signature, types-Val as Val, module-Function as WasmFunction
+from RattleDenotation.Context use Context, concrete, has_type, have_types, type_layout
+from RattleDenotation.Denotation use
+    Flow, aborting, can_start, check_result, context_of, denotation, exiting, goes_on, normally, or_fault, reserving, returned_value,
+    returning, run_body, run_function
+from RattleDenotation.Operations use Call, Invocation, Op, call, for_frame, for_tables
+from RattleDenotation.Tables use builds_tables
+use RattleDenotation.Program as whole
+from RattleLanguage.Options use all, bind, is_some, only_if
+from RattleLanguage.Syntax use AbortKind, Ty
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Target use Target
+from RattleLanguage.Types use Concrete, Declarations
+from RattleLanguage.Value use Value
+from RattleMemory.Memory use Memory
+from RattleOwnership.References use RefValue
+from RattleTrees.Node use ◌⊕◌
+from RattleTrees.Tree use Tree, ◌>>=◌
+from native.Bool use eqb, eqb-eq-true_iff, leb
+from native.List use drop, get_elem?, length, length-map, length-reverse, take, take-append-drop, take_left
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, map, reverse, reverse-reverse, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- It needs no memory
+
+mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (result : ℕ) (table : List TypeAt) where
+  mutual
+    no_frame : (body : Body) (used : ℕ) → covers_body functions is_covered scope result body ≡ true → frame_of table body used ≡ 0
+    no_frame Skip used covered = refl
+    no_frame (Seq first rest) used covered =
+        let (one, others) = both (covers_statement functions is_covered scope result first) (covers_body functions is_covered scope result rest) covered in
+        rw (no_frame_statement first used one, no_frame rest used others) refl
+
+    no_frame_statement : (statement : Statement) (used : ℕ) → covers_statement functions is_covered scope result statement ≡ true
+        → frame_of_statement table statement used ≡ 0
+    no_frame_statement (Assign _ _) used covered = refl
+    no_frame_statement (Statement.Call _ _ _) used covered = refl
+    no_frame_statement (Cond condition on_true on_false) used covered =
+        let (others, second) = both _ (covers_body functions is_covered scope result on_false) covered in
+        let (_, first) = both _ (covers_body functions is_covered scope result on_true) others in
+        rw (no_frame on_true used first, no_frame on_false used second) refl
+    no_frame_statement (Switch source arms) used covered =
+        no_frame_arms (specs.type_of scope source) arms used (both _ (covers_arms functions is_covered scope result (specs.type_of scope source) arms) covered).1
+    no_frame_statement (Statement.Block body) used covered = no_frame body used covered
+    no_frame_statement (Statement.Loop body) used covered = no_frame body used covered
+    no_frame_statement (Exit _) used covered = refl
+    no_frame_statement (Return _) used covered = refl
+    no_frame_statement Abort used covered = refl
+    no_frame_statement Unreachable used covered = refl
+    no_frame_statement (Store _ _) used covered = refl
+    no_frame_statement (WithStorage _ _ _) used covered = absurd (false≢true covered)
+
+    no_frame_arms : (ty : ℕ) (arms : Arms) (used : ℕ) → covers_arms functions is_covered scope result ty arms ≡ true
+        → frame_of_arms table arms used ≡ 0
+    no_frame_arms ty (Otherwise body) used covered = no_frame body used covered
+    no_frame_arms ty (Arm keys body rest) used covered =
+        let (others, second) = both _ (covers_arms functions is_covered scope result ty rest) covered in
+        let (_, first) = both _ (covers_body functions is_covered scope result body) others in
+        rw (no_frame body used first, no_frame_arms ty rest used second) refl
+
+-- ---- What its variables hold at first
+
+map-append : {A B : Type 0} (f : A → B) (first second : List A) → map f (first ++ second) ≡ map f first ++ map f second
+map-append f [] second = refl
+map-append f (a ∷ first) second = ap (f a ∷◌) (map-append f first second)
+
+nothing_in : {A : Type 0} (i : ℕ) → get_elem? (the (List A) []) i ≡ none
+nothing_in zero = refl
+nothing_in (suc i) = refl
+
+-- A variable that isn't a parameter has no value yet.
+nothing_stored : (table : List TypeAt) (types : List ℕ) (values : ℕ → Option Value) (more : List Val) → ((local : ℕ) → values local ≡ none)
+    → Stored table types values (map zero_of (all_vals table types ++ more))
+nothing_stored table [] values more empty = empty
+nothing_stored table (ty ∷ types) values more empty =
+    (map zero_of (vals_of table ty), map zero_of (all_vals table types ++ more),
+      ap (map zero_of) (append_assoc (vals_of table ty) (all_vals table types) more) ∙ map-append zero_of (vals_of table ty) (all_vals table types ++ more),
+      length-map (vals_of table ty) zero_of ∙ length-map (leaves_of table ty) val_of,
+      λ value is. absurd (apart (sym (empty 0) ∙ is)),
+      nothing_stored table types (λ local. values (suc local)) more (λ local. empty (suc local)))
+
+stored_start : (table : List TypeAt) (params others : List ℕ) (arguments : List Value) (held : List wasm.Value) (more : List Val)
+    → covers_types table params ≡ true → HoldAll table params arguments held
+    → Stored table (params ++ others) (get_elem? arguments) (held ++ map zero_of (all_vals table others ++ more))
+stored_start table [] others [] held more covered empty =
+    subst (λ held. Stored table others (get_elem? []) (held ++ map zero_of (all_vals table others ++ more))) (sym empty)
+      (nothing_stored table others (get_elem? []) more nothing_in)
+stored_start table [] others (_ ∷ _) held more covered hold = absurd hold
+stored_start table (_ ∷ _) others [] held more covered hold = absurd hold
+stored_start table (ty ∷ params) others (value ∷ arguments) held more covered (first , rest , all , holds , hold) =
+    let (one, others_covered) = both (covers_type table ty) (covers_types table params) covered in
+    (first, rest ++ map zero_of (all_vals table others ++ more), ap (◌++ map zero_of (all_vals table others ++ more)) all ∙ append_assoc first rest _,
+      holds-length table ty value first one holds,
+      λ other is. subst (λ value. Holds table ty value first) (the_some is) holds,
+      stored_start table params others arguments rest more others_covered hold)
+
+-- ---- Rattle can always start it
+
+mod _ (declarations : Declarations) (name : ℕ → Ty) (table : List TypeAt) (names : Names declarations table name) where
+  has_layout : (ty : ℕ) → covers_type table ty ≡ true → is_some (type_layout (context_here declarations name) (name ty)) ≡ true
+  has_layout zero covered = rw names.nothing refl
+  has_layout (suc ty) covered = by_scalar (scalar_of table (suc ty)) refl (both (is_number table (suc ty)) (eqb (count_of table (suc ty)) 1) covered).0
+    where
+      by_kind : (it : Scalar) → is_float it ≡ false → Is it (concrete (context_here declarations name) (name (suc ty)))
+          → is_some (type_layout (context_here declarations name) (name (suc ty))) ≡ true
+      by_kind Scalar.Address _ (inl is) = rw is refl
+      by_kind Scalar.Address _ (inr is) = rw is refl
+      by_kind Scalar.F32 float is = absurd (false≢true (sym float))
+      by_kind Scalar.F64 float is = absurd (false≢true (sym float))
+      by_kind Scalar.Bool _ is = rw is refl
+      by_kind Scalar.U8 _ is = rw is refl
+      by_kind Scalar.U16 _ is = rw is refl
+      by_kind Scalar.U32 _ is = rw is refl
+      by_kind Scalar.U64 _ is = rw is refl
+      by_kind Scalar.I8 _ is = rw is refl
+      by_kind Scalar.I16 _ is = rw is refl
+      by_kind Scalar.I32 _ is = rw is refl
+      by_kind Scalar.I64 _ is = rw is refl
+
+      by_scalar : (found : Option Scalar) → scalar_of table (suc ty) ≡ found → is_number table (suc ty) ≡ true
+          → is_some (type_layout (context_here declarations name) (name (suc ty))) ≡ true
+      by_scalar none is number = absurd (false≢true (rw is at number))
+      by_scalar (some it) is number = by_kind it (not_true (is_float it) (rw is at number)) (names.scalars (suc ty) it is)
+
+  have_layouts : (types : List ℕ) → covers_types table types ≡ true
+      → all (λ ty. is_some (type_layout (context_here declarations name) ty)) (map name types) ≡ true
+  have_layouts [] covered = refl
+  have_layouts (ty ∷ types) covered =
+      let (one, others) = both (covers_type table ty) (covers_types table types) covered in
+      rw (has_layout ty one, have_layouts types others) refl
+
+-- ---- Calls
+
+mod _ (declarations : Declarations) (name : ℕ → Ty) (functions : List Function) (types : RefValue Types)
+    (names : Names declarations types.now.types name) (is_covered : ℕ → Bool)
+    (closed : (index : ℕ) (function : Function) → get_elem? functions index ≡ some function → is_covered index ≡ true
+      → covers_function types functions is_covered function ≡ true)
+    (Aborts : AbortKind → Type 0) (world : World) where
+  abbrev table : List TypeAt
+  table = types.now.types
+
+  abbrev context : Context
+  context = context_here declarations name
+
+  abbrev callee : Invocation → Tree (Op ⊕ Call) Value
+  callee = whole.enter (whole_of name declarations functions)
+
+  abbrev target : Target
+  target = declarations.target
+
+  abbrev signatures : List Signature
+  signatures = map (signature_of table) functions
+
+  abbrev made : List WasmFunction
+  made = map (specs.function_of types) functions
+
+  -- What a function returns is on top of the stack.
+  returns_right : (it : Function) (Post : ℕ → Memory → Value → Type 0) (ended : wasm.Outcome)
+      → Ends declarations name functions types names is_covered Aborts world it.locals (width table it.locals) it.result []
+        (λ left after flow. Within declarations.target callee Aborts left after (or_fault (returned_value context (name it.result) flow)) Post) ended
+      → Returned declarations name functions types names is_covered Aborts world it.result Post
+        (result_of (length (vals_of table it.result)) (wasm.and_then ended (λ _. traps)))
+  returns_right it Post (goes machine) (left , memory , values , holds , _ , _) = absurd (within-fault declarations.target callee Aborts left memory Post holds)
+  returns_right it Post (jumps depth machine) (left , memory , values , blocks , holds , _ , _ , _) =
+      absurd (within-fault declarations.target callee Aborts left memory Post holds)
+  returns_right it Post (returns machine) (left , memory , v , held , rest , holds , kind , size , on_stack , same) =
+      let (w, found, post) = within-or_fault declarations.target callee Aborts left memory _ Post holds in
+      let (_, is_w) = only_if-some (has_type context v (name it.result)) v w found in
+      let count : length (vals_of table it.result) ≡ length (reverse held) =
+          length-map (leaves_of table it.result) val_of ∙ sym size ∙ sym (length-reverse held) in
+      let taken : reverse (take (length (vals_of table it.result)) machine.stack) ≡ held =
+          rw (on_stack, count) (ap reverse (take_left (reverse held) rest) ∙ reverse-reverse held) in
+      (left, memory, v, subst (Post left memory) (sym is_w) post, subst (Holds table it.result v) (sym taken) kind,
+        ap length taken ∙ size, same)
+  returns_right it Post traps ends = ends
+  returns_right it Post wasm.Outcome.unfinished ends = ends
+  returns_right it Post wasm.Outcome.stuck ends = ends
+
+  abbrev Runs : {A : Type 0} → ℕ → Memory → Tree (Op ⊕ Call) A → (ℕ → Memory → A → Type 0) → Type 0
+  Runs n memory t Post = Within target callee Aborts n memory t Post
+
+  mod _ (it : Function) (arguments : List Value) (result : Concrete) (Post : ℕ → Memory → Value → Type 0) where
+    abbrev f : mir.Function
+    f = function_of name it
+
+    abbrev Ending : ℕ → Memory → Flow → Type 0
+    Ending left after flow = Runs left after (or_fault (returned_value context (name it.result) flow)) Post
+
+    abbrev going : Context → Tree (Op ⊕ Call) Value
+    going context =
+        cond (goes_on context f arguments result) (or_fault (check_result context f result) >>= λ _. run_function context f arguments)
+          (aborting mir.type_overflow)
+
+    abbrev running : (ℕ → Option Value) → Tree (Op ⊕ Call) Value
+    running values =
+        run_body context (map name (take it.params it.locals) ++ map name (drop it.params it.locals)) (body_of name it.body) values
+        >>= λ flow. or_fault (returned_value context (name it.result) flow)
+
+    local_types_same : map name (take it.params it.locals) ++ map name (drop it.params it.locals) ≡ map name it.locals
+    local_types_same = sym (map-append name (take it.params it.locals) (drop it.params it.locals)) ∙ ap (map name) (take-append-drop it.params it.locals)
+
+    starts : covers_types table it.locals ≡ true → covers_type table it.result ≡ true → can_start context f ≡ true
+    starts locals_covered result_covered =
+        rw (local_types_same, has_layout declarations name table names it.result result_covered,
+          have_layouts declarations name table names it.locals locals_covered) refl
+
+    -- Its body runs with the arguments in its first variables.
+    enters : (n : ℕ) (memory : Memory) → covers_types table it.locals ≡ true → covers_type table it.result ≡ true
+        → Runs n memory (denotation declarations f [] arguments result) Post
+        → (left : ℕ) × (left ≤ n)
+          × Runs left memory (run_body context (map name it.locals) (body_of name it.body) (get_elem? arguments)) Ending
+    enters n memory locals_covered result_covered runs =
+        let (kept, fewer, runs) = within-reserving target callee Aborts n memory true for_frame
+          (reserving (builds_tables f) for_tables (or_fault (context_of declarations f []) >>= going)) Post runs in
+        let (left, still_fewer, runs) = within-reserving target callee Aborts kept memory (builds_tables f) for_tables
+          (or_fault (context_of declarations f []) >>= going) Post runs in
+        let runs : Runs left memory (going context) Post =
+            within-pure target callee Aborts left memory context (λ left after context. Runs left after (going context) Post)
+              (within-bind target callee Aborts left memory (or_fault (context_of declarations f [])) going Post runs) in
+        let goes : goes_on context f arguments result ≡ true = rw (starts locals_covered result_covered) refl in
+        let runs : Runs left memory (or_fault (check_result context f result) >>= λ _. run_function context f arguments) Post =
+            rw goes at runs in
+        let (_, _, runs) = within-or_fault target callee Aborts left memory (check_result context f result)
+          (λ left after _. Runs left after (run_function context f arguments) Post)
+          (within-bind target callee Aborts left memory (or_fault (check_result context f result)) (λ _. run_function context f arguments) Post runs) in
+        let (values, found, runs) = within-or_fault target callee Aborts left memory
+          (only_if (have_types context arguments f.parameters) (get_elem? arguments)) (λ left after values. Runs left after (running values) Post)
+          (within-bind target callee Aborts left memory (or_fault (only_if (have_types context arguments f.parameters) (get_elem? arguments))) running
+            Post runs) in
+        let (_, are_values) = only_if-some (have_types context arguments f.parameters) (get_elem? arguments) values found in
+        (left, omega (fewer, still_fewer),
+          subst (λ (at : List Ty × (ℕ → Option Value)). Runs left memory (run_body context at.0 (body_of name it.body) at.1) Ending)
+            (λ i. (local_types_same i, sym are_values i))
+            (within-bind target callee Aborts left memory
+              (run_body context (map name (take it.params it.locals) ++ map name (drop it.params it.locals)) (body_of name it.body) values)
+              (λ flow. or_fault (returned_value context (name it.result) flow)) Post runs))
+
+  covers-take : (count : ℕ) (types : List ℕ) → covers_types table types ≡ true → covers_types table (take count types) ≡ true
+  covers-take zero types covered = refl
+  covers-take (suc count) [] covered = refl
+  covers-take (suc count) (ty ∷ types) covered =
+      let (one, others) = both (covers_type table ty) (covers_types table types) covered in
+      rw (one, covers-take count types others) refl
+
+  call_right : (depth : ℕ)
+      → ((m : ℕ) → m < depth → Correct declarations name functions types names is_covered Aborts world (invoke signatures made depth) m)
+      → (n : ℕ) → n ≤ depth → Correct declarations name functions types names is_covered Aborts world (invoke signatures made (suc depth)) n
+  call_right depth called n less memory index it arguments held result Post is covered hold runs =
+      let (others, body_covered) = both _ (covers_body functions is_covered (scope_of types it) it.result it.body) (closed index it is covered) in
+      let (others, _) = both (covers_types table it.locals && covers_type table it.result) (leb it.params (length it.locals)) others in
+      let (locals_covered, result_covered) = both (covers_types table it.locals) (covers_type table it.result) others in
+      let no_room : align_up (frame_of table it.body 0) 16 ≡ 0 =
+          rw (no_frame functions is_covered (scope_of types it) it.result table it.body 0 body_covered) refl in
+      let (left, fewer, runs) = enters it arguments result Post n memory locals_covered result_covered
+        (subst (λ found. Runs n memory
+            (whole.tree_for (whole_of name declarations functions) (elim found [ some it ↦ some (function_of name it) | none ↦ none ])
+              (call (record { id = index; generic_args = [] }) arguments result)) Post) is runs) in
+      let stored : Stored table it.locals (get_elem? arguments) (held ++ map zero_of (all_vals table (drop it.params it.locals) ++ [ I32, I32 ])) =
+          subst (λ types. Stored table types (get_elem? arguments) (held ++ map zero_of (all_vals table (drop it.params it.locals) ++ [ I32, I32 ])))
+            (take-append-drop it.params it.locals)
+            (stored_start table (take it.params it.locals) (drop it.params it.locals) arguments held [ I32, I32 ]
+              (covers-take it.params it.locals locals_covered) hold) in
+      let ends = body_right declarations name functions types names is_covered Aborts world it.locals (width table it.locals) it.result
+          (invoke signatures made depth) signatures depth refl called it.body [] 0 (Ending it arguments result Post) left memory (get_elem? arguments) _ []
+          (subst (λ frame. covers_body functions is_covered (scope_here declarations name types names it.locals (width table it.locals) frame) it.result it.body ≡ true)
+            no_room body_covered)
+          (omega (fewer, less)) stored runs in
+      rw (get-map_some (signature_of table) functions index it is, get-map_some (specs.function_of types) functions index it is, no_room)
+        (returns_right it Post _ ends)
+
+  pub calls_right : (depth n : ℕ) → n < depth
+      → Correct declarations name functions types names is_covered Aborts world (invoke signatures made depth) n
+  calls_right zero n less = absurd (omega less)
+  calls_right (suc depth) n less = call_right depth (calls_right depth) n omega
+
+-- The promise, for any program whose covered functions call only covered ones.
+pub right : (it : Program) (is_covered : ℕ → Bool) → IsClosed it is_covered → IsRight it is_covered
+right it is_covered closed declarations name names Aborts Ensures n memory world index function is covered arguments held result hold runs =
+    kept (invoke (module_of it).signatures (module_of it).functions (suc n) index held world)
+      (calls_right declarations name it.functions (types_of it) names is_covered closed Aborts world (suc n) n omega
+        memory index function arguments held result (λ _ _ value. Ensures value) is covered hold runs)
+  where
+    kept : (ended : wasm.Ended)
+        → Returned declarations name it.functions (types_of it) names is_covered Aborts world function.result (λ _ _ value. Ensures value) ended
+        → Meets it.types.types function.result Aborts Ensures world ended
+    kept (gives results after) (_ , _ , value , ensured , holds , _ , same) = (value, holds, ensured, same)
+    kept wasm.Ended.traps returned = returned
+    kept wasm.Ended.unfinished returned = returned
+    kept wasm.Ended.stuck returned = returned

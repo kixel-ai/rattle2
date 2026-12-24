@@ -99,7 +99,7 @@ call_step calls signatures function signature locals held stack world ended is s
     by_ended wasm.Ended.unfinished = refl
     by_ended wasm.Ended.stuck = refl
 
-get-map_some : {A B : Type 0} (f : A → B) (list : List A) (i : ℕ) (a : A) → get_elem? list i ≡ some a → get_elem? (map f list) i ≡ some (f a)
+pub get-map_some : {A B : Type 0} (f : A → B) (list : List A) (i : ℕ) (a : A) → get_elem? list i ≡ some a → get_elem? (map f list) i ≡ some (f a)
 get-map_some f [] i a is = absurd cc
 get-map_some f (x ∷ list) zero a is = ap (λ a. some (f a)) (the_some is)
 get-map_some f (_ ∷ list) (suc i) a is = get-map_some f list i a is
@@ -593,7 +593,7 @@ mod _ (declarations : Declarations) (name : ℕ → Ty) (functions : List Functi
         statement_right (Store _ _) labels used Post n memory values locals stack covered _ _ _ = absurd (false≢true covered)
         statement_right (WithStorage _ _ _) labels used Post n memory values locals stack covered _ _ _ = absurd (false≢true covered)
 
-        body_right : (body : Body) (labels : List Bool) (used : ℕ) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ)
+        pub body_right : (body : Body) (labels : List Bool) (used : ℕ) (Post : ℕ → Memory → Flow → Type 0) (n : ℕ)
             (memory : Memory) (values : ℕ → Option Value) (locals stack : List wasm.Value)
             → covers_body functions is_covered scope result body ≡ true → n ≤ bound → Stored table vars values locals
             → Runs n memory (run_body context (map name vars) (body_of name body) values) Post

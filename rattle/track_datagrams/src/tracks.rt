@@ -13,6 +13,7 @@ pub const MAX_PAYLOAD: usize = 65535;
 
 /// What a reader finds next.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
 pub enum Got {
     /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
     Wait(Ticket),
@@ -26,6 +27,7 @@ pub enum Got {
 
 /// What became of a datagram.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
 pub enum Sent {
     Held,
     /// The track has no readers.
@@ -115,7 +117,7 @@ impl Datagrams {
             return Sent::Refused;
         }
         let Some(held) = self.tracks.get(track) else { return Sent::Refused };
-        if held.end.is_some() {
+        if !held.has_room() {
             return Sent::Refused;
         }
         if held.readers == 0 {
@@ -131,11 +133,14 @@ impl Datagrams {
                 }
             }
         };
-        match self.tracks.get_mut(track) {
-            Some(held) => held.push(piece, time, self.now, self.limits, &mut self.store, &mut self.woken),
-            None => self.store.release(piece),
+        if let Some(held) = self.tracks.get_mut(track) {
+            if held.has_room() {
+                held.push(piece, time, self.now, self.limits, &mut self.store, &mut self.woken);
+                return Sent::Held;
+            }
         }
-        Sent::Held
+        self.store.release(piece);
+        Sent::Refused
     }
 
     /// Lets go of what is old on all tracks. An idle one looks only when it is read or written.
@@ -180,11 +185,10 @@ impl Datagrams {
     #[total]
     fn end(&mut self, track: Id, end: End) {
         let Some(held) = self.tracks.get_mut(track) else { return };
-        if held.end.is_some() {
+        if held.ended().is_some() {
             return;
         }
-        held.end = Some(end);
-        held.tail.finish(&mut self.woken);
+        held.finish(end, &mut self.woken);
         if end == End::Failed {
             held.clear(&mut self.store);
         }
@@ -195,7 +199,7 @@ impl Datagrams {
     #[total]
     fn forget(&mut self, track: Id) {
         let is_over = match self.tracks.get(track) {
-            Some(held) => held.end.is_some() && held.readers == 0,
+            Some(held) => held.ended().is_some() && held.readers == 0,
             None => false,
         };
         if is_over {
@@ -211,7 +215,7 @@ impl Datagrams {
     #[total]
     pub fn open_reader(&mut self, track: Id, priority: Option<i8>) -> Option<Id> {
         let held = self.tracks.get_mut(track)?;
-        if held.end.is_some() || held.readers == u32::MAX {
+        if held.ended().is_some() || held.readers == u32::MAX {
             return None;
         }
         let id = self.readers.insert(Reader { track, next: held.next(), holds: false, priority, parked: None }).ok()?;
@@ -235,25 +239,22 @@ impl Datagrams {
         let Some(it) = self.readers.get_mut(reader) else { return Got::Failed };
         let Some(held) = self.tracks.get_mut(it.track) else { return Got::Failed };
         if let Some(parked) = it.parked.take() {
-            if held.tail.epoch() == parked.ticket.epoch() {
-                if parked.waker == waker {
-                    it.parked = Some(parked);
-                    return Got::Wait(parked.ticket);
-                }
-                held.tail.cancel(reader.slot(), &mut self.woken);
+            if held.epoch() == parked.ticket.epoch() && parked.waker == waker {
+                it.parked = Some(parked);
+                return Got::Wait(parked.ticket);
             }
+            held.unpark(parked.ticket, reader.slot(), &mut self.woken);
         }
         let from = drop_hand(it, held);
         let Some(place) = held.find(from, self.now, self.limits) else {
             // With nothing to give, what is old still goes.
             held.trim(self.now, self.limits, &mut self.store);
-            match held.end {
+            match held.ended() {
                 Some(End::Finished) => return Got::End,
                 Some(End::Failed) => return Got::Failed,
                 None => {}
             }
-            let next = held.next();
-            let Some(ticket) = held.tail.park(next, reader.slot(), waker) else { return Got::Failed };
+            let Some(ticket) = held.park(reader.slot(), waker) else { return Got::Failed };
             it.parked = Some(Parked { ticket, waker });
             return Got::Wait(ticket);
         };
@@ -284,9 +285,7 @@ impl Datagrams {
         let Some(mut it) = self.readers.take(reader) else { return };
         if let Some(held) = self.tracks.get_mut(it.track) {
             if let Some(parked) = it.parked {
-                if held.tail.epoch() == parked.ticket.epoch() {
-                    held.tail.cancel(reader.slot(), &mut self.woken);
-                }
+                held.unpark(parked.ticket, reader.slot(), &mut self.woken);
             }
             let from = drop_hand(&mut it, held);
             held.pass(from, held.next());

@@ -18,7 +18,9 @@ pub struct Tail {
 
 impl Tail {
     #[total]
-    pub fn new() -> Tail {
+    pub fn new() -> Tail
+        ensures { result.next ≡ 0 }
+    {
         Tail { waiters: Vec::new(), epoch: 0, next: 0, grows: true }
     }
 
@@ -47,7 +49,7 @@ impl Tail {
     /// Wakes all.
     #[total]
     pub fn wake(&mut self, woken: &mut Vec<u64>)
-        ensures next { self.new.next ≡ self.old.next }
+        ensures next { (self.new.next ≡ self.old.next) × (self.new.grows ≡ self.old.grows) }
         ensures none { self.new.waiters ≡ [] }
         ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
     {
@@ -59,6 +61,7 @@ impl Tail {
     #[total]
     pub fn land(&mut self, next: u64, woken: &mut Vec<u64>)
         ensures next { self.new.next ≡ max self.old.next next }
+        ensures grows { self.new.grows ≡ self.old.grows }
         ensures none { self.new.waiters ≡ [] }
         ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
     {
@@ -69,7 +72,7 @@ impl Tail {
     /// No more groups come.
     #[total]
     pub fn finish(&mut self, woken: &mut Vec<u64>)
-        ensures next { self.new.next ≡ self.old.next }
+        ensures next { (self.new.next ≡ self.old.next) × (self.new.grows ≡ false) }
         ensures none { self.new.waiters ≡ [] }
         ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
     {
@@ -82,7 +85,7 @@ impl Tail {
     pub fn park(&mut self, key: u64, reader: u32, waker: u64) -> Option<Ticket>
         ensures {
             elim result [
-                | Some _ ↦ (self.new.next ≡ self.old.next) × (self.new.waiters
+                | Some _ ↦ (self.new.next ≡ self.old.next) × (self.new.grows ≡ self.old.grows) × (self.new.waiters
                     ≡ self.old.waiters ++ [ record { of = key; reader = reader; waker = waker; until = record { wall = 2 ^ 64 - 1; media = 2 ^ 64 - 1 } } ])
                 | None ↦ self.new ≡ self.old
             ]
@@ -98,7 +101,7 @@ impl Tail {
     /// The reader waits no more. It is woken too, which does no harm.
     #[total]
     pub fn cancel(&mut self, reader: u32, woken: &mut Vec<u64>)
-        ensures { self.new.next ≡ self.old.next }
+        ensures { (self.new.next ≡ self.old.next) × (self.new.grows ≡ self.old.grows) }
     {
         cancel(&mut self.waiters, reader, woken);
     }

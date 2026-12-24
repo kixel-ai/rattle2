@@ -275,7 +275,7 @@ pub timeline-impl-Timeline-finish-gaps-init {𝓁} : timeline-impl-Timeline-fini
 timeline-impl-Timeline-finish-gaps-init known =
     let held = known.ranges.self-invariant in
     let old = known.args.self.old in
-    let same = known.finish.ensures.next in
+    let same = known.finish.ensures.next.0 in
     record {
       none = known.finish.ensures.none;
       landed = subst (λ next. KeysBelow next old.groups) (sym same) held.landed;

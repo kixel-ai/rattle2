@@ -2,7 +2,10 @@
 
 use slab::store::{SliceRef, StreamSlab};
 use std::collections::{BTreeMap, VecDeque};
+use track_parts::owed::Ticket;
 use track_parts::tail::Tail;
+
+ghost { from Rattle.track_parts.specs use wakers };
 
 /// What a track keeps. moq-net's are fixed.
 #[derive(Clone, Copy)]
@@ -25,6 +28,7 @@ struct Stored {
 
 /// How a track ended.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
 pub enum End {
     Finished,
     Failed,
@@ -38,8 +42,12 @@ pub struct Held {
     pub(crate) readers: u32,
     /// How many readers there are at each priority.
     priorities: BTreeMap<i8, u32>,
-    pub(crate) tail: Tail,
-    pub(crate) end: Option<End>,
+    tail: Tail,
+    end: Option<End>,
+    /// So whoever waits has got all that was written, and a write wakes it.
+    ghost placed: { first + length stored ≡ tail.next },
+    /// Nobody waits once the track ended.
+    ghost ended: { end ≢ None → tail.grows ≡ false },
 }
 
 impl Held {
@@ -82,43 +90,97 @@ impl Held {
             self.priorities.insert(to, count.saturating_add(1));
         }
         if let Some(from) = from {
-            let count = self.priorities.get(&from).copied().unwrap_or(0);
-            if count > 1 {
-                self.priorities.insert(from, count - 1);
+            let left = self.priorities.get(&from).copied().unwrap_or(0).saturating_sub(1);
+            if left > 0 {
+                self.priorities.insert(from, left);
             } else {
                 self.priorities.remove(&from);
             }
         }
     }
 
+    /// Whether one more has a place.
+    #[total]
+    pub(crate) fn has_room(&self) -> bool
+        ensures { result ≡ true → self.now.tail.next < 2 ^ 64 - 1 }
+    {
+        self.end.is_none() && self.tail.next() < u64::MAX
+    }
+
     /// Keeps a datagram for the readers, and wakes them.
     #[total]
-    pub(crate) fn push(&mut self, piece: SliceRef, time: u64, now: u64, limits: Limits, store: &mut StreamSlab, woken: &mut Vec<u64>) {
+    pub(crate) fn push(&mut self, piece: SliceRef, time: u64, now: u64, limits: Limits, store: &mut StreamSlab, woken: &mut Vec<u64>)
+        requires { self.old.tail.next < 2 ^ 64 - 1 }
+        ensures none { self.new.tail.waiters ≡ [] }
+        ensures woken { woken.new ≡ woken.old ++ wakers self.old.tail.waiters }
+    {
         self.bytes = self.bytes.saturating_add(cost(&piece, limits));
         self.stored.push_back(Stored { piece, time, written: now, unread: self.readers });
-        let next = self.tail.next().saturating_add(1);
-        self.tail.land(next, woken);
+        self.tail.land(self.tail.next() + 1, woken);
         self.trim(now, limits, store);
+    }
+
+    #[total]
+    pub(crate) fn ended(&self) -> Option<End>
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+
+    /// No more come. Wakes all.
+    #[total]
+    pub(crate) fn finish(&mut self, end: End, woken: &mut Vec<u64>)
+        ensures none { self.new.tail.waiters ≡ [] }
+        ensures woken { woken.new ≡ woken.old ++ wakers self.old.tail.waiters }
+    {
+        self.tail.finish(woken);
+        self.end = Some(end);
+    }
+
+    /// Changes whenever those are woken that wait.
+    #[total]
+    pub(crate) fn epoch(&self) -> u64 {
+        self.tail.epoch()
+    }
+
+    /// Waits for the next one. `None` if there is none any more.
+    #[total]
+    pub(crate) fn park(&mut self, reader: u32, waker: u64) -> Option<Ticket> {
+        self.tail.park(self.tail.next(), reader, waker)
+    }
+
+    /// The reader waits no more, if nothing woke it since it got its ticket.
+    #[total]
+    pub(crate) fn unpark(&mut self, ticket: Ticket, reader: u32, woken: &mut Vec<u64>) {
+        if self.tail.epoch() == ticket.epoch() {
+            self.tail.cancel(reader, woken);
+        }
     }
 
     /// Lets go of the oldest that nobody needs any more, or that there is no room for.
     #[total]
-    pub(crate) fn trim(&mut self, now: u64, limits: Limits, store: &mut StreamSlab) {
-        'stored: while let Some(oldest) = self.stored.front() {
+    pub(crate) fn trim(&mut self, now: u64, limits: Limits, store: &mut StreamSlab)
+        ensures { self.new.tail ≡ self.old.tail }
+    {
+        let next = self.tail.next();
+        'stored: while self.first < next {
+            let Some(oldest) = self.stored.front() else { break };
             let is_gone = oldest.unread == 0 || is_old(oldest, now, limits);
             if !is_gone && (self.bytes <= limits.bytes || self.stored.len() == 1) {
                 break;
             }
             let Some(Stored { piece, time: _, written: _, unread: _ }) = self.stored.pop_front() else { break };
             self.bytes = self.bytes.saturating_sub(cost(&piece, limits));
-            self.first = self.first.saturating_add(1);
+            self.first += 1;
             store.release(piece);
         }
     }
 
     /// Lets go of all.
     #[total]
-    pub(crate) fn clear(&mut self, store: &mut StreamSlab) {
+    pub(crate) fn clear(&mut self, store: &mut StreamSlab)
+        ensures { self.new.stored ≡ [] }
+    {
         'stored: while let Some(oldest) = self.stored.pop_front() {
             let Stored { piece, time: _, written: _, unread: _ } = oldest;
             store.release(piece);

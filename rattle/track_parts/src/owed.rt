@@ -71,6 +71,7 @@ impl<T: Drop> Owed<T> {
 
 /// Says that somebody parked. Only what keeps an [`Owed`] makes one, so nobody can be told to wait without it.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
 pub struct Ticket {
     epoch: u64,
 }

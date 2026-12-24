@@ -4,7 +4,9 @@
 use crate::demand::{Demand, Order, Range, Start};
 
 #[total]
-fn at(bytes: &[u8], index: usize) -> u64 {
+fn at(bytes: &[u8], index: usize) -> u64
+    ensures { result < 256 }
+{
     match bytes.get(index) {
         Some(it) => *it as u64,
         None => 0,

@@ -6,6 +6,7 @@ public_type spike::Rect {
     field "height" "u32" private
     send
     sync
+    implements "Clone"
 }
 public_fn "spike::impl-Rect::width" {
     on "Rect" "spike::Rect"
@@ -21,17 +22,19 @@ public_type spike::Packet {
     drop "spike::Packet::impl-Drop::drop"
 }
 public_fn spike::route {
-    parameter "Packet" "spike::Packet"
-    parameter "bool"
-    parameter "&mut Vec<Packet>" "alloc::vec::Vec" "spike::Packet"
+    doc Moves the packet only if it is ours, so the drop at the end needs a flag.
+    parameter packet "Packet" "spike::Packet"
+    parameter is_ours "bool"
+    parameter inbox "&mut Vec<Packet>" "alloc::vec::Vec" "spike::Packet"
 }
 public_fn spike::sum {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
     clause "requires"
     clause "ensures"
 }
 public_type spike::Summable {
+    doc Bytes that `sum` can add up. Safe Rust makes one with `try_from`, and so never meets the `requires`.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -39,14 +42,16 @@ public_type spike::Summable {
     ghost "fits"
     send
     sync
+    implements "Clone"
 }
 public_impl spike "TryFrom<&'a [u8]>" for "Summable<'a>"
 public_fn spike::sum_of {
-    parameter "Summable<'_>" "spike::Summable"
+    parameter bytes "Summable<'_>" "spike::Summable"
     result "u64"
     clause "ensures"
 }
 public_fn spike::tally {
-    parameter "&[u8]"
+    doc Only tests the translator: it writes to fields and elements, branches on bytes and wraps.
+    parameter bytes "&[u8]"
     result "u64"
 }

@@ -1,24 +1,28 @@
-// Compares TypeScript with what the Rust answers: `node test.ts VECTORS`. `test.sh` puts it beside the generated `web/`.
+// Compares TypeScript with what the Rust answers, in Node and in a browser: `browser.mjs` runs it in both. `test.sh` puts it
+// beside the generated `web/`.
 
-import { readFileSync } from "node:fs";
 import * as std from "@rust2/std";
-import * as Cache from "./web/Cache.ts";
-import type { Frame as FrameHandle } from "./web/Frame.ts";
-import * as Frame from "./web/Frame.ts";
-import type { GroupId } from "./web/GroupId.ts";
-import type { Kind } from "./web/Kind.ts";
-import type { Message } from "./web/Message.ts";
-import type { TrackId } from "./web/TrackId.ts";
-import type { Version } from "./web/Version.ts";
-import { load, read, write } from "./web/index.ts";
+import * as Cache from "./web/Cache.js";
+import type { Frame as FrameHandle } from "./web/Frame.js";
+import * as Frame from "./web/Frame.js";
+import type { GroupId } from "./web/GroupId.js";
+import type { Kind } from "./web/Kind.js";
+import type { Message } from "./web/Message.js";
+import type { TrackId } from "./web/TrackId.js";
+import type { Version } from "./web/Version.js";
+import * as index$ from "./web/index.js";
+import { read, write } from "./web/index.js";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-const hex = (it: Uint8Array | std.Bytes) => Buffer.from(it instanceof std.Bytes ? it.slice() : it).toString("hex");
+// Browsers have no `Buffer`, and Node 24 no `Uint8Array.fromHex`.
+const DIGITS = Array.from({ length: 256 }, (_, it) => it.toString(16).padStart(2, "0"));
+const hex = (it: Uint8Array | std.Bytes) => Array.from(it instanceof std.Bytes ? it.slice() : it, (byte) => DIGITS[byte]).join("");
 const text = (it: std.u64) => std.u64ToBig(it).toString();
 const option = (it: std.u64 | undefined) => (it === undefined ? null : text(it));
 const number = (it: Json) => std.u64FromBig(BigInt(it as string));
-const unhex = (it: Json) => new Uint8Array(Buffer.from(it as string, "hex"));
+const unhex = (it: Json) =>
+	Uint8Array.from({ length: (it as string).length / 2 }, (_, at) => Number.parseInt((it as string).slice(2 * at, 2 * at + 2), 16));
 
 function message(it: Message): Json {
 	switch (it.tag) {
@@ -133,27 +137,111 @@ function step(call: Json, on: Json, given: Json): Json {
 	}
 }
 
+// Any other call, by its name and the names of its parameters in the Rattle source.
+
+type Call = { call: string; args: Record<string, Json>; answer: Json; gives?: number };
+type Function = (...args: unknown[]) => unknown;
+type Object = { [key: string]: Json };
+
+const camel = (it: string) => it.replace(/_(\w)/g, (_, first: string) => first.toUpperCase());
+const snake = (it: string) => it.replace(/[A-Z]/g, (it) => `_${it.toLowerCase()}`);
+const upper = (it: string) => it[0].toUpperCase() + it.slice(1);
+
+/** What earlier calls gave, by the number that later ones have for it. */
+const given = new Map<Json, unknown>();
+const functions = new Map<string, { run: Function; names: string[] }>();
+
+/** `auth.check_root` is `authCheckRoot`, and `auth.Claims.authorize` is `authorize` of `AuthClaims`. */
+async function find(name: string) {
+	const [space, ...rest] = name.split(".");
+	const of = rest.length === 1 ? index$ : await import(`./web/${upper(space)}${rest[0]}.js`);
+	const run = of[camel(rest.length === 1 ? `${space}_${rest[0]}` : rest[1])];
+	if (typeof run !== "function") throw new Error(`no function ${name}`);
+	const names = /\(([^)]*)\)/.exec(run.toString())![1].split(",");
+	return { run, names: names.map((it: string) => it.trim()).filter((it: string) => it) };
+}
+
+function argument(it: Json): unknown {
+	if (it === null) return undefined;
+	if (typeof it !== "object") return it;
+	if (Array.isArray(it)) return it.map(argument);
+	const [[kind, value]] = Object.entries(it);
+	switch (kind) {
+		case "int":
+			return (value as string).startsWith("-") ? std.i64FromBig(BigInt(value as string)) : number(value);
+		case "hex":
+			return unhex(value);
+		case "enum":
+			return (value as string[])[1];
+		case "record":
+			return Object.fromEntries(Object.entries((value as [string, Object])[1]).map(([name, it]) => [camel(name), argument(it)]));
+		case "pair":
+			return (value as Json[]).map(argument);
+		case "on":
+			if (!given.has(value)) throw new Error(`nothing has the number ${value}`);
+			return given.get(value);
+		default:
+			throw new Error(`a new kind of argument: ${kind}`);
+	}
+}
+
+function answered(it: unknown): Json {
+	if (it === undefined || it === null) return null;
+	if (typeof it === "number") return { int: it.toString() };
+	if (typeof it === "string" || typeof it === "boolean") return it;
+	if (it instanceof std.Bytes) {
+		using bytes = it;
+		return { hex: hex(bytes) };
+	}
+	if (Array.isArray(it)) return it.map(answered);
+	const fields = Object.entries(it as object);
+	if (fields.length === 2 && "hi" in (it as object) && "lo" in (it as object)) return { int: text(it as std.u64) };
+	return Object.fromEntries(fields.map(([name, it]) => [snake(name), answered(it)]));
+}
+
+async function calls(it: Call): Promise<Json> {
+	let found = functions.get(it.call);
+	if (!found) functions.set(it.call, (found = await find(it.call)));
+	const { run, names } = found;
+	const args = Object.fromEntries(Object.entries(it.args).map(([name, value]) => [camel(name), argument(value)]));
+	if ([...names].sort().join() !== Object.keys(args).sort().join()) throw new Error(`${it.call} takes ${names}, not ${Object.keys(args)}`);
+	let answer = run(...names.map((name) => args[name]));
+	if (answer && typeof answer === "object" && "ok" in answer) {
+		const { ok, value, error } = answer as { ok: boolean; value: unknown; error: unknown };
+		if (!ok) return { error: answered(error) };
+		answer = value;
+	}
+	if (it.gives === undefined) return answered(answer);
+	given.set(it.gives, answer);
+	return answer === undefined ? null : "given";
+}
+
 /** The same text for the same value, whatever the order of its fields. */
 const canonical = (it: Json) =>
 	JSON.stringify(it, (_, value) =>
 		value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort()) : value,
 	);
 
-await load();
-const counts: Record<string, number> = {};
-for (const line of readFileSync(process.argv[2], "utf8").trimEnd().split("\n")) {
-	const it = JSON.parse(line);
-	let answer: Json = null;
-	if (it.op === "read") answer = reads(it.version, it.kind, unhex(it.bytes));
-	else if (it.op === "write") answer = written(it.version, parsed(it.message));
-	else if (it.op === "step") answer = step(it.call, it.on, it.given);
-	else if (it.op === "cache") {
-		cache = Cache.new(it.slab_size, it.slabs, number(it.capacity));
-		index = -1;
-	} else throw new Error(`a new op: ${it.op}`);
-	if (canonical(answer) !== canonical(it.answer ?? null)) throw new Error(`${canonical(answer)} isn't the answer to ${line}`);
-	counts[it.op] = (counts[it.op] ?? 0) + 1;
-	index += 1;
+/** Throws unless every answer in these lines of JSON is TypeScript's too, and says how many there are. */
+export async function agree(vectors: string): Promise<string> {
+	await index$.load();
+	const counts: Record<string, number> = {};
+	for (const line of vectors.trimEnd().split("\n")) {
+		const it = JSON.parse(line);
+		let answer: Json = null;
+		if (it.op === undefined) answer = await calls(it);
+		else if (it.op === "read") answer = reads(it.version, it.kind, unhex(it.bytes));
+		else if (it.op === "write") answer = written(it.version, parsed(it.message));
+		else if (it.op === "step") answer = step(it.call, it.on, it.given);
+		else if (it.op === "cache") {
+			cache = Cache.new(it.slab_size, it.slabs, number(it.capacity));
+			index = -1;
+		} else throw new Error(`a new op: ${it.op}`);
+		if (canonical(answer) !== canonical(it.answer ?? null)) throw new Error(`${canonical(answer)} isn't the answer to ${line}`);
+		counts[it.op ?? "call"] = (counts[it.op ?? "call"] ?? 0) + 1;
+		index += 1;
+	}
+	if (!(counts.read > 10_000 && counts.write > 500 && counts.step === 4000 && counts.call > 10_000 && functions.size >= 55))
+		throw new Error(`too few: ${JSON.stringify(counts)} of ${functions.size} functions`);
+	return `${JSON.stringify(counts)}, of ${functions.size} functions`;
 }
-if (!(counts.read > 10_000 && counts.write > 500 && counts.step === 4000)) throw new Error(`too few: ${JSON.stringify(counts)}`);
-console.log("TypeScript agrees on", counts);

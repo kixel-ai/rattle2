@@ -376,7 +376,7 @@ fn takers() {
 }
 
 /// moq-relay waits for a successor's answer and for nothing else, so one that hangs keeps it from draining after its stand-in left. Ours
-/// drains once `due` says so, whatever the successor does.
+/// gives that successor up after some time, and drains then.
 #[test]
 fn a_successor_that_hangs() {
     use tokio::signal::unix::{SignalKind, signal};
@@ -406,7 +406,7 @@ fn a_successor_that_hangs() {
             old.running.abort();
         }
     });
-    let ours = translated::giver(&[1, 0, 5, 38]);
+    let ours = translated::giver(&[1, 0, 5, 54]);
     let ours = std::str::from_utf8(ours.bytes()).expect("text");
-    assert!(ours.contains("\ndrain accepts"), "{ours}");
+    assert!(ours.contains("\ntake-back drain accepts"), "{ours}");
 }

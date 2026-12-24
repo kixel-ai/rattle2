@@ -1737,22 +1737,22 @@ What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137
 | **No session gets two GOAWAYs**, and one that was open when it stopped waiting for its own got exactly one ([`at_most_one`, `exactly_one`](rattle/moq_drain/specs/Theorems.antt)) | **Proven**, for any number of sessions |
 | **A drain is over once the last session has left**, and stays so. Nobody gets in after that | **Proven** |
 | **The old relay accepts on all its sockets until the new one confirms**, which counts only after all were sent. That stays so if the new one stops halfway ([`Giver`](rattle/moq_handoff/src/giver.rt)) | **Proven** |
+| **A new relay that hangs is given up** at a time that is fixed when it connects. Until then the old one neither drains for want of a successor nor gives its sockets back to exit, as the new one may have yet to receive some | **Proven**, if Rust calls `due` when `wake` says so |
 | **The new relay can confirm only with all sockets**, and gives each on or back to be closed: to the listener that asked, or as not wanted ([`Taker`](rattle/moq_handoff/src/taker.rt)) | **Proven** |
 | **A link's live connection goes only when a new one serves**, by a deadline of its own. Whatever else happens to its token or its dials, the live one stays, unless it ends by itself or the relay stops ([`Rotation`](rattle/moq_rotate/src/rotation.rt)) | **Proven** |
 | **Only an answer to the newest token counts.** Each ask has a number, and an answer to an older one changes nothing, or the link would settle on a token that the peer refused | **Proven** |
 | **No connection or socket is lost.** A contract says where each goes, and the crates don't know that one can be dropped, so the compiler refuses code that does | **Proven**. Rust still has to close what it is given |
-| **Two relays never leave a socket without an owner**, the old one goes only once the new one serves, and the handoff ends if nobody is killed | **Tested** by [`klaw`](generated/moq_relay/tests/handoff.rs), on every schedule of three sockets, up to three new relays in a row, and up to two kills. It has to find two bugs: both relays close the sockets, and the new one confirms before it serves |
+| **Two relays never leave a socket without an owner**, the old one goes only once the new one serves or nobody takes over, and the handoff ends if nobody is killed, stopped or slow | **Tested** by [`klaw`](generated/moq_relay/tests/handoff.rs), on every schedule of three sockets, up to three new relays in a row, up to two kills, a relay that is slow, and an old one that is left or stopped at any time. It has to find three bugs: both relays close the sockets, the new one confirms before it serves, and the old one exits while the new one is taking over |
 | The Rust answers as Rattle's interpreter and as `moq-relay` | **Tested** on [800 recorded scripts](rattle/moq_relay/moq.txt) and [1,986 inputs](rattle/moq_relay/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just handoff` on 1,000 random scripts of each of four kinds, with `moq-relay`'s own sessions, simulator and Unix sockets |
 
 **What no step can prevent:** if the old relay is killed before the new one has the sockets, the system closes them. The old relay also goes by what the new one said, even if that one has been killed since. `klaw` leaves both out.
 
-**Not compared with `moq-relay`:** the deadline of a replaced connection that still carries something, and what a link does when its live connection ends by itself. Then the one that is being set up is the live one, and if that fails, the link has ended too. Rust has to say so with `lost`, and not with `failed`.
+**Not compared with `moq-relay`:** the time limit of a successor, which moq doesn't have, the deadline of a replaced connection that still carries something, and what a link does when its live connection ends by itself. Then the one that is being set up is the live one, and if that fails, the link has ended too. Rust has to say so with `lost`, and not with `failed`.
 
 **It differs from `moq-relay`:**
 
-- It drains in time though a successor hangs, and also though one is still taking over. In moq, [a successor that connects and never answers](https://github.com/moq-dev/moq/issues/13473) keeps the old relay from draining after its stand-in has left. `just handoff` shows both.
+- It gives up a successor that hangs, and drains then if its stand-in has left. In moq, [a successor that connects and never answers](https://github.com/moq-dev/moq/issues/13473) keeps the old relay from draining. `just handoff` shows both.
 - A session whose handshake ends after the deadline is refused. moq serves it, and closes it at once.
-- A third relay is refused while a successor is there. In moq it waits.
 - While it dials a connection with a new token, the live one isn't given that token too. moq does that and ignores the answer.
 - If a link's live connection ends by itself, those that it replaced are given back with their deadlines. moq drops them.
 

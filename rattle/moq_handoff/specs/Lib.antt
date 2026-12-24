@@ -1,5 +1,6 @@
 -- The names that the crate's clauses use.
 
+unfoldable pub from Rattle.core.specs.Numbers.Int.Duration use nanos
 pub mod Giver
 pub mod Lemmas
 pub mod Taker

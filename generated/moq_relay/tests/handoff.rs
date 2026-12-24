@@ -7,7 +7,7 @@
 )]
 
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
-use moq_relay::{Act, New, Old, Successor};
+use moq_relay::{Act, New, Old};
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
 
@@ -15,6 +15,9 @@ const SOCKETS: u64 = 3;
 /// How many ride on one message.
 const MOST: usize = 2;
 const TOOK: u8 = b'T';
+/// How long a new relay has to serve, and another one to come once the stand-in has left. Only their order matters.
+const PATIENCE: u64 = 3;
+const WINDOW: u64 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Bug {
@@ -25,6 +28,8 @@ enum Bug {
     TookEarly,
     /// The new relay goes on with the sockets that it has, though more should come.
     ServesSome,
+    /// The old relay exits when it is told to, though it can't yet.
+    ExitsMidway,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -43,13 +48,19 @@ enum Event {
     Hear,
     /// The old relay sees that the new one is gone.
     See,
+    /// The old relay's stand-in leaves it.
+    Leave,
+    /// Time goes on until the old relay has something to do.
+    Wait,
+    /// The old relay is told to stop.
+    Stop,
     /// The old relay is done with its sessions.
     Exit,
     KillOld,
     KillNew,
 }
 
-const EVENTS: [Event; 10] = [
+const EVENTS: [Event; 13] = [
     Event::Connect,
     Event::Send,
     Event::Receive,
@@ -57,6 +68,9 @@ const EVENTS: [Event; 10] = [
     Event::Confirm,
     Event::Hear,
     Event::See,
+    Event::Leave,
+    Event::Wait,
+    Event::Stop,
     Event::Exit,
     Event::KillOld,
     Event::KillNew,
@@ -65,16 +79,12 @@ const EVENTS: [Event; 10] = [
 struct Giver(Old);
 
 impl Giver {
-    fn key(&self) -> (bool, Option<usize>, bool) {
-        let successor = self.0.successor();
-        let offered = match successor {
-            Successor::Offered(sent) => Some(sent),
-            _ => None,
-        };
+    fn key(&self) -> (bool, Option<usize>, bool, Option<u64>) {
         (
             self.0.accepts(),
-            offered,
-            matches!(successor, Successor::Serves),
+            self.0.sent(),
+            self.0.listens(),
+            self.0.wake(),
         )
     }
 }
@@ -164,8 +174,15 @@ struct World {
     /// How many relays may still start, and how many may be killed.
     starts: u8,
     kills: u8,
-    /// The old relay was killed before the new one served, or the new one after it confirmed or alone. No step can prevent what
-    /// follows.
+    now: u64,
+    /// Whether the stand-in may leave, the old relay may be stopped, and a relay may be slow.
+    has_time: bool,
+    /// When the old relay drains, which its key leaves out while a new one takes over.
+    leaves: Option<u64>,
+    /// The old relay drains though no other one serves.
+    drains: bool,
+    /// The old relay was killed before the new one served, or the new one after it confirmed or alone, which no step can prevent. Or the
+    /// old one stopped with nobody to take over, which it should.
     is_cut: bool,
     /// The old relay retired, and the new one served on all sockets then.
     is_handed: bool,
@@ -173,7 +190,7 @@ struct World {
 }
 
 impl World {
-    fn new(starts: u8, kills: u8, bug: Bug) -> World {
+    fn new(starts: u8, kills: u8, has_time: bool, bug: Bug) -> World {
         World {
             bug,
             old: Some(Giver(Old::new(SOCKETS, false))),
@@ -182,6 +199,10 @@ impl World {
             answer: Vec::new(),
             starts,
             kills,
+            now: 0,
+            has_time,
+            leaves: None,
+            drains: false,
             is_cut: false,
             is_handed: false,
             is_early: false,
@@ -218,8 +239,14 @@ impl World {
                 self.is_handed = true;
                 self.is_early |= !self.new_serves() && !self.is_cut;
             }
-            // Its connection is closed, so the new relay stops.
-            Act::TakeBack => self.end_new(),
+            // Its connection is closed, so the new relay stops, unless it serves already.
+            Act::TakeBack => {
+                self.answer.clear();
+                if !self.new.as_ref().is_some_and(|it| it.confirmed) {
+                    self.end_new();
+                }
+            }
+            Act::Drain => self.drains = true,
             _ => {}
         }
     }
@@ -231,11 +258,11 @@ impl World {
                     return None;
                 }
                 let old = &mut self.old.as_mut()?.0;
-                if !matches!(old.successor(), Successor::Nobody) || !old.accepts() {
+                if !old.listens() || !old.accepts() {
                     return None;
                 }
                 self.starts -= 1;
-                assert!(matches!(old.connected(), Act::Offer));
+                assert!(matches!(old.connected(self.now, PATIENCE), Act::Offer));
                 self.new = Some(Taker {
                     relay: New::new(SOCKETS as usize),
                     arrived: Vec::new(),
@@ -292,9 +319,7 @@ impl World {
             Event::Hear => {
                 let old = &mut self.old.as_mut()?.0;
                 // It reads once it has sent all.
-                let Successor::Offered(sent) = old.successor() else {
-                    return None;
-                };
+                let sent = old.sent()?;
                 if self.answer.is_empty() || sent < SOCKETS as usize {
                     return None;
                 }
@@ -307,7 +332,7 @@ impl World {
                     return None;
                 }
                 let old = &mut self.old.as_mut()?.0;
-                if matches!(old.successor(), Successor::Nobody) {
+                if old.listens() {
                     return None;
                 }
                 let act = old.gone();
@@ -316,12 +341,43 @@ impl World {
                     self.old = None;
                 }
             }
-            Event::Exit => {
-                if self.old_accepts() {
+            Event::Leave => {
+                let old = &mut self.old.as_mut()?.0;
+                if !self.has_time || self.leaves.is_some() || !old.accepts() {
                     return None;
                 }
-                let old = self.old.take()?;
-                assert_eq!(old.0.exit(), SOCKETS);
+                old.left(self.now, WINDOW);
+                self.leaves = Some(self.now + WINDOW);
+            }
+            Event::Wait => {
+                let at = self.old.as_ref()?.0.wake()?;
+                if !self.has_time {
+                    return None;
+                }
+                self.now = self.now.max(at);
+                while let act @ (Act::TakeBack | Act::Drain) = self.old.as_mut()?.0.due(self.now) {
+                    self.follow(act);
+                }
+                let wake = self.old.as_ref()?.0.wake();
+                assert!(wake.is_none_or(|it| it > self.now), "it would spin");
+            }
+            Event::Stop => {
+                if !self.has_time || self.drains || !self.old_accepts() {
+                    return None;
+                }
+                self.drains = true;
+            }
+            Event::Exit => {
+                if self.old_accepts() && !self.drains {
+                    return None;
+                }
+                match self.old.as_ref()?.0.copy().exit() {
+                    Some(closed) => assert_eq!(closed, SOCKETS),
+                    None if self.bug == Bug::ExitsMidway => {}
+                    None => return None,
+                }
+                self.old = None;
+                self.is_cut |= self.new.is_none();
             }
             Event::KillOld => {
                 if self.kills == 0 {
@@ -335,10 +391,10 @@ impl World {
                 if self.kills == 0 {
                     return None;
                 }
-                let has_confirmed = self.new.as_ref()?.confirmed;
+                self.new.as_ref()?;
                 self.kills -= 1;
                 // The old relay goes by what the new one said, even if it reads that after the new one is dead.
-                self.is_cut |= has_confirmed || !self.old_accepts();
+                self.is_cut |= !self.answer.is_empty() || !self.old_accepts();
                 self.end_new();
             }
         }
@@ -387,9 +443,13 @@ impl Explore for World {
 impl Fair for World {
     type Class = Event;
 
-    /// Whatever a relay can do, it does at some time. Nobody has to be killed.
+    /// Whatever a relay can do, it does at some time. Nobody has to be killed, stopped or slow.
     fn fairness(&self, event: &Event) -> Option<Event> {
-        (!matches!(event, Event::KillOld | Event::KillNew)).then_some(*event)
+        (!matches!(
+            event,
+            Event::KillOld | Event::KillNew | Event::Leave | Event::Wait | Event::Stop
+        ))
+        .then_some(*event)
     }
 
     fn strong(_: &Event) -> bool {
@@ -405,7 +465,7 @@ fn check(world: World) -> Result<Stats, Error<World>> {
 #[cfg_attr(miri, ignore = "too many schedules")]
 fn every_socket_has_an_owner() {
     for (starts, kills) in [(1, 0), (1, 1), (1, 2), (2, 1), (3, 2)] {
-        let world = World::new(starts, kills, Bug::None);
+        let world = World::new(starts, kills, true, Bug::None);
         let stats = check(world.clone()).unwrap_or_else(|error| panic!("{error}"));
         println!("{starts} new relays, {kills} killed: {stats:?}");
         // The handoff does happen, and also after a new relay was killed.
@@ -418,7 +478,7 @@ fn every_socket_has_an_owner() {
 #[test]
 #[cfg_attr(miri, ignore = "too many schedules")]
 fn the_handoff_ends() {
-    klaw::checker(World::new(1, 0, Bug::None))
+    klaw::checker(World::new(1, 0, false, Bug::None))
         .live(&[Property::eventually(
             "the new relay serves alone",
             |it: &World| it.old.is_none() && it.new_serves(),
@@ -428,7 +488,7 @@ fn the_handoff_ends() {
 
 #[test]
 fn the_model_is_sound() {
-    klaw::checker(World::new(1, 1, Bug::None))
+    klaw::checker(World::new(1, 1, true, Bug::None))
         .audit()
         .exact()
         .check()
@@ -437,7 +497,7 @@ fn the_model_is_sound() {
 
 #[track_caller]
 fn assert_rule(bug: Bug, rule: &str) {
-    match check(World::new(1, 1, bug)) {
+    match check(World::new(1, 1, true, bug)) {
         Ok(stats) => panic!("the bug passes: {stats:?}"),
         Err(error) => assert_eq!(error.rule(), Some(rule), "{error}"),
     }
@@ -447,6 +507,7 @@ fn assert_rule(bug: Bug, rule: &str) {
 #[cfg_attr(miri, ignore = "too many schedules")]
 fn a_socket_that_both_close_is_found() {
     assert_rule(Bug::BothClose, "every socket has an owner");
+    assert_rule(Bug::ExitsMidway, "every socket has an owner");
     assert_rule(
         Bug::TookEarly,
         "the old relay goes only once the new one serves",
@@ -457,5 +518,5 @@ fn a_socket_that_both_close_is_found() {
 #[test]
 #[cfg_attr(miri, ignore = "too many schedules")]
 fn a_relay_without_all_sockets_cannot_serve() {
-    check(World::new(1, 1, Bug::ServesSome)).unwrap_or_else(|error| panic!("{error}"));
+    check(World::new(1, 1, true, Bug::ServesSome)).unwrap_or_else(|error| panic!("{error}"));
 }

@@ -1,7 +1,7 @@
 //! Runs a relay that others would replace on a script. The first byte says how many sockets it has, by the byte modulo 6, and from 128
 //! on, that the relay which it replaced still runs. Each other byte is a step, by the byte modulo 8:
 //!
-//! - 0: a relay connects, unless one is there. It gets all sockets.
+//! - 0: a relay connects, unless one is there. It gets all sockets, and 300 ms.
 //! - 1: that one says that it serves.
 //! - 2: it says something else, by the rest of the byte.
 //! - 3: it exits.
@@ -38,10 +38,9 @@ pub fn run(script: &[u8]) -> String {
     let mut now = Instant::from_nanos(0);
     for byte in steps {
         let rest = *byte / 8;
-        let is_nobody = matches!(giver.successor(), Successor::Nobody);
-        let is_offered = matches!(giver.successor(), Successor::Offered(_));
+        let is_offered = matches!(giver.successor(), Successor::Offered { .. });
         let act = match *byte % 8 {
-            0 if is_nobody => giver.connected(),
+            0 if giver.listens() => giver.connected(now, Duration::from_millis(300)),
             1 if is_offered => giver.answered(&[TOOK]),
             2 if is_offered => match rest % 3 {
                 0 => giver.answered(&[70]),
@@ -56,7 +55,14 @@ pub fn run(script: &[u8]) -> String {
             }
             6 | 7 => {
                 now = now.saturating_add(Duration::from_millis(50 * (rest as u64 + 1)));
-                giver.due(now)
+                // The first may give a successor up, and the second drains then.
+                match giver.due(now) {
+                    Act::TakeBack => {
+                        put_word(&mut out, "take-back");
+                        giver.due(now)
+                    }
+                    act => act,
+                }
             }
             _ => Act::Nothing,
         };
@@ -71,7 +77,10 @@ pub fn run(script: &[u8]) -> String {
         put_word(&mut out, if giver.accepts() { "accepts" } else { "retired" });
         out.push('\n');
     }
-    put(&mut out, "closes", giver.exit().len() as u64);
+    let _ = giver.gone();
+    if let Ok(sockets) = giver.exit() {
+        put(&mut out, "closes", sockets.len() as u64);
+    }
     out
 }
 

@@ -25,10 +25,14 @@ exports = [
   "moq_relay::export::impl-Old::batch",
   "moq_relay::export::impl-Old::connected",
   "moq_relay::export::impl-Old::copy",
+  "moq_relay::export::impl-Old::due",
   "moq_relay::export::impl-Old::exit",
   "moq_relay::export::impl-Old::gone",
+  "moq_relay::export::impl-Old::left",
+  "moq_relay::export::impl-Old::listens",
   "moq_relay::export::impl-Old::new",
-  "moq_relay::export::impl-Old::successor",
+  "moq_relay::export::impl-Old::sent",
+  "moq_relay::export::impl-Old::wake",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.

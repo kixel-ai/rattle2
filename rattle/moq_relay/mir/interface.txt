@@ -23,14 +23,23 @@ public_fn "moq_relay::export::impl-Old::accepts" {
     receiver "&self" "moq_relay::export::Old"
     result "bool"
 }
-public_fn "moq_relay::export::impl-Old::successor" {
+public_fn "moq_relay::export::impl-Old::sent" {
+    doc How many of its sockets it sent to a relay that is taking over.
     on "Old" "moq_relay::export::Old"
     receiver "&self" "moq_relay::export::Old"
-    result "Successor" "moq_handoff::giver::Successor"
+    result "Option<usize>"
+}
+public_fn "moq_relay::export::impl-Old::listens" {
+    on "Old" "moq_relay::export::Old"
+    receiver "&self" "moq_relay::export::Old"
+    result "bool"
 }
 public_fn "moq_relay::export::impl-Old::connected" {
+    doc The time and how long the relay has are in nanoseconds, here and below.
     on "Old" "moq_relay::export::Old"
     receiver "&mut self" "moq_relay::export::Old"
+    parameter now "u64"
+    parameter patience "u64"
     result "Act" "moq_handoff::giver::Act"
 }
 public_fn "moq_relay::export::impl-Old::batch" {
@@ -55,11 +64,28 @@ public_fn "moq_relay::export::impl-Old::alone" {
     receiver "&mut self" "moq_relay::export::Old"
     result "Act" "moq_handoff::giver::Act"
 }
+public_fn "moq_relay::export::impl-Old::left" {
+    on "Old" "moq_relay::export::Old"
+    receiver "&mut self" "moq_relay::export::Old"
+    parameter now "u64"
+    parameter window "u64"
+}
+public_fn "moq_relay::export::impl-Old::wake" {
+    on "Old" "moq_relay::export::Old"
+    receiver "&self" "moq_relay::export::Old"
+    result "Option<u64>"
+}
+public_fn "moq_relay::export::impl-Old::due" {
+    on "Old" "moq_relay::export::Old"
+    receiver "&mut self" "moq_relay::export::Old"
+    parameter now "u64"
+    result "Act" "moq_handoff::giver::Act"
+}
 public_fn "moq_relay::export::impl-Old::exit" {
-    doc How many sockets it closes as it exits.
+    doc How many sockets it closes as it exits, or `None` if it can't yet.
     on "Old" "moq_relay::export::Old"
     receiver "self" "moq_relay::export::Old"
-    result "u64"
+    result "Option<u64>"
 }
 public_type moq_relay::export::New {
     doc The relay that takes over.
@@ -156,27 +182,6 @@ crate kio
 crate rangemap
 crate moq_drain
 crate moq_handoff
-public_type moq_handoff::giver::Successor {
-    doc Where the relay that replaces this one is.
-    derive "Debug"
-    derive "Clone"
-    derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "Nobody" unit
-    variant "Offered" tuple
-    doc It asked for the sockets, and was sent copies of this many.
-    field "0" "usize" private
-    variant "Serves" unit
-    doc It serves on all of them.
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-}
 public_type moq_handoff::giver::Act {
     doc What Rust has to do next.
     derive "Debug"

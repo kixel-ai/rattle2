@@ -11,8 +11,8 @@ pub const TOOK: u8 = 84;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Successor {
     Nobody,
-    /// It asked for the sockets, and was sent copies of this many.
-    Offered(usize),
+    /// It asked for the sockets, was sent copies of `sent` of them, and is given up at `until`.
+    Offered { sent: usize, until: Instant },
     /// It serves on all of them.
     Serves,
 }
@@ -75,16 +75,29 @@ impl<S> Giver<S> {
         self.successor
     }
 
-    /// A relay connected to take over. It gets the sockets, unless another one is before it.
-    pub fn connected(&mut self) -> Act
+    /// Whether to accept a relay that connects to take over. While another one is before it, it waits in the socket's queue: that one
+    /// refuses it once it serves, and if that one fails, this relay takes it.
+    pub fn listens(&self) -> bool
+        ensures yes { result ≡ true → self.now.successor ≡ types.Nobody }
+        ensures no { result ≡ false → self.now.successor ≢ types.Nobody }
+    {
+        matches!(self.successor, Successor::Nobody)
+    }
+
+    /// A relay connected to take over. It gets the sockets, and this long to serve on them, unless another one is before it.
+    pub fn connected(&mut self, now: Instant, patience: Duration) -> Act
         ensures { specs.Keeps self.old self.new }
-        ensures offers { result ≡ types.Offer → self.new.successor ≡ types.Offered 0 }
+        ensures offers {
+            result ≡ types.Offer
+            → (until : _) × (specs.IsOffered self.new.successor 0 until)
+              × (until.nanos ≡ min (now.nanos + specs.nanos patience) (2 ^ 64 - 1))
+        }
         ensures refuses { result ≢ types.Offer → (result ≡ types.Refuse) × (self.new ≡ self.old) }
     {
         if self.beside || !matches!(self.successor, Successor::Nobody) {
             return Act::Refuse;
         }
-        self.successor = Successor::Offered(0);
+        self.successor = Successor::Offered { sent: 0, until: now.saturating_add(patience) };
         Act::Offer
     }
 
@@ -93,22 +106,22 @@ impl<S> Giver<S> {
         ensures { specs.Keeps self.old self.new }
         ensures some {
             (from : _) (to : _) → result ≡ Some (from, to)
-            → (self.old.successor ≡ types.Offered from) × (self.new.successor ≡ types.Offered to)
+            → ((until : _) × (specs.IsOffered self.old.successor from until) × (specs.IsOffered self.new.successor to until))
               × (from < to) × (to ≤ from + most) × (to ≤ length self.old.sockets)
         }
         ensures none { result ≡ None → self.new ≡ self.old }
         ensures all {
-            (from : _) → result ≡ None → 0 < most → self.old.successor ≡ types.Offered from
+            (from : _) (until : _) → result ≡ None → 0 < most → specs.IsOffered self.old.successor from until
             → from ≡ length self.old.sockets
         }
     {
-        let Successor::Offered(from) = self.successor else { return None };
+        let Successor::Offered { sent: from, until } = self.successor else { return None };
         let left = self.sockets.len() - from;
         let count = left.min(most);
         if count == 0 {
             return None;
         }
-        self.successor = Successor::Offered(from + count);
+        self.successor = Successor::Offered { sent: from + count, until };
         Some((from, from + count))
     }
 
@@ -118,16 +131,16 @@ impl<S> Giver<S> {
         ensures kept { self.new.sockets ≡ self.old.sockets }
         ensures retires {
             result ≡ types.Retire
-            → (self.old.successor ≡ types.Offered (length self.old.sockets)) × (answer.now ≡ [ types.giver-TOOK ])
+            → ((until : _) × (specs.IsOffered self.old.successor (length self.old.sockets) until)) × (answer.now ≡ [ types.giver-TOOK ])
               × (self.new.successor ≡ types.Serves) × (self.new.accepts ≡ false) × (self.new.leaves ≡ None)
         }
         ensures otherwise { result ≢ types.Retire → specs.Keeps self.old self.new }
         ensures fails {
-            (sent : _) → self.old.successor ≡ types.Offered sent → result ≢ types.Retire
+            (sent : _) (until : _) → self.old.successor ≡ types.Offered sent until → result ≢ types.Retire
             → (result ≡ types.TakeBack) × (self.new.successor ≡ types.Nobody)
         }
     {
-        let Successor::Offered(sent) = self.successor else { return Act::Nothing };
+        let Successor::Offered { sent, until: _ } = self.successor else { return Act::Nothing };
         if sent == self.sockets.len() && answer.len() == 1 && answer[0] == TOOK {
             self.successor = Successor::Serves;
             self.accepts = false;
@@ -176,33 +189,67 @@ impl<S> Giver<S> {
 
     /// When to call `due`.
     pub fn wake(&self) -> Option<Instant>
-        ensures { result ≡ self.now.leaves }
+        ensures { result ≡ specs.wakes self.now }
     {
-        self.leaves
+        match self.successor {
+            Successor::Nobody => self.leaves,
+            Successor::Offered { sent: _, until } => Some(until),
+            Successor::Serves => None,
+        }
     }
 
-    /// Drains if no relay took over in time.
+    /// Gives up a successor that took too long, and drains if no relay took over in time. It never drains while one is taking over.
+    /// Rust calls this until it gives `Nothing`, and before `connected`, or a row of successors that fail puts the drain off.
     pub fn due(&mut self, now: Instant) -> Act
-        ensures { specs.Keeps self.old self.new × (self.new.successor ≡ self.old.successor) }
+        ensures { specs.Keeps self.old self.new }
+        ensures gives_up {
+            (sent : _) (until : _) → self.old.successor ≡ types.Offered sent until → until.nanos ≤ now.nanos
+            → (result ≡ types.TakeBack) × (self.new.successor ≡ types.Nobody) × (self.new.leaves ≡ self.old.leaves)
+        }
+        ensures waits {
+            (at : _) → self.old.successor ≡ types.Nobody → self.old.leaves ≡ Some at → at.nanos ≤ now.nanos
+            → result ≡ types.Drain
+        }
         ensures drains {
             result ≡ types.Drain
-            → (self.old.accepts ≡ true) × ((at : _) × (self.old.leaves ≡ Some at) × (at.nanos ≤ now.nanos))
+            → (self.old.successor ≡ types.Nobody) × ((at : _) × (self.old.leaves ≡ Some at) × (at.nanos ≤ now.nanos))
         }
-        ensures later { (at : _) → self.new.leaves ≡ Some at → now.nanos < at.nanos }
+        ensures later {
+            result ≡ types.Nothing → (self.new ≡ self.old) × ((at : _) → specs.wakes self.new ≡ Some at → now.nanos < at.nanos)
+        }
     {
-        let Some(at) = self.leaves else { return Act::Nothing };
-        if now < at {
-            return Act::Nothing;
+        match self.successor {
+            Successor::Serves => Act::Nothing,
+            Successor::Offered { sent: _, until } => {
+                if now < until {
+                    return Act::Nothing;
+                }
+                self.successor = Successor::Nobody;
+                Act::TakeBack
+            }
+            Successor::Nobody => {
+                let Some(at) = self.leaves else { return Act::Nothing };
+                if now < at {
+                    return Act::Nothing;
+                }
+                self.leaves = None;
+                Act::Drain
+            }
         }
-        self.leaves = None;
-        Act::Drain
     }
 
-    /// The relay exits, and gives all its sockets to be closed.
-    pub fn exit(self) -> Vec<S>
-        ensures { result ≡ self.sockets }
+    /// The relay exits, and gives all its sockets to be closed. It can't while a successor is taking over, which may have yet to
+    /// receive some: that ends by `answered`, `gone` or `due`.
+    pub fn exit(self) -> Result<Vec<S>, Giver<S>>
+        ensures gives {
+            ((sent : _) (until : _) → self.successor ≢ types.Offered sent until) → result ≡ Ok self.sockets
+        }
+        ensures stays { (sent : _) (until : _) → self.successor ≡ types.Offered sent until → result ≡ Err self }
     {
+        if matches!(self.successor, Successor::Offered { .. }) {
+            return Err(self);
+        }
         let Giver { sockets, successor: _, beside: _, accepts: _, leaves: _ } = self;
-        sockets
+        Ok(sockets)
     }
 }

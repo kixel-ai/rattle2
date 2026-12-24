@@ -1,5 +1,8 @@
 //! Two relays for Rust to run beside each other. A socket is a number here.
 
+use std::time::Duration;
+
+use kio::clock::Instant;
 use moq_handoff::giver::{Act, Giver, Successor};
 use moq_handoff::taker::{Arriving, Entry, Place, Role, Taker};
 
@@ -27,12 +30,21 @@ impl Old {
         self.giver.accepts()
     }
 
-    pub fn successor(&self) -> Successor {
-        self.giver.successor()
+    /// How many of its sockets it sent to a relay that is taking over.
+    pub fn sent(&self) -> Option<usize> {
+        match self.giver.successor() {
+            Successor::Offered { sent, until: _ } => Some(sent),
+            _ => None,
+        }
     }
 
-    pub fn connected(&mut self) -> Act {
-        self.giver.connected()
+    pub fn listens(&self) -> bool {
+        self.giver.listens()
+    }
+
+    /// The time and how long the relay has are in nanoseconds, here and below.
+    pub fn connected(&mut self, now: u64, patience: u64) -> Act {
+        self.giver.connected(Instant::from_nanos(now), Duration::from_nanos(patience))
     }
 
     pub fn batch(&mut self, most: usize) -> Option<(usize, usize)> {
@@ -51,9 +63,27 @@ impl Old {
         self.giver.alone()
     }
 
-    /// How many sockets it closes as it exits.
-    pub fn exit(self) -> u64 {
-        self.giver.exit().len() as u64
+    pub fn left(&mut self, now: u64, window: u64) {
+        self.giver.left(Instant::from_nanos(now), Duration::from_nanos(window));
+    }
+
+    pub fn wake(&self) -> Option<u64> {
+        match self.giver.wake() {
+            Some(at) => Some(at.to_nanos()),
+            None => None,
+        }
+    }
+
+    pub fn due(&mut self, now: u64) -> Act {
+        self.giver.due(Instant::from_nanos(now))
+    }
+
+    /// How many sockets it closes as it exits, or `None` if it can't yet.
+    pub fn exit(self) -> Option<u64> {
+        match self.giver.exit() {
+            Ok(sockets) => Some(sockets.len() as u64),
+            Err(_) => None,
+        }
     }
 }
 

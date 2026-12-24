@@ -84,7 +84,9 @@ fn ones_memchr(it: &mut Box<[u8]>) -> Option<usize> {
 const FRAMES: usize = 480;
 
 fn peaks() -> Vec<f32> {
-    (0..FRAMES).map(|it| (it as f32 * 0.1).sin().abs()).collect()
+    (0..FRAMES)
+        .map(|it| (it as f32 * 0.1).sin().abs())
+        .collect()
 }
 
 fn levels() -> Vec<f32> {

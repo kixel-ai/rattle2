@@ -1,15 +1,18 @@
 public_fn kernels::levels::decibels {
     doc Replaces each peak, from 0 up, with its level in decibels, at least -180.
+    total
     parameter peaks "&mut [f32]"
     clause "ensures"
 }
 public_fn kernels::levels::amplitudes {
     doc Replaces each level in decibels with the factor that it stands for.
+    total
     parameter levels "&mut [f32]"
     clause "ensures"
 }
 public_fn kernels::start_code::find {
     doc Where the first `0 0 1` begins. It tests 32 places at a time.
+    total
     parameter bytes "&[u8]"
     result "Option<usize>"
     clause "ensures"

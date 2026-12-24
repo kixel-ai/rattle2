@@ -169,7 +169,8 @@ pub fn snake(name: &str) -> String {
             && before.is_some_and(|before| {
                 before.is_lowercase()
                     || before.is_ascii_digit()
-                    || (before.is_uppercase() && all.get(at + 1).is_some_and(|it| it.is_lowercase()))
+                    || (before.is_uppercase()
+                        && all.get(at + 1).is_some_and(|it| it.is_lowercase()))
             });
         if starts {
             out.push('_');

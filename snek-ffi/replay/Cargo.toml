@@ -1,0 +1,31 @@
+[package]
+name = "ffi-replay"
+version = "0.0.0"
+description = "The C functions of three proven crates in one library, for tests to call"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# The mistakes of ../planted.py, which the environment picks from. Only that test turns it on.
+planted = ["snek-ffi/planted"]
+
+[[bin]]
+name = "ffi-replay"
+path = "src/main.rs"
+
+[dependencies]
+boundary = { path = "../../generated/boundary" }
+moq_wire = { path = "../../generated/moq_wire" }
+slab = { path = "../../generated/slab" }
+serde_json = "1"
+snek-ffi = { workspace = true }
+snek-std = { path = "../../snek-std" }
+
+[build-dependencies]
+snek-ffi = { workspace = true }
+
+[lints]
+workspace = true

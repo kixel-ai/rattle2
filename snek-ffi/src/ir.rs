@@ -54,9 +54,7 @@ impl Api {
                 self.handles(ok, out, seen);
                 self.handles(err, out, seen);
             }
-            Type::Tuple(elements) => elements
-                .iter()
-                .for_each(|ty| self.handles(ty, out, seen)),
+            Type::Tuple(elements) => elements.iter().for_each(|ty| self.handles(ty, out, seen)),
             Type::Record(i) if !seen.contains(&(false, *i)) => {
                 seen.push((false, *i));
                 (self.records[*i].fields.iter()).for_each(|f| self.handles(&f.ty, out, seen));
@@ -268,6 +266,9 @@ pub struct Object {
     pub copy: bool,
     /// How many lifetime parameters it has, each `'static` in the glue.
     pub lifetimes: usize,
+    /// For an enum its variants, or for a struct of `pub` fields one variant of the struct's name: what an
+    /// [`Access::Make`], [`Access::Which`] or [`Access::Take`] of it works on. Of any other type, none.
+    pub variants: Vec<Variant>,
     pub methods: Vec<Function>,
     pub traits: Traits,
 }
@@ -310,9 +311,9 @@ pub struct Function {
     pub ok: Type,
     /// The error of a `Result` it returns.
     pub err: Option<Type>,
-    /// Whether what it returns holds a borrow of its arguments, as an object of its own, and how: C owns a handle that keeps
-    /// that borrow of each lender until its value drops.
-    pub holds: Option<Mutability>,
+    /// Whether what it returns is an object that borrows from its arguments: C owns a handle that keeps a shared borrow of
+    /// each lender, or a copy of it, until its value drops.
+    pub holds: bool,
     /// Whether Rattle proved that it ends, and that it never panics.
     pub total: bool,
     /// Whether no code that it can reach is foreign, a callback or a Rust stand-in. See [`crate::leaf`].
@@ -505,7 +506,12 @@ pub fn each(ty: &Type, f: &mut dyn FnMut(&Type)) {
             each(err, f);
         }
         Type::Closure(closure) => {
-            for ty in closure.params.iter().chain([&closure.ok]).chain(&closure.err) {
+            for ty in closure
+                .params
+                .iter()
+                .chain([&closure.ok])
+                .chain(&closure.err)
+            {
                 each(ty, f);
             }
         }
@@ -521,9 +527,9 @@ impl Type {
     }
 
     /// Whether a parameter of this type is a value C passes in that Rust writes back through an out pointer: `&mut` of
-    /// anything but an object, whose handle it borrows.
+    /// anything but an object, whose handle it borrows, or a callback.
     pub fn written(&self) -> bool {
-        matches!(self, Type::Ref(Mutability::Mut, inner) if !matches!(**inner, Type::Object(_)))
+        matches!(self, Type::Ref(Mutability::Mut, inner) if !matches!(**inner, Type::Object(_) | Type::Closure(_)))
     }
 
     /// The type behind any reference.

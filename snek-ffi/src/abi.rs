@@ -11,7 +11,8 @@
 //!   checks that Rust would still allow it. A function whose borrow can't be copied has only this form.
 
 use crate::ir::{
-    Access, Api, Arg, Closure, Collection, Enum, Function, Int, Mutability, Param, Receiver, Type, each,
+    Access, Api, Arg, Closure, Collection, Enum, Function, Int, Mutability, Param, Receiver, Type,
+    each,
 };
 use crate::name::{escape, join, member, parameter, single, snake};
 use std::collections::BTreeMap;
@@ -435,8 +436,7 @@ impl<'a> Abi<'a> {
             Type::Option(inner) => &**inner,
             ok => ok,
         };
-        let is_record =
-            matches!(record, Type::Record(i) if self.api.records[*i].opaque.is_none());
+        let is_record = matches!(record, Type::Record(i) if self.api.records[*i].opaque.is_none());
         is_record.then(|| Output {
             ok: closure.ok.clone(),
             err: closure.err.clone(),
@@ -648,7 +648,7 @@ impl<'a> Abi<'a> {
     /// The `_ref` twin of `function`, a method of `owner` if it has one, if it takes or returns a borrow that a `snek_ref`
     /// carries.
     pub fn twin(&self, function: &Function, owner: Option<&Type>) -> Option<Twin> {
-        if function.holds.is_some() {
+        if function.holds {
             return None;
         }
         let receiver = match (function.receiver, owner) {
@@ -678,13 +678,11 @@ impl<'a> Abi<'a> {
                     ty => (ty, false),
                 };
                 match borrow {
-                    Type::Ref(m, inner) if is_lent => {
-                        self.referent(inner, *m).map(|lent| Back {
-                            m: *m,
-                            lent,
-                            optional,
-                        })
-                    }
+                    Type::Ref(m, inner) if is_lent => self.referent(inner, *m).map(|lent| Back {
+                        m: *m,
+                        lent,
+                        optional,
+                    }),
                     _ => None,
                 }
             })
@@ -936,7 +934,14 @@ impl<'a> Abi<'a> {
                 Type::Tuple(elements) => {
                     let name = self.tuple(elements);
                     match self.tuples.insert(name.clone(), elements.clone()) {
-                        Some(old) if !old.iter().map(|it| self.ty(it)).eq(elements.iter().map(|it| self.ty(it))) => name,
+                        Some(old)
+                            if !old
+                                .iter()
+                                .map(|it| self.ty(it))
+                                .eq(elements.iter().map(|it| self.ty(it))) =>
+                        {
+                            name
+                        }
                         Some(_) => continue,
                         None => name,
                     }
@@ -945,7 +950,12 @@ impl<'a> Abi<'a> {
                     let name = self.result(ok, err);
                     let both = ((**ok).clone(), (**err).clone());
                     match self.results.insert(name.clone(), both) {
-                        Some(old) if self.ty(&old.0) != self.ty(ok) || self.ty(&old.1) != self.ty(err) => name,
+                        Some(old)
+                            if self.ty(&old.0) != self.ty(ok)
+                                || self.ty(&old.1) != self.ty(err) =>
+                        {
+                            name
+                        }
                         Some(_) => continue,
                         None => name,
                     }
@@ -1055,7 +1065,7 @@ fn checked(api: &Api) -> Vec<bool> {
                 _ => {}
             }
         }
-        if function.holds.is_some() {
+        if function.holds {
             mark(&function.ok);
         }
     }
@@ -1065,7 +1075,7 @@ fn checked(api: &Api) -> Vec<bool> {
 /// Whether a value of each object may hold a borrow of another handle.
 fn held(api: &Api) -> Vec<bool> {
     let mut held = vec![false; api.objects.len()];
-    for (_, function) in api.all().filter(|(_, it)| it.holds.is_some()) {
+    for (_, function) in api.all().filter(|(_, it)| it.holds) {
         if let Type::Object(i) = function.ok {
             held[i] = true;
         }

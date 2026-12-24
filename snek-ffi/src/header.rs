@@ -397,7 +397,8 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
                     docs += &format!(
                         "\nBefore it returns, it must set its last argument once with {set}{fail}."
                     );
-                } else if abi.owns(&closure.ok) || closure.err.as_ref().is_some_and(|it| abi.owns(it))
+                } else if abi.owns(&closure.ok)
+                    || closure.err.as_ref().is_some_and(|it| abi.owns(it))
                 {
                     docs += &format!(
                         "\nA buffer that it returns is Rust's: {}_buf_copy makes one.",
@@ -417,11 +418,14 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
         {
             docs += "\n\nIt moves the value out of `self`: free the handle after.";
         }
-        if function.holds.is_some() {
+        if function.holds {
             docs += "\n\nWhat it returns borrows from its arguments: they stay borrowed until its value drops.";
         }
         if let Some(export) = &plain {
-            let is_copied = |ty: &Type| matches!(ty, Type::Ref(..)) || matches!(ty, Type::Option(it) if matches!(**it, Type::Ref(..)));
+            let is_copied = |ty: &Type| {
+                matches!(ty, Type::Ref(..))
+                    || matches!(ty, Type::Option(it) if matches!(**it, Type::Ref(..)))
+            };
             if function.slots().any(|(ty, _)| is_copied(ty)) {
                 docs += &format!("\n\nIt returns {} of what it borrows.", named(false));
             }
@@ -447,7 +451,9 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
                 Mutability::Mut => "a mutable borrow",
             };
             docs += &match loan.lenders[..] {
-                [Arg::Static] => format!(" It returns {how} of {what} that lives as long as the program."),
+                [Arg::Static] => {
+                    format!(" It returns {how} of {what} that lives as long as the program.")
+                }
                 _ => format!(
                     " It returns {how} of {what} lent from what it borrows: a later use fails with SNEK_STATUS_OUTLIVED once that moved on."
                 ),

@@ -13,6 +13,7 @@
 
 mod cores;
 mod drive;
+mod ffi;
 mod image;
 mod mir;
 mod repo;
@@ -210,6 +211,10 @@ enum Task {
         #[command(subcommand)]
         task: rs::Task,
     },
+    /// Write bindings that call the Rust that `mir2rs` makes of a proven crate from another language
+    ///
+    /// They are tested, and no proof covers them.
+    Ffi(ffi::Task),
     /// Tidy the cache that all checkouts of this host share
     #[command(subcommand)]
     Cache(Cache),
@@ -1242,6 +1247,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Task::Rs { task } => rs::run(task).map(|()| ExitCode::SUCCESS),
+        Task::Ffi(task) => ffi::run(task).map(|()| ExitCode::SUCCESS),
     }
 }
 

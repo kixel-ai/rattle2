@@ -629,12 +629,12 @@ fn a_peer_may_ask_for_only_so_much_below_a_claim() {
         let mut peer = Peer::new(origin);
         // These lie in a prefix, so each is held once anyway.
         for name in 0..20 {
-            assert!(peer.end.announce(&format!("a/1/{name}"), "one", 1));
+            assert!(peer.end.announce(&format!("a/1/{name}"), &named("one"), 1));
         }
         peer.say(&edit(&[], 0..4));
-        assert!(peer.end.announce("a", "one", 1));
-        assert!(peer.end.unannounce("a", "one"));
-        assert!(peer.end.announce("a", "one", 2));
+        assert!(peer.end.announce("a", &named("one"), 1));
+        assert!(peer.end.unannounce("a", &named("one")));
+        assert!(peer.end.announce("a", &named("one"), 2));
         peer.read();
         peer.say(&edit(&[], 4..8));
         peer.read();
@@ -652,11 +652,11 @@ fn a_peer_may_ask_for_only_so_much_below_a_claim() {
     let mut peer = Peer::new(origin);
     peer.say(&edit(&[], 0..9));
     peer.read();
-    assert!(peer.end.announce("a/1", "one", 1));
-    assert!(peer.end.announce("a", "one", 1));
+    assert!(peer.end.announce("a/1", &named("one"), 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
     peer.drive();
     assert_eq!(peer.closed, None);
-    assert!(peer.end.unannounce("a/1", "one"));
+    assert!(peer.end.unannounce("a/1", &named("one")));
     peer.drive();
     assert_eq!(peer.closed, Some(TOO_MANY));
 }

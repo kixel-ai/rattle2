@@ -443,6 +443,21 @@ kuic-ids-record:
 kuic-ids-bugs: toolchain
     quest gate python3 -I rattle/kuic_ids/bugs.py
 
+# Compare rattle/kuic_recovery with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
+kuic-recovery count="2000000":
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_recovery/Cargo.toml -- {{ count }}
+
+# Record what kuic itself answers, which `just ci` compares with rattle/kuic_recovery. Then run `just mir kuic_recovery`.
+kuic-recovery-record:
+    parity/kuic/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kuic_recovery/Cargo.toml -- record >.tmp/kuic/recovery.txt
+    mv .tmp/kuic/recovery.txt rattle/kuic_recovery/moq.txt
+
+# Check that Rattle refuses planted bugs in the crates below rattle/kuic_recovery. `just mir kuic_recovery` proves them.
+kuic-recovery-bugs: toolchain
+    quest gate python3 -I rattle/kuic_recovery/bugs.py
+
 # Check that Rattle refuses planted bugs in rattle/h264_transform, most of them lanes that change places. `just mir` proves it.
 h264-bugs: toolchain
     quest gate python3 -I rattle/bugs.py h264_transform

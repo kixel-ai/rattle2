@@ -3,6 +3,7 @@
 mod asks;
 mod clock;
 mod control;
+mod duplicates;
 mod keys;
 mod lost;
 mod mtu;
@@ -13,6 +14,7 @@ mod trail;
 
 pub(crate) use asks::{Frequency, count, sum};
 pub(crate) use clock::{Clock, Life};
+pub(crate) use duplicates::{Numbers, Probing};
 pub(crate) use keys::{Keyring, protect};
 pub(crate) use lost::Lost;
 pub(crate) use mtu::Mtu;

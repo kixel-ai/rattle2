@@ -14,9 +14,9 @@ from std.Path use ap, subst, sym, ◌∙◌
 abbrev Highest {𝓁} : (all : List (ℕ × Value {𝓁})) → Option ℕ → Type 0
 Highest all it = elim it [ Some it ↦ Last all it | None ↦ all ≡ [] ]
 
-pub sent-impl-Sent-insert-insert-forgotten-requires-clause-last {𝓁} : needs.sent-impl-Sent-insert-insert-forgotten-requires-clause-last-goal {𝓁}
-sent-impl-Sent-insert-insert-forgotten-requires-clause-last known =
-    let all = packets known.args.self.old.field-0 in
+pub sent-put-insert-forgotten-requires-clause-last {𝓁} : needs.sent-put-insert-forgotten-requires-clause-last-goal {𝓁}
+sent-put-insert-forgotten-requires-clause-last known =
+    let all = packets known.args.packets.old in
     elim known.after-match-last.branch [
       inl some ↦ each_map all (λ n below. omega (below, some.if-number-last.is))
         (subst (Highest all) some.in-Some.is known.last.ensures.value).1

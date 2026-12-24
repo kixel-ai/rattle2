@@ -558,3 +558,66 @@ pub fn path_cases(bytes: &[u8]) -> u64 {
     }
     fold(&log)
 }
+
+/// Data in flight is sent again while the congestion controller probes.
+pub fn bandwidth_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut now = START;
+    let mut probing = api::Probing::new(word(&mut rest) | 0xf000, now);
+    let mut next = 0u64;
+    probing.set_target(500_000);
+    let mut rate = 1000 + byte(&mut rest) as u64 * 1000;
+    probing.steer(Some(rate), Some(20_000));
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=59 => {
+                let mut frames = Vec::new();
+                for _ in 0..kind % 4 {
+                    frames.push((below(&mut rest, 8), byte(&mut rest) as u64, below(&mut rest, 100)));
+                }
+                probing.send(now, byte(&mut rest) as u16 * 5, &frames);
+            }
+            60..=139 => probing.fill(now, 1 + kind as u32 % 8, below(&mut rest, 3).saturating_mul(1300), &mut log),
+            140..=179 => {
+                let old = next.saturating_sub(below(&mut rest, 9));
+                for at in 0..1 + kind as u64 % 4 {
+                    probing.acked(old.saturating_add(at));
+                }
+                next = next.saturating_add(kind as u64 % 5);
+            }
+            180..=199 => {
+                rate = if kind % 4 == 0 { byte(&mut rest) as u64 * 2100 } else { rate.saturating_add(kind as u64 % 4 * 100) };
+                let inflight = if kind % 8 == 7 { None } else { Some(number(&mut rest) % 40_000) };
+                probing.steer(if kind % 16 == 5 { None } else { Some(rate) }, inflight);
+            }
+            200..=203 => probing.set_target(below(&mut rest, 4).saturating_mul(250_000)),
+            204..=206 => probing.validate(kind % 4 != 0),
+            207..=208 => probing.close(1 << (byte(&mut rest) % 8) as u32),
+            209 => probing.restart(byte(&mut rest) % 2 == 0),
+            210..=219 => probing.timeout(now),
+            _ => now = now.saturating_add((byte(&mut rest) as u64).saturating_mul(1 << (kind as u32 % 26))),
+        }
+        probing.note(&mut log);
+    }
+    fold(&log)
+}
+
+/// Paths come and go.
+pub fn map_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut map = api::Numbers::new(byte(&mut rest) as u32 % 8, 1);
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        let id = byte(&mut rest) as u32 % 8;
+        match kind % 8 {
+            0..=2 => map.insert(id, kind as u64, &mut log),
+            3..=5 => map.remove(id, &mut log),
+            _ => map.add(id, kind as u64),
+        }
+        map.note(id, &mut log);
+    }
+    fold(&log)
+}

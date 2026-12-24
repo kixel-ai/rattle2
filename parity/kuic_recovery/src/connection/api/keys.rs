@@ -102,6 +102,16 @@ fn pair(secret: u8) -> KeyPair<Box<dyn PacketKey>> {
     }
 }
 
+pub(super) fn keys(secret: u8) -> Keys {
+    Keys {
+        header: KeyPair {
+            local: Box::new(Mask),
+            remote: Box::new(Mask),
+        },
+        packet: pair(secret),
+    }
+}
+
 fn space(number: u8) -> SpaceId {
     match number % 3 {
         0 => SpaceId::Initial,
@@ -131,13 +141,7 @@ impl Keyring {
 
     pub(crate) fn install(&mut self, at: u8, secret: u8) {
         if let Some(it) = self.spaces.get_mut(space(at)) {
-            it.crypto = Some(Keys {
-                header: KeyPair {
-                    local: Box::new(Mask),
-                    remote: Box::new(Mask),
-                },
-                packet: pair(secret),
-            });
+            it.crypto = Some(keys(secret));
         }
     }
 

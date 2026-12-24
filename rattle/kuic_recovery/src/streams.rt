@@ -26,6 +26,11 @@ impl Toy {
         let [data_blocked, resets, stops, flow, blocked, open, _, _] = seed.to_be_bytes();
         Toy { data_blocked: data_blocked % 2 == 1, resets, stops, flow, blocked, open, resent: 0 }
     }
+
+    /// The streams with these bits are over, and nothing of them is sent again.
+    pub fn close(&mut self, bits: u8) {
+        self.open &= !bits;
+    }
 }
 
 impl kuic_resend::Streams for Toy {

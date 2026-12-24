@@ -127,6 +127,18 @@ fn main() {
                 port: kuic_recovery::path_cases,
                 distinct: 50,
             },
+            Script {
+                name: "bandwidth",
+                kuic: script::bandwidth_cases,
+                port: kuic_recovery::bandwidth_cases,
+                distinct: 50,
+            },
+            Script {
+                name: "map",
+                kuic: script::map_cases,
+                port: kuic_recovery::map_cases,
+                distinct: 50,
+            },
         ],
         work.as_deref(),
     );

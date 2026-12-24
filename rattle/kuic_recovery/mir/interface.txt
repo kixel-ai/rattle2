@@ -39,6 +39,14 @@ public_fn kuic_recovery::script::path_cases {
     parameter "&[u8]"
     result "u64"
 }
+public_fn kuic_recovery::script::bandwidth_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_recovery::script::map_cases {
+    parameter "&[u8]"
+    result "u64"
+}
 public_impl kuic_recovery::streams "kuic_resend::Streams" for "Toy"
 public_impl kuic_recovery::streams "kuic_probe::bandwidth::Streams" for "Toy"
 crate kio

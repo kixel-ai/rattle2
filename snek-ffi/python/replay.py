@@ -1,9 +1,9 @@
 """Makes the calls that Rattle's interpreter recorded of a crate, and compares each answer. `../examples/replay` writes what calls this,
-with the crate's calls as Python's values. The arguments are the crate's folder of answers, `positions` or `names`, and a pattern of
-functions that another test calls."""
+with the crate's calls as Python's values. The arguments are the crate's folder of answers, `positions` or `names`, and the functions
+that another test calls."""
 
-import fnmatch
 import itertools
+import keyword
 import pathlib
 import sys
 from dataclasses import dataclass
@@ -99,7 +99,7 @@ def attribute(module, path):
 
 
 def replay(module, calls, cases, everything):
-    folder, mode, elsewhere = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+    folder, mode, *elsewhere = pathlib.Path(sys.argv[1]), *sys.argv[2:]
     named: dict[str, object] = {}
     for line, path, *call in calls:
         try:
@@ -109,6 +109,7 @@ def replay(module, calls, cases, everything):
             args, names, expected = call
             CALLED.add(path)
             function, args = attribute(module, path), given(args, named)
+            names = [f"{it}_" if keyword.iskeyword(it) else it for it in names]
             before = len(args) - len(names)
             if mode == "names":
                 made = lambda: function(*args[:before], **dict(zip(names, args[before:])))
@@ -141,6 +142,6 @@ def replay(module, calls, cases, everything):
                 if type(got) is not int or got != int(answer):
                     sys.exit(f"line {at + 1} of {module.__name__}'s cases.txt: {name} gives {got} and not {answer}")
             count += 1
-    if missing := [it for it in everything if it not in CALLED and not fnmatch.fnmatchcase(it, elsewhere)]:
+    if missing := set(everything) - CALLED - set(elsewhere):
         sys.exit(f"no test calls {', '.join(sorted(missing))} of {module.__name__}")
     print(f"{module.__name__} agrees, by {mode}: {len(calls)} calls and {count} cases")

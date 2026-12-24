@@ -284,6 +284,8 @@ def test_events():
     assert type(same) is moq_track.Track and key == 7
     assert moq_track.Event.new_evicted(track, 8).into_evicted()[1] == 8
     assert moq_track.Event.new_fold(track, key).into_fold()[1] == 7
+    asked = moq_track.Event.new_asked(track)
+    assert type(asked.into_asked()) is moq_track.Track and asked.which() == 3 and event.into_asked() is None
     group = engine.begin(track, 0)
     reader = engine.open_reader(track, None, 2**62, 1 << 20)
     assert engine.poll(reader, 5) == moq_track.Step.Group(0) and engine.poll(reader, 5) == moq_track.Step.Wait()

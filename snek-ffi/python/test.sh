@@ -15,7 +15,10 @@ crates=(slab moq_wire moq_auth moq_mux_core moq_track)
 by_hand=(waits rattle2_spike)
 # Functions that no recorded call has, but test.py: an enum with an object in it is one itself, with functions for its variants.
 elsewhere() {
-	case $1 in moq_mux_core) echo 'Lead.new_*' ;; moq_track) echo 'Event.*' ;; esac
+	case $1 in
+	moq_mux_core) echo Lead.new_{carries,lacks,short,unreadable} ;;
+	moq_track) echo Event.{into,new}_{asked,evicted,fetch,fold} Event.which ;;
+	esac
 }
 
 # Always the same folder, which one run uses at a time and starts empty. To Cargo, the same crate elsewhere is another one.
@@ -43,7 +46,7 @@ python() {
 	env "PYTHONPATH=$out/$abi:snek-ffi/python" "${malloc[@]}" "${run[@]}" "$pythons/$version/bin/python3" "${@:2}"
 }
 replay() {
-	python "$1" "$out/replay/replay_$2.py" "rattle/$2/mir" "$3" "$(elsewhere "$2")"
+	python "$1" "$out/replay/replay_$2.py" "rattle/$2/mir" "$3" $(elsewhere "$2")
 }
 snek-ffi/example.sh replay "$out/writer"
 writer() {

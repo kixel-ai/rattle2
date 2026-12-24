@@ -1889,20 +1889,34 @@ What stays in Rust, and is trusted: JSON, base64, how a `jitter` or `delay` is r
 
 | | Rust | TypeScript |
 |---|---|---|
-| Audio with no sample rate or channels, and no init data | Refuses the catalog | Assumes 48 kHz and 2 channels |
-| CMAF without init data, or with some that is malformed | Refuses the catalog | Leaves out the track |
-| Video or audio with no codec | Refuses the catalog | Leaves out the track |
-| A malformed video codec | Refuses the catalog | Reads it |
-| A count with a fraction, even `1.0`, or too large for its type | Refuses the catalog | Reads it |
-| `null` for an optional member | Reads it as absent | Refuses the catalog |
-| `mpeg2tsPcrPid` outside 1 to 8190. `mpeg2tsMuxRate`, `generatedAt`, `jitter` or `delay` over 2^53 - 1 | Reads it | Refuses the catalog |
-| Codec `""` | Lists the track | Leaves out audio and video, and refuses text |
-| Text in a packaging without a container | Lists it | Leaves it out |
-| Role `""` with a codec of text | Lists it | Leaves it out |
-| `initData` `""` for CMAF | Counts as init data | Counts as none |
+| Audio outside CMAF with no sample rate or channels, and no init data for a codec that is known | Refuses | Assumes 48 kHz and 2 channels |
+| The same, with a malformed OpusHead or AudioSpecificConfig | Refuses | Assumes 48 kHz and 2 channels |
+| CMAF without init data | Refuses | Leaves out the track |
+| CMAF with init data that is no init segment, or one without the video's codec | Refuses | Lists the track |
+| Video or audio with init data that isn't base64 | Refuses | Leaves out CMAF, and lists any other |
+| Base64 without its padding | Refuses | Reads it |
+| Video or audio with no codec | Refuses | Leaves out the track |
+| A malformed video codec | Refuses | Lists the track |
+| A count too large for its type | Refuses | Reads it |
+| A count with a fraction, even `1.0` | Refuses | Reads `1.0`, and refuses others only in the size, sample rate or bitrate of a track that it lists |
+| `null` for an optional member | Reads it as absent | Refuses |
+| `mpeg2tsPcrPid` outside 1 to 8190 | Reads it | Refuses |
+| `mpeg2tsMuxRate` or `generatedAt` over 2^53 - 1 | Reads it | Refuses |
+| `bitrate`, `jitter` or `delay` over 2^53 - 1, in a track that is listed | Reads it | Refuses |
+| Text with the codec `""` | Lists the track | Refuses |
+| Video with the codec `""` and a size of 0 | Refuses | Leaves out the track |
+| `maxGroupDuration` of all audio and video | The longest is the catalog's join interval, `sync.interval` | Ignored |
+| Video or audio with the codec `""` | Lists the track | Leaves it out |
+| Text in a packaging that has no container | Lists it, with an unknown container | Leaves it out |
+| Role `""` with a codec of text | Lists it as text | Leaves it out |
+| CMAF text with the `initData` `""` | Lists it | Leaves it out |
+| Video with the `initData` `""` | An empty description | No description |
 | `delay` 0 | 0 | Absent |
-| `channelConfig` over 32 bits | Not a number, so from the init data | The number of channels |
+| `channelConfig` over 32 bits | No number, so from the init data | 4294967296 channels |
+| CMAF audio with no sample rate or channels | From the init segment | Assumes 48 kHz and 2 channels |
 | Writing over 32 MiB of init data | [Writes what it then refuses](https://github.com/moq-dev/moq/issues/13512) | Refuses |
+
+A refusal is of the whole catalog.
 
 ## Straight to WebAssembly
 

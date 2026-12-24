@@ -9,7 +9,7 @@ use rand::SeedableRng;
 use rand_pcg::Pcg64Mcg;
 use serde_json::json;
 
-use moq_mux::msf_open::{cases, read, rewrites};
+use moq_mux::msf_open::{cases, read, rewrites, segment};
 
 type Run = fn(&[u8]) -> String;
 
@@ -155,7 +155,8 @@ fn write_catalogs(count: usize) {
     let seeds = moq_msf::fuzz::seeds()
         .into_iter()
         .map(|it| String::from_utf8(it.data).expect("a text"));
-    let random = (0..count).map(|_| catalogs::catalog(&mut random));
+    let segment = segment();
+    let random = (0..count).map(|_| catalogs::catalog(&mut random, &segment));
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     for text in seeds.chain(random) {
         let rust = match read(&text, "a/b") {

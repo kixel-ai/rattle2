@@ -28,8 +28,11 @@ const ODD: [&str; 14] = [
     "{}",
     "4294967296",
 ];
+/// Stands for an init segment that is good.
+const SEGMENT: &str = "\"SEGMENT\"";
 /// An OpusHead of 2 channels, an AudioSpecificConfig of 48 kHz stereo, an init segment that has no moov, and what isn't base64.
-const DATA: [&str; 8] = [
+const DATA: [&str; 9] = [
+    SEGMENT,
     "\"T3B1c0hlYWQBAgAAgLsAAAAAAA==\"",
     "\"EZA=\"",
     "\"AAAAGGZ0eXA=\"",
@@ -218,8 +221,8 @@ fn track(random: &mut impl Rng) -> String {
     format!("{{{}}}", members.join(","))
 }
 
-/// A catalog, and mostly one that is read.
-pub fn catalog(random: &mut impl Rng) -> String {
+/// A catalog, and mostly one that is read. `segment` is a good init segment, as base64.
+pub fn catalog(random: &mut impl Rng, segment: &str) -> String {
     let mut members = Vec::new();
     if !rarely(random, 40) {
         let good = !rarely(random, 20);
@@ -231,7 +234,12 @@ pub fn catalog(random: &mut impl Rng) -> String {
         members.push(format!("\"version\":{}", pick(random, version)));
     }
     if !rarely(random, 40) {
-        let count = random.random_range(0..5);
+        // One track alone shows what is only of it.
+        let count = if rarely(random, 2) {
+            1
+        } else {
+            random.random_range(0..5)
+        };
         let tracks: Vec<_> = (0..count).map(|_| track(random)).collect();
         members.push(format!("\"tracks\":[{}]", tracks.join(",")));
     }
@@ -263,5 +271,6 @@ pub fn catalog(random: &mut impl Rng) -> String {
             members.push(format!("\"{name}\":{}", pick(random, values)));
         }
     }
-    format!("{{{}}}", members.join(","))
+    let text = format!("{{{}}}", members.join(","));
+    text.replace(SEGMENT, &format!("\"{segment}\""))
 }

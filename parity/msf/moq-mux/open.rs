@@ -19,6 +19,11 @@ fn millis(it: Option<Duration>) -> Value {
     })
 }
 
+fn hex(it: &Option<bytes::Bytes>) -> Option<String> {
+    it.as_ref()
+        .map(|it| it.iter().map(|it| format!("{it:02x}")).collect())
+}
+
 fn kind(container: &Container) -> Value {
     match container {
         Container::Cmaf { .. } => json!("cmaf"),
@@ -30,7 +35,12 @@ fn kind(container: &Container) -> Value {
     }
 }
 
-/// What both languages can say of each rendition, or why the catalog is refused: as it is read, or as it is made hang's.
+/// The init segment that a case's CMAF track has, with VP8 and Opus of one channel, as base64.
+pub fn segment() -> String {
+    api::init(&moq_msf::Packaging::Cmaf, 1)
+}
+
+/// What both languages can say of each rendition, and the join interval, or why the catalog is refused: as it is read, or as it is made hang's.
 pub fn read(text: &str, base: &str) -> Result<Value, (&'static str, String)> {
     let read = moq_msf::Catalog::<()>::from_str(text).map_err(|it| ("decode", it.to_string()))?;
     let base = moq_net::Path::new(base).expect("a base");
@@ -48,7 +58,7 @@ pub fn read(text: &str, base: &str) -> Result<Value, (&'static str, String)> {
         let broadcast = it.broadcast.as_ref().map(|it| it.to_string());
         all.insert(
             name.clone(),
-            json!({"section": "video", "container": kind(&it.container), "broadcast": broadcast, "width": it.coded_width,
+            json!({"section": "video", "codec": it.codec.to_string(), "description": hex(&it.description), "container": kind(&it.container), "broadcast": broadcast, "width": it.coded_width,
                 "height": it.coded_height, "framerate": it.framerate, "bitrate": it.bitrate, "jitter": millis(it.jitter),
                 "delay": millis(it.delay)}),
         );
@@ -57,8 +67,8 @@ pub fn read(text: &str, base: &str) -> Result<Value, (&'static str, String)> {
         let broadcast = it.broadcast.as_ref().map(|it| it.to_string());
         all.insert(
             name.clone(),
-            json!({"section": "audio", "container": kind(&it.container), "broadcast": broadcast, "rate": it.sample_rate,
-                "channels": it.channel_count, "bitrate": it.bitrate, "jitter": millis(it.jitter), "delay": millis(it.delay)}),
+            json!({"section": "audio", "codec": it.codec.to_string(), "description": hex(&it.description), "container": kind(&it.container), "broadcast": broadcast, "rate": it.sample_rate,
+                "channels": it.channel_count, "lang": it.lang, "bitrate": it.bitrate, "jitter": millis(it.jitter), "delay": millis(it.delay)}),
         );
     }
     for (name, it) in &hang.text.renditions {
@@ -66,10 +76,10 @@ pub fn read(text: &str, base: &str) -> Result<Value, (&'static str, String)> {
         all.insert(
             name.clone(),
             json!({"section": "text", "container": kind(&it.container), "broadcast": broadcast,
-                "format": it.format.to_string(), "jitter": millis(it.jitter), "delay": millis(it.delay)}),
+                "codec": it.format.to_string(), "role": it.role.to_string(), "lang": it.lang, "label": it.label, "jitter": millis(it.jitter), "delay": millis(it.delay)}),
         );
     }
-    Ok(Value::Object(all))
+    Ok(json!({"interval": millis(hang.sync.interval), "renditions": all}))
 }
 
 /// Whether what is written is read again as the same, as moq-msf's own fuzz target asks.

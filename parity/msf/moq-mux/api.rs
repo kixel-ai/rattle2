@@ -47,7 +47,7 @@ fn packaging_of(text: &str) -> Packaging {
 }
 
 /// An init segment with VP8 and Opus, or an OpusHead.
-fn init(packaging: &Packaging, channels: u8) -> String {
+pub fn init(packaging: &Packaging, channels: u8) -> String {
     let bytes = if *packaging == Packaging::Cmaf {
         let mut video = VideoConfig::new(VideoCodec::VP8);
         (video.coded_width, video.coded_height) = (Some(640), Some(480));

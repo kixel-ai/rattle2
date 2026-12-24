@@ -1,7 +1,332 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Cuts
+pub mod Follow
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.core.specs.Traits.Clone use all_equal, same as same_clone
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.hls_parts.crate.needs use
+    cut-impl-Cut-is_of-returns-goal, index-impl-Index-declare_rate-returns-goal, index-impl-Index-find-cuts-init-goal, index-impl-Index-find-returns-then-is_of-goal,
+    index-impl-Index-finish-in_bounds-value-goal, index-impl-Index-finish-invariant_of-self-goal,
+    index-impl-Index-finish-returns-goal, index-impl-Index-lose-in_bounds-value-goal, index-impl-Index-lose-invariant_of-self-goal,
+    index-impl-Index-lose-returns-goal, index-impl-Index-part-in_bounds-value-2-goal, index-impl-Index-part-in_bounds-value-goal,
+    index-impl-Index-part-invariant_of-self-goal, index-impl-Index-part-returns-else-position-goal,
+    index-impl-Index-part-returns-goal, index-impl-Index-position-cuts-preserved-goal, index-impl-Index-position-returns-goal,
+    index-impl-Index-follow-rows-init-goal, index-impl-Index-follow-rows-preserved-goal, index-impl-Index-follow-invariant_of-self-goal, index-impl-Index-follow-want-requires-goal, index-impl-Index-follow-invariant_of-self-in-Some-goal, index-impl-Index-follow-want-in-Some-requires-goal, index-impl-Index-follow-invariant_of-self-2-goal, index-impl-Index-follow-returns-goal,
+    index-impl-Index-want-invariant_of-self-2-goal, index-impl-Index-want-invariant_of-self-goal, index-impl-Index-want-older-preserved-goal,
+    index-impl-Index-want-returns-goal, index-impl-Index-want-returns-in-Some-goal
+from Rattle.hls_parts.crate.proofs.Follow use kept-fits, kept-fits-open, kept-next, kept-rows, kept-skip, kept-start, newest-is, wants-keep, shown-at, some-is
+from Rattle.hls_parts.crate.proofs.Cuts use added-new, added-old, all-changed, at-drop, each-next, each-taken, finishes, in-bounds, loses, pushes, same-goes, to-goes
+from Rattle.hls_parts.specs use Among, AreCuts, AreOf, Changes, Each, Finishes, Goes, IsAt, IsCut, IsIn, IsOf, IsOfOpen, Kept, Later, Loses, Name, Pushes, Wants, all_shown, drop, get_elem?, length, name_of, set, shown_as, tag_of, take
+from Rattle.hls_parts.specs.Lemmas.Names use each-self
+from Rattle.hls_rendition.specs use entries
+from Rattle.hls_parts.types use Cutting, cut-Cut as Cut, index-Index as Index
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.List use drop-drop
 from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub cut-impl-Cut-is_of-returns {𝓁} : cut-impl-Cut-is_of-returns-goal {𝓁}
+cut-impl-Cut-is_of-returns known is = elim known.after-if-segment-segment.branch [
+  | inl on ↦ ap (λ text. (text, known.args.self.now.segment, known.args.self.now.first)) (sym on.bytes.ensures.value
+      ∙ same_if_list_eq _ on.bytes.result.now on.bytes-then-first-first.result.now (sym on.eq.ensures.value ∙ on.if-eq.is) (λ x y same. grind (same))
+      ∙ on.bytes-then-first-first.ensures.value)
+      ∙ ap (λ segment. (known.args.tag.now.text, segment, known.args.self.now.first)) on.if-segment-segment.is ∙ ap (λ first. (known.args.tag.now.text, known.args.segment, first)) on.if-first-first.is
+  | inr off ↦ absurd (cc (is, off.value-is))
+]
+
+pub index-impl-Index-declare_rate-returns {𝓁} : index-impl-Index-declare_rate-returns-goal {𝓁}
+index-impl-Index-declare_rate-returns known =
+    same-goes known.args.self.old known.args.self.new (ap (λ it. it.next) (sym known.end-self)) (ap (λ it. it.cuts) known.end-self)
+
+there : {cuts : List Cut} {id at : _} {found : Option _} → IsAt id cuts found → found ≡ Some at → at < length cuts
+there {cuts} {at = at} is same = let (_, here, _) = subst (IsAt _ cuts) same is in in-bounds cuts at here
+
+pub index-impl-Index-finish-in_bounds-value {𝓁} : index-impl-Index-finish-in_bounds-value-goal {𝓁}
+index-impl-Index-finish-in_bounds-value known = rw known.deref_mut.ensures.before (there known.position.ensures.value known.in-Some.is)
+
+-- What `finish` and `lose` change, from how they do it.
+none-changes : {id : ℕ} {Becomes : Cut → Cut → Type 0} {old new : List Cut} {found : Option _} → IsAt id old found → found ≡ None
+    → new ≡ old → Changes id Becomes old new
+none-changes is none same = inl (subst (IsAt _ _) none is, same)
+
+one-changes : {id at : ℕ} {Becomes : Cut → Cut → Type 0} {old new before after : List Cut} {one other : Cut} {found : Option _}
+    → IsAt id old found → found ≡ Some at → before ≡ old → get_elem? before at ≡ Some one → Becomes one other
+    → after ≡ set before at other → after ≡ new → Changes id Becomes old new
+one-changes {at = at} {old} {one} {other} is some same here becomes end to =
+    let (it, there, id) = subst (IsAt _ _) some is in
+    let now : get_elem? old at ≡ Some one = subst (λ cuts. get_elem? cuts at ≡ Some one) same here in
+    let one-is : it ≡ one = ap (λ found. elim found [ None ↦ it | Some one ↦ one ]) (sym there ∙ now) in
+    inr (at, one, other, now, ap (λ it. it.id) (sym one-is) ∙ id, becomes, sym to ∙ end ∙ ap (λ cuts. set cuts at other) same)
+
+pub index-impl-Index-finish-invariant_of-self {𝓁} : index-impl-Index-finish-invariant_of-self-goal {𝓁}
+index-impl-Index-finish-invariant_of-self known = record {
+  sound = (all-changed _ _ finishes (elim known.after-match-position.branch [
+      | inl way ↦ one-changes known.position.ensures.value way.in-Some.is way.deref_mut.ensures.before way.element-value.is
+          way.finish.ensures.value way.end-value (way.deref_mut.ensures.after ∙ sym way.self-cuts-is)
+      | inr way ↦ none-changes known.position.ensures.value way.in-None.is way.self-cuts-is
+    ]) known.ranges.self-invariant.sound).0
+}
+
+pub index-impl-Index-finish-returns {𝓁} : index-impl-Index-finish-returns-goal {𝓁}
+index-impl-Index-finish-returns known =
+    let changes : Changes known.args.id Finishes known.args.self.old.cuts known.args.self.new.cuts
+          = subst (Changes known.args.id Finishes known.args.self.old.cuts) (ap (λ it. it.cuts) (sym known.end-self)) (elim known.after-match-position.branch [
+      | inl way ↦ one-changes known.position.ensures.value way.in-Some.is way.deref_mut.ensures.before way.element-value.is
+          way.finish.ensures.value way.end-value (way.deref_mut.ensures.after ∙ sym way.self-cuts-is)
+      | inr way ↦ none-changes known.position.ensures.value way.in-None.is way.self-cuts-is
+    ]) in
+    to-goes known.args.self.old known.args.self.new (ap (λ it. it.next) (sym known.end-self)) (all-changed _ _ finishes changes known.ranges.self-invariant.sound).1
+
+pub index-impl-Index-lose-invariant_of-self {𝓁} : index-impl-Index-lose-invariant_of-self-goal {𝓁}
+index-impl-Index-lose-invariant_of-self known = record {
+  sound = (all-changed _ _ loses (elim known.after-match-position.branch [
+      | inl way ↦ one-changes known.position.ensures.value way.in-Some.is way.deref_mut.ensures.before way.element-value.is
+          way.lose.ensures.value way.end-value (way.deref_mut.ensures.after ∙ sym way.self-cuts-is)
+      | inr way ↦ none-changes known.position.ensures.value way.in-None.is way.self-cuts-is
+    ]) known.ranges.self-invariant.sound).0
+}
+
+pub index-impl-Index-lose-returns {𝓁} : index-impl-Index-lose-returns-goal {𝓁}
+index-impl-Index-lose-returns known =
+    let changes : Changes known.args.id Loses known.args.self.old.cuts known.args.self.new.cuts
+          = subst (Changes known.args.id Loses known.args.self.old.cuts) (ap (λ it. it.cuts) (sym known.end-self)) (elim known.after-match-position.branch [
+      | inl way ↦ one-changes known.position.ensures.value way.in-Some.is way.deref_mut.ensures.before way.element-value.is
+          way.lose.ensures.value way.end-value (way.deref_mut.ensures.after ∙ sym way.self-cuts-is)
+      | inr way ↦ none-changes known.position.ensures.value way.in-None.is way.self-cuts-is
+    ]) in
+    to-goes known.args.self.old known.args.self.new (ap (λ it. it.next) (sym known.end-self)) (all-changed _ _ loses changes known.ranges.self-invariant.sound).1
+
+pub index-impl-Index-lose-in_bounds-value {𝓁} : index-impl-Index-lose-in_bounds-value-goal {𝓁}
+index-impl-Index-lose-in_bounds-value known = rw known.deref_mut.ensures.before (there known.position.ensures.value known.in-Some.is)
+
+pub index-impl-Index-part-in_bounds-value {𝓁} : index-impl-Index-part-in_bounds-value-goal {𝓁}
+index-impl-Index-part-in_bounds-value known = rw known.deref.ensures.value (there known.position-at.ensures.value known.in-Some.is)
+
+pub index-impl-Index-part-in_bounds-value-2 {𝓁} : index-impl-Index-part-in_bounds-value-2-goal {𝓁}
+index-impl-Index-part-in_bounds-value-2 known = rw known.deref_mut.ensures.before (there known.position-at.ensures.value known.in-Some.is)
+
+pub index-impl-Index-part-invariant_of-self {𝓁} : index-impl-Index-part-invariant_of-self-goal {𝓁}
+index-impl-Index-part-invariant_of-self known = record {
+  sound = (all-changed _ _ pushes (one-changes known.position-at.ensures.value known.in-Some.is known.deref_mut.ensures.before
+      known.element-value.is known.push.ensures.value known.end-value known.deref_mut.ensures.after) known.ranges.self-invariant.sound).0
+}
+
+pub index-impl-Index-part-returns {𝓁} : index-impl-Index-part-returns-goal {𝓁}
+index-impl-Index-part-returns known =
+    let Becomes = Pushes known.args.part known.args.self.old.most in
+    let changes : Changes known.args.id Becomes known.args.self.old.cuts known.args.self.new.cuts
+          = subst (Changes known.args.id Becomes known.args.self.old.cuts) (ap (λ it. it.cuts) (sym known.end-self)) (one-changes known.position-at.ensures.value known.in-Some.is known.deref_mut.ensures.before
+      known.element-value.is known.push.ensures.value known.end-value known.deref_mut.ensures.after) in
+    to-goes known.args.self.old known.args.self.new (ap (λ it. it.next) (sym known.end-self)) (all-changed _ _ pushes changes known.ranges.self-invariant.sound).1
+
+pub index-impl-Index-part-returns-else-position {𝓁} : index-impl-Index-part-returns-else-position-goal {𝓁}
+index-impl-Index-part-returns-else-position known =
+    same-goes known.args.self.old known.args.self.new (ap (λ it. it.next) (sym known.end-self)) (ap (λ it. it.cuts) known.end-self)
+
+pub index-impl-Index-position-cuts-preserved {𝓁} : index-impl-Index-position-cuts-preserved-goal {𝓁}
+index-impl-Index-position-cuts-preserved known =
+    let cuts = known.args.self.now.cuts in
+    let here : get_elem? cuts known.cuts.at ≡ Some known.element-value.value
+          = subst (λ cuts. get_elem? cuts known.cuts.at ≡ Some known.element-value.value) known.deref.ensures.value known.element-value.is in
+    let next : suc known.cuts.at ≡ known.at.result = omega (known.at.is) in
+    subst (λ at. (at ≤ length cuts) × Each (λ it. it.id ≢ known.args.id) (take at cuts)) next
+      (omega (in-bounds cuts known.cuts.at here), each-next cuts known.cuts.at here
+        (λ same. known.if-id-id.is (known.id.ensures.value ∙ same)) known.cuts.invariant.1)
+
+pub index-impl-Index-position-returns {𝓁} : index-impl-Index-position-returns-goal {𝓁}
+index-impl-Index-position-returns known = each-taken known.args.self.now.cuts known.cuts.at (omega (known.len.ensures.value, known.cuts-test.is)) known.cuts.invariant.1
+
+pub index-impl-Index-find-returns-then-is_of {𝓁} : index-impl-Index-find-returns-then-is_of-goal {𝓁}
+index-impl-Index-find-returns-then-is_of known it is =
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let same : known.in-Some.field-0 ≡ it = ap (λ found. elim found [ None ↦ known.in-Some.field-0 | Some it ↦ it ]) is in
+    subst (λ it. IsIn known.args.self.now.cuts it.now × ((group : ℕ) × (known.args.first ≡ Some group)
+        × (name_of it.now ≡ (known.args.tag.now.text, known.args.segment, group)))) same
+      ((subst (Each (IsIn known.args.self.now.cuts)) next known.cuts.invariant).0,
+        (known.in_ok-first.field-0, known.in_ok-first.is, known.is_of.ensures.value known.if-is_of.is))
+
+pub index-impl-Index-find-cuts-init {𝓁} : index-impl-Index-find-cuts-init-goal {𝓁}
+index-impl-Index-find-cuts-init known = elim known.valid.ensures.value [
+  | inl none ↦ subst (Each (IsIn known.args.self.now.cuts)) (sym (known.into_iter.ensures.value ∙ none)) _
+  | inr all ↦ subst (Each (IsIn known.args.self.now.cuts)) (sym (known.into_iter.ensures.value ∙ all)) (each-self known.args.self.now.cuts)
+]
+
+pub index-impl-Index-want-older-preserved {𝓁} : index-impl-Index-want-older-preserved-goal {𝓁}
+index-impl-Index-want-older-preserved known =
+    let (count, is) = known.older.invariant in
+    (count + 1, known.pop_front.ensures.rest ∙ ap (drop 1) is ∙ drop-drop 1 count known.args.had.old)
+
+-- The cut that `want` goes on with, from how it finds that.
+goes-on : {had left : List Cut} {count : ℕ} {found : Option Cut} {cut : Cut} → left ≡ drop count had → found ≡ get_elem? left 0
+    → found ≡ Some cut → get_elem? had count ≡ Some cut
+goes-on {had} {count = count} is first some = sym (at-drop had count) ∙ ap (λ left. get_elem? left 0) (sym is) ∙ sym first ∙ some
+
+-- That one is of the segment, which `front` gave.
+named-so : {name : Name} {left : List Cut} {found : Option Cut} {front : Option (RefValue Cut)} {oldest : RefValue Cut} {cut : Cut}
+    → Gets (0 < length left) (λ it. get_elem? left 0 ≡ Some it.now) front → front ≡ Some oldest → name_of oldest.now ≡ name
+    → found ≡ get_elem? left 0 → found ≡ Some cut → name_of cut ≡ name
+named-so {left = left} gets is name first some =
+    let (_, here) = subst (Gets (0 < length left) (λ it. get_elem? left 0 ≡ Some it.now)) is gets in
+    ap name_of (some-is (sym some ∙ first ∙ here)) ∙ name
+
+pub index-impl-Index-want-invariant_of-self {𝓁} : index-impl-Index-want-invariant_of-self-goal {𝓁}
+index-impl-Index-want-invariant_of-self known =
+    let (count, is) = known.older.invariant in
+    let cut = known.in-Some-pop_front.field-0 in
+    let pop = known.pop_front-then-is_of.ensures.first in
+    let here : get_elem? known.args.had.old count ≡ Some cut = goes-on {had = known.args.had.old} {count = count} is pop known.in-Some-pop_front.is in
+    let name : name_of cut ≡ (known.args.tag.now.text, known.args.segment, known.args.first) = named-so known.front-2.ensures.value
+          known.in-Some-front.is (known.is_of.ensures.value known.if-is_of.is) pop known.in-Some-pop_front.is in
+    record { sound = rw known.push.ensures.value
+        (added-old cut count known.ranges.self-invariant.sound known.requires here (ap (λ name. name.1) name)) }
+
+pub index-impl-Index-want-returns-in-Some {𝓁} : index-impl-Index-want-returns-in-Some-goal {𝓁}
+index-impl-Index-want-returns-in-Some known =
+    let (count, is) = known.older.invariant in
+    let cut = known.in-Some-pop_front.field-0 in
+    let pop = known.pop_front-then-is_of.ensures.first in
+    let here : get_elem? known.args.had.old count ≡ Some cut = goes-on {had = known.args.had.old} {count = count} is pop known.in-Some-pop_front.is in
+    let name : name_of cut ≡ (known.args.tag.now.text, known.args.segment, known.args.first) = named-so known.front-2.ensures.value
+          known.in-Some-front.is (known.is_of.ensures.value known.if-is_of.is) pop known.in-Some-pop_front.is in
+    let left : known.args.had.new ≡ drop (count + 1) known.args.had.old
+          = known.pop_front-then-is_of.ensures.rest ∙ ap (drop 1) is ∙ drop-drop 1 count known.args.had.old in
+    rw known.end-self (refl, count + 1, left, inr (cut, known.push.ensures.value, name, inl (count, omega, here, refl)))
+
+pub index-impl-Index-want-invariant_of-self-2 {𝓁} : index-impl-Index-want-invariant_of-self-2-goal {𝓁}
+index-impl-Index-want-invariant_of-self-2 known = elim known.after-match-checked_add.branch [
+  | inl way ↦
+      let (id, name, cutting, none) = way.new.ensures.value in
+      let next : known.after-match-checked_add.self-next ≡ known.args.self.old.next + 1 = way.self-next-is
+              ∙ grind (way.in-Some-checked_add.is, known.checked_add.ensures.value) in
+      record { sound = rw (way.self-cuts-is, way.push-in-Some.ensures.value)
+          (added-new way.new.result known.ranges.self-invariant.sound known.requires next (id, cutting, none) (ap (λ name. name.1) name)) }
+  | inr way ↦ record { sound = rw (way.self-cuts-is, way.self-next-is) known.ranges.self-invariant.sound }
+]
+
+pub index-impl-Index-want-returns {𝓁} : index-impl-Index-want-returns-goal {𝓁}
+index-impl-Index-want-returns known =
+    let (count, is) = known.older.invariant in
+    let (count, left) : (count : ℕ) × (known.args.had.new ≡ drop count known.args.had.old) = elim known.not-in-Some-2.branch [
+          | inl none ↦ (count, none.end-had ∙ is)
+          | inr (inl other) ↦ (count, other.end-had ∙ is)
+          | inr (inr gone) ↦ (count + 1, gone.pop_front-then-is_of.ensures.rest ∙ ap (drop 1) is ∙ drop-drop 1 count known.args.had.old)
+        ] in
+    rw known.end-self (refl, count, left, elim known.after-match-checked_add.branch [
+      | inl way ↦
+          let (id, name, cutting, none) = way.new.ensures.value in
+          let next : known.after-match-checked_add.self-next ≡ known.args.self.old.next + 1 = way.self-next-is
+              ∙ grind (way.in-Some-checked_add.is, known.checked_add.ensures.value) in
+          let tag : way.clone.result ≡ known.args.tag.now = way.clone.ensures.value.1 (all_equal same_clone) in
+          inr (way.new.result, way.self-cuts-is ∙ way.push-in-Some.ensures.value,
+            name ∙ ap (λ tag. (tag.text, known.args.segment, known.args.first)) tag, inr ((id, cutting, none), next))
+      | inr way ↦ inl (way.self-cuts-is, way.self-next-is)
+    ])
+
+pub index-impl-Index-follow-rows-init {𝓁} : index-impl-Index-follow-rows-init-goal {𝓁}
+index-impl-Index-follow-rows-init known =
+    (omega (known.at.is, known.len.ensures.value), kept-start refl known.take.ensures.left known.ranges.self-invariant.sound
+        (elim known.after-if-not-eq.branch [
+          | inl way ↦ inl (way.had-is ∙ way.clear.ensures.value)
+          | inr way ↦ inr (way.had-is ∙ known.from-had.ensures.value ∙ known.take.ensures.taken)
+        ]))
+
+pub index-impl-Index-follow-rows-preserved {𝓁} : index-impl-Index-follow-rows-preserved-goal {𝓁}
+index-impl-Index-follow-rows-preserved known =
+    let (within, kept) = known.rows.invariant in
+    let rows = known.playlist-rows.result.rows in
+    let at = known.rows.at in
+    let low : at < length rows = omega (known.rows-test.is, known.len-2.ensures.value) in
+    let next : at + 1 ≡ known.at-2.result = sym known.at-2.is in
+    let here : get_elem? (all_shown rows) at ≡ Some (shown_as known.element-value.value) = shown-at rows at
+          (ap (λ rows. get_elem? rows at) (sym known.deref-row.ensures.value) ∙ known.element-value.is) in
+    subst (λ at. (at ≤ length rows) × Kept known.args.self.old (all_shown rows) at known.after-match-first.self known.after-match-first.had) next
+      (omega (low), elim known.after-match-first.branch [
+        | inl way ↦
+            let tagged : get_elem? (all_shown rows) at ≡ Some (shown_as way.element-value-2.value) = shown-at rows at
+                  (ap (λ rows. get_elem? rows at) (sym way.deref.ensures.value) ∙ way.element-value-2.is) in
+            let tag : way.tag.result.now ≡ tag_of (shown_as known.element-value.value) = way.tag.ensures.value
+                  ∙ ap tag_of (some-is (sym tagged ∙ here)) in
+            let name : Name = ((tag_of (shown_as known.element-value.value)).text, known.element-value.value.row.now.segment, way.in-Some.field-0) in
+            let wants : Wants name known.rows.self way.borrow-want-in-Some.new known.rows.had way.borrow-want.new
+                  = subst (λ tag. Wants (tag.text, known.element-value.value.row.now.segment, way.in-Some.field-0) known.rows.self
+                      way.borrow-want-in-Some.new known.rows.had way.borrow-want.new) tag way.want.ensures.value in
+            rw (way.self-is, way.had-is) (kept-next here (sym known.first.ensures.value ∙ way.in-Some.is) kept wants
+                way.ranges-returned-self.self-invariant.sound)
+        | inr way ↦ rw (way.self-is, way.had-is) (kept-skip kept)
+      ])
+
+pub index-impl-Index-follow-invariant_of-self {𝓁} : index-impl-Index-follow-invariant_of-self-goal {𝓁}
+index-impl-Index-follow-invariant_of-self known = record { sound = known.rows.invariant.1.are }
+
+pub index-impl-Index-follow-want-requires {𝓁} : index-impl-Index-follow-want-requires-goal {𝓁}
+index-impl-Index-follow-want-requires known =
+    let (_, kept) = known.rows.invariant in
+    let rows = known.playlist-rows.result.rows in
+    let here : get_elem? (all_shown rows) known.rows.at ≡ Some (shown_as known.element-value.value) = shown-at rows known.rows.at
+          (ap (λ rows. get_elem? rows known.rows.at) (sym known.deref-row.ensures.value) ∙ known.element-value.is) in
+    kept-fits known.playlist-rows.ensures.value.order (omega (known.rows-test.is, known.len-2.ensures.value, known.playlist-rows.ensures.few)) here kept
+
+pub index-impl-Index-follow-invariant_of-self-in-Some {𝓁} : index-impl-Index-follow-invariant_of-self-in-Some-goal {𝓁}
+index-impl-Index-follow-invariant_of-self-in-Some known = record { sound = known.rows.invariant.1.are }
+
+pub index-impl-Index-follow-want-in-Some-requires {𝓁} : index-impl-Index-follow-want-in-Some-requires-goal {𝓁}
+index-impl-Index-follow-want-in-Some-requires known =
+    let (within, kept) = known.rows.invariant in
+    let rows = known.playlist-rows.result.rows in
+    let coming = known.in-Some-4.field-0 in
+    let next : known.in-Some-2.field-0 + 1 ≡ coming.segment = grind (known.checked_add.ensures.value, known.eq-in-Some.ensures.value, known.if-eq.is) in
+    elim known.match-last.branch [
+      | inl way ↦
+          let it = way.in-Some-last.field-0.now in
+          let list = known.deref-2.result.now in
+          let (_, there) = subst (Gets (0 < length list) (λ it. get_elem? list (length list - 1) ≡ Some it.now)) way.in-Some-last.is known.last.ensures.value in
+          let end : length list ≡ known.rows.at = omega (ap length known.deref-2.ensures.value, within, known.rows-test.is, known.len-2.ensures.value) in
+          let here : get_elem? (all_shown rows) (known.rows.at - 1) ≡ Some (shown_as it) = shown-at rows (known.rows.at - 1)
+                (ap (λ list. get_elem? list (known.rows.at - 1)) (sym known.deref-2.ensures.value) ∙ ap (λ count. get_elem? list (count - 1)) (sym end) ∙ there) in
+          let segment : it.row.now.segment ≡ known.in-Some-2.field-0 = some-is (sym way.value-is ∙ known.in-Some-2.is) in
+          kept-fits-open known.playlist-rows.ensures.value.order (omega (known.playlist-rows.ensures.few, within)) here
+            (omega (segment, next)) kept _ refl refl
+      | inr way ↦ absurd (cc (way.value-is, known.in-Some-2.is))
+    ]
+
+pub index-impl-Index-follow-invariant_of-self-2 {𝓁} : index-impl-Index-follow-invariant_of-self-2-goal {𝓁}
+index-impl-Index-follow-invariant_of-self-2 known = record { sound = elim known.after-match.branch [
+  | inl way ↦ rw way.self-is way.ranges-returned-self.self-invariant.sound
+  | inr way ↦ rw way.self-is known.rows.invariant.1.are
+] }
+
+pub index-impl-Index-follow-returns {𝓁} : index-impl-Index-follow-returns-goal {𝓁}
+index-impl-Index-follow-returns known =
+    let (_, kept) = known.rows.invariant in
+    let tracks = known.args.tracks.now in
+    let of = kept-rows tracks known.playlist-rows.result known.playlist-rows.ensures.value kept in
+    let old = known.args.self.old in
+    let Fine : Index → Type 0 = λ it. Goes old it × AreOf tracks it.cuts in
+    let fine : Fine known.after-match.self = elim known.after-match.branch [
+          | inl way ↦
+              let coming = way.in-Some-4.field-0 in
+              let track = way.in-Some-3.field-0.now in
+              let (newest, found, has) = known.«open».ensures.value coming way.in-Some-4.is in
+              let same : newest ≡ track = newest-is known.newest.ensures.value found way.in-Some-3.is in
+              let tag : (way.source.result.now.tag.text, coming.segment, way.in-Some-first.field-0.now)
+                    ≡ (newest.source.tag.text, coming.segment, way.in-Some-first.field-0.now)
+                    = ap (λ source. (source.tag.text, coming.segment, way.in-Some-first.field-0.now)) way.source.ensures.value
+                      ∙ ap (λ track. (track.source.tag.text, coming.segment, way.in-Some-first.field-0.now)) (sym same) in
+              let first : get_elem? coming.groups.now 0 ≡ Some way.in-Some-first.field-0.now = (subst (Gets (0 < length coming.groups.now)
+                    (λ it. get_elem? coming.groups.now 0 ≡ Some it.now)) way.in-Some-first.is way.first-then-eq.ensures.value).1 in
+              let name : Name = (way.source.result.now.tag.text, coming.segment, way.in-Some-first.field-0.now) in
+              let (was, ofs, next, _) = wants-keep {old = old} {P = λ it. Among (λ row. IsOf row it) (entries tracks) ⊎ IsOfOpen tracks it}
+                    kept.next kept.each kept.had kept.was of
+                    (λ cut is. inr (newest, coming, way.in-Some-first.field-0.now, found, has, first, is ∙ tag)) way.want-in-Some.ensures.value in
+              rw way.self-is ((next, was), ofs)
+          | inr way ↦ rw way.self-is ((kept.next, kept.was), of)
+        ] in
+    rw known.end-self fine

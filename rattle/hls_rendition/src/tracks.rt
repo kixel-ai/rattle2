@@ -308,6 +308,7 @@ impl Tracks {
     /// What the playlist lists.
     pub fn playlist(&self) -> Playlist<'_>
         ensures { specs.IsPlaylist self.now result }
+        ensures few { specs.length result.rows ≤ 256 }
     {
         let (held, inherited) = self.held();
         let mut at = left(&held, inherited, self.depth);
@@ -368,7 +369,9 @@ impl Tracks {
     }
 
     /// The segment of the newest track that isn't complete, if a playlist may list its parts.
-    pub fn open(&self) -> Option<Open<'_>> {
+    pub fn open(&self) -> Option<Open<'_>>
+        ensures { (it : _) → result ≡ Some it → (track : _) × (specs.newest_track self.now ≡ Some track) × specs.HasOpen track (Some it) }
+    {
         if self.over.is_some() || self.is_doubtful {
             return None;
         }

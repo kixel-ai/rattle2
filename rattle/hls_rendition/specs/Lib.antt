@@ -6,9 +6,10 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.hls_grid.specs use UpTo, all_counted, listings, slot_segment
 from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
 from Rattle.hls_escape.types use text-Token as Token
-from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Slot as Slot
+from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Segment as Segment, grid-Slot as Slot
+use Rattle.hls_grid.types as grid
 from Rattle.hls_rendition.types use All, Nothing, Part, Through, Whole, lister-Lister as Lister, share-At as At,
-    share-Share as Share, share-Taken as Taken, track-Claim as Claim, track-Source as Source, track-Track as Track,
+    share-Share as Share, share-Taken as Taken, track-Claim as Claim, track-Open as Open, track-Source as Source, track-Track as Track,
     listed-Listed as Listed, listed-Playlist as Playlist, tracks-Tracks as Tracks, tracks-Waiting as Waiting
 from Rattle.hls_window.specs use Consecutive, Follows, upcoming
 from RattleOwnership.References use RefValue
@@ -227,6 +228,13 @@ Rests old new = Goes old new × (new.lister.window.rows ≡ old.lister.window.ro
 abbrev pub Stops : (old new : Track) → Type 0
 Stops old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.init ≡ old.init) × (new.lister.from ≡ old.lister.from)
     × (new.lister.share ≢ All) × (new.lister.listing ≡ old.lister.listing) × (new.lister.window.rows ≡ old.lister.window.rows)
+
+-- The segment whose parts a playlist may list before it is complete, if any: the one that the grid collects groups for, with the
+-- first of these. It has all of its slot so far.
+abbrev pub HasOpen : Track → Option Open → Type 0
+HasOpen _ None = ⊤
+HasOpen it (Some one) = (now : Segment) × (rest : List ℕ) × (it.grid.newest ≡ grid.Open now) × (one.segment ≡ now.segment)
+    × (now.groups.starts ≡ one.groups.now ++ rest) × (one.groups.now ≢ []) × (now.is_whole ≡ true) × IsLive it.lister.window
 
 -- What it leaves to a track of `source`: the numbers from its next on, and its groups if they read the same.
 abbrev pub Leaves : Track → Source → Before → Type 0

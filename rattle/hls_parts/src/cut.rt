@@ -31,38 +31,62 @@ pub struct Cut {
 }
 
 impl Cut {
-    pub fn new(id: u64, tag: Token, segment: u64, first: u64, state: State) -> Cut {
-        Cut { id, tag, segment, first, state, parts: Vec::new() }
+    /// It waits for its first part.
+    pub fn new(id: u64, tag: Token, segment: u64, first: u64) -> Cut
+        ensures {
+            (result.id ≡ id) × (specs.name_of result ≡ (tag.text, segment, first)) × (result.state ≡ types.Cutting) × (result.parts ≡ [])
+        }
+    {
+        Cut { id, tag, segment, first, state: State::Cutting, parts: Vec::new() }
     }
 
-    pub fn id(&self) -> u64 {
+    pub fn id(&self) -> u64
+        ensures { result ≡ self.now.id }
+    {
         self.id
     }
 
-    pub fn tag(&self) -> &Token {
+    pub fn tag(&self) -> &Token
+        ensures { result.now ≡ self.now.tag }
+    {
         &self.tag
     }
 
-    pub fn segment(&self) -> u64 {
+    pub fn segment(&self) -> u64
+        ensures { result ≡ self.now.segment }
+    {
         self.segment
     }
 
-    pub fn state(&self) -> State {
+    pub fn state(&self) -> State
+        ensures { result ≡ self.now.state }
+    {
         self.state
     }
 
     /// Oldest first.
-    pub fn parts(&self) -> &[Part] {
+    pub fn parts(&self) -> &[Part]
+        ensures { result.now ≡ self.now.parts }
+    {
         self.parts.as_slice()
     }
 
+    /// Whether it waits for its first part.
+    pub fn is_new(&self) -> bool {
+        self.state == State::Cutting && self.parts.is_empty()
+    }
+
     /// Whether it is of the segment `segment` under `tag` that starts with group `first`.
-    pub fn is_of(&self, tag: &Token, segment: u64, first: u64) -> bool {
+    pub fn is_of(&self, tag: &Token, segment: u64, first: u64) -> bool
+        ensures { result ≡ true → specs.name_of self.now ≡ (tag.now.text, segment, first) }
+    {
         self.segment == segment && self.first == first && self.tag.bytes() == tag.bytes()
     }
 
     /// The next part. There are at most `most`: a publisher can keep one group open forever.
-    pub fn push(&mut self, part: Part, most: u64) {
+    pub fn push(&mut self, part: Part, most: u64)
+        ensures { specs.Pushes part most self.old self.new }
+    {
         if self.state != State::Cutting {
             return;
         }
@@ -74,14 +98,18 @@ impl Cut {
     }
 
     /// There are no more.
-    pub fn finish(&mut self) {
+    pub fn finish(&mut self)
+        ensures { specs.Finishes self.old self.new }
+    {
         if self.state == State::Cutting {
             self.state = State::Whole;
         }
     }
 
     /// They can't be had.
-    pub fn lose(&mut self) {
+    pub fn lose(&mut self)
+        ensures { specs.Loses self.old self.new }
+    {
         if self.state == State::Cutting {
             self.state = State::Gone;
             self.parts = Vec::new();

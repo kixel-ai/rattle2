@@ -145,7 +145,9 @@ fn one_bug() {
 fn each_bug_fails() {
     let run = |bug: &str| {
         Command::new(std::env::current_exe().expect("this program"))
-            .args(["--ignored", "--exact", "one_bug"])
+            // At once, as AddressSanitizer can't follow a panic through `loom`'s stacks, and may end the process amid it.
+            .args(["--ignored", "--nocapture", "--exact", "one_bug"])
+            .env("RUST_BACKTRACE", "0")
             .env("BUG", bug)
             .output()
             .expect("it starts")

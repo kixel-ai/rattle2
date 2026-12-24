@@ -53,7 +53,7 @@ pub fn same_local(a: Option<IpAddr>, b: Option<IpAddr>) -> bool
     ensures unknown { (a ≡ None) ⊎ (b ≡ None) → result ≡ true }
 {
     match (a, b) {
-        (Some(a), Some(b)) => canonical(a) == canonical(b),
+        (Some(a), Some(b)) => a == b || canonical(a) == canonical(b),
         _ => true,
     }
 }

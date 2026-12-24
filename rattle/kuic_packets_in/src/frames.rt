@@ -30,7 +30,9 @@ pub struct Rules {
 }
 
 impl Rules {
-    pub fn new(side: Side, config: &Config) -> Rules {
+    pub fn new(side: Side, config: &Config) -> Rules
+        ensures { result ≡ specs.rules side config.now }
+    {
         Rules {
             side,
             timestamps: config.receive_timestamps.is_some(),

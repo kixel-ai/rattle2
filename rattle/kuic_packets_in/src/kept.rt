@@ -91,7 +91,9 @@ impl Kept {
         Kept { locked: Vec::new(), early: Vec::new() }
     }
 
-    pub fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ true ↔ (self.now.locked ≡ [] × self.now.early ≡ []) }
+    {
         self.locked.is_empty() && self.early.is_empty()
     }
 

@@ -8,17 +8,35 @@ from Rattle.kuic_keys.specs use Advanced, Fails, Hidden, IsOpened, Keys, Numbers
 from Rattle.kuic_packet.specs use Shows, needs, number_of, phase_of, space_of
 from Rattle.kuic_packet.types use SpaceId, decode-Packet as Packet, encode-Header as Header
 from Rattle.kuic_packets_in.specs.Contents use unread
+from Rattle.kuic_packets_in.specs.Frames use is_client, some
 from Rattle.kuic_packets_in.specs.Kept use Keeps, Locks, early, locked, rank
 from Rattle.kuic_packets_in.specs.Numbers use Accepts, At, Repeats, highest
 from Rattle.kuic_packets_in.specs.Shown use Shown, Turns
-from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, kept-Kept, open-Reading, open-Step as Step, open-Why as Why, packet-About, packet-Contents
+from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, frames-Rules as Rules, kept-Kept, open-Reading, open-Step as Step, open-Why as Why, packet-About, packet-Contents
 from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_settings.types {𝓁} use Auto, Both, Off, Receive, Send, transport-Config
 from Rattle.kuic_spaces.specs use numbers_at
 from Rattle.kuic_spaces.types use spaces-Spaces
 from Rattle.kuic_timing.specs use at, timer
 from Rattle.kuic_timing.types use timer-Timer, timer-TimerTable
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, length, ltb, true, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, length, ltb, min, true, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from native.List use set
+
+-- What the peer may send, by what we told it.
+abbrev pub rules : Side → transport-Config → Rules
+rules side config = record {
+    side = side;
+    timestamps = some config.receive_timestamps;
+    reset_stream_at = config.reset_stream_at;
+    datagram = elim config.datagram.receive_buffer [ Some most ↦ Some (min most 65535) | None ↦ None ];
+    address = elim config.address_discovery [
+        Receive ↦ true
+        | Both ↦ true
+        | Auto ↦ is_client side
+        | Off ↦ false
+        | Send ↦ false
+      ]
+  }
 
 -- All that a packet may change.
 pub record State (C O : Type 0) : Type 0 where

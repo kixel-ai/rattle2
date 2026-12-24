@@ -18,11 +18,11 @@ says ty (Frame.Crypto it) = cond (eqb ty 6) (Some (HandshakeFrame.Crypto it)) No
 says ty (Frame.Close (Connection it)) = cond (eqb ty 0x1c) (Some (HandshakeFrame.Close it)) None
 says _ _ = None
 
-abbrev some : {A : Type 0} → Option A → Bool
+abbrev pub some : {A : Type 0} → Option A → Bool
 some (Some _) = true
 some None = false
 
-abbrev is_client : Side → Bool
+abbrev pub is_client : Side → Bool
 is_client Side.Client = true
 is_client Side.Server = false
 

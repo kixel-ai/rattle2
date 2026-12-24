@@ -22,12 +22,18 @@ steady : (old new : Tracks) → new.next_number ≡ old.next_number → new.dead
 steady old new next deadline late order_ =
     (next, deadline, late, ap (λ (o : Order). o.is_written) order_, λ _. subst (λ o. Survives old.order o) (sym order_) (survives_same old.order))
 
+entries_goes : (old new : Tracks) (all : List Entry) → new ≡ record old { entries = all; } → Changes old.entries all → Goes old new
+entries_goes old new all end changes =
+    subst (λ t. Goes old t) (sym end)
+      (steady_goes old (record old { entries = all; }) changes (steady old (record old { entries = all; }) refl refl refl refl))
+
 pub tracks-impl-Tracks-mark-invariant_of-self {𝓁} : needs.tracks-impl-Tracks-mark-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-mark-invariant_of-self known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.mark.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.mark.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
@@ -37,19 +43,19 @@ tracks-impl-Tracks-mark-returns-clause-goes known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.mark.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.mark.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
-    steady_goes old known.args.self.new (subst (λ l. Changes old.entries l) (sym (ap (λ (t : Tracks). t.entries) known.end-self)) changes)
-      (steady old known.args.self.new (ap (λ (t : Tracks). t.next_number) known.end-self) (ap (λ (t : Tracks). t.deadline) known.end-self)
-        (ap (λ (t : Tracks). t.takes_late) known.end-self) (ap (λ (t : Tracks). t.order) known.end-self))
+    entries_goes old known.args.self.new known.borrow-deref_mut.new known.end-self changes
 
 pub tracks-impl-Tracks-list-invariant_of-self {𝓁} : needs.tracks-impl-Tracks-list-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-list-invariant_of-self known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.list.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.list.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
@@ -59,19 +65,19 @@ tracks-impl-Tracks-list-returns known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.list.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.list.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
-    steady_goes old known.args.self.new (subst (λ l. Changes old.entries l) (sym (ap (λ (t : Tracks). t.entries) known.end-self)) changes)
-      (steady old known.args.self.new (ap (λ (t : Tracks). t.next_number) known.end-self) (ap (λ (t : Tracks). t.deadline) known.end-self)
-        (ap (λ (t : Tracks). t.takes_late) known.end-self) (ap (λ (t : Tracks). t.order) known.end-self))
+    entries_goes old known.args.self.new known.borrow-deref_mut.new known.end-self changes
 
 pub tracks-impl-Tracks-read-invariant_of-self {𝓁} : needs.tracks-impl-Tracks-read-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-read-invariant_of-self known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.read.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.read.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
@@ -81,19 +87,19 @@ tracks-impl-Tracks-read-returns-clause-goes known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.read.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.read.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
-    steady_goes old known.args.self.new (subst (λ l. Changes old.entries l) (sym (ap (λ (t : Tracks). t.entries) known.end-self)) changes)
-      (steady old known.args.self.new (ap (λ (t : Tracks). t.next_number) known.end-self) (ap (λ (t : Tracks). t.deadline) known.end-self)
-        (ap (λ (t : Tracks). t.takes_late) known.end-self) (ap (λ (t : Tracks). t.order) known.end-self))
+    entries_goes old known.args.self.new known.borrow-deref_mut.new known.end-self changes
 
 pub tracks-impl-Tracks-open-invariant_of-self {𝓁} : needs.tracks-impl-Tracks-open-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-open-invariant_of-self known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.open.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.open.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
@@ -103,19 +109,19 @@ tracks-impl-Tracks-open-returns-clause-goes known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.open.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.open.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
-    steady_goes old known.args.self.new (subst (λ l. Changes old.entries l) (sym (ap (λ (t : Tracks). t.entries) known.end-self)) changes)
-      (steady old known.args.self.new (ap (λ (t : Tracks). t.next_number) known.end-self) (ap (λ (t : Tracks). t.deadline) known.end-self)
-        (ap (λ (t : Tracks). t.takes_late) known.end-self) (ap (λ (t : Tracks). t.order) known.end-self))
+    entries_goes old known.args.self.new known.borrow-deref_mut.new known.end-self changes
 
 pub tracks-impl-Tracks-finish-invariant_of-self {𝓁} : needs.tracks-impl-Tracks-finish-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-finish-invariant_of-self known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.end.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.end.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
@@ -125,19 +131,19 @@ tracks-impl-Tracks-finish-returns-clause-goes known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.end.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.end.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
-    steady_goes old known.args.self.new (subst (λ l. Changes old.entries l) (sym (ap (λ (t : Tracks). t.entries) known.end-self)) changes)
-      (steady old known.args.self.new (ap (λ (t : Tracks). t.next_number) known.end-self) (ap (λ (t : Tracks). t.deadline) known.end-self)
-        (ap (λ (t : Tracks). t.takes_late) known.end-self) (ap (λ (t : Tracks). t.order) known.end-self))
+    entries_goes old known.args.self.new known.borrow-deref_mut.new known.end-self changes
 
 pub tracks-impl-Tracks-turn-invariant_of-self {𝓁} : needs.tracks-impl-Tracks-turn-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-turn-invariant_of-self known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.turn.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.turn.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
@@ -147,19 +153,19 @@ tracks-impl-Tracks-turn-returns-clause-goes known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.turn.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.turn.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
-    steady_goes old known.args.self.new (subst (λ l. Changes old.entries l) (sym (ap (λ (t : Tracks). t.entries) known.end-self)) changes)
-      (steady old known.args.self.new (ap (λ (t : Tracks). t.next_number) known.end-self) (ap (λ (t : Tracks). t.deadline) known.end-self)
-        (ap (λ (t : Tracks). t.takes_late) known.end-self) (ap (λ (t : Tracks). t.order) known.end-self))
+    entries_goes old known.args.self.new known.borrow-deref_mut.new known.end-self changes
 
 pub tracks-impl-Tracks-take-invariant_of-self {𝓁} : needs.tracks-impl-Tracks-take-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-take-invariant_of-self known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.take.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.take.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
@@ -169,19 +175,19 @@ tracks-impl-Tracks-take-returns-clause-goes known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.take.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.take.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
-    steady_goes old known.args.self.new (subst (λ l. Changes old.entries l) (sym (ap (λ (t : Tracks). t.entries) known.end-self)) changes)
-      (steady old known.args.self.new (ap (λ (t : Tracks). t.next_number) known.end-self) (ap (λ (t : Tracks). t.deadline) known.end-self)
-        (ap (λ (t : Tracks). t.takes_late) known.end-self) (ap (λ (t : Tracks). t.order) known.end-self))
+    entries_goes old known.args.self.new known.borrow-deref_mut.new known.end-self changes
 
 pub tracks-impl-Tracks-subscribe-invariant_of-self {𝓁} : needs.tracks-impl-Tracks-subscribe-invariant_of-self-goal {𝓁}
 tracks-impl-Tracks-subscribe-invariant_of-self known =
     let old = known.borrow-fresh_id.new in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.reopen-origin.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.reopen-origin.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges-returned-self.self-invariant.numbered; }
@@ -191,13 +197,12 @@ tracks-impl-Tracks-subscribe-returns known =
     let old = known.borrow-fresh_id.new in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
-          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.reopen-origin.ensures.value)
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is),
+          grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-Some.is), way.reopen-origin.ensures.value)
         | inr way ↦ inl (grind (auto, known.deref_mut.ensures, known.get_mut.ensures, way.in-None.is))
       ] in
     goes_on known.args.self.old old known.args.self.new known.fresh_id-id.ensures.goes
-      (steady_goes old known.args.self.new (subst (λ l. Changes old.entries l) (sym (ap (λ (t : Tracks). t.entries) known.end-self)) changes)
-      (steady old known.args.self.new (ap (λ (t : Tracks). t.next_number) known.end-self) (ap (λ (t : Tracks). t.deadline) known.end-self)
-        (ap (λ (t : Tracks). t.takes_late) known.end-self) (ap (λ (t : Tracks). t.order) known.end-self)))
+      (entries_goes old known.args.self.new known.borrow-deref_mut.new known.end-self changes)
 
 pub tracks-impl-Tracks-configure-invariant_of-self-in_err-configure {𝓁} : needs.tracks-impl-Tracks-configure-invariant_of-self-in_err-configure-goal {𝓁}
 tracks-impl-Tracks-configure-invariant_of-self-in_err-configure known =

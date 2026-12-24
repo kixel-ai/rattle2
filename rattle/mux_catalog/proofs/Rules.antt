@@ -2,7 +2,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Rules ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use [], drop, inl, inr, length, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use [], drop, false, inl, inr, length, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, same_or_not
 from Prim.Native.Nat use suc, zero
 from Rattle.mux_catalog.specs use Becomes, Chain, Comes, Follows, Goes, Numbered, Survives, Turns
@@ -180,6 +180,15 @@ pub same_goes : (it : Tracks) → Goes it it
 same_goes it = steady_goes it it (inl refl) (refl, refl, refl, refl, λ _. survives_same it.order)
 
 -- ---- Numbers
+
+-- After the init segment, a track has the number of one that was there before, unless the caller takes late tracks.
+pub still_declared : (old new : Tracks) → Follows old new → old.order.is_written ≡ true → old.takes_late ≡ false
+    → Numbered new.entries new.next_number → (at : ℕ) (it : Entry) → get_elem? new.entries at ≡ some it
+    → (from : ℕ) × (was : Entry) × (get_elem? old.entries from ≡ some was) × (it.number ≡ was.number)
+still_declared old new follows written early numbered at it is = elim (follows.1 at it is) [
+    inl late ↦ absurd (let same = (follows.4 written).1 early in let less = numbered.0 at it is in omega)
+    | inr from ↦ (from.0, from.1, from.2, number_of from.3.0 from.1 it from.3.1)
+  ]
 
 pub still_numbered : (old new : List Entry) (next : ℕ) → Changes old new → Numbered old next → Numbered new next
 still_numbered old new next changes numbered = elim changes [

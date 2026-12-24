@@ -105,7 +105,9 @@ pub fn outcome(answer: &[u8]) -> String {
                 }
                 Some(was) if was.name != it.name => note(1, "goes on for one that left"),
                 Some(was) if matches!(was.stage, 3 | 5) && it.stage < 3 => note(2, "returns"),
-                Some(was) if is_written && was.declared != it.declared => note(5, "is declared anew"),
+                Some(was) if is_written && was.declared != it.declared => {
+                    note(5, "is declared anew")
+                }
                 Some(was) if it.skips > was.skips => note(4, "reads another track"),
                 None if is_written && !old.is_empty() => note(0, "comes late"),
                 _ if it.stage == 5 => note(6, "is put aside"),

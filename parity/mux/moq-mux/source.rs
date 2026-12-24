@@ -42,12 +42,7 @@ pub(crate) fn read(source: &mut ExportSource) {
 }
 
 /// As reading a frame does.
-pub(crate) fn follow(
-    source: &mut ExportSource,
-    at: Duration,
-    group: u64,
-    learnt: Option<Learnt>,
-) {
+pub(crate) fn follow(source: &mut ExportSource, at: Duration, group: u64, learnt: Option<Learnt>) {
     source.read = true;
     source.latest = Some(source.latest.map_or(at, |latest| latest.max(at)));
     let taken = match source.reading {

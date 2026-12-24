@@ -21,6 +21,11 @@ use swole::bench;
 const STRIDE: usize = 64;
 const QP: u8 = 28;
 
+/// Where each strip of four blocks starts.
+fn strips() -> impl Iterator<Item = usize> {
+    (0..16).step_by(4).map(|it| it * STRIDE)
+}
+
 struct Planes {
     src: Vec<u8>,
     pred: Vec<u8>,
@@ -68,6 +73,21 @@ fn satd_port(it: &mut Planes) -> u32 {
         .sum()
 }
 
+/// The costs of four blocks at a time.
+#[bench(setup = planes)]
+fn satd_strip_port(it: &mut Planes) -> u32 {
+    strips()
+        .filter_map(|at| h264_transform::satd16x4(&it.src[at..], STRIDE, &it.pred[at..], STRIDE))
+        .flatten()
+        .sum()
+}
+
+/// The cost of all 16, which is what kodecs-h264's gives.
+#[bench(setup = planes)]
+fn satd_macroblock_port(it: &mut Planes) -> Option<u32> {
+    h264_transform::satd16x16(&it.src, STRIDE, &it.pred, STRIDE)
+}
+
 #[bench(setup = planes)]
 fn satd_scalar_port(it: &mut Planes) -> u32 {
     blocks()
@@ -108,6 +128,18 @@ fn forward_port(it: &mut Planes) {
 }
 
 #[bench(setup = planes)]
+fn forward_strip_port(it: &mut Planes) {
+    for at in strips() {
+        black_box(h264_transform::forward16x4(
+            &it.src[at..],
+            STRIDE,
+            &it.pred[at..],
+            STRIDE,
+        ));
+    }
+}
+
+#[bench(setup = planes)]
 fn forward_scalar_port(it: &mut Planes) {
     for at in blocks() {
         black_box(h264_transform::scalar_forward4x4(
@@ -135,6 +167,13 @@ fn coefficients() -> Vec<Coefficients> {
         .collect()
 }
 
+fn strip_coefficients() -> Vec<[Coefficients; 4]> {
+    let it = planes();
+    strips()
+        .filter_map(|at| h264_transform::forward16x4(&it.src[at..], STRIDE, &it.pred[at..], STRIDE))
+        .collect()
+}
+
 fn wide_coefficients() -> Vec<[i32; 16]> {
     let it = planes();
     blocks()
@@ -150,6 +189,13 @@ fn qp() -> Qp {
 fn quant_port(it: &mut Vec<Coefficients>) {
     for block in it {
         black_box(h264_transform::quant4x4(block, qp(), false));
+    }
+}
+
+#[bench(setup = strip_coefficients)]
+fn quant_strip_port(it: &mut Vec<[Coefficients; 4]>) {
+    for strip in it {
+        black_box(h264_transform::quant16x4(*strip, qp(), false));
     }
 }
 
@@ -185,10 +231,18 @@ fn transform_port(it: &mut Planes) {
 }
 
 #[bench(setup = planes)]
+fn transform_strip_port(it: &mut Planes) {
+    for at in strips() {
+        let strip = h264_transform::forward16x4(&it.src[at..], STRIDE, &it.pred[at..], STRIDE);
+        black_box(strip.map(|it| h264_transform::quant16x4(it, qp(), false)));
+    }
+}
+
+#[bench(setup = planes)]
 fn transform_kodecs(it: &mut Planes) {
     let kernels = Kernels::detect();
     let quant = Quant::new(black_box(QP.into()), true);
-    for at in (0..16).step_by(4).map(|it| it * STRIDE) {
+    for at in strips() {
         let [src, pred] = [&it.src, &it.pred].map(|plane| {
             let block = Block {
                 data: &plane[at..],
@@ -214,14 +268,19 @@ fn repeat(name: &str, count: u32) {
     }
     match name {
         "satd_port" => runs(count, planes(), satd_port),
+        "satd_strip_port" => runs(count, planes(), satd_strip_port),
+        "satd_macroblock_port" => runs(count, planes(), satd_macroblock_port),
         "satd_scalar_port" => runs(count, planes(), satd_scalar_port),
         "satd_kodecs" => runs(count, planes(), satd_kodecs),
         "satd_kodecs_scalar" => runs(count, planes(), satd_kodecs_scalar),
         "forward_port" => runs(count, planes(), forward_port),
+        "forward_strip_port" => runs(count, planes(), forward_strip_port),
         "forward_kodecs_scalar" => runs(count, planes(), forward_kodecs_scalar),
         "quant_port" => runs(count, coefficients(), quant_port),
+        "quant_strip_port" => runs(count, strip_coefficients(), quant_strip_port),
         "quant_kodecs_scalar" => runs(count, wide_coefficients(), quant_kodecs_scalar),
         "transform_port" => runs(count, planes(), transform_port),
+        "transform_strip_port" => runs(count, planes(), transform_strip_port),
         "transform_kodecs" => runs(count, planes(), transform_kodecs),
         _ => panic!("no such benchmark: {name}"),
     }

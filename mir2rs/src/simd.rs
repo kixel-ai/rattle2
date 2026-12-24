@@ -101,6 +101,12 @@ trait Register: Copy {
     /// This many bytes have to be writable.
     unsafe fn store(self, to: *mut u8);
 
+    /// Whether `kept` does anything, for which Rust has to have `asm!` for this target.
+    const KEEPS: bool;
+
+    /// The same bytes, about which LLVM knows only that a register holds them.
+    fn kept(self) -> Self;
+
     /// None if there is no instruction for it. Of the comparisons, only `Eq` and `Gt` may have one.
     fn zip(op: Op, kind: Kind, a: Self, b: Self) -> Option<Self>;
 
@@ -133,11 +139,13 @@ mod arch {
     /// One table for both widths, whose instructions have the names that each module below imports. The ones that need
     /// more than SSE2 wait for AVX2, so there are only two kinds of x86-64 to test.
     macro_rules! register {
-        ($Register:ident $bytes:literal) => {
+        ($Register:ident $class:ident $bytes:literal) => {
             // SAFETY of each block: the target has these instructions, by the `cfg`s.
             impl Register for $Register {
                 const EXISTS: bool = true;
                 const BYTES: usize = $bytes;
+                // Miri has no `asm!`.
+                const KEEPS: bool = !cfg!(miri);
 
                 #[inline(always)]
                 unsafe fn load(from: *const u8) -> Self {
@@ -149,6 +157,16 @@ mod arch {
                 unsafe fn store(self, to: *mut u8) {
                     // SAFETY: as above, and the caller promises the bytes.
                     unsafe { store(to.cast(), self) }
+                }
+
+                #[inline(always)]
+                fn kept(mut self) -> Self {
+                    // SAFETY: there is no instruction, only a comment.
+                    #[cfg(not(miri))]
+                    unsafe {
+                        core::arch::asm!("/* {0} */", inout($class) self, options(pure, nomem, nostack, preserves_flags));
+                    }
+                    self
                 }
 
                 #[inline(always)]
@@ -390,7 +408,7 @@ mod arch {
             _mm_shuffle_ps::<0b10_00_10_00>(a, b)
         }
 
-        register!(__m128i 16);
+        register!(__m128i xmm_reg 16);
     }
 
     #[cfg(not(target_feature = "avx2"))]
@@ -439,7 +457,7 @@ mod arch {
             _mm256_shuffle_ps::<0b10_00_10_00>(a, b)
         }
 
-        register!(__m256i 32);
+        register!(__m256i ymm_reg 32);
     }
 }
 
@@ -466,6 +484,7 @@ mod arch {
     impl Register for uint8x16_t {
         const EXISTS: bool = true;
         const BYTES: usize = 16;
+        const KEEPS: bool = true;
 
         #[inline(always)]
         unsafe fn load(from: *const u8) -> Self {
@@ -477,6 +496,15 @@ mod arch {
         unsafe fn store(self, to: *mut u8) {
             // SAFETY: as above, and the caller promises the bytes.
             unsafe { vst1q_u8(to, self) }
+        }
+
+        #[inline(always)]
+        fn kept(mut self) -> Self {
+            // SAFETY: there is no instruction, only a comment.
+            unsafe {
+                core::arch::asm!("/* {0:v} */", inout(vreg) self, options(pure, nomem, nostack, preserves_flags));
+            }
+            self
         }
 
         #[inline(always)]
@@ -695,6 +723,7 @@ mod arch {
     impl Register for v128 {
         const EXISTS: bool = true;
         const BYTES: usize = 16;
+        const KEEPS: bool = true;
 
         #[inline(always)]
         unsafe fn load(from: *const u8) -> Self {
@@ -706,6 +735,12 @@ mod arch {
         unsafe fn store(self, to: *mut u8) {
             // SAFETY: the caller promises the bytes.
             unsafe { v128_store(to.cast(), self) }
+        }
+
+        /// Rust has no `asm!` for wasm yet. This is each byte's mean with itself.
+        #[inline(always)]
+        fn kept(self) -> Self {
+            u8x16_avgr(self, self)
         }
 
         #[inline(always)]
@@ -723,9 +758,11 @@ mod arch {
                 (Sub, I64 | U64) => i64x2_sub(a, b),
                 (Sub, F32) => f32x4_sub(a, b),
                 (Sub, F64) => f64x2_sub(a, b),
-                (Mul, I16 | U16) => i16x8_mul(a, b),
-                (Mul, I32 | U32) => i32x4_mul(a, b),
-                (Mul, I64 | U64) => i64x2_mul(a, b),
+                // LLVM makes a multiplication by powers of two into shifts, and wasm can't shift each lane by its own
+                // amount, so it would do that one lane at a time.
+                (Mul, I16 | U16) => i16x8_mul(a, b.kept()),
+                (Mul, I32 | U32) => i32x4_mul(a, b.kept()),
+                (Mul, I64 | U64) => i64x2_mul(a, b.kept()),
                 (Mul, F32) => f32x4_mul(a, b),
                 (Mul, F64) => f64x2_mul(a, b),
                 (Div, F32) => f32x4_div(a, b),
@@ -855,6 +892,7 @@ mod arch {
     impl Register for Narrow {
         const EXISTS: bool = false;
         const BYTES: usize = 16;
+        const KEEPS: bool = false;
 
         #[inline(always)]
         unsafe fn load(from: *const u8) -> Self {
@@ -866,6 +904,11 @@ mod arch {
         unsafe fn store(self, to: *mut u8) {
             // SAFETY: the caller promises the bytes.
             unsafe { to.cast::<[u8; 16]>().write_unaligned(self.0) }
+        }
+
+        #[inline(always)]
+        fn kept(self) -> Self {
+            self
         }
 
         #[inline(always)]
@@ -924,31 +967,44 @@ fn load<R: Register, T: Lane, const N: usize>(vector: &[T; N], at: usize) -> R {
     }
 }
 
-/// Makes a vector from what `register` gives for each of its registers, by their first byte. None if one is.
+/// Writes the register at this byte of a vector, but for what is past its end. The byte has to be one of the vector's.
 #[inline(always)]
-fn build<R: Register, U: Lane, const N: usize>(
-    register: impl Fn(usize) -> Option<R>,
-) -> Option<[U; N]> {
-    let size = size_of::<[U; N]>();
-    let mut vector = MaybeUninit::<[U; N]>::uninit();
-    let to = vector.as_mut_ptr().cast::<u8>();
-    let mut at = 0;
-    while at < size {
-        let value = register(at)?;
-        // SAFETY: each writes only bytes of the vector, or of `part`, which is as large as the largest register.
-        unsafe {
-            if at + R::BYTES <= size {
-                value.store(to.add(at));
-            } else {
-                let mut part = [0u8; 32];
-                value.store(part.as_mut_ptr());
-                core::ptr::copy_nonoverlapping(part.as_ptr(), to.add(at), size - at);
-            }
+unsafe fn store<R: Register, V>(value: R, vector: &mut MaybeUninit<V>, at: usize) {
+    let (to, size) = (vector.as_mut_ptr().cast::<u8>(), size_of::<V>());
+    // SAFETY: each writes only bytes of the vector, or of `part`, which is as large as the largest register.
+    unsafe {
+        if at + R::BYTES <= size {
+            value.store(to.add(at));
+        } else {
+            let mut part = [0u8; 32];
+            value.store(part.as_mut_ptr());
+            core::ptr::copy_nonoverlapping(part.as_ptr(), to.add(at), size - at);
         }
-        at += R::BYTES;
     }
-    // SAFETY: the loop wrote all of its bytes, and any are a number.
-    Some(unsafe { vector.assume_init() })
+}
+
+/// Makes a vector from an expression for each of its registers, by their first byte. None if one is, for which it can
+/// leave its label. It is a macro since a closure has no `#[inline(always)]`. LLVM would see one that works for every
+/// operator, and in a long function it would call that instead.
+macro_rules! build {
+    ($R:ty, $label:lifetime: |$at:ident| $register:expr) => {
+        'vector: {
+            let mut vector = MaybeUninit::uninit();
+            let mut $at = 0;
+            while $at < size_of_val(&vector) {
+                #[allow(unused_labels, reason = "most give their value at the end")]
+                let value: Option<$R> = $label: { $register };
+                let Some(value) = value else {
+                    break 'vector None;
+                };
+                // SAFETY: the loop ends after the last byte.
+                unsafe { store(value, &mut vector, $at) };
+                $at += <$R>::BYTES;
+            }
+            // SAFETY: the loop wrote all of its bytes, and the lanes of its type can have any.
+            Some(unsafe { vector.assume_init() })
+        }
+    };
 }
 
 /// Tries the wide registers if the vector fills one, and then the narrow ones.
@@ -973,7 +1029,7 @@ fn zip_registers<T: Lane, U: Lane, const N: usize>(
     a: &[T; N],
     b: &[T; N],
 ) -> Option<[U; N]> {
-    in_registers!(size_of::<[T; N]>(), |R| build(|at| R::zip(
+    in_registers!(size_of::<[T; N]>(), |R| build!(R, 'at: |at| R::zip(
         op,
         T::KIND,
         load(a, at),
@@ -1000,10 +1056,14 @@ fn greater<T: Lane, U: Lane, const N: usize>(a: &[T; N], b: &[T; N]) -> Option<[
         return zip_registers(Op::Gt, a, b);
     }
     zip_registers(Op::Gt, a, b).or_else(|| {
-        in_registers!(size_of::<[T; N]>(), |R| build(|at| {
+        in_registers!(size_of::<[T; N]>(), |R| build!(R, 'at: |at| {
             let top: R = load(&[T::TOP; N], at);
-            let a = R::zip(Op::Xor, T::KIND, load(a, at), top)?;
-            let b = R::zip(Op::Xor, T::KIND, load(b, at), top)?;
+            let (Some(a), Some(b)) = (
+                R::zip(Op::Xor, T::KIND, load(a, at), top),
+                R::zip(Op::Xor, T::KIND, load(b, at), top),
+            ) else {
+                break 'at None;
+            };
             R::zip(Op::Gt, with_sign, a, b)
         }))
     })
@@ -1011,7 +1071,7 @@ fn greater<T: Lane, U: Lane, const N: usize>(a: &[T; N], b: &[T; N]) -> Option<[
 
 #[inline(always)]
 fn inverted<U: Lane, const N: usize>(a: [U; N]) -> Option<[U; N]> {
-    in_registers!(size_of::<[U; N]>(), |R| build(|at| {
+    in_registers!(size_of::<[U; N]>(), |R| build!(R, 'at: |at| {
         // SAFETY: the array is as large as the largest register.
         let ones: R = unsafe { R::load([0xffu8; 32].as_ptr()) };
         R::zip(Op::Xor, U::KIND, load(&a, at), ones)
@@ -1057,16 +1117,18 @@ pub fn shift<T: Lane, const N: usize>(
     // Most amounts are one number in every lane, and then LLVM decides this at compile time.
     let first = count(amounts[0]) % bits;
     let found = if amounts.iter().all(|it| count(*it) % bits == first) {
-        in_registers!(size, |R| build(|at| R::shift(
+        in_registers!(size, |R| build!(R, 'at: |at| R::shift(
             is_left,
             T::KIND,
             load(&a, at),
             first
         )))
     } else {
-        in_registers!(size, |R| build(|at| {
+        in_registers!(size, |R| build!(R, 'at: |at| {
             let last = load(&[T::LAST_BIT; N], at);
-            let amounts = R::zip(Op::And, T::KIND, load(&amounts, at), last)?;
+            let Some(amounts) = R::zip(Op::And, T::KIND, load(&amounts, at), last) else {
+                break 'at None;
+            };
             R::shift_each(is_left, T::KIND, load(&a, at), amounts)
         }))
     };
@@ -1095,9 +1157,9 @@ pub fn cast<T: Lane, U: Lane, const N: usize>(a: [T; N], in_lane: impl Fn(T) -> 
         return core::array::from_fn(|i| in_lane(a[i]));
     }
     let found = if size_of::<U>() < size_of::<T>() {
-        build::<Narrow, U, N>(|at| narrowed(&a, at / size_of::<U>(), size_of::<U>()))
+        build!(Narrow, 'at: |at| narrowed(&a, at / size_of::<U>(), size_of::<U>()))
     } else {
-        build::<Narrow, U, N>(|at| widened(&a, at / size_of::<U>(), size_of::<U>()))
+        build!(Narrow, 'at: |at| widened(&a, at / size_of::<U>(), size_of::<U>()))
     };
     found.expect("every register can cast integers")
 }
@@ -1134,6 +1196,13 @@ fn widened<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> Op
     // Each step widens one half of a register, so all that come from the same half share it.
     let mut lanes: Narrow = load(a, at / 16 * 16);
     let mut within = at % 16;
+    // NEON's lookup gives 0 past the end of its table. The steps from bytes to 64 bits are seven instructions for every four
+    // registers, and some CPUs run only two such at once.
+    if cfg!(target_arch = "aarch64") && T::KIND == U8 && size == 8 {
+        let mut indices = [0xffu8; 16];
+        (indices[0], indices[8]) = (within as u8, within as u8 + 1);
+        return Narrow::look_up(lanes, load(&indices, 0));
+    }
     let (mut kind, mut own) = (T::KIND, size_of::<T>());
     while own < size {
         if within >= 8 {
@@ -1183,11 +1252,18 @@ pub fn select<M: Lane, T: Lane, const N: usize>(
     is_set: impl Fn(M) -> bool,
 ) -> [T; N] {
     let found = if size_of::<M>() == size_of::<T>() {
-        in_registers!(size_of::<[T; N]>(), |R| build(|at| {
+        in_registers!(size_of::<[T; N]>(), |R| build!(R, 'at: |at| {
             let zero: R = load(&[M::ZERO; N], at);
-            let mask = R::zip(Op::Gt, signed(M::KIND), zero, load(&mask, at))?;
             let (a, b): (R, R) = (load(&a, at), load(&b, at));
-            let changed = R::zip(Op::And, T::KIND, R::zip(Op::Xor, T::KIND, a, b)?, mask)?;
+            let (Some(mask), Some(differ)) = (
+                R::zip(Op::Gt, signed(M::KIND), zero, load(&mask, at)),
+                R::zip(Op::Xor, T::KIND, a, b),
+            ) else {
+                break 'at None;
+            };
+            let Some(changed) = R::zip(Op::And, T::KIND, differ, mask) else {
+                break 'at None;
+            };
             R::zip(Op::Xor, T::KIND, changed, b)
         }))
     } else {
@@ -1276,11 +1352,31 @@ pub fn look_up<T: Lane, const LENGTH: usize, const N: usize>(
 ) -> [T; N] {
     if (LENGTH, N) == (16, 16)
         && T::KIND == U8
-        && let Some(it) = build(|at| Narrow::look_up(load(&table, at), load(&indices, at)))
+        && let Some(it) =
+            build!(Narrow, 'at: |at| Narrow::look_up(load(&table, at), load(&indices, at)))
     {
         return it;
     }
     core::array::from_fn(|i| table.get(index(indices[i])).copied().unwrap_or(T::ZERO))
+}
+
+/// The same lanes, which stay in registers here if they fill more than a narrow one. LLVM sees each move of lanes by
+/// itself. It makes one shuffle of several, and of four registers there is no good one, or stores a wide register as the
+/// halves that it came from, for which a CPU has to wait when it next loads the whole.
+#[inline(always)]
+pub fn kept<T: Lane, const N: usize>(lanes: [T; N]) -> [T; N] {
+    // Known before any inlining, as in `cast`.
+    if const {
+        !Narrow::KEEPS
+            || size_of::<[T; N]>() <= Narrow::BYTES
+            || !size_of::<[T; N]>().is_multiple_of(Narrow::BYTES)
+    } {
+        return lanes;
+    }
+    in_registers!(size_of::<[T; N]>(), |R| build!(R, 'at: |at| Some(
+        load::<R, T, N>(&lanes, at).kept()
+    )))
+    .expect("every register can be kept")
 }
 
 /// A bit for each lane, with the first one lowest.
@@ -1298,6 +1394,15 @@ pub fn bitmask<T: Lane, const N: usize>(lanes: [T; N], is_set: impl Fn(T) -> boo
 #[inline(always)]
 fn bits_in<R: Register, T: Lane, const N: usize>(lanes: &[T; N]) -> Option<u64> {
     let (size, mut bits, mut at) = (size_of::<[T; N]>(), 0, 0);
+    // NEON needs seven instructions for it. In a general register, a multiplication moves the top bits of eight bytes
+    // next to each other.
+    if cfg!(target_arch = "aarch64") && R::EXISTS && size_of::<T>() == 1 && N <= 8 {
+        let mut bytes = [0; 16];
+        // SAFETY: it is as large as this register, which is the only one here.
+        unsafe { load::<R, T, N>(lanes, 0).store(bytes.as_mut_ptr()) };
+        let half = u128::from_le_bytes(bytes) as u64;
+        return Some((half & 0x8080_8080_8080_8080).wrapping_mul(0x0002_0408_1020_4081) >> 56);
+    }
     while at < size {
         bits |= R::top_bits(T::KIND, load(lanes, at))? << (at / size_of::<T>());
         at += R::BYTES;

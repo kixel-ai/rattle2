@@ -544,7 +544,11 @@ impl Body<'_, '_, '_> {
                 let (value, ty) = self.operand(operand)?;
                 let simd = self.emitter.types.intern(Type::Simd(lane, count));
                 self.same(ty, simd)?;
-                format!("{value}.0")
+                if self.registers_hold(lane).is_ok() {
+                    format!("simd::kept({value}.0)")
+                } else {
+                    format!("{value}.0")
+                }
             }
             (Vector::ToBitmask(operand), Type::Int(Int::U64)) => {
                 let (value, ty) = self.operand(operand)?;
@@ -624,7 +628,12 @@ impl Body<'_, '_, '_> {
                             .as_str(),
                     );
                 }
-                format!("{name}([{}])", lanes.join(", "))
+                let lanes = format!("[{}]", lanes.join(", "));
+                if self.registers_hold(lane).is_ok() {
+                    format!("{name}(simd::kept({lanes}))")
+                } else {
+                    format!("{name}({lanes})")
+                }
             }
             (Vector::Swizzle(table, indices), Type::Simd(lane, count)) => {
                 let (table, ty) = self.operand(table)?;

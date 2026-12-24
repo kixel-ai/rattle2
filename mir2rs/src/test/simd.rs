@@ -341,6 +341,22 @@ fn look_ups() {
     each_length!(look_up());
 }
 
+fn kept<T: Sample, const N: usize>() {
+    let mut random = Random(31);
+    for _ in 0..ROUNDS {
+        let a = T::vector::<N>(&mut random);
+        assert_eq!(simd::kept(a), a);
+    }
+}
+
+#[test]
+fn kept_lanes() {
+    each_length!(kept::<u8>());
+    each_length!(kept::<i16>());
+    each_length!(kept::<u32>());
+    each_length!(kept::<u64>());
+}
+
 /// The rest of these tests would pass with only the loops too.
 #[test]
 fn registers_are_used_where_the_target_has_them() {

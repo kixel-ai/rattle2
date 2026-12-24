@@ -88,17 +88,21 @@ listed8 : {A : Type 0} (d : A) (xs : List A) → length xs ≡ 8
              get_or xs 4 d, get_or xs 5 d, get_or xs 6 d, get_or xs 7 d ]
 listed8 d xs h = grind
 
+pub listed16 : {A : Type 0} (d : A) (xs : List A) → length xs ≡ 16
+    → xs ≡ [ get_or xs 0 d, get_or xs 1 d, get_or xs 2 d, get_or xs 3 d, get_or xs 4 d, get_or xs 5 d, get_or xs 6 d, get_or xs 7 d,
+             get_or xs 8 d, get_or xs 9 d, get_or xs 10 d, get_or xs 11 d, get_or xs 12 d, get_or xs 13 d, get_or xs 14 d, get_or xs 15 d ]
+listed16 d xs h = grind
+
 -- What holds for any eight lanes holds for a list of that length.
 pub on8 : {A : Type 0} (default : A) (P : List A → Type 0)
     → ((a b c d e f g h : A) → P [ a, b, c, d, e, f, g, h ])
     → (xs : List A) → length xs ≡ 8 → P xs
 on8 default P each xs is = subst P (sym (listed8 default xs is)) (each _ _ _ _ _ _ _ _)
 
-pub elements8 : {A : Type 0} {a b c d e f g h : A} (xs : List A) → length xs ≡ 8
-    → get_elem? xs 0 ≡ some a → get_elem? xs 1 ≡ some b → get_elem? xs 2 ≡ some c → get_elem? xs 3 ≡ some d
-    → get_elem? xs 4 ≡ some e → get_elem? xs 5 ≡ some f → get_elem? xs 6 ≡ some g → get_elem? xs 7 ≡ some h
-    → [ a, b, c, d, e, f, g, h ] ≡ xs
-elements8 xs is a b c d e f g h = grind
+pub on16 : {A : Type 0} (default : A) (P : List A → Type 0)
+    → ((a b c d e f g h k l m n o p q r : A) → P [ a, b, c, d, e, f, g, h, k, l, m, n, o, p, q, r ])
+    → (xs : List A) → length xs ≡ 16 → P xs
+on16 default P each xs is = subst P (sym (listed16 default xs is)) (each _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
 
 pub elements4 : {A : Type 0} {a b c d : A} (xs : List A) → length xs ≡ 4
     → get_elem? xs 0 ≡ some a → get_elem? xs 1 ≡ some b → get_elem? xs 2 ≡ some c → get_elem? xs 3 ≡ some d
@@ -109,6 +113,11 @@ elements4 xs is a b c d = grind
 pub whole : (a b : List ℤ) → length (a ++ b) ≡ 8 → shuffled [ 0, 1, 2, 3, 4, 5, 6, 7 ] a b ≡ a ++ b
 unfolding shuffled map
 whole a b is = sym (listed8 (pos 0) (a ++ b) is)
+
+pub whole16 : (a b : List ℤ) → length (a ++ b) ≡ 16
+    → shuffled [ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 ] a b ≡ a ++ b
+unfolding shuffled map
+whole16 a b is = sym (listed16 (pos 0) (a ++ b) is)
 
 pub get-is : {A : Type 0} (default : A) (xs : List A) (i : ℕ) {x : A} → get_elem? xs i ≡ some x → x ≡ get_or xs i default
 unfolding get_elem? get_or
@@ -129,7 +138,7 @@ unfolding map
 map-append f [] b = refl
 map-append f (x ∷ a) b = ap (λ rest. f x ∷ rest) (map-append f a b)
 
-append-nil : {A : Type 0} (a : List A) → a ++ [] ≡ a
+pub append-nil : {A : Type 0} (a : List A) → a ++ [] ≡ a
 append-nil [] = refl
 append-nil (x ∷ a) = ap (λ rest. x ∷ rest) (append-nil a)
 

@@ -996,6 +996,12 @@ impl Emitter<'_, '_> {
         }
     }
 
+    /// Whether Rust's type is a `#[repr(transparent)]` struct around MIR's. An array of them goes over as a whole, since
+    /// LLVM copies each one by itself after a `map`.
+    fn is_transparent(&mut self, surface: &Surface, id: Id) -> Result<bool> {
+        Ok(matches!(surface, Surface::Named { .. }) && !self.is_value(id) && self.is_copy(id)?)
+    }
+
     /// MIR's value for one of Rust's, which has to be a place.
     pub fn incoming(&mut self, surface: &Surface, id: Id, place: &str) -> Result<String> {
         self.check(surface, id)?;
@@ -1045,6 +1051,9 @@ impl Emitter<'_, '_> {
                 };
                 match self.incoming(element, own, "it")? {
                     it if it == "it" => place.to_string(),
+                    _ if self.is_transparent(element, own)? => {
+                        format!("core::mem::transmute::<_, {ty}>({place})")
+                    }
                     it => format!("{place}.map(|it| {it})"),
                 }
             }
@@ -1142,6 +1151,9 @@ impl Emitter<'_, '_> {
                 };
                 match self.outgoing(element, own, "it")? {
                     it if it == "it" => value.to_string(),
+                    _ if self.is_transparent(element, own)? => {
+                        format!("core::mem::transmute::<{ty}, _>({value})")
+                    }
                     it => format!("{value}.map(|it| {it})"),
                 }
             }

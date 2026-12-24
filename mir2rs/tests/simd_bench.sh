@@ -51,7 +51,7 @@ if "AuthenticAMD" in open("/proc/cpuinfo").read():
     EVENTS["blocked loads"] = "ls_bad_status2.stli_other:u"
 RUNS = 100_000
 KERNELS = {
-    "transform": "satd_port satd_kodecs satd_kodecs_scalar forward_port forward_kodecs_scalar quant_port quant_kodecs_scalar transform_port transform_kodecs",
+    "transform": "satd_port satd_strip_port satd_macroblock_port satd_kodecs satd_kodecs_scalar forward_port forward_strip_port forward_kodecs_scalar quant_port quant_strip_port quant_kodecs_scalar transform_port transform_strip_port transform_kodecs",
     "wire": "varints_port[100] varints_port[95] varints_port[50] varints_by_hand[100] varints_by_hand[95] varints_by_hand[50] mask_port[1200B] mask_tungstenite[1200B]",
 }
 KERNELS = {bench: [it for it in names.split() if it.startswith(tuple(sys.argv[3:]) or "")] for bench, names in KERNELS.items()}

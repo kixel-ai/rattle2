@@ -5,8 +5,9 @@ from Rattle.snek_file.specs.Entry use and_then, find, need, ref as as_ref, rows_
 from Rattle.snek_file.specs.Lemmas.Finds use Each, InAll, InRows, OfFile, Ours, one_table, ours
 from Rattle.snek_file.specs.Lemmas.Means use Known, Once, TextHere, digest_is, said_is, sets_are
 from Rattle.snek_file.specs.Lemmas.NamedPins use in_both
-from Rattle.snek_file.specs.Lemmas.Says use known, needed, ok_is, then
-from Rattle.snek_file.specs.Meaning use Has, RootIs, named
+from Rattle.snek_file.specs.Lemmas.Says use allowed, known, needed, ok_is, then
+from Rattle.snek_file.specs.Lemmas.Once use one_value
+from Rattle.snek_file.specs.Meaning use Has, IsCommit, RootIs, named
 from Rattle.snek_file.specs.Root use IsRoot, has_upstream, more_pins, pin, pins_as, pins_from, pins_of, root, upstreams
 from Rattle.snek_file.types use root-Pin as Pin, root-Root as Root
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, is, is_hex, kind_of
@@ -17,7 +18,7 @@ from Rattle.snek_tables.types use
     ADigest, AText, All, Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, Lacks, NoCommit, NoWord, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top,
     Upstream, Upstreams, Wrappers, keys-Table as Table, sections-Fault as Fault, sections-Row as Row, sections-Section as Section
 from Rattle.snek_toml.specs.Grammar use Says
-from Rattle.snek_toml.types use Text, lines-Line as Line, lines-Value as Value
+from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Line as Line, lines-Value as Value
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
 from std.Bool use Bool, false, true, ◌&&◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -77,6 +78,16 @@ pins_are_of so_far (one ∷ rest) it is =
 abbrev pub below : Ref → List Ref
 below upstream = [ ref (bytes "upstream"), upstream, ref (bytes "pins") ]
 
+commits_from : (upstream : Ref) (so_far : List Pin) (rows : List Row) (it : List Pin) → pins_from upstream so_far rows ≡ Ok it
+    → (key : Ref) (value : Value) → InRows rows key value → is_commit value ≡ true
+commits_from _ _ [] _ _ _ _ never = absurd never
+commits_from upstream so_far (row ∷ rest) it is key value there =
+    let (_, fine, is) = then (unless (is_commit row.value) row.line NoCommit) _ it is in
+    elim there [
+      | inl (_, value_is) ↦ sym (ap is_commit value_is) ∙ allowed _ _ _ _ fine
+      | inr more ↦ commits_from upstream (so_far ++ [ pin upstream row.key ]) rest it is key value more
+    ]
+
 abbrev pub SetIn : List Row → Ref → Type 0
 SetIn rows key = (value : Value) × InRows rows key value
 
@@ -95,6 +106,26 @@ in_pinned upstream (row ∷ rows) it =
 pins_ours : (upstream : Ref) → OfFile All (Pins upstream)
 unfolding is
 pins_ours upstream = inr (refl, tt)
+
+-- Every pin is a commit, or there are none.
+commits_are : (so_far : List Pin) (all : List Section) (it : List Pin) → pins_of so_far all ≡ Ok it → Ours All all
+    → (upstream key : Ref) (value : Value) → InAll all (below upstream) key value → is_commit value ≡ true
+commits_are _ [] _ _ _ _ _ _ never = absurd never
+commits_are so_far (one ∷ rest) it is (own, others) upstream key value there =
+    let (more, more_is, is) = then (pins_as one.table so_far one.rows) _ it is in
+    elim there [
+      | inl (names_are, here) ↦
+          let table_is = one_table All one.table (Pins upstream) own (pins_ours upstream) names_are in
+          commits_from upstream so_far one.rows more (subst (λ table. pins_as table so_far one.rows ≡ Ok more) table_is more_is) key value here
+      | inr after ↦ commits_are more rest it is others upstream key value after
+    ]
+
+a_commit : (it : Value) → is_commit it ≡ true → (hash : Ref) × (it ≡ Text hash) × IsCommit hash
+a_commit (Text hash) fine = (hash, refl, fine)
+a_commit (Number _) never = absurd (grind_qf only never)
+a_commit (Truth _) never = absurd (grind_qf only never)
+a_commit (Texts _) never = absurd (grind_qf only never)
+a_commit (Lists _) never = absurd (grind_qf only never)
 
 in_section : (it : Section) (one : Pin) → OfFile All it.table
     → Has one (pinned_as it.table it.rows) ↔ ((names_of it.table ≡ below one.upstream) × SetIn it.rows one.name)
@@ -183,7 +214,7 @@ root_says file it (all, read, is) =
     let (_, _, is) = then (unless (has_upstream all) 0 (Lacks (as_ref (bytes "upstream")))) _ it is in
     let (_, _, is) = then (upstreams all all) _ it is in
     let (_, _, is) = then (unless (is_word repository.now && is_word release.now) 0 NoWord) _ it is in
-    let (_, _, is) = then (unless (is_hex commit.now 40) 0 NoCommit) _ it is in
+    let (_, commit_fine, is) = then (unless (is_hex commit.now 40) 0 NoCommit) _ it is in
     let (pins, pins_is, is) = then (pins_of [] all) _ it is in
     let pins_are = pins_are_of [] all pins pins_is in
     (lines, says, subst (RootIs lines) (ok_is _ it is)
@@ -196,5 +227,8 @@ root_says file it (all, read, is) =
           let (to, from) = in_all_pinned all one (ours All all known.1) in
           (λ has.
             let (value, there) = to (subst (Has one) pins_are has) in
-            (value, (sets_are All lines all (below one.upstream) one.name value known).1 there),
-            λ (value, set). subst (Has one) (sym pins_are) (from (value, (sets_are All lines all (below one.upstream) one.name value known).0 set)))))
+            let (hash, hash_is, fine) = a_commit value (commits_are [] all pins pins_is (ours All all known.1) one.upstream one.name value there) in
+            (hash, subst (Sets lines (below one.upstream) one.name) hash_is ((sets_are All lines all (below one.upstream) one.name value known).1 there), fine),
+            λ (hash, set, _).
+              subst (Has one) (sym pins_are) (from (Text hash, (sets_are All lines all (below one.upstream) one.name (Text hash) known).0 set))),
+        allowed _ _ _ _ commit_fine, one_value All lines all known))

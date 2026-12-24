@@ -335,7 +335,7 @@ place of (it ∷ rest) table number_is is ours (_, others) (inr more) =
     by None at other there (same, same_too) = (at, other, there, same, same_too)
     by (Some _) at other there (same, same_too) = (suc at, other, there, same, same_too)
 
-no_other : (of : Of) (it : Section) (rest : List Section) → Apart (tables (it ∷ rest)) → NotBench it.table → OfFile of it.table → Ours of rest
+pub no_other : (of : Of) (it : Section) (rest : List Section) → Apart (tables (it ∷ rest)) → NotBench it.table → OfFile of it.table → Ours of rest
     → HeadsAll rest (names_of it.table) → ⊥
 no_other of it rest apart once own others there =
     let (number_is, is) = has_number it.table once in

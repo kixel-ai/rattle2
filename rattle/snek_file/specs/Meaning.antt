@@ -3,12 +3,14 @@ from Prim.Native.Nat use ℕ, ◌^◌, ◌<◌
 from Rattle.snek_file.types use
     checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as Foreign, entry-Rs as Rs, entry-Wanted as Wanted, root-Pin as Pin,
     root-Root as Root
-from Rattle.snek_tables.specs.Keys use Bytes, Ref
+from Rattle.snek_tables.specs.Keys use Bytes, Ref, is_hex
+from Rattle.snek_tables.specs.Lemmas.Paths use IsBetween
 from Rattle.snek_tables.specs.Places use Heads, Sets, ref
 from Rattle.snek_toml.types use Number, Text, Texts, lines-Line as Line, lines-Value as Value
 from RattleGenerated.Prelude use None, Option, Some, ⊤
+from std.Bool use true
 from std.List use List, [], ◌∷◌
-from std.Logic use ◌↔◌, ◌⊎◌
+from std.Logic use ◌≢◌, ◌↔◌, ◌⊎◌
 from std.Path use ◌≡◌
 from text.TextBytes use bytes
 
@@ -80,12 +82,35 @@ abbrev pub Neither : {A B : Type 0} → Option A → Option B → Type 0
 Neither (Some _) (Some _) = ⊥
 Neither _ _ = ⊤
 
+-- No key is set to two values, but for those of `[[rs.benches]]`, of which there can be many.
+abbrev pub HasOneValue : List Line → Type 0
+HasOneValue lines =
+    (names : List Ref) (key : Ref) (a b : Value) → names ≢ named [ bytes "rs", bytes "benches" ] → Sets lines names key a
+      → Sets lines names key b → a ≡ b
+
+-- No part of the path is empty, `.` or `..`, so it leads to something below.
+abbrev pub LeadsBelow : Ref → Type 0
+LeadsBelow path = (part : Bytes) → IsBetween part path.now → (part ≢ []) × (part ≢ [ 46 ]) × (part ≢ [ 46, 46 ])
+
+abbrev pub AreBelow : Option Foreign → Type 0
+AreBelow None = ⊤
+AreBelow (Some it) = LeadsBelow it.image × LeadsBelow it.axioms × ((path : Ref) → Has path it.sources → LeadsBelow path)
+
+abbrev pub IfBelow : Option Ref → Type 0
+IfBelow None = ⊤
+IfBelow (Some path) = LeadsBelow path
+
 abbrev pub CrateIs : List Line → Checked → Type 0
 CrateIs lines it =
     TextsAt lines [] (bytes "deps") it.entry.deps × RsIs lines it.entry.rs × CIs lines it.entry.c × ForeignIs lines it.entry.foreign
       × TextAt lines [ bytes "oracle" ] (bytes "answers") it.entry.answers × KeysAt lines [ bytes "rs", bytes "stand-ins" ] it.stand_ins
       × ((pin : Ref) → Has pin it.pins ↔ NamesPin lines pin)
       × Neither it.entry.rs it.entry.foreign × Neither it.entry.c it.entry.rs × Neither it.entry.c it.entry.foreign
+      × AreBelow it.entry.foreign × IfBelow it.entry.answers × HasOneValue lines
+
+-- The 40 digits of a commit.
+abbrev pub IsCommit : Ref → Type 0
+IsCommit hash = is_hex hash.now 40 ≡ true
 
 abbrev pub RootIs : List Line → Root → Type 0
 RootIs lines it =
@@ -95,4 +120,5 @@ RootIs lines it =
       × Sets lines (named [ bytes "rattle", bytes "stdlib" ]) (ref (bytes "release")) (Text it.release)
       × Sets lines (named [ bytes "rattle", bytes "stdlib" ]) (ref (bytes "sha256")) (Text it.sha256)
       × ((pin : Pin) → Has pin it.pins
-          ↔ ((value : Value) × Sets lines [ ref (bytes "upstream"), pin.upstream, ref (bytes "pins") ] pin.name value))
+          ↔ ((hash : Ref) × Sets lines [ ref (bytes "upstream"), pin.upstream, ref (bytes "pins") ] pin.name (Text hash) × IsCommit hash))
+      × IsCommit it.commit × HasOneValue lines

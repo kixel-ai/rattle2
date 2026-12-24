@@ -1,23 +1,26 @@
 -- A crate's file and the root's say what is read of them.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from Rattle.snek_file.specs.Checks use
-    IsCrate, checked, is_path_ref, names_if, oracle_if, others, one_pin, package_and_paths, pins, pins_as, pins_in, roles
+    IsCrate, are_below, checked, is_name_if, is_path_at, is_path_if, is_path_ref, package_of, names_if, oracle_if, others, one_pin, package_and_paths, pins, pins_as, pins_in, roles
 from Rattle.snek_file.specs.Entry use
-    and_then, c_in, c_of, entry, find, foreign_in, foreign_of, has, has_bench, is_bench, is_there, lacks, listed, names, need, rows_of, rs_in, rs_of, said, size, text,
+    and_then, c_in, c_of, entry, find, foreign_in, foreign_of, has, has_bench, is_bench, is_there, lacks, listed, names, need, rows_of, rs_in, rs_of, said, said_in, size, text,
     texts, texts_of, unless, value, wanted
 from Rattle.snek_file.specs.Lemmas.Finds use Each, HeadsAll, HeadsRest, InAll, InRows, NotBench, OfFile, Ours, holds, one_table, ours
 from Rattle.snek_file.specs.Lemmas.Means use
     AtSection, HeadHere, Known, Once, SizeHere, TextHere, TextsHere, ValueHere, at_section, head_is, heads_are, listed_is, names_here, rest_is_all, said_is, sets_are, size_here,
     text_here, texts_here, value_here
 from Rattle.snek_file.specs.Lemmas.NamedPins use pins_are
-from Rattle.snek_file.specs.Meaning use CIs, CrateIs, ForeignIs, Has, KeysAt, NamesPin, Neither, RsIs, WantedAt, named
+from Rattle.snek_file.specs.Lemmas.Once use one_value
+from Rattle.snek_file.specs.Meaning use AreBelow, CIs, CrateIs, ForeignIs, Has, IfBelow, KeysAt, LeadsBelow, NamesPin, Neither, RsIs, WantedAt, named
 from Rattle.snek_file.types use checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as AForeign, entry-Rs as ARs, entry-Wanted as Wanted
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, all as all_of, fits, is, kind_of, table_of
-from Rattle.snek_tables.specs.Lemmas.Places use Fits, Good, Headed, Whole, all_known, is_an_item, nothing_is_lost
+from Rattle.snek_tables.specs.Lemmas.Paths use is_plain
+from Rattle.snek_tables.specs.Lemmas.Places use Fits, Good, Headed, Whole, all_known, both, is_an_item, nothing_is_lost
 from Rattle.snek_tables.specs.Places use Heads, Sets, names_of, ref, written
 from Rattle.snek_tables.specs.Sections use AllApart, Apart, IsRead, keys, tables
+from Rattle.snek_tables.specs.Words use is_path
 from Rattle.snek_tables.types use
-    ASize, AText, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, ForeignRs, NoPath, Imports, Js, Oracle, Pins, Prover, Rs, SomeTexts, StandIns, Stdlib, Top, Upstream, Upstreams,
+    ASize, AText, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, ForeignRs, NoName, NoPath, Imports, Js, Oracle, Pins, Prover, Rs, SomeTexts, StandIns, Stdlib, Top, Upstream, Upstreams,
     Wrappers, keys-Of as Of, keys-Table as Table, sections-Fault as Fault, sections-Row as Row, sections-Section as Section, sections-Wrong as Wrong
 from Rattle.snek_toml.specs.Grammar use Says
 from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Line as Line, lines-Value as Value
@@ -269,7 +272,7 @@ stand_ins_are lines all known = by (find all StandIns) (at_section Crate lines a
     by None none = λ key. (λ never. absurd never, λ (value, set). absurd (none key value set))
     by (Some section) at = names_here Crate lines StandIns section at
 
-allowed : (holds : Bool) (line : ℕ) (wrong : Wrong) (one : Unit {0}) → unless holds line wrong ≡ Ok one → holds ≡ true
+pub allowed : (holds : Bool) (line : ℕ) (wrong : Wrong) (one : Unit {0}) → unless holds line wrong ≡ Ok one → holds ≡ true
 allowed true _ _ _ _ = refl
 allowed false _ _ _ never = absurd (grind_qf only never)
 
@@ -302,17 +305,57 @@ entry_says lines all it known is =
           (head_is Crate lines all Foreign _ _ known (tt, inr headed_foreign) refl) foreign_is,
         said_is Crate lines all Oracle (bytes "answers") known (tt, inr headed_oracle) oracle_answers)
 
+-- ---- Paths
+
+each_below : (paths : List Ref) → all_of is_path_ref paths ≡ true → (path : Ref) → Has path paths → LeadsBelow path
+each_below [] _ _ never = absurd never
+each_below (it ∷ rest) fine path has =
+    let (own, others) = both (is_path it.now) (all_of is_path_ref rest) fine in
+    elim has [ inl is ↦ subst LeadsBelow is (λ part. is_plain it.now part own) | inr more ↦ each_below rest others path more ]
+
+foreign_below : (it : Entry) (one : Unit {0}) → package_and_paths it ≡ Ok one → AreBelow it.foreign
+foreign_below it one is =
+    let (_, _, second) = then (unless (is_name_if (package_of it.rs)) 0 NoName) _ one is in
+    by it.foreign (allowed _ _ _ _ second)
+  where
+    by : (foreign : Option AForeign) → are_below foreign ≡ true → AreBelow foreign
+    by None _ = tt
+    by (Some it) fine =
+        let (image, more) = both (is_path it.image.now) (is_path it.axioms.now && all_of is_path_ref it.sources) fine in
+        let (axioms, sources) = both (is_path it.axioms.now) (all_of is_path_ref it.sources) more in
+        (λ part. is_plain it.image.now part image, λ part. is_plain it.axioms.now part axioms, each_below it.sources sources)
+
+if_below : (path : Option Ref) → is_path_if path ≡ true → IfBelow path
+if_below None _ = tt
+if_below (Some it) fine = λ part. is_plain it.now part fine
+
+answers_below : (all : List Section) (it : Entry) (one : Unit {0}) → entry all ≡ Ok it → oracle_if (find all Oracle) ≡ Ok one → IfBelow it.answers
+answers_below all it one is fine =
+    let (rs, _, is) = then (rs_of all) _ it is in
+    let (c, _, is) = then (c_of all) _ it is in
+    let (foreign, _, is) = then (foreign_of all) _ it is in
+    subst (λ it. IfBelow it.answers) (ok_is _ it is) (by (find all Oracle) fine)
+  where
+    by : (found : Option (RefValue Section)) → oracle_if found ≡ Ok one → IfBelow (said_in found (bytes "answers"))
+    by None _ = tt
+    by (Some section) fine =
+        let rows = section.now.rows in
+        let (_, first, _) = then (unless (is_path_at rows (bytes "harness") && is_path_at rows (bytes "answers")) section.now.line NoPath) _ one fine in
+        let (_, below) = both (is_path_at rows (bytes "harness")) (is_path_at rows (bytes "answers")) (allowed _ _ _ _ first) in
+        if_below (text rows (bytes "answers")) below
+
 -- What `crate_of` gives of a file is what the file's lines say.
 pub crate_says : (file : Bytes) (it : Checked) → IsCrate file it → (lines : List Line) × Says file lines × CrateIs lines it
 crate_says file it (all, read, is) =
     let (lines, says, known) = known Crate file all read in
     let (own, own_is, is) = then (entry all) _ it is in
     let (_, roles_are, is) = then (roles own) _ it is in
-    let (_, _, is) = then (package_and_paths own) _ it is in
+    let (_, paths_are, is) = then (package_and_paths own) _ it is in
     let (_, _, is) = then (unless (all_of is_path_ref (listed all C (bytes "sources"))) 0 NoPath) _ it is in
-    let (_, _, is) = then (oracle_if (find all Oracle)) _ it is in
+    let (_, oracle_is, is) = then (oracle_if (find all Oracle)) _ it is in
     let (_, _, is) = then (others all) _ it is in
     let (rs_alone, c_alone, c_apart) = apart_roles own _ roles_are in
     let (deps, rs, c, foreign, answers) = entry_says lines all own known own_is in
     (lines, says, subst (CrateIs lines) (ok_is _ it is)
-      (deps, rs, c, foreign, answers, stand_ins_are lines all known, λ pin. pins_are lines all pin known, rs_alone, c_alone, c_apart))
+      (deps, rs, c, foreign, answers, stand_ins_are lines all known, λ pin. pins_are lines all pin known, rs_alone, c_alone, c_apart,
+        foreign_below own _ paths_are, answers_below all own _ own_is oracle_is, one_value Crate lines all known))

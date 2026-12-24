@@ -28,3 +28,5 @@ rattle/kodecs_*/kodecs.txt linguist-generated -diff
 rattle/kuic_wire/moq.txt linguist-generated -diff
 # Written by `just kuic-ids-record`.
 rattle/kuic_ids/moq.txt linguist-generated -diff
+# Written by `just qmux-record`.
+rattle/qmux/moq.txt linguist-generated -diff

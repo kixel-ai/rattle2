@@ -95,6 +95,7 @@ fn endpoint(config: Config, is_server: bool, protocols: Option<Vec<String>>) -> 
         protocols,
         0,
     )
+    .expect("its limits are valid")
 }
 
 fn number(number: u64) -> VarInt {
@@ -856,6 +857,35 @@ fn a_late_probe_answer_leaves_the_peer_live() {
     }
 }
 
+/// Connections that share a stall don't probe together after it. kuic draws the random number, and we are given it
+#[test]
+fn probes_spread_after_a_shared_stall() {
+    for rtt_interval in [Some(SECOND), None] {
+        let mut gaps = Vec::new();
+        for it in 0..16 {
+            let mut pair = Pair::new(Config {
+                rtt_interval,
+                jitter: it * 8192 / 15,
+                ..config(Version::QMux02)
+            });
+            if rtt_interval.is_none() {
+                probe_every(&mut pair.client, SECOND);
+            }
+            pair.advance(5 * SECOND);
+            pair.drive();
+            let gap = pair.client.timeout().expect("it probes") - pair.now;
+            assert!((SECOND * 7 / 8..=SECOND).contains(&gap), "{gap}");
+            pair.advance(gap - 1);
+            assert!(take(&mut pair.client, pair.now).is_none());
+            pair.advance(1);
+            let probe = take(&mut pair.client, pair.now).expect("a probe is due");
+            assert_eq!(frames(&probe), [Frame::Ping]);
+            gaps.push(gap);
+        }
+        assert!(gaps.is_sorted_by(|a, b| a > b), "{gaps:?}");
+    }
+}
+
 /// A peer advertising a 1 ms idle timeout can't drive our probe rate
 #[test]
 fn a_tiny_peer_idle_timeout_cant_raise_the_probe_rate() {
@@ -1288,5 +1318,103 @@ fn a_closed_group_is_refused_and_loses_nothing() {
         pair.drive();
         let id = accept(&mut pair.server, true).expect("it arrived");
         assert_eq!(read_all(&mut pair.server, id), (b"data".to_vec(), true));
+    }
+}
+
+/// kuic's types and `Limits::validate` refuse these.
+#[test]
+fn limits_that_no_connection_can_have_are_refused() {
+    let good = config(Version::QMux02);
+    let none = Limits {
+        max_streams: None,
+        receive_window: None,
+        stream_receive_window: None,
+        send_window: None,
+        ping_interval: None,
+    };
+    let zero = number(0);
+    let many = number((1 << 60) + 1);
+    let pairs = [
+        (
+            Config {
+                max_streams: zero,
+                ..good
+            },
+            Limits {
+                max_streams: Some(zero),
+                ..none
+            },
+        ),
+        (
+            Config {
+                max_streams: many,
+                ..good
+            },
+            Limits {
+                max_streams: Some(many),
+                ..none
+            },
+        ),
+        (
+            Config {
+                receive_window: zero,
+                ..good
+            },
+            Limits {
+                receive_window: Some(zero),
+                ..none
+            },
+        ),
+        (
+            Config {
+                stream_receive_window: zero,
+                ..good
+            },
+            Limits {
+                stream_receive_window: Some(zero),
+                ..none
+            },
+        ),
+        (
+            Config {
+                send_window: 0,
+                ..good
+            },
+            Limits {
+                send_window: Some(0),
+                ..none
+            },
+        ),
+        (
+            Config {
+                ping_interval: Some(0),
+                ..good
+            },
+            Limits {
+                ping_interval: Some(0),
+                ..none
+            },
+        ),
+    ];
+    let mut endpoint = endpoint(good, false, None);
+    for (config, limits) in pairs {
+        assert!(Endpoint::new(config, None, 0).is_none());
+        assert!(!endpoint.set_limits(limits));
+    }
+    assert!(endpoint.set_limits(Limits {
+        max_streams: Some(number(1 << 60)),
+        ..none
+    }));
+    for config in [
+        Config {
+            rtt_interval: Some(0),
+            ..good
+        },
+        Config {
+            max_record_size: number(16381),
+            ..good
+        },
+    ] {
+        assert!(Endpoint::new(config, None, 0).is_none());
     }
 }

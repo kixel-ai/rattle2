@@ -2,6 +2,7 @@
 //!
 //! It follows `streams` of `kuic::connection` as QMux drives it. The transport is ordered, and takes all that it is given, so
 //! nothing is ever lost or sent twice.
+#![never_panics]
 #![total]
 
 mod control;

@@ -3,6 +3,7 @@
 //! [`Outbox`] has every half that we send on, and [`Inbox`] every half that the peer does. What counts against credit can only
 //! be changed through them, so the sums that they keep are proven to be those of their streams: `kuic` keeps the same numbers
 //! in `StreamsState` and checks them in tests.
+#![never_panics]
 #![total]
 
 pub mod inbox;

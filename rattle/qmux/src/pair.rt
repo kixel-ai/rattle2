@@ -64,8 +64,10 @@ pub fn run(bytes: &[u8]) -> u64 {
     let mut hash = Hash::new();
     let Some((setup, mut rest)) = bytes.split_first_chunk::<8>() else { return hash.value };
     let [version, a, b, c, d, e, f, first] = *setup;
-    let mut client = App::new(endpoint(version, false, a, b, c));
-    let mut server = App::new(endpoint(version, true, d, e, f));
+    let Some(client) = endpoint(version, false, a, b, c) else { return hash.value };
+    let Some(server) = endpoint(version, true, d, e, f) else { return hash.value };
+    let mut client = App::new(client);
+    let mut server = App::new(server);
     let mut out = way();
     let mut back = way();
     let mut now = 0;

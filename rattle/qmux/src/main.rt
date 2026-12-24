@@ -1,6 +1,7 @@
 //! The QMux connection for safe Rust, and the scripts that compare it with `kuic`'s own.
 //!
 //! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+#![never_panics]
 #![total]
 
 pub mod edge;

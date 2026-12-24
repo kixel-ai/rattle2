@@ -64,7 +64,7 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// `side` says which streams are ours, and `jitter` when we probe.
+    /// `side` says which streams are ours, and `jitter` when we probe. Ask [`Config::is_valid`] first.
     pub fn new(config: Config, side: Side, jitter: Jitter, now: Instant) -> Connection {
         let mut config = config;
         if !config.version.uses_records() {

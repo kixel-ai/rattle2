@@ -802,128 +802,149 @@ fn "qmux::edge::impl-Endpoint::max_datagram_size"(_0: non_null) -> t1 {
     return _1
 }
 
-fn "qmux::edge::impl-Endpoint::new"(_0: t1, _1: t6, _2: u64) -> t0 {
+fn "qmux::edge::impl-Endpoint::new"(_0: t2, _1: t7, _2: u64) -> t1 {
     term t0 = qmux::edge::Endpoint
-    term t1 = qmux::edge::Config
-    term t2 = std::string::String
-    term t3 = alloc::alloc::Global
-    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t5 = alloc::vec::Vec<t2, t3, t4>
-    term t6 = core::option::Option<t5>
-    term t7 = qmux_wire::version::Version
-    term t8 = kuic_fields::stream::Side
-    term t9 = qmux_wire::timer::Jitter
-    term t10 = qmux_connection::config::Config
-    term t11 = qmux::edge::Version
-    term t12 = kuic_base::varint::VarInt
-    term t13 = core::time::Duration
-    term t14 = core::option::Option<t13>
-    term t15 = core::option::Option<t12>
-    term t16 = qmux::edge::VarInt
-    term t17 = u64
-    term t18 = core::option::Option<t17>
-    term t19 = core::option::Option<t16>
-    term t20 = qmux_connection::connection::Connection
-    term t21 = kio::clock::Instant
+    term t1 = core::option::Option<t0>
+    term t2 = qmux::edge::Config
+    term t3 = std::string::String
+    term t4 = alloc::alloc::Global
+    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t6 = alloc::vec::Vec<t3, t4, t5>
+    term t7 = core::option::Option<t6>
+    term t8 = qmux_wire::version::Version
+    term t9 = kuic_fields::stream::Side
+    term t10 = qmux_wire::timer::Jitter
+    term t11 = qmux_connection::config::Config
+    term t12 = qmux::edge::Version
+    term t13 = kuic_base::varint::VarInt
+    term t14 = core::time::Duration
+    term t15 = core::option::Option<t14>
+    term t16 = core::option::Option<t13>
+    term t17 = qmux::edge::VarInt
+    term t18 = u64
+    term t19 = core::option::Option<t18>
+    term t20 = core::option::Option<t17>
+    term t21 = qmux_connection::connection::Connection
+    term t22 = kio::clock::Instant
+    term t23 = impl "qmux_connection::config::Config::impl-Drop"
     let _3: non_null
-    let _4: t0
-    let _5: t7
-    let _6: t8
-    let _7: t9
-    let _8: t10
+    let _4: t1
+    let _5: t8
+    let _6: t9
+    let _7: t10
+    let _8: non_null
     let _9: bool
     let _10: u64
-    let _11: t7
+    let _11: t8
     let _12: u64
-    let _13: t12
-    let _14: t12
+    let _13: t13
+    let _14: t13
     let _15: u64
-    let _16: t14
+    let _16: t15
     let _17: bool
-    let _18: t14
-    let _19: t12
-    let _20: t15
+    let _18: t15
+    let _19: t13
+    let _20: t16
     let _21: usize
     let _22: usize
-    let _23: t14
-    let _24: t14
-    let _25: t16
-    let _26: t16
-    let _27: t16
-    let _28: t18
-    let _29: t18
-    let _30: t16
-    let _31: t19
-    let _32: t18
-    let _33: t18
-    let _34: t20
-    let _35: t10
-    let _36: t8
-    let _37: t9
-    let _38: t21
-    let _39: non_null
-    let _40: non_null
-    let _41: usize
-    let _42: u32
-    let _43: unit
-    let _44: raw_pointer
+    let _23: t15
+    let _24: t15
+    let _25: t17
+    let _26: t17
+    let _27: t17
+    let _28: t19
+    let _29: t19
+    let _30: t17
+    let _31: t20
+    let _32: t19
+    let _33: t19
+    let _34: t11
+    let _35: bool
+    let _36: bool
+    let _37: non_null
+    let _38: t1
+    let _39: t0
+    let _40: t21
+    let _41: t11
+    let _42: t9
+    let _43: t10
+    let _44: t22
     let _45: non_null
     let _46: non_null
-    with_storage _3: t1 {
-        store *(_3: t1) = _0
-        _42 = variant_at *(_3: t1).0.0
-        switch _42 {
-            0 => {
-                _5 = construct t7.0()
+    let _47: usize
+    let _48: u32
+    let _49: unit
+    let _50: raw_pointer
+    let _51: non_null
+    let _52: non_null
+    with_storage _3: t2 {
+        store *(_3: t2) = _0
+        with_storage _8: t11 {
+            _48 = variant_at *(_3: t2).0.0
+            switch _48 {
+                0 => {
+                    _5 = construct t8.0()
+                }
+                1 => {
+                    _5 = construct t8.1()
+                }
+                2 => {
+                    _5 = construct t8.2()
+                }
+                otherwise => {
+                    unreachable
+                }
             }
-            1 => {
-                _5 = construct t7.1()
+            _9 = load *(_3: t2).0.1
+            cond _9 {
+                _6 = construct t9.1()
+            } else {
+                _6 = construct t9.0()
             }
-            2 => {
-                _5 = construct t7.2()
+            _10 = load *(_3: t2).0.15
+            _7 = call "qmux_wire::timer::impl-Jitter::new"(_10)
+            _11 = _5
+            _25 = load *(_3: t2).0.2
+            _12 = call "qmux::edge::impl-VarInt::get"(_25)
+            _26 = load *(_3: t2).0.3
+            _13 = call "qmux::edge::impl-VarInt::inner"(_26)
+            _27 = load *(_3: t2).0.4
+            _14 = call "qmux::edge::impl-VarInt::inner"(_27)
+            _15 = load *(_3: t2).0.5
+            _28 = load *(_3: t2).0.6
+            _16 = call qmux::edge::duration(_28)
+            _17 = load *(_3: t2).0.7
+            _29 = load *(_3: t2).0.8
+            _18 = call qmux::edge::duration(_29)
+            _30 = load *(_3: t2).0.9
+            _19 = call "qmux::edge::impl-VarInt::inner"(_30)
+            _31 = load *(_3: t2).0.10
+            _20 = call qmux::edge::inner(_31)
+            _21 = load *(_3: t2).0.11
+            _22 = load *(_3: t2).0.12
+            _32 = load *(_3: t2).0.13
+            _23 = call qmux::edge::duration(_32)
+            _33 = load *(_3: t2).0.14
+            _24 = call qmux::edge::duration(_33)
+            _34 = construct t11.0(_11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _1)
+            store *(_8: t11) = _34
+            _37 = address_of *(_8: t11)
+            _36 = call "qmux_connection::config::impl-Config::is_valid"(_37)
+            _35 = not bool _36
+            cond _35 {
+                _38 = construct t1.0()
+                _45 = address_of *(_8: t11)
+                _49 = call "qmux_connection::config::Config::impl-Drop::drop"(_45)
+                return _38
             }
-            otherwise => {
-                unreachable
-            }
+            _41 = load *(_8: t11)
+            _42 = _6
+            _43 = _7
+            _44 = call "kio::clock::impl-Instant::from_nanos"(_2)
+            _40 = call "qmux_connection::connection::impl-Connection::new"(_41, _42, _43, _44)
+            _39 = construct t0.0(_40)
+            _4 = construct t1.1(_39)
         }
-        _9 = load *(_3: t1).0.1
-        cond _9 {
-            _6 = construct t8.1()
-        } else {
-            _6 = construct t8.0()
-        }
-        _10 = load *(_3: t1).0.15
-        _7 = call "qmux_wire::timer::impl-Jitter::new"(_10)
-        _11 = _5
-        _25 = load *(_3: t1).0.2
-        _12 = call "qmux::edge::impl-VarInt::get"(_25)
-        _26 = load *(_3: t1).0.3
-        _13 = call "qmux::edge::impl-VarInt::inner"(_26)
-        _27 = load *(_3: t1).0.4
-        _14 = call "qmux::edge::impl-VarInt::inner"(_27)
-        _15 = load *(_3: t1).0.5
-        _28 = load *(_3: t1).0.6
-        _16 = call qmux::edge::duration(_28)
-        _17 = load *(_3: t1).0.7
-        _29 = load *(_3: t1).0.8
-        _18 = call qmux::edge::duration(_29)
-        _30 = load *(_3: t1).0.9
-        _19 = call "qmux::edge::impl-VarInt::inner"(_30)
-        _31 = load *(_3: t1).0.10
-        _20 = call qmux::edge::inner(_31)
-        _21 = load *(_3: t1).0.11
-        _22 = load *(_3: t1).0.12
-        _32 = load *(_3: t1).0.13
-        _23 = call qmux::edge::duration(_32)
-        _33 = load *(_3: t1).0.14
-        _24 = call qmux::edge::duration(_33)
-        _8 = construct t10.0(_11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _1)
-        _35 = _8
-        _36 = _6
-        _37 = _7
-        _38 = call "kio::clock::impl-Instant::from_nanos"(_2)
-        _34 = call "qmux_connection::connection::impl-Connection::new"(_35, _36, _37, _38)
-        _4 = construct t0.0(_34)
         return _4
     }
 }
@@ -3616,6 +3637,15 @@ fn "qmux_connection::calls::impl-Connection::max_datagram_size"(_0: non_null) ->
     return _1
 }
 
+impl "qmux_connection::config::Config::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = qmux_connection::config::Config
+    term t1 = impl "qmux_connection::config::Config::impl-Drop"
+    part t0
+    method "qmux_connection::config::Config::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
 fn "qmux_wire::timer::impl-Jitter::new"(_0: u64) -> t0 {
     term t0 = qmux_wire::timer::Jitter
     let _1: t0
@@ -3697,6 +3727,118 @@ fn qmux::edge::inner(_0: t3) -> t1 {
         }
     }
     return _1
+}
+
+fn "qmux_connection::config::impl-Config::is_valid"(_0: non_null) -> bool {
+    term t0 = qmux_connection::config::Limits
+    term t1 = u64
+    term t2 = core::option::Option<t1>
+    term t3 = kuic_base::varint::VarInt
+    term t4 = core::option::Option<t3>
+    term t5 = qmux_connection::config::Config
+    term t6 = core::time::Duration
+    term t7 = core::option::Option<t6>
+    term t8 = "qmux_connection::config::impl-Config::is_valid::closure-1"
+    term t9 = impl "qmux_connection::config::impl-Config::is_valid::closure-1::FnOnce"
+    term t10 = impl "core::ops::impl-Drop-for-T"<t8>
+    let _1: bool
+    let _2: non_null
+    let _3: t2
+    let _4: t4
+    let _5: t4
+    let _6: t2
+    let _7: u64
+    let _8: t3
+    let _9: t3
+    let _10: u64
+    let _11: t7
+    let _12: t0
+    let _13: bool
+    let _14: bool
+    let _15: bool
+    let _16: non_null
+    let _17: bool
+    let _18: t7
+    let _19: t8
+    let _20: u64
+    let _21: u64
+    let _22: t3
+    let _23: non_null
+    let _24: non_null
+    let _25: usize
+    let _26: u32
+    let _27: unit
+    let _28: raw_pointer
+    let _29: non_null
+    let _30: non_null
+    with_storage _2: t0 {
+        _7 = load *(_0: t5).0.1
+        _3 = construct t2.1(_7)
+        _8 = load *(_0: t5).0.2
+        _4 = construct t4.1(_8)
+        _9 = load *(_0: t5).0.3
+        _5 = construct t4.1(_9)
+        _10 = load *(_0: t5).0.4
+        _6 = construct t2.1(_10)
+        _11 = load *(_0: t5).0.5
+        _12 = construct t0.0(_3, _4, _5, _6, _11)
+        store *(_2: t0) = _12
+        block {
+            block {
+                _16 = address_of *(_2: t0)
+                _13 = call "qmux_connection::config::impl-Limits::are_valid"(_16)
+                cond _13 {
+                } else {
+                    exit 0
+                }
+                _18 = load *(_0: t5).0.13
+                _19 = construct t8.0()
+                _17 = call "core::option::impl-Option-T-3::is_some_and"<t6, t8, t9, t10>(_18, _19)
+                _14 = not bool _17
+                cond _14 {
+                } else {
+                    exit 0
+                }
+                _22 = load *(_0: t5).0.8
+                _20 = call "kuic_base::varint::impl-VarInt::into_inner"(_22)
+                _21 = cast u32 -> u64 16382:u32
+                _15 = ge u64 _20, _21
+                cond _15 {
+                } else {
+                    exit 0
+                }
+                _1 = 1:bool
+                exit 1
+            }
+            _1 = 0:bool
+        }
+    }
+    return _1
+}
+
+fn "qmux_connection::config::Config::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    term t0 = qmux_connection::config::Config
+    term t1 = std::string::String
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = core::option::Option<t4>
+    term t6 = impl "std::string::String::impl-Drop"
+    term t7 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t8 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t6, t3, t7>
+    term t9 = impl "core::option::Option::impl-Drop"<t4, t8>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t0).0.14
+    _5 = call "core::option::Option::impl-Drop::drop"<t4, t8>(_1)
+    return 0:unit
 }
 
 fn "qmux_connection::connection::impl-Connection::new"(_0: t1, _1: t2, _2: t3, _3: t4) -> t0 {
@@ -4365,30 +4507,27 @@ fn "qmux_connection::calls::impl-Connection::set_group_priority"(_0: non_null, _
 
 fn "qmux_connection::calls::impl-Connection::set_limits"(_0: non_null, _1: t0) -> bool {
     term t0 = qmux_connection::config::Limits
-    term t1 = u64
+    term t1 = kuic_base::varint::VarInt
     term t2 = core::option::Option<t1>
-    term t3 = "qmux_connection::calls::impl-Connection::set_limits::closure-1"
-    term t4 = kuic_base::varint::VarInt
-    term t5 = core::option::Option<t4>
-    term t6 = qmux_connection::connection::Connection
-    term t7 = qmux_streams::streams::Streams
-    term t8 = qmux_streams::inbound::Inbound
-    term t9 = core::time::Duration
-    term t10 = core::option::Option<t9>
-    term t11 = qmux_wire::timer::Timer
-    term t12 = qmux_order::waits::Wake
-    term t13 = qmux_order::waits::Waits
-    term t14 = impl "qmux_connection::calls::impl-Connection::set_limits::closure-1::FnOnce"
-    term t15 = impl "core::ops::impl-Drop-for-T"<t3>
+    term t3 = qmux_connection::connection::Connection
+    term t4 = qmux_streams::streams::Streams
+    term t5 = qmux_streams::inbound::Inbound
+    term t6 = u64
+    term t7 = core::option::Option<t6>
+    term t8 = core::time::Duration
+    term t9 = core::option::Option<t8>
+    term t10 = qmux_wire::timer::Timer
+    term t11 = qmux_order::waits::Wake
+    term t12 = qmux_order::waits::Waits
     let _2: non_null
     let _3: bool
     let _4: bool
-    let _5: t2
-    let _6: t3
-    let _7: t4
+    let _5: bool
+    let _6: non_null
+    let _7: t1
     let _8: non_null
     let _9: unit
-    let _10: t4
+    let _10: t1
     let _11: non_null
     let _12: unit
     let _13: u64
@@ -4397,12 +4536,12 @@ fn "qmux_connection::calls::impl-Connection::set_limits"(_0: non_null, _1: t0) -
     let _16: u64
     let _17: non_null
     let _18: unit
-    let _19: t9
+    let _19: t8
     let _20: non_null
     let _21: unit
     let _22: non_null
     let _23: non_null
-    let _24: t12
+    let _24: t11
     let _25: unit
     let _26: non_null
     let _27: non_null
@@ -4414,9 +4553,9 @@ fn "qmux_connection::calls::impl-Connection::set_limits"(_0: non_null, _1: t0) -
     let _33: non_null
     with_storage _2: t0 {
         store *(_2: t0) = _1
-        _5 = load *(_2: t0).0.0
-        _6 = construct t3.0()
-        _4 = call "core::option::impl-Option-T-3::is_some_and"<t1, t3, t14, t15>(_5, _6)
+        _6 = address_of *(_2: t0)
+        _5 = call "qmux_connection::config::impl-Limits::are_valid"(_6)
+        _4 = not bool _5
         cond _4 {
             return 0:bool
         }
@@ -4431,7 +4570,7 @@ fn "qmux_connection::calls::impl-Connection::set_limits"(_0: non_null, _1: t0) -
                     }
                 }
                 _7 = load *(_2: t0).0.1.1.0
-                _8 = address_of *(_0: t6).0.2
+                _8 = address_of *(_0: t3).0.2
                 _9 = call "qmux_streams::streams::impl-Streams::set_window"(_8, _7)
                 exit 1
             }
@@ -4447,7 +4586,7 @@ fn "qmux_connection::calls::impl-Connection::set_limits"(_0: non_null, _1: t0) -
                     }
                 }
                 _10 = load *(_2: t0).0.2.1.0
-                _11 = address_of *(_0: t6).0.2.0.1
+                _11 = address_of *(_0: t3).0.2.0.1
                 _12 = call "qmux_streams::inbound::impl-Inbound::set_window_of_each"(_11, _10)
                 exit 1
             }
@@ -4463,7 +4602,7 @@ fn "qmux_connection::calls::impl-Connection::set_limits"(_0: non_null, _1: t0) -
                     }
                 }
                 _13 = load *(_2: t0).0.3.1.0
-                _14 = address_of *(_0: t6).0.2
+                _14 = address_of *(_0: t3).0.2
                 _15 = call "qmux_streams::streams::impl-Streams::set_send_window"(_14, _13)
                 exit 1
             }
@@ -4479,7 +4618,7 @@ fn "qmux_connection::calls::impl-Connection::set_limits"(_0: non_null, _1: t0) -
                     }
                 }
                 _16 = load *(_2: t0).0.0.1.0
-                _17 = address_of *(_0: t6).0.2
+                _17 = address_of *(_0: t3).0.2
                 _18 = call "qmux_streams::streams::impl-Streams::set_limit"(_17, _16)
                 exit 1
             }
@@ -4495,13 +4634,13 @@ fn "qmux_connection::calls::impl-Connection::set_limits"(_0: non_null, _1: t0) -
                     }
                 }
                 _19 = load *(_2: t0).0.4.1.0
-                _20 = address_of *(_0: t6).0.3
+                _20 = address_of *(_0: t3).0.3
                 _21 = call "qmux_wire::timer::impl-Timer::set_ping_interval"(_20, _19)
                 exit 1
             }
         }
-        _24 = construct t12.8()
-        _23 = address_of *(_0: t6).0.2.0.2
+        _24 = construct t11.8()
+        _23 = address_of *(_0: t3).0.2.0.2
         _25 = call "qmux_order::waits::impl-Waits::wake_for"(_23, _24)
         _3 = 1:bool
         return _3
@@ -5329,31 +5468,32 @@ fn qmux::pair::run(_0: t1) -> u64 {
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
     term t2 = qmux::steps::Hash
-    term t3 = qmux::steps::App
-    term t4 = qmux::pair::Way
-    term t5 = non_null
-    term t6 = generated_5515cc7a453fbe40<t5, t1>
-    term t7 = core::option::Option<t6>
-    term t8 = const 8
-    term t9 = [t0; t8]
-    term t10 = qmux::edge::Endpoint
-    term t11 = const 3
-    term t12 = [t0; t11]
-    term t13 = generated_6fd323230fcf4bdc<t5, t5, t5, t5>
-    term t14 = qmux::edge::VarInt
-    term t15 = core::str::RefStr
-    term t16 = alloc::alloc::Global
-    term t17 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t18 = alloc::vec::Vec<t14, t16, t17>
-    term t19 = u64
-    term t20 = alloc::vec::Vec<t19, t16, t17>
-    term t21 = impl "qmux::pair::Way::impl-Drop"
+    term t3 = qmux::edge::Endpoint
+    term t4 = qmux::steps::App
+    term t5 = qmux::pair::Way
+    term t6 = non_null
+    term t7 = generated_5515cc7a453fbe40<t6, t1>
+    term t8 = core::option::Option<t7>
+    term t9 = const 8
+    term t10 = [t0; t9]
+    term t11 = core::option::Option<t3>
+    term t12 = const 3
+    term t13 = [t0; t12]
+    term t14 = generated_6fd323230fcf4bdc<t6, t6, t6, t6>
+    term t15 = qmux::edge::VarInt
+    term t16 = core::str::RefStr
+    term t17 = alloc::alloc::Global
+    term t18 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t19 = alloc::vec::Vec<t15, t17, t18>
+    term t20 = u64
+    term t21 = alloc::vec::Vec<t20, t17, t18>
     term t22 = impl "qmux::edge::Endpoint::impl-Drop"
-    term t23 = impl "core::ops::impl-Drop-for-T"<t14>
-    term t24 = impl "core::ops::impl-Drop-for-T"<t16>
-    term t25 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t14, t16, t23, t17, t24>
-    term t26 = impl "core::ops::impl-Drop-for-T"<t19>
-    term t27 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t19, t16, t26, t17, t24>
+    term t23 = impl "qmux::pair::Way::impl-Drop"
+    term t24 = impl "core::ops::impl-Drop-for-T"<t15>
+    term t25 = impl "core::ops::impl-Drop-for-T"<t17>
+    term t26 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t15, t17, t24, t18, t25>
+    term t27 = impl "core::ops::impl-Drop-for-T"<t20>
+    term t28 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t20, t17, t27, t18, t25>
     let _1: u64
     let _2: non_null
     let _3: non_null
@@ -5367,13 +5507,666 @@ fn qmux::pair::run(_0: t1) -> u64 {
     let _11: u8
     let _12: u8
     let _13: non_null
-    let _14: non_null
+    let _14: t3
     let _15: non_null
     let _16: non_null
-    let _17: u64
+    let _17: non_null
+    let _18: non_null
+    let _19: u64
+    let _20: t2
+    let _21: non_null
+    let _22: t8
+    let _23: u64
+    let _24: usize
+    let _25: usize
+    let _26: usize
+    let _27: usize
+    let _28: usize
+    let _29: usize
+    let _30: usize
+    let _31: usize
+    let _32: usize
+    let _33: usize
+    let _34: usize
+    let _35: usize
+    let _36: usize
+    let _37: usize
+    let _38: usize
+    let _39: usize
+    let _40: t11
+    let _41: t3
+    let _42: u64
+    let _43: t11
+    let _44: u64
+    let _45: t3
+    let _46: t4
+    let _47: t4
+    let _48: t5
+    let _49: t5
+    let _50: bool
+    let _51: non_null
+    let _52: non_null
+    let _53: non_null
+    let _54: u64
+    let _55: non_null
+    let _56: unit
+    let _57: non_null
+    let _58: non_null
+    let _59: non_null
+    let _60: u64
+    let _61: non_null
+    let _62: unit
+    let _63: non_null
+    let _64: non_null
+    let _65: t1
+    let _66: t8
+    let _67: u8
+    let _68: u8
+    let _69: u8
+    let _70: bool
+    let _71: non_null
+    let _72: non_null
+    let _73: non_null
+    let _74: non_null
+    let _75: t1
+    let _76: usize
+    let _77: usize
+    let _78: usize
+    let _79: usize
+    let _80: usize
+    let _81: usize
+    let _82: t14
+    let _83: non_null
+    let _84: non_null
+    let _85: non_null
+    let _86: non_null
+    let _87: non_null
+    let _88: non_null
+    let _89: non_null
+    let _90: non_null
+    let _91: u8
+    let _92: bool
+    let _93: bool
+    let _94: non_null
+    let _95: non_null
+    let _96: non_null
+    let _97: non_null
+    let _98: non_null
+    let _99: non_null
+    let _100: u64
+    let _101: u8
+    let _102: u8
+    let _103: non_null
+    let _104: unit
+    let _105: bool
+    let _106: bool
+    let _107: non_null
+    let _108: non_null
+    let _109: non_null
+    let _110: non_null
+    let _111: non_null
+    let _112: non_null
+    let _113: u64
+    let _114: u8
+    let _115: u8
+    let _116: non_null
+    let _117: unit
+    let _118: non_null
+    let _119: non_null
+    let _120: non_null
+    let _121: non_null
+    let _122: non_null
+    let _123: non_null
+    let _124: u64
+    let _125: u8
+    let _126: u8
+    let _127: non_null
+    let _128: unit
+    let _129: bool
+    let _130: bool
+    let _131: bool
+    let _132: non_null
+    let _133: non_null
+    let _134: non_null
+    let _135: non_null
+    let _136: u64
+    let _137: non_null
+    let _138: bool
+    let _139: bool
+    let _140: non_null
+    let _141: non_null
+    let _142: non_null
+    let _143: u64
+    let _144: unit
+    let _145: bool
+    let _146: bool
+    let _147: non_null
+    let _148: non_null
+    let _149: non_null
+    let _150: unit
+    let _151: bool
+    let _152: bool
+    let _153: u64
+    let _154: u64
+    let _155: u64
+    let _156: u64
+    let _157: u64
+    let _158: u64
+    let _159: u64
+    let _160: u64
+    let _161: bool
+    let _162: u8
+    let _163: non_null
+    let _164: unit
+    let _165: non_null
+    let _166: unit
+    let _167: bool
+    let _168: bool
+    let _169: non_null
+    let _170: unit
+    let _171: bool
+    let _172: non_null
+    let _173: non_null
+    let _174: t15
+    let _175: t16
+    let _176: non_null
+    let _177: t1
+    let _178: unit
+    let _179: bool
+    let _180: bool
+    let _181: non_null
+    let _182: non_null
+    let _183: u8
+    let _184: u8
+    let _185: u8
+    let _186: non_null
+    let _187: unit
+    let _188: u8
+    let _189: non_null
+    let _190: non_null
+    let _191: non_null
+    let _192: unit
+    let _193: non_null
+    let _194: non_null
+    let _195: unit
+    let _196: non_null
+    let _197: non_null
+    let _198: unit
+    let _199: non_null
+    let _200: non_null
+    let _201: unit
+    let _202: non_null
+    let _203: non_null
+    let _204: unit
+    let _205: non_null
+    let _206: non_null
+    let _207: usize
+    let _208: u32
+    let _209: unit
+    let _210: raw_pointer
+    let _211: non_null
+    let _212: non_null
+    with_storage _2: t2 {
+        with_storage _13: t3 {
+            with_storage _15: t4 {
+                with_storage _16: t4 {
+                    with_storage _17: t5 {
+                        with_storage _18: t5 {
+                            _20 = call "qmux::steps::impl-Hash::new"()
+                            store *(_2: t2) = _20
+                            block {
+                                block {
+                                    with_storage _21: t8 {
+                                        _22 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t9>(_0)
+                                        store *(_21: t8) = _22
+                                        _208 = variant_at *(_21: t8)
+                                        switch _208 {
+                                            1 => {
+                                            }
+                                            otherwise => {
+                                                exit 0
+                                            }
+                                        }
+                                        _3 = load *(_21: t8).1.0.0.0
+                                        _4 = load *(_21: t8).1.0.0.1
+                                    }
+                                    exit 1
+                                }
+                                _23 = load *(_2: t2).0.0
+                                return _23
+                            }
+                            _24 = 0:usize
+                            _25 = 1:usize
+                            _26 = 2:usize
+                            _27 = 3:usize
+                            _28 = 4:usize
+                            _29 = 5:usize
+                            _30 = 6:usize
+                            _31 = 7:usize
+                            _32 = 0:usize
+                            _211 = address_of *(_3: t10)[_32]
+                            _5 = load *(_211: u8)
+                            _33 = 1:usize
+                            _211 = address_of *(_3: t10)[_33]
+                            _6 = load *(_211: u8)
+                            _34 = 2:usize
+                            _211 = address_of *(_3: t10)[_34]
+                            _7 = load *(_211: u8)
+                            _35 = 3:usize
+                            _211 = address_of *(_3: t10)[_35]
+                            _8 = load *(_211: u8)
+                            _36 = 4:usize
+                            _211 = address_of *(_3: t10)[_36]
+                            _9 = load *(_211: u8)
+                            _37 = 5:usize
+                            _211 = address_of *(_3: t10)[_37]
+                            _10 = load *(_211: u8)
+                            _38 = 6:usize
+                            _211 = address_of *(_3: t10)[_38]
+                            _11 = load *(_211: u8)
+                            _39 = 7:usize
+                            _211 = address_of *(_3: t10)[_39]
+                            _12 = load *(_211: u8)
+                            block {
+                                block {
+                                    _40 = call qmux::steps::endpoint(_5, 0:bool, _6, _7, _8)
+                                    _208 = variant_of _40
+                                    switch _208 {
+                                        1 => {
+                                        }
+                                        otherwise => {
+                                            exit 0
+                                        }
+                                    }
+                                    _41 = extract _40.1.0
+                                    store *(_13: t3) = _41
+                                    exit 1
+                                }
+                                _42 = load *(_2: t2).0.0
+                                return _42
+                            }
+                            block {
+                                block {
+                                    _43 = call qmux::steps::endpoint(_5, 1:bool, _9, _10, _11)
+                                    _208 = variant_of _43
+                                    switch _208 {
+                                        1 => {
+                                        }
+                                        otherwise => {
+                                            exit 0
+                                        }
+                                    }
+                                    _14 = extract _43.1.0
+                                    exit 1
+                                }
+                                _44 = load *(_2: t2).0.0
+                                _205 = address_of *(_13: t3)
+                                _209 = call "qmux::edge::Endpoint::impl-Drop::drop"(_205)
+                                return _44
+                            }
+                            _45 = load *(_13: t3)
+                            _46 = call "qmux::steps::impl-App::new"(_45)
+                            store *(_15: t4) = _46
+                            _47 = call "qmux::steps::impl-App::new"(_14)
+                            store *(_16: t4) = _47
+                            _48 = call qmux::pair::way()
+                            store *(_17: t5) = _48
+                            _49 = call qmux::pair::way()
+                            store *(_18: t5) = _49
+                            _19 = 0:u64
+                            _50 = lt u8 _12, 220:u8
+                            cond _50 {
+                                _51 = address_of *(_15: t4)
+                                _52 = address_of *(_17: t5)
+                                _53 = address_of *(_16: t4)
+                                _54 = _19
+                                _55 = address_of *(_2: t2)
+                                _56 = call qmux::pair::flush(_51, _52, _53, _54, 2:u8, _55)
+                                _57 = address_of *(_16: t4)
+                                _58 = address_of *(_18: t5)
+                                _59 = address_of *(_15: t4)
+                                _60 = _19
+                                _61 = address_of *(_2: t2)
+                                _62 = call qmux::pair::flush(_57, _58, _59, _60, 2:u8, _61)
+                            }
+                            block {
+                                loop {
+                                    block {
+                                        block {
+                                            with_storage _63: t8 {
+                                                _66 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t12>(_4)
+                                                store *(_63: t8) = _66
+                                                _208 = variant_at *(_63: t8)
+                                                switch _208 {
+                                                    1 => {
+                                                    }
+                                                    otherwise => {
+                                                        exit 0
+                                                    }
+                                                }
+                                                _64 = load *(_63: t8).1.0.0.0
+                                                _65 = load *(_63: t8).1.0.0.1
+                                                _207 = extract _65.0.1
+                                                _205 = extract _65.0.0
+                                                _75 = construct t1.0(_205, _207)
+                                                _4 = _75
+                                                _76 = 0:usize
+                                                _77 = 1:usize
+                                                _78 = 2:usize
+                                                _79 = 0:usize
+                                                _211 = address_of *(_64: t13)[_79]
+                                                _67 = load *(_211: u8)
+                                                _80 = 1:usize
+                                                _211 = address_of *(_64: t13)[_80]
+                                                _68 = load *(_211: u8)
+                                                _81 = 2:usize
+                                                _211 = address_of *(_64: t13)[_81]
+                                                _69 = load *(_211: u8)
+                                                _70 = ge u8 _67, 128:u8
+                                                cond _70 {
+                                                    _83 = address_of *(_15: t4)
+                                                    _84 = address_of *(_16: t4)
+                                                    _85 = address_of *(_17: t5)
+                                                    _86 = address_of *(_18: t5)
+                                                    _82 = construct t14.0(_83, _84, _85, _86)
+                                                } else {
+                                                    _87 = address_of *(_16: t4)
+                                                    _88 = address_of *(_15: t4)
+                                                    _89 = address_of *(_18: t5)
+                                                    _90 = address_of *(_17: t5)
+                                                    _82 = construct t14.0(_87, _88, _89, _90)
+                                                }
+                                                _71 = extract _82.0.0
+                                                _72 = extract _82.0.1
+                                                _73 = extract _82.0.2
+                                                _74 = extract _82.0.3
+                                                _91 = rem.strict u8 _67, 64:u8
+                                                block {
+                                                    block {
+                                                        _92 = ge u8 _91, 32:u8
+                                                        cond _92 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _93 = le u8 _91, 39:u8
+                                                        cond _93 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _100 = _19
+                                                        _102 = rem.strict u8 _68, 4:u8
+                                                        _101 = add.strict u8 1:u8, _102
+                                                        _103 = address_of *(_2: t2)
+                                                        _95 = address_of *(_71: t4)
+                                                        _97 = address_of *(_73: t5)
+                                                        _99 = address_of *(_72: t4)
+                                                        _104 = call qmux::pair::flush(_95, _97, _99, _100, _101, _103)
+                                                        exit 1
+                                                    }
+                                                    block {
+                                                        _105 = ge u8 _91, 40:u8
+                                                        cond _105 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _106 = le u8 _91, 43:u8
+                                                        cond _106 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _113 = _19
+                                                        _115 = rem.strict u8 _68, 4:u8
+                                                        _114 = add.strict u8 1:u8, _115
+                                                        _116 = address_of *(_2: t2)
+                                                        _108 = address_of *(_71: t4)
+                                                        _110 = address_of *(_73: t5)
+                                                        _112 = address_of *(_72: t4)
+                                                        _117 = call qmux::pair::flush(_108, _110, _112, _113, _114, _116)
+                                                        _124 = _19
+                                                        _126 = rem.strict u8 _69, 4:u8
+                                                        _125 = add.strict u8 1:u8, _126
+                                                        _127 = address_of *(_2: t2)
+                                                        _119 = address_of *(_72: t4)
+                                                        _121 = address_of *(_74: t5)
+                                                        _123 = address_of *(_71: t4)
+                                                        _128 = call qmux::pair::flush(_119, _121, _123, _124, _125, _127)
+                                                        exit 1
+                                                    }
+                                                    block {
+                                                        _129 = ge u8 _91, 44:u8
+                                                        cond _129 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _130 = le u8 _91, 46:u8
+                                                        cond _130 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _136 = _19
+                                                        _137 = address_of *(_2: t2)
+                                                        _133 = address_of *(_71: t4)
+                                                        _135 = address_of *(_73: t5)
+                                                        _131 = call qmux::pair::send(_133, _135, _136, _137)
+                                                        exit 1
+                                                    }
+                                                    block {
+                                                        _138 = ge u8 _91, 47:u8
+                                                        cond _138 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _139 = le u8 _91, 49:u8
+                                                        cond _139 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _142 = address_of *(_72: t4)
+                                                        _143 = _19
+                                                        _141 = address_of *(_73: t5)
+                                                        _144 = call qmux::pair::arrive(_141, _142, _143)
+                                                        exit 1
+                                                    }
+                                                    block {
+                                                        _145 = ge u8 _91, 50:u8
+                                                        cond _145 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _146 = le u8 _91, 51:u8
+                                                        cond _146 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _149 = address_of *(_73: t5)
+                                                        _148 = address_of *(_71: t4)
+                                                        _150 = call qmux::pair::take(_148, _149)
+                                                        exit 1
+                                                    }
+                                                    block {
+                                                        _151 = ge u8 _91, 52:u8
+                                                        cond _151 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _152 = le u8 _91, 57:u8
+                                                        cond _152 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _154 = _19
+                                                        _158 = cast u8 -> u64 _68
+                                                        _159 = cast u8 -> u64 _69
+                                                        _157 = mul.strict u64 _158, _159
+                                                        _156 = add.strict u64 _157, 1:u64
+                                                        _162 = rem.strict u8 _67, 2:u8
+                                                        _161 = eq u8 _162, 0:u8
+                                                        cond _161 {
+                                                            _160 = 1000000:u64
+                                                        } else {
+                                                            _160 = 50000:u64
+                                                        }
+                                                        _155 = mul.strict u64 _156, _160
+                                                        _153 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_154, _155)
+                                                        _19 = _153
+                                                        _163 = address_of *(_71: t4).0.0
+                                                        _164 = call qmux::pair::due(_163, _19)
+                                                        _165 = address_of *(_72: t4).0.0
+                                                        _166 = call qmux::pair::due(_165, _19)
+                                                        exit 1
+                                                    }
+                                                    block {
+                                                        _167 = eq u8 _91, 58:u8
+                                                        cond _167 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _168 = lt u8 _68, 30:u8
+                                                        cond _168 {
+                                                            _169 = address_of *(_71: t4).0.0
+                                                            _170 = call "qmux::edge::impl-Endpoint::transport_closed"(_169)
+                                                        } else {
+                                                            _171 = lt u8 _68, 50:u8
+                                                            cond _171 {
+                                                                _174 = call qmux::steps::varint(10:u64)
+                                                                _176 = static_pointer "qmux::pair::run::string-0"
+                                                                _207 = const_value t9
+                                                                _177 = construct t1.0(_176, _207)
+                                                                _175 = construct t16.0(_177)
+                                                                _173 = address_of *(_71: t4).0.0
+                                                                _178 = call "qmux::edge::impl-Endpoint::handle_violation"(_173, _174, _175)
+                                                            }
+                                                        }
+                                                        exit 1
+                                                    }
+                                                    block {
+                                                        _179 = ge u8 _91, 59:u8
+                                                        cond _179 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _180 = le u8 _91, 63:u8
+                                                        cond _180 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _184 = rem.strict u8 _68, 10:u8
+                                                        _183 = add.strict u8 4:u8, _184
+                                                        _185 = div.strict u8 _68, 4:u8
+                                                        _186 = address_of *(_2: t2)
+                                                        _182 = address_of *(_71: t4)
+                                                        _187 = call "qmux::steps::impl-App::step"(_182, _183, _185, _69, _186)
+                                                        exit 1
+                                                    }
+                                                    block {
+                                                        _188 = _91
+                                                        _191 = address_of *(_2: t2)
+                                                        _190 = address_of *(_71: t4)
+                                                        _192 = call "qmux::steps::impl-App::step"(_190, _188, _68, _69, _191)
+                                                        exit 1
+                                                    }
+                                                }
+                                                _193 = address_of *(_15: t4).0.0
+                                                _194 = address_of *(_2: t2)
+                                                _195 = call qmux::steps::wakes(_193, _194)
+                                                _196 = address_of *(_15: t4).0.0
+                                                _197 = address_of *(_2: t2)
+                                                _198 = call qmux::steps::look(_196, _197)
+                                                _199 = address_of *(_16: t4).0.0
+                                                _200 = address_of *(_2: t2)
+                                                _201 = call qmux::steps::wakes(_199, _200)
+                                                _202 = address_of *(_16: t4).0.0
+                                                _203 = address_of *(_2: t2)
+                                                _204 = call qmux::steps::look(_202, _203)
+                                            }
+                                            exit 1
+                                        }
+                                        exit 2
+                                    }
+                                }
+                            }
+                            _1 = load *(_2: t2).0.0
+                            _205 = address_of *(_18: t5)
+                            _209 = call "qmux::pair::Way::impl-Drop::drop"(_205)
+                            _205 = address_of *(_17: t5)
+                            _209 = call "qmux::pair::Way::impl-Drop::drop"(_205)
+                            _205 = address_of *(_16: t4).0.0
+                            _209 = call "qmux::edge::Endpoint::impl-Drop::drop"(_205)
+                            _205 = address_of *(_16: t4).0.1
+                            _209 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t15, t17, t24, t18, t25>(_205)
+                            _205 = address_of *(_16: t4).0.2
+                            _209 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t20, t17, t27, t18, t25>(_205)
+                            _205 = address_of *(_15: t4).0.0
+                            _209 = call "qmux::edge::Endpoint::impl-Drop::drop"(_205)
+                            _205 = address_of *(_15: t4).0.1
+                            _209 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t15, t17, t24, t18, t25>(_205)
+                            _205 = address_of *(_15: t4).0.2
+                            _209 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t20, t17, t27, t18, t25>(_205)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return _1
+}
+
+fn qmux::wire::run(_0: t1) -> u64 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = qmux::steps::Hash
+    term t3 = qmux::edge::Endpoint
+    term t4 = qmux::steps::App
+    term t5 = qmux::wire::Peer
+    term t6 = alloc::alloc::Global
+    term t7 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t8 = alloc::vec::Vec<t0, t6, t7>
+    term t9 = non_null
+    term t10 = generated_5515cc7a453fbe40<t9, t1>
+    term t11 = core::option::Option<t10>
+    term t12 = const 8
+    term t13 = [t0; t12]
+    term t14 = core::option::Option<t3>
+    term t15 = qmux::edge::VarInt
+    term t16 = alloc::vec::Vec<t15, t6, t7>
+    term t17 = u64
+    term t18 = alloc::vec::Vec<t17, t6, t7>
+    term t19 = core::option::Option<t8>
+    term t20 = generated_5515cc7a453fbe40<t1, t1>
+    term t21 = impl "core::cmp::scalars::impl-Ord-for-u64"
+    term t22 = std::collections::btree_map::BTreeMap<t17, t17, t21>
+    term t23 = const 4
+    term t24 = [t0; t23]
+    term t25 = impl "qmux::edge::Endpoint::impl-Drop"
+    term t26 = impl "core::ops::impl-Drop-for-T"<t15>
+    term t27 = impl "core::ops::impl-Drop-for-T"<t6>
+    term t28 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t15, t6, t26, t7, t27>
+    term t29 = impl "core::ops::impl-Drop-for-T"<t17>
+    term t30 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t17, t6, t29, t7, t27>
+    term t31 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t6, t7>
+    term t32 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t33 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t6, t32, t7, t27>
+    term t34 = impl "qmux::wire::Peer::impl-Drop"
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: t1
+    let _5: t1
+    let _6: u8
+    let _7: u8
+    let _8: u8
+    let _9: u8
+    let _10: u8
+    let _11: u8
+    let _12: bool
+    let _13: t3
+    let _14: non_null
+    let _15: u64
+    let _16: non_null
+    let _17: non_null
     let _18: t2
     let _19: non_null
-    let _20: t7
+    let _20: t11
     let _21: u64
     let _22: usize
     let _23: usize
@@ -5391,963 +6184,397 @@ fn qmux::pair::run(_0: t1) -> u64 {
     let _35: usize
     let _36: usize
     let _37: usize
-    let _38: t10
-    let _39: t3
-    let _40: t10
-    let _41: t3
-    let _42: t4
-    let _43: t4
-    let _44: bool
-    let _45: non_null
-    let _46: non_null
-    let _47: non_null
-    let _48: u64
+    let _38: u8
+    let _39: t14
+    let _40: u64
+    let _41: t4
+    let _42: bool
+    let _43: t3
+    let _44: non_null
+    let _45: t14
+    let _46: bool
+    let _47: u64
+    let _48: t19
     let _49: non_null
-    let _50: unit
-    let _51: non_null
+    let _50: non_null
+    let _51: t8
     let _52: non_null
     let _53: non_null
-    let _54: u64
+    let _54: t1
     let _55: non_null
-    let _56: unit
-    let _57: non_null
-    let _58: non_null
+    let _56: non_null
+    let _57: u64
+    let _58: unit
     let _59: t1
-    let _60: t7
-    let _61: u8
-    let _62: u8
-    let _63: u8
-    let _64: bool
-    let _65: non_null
-    let _66: non_null
+    let _60: t1
+    let _61: t20
+    let _62: t1
+    let _63: usize
+    let _64: usize
+    let _65: usize
+    let _66: usize
     let _67: non_null
     let _68: non_null
     let _69: t1
-    let _70: usize
-    let _71: usize
-    let _72: usize
-    let _73: usize
-    let _74: usize
-    let _75: usize
-    let _76: t13
-    let _77: non_null
-    let _78: non_null
-    let _79: non_null
-    let _80: non_null
+    let _70: non_null
+    let _71: non_null
+    let _72: t1
+    let _73: non_null
+    let _74: u64
+    let _75: unit
+    let _76: t8
+    let _77: t1
+    let _78: t22
+    let _79: t5
+    let _80: t8
     let _81: non_null
     let _82: non_null
-    let _83: non_null
-    let _84: non_null
+    let _83: t1
+    let _84: t11
     let _85: u8
-    let _86: bool
-    let _87: bool
-    let _88: non_null
-    let _89: non_null
-    let _90: non_null
-    let _91: non_null
-    let _92: non_null
-    let _93: non_null
-    let _94: u64
-    let _95: u8
-    let _96: u8
-    let _97: non_null
-    let _98: unit
+    let _86: u8
+    let _87: u8
+    let _88: u8
+    let _89: t1
+    let _90: usize
+    let _91: usize
+    let _92: usize
+    let _93: usize
+    let _94: usize
+    let _95: usize
+    let _96: usize
+    let _97: usize
+    let _98: bool
     let _99: bool
-    let _100: bool
+    let _100: non_null
     let _101: non_null
     let _102: non_null
-    let _103: non_null
-    let _104: non_null
-    let _105: non_null
-    let _106: non_null
-    let _107: u64
-    let _108: u8
+    let _103: u8
+    let _104: unit
+    let _105: bool
+    let _106: bool
+    let _107: non_null
+    let _108: non_null
     let _109: u8
     let _110: non_null
     let _111: unit
-    let _112: non_null
-    let _113: non_null
-    let _114: non_null
-    let _115: non_null
-    let _116: non_null
-    let _117: non_null
+    let _112: bool
+    let _113: bool
+    let _114: u64
+    let _115: u64
+    let _116: u64
+    let _117: u64
     let _118: u64
-    let _119: u8
-    let _120: u8
+    let _119: u64
+    let _120: u64
     let _121: non_null
     let _122: unit
     let _123: bool
     let _124: bool
     let _125: bool
-    let _126: non_null
-    let _127: non_null
-    let _128: non_null
-    let _129: non_null
-    let _130: u64
-    let _131: non_null
-    let _132: bool
-    let _133: bool
-    let _134: non_null
-    let _135: non_null
-    let _136: non_null
-    let _137: u64
-    let _138: unit
-    let _139: bool
-    let _140: bool
-    let _141: non_null
-    let _142: non_null
-    let _143: non_null
-    let _144: unit
-    let _145: bool
-    let _146: bool
-    let _147: u64
-    let _148: u64
-    let _149: u64
-    let _150: u64
-    let _151: u64
-    let _152: u64
-    let _153: u64
-    let _154: u64
-    let _155: bool
-    let _156: u8
-    let _157: non_null
-    let _158: unit
-    let _159: non_null
-    let _160: unit
-    let _161: bool
-    let _162: bool
-    let _163: non_null
-    let _164: unit
-    let _165: bool
-    let _166: non_null
-    let _167: non_null
-    let _168: t14
-    let _169: t15
-    let _170: non_null
-    let _171: t1
-    let _172: unit
-    let _173: bool
-    let _174: bool
-    let _175: non_null
-    let _176: non_null
-    let _177: u8
-    let _178: u8
-    let _179: u8
-    let _180: non_null
-    let _181: unit
-    let _182: u8
-    let _183: non_null
-    let _184: non_null
-    let _185: non_null
-    let _186: unit
-    let _187: non_null
-    let _188: non_null
-    let _189: unit
-    let _190: non_null
-    let _191: non_null
-    let _192: unit
-    let _193: non_null
-    let _194: non_null
-    let _195: unit
-    let _196: non_null
-    let _197: non_null
-    let _198: unit
-    let _199: non_null
-    let _200: non_null
-    let _201: usize
-    let _202: u32
-    let _203: unit
-    let _204: raw_pointer
-    let _205: non_null
-    let _206: non_null
-    with_storage _2: t2 {
-        with_storage _13: t3 {
-            with_storage _14: t3 {
-                with_storage _15: t4 {
-                    with_storage _16: t4 {
-                        _18 = call "qmux::steps::impl-Hash::new"()
-                        store *(_2: t2) = _18
-                        block {
-                            block {
-                                with_storage _19: t7 {
-                                    _20 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t8>(_0)
-                                    store *(_19: t7) = _20
-                                    _202 = variant_at *(_19: t7)
-                                    switch _202 {
-                                        1 => {
-                                        }
-                                        otherwise => {
-                                            exit 0
-                                        }
-                                    }
-                                    _3 = load *(_19: t7).1.0.0.0
-                                    _4 = load *(_19: t7).1.0.0.1
-                                }
-                                exit 1
-                            }
-                            _21 = load *(_2: t2).0.0
-                            return _21
-                        }
-                        _22 = 0:usize
-                        _23 = 1:usize
-                        _24 = 2:usize
-                        _25 = 3:usize
-                        _26 = 4:usize
-                        _27 = 5:usize
-                        _28 = 6:usize
-                        _29 = 7:usize
-                        _30 = 0:usize
-                        _205 = address_of *(_3: t9)[_30]
-                        _5 = load *(_205: u8)
-                        _31 = 1:usize
-                        _205 = address_of *(_3: t9)[_31]
-                        _6 = load *(_205: u8)
-                        _32 = 2:usize
-                        _205 = address_of *(_3: t9)[_32]
-                        _7 = load *(_205: u8)
-                        _33 = 3:usize
-                        _205 = address_of *(_3: t9)[_33]
-                        _8 = load *(_205: u8)
-                        _34 = 4:usize
-                        _205 = address_of *(_3: t9)[_34]
-                        _9 = load *(_205: u8)
-                        _35 = 5:usize
-                        _205 = address_of *(_3: t9)[_35]
-                        _10 = load *(_205: u8)
-                        _36 = 6:usize
-                        _205 = address_of *(_3: t9)[_36]
-                        _11 = load *(_205: u8)
-                        _37 = 7:usize
-                        _205 = address_of *(_3: t9)[_37]
-                        _12 = load *(_205: u8)
-                        _38 = call qmux::steps::endpoint(_5, 0:bool, _6, _7, _8)
-                        _39 = call "qmux::steps::impl-App::new"(_38)
-                        store *(_13: t3) = _39
-                        _40 = call qmux::steps::endpoint(_5, 1:bool, _9, _10, _11)
-                        _41 = call "qmux::steps::impl-App::new"(_40)
-                        store *(_14: t3) = _41
-                        _42 = call qmux::pair::way()
-                        store *(_15: t4) = _42
-                        _43 = call qmux::pair::way()
-                        store *(_16: t4) = _43
-                        _17 = 0:u64
-                        _44 = lt u8 _12, 220:u8
-                        cond _44 {
-                            _45 = address_of *(_13: t3)
-                            _46 = address_of *(_15: t4)
-                            _47 = address_of *(_14: t3)
-                            _48 = _17
-                            _49 = address_of *(_2: t2)
-                            _50 = call qmux::pair::flush(_45, _46, _47, _48, 2:u8, _49)
-                            _51 = address_of *(_14: t3)
-                            _52 = address_of *(_16: t4)
-                            _53 = address_of *(_13: t3)
-                            _54 = _17
-                            _55 = address_of *(_2: t2)
-                            _56 = call qmux::pair::flush(_51, _52, _53, _54, 2:u8, _55)
-                        }
-                        block {
-                            loop {
-                                block {
-                                    block {
-                                        with_storage _57: t7 {
-                                            _60 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t11>(_4)
-                                            store *(_57: t7) = _60
-                                            _202 = variant_at *(_57: t7)
-                                            switch _202 {
-                                                1 => {
-                                                }
-                                                otherwise => {
-                                                    exit 0
-                                                }
-                                            }
-                                            _58 = load *(_57: t7).1.0.0.0
-                                            _59 = load *(_57: t7).1.0.0.1
-                                            _201 = extract _59.0.1
-                                            _199 = extract _59.0.0
-                                            _69 = construct t1.0(_199, _201)
-                                            _4 = _69
-                                            _70 = 0:usize
-                                            _71 = 1:usize
-                                            _72 = 2:usize
-                                            _73 = 0:usize
-                                            _205 = address_of *(_58: t12)[_73]
-                                            _61 = load *(_205: u8)
-                                            _74 = 1:usize
-                                            _205 = address_of *(_58: t12)[_74]
-                                            _62 = load *(_205: u8)
-                                            _75 = 2:usize
-                                            _205 = address_of *(_58: t12)[_75]
-                                            _63 = load *(_205: u8)
-                                            _64 = ge u8 _61, 128:u8
-                                            cond _64 {
-                                                _77 = address_of *(_13: t3)
-                                                _78 = address_of *(_14: t3)
-                                                _79 = address_of *(_15: t4)
-                                                _80 = address_of *(_16: t4)
-                                                _76 = construct t13.0(_77, _78, _79, _80)
-                                            } else {
-                                                _81 = address_of *(_14: t3)
-                                                _82 = address_of *(_13: t3)
-                                                _83 = address_of *(_16: t4)
-                                                _84 = address_of *(_15: t4)
-                                                _76 = construct t13.0(_81, _82, _83, _84)
-                                            }
-                                            _65 = extract _76.0.0
-                                            _66 = extract _76.0.1
-                                            _67 = extract _76.0.2
-                                            _68 = extract _76.0.3
-                                            _85 = rem.strict u8 _61, 64:u8
-                                            block {
-                                                block {
-                                                    _86 = ge u8 _85, 32:u8
-                                                    cond _86 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _87 = le u8 _85, 39:u8
-                                                    cond _87 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _94 = _17
-                                                    _96 = rem.strict u8 _62, 4:u8
-                                                    _95 = add.strict u8 1:u8, _96
-                                                    _97 = address_of *(_2: t2)
-                                                    _89 = address_of *(_65: t3)
-                                                    _91 = address_of *(_67: t4)
-                                                    _93 = address_of *(_66: t3)
-                                                    _98 = call qmux::pair::flush(_89, _91, _93, _94, _95, _97)
-                                                    exit 1
-                                                }
-                                                block {
-                                                    _99 = ge u8 _85, 40:u8
-                                                    cond _99 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _100 = le u8 _85, 43:u8
-                                                    cond _100 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _107 = _17
-                                                    _109 = rem.strict u8 _62, 4:u8
-                                                    _108 = add.strict u8 1:u8, _109
-                                                    _110 = address_of *(_2: t2)
-                                                    _102 = address_of *(_65: t3)
-                                                    _104 = address_of *(_67: t4)
-                                                    _106 = address_of *(_66: t3)
-                                                    _111 = call qmux::pair::flush(_102, _104, _106, _107, _108, _110)
-                                                    _118 = _17
-                                                    _120 = rem.strict u8 _63, 4:u8
-                                                    _119 = add.strict u8 1:u8, _120
-                                                    _121 = address_of *(_2: t2)
-                                                    _113 = address_of *(_66: t3)
-                                                    _115 = address_of *(_68: t4)
-                                                    _117 = address_of *(_65: t3)
-                                                    _122 = call qmux::pair::flush(_113, _115, _117, _118, _119, _121)
-                                                    exit 1
-                                                }
-                                                block {
-                                                    _123 = ge u8 _85, 44:u8
-                                                    cond _123 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _124 = le u8 _85, 46:u8
-                                                    cond _124 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _130 = _17
-                                                    _131 = address_of *(_2: t2)
-                                                    _127 = address_of *(_65: t3)
-                                                    _129 = address_of *(_67: t4)
-                                                    _125 = call qmux::pair::send(_127, _129, _130, _131)
-                                                    exit 1
-                                                }
-                                                block {
-                                                    _132 = ge u8 _85, 47:u8
-                                                    cond _132 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _133 = le u8 _85, 49:u8
-                                                    cond _133 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _136 = address_of *(_66: t3)
-                                                    _137 = _17
-                                                    _135 = address_of *(_67: t4)
-                                                    _138 = call qmux::pair::arrive(_135, _136, _137)
-                                                    exit 1
-                                                }
-                                                block {
-                                                    _139 = ge u8 _85, 50:u8
-                                                    cond _139 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _140 = le u8 _85, 51:u8
-                                                    cond _140 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _143 = address_of *(_67: t4)
-                                                    _142 = address_of *(_65: t3)
-                                                    _144 = call qmux::pair::take(_142, _143)
-                                                    exit 1
-                                                }
-                                                block {
-                                                    _145 = ge u8 _85, 52:u8
-                                                    cond _145 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _146 = le u8 _85, 57:u8
-                                                    cond _146 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _148 = _17
-                                                    _152 = cast u8 -> u64 _62
-                                                    _153 = cast u8 -> u64 _63
-                                                    _151 = mul.strict u64 _152, _153
-                                                    _150 = add.strict u64 _151, 1:u64
-                                                    _156 = rem.strict u8 _61, 2:u8
-                                                    _155 = eq u8 _156, 0:u8
-                                                    cond _155 {
-                                                        _154 = 1000000:u64
-                                                    } else {
-                                                        _154 = 50000:u64
-                                                    }
-                                                    _149 = mul.strict u64 _150, _154
-                                                    _147 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_148, _149)
-                                                    _17 = _147
-                                                    _157 = address_of *(_65: t3).0.0
-                                                    _158 = call qmux::pair::due(_157, _17)
-                                                    _159 = address_of *(_66: t3).0.0
-                                                    _160 = call qmux::pair::due(_159, _17)
-                                                    exit 1
-                                                }
-                                                block {
-                                                    _161 = eq u8 _85, 58:u8
-                                                    cond _161 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _162 = lt u8 _62, 30:u8
-                                                    cond _162 {
-                                                        _163 = address_of *(_65: t3).0.0
-                                                        _164 = call "qmux::edge::impl-Endpoint::transport_closed"(_163)
-                                                    } else {
-                                                        _165 = lt u8 _62, 50:u8
-                                                        cond _165 {
-                                                            _168 = call qmux::steps::varint(10:u64)
-                                                            _170 = static_pointer "qmux::pair::run::string-0"
-                                                            _201 = const_value t8
-                                                            _171 = construct t1.0(_170, _201)
-                                                            _169 = construct t15.0(_171)
-                                                            _167 = address_of *(_65: t3).0.0
-                                                            _172 = call "qmux::edge::impl-Endpoint::handle_violation"(_167, _168, _169)
-                                                        }
-                                                    }
-                                                    exit 1
-                                                }
-                                                block {
-                                                    _173 = ge u8 _85, 59:u8
-                                                    cond _173 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _174 = le u8 _85, 63:u8
-                                                    cond _174 {
-                                                    } else {
-                                                        exit 0
-                                                    }
-                                                    _178 = rem.strict u8 _62, 10:u8
-                                                    _177 = add.strict u8 4:u8, _178
-                                                    _179 = div.strict u8 _62, 4:u8
-                                                    _180 = address_of *(_2: t2)
-                                                    _176 = address_of *(_65: t3)
-                                                    _181 = call "qmux::steps::impl-App::step"(_176, _177, _179, _63, _180)
-                                                    exit 1
-                                                }
-                                                block {
-                                                    _182 = _85
-                                                    _185 = address_of *(_2: t2)
-                                                    _184 = address_of *(_65: t3)
-                                                    _186 = call "qmux::steps::impl-App::step"(_184, _182, _62, _63, _185)
-                                                    exit 1
-                                                }
-                                            }
-                                            _187 = address_of *(_13: t3).0.0
-                                            _188 = address_of *(_2: t2)
-                                            _189 = call qmux::steps::wakes(_187, _188)
-                                            _190 = address_of *(_13: t3).0.0
-                                            _191 = address_of *(_2: t2)
-                                            _192 = call qmux::steps::look(_190, _191)
-                                            _193 = address_of *(_14: t3).0.0
-                                            _194 = address_of *(_2: t2)
-                                            _195 = call qmux::steps::wakes(_193, _194)
-                                            _196 = address_of *(_14: t3).0.0
-                                            _197 = address_of *(_2: t2)
-                                            _198 = call qmux::steps::look(_196, _197)
-                                        }
-                                        exit 1
-                                    }
-                                    exit 2
-                                }
-                            }
-                        }
-                        _1 = load *(_2: t2).0.0
-                        _199 = address_of *(_16: t4)
-                        _203 = call "qmux::pair::Way::impl-Drop::drop"(_199)
-                        _199 = address_of *(_15: t4)
-                        _203 = call "qmux::pair::Way::impl-Drop::drop"(_199)
-                        _199 = address_of *(_14: t3).0.0
-                        _203 = call "qmux::edge::Endpoint::impl-Drop::drop"(_199)
-                        _199 = address_of *(_14: t3).0.1
-                        _203 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t14, t16, t23, t17, t24>(_199)
-                        _199 = address_of *(_14: t3).0.2
-                        _203 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t19, t16, t26, t17, t24>(_199)
-                        _199 = address_of *(_13: t3).0.0
-                        _203 = call "qmux::edge::Endpoint::impl-Drop::drop"(_199)
-                        _199 = address_of *(_13: t3).0.1
-                        _203 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t14, t16, t23, t17, t24>(_199)
-                        _199 = address_of *(_13: t3).0.2
-                        _203 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t19, t16, t26, t17, t24>(_199)
-                    }
-                }
-            }
-        }
-    }
-    return _1
-}
-
-fn qmux::wire::run(_0: t1) -> u64 {
-    term t0 = u8
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = qmux::steps::Hash
-    term t3 = qmux::steps::App
-    term t4 = qmux::wire::Peer
-    term t5 = alloc::alloc::Global
-    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t7 = alloc::vec::Vec<t0, t5, t6>
-    term t8 = non_null
-    term t9 = generated_5515cc7a453fbe40<t8, t1>
-    term t10 = core::option::Option<t9>
-    term t11 = const 8
-    term t12 = [t0; t11]
-    term t13 = qmux::edge::Endpoint
-    term t14 = core::option::Option<t7>
-    term t15 = generated_5515cc7a453fbe40<t1, t1>
-    term t16 = u64
-    term t17 = impl "core::cmp::scalars::impl-Ord-for-u64"
-    term t18 = std::collections::btree_map::BTreeMap<t16, t16, t17>
-    term t19 = const 4
-    term t20 = [t0; t19]
-    term t21 = qmux::edge::VarInt
-    term t22 = alloc::vec::Vec<t21, t5, t6>
-    term t23 = alloc::vec::Vec<t16, t5, t6>
-    term t24 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t5, t6>
-    term t25 = impl "core::ops::impl-Drop-for-T"<t0>
-    term t26 = impl "core::ops::impl-Drop-for-T"<t5>
-    term t27 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t5, t25, t6, t26>
-    term t28 = impl "qmux::edge::Endpoint::impl-Drop"
-    term t29 = impl "qmux::wire::Peer::impl-Drop"
-    term t30 = impl "core::ops::impl-Drop-for-T"<t21>
-    term t31 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t21, t5, t30, t6, t26>
-    term t32 = impl "core::ops::impl-Drop-for-T"<t16>
-    term t33 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t16, t5, t32, t6, t26>
-    let _1: u64
-    let _2: non_null
-    let _3: non_null
-    let _4: t1
-    let _5: t1
-    let _6: u8
-    let _7: u8
-    let _8: u8
-    let _9: u8
-    let _10: u8
-    let _11: u8
-    let _12: bool
-    let _13: non_null
-    let _14: u64
-    let _15: non_null
-    let _16: non_null
-    let _17: t2
-    let _18: non_null
-    let _19: t10
-    let _20: u64
-    let _21: usize
-    let _22: usize
-    let _23: usize
-    let _24: usize
-    let _25: usize
-    let _26: usize
-    let _27: usize
-    let _28: usize
-    let _29: usize
-    let _30: usize
-    let _31: usize
-    let _32: usize
-    let _33: usize
-    let _34: usize
-    let _35: usize
-    let _36: usize
-    let _37: u8
-    let _38: t13
-    let _39: t3
-    let _40: bool
-    let _41: non_null
-    let _42: bool
-    let _43: t13
-    let _44: t14
-    let _45: non_null
-    let _46: non_null
-    let _47: t7
-    let _48: non_null
-    let _49: non_null
-    let _50: t1
-    let _51: non_null
-    let _52: non_null
-    let _53: u64
-    let _54: unit
-    let _55: t1
-    let _56: t1
-    let _57: t15
-    let _58: t1
-    let _59: usize
-    let _60: usize
-    let _61: usize
-    let _62: usize
-    let _63: non_null
-    let _64: non_null
-    let _65: t1
-    let _66: non_null
-    let _67: non_null
-    let _68: t1
-    let _69: non_null
-    let _70: u64
-    let _71: unit
-    let _72: t7
-    let _73: t1
-    let _74: t18
-    let _75: t4
-    let _76: t7
-    let _77: non_null
-    let _78: non_null
-    let _79: t1
-    let _80: t10
-    let _81: u8
-    let _82: u8
-    let _83: u8
-    let _84: u8
-    let _85: t1
-    let _86: usize
-    let _87: usize
-    let _88: usize
-    let _89: usize
-    let _90: usize
-    let _91: usize
-    let _92: usize
-    let _93: usize
-    let _94: bool
-    let _95: bool
-    let _96: non_null
-    let _97: non_null
-    let _98: non_null
-    let _99: u8
-    let _100: unit
-    let _101: bool
-    let _102: bool
-    let _103: non_null
-    let _104: non_null
-    let _105: u8
-    let _106: non_null
-    let _107: unit
-    let _108: bool
-    let _109: bool
-    let _110: u64
-    let _111: u64
-    let _112: u64
-    let _113: u64
-    let _114: u64
-    let _115: u64
-    let _116: u64
-    let _117: non_null
-    let _118: unit
-    let _119: bool
-    let _120: bool
-    let _121: bool
-    let _122: u8
-    let _123: bool
-    let _124: bool
-    let _125: bool
-    let _126: non_null
-    let _127: non_null
-    let _128: non_null
-    let _129: t1
+    let _126: u8
+    let _127: bool
+    let _128: bool
+    let _129: bool
     let _130: non_null
     let _131: non_null
-    let _132: u64
-    let _133: unit
-    let _134: t7
+    let _132: non_null
+    let _133: t1
+    let _134: non_null
     let _135: non_null
     let _136: u64
-    let _137: u8
-    let _138: non_null
-    let _139: unit
-    let _140: non_null
-    let _141: non_null
-    let _142: unit
-    let _143: non_null
+    let _137: unit
+    let _138: t8
+    let _139: non_null
+    let _140: u64
+    let _141: u8
+    let _142: non_null
+    let _143: unit
     let _144: non_null
-    let _145: unit
-    let _146: bool
-    let _147: u8
+    let _145: non_null
+    let _146: unit
+    let _147: non_null
     let _148: non_null
-    let _149: non_null
-    let _150: unit
-    let _151: non_null
+    let _149: unit
+    let _150: bool
+    let _151: u8
     let _152: non_null
-    let _153: unit
-    let _154: non_null
+    let _153: non_null
+    let _154: unit
     let _155: non_null
-    let _156: usize
-    let _157: u32
-    let _158: unit
-    let _159: raw_pointer
-    let _160: non_null
-    let _161: non_null
+    let _156: non_null
+    let _157: unit
+    let _158: non_null
+    let _159: non_null
+    let _160: usize
+    let _161: u32
+    let _162: unit
+    let _163: raw_pointer
+    let _164: non_null
+    let _165: non_null
     with_storage _2: t2 {
-        with_storage _13: t3 {
-            with_storage _15: t4 {
-                with_storage _16: t7 {
-                    _17 = call "qmux::steps::impl-Hash::new"()
-                    store *(_2: t2) = _17
+        with_storage _14: t4 {
+            with_storage _16: t5 {
+                with_storage _17: t8 {
+                    _18 = call "qmux::steps::impl-Hash::new"()
+                    store *(_2: t2) = _18
                     block {
                         block {
-                            with_storage _18: t10 {
-                                _19 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t11>(_0)
-                                store *(_18: t10) = _19
-                                _157 = variant_at *(_18: t10)
-                                switch _157 {
+                            with_storage _19: t11 {
+                                _20 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t12>(_0)
+                                store *(_19: t11) = _20
+                                _161 = variant_at *(_19: t11)
+                                switch _161 {
                                     1 => {
                                     }
                                     otherwise => {
                                         exit 0
                                     }
                                 }
-                                _3 = load *(_18: t10).1.0.0.0
-                                _4 = load *(_18: t10).1.0.0.1
+                                _3 = load *(_19: t11).1.0.0.0
+                                _4 = load *(_19: t11).1.0.0.1
                             }
                             exit 1
                         }
-                        _20 = load *(_2: t2).0.0
-                        return _20
+                        _21 = load *(_2: t2).0.0
+                        return _21
                     }
                     _5 = _4
-                    _21 = 0:usize
-                    _22 = 1:usize
-                    _23 = 2:usize
-                    _24 = 3:usize
-                    _25 = 4:usize
-                    _26 = 5:usize
-                    _27 = 6:usize
-                    _28 = 7:usize
-                    _29 = 0:usize
-                    _160 = address_of *(_3: t12)[_29]
-                    _6 = load *(_160: u8)
-                    _30 = 1:usize
-                    _160 = address_of *(_3: t12)[_30]
-                    _7 = load *(_160: u8)
-                    _31 = 2:usize
-                    _160 = address_of *(_3: t12)[_31]
-                    _8 = load *(_160: u8)
-                    _32 = 3:usize
-                    _160 = address_of *(_3: t12)[_32]
-                    _9 = load *(_160: u8)
-                    _33 = 4:usize
-                    _160 = address_of *(_3: t12)[_33]
-                    _10 = load *(_160: u8)
-                    _34 = 5:usize
-                    _160 = address_of *(_3: t12)[_34]
-                    _11 = load *(_160: u8)
-                    _35 = 6:usize
-                    _36 = 7:usize
-                    _37 = rem.strict u8 _10, 2:u8
-                    _12 = eq u8 _37, 1:u8
-                    _38 = call qmux::steps::endpoint(_6, _12, _7, _8, _9)
-                    _39 = call "qmux::steps::impl-App::new"(_38)
-                    store *(_13: t3) = _39
-                    _14 = 0:u64
-                    _40 = lt u8 _10, 200:u8
-                    cond _40 {
-                        with_storage _41: t13 {
-                            _42 = not bool _12
-                            _43 = call qmux::steps::endpoint(_6, _42, _7, _8, _9)
-                            store *(_41: t13) = _43
+                    _22 = 0:usize
+                    _23 = 1:usize
+                    _24 = 2:usize
+                    _25 = 3:usize
+                    _26 = 4:usize
+                    _27 = 5:usize
+                    _28 = 6:usize
+                    _29 = 7:usize
+                    _30 = 0:usize
+                    _164 = address_of *(_3: t13)[_30]
+                    _6 = load *(_164: u8)
+                    _31 = 1:usize
+                    _164 = address_of *(_3: t13)[_31]
+                    _7 = load *(_164: u8)
+                    _32 = 2:usize
+                    _164 = address_of *(_3: t13)[_32]
+                    _8 = load *(_164: u8)
+                    _33 = 3:usize
+                    _164 = address_of *(_3: t13)[_33]
+                    _9 = load *(_164: u8)
+                    _34 = 4:usize
+                    _164 = address_of *(_3: t13)[_34]
+                    _10 = load *(_164: u8)
+                    _35 = 5:usize
+                    _164 = address_of *(_3: t13)[_35]
+                    _11 = load *(_164: u8)
+                    _36 = 6:usize
+                    _37 = 7:usize
+                    _38 = rem.strict u8 _10, 2:u8
+                    _12 = eq u8 _38, 1:u8
+                    block {
+                        block {
+                            _39 = call qmux::steps::endpoint(_6, _12, _7, _8, _9)
+                            _161 = variant_of _39
+                            switch _161 {
+                                1 => {
+                                }
+                                otherwise => {
+                                    exit 0
+                                }
+                            }
+                            _13 = extract _39.1.0
+                            exit 1
+                        }
+                        _40 = load *(_2: t2).0.0
+                        return _40
+                    }
+                    _41 = call "qmux::steps::impl-App::new"(_13)
+                    store *(_14: t4) = _41
+                    _15 = 0:u64
+                    _42 = lt u8 _10, 200:u8
+                    cond _42 {
+                        with_storage _44: t3 {
                             block {
                                 block {
-                                    with_storage _46: t7 {
-                                        _45 = address_of *(_41: t13)
-                                        _44 = call "qmux::edge::impl-Endpoint::transmit"(_45, _14)
-                                        _157 = variant_of _44
-                                        switch _157 {
+                                    _46 = not bool _12
+                                    _45 = call qmux::steps::endpoint(_6, _46, _7, _8, _9)
+                                    _161 = variant_of _45
+                                    switch _161 {
+                                        1 => {
+                                        }
+                                        otherwise => {
+                                            exit 0
+                                        }
+                                    }
+                                    _43 = extract _45.1.0
+                                    exit 1
+                                }
+                                _47 = load *(_2: t2).0.0
+                                _158 = address_of *(_14: t4).0.0
+                                _162 = call "qmux::edge::Endpoint::impl-Drop::drop"(_158)
+                                _158 = address_of *(_14: t4).0.1
+                                _162 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t15, t6, t26, t7, t27>(_158)
+                                _158 = address_of *(_14: t4).0.2
+                                _162 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t17, t6, t29, t7, t27>(_158)
+                                return _47
+                            }
+                            store *(_44: t3) = _43
+                            block {
+                                block {
+                                    with_storage _50: t8 {
+                                        _49 = address_of *(_44: t3)
+                                        _48 = call "qmux::edge::impl-Endpoint::transmit"(_49, _15)
+                                        _161 = variant_of _48
+                                        switch _161 {
                                             1 => {
                                             }
                                             otherwise => {
                                                 exit 0
                                             }
                                         }
-                                        _47 = extract _44.1.0
-                                        store *(_46: t7) = _47
-                                        _51 = address_of *(_46: t7)
-                                        _52 = address_of *(_51: t7)
-                                        _50 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t5, t6>(_52)
-                                        _53 = _14
-                                        _49 = address_of *(_13: t3).0.0
-                                        _54 = call "qmux::edge::impl-Endpoint::handle_record"(_49, _50, _53)
-                                        _154 = address_of *(_46: t7)
-                                        _158 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t5, t25, t6, t26>(_154)
+                                        _51 = extract _48.1.0
+                                        store *(_50: t8) = _51
+                                        _55 = address_of *(_50: t8)
+                                        _56 = address_of *(_55: t8)
+                                        _54 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t6, t7>(_56)
+                                        _57 = _15
+                                        _53 = address_of *(_14: t4).0.0
+                                        _58 = call "qmux::edge::impl-Endpoint::handle_record"(_53, _54, _57)
+                                        _158 = address_of *(_50: t8)
+                                        _162 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t6, t32, t7, t27>(_158)
                                     }
                                     exit 1
                                 }
                             }
-                            _154 = address_of *(_41: t13)
-                            _158 = call "qmux::edge::Endpoint::impl-Drop::drop"(_154)
+                            _158 = address_of *(_44: t3)
+                            _162 = call "qmux::edge::Endpoint::impl-Drop::drop"(_158)
                         }
                     } else {
-                        _58 = _5
-                        _60 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_5)
-                        _62 = cast u8 -> usize _11
-                        _61 = rem.strict usize _62, 16:usize
-                        _59 = call "core::cmp::impl-usize::min"(_60, _61)
-                        _57 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_58, _59)
-                        _55 = extract _57.0.0
-                        _56 = extract _57.0.1
-                        with_storage _67: t7 {
-                            _156 = extract _55.0.1
-                            _154 = extract _55.0.0
-                            _68 = construct t1.0(_154, _156)
-                            _72 = call qmux::wire::parameters(_68)
-                            store *(_67: t7) = _72
-                            _66 = address_of *(_67: t7)
-                            _69 = address_of *(_66: t7)
-                            _65 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t5, t6>(_69)
-                            _70 = _14
-                            _64 = address_of *(_13: t3).0.0
-                            _71 = call "qmux::edge::impl-Endpoint::handle_record"(_64, _65, _70)
-                            _154 = address_of *(_67: t7)
-                            _158 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t5, t25, t6, t26>(_154)
+                        _62 = _5
+                        _64 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_5)
+                        _66 = cast u8 -> usize _11
+                        _65 = rem.strict usize _66, 16:usize
+                        _63 = call "core::cmp::impl-usize::min"(_64, _65)
+                        _61 = call "core::slice::impl-RefSlice-a-T::split_at"<t0>(_62, _63)
+                        _59 = extract _61.0.0
+                        _60 = extract _61.0.1
+                        with_storage _71: t8 {
+                            _160 = extract _59.0.1
+                            _158 = extract _59.0.0
+                            _72 = construct t1.0(_158, _160)
+                            _76 = call qmux::wire::parameters(_72)
+                            store *(_71: t8) = _76
+                            _70 = address_of *(_71: t8)
+                            _73 = address_of *(_70: t8)
+                            _69 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t6, t7>(_73)
+                            _74 = _15
+                            _68 = address_of *(_14: t4).0.0
+                            _75 = call "qmux::edge::impl-Endpoint::handle_record"(_68, _69, _74)
+                            _158 = address_of *(_71: t8)
+                            _162 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t6, t32, t7, t27>(_158)
                         }
-                        _156 = extract _56.0.1
-                        _154 = extract _56.0.0
-                        _73 = construct t1.0(_154, _156)
-                        _5 = _73
+                        _160 = extract _60.0.1
+                        _158 = extract _60.0.0
+                        _77 = construct t1.0(_158, _160)
+                        _5 = _77
                     }
-                    _74 = call "std::collections::btree_map::impl-BTreeMap-K-V::new"<t16, t16, t17>()
-                    _75 = construct t4.0(_74, 0:u64)
-                    store *(_15: t4) = _75
-                    _76 = call "alloc::vec::impl-Vec-T::new"<t0>()
-                    store *(_16: t7) = _76
+                    _78 = call "std::collections::btree_map::impl-BTreeMap-K-V::new"<t17, t17, t21>()
+                    _79 = construct t5.0(_78, 0:u64)
+                    store *(_16: t5) = _79
+                    _80 = call "alloc::vec::impl-Vec-T::new"<t0>()
+                    store *(_17: t8) = _80
                     block {
                         loop {
                             block {
                                 block {
-                                    with_storage _77: t10 {
-                                        _80 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t19>(_5)
-                                        store *(_77: t10) = _80
-                                        _157 = variant_at *(_77: t10)
-                                        switch _157 {
+                                    with_storage _81: t11 {
+                                        _84 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t23>(_5)
+                                        store *(_81: t11) = _84
+                                        _161 = variant_at *(_81: t11)
+                                        switch _161 {
                                             1 => {
                                             }
                                             otherwise => {
                                                 exit 0
                                             }
                                         }
-                                        _78 = load *(_77: t10).1.0.0.0
-                                        _79 = load *(_77: t10).1.0.0.1
-                                        _156 = extract _79.0.1
-                                        _154 = extract _79.0.0
-                                        _85 = construct t1.0(_154, _156)
-                                        _5 = _85
-                                        _86 = 0:usize
-                                        _87 = 1:usize
-                                        _88 = 2:usize
-                                        _89 = 3:usize
+                                        _82 = load *(_81: t11).1.0.0.0
+                                        _83 = load *(_81: t11).1.0.0.1
+                                        _160 = extract _83.0.1
+                                        _158 = extract _83.0.0
+                                        _89 = construct t1.0(_158, _160)
+                                        _5 = _89
                                         _90 = 0:usize
-                                        _160 = address_of *(_78: t20)[_90]
-                                        _81 = load *(_160: u8)
                                         _91 = 1:usize
-                                        _160 = address_of *(_78: t20)[_91]
-                                        _82 = load *(_160: u8)
                                         _92 = 2:usize
-                                        _160 = address_of *(_78: t20)[_92]
-                                        _83 = load *(_160: u8)
                                         _93 = 3:usize
-                                        _160 = address_of *(_78: t20)[_93]
-                                        _84 = load *(_160: u8)
+                                        _94 = 0:usize
+                                        _164 = address_of *(_82: t24)[_94]
+                                        _85 = load *(_164: u8)
+                                        _95 = 1:usize
+                                        _164 = address_of *(_82: t24)[_95]
+                                        _86 = load *(_164: u8)
+                                        _96 = 2:usize
+                                        _164 = address_of *(_82: t24)[_96]
+                                        _87 = load *(_164: u8)
+                                        _97 = 3:usize
+                                        _164 = address_of *(_82: t24)[_97]
+                                        _88 = load *(_164: u8)
                                         block {
                                             block {
-                                                _94 = ge u8 _81, 0:u8
-                                                cond _94 {
+                                                _98 = ge u8 _85, 0:u8
+                                                cond _98 {
                                                 } else {
                                                     exit 0
                                                 }
-                                                _95 = le u8 _81, 127:u8
-                                                cond _95 {
+                                                _99 = le u8 _85, 127:u8
+                                                cond _99 {
                                                 } else {
                                                     exit 0
                                                 }
-                                                _98 = address_of *(_16: t7)
-                                                _99 = rem.strict u8 _81, 64:u8
-                                                _97 = address_of *(_15: t4)
-                                                _100 = call "qmux::wire::impl-Peer::frame"(_97, _98, _99, _82, _83, _84)
+                                                _102 = address_of *(_17: t8)
+                                                _103 = rem.strict u8 _85, 64:u8
+                                                _101 = address_of *(_16: t5)
+                                                _104 = call "qmux::wire::impl-Peer::frame"(_101, _102, _103, _86, _87, _88)
                                                 exit 1
                                             }
                                             block {
-                                                _101 = ge u8 _81, 128:u8
-                                                cond _101 {
+                                                _105 = ge u8 _85, 128:u8
+                                                cond _105 {
                                                 } else {
                                                     exit 0
                                                 }
-                                                _102 = le u8 _81, 175:u8
-                                                cond _102 {
+                                                _106 = le u8 _85, 175:u8
+                                                cond _106 {
                                                 } else {
                                                     exit 0
                                                 }
-                                                _105 = rem.strict u8 _81, 31:u8
-                                                _106 = address_of *(_2: t2)
-                                                _104 = address_of *(_13: t3)
-                                                _107 = call "qmux::steps::impl-App::step"(_104, _105, _82, _83, _106)
+                                                _109 = rem.strict u8 _85, 31:u8
+                                                _110 = address_of *(_2: t2)
+                                                _108 = address_of *(_14: t4)
+                                                _111 = call "qmux::steps::impl-App::step"(_108, _109, _86, _87, _110)
                                                 exit 1
                                             }
                                             block {
-                                                _108 = ge u8 _81, 176:u8
-                                                cond _108 {
+                                                _112 = ge u8 _85, 176:u8
+                                                cond _112 {
                                                 } else {
                                                     exit 0
                                                 }
-                                                _109 = le u8 _81, 191:u8
-                                                cond _109 {
+                                                _113 = le u8 _85, 191:u8
+                                                cond _113 {
                                                 } else {
                                                     exit 0
                                                 }
-                                                _111 = _14
-                                                _115 = cast u8 -> u64 _82
-                                                _116 = cast u8 -> u64 _83
-                                                _114 = mul.strict u64 _115, _116
-                                                _113 = add.strict u64 _114, 1:u64
-                                                _112 = mul.strict u64 _113, 1000000:u64
-                                                _110 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_111, _112)
-                                                _14 = _110
-                                                _117 = address_of *(_13: t3).0.0
-                                                _118 = call "qmux::edge::impl-Endpoint::handle_timeout"(_117, _14)
+                                                _115 = _15
+                                                _119 = cast u8 -> u64 _86
+                                                _120 = cast u8 -> u64 _87
+                                                _118 = mul.strict u64 _119, _120
+                                                _117 = add.strict u64 _118, 1:u64
+                                                _116 = mul.strict u64 _117, 1000000:u64
+                                                _114 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_115, _116)
+                                                _15 = _114
+                                                _121 = address_of *(_14: t4).0.0
+                                                _122 = call "qmux::edge::impl-Endpoint::handle_timeout"(_121, _15)
                                                 exit 1
                                             }
                                             block {
@@ -6360,24 +6587,24 @@ fn qmux::wire::run(_0: t1) -> u64 {
                                                     block {
                                                         block {
                                                             block {
-                                                                _119 = lt u8 _84, 170:u8
-                                                                cond _119 {
+                                                                _123 = lt u8 _88, 170:u8
+                                                                cond _123 {
                                                                 } else {
                                                                     exit 0
                                                                 }
                                                                 exit 1
                                                             }
-                                                            _122 = rem.strict u8 _6, 4:u8
-                                                            _120 = eq u8 _122, 0:u8
-                                                            cond _120 {
+                                                            _126 = rem.strict u8 _6, 4:u8
+                                                            _124 = eq u8 _126, 0:u8
+                                                            cond _124 {
                                                             } else {
                                                                 exit 1
                                                             }
                                                         }
                                                         exit 1
                                                     }
-                                                    _121 = ge u8 _81, 128:u8
-                                                    cond _121 {
+                                                    _125 = ge u8 _85, 128:u8
+                                                    cond _125 {
                                                     } else {
                                                         exit 1
                                                     }
@@ -6386,57 +6613,57 @@ fn qmux::wire::run(_0: t1) -> u64 {
                                                     block {
                                                         block {
                                                             block {
-                                                                _126 = address_of *(_16: t7)
-                                                                _125 = call "alloc::vec::impl-Vec-T-A::is_empty"<t0, t5, t6>(_126)
-                                                                _123 = not bool _125
-                                                                cond _123 {
+                                                                _130 = address_of *(_17: t8)
+                                                                _129 = call "alloc::vec::impl-Vec-T-A::is_empty"<t0, t6, t7>(_130)
+                                                                _127 = not bool _129
+                                                                cond _127 {
                                                                 } else {
                                                                     exit 0
                                                                 }
                                                                 exit 1
                                                             }
-                                                            _124 = eq u8 _82, 0:u8
-                                                            cond _124 {
+                                                            _128 = eq u8 _86, 0:u8
+                                                            cond _128 {
                                                             } else {
                                                                 exit 1
                                                             }
                                                         }
-                                                        _130 = address_of *(_16: t7)
-                                                        _131 = address_of *(_130: t7)
-                                                        _129 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t5, t6>(_131)
-                                                        _132 = _14
-                                                        _128 = address_of *(_13: t3).0.0
-                                                        _133 = call "qmux::edge::impl-Endpoint::handle_record"(_128, _129, _132)
-                                                        _134 = call "alloc::vec::impl-Vec-T::new"<t0>()
-                                                        _154 = address_of *(_16: t7)
-                                                        _158 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t5, t25, t6, t26>(_154)
-                                                        store *(_16: t7) = _134
+                                                        _134 = address_of *(_17: t8)
+                                                        _135 = address_of *(_134: t8)
+                                                        _133 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t6, t7>(_135)
+                                                        _136 = _15
+                                                        _132 = address_of *(_14: t4).0.0
+                                                        _137 = call "qmux::edge::impl-Endpoint::handle_record"(_132, _133, _136)
+                                                        _138 = call "alloc::vec::impl-Vec-T::new"<t0>()
+                                                        _158 = address_of *(_17: t8)
+                                                        _162 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t6, t32, t7, t27>(_158)
+                                                        store *(_17: t8) = _138
                                                         exit 1
                                                     }
                                                 }
                                                 exit 1
                                             }
                                         }
-                                        _135 = address_of *(_13: t3)
-                                        _136 = _14
-                                        _137 = rem.strict u8 _83, 4:u8
-                                        _138 = address_of *(_2: t2)
-                                        _139 = call qmux::wire::drain(_135, _136, _137, _138)
-                                        _140 = address_of *(_13: t3).0.0
-                                        _141 = address_of *(_2: t2)
-                                        _142 = call qmux::steps::wakes(_140, _141)
-                                        _143 = address_of *(_13: t3).0.0
-                                        _144 = address_of *(_2: t2)
-                                        _145 = call qmux::steps::look(_143, _144)
-                                        _147 = rem.strict u8 _82, 4:u8
-                                        _146 = eq u8 _147, 0:u8
-                                        cond _146 {
-                                            _148 = address_of *(_13: t3)
-                                            _149 = address_of *(_2: t2)
-                                            _150 = call qmux::wire::accept(_148, 0:bool, _149)
-                                            _151 = address_of *(_13: t3)
-                                            _152 = address_of *(_2: t2)
-                                            _153 = call qmux::wire::accept(_151, 1:bool, _152)
+                                        _139 = address_of *(_14: t4)
+                                        _140 = _15
+                                        _141 = rem.strict u8 _87, 4:u8
+                                        _142 = address_of *(_2: t2)
+                                        _143 = call qmux::wire::drain(_139, _140, _141, _142)
+                                        _144 = address_of *(_14: t4).0.0
+                                        _145 = address_of *(_2: t2)
+                                        _146 = call qmux::steps::wakes(_144, _145)
+                                        _147 = address_of *(_14: t4).0.0
+                                        _148 = address_of *(_2: t2)
+                                        _149 = call qmux::steps::look(_147, _148)
+                                        _151 = rem.strict u8 _86, 4:u8
+                                        _150 = eq u8 _151, 0:u8
+                                        cond _150 {
+                                            _152 = address_of *(_14: t4)
+                                            _153 = address_of *(_2: t2)
+                                            _154 = call qmux::wire::accept(_152, 0:bool, _153)
+                                            _155 = address_of *(_14: t4)
+                                            _156 = address_of *(_2: t2)
+                                            _157 = call qmux::wire::accept(_155, 1:bool, _156)
                                         }
                                     }
                                     exit 1
@@ -6446,16 +6673,16 @@ fn qmux::wire::run(_0: t1) -> u64 {
                         }
                     }
                     _1 = load *(_2: t2).0.0
-                    _154 = address_of *(_16: t7)
-                    _158 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t5, t25, t6, t26>(_154)
-                    _154 = address_of *(_15: t4)
-                    _158 = call "qmux::wire::Peer::impl-Drop::drop"(_154)
-                    _154 = address_of *(_13: t3).0.0
-                    _158 = call "qmux::edge::Endpoint::impl-Drop::drop"(_154)
-                    _154 = address_of *(_13: t3).0.1
-                    _158 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t21, t5, t30, t6, t26>(_154)
-                    _154 = address_of *(_13: t3).0.2
-                    _158 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t16, t5, t32, t6, t26>(_154)
+                    _158 = address_of *(_17: t8)
+                    _162 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t6, t32, t7, t27>(_158)
+                    _158 = address_of *(_16: t5)
+                    _162 = call "qmux::wire::Peer::impl-Drop::drop"(_158)
+                    _158 = address_of *(_14: t4).0.0
+                    _162 = call "qmux::edge::Endpoint::impl-Drop::drop"(_158)
+                    _158 = address_of *(_14: t4).0.1
+                    _162 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t15, t6, t26, t7, t27>(_158)
+                    _158 = address_of *(_14: t4).0.2
+                    _162 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t17, t6, t29, t7, t27>(_158)
                 }
             }
         }
@@ -9021,6 +9248,21 @@ fn "core::result::impl-Result-T-E::ok"<t0, t1, t2>(_0: t4) -> t3 {
     }
 }
 
+fn core::ops::Drop::drops_nothing<t0, t1>() -> bool {
+    hint inline
+    let _0: bool
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _0 = 0:bool
+    return _0
+}
+
 fn "core::time::impl-Duration::from_nanos"(_0: u64) -> t0 {
     hint inline
     term t0 = core::time::Duration
@@ -9041,6 +9283,204 @@ fn "core::time::impl-Duration::from_nanos"(_0: u64) -> t0 {
     _3 = cast u64 -> u32 _4
     _1 = construct t0.0(_2, _3)
     return _1
+}
+
+impl "qmux_connection::config::impl-Config::is_valid::closure-1::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "qmux_connection::config::impl-Config::is_valid::closure-1"
+    term t1 = bool
+    term t2 = core::time::Duration
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    term t4 = impl "qmux_connection::config::impl-Config::is_valid::closure-1::FnOnce"
+    part t0
+    part t1
+    part t3
+    method "qmux_connection::config::impl-Config::is_valid::closure-1::FnOnce::call_once"
+}
+
+fn "qmux_connection::config::impl-Limits::are_valid"(_0: non_null) -> bool {
+    term t0 = u64
+    term t1 = core::option::Option<t0>
+    term t2 = "qmux_connection::config::impl-Limits::are_valid::closure-1"
+    term t3 = qmux_connection::config::Limits
+    term t4 = kuic_base::varint::VarInt
+    term t5 = core::option::Option<t4>
+    term t6 = "qmux_connection::config::impl-Limits::are_valid::closure-2"
+    term t7 = "qmux_connection::config::impl-Limits::are_valid::closure-3"
+    term t8 = "qmux_connection::config::impl-Limits::are_valid::closure-4"
+    term t9 = core::time::Duration
+    term t10 = core::option::Option<t9>
+    term t11 = "qmux_connection::config::impl-Limits::are_valid::closure-5"
+    term t12 = impl "qmux_connection::config::impl-Limits::are_valid::closure-1::FnOnce"
+    term t13 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t14 = impl "qmux_connection::config::impl-Limits::are_valid::closure-2::FnOnce"
+    term t15 = impl "core::ops::impl-Drop-for-T"<t6>
+    term t16 = impl "qmux_connection::config::impl-Limits::are_valid::closure-3::FnOnce"
+    term t17 = impl "core::ops::impl-Drop-for-T"<t7>
+    term t18 = impl "qmux_connection::config::impl-Limits::are_valid::closure-4::FnOnce"
+    term t19 = impl "core::ops::impl-Drop-for-T"<t8>
+    term t20 = impl "qmux_connection::config::impl-Limits::are_valid::closure-5::FnOnce"
+    term t21 = impl "core::ops::impl-Drop-for-T"<t11>
+    let _1: bool
+    let _2: bool
+    let _3: bool
+    let _4: bool
+    let _5: bool
+    let _6: bool
+    let _7: bool
+    let _8: t1
+    let _9: t2
+    let _10: bool
+    let _11: t5
+    let _12: t6
+    let _13: bool
+    let _14: t5
+    let _15: t7
+    let _16: bool
+    let _17: t1
+    let _18: t8
+    let _19: bool
+    let _20: t10
+    let _21: t11
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    block {
+        block {
+            _8 = load *(_0: t3).0.0
+            _9 = construct t2.0()
+            _7 = call "core::option::impl-Option-T-3::is_some_and"<t0, t2, t12, t13>(_8, _9)
+            _2 = not bool _7
+            cond _2 {
+            } else {
+                exit 0
+            }
+            _11 = load *(_0: t3).0.1
+            _12 = construct t6.0()
+            _10 = call "core::option::impl-Option-T-3::is_some_and"<t4, t6, t14, t15>(_11, _12)
+            _3 = not bool _10
+            cond _3 {
+            } else {
+                exit 0
+            }
+            _14 = load *(_0: t3).0.2
+            _15 = construct t7.0()
+            _13 = call "core::option::impl-Option-T-3::is_some_and"<t4, t7, t16, t17>(_14, _15)
+            _4 = not bool _13
+            cond _4 {
+            } else {
+                exit 0
+            }
+            _17 = load *(_0: t3).0.3
+            _18 = construct t8.0()
+            _16 = call "core::option::impl-Option-T-3::is_some_and"<t0, t8, t18, t19>(_17, _18)
+            _5 = not bool _16
+            cond _5 {
+            } else {
+                exit 0
+            }
+            _20 = load *(_0: t3).0.4
+            _21 = construct t11.0()
+            _19 = call "core::option::impl-Option-T-3::is_some_and"<t9, t11, t20, t21>(_20, _21)
+            _6 = not bool _19
+            cond _6 {
+            } else {
+                exit 0
+            }
+            _1 = 1:bool
+            exit 1
+        }
+        _1 = 0:bool
+    }
+    return _1
+}
+
+fn "core::option::impl-Option-T-3::is_some_and"<t0, t1, t2, t3>(_0: t4, _1: t1) -> bool {
+    hint inline
+    term t4 = core::option::Option<t0>
+    term t5 = generated_f8fa5e1c5000811a<t0>
+    let _2: non_null
+    let _3: bool
+    let _4: t0
+    let _5: t1
+    let _6: t5
+    let _7: bool
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    with_storage _2: t1 {
+        _7 = 0:bool
+        store *(_2: t1) = _1
+        _7 = 1:bool
+        _11 = variant_of _0
+        switch _11 {
+            1 => {
+                _4 = extract _0.1.0
+                _5 = load *(_2: t1)
+                _7 = 0:bool
+                _6 = construct t5.0(_4)
+                _3 = call method t2.#d94be6825ba71cb0.0(_5, _6)
+            }
+            0 => {
+                _3 = 0:bool
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        cond _7 {
+            _8 = address_of *(_2: t1)
+            _12 = call method t3.#bb6fbcc5043d0a1c.0(_8)
+        }
+        _7 = 0:bool
+        return _3
+    }
+}
+
+impl "core::option::Option::impl-Drop"<t0, t1> {
+    trait #bb6fbcc5043d0a1c
+    term t2 = core::option::Option<t0>
+    term t3 = impl "core::option::Option::impl-Drop"<t0, t1>
+    part t2
+    method "core::option::Option::impl-Drop::drop"<t0, t1>
+    method "core::option::Option::impl-Drop::drops_nothing"<t0, t1>
+}
+
+fn "core::option::Option::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
+    hint inline
+    term t2 = core::option::Option<t0>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _4 = variant_at *(_0: t2)
+    switch _4 {
+        0 => {
+            return 0:unit
+        }
+        1 => {
+            _1 = address_of *(_0: t2).1.0
+            _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
+            return 0:unit
+        }
+        otherwise => {
+            unreachable
+        }
+    }
 }
 
 fn "qmux_wire::version::impl-Version::uses_records"(_0: t0) -> bool {
@@ -10193,66 +10633,6 @@ fn "qmux_streams::streams::impl-Streams::set_group_priority"(_0: non_null, _1: u
     return 0:unit
 }
 
-impl "qmux_connection::calls::impl-Connection::set_limits::closure-1::FnOnce" {
-    trait #d94be6825ba71cb0
-    term t0 = "qmux_connection::calls::impl-Connection::set_limits::closure-1"
-    term t1 = bool
-    term t2 = u64
-    term t3 = generated_f8fa5e1c5000811a<t2>
-    term t4 = impl "qmux_connection::calls::impl-Connection::set_limits::closure-1::FnOnce"
-    part t0
-    part t1
-    part t3
-    method "qmux_connection::calls::impl-Connection::set_limits::closure-1::FnOnce::call_once"
-}
-
-fn "core::option::impl-Option-T-3::is_some_and"<t0, t1, t2, t3>(_0: t4, _1: t1) -> bool {
-    hint inline
-    term t4 = core::option::Option<t0>
-    term t5 = generated_f8fa5e1c5000811a<t0>
-    let _2: non_null
-    let _3: bool
-    let _4: t0
-    let _5: t1
-    let _6: t5
-    let _7: bool
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    with_storage _2: t1 {
-        _7 = 0:bool
-        store *(_2: t1) = _1
-        _7 = 1:bool
-        _11 = variant_of _0
-        switch _11 {
-            1 => {
-                _4 = extract _0.1.0
-                _5 = load *(_2: t1)
-                _7 = 0:bool
-                _6 = construct t5.0(_4)
-                _3 = call method t2.#d94be6825ba71cb0.0(_5, _6)
-            }
-            0 => {
-                _3 = 0:bool
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        cond _7 {
-            _8 = address_of *(_2: t1)
-            _12 = call method t3.#bb6fbcc5043d0a1c.0(_8)
-        }
-        _7 = 0:bool
-        return _3
-    }
-}
-
 fn "qmux_streams::streams::impl-Streams::set_window"(_0: non_null, _1: t0) -> unit {
     term t0 = kuic_base::varint::VarInt
     term t1 = qmux_streams::streams::Streams
@@ -10918,15 +11298,6 @@ impl "qmux_connection::connection::Message::impl-Drop" {
     method core::ops::Drop::drops_nothing<t0, t1>
 }
 
-impl "core::option::Option::impl-Drop"<t0, t1> {
-    trait #bb6fbcc5043d0a1c
-    term t2 = core::option::Option<t0>
-    term t3 = impl "core::option::Option::impl-Drop"<t0, t1>
-    part t2
-    method "core::option::Option::impl-Drop::drop"<t0, t1>
-    method "core::option::Option::impl-Drop::drops_nothing"<t0, t1>
-}
-
 fn "qmux_connection::transmit::impl-Connection::fill"(_0: non_null, _1: t2) -> t1 {
     term t0 = qmux_connection::connection::Message
     term t1 = core::option::Option<t0>
@@ -11539,33 +11910,6 @@ fn "qmux_connection::transmit::impl-Connection::split"(_0: non_null, _1: t0) -> 
     }
 }
 
-fn "core::option::Option::impl-Drop::drop"<t0, t1>(_0: non_null) -> unit {
-    hint inline
-    term t2 = core::option::Option<t0>
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _4 = variant_at *(_0: t2)
-    switch _4 {
-        0 => {
-            return 0:unit
-        }
-        1 => {
-            _1 = address_of *(_0: t2).1.0
-            _5 = call method t1.#bb6fbcc5043d0a1c.0(_1)
-            return 0:unit
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-}
-
 fn "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t0>(_0: non_null) -> t1 {
     hint inline
     term t1 = core::option::Option<t0>
@@ -11954,21 +12298,21 @@ fn "qmux_streams::streams::impl-Streams::write"(_0: non_null, _1: t3, _2: t5) ->
     return _3
 }
 
-impl "qmux::pair::Way::impl-Drop" {
-    trait #bb6fbcc5043d0a1c
-    term t0 = qmux::pair::Way
-    term t1 = impl "qmux::pair::Way::impl-Drop"
-    part t0
-    method "qmux::pair::Way::impl-Drop::drop"
-    method core::ops::Drop::drops_nothing<t0, t1>
-}
-
 impl "qmux::edge::Endpoint::impl-Drop" {
     trait #bb6fbcc5043d0a1c
     term t0 = qmux::edge::Endpoint
     term t1 = impl "qmux::edge::Endpoint::impl-Drop"
     part t0
     method "qmux::edge::Endpoint::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+impl "qmux::pair::Way::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = qmux::pair::Way
+    term t1 = impl "qmux::pair::Way::impl-Drop"
+    part t0
+    method "qmux::pair::Way::impl-Drop::drop"
     method core::ops::Drop::drops_nothing<t0, t1>
 }
 
@@ -12060,117 +12404,118 @@ fn "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t1>(_0: t3) -
     return _1
 }
 
-fn qmux::steps::endpoint(_0: u8, _1: bool, _2: u8, _3: u8, _4: u8) -> t0 {
+fn qmux::steps::endpoint(_0: u8, _1: bool, _2: u8, _3: u8, _4: u8) -> t1 {
     term t0 = qmux::edge::Endpoint
-    term t1 = qmux::edge::Version
-    term t2 = qmux::edge::Config
-    term t3 = std::string::String
-    term t4 = alloc::alloc::Global
-    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t6 = alloc::vec::Vec<t3, t4, t5>
-    term t7 = core::option::Option<t6>
-    term t8 = qmux::edge::VarInt
-    term t9 = u64
-    term t10 = core::slice::RefSlice<t9>
-    term t11 = const 4
-    term t12 = [t9; t11]
-    term t13 = core::option::Option<t9>
-    term t14 = core::option::Option<t8>
-    term t15 = const 3
-    term t16 = [t9; t15]
-    term t17 = const 2
-    term t18 = [t3; t17]
-    term t19 = core::str::RefStr
-    term t20 = u8
-    term t21 = core::slice::RefSlice<t20>
-    term t22 = const 1
-    term t23 = [t3; t22]
-    term t24 = impl "std::string::impl-From-str-for-String"
-    term t25 = const 12
-    term t26 = const 5
-    let _5: t0
-    let _6: t1
+    term t1 = core::option::Option<t0>
+    term t2 = qmux::edge::Version
+    term t3 = qmux::edge::Config
+    term t4 = std::string::String
+    term t5 = alloc::alloc::Global
+    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t7 = alloc::vec::Vec<t4, t5, t6>
+    term t8 = core::option::Option<t7>
+    term t9 = qmux::edge::VarInt
+    term t10 = u64
+    term t11 = core::slice::RefSlice<t10>
+    term t12 = const 4
+    term t13 = [t10; t12]
+    term t14 = core::option::Option<t10>
+    term t15 = core::option::Option<t9>
+    term t16 = const 3
+    term t17 = [t10; t16]
+    term t18 = const 2
+    term t19 = [t4; t18]
+    term t20 = core::str::RefStr
+    term t21 = u8
+    term t22 = core::slice::RefSlice<t21>
+    term t23 = const 1
+    term t24 = [t4; t23]
+    term t25 = impl "std::string::impl-From-str-for-String"
+    term t26 = const 12
+    term t27 = const 5
+    let _5: t1
+    let _6: t2
     let _7: u64
-    let _8: t2
-    let _9: t7
+    let _8: t3
+    let _9: t8
     let _10: u8
     let _11: u8
-    let _12: t1
-    let _13: t8
+    let _12: t2
+    let _13: t9
     let _14: u64
-    let _15: t10
+    let _15: t11
     let _16: non_null
     let _17: non_null
     let _18: non_null
-    let _19: t8
+    let _19: t9
     let _20: u64
-    let _21: t10
+    let _21: t11
     let _22: non_null
     let _23: non_null
     let _24: non_null
     let _25: u64
     let _26: u8
-    let _27: t8
+    let _27: t9
     let _28: u64
-    let _29: t10
+    let _29: t11
     let _30: non_null
     let _31: non_null
     let _32: non_null
     let _33: u64
     let _34: u8
     let _35: u64
-    let _36: t10
+    let _36: t11
     let _37: non_null
     let _38: non_null
     let _39: non_null
     let _40: u64
     let _41: u8
-    let _42: t13
+    let _42: t14
     let _43: bool
     let _44: bool
     let _45: u8
     let _46: u8
-    let _47: t13
+    let _47: t14
     let _48: bool
-    let _49: t8
+    let _49: t9
     let _50: u64
-    let _51: t10
+    let _51: t11
     let _52: non_null
     let _53: non_null
     let _54: non_null
     let _55: u64
-    let _56: t14
+    let _56: t15
     let _57: bool
     let _58: usize
     let _59: bool
     let _60: usize
     let _61: bool
-    let _62: t13
+    let _62: t14
     let _63: bool
-    let _64: t13
+    let _64: t14
     let _65: bool
-    let _66: t12
-    let _67: t12
-    let _68: t12
+    let _66: t13
+    let _67: t13
+    let _68: t13
     let _69: u8
     let _70: u64
     let _71: u8
     let _72: u8
     let _73: u64
-    let _74: t10
+    let _74: t11
     let _75: non_null
     let _76: non_null
     let _77: non_null
     let _78: u64
     let _79: u64
     let _80: u8
-    let _81: t16
-    let _82: t12
+    let _81: t17
+    let _82: t13
     let _83: u8
     let _84: u8
-    let _85: t8
+    let _85: t9
     let _86: u64
-    let _87: t10
+    let _87: t11
     let _88: non_null
     let _89: non_null
     let _90: non_null
@@ -12183,33 +12528,33 @@ fn qmux::steps::endpoint(_0: u8, _1: bool, _2: u8, _3: u8, _4: u8) -> t0 {
     let _97: u64
     let _98: u8
     let _99: u8
-    let _100: t6
-    let _101: t18
-    let _102: t3
-    let _103: t19
+    let _100: t7
+    let _101: t19
+    let _102: t4
+    let _103: t20
     let _104: non_null
-    let _105: t21
-    let _106: t3
-    let _107: t19
+    let _105: t22
+    let _106: t4
+    let _107: t20
     let _108: non_null
-    let _109: t21
-    let _110: t6
-    let _111: t18
-    let _112: t3
-    let _113: t19
+    let _109: t22
+    let _110: t7
+    let _111: t19
+    let _112: t4
+    let _113: t20
     let _114: non_null
-    let _115: t21
-    let _116: t3
-    let _117: t19
+    let _115: t22
+    let _116: t4
+    let _117: t20
     let _118: non_null
-    let _119: t21
-    let _120: t6
-    let _121: t23
-    let _122: t3
-    let _123: t19
+    let _119: t22
+    let _120: t7
+    let _121: t24
+    let _122: t4
+    let _123: t20
     let _124: non_null
-    let _125: t21
-    let _126: t6
+    let _125: t22
+    let _126: t7
     let _127: non_null
     let _128: non_null
     let _129: usize
@@ -12222,64 +12567,64 @@ fn qmux::steps::endpoint(_0: u8, _1: bool, _2: u8, _3: u8, _4: u8) -> t0 {
     _11 = _10
     switch _11 {
         0 => {
-            _6 = construct t1.0()
+            _6 = construct t2.0()
         }
         1 => {
-            _6 = construct t1.1()
+            _6 = construct t2.1()
         }
         otherwise => {
-            _6 = construct t1.2()
+            _6 = construct t2.2()
         }
     }
     _7 = 1000000000:u64
-    with_storage _24: t12 {
-        with_storage _32: t12 {
-            with_storage _39: t12 {
-                with_storage _54: t12 {
+    with_storage _24: t13 {
+        with_storage _32: t13 {
+            with_storage _39: t13 {
+                with_storage _54: t13 {
                     _12 = _6
                     _18 = static_pointer "qmux::steps::endpoint::promoted-0"
-                    _17 = address_of *(_18: t12)
-                    _16 = address_of *(_17: t12)
-                    _129 = const_value t11
-                    _15 = construct t10.0(_16, _129)
+                    _17 = address_of *(_18: t13)
+                    _16 = address_of *(_17: t13)
+                    _129 = const_value t12
+                    _15 = construct t11.0(_16, _129)
                     _14 = call qmux::steps::pick(_15, _2)
                     _13 = call qmux::steps::varint(_14)
                     _25 = shl.strict u64 1:u64, 20:i32
-                    _66 = construct t12.0(_25, 60:u64, 300:u64, 2000:u64)
-                    store *(_24: t12) = _66
-                    _23 = address_of *(_24: t12)
-                    _22 = address_of *(_23: t12)
-                    _129 = const_value t11
-                    _21 = construct t10.0(_22, _129)
+                    _66 = construct t13.0(_25, 60:u64, 300:u64, 2000:u64)
+                    store *(_24: t13) = _66
+                    _23 = address_of *(_24: t13)
+                    _22 = address_of *(_23: t13)
+                    _129 = const_value t12
+                    _21 = construct t11.0(_22, _129)
                     _26 = div.strict u8 _2, 4:u8
                     _20 = call qmux::steps::pick(_21, _26)
                     _19 = call qmux::steps::varint(_20)
                     _33 = shl.strict u64 256:u64, 10:i32
-                    _67 = construct t12.0(_33, 40:u64, 100:u64, 900:u64)
-                    store *(_32: t12) = _67
-                    _31 = address_of *(_32: t12)
-                    _30 = address_of *(_31: t12)
-                    _129 = const_value t11
-                    _29 = construct t10.0(_30, _129)
+                    _67 = construct t13.0(_33, 40:u64, 100:u64, 900:u64)
+                    store *(_32: t13) = _67
+                    _31 = address_of *(_32: t13)
+                    _30 = address_of *(_31: t13)
+                    _129 = const_value t12
+                    _29 = construct t11.0(_30, _129)
                     _34 = div.strict u8 _2, 16:u8
                     _28 = call qmux::steps::pick(_29, _34)
                     _27 = call qmux::steps::varint(_28)
                     _40 = shl.strict u64 8:u64, 20:i32
-                    _68 = construct t12.0(_40, 70:u64, 1000:u64, 30:u64)
-                    store *(_39: t12) = _68
-                    _38 = address_of *(_39: t12)
-                    _37 = address_of *(_38: t12)
-                    _129 = const_value t11
-                    _36 = construct t10.0(_37, _129)
+                    _68 = construct t13.0(_40, 70:u64, 1000:u64, 30:u64)
+                    store *(_39: t13) = _68
+                    _38 = address_of *(_39: t13)
+                    _37 = address_of *(_38: t13)
+                    _129 = const_value t12
+                    _36 = construct t11.0(_37, _129)
                     _41 = div.strict u8 _2, 64:u8
                     _35 = call qmux::steps::pick(_36, _41)
                     _69 = rem.strict u8 _3, 4:u8
                     _43 = eq u8 _69, 1:u8
                     cond _43 {
                         _70 = mul.strict u64 2:u64, _7
-                        _42 = construct t13.1(_70)
+                        _42 = construct t14.1(_70)
                     } else {
-                        _42 = construct t13.0()
+                        _42 = construct t14.0()
                     }
                     _46 = div.strict u8 _3, 4:u8
                     _45 = rem.strict u8 _46, 4:u8
@@ -12288,46 +12633,46 @@ fn qmux::steps::endpoint(_0: u8, _1: bool, _2: u8, _3: u8, _4: u8) -> t0 {
                     _71 = rem.strict u8 _72, 4:u8
                     _48 = eq u8 _71, 1:u8
                     cond _48 {
-                        _47 = construct t13.0()
+                        _47 = construct t14.0()
                     } else {
-                        with_storage _77: t16 {
+                        with_storage _77: t17 {
                             _78 = mul.strict u64 30:u64, _7
                             _79 = mul.strict u64 5:u64, _7
-                            _81 = construct t16.0(_78, _7, _79)
-                            store *(_77: t16) = _81
-                            _76 = address_of *(_77: t16)
-                            _75 = address_of *(_76: t16)
-                            _129 = const_value t15
-                            _74 = construct t10.0(_75, _129)
+                            _81 = construct t17.0(_78, _7, _79)
+                            store *(_77: t17) = _81
+                            _76 = address_of *(_77: t17)
+                            _75 = address_of *(_76: t17)
+                            _129 = const_value t16
+                            _74 = construct t11.0(_75, _129)
                             _80 = div.strict u8 _3, 64:u8
                             _73 = call qmux::steps::pick(_74, _80)
-                            _47 = construct t13.1(_73)
+                            _47 = construct t14.1(_73)
                         }
                     }
                     _55 = shl.strict u64 1:u64, 40:i32
-                    _82 = construct t12.0(16382:u64, 16382:u64, 20000:u64, _55)
-                    store *(_54: t12) = _82
-                    _53 = address_of *(_54: t12)
-                    _52 = address_of *(_53: t12)
-                    _129 = const_value t11
-                    _51 = construct t10.0(_52, _129)
+                    _82 = construct t13.0(16382:u64, 16382:u64, 20000:u64, _55)
+                    store *(_54: t13) = _82
+                    _53 = address_of *(_54: t13)
+                    _52 = address_of *(_53: t13)
+                    _129 = const_value t12
+                    _51 = construct t11.0(_52, _129)
                     _50 = call qmux::steps::pick(_51, _4)
                     _49 = call qmux::steps::varint(_50)
                     _84 = div.strict u8 _4, 4:u8
                     _83 = rem.strict u8 _84, 4:u8
                     _57 = eq u8 _83, 1:u8
                     cond _57 {
-                        _56 = construct t14.0()
+                        _56 = construct t15.0()
                     } else {
                         _90 = static_pointer "qmux::steps::endpoint::promoted-1"
-                        _89 = address_of *(_90: t16)
-                        _88 = address_of *(_89: t16)
-                        _129 = const_value t15
-                        _87 = construct t10.0(_88, _129)
+                        _89 = address_of *(_90: t17)
+                        _88 = address_of *(_89: t17)
+                        _129 = const_value t16
+                        _87 = construct t11.0(_88, _129)
                         _91 = div.strict u8 _4, 4:u8
                         _86 = call qmux::steps::pick(_87, _91)
                         _85 = call qmux::steps::varint(_86)
-                        _56 = construct t14.1(_85)
+                        _56 = construct t15.1(_85)
                     }
                     _93 = div.strict u8 _4, 16:u8
                     _92 = rem.strict u8 _93, 4:u8
@@ -12348,19 +12693,19 @@ fn qmux::steps::endpoint(_0: u8, _1: bool, _2: u8, _3: u8, _4: u8) -> t0 {
                     _96 = div.strict u8 _4, 64:u8
                     _63 = eq u8 _96, 1:u8
                     cond _63 {
-                        _62 = construct t13.0()
+                        _62 = construct t14.0()
                     } else {
                         _97 = mul.strict u64 10:u64, _7
-                        _62 = construct t13.1(_97)
+                        _62 = construct t14.1(_97)
                     }
                     _98 = div.strict u8 _4, 64:u8
                     _65 = eq u8 _98, 2:u8
                     cond _65 {
-                        _64 = construct t13.0()
+                        _64 = construct t14.0()
                     } else {
-                        _64 = construct t13.1(_7)
+                        _64 = construct t14.1(_7)
                     }
-                    _8 = construct t2.0(_12, _1, _13, _19, _27, _35, _42, _44, _47, _49, _56, _58, _60, _62, _64, 0:u64)
+                    _8 = construct t3.0(_12, _1, _13, _19, _27, _35, _42, _44, _47, _49, _56, _58, _60, _62, _64, 0:u64)
                 }
             }
         }
@@ -12369,50 +12714,50 @@ fn qmux::steps::endpoint(_0: u8, _1: bool, _2: u8, _3: u8, _4: u8) -> t0 {
     switch _99 {
         250 => {
             _104 = static_pointer "qmux::steps::endpoint::string-0"
-            _129 = const_value t15
-            _105 = construct t21.0(_104, _129)
-            _103 = construct t19.0(_105)
+            _129 = const_value t16
+            _105 = construct t22.0(_104, _129)
+            _103 = construct t20.0(_105)
             _102 = call "std::string::impl-From-str-for-String::from"(_103)
             _108 = static_pointer "qmux::steps::endpoint::string-1"
-            _129 = const_value t25
-            _109 = construct t21.0(_108, _129)
-            _107 = construct t19.0(_109)
+            _129 = const_value t26
+            _109 = construct t22.0(_108, _129)
+            _107 = construct t20.0(_109)
             _106 = call "std::string::impl-From-str-for-String::from"(_107)
-            _101 = construct t18.0(_102, _106)
-            _100 = call alloc::vec::from_array<t3, t17>(_101)
-            _9 = construct t7.1(_100)
+            _101 = construct t19.0(_102, _106)
+            _100 = call alloc::vec::from_array<t4, t18>(_101)
+            _9 = construct t8.1(_100)
         }
         251 => {
             _114 = static_pointer "qmux::steps::endpoint::string-1"
-            _129 = const_value t25
-            _115 = construct t21.0(_114, _129)
-            _113 = construct t19.0(_115)
+            _129 = const_value t26
+            _115 = construct t22.0(_114, _129)
+            _113 = construct t20.0(_115)
             _112 = call "std::string::impl-From-str-for-String::from"(_113)
             _118 = static_pointer "qmux::steps::endpoint::string-0"
-            _129 = const_value t15
-            _119 = construct t21.0(_118, _129)
-            _117 = construct t19.0(_119)
+            _129 = const_value t16
+            _119 = construct t22.0(_118, _129)
+            _117 = construct t20.0(_119)
             _116 = call "std::string::impl-From-str-for-String::from"(_117)
-            _111 = construct t18.0(_112, _116)
-            _110 = call alloc::vec::from_array<t3, t17>(_111)
-            _9 = construct t7.1(_110)
+            _111 = construct t19.0(_112, _116)
+            _110 = call alloc::vec::from_array<t4, t18>(_111)
+            _9 = construct t8.1(_110)
         }
         252 => {
             _124 = static_pointer "qmux::steps::endpoint::string-2"
-            _129 = const_value t26
-            _125 = construct t21.0(_124, _129)
-            _123 = construct t19.0(_125)
+            _129 = const_value t27
+            _125 = construct t22.0(_124, _129)
+            _123 = construct t20.0(_125)
             _122 = call "std::string::impl-From-str-for-String::from"(_123)
-            _121 = construct t23.0(_122)
-            _120 = call alloc::vec::from_array<t3, t22>(_121)
-            _9 = construct t7.1(_120)
+            _121 = construct t24.0(_122)
+            _120 = call alloc::vec::from_array<t4, t23>(_121)
+            _9 = construct t8.1(_120)
         }
         253 => {
-            _126 = call "alloc::vec::impl-Vec-T::new"<t3>()
-            _9 = construct t7.1(_126)
+            _126 = call "alloc::vec::impl-Vec-T::new"<t4>()
+            _9 = construct t8.1(_126)
         }
         otherwise => {
-            _9 = construct t7.0()
+            _9 = construct t8.0()
         }
     }
     _5 = call "qmux::edge::impl-Endpoint::new"(_8, _9, 0:u64)
@@ -15379,21 +15724,6 @@ fn "qmux::wire::Peer::impl-Drop::drop"(_0: non_null) -> unit {
     return 0:unit
 }
 
-fn core::ops::Drop::drops_nothing<t0, t1>() -> bool {
-    hint inline
-    let _0: bool
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _0 = 0:bool
-    return _0
-}
-
 fn "core::ops::impl-Drop-for-T::drop"<t0>(_0: non_null) -> unit {
     hint inline
     let _1: non_null
@@ -15511,15 +15841,6 @@ fn alloc::vec::buffer::deallocate_in<t0, t1, t2>(_0: non_null, _1: non_null, _2:
     return 0:unit
 }
 
-impl "qmux_connection::config::Config::impl-Drop" {
-    trait #bb6fbcc5043d0a1c
-    term t0 = qmux_connection::config::Config
-    term t1 = impl "qmux_connection::config::Config::impl-Drop"
-    part t0
-    method "qmux_connection::config::Config::impl-Drop::drop"
-    method core::ops::Drop::drops_nothing<t0, t1>
-}
-
 impl "qmux_streams::streams::Streams::impl-Drop" {
     trait #bb6fbcc5043d0a1c
     term t0 = qmux_streams::streams::Streams
@@ -15572,31 +15893,6 @@ impl "qmux_streams::control::Sent::impl-Drop" {
     part t0
     method "qmux_streams::control::Sent::impl-Drop::drop"
     method core::ops::Drop::drops_nothing<t0, t1>
-}
-
-fn "qmux_connection::config::Config::impl-Drop::drop"(_0: non_null) -> unit {
-    hint inline
-    term t0 = qmux_connection::config::Config
-    term t1 = std::string::String
-    term t2 = alloc::alloc::Global
-    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t4 = alloc::vec::Vec<t1, t2, t3>
-    term t5 = core::option::Option<t4>
-    term t6 = impl "std::string::String::impl-Drop"
-    term t7 = impl "core::ops::impl-Drop-for-T"<t2>
-    term t8 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t6, t3, t7>
-    term t9 = impl "core::option::Option::impl-Drop"<t4, t8>
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _1 = address_of *(_0: t0).0.14
-    _5 = call "core::option::Option::impl-Drop::drop"<t4, t8>(_1)
-    return 0:unit
 }
 
 fn "qmux_streams::streams::Streams::impl-Drop::drop"(_0: non_null) -> unit {
@@ -19745,6 +20041,112 @@ fn "core::num::overflow::impl-Overflow-for-u64::overflow"(_0: u64) -> t0 {
     return _1
 }
 
+fn "qmux_connection::config::impl-Config::is_valid::closure-1::FnOnce::call_once"(_0: t0, _1: t2) -> bool {
+    term t0 = "qmux_connection::config::impl-Config::is_valid::closure-1"
+    term t1 = core::time::Duration
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    let _2: non_null
+    let _3: bool
+    let _4: non_null
+    let _5: t1
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    with_storage _2: t1 {
+        _5 = extract _1.0.0
+        store *(_2: t1) = _5
+        _4 = address_of *(_2: t1)
+        _3 = call "core::time::impl-Duration::is_zero"(_4)
+        return _3
+    }
+}
+
+impl "qmux_connection::config::impl-Limits::are_valid::closure-1::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-1"
+    term t1 = bool
+    term t2 = u64
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    term t4 = impl "qmux_connection::config::impl-Limits::are_valid::closure-1::FnOnce"
+    part t0
+    part t1
+    part t3
+    method "qmux_connection::config::impl-Limits::are_valid::closure-1::FnOnce::call_once"
+}
+
+impl "qmux_connection::config::impl-Limits::are_valid::closure-2::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-2"
+    term t1 = bool
+    term t2 = kuic_base::varint::VarInt
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    term t4 = impl "qmux_connection::config::impl-Limits::are_valid::closure-2::FnOnce"
+    part t0
+    part t1
+    part t3
+    method "qmux_connection::config::impl-Limits::are_valid::closure-2::FnOnce::call_once"
+}
+
+impl "qmux_connection::config::impl-Limits::are_valid::closure-3::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-3"
+    term t1 = bool
+    term t2 = kuic_base::varint::VarInt
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    term t4 = impl "qmux_connection::config::impl-Limits::are_valid::closure-3::FnOnce"
+    part t0
+    part t1
+    part t3
+    method "qmux_connection::config::impl-Limits::are_valid::closure-3::FnOnce::call_once"
+}
+
+impl "qmux_connection::config::impl-Limits::are_valid::closure-4::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-4"
+    term t1 = bool
+    term t2 = u64
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    term t4 = impl "qmux_connection::config::impl-Limits::are_valid::closure-4::FnOnce"
+    part t0
+    part t1
+    part t3
+    method "qmux_connection::config::impl-Limits::are_valid::closure-4::FnOnce::call_once"
+}
+
+impl "qmux_connection::config::impl-Limits::are_valid::closure-5::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-5"
+    term t1 = bool
+    term t2 = core::time::Duration
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    term t4 = impl "qmux_connection::config::impl-Limits::are_valid::closure-5::FnOnce"
+    part t0
+    part t1
+    part t3
+    method "qmux_connection::config::impl-Limits::are_valid::closure-5::FnOnce::call_once"
+}
+
+fn "core::option::Option::impl-Drop::drops_nothing"<t0, t1>() -> bool {
+    hint inline
+    let _0: bool
+    let _1: bool
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call method t1.#bb6fbcc5043d0a1c.1()
+    return _1
+}
+
 fn "qmux_streams::ids::impl-Ids::new"(_0: t1, _1: u64) -> t0 {
     term t0 = qmux_streams::ids::Ids
     term t1 = kuic_fields::stream::Side
@@ -21751,25 +22153,6 @@ fn "qmux_streams::outbound::impl-Outbound::set_group_priority"(_0: non_null, _1:
     return 0:unit
 }
 
-fn "qmux_connection::calls::impl-Connection::set_limits::closure-1::FnOnce::call_once"(_0: t0, _1: t2) -> bool {
-    term t0 = "qmux_connection::calls::impl-Connection::set_limits::closure-1"
-    term t1 = u64
-    term t2 = generated_f8fa5e1c5000811a<t1>
-    let _2: u64
-    let _3: bool
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _2 = extract _1.0.0
-    _3 = gt u64 _2, 1152921504606846976:u64
-    return _3
-}
-
 fn "qmux_streams::inbound::impl-Inbound::set_window"(_0: non_null, _1: t0, _2: non_null) -> bool {
     term t0 = kuic_base::varint::VarInt
     term t1 = u64
@@ -22871,22 +23254,6 @@ fn "qmux_connection::connection::Message::impl-Drop::drop"(_0: non_null) -> unit
     _1 = address_of *(_0: t0).0.1
     _5 = call "qmux_streams::control::Sent::impl-Drop::drop"(_1)
     return 0:unit
-}
-
-fn "core::option::Option::impl-Drop::drops_nothing"<t0, t1>() -> bool {
-    hint inline
-    let _0: bool
-    let _1: bool
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = call method t1.#bb6fbcc5043d0a1c.1()
-    return _1
 }
 
 impl "qmux_wire::params::Params::impl-Drop" {
@@ -32595,6 +32962,172 @@ static "qmux_half::receiving::impl-Receiving::leased::promoted-0": t2 {
     term t1 = const 0
     term t2 = [t0; t1]
     initial construct t2.0()
+}
+
+fn "core::time::impl-Duration::is_zero"(_0: non_null) -> bool {
+    hint inline
+    term t0 = core::time::Duration
+    let _1: bool
+    let _2: bool
+    let _3: bool
+    let _4: u64
+    let _5: u32
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    block {
+        block {
+            _4 = load *(_0: t0).0.0
+            _2 = eq u64 _4, 0:u64
+            cond _2 {
+            } else {
+                exit 0
+            }
+            _5 = load *(_0: t0).0.1
+            _3 = eq u32 _5, 0:u32
+            cond _3 {
+            } else {
+                exit 0
+            }
+            _1 = 1:bool
+            exit 1
+        }
+        _1 = 0:bool
+    }
+    return _1
+}
+
+fn "qmux_connection::config::impl-Limits::are_valid::closure-1::FnOnce::call_once"(_0: t0, _1: t2) -> bool {
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-1"
+    term t1 = u64
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    let _2: u64
+    let _3: bool
+    let _4: bool
+    let _5: bool
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    _2 = extract _1.0.0
+    block {
+        block {
+            block {
+                block {
+                    _4 = eq u64 _2, 0:u64
+                    cond _4 {
+                    } else {
+                        exit 0
+                    }
+                    exit 1
+                }
+                _5 = gt u64 _2, 1152921504606846976:u64
+                cond _5 {
+                } else {
+                    exit 1
+                }
+            }
+            _3 = 1:bool
+            exit 1
+        }
+        _3 = 0:bool
+    }
+    return _3
+}
+
+fn "qmux_connection::config::impl-Limits::are_valid::closure-2::FnOnce::call_once"(_0: t0, _1: t2) -> bool {
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-2"
+    term t1 = kuic_base::varint::VarInt
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    let _2: t1
+    let _3: bool
+    let _4: u64
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = extract _1.0.0
+    _4 = call "kuic_base::varint::impl-VarInt::into_inner"(_2)
+    _3 = eq u64 _4, 0:u64
+    return _3
+}
+
+fn "qmux_connection::config::impl-Limits::are_valid::closure-3::FnOnce::call_once"(_0: t0, _1: t2) -> bool {
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-3"
+    term t1 = kuic_base::varint::VarInt
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    let _2: t1
+    let _3: bool
+    let _4: u64
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = extract _1.0.0
+    _4 = call "kuic_base::varint::impl-VarInt::into_inner"(_2)
+    _3 = eq u64 _4, 0:u64
+    return _3
+}
+
+fn "qmux_connection::config::impl-Limits::are_valid::closure-4::FnOnce::call_once"(_0: t0, _1: t2) -> bool {
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-4"
+    term t1 = u64
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    let _2: u64
+    let _3: bool
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = extract _1.0.0
+    _3 = eq u64 _2, 0:u64
+    return _3
+}
+
+fn "qmux_connection::config::impl-Limits::are_valid::closure-5::FnOnce::call_once"(_0: t0, _1: t2) -> bool {
+    term t0 = "qmux_connection::config::impl-Limits::are_valid::closure-5"
+    term t1 = core::time::Duration
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    let _2: non_null
+    let _3: bool
+    let _4: non_null
+    let _5: t1
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    with_storage _2: t1 {
+        _5 = extract _1.0.0
+        store *(_2: t1) = _5
+        _4 = address_of *(_2: t1)
+        _3 = call "core::time::impl-Duration::is_zero"(_4)
+        return _3
+    }
 }
 
 fn "qmux_streams::ids::impl-Way::new"(_0: u64) -> t0 {
@@ -57856,44 +58389,6 @@ fn "core::time::impl-Duration::checked_div"(_0: t0, _1: u32) -> t1 {
         _3 = construct t1.1(_14)
         return _3
     }
-}
-
-fn "core::time::impl-Duration::is_zero"(_0: non_null) -> bool {
-    hint inline
-    term t0 = core::time::Duration
-    let _1: bool
-    let _2: bool
-    let _3: bool
-    let _4: u64
-    let _5: u32
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    block {
-        block {
-            _4 = load *(_0: t0).0.0
-            _2 = eq u64 _4, 0:u64
-            cond _2 {
-            } else {
-                exit 0
-            }
-            _5 = load *(_0: t0).0.1
-            _3 = eq u32 _5, 0:u32
-            cond _3 {
-            } else {
-                exit 0
-            }
-            _1 = 1:bool
-            exit 1
-        }
-        _1 = 0:bool
-    }
-    return _1
 }
 
 fn "core::time::impl-Duration::carried"(_0: u64, _1: u64) -> t1 {
@@ -104212,6 +104707,10 @@ type core::num::TryFromIntError {
     variant(t0)
 }
 
+type "qmux_connection::config::impl-Config::is_valid::closure-1" {
+    variant()
+}
+
 type qmux_connection::datagrams::Arrived {
     term t0 = u8
     term t1 = alloc::alloc::Global
@@ -104232,10 +104731,6 @@ type qmux_streams::control::Sent {
     term t7 = alloc::vec::Vec<t6, t3, t4>
     term t8 = alloc::vec::Vec<t0, t3, t4>
     variant(t5, t7, t8)
-}
-
-type "qmux_connection::calls::impl-Connection::set_limits::closure-1" {
-    variant()
 }
 
 type qmux_half::inbox::Inbox {
@@ -104488,6 +104983,30 @@ type qmux_half::receiving::Receiving {
     order [2, 4, 8, 12, 9, 10, 11, 3, 0, 1, 13, 5, 6, 7]
 }
 
+type generated_f8fa5e1c5000811a<t0> {
+    variant(t0)
+}
+
+type "qmux_connection::config::impl-Limits::are_valid::closure-1" {
+    variant()
+}
+
+type "qmux_connection::config::impl-Limits::are_valid::closure-2" {
+    variant()
+}
+
+type "qmux_connection::config::impl-Limits::are_valid::closure-3" {
+    variant()
+}
+
+type "qmux_connection::config::impl-Limits::are_valid::closure-4" {
+    variant()
+}
+
+type "qmux_connection::config::impl-Limits::are_valid::closure-5" {
+    variant()
+}
+
 type alloc::vec::block::Slots<t0> {
     term t1 = non_null
     variant(non_null, usize)
@@ -104532,10 +105051,6 @@ type std::collections::btree_set::BTreeSet<t0, t1> {
     term t2 = unit
     term t3 = std::collections::btree_map::BTreeMap<t0, t2, t1>
     variant(t3)
-}
-
-type generated_f8fa5e1c5000811a<t0> {
-    variant(t0)
 }
 
 type qmux_order::admission::Admission {

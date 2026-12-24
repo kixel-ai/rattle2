@@ -4,10 +4,10 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0
+commit=$(grep -m1 rs/kuic/src/connection/mux/mod.rs rattle/moq.tsv | cut -f1)
 moq=.tmp/qmux/moq
 if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$moq/.git" ]; then
-	rm -rf "$moq"
+	rm -rf "$moq" .tmp/qmux/patched
 	git init -q "$moq"
 	git -C "$moq" fetch -q --depth 1 https://github.com/moq-dev/moq "$commit"
 	git -C "$moq" checkout -q FETCH_HEAD

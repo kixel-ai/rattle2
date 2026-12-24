@@ -231,12 +231,13 @@ public_type qmux::edge::Endpoint {
     drop "qmux::edge::Endpoint::impl-Drop::drop"
 }
 public_fn "qmux::edge::impl-Endpoint::new" {
-    doc `protocols` are the application's, best first, if they are negotiated here.
+    doc `protocols` are the application's, best first, if they are negotiated here. There is none if a window, an interval or
+    doc `max_streams` is 0, if there can't be that many streams, or if `max_record_size` is below 16382.
     on "Endpoint" "qmux::edge::Endpoint"
     parameter config "Config" "qmux::edge::Config"
     parameter protocols "Option<Vec<String>>" "alloc::vec::Vec" "std::string::String"
     parameter now "u64"
-    result "Endpoint" "qmux::edge::Endpoint"
+    result "Option<Endpoint>" "qmux::edge::Endpoint"
 }
 public_fn "qmux::edge::impl-Endpoint::handle_record" {
     on "Endpoint" "qmux::edge::Endpoint"
@@ -354,7 +355,7 @@ public_fn "qmux::edge::impl-Endpoint::stale_changed" {
     result "bool"
 }
 public_fn "qmux::edge::impl-Endpoint::set_limits" {
-    doc Changes the limits that are set, or none if there can't be that many streams.
+    doc Changes the limits that are set, or none if one is 0 or there can't be that many streams.
     on "Endpoint" "qmux::edge::Endpoint"
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter limits "Limits" "qmux::edge::Limits"

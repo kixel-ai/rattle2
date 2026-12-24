@@ -202,11 +202,13 @@ pub fn run(bytes: &[u8]) -> u64 {
     let mut rest = rest;
     let [version, a, b, c, first, count, _, _] = *setup;
     let is_server = first % 2 == 1;
-    let mut app = App::new(endpoint(version, is_server, a, b, c));
+    let Some(app) = endpoint(version, is_server, a, b, c) else { return hash.value };
+    let mut app = App::new(app);
     let mut now = 0;
     if first < 200 {
         // What a peer with the same setup would say.
-        let mut peer = endpoint(version, !is_server, a, b, c);
+        let Some(peer) = endpoint(version, !is_server, a, b, c) else { return hash.value };
+        let mut peer = peer;
         if let Some(record) = peer.transmit(now) {
             app.it.handle_record(&record, now);
         }

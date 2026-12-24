@@ -1,6 +1,7 @@
 //! What an endpoint is set up with.
 
 use kuic_base::varint::VarInt;
+use qmux_streams::MAX_STREAMS;
 use qmux_wire::{DEFAULT_MAX_RECORD_SIZE, Version};
 use std::time::Duration;
 
@@ -57,6 +58,20 @@ impl Config {
             protocols: None,
         }
     }
+
+    /// Whether the limits are some that a connection can go on with, and that its peer takes.
+    pub fn is_valid(&self) -> bool {
+        let limits = Limits {
+            max_streams: Some(self.max_streams),
+            receive_window: Some(self.receive_window),
+            stream_receive_window: Some(self.stream_receive_window),
+            send_window: Some(self.send_window),
+            ping_interval: self.ping_interval,
+        };
+        limits.are_valid()
+            && !self.rtt_interval.is_some_and(|interval| interval.is_zero())
+            && self.max_record_size.into_inner() >= DEFAULT_MAX_RECORD_SIZE as u64
+    }
 }
 
 /// Which limits to change on a connection that runs.
@@ -67,4 +82,15 @@ pub struct Limits {
     pub stream_receive_window: Option<VarInt>,
     pub send_window: Option<u64>,
     pub ping_interval: Option<Duration>,
+}
+
+impl Limits {
+    /// Whether there can be that many streams, and no window or interval is 0.
+    pub fn are_valid(&self) -> bool {
+        !self.max_streams.is_some_and(|max| max == 0 || max > MAX_STREAMS)
+            && !self.receive_window.is_some_and(|window| window.into_inner() == 0)
+            && !self.stream_receive_window.is_some_and(|window| window.into_inner() == 0)
+            && !self.send_window.is_some_and(|window| window == 0)
+            && !self.ping_interval.is_some_and(|interval| interval.is_zero())
+    }
 }

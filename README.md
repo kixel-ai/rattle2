@@ -765,13 +765,17 @@ The congestion controller and `qlog` in a transport's settings aren't ported. We
 [`rattle/qmux`](rattle/qmux) is `kuic`'s `connection::mux`: QUIC's streams and datagrams, with credit, priorities, keep-alives and a close, over a transport that keeps the order, such as TCP or a WebSocket. It is a port of moq's [`mux`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/mux) and [`streams`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/streams), on drafts 00, 01 and 02. It does no IO, has one owner and takes the time as an argument:
 
 ```rust
-let mut client = qmux::Endpoint::new(config, None, now);
-if let Ok(Some(stream)) = client.open(true, None, 0) {
-    client.write(stream, b"hello")?;
-}
-while let Some(record) = client.transmit(now) {
-    send(record);
-    client.transmitted();
+let mut client = qmux::Endpoint::new(config, None, now)?;
+loop {
+    // The first is our parameters. No stream opens before the peer's arrive.
+    while let Some(record) = client.transmit(now) {
+        send(record);
+        client.transmitted();
+    }
+    client.handle_record(&receive(), now);
+    if let Ok(Some(stream)) = client.open(true, None, 0) {
+        client.write(stream, b"hello");
+    }
 }
 ```
 
@@ -782,11 +786,11 @@ A call that has to wait gives `None` or `false`, and `next_wake` says later whom
 | **No panic, overflow or read out of bounds,** whatever a peer or a caller does (`#![never_panics]`), and each call ends (`#[total]`) | **Proven** |
 | **We never send more than the peer granted,** on a stream or on all of them, and what all sent is exactly what each did, those that closed included ([`Outbox`](rattle/qmux_half/src/outbox.rt), [`Outgoing`](rattle/qmux_half/src/outgoing.rt)) | **Proven** |
 | **We never take more than we granted,** on a stream or on all of them. No credit is made up: what the peer may still send and what readers hold fit in the window, with what it is still over after it shrank. Credit counts as granted once we decide on it, before the peer hears ([`Inbox`](rattle/qmux_half/src/inbox.rt), [`Incoming`](rattle/qmux_half/src/incoming.rt)) | **Proven** |
-| **A STREAM frame has as many bytes as it says,** and parameters and pings are read as they were written | **Proven** |
-| **The first close wins.** After it a record, a timeout or another close changes nothing, `open`, `write` and `send_datagram` fail and change nothing, and `transmit` takes nothing more from a stream. Once the reason went out, there are no more records ([`Connection`](rattle/qmux_connection/src/connection.rt)) | **Proven** |
-| How many streams may be open, who goes first, whom a call wakes, when it pings or times out, which stream is evicted, and which error a peer's mistake gives | **Tested** |
-| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/qmux/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just qmux` on 3 million random scripts of each kind: two endpoints joined, and one that gets any bytes |
-| It passes [42 of moq's own tests](generated/qmux/tests/kuic.rs) of `mux`, golden bytes included | **Tested**, also on wasm32 and armv7, and some in Miri |
+| **A STREAM frame has as many bytes as it says** on drafts 01 and 02, and parameters and pings are read as they were written | **Proven** |
+| **The first close wins.** After it a record, a timeout or another close changes nothing, `open`, `write` and `send_datagram` fail and change nothing, and `transmit` takes nothing more from a stream ([`Connection`](rattle/qmux_connection/src/connection.rt)) | **Proven** |
+| How many streams may be open, who goes first, whom a call wakes, when it pings or times out, which stream is evicted, which error a peer's mistake gives, that nothing follows the reason of a close, and that draft-00 has each frame in a message of its own | **Tested** |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/qmux/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just qmux` on 1 million random scripts of each kind: two endpoints joined, and one that gets any bytes |
+| It passes [43 of moq's own tests](generated/qmux/tests/kuic.rs) of `mux`, golden bytes included | **Tested**, also on wasm32 and armv7, and some in Miri |
 | **Two endpoints go on together.** A writer without credit gets some, the reason of a close arrives, and both come to rest | **Tested** by [`klaw`](generated/qmux/tests/endpoints.rs), on every schedule of one stream of at most 3 bytes, a window of 1 or 2 and a transport with room for 1 or 2 records each way |
 
 `just qmux-bugs` plants 19 bugs, such as credit that goes over a limit or is lost, a frame without its last bytes, and a stream that opens after the end. Rattle refuses each in the function that has it.
@@ -802,6 +806,7 @@ No proof about one endpoint says that two go on, so `klaw` also has to find two 
 - A close's reason stays bytes, where `kuic` replaces what isn't UTF-8.
 - To lease a stream again while a lease is out hands that one back unread, where `kuic` panics.
 - A record that arrives wakes whoever waits to send, as it may ask for an answer or credit. `kuic` counts on one task that receives and then sends. The comparison wakes it too.
+- An endpoint is also refused if its `max_record_size` is below what a peer takes. `kuic` only writes that down.
 - Groups are numbers, and one that is closed is refused, where `kuic` has handles that closing takes.
 - When it evicts, streams that tie go in order of their IDs, where `kuic` has the order of a hash map.
 - What only QUIC needs isn't there: retransmission, limits on the rate, and to quiesce.

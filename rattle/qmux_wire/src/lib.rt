@@ -3,6 +3,7 @@
 //!
 //! It follows `kuic::connection::mux`'s `wire`, `params` and `timer`. Records reuse QUIC's own frames, which
 //! `kuic_frame` reads.
+#![never_panics]
 #![total]
 
 pub mod frame;

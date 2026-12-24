@@ -145,7 +145,7 @@ pub fn length(byte: u8) -> usize {
 }
 
 /// An endpoint that three bytes pick. Its limits are mostly low, so that it runs into them.
-pub fn endpoint(version: u8, is_server: bool, a: u8, b: u8, c: u8) -> Endpoint {
+pub fn endpoint(version: u8, is_server: bool, a: u8, b: u8, c: u8) -> Option<Endpoint> {
     let version = match version % 4 {
         0 => Version::QMux00,
         1 => Version::QMux01,

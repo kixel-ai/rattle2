@@ -275,7 +275,7 @@ fn ready<T>(poll: Poll<T>) -> Option<T> {
 }
 
 impl Endpoint {
-    pub fn new(config: Config, protocols: Option<Vec<String>>, now: u64) -> Self {
+    pub fn new(config: Config, protocols: Option<Vec<String>>, now: u64) -> Option<Self> {
         let side = if config.is_server {
             Side::Server
         } else {
@@ -305,14 +305,15 @@ impl Endpoint {
             rtt_interval: config.rtt_interval.map(Duration::from_nanos),
             protocols,
         };
-        Self {
+        // `limits.validate` and its types refuse what the port does, and no script asks for that.
+        Some(Self {
             conn: mux::Connection::new(config, side, instant(now)),
             woken: Woken::default(),
             waiters: HashMap::new(),
             leases: HashMap::new(),
             groups: HashMap::new(),
             opened: 0,
-        }
+        })
     }
 
     /// The one who waits for this, whoever asks.

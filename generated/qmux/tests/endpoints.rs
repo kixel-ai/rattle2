@@ -192,7 +192,7 @@ fn endpoint(side: usize, bounds: Bounds) -> Endpoint {
         rtt_interval: None,
         jitter: 0,
     };
-    Endpoint::new(config, None, 0)
+    Endpoint::new(config, None, 0).expect("its limits are valid")
 }
 
 /// The only stream there is.

@@ -3,6 +3,7 @@
 //! A port of `kuic::connection::mux`. It does no I/O. The caller hands it each record that the transport delivers, sends what
 //! [`Connection::transmit`] returns, calls [`Connection::handle_timeout`] when [`Connection::timeout`] says so, and after
 //! each call asks [`Connection::next_wake`] who to call again. All that the transport takes counts as delivered.
+#![never_panics]
 #![total]
 
 mod calls;

@@ -9,7 +9,7 @@ use kuic_fields::{Dir, StreamId};
 use kuic_frame::Datagram;
 use qmux_half::{End, Fail};
 use qmux_order::{Holds, SendStalls, Wait, Wake};
-use qmux_streams::{Lease, MAX_STREAMS, ReadFail, Written};
+use qmux_streams::{Lease, ReadFail, Written};
 
 /// How many bytes the frame of a datagram takes.
 fn frame_size(len: usize) -> usize {
@@ -247,11 +247,11 @@ impl Connection {
         Ok(None)
     }
 
-    /// Changes the limits that are set. It changes none if there can't be that many streams.
+    /// Changes the limits that are set. It changes none unless [`Limits::are_valid`].
     pub fn set_limits(&mut self, limits: Limits) -> bool
         ensures { self.new.cause ≡ self.old.cause }
     {
-        if limits.max_streams.is_some_and(|max| max > MAX_STREAMS) {
+        if !limits.are_valid() {
             return false;
         }
         if let Some(window) = limits.receive_window {

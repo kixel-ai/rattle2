@@ -1,12 +1,12 @@
 -- A place's code gives the address that Rattle finds, but for what the fields on the way add to it.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.mir2wasm.crate.proofs.Expressions use chain, tested
+from Rattle.mir2wasm.crate.proofs.Expressions use chain, only_address, tested
 from Rattle.mir2wasm.crate.proofs.Layouts use array_at, element_place, element_same, layout_at, struct_of, variant_at
 from Rattle.mir2wasm.crate.proofs.Locals use Stored
 from Rattle.mir2wasm.crate.proofs.Numbers use at, the
 from Rattle.mir2wasm.crate.proofs.Operators use One, bind-some, only_if-some, the_some
-from Rattle.mir2wasm.crate.proofs.Parts use is_none, only_address
+from Rattle.mir2wasm.crate.proofs.Parts use is_none
 from Rattle.mir2wasm.crate.proofs.Trees use within-fault
 from Rattle.mir2wasm.crate.proofs.Values use Gives, apart, both, context_here, holds_one, not_true, operand_right, scope_here
 from Rattle.mir2wasm.specs.Lower use

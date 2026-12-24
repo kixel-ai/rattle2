@@ -1,8 +1,8 @@
 -- A statement's code goes where the statement does.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.mir2wasm.crate.proofs.Expressions use Evaluates, chain, tested
-from Rattle.mir2wasm.crate.proofs.Parts use is_direct, is_none, only_address, only_u32, value_right
+from Rattle.mir2wasm.crate.proofs.Expressions use Evaluates, chain, only_address, tested
+from Rattle.mir2wasm.crate.proofs.Parts use is_direct, is_none, only_u32, value_right
 from Rattle.mir2wasm.crate.proofs.Fields use construct_right
 from Rattle.mir2wasm.crate.proofs.Frames use Framed, Stack, crowded, reserved, framed-after, has_stack, kept-refl, kept-trans, mirrors-global
 from Rattle.mir2wasm.crate.proofs.Layouts use aggregate_of, layout_at

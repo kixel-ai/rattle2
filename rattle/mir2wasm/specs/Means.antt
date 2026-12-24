@@ -10,7 +10,7 @@ from Rattle.mir2wasm.types use
     Abort, Addr, AddressOf, AnyNan, Arm, Assign, Call, Cond, Construct, Element, Exit, Extract, Field, Further, Load, Local,
     Not, Otherwise, Repeat, Return, Seq, SizeOf, Skip, Store, Strict, Switch, Unreachable, Use, VariantAt, VariantOf, WithAddr,
     WithStorage, Wrapping,
-    layout-Tag as Tag, lower-Local as Slot, lower-Lower as Scope, mir-Arms as Arms, mir-Body as Body, mir-Function as Function,
+    cover-Gap as Gap, layout-Tag as Tag, lower-Local as Slot, lower-Lower as Scope, mir-Arms as Arms, mir-Body as Body, mir-Function as Function,
     mir-Operand as Operand, mir-Place as Place, mir-Program as Program, mir-Rvalue as Rvalue, mir-Statement as Statement,
     mir-Step as Step, ops-Binary as BinaryOp, ops-Mode as Mode, types-Field as FieldAt, types-Scalar as Scalar,
     types-Type as TypeAt, types-Types as Types
@@ -545,6 +545,9 @@ lays_tag table (some tag) variants size =
           && is_apart_from table tag.offset tag.size (get_or (get_elem? variants it.lowest) [])
     ]
 
+abbrev pub are_inside : List TypeAt → (size : ℕ) → List FieldAt → Bool
+are_inside table size fields = all (λ field. leb (field.offset + size_of table field.ty) size) fields
+
 -- Whether the parts of a struct or an enum have their own variables and their own bytes.
 abbrev pub lays_variants : List TypeAt → (ty : ℕ) → Bool
 lays_variants table ty =
@@ -569,9 +572,14 @@ lays table (suc depth) ty =
             (lays_variants table ty && all (λ field. lays table depth field.ty) (all_fields (variants_of table ty)))
     ]
 
+abbrev pub lays_fields : List TypeAt → (depth : ℕ) → List FieldAt → Bool
+lays_fields table depth fields = all (λ field. lays table depth field.ty) fields
+
 -- A value for a variable of this type.
 abbrev pub covers_value : Scope → (target : ℕ) → Rvalue → Bool
-covers_value scope target (Use source) = covers_operand scope source target
+-- MIR has more than one type of address, and copies between them.
+covers_value scope target (Use source) =
+    covers_operand scope source target || (covers_scalar scope source is_address && holds_scalar (table_of scope) target is_address)
 covers_value scope target (Rvalue.Binary op ty left right) =
     holds_scalar (table_of scope) ty (covers_binary op) && covers_operand scope left ty && covers_operand scope right ty
     && cond (is_comparison op) (holds_scalar (table_of scope) target is_bool) (eqb ty target)
@@ -665,6 +673,10 @@ covers_function types functions is_covered it =
     && covers_body functions is_covered (scope_of types it) it.result it.body
 
 -- ---- The promise
+
+-- The functions for which `src/cover.rt` found nothing that stops the proof.
+abbrev pub covered_in : List (Option Gap) → (index : ℕ) → Bool
+covered_in found index = elim (get_elem? found index) [ some it ↦ not (is_some it) | none ↦ false ]
 
 abbrev pub types_of : Program → RefValue Types
 types_of it = record { now = it.types }

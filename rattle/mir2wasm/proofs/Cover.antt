@@ -1,0 +1,148 @@
+-- `src/cover.rt` finds a function covered only if `specs/Means.antt` does.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Cover ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌<◌, ◌≤◌
+use Rattle.mir2wasm.crate.needs as needs
+from Rattle.mir2wasm.crate.proofs.Parts use only_variant
+from Rattle.mir2wasm.crate.proofs.Values use both
+from Rattle.mir2wasm.specs.Lower use element_of, fields_of, first_scalar, scalar_of, size_of
+use Rattle.mir2wasm.specs.Means as means
+from Rattle.mir2wasm.types use
+    lower-Lower as Scope, mir-Function as Function, mir-Operand as Operand, types-Field as FieldAt, types-Key as Key,
+    types-Scalar as Scalar, types-Type as TypeAt
+from RattleGenerated.Prelude use inl, inr
+from RattleLanguage.Options use all, is_some
+from RattleLanguage.Target use address_space
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, get_elem?-eq-none, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+all-append : {A : Type 0} (test : A → Bool) (a b : List A) → all test a ≡ true → all test b ≡ true → all test (a ++ b) ≡ true
+all-append test [] b _ last = last
+all-append test (x ∷ a) b first last =
+    let (this, rest) = both (test x) (all test a) first in rw this (all-append test a b rest last)
+
+drop_next : {A : Type 0} (list : List A) (at : ℕ) (x : A) → get_elem? list at ≡ some x → drop at list ≡ x ∷ drop (suc at) list
+drop_next [] _ _ is = absurd cc
+drop_next (_ ∷ _) zero _ is = grind only is
+drop_next (_ ∷ list) (suc at) x is = drop_next list at x is
+
+-- One round of a loop: it writes `a`, and `rest` is left of what was.
+onward : {A : Type 0} {out0 out1 left all : List A} (a rest : List A)
+    → out1 ≡ out0 ++ a → left ≡ a ++ rest → out0 ++ left ≡ all → out1 ++ rest ≡ all
+onward {out0 = out0} a rest wrote is before =
+    ap (◌++ rest) wrote ∙ append_assoc out0 a rest ∙ ap (out0 ++◌) (sym is) ∙ before
+
+first-is : (leaves : List Scalar) → is_some (first_scalar Key.Scalar leaves) ≡ not (eqb (length leaves) 0)
+first-is [] = refl
+first-is (_ ∷ rest) = grind
+
+pub types-impl-Types-is_scalar-returns {𝓁} : needs.types-impl-Types-is_scalar-returns-goal {𝓁}
+types-impl-Types-is_scalar-returns it = elim it.match-get.branch [
+  | inl some_type ↦
+      let entry = some_type.in-Some.field-0.now in
+      let ty : get_elem? it.args.self.now.types it.args.id ≡ some entry = grind in
+      some_type.value-is ∙ elim some_type.match-key.branch [
+        | inl scalar ↦
+            scalar.value-is ∙ rw (ty, scalar.in-Scalar.is) (ap not scalar.is_empty.ensures.value ∙ sym (first-is entry.leaves))
+        | inr other ↦ other.value-is ∙ elim other.in_default.is [
+          | inl named ↦ rw (ty, named.is) refl
+          | inr array ↦ rw (ty, array.is) refl
+        ]
+      ]
+  | inr no_type ↦
+      let past_end : length it.args.self.now.types ≤ it.args.id = grind in
+      let ty = get_elem?-eq-none it.args.self.now.types past_end in
+      no_type.value-is ∙ rw ty refl
+]
+
+pub cover-covers_parts-variants-preserved {𝓁} : needs.cover-covers_parts-variants-preserved-goal {𝓁}
+cover-covers_parts-variants-preserved it on_rest =
+    let next = rw it.in-Some-next.is at it.next.ensures.value in
+    let table = it.args.types.now.types in
+    let fields = it.in-Some-next.field-0.now in
+    let count = length it.in_ok-it.field-0.now.leaves in
+    let ends : leb it.in_ok-past.field-0 count ≡ true = rw it.len-3.ensures.value at (it.check-3.ensures.value _ it.in_ok-check-2.is) in
+    let fits : means.fields_fit table (cond (ltb 1 (length it.in_ok-it.field-0.now.variants)) 1 0) count fields ≡ true =
+      rw (it.first_leaf.ensures.value, it.deref-2.ensures.value, it.deref.ensures.value, append-nil fields) at (it.fields_fit-past.ensures.value _ it.in_ok-past.is count [] ends) in
+    it.variants.invariant (rw next.lower (rw fits on_rest))
+
+pub cover-lays_variants-variants-preserved {𝓁} : needs.cover-lays_variants-variants-preserved-goal {𝓁}
+cover-lays_variants-variants-preserved it =
+    let next = rw it.in-Some.is at it.next.ensures.value in
+    let table = it.args.types.now.types in
+    let fields = it.in-Some.field-0.now in
+    let size = it.in_ok-it.field-0.now.layout.size in
+    let (fit, apart, inside) = it.variants.invariant in
+    let fields_apart : means.are_apart table fields ≡ true = rw it.deref-4.ensures.value at (it.are_apart.ensures.value _ it.in_ok-are_apart.is) in
+    let fields_inside : means.are_inside table size fields ≡ true = rw it.deref-5.ensures.value at (it.are_inside.ensures.value _ it.in_ok-are_inside.is) in
+    (λ past on_rest. fit past (rw next.lower (rw it.deref-3.ensures.value at (it.fields_fit-at.ensures.value _ it.in_ok-at.is past _ on_rest))),
+      λ on_rest. apart (rw next.lower (rw fields_apart on_rest)),
+      λ on_rest. inside (rw next.lower (all-append (λ field. leb (field.offset + size_of table field.ty) size) fields _ fields_inside on_rest)))
+
+pub cover-lays-variants-preserved {𝓁} : needs.cover-lays-variants-preserved-goal {𝓁}
+cover-lays-variants-preserved it on_rest =
+    let next = rw it.in-Some.is at it.next.ensures.value in
+    let table = it.args.types.now.types in
+    let fields = it.in-Some.field-0.now in
+    let laid : means.lays_fields table (it.args.depth - 1) fields ≡ true = rw it.deref.ensures.value at (it.lays_fields.ensures.value _ it.in_ok-lays_fields.is) in
+    it.variants.invariant (rw next.lower (all-append (λ field. means.lays table (it.args.depth - 1) field.ty) fields _ laid on_rest))
+
+pub cover-impl-Covers-a-operands-sources-preserved {𝓁} : needs.cover-impl-Covers-a-operands-sources-preserved-goal {𝓁}
+cover-impl-Covers-a-operands-sources-preserved it on_rest =
+    let next : (it.sources.index + 1) % address_space it.target ≡ suc it.sources.index = grind in
+    let on_rest = rw next at on_rest in
+    it.sources.invariant
+      (rw (drop_next it.args.sources.now it.sources.index it.element-sources.value it.element-sources.is,
+          drop_next it.args.tys.now it.sources.index it.element-tys.value it.element-tys.is)
+        (rw (it.operand.ensures.value _ it.in_ok-operand.is) on_rest))
+
+pub cover-impl-Covers-a-construct-elements-preserved {𝓁} : needs.cover-impl-Covers-a-construct-elements-preserved-goal {𝓁}
+cover-impl-Covers-a-construct-elements-preserved it =
+    let element = it.in-Some.field-0.0 in
+    let count = it.in-Some.field-0.1 in
+    let less : count - it.elements.elements-counter ≡ suc (count - (it.elements.elements-counter + 1) % 2 ^ 64) = grind in
+    onward [ element ] _ it.push.ensures.value (ap (λ left. means.times left element) less) it.elements.invariant
+
+pub cover-impl-Covers-a-construct-fields-preserved {𝓁} : needs.cover-impl-Covers-a-construct-fields-preserved-goal {𝓁}
+cover-impl-Covers-a-construct-fields-preserved it =
+    let next = rw it.in-Some-next.is at it.next.ensures.value in
+    onward [ it.in-Some-next.field-0.now.ty ] _ it.push-else-element.ensures.value (ap means.types_in next.lower) it.fields.invariant
+
+pub cover-impl-Covers-a-construct-returns {𝓁} : needs.cover-impl-Covers-a-construct-returns-goal {𝓁}
+cover-impl-Covers-a-construct-returns it _ ok =
+    let scope = it.args.self.scope.now in
+    let table = scope.types.now.types in
+    let entry = it.in_ok-it.field-0.now in
+    let ty = it.get-it.ensures.value _ it.in_ok-it.is in
+    let given : means.covers_all scope it.args.sources.now it.after-match-element.tys ≡ true = rw it.deref-2.ensures.value at (it.operands.ensures.value _ ok) in
+    elim it.after-match-element.branch [
+      | inl way ↦
+          let (element, count) = way.in-Some.field-0 in
+          let is_array : element_of table it.args.ty ≡ some (element, count) = rw ty way.in-Some.is in
+          let parts = rw is_array at (way.covers_parts.ensures.value _ way.in_ok-covers_parts.is).1 in
+          let kinds : (it.args.variant ≡ 0) × (is_some (scalar_of table it.args.ty) ≡ false) = grind in
+          let none : count - way.elements.elements-counter ≡ 0 = omega (way.elements-test.is) in
+          let all : way.elements.tys ≡ means.times count element =
+            sym (append-nil way.elements.tys) ∙ rw none at way.elements.invariant in
+          rw is_array (rw (kinds.0, kinds.1, parts) refl, rw (sym all, sym way.tys-is) given)
+      | inr way ↦
+          let no_array : element_of table it.args.ty ≡ none = rw ty way.in-None.is in
+          let fields : get_elem? entry.variants it.args.variant ≡ some way.in_ok-fields.field-0.now = grind in
+          let next = rw way.in-None-next.is at way.next.ensures.value in
+          let all : way.fields.tys ≡ means.types_in way.in_ok-fields.field-0.now =
+            sym (append-nil way.fields.tys) ∙ rw next.lower.0 at way.fields.invariant in
+          let variants = way.covers_variants.ensures.value _ way.in_ok-covers_variants.is in
+          let types : means.covers_types table way.fields.tys ≡ true = rw way.deref-else-element.ensures.value at (way.covers_types.ensures.value _ way.in_ok-covers_types.is) in
+          rw no_array (rw (variants, ty, fields) (rw (sym all) types), rw (ty, fields) (rw (sym all, sym way.tys-is) given))
+    ]
+
+pub cover-covered-returns-then-is_closed {𝓁} : needs.cover-covered-returns-then-is_closed-goal {𝓁}
+cover-covered-returns-then-is_closed it index function is covered =
+    it.functions-2.invariant it.if-is_closed.is index function
+      (omega (only_variant it.args.program.now.functions index function is, it.len.ensures.value, it.functions-2-test.is)) is covered

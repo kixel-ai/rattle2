@@ -2,17 +2,20 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.mir2wasm.crate.given as given
+use Rattle.mir2wasm.specs.Means as means
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.mir2wasm.specs.Lower use
     address_of, all_vals, construct, count_of, depth_of, field_sets, function_of, gets, is_any, load_elements, load_code, load_fields, load_variants,
     offset_at, or_keys, place_code, place_offset, place_type, push_all, push_times, sets, signature_of, size_of, slots, steps_code, store_code,
     store_elements, store_fields, store_variants, table_of, type_at, val_of, vals_of, width
 from Rattle.mir2wasm.types use
-    Arm, Cond, Otherwise, Seq, Skip, Switch, WithStorage, mir-Arms as Arms, mir-Body as Body, mir-Statement as Statement
+    Arm, Cond, Otherwise, Seq, Skip, Switch, WithStorage, mir-Arms as Arms, mir-Body as Body, mir-Function as Function, mir-Statement as Statement, types-Field as FieldAt
 from Rattle.wasm.types use Plain
 from RattleGenerated.Prelude use ⊤, cond, length, true, false, ◌++◌, ◌≡◌, ◌+◌, ◌*◌, ◌-◌
-from native.List use take
-from std.List use [], map
+from RattleLanguage.Options use all
+from native.Bool use ltb
+from native.List use drop, get_elem?, take
+from std.List use List, [], map
 from std.Option use none, some
 
 -- A type's terms may have types with terms of their own, up to a depth.
@@ -77,6 +80,24 @@ lower-impl-Lower-a-load-size _ _ _ _ _ depth = depth
 
 abbrev pub lower-impl-Lower-a-store-size {𝓁} : given.lower-impl-Lower-a-store-size-type {𝓁}
 lower-impl-Lower-a-store-size _ _ _ _ _ depth = depth
+
+abbrev pub cover-impl-Covers-a-body-size {𝓁} : given.cover-impl-Covers-a-body-size-type {𝓁}
+cover-impl-Covers-a-body-size _ body = body_size body.now
+
+abbrev pub cover-impl-Covers-a-statement-size {𝓁} : given.cover-impl-Covers-a-statement-size-type {𝓁}
+cover-impl-Covers-a-statement-size _ statement = statement_size statement.now
+
+abbrev pub cover-impl-Covers-a-arms-size {𝓁} : given.cover-impl-Covers-a-arms-size-type {𝓁}
+cover-impl-Covers-a-arms-size _ _ arms = arms_size arms.now
+
+abbrev pub cover-are_apart-size {𝓁} : given.cover-are_apart-size-type {𝓁}
+cover-are_apart-size _ fields = length fields.now
+
+abbrev pub cover-lays-size {𝓁} : given.cover-lays-size-type {𝓁}
+cover-lays-size _ depth _ = 2 * depth
+
+abbrev pub cover-lays_fields-size {𝓁} : given.cover-lays_fields-size-type {𝓁}
+cover-lays_fields-size _ depth _ = 2 * depth + 1
 
 -- Each statement leaves less room for those after it and in it.
 
@@ -238,6 +259,106 @@ lower-impl-Lower-a-store = record {
   fields = λ now.
       let store = store_fields (store_code now.self.now now.operand (now.depth - 1)) in
       store now.fields-iterator now.leaf now.offset now.inner ≡ store now.fields.now now.leaf now.offset (Plain []);
+}
+
+-- ---- If what is left is covered, then all of it is.
+
+abbrev pub cover-covered {𝓁} : given.cover-covered-given {𝓁, _}
+cover-covered = record {
+  functions = λ _. ⊤;
+  rounds = λ _. ⊤;
+  functions-2 = λ now. now.is_closed ≡ true
+      → (index : ℕ) (it : Function) → index < now.index → get_elem? now.functions.now index ≡ some it
+      → means.covered_in now.found index ≡ true
+      → means.covers_function now.types now.functions.now (means.covered_in now.found) it ≡ true;
+}
+
+abbrev pub cover-fields_fit {𝓁} : given.cover-fields_fit-given {𝓁, _}
+cover-fields_fit = record {
+  fields = λ now. (past : ℕ) (rest : List FieldAt)
+      → means.fields_fit now.types.now.types now.at past (now.fields-iterator ++ rest) ≡ true
+      → means.fields_fit now.types.now.types now.args.first past (now.fields.now ++ rest) ≡ true;
+}
+
+abbrev pub cover-covers_parts {𝓁} : given.cover-covers_parts-given {𝓁, _}
+cover-covers_parts = record {
+  variants = λ now.
+      let fit = means.fields_fit now.types.now.types (cond (ltb 1 (length now.it.now.variants)) 1 0) (length now.it.now.leaves) in
+      all fit now.variants-iterator ≡ true → all fit now.it.now.variants ≡ true;
+}
+
+abbrev pub cover-covers_types {𝓁} : given.cover-covers_types-given {𝓁, _}
+cover-covers_types = record {
+  types = λ now. means.covers_types now.types.now.types now.types-iterator ≡ true → means.covers_types now.types.now.types now.tys.now ≡ true;
+}
+
+abbrev pub cover-is_apart_from {𝓁} : given.cover-is_apart_from-given {𝓁, _}
+cover-is_apart_from = record {
+  fields = λ now. means.is_apart_from now.types.now.types now.first now.size now.fields-iterator ≡ true
+      → means.is_apart_from now.types.now.types now.first now.size now.fields.now ≡ true;
+}
+
+abbrev pub cover-are_inside {𝓁} : given.cover-are_inside-given {𝓁, _}
+cover-are_inside = record {
+  fields = λ now. means.are_inside now.types.now.types now.size now.fields-iterator ≡ true
+      → means.are_inside now.types.now.types now.size now.fields.now ≡ true;
+}
+
+abbrev pub cover-lays_tag {𝓁} : given.cover-lays_tag-given {𝓁, _}
+cover-lays_tag = record {
+  variants = λ now.
+      let apart = means.is_apart_from now.types.now.types now.tag.offset now.tag.size in
+      all apart now.variants-iterator ≡ true → all apart now.variants.now ≡ true;
+}
+
+abbrev pub cover-lays_variants {𝓁} : given.cover-lays_variants-given {𝓁, _}
+cover-lays_variants = record {
+  variants = λ now.
+      let table = now.types.now.types in
+      let first = cond (ltb 1 (length now.it.now.variants)) 1 0 in
+      ((past : ℕ) → means.fields_fit table now.at past (means.all_fields now.variants-iterator) ≡ true
+        → means.fields_fit table first past (means.all_fields now.it.now.variants) ≡ true)
+      × (all (means.are_apart table) now.variants-iterator ≡ true → all (means.are_apart table) now.it.now.variants ≡ true)
+      × (means.are_inside table now.it.now.layout.size (means.all_fields now.variants-iterator) ≡ true
+        → means.are_inside table now.it.now.layout.size (means.all_fields now.it.now.variants) ≡ true);
+}
+
+abbrev pub cover-lays {𝓁} : given.cover-lays-given {𝓁, _}
+cover-lays = record {
+  variants = λ now. means.lays_fields now.types.now.types (now.depth - 1) (means.all_fields now.variants-iterator) ≡ true
+      → means.lays_fields now.types.now.types (now.depth - 1) (means.all_fields now.it.now.variants) ≡ true;
+}
+
+abbrev pub cover-lays_fields {𝓁} : given.cover-lays_fields-given {𝓁, _}
+cover-lays_fields = record {
+  fields = λ now. means.lays_fields now.types.now.types now.depth now.fields-iterator ≡ true
+      → means.lays_fields now.types.now.types now.depth now.fields.now ≡ true;
+}
+
+abbrev pub cover-impl-Covers-a-operands {𝓁} : given.cover-impl-Covers-a-operands-given {𝓁, _}
+cover-impl-Covers-a-operands = record {
+  sources = λ now. means.covers_all now.self.scope.now (drop now.index now.sources.now) (drop now.index now.tys.now) ≡ true
+      → means.covers_all now.self.scope.now now.sources.now now.tys.now ≡ true;
+}
+
+abbrev pub cover-impl-Covers-a-place {𝓁} : given.cover-impl-Covers-a-place-given {𝓁, _}
+cover-impl-Covers-a-place = record {
+  steps = λ now.
+      let table = now.self.scope.now.types.now.types in
+      (means.covers_steps now.self.scope.now now.steps-iterator now.ty now.is_inside ≡ true
+        → means.covers_steps now.self.scope.now now.place.now.steps now.place.now.ty false ≡ true)
+      × (place_type table now.steps-iterator now.ty ≡ type_at now.self.scope.now now.place.now);
+}
+
+abbrev pub cover-impl-Covers-a-construct {𝓁} : given.cover-impl-Covers-a-construct-given {𝓁, _}
+cover-impl-Covers-a-construct = record {
+  elements = λ now. now.tys ++ means.times (now.elements-end - now.elements-counter) now.element ≡ means.times now.elements-end now.element;
+  fields = λ now. now.tys ++ means.types_in now.fields-iterator ≡ means.types_in now.fields.now;
+}
+
+abbrev pub cover-impl-Covers-a-arms {𝓁} : given.cover-impl-Covers-a-arms-given {𝓁, _}
+cover-impl-Covers-a-arms = record {
+  keys = λ now. means.all_keys now.scalar now.keys-iterator ≡ true → means.all_keys now.scalar now.keys.now ≡ true;
 }
 
 -- ---- These loops end because something gets smaller.

@@ -1,6 +1,8 @@
 //! From the text of a program to a module.
 
+use crate::cover::covered;
 use crate::lower::lower;
+use crate::mir::Program;
 use crate::parse::Parser;
 use crate::text::{Reader, Refusal, Span};
 
@@ -8,6 +10,43 @@ use crate::text::{Reader, Refusal, Span};
 pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>>
     ensures { specs.Gives specs.IsCompiled result }
 {
+    let (program, starts) = parse(mir, exports)?;
+    let module = match lower(&program) {
+        Ok(it) => it,
+        Err((it, function)) => return Err(message(mir, it, starts.get(function).copied().unwrap_or(0))),
+    };
+    match module.write() {
+        Ok(bytes) => Ok(bytes),
+        Err(it) => Err(message(mir, Refusal::from(it), 0)),
+    }
+}
+
+/// For each of these functions, on a line of its own, whether the proof about meaning covers it, or what stops it.
+pub fn coverage(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+    let (program, starts) = parse(mir, exports)?;
+    let found = covered(&program);
+    let mut text = Vec::new();
+    'exports: for it in &program.exports {
+        text.extend_from_copies(&it.name);
+        let function = it.function as usize;
+        match found.get(function).copied() {
+            Some(None) => text.extend_from_copies(b": covered\n"),
+            Some(Some(gap)) => {
+                text.extend_from_copies(b": not covered, for ");
+                text.extend_from_copies(gap.reason.as_bytes());
+                text.extend_from_copies(b" in the function on line ");
+                let at = starts.get(gap.function.unwrap_or(function)).copied().unwrap_or(0);
+                write_number(&mut text, line_of(mir, at));
+                text.push(b'\n');
+            }
+            None => text.extend_from_copies(b": not covered\n"),
+        }
+    }
+    Ok(text)
+}
+
+/// The program that these functions need, and where each of its functions starts.
+fn parse(mir: &[u8], exports: &[u8]) -> Result<(Program, Vec<usize>), Vec<u8>> {
     let mut parser = match Parser::new(mir) {
         Ok(it) => it,
         Err(it) => return Err(message(mir, it, 0)),
@@ -27,33 +66,18 @@ pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>>
         }
         name = Vec::new();
     }
-    let (program, starts) = match parser.finish() {
-        Ok(it) => it,
-        Err((it, at)) => return Err(message(mir, it, at)),
-    };
-    let module = match lower(&program) {
-        Ok(it) => it,
-        Err((it, function)) => return Err(message(mir, it, starts.get(function).copied().unwrap_or(0))),
-    };
-    match module.write() {
-        Ok(bytes) => Ok(bytes),
-        Err(it) => Err(message(mir, Refusal::from(it), 0)),
+    match parser.finish() {
+        Ok(it) => Ok(it),
+        Err((it, at)) => Err(message(mir, it, at)),
     }
 }
 
 /// Names the line, and what is wrong there.
 fn message(mir: &[u8], refusal: Refusal, at: usize) -> Vec<u8> {
     let Refusal { reason, start, end } = refusal;
-    let place = if start < end { start } else { at };
-    let mut line: u64 = 1;
-    'lines: for index in 0..mir.len() {
-        if index < place && mir[index] == b'\n' {
-            line = line.saturating_add(1);
-        }
-    }
     let mut text = Vec::new();
     text.extend_from_copies(b"line ");
-    write_number(&mut text, line);
+    write_number(&mut text, line_of(mir, if start < end { start } else { at }));
     text.extend_from_copies(b": ");
     text.extend_from_copies(reason.as_bytes());
     let word = Reader::new(mir).bytes(Span { start, end });
@@ -63,6 +87,16 @@ fn message(mir: &[u8], refusal: Refusal, at: usize) -> Vec<u8> {
         text.extend_from_copies(b"`");
     }
     text
+}
+
+fn line_of(mir: &[u8], place: usize) -> u64 {
+    let mut line: u64 = 1;
+    'lines: for index in 0..mir.len() {
+        if index < place && mir[index] == b'\n' {
+            line = line.saturating_add(1);
+        }
+    }
+    line
 }
 
 fn write_number(out: &mut Vec<u8>, number: u64) {

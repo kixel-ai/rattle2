@@ -9,7 +9,8 @@ from Rattle.mir2wasm.crate.proofs.Values use
 from Rattle.mir2wasm.specs.Lower use
     cast_code, casting, count_of, fix_code, is_float, is_signed, is_wide, lowered, push, scalar_of, type_of, value_code
 from Rattle.mir2wasm.specs.Means use
-    Holds, Is, Names, Reading, binary_of, covers_binary, covers_operand, covers_type, covers_value, holds_scalar, is_bool, is_comparison,
+    Holds, Is, Names, Reading, binary_of, covers_binary, covers_operand, covers_scalar, covers_type, covers_value, holds_scalar,
+    is_address, is_bool, is_comparison, is_constant,
     is_long, is_number, operand_of, rvalue_of, scalar_for, type_for, word
 from Rattle.mir2wasm.types use
     Addr, AddressOf, AnyNan, Construct, Extract, Load, Local, Not, Opcode, Repeat, Same, SizeOf, Strict, Use, VariantAt, VariantOf, WithAddr,
@@ -31,7 +32,7 @@ from RattleOwnership.References use RefValue
 from RattleTrees.Node use ret
 from native.Bool use eqb, eqb-eq-true_iff
 from native.List use length
-from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, reverse, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
@@ -87,6 +88,11 @@ pub only_bool : (it : Scalar) → is_bool it ≡ true → it ≡ Scalar.Bool
 only_bool Scalar.Bool is = refl
 only_bool Scalar.U8 is = absurd (false≢true is)
 only_bool _ is = absurd (false≢true is)
+
+pub only_address : (it : Scalar) → is_address it ≡ true → it ≡ Scalar.Address
+only_address Scalar.Address is = refl
+only_address Scalar.Bool is = absurd (false≢true is)
+only_address _ is = absurd (false≢true is)
 
 -- The one variable of a number, a `bool` or an address.
 word_of : Value → wasm.Value
@@ -261,10 +267,30 @@ mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.
   pub use_right : (source : Operand) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
       → covers_value scope target (Use source) ≡ true → covers_type table target ≡ true → Stored table base vars values locals
       → Evaluates (evaluate context values (rvalue_of reading.name (Use source))) target (value_code scope (Use source)) locals
-  use_right source target values locals covered typed stored = elim (operand_as source target values locals covered stored) [
-    | inl is_none ↦ inl (ap (λ found. bind found gives) is_none)
-    | inr (v, held, found, holds, size, does) ↦ inr (v, held, ap (λ found. bind found gives) found, holds, size, does)
-  ]
+  use_right source target values locals covered typed stored = by_type (covers_operand scope source target) refl
+    where
+      by_type : (same : Bool) → covers_operand scope source target ≡ same
+          → Evaluates (evaluate context values (rvalue_of reading.name (Use source))) target (value_code scope (Use source)) locals
+      by_type true same = elim (operand_as source target values locals same stored) [
+        | inl is_none ↦ inl (ap (λ found. bind found gives) is_none)
+        | inr (v, held, found, holds, size, does) ↦ inr (v, held, ap (λ found. bind found gives) found, holds, size, does)
+      ]
+      by_type false other =
+          let addresses : covers_scalar scope source is_address && holds_scalar table target is_address ≡ true =
+            subst (λ same. same || (covers_scalar scope source is_address && holds_scalar table target is_address) ≡ true) other covered in
+          let (from, to) = both (covers_scalar scope source is_address) (holds_scalar table target is_address) addresses in
+          let (constant, is_from) = both (is_constant table source) (holds_scalar table (type_of scope source) is_address) from in
+          let (old, before, old_kind) = tested table (type_of scope source) is_address is_from in
+          let (new, after, new_kind) = tested table target is_address to in
+          elim (operand_right reading types names vars base frame source values locals constant stored) [
+            | inl is_none ↦ inl (ap (λ found. bind found gives) is_none)
+            | inr (v, held, found, holds, _, does) ↦
+                let (x, one, inside) = holds_one table (type_of scope source) old v held before holds in
+                inr (v, held, ap (λ found. bind found gives) found,
+                  subst (Holds table target v) (sym one)
+                    (one_holds table target new v x after (subst (λ it. One it v x) (only_address old old_kind ∙ sym (only_address new new_kind)) inside)),
+                  ap length one ∙ sym (count_one table target new typed after), does)
+          ]
 
   pub binary_right : (op : BinaryOp) (ty : ℕ) (left right : Operand) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
       → covers_value scope target (Rvalue.Binary op ty left right) ≡ true → covers_type table target ≡ true → Stored table base vars values locals

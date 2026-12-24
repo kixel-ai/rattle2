@@ -4,6 +4,8 @@
 use crate::types::Scalar;
 use wasm::Val;
 
+ghost { use Rattle.mir2wasm.specs.Means as means };
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     /// A result that doesn't fit is a bug, which Rattle proved isn't there.
@@ -101,7 +103,9 @@ fn plain(opcode: u8) -> Option<Lowered> {
 }
 
 impl Binary {
-    pub fn is_comparison(self) -> bool {
+    pub fn is_comparison(self) -> bool
+        ensures { result ≡ means.is_comparison self }
+    {
         match self {
             Binary::Eq | Binary::Ne | Binary::Lt | Binary::Gt | Binary::Le | Binary::Ge => true,
             _ => false,

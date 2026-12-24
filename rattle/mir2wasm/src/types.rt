@@ -6,6 +6,7 @@ use crate::text::{Reader, Refusal, Span};
 use wasm::Val;
 
 ghost { from native.List use get_elem? };
+ghost { from RattleLanguage.Options use is_some };
 
 /// The most variables that one value may take. A larger one stays in memory.
 const MOST_LEAVES: usize = 256;
@@ -228,6 +229,18 @@ impl Types {
         match &it.key {
             Key::Scalar => it.leaves.first().copied().ok_or(Refusal::new("the MIR has a unit for a number")),
             _ => Err(Refusal::new("the MIR has a struct for a number")),
+        }
+    }
+
+    pub fn is_scalar(&self, id: usize) -> bool
+        ensures { result ≡ is_some (specs.scalar_of self.now.types id) }
+    {
+        match self.types.get(id) {
+            Some(it) => match &it.key {
+                Key::Scalar => !it.leaves.is_empty(),
+                _ => false,
+            },
+            None => false,
         }
     }
 

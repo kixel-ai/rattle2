@@ -20,7 +20,7 @@ const PAGES: u32 = 16;
 const REDZONE: u64 = 16;
 
 /// How deep the types in a value may nest.
-const MOST_DEPTH: u32 = 64;
+pub const MOST_DEPTH: u32 = 64;
 
 const I32_EQZ: u8 = 0x45;
 const I32_EQ: u8 = 0x46;
@@ -120,7 +120,7 @@ fn function(types: &Types, it: &Function) -> Result<wasm::Function, Refusal>
 }
 
 /// Finds a place for each of a function's variables.
-fn scope<'a>(types: &'a Types, it: &Function) -> Result<Lower<'a>, Refusal>
+pub fn scope<'a>(types: &'a Types, it: &Function) -> Result<Lower<'a>, Refusal>
     ensures { specs.Gives (λ scope. scope ≡ specs.scope_of types it.now) result }
 {
     let mut locals = Vec::new();
@@ -198,21 +198,21 @@ fn then(first: Code, rest: Code) -> Code
 
 /// A variable of the MIR.
 #[derive(Clone, Copy)]
-struct Local {
-    ty: usize,
+pub struct Local {
+    pub ty: usize,
     /// The first of the module's locals that hold it.
     first: usize,
 }
 
 /// What a function's statements need to know.
 #[derive(Drop)]
-struct Lower<'a> {
-    types: &'a Types,
+pub struct Lower<'a> {
+    pub types: &'a Types,
     locals: Vec<Local>,
     /// The local with the frame's top. The one after it has the address that is in use.
     top: usize,
     /// How large the frame is.
-    frame: u64,
+    pub frame: u64,
 }
 
 impl<'a> Lower<'a> {
@@ -350,7 +350,7 @@ impl<'a> Lower<'a> {
 
     // ---- Values
 
-    fn type_of(&self, operand: Operand) -> Result<usize, Refusal>
+    pub fn type_of(&self, operand: Operand) -> Result<usize, Refusal>
         ensures { specs.Gives (λ it. it ≡ specs.type_of self.now operand) result }
     {
         match operand {
@@ -359,7 +359,7 @@ impl<'a> Lower<'a> {
         }
     }
 
-    fn local(&self, local: usize) -> Result<Local, Refusal>
+    pub fn local(&self, local: usize) -> Result<Local, Refusal>
         ensures { specs.Gives (λ it. it ≡ specs.slot_of self.now local) result }
     {
         self.locals.get(local).copied().ok_or(Refusal::new("the MIR has too few variables"))
@@ -895,7 +895,7 @@ fn index(at: usize) -> Result<u32, Refusal>
     u32::try_from(at).map_err(|_| Refusal::new("the function has too many variables"))
 }
 
-fn sum(first: usize, more: usize) -> Result<usize, Refusal>
+pub fn sum(first: usize, more: usize) -> Result<usize, Refusal>
     ensures { specs.Gives (λ it. it ≡ first + more) result }
 {
     first.checked_add(more).ok_or(Refusal::new("the function has too many variables"))

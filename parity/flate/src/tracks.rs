@@ -42,7 +42,7 @@ impl Track {
     /// As `rattle/flate/flate_bench` reads it.
     pub fn bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        let mut number = |out: &mut Vec<u8>, it: usize| {
+        let number = |out: &mut Vec<u8>, it: usize| {
             out.extend(u32::try_from(it).expect("a small number").to_le_bytes());
         };
         for it in &self.frames {

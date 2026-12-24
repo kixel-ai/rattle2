@@ -29,12 +29,14 @@ macro_rules! agree {
 }
 
 agree! {
-    pair_cases / 24 peer_cases / 24 announce_cases / 120
+    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24
 }
 
-/// Random scripts, which end with 0 if an endpoint is stuck, breaks a rule, gives a wrong byte or shows a wrong broadcast.
-fn comes_to_rest(function: fn(&[u8]) -> u64, count: u32) {
-    let mut state = 11u64;
+const COUNT: u32 = 5000;
+
+/// So many random scripts, whose length is below `most`.
+fn scripts(seed: u64, count: u32, most: u64, mut each: impl FnMut(&[u8])) {
+    let mut state = seed;
     let mut next = || {
         // SplitMix64
         state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -45,23 +47,41 @@ fn comes_to_rest(function: fn(&[u8]) -> u64, count: u32) {
     };
     let count = std::env::var("SCRIPTS").map_or(count, |it| it.parse().expect("a number"));
     for _ in 0..count {
-        let len = next() % 300;
+        let len = next() % most;
         let script: Vec<u8> = (0..len).map(|_| next() as u8).collect();
-        assert_ne!(function(&script), 0, "{script:?}");
+        each(&script);
     }
 }
 
-/// Most have so few streams that groups wait for each other.
+/// Random scripts, which end with 0 if an endpoint is stuck, breaks a rule or gives a wrong byte. Most have so few streams that
+/// groups wait for each other.
 #[test]
 #[cfg_attr(miri, ignore = "the recorded cases are enough")]
-fn any_track_comes_to_rest() {
-    comes_to_rest(moq_session::pair_cases, 5000);
+fn any_script_comes_to_rest() {
+    scripts(11, COUNT, 300, |script| {
+        assert_ne!(moq_session::pair_cases(script), 0, "{script:?}");
+    });
 }
 
-/// In debug, each takes 30 times as long.
+/// The same of announcements, while the rights of both ends change. In debug, each takes 30 times as long. A failure also means
+/// that an end shows a wrong broadcast, or one that its rights don't cover.
 #[test]
 #[cfg_attr(miri, ignore = "the recorded cases are enough")]
 fn any_announcement_comes_to_rest() {
-    let count = if cfg!(debug_assertions) { 300 } else { 5000 };
-    comes_to_rest(moq_session::announce_cases, count);
+    let count = if cfg!(debug_assertions) { 300 } else { COUNT };
+    scripts(13, count, 300, |script| {
+        assert_ne!(moq_session::announce_cases(script), 0, "{script:?}");
+    });
+}
+
+/// The same with time that passes, tokens, rights that end, estimates and a GOAWAY. A failure also means that a byte of the track went
+/// to a peer that may not have it, that something is due in the past, or that the session ended too early or too late.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn any_life_comes_to_rest() {
+    scripts(12, COUNT, 300, |script| {
+        let hash = moq_session::life_cases(script);
+        // Less says which `return` of `life.rt` it was.
+        assert!(hash >= 100, "{hash} from {script:?}");
+    });
 }

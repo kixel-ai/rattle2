@@ -11,3 +11,6 @@ deps = [
   "session_answer",
   "session_asks",
 ]
+
+[oracle.files."moq.wire"]
+"rs/moq-net/src/lite/subscriber/route_stream.rs" = "851547d191924ab3f024522655a876ef5c82f9ae"

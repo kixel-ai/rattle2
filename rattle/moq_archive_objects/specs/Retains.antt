@@ -1,0 +1,97 @@
+-- What a recorder deletes, and when.
+from Rattle.moq_archive.types use key-Start
+from Rattle.moq_archive_objects.types use retain-Past, retain-Retention, retain-Skip
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, leb, ltb, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌||◌, ◌∷◌
+
+-- ---- What is replaced
+
+-- Newer media took the place of these, whose last group is `last`.
+abbrev pub replace : (last now : ℕ) → List key-Start → List retain-Past
+replace _ _ [] = []
+replace last now (start ∷ rest) = record { start = start; last = last; at = now } ∷ replace last now rest
+
+abbrev pub replace_skip : (last now : ℕ) → retain-Skip → retain-Skip
+replace_skip last now skip =
+    record {
+      sequence = skip.sequence;
+      high = skip.high;
+      at = elim skip.at [ Some at ↦ Some at | None ↦ cond (ltb skip.high last) (Some now) None ];
+    }
+
+abbrev pub replace_skips : (last now : ℕ) → List retain-Skip → List retain-Skip
+replace_skips _ _ [] = []
+replace_skips last now (skip ∷ rest) = replace_skip last now skip ∷ replace_skips last now rest
+
+abbrev pub replaced : List retain-Past → (high : ℕ) → Option ℕ
+replaced [] _ = None
+replaced (it ∷ rest) high = cond (ltb high it.last) (Some it.at) (replaced rest high)
+
+abbrev pub or_now : Option ℕ → (now : ℕ) → ℕ
+or_now None now = now
+or_now (Some at) _ = at
+
+-- When the media around a stored record was replaced: with one that is left, or else with one that was deleted.
+abbrev pub replaced_at : retain-Retention → (high now : ℕ) → Option ℕ
+replaced_at self high now =
+    elim (replaced self.past high) [
+      Some at ↦ Some at
+      | None ↦ elim self.passed [ Some passed ↦ cond (ltb high passed) (Some (or_now self.pruned now)) None | None ↦ None ]
+    ]
+
+abbrev pub skip_of : retain-Retention → (sequence high now : ℕ) → retain-Skip
+skip_of self sequence high now = record { sequence = sequence; high = high; at = replaced_at self high now }
+
+-- ---- What is too old
+
+abbrev pub is_old : (keep now : ℕ) → retain-Past → Bool
+is_old keep now it = leb (it.at + keep) now
+
+-- The last record is never too old. `next` is the number of the one after it.
+abbrev pub is_old_skip : (keep now next : ℕ) → retain-Skip → Bool
+is_old_skip keep now next skip = elim skip.at [ Some at ↦ ltb (skip.sequence + 1) next && leb (at + keep) now | None ↦ false ]
+
+abbrev pub any_old : (keep now : ℕ) → List retain-Past → Bool
+any_old _ _ [] = false
+any_old keep now (it ∷ rest) = is_old keep now it || any_old keep now rest
+
+abbrev pub any_old_skip : (keep now next : ℕ) → List retain-Skip → Bool
+any_old_skip _ _ _ [] = false
+any_old_skip keep now next (skip ∷ rest) = is_old_skip keep now next skip || any_old_skip keep now next rest
+
+abbrev pub old : (keep now : ℕ) → List retain-Past → List retain-Past
+old _ _ [] = []
+old keep now (it ∷ rest) = cond (is_old keep now it) (it ∷ old keep now rest) (old keep now rest)
+
+abbrev pub young : (keep now : ℕ) → List retain-Past → List retain-Past
+young _ _ [] = []
+young keep now (it ∷ rest) = cond (is_old keep now it) (young keep now rest) (it ∷ young keep now rest)
+
+abbrev pub old_skips : (keep now next : ℕ) → List retain-Skip → List retain-Skip
+old_skips _ _ _ [] = []
+old_skips keep now next (skip ∷ rest) =
+    cond (is_old_skip keep now next skip) (skip ∷ old_skips keep now next rest) (old_skips keep now next rest)
+
+abbrev pub young_skips : (keep now next : ℕ) → List retain-Skip → List retain-Skip
+young_skips _ _ _ [] = []
+young_skips keep now next (skip ∷ rest) =
+    cond (is_old_skip keep now next skip) (young_skips keep now next rest) (skip ∷ young_skips keep now next rest)
+
+abbrev pub starts : List retain-Past → List key-Start
+starts [] = []
+starts (it ∷ rest) = it.start ∷ starts rest
+
+abbrev pub sequences : List retain-Skip → List ℕ
+sequences [] = []
+sequences (skip ∷ rest) = skip.sequence ∷ sequences rest
+
+-- ---- Times
+
+abbrev pub earlier : Option ℕ → ℕ → Option ℕ
+earlier None other = Some other
+earlier (Some one) other = Some (cond (leb one other) one other)
+
+-- Whether the time has come.
+abbrev pub is_by : Option ℕ → (now : ℕ) → Bool
+is_by None _ = false
+is_by (Some at) now = leb at now

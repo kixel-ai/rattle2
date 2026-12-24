@@ -1,4 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just kuic-ids-record` wrote with kuic's own answers, each as hexadecimal."""
+"""Prints the inputs in `moq.txt`, which `just record kuic_ids` wrote with kuic's own answers, each as hexadecimal."""
 
 import pathlib
 

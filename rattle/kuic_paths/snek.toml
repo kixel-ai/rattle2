@@ -12,3 +12,7 @@ deps = [
   "kuic_probe",
   "kuic_spaces",
 ]
+
+# What it is a port of.
+[oracle.files."moq.quic-recovery"]
+"rs/kuic/src/connection/paths.rs" = "7238d3f9ddb9d8edea689bb3c5d06b4799a2fc6e"

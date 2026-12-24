@@ -29,3 +29,22 @@ interpreted = ["worker::cases::worker_cases"]
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
 rattle-worker = ["host", "asan", "tsan", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/worker"
+name = "fanout"
+harness = "parity/wire"
+pairs = [["fanout[engines/*]", "fanout[moq/*]"]]
+
+[[rs.benches]]
+package = "parity/worker"
+name = "threads"
+harness = "parity/wire"
+threads = [["threads[engines/*]", "threads[moq/*]"]]
+
+[[rs.benches]]
+package = "parity/relay"
+checkout = "moq.ring"
+name = "chat"
+pairs = [["chat[engines/*]", "chat[moq-net/*]"]]

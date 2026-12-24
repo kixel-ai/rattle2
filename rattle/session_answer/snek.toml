@@ -8,3 +8,6 @@ deps = [
   "moq_net",
   "session_parts",
 ]
+
+[oracle.files."moq.wire"]
+"rs/moq-net/src/lite/publisher/routed.rs" = "bdf3212fa7c2864bc931477a64e3d57b22e145c6"

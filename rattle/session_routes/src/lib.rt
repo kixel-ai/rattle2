@@ -7,7 +7,6 @@
 #![total]
 #![never_panics]
 
-pub mod regions;
 pub mod routes;
 
 pub use routes::{Link, Routes};

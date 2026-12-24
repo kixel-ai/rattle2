@@ -3,21 +3,56 @@
 use crate::session::Session;
 use crate::stream::Role;
 use session_tracks::wire::VERSION;
+use kixel_net::Prefixes;
 use kixel_node::Node;
 use moq_coding::SessionError;
 use moq_coding::coding::{DecodeError, Decoder};
 use moq_lite::AnnounceBroadcast;
-use moq_track::engine::Engine;
+use std::time::Duration;
 use track_parts::table::Id;
 
-/// How long the peer may leave our Announce Stream unread, in the engine's ticks of 100 milliseconds. What waits for it grows
-/// with what changed and not with time, so a slow peer isn't cut off, but one that stopped reading is.
-const STALL: u64 = 100;
+/// How long the peer may leave our Announce Stream unread. What waits for it grows with what changed and not with time, so a
+/// slow peer isn't cut off, but one that stopped reading is.
+const STALL: Duration = Duration::from_secs(10);
 
 impl Session {
-    /// Has [`Session::route`] look again.
-    pub fn reroute(&mut self) {
+    /// Has [`Session::route`] look again. Whatever changes the rights says so first.
+    pub fn reroute(&mut self)
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures { self.new.is_routing ≡ true }
+    {
         self.is_routing = true;
+    }
+
+    /// What the peer lets us do may have changed.
+    pub(crate) fn regrant(&mut self)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        self.is_routing = true;
+        self.regions = None;
+    }
+
+    /// Goes by the rights as they are now. The peer hears of what it may subscribe to and we may publish, may announce what it
+    /// may publish to, and is asked for what it lets us subscribe to.
+    fn regroup(&mut self, node: &mut Node) -> Result<(), SessionError>
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures heeds { result ≡ Ok tt → self.new.regions ≡ Some self.new.access.epoch }
+    {
+        let now = self.timers.now();
+        let mut shown = self.access.subscribe();
+        if let Some(granted) = self.credentials.granted(true, now) {
+            shown = shown.intersect(&granted);
+        }
+        let asked = match self.credentials.granted(false, now) {
+            Some(granted) => granted,
+            None => Prefixes::all(),
+        };
+        let taken = self.access.publish();
+        self.routes.show(node, &shown)?;
+        self.routes.grant(&asked)?;
+        self.routes.limit(node, &taken)?;
+        self.regions = Some(self.access.epoch());
+        Ok(())
     }
 
     /// The peer opened its Announce Stream. It has one for the whole session.
@@ -41,7 +76,9 @@ impl Session {
 
     /// Goes on with the announcements, by a message at most. False if nothing is left to do until something comes in, and
     /// [`Session::next`] says what that led to.
-    pub fn route(&mut self, node: &mut Node) -> bool {
+    pub fn route(&mut self, node: &mut Node) -> bool
+        ensures heeds { result ≡ false → specs.Goes self.new }
+    {
         if self.is_closed || self.closing.is_some() {
             if self.routes.is_closed() {
                 return false;
@@ -53,9 +90,11 @@ impl Session {
             return false;
         }
         match self.route_once(node) {
-            Ok(is_busy) => {
-                self.is_routing = is_busy;
-                is_busy
+            Ok(true) => true,
+            Ok(false) => {
+                self.watch_routes();
+                self.is_routing = false;
+                false
             }
             Err(error) => {
                 self.fail(error);
@@ -64,10 +103,22 @@ impl Session {
         }
     }
 
-    fn route_once(&mut self, node: &mut Node) -> Result<bool, SessionError> {
-        if let Some(setup) = self.peer_setup.take() {
-            self.routes.meet(node, &setup)?;
+    fn route_once(&mut self, node: &mut Node) -> Result<bool, SessionError>
+        ensures heeds { result ≡ Ok false → self.new.regions ≡ Some self.new.access.epoch }
+    {
+        // What the peer may do comes before all that it says.
+        if self.regions != Some(self.access.epoch()) {
+            self.regroup(node)?;
             return Ok(true);
+        }
+        if !self.routes.is_met() {
+            if let Some(setup) = &self.peer {
+                self.routes.meet(node, setup)?;
+                return Ok(true);
+            }
+        }
+        if self.leave.is_going() {
+            self.routes.drain(node, self.leave.is_said(), self.leave.uri().is_some());
         }
         if self.routes.serve(node) {
             return Ok(true);
@@ -91,7 +142,9 @@ impl Session {
     }
 
     /// Reads one message of the peer's Announce Stream, or its end.
-    fn read_routes(&mut self, node: &mut Node) -> Result<bool, SessionError> {
+    fn read_routes(&mut self, node: &mut Node) -> Result<bool, SessionError>
+        ensures rests { result ≡ Ok false → (self.new.regions ≡ self.old.regions) × (self.new.access ≡ self.old.access) }
+    {
         let Some(id) = self.routes_in else { return Ok(false) };
         if !self.routes.is_met() {
             return Ok(false);
@@ -150,24 +203,26 @@ impl Session {
         }
     }
 
-    /// When the peer has to have read some of it. At once if [`Session::advance`] doesn't know yet that it waits.
-    pub(crate) fn routes_due(&self, engine: &Engine) -> u64 {
-        if self.is_closed || !self.has_routes() {
-            return u64::MAX;
-        }
-        self.stall.unwrap_or(engine.now())
-    }
-
-    pub(crate) fn advance_routes(&mut self, engine: &Engine) {
-        if !self.has_routes() {
-            self.stall = None;
+    /// Once nothing is left to say, the peer has some time to read what waits for it.
+    fn watch_routes(&mut self)
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures heeds { self.new.regions ≡ self.old.regions }
+    {
+        if self.stall.is_some() || !self.has_routes() {
             return;
         }
-        match self.stall {
-            None => self.stall = Some(engine.now().saturating_add(STALL)),
-            Some(at) => if at <= engine.now() {
+        let Some(id) = self.routes_out else { return };
+        let at = self.timers.now().saturating_add(STALL);
+        self.stall = Some(at);
+        self.sleep(id, at);
+    }
+
+    /// That time may be over.
+    pub(crate) fn work_routes(&mut self) {
+        if let Some(at) = self.stall {
+            if at <= self.timers.now() {
                 self.fail(SessionError::Timeout);
-            },
+            }
         }
     }
 }

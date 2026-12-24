@@ -1,5 +1,6 @@
-//! `parity-flate COUNT` compares `rattle/flate` with zlib-rs in both directions, on moq's own frames and on this many groups of
-//! random ones. `parity-flate record` prints a few of moq's frames as zlib-rs sends them, for `rattle/flate/frames.txt`.
+//! `parity-flate compare flate COUNT` compares `rattle/flate` with zlib-rs in both directions, on moq's own frames and on this
+//! many groups of random ones. `parity-flate record flate` prints a few of moq's frames as zlib-rs sends them, for
+//! `rattle/flate/frames.txt`.
 //!
 //! For `native.py`, `parity-flate tracks FOLDER` writes each track to a file, and
 //! `parity-flate ours|zlib-rs deflate|inflate TIMES TRACK` does what `rattle/flate/flate_bench` does.
@@ -40,7 +41,7 @@ fn record() -> String {
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     match &words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["record"] => print!("{}", record()),
+        ["record", "flate"] => print!("{}", record()),
         ["tracks", folder] => {
             for it in tracks() {
                 std::fs::write(format!("{folder}/{}", it.name), it.bytes()).expect("a folder");
@@ -53,7 +54,7 @@ fn main() {
             let frames = track.expect("one of moq's tracks").frames;
             println!("{}", run(by, &frames, times.parse().expect("a count")));
         }
-        [count] => compare(count.parse().expect("a count, or a command")),
+        ["compare", "flate", count] => compare(count.parse().expect("a count")),
         _ => panic!("no such command"),
     }
 }

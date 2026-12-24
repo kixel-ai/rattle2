@@ -1,5 +1,5 @@
 """Prints inputs for `flate_cases`, each as hexadecimal: the steps of a group or two, as `src/cases.rt` reads them. `frames.txt`
-has a few of moq's frames as zlib-rs sends them, which `just flate-record` wrote."""
+has a few of moq's frames as zlib-rs sends them, which `just record flate` wrote."""
 
 import pathlib
 import random

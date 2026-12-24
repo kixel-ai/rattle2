@@ -272,22 +272,30 @@ fn the_shell_gets_the_pins() {
     assert_eq!(said, format!("{cache}\n{}\n", pins.stdlib.display()));
 }
 
-/// The commits of the files that we ported are pinned, and so is what `parity/kongest` gets with Cargo.
+/// What each `[oracle]` names is here, and `parity/kongest` gets the pinned commit with Cargo.
 #[test]
-fn no_file_has_a_commit_that_isnt_pinned() {
+fn every_oracle_has_its_harness_and_answers() {
     let repo = Repo::find().unwrap();
     let manifest = repo.manifest().unwrap();
-    let upstream = &manifest.root().upstream;
-    for (name, it) in upstream {
-        let text = fs::read_to_string(repo.root.join(format!("rattle/{name}.tsv"))).unwrap();
-        for line in text.lines() {
-            let commit = line.split('\t').next().unwrap();
+    let mut found = 0;
+    for name in manifest.crates() {
+        let Some(oracle) = manifest.oracle(name) else {
+            continue;
+        };
+        if let Some(harness) = &oracle.harness {
+            let folder = repo.root.join(harness);
             assert!(
-                it.pins.values().any(|it| it == commit),
-                "rattle/{name}.tsv has {commit}, which [upstream.{name}.pins] in the root's snek.toml lacks: {line}"
+                folder.join("Cargo.toml").exists() || folder.join("run.sh").exists(),
+                "rattle/{name}/snek.toml has the harness {harness}, which has nothing to run"
             );
+            found += 1;
+        }
+        if let Some(answers) = &oracle.answers {
+            let path = repo.root.join("rattle").join(name).join(answers);
+            assert!(path.exists(), "{} is missing", path.display());
         }
     }
+    assert!(found > 0, "no crate has a harness");
     let kongest = fs::read_to_string(repo.root.join("parity/kongest/Cargo.toml")).unwrap();
     let commit = manifest.root().pin("moq.kongest").unwrap();
     assert!(

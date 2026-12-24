@@ -2,7 +2,6 @@
 //! module too.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
 
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -20,11 +19,11 @@ pub struct Target {
     pub recorded: usize,
 }
 
-/// Compares random inputs of each target for that many seconds.
-pub fn fuzz_all<'a>(targets: impl Iterator<Item = &'a Target>, seconds: u64) {
+/// Compares that many random inputs of each target.
+pub fn fuzz_all(targets: &[Target], count: u64) {
     std::thread::scope(|scope| {
         for target in targets {
-            scope.spawn(move || fuzz(target, Duration::from_secs(seconds)));
+            scope.spawn(move || fuzz(target, count));
         }
     });
 }
@@ -49,16 +48,14 @@ pub fn compare(target: &Target, input: &[u8]) -> String {
     real.map_or("refused".into(), |it| (target.label)(&it))
 }
 
-fn fuzz(target: &Target, time: Duration) {
+fn fuzz(target: &Target, count: u64) {
     let mut rng = StdRng::seed_from_u64(1);
-    let start = Instant::now();
     let mut kinds = BTreeMap::<_, u64>::new();
-    while start.elapsed() < time {
+    for _ in 0..count {
         *kinds
             .entry(compare(target, &(target.input)(&mut rng)))
             .or_default() += 1;
     }
-    let count: u64 = kinds.values().sum();
     println!("{}: {count} inputs agree: {kinds:#?}", target.name);
 }
 

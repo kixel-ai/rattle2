@@ -5,9 +5,9 @@ use crate::{ConnectionId, Duration, ResetToken, instant, nanos};
 use std::num::NonZeroU64;
 
 #[allow(dead_code, reason = "kuic uses all of it")]
-#[path = "../../../.tmp/kuic/connection/cid_state.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/connection/cid_state.rs"]
 mod cid_state;
-#[path = "../../../.tmp/kuic/connection/rate.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/connection/rate.rs"]
 mod rate;
 
 pub(crate) mod qlog {

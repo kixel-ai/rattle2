@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use kixel_net::Path;
+use kixel_net::{Path, Prefixes};
 use kixel_node::Node;
 use kixel_node::node::Output;
 use kixel_route::{Key, Msg, NodeName, Port, Role};
@@ -47,6 +47,21 @@ pub struct Routes {
     /// It did.
     is_silent: bool,
     is_closed: bool,
+    /// The node knows of the peer's GOAWAY, and of ours.
+    is_theirs_draining: bool,
+    is_ours_draining: bool,
+}
+
+/// The regions of a grant, of which none lies in another.
+fn paths(regions: &Prefixes) -> BTreeSet<Path> {
+    let mut paths = BTreeSet::new();
+    'regions: for region in regions.as_slice() {
+        // What is too long to be a path has none in it either.
+        if let Ok(path) = Path::new(region.as_str()) {
+            paths.insert(path);
+        }
+    }
+    paths
 }
 
 fn whole() -> BTreeSet<Path> {
@@ -72,6 +87,8 @@ impl Routes {
             is_leaving: false,
             is_silent: false,
             is_closed: false,
+            is_theirs_draining: false,
+            is_ours_draining: false,
         }
     }
 
@@ -305,18 +322,34 @@ impl Routes {
 
     // ---- Grants
 
-    /// The peer may be told what is announced in these regions, none of which may lie in another.
-    pub fn show(&mut self, node: &mut Node, regions: BTreeSet<Path>) -> Result<(), SessionError> {
-        self.answer.set_regions(node, self.key, regions)
+    /// The peer may be told only what is announced in these regions.
+    pub fn show(&mut self, node: &mut Node, regions: &Prefixes) -> Result<(), SessionError> {
+        self.answer.set_regions(node, self.key, paths(regions))
     }
 
-    /// The peer may be asked for these regions, none of which may lie in another.
-    pub fn grant(&mut self, regions: BTreeSet<Path>) -> Result<(), SessionError> {
-        self.routed.set_granted(regions)
+    /// The peer may be asked only for these regions.
+    pub fn grant(&mut self, regions: &Prefixes) -> Result<(), SessionError> {
+        self.routed.set_granted(paths(regions))
     }
 
-    /// The peer may announce in these regions, none of which may lie in another.
-    pub fn limit(&mut self, node: &mut Node, regions: BTreeSet<Path>) -> Result<(), SessionError> {
-        self.routed.set_limit(node, self.key, regions)
+    /// The peer may announce only in these regions.
+    pub fn limit(&mut self, node: &mut Node, regions: &Prefixes) -> Result<(), SessionError> {
+        self.routed.set_limit(node, self.key, paths(regions))
+    }
+
+    // ---- GOAWAY
+
+    /// Either side said GOAWAY, or both did. Whatever goes through this session is then the last choice for others of the node,
+    /// and a relay tells its peers so of what the peer that leaves gives it.
+    pub fn drain(&mut self, node: &mut Node, is_ours: bool, is_theirs: bool) {
+        let Some(key) = self.key else { return };
+        if is_theirs && !self.is_theirs_draining {
+            self.is_theirs_draining = true;
+            node.goaway(key);
+        }
+        if is_ours && !self.is_ours_draining {
+            self.is_ours_draining = true;
+            node.leave(key);
+        }
     }
 }

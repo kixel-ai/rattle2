@@ -4,67 +4,105 @@ mod Tables ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_archive.crate.needs use table-decode-each-preserved-goal, table-frames-each-preserved-goal, table-runs-each-preserved-goal
 from Rattle.moq_archive.specs.Lemmas.Tables use apart_snoc, entries_end_snoc, laid_snoc, ordered_snoc, runs_end_snoc
+from Rattle.moq_archive.specs.Lemmas.Written use
+    frames_moved, gave, group_read, groups_moved, next_frame, next_run, runs_moved, written_long
 from Rattle.moq_archive.specs.Tables use Apart, Laid, Ordered, after, entries_end, runs_end
-from RattleGenerated.Prelude use [], inl, inr, length, refl, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.moq_archive.specs.Written use FramesStand
+from Rattle.moq_archive.types use table-Entry
+from RattleGenerated.Prelude use Some, [], inl, inr, length, refl, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
+from RattleLanguage.Target use address_space
+from RattleSpecs.ThisTarget use usize_bits
+from RattleStatements.ThisTarget use usize_bits_cases
 from native.List use length-append
 from std.Path use ap, subst, sym, ◌∙◌
+
+-- A length fits in 64 bits.
+pub narrow : (space : ℕ) → space ≡ 2 ^ usize_bits → space ≤ 2 ^ 64
+narrow space is = elim usize_bits_cases [ inl e ↦ grind (is, e) | inr e ↦ grind (is, e) ]
 
 pub table-frames-each-preserved {𝓁} : table-frames-each-preserved-goal {𝓁}
 table-frames-each-preserved known =
     let was = known.each.invariant in
-    let read : length known.if-timed.rest.now ≤ length known.each.rest.now =
-      elim known.if-timed.branch [
-        inl way ↦ grind_qf only (way.id-timestamp.ensures.value way.in_ok-timestamp.field-0 way.in_ok-timestamp.is, way.rest-is)
-        | inr way ↦ grind_qf only way.rest-is
-      ] in
-    let less = known.number-len.ensures.value known.in_ok-len.field-0 known.in_ok-len.is in
-    let sum : known.in-Some-checked_add.field-0 ≡ known.each.total + known.in_ok-len.field-0.0 =
-      grind_qf only (known.checked_add-sum.ensures.value, known.in-Some-checked_add.is) in
+    let read = known.frame-timestamp.ensures.unnamed-2 known.in_ok-timestamp.field-0 known.in_ok-timestamp.is in
+    let len = known.in_ok-timestamp.field-0.0.1 in
+    let sum : known.in-Some.field-0 ≡ known.each.total + len =
+      grind_qf only (known.checked_add-sum.ensures.value, known.in-Some.is) in
     let more : length known.borrow-push.new ≡ length known.each.frames + 1 =
       ap length known.push.ensures.value ∙ length-append known.each.frames _ in
     record {
-      size = omega only (was.size, read, less, more);
+      size = omega only (was.size, read, more);
       all = omega only (was.all, more, known.left.is, known.each-test.is);
       laid = λ before. subst (λ end. Laid 0 known.borrow-push.new end) (sym sum)
-        (subst (λ frames. Laid 0 frames (known.each.total + known.in_ok-len.field-0.0)) (sym known.push.ensures.value)
+        (subst (λ frames. Laid 0 frames (known.each.total + len)) (sym known.push.ensures.value)
           (laid_snoc 0 known.each.frames known.each.total _ (was.laid before) refl));
+      inverse = λ these more sum_ is few stands laid small.
+        let next = next_frame known.args.timed known.args.end these known.args.frames.old more known.each.rest.now sum_ known.each.frames
+          known.each.total known.each.left (was.inverse these more sum_ is few stands laid small) known.each-test.is in
+        let frame = next.0 in
+        let gives = gave known.frame-timestamp.result known.in_ok-timestamp.field-0 (frame.timestamp, frame.len) next.1
+          (known.frame-timestamp.ensures.inverse (frame.timestamp, frame.len) next.1 next.2 next.3 next.4) known.in_ok-timestamp.is in
+        let same : record { timestamp = known.in_ok-timestamp.field-0.0.0; start = known.each.total; len = len } ≡ frame =
+          grind_qf only (gives.0, next.5) in
+        let total : known.each.total + frame.len ≡ known.in-Some.field-0 = grind_qf only (gives.0, sum) in
+        frames_moved known.args.timed known.args.end these known.args.frames.old more sum_ next.1 _ (known.each.frames ++ [ frame ]) _
+          (known.each.total + frame.len) _ (known.each.left - 1) _ (sym gives.1)
+          (ap (λ f. known.each.frames ++ [ f ]) (sym same) ∙ sym known.push.ensures.value) total
+          (omega only (known.left.is, known.each-test.is)) next.7;
     }
 
 pub table-runs-each-preserved {𝓁} : table-runs-each-preserved-goal {𝓁}
 table-runs-each-preserved known =
     let was = known.each.invariant in
-    let start = known.next_id-start.ensures.value known.in_ok-start.field-0 known.in_ok-start.is in
-    let len = known.id-more.ensures.value known.in_ok-more.field-0 known.in_ok-more.is in
+    let run = known.in_ok-run.field-0.0 in
+    let read = known.run-run.ensures.stands known.in_ok-run.field-0 known.in_ok-run.is in
     let more : length known.borrow-push.new ≡ length known.each.runs + 1 =
       ap length known.push.ensures.value ∙ length-append known.each.runs _ in
-    let past : runs_end 0 known.each.runs ≤ known.in_ok-start.field-0.0 = grind_qf only (was.last, start.2) in
-    let some : known.in_ok-start.field-0.0 < known.end.result = omega only known.end.is in
-    let small : known.end.result ≤ 9007199254740992 = omega only (known.end.is, known.if-start-gt9007199254740991.is) in
+    let past : runs_end 0 known.each.runs ≤ run.start = omega only (was.last, read.1) in
     record {
-      size = omega only (was.size, start.0, len.0, more);
-      apart = subst (Apart 0) (sym known.push.ensures.value) (apart_snoc 0 known.each.runs _ was.apart past some small);
-      last = ap (runs_end 0) known.push.ensures.value ∙ runs_end_snoc 0 known.each.runs _;
+      size = omega only (was.size, read.0, more);
+      apart = subst (Apart 0) (sym known.push.ensures.value) (apart_snoc 0 known.each.runs run was.apart past read.2 read.3);
+      last = ap (runs_end 0) known.push.ensures.value ∙ runs_end_snoc 0 known.each.runs run;
+      inverse = λ these more_ is apart few.
+        let next = next_run these more_ known.each.rest.now known.each.last known.each.runs known.each.left (was.inverse these more_ is apart few)
+          known.each-test.is in
+        let gives = gave known.run-run.result known.in_ok-run.field-0 next.0 next.1
+          (known.run-run.ensures.inverse next.0 next.1 next.2 next.3 next.4 next.5) known.in_ok-run.is in
+        runs_moved these more_ next.1 _ (Some next.0.end) _ (known.each.runs ++ [ next.0 ]) _ (known.each.left - 1) _ (sym gives.1)
+          (ap (λ r. Some r.end) (sym gives.0)) (ap (λ r. known.each.runs ++ [ r ]) (sym gives.0) ∙ sym known.push.ensures.value)
+          (omega only (known.left.is, known.each-test.is)) next.6;
     }
 
 pub table-decode-each-preserved {𝓁} : table-decode-each-preserved-goal {𝓁}
 table-decode-each-preserved known =
     let was = known.each.invariant in
-    let next = known.next_id-sequence.ensures.value known.in_ok-sequence.field-0 known.in_ok-sequence.is in
-    let flag = known.number-ended.ensures.value known.in_ok-ended.field-0 known.in_ok-ended.is in
-    let read : length known.if-ended-eq0.rest.now ≤ length known.in_ok-ended.field-0.1.now =
-      elim known.if-ended-eq0.branch [
-        inl way ↦ grind_qf only way.rest-is
-        | inr way ↦ grind_qf only (way.big_endian-end.ensures.value way.in_ok-end.field-0 way.in_ok-end.is, way.rest-is)
-      ] in
-    let held = known.count-held.ensures.value known.in_ok-held.field-0 known.in_ok-held.is in
+    let entry = known.in_ok-entry.field-0.0 in
+    let read = known.head-entry.ensures.stands known.in_ok-entry.field-0 known.in_ok-entry.is in
     let size = known.frames-sum.ensures.size known.in_ok-sum.field-0 known.in_ok-sum.is in
     let laid = known.frames-sum.ensures.laid known.in_ok-sum.field-0 known.in_ok-sum.is was.laid in
     let more : length known.borrow-push.new ≡ length known.each.entries + 1 =
       ap length known.push.ensures.value ∙ length-append known.each.entries _ in
-    let past : entries_end 0 known.each.entries ≤ known.in_ok-sequence.field-0.0 = grind_qf only (was.last, next.2) in
+    let past : entries_end 0 known.each.entries ≤ entry.sequence = omega only (was.last, read.1) in
     record {
-      size = omega only (was.size, next.0, flag, read, held, size, more);
-      ordered = subst (Ordered 0) (sym known.push.ensures.value) (ordered_snoc 0 known.each.entries _ was.ordered past next.1);
-      last = ap (entries_end 0) known.push.ensures.value ∙ entries_end_snoc 0 known.each.entries _;
+      size = omega only (was.size, read.0, size, more);
+      ordered = subst (Ordered 0) (sym known.push.ensures.value) (ordered_snoc 0 known.each.entries entry was.ordered past read.2);
+      last = ap (entries_end 0) known.push.ensures.value ∙ entries_end_snoc 0 known.each.entries entry;
       laid = laid;
+      inverse = λ table is.
+        let left = was.inverse table is in
+        let step = group_read known.args.timed known.in_ok-frame_start.field-0.0 known.in_ok-count.field-0.0 table is.1 known.each.rest.now
+          known.each.last known.each.entries known.each.table known.each.total known.each.left left.3 known.each-test.is
+          known.head-entry.result known.head-entry.ensures.inverse in
+        let next = step.0 in
+        let got = gave known.head-entry.result known.in_ok-entry.field-0 _ _ step.1 known.in_ok-entry.is in
+        let small : next.2 < 2 ^ 64 =
+          omega only (next.7, written_long known.args.timed table known.args.bytes.now is, known.ranges.bytes-length, narrow (address_space known.target) known.target-width) in
+        let sum = known.frames-sum.ensures.inverse next.0.1 next.1 next.2 got.1 (sym next.4.3 ∙ ap table-Entry.frames (sym got.0))
+          (subst (λ e. FramesStand known.args.timed e.end next.0.1) (sym got.0) next.4.5) next.6 small in
+        let given = gave known.frames-sum.result known.in_ok-sum.field-0 next.2 next.1 sum.0 known.in_ok-sum.is in
+        ( left.0, left.1, left.2,
+          groups_moved known.args.timed known.in_ok-frame_start.field-0.0 known.in_ok-count.field-0.0 table is.1 next.1 _
+            (Some next.0.0.sequence) _ (known.each.entries ++ [ next.0.0 ]) _ (known.each.table ++ next.0.1) _ next.2 _ (known.each.left - 1) _
+            (sym given.1) (ap (λ e. Some e.sequence) (sym got.0))
+            (ap (λ e. known.each.entries ++ [ e ]) (sym got.0) ∙ sym known.push.ensures.value) (sym sum.1) (sym given.0)
+            (omega only (known.left.is, known.each-test.is)) next.8 );
     }

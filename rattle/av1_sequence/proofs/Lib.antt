@@ -1,0 +1,51 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.av1_sequence.crate.needs use obu-leb128-bytes-preserved-goal
+from Rattle.av1_sequence.specs use EachWithin, PointWithin
+from Rattle.av1_sequence.types use sequence-DecoderModel, sequence-OperatingPoint
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleGenerated.Prelude use Option
+from native.Bits use two-pow-le-two-pow
+from native.Nat use mul-le-mul_right, pow-add
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub power_upto16 : (i : ℕ) → i ≤ 16 → 2 ^ i ≤ 65536
+power_upto16 i few = two-pow-le-two-pow i 16 few
+
+-- ---- `leb128`
+
+pub next_place : (i : ℕ) → 2 ^ (7 * (i + 1)) ≡ 2 ^ (7 * i) * 128
+next_place i = ap (λ n. 2 ^ n) (let same : 7 * (i + 1) ≡ 7 * i + 7 = omega in same) ∙ pow-add 2 (7 * i) 7
+
+pub place_upto : (i : ℕ) → i ≤ 8 → 2 ^ (7 * i) ≤ 72057594037927936
+place_upto i few = two-pow-le-two-pow (7 * i) 56 (omega few)
+
+-- 7 more bits, above all those before.
+pub next_value : (value bits place : ℕ) → value < place → bits < 128 → value + bits * place < place * 128
+next_value value bits place below few =
+    let most : bits * place ≤ 127 * place = mul-le-mul_right place (omega few) in omega (most, below)
+
+-- ---- Operating points
+
+pub each_snoc : (model : Option sequence-DecoderModel) (points : List sequence-OperatingPoint) (point : sequence-OperatingPoint)
+    → EachWithin model points → PointWithin model point → EachWithin model (points ++ (point ∷ []))
+each_snoc model [] point _ is = (is, tt)
+each_snoc model (first ∷ rest) point all is = (all.0, each_snoc model rest point all.1 is)
+
+pub ruleset default_tactic = (auto, power_upto16, next_place, place_upto, next_value, each_snoc)
+
+pub obu-leb128-bytes-preserved {𝓁} : obu-leb128-bytes-preserved-goal {𝓁}
+obu-leb128-bytes-preserved known =
+    let i = known.bytes.i in
+    let was = known.bytes.invariant in
+    let same : (i + 1) % 2 ^ 32 ≡ i + 1 = omega in
+    let power : known.place.result ≡ 2 ^ (7 * ((i + 1) % 2 ^ 32)) =
+      let step : known.place.result ≡ 2 ^ (7 * (i + 1)) = omega (known.place.is, was, next_place i) in
+      step ∙ ap (λ n. 2 ^ (7 * n)) (sym same) in
+    let few : known.in_ok-bits.field-0 < 128 = known.bits-bits.ensures.small known.in_ok-bits.field-0 known.in_ok-bits.is in
+    let below : known.value.result < known.place.result =
+      omega (next_value known.bytes.value known.in_ok-bits.field-0 known.bytes.place omega few, known.value.is, known.place.is) in
+    (grind_qf, power, below)

@@ -126,3 +126,18 @@ interpreted = [
   "moq_webrtc::sdp_cases",
   "moq_webrtc::codec_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/webrtc"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/webrtc"
+checkout = "moq.webrtc"
+answers = "moq.txt"
+count = 1000000
+
+[oracle.files."moq.webrtc"]
+"rs/moq-webrtc/src/codec/mod.rs" = "6f39755e8ce5c5021a02da429c852128c302b81a"
+"rs/moq-webrtc/src/codec/opus.rs" = "ad3d0bb746d511e9fb0a6267db4587a482acf3c7"

@@ -1,4 +1,4 @@
-//! Runs random scripts on moq-relay and on our translation. `fetch.sh` adds this to moq-relay, with `drains.rs`, `sockets.rs` and
+//! Runs random scripts on moq-relay and on our translation. `patch.sh` adds this to moq-relay, with `drains.rs`, `sockets.rs` and
 //! `links.rs`, which do a script's steps with the real relay and tell what it did, as `rattle/moq_relay` describes them.
 
 /// SplitMix64.

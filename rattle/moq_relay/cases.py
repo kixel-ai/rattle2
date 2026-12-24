@@ -1,4 +1,4 @@
-"""Prints scripts, each as hexadecimal: those in `moq.txt`, which `just handoff-record` wrote with the real relay's answers, and random ones."""
+"""Prints scripts, each as hexadecimal: those in `moq.txt`, which `just record moq_relay` wrote with the real relay's answers, and random ones."""
 
 import pathlib
 import random

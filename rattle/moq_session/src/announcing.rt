@@ -1,8 +1,11 @@
 //! What Rattle's interpreter and the translation both run of announcements, to compare them.
 
 use crate::cases::{Pair, Script, fold};
-use crate::edge::{Announced, Endpoint, Limits, Origin, Regions, Start};
+use crate::edge::{Announced, Config, Endpoint, Event, Limits, Origin, Probing, Rights, Start, Stream, Token};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// How long an end shows a broadcast that it lost as one that isn't available, in milliseconds: 32 hops of 25 each.
+const LOST: u64 = 800;
 
 /// The paths that an end announces and wants, by their number.
 fn path(number: usize) -> &'static str {
@@ -38,12 +41,39 @@ fn regions(number: usize) -> Vec<&'static str> {
     regions
 }
 
-fn granted(paths: &Vec<&'static str>) -> Regions {
-    let mut regions = Regions::new();
-    'paths: for path in paths.iter() {
-        regions.insert(path);
+/// What an end gives the other, by the connection or for a token: the numbers of the regions, and until when.
+#[derive(Clone, Copy, Drop)]
+struct Given {
+    subscribe: usize,
+    publish: usize,
+    until: Option<u64>,
+}
+
+impl Given {
+    fn all() -> Given {
+        Given { subscribe: 0, publish: 0, until: None }
     }
-    regions
+
+    fn rights(&self) -> Rights {
+        let mut rights = Rights::none();
+        'subscribe: for path in regions(self.subscribe).iter() {
+            rights.subscribe(path);
+        }
+        'publish: for path in regions(self.publish).iter() {
+            rights.publish(path);
+        }
+        rights
+    }
+
+    /// Adds its regions, if its time isn't over.
+    fn add_to(&self, all: &mut Vec<&'static str>, is_publish: bool, now: u64) {
+        if self.until.is_some_and(|at| at <= now) {
+            return;
+        }
+        'paths: for path in regions(if is_publish { self.publish } else { self.subscribe }).iter() {
+            all.push(*path);
+        }
+    }
 }
 
 /// The two ends never announce the same, so that each shows only what the other does.
@@ -101,10 +131,11 @@ struct Side {
     /// The numbers of what it announces, with their epochs.
     live: BTreeMap<(usize, usize), u64>,
     wants: BTreeSet<usize>,
-    /// What it shows, what it may ask for, and where the peer may announce.
-    show: Vec<&'static str>,
-    grant: Vec<&'static str>,
-    limit: Vec<&'static str>,
+    /// What it gives the other by the connection, and for each of its tokens.
+    connection: Given,
+    grants: Vec<(Stream, Given)>,
+    /// Its own tokens, the first of which may be the empty one.
+    tokens: Vec<(Token, bool)>,
     has_left: bool,
     /// What it says that there is.
     shown: Shows,
@@ -115,11 +146,58 @@ impl Side {
         Side {
             live: BTreeMap::new(),
             wants: BTreeSet::new(),
-            show: regions(0),
-            grant: regions(0),
-            limit: regions(0),
+            connection: Given::all(),
+            grants: Vec::new(),
+            tokens: Vec::new(),
             has_left: false,
             shown: BTreeMap::new(),
+        }
+    }
+
+    /// Where the other may announce or subscribe now, none of which lies in another.
+    fn allowed(&self, end: &Endpoint, is_publish: bool, now: u64) -> Vec<&'static str> {
+        let mut all = Vec::new();
+        self.connection.add_to(&mut all, is_publish, now);
+        'grants: for (stream, given) in self.grants.iter() {
+            // The other may have withdrawn it.
+            if end.token(*stream).is_some() {
+                given.add_to(&mut all, is_publish, now);
+            }
+        }
+        widest(&all)
+    }
+
+    /// Presents a token. Without room for it, it doesn't.
+    fn present(&mut self, end: &mut Endpoint, token: &[u8]) {
+        if let Some(it) = end.present(token) {
+            self.tokens.push((it, token.is_empty()));
+        }
+    }
+
+    /// Decides on a token that came, as its bytes say.
+    fn decide(&mut self, end: &mut Endpoint, stream: Stream, now: u64) {
+        let (first, second, third) = match end.token(stream) {
+            Some([first, second, third]) => (*first as usize, *second as usize, *third as u64),
+            _ => return,
+        };
+        if first % 8 == 0 {
+            end.refuse(stream, 2, "no");
+            return;
+        }
+        let until = if third % 4 == 0 { Some(now.saturating_add(third)) } else { None };
+        let given = Given { subscribe: first / 8, publish: second, until };
+        if end.grant(stream, given.rights(), until) {
+            self.grants.push((stream, given));
+        }
+    }
+
+    /// The other refused a token. If that was the empty one, it is asked again what the connection gives.
+    fn lose(&mut self, end: &mut Endpoint, token: Token) {
+        let Some(at) = self.tokens.iter().position(|(it, _)| *it == token) else { return };
+        let (_, is_empty) = self.tokens.swap_remove(at);
+        end.withdraw(token);
+        if is_empty {
+            self.present(end, &[]);
         }
     }
 
@@ -157,38 +235,40 @@ fn offer(shows: &mut Shows, path: &str, identity: &str, epoch: u64, above: u64) 
     }
 }
 
-/// What `reader` shows once all that `teller` announces arrived.
-fn wanted(teller: &Side, reader: &Side, from: usize, is_routing: bool) -> Shows {
+/// Those of some paths that don't lie in another of them.
+fn widest(paths: &Vec<&'static str>) -> Vec<&'static str> {
+    let mut widest: Vec<&'static str> = Vec::new();
+    'paths: for path in paths.iter() {
+        let is_inside = paths.iter().any(|other| other.len() < path.len() && is_in(path, other)) || widest.contains(path);
+        if !is_inside {
+            widest.push(*path);
+        }
+    }
+    widest
+}
+
+/// What `reader` shows once all that `teller` announces arrived. The teller lets it subscribe to `show`, and it lets the teller
+/// publish to `limit`.
+fn wanted(teller: &Side, reader: &Side, show: &Vec<&'static str>, limit: &Vec<&'static str>, from: usize, is_routing: bool) -> Shows {
     let mut told: Shows = BTreeMap::new();
     if teller.has_left {
         return told;
     }
-    // What the reader asks for, and then what of that it is shown.
-    let mut reads: BTreeSet<&'static str> = BTreeSet::new();
+    // What the reader asks for and is shown.
+    let mut reads: Vec<&'static str> = Vec::new();
     if is_routing {
-        reads.insert("");
+        reads.push("");
     } else {
         'wants: for want in reader.wants.iter() {
-            'asks: for ask in cut(path(*want), &reader.grant) {
-                'reads: for read in cut(ask, &teller.show) {
-                    reads.insert(read);
-                }
+            'reads: for read in cut(path(*want), show) {
+                reads.push(read);
             }
         }
     }
-    let mut widest: Vec<&'static str> = Vec::new();
-    'narrow: for read in reads.iter() {
-        let mut is_inside = false;
-        'others: for other in reads.iter() {
-            is_inside = is_inside || other.len() < read.len() && is_in(read, other);
-        }
-        if !is_inside {
-            widest.push(*read);
-        }
-    }
+    let reads = widest(&reads);
     'live: for ((number, id), epoch) in teller.live.iter() {
         let (at, identity) = (path(*number), identity(from, *id));
-        'told: for read in widest.iter() {
+        'told: for read in reads.iter() {
             if is_in(at, read) {
                 offer(&mut told, at, identity, *epoch, 0);
             } else if is_in(read, at) {
@@ -199,14 +279,14 @@ fn wanted(teller: &Side, reader: &Side, from: usize, is_routing: bool) -> Shows 
     let mut filed: Shows = BTreeMap::new();
     'filed: for ((at, identity), (epoch, above)) in told.iter() {
         let mut is_whole = false;
-        'regions: for region in reader.limit.iter() {
+        'regions: for region in limit.iter() {
             is_whole = is_whole || is_in(at, region);
         }
         if is_whole {
             offer(&mut filed, at, identity, *epoch, *above);
             continue;
         }
-        'below: for region in reader.limit.iter() {
+        'below: for region in limit.iter() {
             if is_in(region, at) {
                 offer(&mut filed, region, identity, *epoch, above.saturating_add(depth(region).saturating_sub(depth(at))));
             }
@@ -215,9 +295,77 @@ fn wanted(teller: &Side, reader: &Side, from: usize, is_routing: bool) -> Shows 
     filed
 }
 
-/// Two ends announce, want and grant what the script says, over lanes of 40 bytes, while a track goes from one to the other.
-/// Both may forward, or one of them, and there may be few streams. In the end all arrived, each end shows just what the other
-/// announces of what it wants and what the grants let through, and says that it is synced, and the track is whole.
+/// The ends decide on the tokens that came, and hear what became of theirs. Gives whether the second may have the track then.
+fn attend(pair: &mut Pair, sides: &mut [Side; 2], now: u64) -> bool {
+    'heard: for _ in 0..1000 {
+        let Some((at, event)) = pair.heard.pop() else { break };
+        let Some(end) = pair.end(at) else { break };
+        let Some(side) = sides.get_mut(at) else { break };
+        match event {
+            Event::Token(stream) => side.decide(end, stream, now),
+            Event::Denied(token, _) => side.lose(end, token),
+            _ => {}
+        }
+    }
+    let Some(publisher) = pair.ends.get(0) else { return false };
+    let may = sides[0].allowed(publisher, false, now).iter().any(|region| is_in("a/b", region));
+    pair.is_barred = !may;
+    may
+}
+
+/// Whether each end shows just what the other announces of what it wants and what the rights let through, and says that it is
+/// synced. Folds that into the hash.
+fn agree(pair: &mut Pair, sides: &mut [Side; 2], now: u64, is_routing: bool) -> bool {
+    let mut allowed = Vec::new();
+    'allowed: for (side, end) in sides.iter().zip(pair.ends.iter()) {
+        allowed.push((side.allowed(end, false, now), side.allowed(end, true, now)));
+    }
+    let [(first_shows, first_takes), (second_shows, second_takes)] = allowed.as_slice() else { return false };
+    let [first, second] = sides;
+    let (told_first, told_second) = (
+        wanted(second, first, second_shows, first_takes, 1, is_routing), wanted(first, second, first_shows, second_takes, 0, is_routing),
+    );
+    let mut hash = pair.hash;
+    'ends: for (at, side, told) in [(0, first, &told_first), (1, second, &told_second)] {
+        let Some(end) = pair.end(at) else { return false };
+        if !side.read(end) || end.held() > 0 {
+            return false;
+        }
+        // One that left asks for nothing more, and is told nothing more.
+        if side.has_left {
+            continue;
+        }
+        if side.shown != *told {
+            return false;
+        }
+        'wants: for want in side.wants.iter() {
+            if !end.is_synced(path(*want)) {
+                return false;
+            }
+        }
+        'shown: for ((_, _), (epoch, above)) in side.shown.iter() {
+            hash = fold(fold(hash, *epoch), *above);
+        }
+    }
+    pair.hash = hash;
+    true
+}
+
+/// All arrives, and what follows from that. Gives whether the second may have had the track at all times.
+fn rest(pair: &mut Pair, sides: &mut [Side; 2], now: u64) -> bool {
+    let mut may = true;
+    'rounds: for _ in 0..4 {
+        pair.settle(24);
+        may = attend(pair, sides, now) && may;
+    }
+    pair.settle(24);
+    may
+}
+
+/// Two ends announce, want, and give each other rights as the script says, over lanes of 40 bytes, while a track goes from one
+/// to the other. Both may forward, or one of them, and there may be few streams. In the end all arrived, each end shows just
+/// what the other announces of what it wants and what the rights let through, and says that it is synced. The same is so once
+/// no token is presented any more. The track is whole, unless there was a time when the other wasn't allowed to have it.
 pub fn announce_cases(bytes: &[u8]) -> u64 {
     let mut script = Script { rest: bytes };
     let few = script.byte();
@@ -228,12 +376,14 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
     let how = script.byte();
     // Two that forward trade routes.
     let is_routing = how % 4 == 0;
+    let config = Config { limits, is_client: false, takes_tokens: true, probing: Probing::None, origin: Origin::new(7) };
+    let first = Config { origin: Origin { forwards: is_routing || how % 4 == 1, ..Origin::new(7) }, ..config };
+    let second = Config { origin: Origin { forwards: is_routing, cost: Some(3), ..Origin::new(9) }, is_client: true, ..config };
     let mut ends = Vec::new();
-    ends.push(Endpoint::with_origin(1 << 20, 32, 400, limits, Origin { forwards: is_routing || how % 4 == 1, ..Origin::new(7) }));
-    ends.push(Endpoint::with_origin(1 << 20, 48, 400, limits, Origin { forwards: is_routing, cost: Some(3), ..Origin::new(9) }));
+    ends.push(Endpoint::with_config(1 << 20, 32, 400, first, Rights::all(), None, None));
+    ends.push(Endpoint::with_config(1 << 20, 48, 400, second, Rights::all(), None, None));
     let mut pair = Pair::new(ends);
-    let mut first = Side::new();
-    let mut second = Side::new();
+    let mut sides = [Side::new(), Side::new()];
     let Some(publisher) = pair.end(0) else { return 0 };
     let Some(source) = publisher.open_track() else { return 0 };
     publisher.publish("a/b", "video", source);
@@ -250,13 +400,14 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
     }
     let mut now: u64 = 0;
     let mut epoch: u64 = 0;
+    let mut may = true;
     let mut left = bytes.len().min(400);
     'steps: while left > 0 {
         left -= 1;
         let op = script.byte();
         let more = script.byte();
         let at = op / 16 % 2;
-        let side = if at == 0 { &mut first } else { &mut second };
+        let side = if at == 0 { &mut sides[0] } else { &mut sides[1] };
         let Some(end) = pair.end(at) else { return 0 };
         match op % 16 {
             0 | 1 => {
@@ -285,21 +436,9 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
             6 => {
                 // Those that trade routes have to trust each other with all.
                 if !is_routing {
-                    let regions = regions(more);
-                    match more / 8 % 4 {
-                        0 | 1 => {
-                            end.show(granted(&regions));
-                            side.show = regions;
-                        }
-                        2 => {
-                            end.grant(granted(&regions));
-                            side.grant = regions;
-                        }
-                        _ => {
-                            end.limit(granted(&regions));
-                            side.limit = regions;
-                        }
-                    }
+                    let until = if op / 32 == 7 { Some(now.saturating_add(more as u64)) } else { None };
+                    side.connection = Given { subscribe: more / 8, publish: more, until };
+                    end.permit(side.connection.rights(), until);
                 }
             }
             7 => {
@@ -308,7 +447,7 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
                     side.has_left = true;
                 } else {
                     now = now.saturating_add(more as u64 % 25);
-                    end.advance(now);
+                    pair.advance(now);
                 }
             }
             8 => {
@@ -319,47 +458,52 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
             9 | 10 => {
                 pair.drive(at);
             }
+            11 => match more % 4 {
+                0 => side.present(end, &[]),
+                1 if !is_routing => side.present(end, &[(more / 4) as u8, op as u8, more as u8]),
+                2 => {
+                    if let Some((token, _)) = side.tokens.pop() {
+                        end.withdraw(token);
+                    }
+                }
+                _ => pair.settle(16),
+            },
             _ => pair.deliver_any(more, op / 16 * 4 + 1),
         }
+        may = attend(&mut pair, &mut sides, now) && may;
         if pair.is_wrong {
             return 0;
         }
     }
     // All arrives, and then whatever waited for time to pass.
     'waits: for _ in 0..4 {
-        pair.settle(24);
+        may = rest(&mut pair, &mut sides, now) && may;
         now = now.saturating_add(60_000);
-        'advance: for at in 0..2 {
-            let Some(end) = pair.end(at) else { return 0 };
-            end.advance(now);
-        }
+        pair.advance(now);
     }
-    pair.settle(24);
-    let mut hash = pair.hash;
-    if pair.is_wrong || pair.outcome != 1 {
+    may = rest(&mut pair, &mut sides, now) && may;
+    if !agree(&mut pair, &mut sides, now, is_routing) {
         return 0;
     }
-    'ends: for at in 0..2 {
-        let Some(end) = pair.end(at) else { return 0 };
-        let (side, other) = if at == 0 { (&mut first, &second) } else { (&mut second, &first) };
-        if !side.read(end) || !end.is_quiet() || end.held() > 0 {
-            return 0;
-        }
-        // One that left asks for nothing more, and is told nothing more.
-        if side.has_left {
-            continue;
-        }
-        if side.shown != wanted(other, side, 1 - at.min(1), is_routing) {
-            return 0;
-        }
-        'wants: for want in side.wants.iter() {
-            if !end.is_synced(path(*want)) {
-                return 0;
-            }
-        }
-        'shown: for ((_, _), (epoch, above)) in side.shown.iter() {
-            hash = fold(fold(hash, *epoch), *above);
+    // Then only the connection gives anything.
+    'withdraw: for at in 0..2 {
+        let (Some(end), Some(side)) = (pair.end(at), sides.get_mut(at)) else { return 0 };
+        'tokens: while let Some((token, _)) = side.tokens.pop() {
+            end.withdraw(token);
         }
     }
-    hash.max(1)
+    may = rest(&mut pair, &mut sides, now) && may;
+    now = now.saturating_add(LOST);
+    pair.advance(now);
+    may = rest(&mut pair, &mut sides, now) && may;
+    let is_over = match pair.outcome {
+        0 => false,
+        1 => true,
+        _ => !may,
+    };
+    let is_quiet = pair.ends.iter().all(|end| end.is_quiet());
+    if !agree(&mut pair, &mut sides, now, is_routing) || !is_over || !is_quiet || pair.is_wrong || pair.closed.is_some() {
+        return 0;
+    }
+    pair.hash.max(1)
 }

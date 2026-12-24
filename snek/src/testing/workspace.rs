@@ -255,6 +255,10 @@ impl Workspace {
                     "rattle-ir/src/proof.rs",
                 ];
                 found.extend(between.map(ToOwned::to_owned));
+                if found.contains(&format!("{folder}/tests/said/mod.rs")) {
+                    // What the tests of several crates share.
+                    found.insert("generated/sorted.rs".to_owned());
+                }
             }
         }
         found.remove(MISTAKES);

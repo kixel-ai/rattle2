@@ -1,6 +1,9 @@
-//! One endpoint, and a peer on its Announce Stream that is slow, says too much, or breaks the protocol.
+//! One endpoint, and a peer on its Announce Stream that is slow, says too much, has fewer rights than it had, or breaks the
+//! protocol.
 
-use moq_session::{Announced, Endpoint, Event, Limits, Origin, Stream};
+use moq_session::{
+    Announced, Config, Endpoint, Event, Limits, Origin, Probing, Rights, Stream, Token,
+};
 
 /// Why the endpoint closes the connection.
 const VIOLATION: u32 = 0x3;
@@ -29,6 +32,20 @@ fn origin() -> Origin {
     Origin::new(7)
 }
 
+fn endpoint(origin: Origin) -> Endpoint {
+    let config = Config {
+        limits: Limits {
+            streams: 256,
+            groups: 32,
+        },
+        is_client: true,
+        takes_tokens: false,
+        probing: Probing::None,
+        origin,
+    };
+    Endpoint::with_config(1 << 16, 256, 16, config, Rights::all(), None, None)
+}
+
 /// A claim that takes the next ID, whose path starts with so many segments of the one before it.
 fn start(keep: u8, path: &str, identity: &str) -> Vec<u8> {
     let mut body = vec![u8::from(keep > 0), keep, path.len() as u8];
@@ -49,11 +66,7 @@ impl Peer {
     }
 
     fn with_setup(origin: Origin, said: &[u8]) -> Peer {
-        let limits = Limits {
-            streams: 256,
-            groups: 32,
-        };
-        let mut end = Endpoint::with_origin(1 << 16, 256, 16, limits, origin);
+        let mut end = endpoint(origin);
         let mut opened = Vec::new();
         loop {
             match end.next() {
@@ -118,6 +131,22 @@ impl Peer {
         }
     }
 
+    /// Our side asks what it may do, on a stream of its own.
+    fn present(&mut self) -> (Token, Stream) {
+        let token = self.end.present(b"").unwrap();
+        loop {
+            match self.end.next() {
+                Event::Open {
+                    stream,
+                    is_bidi: true,
+                    ..
+                } => return (token, stream),
+                Event::Idle => panic!("it asks nothing"),
+                _ => {}
+            }
+        }
+    }
+
     /// The endpoint wants all and asked for it, and the peer allowed that.
     fn wants_all(&mut self) {
         assert!(self.end.want(""));
@@ -154,14 +183,14 @@ fn a_peer_that_reads_nothing_is_cut_off() {
     let mut peer = Peer::new(origin());
     assert!(peer.end.announce("a", "one", 1));
     peer.say(ALL);
-    assert_eq!(peer.end.due(), 0);
+    assert_eq!(peer.end.due(), 10_000);
     peer.end.advance(5000);
+    // What comes later doesn't make it longer.
+    assert!(peer.end.announce("b", "one", 1));
+    peer.end.advance(9_999);
     peer.drive();
-    assert_eq!((peer.end.due(), peer.closed), (15_000, None));
-    peer.end.advance(14_999);
-    peer.drive();
-    assert_eq!(peer.closed, None);
-    peer.end.advance(15_000);
+    assert_eq!((peer.end.due(), peer.closed), (10_000, None));
+    peer.end.advance(10_000);
     peer.drive();
     assert_eq!(peer.closed, Some(TIMEOUT));
 }
@@ -292,6 +321,125 @@ fn a_peer_may_ask_only_for_so_much() {
     }
     peer.say(&ask(true, 0..0, 300));
     assert_eq!(peer.closed, Some(VIOLATION));
+}
+
+fn only(path: &str) -> Rights {
+    let mut rights = Rights::none();
+    assert!(rights.subscribe(path) && rights.publish(path));
+    rights
+}
+
+/// The numbers that ends of claims are for.
+fn ended(said: &[u8]) -> Vec<u8> {
+    let messages = messages(said).into_iter();
+    messages
+        .map(|(kind, body)| {
+            assert_eq!(kind, 1, "{said:?}");
+            body[0]
+        })
+        .collect()
+}
+
+/// It hears at once that it may not have a broadcast any more, and again of those that it may have again.
+#[test]
+fn a_peer_hears_only_of_what_it_may_have() {
+    let mut peer = Peer::new(origin());
+    for path in ["a/b", "c"] {
+        assert!(peer.end.announce(path, "one", 1));
+    }
+    peer.say(ALL);
+    assert_eq!(types(&peer.read()), [6, 0, 0, 4]);
+    peer.end.permit(only("a"), Some(1000));
+    assert_eq!(ended(&peer.read()), [1]);
+    peer.end.advance(999);
+    assert_eq!(peer.read(), []);
+    assert_eq!(peer.end.due(), 1000);
+    peer.end.advance(1000);
+    assert_eq!(ended(&peer.read()), [0]);
+    assert!(peer.end.announce("d", "one", 1));
+    assert_eq!(peer.read(), []);
+    peer.end.permit(only("a/b"), None);
+    assert_eq!(types(&peer.read()), [0]);
+    peer.end.permit(Rights::all(), None);
+    assert_eq!(types(&peer.read()), [0, 0]);
+    assert_eq!(peer.closed, None);
+}
+
+/// Nor is anything taken from it that it may not publish, and it is there once it may.
+#[test]
+fn a_peer_may_announce_only_what_it_may_publish() {
+    let mut peer = Peer::new(origin());
+    peer.wants_all();
+    peer.end.permit(only("a"), None);
+    peer.say(&start(0, "a/b", "one"));
+    peer.say(&start(0, "c", "one"));
+    let heard = |peer: &mut Peer| {
+        peer.drive();
+        let news = peer.end.announced()?;
+        Some((
+            peer.end.path().to_owned(),
+            matches!(news, Announced::Live { .. }),
+        ))
+    };
+    assert_eq!(heard(&mut peer), Some(("a/b".into(), true)));
+    assert_eq!(heard(&mut peer), None);
+    peer.end.permit(only("c"), None);
+    let mut both = [heard(&mut peer), heard(&mut peer)];
+    both.sort();
+    assert_eq!(
+        both,
+        [Some(("a/b".into(), false)), Some(("c".into(), true))]
+    );
+    peer.end.permit(Rights::none(), None);
+    assert_eq!(heard(&mut peer), Some(("c".into(), false)));
+    assert_eq!((heard(&mut peer), peer.closed), (None, None));
+}
+
+/// Our side neither asks for what the peer doesn't let it subscribe to, nor announces what it may not publish.
+#[test]
+fn we_go_by_what_the_peer_allows() {
+    // The same rights both ways, for all or for a path. They last.
+    let grants_all: &[u8] = &[0, 5, 1, 0, 1, 0, 0];
+    let grants_a: &[u8] = &[0, 7, 1, 1, b'a', 1, 1, b'a', 0];
+    let grants_nothing: &[u8] = &[1, 2, 2, 0];
+    let mut peer = Peer::new(origin());
+    for path in ["a", "c"] {
+        assert!(peer.end.announce(path, "one", 1));
+        assert!(peer.end.want(path));
+    }
+    let asked = peer.read();
+    assert_eq!(asked, [5, 9, 0, 0, 2, 1, b'a', 1, 1, b'c', 1]);
+    peer.say(OK);
+    peer.say(ALL);
+    assert_eq!(types(&peer.read()), [6, 0, 0, 4]);
+    let (token, stream) = peer.present();
+    // Until it knows, it asks for all that it wants.
+    assert_eq!(peer.read(), []);
+    let says = |peer: &mut Peer, bytes: &[u8]| {
+        assert_eq!(peer.end.recv(stream, bytes), bytes.len());
+        let said = peer.read();
+        // It answers the edit, if there was one.
+        if types(&said).contains(&5) {
+            peer.say(OK);
+        }
+        said
+    };
+    assert_eq!(says(&mut peer, grants_all), []);
+    let mut said = types(&says(&mut peer, grants_a));
+    said.sort_unstable();
+    assert_eq!(said, [1, 5]);
+    let mut said = types(&says(&mut peer, grants_all));
+    said.sort_unstable();
+    assert_eq!(said, [0, 5]);
+    let mut said = types(&says(&mut peer, grants_nothing));
+    said.sort_unstable();
+    assert_eq!(said, [1, 1, 5]);
+    // It asks no more, so it doesn't know, and leaves it to the peer again.
+    peer.end.withdraw(token);
+    let mut said = types(&peer.read());
+    said.sort_unstable();
+    assert_eq!(said, [0, 0, 5]);
+    assert_eq!(peer.closed, None);
 }
 
 /// What no peer sends that follows the protocol.
@@ -438,12 +586,8 @@ fn a_peer_can_leave_in_a_batch() {
         forwards: true,
         ..Origin::new(id)
     };
-    let limits = Limits {
-        streams: 256,
-        groups: 32,
-    };
     // What a relay says in its SETUP.
-    let mut other = Endpoint::with_origin(1 << 16, 256, 16, limits, relay(8));
+    let mut other = endpoint(relay(8));
     let setup = loop {
         if let Event::Write(stream) = other.next() {
             let bytes = other.bytes(stream);
@@ -477,16 +621,7 @@ fn a_peer_can_say_it_in_any_pieces() {
     said.extend([4, 1, 0]);
     let sizes = 1..said.len();
     for size in sizes.step_by(if cfg!(miri) { 9 } else { 1 }) {
-        let mut end = Endpoint::with_origin(
-            1 << 16,
-            256,
-            16,
-            Limits {
-                streams: 256,
-                groups: 32,
-            },
-            origin(),
-        );
+        let mut end = endpoint(origin());
         assert!(end.want(""));
         while !matches!(end.next(), Event::Idle) {}
         let theirs = end.accept(false).unwrap();

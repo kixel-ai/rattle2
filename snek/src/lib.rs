@@ -20,6 +20,7 @@ extern crate alloc;
 extern crate std;
 
 pub mod answers;
+pub mod bench;
 mod digest;
 pub mod explain;
 pub mod frame;

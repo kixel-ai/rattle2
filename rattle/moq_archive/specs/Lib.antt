@@ -5,10 +5,13 @@ pub mod Keys
 pub mod Loads
 pub mod Tables
 pub mod Writes
+pub mod Written
 pub from Cuts use *
 pub from Indexes use *
 pub from Keys use *
 pub from Loads use *
 pub from Tables use *
 pub from Writes use *
+pub from Written use *
 pub from Rattle.rangemap.specs.Ranges use covers
+pub from Rattle.core.specs.Numbers.Bits use big_endian

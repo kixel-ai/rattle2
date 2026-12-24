@@ -1,0 +1,11 @@
+//! What a moq-lite session says of itself: tokens and what they grant, probes of the bandwidth, and how it goes away.
+//!
+//! Nothing here has a clock. Each type that waits keeps the last time that it was given, and has as an invariant that what
+//! it waits for is later. So a deadline that one gives is never in the past, and reaching it always does something.
+#![total]
+
+pub mod access;
+pub mod answer;
+pub mod leave;
+pub mod present;
+pub mod probe;

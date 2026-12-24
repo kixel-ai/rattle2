@@ -14,8 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-import gate
-from gate import CPUS, LANES, TARGETS, Failure, Passes, Translator, Workspace, sha
+import run
+from gate import TARGETS, Passes
+from run import CPUS, LANES, Failure, Translator, Workspace, sha
 
 TABLE = Path(__file__).with_suffix(".txt")
 VARIABLE = "MIR2RS_PLANTED"
@@ -58,7 +59,7 @@ def judge(row, outcomes):
     if all(status == 0 for status, _ in outcomes):
         return "no test saw it"
     failed = "\n".join(output for status, output in outcomes if status != 0)
-    if gate.is_out_of_room(failed):
+    if run.is_out_of_room(failed):
         return f"the tests couldn't run:\n{failed[-4000:]}"
     if not says(failed, row.message):
         return f"the tests failed for another reason than '{row.message}':\n{failed[-4000:]}"
@@ -80,14 +81,14 @@ def try_group(workspace, folder, mistake, kind, group):
     into = folder / f"{mistake or ITSELF}-{kind}"
     # Cargo takes the feature only for a crate that itself needs `mir2rs`.
     names = sorted({*crates, *(it for crate in crates for it in generated(workspace, crate))})
-    built = gate.build(workspace, target, into, names, select, ("--features", FEATURE), environment, keeps_going=True)
+    built = run.build(workspace, target, into, names, select, ("--features", FEATURE), environment, keeps_going=True)
 
-    def run(pair):
+    def outcome(pair):
         row, crate = pair
         if program := built.tests.get(crate, {}).get(row.test):
             # With more threads, chance decides which of two crashes is the one that is reported.
             environment = {VARIABLE: row.mistake, "RUST_TEST_THREADS": "1"}
-            return gate.run_test(workspace, target, crate, program, row.filters, environment)
+            return run.run_test(workspace, target, crate, program, row.filters, environment)
         # rustc refuses some of them. Only its own errors in the crate say that, and not a build that couldn't run.
         if crate in built.errors:
             return 101, built.errors[crate]
@@ -97,7 +98,7 @@ def try_group(workspace, folder, mistake, kind, group):
         workspace.check_read(crate, built)
     pairs = [(row, crate) for row, changed in group for crate in changed]
     with ThreadPoolExecutor(LANES) as pool:
-        outcomes = dict(zip(pairs, pool.map(run, pairs)))
+        outcomes = dict(zip(pairs, pool.map(outcome, pairs)))
     shutil.rmtree(into, ignore_errors=True)
     problems = {}
     for row, changed in group:
@@ -111,7 +112,7 @@ def main(names):
     if unknown := set(names) - {it.name for it in table}:
         raise Failure(f"no mistake is called {sorted(unknown)}")
     table = [it for it in table if not names or it.name in names]
-    folder = gate.scratch()
+    folder = run.scratch()
     workspace, passes = Workspace(), Passes()
     program = Path(__file__).read_text()
 

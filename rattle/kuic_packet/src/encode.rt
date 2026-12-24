@@ -104,6 +104,7 @@ impl Header {
     /// Whether the packet is encrypted, and has frames.
     pub fn is_protected(&self) -> bool
         ensures { result ≡ true → specs.number_of self.now ≢ None }
+        ensures plain { result ≡ false → specs.number_of self.now ≡ None }
     {
         !matches!(self, Header::Retry { .. } | Header::VersionNegotiate { .. })
     }

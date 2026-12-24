@@ -5,9 +5,11 @@ use kuic_fields::Side;
 use kuic_frame::{Code, Frames, TransportError};
 use kuic_keys::{Arrival, Keyring, NextKeys, OpenKey, Refused};
 use kuic_loss::{Context, probe_timeout};
-use kuic_packet::{Header, HeaderKey, PacketKey, SpaceId};
+use kuic_packet::{Header, HeaderKey, Packet, PacketKey, SpaceId};
 use kuic_paths::Path;
 use kuic_timing::{AckFrequencyState, Timer, TimerTable};
+
+ghost { use Rattle.kuic_keys.specs as key_specs };
 
 use crate::datagram::{Arrived, Sealed};
 use crate::kept::{Kept, rank};
@@ -94,10 +96,16 @@ pub fn open<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: Open
     path: &mut Path<C>,
     ring: &mut Keyring<H, S, O>,
     reading: &Reading<'_>,
-    reader: &mut Reader<'_, N>,
+    reader: Reader<'_, N>,
     arrived: Arrived,
     sealed: Sealed<'a>,
-) -> Step<'a> {
+) -> Step<'a>
+    ensures {
+        specs.Comes O-OpenKey.opens reading.now arrived (specs.state path.old ring.old reader.timers.old reader.kept.old)
+          (specs.state path.new ring.new reader.timers.new reader.kept.new) sealed result
+    }
+    ensures behind { key_specs.NoneNew ring.old ring.new }
+{
     let context = reading.context;
     if (reading.handshaking || !reading.may_move) && arrived.remote != path.data.remote {
         return Step::Dropped(Why::Elsewhere);
@@ -117,9 +125,30 @@ pub fn open<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: Open
     if reading.draining {
         return Step::Dropped(Why::Draining);
     }
-    let Some(read) = shown.packet else { return Step::Dropped(Why::Unreadable) };
-    let header = read.header;
-    let header_len = read.header_len;
+    // One that doesn't decode is a stateless reset.
+    let Some(read) = shown.packet else { return Step::Reset };
+    judge(path, ring, reading, reader, arrived, read, bytes)
+}
+
+/// Opens a packet whose header is shown.
+fn judge<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    reading: &Reading<'_>,
+    reader: Reader<'_, N>,
+    arrived: Arrived,
+    read: Packet,
+    bytes: &'a mut [u8],
+) -> Step<'a>
+    requires { read.header_len ≤ length bytes.old }
+    ensures {
+        specs.Judged O-OpenKey.opens reading.now arrived (specs.state path.old ring.old reader.timers.old reader.kept.old)
+          (specs.state path.new ring.new reader.timers.new reader.kept.new) (specs.shown read bytes.old) result
+    }
+    ensures behind { key_specs.NoneNew ring.old ring.new }
+{
+    let context = reading.context;
+    let Packet { header, header_len, .. } = read;
     if !header.is_protected() {
         if reading.handshaking && context.side == Side::Client {
             return Step::Plain(Plain { header, bytes, header_len });
@@ -163,7 +192,11 @@ pub fn open<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: Open
 
 /// What becomes of a packet that no key opened, or that shouldn't have been sent.
 #[cold]
-fn refuse<'a>(refused: Refused) -> Step<'a> {
+fn refuse<'a>(refused: Refused) -> Step<'a>
+    ensures {
+        specs.Refuses refused result
+    }
+{
     let (code, reason) = match refused {
         Refused::Forged => return Step::Dropped(Why::Forged),
         Refused::NoKeys | Refused::Unprotected => return Step::Dropped(Why::Unreadable),

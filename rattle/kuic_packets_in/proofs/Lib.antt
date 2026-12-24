@@ -3,6 +3,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Frames
+pub mod Open
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_packets_in.specs.Lemmas.Credit use arms_more

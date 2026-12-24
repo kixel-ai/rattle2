@@ -7,7 +7,7 @@ from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.types use datagram-Mark as Mark
 from Rattle.kuic_spaces.specs use numbers_at
 from Rattle.kuic_spaces.types use numbers-NumberSpace as NumberSpace, spaces-Spaces as Spaces
-from RattleGenerated.Prelude use Bool, None, Option, Some, false, leb, max, min, true, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, leb, ltb, max, min, true, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≢◌, ◌⊎◌
 
 -- One space changed like this, and no other did.
 abbrev pub At : (old new : Spaces) → SpaceId → ((before after : NumberSpace) → Type 0) → Type 0
@@ -45,3 +45,7 @@ HearsAt old new space number mark = elim (numbers_at old space) [ Some _ ↦ At 
 -- Whether no higher number was read before.
 abbrev pub is_newest : Spaces → SpaceId → (number : ℕ) → Bool
 is_newest spaces space number = elim (numbers_at spaces space) [ Some it ↦ leb it.rx_packet number | None ↦ false ]
+
+-- The highest number that came of a space, if any did.
+abbrev pub highest : Spaces → SpaceId → Option ℕ
+highest spaces space = elim (numbers_at spaces space) [ Some it ↦ cond (ltb 0 it.dedup.next) (Some it.rx_packet) None | None ↦ None ]

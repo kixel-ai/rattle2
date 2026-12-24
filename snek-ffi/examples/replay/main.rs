@@ -4,9 +4,12 @@
 //!
 //! It makes them up to three times: with the plain functions, with their `_ref` twins, and in C with both on a thread of Rust's
 //! where there is a `_homed` one. It knows the C ABI and the names in C++, and never reads the glue.
+//!
+//! `replay go FOLDER OUT` writes the crate's Go package to the Go module in OUT, and a test that makes the same calls with it.
 
 mod c;
 mod cpp;
+mod go;
 mod python;
 
 use snek_ffi::abi::Abi;
@@ -19,7 +22,7 @@ fn write() -> Result<(), Error> {
     let mut words = std::env::args().skip(1);
     let mut words = words.by_ref().peekable();
     let is_outline = words.next_if(|it| it == "--outline").is_some();
-    let usage = "replay [--outline] c|cpp|python FOLDER";
+    let usage = "replay [--outline] c|cpp FOLDER, replay python FOLDER, or replay go FOLDER OUT";
     let language = words.next().ok_or(usage)?;
     let folder = PathBuf::from(words.next().ok_or(usage)?);
     let library = snek_ffi::read(&folder)?;
@@ -45,6 +48,19 @@ fn write() -> Result<(), Error> {
         answered.extend(name.strip_suffix(".txt").map(str::to_string));
     }
     let program = match language.as_str() {
+        "go" => {
+            let out = PathBuf::from(words.next().ok_or(usage)?);
+            let abi = Abi::new(&library.api, &library.name)?;
+            let mut files = snek_ffi::go::files(&library)?;
+            let test = go::program(&abi, &calls, &answered)?;
+            files.push((format!("{}_test.go", snek_ffi::go::package(&abi)), test));
+            for (path, text) in files {
+                let path = out.join(path);
+                std::fs::create_dir_all(path.parent().ok_or("no folder")?)?;
+                std::fs::write(path, text)?;
+            }
+            return Ok(());
+        }
         "python" => python::program(&library, &calls, &answered)?,
         "cpp" => cpp::program(&Abi::new(&library.api, &library.name)?, &calls, &answered)?,
         "c" => c::program(&Abi::new(&library.api, &library.name)?, &calls, &answered)?,

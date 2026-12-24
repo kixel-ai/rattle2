@@ -188,7 +188,23 @@ async fn run(script: &[u8]) -> String {
         match step {
             0 | 1 => {
                 now += Duration::from_millis(50 * (rest as u64 + 1));
-                kio::clock::sleep_until(start.saturating_add(now)).await;
+                let until = start.saturating_add(now);
+                // It tells what happens at each deadline on the way.
+                let mut stops: Vec<_> = (relay.sides.iter())
+                    .filter_map(|it| it.observer.deadline())
+                    .chain(relay.all.iter().filter_map(|it| it.by))
+                    .filter(|it| *it > Instant::now() && *it <= until)
+                    .collect();
+                stops.sort();
+                stops.dedup();
+                for stop in stops {
+                    kio::clock::sleep_until(stop).await;
+                    settle().await;
+                    for side in 0..relay.sides.len() {
+                        changes(&mut out, &mut relay, side, None);
+                    }
+                }
+                kio::clock::sleep_until(until).await;
             }
             2 => relay.sides[0].trigger.start(),
             3 => relay.sides[last].trigger.start(),
@@ -363,6 +379,11 @@ fn phases() {
             ]);
             step + 16 * random.below(16) as u8
         }));
+        // Half of them end the relay: time for whoever has to reconnect, both drains, time to close the rest, and the reports.
+        if random.below(2) == 0 {
+            script.extend([0xf0, 0x40, 0x03, 0xf0, 0xf0, 0xf0]);
+            script.extend((0..8).map(|at| 11 + 16 * at));
+        }
         script
     };
     let real = |script: &[u8]| sim::run_seeded(1, run(script));

@@ -4,6 +4,7 @@ pub mod Drain
 pub mod Drains
 pub mod Due
 pub mod Lemmas
+pub mod Pair
 pub mod Run
 pub mod Table
 pub mod Theorems

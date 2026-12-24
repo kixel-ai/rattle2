@@ -89,6 +89,11 @@ impl BoxHeader {
     pub fn read(data: &[u8]) -> Result<Option<BoxHeader>, FragmentError>
         ensures some { (it : _) → result ≡ Ok (Some it) → (8 ≤ it.len) × (it.len ≤ length data.now) }
         ensures none { result ≡ Ok None → length data.now < 16 }
+        ensures inverse {
+            (kind size : ℕ) (rest : List ℕ) → kind < 2 ^ 32 → 8 ≤ size → size < 2 ^ 32
+            → data.now ≡ specs.word size ++ (specs.word kind ++ rest)
+            → (it : _) × (result ≡ Ok (Some it)) × (it.kind ≡ kind) × (it.len ≡ 8) × (it.size ≡ Some (size - 8))
+        }
     {
         let mut reader = Reader { rest: data };
         let (Some(size), Some(kind)) = (reader.u32(), reader.u32()) else { return Ok(None) };
@@ -117,6 +122,10 @@ impl<'a> Reader<'a> {
     fn u32(&mut self) -> Option<u32>
         ensures some { (it : ℕ) → result ≡ Some it → length self.old.rest.now ≡ length self.new.rest.now + 4 }
         ensures none { result ≡ None → length self.old.rest.now < 4 }
+        ensures inverse {
+            (value : ℕ) (rest : List ℕ) → value < 2 ^ 32 → self.old.rest.now ≡ specs.word value ++ rest
+            → (result ≡ Some value) × (self.new.rest.now ≡ rest)
+        }
     {
         match self.rest {
             &[a, b, c, d, ref rest @ ..] => {
@@ -130,6 +139,10 @@ impl<'a> Reader<'a> {
     fn u64(&mut self) -> Option<u64>
         ensures some { (it : ℕ) → result ≡ Some it → length self.old.rest.now ≡ length self.new.rest.now + 8 }
         ensures none { result ≡ None → length self.old.rest.now < 8 }
+        ensures inverse {
+            (value : ℕ) (rest : List ℕ) → value < 2 ^ 64 → self.old.rest.now ≡ specs.big_endian 8 value ++ rest
+            → (result ≡ Some value) × (self.new.rest.now ≡ rest)
+        }
     {
         match self.rest {
             &[a, b, c, d, e, f, g, h, ref rest @ ..] => {
@@ -141,7 +154,13 @@ impl<'a> Reader<'a> {
     }
 
     /// Reads a number if it is there. The outer `None` says that it should be, and isn't.
-    fn u32_if(&mut self, is_there: bool) -> Option<Option<u32>> {
+    fn u32_if(&mut self, is_there: bool) -> Option<Option<u32>>
+        ensures inverse {
+            (value : ℕ) (rest : List ℕ) → value < 2 ^ 32
+            → self.old.rest.now ≡ cond is_there (specs.word value) [] ++ rest
+            → (result ≡ Some (cond is_there (Some value) None)) × (self.new.rest.now ≡ rest)
+        }
+    {
         if is_there { Some(Some(self.u32()?)) } else { Some(None) }
     }
 }
@@ -158,6 +177,12 @@ struct Atom {
 fn next_atom(data: &[u8], at: usize) -> Result<Option<Atom>, FragmentError>
     requires { at ≤ length data.now }
     ensures { (it : _) → result ≡ Ok (Some it) → (at + 8 ≤ it.body.start) × (it.body.end ≤ length data.now) }
+    ensures end { at ≡ length data.now → result ≡ Ok None }
+    ensures inverse {
+        (kind : ℕ) (body rest : List ℕ) → kind < 2 ^ 32 → 8 + length body < 2 ^ 32
+        → (kind ≡ specs.MDAT) ⊎ (length body ≤ 2 ^ 21) → drop at data.now ≡ specs.box kind body ++ rest
+        → (it : _) × (result ≡ Ok (Some it)) × specs.IsAtom data.now at kind body rest it
+    }
 {
     let rest = data.split_at(at).1;
     if rest.len() < 8 {
@@ -181,6 +206,10 @@ fn next_atom(data: &[u8], at: usize) -> Result<Option<Atom>, FragmentError>
 /// How deep a box is that holds others: a `traf` is in a `moof`, which is in the file.
 fn depth(kind: u32) -> Option<u32>
     ensures { (it : ℕ) → result ≡ Some it → (1 ≤ it) × (it ≤ 2) }
+    ensures kinds {
+        (kind ≡ specs.MOOF → result ≡ Some 1) × (kind ≡ specs.TRAF → result ≡ Some 2)
+        × (kind ≢ specs.MOOF → kind ≢ specs.TRAF → result ≡ None)
+    }
 {
     match kind {
         MOOF => Some(1),
@@ -192,6 +221,11 @@ fn depth(kind: u32) -> Option<u32>
 /// Checks the size and the place of each box between two offsets, and adds up how many samples they claim.
 fn count_samples(data: &[u8], span: Span, level: u32) -> Result<u64, FragmentError>
     requires { (level ≤ 2) × (span.end ≤ length data.now) }
+    ensures inverse {
+        (deeper n : ℕ) (held : List specs.Item) → level + deeper ≡ 2 → n < 2 ^ 64 → specs.Each specs.ItemFits held
+        → drop span.start (take span.end data.now) ≡ specs.boxes held → specs.Sum (specs.Claims deeper) held n
+        → result ≡ Ok n
+    }
 {
     let data = data.split_at(span.end()).0;
     let mut samples: u64 = 0;
@@ -232,11 +266,17 @@ struct Tfhd {
 
 fn flag(word: u32, bit: u32) -> bool
     requires { bit < 32 }
+    ensures { result ≡ eqb (word / 2 ^ bit % 2) 1 }
 {
     word >> bit & 1 == 1
 }
 
-fn read_tfhd(body: &[u8]) -> Option<(Reader<'_>, Tfhd)> {
+fn read_tfhd(body: &[u8]) -> Option<(Reader<'_>, Tfhd)>
+    ensures inverse {
+        (track : ℕ) → track < 2 ^ 32 → body.now ≡ specs.word 0 ++ specs.word track
+        → (it : _) × (result ≡ Some it) × (it.0.rest.now ≡ []) × specs.IsBare it.1
+    }
+{
     let mut reader = Reader { rest: body };
     let word = reader.u32()?;
     if word >> 24 != 0 {
@@ -255,7 +295,12 @@ fn read_tfhd(body: &[u8]) -> Option<(Reader<'_>, Tfhd)> {
 }
 
 /// The decode time of a fragment's first sample.
-fn read_tfdt(body: &[u8]) -> Option<(Reader<'_>, u64)> {
+fn read_tfdt(body: &[u8]) -> Option<(Reader<'_>, u64)>
+    ensures inverse {
+        (base : ℕ) → base < 2 ^ 64 → body.now ≡ specs.word 0x01000000 ++ specs.big_endian 8 base
+        → (it : _) × (result ≡ Some it) × (it.0.rest.now ≡ []) × (it.1 ≡ base)
+    }
+{
     let mut reader = Reader { rest: body };
     let time = match reader.u32()? >> 24 {
         0 => reader.u32()? as u64,
@@ -276,7 +321,12 @@ struct Run<'a> {
     entries: &'a [u8],
 }
 
-fn read_trun(body: &[u8]) -> Option<Run<'_>> {
+fn read_trun(body: &[u8]) -> Option<Run<'_>>
+    ensures inverse {
+        (offset : ℕ) (all : List specs.Entry) → offset < 2 ^ 32 → length all < 2 ^ 32 → body.now ≡ specs.trun offset all
+        → (it : _) × (result ≡ Some it) × specs.IsRun offset all it
+    }
+{
     let mut reader = Reader { rest: body };
     let word = reader.u32()?;
     if word >> 24 > 1 {
@@ -304,7 +354,9 @@ struct Traf<'a> {
 }
 
 /// Whether a box that a fragment needs is as it should be, wherever it is. Others aren't looked at.
-fn check_leaf(kind: u32, body: &[u8]) -> Result<(), FragmentError> {
+fn check_leaf(kind: u32, body: &[u8]) -> Result<(), FragmentError>
+    ensures inverse { kind ≡ specs.MFHD → length body.now ≡ 8 → result ≡ Ok tt }
+{
     let is_good = match kind {
         MFHD => body.len() == 8,
         TFHD => match read_tfhd(body) {
@@ -321,7 +373,12 @@ fn check_leaf(kind: u32, body: &[u8]) -> Result<(), FragmentError> {
     if is_good { Ok(()) } else { Err(FragmentError::Malformed) }
 }
 
-fn read_traf(data: &[u8]) -> Result<Traf<'_>, FragmentError> {
+fn read_traf(data: &[u8]) -> Result<Traf<'_>, FragmentError>
+    ensures inverse {
+        (offset : ℕ) (it : specs.Muxed) → offset < 2 ^ 32 → specs.Readable it → data.now ≡ specs.boxes (specs.traf offset it)
+        → (found : _) × (result ≡ Ok found) × specs.IsTraf offset it found
+    }
+{
     let mut tfhd = None;
     let mut decode_time = None;
     let mut runs = Vec::new();
@@ -353,7 +410,12 @@ fn read_traf(data: &[u8]) -> Result<Traf<'_>, FragmentError> {
 }
 
 /// The first track of a `moof` box. The others have to be readable too.
-fn read_moof(data: &[u8]) -> Result<Option<Traf<'_>>, FragmentError> {
+fn read_moof(data: &[u8]) -> Result<Option<Traf<'_>>, FragmentError>
+    ensures inverse {
+        (offset : ℕ) (it : specs.Muxed) → offset < 2 ^ 32 → specs.Readable it → data.now ≡ specs.boxes (specs.moof offset it)
+        → (found : _) × (result ≡ Ok (Some found)) × specs.IsTraf offset it found
+    }
+{
     let mut first = None;
     let mut has_mfhd = false;
     let mut at = 0;
@@ -388,7 +450,9 @@ pub struct Defaults {
 
 impl Defaults {
     /// The size, duration and flags of a sample that a `trex` box has.
-    pub fn new(size: u32, duration: u32, flags: u32) -> Defaults {
+    pub fn new(size: u32, duration: u32, flags: u32) -> Defaults
+        ensures { (result.size ≡ size) × (result.duration ≡ duration) × (result.flags ≡ flags) }
+    {
         Defaults { size, duration, flags }
     }
 }
@@ -404,7 +468,9 @@ pub struct Track {
 
 impl Track {
     /// A track with this scale, of video or else of audio.
-    pub fn new(timescale: Timescale, is_video: bool, defaults: Defaults) -> Track {
+    pub fn new(timescale: Timescale, is_video: bool, defaults: Defaults) -> Track
+        ensures { (result.timescale ≡ timescale) × (result.is_video ≡ is_video) × (result.defaults ≡ defaults) }
+    {
         Track { timescale, is_video, defaults }
     }
 }
@@ -464,6 +530,12 @@ struct Entry {
 
 fn read_entry(reader: &mut Reader<'_>, run: Run<'_>, is_first: bool) -> Option<Entry>
     ensures { (it : _) → result ≡ Some it → (pos 0 -ℤ pos (2 ^ 31) ≤ℤ it.composition) × (it.composition <ℤ pos (2 ^ 32)) }
+    ensures inverse {
+        (shape : specs.Shape) (sample : specs.Entry) (rest : List ℕ) → run.word ≡ specs.trun_word shape
+        → specs.FirstFlags shape is_first run.first_flags (specs.flags sample)
+        → specs.EntryFits sample → reader.old.rest.now ≡ specs.entry shape sample ++ rest
+        → (it : _) × (result ≡ Some it) × (reader.new.rest.now ≡ rest) × specs.IsEntry shape sample it
+    }
 {
     let duration = reader.u32_if(flag(run.word, 8))?;
     let size = reader.u32_if(flag(run.word, 9))?;
@@ -488,6 +560,10 @@ fn place(traf: &Traf<'_>, defaults: Defaults, origin: usize, mdat: Span) -> Resu
         (all : _) → result ≡ Ok all → (i : ℕ) (it : _) → get_elem? all i ≡ Some it → specs.Inside mdat it.payload
     }
     ensures apart { (all : _) → result ≡ Ok all → specs.AllApart all }
+    ensures inverse {
+        (it : specs.Muxed) → specs.Placeable it traf.now defaults.duration origin mdat.start mdat.end
+        → (all : _) × (result ≡ Ok all) × specs.PlacedAs mdat.start 0 it.samples all
+    }
 {
     if traf.tfhd.has_base {
         return Err(FragmentError::BaseDataOffset);
@@ -555,6 +631,10 @@ fn place(traf: &Traf<'_>, defaults: Defaults, origin: usize, mdat: Span) -> Resu
 /// Gives each sample its time: `first` for the one that is shown first, if that is there.
 fn stamp(placed: &Vec<Placed>, decode_time: u64, first: Option<u64>, track: Track) -> Result<Vec<Sample>, FragmentError>
     ensures { (all : _) → result ≡ Ok all → specs.SamePayloads placed.now all }
+    ensures inverse {
+        first ≡ None → specs.Each (specs.TimeFits decode_time) placed.now
+        → (all : _) × (result ≡ Ok all) × specs.Pairs (specs.Stamped decode_time track) placed.now all
+    }
 {
     let mut earliest = i64::MAX;
     'earliest: for it in placed.iter() {
@@ -585,6 +665,12 @@ fn stamp(placed: &Vec<Placed>, decode_time: u64, first: Option<u64>, track: Trac
 /// Finds the first track of the last `moof` box, its decode time, where the box starts, and the last `mdat` box.
 fn find(data: &[u8]) -> Result<(Traf<'_>, u64, usize, Span), FragmentError>
     ensures { (it : _) → result ≡ Ok it → (it.2 ≤ it.3.start) × (it.3.end ≤ length data.now) }
+    ensures inverse {
+        (it : specs.Muxed) → specs.Readable it → data.now ≡ specs.fragment it
+        → (found : _) × (result ≡ Ok found) × specs.IsTraf (specs.moof_size it.samples + 8) it found.0
+          × (found.1 ≡ it.base) × (found.2 ≡ 0) × (found.3.start ≡ specs.moof_size it.samples + 8)
+          × (found.3.end ≡ specs.moof_size it.samples + 8 + length it.payload)
+    }
 {
     let samples = count_samples(data, Span::new(0, data.len()), 0)?;
     if samples > MAX_SAMPLES.min(FREE_SAMPLES.saturating_add(data.len() as u64)) {
@@ -640,6 +726,10 @@ impl Fragment {
             (it : _) → result ≡ Ok it → (i j : ℕ) (one two : _)
             → get_elem? it.samples i ≡ Some one → get_elem? it.samples j ≡ Some two → i < j
             → specs.Apart one.payload two.payload
+        }
+        ensures inverse {
+            (it : specs.Muxed) → specs.Readable it → data.now ≡ specs.fragment it → shown ≡ None → track.defaults.duration ≡ 0
+            → (found : _) × (result ≡ Ok found) × specs.ReadAs track (specs.moof_size it.samples + 8) it.base it.samples found.samples
         }
     {
         let (traf, decode_time, origin, mdat) = find(data)?;

@@ -1,0 +1,209 @@
+//! One fragment of whole groups: moq-mux's `Muxer::fragment`.
+
+use mux_timing::clock::Clock;
+use mux_timing::timing::{self, cap_segment_end, gap, infer, nanos, ticks, time_by_codec, time_group, Frame, Group, MuxError, Run};
+use moq_mux_core::time::{Timescale, Timestamp};
+use mux_write::{Info, Written};
+use std::collections::VecDeque;
+
+/// How a track's fragments are written.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Muxer {
+    /// The track's id.
+    pub track: u32,
+    pub timescale: Timescale,
+    pub is_video: bool,
+    /// How long a frame lasts that nothing else times, in nanoseconds.
+    pub cadence: u64,
+    /// How many frames ahead a frame may be decoded, if the catalog declares that.
+    pub depth: Option<u8>,
+    /// The frames may be reordered although no depth is declared.
+    pub may_reorder: bool,
+}
+
+/// Writes frames whose durations are known, as one fragment that decodes from `base` on.
+pub(crate) fn encode(info: Info, base: u64, frames: &Vec<Frame>, payload: &[u8]) -> Result<Written, MuxError>
+    ensures { (it : _) → result ≡ Ok it → 0 < length frames.now → specs.IsWritten info base (specs.sizes frames.now) payload.now it }
+{
+    let mut all = Vec::with_capacity(frames.len());
+    'frames: for it in frames.iter() {
+        all.push(mux_write::frames::Frame { at: it.at, duration: it.duration, size: it.size, is_keyframe: it.is_keyframe });
+    }
+    mux_write::write(info, base, &all, payload).map_err(MuxError::of)
+}
+
+impl Muxer {
+    pub(crate) fn info(&self, sequence: u32) -> Info
+        ensures { result ≡ specs.info_of self.now sequence }
+    {
+        Info { track: self.track, timescale: self.timescale, sequence, is_video: self.is_video }
+    }
+
+    /// Writes frames of one or more groups as a fragment that decodes from when the first one is shown.
+    ///
+    /// `payload` has the bytes of all frames, one after another. `end` is where the content ends, if known: no duration that a
+    /// frame has goes past it, and it times the last frame.
+    pub fn fragment(&self, sequence: u32, frames: &[Frame], payload: &[u8], end: Option<Timestamp>) -> Result<Vec<u8>, MuxError>
+        ensures {
+            (it : _) → result ≡ Ok it → 0 < length frames.now
+            → (written : _) × (base : ℕ)
+              × specs.IsWritten (specs.info_of self.now sequence) base (specs.sizes frames.now) payload.now written × (it ≡ written.bytes)
+        }
+    {
+        if frames.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (base, frames) = match self.depth {
+            Some(depth) if self.is_video => self.declared(depth, frames, end)?,
+            _ => self.inferred(frames, end)?,
+        };
+        let written = encode(self.info(sequence), base, &frames, payload)?;
+        Ok(written.bytes)
+    }
+
+    /// Cuts the duration that the frame has where the content ends.
+    fn capped(&self, frame: Frame, end: Option<Timestamp>) -> Result<Frame, MuxError>
+        ensures { (it : _) → result ≡ Ok it → it.size ≡ frame.size }
+    {
+        match end {
+            Some(end) => frame.cap(end, self.timescale),
+            None => Ok(frame),
+        }
+    }
+
+    /// Times frames by those after them.
+    fn inferred(&self, frames: &[Frame], end: Option<Timestamp>) -> Result<(u64, Vec<Frame>), MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.sizes it.1 ≡ specs.sizes frames.now }
+    {
+        let mut capped = Vec::with_capacity(frames.len());
+        'cap: for it in frames.iter() {
+            capped.push(self.capped(*it, end)?);
+        }
+        let mut frames = capped;
+        time_by_codec(&mut frames);
+        let mut last = 0;
+        let mut latest = 0;
+        let mut at: usize = 0;
+        'latest: for it in frames.iter() {
+            let shown = it.at.value() as u128 * 1_000_000 / it.at.scale().units() as u128;
+            if latest <= shown {
+                latest = shown;
+                last = at;
+            }
+            at = at.saturating_add(1);
+        }
+        if let Some(end) = end {
+            if last < frames.len() && frames[last].duration.is_none() {
+                let duration = gap(frames[last].at, end, self.timescale)?;
+                frames[last] = Frame { duration, ..frames[last] };
+            }
+        }
+        infer(&mut frames, None, self.cadence as u128, self.timescale, Run::Whole)?;
+        let base = match frames.first() {
+            Some(first) => ticks(first.at, self.timescale)?,
+            None => 0,
+        };
+        Ok((base, frames))
+    }
+
+    /// Times frames by the depth that is declared.
+    fn declared(&self, depth: u8, frames: &[Frame], end: Option<Timestamp>) -> Result<(u64, Vec<Frame>), MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.sizes it.1 ≡ specs.sizes frames.now }
+    {
+        let scale = self.timescale;
+        let mut clock = Clock::segment(depth);
+        let mut out = VecDeque::with_capacity(frames.len());
+        let mut groups: Vec<Group> = Vec::new();
+        let mut start = 0;
+        let mut is_first = true;
+        'clock: for it in frames.iter() {
+            if it.is_keyframe && !is_first {
+                clock.release(true, scale, &mut out)?;
+                groups.push(Group { start, end: out.len(), cadence: clock.finish_cadence() });
+                start = out.len();
+                clock.start(depth);
+            }
+            is_first = false;
+            clock.push(self.capped(*it, end)?, scale, &mut out)?;
+        }
+        clock.release(true, scale, &mut out)?;
+        groups.push(Group { start, end: out.len(), cadence: clock.finish_cadence() });
+        let mut frames = Vec::with_capacity(out.len());
+        'out: for it in out.iter() {
+            frames.push(*it);
+        }
+        let base = match frames.first() {
+            Some(first) => ticks(first.at, scale)?,
+            None => 0,
+        };
+        let end = match end {
+            Some(end) => Some(ticks(end, scale)?),
+            None => None,
+        };
+        'groups: for group in groups.iter() {
+            let successor = frames.get(group.end).copied();
+            let end = if successor.is_none() { end } else { None };
+            time_group(&mut frames, *group, None, successor, end, scale, self.cadence as u128)?;
+        }
+        if let Some(end) = end {
+            cap_segment_end(&mut frames, base, end, scale)?;
+        }
+        Ok((base, frames))
+    }
+}
+
+/// How long a fragment lasts in nanoseconds: its samples' durations, or if one has none, from the first picture to the last and
+/// one more frame.
+pub fn fragment_duration(frames: &[Frame], cadence: u128, scale: Timescale) -> Result<u128, MuxError> {
+    let mut sum: u64 = 0;
+    let mut is_known = true;
+    let mut first: Option<u128> = None;
+    let mut last = 0;
+    'frames: for it in frames.iter() {
+        let shown = nanos(it.at);
+        first = Some(shown.min(first.unwrap_or(shown)));
+        last = shown.max(last);
+        is_known = is_known && timing::some_time(it.duration).is_some();
+    }
+    let Some(first) = first else { return Ok(0) };
+    if !is_known {
+        return Ok(last.saturating_sub(first).saturating_add(cadence));
+    }
+    'sum: for it in frames.iter() {
+        sum = sum.checked_add(it.span(scale)? as u64).ok_or(MuxError::TooLate)?;
+    }
+    Ok(nanos(timing::time(sum, scale)?))
+}
+
+/// Whether the frames that wait for a fragment go out before `next` joins them: a keyframe starts a new one, and so does a frame
+/// with which they would span `cap` nanoseconds.
+pub fn should_flush(frames: &[Frame], next: Frame, cap: Option<u64>) -> bool {
+    if frames.is_empty() {
+        return false;
+    }
+    if next.is_keyframe {
+        return true;
+    }
+    let Some(cap) = cap else { return false };
+    let mut first = nanos(next.at);
+    let mut last = first;
+    'frames: for it in frames.iter() {
+        let shown = nanos(it.at);
+        first = first.min(shown);
+        last = last.max(shown);
+    }
+    (cap as u128) <= last.saturating_sub(first)
+}
+
+/// Where a run of frames starts to decode: at its clock's decode time or when it is shown, but never before the end of the run
+/// ahead of it. Within a group it starts at that end.
+pub fn run_base(first: Frame, end: Option<u64>, opens_group: bool, scale: Timescale) -> Result<u64, MuxError>
+    ensures { (it : _) → result ≡ Ok it → (last : ℕ) → end ≡ Some last → last ≤ it }
+{
+    match (first.decode, end) {
+        (Some(decode), end) => Ok(decode.max(end.unwrap_or(0))),
+        (None, Some(end)) if !opens_group => Ok(end),
+        (None, end) => Ok(ticks(first.at, scale)?.max(end.unwrap_or(0))),
+    }
+}
+

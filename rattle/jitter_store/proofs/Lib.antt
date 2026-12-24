@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Storing
+pub mod Shelving
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+from Rattle.jitter_store.specs.Lemmas.Within use cost_append, entries_append, spent_append, weigh_append
+
+pub ruleset default_tactic = (auto, append_assoc, append-nil, cost_append, entries_append, spent_append, weigh_append)

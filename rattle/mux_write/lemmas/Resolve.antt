@@ -1,0 +1,126 @@
+-- The entries of plain frames are ones that the reader takes, and it gives the frames back.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_mux_core.specs.Lemmas.Written use entries_end
+from Rattle.moq_mux_core.specs.Lemmas.Placed use some_duration
+from Rattle.moq_mux_core.specs.Written use
+    Each, EntryFits, IsSample, LastsFor, Muxed, ReadAs, Readable, Timed, TimesFit, any, duration_of, entries, is_moved, moof_size, shape, ticks, total_size
+from Rattle.moq_mux_core.types use fmp4-Sample as Sample, fmp4-Track as Track, time-Timescale as Timescale, time-Timestamp as Timestamp, written-Entry as Entry
+from Rattle.mux_write.specs use Exactly, IsOf, IsReturned, Lasting, Plain, Resolved, Returned, SameLast, muxed, nearest
+from Rattle.mux_write.types use frames-Frame as Frame
+from RattleIntegers.Integer use ℤ, pos, ◌+ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub count_of : (units : ℕ) (is_video : Bool) (at : ℕ) (all : List Frame) (es : List Entry) (end : ℕ) → Resolved units is_video at all es end → length es ≡ length all
+count_of units is_video at [] [] _ _ = refl
+count_of units is_video at [] (_ ∷ _) _ no_ = absurd no_
+count_of units is_video at (_ ∷ _) [] _ no_ = absurd no_
+count_of units is_video at (_ ∷ rest) (it ∷ more) end is = ap suc (count_of units is_video (at + ticks it) rest more end is.1)
+
+pub fits_of : (units : ℕ) (is_video : Bool) (at : ℕ) (all : List Frame) (es : List Entry) (end : ℕ) → Resolved units is_video at all es end → Each EntryFits es
+fits_of units is_video at [] [] _ _ = tt
+fits_of units is_video at [] (_ ∷ _) _ no_ = absurd no_
+fits_of units is_video at (_ ∷ _) [] _ no_ = absurd no_
+fits_of units is_video at (_ ∷ rest) (it ∷ more) end is = (is.0.fits, fits_of units is_video (at + ticks it) rest more end is.1)
+
+pub sizes_of : (units : ℕ) (is_video : Bool) (at : ℕ) (all : List Frame) (es : List Entry) (end : ℕ) → Resolved units is_video at all es end
+    → Each (λ (it : Frame). (0 < it.size) × (nearest units it.at < 2 ^ 61)) all → Each (λ (it : Entry). 0 < it.size) es
+sizes_of units is_video at [] [] _ _ _ = tt
+sizes_of units is_video at [] (_ ∷ _) _ no_ _ = absurd no_
+sizes_of units is_video at (_ ∷ _) [] _ no_ _ = absurd no_
+sizes_of units is_video at (_ ∷ rest) (it ∷ more) end is fit = (omega (is.0.size_is, fit.0.0), sizes_of units is_video (at + ticks it) rest more end is.1 fit.1)
+
+pub times_of : (units : ℕ) (is_video : Bool) (at : ℕ) (all : List Frame) (es : List Entry) (end : ℕ) → Resolved units is_video at all es end
+    → Each (λ (it : Frame). (0 < it.size) × (nearest units it.at < 2 ^ 61)) all → TimesFit at es
+times_of units is_video at [] [] _ _ _ = tt
+times_of units is_video at [] (_ ∷ _) _ no_ _ = absurd no_
+times_of units is_video at (_ ∷ _) [] _ no_ _ = absurd no_
+times_of units is_video at (from ∷ rest) (it ∷ more) end is fit =
+    (subst (λ n. pos 0 ≤ℤ n) (sym is.0.shown) grind, subst (λ n. n <ℤ pos (2 ^ 61)) (sym is.0.shown) (grind (auto, fit.0.1)),
+     times_of units is_video (at + ticks it) rest more end is.1 fit.1)
+
+nothing : (value units : ℕ) → 1 ≤ units → value * units ≡ 0 → value ≡ 0
+nothing zero _ _ _ = refl
+nothing (suc n) units one is = absurd (grind (auto, one, is))
+
+positive : (units n scale value : ℕ) → 0 < value → 1 ≤ units → n * scale ≡ value * units → 0 < n
+positive units zero scale value some_ one is = absurd (grind (auto, some_, one, is))
+positive units (suc _) _ _ _ _ _ = omega
+
+ticking : (units : ℕ) (time : Timestamp) (from : Option Timestamp) (it : Entry) → 1 ≤ units → from ≡ some time → 0 < time.value → Exactly units from it.duration → 0 < ticks it
+ticking units time none it _ is _ _ = absurd (grind_qf only is)
+ticking units time (some other) it one is some_ exact =
+    let same : other ≡ time = grind_qf only is in
+    subst (λ d. 0 < elim d [ none ↦ 0 | some n ↦ n ]) (sym exact.1)
+      (positive units exact.0 other.scale.units other.value (subst (λ (t : Timestamp). 0 < t.value) (sym same) some_) one exact.2)
+
+pub timed_of : (units : ℕ) (is_video : Bool) (at : ℕ) (all : List Frame) (es : List Entry) (end : ℕ) → 1 ≤ units → Resolved units is_video at all es end → Lasting all → Timed es
+timed_of units is_video at [] [] _ _ _ _ = tt
+timed_of units is_video at [] (_ ∷ _) _ _ no_ _ = absurd no_
+timed_of units is_video at (_ ∷ _) [] _ _ no_ _ = absurd no_
+timed_of units is_video at (_ ∷ []) (_ ∷ []) _ _ _ _ = tt
+timed_of units is_video at (_ ∷ []) (_ ∷ (_ ∷ _)) _ _ is _ = absurd is.1
+timed_of units is_video at (_ ∷ (_ ∷ _)) (_ ∷ []) _ _ is _ = absurd is.1
+timed_of units is_video at (from ∷ (next ∷ rest)) (it ∷ (more ∷ others)) end one is last =
+    (ticking units last.0.0 from.duration it one last.0.1 last.0.2 is.0.lasts,
+     timed_of units is_video (at + ticks it) (next ∷ rest) (more ∷ others) end one is.1 last.1)
+
+pub readable_of : (units : ℕ) (is_video : Bool) (track sequence base end : ℕ) (all : List Frame) (es : List Entry) (payload : List ℕ)
+    → track < 2 ^ 32 → sequence < 2 ^ 32 → base < 2 ^ 64 → 1 ≤ units → Resolved units is_video base all es end → Plain units all
+    → total_size es ≡ length payload → 8 + length payload < 2 ^ 32 → Readable (muxed track sequence base es payload)
+readable_of units is_video track sequence base end all es payload track_ sequence_ base_ one is plain total small =
+    let count = count_of units is_video base all es end is in
+    record {
+      track_fits = track_; sequence_fits = sequence_; base_fits = base_;
+      any_sample = omega (count, plain.any_frame);
+      count_fits = omega (count, plain.count_fits);
+      moof_fits = grind (entries_end (shape es) es, count, plain.count_fits);
+      mdat_fits = small;
+      entries_fit = fits_of units is_video base all es end is;
+      no_empty = sizes_of units is_video base all es end is plain.each_fits;
+      payload_is = total;
+      timed = timed_of units is_video base all es end one is plain.lasting;
+      times_fit = times_of units is_video base all es end is plain.each_fits;
+    }
+
+same_last : (track : Track) (from found : Option Timestamp) (it : Entry) → Exactly track.timescale.units from it.duration → 1 ≤ track.timescale.units
+    → LastsFor track (duration_of (ticks it)) found → SameLast track.timescale from found
+same_last track none found it exact one is = subst (λ d. LastsFor track (duration_of (elim d [ none ↦ 0 | some n ↦ n ])) found) exact is
+same_last track (some time) found it exact one is =
+    go exact.0 (subst (λ d. LastsFor track (duration_of (elim d [ none ↦ 0 | some n ↦ n ])) found) exact.1 is) exact.2
+  where
+    go : (n : ℕ) → LastsFor track (duration_of n) found → n * time.scale.units ≡ time.value * track.timescale.units → SameLast track.timescale (some time) found
+    go zero gone same = inl (nothing time.value track.timescale.units one (sym same ∙ grind), gone)
+    go (suc n) lasts same =
+        let found_ = subst (λ d. LastsFor track d found) (sym (some_duration (suc n) (λ no_. absurd (grind_qf only no_)))) lasts in
+        inr (found_.0, found_.1, found_.3, ap (λ k. k * time.scale.units) found_.2 ∙ same)
+
+pub returned_of : (track : Track) (start at end : ℕ) (all : List Frame) (es : List Entry) (samples : List Sample) → 1 ≤ track.timescale.units
+    → Resolved track.timescale.units track.is_video at all es end → ReadAs track start at es samples
+    → Returned track.timescale track.is_video start all samples
+returned_of track start at end [] [] [] _ _ _ = tt
+returned_of track start at end [] [] (_ ∷ _) _ _ no_ = absurd no_
+returned_of track start at end [] (_ ∷ _) _ _ no_ _ = absurd no_
+returned_of track start at end (_ ∷ _) [] _ _ no_ _ = absurd no_
+returned_of track start at end (_ ∷ _) (_ ∷ _) [] _ _ no_ = absurd no_
+returned_of track start at end (from ∷ rest) (it ∷ more) (sample ∷ others) one is read =
+    let was = is.0 in
+    let got = read.0 in
+    (record {
+       starts = got.starts;
+       ends = omega (got.ends, was.size_is);
+       at_is = grind_qf only (got.at_is, was.shown);
+       scale_is = got.scale_is;
+       lasts = same_last track from.duration sample.duration it was.lasts one got.lasts;
+       keyframe_is = got.keyframe_is ∙ sync_of track.is_video from.is_keyframe it.is_sync was.sync_is;
+     }, subst (λ s. Returned track.timescale track.is_video (start + s) rest others) was.size_is
+       (returned_of track (start + it.size) (at + ticks it) end rest more others one is.1 read.1))
+  where
+    sync_of : (video key sync : Bool) → sync ≡ not video || key → video && sync ≡ video && key
+    sync_of true key sync is_ = grind_qf only is_
+    sync_of false _ _ _ = refl

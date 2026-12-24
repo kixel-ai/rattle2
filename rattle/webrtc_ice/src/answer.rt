@@ -1,0 +1,124 @@
+//! A peer's answer to an ICE check that leaves out XOR-MAPPED-ADDRESS, as FFmpeg's does and str0m refuses.
+//!
+//! `parse` finds one in a stranger's datagram, and `verify` says if the peer signed it. str0m then writes the answer
+//! again, for the same check.
+
+/// The header's length: the type, the attributes' length, the magic cookie and a transaction ID (RFC 8489 §5).
+const HEADER: usize = 20;
+const MESSAGE_INTEGRITY: u16 = 0x0008;
+const XOR_MAPPED_ADDRESS: u16 = 0x0020;
+
+/// HMAC-SHA1. This contract is trusted: no proof here covers the provider.
+pub trait Sha1Hmac {
+    ghost mac: { Self → (key message : List ℕ) → List ℕ };
+
+    fn sign(&self, key: &[u8], message: Vec<u8>) -> [u8; 20]
+        ensures { result ≡ mac self.now key.now message };
+}
+
+/// A binding success response without XOR-MAPPED-ADDRESS, before its MESSAGE-INTEGRITY is checked.
+#[derive(Clone, Copy, Drop)]
+pub struct Unmapped<'a> {
+    bytes: &'a [u8],
+    /// Where MESSAGE-INTEGRITY starts.
+    integrity: usize,
+    ghost found: { specs.finds (length bytes.now) bytes.now 20 ≡ Some integrity },
+    ghost fits: { (20 ≤ integrity) × (integrity + 24 ≤ length bytes.now) × (length bytes.now ≤ 65555) },
+}
+
+impl<'a> Unmapped<'a> {
+    /// Finds one in a datagram. Whatever comes after MESSAGE-INTEGRITY counts for nothing (RFC 8489 §14.5).
+    pub fn parse(bytes: &'a [u8]) -> Option<Unmapped<'a>>
+        ensures some { (it : _) → result ≡ Some it → (it.bytes ≡ bytes) × (specs.is_success bytes.now ≡ true) }
+        ensures none { result ≡ None → (specs.is_success bytes.now && specs.is_some (specs.finds (length bytes.now) bytes.now 20)) ≡ false }
+    {
+        if !is_success(bytes) {
+            return None;
+        }
+        let mut at = HEADER;
+        'attributes: while bytes.len() - at >= 4 {
+            let kind = u16::from_be_bytes([bytes[at], bytes[at + 1]]);
+            let len = u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]) as usize;
+            if kind == XOR_MAPPED_ADDRESS {
+                return None;
+            }
+            if kind == MESSAGE_INTEGRITY {
+                if len == 20 && bytes.len() - at >= 24 {
+                    return Some(Unmapped { bytes, integrity: at });
+                }
+                return None;
+            }
+            // Each value is padded to four bytes.
+            let step = 4 + (len + 3) / 4 * 4;
+            if bytes.len() - at < step {
+                return None;
+            }
+            at += step;
+        }
+        None
+    }
+
+    /// What the peer signs with its ICE password.
+    pub fn message(&self) -> Vec<u8>
+        ensures { result ≡ specs.covered self.now.bytes.now self.now.integrity }
+    {
+        // The length covers the message up to and including MESSAGE-INTEGRITY, whatever follows.
+        let len = (self.integrity + 24 - HEADER) as u16;
+        let mut message = Vec::with_capacity(self.integrity);
+        message.extend_from_copies(&self.bytes[..2]);
+        message.extend_from_copies(&len.to_be_bytes());
+        message.extend_from_copies(&self.bytes[4..self.integrity]);
+        message
+    }
+
+    /// Whether this is the HMAC that it carries.
+    pub fn has_mac(&self, mac: &[u8; 20]) -> bool
+        ensures { (result ≡ true) ↔ (mac.now ≡ specs.signature self.now.bytes.now self.now.integrity) }
+    {
+        same(mac, &self.bytes[self.integrity + 4..self.integrity + 24])
+    }
+
+    /// Whether the peer signed it with its ICE password.
+    pub fn verify<H: Sha1Hmac>(&self, password: &[u8], hmac: &H) -> bool
+        ensures {
+            (result ≡ true) ↔ (H-Sha1Hmac.mac hmac.now password.now (specs.covered self.now.bytes.now self.now.integrity)
+                ≡ specs.signature self.now.bytes.now self.now.integrity)
+        }
+    {
+        self.has_mac(&hmac.sign(password, self.message()))
+    }
+
+    /// The transaction ID of the check that it answers.
+    pub fn id(&self) -> &'a [u8]
+        ensures { result.now ≡ take 12 (drop 8 self.now.bytes.now) }
+    {
+        &self.bytes[8..20]
+    }
+}
+
+/// The header of a binding success response, whose length is the datagram's.
+fn is_success(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.is_success bytes.now }
+    ensures long { result ≡ true → (20 ≤ length bytes.now) × (length bytes.now ≤ 65555) }
+{
+    if bytes.len() < HEADER {
+        return false;
+    }
+    let len = u16::from_be_bytes([bytes[2], bytes[3]]) as usize;
+    bytes[0] == 1 && bytes[1] == 1 && bytes[4] == 0x21 && bytes[5] == 0x12 && bytes[6] == 0xa4 && bytes[7] == 0x42
+        && len == bytes.len() - HEADER
+}
+
+/// Compares two signatures without a branch on what they hold.
+fn same(one: &[u8], other: &[u8]) -> bool
+    requires { length one.now ≡ length other.now }
+    ensures { (result ≡ true) ↔ (one.now ≡ other.now) }
+{
+    let mut differs = 0;
+    let mut i = 0;
+    while i < one.len() {
+        differs |= one[i] ^ other[i];
+        i += 1;
+    }
+    differs == 0
+}

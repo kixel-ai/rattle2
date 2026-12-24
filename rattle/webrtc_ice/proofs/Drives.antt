@@ -1,0 +1,46 @@
+-- The goals of `driver.rt`: what an agent remembers is what happened.
+from RattleGenerated.Prelude use ThisTarget
+mod Drives ⦃this_target : ThisTarget⦄ where
+
+use Rattle.webrtc_ice.crate.needs as needs
+from Prim.Native.Nat use ℕ
+from Rattle.webrtc_ice.crate.proofs.Lists use among_append, has_check_append, has_check_rest, same_symm
+from Rattle.webrtc_ice.specs.Drives use Justified, among, has_check, is_proven, is_sent
+from Rattle.webrtc_ice.types use Answered, Sent, driver-Check as Check, driver-Step as Step
+from Rattle.webrtc_mux.types use key-Addr as Addr
+from native.List use drop
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+-- A check that the socket took joins the others, and maybe the oldest goes.
+sent_too : (old mid : List Check) (trace : List Step) (own : ℕ) (dst : Addr) → (mid ≡ drop 1 old) ⊎ (mid ≡ old)
+    → ((id : ℕ) (addr : Addr) → has_check old id addr ≡ true → is_sent trace id addr ≡ true)
+    → (id : ℕ) (addr : Addr) → has_check (mid ++ record { id = own; dst = dst; } ∷ []) id addr ≡ true
+    → is_sent (Sent own dst ∷ trace) id addr ≡ true
+sent_too old mid trace own dst from_old was id addr is =
+    grind (has_check_append mid (record { id = own; dst = dst; } ∷ []) id addr, has_check_rest old id addr, was id addr)
+
+pub driver-impl-Driver-sent-returns-clause-keeps {𝓁} : needs.driver-impl-Driver-sent-returns-clause-keeps-goal {𝓁}
+driver-impl-Driver-sent-returns-clause-keeps known trace was =
+    elim known.after-match-check.branch [
+      | inl way ↦
+        let mid : (way.if-len-eq64.self-recent ≡ drop 1 known.args.self.old.recent) ⊎ (way.if-len-eq64.self-recent ≡ known.args.self.old.recent) = grind in
+        let checks = sent_too known.args.self.old.recent way.if-len-eq64.self-recent trace way.in-Some.field-0 known.args.dst mid was.checks in
+        record { checks = λ id addr is. grind (checks id addr); proofs = λ addr is. grind (was.proofs addr) }
+      | inr way ↦ record { checks = λ id addr is. grind (was.checks id addr); proofs = λ addr is. grind (was.proofs addr) }
+    ]
+
+-- Who answered a check that went there joins the others.
+answered_too : (old : List Addr) (trace : List Step) (own : ℕ) (src : Addr) → is_sent trace own src ≡ true
+    → ((addr : Addr) → among old addr ≡ true → is_proven trace addr ≡ true)
+    → (addr : Addr) → among (old ++ src ∷ []) addr ≡ true → is_proven (Answered own src ∷ trace) addr ≡ true
+answered_too old trace own src there was addr is = grind (among_append old (src ∷ []) addr, was addr)
+
+pub driver-impl-Driver-receive-returns-then-not-is_among-clause-keeps {𝓁} : needs.driver-impl-Driver-receive-returns-then-not-is_among-clause-keeps-goal {𝓁}
+driver-impl-Driver-receive-returns-then-not-is_among-clause-keeps known trace was =
+    let there : is_sent trace known.args.id known.args.src ≡ true = was.checks known.args.id known.args.src (grind) in
+    let before : (addr : Addr) → among known.in-Some.field-0 addr ≡ true → is_proven trace addr ≡ true = λ addr is. was.proofs addr (grind) in
+    let proofs = answered_too known.in-Some.field-0 trace known.args.id known.args.src there before in
+    record { checks = λ id addr is. grind (was.checks id addr); proofs = λ addr is. grind (proofs addr) }

@@ -1,0 +1,482 @@
+//! Runs scripts, and gives all that the parts of the gateway answer.
+//!
+//! `parity/webrtc` compiles this file as Rust, with moq-webrtc behind `api`. So the two run the same steps, and their
+//! answers have to be the same bytes.
+
+use crate::api;
+
+/// Bytes that say what to do.
+#[derive(Clone, Copy)]
+struct Script<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Script<'a> {
+    /// 0 at the end.
+    fn byte(&mut self) -> u8 {
+        let Some((first, rest)) = self.rest.split_first() else {
+            return 0;
+        };
+        self.rest = rest;
+        *first
+    }
+
+    fn short(&mut self) -> u64 {
+        self.byte() as u64 * 256 + self.byte() as u64
+    }
+
+    /// Up to this many bytes.
+    fn part(&mut self, len: usize) -> &'a [u8] {
+        let (part, rest) = self.rest.split_at(self.rest.len().min(len));
+        self.rest = rest;
+        part
+    }
+
+    /// How much time goes by, in nanoseconds: often none, up to 65 seconds, and seldom a day.
+    fn wait(&mut self) -> u64 {
+        match self.byte() % 8 {
+            0 | 1 | 2 => 0,
+            3 => self.byte() as u64,
+            4 => self.short().saturating_mul(1000),
+            5 => self.short().saturating_mul(100_000),
+            6 => self.short().saturating_mul(1_000_000),
+            _ => 86_400_000_000_000,
+        }
+    }
+}
+
+fn put(out: &mut Vec<u8>, number: u64) {
+    out.extend_from_slice(&number.to_le_bytes());
+}
+
+fn put_bool(out: &mut Vec<u8>, it: bool) {
+    out.push(if it { 1 } else { 0 });
+}
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    put(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
+}
+
+/// An address, and 0 if there is none.
+pub(crate) type Place = (u128, u16);
+
+fn put_place(out: &mut Vec<u8>, place: Place) {
+    out.extend_from_slice(&place.0.to_be_bytes());
+    out.extend_from_slice(&place.1.to_be_bytes());
+}
+
+/// More sources than one session may hold, some of them over IPv6, and some of one host.
+fn place(index: u8) -> Place {
+    let n = (index % 20) as u16;
+    if n < 15 {
+        (0xffff_c000_0201, 5000 + n)
+    } else if n < 18 {
+        (0x2001_0db8_0000_0000_0000_0000_0000_0001, 5000 + n)
+    } else {
+        (0xffff_c000_0200 + n as u128, 5000)
+    }
+}
+
+/// Datagrams and sessions of the shared port. Sessions are 0 to 3, a name that nobody has is 4, and one that can't be is 5.
+pub fn mux(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let mut mux = api::Mux::new();
+    let first = script.byte();
+    for who in 0..4_u8 {
+        if (first >> who) & 1 == 0 {
+            mux.register(who);
+        }
+    }
+    'steps: for _ in 0..300_u32 {
+        if script.rest.is_empty() {
+            break 'steps;
+        }
+        let step = script.byte();
+        let who = step / 16 % 4;
+        let src = place(script.byte());
+        match step % 16 {
+            0 => put_bool(&mut out, mux.register(who)),
+            1..=5 => put_routed(&mut out, mux.request(src, who, who)),
+            6 => put_routed(&mut out, mux.request(src, who, (who + 1) % 4)),
+            7 => put_routed(&mut out, mux.request(src, 4 + who % 2, who)),
+            8 => put_routed(&mut out, mux.answer(src, who % 2 == 0)),
+            9 | 10 => put_routed(&mut out, mux.datagram(src, &[20 + who * 10, 254, 253])),
+            11 => put_routed(&mut out, mux.datagram(src, &[128 + who, 111, 0, 1])),
+            12 | 13 => mux.confirm(who, src),
+            14 => mux.close(who),
+            _ => {
+                if step == 15 && src.1 == 5000 {
+                    mux.shut();
+                }
+                mux.end(who);
+            }
+        }
+        let sizes = mux.sizes();
+        put(&mut out, sizes.0);
+        put(&mut out, sizes.1);
+        put_hold(&mut out, mux.hold(src));
+    }
+    for index in 0..20_u8 {
+        put_hold(&mut out, mux.hold(place(index)));
+    }
+    for who in 0..4_u8 {
+        let listed = mux.listed(who);
+        put(&mut out, listed.len() as u64);
+        for it in listed.iter() {
+            put_place(&mut out, *it);
+        }
+    }
+    out
+}
+
+/// Who gets it, each plus 1, and whether it was signed.
+fn put_routed(out: &mut Vec<u8>, routed: (u8, u8, bool)) {
+    out.push(routed.0);
+    out.push(routed.1);
+    put_bool(out, routed.2);
+}
+
+/// Who holds an address and who claims it, each plus 1.
+fn put_hold(out: &mut Vec<u8>, hold: (u8, u8)) {
+    out.push(hold.0);
+    out.push(hold.1);
+}
+
+/// Which of our addresses a peer's checks reached, and which candidate goes with a source.
+pub fn paths(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let mut paths = api::Paths::new();
+    'steps: for _ in 0..300_u32 {
+        if script.rest.is_empty() {
+            break 'steps;
+        }
+        let step = script.byte();
+        let peer = place(script.byte());
+        let candidate = place(step / 4);
+        if step % 4 == 0 {
+            match paths.source(peer, candidate) {
+                Some(ip) => put_place(&mut out, (ip, 1)),
+                None => put_place(&mut out, (0, 0)),
+            }
+        } else {
+            paths.learn(peer, candidate, place(script.byte()).0);
+        }
+    }
+    let mut locals = Vec::new();
+    for it in script.part(4) {
+        locals.push(place(*it));
+    }
+    if !locals.is_empty() {
+        put_place(&mut out, api::pick_local(&locals, place(script.byte())));
+    }
+    out
+}
+
+/// A connection's ICE driver.
+pub fn driver(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let mut now = script.wait();
+    let mut driver = api::Driver::new(now, script.byte() % 4 != 0);
+    'steps: for _ in 0..600_u32 {
+        if script.rest.is_empty() {
+            break 'steps;
+        }
+        let step = script.byte();
+        let more = step / 20;
+        match step % 20 {
+            0 => driver.push(more as u64),
+            1 => driver.set_timeout(now.saturating_add(script.wait())),
+            2 => driver.close(),
+            3..=6 => put_action(&mut out, driver.next(now, more != 0, more % 2 == 0)),
+            7..=10 => {
+                let id = script.byte();
+                let check = if more % 4 == 0 { None } else { Some(id % 16) };
+                driver.transmit(check, place(script.byte()), more % 3);
+            }
+            11 | 12 => driver.complete(more % 4 != 0),
+            13..=16 => {
+                let id = script.byte() % 16;
+                out.push(driver.receive(id, place(script.byte()), more % 4 != 0));
+            }
+            17 => now = now.saturating_add(script.wait()),
+            18 => {
+                let found = driver.ice(more % 6);
+                put(&mut out, found.len() as u64);
+                for it in found.iter() {
+                    put_place(&mut out, *it);
+                }
+            }
+            _ => {
+                if more % 2 == 0 {
+                    driver.expire();
+                } else {
+                    driver.fail(more as u64);
+                }
+            }
+        }
+        let sizes = driver.sizes();
+        put(&mut out, sizes.0);
+        put(&mut out, sizes.1);
+    }
+    out
+}
+
+fn put_action(out: &mut Vec<u8>, action: (u8, u64)) {
+    out.push(action.0);
+    put(out, action.1);
+}
+
+/// Stands for HMAC-SHA1, which every side of a comparison has to answer alike.
+pub fn mac(key: &[u8], message: &[u8]) -> [u8; 20] {
+    let mut mac = [0; 20];
+    let mut hash: u64 = 7;
+    for it in key {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64 + 1);
+    }
+    for it in message {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64 + 1);
+    }
+    let bytes = hash.to_be_bytes();
+    mac[..8].copy_from_slice(&bytes);
+    mac[8..16].copy_from_slice(&bytes);
+    mac[16..].copy_from_slice(&bytes[..4]);
+    mac
+}
+
+/// Reads an answer without XOR-MAPPED-ADDRESS, whose peer may have one of two passwords.
+pub fn answer(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    match api::unmapped(bytes, b"one") {
+        Some((id, signed)) => {
+            put_bytes(&mut out, &id);
+            put_bool(&mut out, signed);
+        }
+        None => out.push(9),
+    }
+    match api::unmapped(bytes, b"two") {
+        Some((_, signed)) => put_bool(&mut out, signed),
+        None => out.push(9),
+    }
+    out
+}
+
+/// A limit, or none. Most are so low that a script feels them.
+fn cap(script: &mut Script<'_>) -> Option<(u64, u64)> {
+    let bps = match script.byte() % 8 {
+        0 => return None,
+        1 => 0,
+        2 => 1,
+        3 => 8_000,
+        4 => 64_000,
+        5 => script.short().saturating_mul(1000),
+        6 => 2_500_000,
+        _ => 1_u64 << 40,
+    };
+    let burst = match script.byte() % 6 {
+        0 => 0,
+        1 => 1_000_000,
+        2 => script.short().saturating_mul(100_000),
+        _ => 1_000_000_000,
+    };
+    Some((bps, burst))
+}
+
+fn put_cap(out: &mut Vec<u8>, cap: Option<(u64, u64)>) {
+    match cap {
+        Some((bps, burst)) => {
+            put(out, bps);
+            put(out, burst);
+            put(out, api::steer(bps));
+        }
+        None => out.push(9),
+    }
+}
+
+/// What a publisher sends: packets and their repairs, on two streams of each of two codecs, one with repairs and one without.
+pub fn history(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let mut now = script.wait();
+    let limit = cap(&mut script);
+    put_cap(&mut out, limit);
+    let mut history = api::History::new(limit, now);
+    'steps: for _ in 0..300_u32 {
+        if script.rest.is_empty() {
+            break 'steps;
+        }
+        let step = script.byte();
+        match step % 8 {
+            0 => now = now.saturating_add(script.wait()),
+            1 => {
+                if step == 1 {
+                    let limit = cap(&mut script);
+                    history.set(limit, now);
+                }
+            }
+            2 => {
+                // Any bytes.
+                let len = (script.byte() % 32) as usize;
+                let data = script.part(len);
+                put_bool(&mut out, history.charge(step / 8 % 3, 1 + (step / 32) as u32, 40, 0, data, now));
+            }
+            3 => put_bool(&mut out, history.charge(0, 5, 1, 0, &body(script.byte(), step, false), now)),
+            4 | 5 => {
+                let seq = script.byte();
+                put_bool(&mut out, history.charge(1, 1 + (step / 128) as u32 * 10, number(seq), time(step), &body(seq, step, false), now));
+            }
+            _ => {
+                let seq = script.byte();
+                put_bool(&mut out, history.charge(2, 2 + (step / 128) as u32 * 10, 900, time(step), &body(seq, step, true), now));
+            }
+        }
+    }
+    out
+}
+
+/// A sequence number. Two that differ by 128 share a slot.
+fn number(seq: u8) -> u16 {
+    40 + (seq % 8) as u16 * 64
+}
+
+fn time(step: u8) -> u32 {
+    3000 * (step / 64 % 2) as u32
+}
+
+/// The payload that goes with a sequence number, mostly the same one each time. A repair has the number in front.
+fn body(seq: u8, step: u8, is_repair: bool) -> Vec<u8> {
+    let mut body = Vec::new();
+    if is_repair {
+        body.extend_from_slice(&number(seq).to_be_bytes());
+    }
+    let fill = seq % 8 + step / 32 % 2;
+    for _ in 0..step / 8 % 8 {
+        body.extend_from_slice(&[fill; 100]);
+    }
+    body
+}
+
+/// What goes to a subscriber.
+pub fn egress(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let mut now = script.wait();
+    let limit = cap(&mut script);
+    let mut egress = api::Egress::new(limit, now);
+    let mut tag: u8 = 0;
+    'steps: for _ in 0..300_u32 {
+        if script.rest.is_empty() {
+            break 'steps;
+        }
+        let step = script.byte();
+        let more = step / 16;
+        match step % 16 {
+            0 => now = now.saturating_add(script.wait()),
+            1 => {
+                if more % 4 == 0 {
+                    let limit = cap(&mut script);
+                    egress.set_cap(limit, now);
+                }
+            }
+            2 | 3 => put_bool(&mut out, egress.admit(more % 3, more % 4 != 3, script.short() / 16, now)),
+            4 => put_bool(&mut out, egress.offer_audio(script.byte() as u64 * 2, now.saturating_add(script.wait()), now)),
+            5 => put_bool(&mut out, egress.take_ready_audio(now)),
+            6 => put_bool(&mut out, egress.push(true, tag, script.byte() as u64 * 2)),
+            7 | 8 => put_bool(&mut out, egress.push(false, tag, script.short() / 32)),
+            9 => egress.packetized(more % 2 == 0, tag as u64),
+            10 | 11 => put_bool(&mut out, egress.repair(script.short() / 32, now, more % 4)),
+            _ => {
+                let sent = egress.flush(now, more % 8);
+                put(&mut out, sent.0);
+                put(&mut out, sent.1);
+            }
+        }
+        tag = tag.wrapping_add(1);
+        let state = egress.state();
+        put_bool(&mut out, state.0);
+        put_bool(&mut out, state.1);
+        put(&mut out, state.2);
+    }
+    out
+}
+
+/// The payload of an RTP packet, without padding and the number of the packet that it repairs.
+pub fn payload(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let how = script.byte();
+    match api::payload_size(script.rest, how % 2 == 0, how / 2 % 2 == 0) {
+        Some(size) => put(&mut out, size),
+        None => out.push(9),
+    }
+    out
+}
+
+/// Reads an offer, and then writes the answer that comes after a byte of 0 so that it matches.
+pub fn sdp(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let how = script.byte();
+    let bps = script.short().saturating_mul(1000);
+    let Ok(text) = std::str::from_utf8(script.rest) else {
+        return out;
+    };
+    let (offer, answer) = match text.split_once('\0') {
+        Some(it) => it,
+        None => (text, text),
+    };
+    let parsed = api::parse_offer(offer, how % 2 == 0);
+    out.push(parsed.error);
+    let (sent, sections) = parsed.text(offer);
+    put_bytes(&mut out, sent.as_bytes());
+    put(&mut out, sections);
+    match parsed.password() {
+        Some(password) => put_bytes(&mut out, password.as_bytes()),
+        None => out.push(9),
+    }
+    put_bytes(&mut out, api::whole(offer).as_bytes());
+    match parsed.render_answer(answer) {
+        Some(it) => put_bytes(&mut out, it.as_bytes()),
+        None => out.push(9),
+    }
+    put_bytes(&mut out, api::cap_answer(answer, bps).as_bytes());
+    out
+}
+
+/// Reads up to three lists of parameter sets, and gives what turns a frame into Annex B.
+pub fn codec(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let how = script.byte();
+    let size = 1 + (how / 4 % 4) as usize;
+    let is_h265 = how % 2 == 0;
+    let mut vps = Vec::new();
+    if is_h265 {
+        vps = units(&mut script);
+    }
+    let sps = units(&mut script);
+    let pps = units(&mut script);
+    match api::convert(is_h265, how / 2 % 2 == 0, size, vps, sps, pps) {
+        Some((size, prefix)) => {
+            put(&mut out, size as u64);
+            put_bytes(&mut out, &prefix);
+        }
+        None => out.push(9),
+    }
+    out
+}
+
+fn units(script: &mut Script<'_>) -> Vec<Vec<u8>> {
+    let mut units = Vec::new();
+    let count = script.byte() % 4;
+    for _ in 0..count {
+        let len = 4 + (script.byte() % 16) as usize;
+        let mut unit = Vec::new();
+        unit.extend_from_slice(script.part(len));
+        units.push(unit);
+    }
+    units
+}

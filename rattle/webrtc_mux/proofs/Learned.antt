@@ -1,0 +1,59 @@
+-- The goals of `paths.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Learned ⦃this_target : ThisTarget⦄ where
+
+use Rattle.webrtc_mux.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.webrtc_mux.specs.Paths use elsewhere, is_pair
+from Rattle.webrtc_mux.types use paths-Path as Path
+from native.List use length, length-append, take, take-append_of_le, take_of_length-le
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+room : (paths : List Path) (it : Path) → length paths ≤ 16 → length paths ≢ 16 → length (paths ++ [ it ]) ≤ 16
+room paths it few not_full = omega only (length-append paths [ it ], few, not_full)
+
+pub paths-impl-Paths-learn-loop-old-preserved {𝓁} : needs.paths-impl-Paths-learn-loop-old-preserved-goal {𝓁}
+paths-impl-Paths-learn-loop-old-preserved known =
+    let (few, same) = known.loop-old.invariant in
+    let path = known.args.path in
+    let it = known.in-Some.field-0.now in
+    let left : known.loop-old.old-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new = grind in
+    let tested = is_pair path.peer path.candidate it in
+    elim known.after-if-eq.branch [
+      | inl way ↦
+        let other : tested ≡ false = elim way.not-then-eq.branch [ inl one ↦ grind | inr two ↦ grind ] in
+        let pushed : known.after-if-eq.paths ≡ known.loop-old.paths ++ [ it ] = way.paths-is ∙ way.push-else-eq.ensures.value in
+        ( subst (λ l. length l ≤ 16) (sym pushed) (room known.loop-old.paths it few λ e. known.if-len-eq16.is (known.len.ensures.value ∙ e))
+        , ap (λ l. take 16 (l ++ elsewhere path known.borrow-next.new)) pushed
+          ∙ ap (take 16) (append_assoc known.loop-old.paths [ it ] (elsewhere path known.borrow-next.new)
+            ∙ sym (ap (λ l. known.loop-old.paths ++ elsewhere path l) left
+              ∙ ap (λ b. known.loop-old.paths ++ cond b (elsewhere path known.borrow-next.new) (it ∷ elsewhere path known.borrow-next.new)) other))
+          ∙ same)
+      | inr way ↦
+        let own : tested ≡ true = grind in
+        ( subst (λ l. length l ≤ 16) (sym way.paths-is) few
+        , ap (λ l. take 16 (l ++ elsewhere path known.borrow-next.new)) way.paths-is
+          ∙ ap (take 16) (sym (ap (λ l. known.loop-old.paths ++ elsewhere path l) left
+            ∙ ap (λ b. known.loop-old.paths ++ cond b (elsewhere path known.borrow-next.new) (it ∷ elsewhere path known.borrow-next.new)) own))
+          ∙ same)
+    ]
+
+pub paths-impl-Paths-learn-returns {𝓁} : needs.paths-impl-Paths-learn-returns-goal {𝓁}
+paths-impl-Paths-learn-returns known =
+    let (few, same) = known.loop-old.invariant in
+    let path = known.args.path in
+    let paths = known.loop-old.paths in
+    let more = elsewhere path known.loop-old.old-iterator in
+    let all : paths ≡ take 16 (paths ++ more) =
+      elim known.after-loop-old.branch [
+        | inl way ↦
+          let full : length paths ≡ 16 = sym way.len.ensures.value ∙ way.if-len-eq16.is in
+          sym (take-append_of_le 16 paths more (omega only full) ∙ take_of_length-le paths {i = 16} (omega only full))
+        | inr way ↦
+          let none_left : known.loop-old.old-iterator ≡ [] = grind in
+          sym (ap (λ l. take 16 (paths ++ elsewhere path l)) none_left ∙ ap (take 16) (append-nil paths) ∙ take_of_length-le paths few)
+      ] in
+    ap (λ p. p.paths) known.end-self ∙ all ∙ same

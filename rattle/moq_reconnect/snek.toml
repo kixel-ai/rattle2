@@ -1,0 +1,32 @@
+deps = ["kio", "moq_dialer", "moq_redial"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_reconnect::reconnect",
+  "moq_reconnect::reconnect_cases",
+  "moq_reconnect::impl-Answer::bytes",
+  "moq_reconnect::export::impl-Machine::accepted",
+  "moq_reconnect::export::impl-Machine::addresses",
+  "moq_reconnect::export::impl-Machine::closed",
+  "moq_reconnect::export::impl-Machine::connected",
+  "moq_reconnect::export::impl-Machine::end",
+  "moq_reconnect::export::impl-Machine::failed",
+  "moq_reconnect::export::impl-Machine::fallback",
+  "moq_reconnect::export::impl-Machine::goaway",
+  "moq_reconnect::export::impl-Machine::handover",
+  "moq_reconnect::export::impl-Machine::idle",
+  "moq_reconnect::export::impl-Machine::live",
+  "moq_reconnect::export::impl-Machine::new",
+  "moq_reconnect::export::impl-Machine::next",
+  "moq_reconnect::export::impl-Machine::old",
+  "moq_reconnect::export::impl-Machine::probed",
+  "moq_reconnect::export::impl-Machine::revoked",
+  "moq_reconnect::export::impl-Machine::signed",
+  "moq_reconnect::export::impl-Machine::synced",
+  "moq_reconnect::export::impl-Machine::unsigned",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["moq_reconnect::reconnect_cases"]

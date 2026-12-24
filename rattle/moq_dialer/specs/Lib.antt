@@ -1,0 +1,35 @@
+-- What the clauses say of the policy's state.
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, false, length, true, ℕ, ◌<◌, ◌≡◌, ⊤
+from Rattle.moq_dialer.types use
+    Closed, Dialing, Live, Next, Over, Signing, action-Fate as Fate, policy-Phase as Phase, policy-Policy as Policy
+from Rattle.moq_redial.types use place-Address as Address
+
+-- How many addresses a walk has.
+abbrev pub count : Option Address → List Address → ℕ
+count None given = length given
+count (Some _) _ = 1
+
+abbrev pub is_live : Phase → Bool
+is_live (Live _) = true
+is_live _ = false
+
+abbrev pub is_over : Phase → Bool
+is_over (Over _) = true
+is_over _ = false
+
+-- The address in use is one of them.
+abbrev pub Indexed : ℕ → Phase → Type 0
+Indexed all (Next index) = index < all
+Indexed all (Signing index _ _) = index < all
+Indexed all (Dialing index _ _) = index < all
+Indexed all (Live it) = it.index < all
+Indexed _ _ = ⊤
+
+-- What a session that is given back has come to.
+abbrev pub fate_of : Option ℕ → Fate → Fate
+fate_of None fate = fate
+fate_of (Some _) _ = Closed
+
+-- The addresses stay.
+abbrev pub Keeps : (old new : Policy) → Type 0
+Keeps old new = (new.moved ≡ old.moved) × (new.given ≡ old.given)

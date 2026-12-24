@@ -334,6 +334,11 @@ handoff-record:
     cd .tmp/handoff/moq && HANDOFF_COUNT=200 HANDOFF_RECORD="{{ justfile_directory() }}/.tmp/handoff/answers" nix develop --command quest gate cargo test -p moq-relay --features test-support --lib parity::
     cat .tmp/handoff/answers/* >rattle/moq_relay/moq.txt
 
+# Compare moq-net's policy for the connection to a peer with rattle/moq_reconnect, on this many random scripts. It gets moq from GitHub.
+reconnect count="10000":
+    parity/reconnect/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/reconnect/Cargo.toml -- {{ count }}
+
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
     parity/wire/fetch.sh

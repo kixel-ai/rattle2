@@ -1,0 +1,31 @@
+-- The type of a frame that QMux adds is read back, so the rest is what its own reader is told.
+from RattleGenerated.Prelude use ThisTarget
+mod Frames ⦃this_target : ThisTarget⦄ where
+
+use Rattle.qmux_wire.crate.needs as needs
+from Prim.Native.Nat use ◌<◌, ◌^◌
+from Rattle.kuic_base.specs.Varints use varint
+from Rattle.kuic_fields.specs.Lemmas.Lists use reads_own
+from native.List use length
+from std.List use ◌++◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub frame-next_bytes-returns-clause-inverse {𝓁} : needs.frame-next_bytes-returns-clause-inverse-goal {𝓁}
+frame-next_bytes-returns-clause-inverse known bytes after small is =
+    let got = known.read.ensures.inverse (record { now = bytes }) after small (grind only (is, std.List.append_assoc)) in
+    grind (got)
+
+pub frame-next_frame-returns-else-get_var-clause-parameters {𝓁} : needs.frame-next_frame-returns-else-get_var-clause-parameters-goal {𝓁}
+frame-next_frame-returns-else-get_var-clause-parameters known bytes after small is =
+    let one = known.get_var-ty.ensures.finds (varint 0x3f5153300d0a0d0a) (varint (length bytes) ++ (bytes ++ after)) 0x3f5153300d0a0d0a (reads_own 0x3f5153300d0a0d0a omega) (grind_qf only (is, known.new-buf.ensures)) in
+    absurd (grind_qf only (one.0, known.in-Err.is))
+
+pub frame-next_frame-returns-else-get_var-clause-request {𝓁} : needs.frame-next_frame-returns-else-get_var-clause-request-goal {𝓁}
+frame-next_frame-returns-else-get_var-clause-request known number after small is =
+    let one = known.get_var-ty.ensures.finds (varint 0x348c67529ef8c7bd) (varint number ++ after) 0x348c67529ef8c7bd (reads_own 0x348c67529ef8c7bd omega) (grind_qf only (is, known.new-buf.ensures)) in
+    absurd (grind_qf only (one.0, known.in-Err.is))
+
+pub frame-next_frame-returns-else-get_var-clause-response {𝓁} : needs.frame-next_frame-returns-else-get_var-clause-response-goal {𝓁}
+frame-next_frame-returns-else-get_var-clause-response known number after small is =
+    let one = known.get_var-ty.ensures.finds (varint 0x348c67529ef8c7be) (varint number ++ after) 0x348c67529ef8c7be (reads_own 0x348c67529ef8c7be omega) (grind_qf only (is, known.new-buf.ensures)) in
+    absurd (grind_qf only (one.0, known.in-Err.is))

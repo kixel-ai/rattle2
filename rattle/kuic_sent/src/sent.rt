@@ -1,0 +1,154 @@
+//! The packets of one packet number space that the peer didn't acknowledge yet.
+
+use std::collections::VecDeque;
+
+use kuic_resend::ThinRetransmits;
+
+use crate::SentPacket;
+use crate::store::Store;
+
+/// How many packets that only acknowledge are kept before the oldest is forgotten.
+///
+/// The peer need not acknowledge them, and nothing in them is sent again (RFC 9000). It costs an RTT sample if the peer names a
+/// forgotten one, so this is enough for about 40 Mbit/s received at an RTT of 100 ms.
+pub const MAX_ACK_ONLY: usize = 256;
+
+/// Packets by number.
+///
+/// Those that the peer has to acknowledge are bounded by the congestion window and its probes, and the others by
+/// [`MAX_ACK_ONLY`].
+#[derive(Drop)]
+pub struct SentPackets {
+    store: Store,
+    /// How many of them congestion control counts.
+    in_flight: u64,
+    /// The numbers of the last packets that only acknowledge, the oldest first. Some may be gone.
+    ack_only: VecDeque<u64>,
+    ghost counted: { in_flight ≡ specs.sum specs.counts (specs.all store) },
+    ghost small: { specs.EndsBefore (specs.all store) (2 ^ 62) },
+    ghost fit: { specs.Fit (specs.all store) },
+    ghost few: { length ack_only ≤ 256 },
+}
+
+impl SentPackets {
+    pub fn new() -> SentPackets
+        ensures { specs.packets result ≡ [] }
+    {
+        SentPackets { store: Store::new(), in_flight: 0, ack_only: VecDeque::new() }
+    }
+
+    /// Adds a packet whose number is above all others. Returns the one that is forgotten for it, if any.
+    pub fn insert(&mut self, number: u64, packet: SentPacket) -> Option<SentPacket>
+        requires small { number < 2 ^ 62 }
+        requires last { specs.EndsBefore (specs.packets self.old) number }
+        ensures { specs.Inserts (specs.packets self.old) (specs.packets self.new) number packet result }
+    {
+        let forgotten = if packet.ack_eliciting { None } else { self.note_ack_only(number) };
+        if packet.size != 0 {
+            self.in_flight += 1;
+        }
+        self.store.insert(number, packet);
+        forgotten
+    }
+
+    /// Notes that a packet only acknowledges, and forgets the oldest such if there are too many.
+    fn note_ack_only(&mut self, number: u64) -> Option<SentPacket>
+        ensures { specs.Forgets (specs.packets self.old) (specs.packets self.new) result }
+    {
+        let forgotten = if self.ack_only.len() >= MAX_ACK_ONLY { self.forget_oldest() } else { None };
+        self.ack_only.push_back(number);
+        forgotten
+    }
+
+    /// Forgets the oldest packet that only acknowledges, if it's still there.
+    #[inline(never)]
+    fn forget_oldest(&mut self) -> Option<SentPacket>
+        requires { 0 < length self.old.ack_only }
+        ensures { specs.Forgets (specs.packets self.old) (specs.packets self.new) result }
+        ensures room { length self.new.ack_only < 256 }
+    {
+        let oldest = self.ack_only.pop_front()?;
+        self.remove(oldest)
+    }
+
+    /// Takes out a packet.
+    pub fn remove(&mut self, number: u64) -> Option<SentPacket>
+        ensures { result ≡ specs.find number (specs.packets self.old) }
+        ensures rest { specs.packets self.new ≡ specs.without number (specs.packets self.old) }
+        ensures few { length self.new.ack_only ≡ length self.old.ack_only }
+    {
+        let packet = self.store.remove(number)?;
+        if packet.size != 0 {
+            self.in_flight -= 1;
+        }
+        Some(packet)
+    }
+
+    /// Takes out the first packet from `low` on and before `high`.
+    pub fn pop(&mut self, low: u64, high: u64) -> Option<(u64, SentPacket)>
+        ensures {
+            elim result [
+              | Some it ↦ (low ≤ it.0) × (it.0 < high) × (specs.find it.0 (specs.packets self.old) ≡ Some it.1)
+                  × (specs.packets self.new ≡ specs.without it.0 (specs.packets self.old))
+              | None ↦ (specs.packets self.new ≡ specs.packets self.old) × specs.Each (λ it. low ≤ it → high ≤ it) (specs.packets self.old)
+            ]
+        }
+    {
+        let number = self.store.next(low)?;
+        if number >= high {
+            return None;
+        }
+        let packet = self.remove(number)?;
+        Some((number, packet))
+    }
+
+    pub fn get(&self, number: u64) -> Option<&SentPacket>
+        ensures { specs.seen result ≡ specs.find number (specs.packets self.now) }
+    {
+        self.store.get(number)
+    }
+
+    /// The highest number.
+    pub fn last(&self) -> Option<u64>
+        ensures { elim result [ Some it ↦ specs.Last (specs.packets self.now) it | None ↦ specs.packets self.now ≡ [] ] }
+    {
+        self.store.last()
+    }
+
+    /// The first number from `low` on.
+    pub fn next(&self, low: u64) -> Option<u64>
+        ensures { specs.Next (specs.packets self.now) low result }
+    {
+        self.store.next(low)
+    }
+
+    /// Whether congestion control counts any.
+    pub fn has_in_flight(&self) -> bool
+        ensures { result ≡ ltb 0 (specs.sum specs.counts (specs.packets self.now)) }
+    {
+        self.in_flight != 0
+    }
+
+    /// Takes the frames to send again from a packet, which stays in flight.
+    pub fn take_retransmits(&mut self, number: u64) -> ThinRetransmits
+        ensures { specs.Same (specs.packets self.old) (specs.packets self.new) }
+    {
+        match self.store.get_mut(number) {
+            Some(packet) => packet.retransmits.take(),
+            None => ThinRetransmits::new(),
+        }
+    }
+
+    /// Drops what the congestion controller kept of each packet, as another one runs the path now.
+    pub fn forget_controller(&mut self)
+        ensures { specs.Same (specs.packets self.old) (specs.packets self.new) }
+    {
+        let mut low = 0;
+        'packets: while let Some(number) = self.store.next(low) {
+            if let Some(packet) = self.store.get_mut(number) {
+                packet.congestion = None;
+            }
+            low = number + 1;
+        }
+    }
+}

@@ -13,7 +13,6 @@ An endpoint that takes datagrams from strangers sends each to the one connection
 - **Maps:** the tables whose keys peers choose use `SeededState`, as [KUIC_PORTING.md](/rattle/KUIC_PORTING.md#hash-maps) lists. For maps that stay without a seed, make it an invariant that the key is ours or below a limit.
 - `fastbloom` stays in Rust behind `TokenLog`, and so do `rustls`, the comparison in constant time, and the secure random bytes for tokens and reset keys.
 - Compare with `kuic` and `kuic-sock` on random datagrams and scripts, tokens that are expired, forged or used twice included. Test the translation in debug, release, ASan and Miri, and track the files in `rattle/moq.tsv`.
-- Plant a retired ID that still routes, a token that is accepted twice and a table without its bound. Each is refused, or found by the scripts.
 
 ## Required
 

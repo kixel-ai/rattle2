@@ -9,13 +9,13 @@ from Rattle.moq_track.crate.given use
     policy-impl-Engine-shrink-given, script-cache_cases-given, script-read-given, script-trace-given,
     sessions-impl-Engine-floor_moved-given, sessions-impl-Engine-reclaim-given,
     sessions-impl-Engine-release_floor-given, sessions-impl-Engine-release_floors-given,
-    sessions-impl-Engine-shed_taken-given, track_parts-table-Table-is_parametric-goal
+    sessions-impl-Engine-shed_taken-given, track_ledger-table-Table-is_parametric-goal
 from native.List use length-map
 from RattleGenerated.Prelude use [], length, ◌-◌, ◌≡◌, ◌≤◌
 
 -- A bound on how many there are says nothing of what they are.
-pub track_parts-table-Table-is_parametric {𝓁} : track_parts-table-Table-is_parametric-goal {𝓁}
-track_parts-table-Table-is_parametric = grind length-map
+pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
+track_ledger-table-Table-is_parametric = grind length-map
 
 abbrev pub cases-answer_all {𝓁} : cases-answer_all-given {𝓁, _}
 cases-answer_all = record {

@@ -25,7 +25,7 @@ Deleting the repository isn't part of this. That can't be undone, so it is the m
 
 ## Required
 
-- [The packager](/quest/m13/ffi-release.md) - replaces rust2 for the ten native languages
+- [The packager](/quest/m13/ffi-release.md) - replaces rust2 for the eight native languages and provides the web npm pack target
 - [MoQ's cores in TypeScript](/quest/m14/mir2js-collections-and-moq.md) - replaces rust2 for the web
 
 ## Hosts

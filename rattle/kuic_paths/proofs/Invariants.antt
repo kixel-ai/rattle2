@@ -1,0 +1,61 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ⊤, ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_paths.crate.given use map-PathMap-is_parametric-goal, map-count_to-given, map-position-given, path-spurious_loss-given, responses-impl-PathResponses-first_off-given, responses-impl-PathResponses-first_on-given, responses-impl-PathResponses-forget-given, responses-impl-PathResponses-pop_off_path-given, responses-impl-PathResponses-push-given
+from Rattle.kuic_paths.specs.Map use Each, has, numbers
+from native.List use length-map
+from RattleGenerated.Prelude use drop, false, length, take, ◌-◌, ◌≡◌, ◌≤◌, ◌<◌
+
+abbrev pub path-spurious_loss {𝓁} : path-spurious_loss-given {𝓁, _}
+path-spurious_loss = record {
+  packets = λ now. now.args.reordering.old ≤ now.reordering.old;
+  packets-measure = λ now. length now.left;
+}
+
+abbrev pub responses-impl-PathResponses-first_off {𝓁} : responses-impl-PathResponses-first_off-given {𝓁, _}
+responses-impl-PathResponses-first_off = record {
+  pending = λ now. ⊤;
+  pending-measure = λ now. length now.self.pending - now.at;
+}
+
+abbrev pub responses-impl-PathResponses-first_on {𝓁} : responses-impl-PathResponses-first_on-given {𝓁, _}
+responses-impl-PathResponses-first_on = record {
+  pending = λ now. now.args.from ≤ now.at;
+  pending-measure = λ now. length now.self.pending - now.at;
+}
+
+abbrev pub responses-impl-PathResponses-forget {𝓁} : responses-impl-PathResponses-forget-given {𝓁, _}
+responses-impl-PathResponses-forget = record {
+  pending = λ now. length now.self.old.pending ≤ 16;
+  pending-measure = λ now. length now.self.pending;
+}
+
+abbrev pub responses-impl-PathResponses-pop_off_path {𝓁} : responses-impl-PathResponses-pop_off_path-given {𝓁, _}
+responses-impl-PathResponses-pop_off_path = record {
+  addresses = λ now. length now.self.old.pending ≤ 16;
+  addresses-measure = λ now. length now.self.pending;
+  same = λ now. length now.self.old.pending ≤ length now.self-initial.old.pending;
+  same-measure = λ now. length now.self.pending - now.left;
+}
+
+abbrev pub responses-impl-PathResponses-push {𝓁} : responses-impl-PathResponses-push-given {𝓁, _}
+responses-impl-PathResponses-push = record {
+  pending = λ now. ⊤;
+  pending-measure = λ now. length now.self.pending - now.i;
+}
+
+abbrev pub map-position {𝓁} : map-position-given {𝓁, _}
+map-position = record {
+  paths = λ now. has now.args.id.field-0 (numbers (take now.at now.args.paths.now)) ≡ false;
+  paths-measure = λ now. length now.paths - now.at;
+}
+
+abbrev pub map-count_to {𝓁} : map-count_to-given {𝓁, _}
+map-count_to = record {
+  paths = λ now. Each (λ n. n ≤ now.args.id.field-0) (numbers (take now.at now.args.paths.now)) × (now.at ≤ length now.args.paths.now);
+  paths-measure = λ now. length now.paths - now.at;
+}
+
+pub map-PathMap-is_parametric {𝓁} : map-PathMap-is_parametric-goal {𝓁}
+map-PathMap-is_parametric = grind length-map

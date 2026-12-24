@@ -1,0 +1,32 @@
+-- The timers.
+from RattleGenerated.Prelude use ThisTarget
+mod Timer ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_timing.crate.needs as needs
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_timing.specs.Lemmas.Timers use first_next, found, unset
+from Rattle.kuic_timing.specs.Timer use IsFirstOf
+from RattleGenerated.Prelude use None, Some, inl, inr, refl, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_or, get_or-replicate
+from std.Path use subst, sym, ◌∙◌
+
+pub timer-impl-Table-N-new-returns {𝓁} : needs.timer-impl-Table-N-new-returns-goal {𝓁}
+timer-impl-Table-N-new-returns generics known = unset generics.N
+
+pub timer-impl-Table-N-get-returns {𝓁} : needs.timer-impl-Table-N-get-returns-goal {𝓁}
+timer-impl-Table-N-get-returns generics known = sym (found known.args.self.now.deadlines known.args.index known.element-self-deadlines.is)
+
+pub timer-impl-Table-N-next-timers-init {𝓁} : needs.timer-impl-Table-N-next-timers-init-goal {𝓁}
+timer-impl-Table-N-next-timers-init generics known = (omega, λ index below. absurd (omega below))
+
+pub timer-impl-Table-N-next-timers-preserved {𝓁} : needs.timer-impl-Table-N-next-timers-preserved-goal {𝓁}
+timer-impl-Table-N-next-timers-preserved generics known =
+    let deadlines = known.args.self.now.deadlines in
+    let next = first_next known.timers.at deadlines known.timers.first known.element-self-deadlines.value known.timers.invariant.1 (found deadlines known.timers.at known.element-self-deadlines.is) in
+    (omega (known.at.is, known.timers-test.is), rw (known.at.is, known.earlier-first.ensures.value) next)
+
+pub timer-impl-Table-N-next-returns {𝓁} : needs.timer-impl-Table-N-next-returns-goal {𝓁}
+timer-impl-Table-N-next-returns generics known =
+    let all : known.timers.at ≡ generics.N = omega (known.timers.invariant.0, known.timers-test.is) in
+    subst (λ n. IsFirstOf n known.args.self.now.deadlines known.timers.first) (all ∙ sym known.ranges.self-deadlines-length) known.timers.invariant.1

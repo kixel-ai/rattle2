@@ -16,6 +16,13 @@ impl Moment {
         Moment { wall: u64::MAX, media: u64::MAX }
     }
 
+    /// This time on the caller's clock, whatever the media does.
+    #[inline]
+    #[total]
+    pub fn at(wall: u64) -> Moment {
+        Moment { wall, media: u64::MAX }
+    }
+
     /// The earlier one on each clock.
     #[inline]
     #[total]

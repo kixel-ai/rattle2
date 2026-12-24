@@ -1,0 +1,151 @@
+//! Room for the values of 64 numbers in a row.
+
+use std::slot::{Slots, move_from};
+
+use crate::SentPacket;
+
+/// How many numbers a chunk is for.
+pub(crate) const CHUNK: usize = 64;
+
+/// How many slots a chunk has at first, as most are only for a few packets when few are in flight.
+const FIRST: usize = 4;
+
+/// The values of numbers from `offset` on. Bit `i` of the mask says whether slot `i` is full.
+#[derive(Drop)]
+pub struct Chunk {
+    pub(crate) offset: u64,
+    pub(crate) slots: Slots<SentPacket>,
+    pub(crate) mask: u64,
+    ghost short: { offset < 2 ^ 62 },
+    ghost room: { length slots ≤ 64 },
+    ghost agrees: { specs.Agrees mask slots },
+    ghost some: { 0 < mask },
+}
+
+impl Chunk {
+    /// The first value of a chunk.
+    pub(crate) fn new(offset: u64, value: SentPacket) -> Chunk
+        requires { offset < 2 ^ 62 }
+        ensures { specs.held result ≡ [ (offset, value) ] }
+        ensures place { (result.offset ≡ offset) × (length result.slots ≡ 4) }
+    {
+        let mut slots = Slots::with_capacity(FIRST);
+        slots.put(0, value);
+        Chunk { offset, slots, mask: 1 }
+    }
+
+    /// Adds a value after all others.
+    pub(crate) fn push(&mut self, at: usize, value: SentPacket)
+        requires { at < 64 }
+        requires last { specs.EndsBefore (specs.held self.old) (self.old.offset + at) }
+        ensures { specs.held self.new ≡ specs.held self.old ++ [ (self.old.offset + at, value) ] }
+        ensures place { self.new.offset ≡ self.old.offset }
+        ensures room { length self.new.slots ≤ 64 }
+    {
+        self.reserve(at);
+        self.slots.put(at, value);
+        self.mask |= 1 << at;
+    }
+
+    /// Makes sure that there is a slot.
+    #[inline]
+    fn reserve(&mut self, at: usize)
+        requires { at < 64 }
+        ensures { specs.held self.new ≡ specs.held self.old }
+        ensures place { self.new.offset ≡ self.old.offset }
+        ensures room { at < length self.new.slots }
+    {
+        if at >= self.slots.capacity() {
+            self.grow();
+        }
+    }
+
+    /// Makes room for all 64.
+    #[cold]
+    fn grow(&mut self)
+        ensures { self.new.slots ≡ self.old.slots ++ specs.vacant (64 - length self.old.slots) }
+        ensures rest { (self.new.offset ≡ self.old.offset) × (self.new.mask ≡ self.old.mask) }
+    {
+        let count = self.slots.capacity();
+        let mut slots = Slots::with_capacity(CHUNK);
+        move_from(&mut slots.as_mut_slice()[..count], self.slots.as_mut_slice());
+        self.slots = slots;
+    }
+
+    /// The slot of a number, if it is full.
+    pub(crate) fn slot(&self, number: u64) -> Option<usize>
+        ensures {
+            elim result [
+              | Some at ↦ specs.IsFullAt self.now.slots at × (at < 64) × (number ≡ self.now.offset + at)
+              | None ↦ specs.find number (specs.held self.now) ≡ None
+            ]
+        }
+    {
+        let at = number.checked_sub(self.offset)?;
+        if at >= CHUNK as u64 || self.mask & 1 << at == 0 {
+            return None;
+        }
+        Some(at as usize)
+    }
+
+    /// The highest number.
+    pub(crate) fn last(&self) -> u64
+        ensures { specs.Last (specs.held self.now) result }
+    {
+        self.offset + (63 - self.mask.leading_zeros()) as u64
+    }
+
+    /// The first number from `low` on.
+    pub(crate) fn next(&self, low: u64) -> Option<u64>
+        ensures { specs.Next (specs.held self.now) low result }
+    {
+        let below = low.saturating_sub(self.offset);
+        if below >= CHUNK as u64 {
+            return None;
+        }
+        let rest = self.mask >> below;
+        if rest == 0 { None } else { Some(self.offset + below + rest.trailing_zeros() as u64) }
+    }
+
+    /// The value in a slot, to change it.
+    pub(crate) fn value_mut(&mut self, at: usize) -> &mut SentPacket
+        requires { specs.IsFullAt self.old.slots at }
+        ensures { specs.find (self.old.offset + at) (specs.held self.old) ≡ Some result.old }
+        ensures changes { specs.held self.new ≡ specs.replaced (self.old.offset + at) result.new (specs.held self.old) }
+        ensures place { (self.new.offset ≡ self.old.offset) × (length self.new.slots ≡ length self.old.slots) }
+    {
+        self.slots.at_mut(at)
+    }
+
+    /// Whether this value is the only one.
+    pub(crate) fn is_only(&self, at: usize) -> bool
+        requires { at < 64 }
+        ensures { result ≡ eqb self.now.mask (2 ^ at) }
+    {
+        self.mask == 1 << at
+    }
+
+    /// Takes out a value that isn't the only one.
+    pub(crate) fn take(&mut self, at: usize) -> SentPacket
+        requires { specs.IsFullAt self.old.slots at }
+        requires more { self.old.mask ≢ 2 ^ at }
+        ensures { Some result ≡ specs.find (self.old.offset + at) (specs.held self.old) }
+        ensures rest { specs.held self.new ≡ specs.without (self.old.offset + at) (specs.held self.old) }
+        ensures place { self.new.offset ≡ self.old.offset }
+        ensures room { (length self.new.slots ≤ 64) × (0 < length (specs.held self.new)) }
+    {
+        self.mask &= !(1 << at);
+        self.slots.take(at)
+    }
+
+    /// Takes out the only value.
+    pub(crate) fn take_only(self, at: usize) -> SentPacket
+        requires { specs.IsFullAt self.slots at }
+        requires only { self.mask ≡ 2 ^ at }
+        ensures { Some result ≡ specs.find (self.offset + at) (specs.held self) }
+        ensures rest { specs.without (self.offset + at) (specs.held self) ≡ [] }
+    {
+        let Chunk { offset: _, mut slots, mask: _ } = self;
+        slots.take(at)
+    }
+}

@@ -58,7 +58,7 @@ impl Engine {
         let it = self.tracks.get(track)?;
         let next = start.unwrap_or(it.line.next().saturating_sub(1));
         let record = self.ledger.open(Entry::new(0, RECORDED, 0))?;
-        let budget = Moment { wall: budget, media: u64::MAX };
+        let budget = Moment::at(budget);
         let reader = Reader { track, next, end, budget, group: None, position: 0, parked: None, record };
         match self.readers.insert(reader) {
             Ok(id) => Some(id),

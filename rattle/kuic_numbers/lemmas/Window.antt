@@ -1,0 +1,140 @@
+-- The bits of the window.
+mod Window where
+
+from Prim.Native.Nat use log2, suc, ℕ
+from Rattle.kuic_numbers.specs.Dedup use seen_in
+from RattleGenerated.Prelude use Bool, bit_and, bit_or, eqb, false, inl, inr, leb, ltb, max, min, not, refl, true, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.Bits use log2_self-le, lt-log2_self, test_bit, test_bit_def, test_bit-two-pow, test_bit-mod-two-pow, test_bit-mul-two-pow, test_bit-bit_or, test_bit-bit_not, bit_not_of_lt, test_bit_of_lt-two-pow, one-test_bit, zero-test_bit, bit_and-two-pow, two-pow-lt-two-pow, two-pow-pos
+from native.Nat use div-eq_of_lt-le, mod-eq_of_lt, one-mul, pow-suc
+from std.Path use ap, sym, ◌∙◌
+
+-- The window after a higher number came.
+moved : (window ahead i : ℕ)
+    → test_bit ((bit_or ((window * 2 ^ 1) % 2 ^ 128) 1 * 2 ^ ahead) % 2 ^ 128) i
+      ≡ (ltb i 128 && (leb ahead i && ((ltb (i - ahead) 128 && (leb 1 (i - ahead) && test_bit window (i - ahead - 1))) || eqb (i - ahead) 0)))
+moved window ahead i =
+    test_bit-mod-two-pow 128 (bit_or ((window * 2 ^ 1) % 2 ^ 128) 1 * 2 ^ ahead) i
+    ∙ rw (test_bit-mul-two-pow ahead (bit_or ((window * 2 ^ 1) % 2 ^ 128) 1) i, test_bit-bit_or ((window * 2 ^ 1) % 2 ^ 128) 1 (i - ahead),
+        test_bit-mod-two-pow 128 (window * 2 ^ 1) (i - ahead), test_bit-mul-two-pow 1 window (i - ahead), one-test_bit (i - ahead)) refl
+
+pub ahead : (window next packet n : ℕ) → next ≤ packet → packet - next < 128
+    → seen_in ((bit_or ((window * 2 ^ 1) % 2 ^ 128) 1 * 2 ^ (packet - next)) % 2 ^ 128) (packet + 1) n
+      ≡ (eqb n packet || (seen_in window next n || ltb (n + 129) (packet + 1)))
+ahead window next packet n over near =
+    let bit = moved window (packet - next) (packet + 1 - 2 - n) in
+    let cases : (packet ≤ n) ⊎ ((n < packet) × (n + 129 < packet + 1)) ⊎ ((n < packet) × (packet + 1 ≤ n + 129) × (next ≤ n))
+        ⊎ ((n < next) × (packet + 1 ≤ n + 129) × (n + 1 ≡ next)) ⊎ ((n + 1 < next) × (packet + 1 ≤ n + 129)) = omega (over, near) in
+    elim cases [
+      inl above ↦ grind only (above, over)
+      | inr (inl old) ↦ grind only (old.0, old.1)
+      | inr (inr (inl between)) ↦
+          let low : leb (packet - next) (packet + 1 - 2 - n) ≡ false = grind only (between, over) in
+          grind only (bit, low, between, over)
+      | inr (inr (inr (inl was))) ↦
+          let here : packet + 1 - 2 - n ≡ packet - next = omega (was, over) in
+          let zero_ : packet + 1 - 2 - n - (packet - next) ≡ 0 = omega here in
+          let small : packet + 1 - 2 - n < 128 = omega (was) in
+          grind only (bit, here, zero_, small, was, over)
+      | inr (inr (inr (inr under))) ↦
+          let one : packet + 1 - 2 - n - (packet - next) ≡ next - 1 - n = omega (under, over) in
+          let two : next - 1 - n - 1 ≡ next - 2 - n = omega (under) in
+          let three : (packet - next ≤ packet + 1 - 2 - n) × (packet + 1 - 2 - n < 128) × (next - 1 - n < 128) × (1 ≤ next - 1 - n) = omega (under, over) in
+          grind only (bit, one, two, three, under, over)
+    ]
+
+pub far : (window next packet n : ℕ) → next ≤ packet → 128 ≤ packet - next
+    → seen_in 0 (packet + 1) n ≡ (eqb n packet || (seen_in window next n || ltb (n + 129) (packet + 1)))
+far window next packet n over gap =
+    let none = zero-test_bit (packet + 1 - 2 - n) in
+    let cases : (packet ≤ n) ⊎ ((n < packet) × (n + 129 < packet + 1)) ⊎ ((n < packet) × (packet + 1 ≤ n + 129) × (next ≤ n)) = omega (over, gap) in
+    elim cases [
+      inl above ↦ grind only (above, over)
+      | inr (inl old) ↦ grind only (old.0, old.1)
+      | inr (inr between) ↦ grind only (none, between, over)
+    ]
+
+-- The bit of a number.
+pub one_bit : (at : ℕ) → at < 128 → (1 * 2 ^ at) % 2 ^ 128 ≡ 2 ^ at
+one_bit at small = rw (one-mul (2 ^ at)) (mod-eq_of_lt (two-pow-lt-two-pow at 128 small))
+
+pub marks : (window next packet n : ℕ) → packet + 1 < next → next ≤ packet + 129
+    → seen_in (bit_or window (2 ^ (next - 1 - packet - 1))) next n ≡ (eqb n packet || (seen_in window next n || ltb (n + 129) next))
+marks window next packet n under near =
+    let bit : test_bit (bit_or window (2 ^ (next - 1 - packet - 1))) (next - 2 - n)
+          ≡ (test_bit window (next - 2 - n) || eqb (next - 2 - n) (next - 1 - packet - 1)) =
+      test_bit-bit_or window (2 ^ (next - 1 - packet - 1)) (next - 2 - n) ∙ rw (test_bit-two-pow (next - 1 - packet - 1) (next - 2 - n)) refl in
+    let cases : (next ≤ n + 1) ⊎ ((n + 1 < next) × (n ≡ packet) × (next - 2 - n ≡ next - 1 - packet - 1)) ⊎ ((n + 1 < next) × (n ≢ packet) × (next - 2 - n ≢ next - 1 - packet - 1)) =
+      grind only (under) in
+    elim cases [
+      inl above ↦ grind only (above, under)
+      | inr (inl here) ↦ grind only (bit, here, under)
+      | inr (inr other) ↦ grind only (bit, other, under)
+    ]
+
+pub told : (window next packet : ℕ) → packet + 1 < next → next ≤ packet + 129
+    → not (eqb (bit_and window (2 ^ (next - 1 - packet - 1))) 0) ≡ seen_in window next packet
+told window next packet under near =
+    let same : next - 2 - packet ≡ next - 1 - packet - 1 = omega in
+    let some : 0 < 2 ^ (next - 1 - packet - 1) = two-pow-pos (next - 1 - packet - 1) in
+    rw (bit_and-two-pow (next - 1 - packet - 1) window) (grind only (same, some, under, near))
+
+-- ---- The highest bit
+
+pub top_bit : (n : ℕ) → 0 < n → test_bit n (log2 n) ≡ true
+top_bit n some =
+    let one : n / 2 ^ log2 n ≡ 1 = div-eq_of_lt-le (2 ^ log2 n) (omega (log2_self-le n some)) (omega (lt-log2_self n, pow-suc 2 (log2 n))) in
+    test_bit_def n (log2 n) ∙ rw one refl
+
+pub above_top : (n i : ℕ) → log2 n < i → test_bit n i ≡ false
+above_top n i over = test_bit_of_lt-two-pow (suc (log2 n)) n i (lt-log2_self n) (omega over)
+
+-- The bits that are not set of the numbers after `lower`.
+gaps : (window between i : ℕ) → window < 2 ^ 128 → between < 128
+    → test_bit ((2 ^ 128 - 1 - window) % ((1 * 2 ^ between) % 2 ^ 128)) i ≡ (ltb i between && not (test_bit window i))
+gaps window between i small few =
+    rw (one_bit between few) (test_bit-mod-two-pow between (2 ^ 128 - 1 - window) i)
+    ∙ ap (λ it. ltb i between && it) (ap (λ it. test_bit it i) (sym (bit_not_of_lt 128 window small)) ∙ test_bit-bit_not 128 window i) ∙ grind only (few)
+
+all_gaps : (window i : ℕ) → window < 2 ^ 128 → test_bit (2 ^ 128 - 1 - window) i ≡ (ltb i 128 && not (test_bit window i))
+all_gaps window i small = ap (λ it. test_bit it i) (sym (bit_not_of_lt 128 window small)) ∙ test_bit-bit_not 128 window i
+
+-- Those that the search looks at: of numbers after `lower` and below the highest, as far as the window goes.
+abbrev pub Searched : (window next lower missing : ℕ) → Type 0
+Searched window next lower missing =
+    (i : ℕ) → test_bit missing i ≡ (ltb i (min (next - lower - 2) 128) && not (test_bit window i))
+
+pub searched : (window next lower between missing : ℕ) → window < 2 ^ 128 → between ≡ min (next - lower - 2) 128
+    → ((between < 128) × (missing ≡ (2 ^ 128 - 1 - window) % ((1 * 2 ^ between) % 2 ^ 128))) ⊎ ((128 ≤ between) × (missing ≡ 2 ^ 128 - 1 - window))
+    → Searched window next lower missing
+searched window next lower between missing small is (inl (few, value)) i = rw (value, ← is) (gaps window between i small few)
+searched window next lower between missing small is (inr (all, value)) i =
+    let whole : min (next - lower - 2) 128 ≡ 128 = omega (is, all) in rw (value, whole) (all_gaps window i small)
+
+pub none_missing : (window next lower upper : ℕ) → Searched window next lower 0
+    → (n : ℕ) → lower < n → n < min upper next → seen_in window next n ≡ true
+none_missing window next lower upper is n after under =
+    let bit = sym (zero-test_bit (next - 2 - n)) ∙ is (next - 2 - n) in
+    let cases : (n + 1 ≡ next) ⊎ (n + 129 < next) ⊎ ((n + 1 < next) × (next - 2 - n < min (next - lower - 2) 128)) = omega (after, under) in
+    elim cases [
+      inl highest ↦ grind only (highest, after, under)
+      | inr (inl old) ↦ grind only (old, under)
+      | inr (inr looked) ↦ grind only (bit, looked, under)
+    ]
+
+pub is_missing : (window next lower missing : ℕ) → Searched window next lower missing → 0 < missing
+    → (log2 missing + 2 ≤ next) × (lower < next - 2 - log2 missing) × (seen_in window next (next - 2 - log2 missing) ≡ false)
+is_missing window next lower missing is some =
+    let bit = sym (top_bit missing some) ∙ is (log2 missing) in
+    let near : (log2 missing < min (next - lower - 2) 128) × (test_bit window (log2 missing) ≡ false) = grind only (bit) in
+    let same : next - 2 - (next - 2 - log2 missing) ≡ log2 missing = omega near.0 in
+    (omega near.0, omega near.0, grind only (near, same))
+
+pub before_missing : (window next lower missing : ℕ) → Searched window next lower missing → 0 < missing
+    → (n : ℕ) → lower < n → n < next - 2 - log2 missing → seen_in window next n ≡ true
+before_missing window next lower missing is some n after under =
+    let bit = sym (above_top missing (next - 2 - n) (omega under)) ∙ is (next - 2 - n) in
+    let cases : (n + 129 < next) ⊎ ((n + 1 < next) × (next - 2 - n < min (next - lower - 2) 128)) = omega (after, under) in
+    elim cases [
+      inl old ↦ grind only (old, under)
+      | inr looked ↦ grind only (bit, looked, under)
+    ]

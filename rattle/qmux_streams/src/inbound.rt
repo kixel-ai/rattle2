@@ -1,0 +1,548 @@
+//! The streams that the peer sends on, and what gives way once the window is stuck.
+
+use crate::owed::Owed;
+use kuic_base::varint::VarInt;
+use kuic_frame::TransportError;
+use qmux_half::{Asked, Finish, Inbox, Reader};
+use qmux_order::{Holder, Holds, Wait, Waits};
+use std::collections::BTreeSet;
+
+/// Why a read fails.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum ReadFail {
+    /// The peer reset the stream, with its code, and all before that was read. The stream is gone.
+    Reset(VarInt),
+    /// The peer reset it with fewer bytes left than wanted. A smaller lease gets those.
+    Truncated(VarInt),
+    /// Its bytes were dropped as the window was stuck. It has to be stopped.
+    Evicted,
+    /// The window can never hold that many bytes.
+    TooLarge,
+    /// It was stopped or read to its end, or it was never opened.
+    Closed,
+    ConnectionLost,
+}
+
+/// What a reader has at hand until it hands it back.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct Lease {
+    pub len: usize,
+    /// Whether the stream ends after them.
+    pub fin: bool,
+}
+
+/// What became of a stream.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Fate {
+    Stays,
+    /// This half of it is gone.
+    Gone,
+}
+
+#[derive(Drop)]
+pub struct Inbound {
+    pub book: Inbox,
+    /// The limit that each stream starts with, which the peer was told.
+    first_limit: u64,
+    /// How far each stream may be ahead of its reader.
+    window: u64,
+    /// The credit that readers hold: of what they saw, and didn't give back.
+    held: u64,
+    /// That of evicted streams.
+    evicted_held: u64,
+    /// How many streams were evicted.
+    evicted: u64,
+    /// Those that may hold credit, and the first to be evicted first: that with the lowest priority, and the latest of these.
+    ranks: BTreeSet<(i64, u64)>,
+    /// Those whose reader may go on without new credit. Some may not, and leave once someone looks.
+    lively: BTreeSet<u64>,
+    /// Whether an eviction waits for a lease that is out.
+    waits_for_lease: bool,
+    holds: Holds,
+}
+
+impl Inbound {
+    pub fn new(window: VarInt, stream_window: VarInt) -> Inbound {
+        Inbound {
+            book: Inbox::new(window),
+            first_limit: stream_window.into_inner(),
+            window: stream_window.into_inner(),
+            held: 0,
+            evicted_held: 0,
+            evicted: 0,
+            ranks: BTreeSet::new(),
+            lively: BTreeSet::new(),
+            waits_for_lease: false,
+            holds: Holds::new(),
+        }
+    }
+
+    pub fn insert(&mut self, id: u64) {
+        self.book.insert(id, self.first_limit);
+    }
+
+    /// Where the next frame of a stream starts, if any more of it is expected.
+    pub fn next_offset(&self, id: u64) -> Option<u64> {
+        Some(self.book.get(id)?.incoming.data_end())
+    }
+
+    /// The peer sends data on an open stream.
+    pub fn receive(&mut self, id: u64, offset: u64, bytes: &[u8], fin: bool, waits: &mut Waits, owed: &mut Owed) -> Result<Fate, TransportError> {
+        match self.book.get(id) {
+            Some(cell) if cell.incoming.is_receiving() => {}
+            _ => return Ok(Fate::Stays),
+        }
+        let Some(new) = self.book.arrive(id, offset, bytes.len() as u64, fin)? else { return Ok(Fate::Stays) };
+        if fin {
+            owed.max_stream_data.remove(&id);
+        }
+        let Some((incoming, receiving)) = self.book.parts(id) else { return Ok(Fate::Stays) };
+        let mut fate = Fate::Stays;
+        if receiving.is_reading() {
+            // A stream that was reset has no use for what comes after the part that is still delivered.
+            let useful = match incoming.reset() {
+                Some((_, reliable)) => reliable.saturating_sub(offset),
+                None => bytes.len() as u64,
+            };
+            let count = match usize::try_from(useful) {
+                Ok(useful) => useful.min(bytes.len()),
+                Err(_) => bytes.len(),
+            };
+            receiving.push(bytes.split_at(count).0);
+            self.arrived(id, waits);
+        } else {
+            let evicted = receiving.is_evicted();
+            // Nobody reads it, so it takes no room.
+            self.book.give_back(id, new);
+            if fin && !evicted {
+                fate = self.free(id, waits);
+            }
+        }
+        // Credit that came back while the peer still had some may not have been worth a frame until now.
+        owed.max_data = owed.max_data || self.book.is_raise_due();
+        // Without new bytes a stuck window is as stuck as before, and a peer mustn't make us look at each stream again.
+        if new > 0 {
+            self.unstick(waits, owed);
+        }
+        Ok(fate)
+    }
+
+    /// Data or an end came for a reader.
+    fn arrived(&mut self, id: u64, waits: &mut Waits) {
+        let Some((_, receiving)) = self.book.parts(id) else { return };
+        receiving.arrived();
+        if receiving.looked {
+            self.rank(id);
+        }
+        self.lively.insert(id);
+        waits.wake(id, Wait::Read);
+    }
+
+    /// Puts a stream among those that may be evicted.
+    fn rank(&mut self, id: u64) {
+        let Some((_, receiving)) = self.book.parts(id) else { return };
+        if !receiving.ranked {
+            receiving.ranked = true;
+            self.ranks.insert((receiving.priority, u64::MAX - id));
+        }
+    }
+
+    /// Takes it out again.
+    fn unrank(&mut self, id: u64) {
+        let Some((_, receiving)) = self.book.parts(id) else { return };
+        if receiving.ranked {
+            receiving.ranked = false;
+            self.ranks.remove(&(receiving.priority, u64::MAX - id));
+        }
+    }
+
+    /// The peer resets an open stream, but still delivers what comes before `reliable`.
+    pub fn reset(&mut self, id: u64, code: VarInt, size: u64, reliable: u64, waits: &mut Waits, owed: &mut Owed) -> Result<Fate, TransportError> {
+        let Some(arrival) = self.book.abort(id, code, size, reliable)? else { return Ok(Fate::Stays) };
+        owed.max_stream_data.remove(&id);
+        let Some((_, receiving)) = self.book.parts(id) else { return Ok(Fate::Stays) };
+        let mut fate = Fate::Stays;
+        let credit = if receiving.is_reading() { arrival.freed } else { arrival.new };
+        if receiving.is_reading() {
+            receiving.truncate(reliable);
+            self.arrived(id, waits);
+            self.book.give_back(id, credit);
+        } else {
+            let evicted = receiving.is_evicted();
+            self.book.give_back(id, credit);
+            if !evicted {
+                fate = self.free(id, waits);
+            }
+        }
+        if credit > 0 {
+            owed.max_data = owed.max_data || self.book.is_raise_due();
+        }
+        if arrival.new > 0 || credit > 0 {
+            self.unstick(waits, owed);
+        }
+        Ok(fate)
+    }
+
+    /// What of a stream's credit its reader holds.
+    fn held_by(&self, id: u64) -> u64 {
+        match self.book.get(id) {
+            Some(cell) => cell.incoming.owed().saturating_sub(cell.receiving.unread(&cell.incoming)),
+            None => 0,
+        }
+    }
+
+    /// Nobody needs a stream any more. If the peer has yet to take our STOP_SENDING, it stays until then, and so does its place
+    /// among those that may be open.
+    fn free(&mut self, id: u64, waits: &mut Waits) -> Fate {
+        self.drop_lease(id);
+        self.lively.remove(&id);
+        let Some((_, receiving)) = self.book.parts(id) else { return Fate::Stays };
+        if matches!(receiving.asked, Asked::Owed) {
+            receiving.reader = Reader::Stopped;
+            receiving.clear();
+            waits.wake(id, Wait::Read);
+            return Fate::Stays;
+        }
+        self.book.remove(id);
+        Fate::Gone
+    }
+
+    /// Gives back all credit that a stream's reader holds.
+    fn drop_lease(&mut self, id: u64) {
+        self.unrank(id);
+        let held = self.held_by(id);
+        self.held = self.held.saturating_sub(held);
+        if let Some((_, receiving)) = self.book.parts(id) {
+            receiving.out = false;
+            if receiving.is_evicted() {
+                self.evicted_held = self.evicted_held.saturating_sub(held);
+            }
+        }
+        self.book.give_back(id, held);
+    }
+
+    /// The transport took our STOP_SENDING.
+    pub fn stop_taken(&mut self, id: u64, waits: &mut Waits) -> Fate {
+        let Some((incoming, receiving)) = self.book.parts(id) else { return Fate::Stays };
+        receiving.asked = Asked::Acked;
+        if receiving.is_stopped() && incoming.size().is_some() { self.free(id, waits) } else { Fate::Stays }
+    }
+
+    /// The application wants no more of a stream.
+    pub fn stop(&mut self, id: u64, code: VarInt, waits: &mut Waits, owed: &mut Owed) -> Result<Fate, ReadFail> {
+        let Some((incoming, receiving)) = self.book.parts(id) else { return Err(ReadFail::Closed) };
+        let ends = incoming.size().is_some();
+        let ask = match receiving.reader {
+            Reader::Stopped => return Err(ReadFail::Closed),
+            // Its bytes are gone already. The peer may still send some that are missing.
+            Reader::Evicted { missing } => !ends || missing,
+            Reader::Reading => incoming.is_receiving() && !(ends && receiving.unread(incoming) == 0),
+        };
+        let ask = ask && matches!(receiving.asked, Asked::No);
+        if ask {
+            receiving.asked = Asked::Owed;
+            owed.stops.push((id, code));
+        }
+        owed.max_stream_data.remove(&id);
+        self.drop_lease(id);
+        if let Some((_, receiving)) = self.book.parts(id) {
+            receiving.reader = Reader::Stopped;
+            receiving.clear();
+        }
+        self.book.give_back(id, u64::MAX);
+        // One that goes on stays, so that what still comes gives its credit back.
+        let fate = if ends { self.free(id, waits) } else { Fate::Stays };
+        owed.max_data = owed.max_data || self.book.is_raise_due();
+        self.unstick(waits, owed);
+        waits.wake(id, Wait::Read);
+        Ok(fate)
+    }
+
+    /// Queues a MAX_STREAM_DATA if one is worth it.
+    fn plan_raise(&mut self, id: u64, owed: &mut Owed) -> bool {
+        let Some(cell) = self.book.get(id) else { return false };
+        let (_, due) = cell.receiving.next_limit(&cell.incoming, self.window);
+        if due {
+            owed.max_stream_data.insert(id);
+        }
+        due
+    }
+
+    /// Gives a reader all that came, once that is `want` bytes or the end. `None` if it has to wait. Then more of the stream
+    /// may be let in, and others evicted.
+    ///
+    /// Says too whether the stream is gone, and whether there is a frame to send.
+    pub fn lease(&mut self, id: u64, want: u64, waits: &mut Waits, owed: &mut Owed) -> (Result<Option<Lease>, ReadFail>, Fate, bool) {
+        if want > self.book.window() {
+            return (Err(ReadFail::TooLarge), Fate::Stays, false);
+        }
+        let Some((incoming, receiving)) = self.book.parts(id) else { return (Err(ReadFail::Closed), Fate::Stays, false) };
+        match receiving.reader {
+            Reader::Reading => {}
+            Reader::Evicted { .. } => return (Err(ReadFail::Evicted), Fate::Stays, false),
+            Reader::Stopped => return (Err(ReadFail::Closed), Fate::Stays, false),
+        }
+        let new = receiving.look(incoming);
+        let holds = incoming.owed() > 0;
+        let len = receiving.seen();
+        let finish = receiving.finish;
+        self.held = self.held.saturating_add(new);
+        if holds {
+            self.rank(id);
+        }
+        let fin = matches!(finish, Some(Finish::Fin));
+        if len as u64 >= want || fin {
+            if let Some((_, receiving)) = self.book.parts(id) {
+                receiving.out = true;
+            }
+            let due = self.plan_raise(id, owed);
+            self.lively.insert(id);
+            return (Ok(Some(Lease { len, fin })), Fate::Stays, due);
+        }
+        if let Some(Finish::Reset(code)) = finish {
+            if len > 0 {
+                self.lively.remove(&id);
+                return (Err(ReadFail::Truncated(code)), Fate::Stays, false);
+            }
+            let fate = self.free(id, waits);
+            let due = self.book.is_raise_due();
+            owed.max_data = owed.max_data || due;
+            let evicted = self.unstick(waits, owed);
+            return (Err(ReadFail::Reset(code)), fate, due || evicted);
+        }
+        if let Some((_, receiving)) = self.book.parts(id) {
+            receiving.want = Some(want);
+        }
+        let due = self.plan_raise(id, owed);
+        self.lively.insert(id);
+        let evicted = self.unstick(waits, owed);
+        // This one may have had to go.
+        let gone = match self.book.get(id) {
+            Some(cell) => cell.receiving.is_evicted(),
+            None => true,
+        };
+        (if gone { Err(ReadFail::Evicted) } else { Ok(None) }, Fate::Stays, due || evicted)
+    }
+
+    /// The bytes that a reader has at hand.
+    pub fn leased(&self, id: u64) -> &[u8] {
+        match self.book.get(id) {
+            Some(cell) => cell.receiving.leased(),
+            None => &[],
+        }
+    }
+
+    /// A reader took `read` bytes of what it had at hand, and hands it back. `None` if it had nothing. Says whether that lets
+    /// the peer send more of the stream.
+    fn hand_back(&mut self, id: u64, read: usize, window: Option<u64>, owed: &mut Owed) -> Option<bool> {
+        let (_, receiving) = self.book.parts(id)?;
+        if !receiving.out {
+            return None;
+        }
+        receiving.out = false;
+        receiving.take(read);
+        if let Some(window) = window {
+            receiving.set_window(window);
+        }
+        Some(self.plan_raise(id, owed))
+    }
+
+    /// Hands it back but keeps the credit of all that was read. Says whether there is a frame to send.
+    pub fn restore(&mut self, id: u64, read: usize, window: Option<u64>, waits: &mut Waits, owed: &mut Owed) -> bool {
+        let Some(due) = self.hand_back(id, read, window, owed) else { return false };
+        let evicted = self.waits_for_lease && self.unstick(waits, owed);
+        due || evicted
+    }
+
+    /// Hands it back with the credit of all that was ever read. Says whether that was the end of the stream, and whether there is
+    /// a frame to send.
+    pub fn release(&mut self, id: u64, read: usize, window: Option<u64>, waits: &mut Waits, owed: &mut Owed) -> (Fate, bool) {
+        let Some(due) = self.hand_back(id, read, window, owed) else { return (Fate::Stays, false) };
+        let Some(cell) = self.book.get(id) else { return (Fate::Stays, due) };
+        let seen = cell.receiving.seen();
+        if seen == 0 && matches!(cell.receiving.finish, Some(Finish::Fin)) {
+            let fate = self.free(id, waits);
+            owed.max_data = owed.max_data || self.book.is_raise_due();
+            self.unstick(waits, owed);
+            return (fate, true);
+        }
+        let freed = self.held_by(id).saturating_sub(seen as u64);
+        let mut raised = false;
+        if freed > 0 {
+            self.held = self.held.saturating_sub(freed);
+            self.book.give_back(id, freed);
+            raised = self.book.is_raise_due();
+            owed.max_data = owed.max_data || raised;
+        }
+        // The credit may only have paid the debt of a window that shrank, so the peer is still stuck.
+        let evicted = !raised && self.unstick(waits, owed);
+        (Fate::Stays, due || raised || evicted)
+    }
+
+    /// The peer's code if it reset the stream. `None` if it didn't.
+    pub fn reset_code(&self, id: u64) -> Result<Option<VarInt>, ReadFail> {
+        let Some(cell) = self.book.get(id) else { return Err(ReadFail::Closed) };
+        match cell.receiving.reader {
+            Reader::Reading => match cell.incoming.reset() {
+                Some((code, _)) => Ok(Some(code)),
+                None => Ok(None),
+            },
+            Reader::Evicted { .. } => Err(ReadFail::Evicted),
+            Reader::Stopped => Err(ReadFail::Closed),
+        }
+    }
+
+    /// Lets the peer send at most `window` bytes ahead of what a stream's reader took, or `None` if there is no such stream.
+    /// Says how much credit it may hold from now on, and whether there is a frame to send.
+    pub fn set_stream_window(&mut self, id: u64, window: u64, owed: &mut Owed) -> Option<(u64, bool)> {
+        let (incoming, receiving) = self.book.parts(id)?;
+        receiving.set_window(window);
+        let credit = receiving.credit(incoming, self.window);
+        Some((credit, self.plan_raise(id, owed)))
+    }
+
+    /// Streams with the lowest priority are evicted first.
+    pub fn set_priority(&mut self, id: u64, priority: i64) {
+        let ranked = match self.book.get(id) {
+            Some(cell) => cell.receiving.ranked,
+            None => return,
+        };
+        self.unrank(id);
+        if let Some((_, receiving)) = self.book.parts(id) {
+            receiving.priority = priority;
+        }
+        if ranked {
+            self.rank(id);
+        }
+    }
+
+    /// Changes how much may be here at once. Says whether that is worth a frame.
+    pub fn set_window(&mut self, window: VarInt, waits: &mut Waits) -> bool {
+        let shrinks = window.into_inner() < self.book.window();
+        let before = self.book.room();
+        self.book.set_window(window);
+        if !shrinks {
+            return self.book.room() > before;
+        }
+        // Those who wait for more than that never get it.
+        let mut at = self.book.next_after(None);
+        let mut left = self.book.len();
+        'waiting: while left > 0 {
+            left -= 1;
+            let Some(id) = at else { break };
+            if let Some(cell) = self.book.get(id) {
+                if cell.receiving.want.is_some_and(|want| want > self.book.window()) {
+                    waits.wake(id, Wait::Read);
+                }
+            }
+            at = self.book.next_after(Some(id));
+        }
+        self.book.is_raise_due()
+    }
+
+    pub fn set_window_of_each(&mut self, window: VarInt) {
+        self.window = window.into_inner();
+    }
+
+    /// The limit for a stream's MAX_STREAM_DATA that is sent now, if there is still such a stream.
+    pub fn send_raise(&mut self, id: u64) -> Option<u64> {
+        let cell = self.book.get(id)?;
+        let (limit, _) = cell.receiving.next_limit(&cell.incoming, self.window);
+        self.book.raise(id, limit);
+        Some(limit)
+    }
+
+    /// Evicts streams while the peer has spent all of the window, and no reader can go on without new credit. Says whether it
+    /// did.
+    ///
+    /// Then neither the peer nor any reader would ever free some. What a reader saw and didn't take counts as stuck too, but not
+    /// what no one looked at yet, as its reader may not have run.
+    fn unstick(&mut self, waits: &mut Waits, owed: &mut Owed) -> bool {
+        self.waits_for_lease = false;
+        self.holds.set(None);
+        if !self.book.is_spent() {
+            return false;
+        }
+        // An evicted reader has yet to stop its stream, which gives back what it took.
+        if self.evicted_held > 0 {
+            self.holds.set(Some(Holder::Evicted));
+            return false;
+        }
+        if self.is_lively() {
+            self.holds.set(Some(Holder::Readers));
+            return false;
+        }
+        let mut evicted = false;
+        let mut due = false;
+        'stuck: while self.book.is_spent() && self.evicted_held == 0 {
+            let Some((_, last)) = self.ranks.pop_first() else { break };
+            let id = u64::MAX - last;
+            let Some((incoming, receiving)) = self.book.parts(id) else { continue };
+            receiving.ranked = false;
+            if !receiving.is_reading() || incoming.owed() == 0 {
+                continue;
+            }
+            due = self.evict(id, waits, owed);
+            evicted = true;
+        }
+        if self.book.is_spent() && self.evicted_held > 0 {
+            self.holds.set(Some(Holder::Evicted));
+        }
+        owed.max_data = owed.max_data || due;
+        evicted
+    }
+
+    /// Whether some reader may go on without new credit. Forgets those that can't.
+    fn is_lively(&mut self) -> bool {
+        'lively: while let Some(id) = self.lively.pop_first() {
+            let Some(cell) = self.book.get(id) else { continue };
+            if cell.receiving.may_go_on(&cell.incoming) {
+                self.waits_for_lease = cell.receiving.out;
+                self.lively.insert(id);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Drops all that a stream has, for the credit. What its reader took is only given back once it stops the stream.
+    fn evict(&mut self, id: u64, waits: &mut Waits, owed: &mut Owed) -> bool
+        ensures { self.new.ranks ≡ self.old.ranks }
+    {
+        let held = self.held_by(id);
+        let Some((incoming, receiving)) = self.book.parts(id) else { return false };
+        let seen = receiving.seen() as u64;
+        let credit = receiving.unread(incoming).saturating_add(seen);
+        receiving.reader = Reader::Evicted { missing: receiving.is_missing(incoming) };
+        receiving.clear();
+        self.evicted_held = self.evicted_held.saturating_add(held.saturating_sub(seen));
+        self.held = self.held.saturating_sub(seen);
+        self.evicted = self.evicted.saturating_add(1);
+        self.lively.remove(&id);
+        owed.max_stream_data.remove(&id);
+        waits.wake(id, Wait::Read);
+        self.book.give_back(id, credit);
+        self.book.is_raise_due()
+    }
+
+    /// Counts how long eviction waits while the window is spent.
+    pub fn observe(&mut self, now: kio::clock::Instant, closed: bool)
+        ensures { self.new ≡ record self.old { holds = self.new.holds } }
+    {
+        self.holds.observe(now, !closed && self.book.is_spent());
+    }
+
+    pub fn holds(&self) -> Holds {
+        self.holds
+    }
+
+    /// The credit that readers hold.
+    pub fn held(&self) -> u64 {
+        self.held
+    }
+
+    /// How many streams were evicted.
+    pub fn evicted(&self) -> u64 {
+        self.evicted
+    }
+}

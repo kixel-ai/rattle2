@@ -1,0 +1,13 @@
+//! What a moq-lite session is made of: send halves that end once, messages that go only where the protocol has them, and
+//! buffers with a bound.
+//!
+//! [`half::Half`] and [`half::Ending`] are linear, so a stream that was opened can't be forgotten: it is finished or reset,
+//! and its driver is told of that, once. The types in [`talk`] are what a session writes with. Each asks for the state that
+//! allows its message.
+#![total]
+
+pub mod cover;
+pub mod half;
+pub mod inbox;
+pub mod pipe;
+pub mod talk;

@@ -1,0 +1,31 @@
+//! What is known of a packet until it's acknowledged or lost.
+
+use kio::clock::Instant;
+use kongest::Packet;
+use kuic_frame::StreamMeta;
+use kuic_resend::ThinRetransmits;
+
+/// A packet that was sent.
+#[derive(Drop)]
+pub struct SentPacket {
+    /// Which of the path's addresses it went to, by [`Flight::generation`](crate::flight::Flight::generation).
+    pub generation: u64,
+    pub time_sent: Instant,
+    /// Its bytes without those of UDP and IP, or 0 if congestion control doesn't count it.
+    pub size: u16,
+    /// Whether the peer is to acknowledge it.
+    pub ack_eliciting: bool,
+    /// What the congestion controller keeps of it, if that counts it and still runs the path.
+    pub congestion: Option<Packet>,
+    /// The highest packet number that it acknowledged.
+    pub largest_acked: Option<u64>,
+    /// The frames to send again if it's lost, besides stream data.
+    pub retransmits: ThinRetransmits,
+    /// Which stream data it had. The streams keep the bytes.
+    pub stream_frames: Vec<StreamMeta>,
+    /// Whether it only repeats data that other packets have in flight, to find how much bandwidth there is. Then that is not
+    /// sent again if it's lost.
+    pub bandwidth_probe: bool,
+    /// Whether it was marked ECT(0), so that the peer's counts have to rise with it.
+    pub ecn: bool,
+}

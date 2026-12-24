@@ -17,6 +17,7 @@
   - any other becomes an `rs.Place`, as in rust2's `runtime/rs.ts`
 - Refuse by name a pointer that leads to two types, and `Transmute`, `Addr`, `WithAddr` and `ExposeProvenance` unless a rule covers that use.
 - **Numbers:** `usize` keeps its 64 bits, as in [`mir2wasm`](/README.md#straight-to-webassembly), so the MIR means what Rattle proved, and `spike` isn't refused. A 64-bit number is a JavaScript number up to 2^53 and two 32-bit limbs above. So `strict` arithmetic needs no check of its own. A debug build asserts it all the same.
+- **Shared `.d.ts` API:** whichever of this and [Node and React Native](/quest/m13/ffi-node-and-react-native.md) lands first emits the shared TypeScript `.d.ts` definitions once from `rattle-ir`'s `Api`, and the other reuses it so browser/Worker and native Node/RN packages expose one API.
 - **The library:** replace calls to Rattle's `Vec`, `String` and `Slots` by JavaScript's `Uint8Array`, `Array` and `string`, where their functions are called and not inside them. Refuse a function that looks inside such a value and has no replacement. Each one has a test of its own against the interpreter, since Rattle's proof of it no longer counts.
 
 **The runtime**

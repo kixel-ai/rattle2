@@ -1,0 +1,96 @@
+//! What an endpoint is set up with.
+
+use kuic_base::varint::VarInt;
+use qmux_streams::MAX_STREAMS;
+use qmux_wire::{DEFAULT_MAX_RECORD_SIZE, Version};
+use std::time::Duration;
+
+#[derive(Drop)]
+pub struct Config {
+    pub version: Version,
+    /// How many streams of each direction each side may have open.
+    pub max_streams: u64,
+    /// How much the peer may send ahead of what is read, over all streams.
+    pub receive_window: VarInt,
+    /// The same for each stream.
+    pub stream_receive_window: VarInt,
+    /// How much may wait here to be sent.
+    pub send_window: u64,
+    /// How often to probe a peer that is silent.
+    pub ping_interval: Option<Duration>,
+    /// Whether streams that tie take turns, frame by frame.
+    pub send_fairness: bool,
+    /// How long a silent peer is kept. It needs records.
+    pub idle_timeout: Option<Duration>,
+    /// The largest record that the peer may send, 16382 at least.
+    pub max_record_size: VarInt,
+    /// The largest DATAGRAM frame that the peer may send, if any. It needs records.
+    pub max_datagram_frame_size: Option<VarInt>,
+    /// How much the datagrams that nobody took yet may hold.
+    pub datagram_receive_buffer: usize,
+    /// How much the datagrams that wait to be sent may hold.
+    pub datagram_send_buffer: usize,
+    /// How long to wait for the peer's parameters.
+    pub handshake_timeout: Option<Duration>,
+    /// How often to measure the round-trip time. It needs records.
+    pub rtt_interval: Option<Duration>,
+    /// The application's protocols, best first, if they are negotiated here.
+    pub protocols: Option<Vec<String>>,
+}
+
+impl Config {
+    pub fn new(version: Version) -> Config {
+        Config {
+            version,
+            max_streams: 100,
+            receive_window: VarInt::from_u32(1 << 20),
+            stream_receive_window: VarInt::from_u32(256 << 10),
+            send_window: 8 << 20,
+            ping_interval: None,
+            send_fairness: true,
+            idle_timeout: Some(Duration::from_secs(30)),
+            max_record_size: VarInt::from_u32(DEFAULT_MAX_RECORD_SIZE),
+            max_datagram_frame_size: Some(VarInt::from_u32(DEFAULT_MAX_RECORD_SIZE)),
+            datagram_receive_buffer: 1 << 20,
+            datagram_send_buffer: 1 << 20,
+            handshake_timeout: Some(Duration::from_secs(10)),
+            rtt_interval: Some(Duration::from_secs(1)),
+            protocols: None,
+        }
+    }
+
+    /// Whether the limits are some that a connection can go on with, and that its peer takes.
+    pub fn is_valid(&self) -> bool {
+        let limits = Limits {
+            max_streams: Some(self.max_streams),
+            receive_window: Some(self.receive_window),
+            stream_receive_window: Some(self.stream_receive_window),
+            send_window: Some(self.send_window),
+            ping_interval: self.ping_interval,
+        };
+        limits.are_valid()
+            && !self.rtt_interval.is_some_and(|interval| interval.is_zero())
+            && self.max_record_size.into_inner() >= DEFAULT_MAX_RECORD_SIZE as u64
+    }
+}
+
+/// Which limits to change on a connection that runs.
+#[derive(Copy, Clone)]
+pub struct Limits {
+    pub max_streams: Option<u64>,
+    pub receive_window: Option<VarInt>,
+    pub stream_receive_window: Option<VarInt>,
+    pub send_window: Option<u64>,
+    pub ping_interval: Option<Duration>,
+}
+
+impl Limits {
+    /// Whether there can be that many streams, and no window or interval is 0.
+    pub fn are_valid(&self) -> bool {
+        !self.max_streams.is_some_and(|max| max == 0 || max > MAX_STREAMS)
+            && !self.receive_window.is_some_and(|window| window.into_inner() == 0)
+            && !self.stream_receive_window.is_some_and(|window| window.into_inner() == 0)
+            && !self.send_window.is_some_and(|window| window == 0)
+            && !self.ping_interval.is_some_and(|interval| interval.is_zero())
+    }
+}

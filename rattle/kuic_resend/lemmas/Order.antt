@@ -1,0 +1,54 @@
+-- A frame is put where it belongs.
+mod Order where
+
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.kuic_resend.specs.Order use All, Ordered
+from Rattle.kuic_resend.types use frames-Crypto
+from RattleGenerated.Prelude use List, Some, [], drop, inl, inr, length, take, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?
+from std.Path use subst, sym
+
+pub all_map : {P Q : frames-Crypto → Type 0} (all : List frames-Crypto) → ((it : frames-Crypto) → P it → Q it) → All P all → All Q all
+all_map [] f holds = _
+all_map {P} {Q} (it ∷ rest) f holds = (f it holds.0, all_map {P = P} {Q = Q} rest f holds.1)
+
+all_put : {P : frames-Crypto → Type 0} (all : List frames-Crypto) (at : ℕ) (new : frames-Crypto) → All P all → P new → All P (take at all ++ new ∷ drop at all)
+all_put [] zero new holds here = (here, _)
+all_put [] (suc at) new holds here = (here, _)
+all_put (it ∷ rest) zero new holds here = (here, holds)
+all_put {P} (it ∷ rest) (suc at) new holds here = (holds.0, all_put {P = P} rest at new holds.1 here)
+
+-- Those before `at` don't start later, and those from there on do.
+pub put : (all : List frames-Crypto) (at : ℕ) (new : frames-Crypto) → Ordered all → All (λ it. it.offset ≤ new.offset) (take at all)
+    → All (λ it. new.offset < it.offset) (drop at all) → Ordered (take at all ++ new ∷ drop at all)
+put [] zero new ordered before after = (_, _)
+put [] (suc at) new ordered before after = (_, _)
+put (it ∷ rest) zero new ordered before after = (all_map (it ∷ rest) (λ later over. omega over) after, ordered)
+put (it ∷ rest) (suc at) new ordered before after =
+    (all_put {P = λ later. it.offset ≤ later.offset} rest at new ordered.0 before.0, put rest at new ordered.1 before.1 after)
+
+same : (one two : frames-Crypto) → Some two ≡ Some one → two ≡ one
+same one two is = grind only (is)
+
+pub all_at : {P : frames-Crypto → Type 0} (all : List frames-Crypto) (at : ℕ) (it : frames-Crypto) → All P all → get_elem? all at ≡ Some it → P it
+all_at [] at it holds is = absurd (grind only (is))
+all_at {P} (first ∷ rest) zero it holds is = subst {A = frames-Crypto} P (same it first is) holds.0
+all_at {P} (first ∷ rest) (suc at) it holds is = all_at {P = P} rest at it holds.1 is
+
+-- All before one that doesn't start later don't either.
+pub before : (all : List frames-Crypto) (at : ℕ) (it : frames-Crypto) (offset : ℕ) → Ordered all → get_elem? all at ≡ Some it → it.offset ≤ offset
+    → All (λ it. it.offset ≤ offset) (take (suc at) all)
+before [] at it offset ordered is under = absurd (grind only (is))
+before (first ∷ rest) zero it offset ordered is under = (subst {A = frames-Crypto} (λ c. c.offset ≤ offset) (same first it (sym is)) under, _)
+before (first ∷ rest) (suc at) it offset ordered is under =
+    (omega (all_at {P = λ later. first.offset ≤ later.offset} rest at it ordered.0 is, under), before rest at it offset ordered.1 is under)
+
+-- One more that starts later.
+pub after : {P : frames-Crypto → Type 0} (all : List frames-Crypto) (at : ℕ) (it : frames-Crypto) → get_elem? all at ≡ Some it → P it → All P (drop (suc at) all) → All P (drop at all)
+after [] at it is here holds = absurd (grind only (is))
+after {P} (first ∷ rest) zero it is here holds = (subst {A = frames-Crypto} P (same first it (sym is)) here, holds)
+after {P} (first ∷ rest) (suc at) it is here holds = after {P = P} rest at it is here holds
+
+pub none_after : {P : frames-Crypto → Type 0} (all : List frames-Crypto) → All P (drop (length all) all)
+none_after [] = _
+none_after {P} (it ∷ rest) = none_after {P = P} rest

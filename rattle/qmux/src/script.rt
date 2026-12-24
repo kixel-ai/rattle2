@@ -1,0 +1,17 @@
+//! What Rattle's interpreter and the translation run, to compare them.
+//!
+//! `parity/qmux` compiles the same files as Rust, with `kuic`'s own connection behind `edge`. So the two take the same steps,
+//! and all that they send and answer has to be the same.
+
+use crate::pair;
+use crate::wire;
+
+/// Two endpoints that talk to each other, over a transport as slow as the input says.
+pub fn pair_cases(bytes: &[u8]) -> u64 {
+    pair::run(bytes)
+}
+
+/// One endpoint whose peer sends any frames.
+pub fn wire_cases(bytes: &[u8]) -> u64 {
+    wire::run(bytes)
+}

@@ -1,0 +1,37 @@
+-- Which packet numbers came.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_numbers.types use dedup-Dedup
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, ltb, max, true, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌||◌
+from native.Bits use test_bit
+
+-- A number is the highest, or below all that are told apart, or has its bit.
+abbrev pub seen_in : (window next : ℕ) → ℕ → Bool
+seen_in window next n = ltb n next && (eqb (n + 1) next || (ltb (n + 129) next || test_bit window (next - 2 - n)))
+
+-- The number came, or is too old to tell.
+abbrev pub seen : dedup-Dedup → ℕ → Bool
+seen it n = seen_in it.window it.next n
+
+-- What `insert` did: it says whether the number came before. After that this number did, each that did before, those that are
+-- now too old, and no other.
+abbrev pub Inserts : (old : dedup-Dedup) (packet : ℕ) → Bool → (new : dedup-Dedup) → Type 0
+Inserts old packet result new =
+    (result ≡ seen old packet)
+    × (new.next ≡ max old.next (packet + 1))
+    × ((n : ℕ) → seen new n ≡ (eqb n packet || (seen old n || ltb (n + 129) new.next)))
+
+-- Each number between these two came.
+abbrev pub AllSeen : dedup-Dedup → (lower upper : ℕ) → Type 0
+AllSeen it lower upper = (n : ℕ) → lower < n → n < upper → seen it n ≡ true
+
+-- ---- Many packets
+
+-- Each number and whether it was refused, and what is known after all of them.
+abbrev pub Runs : (old : dedup-Dedup) → List (ℕ × Bool) → (new : dedup-Dedup) → Type 0
+Runs old [] new = new ≡ old
+Runs old ((packet, refused) ∷ rest) new = (after : dedup-Dedup) × Inserts old packet refused after × Runs after rest new
+
+-- How often a number was taken.
+abbrev pub taken : ℕ → List (ℕ × Bool) → ℕ
+taken _ [] = 0
+taken n ((packet, refused) ∷ rest) = cond (eqb n packet) (cond refused 0 1) 0 + taken n rest

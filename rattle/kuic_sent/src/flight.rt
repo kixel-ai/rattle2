@@ -1,0 +1,303 @@
+//! How much a path has in flight to each address, and the packets that make it up.
+
+use kuic_packet::SpaceId;
+use kuic_resend::ThinRetransmits;
+
+use crate::SentPacket;
+use crate::sent::SentPackets;
+
+/// What is in flight to one address.
+#[derive(Drop)]
+pub struct Flight {
+    generation: u64,
+    /// The sum of the packets' sizes. It has room for as many packets as there are numbers for.
+    bytes: u128,
+    /// How many of the packets the peer has to acknowledge. There may be bytes without any, as padding counts too.
+    ack_eliciting: u64,
+}
+
+impl Flight {
+    /// Nothing in flight.
+    fn new(generation: u64) -> Flight
+        ensures { (result.generation ≡ generation) × (result.bytes ≡ 0) × (result.ack_eliciting ≡ 0) }
+    {
+        Flight { generation, bytes: 0, ack_eliciting: 0 }
+    }
+
+    /// What tells this address from the path's others.
+    pub fn generation(&self) -> u64
+        ensures { result ≡ self.now.generation }
+    {
+        self.generation
+    }
+
+    pub fn bytes(&self) -> u64
+        ensures { result ≡ min self.now.bytes (2 ^ 64 - 1) }
+    {
+        if self.bytes > u64::MAX as u128 { u64::MAX } else { self.bytes as u64 }
+    }
+
+    pub fn ack_eliciting(&self) -> u64
+        ensures { result ≡ self.now.ack_eliciting }
+    {
+        self.ack_eliciting
+    }
+
+    /// Counts a packet no more, if it went here.
+    #[inline]
+    fn remove(&mut self, packet: &SentPacket)
+        requires { specs.Counts self.old packet.now }
+        ensures { specs.Uncounted self.old self.new packet.now }
+    {
+        if packet.generation == self.generation {
+            self.bytes -= packet.size as u128;
+            self.ack_eliciting -= packet.ack_eliciting as u64;
+        }
+    }
+}
+
+/// Counts a packet no more at the address that it went to, if the path still knows that.
+fn uncount(current: &mut Flight, previous: &mut Option<Flight>, packet: &SentPacket)
+    requires { specs.Counts current.old packet.now }
+    requires before { elim previous.old [ Some it ↦ specs.Counts it packet.now | None ↦ ⊤ ] }
+    ensures { specs.Uncounted current.old current.new packet.now }
+    ensures before { specs.UncountedBefore previous.old previous.new packet.now }
+{
+    current.remove(packet);
+    if let Some(previous) = previous {
+        previous.remove(packet);
+    }
+}
+
+/// The packets of each space.
+#[derive(Drop)]
+struct Tracked {
+    /// Those of 1-RTT.
+    main: SentPackets,
+    /// Those of the handshake, which only a connection's first path has, and only until its end.
+    handshake: Option<Box<Handshake>>,
+}
+
+#[derive(Drop)]
+struct Handshake {
+    initial: SentPackets,
+    handshake: SentPackets,
+}
+
+impl Tracked {
+    /// There are never more packets than numbers. Does nothing: it's for the proofs.
+    #[inline]
+    fn bound(&self)
+        ensures { specs.Bounded self.now.main self.now.handshake }
+    {
+        if let Some(_both) = self.handshake.as_deref() {}
+    }
+
+    fn get(&self, space: SpaceId) -> Option<&SentPackets>
+        ensures { elim result [ Some it ↦ specs.packets it.now ≡ specs.tracked self.now space | None ↦ specs.tracked self.now space ≡ [] ] }
+    {
+        match space {
+            SpaceId::Data => Some(&self.main),
+            SpaceId::Initial => Some(&self.handshake.as_deref()?.initial),
+            SpaceId::Handshake => Some(&self.handshake.as_deref()?.handshake),
+        }
+    }
+
+    /// The packets of a space, to change them.
+    #[inline]
+    fn get_mut(&mut self, space: SpaceId) -> &mut SentPackets
+        ensures { specs.packets result.old ≡ specs.tracked self.old space }
+        ensures changes { specs.Changes self.old self.new space (specs.packets result.new) }
+    {
+        if let SpaceId::Data = space {
+            return &mut self.main;
+        }
+        if self.handshake.is_none() {
+            self.handshake = Some(Box::new(Handshake { initial: SentPackets::new(), handshake: SentPackets::new() }));
+        }
+        let Some(both) = self.handshake.as_deref_mut() else { unreachable!() };
+        if let SpaceId::Initial = space { &mut both.initial } else { &mut both.handshake }
+    }
+}
+
+/// Every packet that a path sent and that isn't acknowledged, lost or given up.
+///
+/// The path may move to another address. Then what went to the one before still counts there, until the path stays or goes back.
+#[derive(Drop)]
+pub struct Outstanding {
+    tracked: Tracked,
+    current: Flight,
+    previous: Option<Flight>,
+    /// The highest generation so far.
+    latest: u64,
+    /// What is in flight is what the packets add up to.
+    ghost counted: { specs.Holds current tracked },
+    ghost before: { elim previous [ Some it ↦ specs.Holds it tracked × (it.generation ≢ current.generation) × (it.generation ≤ latest) | None ↦ ⊤ ] },
+    ghost newest: { current.generation ≤ latest },
+    ghost known: { specs.total (specs.after latest) tracked ≡ 0 },
+}
+
+impl Outstanding {
+    /// Nothing sent. The first address has generation 0.
+    pub fn new() -> Outstanding
+        ensures { (space : _) → specs.sent result space ≡ [] }
+    {
+        let tracked = Tracked { main: SentPackets::new(), handshake: None };
+        Outstanding { tracked, current: Flight::new(0), previous: None, latest: 0 }
+    }
+
+    /// The address that the path is at.
+    pub fn current(&self) -> &Flight
+        ensures { result.now ≡ self.now.current }
+    {
+        &self.current
+    }
+
+    /// The address before, until the path stays where it is.
+    pub fn previous(&self) -> Option<&Flight> {
+        self.previous.as_ref()
+    }
+
+    /// The packets of a space, if there may be any.
+    pub fn packets(&self, space: SpaceId) -> Option<&SentPackets>
+        ensures { elim result [ Some it ↦ specs.packets it.now ≡ specs.sent self.now space | None ↦ specs.sent self.now space ≡ [] ] }
+    {
+        self.tracked.get(space)
+    }
+
+    /// Counts a packet that went to the current address, with a number above all others of its space.
+    ///
+    /// Returns the packet that is forgotten for it, if any, which is no longer counted.
+    pub fn sent(&mut self, space: SpaceId, number: u64, packet: SentPacket) -> Option<SentPacket>
+        requires small { number < 2 ^ 62 }
+        requires last { specs.EndsBefore (specs.sent self.old space) number }
+        ensures {
+            (it : specs.Value) × specs.Inserts (specs.sent self.old space) (specs.sent self.new space) number it result
+        }
+        ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+    {
+        self.tracked.bound();
+        let mut packet = packet;
+        packet.generation = self.current.generation;
+        self.current.bytes += packet.size as u128;
+        self.current.ack_eliciting += packet.ack_eliciting as u64;
+        let forgotten = self.tracked.get_mut(space).insert(number, packet)?;
+        uncount(&mut self.current, &mut self.previous, &forgotten);
+        Some(forgotten)
+    }
+
+    /// Takes out a packet that is acknowledged, lost or given up.
+    pub fn remove(&mut self, space: SpaceId, number: u64) -> Option<SentPacket>
+        ensures { result ≡ specs.find number (specs.sent self.old space) }
+        ensures rest { specs.sent self.new space ≡ specs.without number (specs.sent self.old space) }
+        ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+    {
+        let packet = self.tracked.get_mut(space).remove(number)?;
+        uncount(&mut self.current, &mut self.previous, &packet);
+        Some(packet)
+    }
+
+    /// Takes out the first packet of a space from `low` on and before `high`.
+    pub fn pop(&mut self, space: SpaceId, low: u64, high: u64) -> Option<(u64, SentPacket)>
+        ensures {
+            elim result [
+              | Some it ↦ (low ≤ it.0) × (it.0 < high) × (specs.find it.0 (specs.sent self.old space) ≡ Some it.1)
+                  × (specs.sent self.new space ≡ specs.without it.0 (specs.sent self.old space))
+              | None ↦ (specs.sent self.new space ≡ specs.sent self.old space) × specs.Each (λ it. low ≤ it → high ≤ it) (specs.sent self.old space)
+            ]
+        }
+        ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+    {
+        let (number, packet) = self.tracked.get_mut(space).pop(low, high)?;
+        uncount(&mut self.current, &mut self.previous, &packet);
+        Some((number, packet))
+    }
+
+    /// Gives up every packet of a space, as its keys are gone. What they carried is not sent again.
+    pub fn discard(&mut self, space: SpaceId)
+        ensures { specs.sent self.new space ≡ [] }
+        ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+    {
+        'packets: while self.pop_first(space) {}
+    }
+
+    /// Gives up the first packet of a space. Returns `false` if there is none.
+    fn pop_first(&mut self, space: SpaceId) -> bool
+        ensures { elim result [ true ↦ length (specs.sent self.new space) < length (specs.sent self.old space) | false ↦ specs.sent self.new space ≡ [] ] }
+        ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+    {
+        self.tracked.bound();
+        self.pop(space, 0, u64::MAX).is_some()
+    }
+
+    /// Drops the handshake's spaces, which are empty by then or are given up now.
+    pub fn end_handshake(&mut self)
+        ensures { specs.OnlyData self.old self.new }
+    {
+        self.discard(SpaceId::Initial);
+        self.discard(SpaceId::Handshake);
+        self.tracked.handshake = None;
+    }
+
+    /// The path moves to another address, where nothing is in flight. Returns its generation, or `None` if those ran out.
+    ///
+    /// With `keep`, the address that it was at is the one to go back to, and otherwise that stays what it was.
+    pub fn migrate(&mut self, keep: bool) -> Option<u64>
+        ensures { (space : _) → specs.sent self.new space ≡ specs.sent self.old space }
+        ensures moved {
+            elim result [
+              | Some it ↦ (self.old.latest < it) × (self.new.current.generation ≡ it) × (self.new.current.bytes ≡ 0) × (self.new.current.ack_eliciting ≡ 0) × (self.new.previous ≡ cond keep (Some self.old.current) self.old.previous)
+              | None ↦ self.new ≡ self.old
+            ]
+        }
+    {
+        let generation = self.latest.checked_add(1)?;
+        self.latest = generation;
+        let left = std::mem::replace(&mut self.current, Flight::new(generation));
+        if keep {
+            self.previous = Some(left);
+        }
+        Some(generation)
+    }
+
+    /// The path goes back to the address before, if it still has that. What went to the one it leaves counts nowhere.
+    pub fn fall_back(&mut self) -> bool
+        ensures { (space : _) → specs.sent self.new space ≡ specs.sent self.old space }
+        ensures moved { elim self.old.previous [ Some it ↦ (self.new.current ≡ it) × (result ≡ true) | None ↦ (self.new.current ≡ self.old.current) × (result ≡ false) ] }
+        ensures none { self.new.previous ≡ None }
+    {
+        match self.previous.take() {
+            Some(previous) => {
+                self.current = previous;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The path stays where it is. What went to the address before counts nowhere, but stays tracked.
+    pub fn forget_previous(&mut self)
+        ensures { (space : _) → specs.sent self.new space ≡ specs.sent self.old space }
+        ensures moved { (self.new.current ≡ self.old.current) × (self.new.previous ≡ None) }
+    {
+        self.previous = None;
+    }
+
+    /// Takes the frames to send again from a packet, which stays in flight.
+    pub fn take_retransmits(&mut self, space: SpaceId, number: u64) -> ThinRetransmits
+        ensures { (self.new.current ≡ self.old.current) × (self.new.previous ≡ self.old.previous) }
+    {
+        self.tracked.get_mut(space).take_retransmits(number)
+    }
+
+    /// Drops what the congestion controller kept of each packet, as another one runs the path now.
+    pub fn forget_controller(&mut self)
+        ensures { (self.new.current ≡ self.old.current) × (self.new.previous ≡ self.old.previous) }
+    {
+        self.tracked.main.forget_controller();
+        if let Some(both) = self.tracked.handshake.as_deref_mut() {
+            both.initial.forget_controller();
+            both.handshake.forget_controller();
+        }
+    }
+}

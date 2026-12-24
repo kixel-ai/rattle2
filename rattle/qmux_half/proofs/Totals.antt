@@ -1,0 +1,71 @@
+-- How the sum over a table changes with one of its entries.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering
+from Rattle.qmux_half.specs.Sums use total
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, Lends, altered, entries, has, lookup
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use MutValue
+from std.Bool use false
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {V : Type 0} (part : V → ℕ) where
+  abbrev pub of : Option V → ℕ
+  of None = 0
+  of (Some value) = part value
+
+  -- The old entry leaves the sum and the new one joins it. `added` is only for a key that isn't there.
+  pub alters : (query : ℕ → Ordering) (key : ℕ) (value : V) (list : List (ℕ × V))
+      → total part (altered query (Some (key, value)) (Some value) list) + of (lookup query list) ≡ total part list + part value
+  alters query key value [] = omega
+  alters query key value (first ∷ rest) = by (query first.0) refl (alters query key value rest)
+    where
+      by : (it : Ordering) → query first.0 ≡ it
+          → total part (altered query (Some (key, value)) (Some value) rest) + of (lookup query rest) ≡ total part rest + part value
+          → total part (altered query (Some (key, value)) (Some value) (first ∷ rest)) + of (lookup query (first ∷ rest))
+              ≡ total part (first ∷ rest) + part value
+      by Less is more = grind only is
+      by Equal is more = grind only is
+      by Greater is more = grind only (is, more)
+
+  pub sets : (query : ℕ → Ordering) (old new : V) (list : List (ℕ × V)) → lookup query list ≡ Some old
+      → total part (altered query None (Some new) list) + part old ≡ total part list + part new
+  sets query old new [] found = absurd (grind only found)
+  sets query old new (first ∷ rest) found = by (query first.0) refl (sets query old new rest)
+    where
+      by : (it : Ordering) → query first.0 ≡ it
+          → (lookup query rest ≡ Some old
+              → total part (altered query None (Some new) rest) + part old ≡ total part rest + part new)
+          → total part (altered query None (Some new) (first ∷ rest)) + part old ≡ total part (first ∷ rest) + part new
+      by Less is more = absurd (grind only (is, found))
+      by Equal is more = let same : first.1 ≡ old = grind only (is, found) in grind only (is, ap part same)
+      by Greater is more = let deep : lookup query rest ≡ Some old = grind only (is, found) in grind only (is, more deep)
+
+  pub drops : (query : ℕ → Ordering) (list : List (ℕ × V))
+      → total part (altered query None None list) + of (lookup query list) ≡ total part list
+  drops query [] = refl
+  drops query (first ∷ rest) = by (query first.0) refl (drops query rest)
+    where
+      by : (it : Ordering) → query first.0 ≡ it
+          → total part (altered query None None rest) + of (lookup query rest) ≡ total part rest
+          → total part (altered query None None (first ∷ rest)) + of (lookup query (first ∷ rest)) ≡ total part (first ∷ rest)
+      by Less is more = grind only is
+      by Equal is more = grind only is
+      by Greater is more = grind only (is, more)
+
+  mod _ {cmp : ℕ → ℕ → Ordering} {old new : BTreeMap ℕ V} {query : ℕ → Ordering} where
+    abbrev pub Lent : Option (MutValue V) → Type 0
+    Lent None = total part new ≡ total part old
+    Lent (Some value) = total part new + part value.old ≡ total part old + part value.new
+
+    pub lent : (result : Option (MutValue V)) → Lends cmp old new query result → Lent result
+    lent None lends = ap (total part) lends.1
+    lent (Some value) lends = omega (ap (total part) lends.1.1, sets query value.old value.new old lends.0)
+
+    pub removed : Alters cmp old new query None None → total part new + of (lookup query old) ≡ total part old
+    removed is = omega (ap (total part) is.1, drops query old)
+
+    pub put : {key : ℕ} {value : V} → Alters cmp old new query (Some (key, value)) (Some value)
+        → total part new + of (lookup query old) ≡ total part old + part value
+    put {key} {value} is = omega (ap (total part) is.1, alters query key value old)

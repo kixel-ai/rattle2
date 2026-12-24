@@ -10,7 +10,7 @@ from Rattle.track_parts.crate.proofs.Owing use OutTo
 from Rattle.track_parts.specs use AllAfter, GapsBelow, KeysBelow, KeysFrom, KeysOutside, Past, SameWait, Weighed, size, wakers
 from Rattle.track_parts.crate.proofs.Spans use QuietTo
 from Rattle.track_parts.types use owed-Moment
-from RattleGenerated.Prelude use [], length, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use None, [], drop, length, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
 abbrev pub owed-settle_all {𝓁} : (generics : _) → owed-settle_all-given {𝓁, _} generics
 owed-settle_all generics = record {
@@ -40,6 +40,9 @@ group-impl-Group-drop_head = record {
   head = λ now. record {
     same : SameWait now.args.self.old now.self.old;
     chunks : now.self.old.chunks ≡ now.args.self.old.chunks;
+    writer : now.self.old.writer ≡ now.args.self.old.writer;
+    reads : (now.self.old.base ≡ now.args.self.old.base) × (now.self.old.taken ≡ now.args.self.old.taken)
+      × (now.self.old.unread ≡ now.args.self.old.unread);
     weighed : Weighed now.self.old;
     less : now.self.old.bytes ≤ now.args.self.old.bytes;
   };
@@ -50,7 +53,7 @@ group-impl-Group-drop_head = record {
 abbrev pub group-move_all {𝓁} : group-move_all-given {𝓁, _}
 group-move_all = record {
   chunks = λ now. record {
-    size : size now.chunks.old ≡ size now.args.chunks.old;
+    size : (n : ℕ) → size (drop n now.chunks.old) ≡ size (drop n now.args.chunks.old);
     long : length now.chunks.old ≡ length now.args.chunks.old;
     out : OutTo now.at now.chunks.old;
   };
@@ -59,7 +62,12 @@ group-move_all = record {
 
 abbrev pub group-impl-Group-close {𝓁} : group-impl-Group-close-given {𝓁, _}
 group-impl-Group-close = record {
-  chunks = λ now. record { same : SameWait now.self-initial.old now.self.old; cold : now.self.old.head ≡ []; };
+  chunks = λ now. record {
+    same : SameWait now.self-initial.old now.self.old;
+    cold : now.self.old.head ≡ [];
+    free : now.self.old.writer ≡ None;
+    woken : now.woken.old ≡ now.woken-initial.old;
+  };
   chunks-measure = λ now. length now.self.chunks;
 }
 

@@ -633,18 +633,22 @@ impl Group {
         None
     }
 
-    /// Takes the first chunk from the front, and keeps it as the head's last if `is_head`.
+    /// Takes the first chunk from the front, and keeps it as the head's last if `is_head`. If the fastest reader hasn't taken
+    /// it, that one falls off.
     #[total]
     fn pop(&mut self, store: &mut StreamSlab, is_head: bool, woken: &mut Vec<u64>)
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
         ensures chunks { length self.new.chunks ≡ length self.old.chunks - 1 }
         ensures head { is_head ≡ false → self.new.head ≡ self.old.head }
+        ensures quiet { self.old.writer ≡ None → (self.new.writer ≡ None) × (woken.new ≡ woken.old) }
     {
+        let falls_off = self.taken <= self.base;
+        if falls_off {
+            self.release_writer(woken);
+        }
         let Some(chunk) = self.chunks.pop_front() else { return };
         let bytes = chunk.len as u64;
-        if self.taken <= self.base {
-            // The fastest reader falls off.
-            self.release_writer(woken);
+        if falls_off {
             self.unread -= bytes;
         }
         self.base += 1;
@@ -674,6 +678,7 @@ impl Group {
     #[total]
     fn drop_head(&mut self, store: &mut StreamSlab)
         ensures cold { self.new.head ≡ [] }
+        ensures held { self.new.writer ≡ self.old.writer }
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
     {
         'head: while let Some(chunk) = self.head.pop_back() {

@@ -9,5 +9,6 @@ pub mod Words
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.track_parts.crate.proofs.Words use narrow, wide
+from std.List use append-nil
 
-pub ruleset default_tactic = (auto, narrow, wide)
+pub ruleset default_tactic = (auto, narrow, wide, append-nil)

@@ -2,7 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_engine.crate.given use
-    engine-impl-Engine-end-given, engine-impl-Engine-write_frame-given, policy-impl-Engine-bill_gaps-given,
+    engine-impl-Engine-end-given, engine-impl-Engine-write_frame-given, moves-impl-Engine-reroute-given,
+    policy-impl-Engine-bill_gaps-given,
     policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-lose-given,
     policy-impl-Engine-pay_cold-given, policy-impl-Engine-shed_gaps-given, policy-impl-Engine-shed_lost-given,
     policy-impl-Engine-shrink-given, read-impl-Engine-poll_track-given, sessions-impl-Engine-floor_moved-given,
@@ -31,6 +32,12 @@ abbrev pub engine-impl-Engine-write_frame {𝓁} : engine-impl-Engine-write_fram
 engine-impl-Engine-write_frame = record {
   chunks = λ now. length now.rest.now ≤ length now.bytes.now;
   chunks-measure = λ now. now.left;
+}
+
+abbrev pub moves-impl-Engine-reroute {𝓁} : moves-impl-Engine-reroute-given {𝓁, _}
+moves-impl-Engine-reroute = record {
+  groups = λ now. now.at ≤ length now.order;
+  groups-measure = λ now. length now.order - now.at;
 }
 
 abbrev pub policy-impl-Engine-bill_gaps {𝓁} : policy-impl-Engine-bill_gaps-given {𝓁, _}

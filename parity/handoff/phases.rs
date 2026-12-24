@@ -374,8 +374,8 @@ fn phases() {
         let mut script = vec![random.below(6) as u8];
         script.extend((0..count).map(|_| {
             let step = random.pick(&[
-                0, 0, 0, 1, 2, 3, 4, 4, 4, 5, 5, 6, 7, 7, 8, 8, 8, 9, 9, 10, 11, 11, 12, 12, 13, 14,
-                14, 15,
+                0, 0, 0, 1, 2, 3, 4, 4, 4, 5, 5, 6, 7, 7, 8, 8, 8, 9, 9, 10, 11, 11, 12, 12, 13,
+                14, 14, 15,
             ]);
             step + 16 * random.below(16) as u8
         }));

@@ -98,7 +98,7 @@ pub fn run(script: &[u8]) -> String {
     let mut out = String::new();
     let mut at = 0;
     let Some(most) = take(script, &mut at) else { return out };
-    let most = if most == 0 { usize::MAX } else { most as usize };
+    let most = if most == 0 { script.len() } else { most as usize };
     let mut phone = Phone { started: vec![0; PEERS as usize], running: 0 };
     let mut dials: Dials<Call> = Dials::new(Seeds { key0: 1, key1: 2 }, Some(vec![PEERS - 1]), most);
     for _ in 0..script.len() {

@@ -133,7 +133,9 @@ fn make(random: &mut Random) -> Vec<u8> {
         let step = if random.below(60) == 0 { 7 } else { step };
         script.push(step + 8 * rest);
         let count = match step {
-            0 | 1 | 6 => (0..PEERS).filter(|it| (rest >> it.min(&4)) % 2 == 1).count(),
+            0 | 1 | 6 => (0..PEERS)
+                .filter(|it| (rest >> it.min(&4)) % 2 == 1)
+                .count(),
             2 | 3 => 1,
             _ => 0,
         };

@@ -1,7 +1,8 @@
 //! What a caller sees: who is woken, what it reads, and that the budget holds.
 
-use rattle_track::{Commands, 
-    Config, Ended, Event, Moment, Newest, Order, Range, Reader, Start, Step, Taken, Track, Tracks,
+use rattle_track::{
+    Commands, Config, Ended, Event, Moment, Newest, Order, Range, Reader, Start, Step, Taken,
+    Track, Tracks,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

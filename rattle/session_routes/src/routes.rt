@@ -226,6 +226,9 @@ impl Routes {
         }
         if let Some(key) = self.key {
             self.routed.finish(node, key)?;
+            // The node says nothing more of what it served through this session, and has nothing more for the peer.
+            self.shows.close();
+            self.answer.withdraw();
         }
         Ok(())
     }

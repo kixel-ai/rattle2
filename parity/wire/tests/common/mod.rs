@@ -1,9 +1,6 @@
 //! Both ends of a connection over moq-net's in-memory transport: moq-net's own session, and ours.
 
-#![allow(
-    dead_code,
-    reason = "each test file uses what it needs"
-)]
+#![allow(dead_code, reason = "each test file uses what it needs")]
 
 #[path = "../../src/driver.rs"]
 pub mod driver;
@@ -13,11 +10,17 @@ use moq_net::transport::memory;
 use moq_net::{Client, Server, Session, Version, origin};
 use moq_session::Endpoint;
 use std::future::poll_fn;
-use std::task::Poll;
+use std::pin::Pin;
+use std::sync::LazyLock;
+use std::task::{Context, Poll};
 use std::time::Duration;
+use tokio::time::{Instant, Sleep};
 
-/// Long enough for any host. Nothing here waits for time to pass.
+/// Long enough for any host. Only a claim that is lost waits for time to pass, and that is less than a second.
 const TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Where our endpoints' time starts.
+static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 pub fn run(test: impl Future<Output = ()>) {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -45,6 +48,19 @@ pub fn origin(forwards: bool) -> origin::Producer {
 pub struct Theirs<'a> {
     pub publish: Option<&'a origin::Producer>,
     pub subscribe: Option<&'a origin::Producer>,
+    /// It takes ours for another relay, and trades routes with it if both forward.
+    pub is_relay: bool,
+}
+
+impl Theirs<'_> {
+    fn subscriber(&self) -> Option<origin::Producer> {
+        let link = if self.is_relay {
+            origin::Link::Peer
+        } else {
+            origin::Link::Local
+        };
+        Some(self.subscribe?.clone().with_link(link))
+    }
 }
 
 /// moq-net at one end, which dials or accepts, and ours at the other. A stream holds `room` bytes.
@@ -67,8 +83,8 @@ pub async fn connect(
             if let Some(it) = theirs.publish {
                 client = client.with_publisher(it.consume());
             }
-            if let Some(it) = theirs.subscribe {
-                client = client.with_subscriber(it.clone());
+            if let Some(it) = theirs.subscriber() {
+                client = client.with_subscriber(it);
             }
             client.connect(now, transport).await.unwrap()
         } else {
@@ -76,8 +92,8 @@ pub async fn connect(
             if let Some(it) = theirs.publish {
                 server = server.with_publisher(it.consume());
             }
-            if let Some(it) = theirs.subscribe {
-                server = server.with_subscriber(it.clone());
+            if let Some(it) = theirs.subscriber() {
+                server = server.with_subscriber(it);
             }
             server.accept(now, transport).await.unwrap()
         }
@@ -92,15 +108,36 @@ pub async fn connect(
     (session, driver)
 }
 
+/// Drives our end, as time passes too.
+pub fn drive(driver: &mut Driver, timer: &mut Option<Pin<Box<Sleep>>>, cx: &mut Context<'_>) {
+    loop {
+        let now = START.elapsed().as_millis() as u64;
+        driver.endpoint.advance(now);
+        driver.poll(cx);
+        let due = driver.endpoint.due();
+        if due == u64::MAX {
+            return;
+        }
+        let mut sleep = Box::pin(tokio::time::sleep_until(
+            *START + Duration::from_millis(due),
+        ));
+        if sleep.as_mut().poll(cx).is_pending() {
+            *timer = Some(sleep);
+            return;
+        }
+    }
+}
+
 /// Drives our end until `done` gives something.
 pub async fn until<T>(driver: &mut Driver, mut done: impl FnMut(&mut Driver) -> Option<T>) -> T {
+    let mut timer = None;
     poll_fn(|cx| {
-        driver.poll(cx);
+        drive(driver, &mut timer, cx);
         match done(driver) {
             Some(it) => Poll::Ready(it),
             None => {
                 // It may have asked for more.
-                driver.poll(cx);
+                drive(driver, &mut timer, cx);
                 Poll::Pending
             }
         }
@@ -110,11 +147,11 @@ pub async fn until<T>(driver: &mut Driver, mut done: impl FnMut(&mut Driver) -> 
 
 /// The same while moq-net's end does something.
 pub async fn during<T>(driver: &mut Driver, theirs: impl Future<Output = T>) -> T {
+    let mut timer = None;
     let mut theirs = std::pin::pin!(theirs);
     poll_fn(|cx| {
-        driver.poll(cx);
+        drive(driver, &mut timer, cx);
         theirs.as_mut().poll(cx)
     })
     .await
 }
-

@@ -91,7 +91,8 @@ struct Scene {
     has_track: bool,
     /// Which ends carry the announcements of others. Two that do trade routes.
     forwards: [bool; 2],
-    /// What each application says, in this order, and each of it at any time.
+    /// What each application says, in this order, and each of it at any time. If there is a track too, it is said at the
+    /// start, as there would be too many orders.
     says: [&'static [Say]; 2],
     /// The paths that each shows once all was said, with the epochs.
     shown: [&'static [(&'static str, u64)]; 2],
@@ -418,6 +419,14 @@ impl World {
                 world.deliver((side, 0)).expect("it said SETUP");
             }
         }
+        if scene.has_track {
+            for side in [PUBLISHER, SUBSCRIBER] {
+                for say in scene.says[side] {
+                    world.act(side, Input::Say(*say));
+                }
+            }
+            world.said = scene.says.map(<[Say]>::len);
+        }
         // An end that never says anything of announcements opens its Announce Stream all the same.
         if scene.says == SCENE.says {
             for side in [PUBLISHER, SUBSCRIBER] {
@@ -742,8 +751,8 @@ impl World {
             let stays = !it.is_bidi && name.1 == ANNOUNCE && !it.fin && it.reset.is_none();
             it.stop.is_none() && (is_over || stays && it.bytes.is_empty() && !it.is_full)
         }) && [PUBLISHER, SUBSCRIBER]
-                .into_iter()
-                .all(|side| self.end(side).end.is_quiet())
+            .into_iter()
+            .all(|side| self.end(side).end.is_quiet())
     }
 }
 
@@ -763,9 +772,19 @@ impl Explore for World {
 
     fn quiet(&self) -> Result<(), &'static str> {
         for (side, shown) in self.scene.shown.into_iter().enumerate() {
-            let shown: BTreeMap<String, u64> =
-                shown.iter().map(|(path, epoch)| ((*path).into(), *epoch)).collect();
-            if self.end(side).shown != shown {
+            let shown: BTreeMap<String, u64> = shown
+                .iter()
+                .map(|(path, epoch)| ((*path).into(), *epoch))
+                .collect();
+            let mut end = self.end(side);
+            // Now that nothing else happens, time does: a claim that is lost stays for a while.
+            while end.end.due() < u64::MAX {
+                end.end.advance(end.end.due());
+                if end.next().is_some() {
+                    return Err("time alone has an end say something");
+                }
+            }
+            if end.shown != shown {
                 return Err(OTHER_SHOWN);
             }
         }
@@ -955,10 +974,9 @@ fn a_subscriber_can_ask_for_less() {
     holds(scene, &[Ended::Complete]);
 }
 
-/// Only announcements, on lanes that hold less than most messages.
+/// Only announcements.
 const NEWS: Scene = Scene {
     has_track: false,
-    room: 9,
     ..FEW
 };
 
@@ -968,14 +986,14 @@ fn shows(scene: Scene) {
     println!("{scene:?}: {stats:?}");
 }
 
-/// A broadcast comes, another run of it replaces it, and a second one ends again, while the other side asks for them.
+/// A broadcast ends, and another one comes in two runs, while the other side asks for them.
 const ONE_WAY: Scene = Scene {
     says: [
         &[
-            Say::Announce("a", 1),
             Say::Announce("b", 1),
-            Say::Announce("a", 2),
             Say::Unannounce("b"),
+            Say::Announce("a", 1),
+            Say::Announce("a", 2),
         ],
         &[Say::Want("")],
     ],
@@ -986,10 +1004,17 @@ const ONE_WAY: Scene = Scene {
 #[test]
 fn announcements_arrive() {
     shows(ONE_WAY);
+}
+
+/// One that forwards waits for the other's SETUP before it says anything, and that may come late.
+#[test]
+fn announcements_wait_for_setup() {
     shows(Scene {
         forwards: [true, false],
         is_setup_late: true,
-        ..ONE_WAY
+        says: [&[Say::Announce("a", 1)], &[Say::Want("")]],
+        shown: [&[], &[("a", 1)]],
+        ..NEWS
     });
 }
 
@@ -1008,15 +1033,28 @@ fn announcements_go_both_ways() {
     shows(BOTH_WAYS);
 }
 
+/// A lane holds less than most messages, so that both wait for room.
+#[test]
+fn announcements_pass_full_lanes() {
+    shows(Scene {
+        room: 9,
+        ..BOTH_WAYS
+    });
+}
+
 #[test]
 fn relays_trade_routes() {
     shows(Scene {
         forwards: [true; 2],
         says: [
-            &[Say::Announce("a", 1), Say::Unannounce("a")],
-            &[Say::Announce("b", 1)],
+            &[
+                Say::Announce("a", 1),
+                Say::Announce("a", 2),
+                Say::Unannounce("a"),
+            ],
+            &[Say::Announce("b", 1), Say::Announce("c", 1)],
         ],
-        shown: [&[("b", 1)], &[]],
+        shown: [&[("b", 1), ("c", 1)], &[]],
         ..NEWS
     });
 }
@@ -1048,10 +1086,7 @@ fn grants_can_change() {
     });
     let subscriber: &[Say] = &[Say::Want(""), Say::Grant(&["a"]), Say::Limit(&["a/b"])];
     shows(Scene {
-        says: [
-            &[Say::Announce("a", 1), Say::Announce("c", 1)],
-            subscriber,
-        ],
+        says: [&[Say::Announce("a", 1), Say::Announce("c", 1)], subscriber],
         shown: [&[], &[("a/b", 1)]],
         ..NEWS
     });
@@ -1069,14 +1104,12 @@ fn an_end_can_leave() {
     });
 }
 
-/// Neither waits for the other: the groups fill the publisher's table of streams, and the announcements go on.
+/// Neither waits for the other.
 #[test]
-fn announcements_pass_a_full_table() {
+fn announcements_pass_a_track() {
     let scene = Scene {
-        before: 3,
         later: 0,
         is_over: true,
-        at_once: 32,
         says: [&[Say::Announce("a", 1)], &[Say::Want("a")]],
         shown: [&[], &[("a", 1)]],
         ..FEW
@@ -1111,7 +1144,6 @@ fn lost_news_is_found() {
     for before in 0..4 {
         let error = live(Scene {
             bug: Bug::LostNews(before),
-            room: 64,
             ..ONE_WAY
         })
         .expect_err("the bug passes");

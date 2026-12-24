@@ -32,11 +32,8 @@ agree! {
     pair_cases peer_cases announce_cases
 }
 
-/// Random scripts, which end with 0 if an endpoint is stuck, breaks a rule or gives a wrong byte. Most have so few streams that
-/// groups wait for each other.
-#[test]
-#[cfg_attr(miri, ignore = "the recorded cases are enough")]
-fn any_script_comes_to_rest() {
+/// Random scripts, which end with 0 if an endpoint is stuck, breaks a rule, gives a wrong byte or shows a wrong broadcast.
+fn comes_to_rest(function: fn(&[u8]) -> u64, count: u32) {
     let mut state = 11u64;
     let mut next = || {
         // SplitMix64
@@ -46,11 +43,25 @@ fn any_script_comes_to_rest() {
         it = (it ^ (it >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         it ^ (it >> 31)
     };
-    let count = std::env::var("SCRIPTS").map_or(5000, |it| it.parse().expect("a number"));
+    let count = std::env::var("SCRIPTS").map_or(count, |it| it.parse().expect("a number"));
     for _ in 0..count {
         let len = next() % 300;
         let script: Vec<u8> = (0..len).map(|_| next() as u8).collect();
-        assert_ne!(moq_session::pair_cases(&script), 0, "{script:?}");
-        assert_ne!(moq_session::announce_cases(&script), 0, "{script:?}");
+        assert_ne!(function(&script), 0, "{script:?}");
     }
+}
+
+/// Most have so few streams that groups wait for each other.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn any_track_comes_to_rest() {
+    comes_to_rest(moq_session::pair_cases, 5000);
+}
+
+/// In debug, each takes 30 times as long.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn any_announcement_comes_to_rest() {
+    let count = if cfg!(debug_assertions) { 300 } else { 5000 };
+    comes_to_rest(moq_session::announce_cases, count);
 }

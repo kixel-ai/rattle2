@@ -272,6 +272,8 @@ impl Routed {
             is_gained = is_gained || overlaps(&self.asking, region);
         }
         if edit.remove.is_empty() && edit.add.is_empty() && !is_gained {
+            // What was granted reaches nothing that was asked for.
+            self.gains = BTreeSet::new();
             return Ok(());
         }
         self.asking = wanted;

@@ -3,10 +3,10 @@
 mod common;
 
 use common::driver::Driver;
-use common::{Theirs, connect, during, origin, run, until};
+use common::{Theirs, connect, drive, during, origin, run, until};
+use moq_net::Identity;
 use moq_net::announce::Event;
 use moq_net::origin::{Producer, Route, RouteOptions};
-use moq_net::Identity;
 use moq_session::{Announced, Endpoint, Limits, Origin, Regions};
 use std::collections::BTreeMap;
 use std::task::Poll;
@@ -94,6 +94,7 @@ fn we_hear_what_they_announce() {
                 publish: Some(&origin),
                 // moq-net only trades routes on one origin for both directions.
                 subscribe: Some(&origin),
+                is_relay: forwards,
             };
             let (_session, mut driver) =
                 connect(theirs, is_client, room, endpoint(7, forwards)).await;
@@ -162,6 +163,7 @@ fn they_hear_what_we_announce() {
             let theirs = Theirs {
                 publish: Some(&origin),
                 subscribe: Some(&origin),
+                is_relay: forwards,
             };
             let (_session, mut driver) = connect(theirs, is_client, room, endpoint).await;
             read.becomes(&mut driver, &["a/b"]).await;
@@ -188,8 +190,10 @@ fn their_relay_carries_what_we_announce_to_us() {
             let theirs = || Theirs {
                 publish: Some(&relay),
                 subscribe: Some(&relay),
+                is_relay: forwards,
             };
-            let (_first, mut publisher) = connect(theirs(), false, room, endpoint(7, forwards)).await;
+            let (_first, mut publisher) =
+                connect(theirs(), false, room, endpoint(7, forwards)).await;
             let (_second, mut reader) = connect(theirs(), false, room, endpoint(8, forwards)).await;
             assert!(reader.endpoint.want(""));
             let mut shown = Shown::default();
@@ -209,9 +213,10 @@ fn their_relay_carries_what_we_announce_to_us() {
 
 /// Drives both of our ends until `done` says that the second is.
 async fn both(first: &mut Driver, second: &mut Driver, mut done: impl FnMut(&mut Driver) -> bool) {
+    let mut timers = [None, None];
     std::future::poll_fn(|cx| {
-        first.poll(cx);
-        second.poll(cx);
+        drive(first, &mut timers[0], cx);
+        drive(second, &mut timers[1], cx);
         if done(second) {
             Poll::Ready(())
         } else {
@@ -230,9 +235,11 @@ fn regions_hold_with_them() {
         let theirs = Theirs {
             publish: Some(&origin),
             subscribe: Some(&origin),
+            is_relay: false,
         };
         let (_session, mut driver) = connect(theirs, true, 1 << 20, endpoint(7, false)).await;
-        let seen = |paths: &[&str]| broadcasts(&paths.iter().map(|it| (*it, *it, 1)).collect::<Vec<_>>());
+        let seen =
+            |paths: &[&str]| broadcasts(&paths.iter().map(|it| (*it, *it, 1)).collect::<Vec<_>>());
         let mut shown = Shown::default();
         assert!(driver.endpoint.want(""));
         shown
@@ -262,6 +269,7 @@ fn regions_hold_with_them() {
         let theirs = Theirs {
             publish: None,
             subscribe: Some(&origin),
+            is_relay: false,
         };
         let (_session, mut driver) = connect(theirs, true, 1 << 20, endpoint).await;
         read.becomes(&mut driver, &["a/b", "a/c", "b/a", "c"]).await;

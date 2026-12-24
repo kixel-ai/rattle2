@@ -1,1 +1,10 @@
-deps = ["kixel_net", "moq_coding", "moq_lite", "kixel_route", "kixel_relay", "kixel_node", "moq_net", "session_parts"]
+deps = [
+  "kixel_net",
+  "moq_coding",
+  "moq_lite",
+  "kixel_route",
+  "kixel_relay",
+  "kixel_node",
+  "moq_net",
+  "session_parts",
+]

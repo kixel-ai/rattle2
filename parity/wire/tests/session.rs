@@ -16,7 +16,7 @@ async fn connect(
 ) -> (Session, Driver) {
     let theirs = Theirs {
         publish,
-        subscribe: None,
+        ..Theirs::default()
     };
     let endpoint = Endpoint::new(1 << 22, 4096, 1024);
     common::connect(theirs, is_client, room, endpoint).await

@@ -70,5 +70,6 @@ crate kuic_base
 crate kuic_fields
 crate kuic_ack
 crate kuic_frame
+crate history
 crate kuic_packet
 crate kuic_params

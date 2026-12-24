@@ -1,0 +1,43 @@
+-- What a key has encrypted, and what it may encrypt next. A call is its path and its packet number, which with the key's secret IV
+-- are all that a nonce is made of.
+from RattleGenerated.Prelude use max
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from RattleOwnership.Model use Model, number, pair
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+
+-- The number after a call, for its own path.
+abbrev pub after : (call : ℕ × ℕ) (path : ℕ) → ℕ
+after call path = cond (eqb call.0 path) (call.1 + 1) 0
+
+-- The lowest number above all that a path has used: 0 for one that sent nothing.
+abbrev pub next : List (ℕ × ℕ) → (path : ℕ) → ℕ
+next [] _ = 0
+next (call ∷ rest) path = max (after call path) (next rest path)
+
+-- Numbers may be skipped, but never go back. No path starts again, whatever became of it.
+abbrev pub MaySeal : List (ℕ × ℕ) → (path packet : ℕ) → Type 0
+MaySeal sent path packet = (next sent path ≤ packet) × (packet < 2 ^ 62)
+
+-- A call moves its own path on, and no other.
+pub next_after : (sent : List (ℕ × ℕ)) (path packet other : ℕ) → next sent path ≤ packet
+    → next (sent ++ [ (path, packet) ]) other ≡ cond (eqb path other) (packet + 1) (next sent other)
+next_after [] path packet other fresh = grind
+next_after (first ∷ rest) path packet other fresh =
+    let more = next_after rest path packet other (grind only (fresh)) in
+    grind (more, fresh)
+
+-- ---- How `Sent` keeps them in a ledger
+
+abbrev pub call_of : Model → ℕ × ℕ
+call_of (pair (number path) (number packet)) = (path, packet)
+call_of _ = (0, 0)
+
+abbrev pub calls_of : List Model → List (ℕ × ℕ)
+calls_of items = map call_of items
+
+pub one_more : (items : List Model) (new : Model) → calls_of (items ++ [ new ]) ≡ calls_of items ++ [ call_of new ]
+one_more [] new = refl
+one_more (first ∷ rest) new = ap (λ calls. call_of first ∷ calls) (one_more rest new)

@@ -1,0 +1,112 @@
+//! A connection that seals packets on its paths, while keys change and paths come and go.
+
+use crate::keys::{Mask, Seal};
+use crate::log::note_bytes;
+use crate::numbers::Draw;
+use kuic_fields::{ConnectionId, PathId};
+use kuic_numbers::{PacketNumberFilter, SentNumbers};
+use kuic_packet::{Header, PacketNumber};
+use kuic_seal::SealingKey;
+
+ghost { from Rattle.kuic_numbers.specs use Takes };
+ghost { from Rattle.kuic_packet.specs use MaySeal };
+ghost { from native.List use get_elem? };
+
+/// The most paths that there ever are.
+const PATHS: usize = 1000;
+
+/// What an open path keeps of its numbers.
+#[derive(Copy, Clone)]
+struct Lane {
+    numbers: SentNumbers,
+    filter: PacketNumberFilter,
+}
+
+impl Lane {
+    fn new(draw: u64) -> Lane
+        ensures { result.numbers.next ≡ 0 }
+    {
+        Lane { numbers: SentNumbers::new(), filter: PacketNumberFilter::new(&mut Draw(draw)) }
+    }
+
+    /// Takes the next number, for a packet that is begun.
+    fn take(&mut self, draw: u64) -> Option<u64>
+        ensures { Takes self.old.numbers.next result self.new.numbers.next }
+    {
+        self.filter.take(&mut Draw(draw), &mut self.numbers)
+    }
+}
+
+/// The 1-RTT key of now, and the paths that share it.
+pub struct Sealing {
+    key: SealingKey<Seal>,
+    /// By path ID. One that was closed leaves its place empty, so no path has its ID again.
+    lanes: Vec<Option<Lane>>,
+    phase: bool,
+    ghost ahead: { specs.Ahead key.sent lanes },
+}
+
+impl Sealing {
+    pub fn new(secret: u8, draw: u64) -> Sealing {
+        let mut lanes = Vec::new();
+        lanes.push(Some(Lane::new(draw)));
+        Sealing { key: SealingKey::new(Seal::new(secret)), lanes, phase: false }
+    }
+
+    pub fn open(&mut self, draw: u64) {
+        if self.lanes.len() < PATHS {
+            self.lanes.push(Some(Lane::new(draw)));
+        }
+    }
+
+    pub fn close(&mut self, path: usize) {
+        if path < self.lanes.len() {
+            self.lanes[path] = None;
+        }
+    }
+
+    /// A packet is begun, and takes the next number of its path. It may be dropped before it is sealed.
+    pub fn begin(&mut self, path: usize, draw: u64) -> Option<u64>
+        ensures same { self.new.key ≡ self.old.key }
+        ensures takes {
+            (number : _) → result ≡ Some number
+            → MaySeal self.new.key.sent path number × specs.AheadOn (number + 1) (get_elem? self.new.lanes path)
+        }
+    {
+        let Some(Some(lane)) = self.lanes.get(path) else { return None };
+        let mut lane = *lane;
+        let number = lane.take(draw)?;
+        self.lanes[path] = Some(lane);
+        Some(number)
+    }
+
+    /// The next key phase. The numbers go on.
+    pub fn update(&mut self, secret: u8) {
+        self.key.update(SealingKey::new(Seal::new(secret)));
+        self.phase = !self.phase;
+    }
+
+    /// Seals a packet on an open path, whose peer acknowledged all but the last `distance`.
+    pub fn seal(&mut self, path: usize, draw: u64, distance: u64, payload: &[u8], log: &mut Vec<u64>) {
+        if path >= PATHS {
+            return;
+        }
+        let Some(number) = self.begin(path, draw) else { return };
+        let Some(short) = PacketNumber::new(number, number.saturating_sub(distance)) else { return };
+        let header = Header::Short { spin: distance % 2 == 1, key_phase: self.phase, dst_cid: ConnectionId::new(&[7; 8]), number: short };
+        let mut out = Vec::new();
+        let partial = header.write(&mut out, &[], 1200);
+        out.extend_from_copies(payload);
+        // The header's key looks at bytes that start four after the number.
+        out.extend_from_copies(&[0; 6]);
+        out.resize_with_copies(out.len() + self.key.tag_len(), 0);
+        self.key.seal(PathId(path as u32), number, partial, &mut out, &Mask);
+        note_bytes(log, &out);
+    }
+
+    /// The connection is over.
+    pub fn finish(self) {
+        let Sealing { key, lanes: _, phase: _ } = self;
+        key.retire();
+    }
+}

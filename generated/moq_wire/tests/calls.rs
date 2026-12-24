@@ -12,8 +12,8 @@ extern crate self as kixel_net;
 extern crate self as moq_coding;
 
 use moq_wire::{
-    Decoded, Order, Trace, adverts, announces, clock, codes, ietf, ledger, lite, objects, options, paths, ranges, requests, sessions,
-    times,
+    Decoded, Order, Trace, adverts, announces, clock, codes, ietf, ledger, lite, objects, options,
+    paths, ranges, requests, sessions, times,
 };
 
 #[path = "../../../rattle/moq_wire/src/calls.rt"]

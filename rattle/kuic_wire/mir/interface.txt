@@ -65,9 +65,11 @@ public_fn kuic_wire::script::parameters_cases {
 }
 public_impl kuic_wire "crate::fmt::Debug" for "Header < >"
 crate rangemap
+crate record
 crate kuic_base
 crate kuic_fields
 crate kuic_ack
 crate kuic_frame
+crate history
 crate kuic_packet
 crate kuic_params

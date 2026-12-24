@@ -105,6 +105,30 @@ fn all_that_can_happen_wakes() {
     check(&mut tracks, &[Step::End]);
 }
 
+/// Its readers get all that came, whether they wait or come later.
+#[test]
+fn all_that_came_of_a_cut_group_is_read() {
+    let (mut tracks, track) = open(Config::new(1 << 20));
+    let group = tracks.commands().begin(track, 0).expect("room");
+    let mut viewer = Viewer::new(&mut tracks, track, None, u64::MAX);
+    tracks.commands().write(group, b"front", true);
+    let (len, last) = (5, true);
+    let came = [Step::Group(0), Step::Chunk { len, last }];
+    assert_eq!(viewer.read(&mut tracks), came);
+    assert!(tracks.commands().cut(group));
+    assert!(viewer.is_woken());
+    assert_eq!(viewer.read(&mut tracks), [Step::Cut(0)]);
+    let mut late = Viewer::new(&mut tracks, track, Some(0), u64::MAX);
+    let all = late.read(&mut tracks);
+    assert_eq!(all, [came[0], came[1], Step::Cut(0)]);
+    // One that ended is still whole.
+    let group = tracks.commands().begin(track, 1).expect("room");
+    tracks.commands().write(group, b"all", true);
+    assert!(tracks.commands().finish(group));
+    tracks.commands().cut(group);
+    assert_eq!(viewer.read(&mut tracks).last(), Some(&Step::Finished(1)));
+}
+
 #[test]
 fn whoever_parked_is_woken() {
     // What each of these does has to reach a reader that waits for it.
@@ -226,12 +250,15 @@ fn never_costs_more_than_its_limit() {
     let max = 4096;
     let (mut tracks, track) = open(Config::new(1 << 20).with_max(max).with_slabs(1024, 1 << 12));
     let mut short = 0;
-    for key in 0..200 {
+    // A group's sixth write is the first without room. Two rounds of each length reach all the code that the 200 groups do, by
+    // `rustc -Cinstrument-coverage`. One round doesn't, as short groups do more after long ones, and neither do 9 lengths.
+    let (groups, lengths) = if cfg!(miri) { (24, 12) } else { (200, 40) };
+    for key in 0..groups {
         let mut commands = tracks.commands();
         let Some(group) = commands.begin(track, key) else {
             continue;
         };
-        for _ in 0..key % 40 {
+        for _ in 0..key % lengths {
             let took = commands.write(group, &[7; 300], false);
             assert!(commands.used() <= max);
             short += usize::from(!matches!(took, Some(Taken::All)));

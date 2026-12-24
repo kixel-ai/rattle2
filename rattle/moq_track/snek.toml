@@ -1,4 +1,4 @@
-deps = ["rangemap", "slab", "track_parts"]
+deps = ["rangemap", "slab", "track_parts", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -12,6 +12,7 @@ exports = [
   "moq_track::edge::impl-Engine::close_reader",
   "moq_track::edge::impl-Engine::close_session",
   "moq_track::edge::impl-Engine::close_track",
+  "moq_track::edge::impl-Engine::cut",
   "moq_track::edge::impl-Engine::due",
   "moq_track::edge::impl-Engine::end",
   "moq_track::edge::impl-Engine::finish",
@@ -58,6 +59,9 @@ interpreted = [
   "moq_track::cases::engine_cases",
   "moq_track::script::cache_cases",
 ]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "moq_track::recorded"
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]

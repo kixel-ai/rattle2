@@ -37,6 +37,8 @@ pub(crate) struct Cached {
     pub arrived: u64,
     /// How far its fastest reader is.
     pub taken: u64,
+    /// It ended, but its publisher may have had more of it.
+    pub is_cut: bool,
 }
 
 impl Cached {

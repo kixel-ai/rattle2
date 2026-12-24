@@ -1,7 +1,7 @@
 //! Opens all that the workers need before they start, so that they need no right to.
 
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, IntoRawFd};
 use std::os::linux;
 use std::time::UNIX_EPOCH;
 
@@ -20,22 +20,60 @@ pub struct Setup {
     pub bells: Vec<Descriptor>,
 }
 
-impl Drop for Setup {
-    /// Closes what it has open.
+/// What `prepare` closes again if a later step fails.
+struct Open {
+    number: u32,
+}
+
+impl Open {
+    fn of(answer: isize) -> Option<Open> {
+        Some(Open { number: u32::try_from(answer).ok()? })
+    }
+
+    #[partial]
+    #[unconfined]
+    fn keep(self) -> Descriptor {
+        let number = self.number;
+        std::mem::forget(self);
+        Descriptor::new(number)
+    }
+}
+
+impl Drop for Open {
     #[partial]
     #[never_panics]
     #[unconfined]
-    fn drop(&mut self) {}
+    fn drop(&mut self) {
+        // SAFETY: only this value has the number, since `of` got it new from Linux.
+        unsafe { linux::close(self.number) };
+    }
+}
+
+/// One worker's, until all of them are there.
+struct Opened {
+    shard: shard::Setup,
+    poll: Open,
+    timer: Open,
+    bell: Open,
+    socket: UdpSocket,
+    listener: Option<TcpListener>,
+}
+
+impl Drop for Opened {
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self);
 }
 
 #[partial]
 #[unconfined]
-fn timer() -> Option<Descriptor> {
-    let timer = Descriptor::of(linux::timerfd_create(MONOTONIC, CLOSE_ON_EXEC + NONBLOCK))?;
+fn timer() -> Option<Open> {
+    let timer = Open::of(linux::timerfd_create(MONOTONIC, CLOSE_ON_EXEC + NONBLOCK))?;
     // The period, then when it first fires, each in seconds and nanoseconds.
     let [a, b, c, d, e, f, g, h] = PERIOD_NANOS.to_le_bytes();
     let times = [0, 0, 0, 0, 0, 0, 0, 0, a, b, c, d, e, f, g, h, 0, 0, 0, 0, 0, 0, 0, 0, a, b, c, d, e, f, g, h];
-    if linux::timerfd_settime(timer.number(), 0, Some(&times), &mut [0; 32]) != 0 {
+    if linux::timerfd_settime(timer.number, 0, Some(&times), &mut [0; 32]) != 0 {
         return None;
     }
     Some(timer)
@@ -51,30 +89,42 @@ pub fn prepare(port: u16, workers: u32) -> Option<Setup> {
     // No two runs start in the same nanosecond.
     let node = u64::try_from(UNIX_EPOCH.try_elapsed().ok()?.as_nanos()).ok()?;
     let mut listener = Some(listener);
-    let mut files = Vec::new();
-    let mut bells = Vec::new();
+    let mut all = Vec::new();
     for worker in 0..workers {
-        let poll = Descriptor::of(linux::epoll_create1(CLOSE_ON_EXEC))?;
+        let poll = Open::of(linux::epoll_create1(CLOSE_ON_EXEC))?;
         let timer = timer()?;
-        let bell = Descriptor::of(linux::eventfd2(0, CLOSE_ON_EXEC + NONBLOCK))?;
+        let bell = Open::of(linux::eventfd2(0, CLOSE_ON_EXEC + NONBLOCK))?;
         let socket = UdpSocket::bind(SocketAddr::from((here, 0))).ok()?;
         socket.set_nonblocking(true).ok()?;
         let listener = listener.take();
-        let descriptor = poll.number();
+        let descriptor = poll.number;
         if let Some(listener) = &listener {
             if !poll::watch(descriptor, listener.as_raw_fd().cast_unsigned(), LISTENER, Watch::Stream) {
                 return None;
             }
         }
-        let is_watched = poll::watch(descriptor, timer.number(), TIMER, Watch::Reads)
-            && poll::watch(descriptor, bell.number(), BELL, Watch::Reads)
+        let is_watched = poll::watch(descriptor, timer.number, TIMER, Watch::Reads)
+            && poll::watch(descriptor, bell.number, BELL, Watch::Reads)
             && poll::watch(descriptor, socket.as_raw_fd().cast_unsigned(), DATAGRAMS, Watch::Reads);
         if !is_watched {
             return None;
         }
         let shard = shard::Setup { worker, workers, port: socket.local_addr().ok()?.port(), node };
-        files.push(Files { shard, poll, timer, socket, listener });
-        bells.push(bell);
+        all.push(Opened { shard, poll, timer, bell, socket, listener });
+    }
+    let (mut files, mut bells) = (Vec::new(), Vec::new());
+    for Opened { shard, poll, timer, bell, socket, listener } in all {
+        files.push(Files {
+            shard,
+            poll: poll.keep(),
+            timer: timer.keep(),
+            socket: Descriptor::new(socket.into_raw_fd().cast_unsigned()),
+            listener: match listener {
+                Some(it) => Some(Descriptor::new(it.into_raw_fd().cast_unsigned())),
+                None => None,
+            },
+        });
+        bells.push(bell.keep());
     }
     Some(Setup { port, workers: files, bells })
 }

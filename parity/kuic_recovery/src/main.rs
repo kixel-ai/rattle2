@@ -77,6 +77,12 @@ fn main() {
                 distinct: 50,
             },
             Script {
+                name: "seal",
+                kuic: script::seal_cases,
+                port: kuic_recovery::seal_cases,
+                distinct: 50,
+            },
+            Script {
                 name: "own",
                 kuic: own::own_cases,
                 port: kuic_recovery::own_cases,

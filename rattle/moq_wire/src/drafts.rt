@@ -1,0 +1,1042 @@
+//! Messages of moq-transport as values, as [`messages`](crate::messages) has those of moq-lite.
+//!
+//! A type that both have starts with `Draft` here. The bytes are those of [`ietf`](crate::ietf).
+
+use std::time::Duration;
+
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_coding::object::Property;
+use moq_coding::{Hop, Version as Either};
+use moq_ietf::cluster::{Advert, HopPath};
+use moq_ietf::publish_namespace::{AdvertParams, Negotiated};
+use moq_ietf::token::RequestToken;
+use moq_ietf::{
+    self as wire, Fill, Filter, FetchSubgroup, GroupHeader, GroupOrder, Location, Message, Parameters, RequestId, RequestOk,
+    Token, Version, message,
+};
+use moq_lite::handshake;
+
+use crate::messages::{ReadError, hop_ids, hops, millis, path, read_error, timescale};
+
+/// A draft of moq-transport.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Draft {
+    Draft18,
+    Draft20,
+    Draft22,
+    Draft23,
+}
+
+impl Draft {
+    pub(crate) fn read(version: Version) -> Draft {
+        match version {
+            Version::Draft18 => Draft::Draft18,
+            Version::Draft20 => Draft::Draft20,
+            Version::Draft22 => Draft::Draft22,
+            Version::Draft23 => Draft::Draft23,
+        }
+    }
+
+    pub(crate) fn version(self) -> Version {
+        match self {
+            Draft::Draft18 => Version::Draft18,
+            Draft::Draft20 => Version::Draft20,
+            Draft::Draft22 => Version::Draft22,
+            Draft::Draft23 => Version::Draft23,
+        }
+    }
+}
+
+/// Which message to read. For a control message [`message_id`] has the number that says so on the wire, before its bytes.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum DraftKind {
+    Setup,
+    Goaway,
+    RequestOk,
+    RequestError,
+    Subscribe,
+    SubscribeOk,
+    SubscribeUpdate,
+    Publish,
+    PublishOk,
+    PublishDone,
+    Fetch,
+    FetchOk,
+    TrackStatus,
+    TrackStatusOk,
+    PublishNamespace,
+    PublishNamespaceUpdate,
+    SubscribeNamespace,
+    Namespace,
+    NamespaceDone,
+    SubscribeTracks,
+    PublishSkipped,
+    /// What a stream with a subgroup's objects starts with.
+    GroupHeader,
+    /// What a stream with fetched objects starts with, after its number.
+    FetchHeader,
+    /// What each object on such a stream starts with.
+    FetchObject,
+    Datagram,
+}
+
+/// A message of moq-transport.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum DraftMessage {
+    /// The options, in the order of their numbers when they are written. An even one has a varint, and an odd one bytes.
+    Setup(Vec<Property>),
+    Goaway(DraftGoaway),
+    RequestOk(RequestOk),
+    RequestError(RequestError),
+    Subscribe(DraftSubscribe),
+    SubscribeOk(DraftSubscribeOk),
+    SubscribeUpdate(DraftSubscribeUpdate),
+    Publish(Publish),
+    PublishOk(PublishOk),
+    PublishDone(PublishDone),
+    Fetch(DraftFetch),
+    FetchOk(FetchOk),
+    TrackStatus(TrackStatus),
+    TrackStatusOk(TrackStatusOk),
+    PublishNamespace(PublishNamespace),
+    PublishNamespaceUpdate(PublishNamespaceUpdate),
+    SubscribeNamespace(SubscribeNamespace),
+    Namespace(Namespace),
+    /// The namespace below the request's, which is gone.
+    NamespaceDone(String),
+    SubscribeTracks(SubscribeTracks),
+    PublishSkipped(PublishSkipped),
+    GroupHeader(GroupHeader),
+    /// The request that the stream answers.
+    FetchHeader(u64),
+    FetchObject(FetchObject),
+    Datagram(DraftDatagram),
+}
+
+/// A message, and how many bytes it had.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct DraftRead {
+    pub message: DraftMessage,
+    pub consumed: usize,
+}
+
+/// GOAWAY.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct DraftGoaway {
+    /// Where to connect instead, or empty for the same place.
+    pub uri: String,
+    /// How many milliseconds there are to move.
+    pub timeout: u64,
+    /// The first request that the sender did not process. Only in draft-18.
+    pub request_id: Option<u64>,
+}
+
+/// REQUEST_ERROR.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct RequestError {
+    pub error_code: u64,
+    pub reason_phrase: String,
+    /// In how many milliseconds to ask again.
+    pub retry_interval: u64,
+}
+
+/// What a publisher says of a track.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct DraftProperties {
+    /// How many milliseconds a relay may keep objects.
+    pub max_cache_duration: Option<u64>,
+    /// The units per second of the track's timestamps.
+    pub timescale: Option<u64>,
+    /// The priority of a subgroup without its own.
+    pub priority: Option<u8>,
+    /// The order that the publisher prefers.
+    pub group_order: Option<GroupOrder>,
+    /// Whether a subscriber may ask for a new group.
+    pub dynamic_groups: bool,
+    /// Whether the objects are compressed.
+    pub compress: bool,
+    /// The properties that this doesn't interpret, and the Immutable Properties.
+    pub unknown: Vec<Property>,
+}
+
+/// SUBSCRIBE.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct DraftSubscribe {
+    pub request_id: u64,
+    pub track_namespace: String,
+    pub track_name: String,
+    pub subscriber_priority: u8,
+    pub group_order: GroupOrder,
+    /// Which objects to send.
+    pub filter: Filter,
+    /// The older objects to send as well. From draft-22 on.
+    pub fill: Option<Fill>,
+    /// Whether the answer should have the track's properties. From draft-22 on, and always `true` before.
+    pub properties_wanted: bool,
+    /// Whether to send objects now.
+    pub forward: bool,
+    /// Whether to wait for a publisher. Never written.
+    pub rendezvous: bool,
+    /// Whether it had a Range Filter, which this doesn't interpret. Never written.
+    pub range_filters: bool,
+    pub authorization_token: Option<Token>,
+    /// Asks for a new group: 1 more than the newest that the subscriber knows, or 0 without one.
+    pub new_group: Option<u64>,
+}
+
+/// SUBSCRIBE_OK.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct DraftSubscribeOk {
+    pub track_alias: u64,
+    /// The track's largest object, if it has any.
+    pub largest: Option<Location>,
+    pub properties: DraftProperties,
+}
+
+/// REQUEST_UPDATE of a subscription. What is `None` stays as it is.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct DraftSubscribeUpdate {
+    pub request_id: u64,
+    pub subscriber_priority: Option<u8>,
+    pub forward: Option<bool>,
+    pub filter: Option<Filter>,
+    pub authorization_token: Option<Token>,
+    /// As in [`DraftSubscribe`].
+    pub new_group: Option<u64>,
+    /// The older objects to send as well. From draft-22 on.
+    pub fill: Option<Fill>,
+}
+
+/// PUBLISH.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Publish {
+    pub authorization_token: Option<Token>,
+    pub request_id: u64,
+    pub track_namespace: String,
+    pub track_name: String,
+    pub track_alias: u64,
+    /// The track's largest object, if it has any.
+    pub largest_location: Option<Location>,
+    pub forward: bool,
+    pub properties: DraftProperties,
+    /// `None` for 128. From draft-22 on.
+    pub subscriber_priority: Option<u8>,
+    /// `None` for the track's own. From draft-22 on.
+    pub group_order: Option<GroupOrder>,
+    /// `None` for every object. From draft-22 on.
+    pub filter: Option<Filter>,
+}
+
+/// PUBLISH_OK.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct PublishOk {
+    pub forward: bool,
+    /// `None` leaves it as it is.
+    pub subscriber_priority: Option<u8>,
+    /// Through draft-18.
+    pub group_order: Option<GroupOrder>,
+    /// Through draft-18.
+    pub filter: Option<Filter>,
+    /// Asks for a new group. Through draft-18.
+    pub new_group: Option<u64>,
+}
+
+/// PUBLISH_DONE.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct PublishDone {
+    pub status_code: u64,
+    /// How many streams the subscription had.
+    pub stream_count: u64,
+    pub reason_phrase: String,
+}
+
+/// What a FETCH asks for.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum FetchType {
+    /// A range of a track, with its end. Through draft-18.
+    Standalone { namespace: String, track: String, start: Location, end: Location },
+    /// This many groups before where a subscription started.
+    RelativeJoining { subscriber_request_id: u64, group_offset: u64 },
+    /// From this group to where a subscription started.
+    AbsoluteJoining { subscriber_request_id: u64, group_id: u64 },
+    /// What a filter lets through of a track. From draft-22 on.
+    Filtered { namespace: String, track: String, filter: Filter },
+}
+
+/// FETCH.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct DraftFetch {
+    pub authorization_token: Option<Token>,
+    pub request_id: u64,
+    pub subscriber_priority: u8,
+    pub group_order: GroupOrder,
+    pub fetch_type: FetchType,
+    /// Whether it had a Range Filter, which this doesn't interpret. Never written.
+    pub range_filters: bool,
+    /// Whether it had a FILL_TIMEOUT, which changes nothing. Never written.
+    pub fill_timeout: bool,
+    /// Whether the answer should have the track's properties. From draft-22 on, and always `true` before.
+    pub properties_wanted: bool,
+}
+
+/// FETCH_OK.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct FetchOk {
+    /// Through draft-22.
+    pub end_of_track: bool,
+    /// The last object and one more in draft-18, or object 0 for the whole group, and the last object in draft-22. Draft-23
+    /// has none, so it reads as `largest`, or as zeros.
+    pub end_location: Location,
+    /// The track's largest object, if that is where the answer ends. From draft-23 on.
+    pub largest: Option<Location>,
+    pub properties: DraftProperties,
+}
+
+/// TRACK_STATUS.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct TrackStatus {
+    pub authorization_token: Option<Token>,
+    pub request_id: u64,
+    pub track_namespace: String,
+    pub track_name: String,
+    /// Whether the answer should have the track's properties. From draft-22 on.
+    pub properties_wanted: bool,
+}
+
+/// The REQUEST_OK that answers a TRACK_STATUS.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct TrackStatusOk {
+    /// The track's largest object, if it has any.
+    pub largest: Option<Location>,
+    pub properties: DraftProperties,
+}
+
+/// How an advertised namespace is reached, on a session with the MoQ Cluster extension.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Route {
+    /// The hops that it passed, its publisher's first. 0 is one that isn't known.
+    pub hops: Vec<u64>,
+    pub cost: u64,
+}
+
+/// PUBLISH_NAMESPACE.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct PublishNamespace {
+    pub request_id: u64,
+    pub track_namespace: String,
+    /// `None` on a session without the extension.
+    pub route: Option<Route>,
+    pub authorization_token: Option<Token>,
+}
+
+/// REQUEST_UPDATE of an advertised namespace. What is `None` stays as it is.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct PublishNamespaceUpdate {
+    pub request_id: u64,
+    pub hops: Option<Vec<u64>>,
+    pub cost: Option<u64>,
+    pub authorization_token: Option<Token>,
+}
+
+/// SUBSCRIBE_NAMESPACE.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct SubscribeNamespace {
+    pub authorization_token: Option<Token>,
+    pub request_id: u64,
+    pub namespace: String,
+    /// Whether to advertise hidden namespaces too, which the MoQ Hidden extension has.
+    pub hidden: bool,
+}
+
+/// NAMESPACE.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Namespace {
+    /// The namespace below the request's.
+    pub suffix: String,
+    /// `None` on a session without the MoQ Cluster extension.
+    pub route: Option<Route>,
+}
+
+/// SUBSCRIBE_TRACKS.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct SubscribeTracks {
+    pub request_id: u64,
+    pub prefix: String,
+    /// Whether each PUBLISH should send its objects at once.
+    pub forward: bool,
+    pub group_order: Option<GroupOrder>,
+    /// Whether each PUBLISH should have the track's properties. From draft-22 on.
+    pub properties_wanted: bool,
+    pub authorization_token: Option<Token>,
+}
+
+/// PUBLISH_SKIPPED.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct PublishSkipped {
+    /// The track's namespace below the request's.
+    pub suffix: String,
+    pub track_name: String,
+}
+
+/// What an object on a fetched stream starts with, or where some are missing.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum FetchObject {
+    /// An object. A number that is absent follows from the object before.
+    Object {
+        subgroup: FetchSubgroup,
+        /// The group, or on a later object how far away it is.
+        group: Option<u64>,
+        /// The object, or without a group how far away it is.
+        object: Option<u64>,
+        priority: Option<u8>,
+        /// The Object Properties, unparsed.
+        properties: Option<Vec<u8>>,
+    },
+    /// No object up to this one is sent, for a reason that the number names. Draft-23 has distances here.
+    EndOfRange { reason: u64, group: u64, object: u64 },
+    /// The object before was the last of its group, or of the track. From draft-23 on.
+    EndOfGroup { track: bool },
+}
+
+/// What a datagram has.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum DatagramBody {
+    Payload(Vec<u8>),
+    /// The status of an object without a payload.
+    Status(u64),
+}
+
+/// An object in a datagram.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct DraftDatagram {
+    pub track_alias: u64,
+    pub group_id: u64,
+    /// `None` for object 0, written without its number.
+    pub object_id: Option<u64>,
+    /// `None` for the subscription's own.
+    pub publisher_priority: Option<u8>,
+    /// Whether it is the last of its group.
+    pub end_of_group: bool,
+    /// The Object Properties, unparsed.
+    pub properties: Option<Vec<u8>>,
+    pub body: DatagramBody,
+}
+
+fn read_token(it: Option<RequestToken>) -> Option<Token> {
+    Some(it?.0)
+}
+
+fn request_token(it: &Option<Token>) -> Option<RequestToken> {
+    match it {
+        Some(token) => Some(RequestToken(token.clone())),
+        None => None,
+    }
+}
+
+fn owned(bytes: Option<&[u8]>) -> Option<Vec<u8>> {
+    Some(bytes?.to_vec())
+}
+
+fn borrowed(bytes: &Option<Vec<u8>>) -> Option<&[u8]> {
+    match bytes {
+        Some(bytes) => Some(bytes.as_slice()),
+        None => None,
+    }
+}
+
+impl DraftProperties {
+    fn read(it: wire::Properties) -> DraftProperties {
+        DraftProperties {
+            max_cache_duration: it.max_cache_duration.map(millis),
+            timescale: it.timescale.map(|it| it.as_u64()),
+            priority: it.priority,
+            group_order: it.group_order,
+            dynamic_groups: it.dynamic_groups,
+            compress: it.compress,
+            unknown: it.unknown,
+        }
+    }
+
+    fn wire(&self) -> Result<wire::Properties, EncodeError> {
+        Ok(wire::Properties {
+            max_cache_duration: self.max_cache_duration.map(Duration::from_millis),
+            timescale: timescale(self.timescale)?,
+            priority: self.priority,
+            group_order: self.group_order,
+            dynamic_groups: self.dynamic_groups,
+            compress: self.compress,
+            unknown: self.unknown.clone(),
+        })
+    }
+}
+
+impl Route {
+    fn read(it: AdvertParams) -> Option<Route> {
+        let it = it.cluster?;
+        Some(Route { hops: hop_ids(it.hops.hops()), cost: it.cost })
+    }
+
+    fn wire(it: &Option<Route>) -> Result<AdvertParams, EncodeError> {
+        let cluster = match it {
+            Some(it) => Some(Advert { hops: HopPath::new(hops(&it.hops)?), cost: it.cost }),
+            None => None,
+        };
+        Ok(AdvertParams { cluster })
+    }
+}
+
+impl FetchType {
+    fn read(it: wire::FetchType<'_>) -> FetchType {
+        match it {
+            wire::FetchType::Standalone { namespace, track, start, end } => {
+                FetchType::Standalone { namespace: namespace.as_str().to_string(), track: track.to_string(), start, end }
+            }
+            wire::FetchType::RelativeJoining { subscriber_request_id, group_offset } => {
+                FetchType::RelativeJoining { subscriber_request_id: subscriber_request_id.0, group_offset }
+            }
+            wire::FetchType::AbsoluteJoining { subscriber_request_id, group_id } => {
+                FetchType::AbsoluteJoining { subscriber_request_id: subscriber_request_id.0, group_id }
+            }
+            wire::FetchType::Filtered { namespace, track, filter } => {
+                FetchType::Filtered { namespace: namespace.as_str().to_string(), track: track.to_string(), filter }
+            }
+        }
+    }
+
+    fn wire(&self) -> Result<wire::FetchType<'_>, EncodeError> {
+        Ok(match self {
+            FetchType::Standalone { namespace, track, start, end } => wire::FetchType::Standalone {
+                namespace: path(namespace)?,
+                track: track.as_str(),
+                start: start.clone(),
+                end: end.clone(),
+            },
+            FetchType::RelativeJoining { subscriber_request_id, group_offset } => wire::FetchType::RelativeJoining {
+                subscriber_request_id: RequestId(*subscriber_request_id),
+                group_offset: *group_offset,
+            },
+            FetchType::AbsoluteJoining { subscriber_request_id, group_id } => wire::FetchType::AbsoluteJoining {
+                subscriber_request_id: RequestId(*subscriber_request_id),
+                group_id: *group_id,
+            },
+            FetchType::Filtered { namespace, track, filter } => wire::FetchType::Filtered {
+                namespace: path(namespace)?,
+                track: track.as_str(),
+                filter: filter.clone(),
+            },
+        })
+    }
+}
+
+/// The number of a control message, which goes before what [`write_draft`] gives. `None` for what isn't a control message,
+/// and for a SETUP, which has its number already.
+pub fn message_id(draft: Draft, kind: DraftKind) -> Option<u64> {
+    let version = draft.version();
+    Some(match kind {
+        DraftKind::Goaway => wire::GoAway::wire_id(version),
+        DraftKind::RequestOk => RequestOk::wire_id(version),
+        DraftKind::RequestError => wire::RequestError::wire_id(version),
+        DraftKind::Subscribe => wire::Subscribe::wire_id(version),
+        DraftKind::SubscribeOk => wire::SubscribeOk::wire_id(version),
+        DraftKind::SubscribeUpdate => wire::SubscribeUpdate::wire_id(version),
+        DraftKind::Publish => wire::Publish::wire_id(version),
+        DraftKind::PublishOk => wire::PublishOk::wire_id(version),
+        DraftKind::PublishDone => wire::PublishDone::wire_id(version),
+        DraftKind::Fetch => wire::Fetch::wire_id(version),
+        DraftKind::FetchOk => wire::FetchOk::wire_id(version),
+        DraftKind::TrackStatus => wire::TrackStatus::wire_id(version),
+        DraftKind::TrackStatusOk => wire::TrackStatusOk::wire_id(version),
+        DraftKind::PublishNamespace => wire::PublishNamespace::wire_id(version),
+        DraftKind::PublishNamespaceUpdate => wire::PublishNamespaceUpdate::wire_id(version),
+        DraftKind::SubscribeNamespace => wire::SubscribeNamespace::wire_id(version),
+        DraftKind::Namespace => wire::Namespace::wire_id(version),
+        DraftKind::NamespaceDone => wire::NamespaceDone::wire_id(version),
+        DraftKind::SubscribeTracks => wire::SubscribeTracks::wire_id(version),
+        DraftKind::PublishSkipped => wire::PublishSkipped::wire_id(version),
+        DraftKind::Setup | DraftKind::GroupHeader | DraftKind::FetchHeader | DraftKind::FetchObject | DraftKind::Datagram => {
+            return None;
+        }
+    })
+}
+
+/// Takes a message's body, which has all of its own bytes.
+fn body<'a>(r: &mut Decoder<'a>, version: Version) -> Result<Decoder<'a>, DecodeError> {
+    let size = message::decode_length(r, version)?;
+    r.sub(size)
+}
+
+/// What a body was read as, if nothing is left of it.
+fn whole<T: Drop>(body: Decoder<'_>, it: Result<T, DecodeError>) -> Result<T, DecodeError> {
+    match it {
+        Ok(it) => if body.is_empty() { Ok(it) } else { Err(DecodeError::Long) },
+        Err(err) => Err(err.complete()),
+    }
+}
+
+fn decode(version: Version, kind: DraftKind, negotiated: Negotiated, bytes: &[u8]) -> Result<DraftRead, DecodeError> {
+    let mut r = Decoder::new(bytes, version.form());
+    let message = match kind {
+        DraftKind::Setup => {
+            let either = Either::Ietf(version);
+            r = Decoder::new(bytes, either.form());
+            let it = handshake::Setup::decode(&mut r, either)?;
+            let options = Parameters::decode(&mut Decoder::new(it.parameters, version.form()), version);
+            DraftMessage::Setup(options.map_err(DecodeError::complete)?.as_slice().to_vec())
+        }
+        DraftKind::Goaway => {
+            let it = message::decode::<wire::GoAway>(&mut r, version)?;
+            DraftMessage::Goaway(DraftGoaway {
+                uri: it.new_session_uri.to_string(),
+                timeout: it.timeout,
+                request_id: it.request_id,
+            })
+        }
+        DraftKind::RequestOk => DraftMessage::RequestOk(message::decode(&mut r, version)?),
+        DraftKind::RequestError => {
+            let it = message::decode::<wire::RequestError>(&mut r, version)?;
+            DraftMessage::RequestError(RequestError {
+                error_code: it.error_code,
+                reason_phrase: it.reason_phrase.to_string(),
+                retry_interval: it.retry_interval,
+            })
+        }
+        DraftKind::Subscribe => {
+            let it = message::decode::<wire::Subscribe>(&mut r, version)?;
+            DraftMessage::Subscribe(DraftSubscribe {
+                request_id: it.request_id.0,
+                track_namespace: it.track_namespace.as_str().to_string(),
+                track_name: it.track_name.to_string(),
+                subscriber_priority: it.subscriber_priority,
+                group_order: it.group_order,
+                filter: it.filter,
+                fill: it.fill,
+                properties_wanted: it.properties_wanted,
+                forward: it.forward,
+                rendezvous: it.rendezvous,
+                range_filters: it.range_filters,
+                authorization_token: read_token(it.authorization_token),
+                new_group: it.new_group,
+            })
+        }
+        DraftKind::SubscribeOk => {
+            let it = message::decode::<wire::SubscribeOk>(&mut r, version)?;
+            DraftMessage::SubscribeOk(DraftSubscribeOk {
+                track_alias: it.track_alias,
+                largest: it.largest,
+                properties: DraftProperties::read(it.properties),
+            })
+        }
+        DraftKind::SubscribeUpdate => {
+            let it = message::decode::<wire::SubscribeUpdate>(&mut r, version)?;
+            DraftMessage::SubscribeUpdate(DraftSubscribeUpdate {
+                request_id: it.request_id.0,
+                subscriber_priority: it.subscriber_priority,
+                forward: it.forward,
+                filter: it.filter,
+                authorization_token: read_token(it.authorization_token),
+                new_group: it.new_group,
+                fill: it.fill,
+            })
+        }
+        DraftKind::Publish => {
+            let it = message::decode::<wire::Publish>(&mut r, version)?;
+            DraftMessage::Publish(Publish {
+                authorization_token: read_token(it.authorization_token),
+                request_id: it.request_id.0,
+                track_namespace: it.track_namespace.as_str().to_string(),
+                track_name: it.track_name.to_string(),
+                track_alias: it.track_alias,
+                largest_location: it.largest_location,
+                forward: it.forward,
+                properties: DraftProperties::read(it.properties),
+                subscriber_priority: it.subscriber_priority,
+                group_order: it.group_order,
+                filter: it.filter,
+            })
+        }
+        DraftKind::PublishOk => {
+            let it = message::decode::<wire::PublishOk>(&mut r, version)?;
+            DraftMessage::PublishOk(PublishOk {
+                forward: it.forward,
+                subscriber_priority: it.subscriber_priority,
+                group_order: it.group_order,
+                filter: it.filter,
+                new_group: it.new_group,
+            })
+        }
+        DraftKind::PublishDone => {
+            let it = message::decode::<wire::PublishDone>(&mut r, version)?;
+            DraftMessage::PublishDone(PublishDone {
+                status_code: it.status_code,
+                stream_count: it.stream_count,
+                reason_phrase: it.reason_phrase.to_string(),
+            })
+        }
+        DraftKind::Fetch => {
+            let it = message::decode::<wire::Fetch>(&mut r, version)?;
+            DraftMessage::Fetch(DraftFetch {
+                authorization_token: read_token(it.authorization_token),
+                request_id: it.request_id.0,
+                subscriber_priority: it.subscriber_priority,
+                group_order: it.group_order,
+                fetch_type: FetchType::read(it.fetch_type),
+                range_filters: it.range_filters,
+                fill_timeout: it.fill_timeout,
+                properties_wanted: it.properties_wanted,
+            })
+        }
+        DraftKind::FetchOk => {
+            let it = message::decode::<wire::FetchOk>(&mut r, version)?;
+            DraftMessage::FetchOk(FetchOk {
+                end_of_track: it.end_of_track,
+                end_location: it.end_location,
+                largest: it.largest,
+                properties: DraftProperties::read(it.properties),
+            })
+        }
+        DraftKind::TrackStatus => {
+            let it = message::decode::<wire::TrackStatus>(&mut r, version)?;
+            DraftMessage::TrackStatus(TrackStatus {
+                authorization_token: read_token(it.authorization_token),
+                request_id: it.request_id.0,
+                track_namespace: it.track_namespace.as_str().to_string(),
+                track_name: it.track_name.to_string(),
+                properties_wanted: it.properties_wanted,
+            })
+        }
+        DraftKind::TrackStatusOk => {
+            let it = message::decode::<wire::TrackStatusOk>(&mut r, version)?;
+            DraftMessage::TrackStatusOk(TrackStatusOk {
+                largest: it.largest,
+                properties: DraftProperties::read(it.properties),
+            })
+        }
+        DraftKind::PublishNamespace => {
+            let mut body = body(&mut r, version)?;
+            let it = wire::PublishNamespace::decode_body(&mut body, version, negotiated);
+            let it = whole(body, it)?;
+            DraftMessage::PublishNamespace(PublishNamespace {
+                request_id: it.request_id.0,
+                track_namespace: it.track_namespace.as_str().to_string(),
+                route: Route::read(it.params),
+                authorization_token: read_token(it.authorization_token),
+            })
+        }
+        DraftKind::PublishNamespaceUpdate => {
+            let it = message::decode::<wire::PublishNamespaceUpdate>(&mut r, version)?;
+            DraftMessage::PublishNamespaceUpdate(PublishNamespaceUpdate {
+                request_id: it.request_id.0,
+                hops: match &it.hops {
+                    Some(hops) => Some(hop_ids(hops.hops())),
+                    None => None,
+                },
+                cost: it.cost,
+                authorization_token: read_token(it.authorization_token),
+            })
+        }
+        DraftKind::SubscribeNamespace => {
+            let it = message::decode::<wire::SubscribeNamespace>(&mut r, version)?;
+            DraftMessage::SubscribeNamespace(SubscribeNamespace {
+                authorization_token: read_token(it.authorization_token),
+                request_id: it.request_id.0,
+                namespace: it.namespace.as_str().to_string(),
+                hidden: it.hidden,
+            })
+        }
+        DraftKind::Namespace => {
+            let mut body = body(&mut r, version)?;
+            let it = wire::Namespace::decode_body(&mut body, version, negotiated);
+            let it = whole(body, it)?;
+            DraftMessage::Namespace(Namespace {
+                suffix: it.suffix.as_str().to_string(),
+                route: match it.params {
+                    Some(params) => Route::read(params),
+                    None => None,
+                },
+            })
+        }
+        DraftKind::NamespaceDone => {
+            let it = message::decode::<wire::NamespaceDone>(&mut r, version)?;
+            DraftMessage::NamespaceDone(it.suffix.as_str().to_string())
+        }
+        DraftKind::SubscribeTracks => {
+            let it = message::decode::<wire::SubscribeTracks>(&mut r, version)?;
+            DraftMessage::SubscribeTracks(SubscribeTracks {
+                request_id: it.request_id.0,
+                prefix: it.prefix.as_str().to_string(),
+                forward: it.forward,
+                group_order: it.group_order,
+                properties_wanted: it.properties_wanted,
+                authorization_token: read_token(it.authorization_token),
+            })
+        }
+        DraftKind::PublishSkipped => {
+            let it = message::decode::<wire::PublishSkipped>(&mut r, version)?;
+            DraftMessage::PublishSkipped(PublishSkipped {
+                suffix: it.suffix.as_str().to_string(),
+                track_name: it.track_name.to_string(),
+            })
+        }
+        DraftKind::GroupHeader => DraftMessage::GroupHeader(GroupHeader::decode(&mut r)?),
+        DraftKind::FetchHeader => DraftMessage::FetchHeader(wire::FetchHeader::decode(&mut r)?.request_id.0),
+        DraftKind::FetchObject => DraftMessage::FetchObject(match wire::FetchObject::decode(&mut r, version)? {
+            wire::FetchObject::Object { subgroup, group, object, priority, properties } => {
+                FetchObject::Object { subgroup, group, object, priority, properties: owned(properties) }
+            }
+            wire::FetchObject::EndOfRange { reason, group, object } => FetchObject::EndOfRange { reason, group, object },
+            wire::FetchObject::EndOfGroup { track } => FetchObject::EndOfGroup { track },
+        }),
+        DraftKind::Datagram => {
+            let it = wire::ObjectDatagram::decode(&mut r).map_err(DecodeError::complete)?;
+            DraftMessage::Datagram(DraftDatagram {
+                track_alias: it.track_alias,
+                group_id: it.group_id,
+                object_id: it.object_id,
+                publisher_priority: it.publisher_priority,
+                end_of_group: it.end_of_group,
+                properties: owned(it.properties),
+                body: match it.body {
+                    wire::DatagramBody::Payload(payload) => DatagramBody::Payload(payload.to_vec()),
+                    wire::DatagramBody::Status(status) => DatagramBody::Status(status),
+                },
+            })
+        }
+    };
+    Ok(DraftRead { message, consumed: r.position() })
+}
+
+/// Writes a message, as [`read_draft`] takes it.
+///
+/// `Version` says that the draft has no such message, or not with these fields. `InvalidState` also says that a path, a hop or
+/// a timescale isn't one.
+pub fn write_draft(draft: Draft, message: DraftMessage) -> Result<Vec<u8>, EncodeError> {
+    let version = draft.version();
+    let mut w = Encoder::new(Vec::new(), version.form());
+    match &message {
+        DraftMessage::Setup(options) => {
+            let either = Either::Ietf(version);
+            Parameters::new(options.clone()).encode(&mut w)?;
+            let parameters = w.finish();
+            w = Encoder::new(Vec::new(), either.form());
+            handshake::Setup { parameters: parameters.as_slice() }.encode(&mut w, either)?
+        }
+        DraftMessage::Goaway(it) => {
+            let it = wire::GoAway { new_session_uri: it.uri.as_str(), timeout: it.timeout, request_id: it.request_id };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::RequestOk(it) => message::encode(it, &mut w, version)?,
+        DraftMessage::RequestError(it) => {
+            let it = wire::RequestError {
+                error_code: it.error_code,
+                reason_phrase: it.reason_phrase.as_str(),
+                retry_interval: it.retry_interval,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::Subscribe(it) => {
+            let it = wire::Subscribe {
+                request_id: RequestId(it.request_id),
+                track_namespace: path(&it.track_namespace)?,
+                track_name: it.track_name.as_str(),
+                subscriber_priority: it.subscriber_priority,
+                group_order: it.group_order,
+                filter: it.filter.clone(),
+                fill: it.fill.clone(),
+                properties_wanted: it.properties_wanted,
+                forward: it.forward,
+                rendezvous: it.rendezvous,
+                range_filters: it.range_filters,
+                authorization_token: request_token(&it.authorization_token),
+                new_group: it.new_group,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::SubscribeOk(it) => {
+            let it = wire::SubscribeOk {
+                track_alias: it.track_alias,
+                largest: it.largest.clone(),
+                properties: it.properties.wire()?,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::SubscribeUpdate(it) => {
+            let it = wire::SubscribeUpdate {
+                request_id: RequestId(it.request_id),
+                subscriber_priority: it.subscriber_priority,
+                forward: it.forward,
+                filter: it.filter.clone(),
+                authorization_token: request_token(&it.authorization_token),
+                new_group: it.new_group,
+                fill: it.fill.clone(),
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::Publish(it) => {
+            let it = wire::Publish {
+                authorization_token: request_token(&it.authorization_token),
+                request_id: RequestId(it.request_id),
+                track_namespace: path(&it.track_namespace)?,
+                track_name: it.track_name.as_str(),
+                track_alias: it.track_alias,
+                largest_location: it.largest_location.clone(),
+                forward: it.forward,
+                properties: it.properties.wire()?,
+                subscriber_priority: it.subscriber_priority,
+                group_order: it.group_order,
+                filter: it.filter.clone(),
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::PublishOk(it) => {
+            let it = wire::PublishOk {
+                forward: it.forward,
+                subscriber_priority: it.subscriber_priority,
+                group_order: it.group_order,
+                filter: it.filter.clone(),
+                new_group: it.new_group,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::PublishDone(it) => {
+            let it = wire::PublishDone {
+                status_code: it.status_code,
+                stream_count: it.stream_count,
+                reason_phrase: it.reason_phrase.as_str(),
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::Fetch(it) => {
+            let it = wire::Fetch {
+                authorization_token: request_token(&it.authorization_token),
+                request_id: RequestId(it.request_id),
+                subscriber_priority: it.subscriber_priority,
+                group_order: it.group_order,
+                fetch_type: it.fetch_type.wire()?,
+                range_filters: it.range_filters,
+                fill_timeout: it.fill_timeout,
+                properties_wanted: it.properties_wanted,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::FetchOk(it) => {
+            let it = wire::FetchOk {
+                end_of_track: it.end_of_track,
+                end_location: it.end_location.clone(),
+                largest: it.largest.clone(),
+                properties: it.properties.wire()?,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::TrackStatus(it) => {
+            let it = wire::TrackStatus {
+                authorization_token: request_token(&it.authorization_token),
+                request_id: RequestId(it.request_id),
+                track_namespace: path(&it.track_namespace)?,
+                track_name: it.track_name.as_str(),
+                properties_wanted: it.properties_wanted,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::TrackStatusOk(it) => {
+            let it = wire::TrackStatusOk { largest: it.largest.clone(), properties: it.properties.wire()? };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::PublishNamespace(it) => {
+            let it = wire::PublishNamespace {
+                request_id: RequestId(it.request_id),
+                track_namespace: path(&it.track_namespace)?,
+                params: Route::wire(&it.route)?,
+                authorization_token: request_token(&it.authorization_token),
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::PublishNamespaceUpdate(it) => {
+            let it = wire::PublishNamespaceUpdate {
+                request_id: RequestId(it.request_id),
+                hops: match &it.hops {
+                    Some(ids) => Some(HopPath::new(hops(ids)?)),
+                    None => None,
+                },
+                cost: it.cost,
+                authorization_token: request_token(&it.authorization_token),
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::SubscribeNamespace(it) => {
+            let it = wire::SubscribeNamespace {
+                authorization_token: request_token(&it.authorization_token),
+                request_id: RequestId(it.request_id),
+                namespace: path(&it.namespace)?,
+                hidden: it.hidden,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::Namespace(it) => {
+            let params = match &it.route {
+                Some(_) => Some(Route::wire(&it.route)?),
+                None => None,
+            };
+            message::encode(&wire::Namespace { suffix: path(&it.suffix)?, params }, &mut w, version)?
+        }
+        DraftMessage::NamespaceDone(suffix) => {
+            message::encode(&wire::NamespaceDone { suffix: path(suffix)? }, &mut w, version)?
+        }
+        DraftMessage::SubscribeTracks(it) => {
+            let it = wire::SubscribeTracks {
+                request_id: RequestId(it.request_id),
+                prefix: path(&it.prefix)?,
+                forward: it.forward,
+                group_order: it.group_order,
+                properties_wanted: it.properties_wanted,
+                authorization_token: request_token(&it.authorization_token),
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::PublishSkipped(it) => {
+            let it = wire::PublishSkipped { suffix: path(&it.suffix)?, track_name: it.track_name.as_str() };
+            message::encode(&it, &mut w, version)?
+        }
+        DraftMessage::GroupHeader(it) => it.encode(&mut w)?,
+        DraftMessage::FetchHeader(id) => wire::FetchHeader { request_id: RequestId(*id) }.encode(&mut w)?,
+        DraftMessage::FetchObject(it) => {
+            let it = match it {
+                FetchObject::Object { subgroup, group, object, priority, properties } => wire::FetchObject::Object {
+                    subgroup: *subgroup,
+                    group: *group,
+                    object: *object,
+                    priority: *priority,
+                    properties: borrowed(properties),
+                },
+                FetchObject::EndOfRange { reason, group, object } => {
+                    wire::FetchObject::EndOfRange { reason: *reason, group: *group, object: *object }
+                }
+                FetchObject::EndOfGroup { track } => wire::FetchObject::EndOfGroup { track: *track },
+            };
+            it.encode(&mut w, version)?
+        }
+        DraftMessage::Datagram(it) => {
+            let it = wire::ObjectDatagram {
+                track_alias: it.track_alias,
+                group_id: it.group_id,
+                object_id: it.object_id,
+                publisher_priority: it.publisher_priority,
+                end_of_group: it.end_of_group,
+                properties: borrowed(&it.properties),
+                body: match &it.body {
+                    DatagramBody::Payload(payload) => wire::DatagramBody::Payload(payload.as_slice()),
+                    DatagramBody::Status(status) => wire::DatagramBody::Status(*status),
+                },
+            };
+            it.encode(&mut w)?
+        }
+    }
+    Ok(w.finish())
+}
+
+/// Reads the message that `bytes` start with. A datagram has all of them.
+///
+/// `cluster` says that the session negotiated the MoQ Cluster extension. An advertisement then has to have a route, and must
+/// not have one otherwise.
+pub fn read_draft(draft: Draft, kind: DraftKind, cluster: bool, bytes: &[u8]) -> Result<DraftRead, ReadError> {
+    decode(draft.version(), kind, Negotiated { cluster }, bytes).map_err(read_error)
+}

@@ -1,6 +1,5 @@
 use super::*;
-use crate::simulate::{library, logic, plan, printing, program, stacked, tools};
-use alloc::collections::BTreeSet;
+use crate::simulate::{file, foreign, library, logic, plan, printing, program, stacked, tools};
 
 const PROVE: Mode = Mode::Prove { executable: None };
 
@@ -10,7 +9,7 @@ fn step<'a>(plan: &'a Plan, name: &str) -> &'a Step {
 
 fn joined(axiom: Option<&str>) -> Mode {
     Mode::Joined {
-        image: crate::simulate::file("image"),
+        image: file("image"),
         axioms: axiom.map(|it| vec![it.to_owned()]),
     }
 }
@@ -29,13 +28,47 @@ fn a_verdict_takes_only_the_axioms_that_it_was_given() {
         for step in steps {
             let is_named = step.command.iter().any(|it| it == "/image");
             assert_eq!(is_named, step.inputs.contains_key("/image"));
+            assert_eq!(
+                is_named,
+                step.command.iter().any(|it| it == "--foreign-stack")
+            );
         }
         named
     };
     assert_eq!(axioms(&joined(Some("b::f"))), ["b::f"]);
-    for mode in [PROVE, joined(None), Mode::Foreign, Mode::Unproved] {
+    // Neither crate declares a foreign function here, so there is nothing to take.
+    for mode in [
+        PROVE,
+        joined(None),
+        Mode::Foreign,
+        Mode::Unproved,
+        Mode::Linked(foreign()),
+    ] {
         assert!(axioms(&mode).is_empty());
     }
+    let mut below = library("a");
+    below.is_foreign = true;
+    let plan = plan(
+        &[below, library("z"), program("b")],
+        &Mode::Linked(foreign()),
+    );
+    let verdict = &step(&plan, "b.executable").command;
+    let taken: Vec<_> = verdict.windows(2).filter(|it| it[0] == "--axiom").collect();
+    assert_eq!(taken, [["--axiom", "a"]]);
+    // Someone committed each that it took, and what they are is from that verdict.
+    let compared = step(&plan, "b.axioms");
+    assert_eq!(
+        compared.inputs["/crates/b/list.axioms"],
+        From::File(foreign().axioms.1.unwrap())
+    );
+    let Some(Claim::Conditional {
+        axioms: Some((id, list)),
+        ..
+    }) = plan.aims().last().map(|it| &it.claim)
+    else {
+        panic!()
+    };
+    assert_eq!(compared.inputs[list], From::Step(*id));
 }
 
 #[test]
@@ -62,6 +95,7 @@ fn each_file_that_a_command_names_is_there() {
         (library("b"), Mode::Foreign),
         (library("b"), joined(None)),
         (program("b"), joined(Some("b::f"))),
+        (program("b"), Mode::Linked(foreign())),
     ];
     for (last, mode) in ends {
         let mut plan = Plan::new();
@@ -136,13 +170,65 @@ fn printing_sees_the_types_of_the_crates_below() {
     let crates = stacked(&[library("a"), program("b")]);
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
-    let (_, step) = plan.steps().find(|it| it.1.kind == Kind::Answers).unwrap();
+    let (_, step) = plan.steps().find(|it| it.1.kind == Kind::Print).unwrap();
     for name in ["a", "b"] {
         assert!(
             step.inputs.contains_key(&format!("/proofs/{name}.rti")),
             "{name}"
         );
     }
+}
+
+#[test]
+fn the_interpreter_sees_only_what_a_function_reaches() {
+    let mut plan = Plan::new();
+    let mut printing = printing();
+    printing.wanted.interpreted.push("b::m::g_cases".to_owned());
+    let crates = stacked(&[library("a"), program("b")]);
+    plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
+        .unwrap();
+    let print = plan.steps().find(|it| it.1.kind == Kind::Print).unwrap().0;
+    let steps: Vec<_> = plan
+        .steps()
+        .filter(|it| it.1.kind == Kind::Answers)
+        .collect();
+    let names: Vec<_> = steps.iter().map(|it| it.1.name()).collect();
+    assert_eq!(names, ["b.f_cases.answers", "b.g_cases.answers"]);
+    let Claim::Answered { ran, .. } = &plan.aims().last().unwrap().claim else {
+        panic!()
+    };
+    assert!(steps.iter().map(|it| it.0).eq(ran.iter().map(|it| it.0)));
+    for ((id, step), name) in steps.into_iter().zip(["f_cases", "g_cases"]) {
+        let slice = format!("/proofs/b.{name}.slice");
+        let sees: Vec<_> = step.inputs.keys().map(String::as_str).collect();
+        let expected = [
+            "/ours/interpret.sh",
+            &slice,
+            "/proofs/cases.txt",
+            "/proofs/interpret",
+        ];
+        assert_eq!(sees, expected);
+        assert_eq!(step.inputs[&slice], From::Step(print));
+        assert!(plan.aims().last().unwrap().needs.contains(&id));
+    }
+}
+
+#[test]
+fn only_a_program_sees_its_own_files() {
+    let mut both = library("a");
+    let more = ["src/main.rt", "src/cases.rt"].map(ToOwned::to_owned);
+    both.files.extend(more.clone().map(|it| (it, file("a"))));
+    both.of_program = more.clone().into();
+    let seen = |crates: &[Crate], mode: &Mode| {
+        let plan = plan(crates, mode);
+        let inputs = plan.steps().flat_map(|it| it.1.inputs.keys().cloned());
+        let own = more.each_ref().map(|it| format!("/crates/a/{it}"));
+        inputs.filter(|it| own.contains(it)).count()
+    };
+    assert_eq!(seen(&[both.clone(), program("b")], &PROVE), 0);
+    assert_eq!(seen(&[both.clone()], &Mode::Tests), 0);
+    // The interface, the bodies and the theorem.
+    assert_eq!(seen(&[both], &PROVE), 6);
 }
 
 #[test]
@@ -249,6 +335,10 @@ fn a_mode_that_does_not_fit_is_refused() {
     );
     assert_eq!(
         refused(&[library("b")], joined(Some("b"))),
+        Error::NotAProgram(b.clone())
+    );
+    assert_eq!(
+        refused(&[library("b")], Mode::Linked(foreign())),
         Error::NotAProgram(b.clone())
     );
     assert_eq!(

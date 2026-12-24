@@ -1,0 +1,240 @@
+public_type moq_relay::export::Old {
+    doc The relay that is replaced.
+    derive "Drop"
+    field "giver" "Giver<u64>" private
+    send
+    sync
+    drop "moq_relay::export::Old::impl-Drop::drop"
+}
+public_fn "moq_relay::export::impl-Old::new" {
+    doc A relay that serves on these many sockets, beside the one that it replaced if there is one.
+    on "Old" "moq_relay::export::Old"
+    total
+    parameter sockets "u64"
+    parameter beside "bool"
+    result "Old" "moq_relay::export::Old"
+}
+public_fn "moq_relay::export::impl-Old::copy" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&self" "moq_relay::export::Old"
+    result "Old" "moq_relay::export::Old"
+}
+public_fn "moq_relay::export::impl-Old::accepts" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&self" "moq_relay::export::Old"
+    result "bool"
+}
+public_fn "moq_relay::export::impl-Old::sent" {
+    doc How many of its sockets it sent to a relay that is taking over.
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&self" "moq_relay::export::Old"
+    result "Option<usize>"
+}
+public_fn "moq_relay::export::impl-Old::listens" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&self" "moq_relay::export::Old"
+    result "bool"
+}
+public_fn "moq_relay::export::impl-Old::connected" {
+    doc The time and how long the relay has are in nanoseconds, here and below.
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&mut self" "moq_relay::export::Old"
+    parameter now "u64"
+    parameter patience "u64"
+    result "Act" "moq_handoff::giver::Act"
+}
+public_fn "moq_relay::export::impl-Old::batch" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&mut self" "moq_relay::export::Old"
+    parameter most "usize"
+    result "Option<(usize, usize)>"
+}
+public_fn "moq_relay::export::impl-Old::answered" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&mut self" "moq_relay::export::Old"
+    parameter answer "&[u8]"
+    result "Act" "moq_handoff::giver::Act"
+}
+public_fn "moq_relay::export::impl-Old::gone" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&mut self" "moq_relay::export::Old"
+    result "Act" "moq_handoff::giver::Act"
+}
+public_fn "moq_relay::export::impl-Old::alone" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&mut self" "moq_relay::export::Old"
+    result "Act" "moq_handoff::giver::Act"
+}
+public_fn "moq_relay::export::impl-Old::left" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&mut self" "moq_relay::export::Old"
+    parameter now "u64"
+    parameter window "u64"
+}
+public_fn "moq_relay::export::impl-Old::wake" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&self" "moq_relay::export::Old"
+    result "Option<u64>"
+}
+public_fn "moq_relay::export::impl-Old::due" {
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "&mut self" "moq_relay::export::Old"
+    parameter now "u64"
+    result "Act" "moq_handoff::giver::Act"
+}
+public_fn "moq_relay::export::impl-Old::exit" {
+    doc How many sockets it closes as it exits, or `None` if it can't yet.
+    on "Old" "moq_relay::export::Old"
+    total
+    receiver "self" "moq_relay::export::Old"
+    result "Option<u64>"
+}
+public_type moq_relay::export::New {
+    doc The relay that takes over.
+    derive "Drop"
+    field "state" "State" private
+    send
+    sync
+    drop "moq_relay::export::New::impl-Drop::drop"
+}
+public_fn "moq_relay::export::impl-New::new" {
+    doc A relay that was told of these many sockets.
+    on "New" "moq_relay::export::New"
+    total
+    parameter sockets "usize"
+    result "New" "moq_relay::export::New"
+}
+public_fn "moq_relay::export::impl-New::copy" {
+    on "New" "moq_relay::export::New"
+    total
+    receiver "&self" "moq_relay::export::New"
+    result "New" "moq_relay::export::New"
+}
+public_fn "moq_relay::export::impl-New::arrive" {
+    on "New" "moq_relay::export::New"
+    total
+    receiver "&mut self" "moq_relay::export::New"
+    parameter socket "u64"
+}
+public_fn "moq_relay::export::impl-New::finish" {
+    doc Whether it has all of them, so that it may serve.
+    on "New" "moq_relay::export::New"
+    total
+    receiver "&mut self" "moq_relay::export::New"
+    result "bool"
+}
+public_fn "moq_relay::export::impl-New::held" {
+    doc How many sockets it can serve on.
+    on "New" "moq_relay::export::New"
+    total
+    receiver "&self" "moq_relay::export::New"
+    result "u64"
+}
+public_fn "moq_relay::export::impl-New::exit" {
+    doc How many sockets it closes as it exits.
+    on "New" "moq_relay::export::New"
+    total
+    receiver "self" "moq_relay::export::New"
+    result "u64"
+}
+public_fn moq_relay::drain {
+    doc What a relay's drain does, by the script that `drains.rt` describes.
+    total
+    parameter script "&[u8]"
+    result "Answer" "moq_relay::Answer"
+}
+public_fn moq_relay::giver {
+    doc What a relay does with those that would replace it, by the script that `givers.rt` describes.
+    total
+    parameter script "&[u8]"
+    result "Answer" "moq_relay::Answer"
+}
+public_fn moq_relay::taker {
+    doc What a relay makes of the sockets that it got, by the script that `takers.rt` describes.
+    total
+    parameter script "&[u8]"
+    result "Answer" "moq_relay::Answer"
+}
+public_fn moq_relay::link {
+    doc What a link does while its token changes, by the script that `links.rt` describes.
+    total
+    parameter script "&[u8]"
+    result "Answer" "moq_relay::Answer"
+}
+public_type moq_relay::Answer {
+    doc What a script gave, with a line for each step.
+    derive "Drop"
+    field "text" "String" private
+    send
+    sync
+    drop "moq_relay::Answer::impl-Drop::drop"
+}
+public_fn "moq_relay::impl-Answer::bytes" {
+    on "Answer" "moq_relay::Answer"
+    total
+    receiver "&self" "moq_relay::Answer"
+    result "&[u8]"
+}
+public_fn moq_relay::drain_cases {
+    total
+    parameter script "&[u8]"
+    result "u64"
+}
+public_fn moq_relay::giver_cases {
+    total
+    parameter script "&[u8]"
+    result "u64"
+}
+public_fn moq_relay::taker_cases {
+    total
+    parameter script "&[u8]"
+    result "u64"
+}
+public_fn moq_relay::link_cases {
+    total
+    parameter script "&[u8]"
+    result "u64"
+}
+crate kio
+crate rangemap
+crate moq_drain
+crate moq_handoff
+public_type moq_handoff::giver::Act {
+    doc What Rust has to do next.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Nothing" unit
+    variant "Refuse" unit
+    doc Tell the relay that connected why it gets nothing, and close the connection.
+    variant "Offer" unit
+    doc Send copies of the sockets, as `batch` says.
+    variant "TakeBack" unit
+    doc Close the connection, and take new handshakes back, as the successor may have steered them to itself.
+    variant "Retire" unit
+    doc Stop accepting, and drain. The successor accepts on the same sockets.
+    variant "Drain" unit
+    doc Drain, as no relay takes over.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+crate moq_rotate

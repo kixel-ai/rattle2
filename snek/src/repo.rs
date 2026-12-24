@@ -5,8 +5,9 @@ use snek::Digest;
 use snek::answers::Wanted;
 use snek::explain::Record;
 use snek::ledger::Target;
-use snek::manifest::{Entry, Manifest, Root};
-use snek::plan::{Crate, Logic, Tools};
+use snek::manifest::{self, Entry, Manifest, Root};
+use snek::modules;
+use snek::plan::{Crate, Foreign, Logic, Tools};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -36,6 +37,15 @@ pub struct Pins {
 
 /// The file beside a program's answers with the hashes of all that those and its MIR come from.
 pub const SOURCES_FILE: &str = "sources.sha256";
+
+/// Our own files and folders in rattle/ that print a program, and run the interpreter.
+const PRINTING: [&str; 5] = [
+    "print.sh",
+    "interpret.sh",
+    "steps.py",
+    "mirtext",
+    "interpret",
+];
 
 /// The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
 const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
@@ -127,10 +137,12 @@ impl Repo {
                 read_into(folder, part, store, &mut files)?;
             }
         }
-        let mut is_foreign = false;
+        let (mut is_foreign, mut sources) = (false, BTreeMap::new());
         for (path, digest) in &files {
             if path.starts_with("src/") {
-                is_foreign |= declares_foreign(&fs::read(store.file(*digest)?)?);
+                let text = fs::read(store.file(*digest)?)?;
+                is_foreign |= declares_foreign(&text);
+                sources.insert(path.clone(), String::from_utf8_lossy(&text).into_owned());
             }
         }
         Ok(Crate {
@@ -138,20 +150,68 @@ impl Repo {
             files,
             below: Vec::new(),
             is_foreign,
+            of_program: modules::of_program(&sources),
         })
     }
 
-    /// The files of `rattle/print.sh`, and of what it uses.
+    /// Reads what the crate in this folder of rattle/ says of its foreign code. Also returns what it names that isn't there, which
+    /// makes a proof stale, and without which there is no new one.
+    pub fn foreign(
+        &self,
+        folder: &str,
+        declared: &manifest::Foreign,
+        store: &Store,
+    ) -> Result<(Foreign, Vec<String>)> {
+        let (mut sources, mut missing) = (BTreeMap::new(), Vec::new());
+        for path in declared.sources.iter().chain([&declared.image]) {
+            let mut found = BTreeMap::new();
+            for file in self.listed(path)? {
+                // Git still knows one that was just deleted.
+                if fs::symlink_metadata(self.root.join(&file)).is_ok() {
+                    read_into(&self.root, &file, store, &mut found)?;
+                }
+            }
+            if found.is_empty() {
+                missing.push(path.clone());
+            }
+            sources.append(&mut found);
+        }
+        let axioms = format!("rattle/{folder}/{}", declared.axioms);
+        let list = match fs::read(self.root.join(&axioms)) {
+            Ok(it) => Some(store.add_bytes(&it)?),
+            Err(it) if it.kind() == std::io::ErrorKind::NotFound => {
+                missing.push(axioms);
+                None
+            }
+            Err(it) => return Err(it).with_context(|| format!("can't read {axioms}")),
+        };
+        let foreign = Foreign {
+            image: declared.image.clone(),
+            sources,
+            axioms: (declared.axioms.clone(), list),
+            stack: declared.stack,
+        };
+        Ok((foreign, missing))
+    }
+
+    /// The files below this path that Git knows or would add.
+    fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
+        let listed = output(
+            Command::new("git")
+                .args(["--literal-pathspecs", "ls-files", "-coz"])
+                .args(["--exclude-standard", "--", path])
+                .current_dir(&self.root),
+        )?;
+        Ok(listed.split_terminator('\0').map(str::to_owned).collect())
+    }
+
+    /// The files of `rattle/print.sh` and `rattle/interpret.sh`, and of what they use.
     pub fn printing(&self, store: &Store) -> Result<BTreeMap<String, Digest>> {
         let ours = self.root.join("rattle");
         let mut files = BTreeMap::new();
-        for file in ["print.sh", "steps.py"] {
-            files.insert(
-                file.to_owned(),
-                store.add_bytes(&fs::read(ours.join(file))?)?,
-            );
+        for file in PRINTING {
+            read_into(&ours, file, store, &mut files)?;
         }
-        read_into(&ours, "mirtext", store, &mut files)?;
         Ok(files
             .into_iter()
             .map(|it| (format!("/ours/{}", it.0), it.1))
@@ -176,16 +236,11 @@ impl Repo {
 
     /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.
     pub fn sources(&self) -> Result<Sources<'_>> {
-        let listed = output(
-            Command::new("git")
-                .args(["ls-files", "-coz", "--exclude-standard", "--", "rattle"])
-                .current_dir(&self.root),
-        )?;
-        let files = listed.split_terminator('\0').map(str::to_owned);
         Ok(Sources {
             repo: self,
-            files: files.collect(),
+            files: self.listed("rattle")?,
             hashes: BTreeMap::new(),
+            of_programs: BTreeMap::new(),
         })
     }
 
@@ -247,6 +302,8 @@ pub struct Sources<'a> {
     repo: &'a Repo,
     files: BTreeSet<String>,
     hashes: BTreeMap<String, Digest>,
+    /// What only the program of a crate has, by the crate's folder.
+    of_programs: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Sources<'_> {
@@ -258,6 +315,12 @@ impl Sources<'_> {
             let owners = manifest.crates().filter(|it| is_below(file, it));
             owners.max_by_key(|it| it.len())
         };
+        for it in &chain {
+            if !self.of_programs.contains_key(it) {
+                let found = self.of_program(it)?;
+                self.of_programs.insert(it.clone(), found);
+            }
+        }
         let own_cases = format!("rattle/{folder}/cases.py");
         let has_own_cases = self.files.contains(&own_cases);
         let is_source = |file: &str| {
@@ -265,7 +328,10 @@ impl Sources<'_> {
             if inside == "cases.py" {
                 return !has_own_cases;
             }
-            if ["print.sh", "steps.py"].contains(&inside) || is_below(inside, "mirtext") {
+            if PRINTING
+                .iter()
+                .any(|it| inside == *it || is_below(inside, it))
+            {
                 return true;
             }
             let Some(own) = owner(inside).filter(|it| chain.iter().any(|used| used == it)) else {
@@ -275,6 +341,12 @@ impl Sources<'_> {
                 .strip_prefix(own)
                 .unwrap_or(inside)
                 .trim_start_matches('/');
+            // Of a crate below, only what a step sees of a library.
+            if own != folder {
+                let of_program = self.of_programs.get(own);
+                return PARTS.iter().any(|it| is_below(part, it))
+                    && !of_program.is_some_and(|it| it.contains(part));
+            }
             // What a crate's proof, inputs and MIR don't come from.
             let is_other =
                 ["bugs.py", "snek.toml", "LICENSE"].contains(&part) || part.ends_with(".md");
@@ -291,11 +363,8 @@ impl Sources<'_> {
             let digest = match self.hashes.get(&file) {
                 Some(it) => *it,
                 None => {
-                    let path = self.repo.root.join(&file);
-                    // Git still knows one that was just deleted.
-                    let bytes = match fs::read(&path) {
-                        Err(it) if it.kind() == std::io::ErrorKind::NotFound => continue,
-                        it => it.with_context(|| format!("can't read {}", path.display()))?,
+                    let Some(bytes) = read(&self.repo.root.join(&file))? else {
+                        continue;
                     };
                     let digest = Digest::of(&bytes);
                     self.hashes.insert(file.clone(), digest);
@@ -305,6 +374,29 @@ impl Sources<'_> {
             text.push_str(&format!("{digest}  {file}\n"));
         }
         Ok(text)
+    }
+
+    fn of_program(&self, folder: &str) -> Result<BTreeSet<String>> {
+        let folder = format!("rattle/{folder}/");
+        let mut sources = BTreeMap::new();
+        for file in &self.files {
+            let own = file.strip_prefix(&folder).filter(|it| is_below(it, "src"));
+            if let Some(own) = own
+                && let Some(text) = read(&self.repo.root.join(file))?
+            {
+                sources.insert(own.to_owned(), String::from_utf8_lossy(&text).into_owned());
+            }
+        }
+        Ok(modules::of_program(&sources))
+    }
+}
+
+/// A file that Git knows, unless it was just deleted.
+fn read(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(it) => Ok(Some(it)),
+        Err(it) if it.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(it) => Err(it).with_context(|| format!("can't read {}", path.display())),
     }
 }
 
@@ -327,6 +419,7 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
     }
     if let Some(rs) = manifest.rs(folder) {
         parts.extend([&rs.exports, &rs.interpreted, &rs.shown].map(|it| it.join(" ")));
+        parts.extend(rs.calls.clone());
     }
     Digest::of_parts(parts.iter().map(|it| it.as_bytes()))
 }
@@ -340,6 +433,7 @@ pub fn wanted(manifest: &Manifest, folder: &str) -> Result<Wanted> {
         shown: rs.shown.clone(),
         exports: rs.exports.clone(),
         interpreted: rs.interpreted.clone(),
+        calls: rs.calls.clone(),
     })
 }
 

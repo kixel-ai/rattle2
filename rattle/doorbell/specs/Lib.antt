@@ -1,0 +1,16 @@
+from Prim.Native.Nat use ℕ
+from Rattle.doorbell.types use Nothing, Rung, bell-News as News
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+
+abbrev pub at : ℕ → Option ℕ
+at level = some level
+
+abbrev pub is_there : {A : Type 0} → Option A → Bool
+is_there none = false
+is_there (some _) = true
+
+-- What there is to hear after someone has heard this.
+abbrev pub heard : News → News
+heard Rung = Nothing
+heard news = news

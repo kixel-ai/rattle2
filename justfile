@@ -9,7 +9,7 @@ default:
 ci *args:
     {{ if args =~ "--no-cache" { "RATTLE2_NO_CACHE=1" } else { "" } }} quest test --tier gate --all {{ args }}
 
-# Apply formatters without changing program behavior.
+# Format all that `just ci` wants formatted, as flake.nix lists it.
 fix:
     quest fmt
 
@@ -131,10 +131,10 @@ crypto-bench: toolchain
     cargo build --release --manifest-path parity/crypto/Cargo.toml
     quest gate rattle/corpus/third_party.sh bench "${CARGO_TARGET_DIR:-target}/release/snek" "${CARGO_TARGET_DIR:-parity/crypto/target}/release/parity-crypto"
 
-# Look for undefined behavior and leaks in the generated crates with Miri, or only in tests with these names or of a crate, as with `-E 'package(slab)'`.
+# Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    nix develop .#nightly --command quest gate mir2rs/tests/miri.sh "$@"
+    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
@@ -171,6 +171,10 @@ fanout-bench mode *args:
     parity/fanout/fetch.sh
     nix develop .#bench --command quest gate parity/fanout/bench.sh {{ mode }} {{ args }}
 
+# Compare the audio ring, the write-once cell and Rattle's other ways to share a number with Rust's (sim, bench or threads).
+lock-free-bench mode *args: (fetch "lock_free" "worker")
+    nix develop .#bench --command quest gate parity/lock_free/bench.sh {{ mode }} {{ args }}
+
 # Compare moq's relay on one chat track with the fanout ring, an engine per worker and what moq has (sim), or test the seam (test). It gets moq from GitHub.
 relay-bench mode *args:
     parity/relay/fetch.sh
@@ -181,7 +185,7 @@ relay-process *args:
     parity/relay/fetch.sh
     cd .tmp/relay/moq && nix develop --command quest gate {{ justfile_directory() }}/parity/relay/process.sh {{ args }}
 
-# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, with the pinned Rattle. Compare its axioms with the committed ones, and run it.
+# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, given just the committed axioms, as `just ci` does too. Then run it.
 native-ffi: toolchain
     quest gate rattle/native_ffi.sh
 
@@ -193,9 +197,19 @@ native-ffi-bench mode *args: toolchain
 native-relay: toolchain
     quest gate rattle/native_relay/run.sh
 
-# Compare its instructions and time for each frame with the same cores through mir2rs and rustc.
+# Prove rattle/lockdown, by which a thread gives its rights up, and let Linux refuse what its probe then tries.
+lockdown: toolchain
+    quest gate rattle/lockdown/test.sh
+
+# Compare the relay's instructions and time for each frame with the same cores through mir2rs and rustc.
 native-relay-bench *args: toolchain
     parity/native/bench.sh {{ args }}
+
+# Prove rattle/cancellation, compare its two receivers wherever they are stopped, and count what a frame costs each.
+cancellation-sim: toolchain
+    quest gate rattle/snek.sh prove --o3 rattle/cancellation
+    rattle/sandbox.sh --offline --read-proofs /proofs/cancellation
+    nix develop .#bench --command quest gate python3 -I rattle/cancellation/sim.py
 
 # Compare the translated slabs with moq's frame storage (sim or bench).
 slab-bench mode *args:
@@ -219,6 +233,10 @@ ffi-js:
 ffi-bench:
     nix develop .#bench --command quest gate swole bench -- -p rattle2-moq --bench calls
 
+# Count what it costs to wake a thread, to have it reply, to share with it and to keep something for each.
+thread-costs: toolchain
+    nix develop .#bench --command quest gate rattle/thread_costs/run.sh
+
 # Compare an engine per worker with moq-net's shared track and the least of a shared ring (sim, bench, latency or heap).
 worker-bench mode *args:
     parity/wire/fetch.sh
@@ -227,6 +245,10 @@ worker-bench mode *args:
 # Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
+
+# Test the translated range decoder inside kodecs-opus (debug, release or asan), or compare their instructions (sim).
+opus-range mode:
+    quest gate generated/opus_range/kodecs.sh {{ mode }}
 
 # Run moq's own tests on the translated kongest (replace or lockstep; debug, release, asan, sims or cc-sim), or compare its instructions (count; controllers, kuic or kuic-kbr).
 moq patch what:
@@ -288,6 +310,20 @@ archive-record:
     ARCHIVE_COUNT=5000 ARCHIVE_RECORD="$PWD/.tmp/archive/answers" quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity
     cat .tmp/archive/answers/* >rattle/moq_archive/moq.txt
 
+# Compare what a relay does when it is replaced or stopped, and when a link's token changes, with moq-relay's own code, on this many
+# random scripts of each kind. It gets moq from GitHub.
+handoff count="1000":
+    parity/handoff/fetch.sh
+    cd .tmp/handoff/moq && HANDOFF_COUNT={{ count }} nix develop --command quest gate cargo test -p moq-relay --features test-support --lib parity:: -- --nocapture
+
+# Record what moq-relay does, which `just ci` compares with rattle/moq_relay. Then run `just mir moq_relay`.
+handoff-record:
+    parity/handoff/fetch.sh
+    rm -rf .tmp/handoff/answers
+    mkdir -p .tmp/handoff/answers
+    cd .tmp/handoff/moq && HANDOFF_COUNT=200 HANDOFF_RECORD="{{ justfile_directory() }}/.tmp/handoff/answers" nix develop --command quest gate cargo test -p moq-relay --features test-support --lib parity::
+    cat .tmp/handoff/answers/* >rattle/moq_relay/moq.txt
+
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
     parity/wire/fetch.sh
@@ -336,10 +372,37 @@ track-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench track
 
+# Have rattle/moq_session talk with moq-net's own sessions, in both directions. It gets moq from GitHub.
+session:
+    parity/wire/fetch.sh
+    quest gate cargo test --manifest-path parity/wire/Cargo.toml --test session
+
+# Compare how many instructions a group takes from one session to another in rattle/moq_session and in moq-net, with swole.
+session-sim:
+    parity/wire/fetch.sh
+    cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench session
+
 # Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
 auth count="4000000":
     parity/auth/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- {{ count }}
+
+# Compare rattle/moq_msf with moq's own crates on this many random inputs of each kind. It gets moq from GitHub.
+msf count="4000000":
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- {{ count }}
+
+# Record what moq's own crates answer, which `just ci` compares with rattle/moq_msf. Then run `just mir moq_msf`.
+msf-record:
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- record >.tmp/msf/moq.txt
+    mv .tmp/msf/moq.txt rattle/moq_msf/moq.txt
+
+# List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
+msf-js count="200000":
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- catalogs {{ count }} >.tmp/msf/catalogs.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/msf/compare.ts .tmp/msf/catalogs.jsonl .tmp/msf/moq/js
 
 # Record what moq's own crate answers, which `just ci` compares with rattle/moq_auth. Then run `just mir moq_auth`.
 auth-record:
@@ -347,16 +410,42 @@ auth-record:
     quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- record >.tmp/auth/moq.txt
     mv .tmp/auth/moq.txt rattle/moq_auth/moq.txt
 
-# Compare rattle/moq_mux_core with moq-mux, on this many random inputs of each kind. It gets moq from GitHub.
-mux count="4000000":
+# Compare rattle/moq_mux_core, rattle/moq_mux_fmp4 and rattle/moq_jitter with moq-mux, on this many random inputs of each kind, or of those named. It gets moq from GitHub. A million of `jitter` take 6 CPU-minutes.
+mux count="4000000" *kinds:
     parity/mux/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }}
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }} {{ kinds }}
 
-# Record what moq-mux answers, which `just ci` compares with rattle/moq_mux_core. Then run `just mir moq_mux_core`.
+# Run moq-mux's own tests of the jitter buffer, with rattle/moq_jitter beside it: both answer each call, and have to agree.
+mux-tests:
+    parity/mux/fetch.sh
+    quest gate cargo test --manifest-path .tmp/mux/moq/rs/moq-mux/Cargo.toml --lib -- jitter::
+
+# Record what moq-mux answers, which `just ci` compares with the port's crates. Then run `just mir moq_mux_core moq_mux_fmp4 moq_jitter`.
 mux-record:
     parity/mux/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record >.tmp/mux/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record annexb av1 fmp4 times >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_mux_core/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record write segment remux >.tmp/mux/moq.txt
+    mv .tmp/mux/moq.txt rattle/moq_mux_fmp4/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record jitter >.tmp/mux/moq.txt
+    mv .tmp/mux/moq.txt rattle/moq_jitter/moq.txt
+
+# Compare rattle/moq_webrtc with moq-webrtc, on this many random scripts of each kind, or of only one. It gets moq from GitHub.
+webrtc count="1000000" *kind:
+    parity/webrtc/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/webrtc/Cargo.toml -- {{ count }} {{ kind }}
+
+# Run moq-webrtc's own tests, with real WHIP and WHEP handshakes, while the port runs beside each part that it has and has to do
+# the same. Without two tests that fill its routing table by hand.
+webrtc-lockstep *args:
+    parity/webrtc/fetch.sh lockstep
+    cd .tmp/webrtc/moq && nix shell --inputs-from ../../.. nixpkgs#ffmpeg-headless --command quest gate cargo test -p moq-webrtc -- --skip model::routing --skip model::guards_matter {{ args }}
+
+# Record what moq-webrtc answers, which `just ci` compares with rattle/moq_webrtc. Then run `just mir moq_webrtc`.
+webrtc-record:
+    parity/webrtc/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/webrtc/Cargo.toml -- record >.tmp/webrtc/moq.txt
+    mv .tmp/webrtc/moq.txt rattle/moq_webrtc/moq.txt
 
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000": (kuic "base" count)
@@ -398,6 +487,31 @@ kodecs-record:
     parity/kodecs/fetch.sh
     for crate in kodecs_h265 kodecs_rtmp_wire; do
         quest gate cargo run --profile fuzz --manifest-path parity/kodecs/Cargo.toml -- record "$crate" >".tmp/$crate.txt"
+        mv ".tmp/$crate.txt" "rattle/$crate/kodecs.txt"
+    done
+
+# Compare rattle/kodecs_h264 and rattle/opus_range with kodecs' own crates, on random inputs for this many seconds. It gets kodecs from GitHub.
+kodecs-syntax seconds="20":
+    parity/kodecs_syntax/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- {{ seconds }}
+
+# Compare rattle/kodecs_h264 with kodecs-h264 on the conformance streams of ITU-T H.264.1, which it downloads.
+kodecs-syntax-streams:
+    parity/kodecs_syntax/fetch.sh conformance
+    quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- streams
+
+# Compare how many instructions rattle/kodecs_h264 and kodecs-h264 take to read streams, with swole.
+kodecs-syntax-sim:
+    parity/kodecs_syntax/fetch.sh
+    cd parity/kodecs_syntax && nix develop ../..#bench --command quest gate swole sim -- --bench h264
+
+# Record what kodecs' own crates answer, which `just ci` compares with ours. Then run `just mir kodecs_h264 opus_range`.
+kodecs-syntax-record:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    parity/kodecs_syntax/fetch.sh
+    for crate in kodecs_h264 opus_range; do
+        quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- record "$crate" >".tmp/$crate.txt"
         mv ".tmp/$crate.txt" "rattle/$crate/kodecs.txt"
     done
 

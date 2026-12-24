@@ -1,0 +1,123 @@
+-- Walking the boxes of a buffer.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.moq_mux_core.specs.Written use
+    Claims, Each, IsAtom, Item, ItemFits, LeafClaims, MDAT, MOOF, Sum, TRAF, Walk, box, boxes
+from Rattle.moq_mux_core.types use fmp4-Atom as Atom, fmp4-FragmentError as FragmentError
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.Bool use eqb
+from native.List use drop, length, length-drop
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Found : Type 0
+Found = Result (Option Atom) FragmentError
+
+-- What the function that finds the next box promises.
+abbrev pub Ends : (all : List ℕ) (at : ℕ) → Found → Type 0
+Ends all at result = at ≡ length all → result ≡ Ok none
+
+abbrev pub Finds : (all : List ℕ) (at : ℕ) → Found → Type 0
+Finds all at result = (kind : ℕ) (body rest : List ℕ) → kind < 2 ^ 32 → 8 + length body < 2 ^ 32
+    → (kind ≡ MDAT) ⊎ (length body ≤ 2 ^ 21) → drop at all ≡ box kind body ++ rest
+    → (it : Atom) × (result ≡ Ok (some it)) × IsAtom all at kind body rest it
+
+pub record At (all : List ℕ) (at : ℕ) (left : List Item) (atom : Atom) : Type 0 where
+  pub one : Item
+  pub rest : List Item
+  pub left_is : left ≡ one ∷ rest
+  pub atom_is : IsAtom all at one.kind one.body (boxes rest) atom
+  pub then_ : Walk all atom.body.end rest
+
+done : (all : List ℕ) (at : ℕ) → at ≤ length all → drop at all ≡ [] → at ≡ length all
+done all at inside is = omega (inside, ap length is, length-drop at all)
+
+pub no_error : {all : List ℕ} {at : ℕ} {result : Found} {e : FragmentError} (left : List Item) → Walk all at left
+    → Ends all at result → Finds all at result → result ≡ Err e → ⊥
+no_error {all} {at} [] walk ends _ is = grind_qf only (ends (done all at walk.inside walk.is), is)
+no_error (one ∷ rest) walk _ finds is =
+    let found = finds one.kind one.body (boxes rest) walk.fit.0.0 walk.fit.0.1 walk.fit.0.2 walk.is in grind_qf only (found.1, is)
+
+pub at_end : {all : List ℕ} {at : ℕ} {result : Found} {it : Option Atom} (left : List Item) → Walk all at left
+    → Finds all at result → result ≡ Ok it → it ≡ none → left ≡ []
+at_end [] _ _ _ _ = refl
+at_end (one ∷ rest) walk finds is none_ =
+    let found = finds one.kind one.body (boxes rest) walk.fit.0.0 walk.fit.0.1 walk.fit.0.2 walk.is in
+    absurd (grind_qf only (found.1, is, none_))
+
+pub at_box : {all : List ℕ} {at : ℕ} {result : Found} {it : Option Atom} {atom : Atom} (left : List Item) → Walk all at left
+    → Ends all at result → Finds all at result → result ≡ Ok it → it ≡ some atom → At all at left atom
+at_box {all} {at} [] walk ends _ is some_ = absurd (grind_qf only (ends (done all at walk.inside walk.is), is, some_))
+at_box {all} {at} {atom = atom} (one ∷ rest) walk _ finds is some_ =
+    let found = finds one.kind one.body (boxes rest) walk.fit.0.0 walk.fit.0.1 walk.fit.0.2 walk.is in
+    let same : found.0 ≡ atom = grind_qf only (found.1, is, some_) in
+    let has = subst (IsAtom all at one.kind one.body (boxes rest)) same found.2 in
+    record {
+      one = one;
+      rest = rest;
+      left_is = refl;
+      atom_is = has;
+      then_ = record { is = has.leaves; fit = walk.fit.1; inside = omega (has.ends, has.fits) };
+    }
+
+-- ---- Counting samples
+
+pub record Nested (deeper : ℕ) (it : Item) (n : ℕ) : Type 0 where
+  pub below : ℕ
+  pub deeper_is : deeper ≡ suc below
+  pub held : List Item
+  pub kind_is : it.kind ≡ cond (eqb below 1) MOOF TRAF
+  pub body_is : it.body ≡ boxes held
+  pub fit : Each ItemFits held
+  pub claims : Sum (Claims below) held n
+
+pub opened : (deeper : ℕ) (it : Item) (n : ℕ) → Claims deeper it n → LeafClaims it n ⊎ Nested deeper it n
+opened zero it n leaf = inl leaf
+opened (suc below) it n claims = elim claims [
+    inl leaf ↦ inl leaf
+    | inr more ↦ inr (record { below = below; deeper_is = refl; held = more.0; kind_is = more.1; body_is = more.2; fit = more.3; claims = more.4 })
+  ]
+
+-- What the function that says how deep a box is promises.
+abbrev pub Depths : ℕ → Option ℕ → Type 0
+Depths kind result =
+    (kind ≡ MOOF → result ≡ some 1) × (kind ≡ TRAF → result ≡ some 2) × (kind ≢ MOOF → kind ≢ TRAF → result ≡ none)
+
+pub one_deeper : (level deeper : ℕ) (it : Item) (n kind : ℕ) (result : Option ℕ) → Nested deeper it n → level + deeper ≡ 2
+    → kind ≡ it.kind → Depths kind result → result ≡ some (level + 1)
+one_deeper level deeper it n kind result nested sum same depths = go nested.below nested.deeper_is nested.kind_is
+  where
+    go : (below : ℕ) → deeper ≡ suc below → it.kind ≡ cond (eqb below 1) MOOF TRAF → result ≡ some (level + 1)
+    go zero is kind_is = depths.1 (same ∙ kind_is) ∙ ap some (omega (sum, is))
+    go (suc zero) is kind_is = depths.0 (same ∙ kind_is) ∙ ap some (omega (sum, is))
+    go (suc (suc _)) is _ = absurd (omega (sum, is))
+
+pub split : {claim : Item → ℕ → Type 0} (one : Item) (rest left : List Item) (n : ℕ) → left ≡ one ∷ rest → Sum claim left n
+    → Sum claim (one ∷ rest) n
+split {claim} one rest left n is sum = subst (λ l. Sum claim l n) is sum
+
+-- ---- The next box, where those left are known
+
+pub boxed : {all : List ℕ} {at : ℕ} {result : Found} {it : Option Atom} {atom : Atom} (one : Item) (rest : List Item)
+    → Walk all at (one ∷ rest) → Finds all at result → result ≡ Ok it → it ≡ some atom
+    → IsAtom all at one.kind one.body (boxes rest) atom × Walk all atom.body.end rest
+boxed {all} {at} {atom = atom} one rest walk finds is some_ =
+    let found = finds one.kind one.body (boxes rest) walk.fit.0.0 walk.fit.0.1 walk.fit.0.2 walk.is in
+    let same : found.0 ≡ atom = grind_qf only (found.1, is, some_) in
+    let has = subst (IsAtom all at one.kind one.body (boxes rest)) same found.2 in
+    (has, record { is = has.leaves; fit = walk.fit.1; inside = omega (has.ends, has.fits) })
+
+pub unboxed : {all : List ℕ} {at : ℕ} {result : Found} {it : Option Atom} {atom : Atom} → Walk all at []
+    → Ends all at result → result ≡ Ok it → it ≡ some atom → ⊥
+unboxed {all} {at} walk ends is some_ = grind_qf only (ends (done all at walk.inside walk.is), is, some_)
+
+pub unended : {all : List ℕ} {at : ℕ} {result : Found} {it : Option Atom} (one : Item) (rest : List Item)
+    → Walk all at (one ∷ rest) → Finds all at result → result ≡ Ok it → it ≡ none → ⊥
+unended one rest walk finds is none_ =
+    let found = finds one.kind one.body (boxes rest) walk.fit.0.0 walk.fit.0.1 walk.fit.0.2 walk.is in
+    grind_qf only (found.1, is, none_)
+
+pub walk_from : (all : List ℕ) (left : List Item) → Each ItemFits left → all ≡ boxes left → Walk all 0 left
+walk_from all left fit is = record { is = is; fit = fit; inside = omega }

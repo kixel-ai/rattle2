@@ -112,6 +112,7 @@ name = "boundary"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
  "stand-ins",
 ]
 
@@ -213,6 +214,7 @@ name = "comb"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -303,6 +305,13 @@ checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer",
  "crypto-common",
+]
+
+[[package]]
+name = "doorbell"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]
@@ -409,6 +418,7 @@ name = "h264_transform"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
  "swole",
 ]
 
@@ -513,6 +523,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kernels"
+version = "0.0.0"
+dependencies = [
+ "memchr",
+ "mir2rs",
+ "moq_mux_core",
+ "swole",
+]
+
+[[package]]
 name = "kio"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -534,6 +554,13 @@ checksum = "3fafea5c51de2045cbad74726a14f5511391f256517118bdfaedcc7c92d80c14"
 dependencies = [
  "hashbrown 0.17.2",
  "siphasher",
+]
+
+[[package]]
+name = "kodecs_h264"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]
@@ -562,6 +589,7 @@ name = "kuic_base"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -650,6 +678,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lock_free"
+version = "0.0.0"
+dependencies = [
+ "loom",
+ "mir2rs",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -667,6 +703,18 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
 ]
+
+[[package]]
+name = "loudness"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "swole",
+]
+
+[[package]]
+name = "marks"
+version = "0.0.0"
 
 [[package]]
 name = "matchers"
@@ -712,8 +760,8 @@ dependencies = [
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-ir",
  "serde",
- "sha2",
  "tempfile",
  "toml",
 ]
@@ -730,6 +778,14 @@ name = "moq_auth"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
+]
+
+[[package]]
+name = "moq_jitter"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]
@@ -740,9 +796,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_msf"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_mux_core"
 version = "0.0.0"
 dependencies = [
+ "mir2rs",
+ "record",
+]
+
+[[package]]
+name = "moq_mux_fmp4"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_relay"
+version = "0.0.0"
+dependencies = [
+ "klaw",
  "mir2rs",
 ]
 
@@ -751,10 +830,27 @@ name = "moq_route"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
+]
+
+[[package]]
+name = "moq_session"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
 ]
 
 [[package]]
 name = "moq_track"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "record",
+]
+
+[[package]]
+name = "moq_webrtc"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -765,6 +861,7 @@ name = "moq_wire"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -805,6 +902,13 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "opus_range"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
 
 [[package]]
 name = "parity"
@@ -999,6 +1103,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
 
 [[package]]
+name = "rattle-ir"
+version = "0.0.0"
+dependencies = [
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "rattle-kuic-buffer"
 version = "0.0.0"
 dependencies = [
@@ -1098,6 +1210,13 @@ dependencies = [
  "rustls-pki-types",
  "time",
  "yasna",
+]
+
+[[package]]
+name = "record"
+version = "0.0.0"
+dependencies = [
+ "marks",
 ]
 
 [[package]]
@@ -1377,6 +1496,7 @@ name = "slab"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1415,6 +1535,7 @@ name = "spike"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1837,6 +1958,7 @@ name = "wire_simd"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
  "swole",
 ]
 

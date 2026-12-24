@@ -1,0 +1,41 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, length, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌
+use Rattle.moq_rotate.crate.given as given
+from Rattle.moq_rotate.specs.Leaving use AllLegs, Hurried
+from Rattle.moq_rotate.types use leaving-Leg as Leg
+from native.List use drop, take
+
+-- Each search passed only connections that it isn't about.
+abbrev pub leaving-impl-Leaving-L-left {𝓁} : (g : _) → given.leaving-impl-Leaving-L-left-given {𝓁, _} g
+leaving-impl-Leaving-L-left _ = record {
+  search = λ now. AllLegs (λ it. it.id ≢ now.args.id) (drop now.at now.self.old.legs)
+      → AllLegs (λ it. it.id ≢ now.args.id) now.self.old.legs;
+  search-measure = λ now. length now.self.legs - now.at;
+}
+
+abbrev pub leaving-impl-Leaving-L-overdue {𝓁} : (g : _) → given.leaving-impl-Leaving-L-overdue-given {𝓁, _} g
+leaving-impl-Leaving-L-overdue _ = record {
+  search = λ now. AllLegs (λ it. now.args.now.nanos < it.by.nanos) (drop now.at now.self.old.legs)
+      → AllLegs (λ it. now.args.now.nanos < it.by.nanos) now.self.old.legs;
+  search-measure = λ now. length now.self.legs - now.at;
+}
+
+abbrev pub leaving-impl-Leaving-L-wake {𝓁} : (g : _) → given.leaving-impl-Leaving-L-wake-given {𝓁, _} g
+leaving-impl-Leaving-L-wake _ = record {
+  search = λ now. (early : ℕ) → early ≤ now.wake.nanos
+      → AllLegs (λ it. early ≤ it.by.nanos) (drop now.at now.self.now.legs)
+      → AllLegs (λ it. early ≤ it.by.nanos) now.self.now.legs;
+  search-measure = λ now. length now.self.legs - now.at;
+}
+
+-- Those before `at` are hurried, and the rest aren't yet.
+abbrev pub leaving-impl-Leaving-L-hurry {𝓁} : (g : _) → given.leaving-impl-Leaving-L-hurry-given {𝓁, _} g
+leaving-impl-Leaving-L-hurry _ = record {
+  hurry = λ now. (rest : List (Leg _)) → Hurried now.args.deadline (drop now.at now.self.old.legs) rest
+      → Hurried now.args.deadline now.args.self.old.legs (take now.at now.self.old.legs ++ rest);
+  hurry-measure = λ now. length now.self.legs - now.at;
+}

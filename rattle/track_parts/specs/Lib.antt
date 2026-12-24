@@ -104,9 +104,13 @@ GapsBelow _ [] = ⊤
 GapsBelow next (gap ∷ rest) =
     (gap.first ≤ gap.last) × (gap.last < next) × AllIn gap.first gap.last gap.waiters × GapsBelow next rest
 
+-- None of them has a group between these two.
+abbrev pub Past : (from to : ℕ) → List tail-Gap → Type 0
+Past _ _ [] = ⊤
+Past from to (gap ∷ rest) = ((to < gap.first) ⊎ (gap.last < from)) × Past from to rest
+
 abbrev pub Outside : ℕ → List tail-Gap → Type 0
-Outside _ [] = ⊤
-Outside key (gap ∷ rest) = ((key < gap.first) ⊎ (gap.last < key)) × Outside key rest
+Outside key = Past key key
 
 abbrev pub KeysOutside : List tail-Gap → Keys → Type 0
 KeysOutside _ [] = ⊤

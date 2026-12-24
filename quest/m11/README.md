@@ -7,6 +7,6 @@ Native Rattle does all that `moq-net` decides, from tracks to sessions, and what
 ## Plan
 
 - Build on the single-owner [track engine](/README.md#tracks) and not on `moq-net`'s shared state and locks. Each new part takes `&mut self` and gives events.
-- Tracks come first, then routes and resuming. The session spike runs beside them and settles how to split the drivers. Media, JSON, the relay and codecs need none of these.
+- Tracks come first, then routes and resuming. [One path of a session](/README.md#sessions) is done, and [settles how to split the drivers](/rattle/PORTING.md#6-session-drivers). Media, JSON, the relay and codecs need none of these.
 - `moq`'s 0.23 changes origins and drops old `lite` versions, so port what is on `main` when a quest starts, and pin it.
 - `moq` plans to retire the handwritten `js/net` for Rust compiled to WebAssembly. So one core for both means that build or [plain TypeScript](/quest/m14/README.md), and no port of `js/net` itself.

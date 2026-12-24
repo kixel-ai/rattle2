@@ -41,6 +41,11 @@ fn a_crate_is_its_four_folders() {
     fs::write(foreign, "unsafe extern \"C\" {}").unwrap();
     let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
     assert!(found.is_foreign);
+    assert!(found.of_program.is_empty());
+    fs::write(repo.root.join("rattle/a/src/main.rt"), "mod foreign;").unwrap();
+    let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
+    let of_program: Vec<_> = found.of_program.iter().collect();
+    assert_eq!(of_program, ["src/foreign.rt", "src/main.rt"]);
 }
 
 #[test]
@@ -125,8 +130,13 @@ fn program() -> (TempDir, Repo) {
     for (path, text) in [
         ("snek.toml", ROOT),
         ("rattle/a/snek.toml", ""),
-        ("rattle/a/inner/snek.toml", "deps = [\"a\"]"),
-        ("rattle/a/inner/src/lib.rt", ""),
+        // What only its own program has, which `p` isn't made of.
+        ("rattle/a/src/main.rt", "mod cases;"),
+        ("rattle/a/src/cases.rt", ""),
+        ("rattle/a/cases.py", ""),
+        ("rattle/a/moq.txt", ""),
+        ("rattle/p/inner/snek.toml", "deps = [\"a\"]"),
+        ("rattle/p/inner/src/lib.rt", ""),
         (
             "rattle/p/snek.toml",
             "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]",
@@ -209,7 +219,7 @@ fn the_sources_are_all_that_the_mir_comes_from() {
             true,
         ),
         ("rattle/other/src/lib.rt", "fn g() {}", true),
-        ("rattle/a/inner/src/lib.rt", "fn g() {}", true),
+        ("rattle/p/inner/src/lib.rt", "fn g() {}", true),
         ("snek.toml", &ROOT.replace("3237c149", "4237c149"), false),
         ("snek.toml", &ROOT.replace("o/r", "o/s"), true),
     ] {
@@ -298,4 +308,78 @@ fn a_foreign_declaration_is_seen() {
     for it in ["unsafe extern \"Rattle\" {", "external \"C\"", "fn f() {}"] {
         assert!(!declares_foreign(it.as_bytes()), "{it}");
     }
+}
+
+#[test]
+fn the_sources_of_foreign_code_are_all_that_git_would_have() {
+    let (folder, repo) = program();
+    let store = Store::open(&folder.path().join("foreign"), std::time::SystemTime::now()).unwrap();
+    for (path, text) in [
+        ("rattle/p/image.sh", "script"),
+        ("rattle/p/p.axioms", "axiom"),
+        ("native/a.c", "a"),
+        ("native/target/b.o", "b"),
+        (".gitignore", "target"),
+    ] {
+        let path = repo.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let read = |sources: &[&str]| {
+        let declared = manifest::Foreign {
+            image: "rattle/p/image.sh".to_owned(),
+            sources: sources.iter().map(|it| (*it).to_owned()).collect(),
+            axioms: "p.axioms".to_owned(),
+            stack: 1,
+        };
+        repo.foreign("p", &declared, &store)
+    };
+    let names = |it: &(Foreign, Vec<String>)| it.0.sources.keys().cloned().collect::<Vec<_>>();
+    let before = read(&["native"]).unwrap();
+    // The script is one of them, and what a build left isn't.
+    assert_eq!(names(&before), ["native/a.c", "rattle/p/image.sh"]);
+    for (path, text) in [
+        ("native/a.c", "another"),
+        ("native/new.c", "new"),
+        ("rattle/p/image.sh", "another"),
+        ("rattle/p/p.axioms", "another"),
+    ] {
+        let path = repo.root.join(path);
+        let old = fs::read(&path).ok();
+        fs::write(&path, text).unwrap();
+        assert_ne!(read(&["native"]).unwrap(), before, "{}", path.display());
+        match old {
+            Some(old) => fs::write(&path, old).unwrap(),
+            None => fs::remove_file(&path).unwrap(),
+        }
+    }
+    assert_eq!(read(&["native"]).unwrap(), before);
+
+    assert!(before.1.is_empty());
+
+    // What isn't there is named, and the rest is the same.
+    assert_eq!(
+        read(&["native", "nativ"]).unwrap(),
+        (before.0.clone(), vec!["nativ".to_owned()])
+    );
+    // One that Git still knows can be gone.
+    let git =
+        |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root)).unwrap();
+    fs::write(repo.root.join("native/b.c"), "b").unwrap();
+    git(&["add", "native"]);
+    fs::remove_file(repo.root.join("native/b.c")).unwrap();
+    assert_eq!(read(&["native"]).unwrap(), before);
+    symlink("/etc/passwd", repo.root.join("native/link")).unwrap();
+    let refused = read(&["native"]).unwrap_err().to_string();
+    assert!(
+        refused.ends_with("native/link is no file or folder"),
+        "{refused}"
+    );
+    fs::remove_file(repo.root.join("native/link")).unwrap();
+    for path in ["rattle/p/image.sh", "rattle/p/p.axioms"] {
+        fs::remove_file(repo.root.join(path)).unwrap();
+    }
+    let (left, missing) = read(&["native"]).unwrap();
+    assert_eq!(missing, ["rattle/p/image.sh", "rattle/p/p.axioms"]);
+    assert_eq!((left.sources.len(), left.axioms.1), (1, None));
 }

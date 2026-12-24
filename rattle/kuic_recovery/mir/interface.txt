@@ -63,6 +63,11 @@ public_fn kuic_recovery::script::queue_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn kuic_recovery::script::seal_cases {
+    doc Packets are sealed on several paths, while keys change and paths come and go.
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_fn kuic_recovery::script::key_cases {
     doc Packets are opened while keys change.
     parameter bytes "&[u8]"
@@ -102,10 +107,12 @@ public_impl kuic_recovery::streams "kuic_resend::Streams" for "Toy"
 public_impl kuic_recovery::streams "kuic_probe::bandwidth::Streams" for "Toy"
 crate kio
 crate rangemap
+crate record
 crate kuic_base
 crate kuic_fields
 crate kuic_ack
 crate kuic_frame
+crate history
 crate kuic_packet
 crate kuic_settings
 crate rand_pcg
@@ -119,3 +126,4 @@ crate slab
 crate kuic_buffer
 crate kuic_spaces
 crate kuic_paths
+crate kuic_seal

@@ -1,0 +1,412 @@
+//! How a clock is found: frames are held until they show which track is sent latest, or whether a late one follows a pause.
+
+use jitter_clock::fit::{float, later, nanos, offset, real, seconds, since, span, Leads, Real, PACE, STEER};
+use jitter_clock::pilot::{is_missed, Acquire, Clock, Holding, JitterError, Mark, Opened, Pilot, Stamp, Suspect, Track};
+
+/// How a hold judged the lag that its frames show.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Verdict {
+    /// It holds as a pause's does.
+    Pause,
+    /// It doesn't: a stall let a backlog go, or one frame stalled alone.
+    Stall,
+    /// It grows, as the frames arrive slower than their media.
+    Growth,
+}
+
+/// Where the frames of an acquisition go.
+#[derive(Clone, Copy, Drop)]
+pub struct Landing {
+    pub clock: Clock,
+    /// They go back on the clock that ran.
+    settled: bool,
+    /// What was due before it was read is dropped.
+    acquiring: bool,
+    grew: bool,
+    since: u64,
+}
+
+fn moving(late: i128, early: i128) -> Verdict {
+    if late > early { Verdict::Growth } else { Verdict::Stall }
+}
+
+/// How far behind its decode time the least queued of these frames arrived, and when it decodes.
+fn least(frames: &[Stamp], start: u64) -> (i128, i128) {
+    let mut best: Option<(i128, i128)> = None;
+    'frames: for it in frames.iter() {
+        let behind = since(start, it.arrived).saturating_sub(it.decode);
+        let (most, _) = best.unwrap_or((i128::MAX, 0));
+        if best.is_none() || behind < most {
+            best = Some((behind, it.decode));
+        }
+    }
+    best.unwrap_or((0, 0))
+}
+
+fn apart(one: i128, other: i128) -> i128 {
+    one.saturating_sub(other).saturating_abs()
+}
+
+/// How much further behind `later` is than `sooner`, past the pace of the decode time between them.
+fn climb(sooner: (i128, i128), later: (i128, i128)) -> Real {
+    float(later.0.saturating_sub(sooner.0)) - float(apart(later.1, sooner.1)) * PACE
+}
+
+/// Holds a frame for the acquisition, or starts one.
+pub fn hold_frame(pilot: &mut Pilot, key: usize, stamp: &Stamp, moved: bool, acquire: Option<Acquire>) -> Acquire
+    ensures delay { pilot.new.delay ≡ pilot.old.delay }
+    ensures waits { pilot.new.awaiting ≡ pilot.old.awaiting }
+    ensures since { result.since ≡ elim acquire [ Some it ↦ it.since | None ↦ stamp.now.read ] }
+{
+    let generation = match pilot.clock {
+        Some(it) => it.generation.saturating_add(1),
+        None => 0,
+    };
+    let opened = match pilot.clock {
+        None => Opened::Start,
+        Some(_) => if moved { Opened::Move } else { Opened::Lag },
+    };
+    let mut acquire = match acquire {
+        Some(it) => it,
+        None => Acquire { generation, since: stamp.read, grouped: false, opened },
+    };
+    let before = if acquire.opened == Opened::Lag { pilot.before(key) } else { None };
+    pilot.marks.push(Mark { track: key, stamp: *stamp });
+    if let Some(lane) = pilot.lanes.get_mut(key) {
+        let mut held = match lane.holding {
+            Some(it) => it,
+            None => Holding {
+                mid: false,
+                bytes: 0,
+                restart: stamp.restart,
+                decode: stamp.decode,
+                arrived: stamp.arrived,
+                before: None,
+                fresh: *stamp,
+            },
+        };
+        held.before = held.before.or(before);
+        if stamp.sync && held.mid {
+            acquire.grouped = true;
+        }
+        held.mid = held.mid || !stamp.sync;
+        held.bytes = held.bytes.saturating_add(stamp.cost);
+        held.restart = stamp.restart;
+        held.decode = stamp.decode;
+        held.arrived = stamp.arrived;
+        if behind(acquire.since, stamp) < behind(acquire.since, &held.fresh) {
+            held.fresh = *stamp;
+        }
+        lane.holding = Some(held);
+    }
+    acquire
+}
+
+/// The frame to set the clock by: each track's freshest is its slack less its queueing, and of those the one with the least slack.
+fn fresh(pilot: &Pilot, acquire: &Acquire) -> Option<(usize, Stamp)> {
+    let mut best: Option<(usize, Stamp)> = None;
+    let mut at = 0usize;
+    'lanes: for lane in pilot.lanes.iter() {
+        if let Some(held) = lane.holding {
+            let better = match best {
+                Some((_, it)) => behind(acquire.since, &held.fresh) >= behind(acquire.since, &it),
+                None => true,
+            };
+            if better {
+                best = Some((at, held.fresh));
+            }
+        }
+        at = at.saturating_add(1);
+    }
+    best
+}
+
+/// Whether every expected track has a frame in the acquisition, or a lead from the last clock.
+fn heard(pilot: &Pilot) -> bool {
+    'lanes: for lane in pilot.lanes.iter() {
+        let known = pilot.clock.is_some() && lane.leads.is_some();
+        if (lane.expected || lane.awaited) && lane.holding.is_none() && !known {
+            return false;
+        }
+    }
+    true
+}
+
+/// When the acquisition ends, if nothing more comes.
+pub fn acquired_by(pilot: &Pilot, acquire: Acquire) -> u64
+    ensures { result ≤ acquire.since + max (2 * pilot.now.delay) (specs.or_none pilot.now.awaiting) }
+{
+    let latest = acquire.since.saturating_add(pilot.delay);
+    if acquire.opened == Opened::Lag {
+        if let Some(clock) = pilot.clock {
+            // When the first frame falls due that is on time there, as a stall's backlog may bring more like it.
+            let mut end = latest;
+            'late: for it in pilot.marks.iter() {
+                if let Some(due) = pilot.due(&clock, &it.stamp) {
+                    if due >= it.stamp.arrived {
+                        end = end.min(due);
+                    }
+                }
+            }
+            return end;
+        }
+    }
+    if heard(pilot) {
+        if acquire.grouped && acquire.opened != Opened::Lag {
+            return acquire.since;
+        }
+        // When a frame falls due on the freshest one's clock that could still go out on time.
+        let mut end = latest;
+        if let Some((_, fresh)) = fresh(pilot, &acquire) {
+            let from = fresh.read.saturating_add(pilot.delay);
+            'marks: for it in pilot.marks.iter() {
+                if let Some(due) = offset(from, it.stamp.decode.saturating_sub(fresh.decode)) {
+                    if due >= it.stamp.read {
+                        end = end.min(due);
+                    }
+                }
+            }
+        }
+        return end;
+    }
+    let mut wait = pilot.delay.saturating_mul(2);
+    'awaited: for lane in pilot.lanes.iter() {
+        if lane.awaited && lane.holding.is_none() {
+            wait = wait.max(pilot.awaiting.unwrap_or(0));
+        }
+    }
+    acquire.since.saturating_add(wait)
+}
+
+/// Whether the frames lag as those of a source do that flows again behind a pause. `loads` is what each track has queued.
+fn judge(pilot: &Pilot, acquire: &Acquire, now: u64, loads: &Vec<usize>) -> Verdict {
+    let step = pilot.step() as i128;
+    let jitter = step / 16;
+    let start = acquire.since;
+    // The steadiest track's move past its pace, and the verdict if that is too much.
+    let mut steadiest: Option<(Real, Verdict)> = None;
+    let mut key = 0usize;
+    'lanes: for lane in pilot.lanes.iter() {
+        let at = key;
+        key = key.saturating_add(1);
+        let Some(held) = lane.holding else { continue };
+        let mut frames: Vec<Stamp> = Vec::new();
+        let mut low = i128::MAX;
+        let mut high = i128::MIN;
+        'marks: for it in pilot.marks.iter() {
+            if it.track == at {
+                frames.push(it.stamp);
+                low = low.min(it.stamp.decode);
+                high = high.max(it.stamp.decode);
+            }
+        }
+        let (Some(first), Some(last)) = (frames.first().copied(), frames.last().copied()) else { continue };
+        let count = frames.len();
+        let spans = high.saturating_sub(low);
+        if count >= 2 {
+            let quarter = (count / 4).max(1);
+            let early = least(&frames[..quarter], start);
+            let late = least(&frames[count - quarter..], start);
+            let moved = apart(late.0, early.0);
+            if float(moved.saturating_sub(step / 4)) > float(spans) * PACE {
+                return moving(late.0, early.0);
+            }
+            let mut off = float(moved) - float(apart(late.1, early.1)) * PACE;
+            let mut verdict = moving(late.0, early.0);
+            if count >= 4 && off <= float(jitter) {
+                // Ends that match can hide a queue that grew and drained in between.
+                let mid = count / 2;
+                let rise = climb(early, least(&frames[quarter..mid], start));
+                let third = least(&frames[mid..count - quarter], start);
+                let drain = float(third.0.saturating_sub(late.0)) - float(apart(late.1, third.1)) * PACE;
+                // An encoder may show the same peak in every hold. If the last one ended at this lag too, nothing queued.
+                let repeating = match lane.track {
+                    Some(it) => apart(late.0, since(start, it.arrived).saturating_sub(it.decode)) <= jitter,
+                    None => false,
+                };
+                if !repeating && rise > 0.0 && drain > 0.0 && rise + drain > float(jitter) {
+                    off = rise + drain;
+                    verdict = Verdict::Stall;
+                }
+            }
+            let steadier = match steadiest {
+                Some((least, _)) => off < least,
+                None => true,
+            };
+            if steadier {
+                steadiest = Some((off, verdict));
+            }
+        }
+        let previous = if count >= 2 {
+            Some(frames[count - 2].decode)
+        } else {
+            match held.before {
+                Some(it) => Some(it.last),
+                None => None,
+            }
+        };
+        let interval = match previous {
+            Some(it) => last.decode.saturating_sub(it),
+            None => 0,
+        };
+        let sparse = interval > step && since(last.read, now) < interval.saturating_add(step);
+        // One that joined late owes only its share.
+        let hold = since(start, now);
+        let owed = if hold > 0 {
+            step.saturating_mul(since(first.read, now).max(0).min(hold)) / hold
+        } else {
+            step
+        };
+        let bytes = held.bytes.saturating_add(loads.get(at).copied().unwrap_or(0));
+        if spans < owed && !sparse && bytes < pilot.max_bytes {
+            return Verdict::Stall;
+        }
+    }
+    match steadiest {
+        Some((off, verdict)) if off > float(jitter) => verdict,
+        _ => Verdict::Pause,
+    }
+}
+
+/// How much later than this track the latest is sent that the acquisition hasn't heard, by the leads of the last clock.
+fn unheard_lag(pilot: &Pilot, key: usize) -> u64 {
+    let Some(lead) = pilot.lead(key) else { return 0 };
+    let mut most = real(0.0);
+    'lanes: for lane in pilot.lanes.iter() {
+        if let (true, None, Some(other)) = (lane.expected, lane.holding, lane.lead()) {
+            most = most.max(lead - other);
+        }
+    }
+    nanos(most)
+}
+
+/// Whether a track that the acquisition doesn't have kept sending on the clock, with no lag.
+fn kept_sending(pilot: &Pilot, acquire: &Acquire, clock: &Clock) -> bool {
+    'lanes: for lane in pilot.lanes.iter() {
+        if let (Some(track), None, None) = (lane.track, lane.holding, lane.suspect) {
+            if track.generation == clock.generation && track.arrived >= acquire.since {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether a lag grew through one hold after another for long, past the end of a group.
+fn is_sustained(pilot: &Pilot, now: u64) -> bool {
+    let floor = pilot.delay.saturating_mul(2).max(2 * STEER);
+    'lanes: for lane in pilot.lanes.iter() {
+        if let (Some(_), Some(Suspect { growing: Some(began), .. }), Some(opened)) = (lane.holding, lane.suspect, lane.opened) {
+            if now.saturating_sub(began) >= floor && opened > began {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Ends the acquisition: finds its clock, or says that its frames go back on the one that ran.
+pub fn land(pilot: &mut Pilot, acquire: Acquire, now: u64, loads: &Vec<usize>) -> Option<Landing>
+    ensures { pilot.new.delay ≡ pilot.old.delay }
+{
+    let acquiring = !pilot.replay && pilot.delay != 0;
+    let (key, fresh) = if acquiring {
+        fresh(pilot, &acquire)?
+    } else {
+        let first = pilot.marks.first()?;
+        (first.track, first.stamp)
+    };
+    if let (Opened::Lag, Some(clock)) = (acquire.opened, pilot.clock) {
+        let on_time = !is_missed(pilot.due(&clock, &fresh), fresh.arrived);
+        let verdict = if on_time { Verdict::Stall } else { judge(pilot, &acquire, now, loads) };
+        if verdict != Verdict::Pause || kept_sending(pilot, &acquire, &clock) || clock.resynced {
+            let grew = verdict == Verdict::Growth;
+            if verdict == Verdict::Pause || (grew && is_sustained(pilot, now)) {
+                pilot.failed = Some(JitterError::Lag);
+            }
+            return Some(Landing { clock, settled: true, acquiring, grew, since: acquire.since });
+        }
+    }
+    let mut clock = Clock {
+        generation: acquire.generation,
+        anchor: if acquiring { fresh.read.saturating_add(unheard_lag(pilot, key)) } else { fresh.arrived },
+        base: fresh.decode,
+        drift: match pilot.clock {
+            Some(it) => it.drift,
+            None => real(0.0),
+        },
+        resynced: acquire.opened == Opened::Lag,
+    };
+    let mut landing = Landing { clock, settled: false, acquiring, grew: false, since: acquire.since };
+    // Never ahead of a deadline that was given out.
+    let mut kept: Option<u64> = None;
+    'kept: for it in pilot.marks.iter() {
+        if let (Some(due), false) = place(pilot, &landing, &it.stamp) {
+            kept = Some(due.min(kept.unwrap_or(due)));
+        }
+    }
+    if let (Some(horizon), Some(kept)) = (pilot.horizon, kept) {
+        clock.anchor = clock.anchor.saturating_add(horizon.saturating_sub(kept));
+        landing.clock = clock;
+    }
+    let delay = span(pilot.delay);
+    let whole = pilot.delay;
+    'leads: for lane in pilot.lanes.iter_mut() {
+        if let (Some(held), None) = (lane.holding, &lane.leads) {
+            if let Some(due) = clock.at(whole, held.fresh.decode) {
+                lane.leads = Some(Leads::new(seconds(since(held.fresh.read, due)) - delay));
+            }
+        }
+        if acquire.opened == Opened::Move {
+            if let Some(track) = lane.track {
+                lane.track = Some(Track { late: None, ..track });
+            }
+        }
+    }
+    if acquire.opened == Opened::Move {
+        pilot.skipped = None;
+        pilot.behind = None;
+    }
+    pilot.previous = pilot.clock;
+    pilot.clock = Some(clock);
+    pilot.resteer();
+    Some(landing)
+}
+
+/// When a held frame is due, and whether that was before it was read.
+pub fn place(pilot: &Pilot, landing: &Landing, stamp: &Stamp) -> (Option<u64>, bool) {
+    let deadline = pilot.due(&landing.clock, stamp);
+    (deadline, !landing.settled && landing.acquiring && is_missed(deadline, stamp.read))
+}
+
+/// Forgets the acquisition once its frames are placed. A track whose last frame still lags stays suspected.
+pub fn landed(pilot: &mut Pilot, landing: Option<Landing>)
+    ensures { pilot.new.delay ≡ pilot.old.delay }
+{
+    let step = span(pilot.step());
+    'lanes: for lane in pilot.lanes.iter_mut() {
+        if let (Some(Landing { settled: true, grew, since: began, .. }), Some(held)) = (landing, lane.holding) {
+            if let Some(before) = held.before {
+                let lag = since(before.arrived, held.arrived).saturating_sub(held.decode.saturating_sub(before.decode));
+                let lag = seconds(lag);
+                let latest = seconds(held.decode);
+                let old = lane.suspect.unwrap_or(Suspect {
+                    arrived: before.arrived,
+                    decode: before.decode,
+                    since: latest,
+                    latest,
+                    lag,
+                    growing: None,
+                });
+                let growing = if grew { Some(old.growing.unwrap_or(began)) } else { None };
+                lane.suspect = if lag <= step { None } else { Some(Suspect { latest, lag, growing, ..old }) };
+            }
+        }
+        lane.holding = None;
+    }
+    pilot.marks.clear();
+}
+
+fn behind(start: u64, stamp: &Stamp) -> i128 {
+    since(start, stamp.read).saturating_sub(stamp.decode)
+}

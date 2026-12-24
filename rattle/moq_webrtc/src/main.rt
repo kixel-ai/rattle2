@@ -1,0 +1,63 @@
+//! moq-webrtc's own code around str0m: which session a datagram goes to, the ICE driver, the credit for payload, the
+//! rewriting of SDP and what its `codec` does to frames. Four library crates have it, and
+//! [`edge`] is how Rust calls them.
+
+#![targets("x86_64-linux")]
+#![total]
+#![never_panics]
+
+mod api;
+pub mod cases;
+pub mod codec;
+pub mod edge;
+pub mod signature;
+
+/// Folds bytes into a hash.
+fn mix(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 1;
+    for it in bytes {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+pub fn mux_cases(bytes: &[u8]) -> u64 {
+    mix(cases::mux(bytes).as_slice())
+}
+
+pub fn paths_cases(bytes: &[u8]) -> u64 {
+    mix(cases::paths(bytes).as_slice())
+}
+
+pub fn driver_cases(bytes: &[u8]) -> u64 {
+    mix(cases::driver(bytes).as_slice())
+}
+
+pub fn answer_cases(bytes: &[u8]) -> u64 {
+    mix(cases::answer(bytes).as_slice())
+}
+
+pub fn history_cases(bytes: &[u8]) -> u64 {
+    mix(cases::history(bytes).as_slice())
+}
+
+pub fn egress_cases(bytes: &[u8]) -> u64 {
+    mix(cases::egress(bytes).as_slice())
+}
+
+pub fn payload_cases(bytes: &[u8]) -> u64 {
+    mix(cases::payload(bytes).as_slice())
+}
+
+pub fn sdp_cases(bytes: &[u8]) -> u64 {
+    mix(cases::sdp(bytes).as_slice())
+}
+
+pub fn codec_cases(bytes: &[u8]) -> u64 {
+    mix(cases::codec(bytes).as_slice())
+}
+
+fn main() -> u8 {
+    let bytes = &[0, 1, 0, 17, 0, 9, 0, 12, 1, 12, 17];
+    if mux_cases(bytes) == 0 { 1 } else { 0 }
+}

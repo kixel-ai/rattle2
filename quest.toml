@@ -16,40 +16,35 @@ run = "rattle/snek.sh fetch"
 
 [tests.lint]
 tier = "gate"
-paths = [
-  "**/*.sh",
-  ".envrc",
-  ".githooks/*",
-  "**/*.nix",
-  "**/*.toml",
-  "**/.editorconfig",
-  "**/.shellcheckrc",
-]
-run = """
-git ls-files -z -- '*.sh' .envrc '.githooks/*' | xargs -0 -r shfmt -d
-git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck
-git ls-files -z -- '*.nix' | xargs -0 -r nixfmt --check
-git ls-files -z -- '*.toml' | xargs -0 -r taplo format --check
-"""
+paths = ["**/*.sh", ".githooks/*", "**/.shellcheckrc"]
+run = "git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck"
 
+# That `just fix` would change nothing. It runs the same `treefmt` on a copy, as the other tests read these files.
 [tests.format]
 tier = "gate"
 paths = [
+  "**/*.nix",
   "**/*.rs",
-  "**/Cargo.toml",
-  "**/*rustfmt.toml",
-  "Cargo.*",
+  "**/*.sh",
+  "**/*.toml",
+  "**/.editorconfig",
+  ".envrc",
+  ".githooks/*",
+  "flake.lock",
   "rattle/**/*.rt",
-  "rust-toolchain.toml",
 ]
-run = """
-cargo fmt --all --check
-cargo fmt --manifest-path parity/kongest/Cargo.toml --check
-# Each from stdin, or `rustfmt` goes on to the Rattle that `open.rs` shares. There `--check` never fails.
-git ls-files -z -- 'parity/*.rs' 'native/*.rs' | while IFS= read -r -d '' it; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
+run = '''
+mkdir -p .tmp
+copy=$(mktemp -d .tmp/format.XXXXXX)
+trap 'rm -rf "$copy"' EXIT
+git ls-files -z -co --exclude-standard | while IFS= read -r -d '' it; do if [ -f "$it" ]; then printf '%s\0' "$it"; fi; done | xargs -0 cp -P --parents -t "$copy"
+git -C "$copy" init -q
+git -C "$copy" add -Af
+(cd "$copy" && treefmt --quiet --no-cache)
+git -C "$copy" diff --exit-code || { echo "\`just fix\` makes these changes" >&2 && exit 1; }
 # `parity/wire` runs the scripts of both with one.
 cmp rattle/{moq_wire,moq_model}/src/script.rt
-"""
+'''
 
 # What proves our crates. Rattle runs only on x86-64 Linux, and a step whose inputs passed on this host, in any checkout, doesn't run
 # again. Other hosts can only check that these files belong together.
@@ -60,6 +55,8 @@ paths = [
   "Cargo.*",
   "flake.*",
   "generated/*/Cargo.toml",
+  # The foreign code of `rattle/native_ffi`.
+  "native/**",
   "rattle/**",
   "rust-toolchain.toml",
   "snek.toml",
@@ -88,6 +85,7 @@ paths = [
   "migrate/src/**",
   "native/src/udp.c",
   "parity/*.txt",
+  "rattle/**/calls.rt",
   "rattle/**/cases.rt",
   "rattle/**/leases.rt",
   "rattle/**/mir/**",
@@ -118,16 +116,18 @@ paths = [
   "parity/kongest/Cargo.toml",
   "parity/src/**",
   "parity/tests/**",
+  "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/*.tsv",
   "rattle/boundary/mir/**",
+  "rattle/interpret.sh",
   "rattle/slab/mir/**",
   "rust-toolchain.toml",
   "snek.toml",
   "snek/**",
 ]
 after = ["mir"]
-run = "cargo test -p mir2rs -p migrate -p parity -p snek"
+run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]
@@ -150,6 +150,12 @@ cargo test -p rattle-native
 cargo test --release -p rattle-native
 """
 
+# That a pass of gate.py counts for the right crates, targets and checkouts.
+[tests.passes]
+tier = "gate"
+paths = ["mir2rs/tests/*.py"]
+run = "python3 mir2rs/tests/test_gate.py"
+
 # The generated crates and those that use them, on each target that gate.py lists. It skips each crate that passed before
 # with the same Rust, so what a change reaches here is found crate by crate.
 [tests.crates]
@@ -164,6 +170,8 @@ paths = [
   "model/**",
   "mux/**",
   "python/**",
+  "rattle-ir/**",
+  "rattle/**/calls.rt",
   "rattle/**/cases.rt",
   "rattle/**/leases.rt",
   "rattle/**/mir/**",
@@ -171,6 +179,7 @@ paths = [
   "rattle/*/*.s16le",
   "rattle/*/*.txt",
   "rattle/snek.sh",
+  "record/**",
   "rust-toolchain.toml",
   "slab/**",
   "snek.toml",
@@ -196,6 +205,8 @@ paths = [
   "model/**",
   "mux/**",
   "python/**",
+  "rattle-ir/**",
+  "rattle/**/calls.rt",
   "rattle/**/cases.rt",
   "rattle/**/leases.rt",
   "rattle/**/mir/**",
@@ -203,6 +214,7 @@ paths = [
   "rattle/*/*.s16le",
   "rattle/*/*.txt",
   "rattle/snek.sh",
+  "record/**",
   "rust-toolchain.toml",
   "slab/**",
   "snek.toml",
@@ -227,6 +239,7 @@ paths = [
   "generated/spike/**",
   "mir2rs/**",
   "python/**",
+  "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/spike/mir/**",
   "rust-toolchain.toml",
@@ -254,6 +267,7 @@ paths = [
   "mir2rs/**",
   "parity/auth/src/inputs.rs",
   "parity/mux/src/inputs.rs",
+  "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/moq_auth/mir/**",
   "rattle/moq_auth/moq.txt",

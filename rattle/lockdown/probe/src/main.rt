@@ -1,0 +1,82 @@
+//! `probe FILE PORT` says what Linux lets it do with this file and this port of 127.0.0.1, before `lock_down` and after it.
+//! Only Linux can tell whether that works, so `test.py` runs this.
+#![never_panics]
+
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::thread;
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let mut words = std::env::args_os();
+    words.next();
+    let (Some(path), Some(port)) = (words.next(), number(words.next())) else { return 2 };
+    let to = SocketAddr::from((Ipv4Addr::new(127, 0, 0, 1), port));
+    // They stay open, as a relay's sockets do.
+    let (Ok(mut open), Ok(mut status)) = (File::open(&path), File::open("/proc/thread-self/status")) else { return 3 };
+    let Ok(mut stream) = TcpStream::connect(to) else { return 4 };
+    tries("before", &path, to);
+    if let Ok(mut status) = File::open("/proc/thread-self/status") {
+        tell(&mut status, "before ");
+    }
+    if !lockdown::lock_down() {
+        say("lock_down", "refused");
+        return 1;
+    }
+    tries("after", &path, to);
+    let mut byte = [0; 1];
+    say("open file", if matches!(open.read(&mut byte), Ok(1)) { "ok" } else { "refused" });
+    say("open stream", if matches!(stream.write(&byte), Ok(1)) { "ok" } else { "refused" });
+    tell(&mut status, "");
+    // A new thread starts with the same limits.
+    thread::spawn(move || tries("thread", &path, to)).join();
+    0
+}
+
+fn number(word: Option<OsString>) -> Option<u16> {
+    word?.to_str()?.parse().ok()
+}
+
+/// Its capabilities, and whether it can get new privileges.
+#[partial]
+#[unconfined]
+fn tell(status: &mut File, when: &str) {
+    let mut text = String::new();
+    status.read_to_string(&mut text).ok();
+    for line in text.lines() {
+        if let Some((name, value)) = line.split_once(":\t") {
+            if name.starts_with("Cap") || name == "NoNewPrivs" {
+                writeln!(io::stdout(), "{}{}: {}", when, name, value).ok();
+            }
+        }
+    }
+}
+
+/// Each needs no right but to the file or the port, so it works unless something forbids it.
+#[partial]
+#[unconfined]
+fn tries(when: &str, path: &OsString, to: SocketAddr) {
+    let here = SocketAddr::from((Ipv4Addr::new(127, 0, 0, 1), 0));
+    say(when, "");
+    say("  file", answer(File::open(path).map(|_| ())));
+    say("  connect", answer(TcpStream::connect(to).map(|_| ())));
+    say("  bind", answer(TcpListener::bind(here).map(|_| ())));
+    say("  datagram", answer(UdpSocket::bind(here).and_then(|it| it.send_to(&[0], to)).map(|_| ())));
+}
+
+fn answer(result: io::Result<()>) -> &'static str {
+    match result {
+        Ok(()) => "ok",
+        Err(error) if matches!(error.kind(), io::ErrorKind::PermissionDenied) => "refused",
+        Err(_) => "another error",
+    }
+}
+
+#[partial]
+#[unconfined]
+fn say(what: &str, how: &str) {
+    writeln!(io::stdout(), "{}: {}", what, how).ok();
+}

@@ -1,6 +1,7 @@
 //! Sequence parameter sets.
 
-use crate::bits::BitReader;
+use rbsp::bits::BitReader;
+use rbsp::escape::unescape;
 use crate::error::{ensure, ParseError};
 use crate::nal::{self, Nalu};
 use crate::ptl::{self, ProfileTierLevel, MAX_SUB_LAYERS};
@@ -529,7 +530,7 @@ fn skip_three_d(r: &mut BitReader<'_>) -> Result<(), ParseError> {
     r.code()?;
     r.skip(7)?;
     r.code()?;
-    r.skip(5)
+    Ok(r.skip(5)?)
 }
 
 #[derive(Drop)]
@@ -666,13 +667,13 @@ impl Sps {
 
     /// The id of a set that may be wrong after it.
     pub fn peek_id(payload: &[u8]) -> Result<u8, ParseError> {
-        let (payload, _) = nal::unescape(payload);
+        let (payload, _) = unescape(payload);
         let mut r = BitReader::new(&payload)?;
         r.skip(4)?;
         let max_sub_layers_minus1 = r.bits8(3)?;
         r.skip(1)?;
         ProfileTierLevel::read(&mut r, max_sub_layers_minus1)?;
-        r.upto8(15)
+        Ok(r.upto8(15)?)
     }
 
     fn read(r: &mut BitReader<'_>, layer: u8, vui: bool) -> Result<Sps, ParseError> {

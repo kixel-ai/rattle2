@@ -1,0 +1,20 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌-◌
+from Rattle.moq_drain.crate.given use drain-impl-Drain-overdue-given, drain-impl-Drain-untold-given
+from Rattle.moq_drain.specs.Drain use IsSound
+
+abbrev pub drain-impl-Drain-untold {𝓁} : drain-impl-Drain-untold-given {𝓁, _}
+drain-impl-Drain-untold = record {
+  search = λ now. IsSound now.self.old.next now.self.old.told now.self.old.cut now.self.old.sessions.map;
+  search-measure = λ now. now.self.next - now.self.told;
+}
+
+abbrev pub drain-impl-Drain-overdue {𝓁} : drain-impl-Drain-overdue-given {𝓁, _}
+drain-impl-Drain-overdue = record {
+  search = λ now. IsSound now.self.old.next now.self.old.told now.self.old.cut now.self.old.sessions.map;
+  search-measure = λ now. now.self.next - now.self.cut;
+}

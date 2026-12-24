@@ -12,7 +12,7 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
 - **Prove** (covering the MIR, with the foreign `rustls`/`rind`/UDP axioms listed explicitly in `.verdict.axioms`):
   - `#![never_panics]` across the relay event loop and protocol cores.
   - **OOM-abort freedom on Rattle allocations (`specs/Allows.antt`):** ban `heap_aborts` (`fallible_allocations` / `no_more`) in the Rattle worker/relay hot path so Rattle-side memory pressure sheds load cleanly. `VecDeque` and `HashMap` have no fallible form, so [their users](/rattle/GUIDE.md#memory) in the hot path have to change first, or stay out of the ban. Explicitly exclude foreign TLS flight allocations (`rattle/native_ffi/native_ffi.verdict.axioms` documents that foreign TLS writes can still abort on OOM).
-  - **Confinement & Landlock:** narrow syscall allowlist on workers plus `std::os::linux` Landlock (`landlock_restrict_self` + `prctl_set_no_new_privs`) verified to engage before accepting peer packets; use `timerfd` and `std::signal::Signals` for timers and graceful drain.
+  - **Confinement & Landlock:** narrow syscall allowlist on workers plus `std::os::linux` Landlock ([`rattle/lockdown`](/rattle/lockdown), as [`native_relay`](/rattle/native_relay/src/relay.rt) uses it) proven to engage before accepting peer packets; use `timerfd` and `std::signal::Signals` for timers and graceful drain.
   - Seal with [`SealingKey`](/README.md#the-key-that-seals), whose nonces never repeat.
 - **Verify & measure:**
   - Interoperate end-to-end with a stock `moq` client publishing and subscribing over QUIC/WebTransport.
@@ -28,7 +28,6 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
 
 - [Stop quiet tracks from starving a worker's slab store](/quest/m9/worker-quiet-tracks.md) - prevents slab starvation under hostile publishers
 - [What to do about memory](/rattle/GUIDE.md) - says who bounds what a peer grows, and how to rule out an abort
-- [Investigate Landlock, vectored IO, Signals, Logged FS and DNS](/quest/m15/linux-syscalls-and-sandboxing.md) - informs Landlock, `timerfd`, and `Signals` wiring
 
 ## Hosts
 

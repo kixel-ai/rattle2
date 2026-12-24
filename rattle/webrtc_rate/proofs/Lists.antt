@@ -1,0 +1,48 @@
+-- The last packet of a queue, and the slots of a table.
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌<◌
+from Rattle.webrtc_rate.specs.Packets use flat
+from Rattle.webrtc_rate.specs.Queues use billed
+from Rattle.webrtc_rate.types use egress-Packet as Packet
+from native.Bool use eqb
+from native.List use get_elem?, get_or, length, replicate, set
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌≡◌
+
+abbrev pub with_bill : Packet → Option ℕ → Packet
+with_bill it bill = record { «data» = it.«data»; dst = it.dst; ip = it.ip; bytes = it.bytes; bill = bill }
+
+pub length-billed : (list : List Packet) (bill : Option ℕ) → length (billed list bill) ≡ length list
+length-billed [] _ = refl
+length-billed (_ ∷ []) _ = grind
+length-billed (_ ∷ next ∷ rest) bill = grind only (length-billed (next ∷ rest) bill)
+
+pub billed_set : (list : List Packet) (bill : Option ℕ) (it : Packet) → get_elem? list (length list - 1) ≡ some it
+    → billed list bill ≡ set list (length list - 1) (with_bill it bill)
+billed_set [] _ _ _ = refl
+billed_set (first ∷ []) bill it is = grind only is
+billed_set (first ∷ next ∷ rest) bill it is =
+    let last : length (first ∷ next ∷ rest) - 1 ≡ suc (length (next ∷ rest) - 1) = grind only in
+    let later : get_elem? (next ∷ rest) (length (next ∷ rest) - 1) ≡ some it = grind only (is, last) in
+    grind only (last, billed_set (next ∷ rest) bill it later)
+
+pub in_set : {A : Type 0} (list : List A) (i j : ℕ) (x : A) → i < length list → get_elem? (set list i x) j ≡ cond (eqb j i) (some x) (get_elem? list j)
+in_set [] _ _ _ less = absurd (omega only less)
+in_set (_ ∷ _) zero zero _ _ = grind
+in_set (_ ∷ _) zero (suc _) _ _ = grind
+in_set (_ ∷ _) (suc _) zero _ _ = grind
+in_set (_ ∷ rest) (suc i) (suc j) x less = grind only (in_set rest i j x (omega only less))
+
+pub get_set : {A : Type 0} (list : List A) (i j : ℕ) (x otherwise : A) → ¬ (j ≡ i) → get_or (set list i x) j otherwise ≡ get_or list j otherwise
+get_set [] _ _ _ _ _ = refl
+get_set (_ ∷ _) zero zero _ _ differs = absurd (differs refl)
+get_set (_ ∷ _) zero (suc _) _ _ _ = grind
+get_set (_ ∷ _) (suc _) zero _ _ _ = grind
+get_set (_ ∷ rest) (suc i) (suc j) x otherwise differs = grind only (get_set rest i j x otherwise (λ same. differs (ap suc same)))
+
+pub replicated : (count i : ℕ) → flat (get_elem? (replicate count none) i) ≡ none
+unfolding replicate
+replicated zero _ = refl
+replicated (suc _) zero = grind
+replicated (suc count) (suc i) = grind only (replicated count i)

@@ -4,7 +4,6 @@
 //! a worker that falls behind costs the others no memory beyond that.
 
 use shard::note::Batch;
-use std::net::TcpStream;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Leveled, Mutex};
 
@@ -18,15 +17,7 @@ const ASLEEP: u32 = 0x8000_0000;
 pub struct Parcel {
     pub batch: Batch,
     /// New connections, each with its peer's address.
-    pub streams: Vec<(TcpStream, u32)>,
-}
-
-impl Drop for Parcel {
-    /// Closes what it has open.
-    #[partial]
-    #[never_panics]
-    #[unconfined]
-    fn drop(&mut self) {}
+    pub streams: Vec<(Descriptor, u32)>,
 }
 
 impl Parcel {
@@ -46,25 +37,9 @@ struct Box {
     is_waited_for: bool,
 }
 
-impl Drop for Box {
-    /// Closes what it has open.
-    #[partial]
-    #[never_panics]
-    #[unconfined]
-    fn drop(&mut self) {}
-}
-
 struct Bell {
     word: AtomicU32,
     descriptor: Descriptor,
-}
-
-impl Drop for Bell {
-    /// Closes what it has open.
-    #[partial]
-    #[never_panics]
-    #[unconfined]
-    fn drop(&mut self) {}
 }
 
 pub struct Mail {
@@ -74,27 +49,21 @@ pub struct Mail {
     bells: Vec<Bell>,
 }
 
-impl Drop for Mail {
-    /// Closes what it has open.
-    #[partial]
-    #[never_panics]
-    #[unconfined]
-    fn drop(&mut self) {}
-}
-
 impl Mail {
     #[partial]
     #[unconfined]
-    pub fn new(descriptors: Vec<Descriptor>) -> Mail {
+    pub fn new(mut descriptors: Vec<Descriptor>) -> Mail {
         let workers = descriptors.len();
         let mut boxes = Vec::new();
         for _ in 0..workers.saturating_mul(workers) {
             boxes.push(Mutex::with_level(Box { parcel: Parcel::new(), is_full: false, is_waited_for: false }));
         }
         let mut bells = Vec::new();
-        for descriptor in descriptors {
+        while let Some(descriptor) = descriptors.pop() {
             bells.push(Bell { word: AtomicU32::new(0), descriptor });
         }
+        descriptors.destroy_empty();
+        bells.reverse();
         Mail { workers, boxes, bells }
     }
 
@@ -105,7 +74,35 @@ impl Mail {
     /// Hands a parcel over, and leaves an empty one. If the box is full it stays, `from`'s bell rings later, and this is false.
     #[partial]
     #[unconfined]
-    pub fn send(&self, from: usize, to: usize, parcel: &mut Parcel) -> bool {
+    pub fn send(&self, from: usize, to: usize, parcel: &mut Parcel) -> bool
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
+        let is_sent = self.put(from, to, parcel);
+        if is_sent {
+            self.ring(from, to);
+        }
+        is_sent
+    }
+
+    /// Takes what is there in place of an empty parcel. False if nothing is.
+    #[partial]
+    #[unconfined]
+    pub fn take(&self, from: usize, to: usize, parcel: &mut Parcel) -> bool
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
+        let Some(is_waited_for) = self.fetch(from, to, parcel) else { return false };
+        if is_waited_for {
+            self.ring(to, from);
+        }
+        true
+    }
+
+    #[partial]
+    fn put(&self, from: usize, to: usize, parcel: &mut Parcel) -> bool {
         let Some(it) = self.between(from, to) else { return false };
         let mut guard = it.lock();
         if guard.is_full {
@@ -116,38 +113,37 @@ impl Mail {
         guard.is_full = true;
         std::mem::swap(&mut guard.parcel, parcel);
         guard.unlock();
-        self.ring(from, to);
         true
     }
 
-    /// Takes what is there in place of an empty parcel. False if nothing is.
+    /// Whether the sender has more, if something was there.
     #[partial]
-    #[unconfined]
-    pub fn take(&self, from: usize, to: usize, parcel: &mut Parcel) -> bool {
-        let Some(it) = self.between(from, to) else { return false };
+    fn fetch(&self, from: usize, to: usize, parcel: &mut Parcel) -> Option<bool> {
+        let it = self.between(from, to)?;
         let mut guard = it.lock();
         if !guard.is_full {
             guard.unlock();
-            return false;
+            return None;
         }
         guard.is_full = false;
         std::mem::swap(&mut guard.parcel, parcel);
         let is_waited_for = std::mem::replace(&mut guard.is_waited_for, false);
         guard.unlock();
-        if is_waited_for {
-            self.ring(to, from);
-        }
-        true
+        Some(is_waited_for)
     }
 
     /// Sets `from`'s bit at `to`, and wakes that one if it sleeps.
     #[partial]
     #[unconfined]
-    fn ring(&self, from: usize, to: usize) {
+    fn ring(&self, from: usize, to: usize)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
         let Some(bell) = self.bells.get(to) else { return };
         let bit = bit_of(from);
         let mut old = bell.word.load(Ordering::Relaxed);
-        loop {
+        'ringing: loop {
             match bell.word.compare_exchange(old, old | bit, Ordering::AcqRel, Ordering::Relaxed) {
                 Ok(_) => break,
                 Err(now) => old = now,
@@ -177,7 +173,11 @@ impl Mail {
     /// Makes the worker's bell quiet, after it woke it.
     #[partial]
     #[unconfined]
-    pub fn quiet(&self, worker: usize) {
+    pub fn quiet(&self, worker: usize)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
         if let Some(bell) = self.bells.get(worker) {
             alarm::quiet(bell.descriptor.number());
         }

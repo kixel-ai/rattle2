@@ -523,6 +523,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kernels"
+version = "0.0.0"
+dependencies = [
+ "memchr",
+ "mir2rs",
+ "moq_mux_core",
+ "swole",
+]
+
+[[package]]
 name = "kio"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -668,6 +678,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lock_free"
+version = "0.0.0"
+dependencies = [
+ "loom",
+ "mir2rs",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -684,6 +702,14 @@ dependencies = [
  "scoped-tls",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "loudness"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "swole",
 ]
 
 [[package]]
@@ -821,6 +847,13 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "record",
+]
+
+[[package]]
+name = "moq_webrtc"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]

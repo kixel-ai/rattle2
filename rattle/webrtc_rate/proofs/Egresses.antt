@@ -1,0 +1,101 @@
+-- The goals of `egress.rt` and `history.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Egresses ⦃this_target : ThisTarget⦄ where
+
+use Rattle.webrtc_rate.crate.needs as needs
+from Rattle.webrtc_rate.crate.proofs.Lists use billed_set, get_set, in_set, length-billed, replicated
+from Rattle.webrtc_rate.crate.proofs.Runs use spends_after
+from Rattle.webrtc_rate.specs.Meters use Spends
+from Prim.Native.Nat use ◌%◌, ◌+◌
+from Rattle.webrtc_rate.specs.Packets use flat, in_slot
+from Rattle.webrtc_rate.types use meter-Meter as Meter
+from native.List use get_elem?, length, length-replicate, set
+from std.Bool use false
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+pub egress-impl-Egress-offer_audio-returns {𝓁} : needs.egress-impl-Egress-offer_audio-returns-goal {𝓁}
+egress-impl-Egress-offer_audio-returns known =
+    subst (λ it. Spends known.args.self.old.meter known.args.now.nanos 0 it.meter) (sym known.end-self)
+      (spends_after _ _ _ known.preempt.ensures.value known.update.ensures.value)
+
+pub egress-impl-Egress-ready-returns-then-not-eq {𝓁} : needs.egress-impl-Egress-ready-returns-then-not-eq-goal {𝓁}
+egress-impl-Egress-ready-returns-then-not-eq known =
+    subst (λ it. Spends known.args.self.old.meter known.args.now.nanos 0 it.meter) (sym known.end-self)
+      (spends_after _ _ _ known.update.ensures.value known.ready_at-at.ensures.value)
+
+pub egress-impl-Egress-ready-returns-in-Waiting {𝓁} : needs.egress-impl-Egress-ready-returns-in-Waiting-goal {𝓁}
+egress-impl-Egress-ready-returns-in-Waiting known =
+    subst (λ it. Spends known.args.self.old.meter known.args.now.nanos 0 it.meter) (sym known.end-self)
+      (spends_after _ _ _ known.update.ensures.value known.ready_at-at.ensures.value)
+
+pub egress-impl-Egress-ready-returns {𝓁} : needs.egress-impl-Egress-ready-returns-goal {𝓁}
+egress-impl-Egress-ready-returns known =
+    subst (λ it. Spends known.args.self.old.meter known.args.now.nanos 0 it.meter) (sym known.end-self)
+      (spends_after _ _ _ known.update.ensures.value known.ready_at-at.ensures.value)
+
+pub egress-impl-Egress-take_ready_audio-returns-then-not-eq {𝓁} : needs.egress-impl-Egress-take_ready_audio-returns-then-not-eq-goal {𝓁}
+egress-impl-Egress-take_ready_audio-returns-then-not-eq known =
+    let before : Spends known.args.self.old.meter known.args.now.nanos 0 known.after-match-audio.self.meter = grind in
+    subst (λ it. Spends known.args.self.old.meter known.args.now.nanos 0 it.meter) (sym known.end-self)
+      (spends_after _ _ _ before known.ready_at.ensures.value)
+
+pub egress-impl-Egress-take_ready_audio-returns {𝓁} : needs.egress-impl-Egress-take_ready_audio-returns-goal {𝓁}
+egress-impl-Egress-take_ready_audio-returns known =
+    let before : Spends known.args.self.old.meter known.args.now.nanos 0 known.after-match-audio.self.meter = grind in
+    subst (λ it. Spends known.args.self.old.meter known.args.now.nanos 0 it.meter) (sym known.end-self)
+      (spends_after _ _ _ before known.ready_at.ensures.value)
+
+pub egress-impl-Egress-packetized-returns-then-not-is_audio-clause-count {𝓁} : needs.egress-impl-Egress-packetized-returns-then-not-is_audio-clause-count-goal {𝓁}
+egress-impl-Egress-packetized-returns-then-not-is_audio-clause-count known =
+    grind (length-billed known.args.self.old.video known.args.bill)
+
+pub egress-bill_last-returns {𝓁} : needs.egress-bill_last-returns-goal {𝓁}
+egress-bill_last-returns known = grind (billed_set known.args.packets.old known.args.bill)
+
+pub egress-impl-Egress-admit-returns {𝓁} : needs.egress-impl-Egress-admit-returns-goal {𝓁}
+egress-impl-Egress-admit-returns known =
+    let Free : Meter → Meter → Type 0 = λ a b. Spends a known.args.now.nanos 0 b in
+    let old = known.args.self.old.meter in
+    let new : Free old known.if-start.self.meter = elim known.if-start.branch [
+      | inl way ↦
+        let first : Free old way.borrow-update.new.meter = way.update.ensures.value in
+        let last : (way.after-if-is_paused.self-meter ≡ way.borrow-update.new.meter) ⊎ Free way.borrow-update.new.meter way.after-if-is_paused.self-meter =
+          elim way.after-if-is_paused.branch [
+            | inl paused ↦ elim paused.after-if-is_paused-then-start.branch [
+                | inl now ↦ inl (paused.self-meter-is ∙ now.self-meter-is)
+                | inr later ↦ inr (subst (λ it. Free way.borrow-update.new.meter it) (sym (paused.self-meter-is ∙ later.self-meter-is)) later.can_start.ensures.value)
+              ]
+            | inr goes ↦ inr (subst (λ it. Free way.borrow-update.new.meter it) (sym goes.self-meter-is) goes.can_start.ensures.value)
+          ] in
+        let both : Free old way.after-if-is_paused.self-meter = elim last [
+          | inl same ↦ subst (λ it. Free old it) (sym same) first
+          | inr then ↦ spends_after _ _ _ first then
+        ] in
+        subst (λ it. Free old it.meter) (sym way.self-is) both
+      | inr way ↦ grind
+    ] in
+    subst (λ it. Free old it.meter) (sym known.end-self) new
+
+pub egress-impl-Egress-admit-returns-clause-others {𝓁} : needs.egress-impl-Egress-admit-returns-clause-others-goal {𝓁}
+egress-impl-Egress-admit-returns-clause-others known other differs =
+    elim known.if-start.branch [
+      | inl way ↦ grind (get_set way.borrow-update.new.skipping known.args.line other way.after-if-is_paused.skip false differs)
+      | inr way ↦ grind
+    ]
+
+pub history-impl-History-learn-returns {𝓁} : needs.history-impl-History-learn-returns-goal {𝓁}
+history-impl-History-learn-returns known seq =
+    let table = known.deref_mut.result.old in
+    let slot = known.args.place.seq % 128 in
+    let size : length table ≡ 128 = grind (length-replicate) in
+    let before : flat (get_elem? table (seq % 128)) ≡ in_slot known.args.self.old.recent seq = grind (replicated 128 (seq % 128)) in
+    let after : known.args.self.new.recent ≡ set table slot (some known.args.place.print) = grind in
+    grind only (before, after, in_set table slot (seq % 128) (some known.args.place.print) (omega only size))
+
+pub egress-impl-Egress-sent_front-returns-clause-queues {𝓁} : needs.egress-impl-Egress-sent_front-returns-clause-queues-goal {𝓁}
+egress-impl-Egress-sent_front-returns-clause-queues known =
+    let popped : length known.match-audio.queue.old ≡ length known.borrow-pop_front.new + 1 = grind in
+    let left : length known.if-not-accepted.queue ≡ length known.borrow-pop_front.new = grind (length-billed known.borrow-pop_front.new none) in
+    grind (popped, left)

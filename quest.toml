@@ -84,6 +84,8 @@ paths = [
   "**/Cargo.toml",
   "Cargo.*",
   "migrate/src/**",
+  "mir2llvm/src/runtime.c",
+  "mir2llvm/tests/small.*",
   "native/src/udp.c",
   "parity/*.txt",
   "rattle/**/calls.rt",
@@ -112,6 +114,7 @@ paths = [
   "generated/build.rs",
   "generated/lib.rs",
   "migrate/**",
+  "mir2llvm/**",
   "mir2rs/**",
   "parity/*",
   "parity/*/Cargo.toml",
@@ -129,7 +132,7 @@ paths = [
   "snek/**",
 ]
 after = ["mir"]
-run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
+run = "cargo test -p mir2llvm -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
 # That each `api.json` is of its crate's MIR, what a leaf call is, and the runtime that the C glue of all crates shares.
 [tests.snek-ffi]

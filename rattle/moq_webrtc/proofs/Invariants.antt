@@ -1,0 +1,12 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_webrtc.crate.given use codec-start_each-given
+from Rattle.moq_webrtc.specs use started
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+
+abbrev pub codec-start_each {𝓁} : codec-start_each-given {𝓁, _}
+codec-start_each = record {
+  loop-unit = λ now. now.out.old ++ started now.unit-iterator ≡ now.args.out.old ++ started now.units.now;
+}

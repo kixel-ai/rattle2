@@ -1,0 +1,109 @@
+-- Lists of tagged addresses.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use both, same_nat
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, take_next
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.webrtc_mux.specs.Keys use lists, same, without
+from Rattle.webrtc_mux.types use key-Addr as Addr
+from native.List use
+    drop, get_elem?, length, length-append, length-take_of_le, take, take-append-drop, take_left, take_of_length-le
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub same_symm : (x y : Tagged Addr) → same x y ≡ same y x
+same_symm x y = grind
+
+pub same_refl : (x : Tagged Addr) → same x x ≡ true
+same_refl x = grind
+
+pub same_addr : (x y : Tagged Addr) → same x y ≡ true → x ≡ y
+same_addr x y e =
+    let (tags, rest) = both (is_eq (nat_cmp x.tag y.tag)) _ e in
+    let (keys, _) = both (is_eq (nat_cmp x.key.ip y.key.ip) && (is_eq (nat_cmp x.key.port y.key.port) && true)) true rest in
+    let (ips, more) = both (is_eq (nat_cmp x.key.ip y.key.ip)) _ keys in
+    let (ports, _) = both (is_eq (nat_cmp x.key.port y.key.port)) true more in
+    λ i. record {
+      tag = same_nat x.tag y.tag tags i;
+      key = record { ip = same_nat x.key.ip y.key.ip ips i; port = same_nat x.key.port y.key.port ports i };
+    }
+
+pub without_none : (addr : Tagged Addr) (list : List (Tagged Addr)) → lists list addr ≡ false → without addr list ≡ list
+without_none _ [] _ = refl
+without_none addr (first ∷ rest) e =
+    grind only (e, same_symm addr first, without_none addr rest)
+
+pub without_append : (addr : Tagged Addr) (front back : List (Tagged Addr))
+    → without addr (front ++ back) ≡ without addr front ++ without addr back
+without_append _ [] _ = refl
+without_append addr (first ∷ rest) back = grind only (without_append addr rest back)
+
+pub lists_append : (front back : List (Tagged Addr)) (addr : Tagged Addr)
+    → lists (front ++ back) addr ≡ (lists front addr || lists back addr)
+lists_append [] _ _ = refl
+lists_append (first ∷ rest) back addr = grind only (lists_append rest back addr)
+
+mod _ (addr here : Tagged Addr) {list : List (Tagged Addr)} {i : ℕ} (is : get_elem? list i ≡ some here)
+    (free : lists (take i list) addr ≡ false) where
+  split : list ≡ take i list ++ here ∷ drop (i + 1) list
+  split = sym (take-append-drop i list) ∙ ap (λ l. take i list ++ l) (drop_next list i is)
+
+  pub removed : same here addr ≡ true
+      → (i ≤ length (take i list ++ drop (i + 1) list))
+        × (lists (take i (take i list ++ drop (i + 1) list)) addr ≡ false)
+        × (without addr (take i list ++ drop (i + 1) list) ≡ without addr list)
+  removed e =
+      let bound : i < length list = at_bound list i is in
+      let long : length (take i list) ≡ i = length-take_of_le i list (omega only bound) in
+      let front : take i (take i list ++ drop (i + 1) list) ≡ take i list =
+        ap (λ n. take n (take i list ++ drop (i + 1) list)) (sym long) ∙ take_left (take i list) (drop (i + 1) list) in
+      ( omega only (length-append (take i list) (drop (i + 1) list), long)
+      , ap (λ l. lists l addr) front ∙ free
+      , without_append addr (take i list) (drop (i + 1) list)
+        ∙ sym (ap (without addr) split ∙ without_append addr (take i list) (here ∷ drop (i + 1) list) ∙ grind only e))
+
+  pub kept : same here addr ≡ false → lists (take (i + 1) list) addr ≡ false
+  kept e = ap (λ l. lists l addr) (take_next list i is) ∙ lists_append (take i list) [ here ] addr
+      ∙ grind only (free, e, same_symm addr here)
+
+pub whole : (list : List (Tagged Addr)) (i : ℕ) (addr : Tagged Addr) → length list ≤ i → lists (take i list) addr ≡ false
+    → without addr list ≡ list
+whole list i addr all free = without_none addr list (ap (λ l. lists l addr) (sym (take_of_length-le list all)) ∙ free)
+
+pub lists_without : (addr : Tagged Addr) (list : List (Tagged Addr)) (other : Tagged Addr)
+    → lists (without addr list) other ≡ (lists list other && not (same other addr))
+lists_without _ [] _ = refl
+lists_without addr (first ∷ rest) other =
+    by_bool (same first addr)
+      (λ e. grind only (e, lists_without addr rest other, swapped first addr other e))
+      λ e. by_bool (same other first)
+        (λ o. grind only (e, o, lists_without addr rest other, swapped other first addr o))
+        λ o. grind only (e, o, lists_without addr rest other)
+  where
+    -- Equal addresses are the same to a third.
+    swapped : (x y z : Tagged Addr) → same x y ≡ true → same z x ≡ same z y
+    swapped x y z e = grind
+
+pub length_without : (addr : Tagged Addr) (list : List (Tagged Addr)) → length (without addr list) ≤ length list
+length_without _ [] = omega
+length_without addr (first ∷ rest) =
+    by_bool (same first addr)
+      (λ e. grind only (e, length_without addr rest))
+      λ e. grind only (e, length_without addr rest)
+
+-- A list gets shorter without one of its own.
+pub without_listed : (addr : Tagged Addr) (list : List (Tagged Addr)) → lists list addr ≡ true
+    → length (without addr list) < length list
+without_listed _ [] e = absurd (grind only e)
+without_listed addr (first ∷ rest) e =
+    by_bool (same first addr)
+      (λ here. grind only (here, length_without addr rest))
+      λ here. grind only (here, without_listed addr rest (grind only (e, here, same_symm first addr)))
+
+pub listed_at : (list : List (Tagged Addr)) (i : ℕ) (addr : Tagged Addr) → get_elem? list i ≡ some addr → lists list addr ≡ true
+listed_at [] _ _ e = absurd (grind only e)
+listed_at (first ∷ _) zero addr e = grind only (e, same_refl addr)
+listed_at (first ∷ rest) (suc i) addr e = grind only (listed_at rest i addr e)

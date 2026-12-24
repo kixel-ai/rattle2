@@ -1,0 +1,77 @@
+//! A description's lines, each a part of its text.
+
+/// Lines, each with its own ending.
+pub type Part<'a> = Vec<&'a str>;
+
+/// The session's lines, and then each section's, whose first is its `m=` line.
+#[derive(Drop)]
+pub(crate) struct Description<'a> {
+    pub session: Part<'a>,
+    pub sections: Vec<Part<'a>>,
+}
+
+/// Cuts a description at its `m=` lines.
+pub(crate) fn split_sections<'a>(text: &'a str, crlf: bool) -> Description<'a>
+    ensures { specs.all_text result ≡ text.now }
+    ensures starts { specs.starts result.sections ≡ true }
+{
+    let mut session = Vec::new();
+    let mut sections: Vec<Part> = Vec::new();
+    let mut rest = text;
+    'lines: while !rest.is_empty() {
+        let (line, after) = first_line(rest, crlf);
+        rest = after;
+        add(&mut session, &mut sections, line);
+    }
+    Description { session, sections }
+}
+
+fn add<'a>(session: &mut Part<'a>, sections: &mut Vec<Part<'a>>, line: &'a str)
+    ensures { specs.text_of session.new ++ specs.texts_of sections.new ≡ specs.text_of session.old ++ specs.texts_of sections.old ++ line.now }
+    ensures starts { specs.starts sections.old ≡ true → specs.starts sections.new ≡ true }
+{
+    if is_media(line) {
+        sections.push(vec![line]);
+    } else if let Some(section) = sections.last_mut() {
+        section.push(line);
+    } else {
+        session.push(line);
+    }
+}
+
+/// The first line with its ending, and what comes after it.
+pub(crate) fn first_line<'a>(text: &'a str, crlf: bool) -> (&'a str, &'a str)
+    ensures { result.0.now ++ result.1.now ≡ text.now }
+    ensures some { 0 < length text.now → 0 < length result.0.now }
+{
+    let (ending, size) = if crlf { ("\r\n", 2) } else { ("\n", 1) };
+    match text.find(ending) {
+        Some(at) => text.split_at(at + size),
+        None => (text, ""),
+    }
+}
+
+pub(crate) fn is_media(line: &str) -> bool
+    ensures { result ≡ specs.is_media line.now }
+{
+    line.starts_with("m=")
+}
+
+/// The first line that starts with `key`, without it and without the spaces at its end.
+pub(crate) fn find<'a>(lines: &[&'a str], key: &str) -> Option<&'a str> {
+    for line in lines {
+        if let Some(value) = line.trim_end().strip_prefix(key) {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// The word at `index` of a section's `m=<media> <port> <proto> <fmt>...` line.
+pub(crate) fn word<'a>(section: &[&'a str], index: usize) -> Option<&'a str> {
+    section.first()?.split_whitespace().nth(index)
+}
+
+pub(crate) fn is_rejected(section: &[&str]) -> bool {
+    word(section, 1) == Some("0")
+}

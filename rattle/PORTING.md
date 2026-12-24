@@ -246,7 +246,7 @@ Each stage is sized to stay well under Rattle's ~3,000-function AnTT limit, mini
 | **6. Keep in Thin Rust** | Outer Rust crates (do not port) | `kixel-net::transport` (169), `moq-net::stats` (242), `moq-net::auth` (246, incl. `auth/tokens.rs` `url` parsing; plus `ietf/request_update` 8 and `PeerSetupState`/`PeerImplementation` ~13 `kio` wrappers), `serde` impls, `tracing` sinks, `rand` CSPRNG, `async`-gated `coding/{reader,writer,stream}`, and the IO of `moq-tokio` and `moq-uring` | ~514 `moq-net` + 169 `kixel-net` | — | Minimal trusted Rust shell around `mir2rs` |
 | **7. Session drivers** (one path [done](/README.md#sessions)) | [`session_parts`](/rattle/session_parts), [`session_tracks`](/rattle/session_tracks), [`moq_session`](/rattle/moq_session), and [21 to 24 more](#6-session-drivers) | `lite/{session,publisher,subscriber}` and `ietf/{session,publisher,subscriber}`, which `kio` tasks drive today | — | The `async` streams under them | Sessions that no peer can crash, stall or fill |
 
-Stage 5 started with one single-owner [track engine](/README.md#tracks) for the tracks, groups and the rest of `model/cache`, in place of its crates on `Wait` and locks. It takes 77% to 96% fewer instructions than `moq-net`, also for one reader, so the rest of the stage should build on it. It does [what `model/track` does](/README.md#beside-moq-net) for one worker. Left is [what only sessions need](/quest/m11/moq-track-session-api.md).
+Stage 5 started with one single-owner [track engine](/README.md#tracks) for the tracks, groups and the rest of `model/cache`, in place of its crates on `Wait` and locks. It takes 77% to 96% fewer instructions than `moq-net`, also for one reader, so the rest of the stage should build on it. It does [what `model/track` does](/README.md#beside-moq-net) for one worker, and says what sessions need.
 
 `kuic` and `moq-auth` are not dependencies of `moq-net`, so they are out of scope here. [KUIC_PORTING.md](KUIC_PORTING.md) has the trial of `kuic`, and [AUTH_PORTING.md](AUTH_PORTING.md) the one of `moq-auth`.
 
@@ -264,7 +264,7 @@ This page kept the drivers of `lite/` and `ietf/` in Rust, since they are `kio` 
 And against it:
 
 - **The proof doesn't say that an answer is right.** Mistakes passed it, [28 that we know of](/README.md#sessions), and one of them stopped both sides for good. Tests found six, and reviews and their fixes the rest. So each part needs `klaw` on two endpoints that run out of streams and of room, a talk with `moq-net` in both directions, and a review against the draft.
-- **The engine comes first.** Most of `lite` needs timestamps, changing subscriptions, datagrams and fetches. The [engine](/README.md#tracks) has them now, and lacks [a few things that only sessions need](/quest/m11/moq-track-session-api.md).
+- **The engine comes first.** Most of `lite` needs timestamps, changing subscriptions, datagrams and fetches. The [engine](/README.md#tracks) has them now.
 - `ietf` is only judged by likeness. It has the same streams and groups, but its requests, aliases and joining fetches weren't tried. A slice of its own comes before the rest.
 
 So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, without tests and benchmarks. The slice has 2,909 lines for a part of what 9,980 of these do, and leaves out so much that a quarter is too low a guess for the rest. We plan with a half, which is a guess, and with at most 1,000 lines for each crate.
@@ -274,9 +274,9 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | `lite`: tokens, probes, bandwidth, GOAWAY, and who may open what | 2,497 | [`session_control`](/rattle/session_control) | | [Done](/README.md#sessions) |
 | `lite`: announcements that go out | 1,544 | 1 | [`kixel_node`](/rattle/kixel_node) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
 | `lite`: announcements that come in, and what tracks a peer has | 2,632 | 2 | [`kixel_node`](/rattle/kixel_node) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
-| `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | After [the rest of it](/quest/m11/moq-track-session-api.md) and [the newest group first](https://github.com/kixel-ai/rattle2/issues/206) |
-| `lite`: groups with timestamps and compression | 1,536 | 1 | the engine, [`moq_data`](/rattle/moq_data) | After [the rest of it](/quest/m11/moq-track-session-api.md) |
-| `lite`: fetches, fills and what a track says of itself | 2,107 | 1 to 2 | the engine | After [the rest of it](/quest/m11/moq-track-session-api.md) |
+| `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | After [the newest group first](https://github.com/kixel-ai/rattle2/issues/206) |
+| `lite`: groups with timestamps and compression | 1,536 | 1 | the engine, [`moq_data`](/rattle/moq_data) | Yes |
+| `lite`: fetches, fills and what a track says of itself | 2,107 | 1 to 2 | the engine | Yes |
 | `lite`: datagrams | 793 | 1 | [`track_datagrams`](/rattle/track_datagrams) | Yes |
 | `ietf`: one path as steps, like this one | | 1 to 2 | | [Yes](https://github.com/kixel-ai/rattle2/issues/109) |
 | `ietf`: setup, requests and their updates | 4,071 | 2 | that path | |

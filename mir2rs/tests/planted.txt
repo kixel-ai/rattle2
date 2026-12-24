@@ -97,6 +97,10 @@ qmux-saturating | saturating | qmux | cases | debug | left == right
 qmux-precondition | subtraction | qmux | cases | debug | unsafe precondition
 qmux-bounds | bounds | qmux | cases | asan | -buffer-overflow
 qmux-leak | leak | qmux | cases | asan | LeakSanitizer
+streams-saturating | saturating | kuic_streams | cases | debug | left == right
+streams-precondition | subtraction | kuic_streams | cases | debug | unsafe precondition
+streams-bounds | bounds | kuic_streams | cases | asan | -buffer-overflow
+streams-leak | leak | kuic_streams | cases | asan | LeakSanitizer
 rtmp-remainder | remainder | kodecs_rtmp_wire | interpreter | debug | left == right
 rtmp-bounds | bounds | kodecs_rtmp_wire | interpreter amf0_cases | debug | left == right
 rtmp-leak | leak | kodecs_rtmp_wire | interpreter | asan | LeakSanitizer

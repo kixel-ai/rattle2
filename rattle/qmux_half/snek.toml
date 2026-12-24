@@ -1,4 +1,11 @@
-deps = ["kuic_base", "kuic_buffer", "kuic_fields", "kuic_frame", "qmux_order"]
+deps = [
+  "kuic_base",
+  "kuic_buffer",
+  "kuic_fields",
+  "kuic_frame",
+  "qmux_order",
+  "rangemap",
+]
 
 # What it is a port of.
 [oracle.files."moq.qmux"]

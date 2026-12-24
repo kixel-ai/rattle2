@@ -47,6 +47,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | It answers as moq's own `kuic` does | **Tested**, [as below](#quic-recovery) |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints come to rest on every small schedule | **Tested**, [as below](#qmux) |
+| [QUIC's streams](#quic-streams) over a network that loses, repeats and reorders packets never panic, never send or take more than was granted, and give a stream's reader each byte once and in order | **Proven** by Rattle, about their MIR, [as below](#quic-streams) |
+| They do the same as moq's own `kuic`, and two endpoints get every byte across | **Tested**, [as below](#quic-streams) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -744,7 +746,7 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | **The send buffer has every byte from `acked` to `offset`,** with no gap, and `ack` frees only what it covers | **Proven** (`Tiles`) |
 | **A range is sent again only if it was lost** and the peer lacks it, what is lost stays until it is sent, and a frame's bytes, offset and length fit in the space that its caller gives, if that is 16 bytes at least. The caller leaves room for the type and the stream's ID | **Proven** |
 | A peer's gaps make at most 2,048 pieces, and then one window of cells | **Proven** |
-| What an assembler keeps of a peer's bytes takes at most four windows of memory and 8 slabs, not counting its list of pieces. A send buffer has no window, and keeps what its caller wrote. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. If `truncate` leaves only gaps in the one window of cells, that stays until the missing bytes come and are read, or until `clear`. A slab is freed once its bytes are gone, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
+| What an assembler keeps of a peer's bytes takes at most four windows of memory and 8 slabs, not counting its list of pieces. A send buffer has no window, and keeps what its caller wrote, in slabs that are each as large as the stream so far, from 64 bytes to 4 KiB. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. If `truncate` leaves only gaps in the one window of cells, that stays until the missing bytes come and are read, or until `clear`. A slab is freed once its bytes are gone, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_buffer` on 300,000 random inputs of each kind |
 | [`rattle-kuic-buffer`](kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against [plain maps](kuic_buffer/tests/buffers.rs), also in Miri, with no leak. It forbids `unsafe` |
 
@@ -770,8 +772,8 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | The same, 16 MiB | 20,845, 2.33 µs | 2,210,658, 15.0 µs | 72,034, 3.63 µs |
 | The first is lost and comes last | 28,738, 3.24 µs | 135,971, 4.82 µs | 112,417, 4.50 µs |
 | Shuffled | 42,980, 3.74 µs | 186,354, 7.66 µs | 142,750, 5.71 µs |
-| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 72,508, 4.69 µs | 207,032, 9.05 µs | 200,635, 9.00 µs |
-| The same, from writes of 200 bytes | 140,527, 14.5 µs | 247,603, 12.4 µs | 241,265, 11.1 µs |
+| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 72,508, 4.69 µs | 207,032, 9.05 µs | 200,830, 9.00 µs |
+| The same, from writes of 200 bytes | 140,527, 14.5 µs | 247,603, 12.4 µs | 240,023, 11.1 µs |
 
 | 4,200 frames, every other one first, so that both buffers use one window | `kuic` | Before | Now |
 |---|---:|---:|---:|
@@ -972,9 +974,67 @@ No proof about one endpoint says that two go on, so `klaw` also has to find two 
 - Groups are numbers, and one that is closed is refused, where `kuic` has handles that closing takes.
 - When it evicts, streams that tie go in order of their IDs, where `kuic` has the order of a hash map.
 - To take back credit that a writer didn't use, ours builds the map of all such grants again, where `kuic` edits it in place. Both walk all of it. What a stream received is one `Vec`, so its growth now and then moves all that is queued in that stream.
-- What only QUIC needs isn't there: retransmission, limits on the rate, and to quiesce.
+- What only QUIC needs isn't there, as retransmission, limits on the rate, and to quiesce. [QUIC's streams](#quic-streams) have it.
 
 We haven't compared speeds, and [nothing gives it to TypeScript yet](quest/m14/mir2js-collections-and-moq.md).
+
+## QUIC streams
+
+[`rattle/kuic_streams`](rattle/kuic_streams) is the streams and datagrams of a QUIC connection, over a network that loses, repeats and reorders packets. It is a port of `kuic`'s [`streams`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/streams) and [`datagram`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/datagram.rs). It does no IO, has one owner and takes the time as an argument. [The connection around it](quest/m10/kuic-connection.md) isn't ported yet.
+
+| Crate | Holds |
+|---|---|
+| [`kuic_receive`](rattle/kuic_receive) | What the peer sends: each stream's bytes on [`kuic_buffer`](#quic-buffers)'s `Assembler`, the window, and a limit on the peer's rate |
+| [`kuic_send`](rattle/kuic_send) | What we send: each stream's bytes until the peer has them, resets, and what ACKs tell |
+| [`kuic_stream_state`](rattle/kuic_stream_state) | All streams with their control frames and datagrams, and the end of a session |
+| [`kuic_streams`](rattle/kuic_streams) | What Rust calls, and the scripts |
+
+It shares the order, the line of writers and the credit with [QMux](#qmux), in `qmux_order`, `qmux_half` and `qmux_streams`. Those are generic over what a transport keeps of a stream, so QMux has no `Assembler`.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds,** whatever a peer or a caller does (`#![never_panics]`), and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`. The two scripts end too | **Proven** |
+| **A stream's reader gets each byte once and in order,** whatever the order of the frames, and however often one comes. It gets what came for that offset first, and stops only at a gap ([`Arriving`](rattle/kuic_receive/src/arriving.rt)) | **Proven**, for the bytes of one stream |
+| **We never take more than we granted, nor send more than the peer did,** on a stream or on all of them | **Proven**, by [QMux's contracts](#qmux) |
+| **A limit on the rate holds:** each time that all streams get credit, it ends at most as far ahead of what came as the peer earned by then ([`Flow`](rattle/kuic_receive/src/flow.rt)) | **Proven** |
+| **No byte is forgotten:** one that was written, or lost, stays due until a frame has it, the peer acknowledges it or a reset cuts it off. Nothing new is skipped ([`Outgoing`](rattle/qmux_half/src/outgoing.rt)) | **Proven**, for the bytes of one stream |
+| **A STREAM frame fits** in the space that it gets, if that is 16 bytes and its type and ID ([`Outbox`](rattle/qmux_half/src/outbox.rt)) | **Proven** |
+| **The bytes that wait for an acknowledgement take at most the send window** and a slab on the heap. The window counts the slabs of all streams and about what their lists of ranges take, and nothing else | Only **tested**: the comparison has `kuic` count by [a model of our slabs](parity/kuic_streams/kuic/slabs.rs), and stops at any difference |
+| That a frame reaches its stream, and that a stream with bytes due gets its turn. Who goes first, whom a call wakes, how many streams may be open, which one is evicted, which error a peer's mistake gives, when a lost control frame is sent again, what a session's end keeps, and all about datagrams, packets that fit included | Only **tested**, as in the rows below |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/kuic_streams/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just parity kuic_streams` on 1 million random scripts of each kind: two endpoints over a bad network, and one whose peer sends any frames and acknowledges any packets |
+| **Two endpoints go on together.** Every byte arrives, once and in order, each writer learns of it, and nobody sleeps for good | **Tested** on [random pairs](generated/kuic_streams/tests/endpoints.rs) that lose or repeat up to half of all packets, with windows from 40 bytes and limits on the rate. `kuic` passes the same test |
+
+**It differs from `kuic`:**
+
+- **In what it takes and answers**, as [QMux](#qmux) does: groups are numbers, a second lease hands the first one back, streams that tie are evicted by their IDs, and the send window counts our slabs, where `kuic` counts the buffers that its caller handed over. The comparison has `kuic` do the last two our way.
+- **Bytes.** `kuic` keeps each datagram's `Bytes`. Ours copies what is in order into one `Vec` for each stream. Only what comes after a gap waits in an `Assembler`, so a stream without loss has none.
+- **What a peer sent twice.** The first byte that came for an offset stays, which matters only for a peer that breaks QUIC. The scripts send what `kuic` treats alike.
+- **ACKs that an application watches** give an event with the offset and the last count for each stream, in place of a callback. None is woken for it.
+- **`discard_unread`** also gives back the credit of what it forgets, of which nobody hears, as the connection ended.
+- What a packet carried is counted by whoever reads its frames, and not by the streams.
+
+`just rs-bench kuic_streams` runs each flow with 4,096 packets and with twice as many, beside `kuic`'s own streams. The difference is what a packet costs both endpoints together, once the flow is steady. This is measured, and not proven.
+
+| Instructions for each packet | `kuic` | Ours | |
+|---|---|---|---|
+| 1 stream, 10 in flight | 10,337 | 7,728 | −25% |
+| 1 stream, 1,000 in flight | 10,110 | 7,866 | −22% |
+| The same, 1 in 10 lost | 13,376 | 10,837 | −19% |
+| 1,000 streams, 10 in flight | 10,234 | 10,990 | +7% |
+| 1,000 streams, 1,000 in flight, 1 in 10 lost | 11,514 | 12,752 | +11% |
+| A stream for each packet, 10 in flight | 12,435 | 10,703 | −14% |
+| A stream for each packet, 1,000 in flight | 12,614 | 11,238 | −11% |
+| The same, 1 in 10 lost | 14,183 | 14,331 | +1% |
+| Datagrams, 10 in flight | 6,998 | 4,414 | −37% |
+| Datagrams, 1,000 in flight, 1 in 10 lost | 7,310 | 4,424 | −39% |
+
+`kuic` hands each waiting task a waker. The comparison's table of those tasks takes 348 to 3,931 instructions, which are left out here. Ours has its own table of who waits, and the numbers have what that costs. A tenth means little: glibc's allocator takes other ways from build to build, which moved single flows by up to that much on either side.
+
+**An ACK walks no lost packet that it isn't about.** On a single stream, to lose one packet in ten adds 3,000 instructions to each packet on either side, with 1,000 in flight.
+
+**With many streams open, ours costs a little more,** as we look a stream up in trees, where `kuic` has hash maps.
+
+**Sharing its crates costs QMux nothing.** A record takes 3 to 32 instructions more than before, of 5,793 to 11,687, and 27% fewer if each is a stream of its own, as small streams no longer zero a slab of 4 KiB.
 
 ## Foreign calls
 
@@ -1496,7 +1556,7 @@ What `std` has beside that, and whether it could replace the C and Rust that [`n
 
 ## Slabs
 
-[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
+[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, unless `set_size` changes it for new ones, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
 
 ```rust
 let mut store = StreamSlab::new(64 * 1024, 16);

@@ -2,12 +2,11 @@
 
 use crate::cause::{Cause, Lost};
 use crate::config::Config;
-use crate::datagrams::Arrived;
 use kio::clock::Instant;
 use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_frame::TransportError;
-use qmux_order::Wake;
+use qmux_order::{Arrived, Wake};
 use qmux_streams::{Sent, Streams};
 use qmux_wire::{DEFAULT_MAX_RECORD_SIZE, Jitter, MAX_FRAME_SIZE, Timer, Version, sooner};
 use std::collections::VecDeque;

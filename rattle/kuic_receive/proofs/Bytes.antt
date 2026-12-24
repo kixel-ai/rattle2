@@ -1,0 +1,161 @@
+-- Which byte is at an offset of a stream, after each thing that is done to it. No goal is cited here.
+--
+-- `t` is how many the reader took, `u` those it has yet to take, `b` where what waits behind a gap counts from, and `s` what is
+-- there.
+from Rattle.kuic_buffer.specs.Lemmas use
+    beyond, byte_after, byte_before, byte_drop, byte_from, byte_join, byte_some, byte_take, cases, cond_same, either, if_ge, if_lt, not_none, or_none,
+    or_or, or_same
+from Rattle.kuic_buffer.specs use arrives, byte_at, or_else
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, inl, inr, length, max, min, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌^◌
+from native.Bool use ltb
+from native.List use drop-append_of_le, get_elem?, length-drop, length-take_of_le
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub Has : Type 0
+Has = ℕ → Option ℕ
+
+abbrev pub gap : (b : ℕ) (s : ℕ → Option ℕ) (o : ℕ) → Option ℕ
+gap b s o = cond (ltb o b) None (s (o - b))
+
+abbrev pub view : (t : ℕ) (u : List ℕ) (b : ℕ) (s : ℕ → Option ℕ) (o : ℕ) → Option ℕ
+view t u b s o = or_else (byte_at t u o) (gap b s o)
+
+pub gap_before : (b : ℕ) (s : ℕ → Option ℕ) (o : ℕ) → o < b → gap b s o ≡ None
+gap_before b s o lt = if_lt o b None (s (o - b)) lt
+
+pub gap_from : (b : ℕ) (s : ℕ → Option ℕ) (o : ℕ) → b ≤ o → gap b s o ≡ s (o - b)
+gap_from b s o ge = if_ge o b None (s (o - b)) ge
+
+-- Nothing waits before what was moved.
+pub gap_none : (b read : ℕ) (s : ℕ → Option ℕ) (o : ℕ) → ((i : ℕ) → i < read → s i ≡ None) → o < b + read → gap b s o ≡ None
+gap_none b read s o none lt = elim (cases o b) [
+    | inl before ↦ gap_before b s o before
+    | inr after ↦ gap_from b s o after ∙ none (o - b) (omega (after, lt))
+  ]
+
+pub gap_empty : (b : ℕ) (s : ℕ → Option ℕ) (o : ℕ) → ((i : ℕ) → s i ≡ None) → gap b s o ≡ None
+gap_empty b s o none = ap (cond (ltb o b) None) (none (o - b)) ∙ cond_same (ltb o b) None
+
+-- The same byte, counted from elsewhere.
+pub byte_shift : (b start : ℕ) (bytes : List ℕ) (o : ℕ) → b ≤ o → byte_at (b + start) bytes o ≡ byte_at start bytes (o - b)
+byte_shift b start bytes o after = elim (cases o (b + start)) [
+    | inl lt ↦ byte_before (b + start) bytes o lt ∙ sym (byte_before start bytes (o - b) (omega (lt, after)))
+    | inr ge ↦
+      let is : o - (b + start) ≡ o - b - start = omega in
+      byte_from (b + start) bytes o ge ∙ ap (get_elem? bytes) is ∙ sym (byte_from start bytes (o - b) (omega (ge, after)))
+  ]
+
+-- What a reader has hides all that comes again for it.
+pub hides : (t : ℕ) (u : List ℕ) (a b : Option ℕ) (o : ℕ) → (t + length u ≤ o → a ≡ b) → (o < t → a ≡ b)
+    → or_else (byte_at t u o) a ≡ or_else (byte_at t u o) b
+hides t u a b o after before = elim (cases o t) [
+    | inl lt ↦ ap (or_else (byte_at t u o)) (before lt)
+    | inr ge ↦ elim (cases o (t + length u)) [
+      | inl lt ↦
+        let some = byte_some t u o ge lt in
+        or_same (byte_at t u o) a some ∙ sym (or_same (byte_at t u o) b some)
+      | inr ge ↦ ap (or_else (byte_at t u o)) (after ge)
+    ]
+  ]
+
+-- A frame that has no gap before it.
+pub pushed : (t offset : ℕ) (u bytes : List ℕ) (o : ℕ) → offset ≤ t + length u
+    → byte_at t (u ++ drop (t + length u - offset) bytes) o ≡ or_else (byte_at t u o) (arrives t offset bytes o)
+pushed t offset u bytes o near =
+    let to = t + length u in
+    byte_join t u (drop (to - offset) bytes) o ∙ ap (or_else (byte_at t u o)) (byte_drop offset to bytes o near)
+      ∙ hides t u (cond (ltb o to) None (byte_at offset bytes o)) (arrives t offset bytes o) o
+        (λ ge. if_ge o to None (byte_at offset bytes o) ge ∙ sym (if_ge o t None (byte_at offset bytes o) (omega ge)))
+        (λ lt. if_lt o to None (byte_at offset bytes o) (omega lt) ∙ sym (if_lt o t None (byte_at offset bytes o) lt))
+
+-- What a frame adds to what waits. It counts from `b`, without the bytes before that.
+pub added : (b offset : ℕ) (bytes : List ℕ) (o : ℕ) → b ≤ o
+    → byte_at (offset - b) (drop (b - offset) bytes) (o - b) ≡ byte_at offset bytes o
+added b offset bytes o after =
+    let to = max offset b in
+    let is : b + (offset - b) ≡ to = omega in
+    let cut : b - offset ≡ to - offset = omega in
+    sym (byte_shift b (offset - b) (drop (b - offset) bytes) o after)
+      ∙ ap (λ n. byte_at n (drop (b - offset) bytes) o) is ∙ ap (λ n. byte_at to (drop n bytes) o) cut
+      ∙ byte_drop offset to bytes o omega
+      ∙ elim (cases o to) [
+        | inl lt ↦ if_lt o to None (byte_at offset bytes o) lt ∙ sym (byte_before offset bytes o (omega (lt, after)))
+        | inr ge ↦ if_ge o to None (byte_at offset bytes o) ge
+      ]
+
+-- A frame arrives while something waits.
+pub inserted : (t offset : ℕ) (u bytes : List ℕ) (b read : ℕ) (old new : ℕ → Option ℕ) (o : ℕ) → b + read ≡ t + length u
+    → ((i : ℕ) → new i ≡ or_else (old i) (arrives read (offset - b) (drop (b - offset) bytes) i))
+    → view t u b new o ≡ or_else (view t u b old o) (arrives t offset bytes o)
+inserted t offset u bytes b read old new o joins is =
+    let more = drop (b - offset) bytes in
+    let came = byte_at offset bytes o in
+    hides t u (gap b new o) (or_else (gap b old o) (arrives t offset bytes o)) o
+      (λ ge.
+        let after : b ≤ o = omega (joins, ge) in
+        gap_from b new o after ∙ is (o - b)
+          ∙ either (old (o - b)) (arrives read (offset - b) more (o - b)) (gap b old o) (arrives t offset bytes o) (sym (gap_from b old o after))
+            (if_ge (o - b) read None (byte_at (offset - b) more (o - b)) (omega (joins, ge)) ∙ added b offset bytes o after
+              ∙ sym (if_ge o t None came (omega ge))))
+      (λ lt.
+        let same : gap b new o ≡ gap b old o = elim (cases o b) [
+          | inl before ↦ gap_before b new o before ∙ sym (gap_before b old o before)
+          | inr after ↦ gap_from b new o after ∙ is (o - b)
+              ∙ ap (or_else (old (o - b))) (if_lt (o - b) read None (byte_at (offset - b) more (o - b)) (omega (joins, lt, after)))
+              ∙ or_none (old (o - b)) ∙ sym (gap_from b old o after)
+        ] in
+        same ∙ sym (or_none (gap b old o)) ∙ ap (or_else (gap b old o)) (sym (if_lt o t None came lt)))
+      ∙ sym (or_or (byte_at t u o) (gap b old o) (arrives t offset bytes o))
+
+-- What waited and has no gap before it any more moves to the reader.
+pub moved : (t : ℕ) (u bytes : List ℕ) (b read to : ℕ) (old new : ℕ → Option ℕ) (o : ℕ) → b + read ≡ t + length u → to ≡ read + length bytes
+    → ((i : ℕ) → i < to → old i ≡ byte_at read bytes i) → ((i : ℕ) → new i ≡ cond (ltb i to) None (old i))
+    → view t (u ++ bytes) b new o ≡ view t u b old o
+moved t u bytes b read to old new o joins ends front rest =
+    ap (λ it. or_else it (gap b new o)) (byte_join t u bytes o)
+      ∙ or_or (byte_at t u o) (byte_at (t + length u) bytes o) (gap b new o)
+      ∙ ap (or_else (byte_at t u o)) (ap (λ n. or_else (byte_at n bytes o) (gap b new o)) (sym joins) ∙ elim (cases o b) [
+        | inl lt ↦ either (byte_at (b + read) bytes o) (gap b new o) None None (byte_before (b + read) bytes o (omega lt)) (gap_before b new o lt)
+            ∙ sym (gap_before b old o lt)
+        | inr ge ↦
+          let i = o - b in
+          either (byte_at (b + read) bytes o) (gap b new o) (byte_at read bytes i) (cond (ltb i to) None (old i)) (byte_shift b read bytes o ge)
+            (gap_from b new o ge ∙ rest i)
+          ∙ elim (cases i to) [
+            | inl lt ↦ ap (or_else (byte_at read bytes i)) (if_lt i to None (old i) lt) ∙ or_none (byte_at read bytes i) ∙ sym (front i lt)
+            | inr past ↦ either (byte_at read bytes i) (cond (ltb i to) None (old i)) None (old i) (byte_after read bytes i (omega (past, ends)))
+                (if_ge i to None (old i) past)
+          ] ∙ sym (gap_from b old o ge)
+      ])
+
+-- Whatever a frame brought ends before its limit, and so does all that waits.
+pub bounded : (b read offset limit : ℕ) (bytes : List ℕ) (old new : ℕ → Option ℕ) → offset + length bytes ≤ limit → limit < 2 ^ 64
+    → ((i : ℕ) → old i ≢ None → b + i + 1 < 2 ^ 64)
+    → ((i : ℕ) → new i ≡ or_else (old i) (arrives read (offset - b) (drop (b - offset) bytes) i))
+    → (i : ℕ) → new i ≢ None → b + i + 1 < 2 ^ 64
+bounded b read offset limit bytes old new within small fits is i some =
+    let more = drop (b - offset) bytes in
+    let size = length-drop (b - offset) bytes in
+    elim (cases (b + i + 1) (2 ^ 64)) [
+      | inl lt ↦ lt
+      | inr ge ↦
+        let past : offset - b + length more ≤ i = omega (within, small, size, ge) in
+        let none : arrives read (offset - b) more i ≡ None = ap (cond (ltb i read) None) (byte_after (offset - b) more i past) ∙ cond_same (ltb i read) None in
+        let had : old i ≢ None = λ no. some (is i ∙ either (old i) (arrives read (offset - b) more i) None None no none) in
+        absurd (omega (fits i had, ge))
+    ]
+
+-- A reset cuts what the reader has.
+pub cut_here : (t end seen : ℕ) (u : List ℕ) (o : ℕ) → seen ≤ length u → end ≤ t + length u
+    → byte_at t (take (max (end - t) seen) u) o ≡ cond (ltb o (max end (t + seen))) (byte_at t u o) None
+cut_here t end seen u o within before =
+    let to = max end (t + seen) in
+    let is : max (end - t) seen ≡ to - t = omega in
+    ap (λ n. byte_at t (take n u) o) is ∙ byte_take t to u o omega (omega (within, before))
+
+-- The reader took some.
+pub took : (t count : ℕ) (u : List ℕ) (o : ℕ) → byte_at (t + count) (drop count u) o ≡ cond (ltb o (t + count)) None (byte_at t u o)
+took t count u o =
+    let is : count ≡ t + count - t = omega in
+    ap (λ n. byte_at (t + count) (drop n u) o) is ∙ byte_drop t (t + count) u o omega

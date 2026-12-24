@@ -96,6 +96,7 @@ kuic_base: 938 functions, 793 of the library, 0 only for 64 bits
 kuic_buffer: 956 functions, 816 of the library, 0 only for 64 bits
 kuic_ids: 832 functions, 613 of the library, 0 only for 64 bits
 kuic_recovery: 2041 functions, 1131 of the library, 0 only for 64 bits
+kuic_streams: 2039 functions, 1125 of the library, 0 only for 64 bits
 kuic_wire: 1195 functions, 793 of the library, 0 only for 64 bits
 lock_free: 627 functions, 572 of the library, 3 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add

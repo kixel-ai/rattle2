@@ -13,10 +13,6 @@
 - **Prove** the table's contracts once, without a protocol. The proofs of `held` and `next` in each session get shorter. Say by how many lines.
 - **Measure** both sessions. Neither costs more instructions.
 
-## Required
-
-- [Tell a peer which tracks a broadcast has](/quest/m11/moq-lite-announcements.md) - it changes the same table
-
 ## Closes
 
 - [Share the stream table of both sessions, and move lite's messages out of session_parts](https://github.com/kixel-ai/rattle2/issues/241)

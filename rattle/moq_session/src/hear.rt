@@ -13,8 +13,9 @@ use session_tracks::wire::VERSION;
 use moq_coding::coding::{DecodeError, Decoder};
 use moq_coding::{SessionError, StreamError};
 use moq_lite::message::decode;
-use moq_lite::{Compression, Groups, ProbeLevel, Refresh, Subscribe, SubscribeResponse, SubscribeUpdate, Track, TrackInfo};
+use moq_lite::{Compression, Groups, ProbeLevel, Subscribe, SubscribeResponse, SubscribeUpdate, Track, TrackInfo};
 use track_engine::engine::Engine;
+use session_lists::hearing::TRACKS;
 use session_parts::announce::ANNOUNCE;
 use session_parts::inbox::Inbox;
 use session_parts::pipe::Pipe;
@@ -38,11 +39,6 @@ fn wrong(error: DecodeError) -> Result<Heard, SessionError> {
         DecodeError::Short => Ok(Heard::Enough),
         _ => Err(SessionError::ProtocolViolation),
     }
-}
-
-/// What this publisher says of any track: its frames have no times and aren't compressed.
-fn info() -> TrackInfo {
-    TrackInfo { refresh: Refresh::default(), priority: 0, max_age: None, timescale: None, compression: Compression::None }
 }
 
 /// Whether there may be more, from those that say whether they read a message.
@@ -82,6 +78,7 @@ impl Session {
         let left = match &stream.role {
             Role::GroupIn(_) => self.recv_group(engine, id, rest),
             Role::RoutesIn => self.recv_routes(id, rest),
+            Role::Hearing(_) => self.recv_listing(id, rest),
             // The first number, or the GROUP, isn't whole yet.
             Role::Fresh(_) | Role::Group => rest.len(),
             _ => self.recv_message(engine, id, rest),
@@ -117,6 +114,7 @@ impl Session {
                 4 if !matches!(self.probe, ProbeLevel::None) => Role::Report(Report::new(pipe)),
                 5 => Role::GoawayIn(Silent::new(pipe), false),
                 7 => Role::Answer(Answer::new(pipe)),
+                TRACKS => Role::Listed(pipe),
                 _ => {
                     is_known = false;
                     Role::Over(Some(pipe))
@@ -323,10 +321,11 @@ impl Session {
             Role::InfoIn(_, _) => self.hear_info(engine, id),
             Role::Publication(_) => self.hear_update(engine, id),
             Role::Subscription(_) => self.hear_answer(engine, id),
-            // `recv` reads a group's bytes, an Announce Stream and a stream's number elsewhere.
-            Role::Over(_) | Role::Fresh(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => Ok(Heard::Enough),
-            // Nothing follows a SETUP or a TRACK, and nobody sends on our own streams of one direction.
-            Role::SetupIn(true) | Role::InfoOut(_) | Role::SetupOut(_) | Role::GroupOut(_) => Err(SessionError::ProtocolViolation),
+            // `recv` reads a group's bytes, an Announce Stream, what a peer lists and a stream's number elsewhere.
+            Role::Over(_) | Role::Fresh(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn | Role::Hearing(_) => Ok(Heard::Enough),
+            Role::Listed(_) => heard(self.hear_tracks(id)),
+            // Nothing follows a SETUP, a TRACK or a TRACKS, and nobody sends on our own streams of one direction.
+            Role::SetupIn(true) | Role::InfoOut(_) | Role::Listing(_) | Role::SetupOut(_) | Role::GroupOut(_) => Err(SessionError::ProtocolViolation),
             Role::Answer(_) => heard(self.hear_token(id)),
             Role::Token(_, _) => heard(self.hear_verdict(id)),
             Role::GoawayIn(_, _) => heard(self.hear_goaway(id)),
@@ -368,22 +367,19 @@ impl Session {
             Ok(it) => it,
             Err(error) => return wrong(error),
         };
-        // An offer has no identity and no node, so it isn't what such a request wants.
-        let track = if msg.identity.is_some() || msg.node.is_some() {
-            Err(StreamError::Unroutable)
-        } else if msg.meta {
+        let track = if msg.meta {
             Err(StreamError::NotSupported)
         } else if self.is_leaving {
             Err(StreamError::GoingAway)
         } else {
-            self.find(&msg.broadcast, msg.track)
+            self.find(&msg.broadcast, msg.identity.as_ref(), msg.node, msg.track)
         };
         let (subscribe, ranges, broadcast) = (msg.id, msg.ranges, msg.broadcast.clone());
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         stream.inbox.skip(count);
         let error = match track {
             Err(error) => error,
-            Ok((track, permit)) => {
+            Ok((track, _, permit)) => {
                 match stream.take() {
                     Role::Asked(answers) => match Publication::new(engine, answers, subscribe, track, ranges.as_slice(), self.groups) {
                         Ok(it) => {
@@ -452,19 +448,19 @@ impl Session {
             Ok(it) => it,
             Err(error) => return wrong(error),
         };
-        let mut error = if msg.identity.is_some() || msg.node.is_some() {
-            Some(StreamError::Unroutable)
-        } else {
-            match self.find(&msg.broadcast, msg.track) {
-                Ok(_) => None,
-                Err(error) => Some(error),
-            }
-        };
+        let found = self.find(&msg.broadcast, msg.identity.as_ref(), msg.node, msg.track);
         let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
         stream.inbox.skip(count);
+        let info = match found {
+            Ok((_, info, _)) => info,
+            Err(error) => {
+                self.cut(id, error);
+                return Ok(Heard::Enough);
+            }
+        };
         let mut is_said = false;
         if let Role::InfoOut(it) = &mut stream.role {
-            if error.is_none() && !it.is_said() && it.pipe().is_open() && it.say(None, &info(), VERSION) {
+            if !it.is_said() && it.pipe().is_open() && it.say(None, &info, VERSION) {
                 it.finish();
                 is_said = true;
             }
@@ -473,7 +469,7 @@ impl Session {
             self.touch(id);
             return Ok(Heard::More);
         }
-        self.cut(id, error.take().unwrap_or(StreamError::Internal));
+        self.cut(id, StreamError::Internal);
         Ok(Heard::Enough)
     }
 
@@ -626,8 +622,10 @@ impl Session {
                 }
             }
             Role::GoawayOut(_) => {}
-            // It asked for nothing.
-            Role::Fresh(_) | Role::InfoOut(_) | Role::Asked(_) | Role::Group => self.cut(id, StreamError::Cancel),
+            // Once all of it is read, that is how the broadcast ended.
+            Role::Hearing(it) => it.finish(),
+            // It asked for nothing, or wants to hear no more.
+            Role::Fresh(_) | Role::InfoOut(_) | Role::Asked(_) | Role::Group | Role::Listed(_) | Role::Listing(_) => self.cut(id, StreamError::Cancel),
             Role::SetupOut(_) | Role::GroupOut(_) | Role::RoutesOut(_) => {}
         }
         self.touch(id);
@@ -711,7 +709,9 @@ impl Session {
             }
             Role::Ask(_) => self.lose_estimate(id),
             Role::GoawayIn(_, _) | Role::GoawayOut(_) => self.cut(id, StreamError::Cancel),
+            Role::Hearing(_) => self.refuse_listing(id, code),
             Role::Fresh(_) | Role::Over(_) | Role::InfoOut(_) | Role::Asked(_) | Role::Group => self.cut(id, StreamError::Cancel),
+            Role::Listed(_) | Role::Listing(_) => self.cut(id, StreamError::Cancel),
             Role::SetupOut(_) | Role::GroupOut(_) | Role::RoutesOut(_) => {}
         }
         self.touch(id);
@@ -735,6 +735,9 @@ impl Session {
             // It hears no more of its token, or of probes. The rest ends with the peer's half.
             Role::Answer(_) | Role::Token(_, _) | Role::Report(_) | Role::Ask(_) => {}
             Role::GoawayIn(_, _) | Role::GoawayOut(_) => {}
+            Role::Listed(_) | Role::Listing(_) => self.cut(id, StreamError::Cancel),
+            // It hears how the peer's half ends.
+            Role::Hearing(_) => {}
             // They have no half of ours.
             Role::SetupIn(_) | Role::Group | Role::GroupIn(_) | Role::RoutesIn => {}
         }
@@ -859,8 +862,10 @@ impl Session {
             Role::Answer(_) => self.work_token(id),
             Role::Report(_) | Role::Ask(_) => self.work_probe(id),
             Role::RoutesOut(_) => self.work_routes(),
+            Role::Listing(_) => self.work_listing(id),
+            Role::Hearing(_) => self.hear_listing(id),
             // They only answer what comes.
-            Role::Token(_, _) | Role::GoawayIn(_, _) | Role::GoawayOut(_) => {}
+            Role::Token(_, _) | Role::GoawayIn(_, _) | Role::GoawayOut(_) | Role::Listed(_) => {}
             Role::Fresh(_) | Role::Over(_) | Role::SetupOut(_) | Role::SetupIn(_) | Role::InfoOut(_) => {}
             Role::InfoIn(_, _) | Role::Asked(_) | Role::Subscription(_) | Role::Group | Role::RoutesIn => {}
         }

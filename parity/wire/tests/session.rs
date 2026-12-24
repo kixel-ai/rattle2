@@ -6,6 +6,8 @@ mod announce;
 mod control;
 #[path = "../src/driver.rs"]
 mod driver;
+#[path = "session/tracks.rs"]
+mod tracks;
 
 mod common;
 
@@ -25,7 +27,11 @@ use common::*;
 use driver::{Driver, Outcome};
 use moq_net::track::{Range, Subscription};
 use moq_net::{Error, StreamError, track};
-use moq_session::Start;
+use moq_session::{Identity, Info, Start};
+
+fn named(text: &str) -> Identity {
+    Identity::named(text).unwrap()
+}
 
 #[test]
 fn we_get_their_track() {
@@ -180,7 +186,11 @@ fn they_get_our_track() {
         run(async {
             let (session, mut driver) = connect(None, is_client, room).await;
             let track = driver.endpoint.open_track().unwrap();
-            assert!(driver.endpoint.publish("a/b", "video", track));
+            assert!(
+                driver
+                    .endpoint
+                    .publish("a/b", &named("i"), "video", Info::new(), track)
+            );
             for key in 0..2 {
                 write_ours(&mut driver.endpoint, track, key);
             }
@@ -213,7 +223,11 @@ fn they_join_our_live_edge_and_ask_for_less() {
     run(async {
         let (session, mut driver) = connect(None, false, 1 << 20).await;
         let track = driver.endpoint.open_track().unwrap();
-        assert!(driver.endpoint.publish("a/b", "video", track));
+        assert!(
+            driver
+                .endpoint
+                .publish("a/b", &named("i"), "video", Info::new(), track)
+        );
         for key in 0..3 {
             write_ours(&mut driver.endpoint, track, key);
         }
@@ -250,7 +264,11 @@ fn they_start_at_a_time() {
         run(async {
             let (session, mut driver) = connect(None, false, 1 << 20).await;
             let track = driver.endpoint.open_track().unwrap();
-            assert!(driver.endpoint.publish("a/b", "video", track));
+            assert!(
+                driver
+                    .endpoint
+                    .publish("a/b", &named("i"), "video", Info::new(), track)
+            );
             for key in [10, 20, 30] {
                 write_ours(&mut driver.endpoint, track, key);
             }
@@ -284,7 +302,7 @@ fn we_refuse_what_we_have_not() {
             .err()
             .unwrap();
         assert!(
-            matches!(error, Error::Stream(StreamError::NotFound)),
+            matches!(error, Error::Stream(StreamError::Unroutable)),
             "{error}"
         );
         assert_eq!(driver.closed, None);

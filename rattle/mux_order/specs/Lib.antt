@@ -1,0 +1,9 @@
+-- What each track has that isn't written yet.
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.mux_order.types use order-Candidate as Candidate
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+-- The best track so far is one of those before `end`.
+abbrev pub Before : (best : Option Candidate) → (end : ℕ) → Type 0
+Before best end = (it : Candidate) → best ≡ some it → it.track < end

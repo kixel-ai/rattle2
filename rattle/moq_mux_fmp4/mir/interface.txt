@@ -28,6 +28,12 @@ public_fn moq_mux_fmp4::cases::init {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_fn moq_mux_fmp4::cases::stream {
+    doc Writes a stream of one to three tracks while their frames arrive.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
 public_type moq_mux_fmp4::heads::Rendition {
     doc A track of the catalog.
     derive "Drop"
@@ -67,6 +73,89 @@ public_fn moq_mux_fmp4::heads::init {
     total
     parameter all "&[Rendition]" "moq_mux_fmp4::heads::Rendition"
     result "Result<Vec<u8>, u8>" "alloc::vec::Vec"
+}
+public_type moq_mux_fmp4::streams::Track {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "kind" "Kind" public
+    field "has_cadence" "bool" public
+    doc The catalog gives the cadence.
+    field "is_described" "bool" public
+    doc Whether the catalog alone describes it.
+    send
+    sync
+    implements "Clone"
+    drop "moq_mux_fmp4::streams::Track::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::streams::Mark {
+    doc What a track reads.
+    derive "Drop"
+    enum
+    variant "Frame" tuple
+    doc Whether the frame has what the catalog leaves out.
+    field "0" "Given" private
+    field "1" "bool" private
+    variant "End" tuple
+    field "0" "(u64, u64)" private
+    variant "Close" unit
+    variant "Finish" unit
+    send
+    sync
+    drop "moq_mux_fmp4::streams::Mark::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::streams::Next {
+    derive "Drop"
+    enum
+    variant "Init" unit
+    variant "Fragment" tuple
+    field "0" "Piece" private
+    variant "Wait" unit
+    variant "Done" unit
+    send
+    sync
+    drop "moq_mux_fmp4::streams::Next::impl-Drop::drop"
+}
+public_type moq_mux_fmp4::streams::Stream {
+    derive "Drop"
+    field "order" "Order" private
+    field "sources" "Vec<Source>" private
+    send
+    sync
+    drop "moq_mux_fmp4::streams::Stream::impl-Drop::drop"
+}
+public_fn "moq_mux_fmp4::streams::impl-Stream::new" {
+    doc `share` is how much each track reads before the init segment is written, if not the usual.
+    on "Stream" "moq_mux_fmp4::streams::Stream"
+    total
+    parameter tracks "&[Track]" "moq_mux_fmp4::streams::Track"
+    parameter cap "Option<u64>"
+    parameter share "Option<u64>"
+    result "Result<Stream, u8>" "moq_mux_fmp4::streams::Stream"
+}
+public_fn "moq_mux_fmp4::streams::impl-Stream::arrive" {
+    on "Stream" "moq_mux_fmp4::streams::Stream"
+    total
+    receiver "&mut self" "moq_mux_fmp4::streams::Stream"
+    parameter track "usize"
+    parameter mark "Mark" "moq_mux_fmp4::streams::Mark"
+    result "Result<(), u8>"
+}
+public_fn "moq_mux_fmp4::streams::impl-Stream::end" {
+    on "Stream" "moq_mux_fmp4::streams::Stream"
+    total
+    receiver "&mut self" "moq_mux_fmp4::streams::Stream"
+}
+public_fn "moq_mux_fmp4::streams::impl-Stream::stop" {
+    on "Stream" "moq_mux_fmp4::streams::Stream"
+    total
+    receiver "&mut self" "moq_mux_fmp4::streams::Stream"
+}
+public_fn "moq_mux_fmp4::streams::impl-Stream::poll" {
+    on "Stream" "moq_mux_fmp4::streams::Stream"
+    total
+    receiver "&mut self" "moq_mux_fmp4::streams::Stream"
+    result "Result<Next, u8>" "moq_mux_fmp4::streams::Next"
 }
 public_type moq_mux_fmp4::writer::Kind {
     doc What is written.
@@ -195,15 +284,8 @@ public_fn "moq_mux_fmp4::writer::impl-Parts::finish" {
 public_type moq_mux_fmp4::writer::Export {
     doc A track that is written from its start, in runs that end before a keyframe or once they last `cap` nanoseconds.
     derive "Drop"
-    field "track" "export::Track" private
-    field "kind" "Kind" private
-    field "scale" "Timescale" private
-    field "clock" "Option<Clock>" private
-    field "cap" "Option<u64>" private
-    field "run" "Vec<Frame>" private
-    field "payload" "Vec<u8>" private
-    doc The bytes of the run, and of the frames that the clock holds.
-    field "opens_group" "bool" private
+    field "order" "Order" private
+    field "is_opus" "bool" private
     field "all" "Vec<Piece>" private
     send
     sync
@@ -258,6 +340,11 @@ public_fn moq_mux_fmp4::init_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn moq_mux_fmp4::stream_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 crate rangemap
 crate record
 crate moq_mux_core
@@ -265,4 +352,5 @@ crate mux_write
 crate mux_timing
 crate mux_cut
 crate mux_init
+crate mux_order
 crate mux_scale

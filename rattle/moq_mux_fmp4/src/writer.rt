@@ -4,15 +4,18 @@
 
 use moq_mux_core::fmp4::{Defaults, Fragment, FragmentError};
 use moq_mux_core::time::{DurationError, Timescale, Timestamp};
-use mux_cut::export;
-use mux_cut::muxer::{should_flush, Muxer};
+use mux_cut::export::Cut;
+use mux_cut::muxer::Muxer;
 use mux_cut::parts::{self, Part};
-use mux_timing::clock::Clock;
+use mux_order::lane;
+use mux_order::order::{Event, Order, Refusal, Step};
 use mux_timing::opus::packet_duration;
 use mux_timing::timing::{Frame, MuxError};
 use mux_write::frames::WriteError;
 use mux_write::Info;
-use std::collections::VecDeque;
+
+/// More passes than any script here takes.
+pub(crate) const PASSES: u32 = 1_000_000;
 
 /// What is written.
 #[derive(Clone, Copy, Drop)]
@@ -74,7 +77,15 @@ fn number(error: MuxError) -> u8 {
     }
 }
 
-fn time(at: (u64, u64)) -> Result<Timestamp, u8> {
+pub(crate) fn refusal(error: Refusal) -> u8 {
+    match error {
+        Refusal::Mux(error) => number(error),
+        Refusal::NoTrack => 61,
+        Refusal::Undescribed => 60,
+    }
+}
+
+pub(crate) fn time(at: (u64, u64)) -> Result<Timestamp, u8> {
     let Some(scale) = Timescale::new(at.1) else { return Err(9) };
     Timestamp::new(at.0, scale).ok_or(9)
 }
@@ -86,7 +97,7 @@ fn some_time(at: Option<(u64, u64)>) -> Result<Option<Timestamp>, u8> {
     }
 }
 
-fn frame(it: &Given, is_opus: bool) -> Result<Frame, u8> {
+pub(crate) fn frame(it: &Given, is_opus: bool) -> Result<Frame, u8> {
     Ok(Frame {
         at: time(it.at)?,
         decode: None,
@@ -97,7 +108,7 @@ fn frame(it: &Given, is_opus: bool) -> Result<Frame, u8> {
     })
 }
 
-fn is_opus(kind: Kind) -> bool {
+pub(crate) fn is_opus(kind: Kind) -> bool {
     !kind.is_video && kind.is_opus
 }
 
@@ -122,6 +133,16 @@ fn muxer(kind: Kind) -> Result<Muxer, u8> {
         depth: if kind.is_video { kind.depth } else { None },
         may_reorder: kind.is_video && kind.depth.is_none() && kind.may_reorder,
     })
+}
+
+/// A track of a stream, which has this number.
+pub(crate) fn lane(kind: Kind, track: u32, has_cadence: bool, is_described: bool) -> Result<lane::Kind, u8> {
+    let muxer = Muxer { track, ..muxer(kind)? };
+    Ok(lane::Kind { muxer, cadence: if has_cadence { Some(kind.cadence) } else { None }, is_described })
+}
+
+pub(crate) fn piece(cut: Cut) -> Piece {
+    Piece { bytes: cut.bytes, duration: cut.duration, is_independent: cut.is_independent }
 }
 
 /// Writes frames as they are, and gives also where they end to decode.
@@ -230,115 +251,43 @@ impl Parts {
 /// A track that is written from its start, in runs that end before a keyframe or once they last `cap` nanoseconds.
 #[derive(Drop)]
 pub struct Export {
-    track: export::Track,
-    kind: Kind,
-    scale: Timescale,
-    clock: Option<Clock>,
-    cap: Option<u64>,
-    run: Vec<Frame>,
-    /// The bytes of the run, and of the frames that the clock holds.
-    payload: Vec<u8>,
-    opens_group: bool,
+    order: Order,
+    is_opus: bool,
     all: Vec<Piece>,
 }
 
 impl Export {
     /// `has_cadence` says that the catalog gives it.
     pub fn new(kind: Kind, has_cadence: bool, cap: Option<u64>, sequence: u32) -> Result<Export, u8> {
-        let muxer = muxer(kind)?;
-        let cadence = if has_cadence { Some(kind.cadence) } else { None };
-        Ok(Export {
-            track: export::Track::new(muxer, cadence, sequence),
-            kind,
-            scale: muxer.timescale,
-            clock: None,
-            cap,
-            run: Vec::new(),
-            payload: Vec::new(),
-            opens_group: false,
-            all: Vec::new(),
-        })
+        let mut order = Order::bare(cap, sequence);
+        order.add(lane(kind, 1, has_cadence, true)?);
+        order.end();
+        Ok(Export { order, is_opus: is_opus(kind), all: Vec::new() })
     }
 
-    fn emit(&mut self, successor: Option<Frame>) -> Result<(), u8> {
-        let frames = std::mem::take(&mut self.run);
-        let mut size: usize = 0;
-        for it in frames.iter() {
-            size = size.saturating_add(it.size as usize);
-        }
-        let rest = self.payload.split_off(size.min(self.payload.len()));
-        let own = std::mem::replace(&mut self.payload, rest);
-        let step = match &self.clock {
-            Some(clock) => clock.cadence(),
-            None => None,
-        };
-        let cut = self.track.emit(frames, &own, self.opens_group, step, successor).map_err(number)?;
-        self.all.push(Piece { bytes: cut.bytes, duration: cut.duration, is_independent: cut.is_independent });
-        Ok(())
-    }
-
-    fn take(&mut self, frames: VecDeque<Frame>) -> Result<(), u8> {
-        for it in frames.iter() {
-            // Without a cap of any length each frame is a fragment.
-            let is_single = self.cap == Some(0);
-            if (is_single && !self.run.is_empty()) || should_flush(self.run.as_slice(), *it, self.cap) {
-                self.emit(Some(*it))?;
-            }
-            if self.run.is_empty() {
-                self.opens_group = it.is_keyframe;
-            }
-            self.run.push(*it);
-            // Only the next frame says how long this one is.
-            let waits = self.kind.is_video && it.duration.is_none();
-            if is_single && !waits {
-                self.emit(None)?;
+    /// Writes what is complete.
+    fn write(&mut self) -> Result<(), u8> {
+        'passes: for _ in 0..PASSES {
+            self.order.begin().map_err(refusal)?;
+            match self.order.next().map_err(refusal)? {
+                Step::Fragment { cut, .. } => self.all.push(piece(cut)),
+                Step::Again | Step::Init => {}
+                Step::Wait | Step::Done => return Ok(()),
             }
         }
         Ok(())
     }
 
     pub fn push(&mut self, it: &Given) -> Result<(), u8> {
-        let frame = frame(it, is_opus(self.kind))?;
-        if self.kind.is_video {
-            self.track.observe(frame.at, it.is_keyframe).map_err(number)?;
-        }
-        let mut out = VecDeque::new();
-        if self.kind.is_video && it.is_keyframe {
-            if let Some(clock) = &mut self.clock {
-                clock.release(true, self.scale, &mut out).map_err(number)?;
-            }
-            if let Some(depth) = self.kind.depth {
-                let mut clock = match self.clock.take() {
-                    Some(mut clock) => {
-                        clock.start(depth);
-                        clock
-                    }
-                    None => Clock::whole(depth),
-                };
-                if let Some(end) = self.track.end() {
-                    clock.keep_behind(end);
-                }
-                self.clock = Some(clock);
-            }
-        }
-        match &mut self.clock {
-            Some(clock) => clock.push(frame, self.scale, &mut out).map_err(number)?,
-            None => out.push_back(frame),
-        }
-        self.payload.extend_from_slice(&it.bytes);
-        self.take(out)
+        let frame = frame(it, self.is_opus)?;
+        self.order.push(0, Event::Frame { frame, bytes: &it.bytes, describes: true }).map_err(refusal)?;
+        self.write()
     }
 
     /// Writes what is left, and gives all.
     pub fn finish(mut self) -> Result<Vec<Piece>, u8> {
-        let mut out = VecDeque::new();
-        if let Some(clock) = &mut self.clock {
-            clock.release(true, self.scale, &mut out).map_err(number)?;
-        }
-        self.take(out)?;
-        if !self.run.is_empty() {
-            self.emit(None)?;
-        }
+        self.order.push(0, Event::Finish).map_err(refusal)?;
+        self.write()?;
         Ok(self.all)
     }
 }

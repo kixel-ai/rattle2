@@ -13,7 +13,7 @@ if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$mo
 	git -C "$moq" checkout -q FETCH_HEAD
 fi
 mux=$moq/rs/moq-mux/src
-if ! grep -q "mod heads;" "$mux/lib.rs"; then
+if ! grep -q "mod streams;" "$mux/lib.rs"; then
 	git -C "$moq" checkout -q .
 	# Private to a file or a folder.
 	sed -i 's/^fn length_prefix(/pub(crate) fn length_prefix(/; s/^\tfn \(parameter_sets\|of_parameter_set\|delimiter\|nal_type\|is_vcl\)(/\tpub(crate) fn \1(/' "$mux/codec/annexb.rs"
@@ -24,7 +24,13 @@ if ! grep -q "mod heads;" "$mux/lib.rs"; then
 	sed -i 's/^\tfn parse(/\tpub(crate) fn parse(/' "$mux/container/fmp4/edit.rs"
 	sed -Ei 's/^(mod|pub\(super\) mod|pub\(crate\) mod) (export|muxer);/pub(crate) mod \2;/; s/^pub\(super\) fn encode_at/pub(crate) fn encode_at/' "$mux/container/fmp4/mod.rs"
 	sed -i 's/^\tpub(super) fn newest/\tpub(crate) fn newest/' "$mux/container/fmp4/parts.rs"
-	printf '\n#[path = "../../../../../../../../parity/mux/moq-mux/heads.rs"]\npub(crate) mod heads;\n' >>"$mux/container/fmp4/export.rs"
+	# Its sources read a script, and the script says how much a track may read ahead of the init segment.
+	sed -i 's/subscription\.source\.poll_event(waiter)/streams::poll_event(name, \&mut subscription.source)/; s/track\.held >= INIT_SHARE/track.held >= streams::share()/' "$mux/container/fmp4/export.rs"
+	for file in heads streams; do
+		printf '\n#[path = "../../../../../../../../parity/mux/moq-mux/%s.rs"]\npub(crate) mod %s;\n' "$file" "$file" >>"$mux/container/fmp4/export.rs"
+	done
+	printf '\n#[path = "../../../../../../../parity/mux/moq-mux/source.rs"]\npub(crate) mod open;\n' >>"$mux/container/source.rs"
+	sed -i 's/^mod source;/pub(crate) mod source;/' "$mux/container/mod.rs"
 	for file in export muxer; do
 		printf '\n#[path = "../../../../../../../../parity/mux/moq-mux/%s.rs"]\npub(crate) mod open;\n' "$file" >>"$mux/container/fmp4/$file.rs"
 	done
@@ -50,6 +56,9 @@ if ! grep -q "mod heads;" "$mux/lib.rs"; then
 		pub mod open;
 		mod heads {
 			pub(crate) use crate::container::fmp4::export::heads::*;
+		}
+		mod streams {
+			pub(crate) use crate::container::fmp4::export::streams::*;
 		}
 		#[path = "../../../../../../parity/mux/moq-mux/writer.rs"]
 		mod writer;

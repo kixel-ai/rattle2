@@ -28,13 +28,19 @@ pub struct Track {
     latest: Option<Timestamp>,
     /// Where what is written ends, in ticks.
     end: Option<u64>,
-    sequence: u32,
 }
 
 impl Track {
-    /// A track whose first fragment has the number `sequence`. The muxer's own cadence isn't used.
-    pub fn new(muxer: Muxer, cadence: Option<u64>, sequence: u32) -> Track {
-        Track { muxer, cadence, recent: (None, None), latest: None, end: None, sequence }
+    /// A track that nothing is written of yet. The muxer's own cadence isn't used.
+    pub fn new(muxer: Muxer, cadence: Option<u64>) -> Track
+        ensures { result.muxer ≡ muxer }
+    {
+        Track { muxer, cadence, recent: (None, None), latest: None, end: None }
+    }
+
+    /// When the latest frame is shown, or packet played.
+    pub fn latest(&self) -> Option<Timestamp> {
+        self.latest
     }
 
     /// Where what is written ends, in ticks.
@@ -45,7 +51,7 @@ impl Track {
     }
 
     /// Writes a run of frames, which `payload` has the bytes of. `opens_group` says that the first one is a keyframe, `step` is the
-    /// clock's cadence, and `successor` is the frame after them.
+    /// clock's cadence, `successor` is the frame after them, and `sequence` is the fragment's number.
     pub fn emit(
         &mut self,
         frames: Vec<Frame>,
@@ -53,11 +59,12 @@ impl Track {
         opens_group: bool,
         step: Option<u64>,
         successor: Option<Frame>,
+        sequence: u32,
     ) -> Result<Cut, MuxError>
         ensures {
             (it : _) → result ≡ Ok it → 0 < length frames
             → (base : ℕ) × (written : _)
-              × specs.IsWritten (specs.info_of self.old.muxer self.old.sequence) base (specs.sizes frames) payload.now written
+              × specs.IsWritten (specs.info_of self.old.muxer sequence) base (specs.sizes frames) payload.now written
               × (it.bytes ≡ written.bytes) × (self.new.end ≡ Some written.end) × (self.new.muxer ≡ self.old.muxer)
               × ((last : ℕ) → self.old.end ≡ Some last → last ≤ base)
         }
@@ -82,8 +89,7 @@ impl Track {
         infer(&mut frames, successor, cadence, scale, run)?;
         let duration = fragment_duration(frames.as_slice(), cadence, scale)?;
         let base = run_base(first, self.end, is_independent, scale)?;
-        let written = encode(self.muxer.info(self.sequence), base, &frames, payload)?;
-        self.sequence = self.sequence.wrapping_add(1);
+        let written = encode(self.muxer.info(sequence), base, &frames, payload)?;
         self.end = Some(written.end);
         Ok(Cut { bytes: written.bytes, duration, is_independent })
     }
@@ -91,7 +97,7 @@ impl Track {
     /// How long a frame of this run lasts that nothing else times: as the catalog says, or as the shorter of the two frames before
     /// it. One of them alone may be a pause.
     fn emit_cadence(&mut self, frames: &Vec<Frame>, successor: Option<Frame>, run: Run) -> Result<u128, MuxError>
-        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) × (self.new.sequence ≡ self.old.sequence) }
+        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) }
     {
         if let Some(known) = self.cadence {
             return Ok(known as u128);
@@ -126,7 +132,7 @@ impl Track {
 
     /// Notes when packets are played, the first of which has to be later than any that was written.
     fn observe_all(&mut self, frames: &Vec<Frame>) -> Result<(), MuxError>
-        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) × (self.new.sequence ≡ self.old.sequence) }
+        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) }
     {
         let mut is_first = true;
         'frames: for it in frames.iter() {
@@ -139,7 +145,7 @@ impl Track {
     /// Notes when a frame is shown. One that starts anew has to be later than all before it. Of video, the caller says so for each
     /// frame as it comes.
     pub fn observe(&mut self, at: Timestamp, starts_anew: bool) -> Result<(), MuxError>
-        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) × (self.new.sequence ≡ self.old.sequence) }
+        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) }
     {
         self.latest = match self.latest {
             Some(latest) => {

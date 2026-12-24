@@ -10,6 +10,12 @@ pub fn writer(random: &mut Pcg64Mcg) -> Vec<u8> {
     bytes(random, count)
 }
 
+/// A script for a stream of up to three tracks.
+pub fn stream(random: &mut Pcg64Mcg) -> Vec<u8> {
+    let count = random.random_range(20..300);
+    bytes(random, count)
+}
+
 /// Up to three renditions of a catalog.
 pub fn renditions(random: &mut Pcg64Mcg) -> Vec<u8> {
     let count = random.random_range(40..240);

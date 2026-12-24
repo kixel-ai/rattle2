@@ -18,7 +18,7 @@ struct Target {
     input: fn(&mut Pcg64Mcg) -> Vec<u8>,
 }
 
-const TARGETS: [Target; 10] = [
+const TARGETS: [Target; 11] = [
     Target {
         name: "annexb",
         real: moq_mux::open::annexb,
@@ -74,6 +74,12 @@ const TARGETS: [Target; 10] = [
         input: scripts::renditions,
     },
     Target {
+        name: "stream",
+        real: moq_mux::open_writer::stream,
+        port: moq_mux_fmp4::stream,
+        input: scripts::stream,
+    },
+    Target {
         name: "jitter",
         real: moq_mux::open_jitter::jitter,
         port: moq_jitter::jitter,
@@ -116,6 +122,18 @@ fn outcome(name: &str, answer: &[u8]) -> String {
                 .filter(has)
                 .collect::<Vec<_>>()
                 .join(" ")
+        }
+        Some(error) if name == "stream" && !matches!(error, 0 | 3) => format!("error {error}"),
+        _ if name == "stream" => {
+            // A track's number is in each `tfhd`.
+            let tracks = answer.windows(12).filter(|it| &it[..4] == b"tfhd");
+            let order: Vec<u8> = tracks.map(|it| it[11]).collect();
+            match order.windows(2).filter(|it| it[0] != it[1]).count() {
+                0 if order.is_empty() => "0 written".into(),
+                0 => "one track".into(),
+                turns @ 1..=5 => format!("{turns} turns"),
+                _ => "6 or more turns".into(),
+            }
         }
         _ if name == "scale" => match u64::from_le_bytes(answer[..8].try_into().expect("8")) {
             90_000 if answer.len() == 9 => "the usual".into(),

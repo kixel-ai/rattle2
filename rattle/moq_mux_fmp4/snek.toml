@@ -1,4 +1,4 @@
-deps = ["moq_mux_core", "mux_cut", "mux_init", "mux_scale", "mux_timing", "mux_write", "rangemap"]
+deps = ["moq_mux_core", "mux_cut", "mux_init", "mux_order", "mux_scale", "mux_timing", "mux_write", "rangemap"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -9,6 +9,7 @@ exports = [
   "moq_mux_fmp4::cases::remux",
   "moq_mux_fmp4::cases::scale",
   "moq_mux_fmp4::cases::init",
+  "moq_mux_fmp4::cases::stream",
   "moq_mux_fmp4::writer::impl-Export::finish",
   "moq_mux_fmp4::writer::impl-Export::new",
   "moq_mux_fmp4::writer::impl-Export::push",
@@ -23,6 +24,7 @@ exports = [
   "moq_mux_fmp4::remux_cases",
   "moq_mux_fmp4::scale_cases",
   "moq_mux_fmp4::init_cases",
+  "moq_mux_fmp4::stream_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -32,4 +34,5 @@ interpreted = [
   "moq_mux_fmp4::remux_cases",
   "moq_mux_fmp4::scale_cases",
   "moq_mux_fmp4::init_cases",
+  "moq_mux_fmp4::stream_cases",
 ]

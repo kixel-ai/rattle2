@@ -4,6 +4,7 @@
 //! be the same bytes.
 
 use crate::heads;
+use crate::streams;
 use crate::writer as api;
 
 /// Bytes that say what to do.
@@ -232,15 +233,19 @@ fn parts(out: &mut Vec<u8>, kind: api::Kind, frames: &[api::Given], end: Option<
     Ok(())
 }
 
-fn export(out: &mut Vec<u8>, kind: api::Kind, frames: &[api::Given], script: &mut Script<'_>) -> Result<(), u8> {
-    let options = script.byte();
-    let cap = match options % 4 {
+fn cap(options: u8, script: &mut Script<'_>) -> Option<u64> {
+    match options % 4 {
         0 => None,
         // 0 writes each frame by itself.
         1 => Some((options / 8 % 2) as u64),
         2 => Some(script.byte() as u64 * 10_000_000),
         _ => Some(100_000_000),
-    };
+    }
+}
+
+fn export(out: &mut Vec<u8>, kind: api::Kind, frames: &[api::Given], script: &mut Script<'_>) -> Result<(), u8> {
+    let options = script.byte();
+    let cap = cap(options, script);
     let mut export = api::Export::new(kind, options / 4 % 2 == 0, cap, options as u32)?;
     for it in frames.iter() {
         export.push(it)?;
@@ -513,4 +518,157 @@ pub fn init(bytes: &[u8]) -> Vec<u8> {
             out
         }
     }
+}
+
+/// What one track of a stream reads. All tracks of one start at about the same time, so that they take turns.
+fn marks(script: &mut Script<'_>, kind: api::Kind, is_usual: bool) -> Vec<streams::Mark> {
+    let options = script.byte();
+    let scale = if options % 16 == 0 && !is_usual { script.scale() } else { kind.scale };
+    let is_ordered = is_usual && !kind.is_video;
+    // A frame lasts 40, 20, 10 or 100 ms.
+    let unit = (scale / [25, 50, 100, 10][options as usize / 16 % 4]).max(1);
+    let start = match options / 64 {
+        0 if !is_usual => script.number() % (1_u64 << 61),
+        _ => script.byte() as u64 % 8 * unit,
+    };
+    let mut at = start;
+    let mut all = Vec::new();
+    for index in 0..script.byte() % 16 {
+        let options = script.byte();
+        let is_keyframe = index == 0 && options != 255 || options % 8 == 0;
+        if index > 0 && options / 8 % 4 == 0 {
+            // Mostly where the frames end, and otherwise anywhere.
+            let end = if options % 8 == 7 && !is_usual { script.number() } else { at };
+            all.push(streams::Mark::End((end, scale)));
+        }
+        if index > 0 && is_keyframe && options / 32 % 4 != 0 || options / 8 == 31 {
+            all.push(streams::Mark::Close);
+        }
+        let more = script.byte();
+        let mut bytes = Vec::new();
+        for _ in 0..more % 4 {
+            bytes.push(script.byte());
+        }
+        let duration = match more / 4 % 8 {
+            0 => Some((unit, scale)),
+            1 if !is_usual => Some((script.number() % (1_u64 << 61), scale)),
+            _ => None,
+        };
+        let given = api::Given { at: (at, scale), duration, is_keyframe, bytes };
+        all.push(streams::Mark::Frame(given, is_keyframe && more / 32 % 4 != 0));
+        at = match more / 32 {
+            0 if !is_ordered => at.saturating_sub(unit),
+            1 => at.saturating_add(unit.saturating_mul(3)),
+            2 => at.saturating_add(unit.saturating_mul(2)),
+            _ => at.saturating_add(unit),
+        };
+    }
+    all
+}
+
+/// Reads all that `poll` has now. False once the stream is over.
+fn drain(out: &mut Vec<u8>, stream: &mut streams::Stream) -> Result<bool, u8> {
+    for _ in 0..1000 {
+        match stream.poll()? {
+            streams::Next::Wait => {
+                out.push(0);
+                return Ok(true);
+            }
+            streams::Next::Init => out.push(1),
+            streams::Next::Fragment(it) => {
+                out.push(2);
+                put_pieces(out, &[it]);
+            }
+            streams::Next::Done => {
+                out.push(3);
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// How many marks of a track arrive at once: up to three, or many of one track.
+fn few(options: u8, track: usize) -> u8 {
+    let few = [options % 4, options / 4 % 4, options / 16 % 4][track % 3];
+    if options / 64 != 0 && (options / 64) as usize - 1 == track { 3 * few } else { few }
+}
+
+fn arrive(stream: &mut streams::Stream, feeds: &mut Vec<std::vec::IntoIter<streams::Mark>>, track: usize, count: u8) -> Result<(), u8> {
+    for _ in 0..count {
+        if let Some(feed) = feeds.get_mut(track) {
+            if let Some(mark) = feed.next() {
+                stream.arrive(track, mark)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn run(out: &mut Vec<u8>, script: &mut Script<'_>, count: usize) -> Result<(), u8> {
+    let options = script.byte();
+    let cap = cap(options, script);
+    let share = if options / 32 % 4 == 0 { Some(script.byte() as u64 * 8) } else { None };
+    let mut tracks = Vec::new();
+    let mut usual = Vec::new();
+    for _ in 0..count {
+        let mut kind = script.kind();
+        if kind.scale > 0xffff_ffff {
+            kind.scale = 90_000;
+        }
+        let options = script.byte();
+        // Mostly nothing is refused.
+        let is_usual = options / 8 % 4 != 0;
+        if is_usual {
+            kind.scale = if options / 32 % 2 == 0 { 90_000 } else { 48_000 };
+            kind.cadence = [40_000_000, 20_000_000][options as usize / 64 % 2];
+        }
+        usual.push(is_usual);
+        tracks.push(streams::Track { kind, has_cadence: options % 2 == 0, is_described: options / 2 % 4 != 0 });
+    }
+    let mut stream = streams::Stream::new(tracks.as_slice(), cap, share)?;
+    let mut feeds = Vec::new();
+    for (it, is_usual) in tracks.iter().zip(usual.iter()) {
+        feeds.push(marks(script, it.kind, *is_usual).into_iter());
+    }
+    let rounds = script.byte() % 32;
+    for round in 0..rounds {
+        let options = script.byte();
+        for track in 0..count {
+            arrive(&mut stream, &mut feeds, track, few(options, track))?;
+        }
+        if options == 255 {
+            stream.stop();
+        } else if round > 4 && options / 8 == 30 {
+            stream.end();
+        }
+        if !drain(out, &mut stream)? {
+            return Ok(());
+        }
+    }
+    let options = script.byte();
+    for track in 0..count {
+        arrive(&mut stream, &mut feeds, track, 255)?;
+        // Now and then one never ends.
+        if few(options, track) != 3 {
+            stream.arrive(track, streams::Mark::Finish)?;
+        }
+    }
+    if options < 224 {
+        stream.end();
+    }
+    drain(out, &mut stream)?;
+    Ok(())
+}
+
+/// Writes a stream of one to three tracks while their frames arrive.
+pub fn stream(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let count = [2, 1, 3, 2][script.byte() as usize % 4];
+    let mut out = Vec::new();
+    if let Err(error) = run(&mut out, &mut script, count) {
+        // Of several tracks, moq-mux gives the error of any that has one.
+        out.push(if count == 1 { error } else { 255 });
+    }
+    out
 }

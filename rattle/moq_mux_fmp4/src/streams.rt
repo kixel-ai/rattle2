@@ -1,0 +1,119 @@
+//! A whole stream behind plain types: its tracks get what arrives, and `poll` says what is written.
+
+use crate::writer::{frame, is_opus, lane, piece, refusal, time, Given, Kind, Piece, PASSES};
+use moq_mux_core::time::Timestamp;
+use mux_order::order::{Event, Order, Step, INIT_SHARE};
+use mux_timing::timing::Frame;
+use std::collections::VecDeque;
+
+#[derive(Clone, Copy, Drop)]
+pub struct Track {
+    pub kind: Kind,
+    /// The catalog gives the cadence.
+    pub has_cadence: bool,
+    /// Whether the catalog alone describes it.
+    pub is_described: bool,
+}
+
+/// What a track reads.
+#[derive(Drop)]
+pub enum Mark {
+    /// Whether the frame has what the catalog leaves out.
+    Frame(Given, bool),
+    End((u64, u64)),
+    Close,
+    Finish,
+}
+
+#[derive(Drop)]
+pub enum Next {
+    Init,
+    Fragment(Piece),
+    Wait,
+    Done,
+}
+
+#[derive(Drop)]
+enum Arrived {
+    Frame(Frame, Vec<u8>, bool),
+    End(Timestamp),
+    Close,
+    Finish,
+}
+
+#[derive(Drop)]
+struct Source {
+    is_opus: bool,
+    arrived: VecDeque<Arrived>,
+}
+
+#[derive(Drop)]
+pub struct Stream {
+    order: Order,
+    sources: Vec<Source>,
+}
+
+impl Stream {
+    /// `share` is how much each track reads before the init segment is written, if not the usual.
+    pub fn new(tracks: &[Track], cap: Option<u64>, share: Option<u64>) -> Result<Stream, u8> {
+        let mut order = Order::new(cap, share.unwrap_or(INIT_SHARE));
+        let mut sources = Vec::new();
+        let mut track: u32 = 0;
+        for it in tracks.iter() {
+            track = track.wrapping_add(1);
+            order.add(lane(it.kind, track, it.has_cadence, it.is_described || !it.kind.is_video)?);
+            sources.push(Source { is_opus: is_opus(it.kind), arrived: VecDeque::new() });
+        }
+        Ok(Stream { order, sources })
+    }
+
+    pub fn arrive(&mut self, track: usize, mark: Mark) -> Result<(), u8> {
+        let Some(source) = self.sources.get_mut(track) else { return Err(61) };
+        let arrived = match mark {
+            Mark::Frame(it, describes) => Arrived::Frame(frame(&it, source.is_opus)?, it.bytes, describes),
+            Mark::End(at) => Arrived::End(time(at)?),
+            Mark::Close => Arrived::Close,
+            Mark::Finish => Arrived::Finish,
+        };
+        source.arrived.push_back(arrived);
+        Ok(())
+    }
+
+    pub fn end(&mut self) {
+        self.order.end();
+    }
+
+    pub fn stop(&mut self) {
+        self.order.stop();
+    }
+
+    pub fn poll(&mut self) -> Result<Next, u8> {
+        'passes: for _ in 0..PASSES {
+            self.order.begin().map_err(refusal)?;
+            for track in 0..self.sources.len() {
+                'reads: for _ in 0..PASSES {
+                    if !self.order.wants(track) {
+                        break;
+                    }
+                    let Some(source) = self.sources.get_mut(track) else { return Err(61) };
+                    let Some(it) = source.arrived.pop_front() else { break };
+                    let event = match &it {
+                        Arrived::Frame(frame, bytes, describes) => Event::Frame { frame: *frame, bytes, describes: *describes },
+                        Arrived::End(at) => Event::End(*at),
+                        Arrived::Close => Event::Close,
+                        Arrived::Finish => Event::Finish,
+                    };
+                    self.order.push(track, event).map_err(refusal)?;
+                }
+            }
+            match self.order.next().map_err(refusal)? {
+                Step::Again => {}
+                Step::Init => return Ok(Next::Init),
+                Step::Fragment { cut, .. } => return Ok(Next::Fragment(piece(cut))),
+                Step::Wait => return Ok(Next::Wait),
+                Step::Done => return Ok(Next::Done),
+            }
+        }
+        Err(62)
+    }
+}

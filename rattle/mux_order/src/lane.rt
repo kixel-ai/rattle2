@@ -1,0 +1,302 @@
+//! One track on its way into the stream. Its frames wait first in the clock, then in `pending`, then in the open run.
+
+use moq_mux_core::time::Timestamp;
+use mux_cut::export::{Cut, Track};
+use mux_cut::muxer::{should_flush, Muxer};
+use mux_timing::clock::Clock;
+use mux_timing::timing::{gap, nanos, Frame, MuxError};
+use std::collections::VecDeque;
+
+/// What moq-mux counts for a frame besides its bytes, on a 64-bit machine.
+pub const FRAME_COST: u64 = 120;
+
+/// What a track is, and what the catalog says of it.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Kind {
+    pub muxer: Muxer,
+    /// How long a frame lasts, in nanoseconds.
+    pub cadence: Option<u64>,
+    /// Whether the catalog alone describes it. Otherwise its frames count from the first one that does.
+    pub is_described: bool,
+}
+
+#[derive(Drop)]
+pub struct Lane {
+    muxer: Muxer,
+    track: Track,
+    clock: Option<Clock>,
+    /// Frames that the clock released.
+    pending: VecDeque<Frame>,
+    /// The frames of the next fragment.
+    run: Vec<Frame>,
+    /// The run starts with a keyframe.
+    opens_group: bool,
+    /// The run's group ended.
+    is_closed: bool,
+    /// The group ended while frames were pending, which go into its run first.
+    is_closing: bool,
+    /// The bytes of the run, of the pending frames, and of those in the clock.
+    payload: Vec<u8>,
+    is_described: bool,
+    is_finished: bool,
+    /// It reads no more in this pass.
+    is_full: bool,
+    /// What it read before the init segment was written.
+    held: u64,
+}
+
+impl Lane {
+    pub fn new(kind: Kind) -> Lane {
+        Lane {
+            muxer: kind.muxer,
+            track: Track::new(kind.muxer, kind.cadence),
+            clock: None,
+            pending: VecDeque::new(),
+            run: Vec::new(),
+            opens_group: false,
+            is_closed: false,
+            is_closing: false,
+            payload: Vec::new(),
+            is_described: kind.is_described,
+            is_finished: false,
+            is_full: false,
+            held: 0,
+        }
+    }
+
+    pub fn is_described(&self) -> bool {
+        self.is_described
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.is_finished
+    }
+
+    pub fn is_video(&self) -> bool {
+        self.muxer.is_video
+    }
+
+    /// No frame is left.
+    pub fn is_drained(&self) -> bool {
+        let is_released = match &self.clock {
+            Some(clock) => clock.is_empty(),
+            None => true,
+        };
+        self.run.is_empty() && self.pending.is_empty() && is_released
+    }
+
+    /// Releases what the clock holds.
+    fn release(&mut self) -> Result<(), MuxError> {
+        match &mut self.clock {
+            Some(clock) => clock.release(true, self.muxer.timescale, &mut self.pending),
+            None => Ok(()),
+        }
+    }
+
+    /// Starts a pass. Of a track that read its `share` before the init segment was written, the rest waits.
+    pub fn begin(&mut self, share: Option<u64>) -> Result<(), MuxError> {
+        if self.is_finished {
+            self.release()?;
+        }
+        if self.pending.is_empty() && self.is_closing {
+            self.is_closing = false;
+            self.is_closed = !self.run.is_empty();
+        }
+        self.is_full = match share {
+            Some(share) => self.held >= share,
+            None => false,
+        };
+        Ok(())
+    }
+
+    /// Whether it reads on in this pass.
+    pub fn wants(&self) -> bool {
+        !self.is_finished && !self.is_full && !self.is_closed && self.pending.is_empty()
+    }
+
+    /// Takes the next frame, unless nothing has described the track yet. `is_waiting` says that the init segment does.
+    pub fn frame(&mut self, frame: Frame, bytes: &[u8], describes: bool, is_waiting: bool) -> Result<bool, MuxError> {
+        if describes {
+            self.is_described = true;
+        }
+        if !self.is_described {
+            return Ok(false);
+        }
+        let size = u32::try_from(bytes.len()).map_err(|_| MuxError::TooLarge)?;
+        let frame = Frame { size, decode: None, ..frame };
+        if is_waiting {
+            self.held = self.held.saturating_add(FRAME_COST + size as u64);
+        }
+        if self.muxer.is_video {
+            self.track.observe(frame.at, frame.is_keyframe)?;
+            if frame.is_keyframe {
+                self.release()?;
+                self.start_group();
+            }
+        }
+        match &mut self.clock {
+            Some(clock) => clock.push(frame, self.muxer.timescale, &mut self.pending)?,
+            None => self.pending.push_back(frame),
+        }
+        self.payload.extend_from_slice(bytes);
+        Ok(true)
+    }
+
+    /// Starts the clock of the next group, behind the end of what is written.
+    fn start_group(&mut self) {
+        let Some(depth) = self.muxer.depth else { return };
+        let mut clock = match self.clock.take() {
+            Some(mut clock) => {
+                clock.start(depth);
+                clock
+            }
+            None => Clock::whole(depth),
+        };
+        if let Some(end) = self.track.end() {
+            clock.keep_behind(end);
+        }
+        self.clock = Some(clock);
+    }
+
+    /// Where the latest frame ends. `is_single` says that each frame is a fragment.
+    pub fn end(&mut self, end: Timestamp, is_single: bool) -> Result<(), MuxError> {
+        if !self.muxer.is_video {
+            return Ok(());
+        }
+        let scale = self.muxer.timescale;
+        // It ends the picture that is shown last, which may be of an earlier frame.
+        let latest = match &self.clock {
+            Some(clock) => clock.latest(scale)?,
+            None => None,
+        };
+        let held = match &self.clock {
+            Some(clock) => clock.newest(),
+            None => None,
+        };
+        let Some(last) = held.or(self.run.last().copied()) else { return Ok(()) };
+        if last.duration.is_some() {
+            return Ok(());
+        }
+        let start = latest.or(self.track.latest()).unwrap_or(last.at);
+        if let Some(duration) = gap(start, end, scale)? {
+            if held.is_some() {
+                if let Some(clock) = &mut self.clock {
+                    clock.time_newest(duration);
+                }
+            } else if let Some(last) = self.run.pop() {
+                self.run.push(Frame { duration: Some(duration), ..last });
+            }
+        }
+        if is_single && self.is_timed() {
+            self.is_full = true;
+        }
+        Ok(())
+    }
+
+    /// The run's last frame has a duration.
+    fn is_timed(&self) -> bool {
+        match self.run.last() {
+            Some(last) => last.duration.is_some(),
+            None => false,
+        }
+    }
+
+    /// The group ended, or broke off.
+    pub fn close(&mut self) -> Result<(), MuxError> {
+        self.release()?;
+        if self.pending.is_empty() {
+            self.is_closed = !self.run.is_empty();
+        } else {
+            self.is_closing = true;
+        }
+        Ok(())
+    }
+
+    /// Nothing more comes.
+    pub fn finish(&mut self) -> Result<(), MuxError> {
+        self.release()?;
+        self.is_finished = true;
+        Ok(())
+    }
+
+    /// Nothing more comes, and nothing describes it any longer.
+    pub fn stop(&mut self) {
+        self.is_finished = true;
+        self.is_described = false;
+    }
+
+    /// When the open run starts, in nanoseconds.
+    pub fn run_start(&self) -> Option<u128> {
+        match self.run.first() {
+            Some(it) => Some(nanos(it.at)),
+            None => None,
+        }
+    }
+
+    /// When the first pending frame is shown, in nanoseconds.
+    pub fn pending_start(&self) -> Option<u128> {
+        match self.pending.front() {
+            Some(it) => Some(nanos(it.at)),
+            None => None,
+        }
+    }
+
+    /// The run ended: its group did, or the track.
+    pub fn is_ended(&self) -> bool {
+        self.is_finished || self.is_closed
+    }
+
+    /// No frame joins the run any more.
+    pub fn is_complete(&self, is_single: bool) -> bool {
+        (self.is_finished && self.pending.is_empty()) || self.is_closed || (is_single && self.is_timed())
+    }
+
+    /// The first pending frame goes into the run.
+    fn take(&mut self) {
+        let Some(it) = self.pending.pop_front() else { return };
+        if self.run.is_empty() {
+            self.opens_group = it.is_keyframe;
+        }
+        self.run.push(it);
+    }
+
+    /// Takes the first pending frame, and writes the run if that ends it.
+    pub fn step(&mut self, cap: Option<u64>, sequence: u32) -> Result<Option<Cut>, MuxError> {
+        let Some(next) = self.pending.front().copied() else { return Ok(None) };
+        if cap == Some(0) {
+            if !self.run.is_empty() {
+                return self.emit(Some(next), sequence).map(Some);
+            }
+            self.take();
+            // Only the next frame or a mark says how long this one is.
+            if self.muxer.is_video && next.duration.is_none() {
+                return Ok(None);
+            }
+            return self.emit(None, sequence).map(Some);
+        }
+        if self.is_closed || should_flush(self.run.as_slice(), next, cap) {
+            let cut = self.emit(Some(next), sequence)?;
+            self.take();
+            return Ok(Some(cut));
+        }
+        self.take();
+        Ok(None)
+    }
+
+    /// Writes the run.
+    pub fn emit(&mut self, successor: Option<Frame>, sequence: u32) -> Result<Cut, MuxError> {
+        let frames = std::mem::take(&mut self.run);
+        self.is_closed = false;
+        let mut size: usize = 0;
+        'frames: for it in frames.iter() {
+            size = size.saturating_add(it.size as usize);
+        }
+        let rest = self.payload.split_off(size.min(self.payload.len()));
+        let own = std::mem::replace(&mut self.payload, rest);
+        let step = match &self.clock {
+            Some(clock) => clock.cadence(),
+            None => None,
+        };
+        self.track.emit(frames, &own, self.opens_group, step, successor, sequence)
+    }
+}

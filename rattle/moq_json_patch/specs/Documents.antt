@@ -20,7 +20,7 @@ patched (add _ was _ inside_old _) (add key tag bytes inner rest) =
 -- `after` is what the document `patch` makes of the document `before`.
 abbrev pub Applies : (before patch after : List ℕ) → Type 0
 Applies before patch after =
-    (old change : Members) → Is 7 128 old before → Is 7 128 change patch → after ≡ flat (patched old change)
+    (old change : Members) → Is 7 127 old before → Is 7 127 change patch → after ≡ flat (patched old change)
 
 -- A patch that a reader takes, and that brings the new document.
 pub record Brings (before patch after : List ℕ) : Type 0 where

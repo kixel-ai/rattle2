@@ -56,13 +56,13 @@ pub record Root (m : Members) (it : Member) : Type 0 where
   pub payload : it.payload.now ≡ bytes ++ flat inner
   pub value : IsValue it.tag bytes inner
   pub inside : Valid it.tag inner
-  pub deep : 7 ≤ it.tag → height inner < 128
+  pub deep : 7 ≤ it.tag → height inner < 127
 
 pub root_of : (block : List ℕ) (m : Members) (it : Member)
-    → IsDocument block → IsFirst block it → Is 7 128 m block → Root m it
+    → IsDocument block → IsFirst block it → Is 7 127 m block → Root m it
 root_of block m it document found is =
     let some_left : length block ≢ 0 = λ zero. absurd (omega (zero, first_length block it found)) in
-    let cut = cut_of 7 128 m block it is some_left found in
+    let cut = cut_of 7 127 m block it is some_left found in
     let (bare, alone, _) = document_value block it document found in
     let last : cut.rest ≡ end = nothing cut.rest (sym cut.left.0 ∙ alone) in
     record {
@@ -76,8 +76,8 @@ root_of block m it document found is =
     }
 
 -- A root that is an object with these members.
-pub object_document : (m : Members) → Valid 8 m → length (flat m) < 0x100000000 → height m ≤ 127
-    → Is 7 128 (add [] 8 [] m end) (one [] 8 (flat m))
+pub object_document : (m : Members) → Valid 8 m → length (flat m) < 0x100000000 → height m ≤ 126
+    → Is 7 127 (add [] 8 [] m end) (one [] 8 (flat m))
 object_document m valid small low =
     (sym (append-nil (one [] 8 (flat m))),
       (omega, small, record { element = λ _. refl; text = λ is. absurd (omega is); ascends = λ is. absurd (omega is); },

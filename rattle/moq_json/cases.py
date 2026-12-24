@@ -133,7 +133,7 @@ for _ in range(240):
     print(reader().hex())
 for _ in range(240):
     print(single().hex())
-for depth in (127, 128, 129):
+for depth in (126, 127, 128):
     for tag in (ARRAY, OBJECT):
         for what in (0, 5, 9):
             print((bytes([255, 255]) + step(what, nested(depth, tag)) + step(7)).hex())

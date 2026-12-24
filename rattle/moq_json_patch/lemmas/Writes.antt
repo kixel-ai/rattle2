@@ -27,14 +27,14 @@ pub is_nil : (empty : Bool) (list : List ℕ) → empty ≡ eqb (length list) 0 
 is_nil empty list is some = grind only (is, some)
 
 -- No bytes are no members.
-pub none_left : (container : ℕ) (m : Members) (bytes : List ℕ) → Is container 127 m bytes → length bytes ≡ 0 → m ≡ end
+pub none_left : (container : ℕ) (m : Members) (bytes : List ℕ) → Is container 126 m bytes → length bytes ≡ 0 → m ≡ end
 none_left container m bytes is zero = nothing m (sym is.0 ∙ (length-eq-zero_iff bytes).0 zero)
 
 -- What is inside an object that is a member.
 pub object_payload : (bytes : List ℕ) (it : Member) → Contents 8 bytes → length bytes ≢ 0 → IsFirst bytes it
     → it.tag ≡ 8 → Contents 8 it.payload.now
 object_payload bytes it (m, is) some_left found object =
-    let cut = cut_of 8 127 m bytes it is some_left found in
+    let cut = cut_of 8 126 m bytes it is some_left found in
     (cut.inner, nested m it cut object)
 
 pub shorter_rest : (bytes : List ℕ) (it : Member) → IsFirst bytes it

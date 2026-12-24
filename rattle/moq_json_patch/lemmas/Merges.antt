@@ -25,8 +25,8 @@ from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 -- What is left to merge after one more member of the patch is what was left before it.
 abbrev pub Step : (left rest out left' rest' out' : List ℕ) → Type 0
 Step left rest out left' rest' out' =
-    (x y : Members) → Is 8 127 x left → Is 8 127 y rest
-    → (x' y' : Members) × Is 8 127 x' left' × Is 8 127 y' rest'
+    (x y : Members) → Is 8 126 x left → Is 8 126 y rest
+    → (x' y' : Members) × Is 8 126 x' left' × Is 8 126 y' rest'
       × (out' ++ flat (merge x' y') ≡ out ++ flat (merge x y))
 
 pub advance : (old patch before left rest out left' rest' out' : List ℕ)
@@ -50,7 +50,7 @@ advance old patch before left rest out left' rest' out' so_far step less =
 -- `piece` is what this member of the patch gives.
 abbrev pub Gives : (it : Member) (base piece : List ℕ) → Type 0
 Gives it base piece =
-    (y x after : Members) (cut : Cut 8 127 y it) → Is 8 127 x base
+    (y x after : Members) (cut : Cut 8 126 y it) → Is 8 126 x base
     → flat (put it.key.now it.tag cut.bytes cut.inner (merge x cut.inner) after) ≡ piece ++ flat after
 
 pub changed : (left rest out out' piece : List ℕ) (it : Member) (found : Found)
@@ -59,7 +59,7 @@ pub changed : (left rest out out' piece : List ℕ) (it : Member) (found : Found
     → out' ≡ (out ++ spot.before) ++ piece
     → Step left rest out found.next.now it.rest.now out'
 changed left rest out out' piece it found some_left first spot gives wrote x y is_x is_y =
-    let cut = cut_of 8 127 y rest it is_y some_left first in
+    let cut = cut_of 8 126 y rest it is_y some_left first in
     let (base, next, is_base, is_next, merged) = spot.merged x is_x in
     let after = merge next cut.rest in
     let value : (base after : Members) → Members =
@@ -81,10 +81,10 @@ pub gives_all : (rest base : List ℕ) (it : Member) → IsFirst rest it → it.
 gives_all rest base it first some other y x after cut is =
     let not_null : eqb it.tag 0 ≡ false = grind only some in
     let not_object : eqb it.tag 8 ≡ false = grind only other in
-    rw (not_null, not_object, whole rest 127 y it first cut) refl
+    rw (not_null, not_object, whole rest 126 y it first cut) refl
 
 pub gives_merged : (base payload : List ℕ) (it : Member) → it.tag ≡ 8
-    → ((x y : Members) → Is 8 127 x base → Is 8 127 y it.payload.now → payload ≡ flat (merge x y))
+    → ((x y : Members) → Is 8 126 x base → Is 8 126 y it.payload.now → payload ≡ flat (merge x y))
     → Gives it base (one it.key.now 8 payload)
 gives_merged base payload it object answer y x after cut is =
     let wrote = answer x cut.inner is (nested y it cut object) in
@@ -108,10 +108,10 @@ seek_next members key at it so_far some_left first less =
       before = so_far.before ++ head;
       members_are = so_far.members_are ∙ ap (◌++◌ so_far.before) first.is
         ∙ sym (append_assoc {A = ℕ} so_far.before head it.rest.now);
-      valid = let cut = cut_of 8 127 v at it is_v some_left first in (cut.rest, cut.left);
+      valid = let cut = cut_of 8 126 v at it is_v some_left first in (cut.rest, cut.left);
       all = λ m is_m.
         let (left, is, merged) = so_far.all m is_m in
-        let cut = cut_of 8 127 left at it is some_left first in
+        let cut = cut_of 8 126 left at it is some_left first in
         (cut.rest, cut.left, λ value further.
           let rest = into key value further cut.rest in
           let step : flat (into key value further left) ≡ head ++ flat rest =
@@ -121,13 +121,13 @@ seek_next members key at it so_far some_left first less =
           ∙ sym (append_assoc {A = ℕ} so_far.before head (flat rest)));
     }
 
-no_members : Is 8 127 end []
+no_members : Is 8 126 end []
 no_members = (refl, tt, omega)
 
 -- The key isn't there.
 pub found_none : (members key at : List ℕ) (it : Found) → Seeking members key at
     → it.at.now ≡ at → it.base.now ≡ [] → it.next.now ≡ at
-    → ((left : Members) → Is 8 127 left at → (value : (base after : Members) → Members) (further : Members → Members)
+    → ((left : Members) → Is 8 126 left at → (value : (base after : Members) → Members) (further : Members → Members)
       → into key value further left ≡ value end (further left))
     → IsFound members key it
 found_none members key at it so_far at_is base_is next_is none = record {
@@ -149,7 +149,7 @@ pub found_there : (members key at : List ℕ) (it : Member) (found : Found) → 
     → IsFound members key found
 found_there members key at it found so_far some_left first equal at_is next_is object other =
     let (v, is_v) = so_far.valid in
-    let cut_v = cut_of 8 127 v at it is_v some_left first in
+    let cut_v = cut_of 8 126 v at it is_v some_left first in
     record {
       before = so_far.before;
       members_are = so_far.members_are ∙ ap (◌++◌ so_far.before) (sym at_is);
@@ -158,14 +158,14 @@ found_there members key at it found so_far some_left first equal at_is next_is o
       shorter = short (flag (eqb it.tag 8));
       merged = λ m is_m.
         let (left, is, merged) = so_far.all m is_m in
-        let cut = cut_of 8 127 left at it is some_left first in
+        let cut = cut_of 8 126 left at it is some_left first in
         (inside it.tag cut.inner, cut.rest, base_of left cut, rw next_is cut.left, λ value further.
           merged value further
           ∙ ap (λ m. so_far.before ++ flat (into key value further m)) cut.is
           ∙ (rw equal refl));
     }
   where
-    base_of : (m : Members) (cut : Cut 8 127 m it) → Is 8 127 (inside it.tag cut.inner) found.base.now
+    base_of : (m : Members) (cut : Cut 8 126 m it) → Is 8 126 (inside it.tag cut.inner) found.base.now
     base_of m cut = elim (flag (eqb it.tag 8)) [
       | inl is ↦
           let tag : it.tag ≡ 8 = grind only is in
@@ -189,11 +189,11 @@ pub passed : (members rest : List ℕ) (it : Member) → Checked members rest �
 passed members rest it so_far some_left first plain =
     let (v, is_v) = so_far.valid in
     record {
-      valid = let cut = cut_of 8 127 v rest it is_v some_left first in (cut.rest, cut.left);
+      valid = let cut = cut_of 8 126 v rest it is_v some_left first in (cut.rest, cut.left);
       shorter = omega (so_far.shorter, first_length rest it first);
       all = λ m is_m.
         let (left, is, same) = so_far.all m is_m in
-        let cut = cut_of 8 127 left rest it is some_left first in
+        let cut = cut_of 8 126 left rest it is some_left first in
         let ok = plain cut.bytes cut.inner cut.payload (nested left it cut) in
         (cut.rest, cut.left,
           ap (λ plain. plain && no_null cut.rest) ok
@@ -202,10 +202,10 @@ passed members rest it so_far some_left first plain =
     }
 
 pub refused : (members rest : List ℕ) (it : Member) → Checked members rest → length rest ≢ 0 → IsFirst rest it
-    → Plain false it → (m : Members) → Is 8 127 m members → false ≡ no_null m
+    → Plain false it → (m : Members) → Is 8 126 m members → false ≡ no_null m
 refused members rest it so_far some_left first plain m is_m =
     let (left, is, same) = so_far.all m is_m in
-    let cut = cut_of 8 127 left rest it is some_left first in
+    let cut = cut_of 8 126 left rest it is some_left first in
     let bad = plain cut.bytes cut.inner cut.payload (nested left it cut) in
     ap (λ plain. plain && no_null cut.rest) bad
     ∙ and_assoc (not (eqb it.tag 0)) (cond (eqb it.tag 8) (no_null cut.inner) true) (no_null cut.rest)

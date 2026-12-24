@@ -15,7 +15,7 @@ from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use none
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-held : (container : ℕ) (it : Member) → (front : Front container 127 none it) → Holds 127 it
+held : (container : ℕ) (it : Member) → (front : Front container 126 none it) → Holds 126 it
 held container it front = record {
   bytes = front.bytes;
   inner = front.inner;
@@ -27,13 +27,13 @@ held container it front = record {
   where
     split : (it.tag < 7) ⊎ (7 ≤ it.tag)
     split = omega
-    low : (it.tag < 7) ⊎ (7 ≤ it.tag) → height front.inner ≤ 127
+    low : (it.tag < 7) ⊎ (7 ≤ it.tag) → height front.inner ≤ 126
     low (inl small) = rw (front.value.leaf small) omega
     low (inr large) = omega (front.deep large)
 
 -- What a reader finds at the front of what is left in a container.
 pub record Next (container : ℕ) (it : Member) : Type 0 where
-  pub holds : Holds 127 it
+  pub holds : Holds 126 it
   pub rest : Contents container it.rest.now
   pub element : container ≢ 8 → it.key.now ≡ []
   pub text : container ≡ 8 → IsUtf8 it.key.now
@@ -41,7 +41,7 @@ pub record Next (container : ℕ) (it : Member) : Type 0 where
 pub next_of : (container : ℕ) (bytes : List ℕ) (it : Member)
     → Contents container bytes → length bytes ≢ 0 → IsFirst bytes it → Next container it
 next_of container bytes it (m, is) some_left found =
-    let front = opened container 127 none m bytes it (is, λ _. tt) some_left found in
+    let front = opened container 126 none m bytes it (is, λ _. tt) some_left found in
     record {
       holds = held container it front;
       rest = (front.rest, front.left.0);
@@ -50,7 +50,7 @@ next_of container bytes it (m, is) some_left found =
     }
 
 pub contents_first : (container : ℕ) (bytes : List ℕ) → Contents container bytes → length bytes ≢ 0 → HasFirst bytes
-contents_first container bytes (m, is) some_left = has_first container 127 m bytes is some_left
+contents_first container bytes (m, is) some_left = has_first container 126 m bytes is some_left
 
 -- ---- The document itself
 
@@ -61,7 +61,7 @@ nothing (add key tag bytes inner rest) none_left =
     absurd (grind only (ap length none_left, lengths, one_length key tag (bytes ++ flat inner)))
 
 pub document_of : (block : List ℕ) (it : Member) → IsFirst block it → it.rest.now ≡ []
-    → (m : Members) → Is 7 128 m block → IsDocument block
+    → (m : Members) → Is 7 127 m block → IsDocument block
 document_of block it found alone end (is, _, _) =
     absurd (omega (first_length block it found, ap length is))
 document_of block it found alone (add key tag bytes inner rest) (is, valid, low) =
@@ -69,17 +69,17 @@ document_of block it found alone (add key tag bytes inner rest) (is, valid, low)
     let same = same_first block it key tag (bytes ++ flat inner) (flat rest) found is short (omega (value.known)) small in
     let last : rest ≡ end = nothing rest (sym same.3 ∙ alone) in
     let bare : key ≡ [] = is_key.element (λ object. absurd (omega object)) in
-    let all : Is 7 128 (add key tag bytes inner rest) block = (is, valid, low) in
+    let all : Is 7 127 (add key tag bytes inner rest) block = (is, valid, low) in
     (tag, bytes, inner, rw (bare, last) at all)
 
 pub document_first : (block : List ℕ) → IsDocument block → HasFirst block
 document_first block (tag, bytes, inner, is) =
-    has_first 7 128 (add [] tag bytes inner end) block is
+    has_first 7 127 (add [] tag bytes inner end) block is
       (λ zero. grind only (is.0, zero, lengths, one_length [] tag (bytes ++ flat inner)))
 
 -- Its value has nothing around it.
 pub document_value : (block : List ℕ) (it : Member) → IsDocument block → IsFirst block it
-    → (it.key.now ≡ []) × (it.rest.now ≡ []) × Holds 127 it
+    → (it.key.now ≡ []) × (it.rest.now ≡ []) × Holds 126 it
 document_value block it (tag, bytes, inner, (is, (short, small, is_key, value, inside, _), low)) found =
     let same = same_first block it [] tag (bytes ++ flat inner) [] found is short (omega (value.known)) small in
     (same.0, same.3, record {
@@ -91,6 +91,6 @@ document_value block it (tag, bytes, inner, (is, (short, small, is_key, value, i
       deep = under omega;
     })
   where
-    under : (tag < 7) ⊎ (7 ≤ tag) → height inner ≤ 127
+    under : (tag < 7) ⊎ (7 ≤ tag) → height inner ≤ 126
     under (inl low_tag) = rw (value.leaf low_tag) omega
     under (inr large) = grind only (low, large)

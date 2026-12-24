@@ -12,7 +12,7 @@ pub fn diff(old: &[u8], new: &[u8], out: &mut Vec<u8>) -> bool
     requires new { specs.Contents 8 new.now }
     requires small { length old.now + length new.now < 0x100000000 }
     ensures {
-        (a b : specs.Members) → specs.Is 8 127 a old.now → specs.Is 8 127 b new.now
+        (a b : specs.Members) → specs.Is 8 126 a old.now → specs.Is 8 126 b new.now
           → (out.new ≡ out.old ++ specs.flat (specs.diff a b)) × (result ≡ specs.fits a b)
     }
 {
@@ -64,7 +64,7 @@ pub fn diff(old: &[u8], new: &[u8], out: &mut Vec<u8>) -> bool
 /// Whether no member is null, also in the objects among them.
 fn no_null(members: &[u8]) -> bool
     requires { specs.Contents 8 members.now }
-    ensures { (m : specs.Members) → specs.Is 8 127 m members.now → result ≡ specs.no_null m }
+    ensures { (m : specs.Members) → specs.Is 8 126 m members.now → result ≡ specs.no_null m }
 {
     let mut rest = members;
     'members: while !rest.is_empty() {
@@ -83,7 +83,7 @@ fn is_plain(it: Member<'_>) -> bool
     requires { it.tag ≡ 8 → specs.Contents 8 it.payload.now }
     ensures {
         (bytes : List ℕ) (inner : specs.Members) → it.payload.now ≡ bytes ++ specs.flat inner
-          → (it.tag ≡ 8 → specs.Is 8 127 inner it.payload.now) → result ≡ specs.is_plain it.tag inner
+          → (it.tag ≡ 8 → specs.Is 8 126 inner it.payload.now) → result ≡ specs.is_plain it.tag inner
     }
 {
     if it.tag == OBJECT {

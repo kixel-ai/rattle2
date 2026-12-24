@@ -31,14 +31,14 @@ replaces old patch it root other = rw root.is (same old)
         let not : eqb it.tag 8 ≡ false = grind only other in
         rw not refl
 
-pub object_inside : (m : Members) (it : Member) → (root : Root m it) → it.tag ≡ 8 → Is 8 127 root.inner it.payload.now
+pub object_inside : (m : Members) (it : Member) → (root : Root m it) → it.tag ≡ 8 → Is 8 126 root.inner it.payload.now
 object_inside m it root is =
     (root.payload ∙ ap (λ bytes. bytes ++ flat root.inner) (root.value.nested (omega is)),
       rw is at root.inside, omega (root.deep (omega is)))
 
 -- What an object merges into.
 pub root_base : (m : Members) (it : Member) (base : List ℕ) → (root : Root m it)
-    → (it.tag ≡ 8 → base ≡ it.payload.now) → (it.tag ≢ 8 → base ≡ []) → Is 8 127 (inside it.tag root.inner) base
+    → (it.tag ≡ 8 → base ≡ it.payload.now) → (it.tag ≢ 8 → base ≡ []) → Is 8 126 (inside it.tag root.inner) base
 root_base m it base root object other = elim (flag (eqb it.tag 8)) [
   | inl is ↦
       let tag : it.tag ≡ 8 = is_number it.tag 8 is in
@@ -49,7 +49,7 @@ root_base m it base root object other = elim (flag (eqb it.tag 8)) [
 -- `after` is the object that merging gives.
 abbrev pub Merged : (base payload after : List ℕ) → Type 0
 Merged base payload after =
-    (a p : Members) → Is 8 127 a base → Is 8 127 p payload → after ≡ one [] 8 (flat (merge a p))
+    (a p : Members) → Is 8 126 a base → Is 8 126 p payload → after ≡ one [] 8 (flat (merge a p))
 
 pub record Applied (old patch after : List ℕ) : Type 0 where
   pub document : IsDocument after
@@ -82,7 +82,7 @@ applied old patch after base was change is_old is_patch small first_old first_pa
       omega (merge_size p a, ap length is_base.0, ap length is_inner.0, base_long) in
     let valid = merge_valid p is_inner.1 a is_base.1
       (omega (ap length is_base.0, ap length is_inner.0, base_long, long, long', small)) in
-    let document = object_document (merge a p) valid (omega (size, long, long', small)) (merge_low p 127 a is_base.2 is_inner.2) in
+    let document = object_document (merge a p) valid (omega (size, long, long', small)) (merge_low p 126 a is_base.2 is_inner.2) in
     record {
       document = (8, [], merge a p, rw wrote document);
       applies = λ x y is_x is_y.
@@ -98,7 +98,7 @@ applied old patch after base was change is_old is_patch small first_old first_pa
 -- `patch` is the object that `diff` gives, and `fit` says whether it brings the new one.
 abbrev pub Differs : (old new patch : List ℕ) (fit : Bool) → Type 0
 Differs old new patch fit =
-    (a b : Members) → Is 8 127 a old → Is 8 127 b new → (patch ≡ one [] 8 (flat (diff a b))) × (fit ≡ fits a b)
+    (a b : Members) → Is 8 126 a old → Is 8 126 b new → (patch ≡ one [] 8 (flat (diff a b))) × (fit ≡ fits a b)
 
 pub brings : (old new patch : List ℕ) (fit : Bool) (was is : Member)
     → IsDocument old → IsDocument new → length old + length new < 0x100000000
@@ -120,8 +120,8 @@ brings old new patch fit was is is_old is_new small first_old first_new object o
     let size : length (flat (diff a n)) ≤ length was.payload.now + length is.payload.now =
       omega (diff_size a n, ap length in_a.0, ap length in_b.0) in
     let valid = diff_valid a in_a.1 n in_b.1 (omega (ap length in_a.0, ap length in_b.0, long, long', small)) in
-    let document : Is 7 128 (add [] 8 [] (diff a n) end) patch =
-      rw wrote (object_document (diff a n) valid (omega (size, long, long', small)) (diff_low a 127 n in_a.2 in_b.2)) in
+    let document : Is 7 127 (add [] 8 [] (diff a n) end) patch =
+      rw wrote (object_document (diff a n) valid (omega (size, long, long', small)) (diff_low a 126 n in_a.2 in_b.2)) in
     record {
       document = (8, [], diff a n, document);
       applies = λ x y is_x is_y.

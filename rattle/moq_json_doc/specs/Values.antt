@@ -13,7 +13,7 @@ from std.List use List, []
 
 -- What is left in a container.
 abbrev pub Contents : (container : ℕ) → List ℕ → Type 0
-Contents container bytes = (m : Members) × Is container 127 m bytes
+Contents container bytes = (m : Members) × Is container 126 m bytes
 
 abbrev pub tag : Value → ℕ
 tag Null = 0

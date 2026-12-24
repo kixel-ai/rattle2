@@ -59,7 +59,7 @@ pub merge-seek-returns-in-Greater {𝓁} : merge-seek-returns-in-Greater-goal {�
 merge-seek-returns-in-Greater known = found_none _ _ _ _ known.members.invariant refl refl refl
       (λ left is value further.
         let some_left = not_nil _ _ known.is_empty.ensures.value known.members-test.is in
-        let cut = cut_of 8 127 left _ _ is some_left known.first-it.ensures.value in
+        let cut = cut_of 8 126 left _ _ is some_left known.first-it.ensures.value in
         rw (cut.is, sym known.cmp.ensures.value ∙ known.in-Greater.is) refl)
 
 pub merge-seek-returns {𝓁} : merge-seek-returns-goal {𝓁}

@@ -28,8 +28,8 @@ pub record IsFound (members key : List ℕ) (it : Found) : Type 0 where
   pub next : Contents 8 it.next.now
   pub shorter : length it.base.now + length it.next.now ≤ length members
   pub merged :
-      (m : Members) → Is 8 127 m members
-      → (base next : Members) × Is 8 127 base it.base.now × Is 8 127 next it.next.now
+      (m : Members) → Is 8 126 m members
+      → (base next : Members) × Is 8 126 base it.base.now × Is 8 126 next it.next.now
         × ((value : (base after : Members) → Members) (further : Members → Members)
           → flat (into key value further m) ≡ before ++ flat (value base (further next)))
 
@@ -41,8 +41,8 @@ pub record Seeking (members key at : List ℕ) : Type 0 where
   pub members_are : members ≡ before ++ at
   pub valid : Contents 8 at
   pub all :
-      (m : Members) → Is 8 127 m members
-      → (left : Members) × Is 8 127 left at
+      (m : Members) → Is 8 126 m members
+      → (left : Members) × Is 8 126 left at
         × ((value : (base after : Members) → Members) (further : Members → Members)
           → flat (into key value further m) ≡ before ++ flat (into key value further left))
 
@@ -52,8 +52,8 @@ pub record Diffing (old new before a b out : List ℕ) (fit : Bool) : Type 0 whe
   pub b_valid : Contents 8 b
   pub shorter : length a + length b ≤ length old + length new
   pub all :
-      (x y : Members) → Is 8 127 x old → Is 8 127 y new
-      → (a_left b_left : Members) × Is 8 127 a_left a × Is 8 127 b_left b
+      (x y : Members) → Is 8 126 x old → Is 8 126 y new
+      → (a_left b_left : Members) × Is 8 126 a_left a × Is 8 126 b_left b
         × (out ++ flat (diff a_left b_left) ≡ before ++ flat (diff x y))
         × ((fit && fits a_left b_left) ≡ fits x y)
 
@@ -63,8 +63,8 @@ pub record Merging (old patch before left rest out : List ℕ) : Type 0 where
   pub rest_valid : Contents 8 rest
   pub shorter : length left + length rest ≤ length old + length patch
   pub all :
-      (x y : Members) → Is 8 127 x old → Is 8 127 y patch
-      → (a_left b_left : Members) × Is 8 127 a_left left × Is 8 127 b_left rest
+      (x y : Members) → Is 8 126 x old → Is 8 126 y patch
+      → (a_left b_left : Members) × Is 8 126 a_left left × Is 8 126 b_left rest
         × (out ++ flat (merge a_left b_left) ≡ before ++ flat (merge x y))
 
 -- `no_null` has found no null before `rest`.
@@ -72,5 +72,5 @@ pub record Checked (members rest : List ℕ) : Type 0 where
   pub valid : Contents 8 rest
   pub shorter : length rest ≤ length members
   pub all :
-      (m : Members) → Is 8 127 m members
-      → (left : Members) × Is 8 127 left rest × (no_null left ≡ no_null m)
+      (m : Members) → Is 8 126 m members
+      → (left : Members) × Is 8 126 left rest × (no_null left ≡ no_null m)

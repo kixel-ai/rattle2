@@ -82,7 +82,7 @@ pub record Checking (container depth : ℕ) (all : List ℕ) (last : Option (Ref
 -- A block that is one value, with no key.
 abbrev pub IsDocument : List ℕ → Type 0
 IsDocument block =
-    (tag : ℕ) × (bytes : List ℕ) × (inner : Members) × Is 7 128 (add [] tag bytes inner end) block
+    (tag : ℕ) × (bytes : List ℕ) × (inner : Members) × Is 7 127 (add [] tag bytes inner end) block
 
 -- A member of something valid.
 pub record Holds (depth : ℕ) (it : Member) : Type 0 where

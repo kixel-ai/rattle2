@@ -64,8 +64,8 @@ place_other container depth was it inside front which = record {
 }
 
 -- What was a whole document, or nothing.
-pub known_document : (known : List ℕ) → (known ≢ [] → IsDocument known) → Known 7 128 known
-known_document [] _ = nothing_known 7 128
+pub known_document : (known : List ℕ) → (known ≢ [] → IsDocument known) → Known 7 127 known
+known_document [] _ = nothing_known 7 127
 known_document (x ∷ xs) document =
     let (tag, bytes, inner, is) = document (λ none. grind only none) in
     (add [] tag bytes inner end, is)

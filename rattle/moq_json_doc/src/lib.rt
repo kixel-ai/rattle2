@@ -64,7 +64,7 @@ pub fn open_after<'a>(known: &[u8], block: &'a [u8]) -> Result<Member<'a>, Refus
     if !it.rest.is_empty() {
         return Err(Refusal::Malformed);
     }
-    check(block, known, ARRAY, MAX_DEPTH + 1)?;
+    check(block, known, ARRAY, MAX_DEPTH)?;
     Ok(it)
 }
 

@@ -11,7 +11,7 @@ pub fn merge(old: &[u8], patch: &[u8], out: &mut Vec<u8>)
     requires patch { specs.Contents 8 patch.now }
     requires small { length old.now + length patch.now < 0x100000000 }
     ensures {
-        (a p : specs.Members) → specs.Is 8 127 a old.now → specs.Is 8 127 p patch.now
+        (a p : specs.Members) → specs.Is 8 126 a old.now → specs.Is 8 126 p patch.now
           → out.new ≡ out.old ++ specs.flat (specs.merge a p)
     }
 {

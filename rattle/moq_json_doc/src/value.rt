@@ -52,7 +52,7 @@ pub fn view(block: &[u8]) -> Value<'_>
 /// The value of a member.
 #[inline(always)]
 fn value(it: Member<'_>) -> Value<'_>
-    requires { specs.Holds 127 it }
+    requires { specs.Holds 126 it }
     ensures { (specs.tag result ≡ it.tag) × (specs.payload result ≡ it.payload.now) }
 {
     match it.tag {

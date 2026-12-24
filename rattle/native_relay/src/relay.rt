@@ -121,11 +121,14 @@ impl Relay<'_> {
                 continue;
             }
             let Some(parcel) = self.parcels.get_mut(to) else { return };
-            if parcel.batch.is_empty() {
-                self.shard.fill(worker, &mut parcel.batch);
-            }
-            if !parcel.is_empty() {
-                self.mail.send(self.worker, to, parcel);
+            // Until there is no more, or the box is full, for then the other worker rings.
+            loop {
+                if parcel.batch.is_empty() {
+                    self.shard.fill(worker, &mut parcel.batch);
+                }
+                if parcel.is_empty() || !self.mail.send(self.worker, to, parcel) {
+                    break;
+                }
             }
         }
     }

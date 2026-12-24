@@ -878,16 +878,16 @@ just native-relay                       # prove it, compile it at -O3, and test 
 | The program has no undefined behavior and never panics, whatever its peers send | **Proven** by Rattle for the executable, given its models of x86-64 and Linux and the rest of [what it trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted). It can still run out of memory or stack, and abort |
 | A worker's loop makes [12 system calls](rattle/native_relay/specs/Allows.antt), beside those for memory and locks: for its sockets, `epoll`, the clock, and to read and write what is open. None opens a file, starts a program or connects a socket | **Proven**, but in the theorem of its crate, not in the program's, [as below](#what-the-limit-says) |
 | `shard` and the 13 crates below it make no system call but for memory and locks | **Proven**, each in its own theorem |
-| A worker holds at most 64 KiB of a peer's unfinished record, and 144 KiB of records that wait for it to read, beside one group that all readers share | **Proven**, as [invariants of the types](rattle/native_relay/shard/src/peer.rt) |
-| A worker takes at most 16,384 peers, 1,024 subscriptions at a time and 1,024 announcements ever from each, 65,536 tracks, 256 KiB for a group, and 64 MiB each for the groups that it keeps and for unfinished ones | **Checked** by the code, which no theorem says, nor that it bounds the notes between workers. **Tested**, but for the peers and the tracks: a peer that asks for one more is closed, and 120 MB of a group that never ends cost 32 to 34 MiB |
+| A worker holds at most 64 KiB of a peer's unfinished record, and 400 KiB that wait for it to read | **Proven**, as [invariants of the types](rattle/native_relay/shard/src/peer.rt) |
+| A worker takes at most 16,384 peers, 1,024 subscriptions at a time and 1,024 announcements ever from each, 65,536 tracks, 256 KiB for a group, and 64 MiB each for the groups that it keeps and for unfinished ones | **Checked** by the code, which no theorem says, nor that it bounds the notes between workers. **Tested**, but for the peers and the tracks: a peer that wants one more is closed, 120 MB of a group that never ends cost 32 to 34 MiB, and tracks that are over make room for others |
 | Readers get the bytes that were sent, each group once and in order | **Tested** by [a peer in Python](rattle/native_relay/test.py) that shares no code with it, with 1, 4 and 16 workers: 11,520 groups of 16 tracks, 8,020 datagrams, readers that leave and publishers that die within a record, and 370 connections with nonsense |
-| A slow reader misses groups, and neither holds up others nor grows the relay | **Tested**: one that stops reading got 63 to 108 of 3,000 groups, while another got all, and the relay took 3 to 10 MiB |
+| A slow reader misses groups, and neither holds up others nor grows the relay. Once its socket is full, it keeps none of the groups that others share alive | **Tested**: one that stops reading got 63 to 108 of 3,000 groups, while another got all, and the relay took 3 to 10 MiB. Another stops with 400 tracks, and the rest goes on |
 | `shard` does the same through `mir2rs`, which only the benchmark below has a use for | **Tested** by the same peer. It isn't among the crates that we compare with Rattle's interpreter, and its MIR isn't kept |
 | Every wake arrives, and no lock deadlocks | **Tested** only. The boxes are leveled mutexes, so Rattle refuses to take one under another, but we state no theorem about wakes |
 
 `just native-relay-bugs` plants five bugs, and Rattle refuses each for its own reason: a file that the loop opens, a connection that it makes, a panic on a record that is too short, and input and output without a bound.
 
-`moq_track` was only a program, so it [is a library too](rattle/moq_track/src/lib.rt) now. Its MIR, and so its Rust, is the same to the byte.
+`moq_track` was only a program, so it [is a library too](rattle/moq_track/src/lib.rt) now. Its MIR, and so its Rust, is the same to the byte. `worker` got three functions, to put a reader off and to forget a track.
 
 ### What the limit says
 
@@ -932,6 +932,7 @@ just native-relay                       # prove it, compile it at -O3, and test 
 - **Interop.** There is no `SETUP` and no discovery: a reader has to know the path and the identity of a broadcast. It is IPv4 on loopback only.
 - **Most of MoQ.** A subscription is live, for whole groups, from the newest one on. There is no fetch, and one group at a time for each track.
 - **A life of many tracks.** The number of a track isn't used again, so a relay ends its service after 65,536 of them. It also stays subscribed to a track that nobody reads any more.
+- **Room for many quiet tracks.** Small groups lie between large ones, and a slab of 256 KiB is only used again once all of its groups are gone. So 256 tracks whose newest group stays can keep all 64 MiB of a worker, and then [nobody gets new groups](https://github.com/kixel-ai/rattle2/issues/117). One publisher can do that alone.
 - **Clean ends.** If a publisher leaves, readers can miss its last groups. If another has the same broadcast, they have to ask again.
 - **Any defense against a forged address.** Whoever can send UDP from a publisher's address and port can send datagrams for it.
 

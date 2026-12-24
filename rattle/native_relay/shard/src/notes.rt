@@ -1,6 +1,6 @@
 //! What the workers tell each other, and what this one does then.
 
-use moq_lite::{Range, SubscribeEnd, SubscribeResponse, SubscribeStart};
+use moq_lite::{SubscribeResponse, SubscribeStart};
 use std::collections::BTreeSet;
 use worker::engine::Message;
 
@@ -57,6 +57,11 @@ impl Shard {
             self.early.push((from, message));
             return;
         }
+        if let Message::Publish { track, .. } = message {
+            if let Some(Track { is_ended: true, .. }) = self.tracks.get(track as usize) {
+                return;
+            }
+        }
         self.engine.receive(from, message, bytes);
     }
 
@@ -84,6 +89,11 @@ impl Shard {
                     for worker in 0..self.setup.workers {
                         self.tell(worker, Note::End { track });
                     }
+                }
+            }
+            Note::Decline { track } => {
+                for worker in 0..self.setup.workers {
+                    self.tell(worker, Note::End { track });
                 }
             }
             Note::Ask { peer, id, name } => {
@@ -128,34 +138,10 @@ impl Shard {
             self.message(from, message, &[]);
         }
         let Some(slot) = self.slots.get(&publisher).copied() else { return };
-        let Name { broadcast: (path, identity), track: text, is_datagrams } = name;
-        if is_datagrams {
-            let it = moq_lite::Datagrams {
-                id: track as u64,
-                broadcast: path,
-                identity: Some(identity),
-                node: None,
-                track: &text,
-                priority: 0,
-            };
-            self.say(slot, Kind::Request, Body::Datagrams(&it));
-        } else {
-            let mut ranges = Vec::new();
-            ranges.push(Range::OPEN);
-            let it = moq_lite::Subscribe {
-                id: track as u64,
-                broadcast: path,
-                identity: Some(identity),
-                node: None,
-                track: &text,
-                priority: 0,
-                max_delay: None,
-                ranges,
-                order: moq_coding::Order::Descending,
-                meta: false,
-            };
-            self.say(slot, Kind::Request, Body::Subscribe(&it));
+        if let Some(peer) = self.peer(slot) {
+            peer.asks.push_back((track, name));
         }
+        self.touch(slot);
     }
 
     fn found(&mut self, key: u64, id: u64, track: Option<u32>) {
@@ -203,7 +189,7 @@ impl Shard {
         }
     }
 
-    /// The track's publisher is gone, so its readers are done.
+    /// The track's publisher is gone, or won't send it, so its readers are done and its groups have no use.
     fn ended(&mut self, track: u32) {
         let Some(state) = self.tracks.get_mut(track as usize) else { return };
         state.is_ended = true;
@@ -216,8 +202,8 @@ impl Shard {
             let Some(peer) = self.peer(owner.peer) else { continue };
             let Some(sub) = peer.reads.remove(&owner.id) else { continue };
             self.stop(sub);
-            self.say(owner.peer, Kind::Answer, Body::Response(owner.id, &SubscribeResponse::End(SubscribeEnd { group: 0 })));
             self.say(owner.peer, Kind::Answer, Body::End(owner.id));
         }
+        self.engine.forget(track);
     }
 }

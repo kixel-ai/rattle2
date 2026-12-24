@@ -58,16 +58,17 @@ struct Mail {
 }
 
 impl Mail {
-    fn send(&self, from: usize, to: usize, parcel: &mut Parcel) {
+    fn send(&self, from: usize, to: usize, parcel: &mut Parcel) -> bool {
         let mut it = self.boxes[from][to].lock().unwrap();
         if it.is_full {
             it.is_waited_for = true;
-            return;
+            return false;
         }
         it.is_full = true;
         mem::swap(&mut it.parcel, parcel);
         drop(it);
         self.ring(from, to);
+        true
     }
 
     fn take(&self, from: usize, to: usize, parcel: &mut Parcel) -> bool {
@@ -168,11 +169,13 @@ impl Relay {
                 continue;
             }
             let parcel = &mut self.parcels[to];
-            if parcel.batch.is_empty() {
-                self.shard.fill(to as u32, &mut parcel.batch);
-            }
-            if !parcel.is_empty() {
-                self.mail.send(self.worker, to, parcel);
+            loop {
+                if parcel.batch.is_empty() {
+                    self.shard.fill(to as u32, &mut parcel.batch);
+                }
+                if parcel.is_empty() || !self.mail.send(self.worker, to, parcel) {
+                    break;
+                }
             }
         }
     }

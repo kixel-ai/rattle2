@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from wire import Peer, ANSWER, PART, REQUEST, STREAM, datagram, end, group, record, start, subscribe, varint  # noqa: E402
+from wire import Peer, ANSWER, PART, REQUEST, STOP, STREAM, datagram, end, group, record, start, subscribe, varint  # noqa: E402
 
 NAME = "live/room", "run-1"
 
@@ -164,7 +164,7 @@ async def leaves(port, _):
         for part in range(0, 5):
             source.writer.write(group(id, key, big[part * 50000 : (part + 1) * 50000], part, part == 4))
         halves[0].writer.transport.abort()
-        halves[1].writer.write(record(ANSWER, varint(halves[1].id)))
+        halves[1].writer.write(record(STOP, varint(halves[1].id)))
         await stays.until(lambda: len(stays.groups.get(stays.id, [])) == key + 1)
         assert stays.groups[stays.id][-1] == (key, big)
         assert await halves[1].subscribe(5000, *NAME, "video"), "the connection still works"
@@ -195,9 +195,10 @@ async def hostile(port, _):
     good = [start("a", "b"), subscribe(1, "a", "b", "c"), group(id, 1, b"xyz"), subscribe(2, "a", "b", "c", True), end(0)]
     bad = [
         b"\xff\xff\xff\xff", b"\0\1\0\1", b"\0\0\0\0", record(9, b""), record(STREAM, b""), record(PART, b""),
-        record(REQUEST, b""), record(ANSWER, b""), record(4, b"\0"), record(4, b"\0\1\2"),
+        record(REQUEST, b""), record(ANSWER, b""), record(STOP, b""), record(4, b"\0"), record(4, b"\0\1\2"),
         group(id, 1, b"another's track"), group(1 << 40, 1, b""), end(7), start("a", "b") + end(0) + end(0),
-        subscribe(1, "a", "b", "c") * 2, start("a//b", "b"), subscribe(1, "a", "", "c"), subscribe(1, "p" * 5000, "b", "c"),
+        subscribe(1, "a", "b", "c") * 2, subscribe(1, "a", "b", "c") + record(STOP, b"\1") + subscribe(1, "a", "b", "d"),
+        start("a//b", "b"), subscribe(1, "a", "", "c"), subscribe(1, "p" * 5000, "b", "c"),
         record(STREAM, varint(3) + varint(5) + varint(0)), subscribe(1, "a", "b", "c")[:-1] + b"\1",
     ]  # fmt: skip
     # Each good one cut short, with a length that fits.
@@ -264,8 +265,80 @@ async def limits(port, process):
     return f"120 MB of one group cost {grown} MiB"
 
 
+LARGE = payload("large", 0, 250000)
+
+
+def write_large(peer, id, key):
+    """One group in five parts."""
+    for part in range(5):
+        peer.writer.write(group(id, key, LARGE[part * 50000 : (part + 1) * 50000], part, part == 4))
+
+
+async def ends(port, _):
+    """What is over makes room: tracks whose publisher left, and those that a publisher declines, which ends no other."""
+    # 80 MB in all, of which a worker holds 64.
+    for round in range(20):
+        source = await publisher(port, NAME[0], round + 1)
+        guest = await reader(port, NAME[0])
+        id = await source.publishes(*NAME, "video", False)
+        for key in range(16):
+            write_large(source, id, key)
+            await source.writer.drain()
+            await guest.until(lambda: len(guest.groups.get(guest.id, [])) == key + 1)
+        assert guest.groups[guest.id][-1] == (15, LARGE)
+        await source.close()
+        await guest.until(lambda: guest.answers[guest.id][-1] == b"")
+        await guest.close()
+    # The relay's ID for the declined track is also the ID of a subscription that the same peer has.
+    source = await publisher(port, NAME[0], 100)
+    both = await publisher(port, "live/both")
+    asker = await reader(port, "live/both")
+    id = await both.publishes("live/both", NAME[1], "video", False)
+    assert await both.subscribe(id, *NAME, "video")
+    both.writer.write(record(ANSWER, varint(id)))
+    await asker.until(lambda: asker.answers[asker.id][-1] == b"")
+    assert not await asker.subscribe(5000, "live/both", NAME[1], "video")
+    source.writer.write(group(await source.publishes(*NAME, "video", False), 1, b"other"))
+    await both.until(lambda: both.groups.get(id) == [(1, b"other")])
+    for peer in (source, both, asker):
+        await peer.close()
+    return "80 MB of tracks that ended"
+
+
+async def crowd(port, _):
+    """A reader of many tracks costs neither their publisher its connection, nor others the room, though it stops reading."""
+    source = await publisher(port, NAME[0])
+    fast = await reader(port, NAME[0])
+    lazy = await reader(port, NAME[0], "0")
+    names = [f"{it} {'x' * 300}" for it in range(400)]
+    lazy.writer.write(b"".join(subscribe(5000 + it, *NAME, name) for it, name in enumerate(names)))
+    await lazy.until(lambda: len(lazy.answers) == 401 and all(it[0] for it in lazy.answers.values()))
+    ids = [await source.publishes(*NAME, name, False) for name in names]
+    lazy.task.cancel()
+    await asyncio.sleep(0)
+    # A large group for each, which only a reader could still hold after 16 small ones. Those come together, for a track
+    # whose newest group is small and between large ones keeps all of their slab.
+    for first in range(0, 400, 100):
+        for id in ids[first : first + 100]:
+            write_large(source, id, 0)
+            await source.writer.drain()
+        for key in range(1, 17):
+            for id in ids[first : first + 100]:
+                source.writer.write(group(id, key, b"small"))
+        await source.writer.drain()
+    id = await source.publishes(*NAME, "video", False)
+    for key in range(50):
+        write_large(source, id, key)
+        await fast.until(lambda: len(fast.groups.get(fast.id, [])) == key + 1)
+    lazy.task = asyncio.create_task(lazy.run())
+    await lazy.until(lambda: all(lazy.groups.get(5000 + it, [(0, b"")])[-1] == (16, b"small") for it in range(400)))
+    for peer in (source, fast, lazy):
+        await peer.close()
+    return "400 tracks for a reader that stops"
+
+
 async def run(program, workers):
-    for case in (many, datagrams, slow, leaves, hostile, limits):
+    for case in (many, datagrams, slow, leaves, hostile, limits, ends, crowd):
         with subprocess.Popen([program, "0", str(workers)], stdout=subprocess.PIPE, text=True) as process:
             try:
                 port = int(process.stdout.readline().split(":")[2].split()[0])

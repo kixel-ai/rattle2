@@ -69,7 +69,8 @@ impl Shard {
             Kind::Stream => self.stream(slot, body, true),
             Kind::Part => self.stream(slot, body, false),
             Kind::Request => self.request(slot, body),
-            Kind::Answer => self.end(slot, body),
+            Kind::Answer => self.answered(slot, body),
+            Kind::Stop => self.end(slot, body),
             Kind::Port => self.port(slot, body),
         }
     }
@@ -263,27 +264,45 @@ impl Shard {
             return false;
         }
         let Some(peer) = self.peer(slot) else { return false };
-        if peer.reads.len() >= MAX_READS || peer.reads.contains_key(&id) {
+        // An answer of the home worker says only the ID, so none may come again.
+        let is_new = match peer.last {
+            Some(last) => id > last,
+            None => true,
+        };
+        if peer.reads.len() >= MAX_READS || !is_new {
             return false;
         }
+        peer.last = Some(id);
         peer.reads.insert(id, Sub::Asked);
         let key = peer.key;
         self.tell(HOME, Note::Ask { peer: key, id, name: Name { broadcast: (path, identity), track: track.into(), is_datagrams } });
         true
     }
 
-    /// The peer ends a subscription of its own, or refuses one of ours.
+    /// The peer ends a subscription of its own.
     fn end(&mut self, slot: u32, body: &[u8]) -> bool {
         let mut r = Decoder::new(body, VERSION.form());
         let Ok(id) = r.varint() else { return false };
-        if !r.is_empty() {
-            // What a publisher says of its track changes nothing here.
-            return true;
-        }
         let Some(peer) = self.peer(slot) else { return false };
         if let Some(sub) = peer.reads.remove(&id) {
             self.stop(sub);
         }
+        r.is_empty()
+    }
+
+    /// The peer says something of a track that the relay asked for. Only that it won't send it changes anything.
+    fn answered(&mut self, slot: u32, body: &[u8]) -> bool {
+        let mut r = Decoder::new(body, VERSION.form());
+        let Ok(id) = r.varint() else { return false };
+        let Ok(track) = u32::try_from(id) else { return false };
+        let is_own = self.publishes(slot, track, false) || self.publishes(slot, track, true);
+        if !r.is_empty() || !is_own {
+            return true;
+        }
+        if !self.may_ask() {
+            return false;
+        }
+        self.tell(HOME, Note::Decline { track });
         true
     }
 

@@ -3,7 +3,7 @@
 import asyncio
 import struct
 
-STREAM, PART, REQUEST, ANSWER, PORT = range(5)
+STREAM, PART, REQUEST, ANSWER, PORT, STOP = range(6)
 
 
 def varint(value):

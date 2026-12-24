@@ -25,14 +25,18 @@ pub const MAX_DATAGRAM: usize = 1200;
 pub enum Kind {
     /// A unidirectional stream that ends with this record.
     Stream,
-    /// Some of a group's stream, which has more. The next part is a stream of the same group from a later frame on.
+    /// Some of a group's stream, which has more. The next part is a stream of the same group from a later frame on, but its
+    /// first `Timestamp Delta` counts from the frame before it, and not from the group's start.
     Part,
     /// A bidirectional stream, up to the end of its first message.
     Request,
-    /// The Subscribe ID of a bidirectional stream, and what is next on it. Without a message, it ends the stream.
+    /// The Subscribe ID of a request that came, and what is next on its stream. Without a message, that ends it: there is no
+    /// such track, or no more of it.
     Answer,
     /// The UDP port of whoever sends this, in two bytes, big-endian.
     Port,
+    /// The Subscribe ID of an own request, which ends.
+    Stop,
 }
 
 impl Kind {
@@ -44,6 +48,7 @@ impl Kind {
             2 => Some(Kind::Request),
             3 => Some(Kind::Answer),
             4 => Some(Kind::Port),
+            5 => Some(Kind::Stop),
             _ => None,
         }
     }
@@ -56,6 +61,7 @@ impl Kind {
             Kind::Request => 2,
             Kind::Answer => 3,
             Kind::Port => 4,
+            Kind::Stop => 5,
         }
     }
 }

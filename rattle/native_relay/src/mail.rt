@@ -102,21 +102,22 @@ impl Mail {
         self.boxes.get(from.saturating_mul(self.workers).saturating_add(to))
     }
 
-    /// Hands a parcel over, and leaves an empty one. If the box is full it stays, and `from`'s bell rings later.
+    /// Hands a parcel over, and leaves an empty one. If the box is full it stays, `from`'s bell rings later, and this is false.
     #[partial]
     #[unconfined]
-    pub fn send(&self, from: usize, to: usize, parcel: &mut Parcel) {
-        let Some(it) = self.between(from, to) else { return };
+    pub fn send(&self, from: usize, to: usize, parcel: &mut Parcel) -> bool {
+        let Some(it) = self.between(from, to) else { return false };
         let mut guard = it.lock();
         if guard.is_full {
             guard.is_waited_for = true;
             guard.unlock();
-            return;
+            return false;
         }
         guard.is_full = true;
         std::mem::swap(&mut guard.parcel, parcel);
         guard.unlock();
         self.ring(from, to);
+        true
     }
 
     /// Takes what is there in place of an empty parcel. False if nothing is.

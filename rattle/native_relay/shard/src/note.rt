@@ -21,13 +21,15 @@ pub enum Note {
     Claim { peer: u64, broadcast: Broadcast, change: Change },
     /// To the home worker: this peer is gone, which had announced something.
     Gone { peer: u64 },
+    /// To the home worker: the publisher of this track won't send it.
+    Decline { track: u32 },
     /// To the home worker: this peer subscribed.
     Ask { peer: u64, id: u64, name: Name },
     /// To all workers, in the order of the numbers: there is one more track, of this publisher.
     Track { track: u32, publisher: u64, name: Name },
     /// To the subscriber's worker: this is the track, if anyone has it.
     Found { peer: u64, id: u64, track: Option<u32> },
-    /// To all workers: a track's publisher is gone.
+    /// To all workers: a track's publisher is gone, or won't send it.
     End { track: u32 },
     /// To the peer's worker: it said what no peer may.
     Refuse { peer: u64 },

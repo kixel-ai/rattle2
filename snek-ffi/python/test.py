@@ -9,6 +9,7 @@ import pathlib
 import random
 import sys
 import threading
+import time
 
 import moq_auth
 import moq_track
@@ -199,6 +200,40 @@ def test_writes():
     for use in piece.len, lambda: store.get(piece), lambda: store.release(piece):
         with Raises(slab.BorrowError, "a handle's value was moved out"):
             use()
+    # The view outlives each name of its store.
+    tail = store.tail(4)
+    del store
+    gc.collect()
+    others = [slab.StreamSlab.new(64, 2) for _ in range(64)]
+    tail[:4] = b"rust"
+    assert tail[:4] == b"rust" and len(others) == 64
+
+
+def test_release():
+    """A thread releases a view, and drops what it is of, while a call of another reads the bytes."""
+    ops = random.Random(7).randbytes(1 << 13)
+    answer = slab.store_cases(ops)
+    for _ in range(4):
+        store = slab.StreamSlab.new(len(ops), 2)
+        piece = store.append_whole(ops)
+        assert piece is not None
+        # Only the package that made a view reads it in place. Any other copies it first.
+        view, done = store.get(piece), []
+
+        def run(n):
+            if n == 0:
+                done.append(slab.store_cases(view))
+                return
+            time.sleep(0.002)
+            view.release()
+            while not done:
+                try:
+                    return store.__exit__(None, None, None)
+                except slab.BorrowError:
+                    pass
+
+        together(2, run)
+        assert done == [answer]
 
 
 def test_close():
@@ -261,6 +296,12 @@ def together(count, run):
         it.join()
     if failed:
         raise failed[0]
+
+
+def test_contract():
+    """An extension refuses the classes of a package that was written for another."""
+    with Raises(ImportError, "of different versions"):
+        waits._native._register(1)
 
 
 def test_waits():

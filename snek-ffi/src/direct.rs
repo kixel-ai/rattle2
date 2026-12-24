@@ -9,6 +9,9 @@ use crate::ir::{
 };
 use rattle_ir::plant;
 
+#[cfg(test)]
+mod test;
+
 /// What a binding made of one argument.
 pub enum Given {
     /// The expression that passes it.

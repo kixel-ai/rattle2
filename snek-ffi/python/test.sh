@@ -20,7 +20,7 @@ events=(Event.{into,new}_{evicted,fetch,fold} Event.which)
 exec 9>.tmp/python-ffi.lock
 flock 9
 out=$PWD/.tmp/python-ffi
-trap 'rm -rf "$out"' EXIT
+[ -n "${KEEP:-}" ] || trap 'rm -rf "$out"' EXIT
 rm -rf "$out"
 mkdir -p "$out"/{abi3,abi3t,replay}
 

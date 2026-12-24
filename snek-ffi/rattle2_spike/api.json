@@ -28,7 +28,7 @@
       "holds": false,
       "total": false,
       "no_foreign_callback": true,
-      "no_block": true,
+      "no_block": false,
       "loans": [
         {
           "lenders": [],

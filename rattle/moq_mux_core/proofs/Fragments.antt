@@ -7,7 +7,8 @@ from RattleGenerated.Prelude use
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.moq_mux_core.crate.needs use
-    fmp4-impl-Fragment-sample-returns-then-index-len-goal, fmp4-place-samples-preserved-goal, fmp4-stamp-samples-preserved-goal
+    fmp4-impl-Fragment-sample-returns-then-index-len-goal, fmp4-stamp-samples-preserved-goal
+use Rattle.moq_mux_core.crate.needs as needs
 from Rattle.moq_mux_core.specs use AllApart, Apart, Found, Inside, SamePayloads
 from Rattle.moq_mux_core.types use annexb-Span as Span, fmp4-Placed as Placed, fmp4-Sample as Sample
 from Rattle.rangemap.specs use Runs, covers
@@ -71,8 +72,10 @@ apart_push mdat old all x inside free found apart i j one two at_i at_j before =
       ]
     ]
 
-pub fmp4-place-samples-preserved {𝓁} : fmp4-place-samples-preserved-goal {𝓁}
-fmp4-place-samples-preserved known =
+-- What a round of the loop keeps true of any bytes.
+pub placed_next {𝓁} : (known : needs.fmp4-place-at-samples-preserved {𝓁}) → (known.args.mdat.start ≤ known.in_ok-end.field-0)
+    × Found known.args.mdat known.borrow-insert.new known.borrow-push.new × AllApart known.borrow-push.new
+placed_next known =
     let was = known.samples.invariant in
     let x : Placed = record {
       payload = known.new.result;

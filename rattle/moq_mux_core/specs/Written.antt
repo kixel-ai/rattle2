@@ -3,10 +3,11 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, �
 from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.core.specs.Numbers.Int use Fits, unsigned
 from Rattle.moq_mux_core.types use
-    annexb-Span as Span, fmp4-Atom as Atom, fmp4-Entry as Found, fmp4-Run as Run, fmp4-Tfhd as Tfhd, fmp4-Traf as Traf, written-Entry as Entry
+    annexb-Span as Span, fmp4-Atom as Atom, fmp4-Entry as Found, fmp4-Placed as Placed, fmp4-Run as Run, fmp4-Tfhd as Tfhd, fmp4-Traf as Traf, written-Entry as Entry
 from native.Bool use eqb
 from native.List use drop, length, take
 from std.Bool use Bool, cond, false, not, true, ◌||◌
+from Rattle.rangemap.specs use Runs, covers
 from RattleIntegers.Integer use pos, ◌+ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -276,3 +277,49 @@ FileLeft it all at moof_ origin mdat =
       × ((Walk all at [ item MDAT it.payload ] × (at ≡ start) × (mdat ≡ none))
         ⊎ (Walk all at []
           × (body : Span) × (mdat ≡ some body) × (body.start ≡ start + 8) × (body.end ≡ start + 8 + length it.payload))))
+
+-- ---- What the samples are read as
+
+-- A duration of 0 says nothing.
+abbrev pub duration_of : ℕ → Option ℕ
+duration_of n = cond (eqb n 0) none (some n)
+
+pub record IsPlaced (start elapsed : ℕ) (from : Entry) (it : Placed) : Type 0 where
+  pub starts : it.payload.start ≡ start
+  pub ends : it.payload.end ≡ start + from.size
+  pub at_is : it.at ≡ pos elapsed +ℤ from.composition
+  pub duration_is : it.duration ≡ duration_of (ticks from)
+  pub flags_are : it.flags ≡ flags from
+
+abbrev pub PlacedAs : (start elapsed : ℕ) → List Entry → List Placed → Type 0
+PlacedAs _ _ [] [] = Unit {0}
+PlacedAs _ _ [] (_ ∷ _) = ⊥
+PlacedAs _ _ (_ ∷ _) [] = ⊥
+PlacedAs start elapsed (from ∷ rest) (it ∷ more) =
+    IsPlaced start elapsed from it × PlacedAs (start + from.size) (elapsed + ticks from) rest more
+
+-- The entries `ahead` aren't read yet.
+pub record Ahead (it : Muxed) (first end : ℕ) (rest : List ℕ) (index left offset elapsed : ℕ) (placed : List Placed)
+    (taken : Runs (Unit {0})) : Type 0 where
+  pub ahead : List Entry
+  pub rest_is : rest ≡ entries (shape it.samples) ahead
+  pub index_is : index + length ahead ≡ length it.samples
+  pub left_is : left ≡ length ahead
+  pub ends : offset + total_size ahead ≡ end
+  pub entries_fit : Each EntryFits ahead
+  pub no_empty : Each (λ (one : Entry). 0 < one.size) ahead
+  pub timed : Timed ahead
+  pub times_fit : TimesFit (it.base + elapsed) ahead
+  pub is_all : index ≡ 0 → ahead ≡ it.samples
+  pub no_ticks : (shape it.samples).durations ≡ false → Each (λ (one : Entry). ticks one ≡ 0) ahead
+  pub no_moves : (shape it.samples).compositions ≡ false → Each (λ (one : Entry). one.composition ≡ pos 0) ahead
+  pub free : (key : ℕ) → covers taken key ≡ true → key < offset
+  pub placed_is : (more : List Placed) → PlacedAs offset elapsed ahead more → PlacedAs first 0 it.samples (placed ++ more)
+
+-- What finding the samples' bytes starts from.
+pub record Placeable (it : Muxed) (found : Traf) (default_duration origin start end : ℕ) : Type 0 where
+  pub readable : Readable it
+  pub is_traf : IsTraf (moof_size it.samples + 8) it found
+  pub no_default : default_duration ≡ 0
+  pub starts : start ≡ origin + (moof_size it.samples + 8)
+  pub ends : end ≡ start + length it.payload

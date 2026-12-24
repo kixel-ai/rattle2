@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from RattleGenerated.Prelude use Some, ⊤, ◌≡◌
+from RattleGenerated.Prelude use Some, [], ⊤, ◌≡◌, ◌∷◌, ◌⊎◌
 from Rattle.moq_mux_core.crate.given use
     annexb-find_start_code-given, annexb-from_length_prefixed-given, annexb-payload-given, annexb-sei_value-given,
     annexb-to_length_prefixed-given, annexb-unescape-given,
@@ -14,7 +14,7 @@ from Rattle.moq_mux_core.crate.given use
     whole-prefixed_units-given, whole-sei_messages-given
 from Rattle.moq_mux_core.specs use AllApart, Found, IsCode, Row, SamePayloads, SameRanges
 from Rattle.moq_mux_core.specs.Written use
-    Claims, Counting, Each, FileLeft, Item, ItemFits, MoofLeft, Muxed, Readable, Sum, TrafLeft, boxes, fragment, moof, traf
+    Ahead, Claims, Counting, Each, FileLeft, Item, ItemFits, MoofLeft, Muxed, Placeable, PlacedAs, Readable, Sum, TrafLeft, boxes, fragment, moof, traf
 from Rattle.moq_mux_core.types use annexb-Span, whole-Sei as Sei
 from RattleOwnership.References use RefValue
 from native.List use drop, get_elem?, length, take
@@ -124,9 +124,16 @@ fmp4-stamp = record {
 
 abbrev pub fmp4-place {𝓁} : fmp4-place-given {𝓁, _}
 fmp4-place = record {
-  count = λ now. ⊤;
-  runs = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed;
-  samples = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed;
+  count = λ now. (it : Muxed) (is : Placeable it now.args.traf.now now.args.defaults.duration now.args.origin now.args.mdat.start now.args.mdat.end)
+      → ((now.count-iterator ≡ [ is.is_traf.run ]) × (now.left ≡ 0)) ⊎ ((now.count-iterator ≡ []) × (now.left ≡ length it.samples));
+  runs = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed
+      × ((it : Muxed) (is : Placeable it now.args.traf.now now.args.defaults.duration now.args.origin now.args.mdat.start now.args.mdat.end)
+        → ((now.runs-iterator ≡ [ is.is_traf.run ]) × (now.left ≡ length it.samples) × (now.placed ≡ []) × (now.taken ≡ []) × (now.elapsed ≡ 0))
+          ⊎ ((now.runs-iterator ≡ []) × PlacedAs now.args.mdat.start 0 it.samples now.placed));
+  samples = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed
+      × ((it : Muxed) (is : Placeable it now.args.traf.now now.args.defaults.duration now.args.origin now.args.mdat.start now.args.mdat.end)
+        → (now.run.now ≡ is.is_traf.run) × (now.runs-iterator ≡ [])
+          × Ahead it now.args.mdat.start now.args.mdat.end now.reader.rest.now now.index now.left now.offset now.elapsed now.placed now.taken);
 }
 
 abbrev pub whole-annexb_units {𝓁} : whole-annexb_units-given {𝓁, _}

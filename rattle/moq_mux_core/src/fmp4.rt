@@ -556,6 +556,10 @@ fn place(traf: &Traf<'_>, defaults: Defaults, origin: usize, mdat: Span) -> Resu
         (all : _) → result ≡ Ok all → (i : ℕ) (it : _) → get_elem? all i ≡ Some it → specs.Inside mdat it.payload
     }
     ensures apart { (all : _) → result ≡ Ok all → specs.AllApart all }
+    ensures inverse {
+        (it : specs.Muxed) → specs.Placeable it traf.now defaults.duration origin mdat.start mdat.end
+        → (all : _) × (result ≡ Ok all) × specs.PlacedAs mdat.start 0 it.samples all
+    }
 {
     if traf.tfhd.has_base {
         return Err(FragmentError::BaseDataOffset);

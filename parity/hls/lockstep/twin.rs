@@ -634,16 +634,19 @@ impl Rendition {
         }
         let mut rows = Vec::new();
         for older in &lineage {
-            rows.extend(older.live.window().segments);
+            let turn = older.twin.place.get().map(Place::turn);
+            let older = older.live.window().segments;
+            rows.extend(older.iter().map(|it| (turn, it.clone())));
         }
         if !rows.is_empty() {
             it.marks.insert("rows of an older track");
         }
-        rows.extend(window.segments.iter().cloned());
-        for row in &rows {
-            let groups = row.groups.prefix(usize::MAX);
+        let own = Some(place.turn());
+        rows.extend(window.segments.iter().map(|it| (own, it.clone())));
+        for (turn, row) in &rows {
+            let groups = turn.map(|it| (it, row.groups.prefix(usize::MAX)));
             let port = port::groups(&it.port, row.tag.as_bytes(), row.segment);
-            same("a segment", &Some(groups), &port);
+            same("a segment", &groups, &port);
             if row.original.is_some() {
                 it.marks.insert("a segment cut short for the next track");
             }
@@ -653,14 +656,15 @@ impl Rendition {
             let millis = u64::try_from(millis).expect("a test has a sane clock");
             let real = self.live.segment_number_at(&row.tag, millis);
             let real = real.and_then(|it| self.live.row(&row.tag, it));
-            let real = real.as_ref().map(|it| it.groups.prefix(usize::MAX));
+            let real = real.as_ref();
+            let real = real.map(|it| (place.turn(), it.groups.prefix(usize::MAX)));
             let port = port::groups_at(&it.port, row.tag.as_bytes(), millis);
             same("a segment by its time", &real, &port);
         }
         let before = rows
             .first()
-            .and_then(|it| Some((it, it.segment.checked_sub(1)?)));
-        let after = rows.last().map(|it| (it, it.segment + 1));
+            .and_then(|(_, it)| Some((it, it.segment.checked_sub(1)?)));
+        let after = rows.last().map(|(_, it)| (it, it.segment + 1));
         for (row, beyond) in before.into_iter().chain(after) {
             let port = port::groups(&it.port, row.tag.as_bytes(), beyond);
             same("no segment", &None, &port);

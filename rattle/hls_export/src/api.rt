@@ -405,7 +405,15 @@ impl Replaced {
     }
 
     pub fn segment(&self, it: u8, segment: u64, out: &mut Vec<u8>) {
-        put_segment(&self.rendition, tag(it), segment, out);
+        self.fetch(tag(it), segment, out);
+    }
+
+    /// The source and the groups to fetch for a URL.
+    pub fn fetch(&self, tag: &[u8], segment: u64, out: &mut Vec<u8>) {
+        if let Some((id, _)) = export::groups(&self.rendition, tag, segment) {
+            put(id as u128, out);
+        }
+        put_segment(&self.rendition, tag, segment, out);
         out.push(0);
     }
 

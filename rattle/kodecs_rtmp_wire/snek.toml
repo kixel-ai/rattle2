@@ -1,5 +1,3 @@
-deps = ["sha256"]
-
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
 # What safe Rust can call.

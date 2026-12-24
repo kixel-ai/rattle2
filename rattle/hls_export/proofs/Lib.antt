@@ -4,7 +4,7 @@ from Rattle.hls_export.crate.proofs.Names use
     inserted, gone-then, looked, total, now-has, replaced, AreGone, Alive, stays-then, has-more, has-last, Forgets,
     forget-one, removed, forget-none
 from Rattle.hls_export.specs use entry_urls, AreSpans, ServesAt, held_in, Has, named
-from Rattle.hls_rendition.specs use all_shown, IsNewest, newest_track
+from Rattle.hls_rendition.specs use all_shown, Finds, IsNewest, entries, newest_track, shown_as
 from Rattle.hls_rendition.types use track-Track as Track, tracks-Tracks as Tracks
 from RattleGenerated.Prelude use ThisTarget, None, Option, Some, ℕ, min, ◌+◌, ◌<◌, ◌≤◌, max, ◌-◌, take, List
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -21,7 +21,7 @@ from Rattle.hls_export.crate.needs use
     counts-impl-Counts-reach-invariant_of-self-goal, counts-impl-Counts-reach-returns-goal,
     counts-impl-Counts-reach-returns-clause-stays-goal, counts-impl-Counts-leave-invariant_of-self-goal,
     counts-impl-Counts-leave-returns-goal, counts-impl-Counts-forget-gone-preserved-goal, counts-impl-Counts-forget-returns-goal,
-    counts-impl-Counts-forget-returns-clause-all-goal
+    counts-impl-Counts-forget-returns-clause-all-goal, export-groups-returns-goal
 from Rattle.hls_export.crate.proofs.Lists use entries-more, here, segments-more, spans-more
 from Rattle.hls_playlist.specs use segment_url, segment_urls
 from Rattle.hls_window.specs use length, starts_at, FindsAt, get_elem?
@@ -103,6 +103,14 @@ rendition-impl-Rendition-segment_at-returns known =
             let on : known.eq.result ≡ true = known.eq.ensures.value ∙ rw (text ∙ is) (list_eq_itself _ tag (λ x. grind)) in
             cc (on, other.if-eq.is)))
       ])
+
+pub export-groups-returns {𝓁} : export-groups-returns-goal {𝓁}
+export-groups-returns known =
+    let it = known.in_ok-it.field-0 in
+    let rows = entries known.args.rendition.now.tracks in
+    let (index, there, segment, tag, _) = subst (Finds known.args.tag.now known.args.segment rows) known.in_ok-it.is
+            known.segment-it.ensures.value in
+    (index, shown_as it, there, segment, tag, ap (λ source. source.id) known.source.ensures.value, known.starts.ensures.value)
 
 -- ---- The discontinuities by name
 

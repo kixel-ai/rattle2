@@ -10,7 +10,8 @@ from Rattle.kodecs_rtmp_wire.crate.given use
     cases-put_properties-size-type, cases-put_value-size-type, cases-put_values-given, cases-put_values-size-type,
     cases-serializer-given,
     handshake-digest_at-given, handshake-impl-Handshake-packet1-given, chunk-find-given,
-    chunk-impl-Decoder-read-given, serializer-impl-Encoder-encode-given
+    chunk-impl-Decoder-read-given, serializer-impl-Encoder-encode-given, sha256-compress-given, sha256-hmac-given,
+    sha256-impl-Sha256-finish-given
 from Rattle.kodecs_rtmp_wire.specs use Poisoned, Sound, turn
 from RattleGenerated.Prelude use ⊤, length, ◌-◌, ◌+◌, ◌*◌, ◌≤◌, ◌<◌, ◌≡◌, ◌^◌
 
@@ -68,6 +69,29 @@ amf0-encode_object = record { properties = λ _. ⊤; properties-measure = λ no
 
 abbrev pub amf0-encode_array {𝓁} : amf0-encode_array-given {𝓁, _}
 amf0-encode_array = record { values = λ _. ⊤; values-measure = λ now. now.rest.count }
+
+-- ---- SHA-256
+
+abbrev pub sha256-compress {𝓁} : sha256-compress-given {𝓁, _}
+sha256-compress = record {
+  load = λ now. (now.i ≤ 16) × (length now.words ≡ 64);
+  load-measure = λ now. 16 - now.i;
+  extend = λ now. (16 ≤ now.i) × (length now.words ≡ 64);
+  extend-measure = λ now. 64 - now.i;
+  rounds = λ _. ⊤;
+  rounds-measure = λ now. 64 - now.round;
+}
+
+abbrev pub sha256-impl-Sha256-finish {𝓁} : sha256-impl-Sha256-finish-given {𝓁, _}
+sha256-impl-Sha256-finish = record {
+  loop-hash = λ _. ⊤;
+  loop-byte = λ _. ⊤;
+  words = λ now. length now.digest ≡ 32;
+  words-measure = λ now. 8 - now.i;
+}
+
+abbrev pub sha256-hmac {𝓁} : sha256-hmac-given {𝓁, _}
+sha256-hmac = record { key = λ _. ⊤; key-measure = λ now. 64 - now.i }
 
 -- ---- The handshake
 

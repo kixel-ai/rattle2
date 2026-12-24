@@ -25,7 +25,9 @@ impl<'a> Listed<'a> {
         }
     }
 
-    pub fn source(&self) -> &'a Source {
+    pub fn source(&self) -> &'a Source
+        ensures { result.now ≡ self.now.track.now.source }
+    {
         self.track.source()
     }
 

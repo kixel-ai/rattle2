@@ -185,14 +185,15 @@ public_fn hls_export::export::source {
     result "Source" "hls_rendition::track::Source"
 }
 public_fn hls_export::export::groups {
-    doc The groups to fetch for the URL of a segment, by where each starts in the track's own units. `None` for a segment that isn't
-    doc listed, and an empty slice for a gap, which has nothing to fetch.
+    doc What to fetch for the URL of a segment: the `id` of the source, which may be one that was replaced since, and its groups, by where
+    doc each starts in the track's own units. `None` for a segment that isn't listed, and no groups for a gap.
     total
     lifetime "'a"
     parameter rendition "&'a Rendition" "hls_export::rendition::Rendition"
     parameter tag "&[u8]"
     parameter segment "u64"
-    result "Option<&'a [u64]>"
+    result "Option<(u64, &'a [u64])>"
+    clause "ensures"
 }
 public_fn hls_export::export::groups_at {
     doc The same for a segment as the DASH manifest names it: by its start in milliseconds.
@@ -201,7 +202,7 @@ public_fn hls_export::export::groups_at {
     parameter rendition "&'a Rendition" "hls_export::rendition::Rendition"
     parameter tag "&[u8]"
     parameter millis "u64"
-    result "Option<&'a [u64]>"
+    result "Option<(u64, &'a [u64])>"
 }
 public_fn hls_export::export::multivariant {
     doc The multivariant playlist. Its URLs are each video's, once for each group of audio, or without video each audio's.

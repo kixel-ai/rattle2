@@ -21,7 +21,7 @@ pub fn cut(tag: &Token, last: u64, end: u128) -> Token {
     name.push(b'r');
     decimal(RULES as u128, &mut name);
     name.push(b'-');
-    let [a, b, c, d, ..] = sha256::hash(&text);
+    let [a, b, c, d, ..] = sha256::sha256(text);
     for byte in [a, b, c, d] {
         name.push(digit(byte / 16));
         name.push(digit(byte % 16));

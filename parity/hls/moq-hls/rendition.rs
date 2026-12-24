@@ -509,15 +509,21 @@ impl Replaced {
     }
 
     pub(crate) fn segment(&self, it: u8, segment: u64, out: &mut Vec<u8>) {
+        self.fetch(tag(it).as_bytes(), segment, out);
+    }
+
+    pub(crate) fn fetch(&self, tag: &[u8], segment: u64, out: &mut Vec<u8>) {
+        let tag = std::str::from_utf8(tag).expect("a tag is text");
         // As `Rendition::fetch_numbered` finds it.
-        let own = self.newest.live.row(tag(it), segment);
-        let row = own.or_else(|| {
-            let lineage = self.newest.lineage();
-            lineage
-                .iter()
-                .find_map(|one| one.live.row(tag(it), segment))
-        });
-        if let Some(row) = row {
+        let mut all = vec![self.newest.clone()];
+        all.extend(self.newest.lineage());
+        let found = all
+            .iter()
+            .find_map(|one| Some((one, one.live.row(tag, segment)?)));
+        if let Some((one, row)) = found {
+            let one = Arc::downgrade(one);
+            let id = self.all.iter().position(|it| it.ptr_eq(&one));
+            put(id.expect("the catalog had it") as u128, out);
             let groups = row.groups.prefix(usize::MAX);
             groups.iter().for_each(|&it| put(it.into(), out));
             put_option(row.content.map(|it| it.as_nanos()), out);

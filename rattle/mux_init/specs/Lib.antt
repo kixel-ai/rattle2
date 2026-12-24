@@ -86,9 +86,23 @@ init brands all = boxes [ item 0x66747970 brands, item 0x6d6f6f76 (boxes (moov a
 abbrev pub Adds : (old new : List ℕ) → Type 0
 Adds old new = (all : List Item) × (new ≡ old ++ boxes all)
 
--- A sample entry has some fields, and then boxes.
-abbrev pub IsEntry : List ℕ → Type 0
-IsEntry body = (fields : List ℕ) × (inner : List Item) × (body ≡ fields ++ boxes inner)
+-- The fields of a video's sample entry, which are 78 bytes.
+abbrev pub picture : (width height : ℕ) → List ℕ
+picture width height =
+    word 0 ++ (word 1 ++ (long 0 ++ (long 0 ++ (half width ++ (half height ++ (word 0x00480000 ++ (word 0x00480000 ++ (word 0
+    ++ (half 1 ++ (long 0 ++ (long 0 ++ (long 0 ++ (long 0 ++ word 0x0018ffff)))))))))))))
+
+-- Those of audio, which are 28.
+abbrev pub sound : (channels rate : ℕ) → List ℕ
+sound channels rate = word 0 ++ (word 1 ++ (long 0 ++ (half channels ++ (half 16 ++ (word 0 ++ (half rate ++ half 0))))))
+
+abbrev pub fields : (is_video : Bool) → (a b : ℕ) → List ℕ
+fields is_video a b = cond is_video (picture a b) (sound a b)
+
+-- A sample entry has its fields, the codec's record in a box, and maybe other boxes.
+abbrev pub IsEntry : (is_video : Bool) → List ℕ → Type 0
+IsEntry is_video body =
+    (a : ℕ) × (b : ℕ) × (kind : ℕ) × (record_ : List ℕ) × (more : List Item) × (body ≡ fields is_video a b ++ boxes (item kind record_ ∷ more))
 
 -- The tables of a track whose samples are all in fragments.
 abbrev pub table : (kind : ℕ) → (entry : List ℕ) → List Item
@@ -114,4 +128,4 @@ handler is_video kind entry = boxes [ item 0x68646c72 (hdlr is_video), item 0x6d
 
 -- They are boxes, down to those of the sample entry.
 abbrev pub IsHandler : (is_video : Bool) → List ℕ → Type 0
-IsHandler is_video out = (kind : ℕ) × (entry : List ℕ) × IsEntry entry × (out ≡ handler is_video kind entry)
+IsHandler is_video out = (kind : ℕ) × (entry : List ℕ) × IsEntry is_video entry × (out ≡ handler is_video kind entry)

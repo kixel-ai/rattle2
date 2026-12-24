@@ -13,7 +13,7 @@ if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$mo
 	git -C "$moq" checkout -q FETCH_HEAD
 fi
 mux=$moq/rs/moq-mux/src
-if ! grep -q "mod streams;" "$mux/lib.rs"; then
+if ! grep -q "mod streams {" "$mux/lib.rs"; then
 	git -C "$moq" checkout -q .
 	# Private to a file or a folder.
 	sed -i 's/^fn length_prefix(/pub(crate) fn length_prefix(/; s/^\tfn \(parameter_sets\|of_parameter_set\|delimiter\|nal_type\|is_vcl\)(/\tpub(crate) fn \1(/' "$mux/codec/annexb.rs"

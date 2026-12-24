@@ -1,6 +1,6 @@
 //! A track that has no init segment of its own, declared as its rendition in the catalog says.
 
-use crate::boxes::{put, put_box, put_half, Defaults, Header, Matrix, Media, Track};
+use crate::boxes::{put, put_box, put_half, put_long, Defaults, Header, Matrix, Media, Track};
 use crate::language;
 use crate::records::{avcc, dfla, dops, esds, hvcc, opus_head, opus_plain, FlacError, OpusError};
 
@@ -163,13 +163,14 @@ fn add(out: &mut Vec<u8>, kind: u32, body: &[u8]) -> Result<(), InitError>
 }
 
 /// Adds the first 78 bytes of a video's sample entry.
-fn put_picture(out: &mut Vec<u8>, width: u16, height: u16) {
+fn put_picture(out: &mut Vec<u8>, width: u16, height: u16)
+    ensures { out.new ≡ out.old ++ specs.picture width height }
+{
     put(out, 0);
     // The media is in this file.
     put(out, 1);
-    'reserved: for _ in 0..4 {
-        put(out, 0);
-    }
+    put_long(out, 0);
+    put_long(out, 0);
     put_half(out, width);
     put_half(out, height);
     // 72 dots per inch, twice.
@@ -178,9 +179,10 @@ fn put_picture(out: &mut Vec<u8>, width: u16, height: u16) {
     put(out, 0);
     // One frame per sample, and no name of an encoder.
     put_half(out, 1);
-    'name: for _ in 0..8 {
-        put(out, 0);
-    }
+    put_long(out, 0);
+    put_long(out, 0);
+    put_long(out, 0);
+    put_long(out, 0);
     // 24 bits per pixel, and -1.
     put(out, 0x0018_ffff);
 }
@@ -266,7 +268,7 @@ struct Entry {
 
 /// The sample entry of a video.
 fn video_entry(it: &Video<'_>, width: u16, height: u16) -> Result<Entry, InitError>
-    ensures { (entry : _) → result ≡ Ok entry → specs.IsEntry entry.body }
+    ensures { (entry : _) → result ≡ Ok entry → specs.IsEntry true entry.body }
 {
     let mut record = Vec::new();
     let (kind, inner) = match it.codec {
@@ -449,18 +451,18 @@ pub fn video(id: u32, scale: u64, it: &Video<'_>) -> Result<Track, InitError>
 }
 
 /// Adds the first 28 bytes of a sample entry of audio.
-fn put_sound(out: &mut Vec<u8>, channels: u16, sample_rate: u32) {
+fn put_sound(out: &mut Vec<u8>, channels: u16, rate: u16)
+    ensures { out.new ≡ out.old ++ specs.sound channels rate }
+{
     put(out, 0);
     // The media is in this file.
     put(out, 1);
-    put(out, 0);
-    put(out, 0);
+    put_long(out, 0);
     put_half(out, channels);
     // Bits per sample.
     put_half(out, 16);
     put(out, 0);
-    // 16 bits don't hold a higher rate. The codec's own record has it.
-    put_half(out, u16::try_from(sample_rate).unwrap_or(0));
+    put_half(out, rate);
     put_half(out, 0);
 }
 
@@ -481,7 +483,7 @@ fn opus(it: &Audio<'_>, channels: u16) -> Result<crate::records::Opus, InitError
 
 /// The sample entry of audio, and how many of its first samples only warm the decoder up.
 fn audio_entry(it: &Audio<'_>, channels: u16) -> Result<(Entry, u16), InitError>
-    ensures { (entry : _) → (skipped : _) → result ≡ Ok (entry, skipped) → specs.IsEntry entry.body }
+    ensures { (entry : _) → (skipped : _) → result ≡ Ok (entry, skipped) → specs.IsEntry false entry.body }
 {
     let mut pre_skip = 0;
     let (kind, inner, record) = match it.codec {
@@ -501,7 +503,9 @@ fn audio_entry(it: &Audio<'_>, channels: u16) -> Result<(Entry, u16), InitError>
         AudioCodec::Other => return Err(InitError::Codec),
     };
     let mut body = Vec::new();
-    put_sound(&mut body, channels, it.sample_rate);
+    // 16 bits don't hold a higher rate. The codec's own record has it.
+    let rate = u16::try_from(it.sample_rate).unwrap_or(0);
+    put_sound(&mut body, channels, rate);
     add(&mut body, inner, record.as_slice())?;
     Ok((Entry { kind, body }, pre_skip))
 }

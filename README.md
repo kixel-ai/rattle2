@@ -2451,18 +2451,21 @@ What moq-mux's [`container/fmp4`](https://github.com/moq-dev/moq/tree/2e5af74809
 | A fragment is exactly [the boxes that we specify](rattle/mux_write/specs/Lib.antt), and as long as was computed before it was written. The data offset fits in 31 bits and points at the first byte of the payload, and the samples' sizes add up to it | **Proven** |
 | **Our [own reader](#media-parsers) reads it**, and gives back the same payload, times, durations and keyframes, if each frame has a duration and its time is in the track's scale ([`reread`](rattle/mux_write/src/reread.rt)) | **Proven**, by a function that calls both crates |
 | A segment that is cut into parts loses nothing: each frame and each byte is in one part, in order, and a part decodes from where the one before it ended ([`Parts`](rattle/mux_cut/src/parts.rt)) | **Proven** |
-| **An init segment is exactly [the boxes that we specify](rattle/mux_init/specs/Lib.antt)**, each as long as it says. Each track has its own number and scale, the movie has the first one's scale, and the next free number is past all | **Proven**, down to the sample entry's own boxes. What a codec's record says in them is **tested** |
+| **An init segment is exactly [the boxes that we specify](rattle/mux_init/specs/Lib.antt)**, each as long as it says. Each track has its own number and scale, the movie has the first one's scale, and the next free number is past all | **Proven**, down to the box that a sample entry has for its codec's record. What is in that record, and how large the picture is, is **tested** |
 | The brands, `hdlr` and `minf` of a segment that is taken over are in it, byte for byte ([`Carries`](rattle/mux_carry/specs/Lib.antt)) | **Proven**. The fields that change are **tested** |
-| A frame of the cadence lasts a whole number of ticks to within a nanosecond, which 32 bits hold | **Proven** |
-| **A stream loses no frame and writes none twice.** Each frame that a track is given is in one fragment of that track, in order and with its bytes, or is still held, and nothing is left once the stream says that it's done ([`Order`](rattle/mux_order/src/order.rt)) | **Proven**, for each step. That the steps get to an end, and that the caller stops on an error, are **tested** |
+| If a video's scale follows from its framerate, a frame lasts a whole number of ticks to within a nanosecond, which 32 bits hold | **Proven**. A source's own scale, and audio's, are taken as they are |
+| **A stream loses no frame and writes none twice.** Each frame that a track takes is in one fragment of that track, in order and with its bytes, or is still held, and nothing is held once a stream whose init segment was written says that it's done ([`Order`](rattle/mux_order/src/order.rt)) | **Proven**, for each step. That the steps get to an end, and that the caller stops on an error, are **tested** |
 | Which durations it finds, where it cuts, and which track is next | **Tested** only |
 | It writes the same bytes as moq-mux, and refuses the same | **Tested** by `just mux`: 24 million random scripts for fragments, a million each for scales, init segments, segments taken over and streams of up to three tracks, and each fragment in moq-mux's own `.mp4` files, written again in 4,096 ways |
+
+We planted a box that is a byte too short, a scale from the wrong track and a frame that is skipped, each once where a proof covers it and once where none does. The proofs failed, and `just mux` saw the others.
 
 A few things differ from moq-mux:
 
 - A fragment whose data offset needs 32 bits is an error. moq-mux writes it as a negative number.
 - A payload that isn't as long as its frames say is an error. In moq-mux each frame has its own.
 - moq-mux decodes a segment that it takes over and encodes it again, with 10,000 lines of mp4-atom that know `moov`. We copy the boxes that say what a sample is. So we only take one track in the form that moq-mux's importer publishes, and refuse any other as `Unsupported`. None of 20,000 published ones was refused.
+- As in moq-mux, a frame that comes before anything described its track isn't taken. If every track ends and one was never described, there is no init segment, and what the others still hold is dropped. That is an error only if a fragment was waiting.
 - Not ported: the subscriptions of `Export`, how it follows a catalog or a keyframe that describes a track anew, its limit of 30 seconds for the init segment, and a size that only a video's codec record says.
 
 ## Jitter buffer

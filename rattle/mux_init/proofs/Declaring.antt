@@ -13,10 +13,16 @@ entry-put_colour-returns known is =
     ([ item 0x636f6c72 known.borrow-push.new ],
      grind (auto, append-nil, known.add.ensures.value is, known.as_slice.ensures.value))
 
+pub entry-video_entry-returns {𝓁} : needs.entry-video_entry-returns-goal {𝓁}
+entry-video_entry-returns known entry is =
+    let (more, more_is) = known.put_colour.ensures.value known.in_ok-put_colour.is in
+    (known.args.width, known.args.height, known.match-codec.value-field-1, known.as_slice-2.result.now, more,
+     grind (auto, append-nil, append_assoc, is, more_is, known.add.ensures.value known.in_ok-add.is, known.put_picture.ensures))
+
 pub entry-audio_entry-returns {𝓁} : needs.entry-audio_entry-returns-goal {𝓁}
 entry-audio_entry-returns known entry skipped is =
-    (known.borrow-put_sound.new, [ item known.match-codec.value-field-1 known.match-codec.value-field-2 ],
-     grind (auto, append-nil, is, known.add.ensures.value known.in_ok-add.is, known.as_slice.ensures.value))
+    (known.args.channels, known.unwrap_or-rate.result, known.match-codec.value-field-1, known.as_slice.result.now, [],
+     grind (auto, append-nil, append_assoc, is, known.add.ensures.value known.in_ok-add.is, known.put_sound.ensures))
 
 pub entry-video-returns {𝓁} : needs.entry-video-returns-goal {𝓁}
 entry-video-returns known track is =

@@ -1,0 +1,164 @@
+//! What a recording reads: each segment with media once and in order, through each track after the one that it began with.
+
+use std::collections::VecDeque;
+
+use hls_window::{Media, Window, evicts};
+
+use crate::listed::Listed;
+use crate::track::Track;
+
+/// A place among the segments of a rendition.
+///
+/// A rendition keeps the same media whether or not something records it. So a recording that reads slowly, or stopped, costs
+/// nothing. It hears that it lost some.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Recording {
+    /// How often all segments had been dropped as it started. Numbers may start anew after that.
+    resets: u64,
+    /// The first segment that it still wants.
+    next: u64,
+    /// It may skip those before this one, which were listed as it started, until it reads one. They may be older than what their
+    /// track serves, and a recording that begins after them omits nothing.
+    listed: u64,
+}
+
+/// What a recording finds.
+#[derive(Clone, Copy, Drop)]
+pub enum Next<'a> {
+    /// A segment, or a gap that the playlist still has.
+    Ready(Listed<'a>),
+    /// There is no later one yet.
+    Pending,
+    /// There will be none.
+    Done,
+    /// There will be none, as the rendition failed.
+    Failed,
+}
+
+/// The rendition dropped media that the recording didn't read.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Lost;
+
+impl Recording {
+    pub(crate) fn new(resets: u64, next: u64, listed: u64) -> Recording {
+        Recording { resets, next, listed }
+    }
+
+    pub(crate) fn resets(&self) -> u64 {
+        self.resets
+    }
+
+    /// The first segment that it still wants.
+    pub fn next(&self) -> u64 {
+        self.next
+    }
+
+    /// It is at this segment, as there is nothing before that.
+    pub(crate) fn reach(&mut self, segment: u64) {
+        self.next = segment;
+    }
+
+    /// The segment was looked at, so none may be skipped anymore.
+    pub fn read(&mut self) {
+        self.listed = self.next;
+    }
+
+    /// The segment is recorded.
+    pub fn emit(&mut self) {
+        self.read();
+        self.next = self.next.saturating_add(1);
+    }
+
+    /// The track no longer serves the segment. False if it can't be skipped, as that would omit it.
+    pub fn skip(&mut self) -> bool {
+        if self.next >= self.listed {
+            return false;
+        }
+        self.next = self.next.saturating_add(1);
+        true
+    }
+}
+
+/// What the tracks that left the playlist leave to a recording.
+#[derive(Drop)]
+pub(crate) struct Past {
+    /// Those with media, oldest first.
+    tracks: VecDeque<Track>,
+    /// The segment after their last one, also of those that are gone.
+    end: u64,
+    /// A recording that still wants a segment before this one missed media.
+    lost_before: u64,
+    /// How often all segments were dropped, apart from what the window of the track that is read counts.
+    resets: u64,
+}
+
+impl Past {
+    pub fn new() -> Past {
+        Past { tracks: VecDeque::new(), end: 0, lost_before: 0, resets: 0 }
+    }
+
+    pub fn tracks(&self) -> &VecDeque<Track> {
+        &self.tracks
+    }
+
+    pub fn lost_before(&self) -> u64 {
+        self.lost_before
+    }
+
+    pub fn resets(&self) -> u64 {
+        self.resets
+    }
+
+    /// The track that is read is another from now on, whose first segment is `start` or a later one. This was the last one's window,
+    /// unless its rows are of an older run.
+    pub fn count(&mut self, window: &Window, is_stale: bool, start: u64) {
+        self.resets = self.resets.saturating_add(window.resets());
+        if !is_stale {
+            self.lost_before = self.lost_before.max(window.lost_before());
+        }
+        if start < self.end {
+            // Its numbers would be those of other segments, which a recording has passed.
+            self.reset();
+        }
+    }
+
+    /// Drops all of them, and whatever a recording could still read.
+    pub fn reset(&mut self) {
+        self.tracks.clear();
+        self.end = 0;
+        self.lost_before = 0;
+        self.resets = self.resets.saturating_add(1);
+    }
+
+    /// The playlist has no row of `track` anymore, which came after all of these.
+    pub fn keep(&mut self, track: Track) {
+        if let Some(last) = track.window().rows().back() {
+            self.end = last.segment.saturating_add(1);
+        }
+        if track.window().media().count > 0 {
+            self.tracks.push_back(track);
+        }
+    }
+
+    /// Lets go of each track whose last segment a single track would have dropped by now, with `later` the media after all of them.
+    /// So however many tracks there are, and whatever reads them, at most 256 stay.
+    pub fn forget(&mut self, depth: u128, mut later: Media) {
+        let mut gone = self.tracks.len();
+        'kept: while gone > 0 && !evicts(depth, later.count.saturating_add(1), later.duration) {
+            gone -= 1;
+            later = after(later, self.tracks[gone].window());
+        }
+        'gone: while gone > 0 {
+            if let Some(track) = self.tracks.pop_front() {
+                self.lost_before = self.lost_before.max(track.window().end_of_media());
+            }
+            gone -= 1;
+        }
+    }
+}
+
+/// `later`, and before it the media of `window`.
+pub(crate) fn after(later: Media, window: &Window) -> Media {
+    let media = window.media();
+    Media { count: later.count.saturating_add(media.count), duration: later.duration.saturating_add(media.duration) }
+}

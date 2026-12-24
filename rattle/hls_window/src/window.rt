@@ -54,11 +54,11 @@ impl Expiry {
     }
 }
 
-/// A row, and how many came before it.
-#[derive(Clone, Drop)]
-pub struct Kept {
-    pub at: u64,
-    pub row: Row,
+/// How many segments with media there are, and how long that lasts in nanoseconds.
+#[derive(Clone, Copy, Drop)]
+pub struct Media {
+    pub count: usize,
+    pub duration: u128,
 }
 
 /// Whether to drop the oldest of `count` rows, of which the others last for `rest`.
@@ -76,11 +76,10 @@ pub struct Window {
     /// What a playlist lists, oldest first.
     rows: VecDeque<Row>,
     /// Media that left the playlist, for a recording.
-    retained: VecDeque<Kept>,
+    retained: VecDeque<Row>,
     /// The media in both. A gap counts for neither.
-    media_count: usize,
-    media_duration: u128,
-    /// A cursor before this row missed media.
+    media: Media,
+    /// A recording that still wants a segment before this one missed media.
     lost_before: u64,
     /// The number of the first row, or of the last one that was first.
     sequence: u64,
@@ -89,11 +88,8 @@ pub struct Window {
     phase: Phase,
     /// How often the rows were dropped, as the timeline started anew.
     resets: u64,
-    /// How many rows there ever were.
-    produced: u64,
     /// Whether a row left early, as its media would have.
     is_shortened: bool,
-    ghost counted: { specs.length rows ≤ produced },
 }
 
 impl Window {
@@ -106,14 +102,12 @@ impl Window {
             depth,
             rows: VecDeque::new(),
             retained: VecDeque::new(),
-            media_count: 0,
-            media_duration: 0,
+            media: Media { count: 0, duration: 0 },
             lost_before: 0,
             sequence: start,
             discontinuity: 0,
             phase: Phase::Live,
             resets: 0,
-            produced: 0,
             is_shortened: false,
         }
     }
@@ -224,8 +218,8 @@ impl Window {
     {
         self.rows.clear();
         self.retained.clear();
-        self.media_count = 0;
-        self.media_duration = 0;
+        self.media = Media { count: 0, duration: 0 };
+        self.lost_before = 0;
         self.resets = self.resets.saturating_add(1);
     }
 
@@ -234,9 +228,8 @@ impl Window {
         ensures { self.new.rows ≡ specs.drop 1 self.old.rows }
         ensures keeps { specs.Keeps self.old self.new }
     {
-        let at = self.produced - self.rows.len() as u64;
         if let Some(row) = self.rows.pop_front() && !row.is_gap() {
-            self.retained.push_back(Kept { at, row });
+            self.retained.push_back(row);
         }
     }
 
@@ -280,40 +273,33 @@ impl Window {
         ensures keeps { specs.Keeps self.old self.new }
     {
         'recording: while let Some(oldest) = self.retained.front() {
-            let rest = self.media_duration.saturating_sub(oldest.row.duration());
-            if !evicts(self.depth, self.media_count, rest) {
+            let rest = self.media.duration.saturating_sub(oldest.duration());
+            if !evicts(self.depth, self.media.count, rest) {
                 break;
             }
-            self.lost_before = oldest.at.saturating_add(1);
-            self.media_count = self.media_count.saturating_sub(1);
-            self.media_duration = rest;
+            self.lost_before = oldest.segment.saturating_add(1);
+            self.media = Media { count: self.media.count.saturating_sub(1), duration: rest };
             self.retained.pop_front();
         }
     }
 
     /// Adds a row, and drops those that the playlist no longer needs.
-    ///
-    /// It fails after 2^64 rows, which no stream has, as a cursor could no longer count them.
     pub fn push(&mut self, row: Row, expiry: Option<Expiry>)
         ensures stays { self.old.phase ≢ types.Live → self.new ≡ self.old }
         ensures moves { self.old.phase ≡ types.Live → specs.Pushes self.old row self.new }
     {
         let Phase::Live = self.phase else { return };
-        if self.produced == u64::MAX {
-            self.reset();
-            self.fail();
-            return;
-        }
         if let Some(last) = self.rows.back() && (row.start < last.start || row.segment <= last.segment) {
             self.reset();
         }
         if !row.is_gap() {
-            self.media_count = self.media_count.saturating_add(1);
-            self.media_duration = self.media_duration.saturating_add(row.duration());
+            self.media = Media {
+                count: self.media.count.saturating_add(1),
+                duration: self.media.duration.saturating_add(row.duration()),
+            };
         }
         self.discontinuity = row.discontinuity;
         self.rows.push_back(row);
-        self.produced += 1;
         self.trim(expiry);
         self.forget();
         self.sequence = self.sequence();
@@ -325,27 +311,47 @@ impl Window {
         self.resets
     }
 
-    pub fn produced(&self) -> u64
-        ensures { result ≡ self.now.produced }
-    {
-        self.produced
-    }
-
+    /// A recording that still wants a segment before this one missed media.
     pub fn lost_before(&self) -> u64
         ensures { result ≡ self.now.lost_before }
     {
         self.lost_before
     }
 
-    /// The oldest media that left the playlist and that a recording may still read, from row `next` on.
-    pub fn kept_from(&self, next: u64) -> Option<&Kept>
-        ensures { specs.FindsKept next self.now.retained result }
+    /// The media that it has, also what left the playlist.
+    pub fn media(&self) -> Media
+        ensures { result ≡ self.now.media }
     {
-        'kept: for kept in &self.retained {
-            if kept.at >= next {
-                return Some(kept);
+        self.media
+    }
+
+    /// What a recording gets that wants segment `next` or a later one: the first row from there on. It omits gaps once they left
+    /// the playlist, but no media.
+    pub fn from(&self, next: u64) -> Option<&Row> {
+        'retained: for row in &self.retained {
+            if row.segment >= next {
+                return Some(row);
+            }
+        }
+        'rows: for row in &self.rows {
+            if row.segment >= next {
+                return Some(row);
             }
         }
         None
+    }
+
+    /// The segment after its last one with media. A recording that wants that one or a later one misses nothing if it all goes.
+    pub fn end_of_media(&self) -> u64 {
+        let mut end = self.lost_before;
+        'retained: for row in &self.retained {
+            end = row.segment.saturating_add(1);
+        }
+        'rows: for row in &self.rows {
+            if !row.is_gap() {
+                end = row.segment.saturating_add(1);
+            }
+        }
+        end
     }
 }

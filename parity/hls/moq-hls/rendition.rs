@@ -10,10 +10,11 @@ use moq_net::Timestamp;
 
 use super::super::driver::Spawner;
 use super::super::playlist::LowLatency;
-use super::super::renditions;
+use super::super::{nanos, renditions, span};
 use super::super::renditions::open::{register, set_baseline};
 use super::super::segments::Id;
-use super::super::segments::open::Reader;
+use super::super::segments::evicts;
+use super::super::segments::open::{Found, Reader, media};
 use super::parts::open::Cuts;
 use super::{At, Follow, Init, Plan, Rendition, grid, part_target, segments};
 use crate::export::api::Part;
@@ -23,7 +24,7 @@ pub(crate) struct Export {
     rendition: Arc<Rendition>,
     weak: Weak<Rendition>,
     follow: Follow,
-    cursor: Option<Reader>,
+    recording: Option<Recording>,
     /// Closing any of them would end the rendition.
     _open: (
         moq_net::origin::Producer,
@@ -73,7 +74,7 @@ impl Export {
             weak: Arc::downgrade(&rendition),
             follow: Follow::new(&rendition),
             rendition,
-            cursor: None,
+            recording: None,
             _open: (origin, broadcast, driver),
         }
     }
@@ -163,12 +164,98 @@ impl Export {
     }
 
     pub(crate) fn open(&mut self) {
-        self.cursor = Some(Reader::open(&self.rendition.live));
+        self.recording = Some(Recording::new([self.rendition.clone()]));
     }
 
     pub(crate) fn read(&mut self, is_served: bool, out: &mut Vec<u8>) {
-        if let Some(cursor) = &mut self.cursor {
-            cursor.read(&self.rendition.live, is_served, out);
+        if let Some(recording) = &mut self.recording {
+            recording.read(is_served, |_| 0, out);
+        }
+    }
+}
+
+/// A recording that goes on through each identity of a rendition, as moq-cli's recorder does it: with a cursor of each, which it
+/// reads one after another.
+struct Recording {
+    queued: VecDeque<(Arc<Rendition>, Reader)>,
+    is_lost: bool,
+}
+
+impl Recording {
+    fn new(all: impl IntoIterator<Item = Arc<Rendition>>) -> Self {
+        let mut it = Self {
+            queued: VecDeque::new(),
+            is_lost: false,
+        };
+        all.into_iter().for_each(|one| it.add(one));
+        it
+    }
+
+    fn add(&mut self, rendition: Arc<Rendition>) {
+        let reader = Reader::open(&rendition.live);
+        self.queued.push_back((rendition, reader));
+    }
+
+    /// Nothing holds the rows of `gone` anymore.
+    fn lose(&mut self, gone: &Arc<Rendition>) {
+        self.queued.retain(|(it, reader)| {
+            let is_gone = Arc::ptr_eq(it, gone);
+            self.is_lost |= is_gone && reader.wants_media(&it.live);
+            !is_gone
+        });
+    }
+
+    /// Reads one segment, and says whether there may be more.
+    fn read(
+        &mut self,
+        is_served: bool,
+        id: impl Fn(&Arc<Rendition>) -> u128,
+        out: &mut Vec<u8>,
+    ) -> bool {
+        // The port says so at once, and not only when it gets there.
+        let mut all = self.queued.iter().cloned();
+        self.is_lost |= all.any(|(it, mut reader)| matches!(reader.next(&it.live), Found::Lost));
+        if self.is_lost {
+            out.push(1);
+            return false;
+        }
+        loop {
+            let is_last = self.queued.len() == 1;
+            let (rendition, reader) = self.queued.front_mut().expect("the newest stays");
+            let row = match reader.next(&rendition.live) {
+                Found::Row(row) => row,
+                // Another one goes on, also after one that failed.
+                Found::Done { .. } if !is_last => {
+                    self.queued.pop_front();
+                    continue;
+                }
+                Found::Done { is_failed } => {
+                    out.push(if is_failed { 7 } else { 3 });
+                    return false;
+                }
+                Found::Pending => {
+                    out.push(2);
+                    return false;
+                }
+                Found::Lost => unreachable!("looked for above"),
+            };
+            put(row.segment.into(), out);
+            put(id(rendition), out);
+            let groups = row.groups.prefix(usize::MAX);
+            groups.iter().for_each(|&it| put(it.into(), out));
+            put(span(row.pts).as_nanos(), out);
+            put(row.end.as_nanos(), out);
+            put(nanos(row.media), out);
+            put(row.discontinuity.into(), out);
+            if is_served || row.stop {
+                reader.emit();
+                self.queued.iter_mut().for_each(|it| it.1.read());
+                out.push(4);
+                return true;
+            }
+            let is_skipped = reader.skip(&row);
+            out.push(5 + u8::from(is_skipped));
+            return is_skipped;
         }
     }
 }
@@ -262,9 +349,16 @@ pub(crate) struct Replaced {
     source: moq_mux::Source,
     /// The one that the catalog has, or had last.
     newest: Arc<Rendition>,
+    /// Whether that one's track is read, or was.
+    is_started: bool,
     watched: VecDeque<Watched>,
     /// Ones that left the catalog, which a recording still reads.
     held: Vec<Arc<Rendition>>,
+    /// Those of the same rendition that still have rows for a recording, the newest last.
+    kept: VecDeque<Arc<Rendition>>,
+    /// The segment after the last one of those that left the playlist.
+    end: u64,
+    recording: Option<Recording>,
     /// All that the catalog had, as long as anything holds them.
     all: Vec<Weak<Rendition>>,
     runs: u8,
@@ -300,8 +394,12 @@ impl Replaced {
             producer,
             source,
             newest,
+            is_started: false,
             watched: VecDeque::new(),
             held: Vec::new(),
+            kept: VecDeque::new(),
+            end: 0,
+            recording: None,
             all: Vec::new(),
             runs: 0,
             _open: (origin, broadcast, requests, driver),
@@ -336,8 +434,13 @@ impl Replaced {
     fn watch(&mut self) {
         let rendition = self.newest.clone();
         self.all.push(Arc::downgrade(&rendition));
+        self.kept.push_back(rendition.clone());
+        if let Some(recording) = &mut self.recording {
+            recording.add(rendition.clone());
+        }
         let mut follow = Follow::new(&rendition);
         follow.broken = rendition.claim().broken;
+        self.is_started = false;
         self.watched.push_back(Watched {
             weak: Arc::downgrade(&rendition),
             follow,
@@ -362,9 +465,11 @@ impl Replaced {
             !is_over
         });
         // As `Step::Previous` does it.
+        let mut start = None;
         for it in self.watched.iter_mut().filter(|it| !it.is_started) {
             let Some(previous) = it.previous.take() else {
                 it.is_started = true;
+                start = Some(it.rendition.claim().start);
                 continue;
             };
             if !previous.live.window().closed {
@@ -380,16 +485,108 @@ impl Replaced {
             claim.start = claim.start.max(next);
             claim.next = claim.next.max(next);
             claim.covered = covered;
+            start = Some(claim.start);
             if it.rendition.continues(&previous) {
                 it.follow.after = boundary;
             }
+        }
+        // The timeline went back, so numbers would be those of other segments. A place in the port is a number, so it is lost.
+        if start.is_some_and(|start| start < self.end) {
+            let listed = self.listed();
+            self.kept.retain(|one| listed.iter().any(|it| Arc::ptr_eq(it, one)));
+            self.lose();
         }
         // Once another starts, no playlist lists what the one before it still reads. That is so after another run began.
         if let Some(newest) = self.watched.iter().rposition(|it| it.is_started) {
             self.watched.drain(..newest);
         }
+        self.is_started |= (self.watched.iter())
+            .any(|it| it.is_started && Arc::ptr_eq(&it.rendition, &self.newest));
         // A playlist does it too. The port lets go of a track at once.
         self.newest.inherited(&self.newest.live.window().segments);
+        self.forget();
+    }
+
+    /// What holds the rows of an identity that left the playlist is only a recording. moq-cli's keeps each that it has yet to read,
+    /// however many there are. The port lets go of one as soon as a single identity would have dropped its last segment.
+    fn forget(&mut self) {
+        let listed = self.listed();
+        let is_listed = |one: &Arc<Rendition>| listed.iter().any(|it| Arc::ptr_eq(it, one));
+        let (mut count, mut duration) = (0, Duration::ZERO);
+        let mut is_over = false;
+        let mut gone = Vec::new();
+        for at in (0..self.kept.len()).rev() {
+            let one = &self.kept[at];
+            let more = media(&one.live);
+            if !is_listed(one) {
+                if let Some(last) = one.live.window().segments.last() {
+                    self.end = self.end.max(last.segment + 1);
+                }
+                is_over |= evicts(self.producer.fanout().window, count + 1, duration);
+                // Nothing needs a gap that left the playlist.
+                if is_over || more.0 == 0 {
+                    gone.push(at);
+                    continue;
+                }
+            }
+            (count, duration) = (count + more.0, duration + more.1);
+        }
+        for at in gone {
+            let one = self.kept.remove(at).expect("it was there");
+            if let Some(recording) = &mut self.recording {
+                recording.lose(&one);
+            }
+        }
+    }
+
+    /// The newest, and those before it that its playlist still has.
+    fn listed(&self) -> Vec<Arc<Rendition>> {
+        let mut listed = self.newest.lineage();
+        listed.push(self.newest.clone());
+        listed
+    }
+
+    /// What a recording has yet to read is gone, so it is lost.
+    fn lose(&mut self) {
+        self.end = 0;
+        if let Some(recording) = &mut self.recording {
+            recording.is_lost = true;
+        }
+    }
+
+    pub(crate) fn record(&mut self) {
+        self.recording = Some(Recording::new(self.kept.iter().cloned()));
+    }
+
+    pub(crate) fn read(&mut self, count: u8, is_served: bool, out: &mut Vec<u8>) {
+        let all = &self.all;
+        let id = |one: &Arc<Rendition>| {
+            let one = Arc::downgrade(one);
+            let id = all.iter().position(|it| it.ptr_eq(&one));
+            id.expect("the catalog had it") as u128
+        };
+        if let Some(recording) = &mut self.recording {
+            for _ in 0..count {
+                if !recording.read(is_served, id, out) {
+                    break;
+                }
+            }
+        }
+        // Those with media, those of the playlist, and those that it still reads or waits to.
+        let lineage = self.newest.lineage();
+        let mut needed: Vec<_> = self
+            .kept
+            .iter()
+            .filter(|it| media(&it.live).0 > 0)
+            .chain(lineage.iter().filter(|it| !it.live.window().segments.is_empty()))
+            .chain(self.watched.iter().map(|it| &it.rendition))
+            .chain([&self.newest])
+            .map(id)
+            .collect();
+        needed.sort_unstable();
+        needed.dedup();
+        needed.into_iter().for_each(|it| put(it, out));
+        out.push(0);
     }
 
     pub(crate) fn replace(&mut self, config: Config) {
@@ -411,6 +608,9 @@ impl Replaced {
     /// What `sync` does of a name that the catalog has once more.
     pub(crate) fn back(&mut self, config: Config, is_held: bool, is_between: bool) {
         self.watched.clear();
+        self.kept.clear();
+        self.end = 0;
+        self.recording = None;
         // Its readers hold it too.
         self.parts.clear();
         if is_held {
@@ -556,6 +756,12 @@ impl Replaced {
         // give both the same.
         for previous in self.newest.lineage() {
             previous.run_mut().generation = self.newest.generation();
+        }
+        // Once the newest track is complete, a recording still gets all there is. Until then it loses what it has yet to read.
+        if self.runs > 1 && !(self.is_started && self.newest.live.window().closed) {
+            let newest = self.kept.pop_back().expect("it has the newest");
+            self.kept = [newest].into();
+            self.lose();
         }
         self.go_on();
     }

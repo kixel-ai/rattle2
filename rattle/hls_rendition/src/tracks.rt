@@ -5,9 +5,10 @@ use std::mem;
 
 use hls_escape::Token;
 use hls_grid::{Timestamp, segment_length};
-use hls_window::{Cursor, Lost, Next, Phase};
+use hls_window::Phase;
 
 use crate::listed::{Listed, Playlist, end, left, show};
+use crate::recording::{Lost, Next, Past, Recording, after};
 use crate::track::{Claim, Open, Size, Source, Track};
 
 /// A track that waits until the one it replaces has listed its last segment.
@@ -38,6 +39,8 @@ pub struct Tracks {
     depth: u128,
     /// The run of the publisher, which each URL names.
     generation: Option<Token>,
+    /// What a recording may read of the tracks before those.
+    past: Past,
     /// Tracks that were replaced and are complete, oldest first. The playlist still has rows of each.
     before: VecDeque<Track>,
     /// The track that is read.
@@ -103,6 +106,7 @@ impl Tracks {
         Tracks {
             depth,
             generation: None,
+            past: Past::new(),
             before: VecDeque::new(),
             now: Track::new(source, claim, depth, 0),
             next: None,
@@ -257,6 +261,7 @@ impl Tracks {
         track.set_init(next.init);
         track.set_max_age(next.max_age);
         let old = mem::replace(&mut self.now, track);
+        self.past.count(old.window(), self.is_stale, self.now.start());
         if old.window().len() > 0 && !self.is_stale {
             self.before.push_back(old);
         }
@@ -264,7 +269,7 @@ impl Tracks {
         self.is_doubtful = false;
     }
 
-    /// Lets go of tracks of which the playlist has no row.
+    /// Lets go of tracks of which the playlist has no row, and later of what a recording could read of them.
     fn release(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
@@ -272,8 +277,20 @@ impl Tracks {
         let mut left = self.left();
         'before: while let Some(oldest) = self.before.front() && oldest.window().len() <= left {
             left -= oldest.window().len();
-            self.before.pop_front();
+            if let Some(track) = self.before.pop_front() {
+                self.past.keep(track);
+            }
         }
+        self.forget();
+    }
+
+    /// Lets go of tracks that only a recording could read, once there is enough media after them.
+    fn forget(&mut self) {
+        let mut later = self.now.window().media();
+        'later: for track in &self.before {
+            later = after(later, track.window());
+        }
+        self.past.forget(self.depth, later);
     }
 
     /// How many of the rows that are held have left the playlist, of those before the newest track's.
@@ -526,7 +543,16 @@ impl Tracks {
             return;
         }
         self.generation = generation;
-        self.before.clear();
+        if self.next.is_none() && self.now.is_over() {
+            // It is complete, so a recording still gets all of it.
+            'before: while let Some(track) = self.before.pop_front() {
+                self.past.keep(track);
+            }
+            self.forget();
+        } else {
+            self.before.clear();
+            self.past.reset();
+        }
         self.now.restart();
         if let Some(next) = &mut self.next {
             next.init = None;
@@ -550,13 +576,94 @@ impl Tracks {
         self.now.end();
     }
 
-    /// Where a recording starts: at the oldest segment that there is.
-    pub fn cursor(&self) -> Cursor {
-        Cursor::open(self.now.window())
+    /// Starts a recording, with the oldest segment that there is.
+    pub fn record(&self) -> Recording {
+        let last = match self.held().0.last() {
+            Some(last) => Some(last.row),
+            None => match self.past.tracks().back() {
+                Some(track) => track.window().rows().back(),
+                None => None,
+            },
+        };
+        let listed = match last {
+            Some(row) => row.segment.saturating_add(1),
+            None => 0,
+        };
+        Recording::new(self.resets(), self.lost_before(), listed)
     }
 
-    /// What a recording finds next.
-    pub fn next<'a>(&'a self, cursor: &mut Cursor) -> Result<Next<'a>, Lost> {
-        cursor.row(self.now.window())
+    /// How often all segments were dropped.
+    fn resets(&self) -> u64 {
+        self.past.resets().saturating_add(self.now.window().resets())
     }
+
+    /// A recording that still wants a segment before this one missed media.
+    fn lost_before(&self) -> u64 {
+        if self.is_stale { self.past.lost_before() } else { self.past.lost_before().max(self.now.window().lost_before()) }
+    }
+
+    /// What a recording finds next. That stays the next one until `emit` or `skip`. It passes gaps that left the playlist, but no
+    /// media.
+    pub fn next<'a>(&'a self, recording: &mut Recording) -> Result<Next<'a>, Lost> {
+        if recording.resets() != self.resets() || recording.next() < self.lost_before() {
+            return Err(Lost);
+        }
+        if let Some(listed) = self.from(recording.next()) {
+            recording.reach(listed.row.segment);
+            return Ok(Next::Ready(listed));
+        }
+        if !self.is_stale && !self.now.is_over() {
+            // Also if the catalog dropped the rendition, as that track may still list the segment that waits for its end.
+            return Ok(Next::Pending);
+        }
+        Ok(match self.phase() {
+            Phase::Live => Next::Pending,
+            Phase::Ended => Next::Done,
+            Phase::Failed => Next::Failed,
+        })
+    }
+
+    /// The first segment from `next` on, of any track.
+    pub fn from(&self, next: u64) -> Option<Listed<'_>> {
+        if let Some(listed) = first(self.past.tracks(), next) {
+            return Some(listed);
+        }
+        if let Some(listed) = first(&self.before, next) {
+            return Some(listed);
+        }
+        if self.is_stale {
+            return None;
+        }
+        Some(Listed { row: self.now.window().from(next)?, track: &self.now, is_inherited: self.next.is_some() })
+    }
+
+    /// The `id` of each source that something may still have to be fetched from, oldest first, and of the one that follows.
+    pub fn sources(&self) -> Vec<u64> {
+        let mut all = Vec::new();
+        'past: for track in self.past.tracks() {
+            all.push(track.source().id);
+        }
+        'before: for track in &self.before {
+            all.push(track.source().id);
+        }
+        let Some(next) = &self.next else {
+            all.push(self.now.source().id);
+            return all;
+        };
+        if !self.now.is_over() || !self.is_stale && self.now.window().len() > 0 {
+            all.push(self.now.source().id);
+        }
+        all.push(next.source.id);
+        all
+    }
+}
+
+/// The first segment of `tracks` from `next` on.
+fn first(tracks: &VecDeque<Track>, next: u64) -> Option<Listed<'_>> {
+    'tracks: for track in tracks {
+        if let Some(row) = track.window().from(next) {
+            return Some(Listed { row, track, is_inherited: true });
+        }
+    }
+    None
 }

@@ -5,14 +5,13 @@ use hls_grid::{self as grid, Slot};
 use hls_mpd::{self as mpd, Manifest, Representation, Span};
 use hls_parts::Answer;
 use hls_playlist::{self as playlist, Kind, master, media};
-use hls_rendition::{Epoch, Source};
-use hls_window::{Cursor, Next};
+use hls_rendition::{Epoch, Recording, Source};
 
 use crate::cases::{put, put_all, put_option};
 use crate::clock::Clock;
 use crate::counts::Counts;
 use crate::export;
-use crate::rendition::{LowLatency, Rendition, Served};
+use crate::rendition::{Found, LowLatency, Rendition, Served};
 
 pub use hls_grid::Timestamp;
 pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
@@ -120,7 +119,7 @@ impl Grid {
 pub struct Export {
     rendition: Rendition,
     clock: Option<Clock>,
-    cursor: Option<Cursor>,
+    recording: Option<Recording>,
 }
 
 impl Export {
@@ -136,7 +135,7 @@ impl Export {
             Some((wall, scale)) => Clock::new(wall, scale),
             None => None,
         };
-        Export { rendition, clock, cursor: None }
+        Export { rendition, clock, recording: None }
     }
 
     pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp) {
@@ -199,31 +198,46 @@ impl Export {
 
     /// Starts a recording.
     pub fn open(&mut self) {
-        self.cursor = Some(self.rendition.cursor());
+        self.recording = Some(self.rendition.record());
     }
 
     /// Reads one segment of it, whose media the track still has or not.
     pub fn read(&mut self, is_served: bool, out: &mut Vec<u8>) {
-        let Some(mut cursor) = self.cursor else { return };
-        match self.rendition.next(&mut cursor) {
-            Err(_) => out.push(1),
-            Ok(Next::Pending) => out.push(2),
-            Ok(Next::Done) => out.push(3),
-            Ok(Next::Ready(row)) => {
-                put(row.segment as u128, out);
-                put(row.start, out);
-                put(row.end, out);
-                put(row.media, out);
-                if is_served || row.is_gap() {
-                    cursor.emit();
-                    out.push(4);
-                } else {
-                    out.push(5 + cursor.skip() as u8);
-                }
-            }
+        if let Some(recording) = &mut self.recording {
+            put_next(&self.rendition, recording, is_served, out);
         }
-        self.cursor = Some(cursor);
     }
+}
+
+/// What a recording finds next, and what becomes of it. False if there is nothing for now.
+fn put_next(rendition: &Rendition, recording: &mut Recording, is_served: bool, out: &mut Vec<u8>) -> bool {
+    match rendition.next(recording) {
+        Found::Lost => out.push(1),
+        Found::Pending => out.push(2),
+        Found::Done => out.push(3),
+        Found::Failed => out.push(7),
+        Found::Ready => {
+            let Some(it) = export::recorded(rendition, recording, None) else { return false };
+            put(it.segment as u128, out);
+            put(it.source as u128, out);
+            for &start in it.groups {
+                put(start as u128, out);
+            }
+            put(it.start, out);
+            put(it.end, out);
+            put(it.media, out);
+            put(it.discontinuity as u128, out);
+            if is_served || it.groups.is_empty() {
+                export::emit(recording);
+                out.push(4);
+                return true;
+            }
+            let is_skipped = export::skip(recording);
+            out.push(5 + is_skipped as u8);
+            return is_skipped;
+        }
+    }
+    false
 }
 
 /// What a script gives of a track, apart from its names.
@@ -277,6 +291,7 @@ pub struct Replaced {
     source: u64,
     /// What a request that waits had.
     held: Epoch,
+    recording: Option<Recording>,
 }
 
 const NAME: &[u8] = b"video";
@@ -288,7 +303,7 @@ impl Replaced {
         let mut rendition = Rendition::new(source(0, config), depth as u128, count);
         rendition.raise_target_duration(least);
         let held = rendition.epoch();
-        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0, held };
+        let mut it = Replaced { rendition, counts, depth, least, runs: 0, source: 0, held, recording: None };
         it.set_max_age(config);
         it
     }
@@ -315,6 +330,7 @@ impl Replaced {
         }
         self.set_max_age(config);
         self.hold();
+        self.recording = None;
     }
 
     fn run(&self) -> Token {
@@ -406,6 +422,26 @@ impl Replaced {
     pub fn playlist(&self, out: &mut Vec<u8>) {
         if let Some(text) = self.rendition.media_playlist(None, None, None) {
             put_all(&text, out);
+        }
+        out.push(0);
+    }
+
+    /// Starts a recording.
+    pub fn record(&mut self) {
+        self.recording = Some(self.rendition.record());
+    }
+
+    /// Reads up to so many segments of it, whose media the track still has or not, and says which tracks are still needed.
+    pub fn read(&mut self, count: u8, is_served: bool, out: &mut Vec<u8>) {
+        if let Some(recording) = &mut self.recording {
+            for _ in 0..count {
+                if !put_next(&self.rendition, recording, is_served, out) {
+                    break;
+                }
+            }
+        }
+        for id in self.rendition.sources() {
+            put(id as u128, out);
         }
         out.push(0);
     }

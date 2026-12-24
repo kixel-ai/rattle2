@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Search {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.flate_blocks.specs.Walks use tells_more, tells_nothing
+from Rattle.lemmas.specs.Base use inl, inr
+use Rattle.flate_deflate.crate.needs {𝓁} as needs
+
+pub search-search-places-init : needs.search-search-places-init-goal
+search-search-places-init known =
+    (known.requires.0, rw known.clear.ensures.empties (tells_nothing known.args.window.now known.args.from omega))
+
+pub search-search-places-preserved : needs.search-search-places-preserved-goal
+search-search-places-preserved known =
+    (omega, rw known.push.ensures.value
+      (tells_more known.args.window.now _ _ _ _ 1 known.places.tokens known.places.invariant.1
+        (known.literal.ensures.value _ known.places.at known.element-window.is) known.at.is))
+
+pub search-search-lazy-preserved : needs.search-search-lazy-preserved-goal
+search-search-lazy-preserved known = elim known.longest-longer.ensures.value [
+  | inl none ↦ absurd (known.if-distance-eq0.is none.0)
+  | inr found ↦
+      (omega, rw known.at.is found.0, omega found.2,
+        rw known.push-then-at-linked.ensures.value
+          (tells_more known.args.window.now _ _ _ _ 1 known.lazy.tokens known.lazy.invariant.3
+            (known.literal-then-at-linked.ensures.value _ known.lazy.at known.element-window.is) known.at.is))
+]
+
+pub search-search-places-preserved-2 : needs.search-search-places-preserved-2-goal
+search-search-places-preserved-2 known =
+    (omega, rw known.push-2.ensures.value
+      (tells_more known.args.window.now _ _ _ _ known.lazy.len known.lazy.tokens known.lazy.invariant.3
+        (known.repeat.ensures.value _ known.lazy.at known.lazy.invariant.1) known.at.is))
+
+pub search-search-places-smaller-2 : needs.search-search-places-smaller-2-goal
+search-search-places-smaller-2 known = omega (known.lazy.invariant.1.long, known.lazy.invariant)
+
+pub search-search-rest-preserved : needs.search-search-rest-preserved-goal
+search-search-rest-preserved known =
+    (omega, rw known.push-3.ensures.value
+      (tells_more known.args.window.now _ _ _ _ 1 known.rest.tokens known.rest.invariant.1
+        (known.literal-2.ensures.value _ known.rest.at known.element-window.is) known.at.is))

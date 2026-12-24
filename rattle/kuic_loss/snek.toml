@@ -22,3 +22,4 @@ deps = [
 # What it is a port of.
 [oracle.files."moq.quic-recovery"]
 "rs/kuic/src/connection/mod.rs" = "16b1115993d604d773c552e9f31b2b932f8feefc"
+"rs/kuic/src/connection/packet_builder.rs" = "96eae2805c64e0094a847c10a83b099427cb1f75"

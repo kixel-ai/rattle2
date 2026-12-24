@@ -5,48 +5,225 @@ mod Copies ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use ◌++◌, ◌≡◌
 from Rattle.core.specs.Lemmas.Auto use auto
 use Rattle.mux_carry.crate.needs as needs
-from Rattle.mux_carry.specs use Carries, Within, box, word
-from native.List use length, take-append-drop
+from Rattle.mux_carry.specs use Each, Has, IsEntry, IsHeader, Item, Kept, box, boxes, entry, handler, item, long, word
+from Rattle.mux_carry.types use Own, sample-Entry as Entry
+from native.List use length, length-append, length-take, take-append-drop
 from Prim.Native.Nat use ℕ, ◌+◌
 from std.Logic use inl, inr
-from std.Option use some-injective
-from std.Path use subst, sym, ◌∙◌
-from std.List use List, append-nil, append_assoc
+from std.Option use some, some-injective
+from std.Path use ap, refl, subst, sym, ◌∙◌
+from std.List use List, [], append-nil, append_assoc, ◌∷◌
 
 -- What is in a box is where that box is.
-within : {body all : List ℕ} → (part : List ℕ) → (kind : ℕ) → Within part body → Within (box kind body) all → Within part all
-within {body} part kind (before, after, is) (before', after', is') =
-    (before' ++ (word (8 + length body) ++ (word kind ++ before)), after ++ after', grind (append_assoc, is, is'))
+within : {body all : List ℕ} → (kind outer : ℕ) → (part : List ℕ) → Has kind part body → Has outer body all → Has kind part all
+within {body} kind outer part (before, header, after, is, has) (before', header', after', is', _) =
+    (before' ++ (header' ++ before), header, after ++ after', grind (append_assoc, is, is'), has)
 
-pub reading-next-returns {𝓁} : needs.reading-next-returns-goal {𝓁}
-reading-next-returns known it is =
-    grind (auto, append_assoc, take-append-drop, is, known)
+pub reading-next-returns-clause-splits {𝓁} : needs.reading-next-returns-clause-splits-goal {𝓁}
+reading-next-returns-clause-splits known it is =
+    let size = known.in_ok-size.field-0 in
+    let kind = known.in_ok-kind.field-0 in
+    let first = known.word-size.ensures.value size known.in_ok-size.is in
+    let second = known.word-kind.ensures.value kind known.in_ok-kind.is in
+    let body = known.in_ok-body.field-0.0.now in
+    let after = known.in_ok-body.field-0.1.now in
+    let whole : known.match-size.fields-rest.now ≡ body ++ after
+        = grind (auto, take-append-drop, known.split_at_checked-body.ensures.value, known.in_ok-body.is) in
+    let sized : length body ≡ known.match-size.size
+        = grind (auto, length-take, known.split_at_checked-body.ensures.value, known.in_ok-body.is) in
+    elim known.match-size.branch
+      [ inl way ↦
+          (word 0 ++ word kind,
+           grind (auto, append_assoc, is, first, second, whole, way.in_0.is, way.fields-rest-is),
+           inr (inr (grind (auto, is))))
+      | inr (inl way) ↦
+          (word 1 ++ (word kind ++ long (16 + length body)),
+           grind (auto, append_assoc, is, first, second, whole, sized, way.in_1.is, way.fields-rest-is, way.size-is,
+             way.long.ensures.value way.in_ok-long.field-0 way.in_ok-long.is, way.checked_sub.ensures.value,
+             way.in_ok-checked_sub.is, way.try_from.ensures.value, way.ok-size.ensures.value, way.in_ok-size-2.is),
+           inr (inl (grind (auto, is))))
+      | inr (inr way) ↦
+          (word (8 + length body) ++ word kind,
+           grind (auto, append_assoc, is, first, second, whole, sized, way.fields-rest-is, way.size-is, way.size.is,
+             way.checked_sub-in_default.ensures.value, way.in_ok-checked_sub-2.is),
+           inl (grind (auto, is))) ]
 
-pub reading-find-boxes-preserved {𝓁} : needs.reading-find-boxes-preserved-goal {𝓁}
-reading-find-boxes-preserved known =
+-- What is in the rest of some bytes is in them all.
+later : {rest all : List ℕ} → (kind : ℕ) → (part ahead : List ℕ) → all ≡ ahead ++ rest → Has kind part rest → Has kind part all
+later kind part ahead split (before, header, after, is, has) =
+    (ahead ++ before, header, after, grind (append_assoc, split, is), has)
+
+-- A sample entry is where the box is that it is in.
+entry_within : {body all : List ℕ} → (outer : ℕ) → (it : Entry) → IsEntry body it → Has outer body all → IsEntry all it
+entry_within outer it is there = record {
+  fields = is.fields; inner = is.inner; there = within it.kind outer (is.fields ++ is.inner) is.there there;
+  record_ = is.record_; front = is.front; shape = is.shape; back = is.back;
+  front_is = is.front_is; shape_is = is.shape_is; back_is = is.back_is;
+  front_kept = is.front_kept; shape_kept = is.shape_kept; back_kept = is.back_kept;
+}
+
+boxes-append : (some more : List Item) → boxes (some ++ more) ≡ boxes some ++ boxes more
+boxes-append [] more = refl
+boxes-append (it ∷ rest) more = grind (boxes-append rest more, append_assoc)
+
+each-append : {test : Item → Type 0} → (some more : List Item) → Each test some → Each test more → Each test (some ++ more)
+each-append [] more _ second = second
+each-append (it ∷ rest) more (first, others) second = (first, each-append rest more others second)
+
+pub sample-copy-boxes-init {𝓁} : needs.sample-copy-boxes-init-goal {𝓁}
+sample-copy-boxes-init known = (grind auto, ([], refl), ([], grind (auto, append-nil), refl, tt))
+
+pub sample-copy-boxes-preserved-2 {𝓁} : needs.sample-copy-boxes-preserved-2-goal {𝓁}
+sample-copy-boxes-preserved-2 known =
     let it = known.in-Some.field-0 in
-    let (before, is) = known.boxes.invariant.0 in
-    let next = known.next.ensures.value it known.in-Some.is in
-    ((before ++ box it.kind it.body.now, grind (append_assoc, is, next)),
-     λ body found.
-       elim known.if-kind-kind.branch
-         [ inl way ↦ (before, known.borrow-next.new.now, grind (append_assoc, is, next, found, way.if-kind-kind.is, way.found-is))
-         | inr way ↦ known.boxes.invariant.1 body (sym way.found-is ∙ found) ])
+    let whole = known.args.data.now in
+    let (room, (before, is), (added, out_is, count, kept)) = known.boxes.invariant in
+    let (header, split, has) = known.next.ensures.splits it known.in-Some.is in
+    let there : Has known.args.kind it.body.now whole
+        = (before, header, known.borrow-next.new.now, grind (append_assoc, is, split),
+           subst (λ kind. IsHeader kind it.body.now header) known.if-kind-kind.is has) in
+    let made : (new : Item) × (known.if-kind-eq1702061171.out ≡ known.boxes.out ++ box new.kind new.body) × Kept whole new
+        = elim known.if-kind-eq1702061171.branch
+          [ inl way ↦
+              (item 0x65736473 way.as_slice.result.now, grind (auto, way.out-is, way.put_box.ensures.value, way.in_ok-put_box.is, way.if-kind-eq1702061171.is),
+               inr (refl, it.body.now, subst (λ kind. Has kind it.body.now whole) way.if-kind-eq1702061171.is there))
+          | inr way ↦
+              (item known.args.kind it.body.now, grind (auto, way.out-is, way.put_box-else-kind-eq1702061171.ensures.value, way.in_ok-put_box-2.is),
+               inl there) ] in
+    let (new, new_is, new_kept) = made in
+    (grind (auto, room, known.next.ensures.shorter it known.in-Some.is, known.count.is),
+     (before ++ (header ++ it.body.now), grind (append_assoc, is, split)),
+     (added ++ [ new ], grind (auto, append-nil, append_assoc, out_is, new_is, boxes-append added [ new ]),
+      grind (auto, length-append added [ new ], count, known.count.is),
+      each-append added [ new ] kept (new_kept, tt)))
 
-pub impl-Source-of-returns {𝓁} : needs.impl-Source-of-returns-goal {𝓁}
-impl-Source-of-returns known it is =
-    let trak : Within (box 0x7472616b known.in_ok-trak.field-0.now) known.args.init.now
-        = within (box 0x7472616b known.in_ok-trak.field-0.now) 0x6d6f6f76 (known.find-trak.ensures.value known.in_ok-trak.field-0 known.in_ok-trak.is) known.requires in
-    let mdia : Within (box 0x6d646961 known.in_ok-mdia.field-0.now) known.args.init.now
-        = within (box 0x6d646961 known.in_ok-mdia.field-0.now) 0x7472616b (known.find-mdia.ensures.value known.in_ok-mdia.field-0 known.in_ok-mdia.is) trak in
+pub sample-impl-Entry-read-front-init {𝓁} : needs.sample-impl-Entry-read-front-init-goal {𝓁}
+sample-impl-Entry-read-front-init known =
+    let (added, is, count, kept) = known.copy.ensures.value 1 (grind (auto, known.in_ok-copy.is, known.if-copy-ne1.is)) in
+    first_of added is count kept
+  where
+    first_of : (added : List Item) → known.borrow-copy.new ≡ known.to_vec.result ++ boxes added → length added ≡ 1
+        → Each (Kept known.in_ok-fields.field-0.1.now) added
+        → (record_ : Item) × (more : List Item) × (known.borrow-copy.new ≡ known.in_ok-fields.field-0.0.now ++ boxes (record_ ∷ more))
+          × Each (Kept known.in_ok-fields.field-0.1.now) (record_ ∷ more)
+    first_of [] _ count _ = absurd (grind_qf only count)
+    first_of (it ∷ more) is _ kept = (it, more, grind (auto, is, known.to_vec.ensures.value), kept)
+
+pub sample-impl-Entry-read-front-preserved {𝓁} : needs.sample-impl-Entry-read-front-preserved-goal {𝓁}
+sample-impl-Entry-read-front-preserved known =
+    let (record_, more, is, kept) = known.front.invariant in
+    let (added, new_is, _, added_kept) = known.copy-2.ensures.value known.in_ok-copy-2.field-0 known.in_ok-copy-2.is in
+    (record_, more ++ added, grind (append_assoc, is, new_is, boxes-append more added), (kept.0, each-append more added kept.1 added_kept))
+
+pub sample-impl-Entry-read-back-preserved {𝓁} : needs.sample-impl-Entry-read-back-preserved-goal {𝓁}
+sample-impl-Entry-read-back-preserved known =
+    let (all, is, kept) = known.back.invariant in
+    let (added, new_is, _, added_kept) = known.copy-4.ensures.value known.in_ok-copy-4.field-0 known.in_ok-copy-4.is in
+    (all ++ added, grind (append_assoc, is, new_is, boxes-append all added), each-append all added kept added_kept)
+
+pub sample-impl-Entry-read-returns {𝓁} : needs.sample-impl-Entry-read-returns-goal {𝓁}
+sample-impl-Entry-read-returns known it is =
+    let entry = known.in_ok-entry.field-0 in
+    let (header, split, has) = known.next-entry.ensures.splits entry known.in_ok-entry.is in
+    let first = known.word.ensures.value _ known.in_ok-word.is in
+    let second = known.word-else-word-ne0.ensures.value _ known.in_ok-word-2.is in
+    let fields = known.in_ok-fields.field-0.0.now in
+    let inner = known.in_ok-fields.field-0.1.now in
+    let whole : entry.body.now ≡ fields ++ inner
+        = grind (auto, take-append-drop, known.split_at_checked-fields.ensures.value, known.in_ok-fields.is) in
+    let there : Has entry.kind entry.body.now known.args.stsd.now
+        = (word 0 ++ word 1, header, known.borrow-next.new.now,
+           grind (auto, append_assoc, first, second, split, known.if-word-ne0.is, known.if-word-ne1.is), has) in
+    let (record_, more, front_is, front_kept) = known.front.invariant in
+    let (shape, shape_is, _, shape_kept) = known.copy-3.ensures.value known.in_ok-copy-3.field-0 known.in_ok-copy-3.is in
+    let (back, back_is, back_kept) = known.back.invariant in
+    record {
+      fields = fields;
+      inner = inner;
+      there = subst (λ kind. Has kind (fields ++ inner) known.args.stsd.now) (grind (auto, is))
+          (subst (λ part. Has entry.kind part known.args.stsd.now) whole there);
+      record_ = record_;
+      front = more;
+      shape = shape;
+      back = back;
+      front_is = grind (auto, is, front_is);
+      shape_is = grind (auto, is, shape_is, known.new.ensures.value);
+      back_is = grind (auto, is, back_is);
+      front_kept = front_kept;
+      shape_kept = shape_kept;
+      back_kept = back_kept;
+    }
+
+pub impl-Own-read-returns {𝓁} : needs.impl-Own-read-returns-goal {𝓁}
+impl-Own-read-returns known it is =
     let hdlr = known.in_ok-find.field-0 in
-    let minf = known.in_ok-find-2.field-0 in
-    subst (Carries known.args.init.now) (some-injective _ _ is) (record {
-      brands_are = subst (λ brands. Within (box 0x66747970 brands) known.args.init.now) (grind (auto, known.to_vec.ensures))
-        (known.find-brands.ensures.value known.in_ok-brands.field-0 known.in_ok-brands.is);
-      hdlr = hdlr.now;
-      minf = minf.now;
-      handler_is = grind (auto, append-nil, known.put_box.ensures.value, known.put_box-2.ensures.value);
-      has_hdlr = within (box 0x68646c72 hdlr.now) 0x6d646961 (known.find.ensures.value hdlr known.in_ok-find.is) mdia;
-      has_minf = within (box 0x6d696e66 minf.now) 0x6d646961 (known.find-2.ensures.value minf known.in_ok-find-2.is) mdia;
-    })
+    let mdia = known.find-mdia.ensures.value known.in_ok-mdia.field-0 known.in_ok-mdia.is in
+    let there = within 0x68646c72 0x6d646961 hdlr.now (known.find.ensures.value hdlr known.in_ok-find.is) mdia in
+    (subst (λ part. Has 0x68646c72 part known.args.trak.now) (grind (auto, is, known.to_vec.ensures.value)) there,
+     entry_within 0x6d646961 it.entry (entry_within 0x6d696e66 it.entry
+         (entry_within 0x7374626c it.entry (entry_within 0x73747364 it.entry
+             (known.read.ensures.value it.entry (grind (auto, is, known.in_ok-read.is)))
+             (known.find-9.ensures.value known.in_ok-find-8.field-0 known.in_ok-find-8.is))
+           (known.find-4.ensures.value known.in_ok-find-4.field-0 known.in_ok-find-4.is))
+         (known.find-2.ensures.value known.in_ok-find-2.field-0 known.in_ok-find-2.is)) mdia)
+
+pub impl-Source-read-tracks-preserved {𝓁} : needs.impl-Source-read-tracks-preserved-goal {𝓁}
+impl-Source-read-tracks-preserved known =
+    let it = known.in-Some.field-0 in
+    let (before, is) = known.tracks.invariant.0 in
+    let (header, split, has) = known.next.ensures.splits it known.in-Some.is in
+    ((before ++ (header ++ it.body.now), grind (append_assoc, is, split)),
+     λ own found.
+       elim known.if-kind-eq1953653099.branch
+         [ inl way ↦
+             let trak : Has 0x7472616b it.body.now known.in_ok-moov.field-0.now
+                 = (before, header, known.borrow-next.new.now, grind (append_assoc, is, split), grind (auto, has, way.if-kind-eq1953653099.is)) in
+             let read = way.read.ensures.value own (grind (auto, found, way.found-is, way.ok_or.ensures.value, way.in_ok-ok_or.is)) in
+             let moov = known.find.ensures.value known.in_ok-moov.field-0 (grind (auto, known.ok_or-moov.ensures.value, known.in_ok-moov.is)) in
+             (within 0x68646c72 0x6d6f6f76 own.hdlr (within 0x68646c72 0x7472616b own.hdlr read.0 trak) moov,
+              entry_within 0x6d6f6f76 own.entry (entry_within 0x7472616b own.entry read.1 trak) moov)
+         | inr way ↦ known.tracks.invariant.1 own (sym way.found-is ∙ found) ])
+
+pub impl-Own-handler-returns {𝓁} : needs.impl-Own-handler-returns-goal {𝓁}
+impl-Own-handler-returns known out is =
+    let it = known.args.self.now in
+    let (shape, entry_is) = known.body.ensures.value known.in_ok-body.field-0 known.in_ok-body.is in
+    let files : known.borrow-put_box-3.new ≡ box 0x64726566 (word 0 ++ (word 1 ++ box 0x75726c20 (word 1)))
+        = grind (auto, known.put_box-3.ensures.value known.in_ok-put_box-3.is, known.new-files.ensures.value) in
+    let entries : known.borrow-put_box.new ≡ word 0 ++ (word 1 ++ box it.entry.kind (entry it.entry shape))
+        = grind (auto, append_assoc, entry_is, known.put_box.ensures.value known.in_ok-put_box.is, known.put.ensures.value,
+            known.put-2.ensures.value, known.new-entries.ensures.value, known.as_slice.ensures.value) in
+    let tables : known.borrow-extend_from_slice.new ≡ box 0x73747364 known.borrow-put_box.new ++ it.tables
+        = grind (auto, append_assoc, known.put_box-2.ensures.value known.in_ok-put_box-2.is, known.extend_from_slice.ensures.value,
+            known.new-tables.ensures.value) in
+    let minf : known.borrow-extend_from_slice-2.new
+            ≡ box 0x64696e66 known.borrow-put_box-3.new ++ (box 0x7374626c known.borrow-extend_from_slice.new ++ it.kind)
+        = grind (auto, append_assoc, known.put_box-4.ensures.value known.in_ok-put_box-4.is, known.put_box-5.ensures.value known.in_ok-put_box-5.is,
+            known.extend_from_slice-2.ensures.value, known.new-minf.ensures.value) in
+    let both : known.borrow-put_box-7.new ≡ box 0x68646c72 it.hdlr ++ box 0x6d696e66 known.borrow-extend_from_slice-2.new
+        = grind (auto, append_assoc, known.put_box-6.ensures.value known.in_ok-put_box-6.is, known.put_box-7.ensures.value known.in_ok-put_box-7.is,
+            known.new-out.ensures.value) in
+    let last : (language : List ℕ) × (known.if-is_none.out ≡ known.borrow-put_box-7.new ++ language)
+        = elim known.if-is_none.branch
+          [ inl way ↦ (it.elng, grind (auto, way.out-is, way.extend_from_slice-then-is_none.ensures.value))
+          | inr way ↦ ([], grind (append-nil, way.out-is)) ] in
+    let whole : box 0x68646c72 it.hdlr ++ (box 0x6d696e66 known.borrow-extend_from_slice-2.new ++ last.0) ≡ handler it shape last.0
+        = ap (λ inner. box 0x68646c72 it.hdlr ++ (box 0x6d696e66 inner ++ last.0))
+            (minf ∙ ap (λ first. box 0x64696e66 first ++ (box 0x7374626c known.borrow-extend_from_slice.new ++ it.kind)) files
+              ∙ ap (λ second. box 0x64696e66 (box 0x64726566 (word 0 ++ (word 1 ++ box 0x75726c20 (word 1)))) ++ (box 0x7374626c second ++ it.kind))
+              (tables ∙ ap (λ inner. box 0x73747364 inner ++ it.tables) entries)) in
+    (shape, last.0, grind (auto, is) ∙ last.1 ∙ grind (append_assoc, both) ∙ whole)
+
+pub impl-Source-read-returns {𝓁} : needs.impl-Source-read-returns-goal {𝓁}
+impl-Source-read-returns known it is =
+    let own = known.in_ok-own.field-0 in
+    let kept = known.tracks.invariant.1 own (grind (auto, known.ok_or-own.ensures.value, known.in_ok-own.is)) in
+    let same : own ≡ it.own = grind (auto, is) in
+    record {
+      brands_are = λ brands found. there brands (grind (auto, is, found));
+      hdlr_is = subst (λ (from : Own). Has 0x68646c72 from.hdlr known.args.init.now) same kept.0;
+      entry_is = subst (λ (from : Own). IsEntry known.args.init.now from.entry) same kept.1;
+    }
+  where
+    there : (brands : _) → known.map.result ≡ some brands → Has 0x66747970 brands known.args.init.now
+    there brands found = grind (auto, found, known.map.ensures.value, known.find-brands.ensures.value)

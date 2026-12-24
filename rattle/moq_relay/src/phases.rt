@@ -1,0 +1,197 @@
+//! Runs all of a relay's drains on a script. If the first byte is odd, the links have a drain of their own, of 300, 1000 or 2000 ms,
+//! by the half of the byte modulo 3. The clients' takes 1000 ms. Each other byte is a step: what it is by the byte modulo 16, and the
+//! rest says which session, by the order in which they connected. A step that makes no sense for that session is skipped.
+//!
+//! - 0 and 1: time goes on by 50 ms, and as much again for each of the rest.
+//! - 2: the clients' drain starts, or the one for all.
+//! - 3: the links' drain starts, or the one for all.
+//! - 4 and 5: a client or another relay connects on a public port. From 12 on, it isn't served yet, also for the next three.
+//! - 6 and 7: the same, on the port for relays.
+//! - 8: this relay dials a link.
+//! - 9: it is served.
+//! - 10: its peer leaves.
+//! - 11: it has reported its end, or its connection failed before it was served.
+//! - 12 and 13: it has to reconnect.
+//! - 14 and 15: a dialed link carries something, or nothing.
+//!
+//! A session that a drain closes or releases is closed at once. Time stops whenever `wake` says.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+use moq_drain::drain::{Drain, Phase, Role, Step};
+use moq_drain::drains::{Drains, Side, Way};
+
+use crate::text::{millis, put, put_word};
+
+/// A session, by its drain and its number there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Id {
+    side: Side,
+    number: u64,
+}
+
+pub fn run(script: &[u8]) -> String {
+    let mut out = String::new();
+    let Some((first, steps)) = script.split_first() else { return out };
+    let links = if *first % 2 == 0 {
+        None
+    } else {
+        Some(Duration::from_millis(match *first / 2 % 3 {
+            0 => 300,
+            1 => 1000,
+            _ => 2000,
+        }))
+    };
+    let mut drains = Drains::new(Duration::from_millis(1000), links);
+    let mut now = Instant::from_nanos(0);
+    let mut ids: Vec<Id> = Vec::new();
+    for byte in steps {
+        let rest = (*byte / 16) as u64;
+        match *byte % 16 {
+            0 | 1 => {
+                let until = now.saturating_add(Duration::from_millis(50 * (rest + 1)));
+                // Two drains wake once each, and so does each session that has to reconnect.
+                for _ in 0..ids.len().saturating_add(2) {
+                    match drains.wake() {
+                        Some(at) if at <= until => now = at,
+                        _ => break,
+                    }
+                    act(&mut out, &mut drains, &ids, now);
+                }
+                now = until;
+            }
+            2 => drains.start(now),
+            3 => drains.start_links(now),
+            4 => connect(&mut out, &mut drains, &mut ids, Way::Public, Role::Client, rest, now),
+            5 => connect(&mut out, &mut drains, &mut ids, Way::Public, Role::AcceptedLink, rest, now),
+            6 => connect(&mut out, &mut drains, &mut ids, Way::Cluster, Role::Client, rest, now),
+            7 => connect(&mut out, &mut drains, &mut ids, Way::Cluster, Role::AcceptedLink, rest, now),
+            8 => connect(&mut out, &mut drains, &mut ids, Way::Dialed, Role::DialedLink, rest, now),
+            step => {
+                let at = if ids.is_empty() { 0 } else { rest as usize % ids.len() };
+                if let Some(id) = ids.get(at) {
+                    if let Some(new) = change(&mut out, &mut drains, *id, at as u64, step, now) {
+                        ids[at] = new;
+                    }
+                }
+            }
+        }
+        act(&mut out, &mut drains, &ids, now);
+        for side in [Side::Clients, Side::Links] {
+            if let Some(drain) = drains.drain(side) {
+                tell(&mut out, drain, side, &ids);
+            }
+        }
+        if drains.is_over() {
+            put_word(&mut out, "over");
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Does all that the drains say.
+fn act(out: &mut String, drains: &mut Drains, ids: &[Id], now: Instant) {
+    // A session gives at most two steps, and a pending one gives one.
+    let most = ids.len().saturating_mul(2).saturating_add(1);
+    for _ in 0..most {
+        let Some((side, step)) = drains.next(now) else { break };
+        match step {
+            Step::Goaway { id, left } => {
+                put(out, "goaway", place(ids, Id { side, number: id }));
+                put(out, "left", millis(left));
+            }
+            Step::Close { id } => {
+                put(out, "close", place(ids, Id { side, number: id }));
+                drains.closed(side, id, now);
+            }
+            Step::Release { id } => {
+                put(out, "release", place(ids, Id { side, number: id }));
+                drains.closed(side, id, now);
+            }
+        }
+    }
+}
+
+fn connect(out: &mut String, drains: &mut Drains, ids: &mut Vec<Id>, way: Way, role: Role, rest: u64, now: Instant) {
+    let Some((side, mut number)) = drains.enter(way, role, now) else {
+        put_word(out, "refused");
+        return;
+    };
+    if rest < 12 {
+        let Some(served) = drains.serve(side, number, now) else { return };
+        number = served;
+    }
+    ids.push(Id { side, number });
+    // A dialed link carries nothing until it does.
+    drains.idle(side, number, true);
+}
+
+/// Gives the session's new number, if it has one.
+fn change(out: &mut String, drains: &mut Drains, id: Id, place: u64, step: u8, now: Instant) -> Option<Id> {
+    let Id { side, number } = id;
+    let it = drains.session(side, number)?;
+    let is_pending = matches!(it.phase, Phase::Pending);
+    let is_ending = matches!(it.phase, Phase::Ending(_));
+    match step {
+        9 if is_pending => {
+            let served = drains.serve(side, number, now)?;
+            drains.idle(side, served, true);
+            return Some(Id { side, number: served });
+        }
+        10 if !is_pending => drains.closed(side, number, now),
+        11 if is_pending || is_ending => drains.left(side, number, now),
+        12 | 13 => {
+            if let Some(left) = drains.reconnect(side, number, now) {
+                put(out, "goaway", place);
+                put(out, "left", millis(left));
+            }
+        }
+        14 => drains.idle(side, number, false),
+        15 => drains.idle(side, number, true),
+        _ => put_word(out, "skip"),
+    }
+    None
+}
+
+fn place(ids: &[Id], id: Id) -> u64 {
+    let mut place = 0;
+    for it in ids {
+        if *it == id {
+            return place;
+        }
+        place = place.saturating_add(1);
+    }
+    place
+}
+
+fn tell(out: &mut String, drain: &Drain, side: Side, ids: &[Id]) {
+    let mut open: u64 = 0;
+    let mut ending: u64 = 0;
+    for id in ids {
+        if id.side != side {
+            continue;
+        }
+        match drain.session(id.number) {
+            Some(it) => match it.phase {
+                Phase::Pending => {}
+                Phase::Ending(_) => ending = ending.saturating_add(1),
+                _ => open = open.saturating_add(1),
+            },
+            None => {}
+        }
+    }
+    put_word(out, match side {
+        Side::Clients => "clients",
+        Side::Links => "links",
+    });
+    put(out, "open", open);
+    put(out, "ending", ending);
+    if let Some(it) = drain.drained() {
+        put(out, "forced", it.forced);
+        put(out, "links", it.forced_links);
+        put(out, "ending", it.ending);
+        put(out, "after", millis(it.elapsed));
+    }
+}

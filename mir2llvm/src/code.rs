@@ -590,7 +590,8 @@ impl<'o> Code<'o> {
                     Rounding::TowardNegative => "floor",
                     Rounding::TowardPositive => "ceil",
                     Rounding::TiesAway => "round",
-                    Rounding::TiesEven => "roundeven",
+                    // It is the same here, as nothing in MIR changes how a thread rounds. Windows and Android have no `roundeven`.
+                    Rounding::TiesEven => "rint",
                 };
                 self.intrinsic(name, scalar, &[a])
             }

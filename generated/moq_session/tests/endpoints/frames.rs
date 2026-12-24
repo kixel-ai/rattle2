@@ -204,10 +204,22 @@ fn times_go_on() {
     let first = [2, 9];
     let cases: [(&[u8], &[u8], Option<u32>); 9] = [
         (TIMED, &[2, 9, 2, 0, 9, 2, 5, 9, 0, 0], None),
-        (TIMED, &[&first[..], &[2], &far, &[9]].concat(), Some(MALFORMED)),
-        (TIMED, &[&first[..], &[2], &past, &[9]].concat(), Some(MALFORMED)),
+        (
+            TIMED,
+            &[&first[..], &[2], &far, &[9]].concat(),
+            Some(MALFORMED),
+        ),
+        (
+            TIMED,
+            &[&first[..], &[2], &past, &[9]].concat(),
+            Some(MALFORMED),
+        ),
         // Its end is no number at all.
-        (TIMED, &[&first[..], &[2, 5, 9, 0], &past].concat(), Some(MALFORMED)),
+        (
+            TIMED,
+            &[&first[..], &[2, 5, 9, 0], &past].concat(),
+            Some(MALFORMED),
+        ),
         // A group has a frame, and nothing after its end.
         (TIMED, &[0, 1], Some(MALFORMED)),
         (TIMED, &[2, 9, 0, 1, 2], Some(MALFORMED)),
@@ -270,7 +282,9 @@ fn offered(info: Info, start: Start) -> (Pair, Track, Track, Stream) {
     let source = publisher.open_track().unwrap();
     assert!(publisher.publish("a", &named("i"), "v", info, source));
     let sink = subscriber.open_track().unwrap();
-    let asked = subscriber.subscribe("a", None, "v", start, None, 0, sink).unwrap();
+    let asked = subscriber
+        .subscribe("a", None, "v", start, None, 0, sink)
+        .unwrap();
     (Pair::new(publisher, subscriber), source, sink, asked)
 }
 
@@ -282,7 +296,12 @@ fn frame_at(end: &mut Endpoint, group: Group, time: u64, len: usize) {
 #[test]
 fn a_hole_is_named_once() {
     // Where the first group ends, and whether that is before the next one starts.
-    for (end, is_early) in [(Some(3), true), (Some(3), false), (Some(6), false), (None, false)] {
+    for (end, is_early) in [
+        (Some(3), true),
+        (Some(3), false),
+        (Some(6), false),
+        (None, false),
+    ] {
         let mut end_0 = endpoint();
         let source = end_0.open_track().unwrap();
         assert!(end_0.publish("a", &named("i"), "v", timed(false, None), source));
@@ -384,7 +403,8 @@ fn a_group_gets_too_old_by_its_media() {
         (Some(500), None, 2),
         (Some(400), Some(500), 2),
     ] {
-        let (mut pair, source, _, asked) = offered(timed(false, publisher), Start::Newest(subscriber));
+        let (mut pair, source, _, asked) =
+            offered(timed(false, publisher), Start::Newest(subscriber));
         pair.settle();
         pair.is_stuck = true;
         let answers = pair.answers(asked);
@@ -406,7 +426,11 @@ fn a_group_gets_too_old_by_its_media() {
         }
         // The name also has the keys up to its end, as nobody heard of that.
         let said = &pair.lanes[answers].bytes;
-        assert!(said.windows(4).any(|it| it[0] == name && it[2..] == [0, 100]), "{said:?}");
+        assert!(
+            said.windows(4)
+                .any(|it| it[0] == name && it[2..] == [0, 100]),
+            "{said:?}"
+        );
     }
 }
 
@@ -562,7 +586,11 @@ fn headers_come_alone() {
     assert_eq!(all, [(0, 0), (4, 5000), (4, 1), (7, 20)]);
     let payloads = pair.ends[1].open_reader(sink, Some(0)).unwrap();
     let whole = read(&mut pair.ends[1], payloads);
-    assert_eq!(whole.len(), 7, "a group, four frames, its end, and its other keys");
+    assert_eq!(
+        whole.len(),
+        7,
+        "a group, four frames, its end, and its other keys"
+    );
     pair.ends[1].close_headers_reader(reader);
     pair.ends[1].close_headers(headers);
 }

@@ -87,7 +87,11 @@ impl Script {
                 false => key + 1,
             };
             groups.push(Wanted::random(&mut random, key, next, is_timed, sizes));
-            key = if is_timed && random.random_bool(0.2) { next + 5 } else { next };
+            key = if is_timed && random.random_bool(0.2) {
+                next + 5
+            } else {
+                next
+            };
         }
         Script {
             timescale,
@@ -132,7 +136,13 @@ fn pick<'a, T>(random: &mut impl Rng, of: &'a [T]) -> &'a T {
 }
 
 impl Wanted {
-    fn random(random: &mut impl Rng, key: u64, next: u64, is_timed: bool, sizes: &[usize]) -> Wanted {
+    fn random(
+        random: &mut impl Rng,
+        key: u64,
+        next: u64,
+        is_timed: bool,
+        sizes: &[usize],
+    ) -> Wanted {
         let mut time = key;
         let mut frames = Vec::new();
         for at in 0..random.random_range(1..6) {
@@ -145,7 +155,9 @@ impl Wanted {
             match random.random_range(0..3) {
                 0 => random.fill_bytes(&mut bytes),
                 1 => bytes.fill(7),
-                _ => (0..).zip(&mut bytes).for_each(|(at, it)| *it = b"moq-lite "[at % 9]),
+                _ => (0..)
+                    .zip(&mut bytes)
+                    .for_each(|(at, it)| *it = b"moq-lite "[at % 9]),
             }
             frames.push((time, bytes));
         }
@@ -276,7 +288,9 @@ impl Reading {
                             } else {
                                 self.frame.extend_from_slice(end.chunk(reader).unwrap());
                                 if left == 0 {
-                                    self.now.frames.push((time, std::mem::take(&mut self.frame)));
+                                    self.now
+                                        .frames
+                                        .push((time, std::mem::take(&mut self.frame)));
                                 }
                             }
                         }
@@ -390,7 +404,10 @@ fn we_read(seed: u64) {
             .await;
             assert_eq!((outcome, driver.closed), (Outcome::Complete, None));
             reading.read(&mut driver.endpoint, &script);
-            assert_eq!((reading.count, reading.is_over), (script.groups.len(), true));
+            assert_eq!(
+                (reading.count, reading.is_over),
+                (script.groups.len(), true)
+            );
         });
     });
     result.unwrap_or_else(|_| panic!("we read seed {seed}: {script:?}"));
@@ -475,7 +492,10 @@ fn they_read(seed: u64) {
             assert_eq!(info.timescale.map(|it| it.as_u64()), script.timescale);
             let is_compressed = info.compression == Compression::Deflate;
             assert_eq!((is_compressed, info.priority), (script.is_compressed, 5));
-            assert_eq!(info.refresh, Refresh::default().with_interval(Duration::from_secs(1)));
+            assert_eq!(
+                info.refresh,
+                Refresh::default().with_interval(Duration::from_secs(1))
+            );
             let (mut read, mut open) = (0, None);
             for (at, (wanted, waits)) in script.groups.iter().zip(&script.waits).enumerate() {
                 let end = &mut driver.endpoint;
@@ -566,4 +586,3 @@ fn we_read_any_track_of_theirs() {
 fn they_read_any_track_of_ours() {
     seeds().for_each(they_read);
 }
-

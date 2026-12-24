@@ -1,0 +1,44 @@
+//! Comparing bytes. The translation of Rattle's own `==` and `cmp` takes 2 to 4 instructions for each byte of a long slice, and this
+//! half of one.
+
+use core::cmp::Ordering;
+
+/// The 16 bytes from `at` on, as a number.
+#[inline(always)]
+fn load128(bytes: &[u8], at: usize) -> u128
+    requires { at + 16 ≤ length bytes.now }
+    ensures value { result ≡ specs.of_little_endian (take 16 (drop at bytes.now)) }
+    ensures bytes { specs.little_endian 16 result ≡ take 16 (drop at bytes.now) }
+{
+    u128::from_le_bytes(core::slice::copy_chunk_at(bytes, at))
+}
+
+/// Whether both have the same bytes.
+#[inline]
+pub fn is_same(one: &[u8], other: &[u8]) -> bool
+    ensures { result ≡ specs.text_eq one.now other.now }
+{
+    let len = one.len();
+    if len != other.len() {
+        return false;
+    }
+    if len < 16 {
+        return match one.cmp(&other) {
+            Ordering::Equal => true,
+            Ordering::Less | Ordering::Greater => false,
+        };
+    }
+    let last = len - 16;
+    let mut done = 0;
+    'words: while done < last {
+        if load128(one, done) != load128(other, done) {
+            return false;
+        }
+        done += 16;
+    }
+    // These may overlap the ones before.
+    if load128(one, last) != load128(other, last) {
+        return false;
+    }
+    true
+}

@@ -16,6 +16,7 @@ mod drive;
 mod image;
 mod measure;
 mod mir;
+mod older;
 mod oracle;
 mod repo;
 mod report;
@@ -31,6 +32,7 @@ mod upstream;
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
 use mir::{Mirs, Named, Releases};
+use older::Older;
 use repo::Repo;
 use report::{Failure, Line, Note, Outcome};
 use sandbox::Sandbox;
@@ -47,7 +49,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
-use store::{Hashing, Limits, Store};
+use store::{Limits, Store};
 
 /// Checks and proves crates of Rattle.
 ///
@@ -605,16 +607,11 @@ impl Host {
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
         }
         // What fails leaves no older result behind, not even an executable that this run wouldn't make.
+        let mut older = Older::default();
         for export in plan.exports() {
             let program = export.name.trim_end_matches(".mir");
             for name in [program, &format!("{program}.mir")] {
-                match fs::remove_file(self.out.join(name)) {
-                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                        return Err(error)
-                            .with_context(|| format!("can't delete the older {name}"));
-                    }
-                    _ => {}
-                }
+                older.take(&self.out.join(name))?;
             }
         }
 
@@ -732,7 +729,7 @@ impl Host {
                 .and_then(|it| it.get(&export.path))
             {
                 let to = self.out.join(&export.name);
-                self.copy_out(*digest, &to, !export.name.contains('.'))?;
+                self.copy_out(&older, *digest, &to, !export.name.contains('.'))?;
             }
         }
         let mut sources = self.repo.sources()?;
@@ -775,10 +772,20 @@ impl Host {
         self.repo.set_record(&aim.folder, target, &record)
     }
 
-    fn copy_out(&self, digest: snek::Digest, to: &Path, is_executable: bool) -> Result<()> {
+    fn copy_out(
+        &self,
+        older: &Older,
+        digest: snek::Digest,
+        to: &Path,
+        is_executable: bool,
+    ) -> Result<()> {
+        let mode = if is_executable { 0o755 } else { 0o644 };
+        if older.restore(to, digest, mode)? {
+            return Ok(());
+        }
+        // No link to the cache's copy, as Rattle's own programs can write to these.
         repo::place(to, |file| {
             store::copy(&mut fs::File::open(self.store.file(digest)?)?, file)?;
-            let mode = if is_executable { 0o755 } else { 0o644 };
             Ok(store::set_mode(file.path(), mode)?)
         })
     }
@@ -1009,11 +1016,7 @@ fn tidy(store: &Store, limits: Limits) {
 }
 
 fn hash(path: &Path) -> Result<snek::Digest> {
-    let mut file =
-        fs::File::open(path).with_context(|| format!("can't read {}", path.display()))?;
-    let mut hashing = Hashing::new(std::io::sink());
-    store::copy(&mut file, &mut hashing)?;
-    Ok(hashing.digest())
+    store::hash(&fs::File::open(path).with_context(|| format!("can't read {}", path.display()))?)
 }
 
 /// What `explain` says of one crate.
@@ -1223,7 +1226,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "{} {} steps and {} files with {} MB, and {} MB are left",
                     if dry_run { "would delete" } else { "deleted" },
                     done.entries,
-                    done.objects,
+                    done.objects.saturating_add(done.copies),
                     megabytes(done.freed),
                     megabytes(done.left)
                 );

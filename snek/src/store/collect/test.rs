@@ -53,6 +53,89 @@ fn count(root: &TempDir) -> (usize, usize) {
     (count("steps"), count("objects"))
 }
 
+fn copies(root: &TempDir) -> usize {
+    fs::read_dir(root.path().join(UNPACKED)).unwrap().count()
+}
+
+#[test]
+fn copies_go_before_entries_when_it_is_too_large() {
+    let root = TempDir::new().unwrap();
+    let texts = ["1", "22", "333"];
+    let (key, outputs) = keep(&open(&root, 0), "a", &texts);
+    let packed = tidy(&root, days(99), 0).left;
+    // The largest was used last.
+    for (at, text) in (1..).zip(texts) {
+        let digest = Digest::of(text.as_bytes());
+        open(&root, at).file(digest).unwrap();
+    }
+    let limits = |room| Limits {
+        size: packed + room,
+        ..days(99)
+    };
+    let done = tidy(&root, limits(6), 4);
+    assert_eq!((done.copies, done.left, copies(&root)), (0, packed + 6, 3));
+    let would = collect(root.path(), limits(3), day(4), true).unwrap();
+    assert_eq!((would.copies, would.freed, copies(&root)), (2, 3, 3));
+    assert_eq!(tidy(&root, limits(3), 4), would);
+    assert_eq!((copies(&root), count(&root)), (1, (1, 3)));
+    assert_eq!(open(&root, 5).look(key), Found::Whole(outputs));
+}
+
+#[test]
+fn a_copy_stays_while_a_run_uses_it() {
+    let root = TempDir::new().unwrap();
+    let (key, outputs) = keep(&open(&root, 0), "a", &["a"]);
+    let digest = outputs["/a"];
+    let store = open(&root, 0);
+    assert_eq!(store.look(key), Found::Whole(outputs.clone()));
+    let file = store.file(digest).unwrap();
+    // Another makes something else with the same key, so that only this run's pins keep the copy.
+    keep(&open(&root, 0), "a", &["b"]);
+    assert_eq!(tidy(&root, NOTHING, 99).copies, 0);
+    // Also if someone deleted the object.
+    fs::remove_file(object(&root, "a")).unwrap();
+    assert_eq!(tidy(&root, NOTHING, 99).copies, 0);
+    assert_eq!((copies(&root), fs::read(file).unwrap()), (1, b"a".into()));
+    drop(store);
+    assert_eq!(tidy(&root, NOTHING, 99).copies, 1);
+    assert_eq!(copies(&root), 0);
+}
+
+#[test]
+fn a_copy_goes_with_its_object() {
+    let root = TempDir::new().unwrap();
+    let store = open(&root, 0);
+    for name in ["a", "b"] {
+        let (_, outputs) = keep(&store, name, &[name]);
+        store.look(Digest::of(name.as_bytes()));
+        drop(outputs);
+    }
+    drop(store);
+    for name in ["a", "b"] {
+        let used = open(&root, 0);
+        used.file(Digest::of(name.as_bytes())).unwrap();
+    }
+    assert_eq!(copies(&root), 2);
+    // An older snek deletes an entry and its object, and knows of no copies.
+    let key = Digest::of(b"a").to_string();
+    fs::remove_file(root.path().join("steps").join(key)).unwrap();
+    fs::remove_file(object(&root, "a")).unwrap();
+    let done = tidy(&root, days(30), 0);
+    assert_eq!((done.entries, done.objects, done.copies), (0, 0, 1));
+    // And this one deletes both, however much room there is.
+    let done = tidy(&root, days(30), 31);
+    assert_eq!((done.entries, done.objects, done.copies), (1, 1, 1));
+    assert_eq!((copies(&root), done.left), (0, 0));
+}
+
+#[test]
+fn a_cache_of_an_older_snek_has_no_copies() {
+    let root = TempDir::new().unwrap();
+    keep(&open(&root, 0), "a", &["a"]);
+    fs::remove_dir(root.path().join(UNPACKED)).unwrap();
+    assert_eq!(tidy(&root, NOTHING, 1).entries, 1);
+}
+
 #[test]
 fn what_no_checkout_uses_goes_and_can_be_built_again() {
     let root = TempDir::new().unwrap();
@@ -249,7 +332,7 @@ fn runs_and_collections_at_once_never_lose_what_is_used() {
     });
     assert!(hits.into_inner() && misses.into_inner());
     tidy(&root, NOTHING, 1);
-    assert_eq!(count(&root), (0, 0));
+    assert_eq!((count(&root), copies(&root)), ((0, 0), 0));
 }
 
 /// Another process pins an entry until it is killed, which leaves its lock and its pins behind.
@@ -403,7 +486,7 @@ fn what_goes_follows_the_rules() {
         (state >> 33) % end
     };
     let digest = |kind: &str, it: u64| Digest::of(format!("{kind}{it}").as_bytes());
-    let (mut evicted, mut over) = (0, 0);
+    let (mut evicted, mut over, mut spared) = (0, 0, 0);
     for _ in 0..5000 {
         let objects: BTreeMap<_, _> = (0..below(8))
             .map(|it| (digest("object", it), below(50)))
@@ -420,6 +503,10 @@ fn what_goes_follows_the_rules() {
                     .collect(),
             })
             .collect();
+        let mut copies: BTreeMap<_, _> = (0..9)
+            .map(|it| (digest("object", it), (day(below(12)), below(100))))
+            .collect();
+        copies.retain(|_, _| below(2) == 0);
         let mut pins = BTreeSet::new();
         for entry in &entries {
             if below(5) == 0 {
@@ -435,13 +522,24 @@ fn what_goes_follows_the_rules() {
             size: below(300),
         };
         let now = day(8);
-        let (old, unnamed, collected) = choose(entries.clone(), &objects, &pins, limits, now);
-        let (old, unnamed): (BTreeSet<_>, BTreeSet<_>) =
-            (old.into_iter().collect(), unnamed.into_iter().collect());
+        let held = Held {
+            entries: entries.clone(),
+            objects: objects.clone(),
+            copies: copies.clone(),
+        };
+        let (gone, collected) = choose(held, &pins, limits, now);
+        let lengths = [gone.entries.len(), gone.objects.len(), gone.copies.len()];
         assert_eq!(
-            (collected.entries, collected.objects),
-            (old.len(), unnamed.len())
+            [collected.entries, collected.objects, collected.copies],
+            lengths
         );
+        let sets = [gone.entries, gone.objects, gone.copies].map(BTreeSet::from_iter);
+        assert_eq!(
+            sets.each_ref().map(BTreeSet::len),
+            lengths,
+            "one went twice"
+        );
+        let [old, unnamed, unpacked] = sets;
 
         // An object goes exactly if nothing that stays names it.
         let is_named = |object: &Digest, gone: &BTreeSet<Digest>| {
@@ -451,47 +549,60 @@ fn what_goes_follows_the_rules() {
         for object in objects.keys() {
             assert_eq!(unnamed.contains(object), !is_named(object, &old));
         }
-        let left = |gone: &BTreeSet<Digest>| -> u64 {
-            let stay = entries
-                .iter()
-                .filter(|it| !gone.contains(&it.key))
-                .map(|it| it.size);
-            let named = objects
-                .iter()
-                .filter(|it| is_named(it.0, gone))
-                .map(|it| *it.1);
-            stay.chain(named).sum()
+        // A copy goes at least if its object isn't there or goes, unless a run pins it.
+        let alone = |gone: &BTreeSet<Digest>| -> BTreeSet<Digest> {
+            let has_object = |it: &Digest| objects.contains_key(it) && is_named(it, gone);
+            let alone = |it: &&Digest| !pins.contains(*it) && !has_object(it);
+            copies.keys().filter(alone).copied().collect()
         };
-        assert_eq!(collected.left, left(&old));
-        let all: u64 = entries
+        let left = |gone: &BTreeSet<Digest>, unpacked: &BTreeSet<Digest>| -> u64 {
+            let stay = entries.iter().filter(|it| !gone.contains(&it.key));
+            let named = objects.iter().filter(|it| is_named(it.0, gone));
+            let whole = copies.iter().filter(|it| !unpacked.contains(it.0));
+            stay.map(|it| it.size).sum::<u64>()
+                + named.map(|it| *it.1).sum::<u64>()
+                + whole.map(|it| it.1.1).sum::<u64>()
+        };
+        assert_eq!(collected.left, left(&old, &unpacked));
+        let none = BTreeSet::new();
+        let unnamed_too: u64 = objects
             .iter()
-            .map(|it| it.size)
-            .chain(objects.values().copied())
+            .filter(|it| !is_named(it.0, &none))
+            .map(|it| *it.1)
             .sum();
-        assert_eq!(collected.freed, all - collected.left);
+        assert_eq!(
+            collected.freed,
+            left(&none, &none) + unnamed_too - collected.left
+        );
 
-        // Those that are old go. Others only while the rest is too large, from the one that was used longest ago.
-        let expired: BTreeSet<_> = entries
+        // Those that are old go. Others only while the rest is too large: first the copies and then the entries, from the
+        // one that was used longest ago.
+        let mut expected: BTreeSet<_> = entries
             .iter()
             .filter(|it| !pins.contains(&it.key) && now > it.at + limits.age)
             .map(|it| it.key)
             .collect();
-        assert!(old.is_superset(&expired) && old.is_disjoint(&pins));
-        let mut others: Vec<_> = entries
-            .iter()
-            .filter(|it| !pins.contains(&it.key) && !expired.contains(&it.key))
-            .collect();
-        others.sort_by_key(|it| (it.at, it.key));
-        let mut gone = expired;
-        for entry in others {
-            assert_eq!(old.contains(&entry.key), left(&gone) > limits.size);
-            if old.contains(&entry.key) {
-                gone.insert(entry.key);
-                evicted += 1;
+        let mut expected_copies = alone(&expected);
+        let mut by_use: Vec<_> = copies.iter().map(|(it, (at, _))| (*at, *it)).collect();
+        by_use.sort();
+        for (_, copy) in by_use {
+            if !pins.contains(&copy) && left(&expected, &expected_copies) > limits.size {
+                expected_copies.insert(copy);
             }
         }
+        spared += usize::from(old == expected && unpacked.len() > alone(&expected).len());
+        let mut by_use: Vec<_> = entries.iter().map(|it| (it.at, it.key)).collect();
+        by_use.sort();
+        for (_, key) in by_use {
+            if !pins.contains(&key) && left(&expected, &expected_copies) > limits.size {
+                evicted += usize::from(expected.insert(key));
+                expected_copies.extend(alone(&expected));
+            }
+        }
+        assert_eq!((&old, &unpacked), (&expected, &expected_copies));
         over += usize::from(collected.left > limits.size);
     }
+    assert!(spared > 100, "{spared}");
     assert!(evicted > 100 && over > 100, "{evicted} {over}");
 }
 

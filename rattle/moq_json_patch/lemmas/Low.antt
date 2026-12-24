@@ -1,0 +1,116 @@
+-- Neither a patch nor what it gives is deeper than what it is made from.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, text_cmp, text_eq
+from Rattle.moq_json_doc.specs.Document use Members, add, end, flat, height, one
+from Rattle.moq_json_patch.specs.Lemmas.Restores use flag, is_number, order
+from Rattle.moq_json_patch.specs.Patch use diff, inside, into, merge, put
+from RattleGenerated.Prelude use max
+from native.Bool use eqb, leb
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], ◌++◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- An added member is no deeper than `depth` just if its value and the rest are not.
+pub low : (depth : ℕ) (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → (7 ≤ tag → height inner < depth) → height rest ≤ depth → height (add key tag bytes inner rest) ≤ depth
+low depth key tag bytes inner rest = grind
+
+pub low_inside : (depth : ℕ) (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → height (add key tag bytes inner rest) ≤ depth → (7 ≤ tag → height inner < depth) × (height rest ≤ depth)
+low_inside depth key tag bytes inner rest all = (λ nested. grind only (all, nested), grind only all)
+
+abbrev Low : (patch : Members) → Type 0
+Low patch = (depth : ℕ) (old : Members) → height old ≤ depth → height patch ≤ depth → height (merge old patch) ≤ depth
+
+low_added : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → Low inner → Low rest → Low (add key tag bytes inner rest)
+low_added key tag bytes inner rest deep far depth old small patch = into_low old small
+  where
+    value : (base after : Members) → Members
+    value base after = put key tag bytes inner (merge base inner) after
+    placed : (base left : Members) → (tag ≡ 8 → height base < depth) → height left ≤ depth
+        → height (value base (merge left rest)) ≤ depth
+    placed base left base_low left_low =
+        let parts = low_inside depth key tag bytes inner rest patch in
+        let after = far depth left left_low parts.1 in
+        elim (flag (eqb tag 0)) [
+        | inl null ↦ rw null after
+        | inr some ↦ elim (flag (eqb tag 8)) [
+            | inl object ↦
+                let is : tag ≡ 8 = is_number tag 8 object in
+                let under : height inner < depth = parts.0 (omega is) in
+                let merged : height (merge base inner) ≤ depth - 1 =
+                  deep (depth - 1) base (omega (base_low is)) (omega under) in
+                rw (some, object) (low depth key tag bytes (merge base inner) (merge left rest)
+                  (λ _. omega (merged, under)) after)
+            | inr other ↦ rw (some, other) (low depth key tag bytes inner (merge left rest) parts.0 after)
+            ]
+        ]
+    inside_low : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members) → (0 < depth)
+        → height (add key tag bytes inner rest) ≤ depth → height (inside tag inner) < depth
+    inside_low key tag bytes inner rest some all = elim (flag (eqb tag 8)) [
+      | inl is ↦ rw is ((low_inside depth key tag bytes inner rest all).0 (omega (is_number tag 8 is)))
+      | inr other ↦ rw other some
+      ]
+    into_low : (old : Members) → height old ≤ depth → height (into key value (λ left. merge left rest) old) ≤ depth
+    into_low end _ = placed end end (λ is. some is) (grind only)
+      where
+        some : tag ≡ 8 → 0 < depth
+        some is = omega ((low_inside depth key tag bytes inner rest patch).0 (omega is))
+    into_low (add k t b i r) small =
+        let parts = low_inside depth k t b i r small in
+        let some : tag ≡ 8 → 0 < depth =
+          λ is. omega ((low_inside depth key tag bytes inner rest patch).0 (omega is)) in
+        elim (order (text_cmp k key)) [
+        | inl less ↦ rw less (low depth k t b i (into key value (λ left. merge left rest) r) parts.0 (into_low r parts.1))
+        | inr (inl equal) ↦ rw equal (placed (inside t i) r (λ is. inside_low k t b i r (some is) small) parts.1)
+        | inr (inr greater) ↦ rw greater (placed end (add k t b i r) some small)
+        ]
+
+pub merge_low : (patch : Members) → Low patch
+merge_low end depth old small _ = small
+merge_low (add key tag bytes inner rest) depth old small patch =
+    low_added key tag bytes inner rest (merge_low inner) (merge_low rest) depth old small patch
+
+-- ---- And for `diff`
+
+abbrev Flat : (old : Members) → Type 0
+Flat old = (depth : ℕ) (new : Members) → height old ≤ depth → height new ≤ depth → height (diff old new) ≤ depth
+
+flat_added : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → Flat inner → Flat rest → Flat (add key tag bytes inner rest)
+flat_added k t b i r deep far depth end old _ =
+    low depth k 0 [] end (diff r end) (λ no. absurd (omega no))
+      (far depth end (low_inside depth k t b i r old).1 (grind only))
+flat_added k t b i r deep far depth (add k' t' b' i' r') old new =
+    let parts = low_inside depth k t b i r old in
+    let parts' = low_inside depth k' t' b' i' r' new in
+    elim (order (text_cmp k k')) [
+    | inl less ↦ rw less
+        (low depth k 0 [] end (diff r (add k' t' b' i' r')) (λ no. absurd (omega no))
+          (far depth (add k' t' b' i' r') parts.1 new))
+    | inr (inl equal) ↦ elim (flag (text_eq (one k t (b ++ flat i)) (one k' t' (b' ++ flat i')))) [
+        | inl same ↦ rw (equal, same) (far depth r' parts.1 parts'.1)
+        | inr other ↦ elim (flag (eqb t 8 && eqb t' 8)) [
+            | inl both ↦
+                let is : (t ≡ 8) × (t' ≡ 8) = (grind only both, grind only both) in
+                let under : height i < depth = parts.0 (omega (is.0)) in
+                let under' : height i' < depth = parts'.0 (omega (is.1)) in
+                let patch : height (diff i i') ≤ depth - 1 = deep (depth - 1) i' (omega under) (omega under') in
+                rw (equal, other, both) (low depth k' t' b' (diff i i') (diff r r') (λ _. omega (patch, under))
+                  (far depth r' parts.1 parts'.1))
+            | inr not_both ↦ rw (equal, other, not_both)
+                (low depth k' t' b' i' (diff r r') parts'.0 (far depth r' parts.1 parts'.1))
+            ]
+        ]
+    | inr (inr greater) ↦ rw greater
+        (low depth k' t' b' i' (diff (add k t b i r) r') parts'.0 (flat_added k t b i r deep far depth r' old parts'.1))
+    ]
+
+pub diff_low : (old : Members) → Flat old
+diff_low end depth new _ small = small
+diff_low (add key tag bytes inner rest) depth new small small' =
+    flat_added key tag bytes inner rest (diff_low inner) (diff_low rest) depth new small small'

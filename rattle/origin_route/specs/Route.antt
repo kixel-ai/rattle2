@@ -55,8 +55,11 @@ looks_up text it = text_cmp text it.text
 abbrev pub is_exact : Grant → (text : List ℕ) → Bool
 is_exact grant text = elim grant.exact [ None ↦ true | Some set ↦ has (looks_up text) set ]
 
+abbrev pub opens : Grant → (text : List ℕ) → Bool
+opens grant text = not (any_above grant.closed text) && not (any_hides grant.veiled text)
+
 abbrev pub permits : Grant → (text : List ℕ) → Bool
-permits grant text = not (any_above grant.closed text) && (not (any_hides grant.veiled text) && is_exact grant text)
+permits grant text = opens grant text && is_exact grant text
 
 -- ---- A route
 

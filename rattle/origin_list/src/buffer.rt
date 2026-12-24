@@ -1,0 +1,314 @@
+//! What a reader of a listing has yet to hear. A later change replaces an earlier one that it hasn't read, so there is at most one for
+//! each name.
+
+use std::collections::BTreeMap;
+
+use kixel_net::{Identity, Path};
+use kixel_route::NodeName;
+
+/// What a listing says of a route.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Shown {
+    pub identity: Identity,
+    pub epoch: u64,
+    pub hops: Vec<u64>,
+    pub cost: u64,
+    pub auth: Option<u64>,
+    /// The relay that sent it, unless it entered here.
+    pub peer: Option<u64>,
+    pub node: Option<NodeName>,
+    pub above: usize,
+    pub is_available: bool,
+    pub is_draining: bool,
+    /// Only for a listing that ranks them.
+    pub priority: Option<i8>,
+}
+
+/// The route that a listing shows by a name.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Current {
+    pub shown: Shown,
+    /// Somebody answers requests for it.
+    pub is_served: bool,
+    pub prefix: Path,
+    pub route: u64,
+}
+
+/// How a route went.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Gone {
+    /// Its publisher ended it.
+    Ended,
+    /// We can't reach it any more.
+    Offline,
+}
+
+/// What happened to a route.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Start,
+    /// It is the same stream, and something else about it has changed.
+    Update,
+    /// Another stream has taken its place.
+    Restart,
+    End,
+    Offline,
+}
+
+#[derive(Clone, Drop)]
+pub struct Event {
+    pub kind: Phase,
+    pub name: Path,
+    /// The route, or for an end the one that ended.
+    pub shown: Shown,
+    /// In a restart, the stream before it went offline.
+    pub is_lost: bool,
+}
+
+#[derive(Clone, Drop)]
+enum Update {
+    Announce(Shown),
+    /// Another stream replaces the one that the reader knows.
+    Restart { old: Shown, is_lost: bool, new: Shown },
+    Retract { old: Shown, gone: Gone },
+    /// The reader has to hear of the end before the new start.
+    Renew { old: Shown, gone: Gone, new: Shown },
+}
+
+#[derive(Clone, Drop)]
+struct Pending {
+    update: Update,
+    /// The reader isn't in sync before it has read this.
+    is_owed: bool,
+    /// Its place in the order.
+    number: u64,
+    /// What the reader knew before it, for an update to go away if the route changes back.
+    before: Option<Current>,
+}
+
+#[derive(Drop)]
+pub struct Buffer {
+    pending: BTreeMap<Path, Pending>,
+    order: BTreeMap<u64, Path>,
+    /// The number of the next one.
+    next: u64,
+    /// Which stream the reader knows by each name.
+    known: BTreeMap<Path, Identity>,
+    /// How many sessions have yet to send all that they had when they came.
+    waiting: usize,
+    /// How many of the pending ones are owed.
+    owed: usize,
+    is_closed: bool,
+}
+
+fn kind(gone: Gone) -> Phase {
+    match gone {
+        Gone::Ended => Phase::End,
+        Gone::Offline => Phase::Offline,
+    }
+}
+
+impl Buffer {
+    pub fn new(waiting: usize) -> Buffer {
+        Buffer { pending: BTreeMap::new(), order: BTreeMap::new(), next: 0, known: BTreeMap::new(), waiting, owed: 0, is_closed: false }
+    }
+
+    /// How many the reader has yet to read.
+    pub fn len(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// Nothing comes any more, and the reader has read it all.
+    pub fn is_over(&self) -> bool {
+        self.is_closed && self.pending.is_empty()
+    }
+
+    /// All sessions have sent what they had when they came, whether or not the reader has read it.
+    pub fn is_told(&self) -> bool {
+        self.waiting == 0 || self.is_closed
+    }
+
+    /// The reader has read it too.
+    pub fn is_synced(&self) -> bool {
+        self.is_told() && self.owed == 0
+    }
+
+    /// The origin is gone, and nothing more comes from any session.
+    pub fn close(&mut self) {
+        self.is_closed = true;
+        if self.waiting > 0 {
+            self.waiting = 0;
+            self.owe();
+        }
+    }
+
+    /// Another session has yet to send what it has.
+    pub fn wait(&mut self) {
+        self.waiting = self.waiting.saturating_add(1);
+    }
+
+    /// One of them has.
+    pub fn landed(&mut self) {
+        self.waiting = self.waiting.saturating_sub(1);
+        if self.waiting == 0 {
+            self.owe();
+        }
+    }
+
+    /// From now on, the reader is in sync once it has read all that changes which names there are.
+    pub fn owe(&mut self) {
+        let mut names = Vec::new();
+        let mut owed: usize = 0;
+        'pending: for (name, pending) in &self.pending {
+            let is_owed = !self.known.contains_key(name) || matches!(pending.update, Update::Retract { .. } | Update::Renew { .. });
+            if is_owed {
+                owed = owed.saturating_add(1);
+            }
+            names.push((name.clone(), is_owed));
+        }
+        self.owed = owed;
+        'names: for (name, is_owed) in names {
+            if let Some(pending) = self.pending.get_mut(&name) {
+                pending.is_owed = is_owed;
+            }
+        }
+    }
+
+    // ---- What changed
+
+    /// Queues an update, or puts it where there was one.
+    fn put(&mut self, name: &Path, update: Update) {
+        match self.pending.get_mut(name) {
+            Some(pending) => pending.update = update,
+            None => self.push(name, update, false, None),
+        }
+    }
+
+    /// Queues an update where there was none.
+    fn push(&mut self, name: &Path, update: Update, is_owed: bool, before: Option<Current>) {
+        let number = self.next;
+        self.next = number.saturating_add(1);
+        self.order.insert(number, name.clone());
+        self.pending.insert(name.clone(), Pending { update, is_owed, number, before });
+    }
+
+    fn remove(&mut self, name: &Path) -> Option<Pending> {
+        let pending = self.pending.remove(name)?;
+        self.order.remove(&pending.number);
+        Some(pending)
+    }
+
+    /// The reader never has to hear of it.
+    fn cancel(&mut self, name: &Path) {
+        if let Some(pending) = self.remove(name) {
+            if pending.is_owed {
+                self.owed = self.owed.saturating_sub(1);
+            }
+        }
+    }
+
+    fn waits(&self, name: &Path) -> Option<Update> {
+        Some(self.pending.get(name)?.update.clone())
+    }
+
+    /// There is a route by this name now, or something about it has changed.
+    pub fn announce(&mut self, name: &Path, new: Shown) {
+        let update = match self.waits(name) {
+            None | Some(Update::Announce(_)) => Update::Announce(new),
+            Some(Update::Restart { old, is_lost, .. }) => Update::Restart { old, is_lost, new },
+            Some(Update::Retract { old, gone }) | Some(Update::Renew { old, gone, .. }) => Update::Renew { old, gone, new },
+        };
+        self.put(name, update);
+    }
+
+    /// The same stream has another route, or its route has changed. If it changed back before the reader knew, there is nothing to say.
+    pub fn change(&mut self, name: &Path, new: &Current, before: Current, is_lookup: bool) {
+        match self.pending.get(name) {
+            None => if self.known.contains_key(name) {
+                self.push(name, Update::Announce(new.shown.clone()), false, Some(before));
+                return;
+            },
+            Some(Pending { update: Update::Announce(_), before: Some(seen), .. }) => {
+                if seen.shown == new.shown && seen.is_served == new.is_served && (!is_lookup || seen.route == new.route) {
+                    self.cancel(name);
+                    return;
+                }
+            }
+            Some(_) => {}
+        }
+        self.announce(name, new.shown.clone());
+    }
+
+    /// Another stream has taken the name from `old`, which was lost if it went offline.
+    pub fn restart(&mut self, name: &Path, old: Shown, is_lost: bool, new: Shown) {
+        let is_known = match self.known.get(name) {
+            Some(known) => Some(*known == new.identity),
+            None => None,
+        };
+        let update = match (self.waits(name), is_known) {
+            (Some(Update::Retract { old, gone }), _) | (Some(Update::Renew { old, gone, .. }), _) => Update::Renew { old, gone, new },
+            // The reader never heard of what was there, or it is back at the one that it knows.
+            (_, None) | (_, Some(true)) => Update::Announce(new),
+            (Some(Update::Restart { old, is_lost, .. }), _) => Update::Restart { old, is_lost, new },
+            _ => Update::Restart { old, is_lost, new },
+        };
+        self.put(name, update);
+    }
+
+    /// There is no route by this name any more.
+    pub fn retract(&mut self, name: &Path, last: Shown, gone: Gone) {
+        let update = match self.waits(name) {
+            Some(Update::Announce(_)) if !self.known.contains_key(name) => {
+                self.cancel(name);
+                return;
+            }
+            None | Some(Update::Announce(_)) | Some(Update::Retract { .. }) => Update::Retract { old: last, gone },
+            // The reader never heard of the last one, so it hears of the end of the one that it knows.
+            Some(Update::Restart { old, is_lost, .. }) => Update::Retract { old, gone: if is_lost { Gone::Offline } else { gone } },
+            Some(Update::Renew { old, gone: first, new }) => {
+                let gone = if old.identity == new.identity { gone } else { first };
+                Update::Retract { old, gone }
+            }
+        };
+        self.put(name, update);
+    }
+
+    // ---- What the reader hears
+
+    /// The next change.
+    pub fn next(&mut self) -> Option<Event> {
+        let (_, name) = self.order.first_key_value()?;
+        let name = name.clone();
+        self.take(&name)
+    }
+
+    /// The change by this name, before its turn. A caller may hold others back.
+    pub fn take(&mut self, name: &Path) -> Option<Event> {
+        let Pending { update, is_owed, .. } = self.remove(name)?;
+        let mut is_left = false;
+        let (kind, shown, was_lost) = match update {
+            Update::Announce(new) => match self.known.insert(name.clone(), new.identity.clone()) {
+                None => (Phase::Start, new, false),
+                Some(_) => (Phase::Update, new, false),
+            },
+            Update::Restart { is_lost, new, .. } => {
+                self.known.insert(name.clone(), new.identity.clone());
+                (Phase::Restart, new, is_lost)
+            }
+            Update::Retract { old, gone } => {
+                self.known.remove(name);
+                (kind(gone), old, false)
+            }
+            Update::Renew { old, gone, new } => {
+                self.known.remove(name);
+                self.push(name, Update::Announce(new), is_owed, None);
+                is_left = true;
+                (kind(gone), old, false)
+            }
+        };
+        if is_owed && !is_left {
+            self.owed = self.owed.saturating_sub(1);
+        }
+        Some(Event { kind, name: name.clone(), shown, is_lost: was_lost })
+    }
+}

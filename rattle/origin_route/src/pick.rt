@@ -63,8 +63,8 @@ fn is_detour(closest: &BTreeSet<(u64, Identity)>, route: &Route) -> bool {
     !says.is_primary && says.node.is_some() && closest.contains(&(says.showing, says.identity.clone()))
 }
 
-/// The best of these, which all may serve the path. None does if the best only hides the others.
-pub fn best<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route> {
+/// The first of these, which all may serve the path. It need not serve it, and then hides the others.
+pub fn first<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route> {
     let latest = epochs(all);
     let closest = closest(all, &latest);
     let mut first: Option<(&'a Route, Place)> = None;
@@ -81,8 +81,14 @@ pub fn best<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route> {
             first = Some((route, at));
         }
     }
-    let (route, at) = first?;
-    if at.is_mute { None } else { Some(route) }
+    let (route, _) = first?;
+    Some(route)
+}
+
+/// The one of these that serves the path. None does if the first only hides the others.
+pub fn best<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route> {
+    let route = first(path, all)?;
+    if route.serves(path) { Some(route) } else { None }
 }
 
 /// Those of one identity.
@@ -148,9 +154,26 @@ pub fn against<'a>(verdicts: &'a [Verdict], identity: &Identity) -> Option<&'a V
     None
 }
 
-/// The best of these, but that a silent stream gives way to the one that goes on, or else to any that isn't silent.
-pub fn heard<'a>(path: &Path, all: &[&'a Route], verdicts: &[Verdict]) -> Option<&'a Route> {
-    let winner = best(path, all)?;
+/// Which one a reader gets.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Want {
+    /// The one that a listing shows, whether or not it serves the path.
+    Shown,
+    /// The one that serves a request.
+    Serving,
+}
+
+/// The first of these for that reader.
+fn wanted<'a>(path: &Path, all: &[&'a Route], want: Want) -> Option<&'a Route> {
+    match want {
+        Want::Shown => first(path, all),
+        Want::Serving => best(path, all),
+    }
+}
+
+/// The first of these, but that a silent stream gives way to the one that goes on, or else to any that isn't silent.
+pub fn heard<'a>(path: &Path, all: &[&'a Route], verdicts: &[Verdict], want: Want) -> Option<&'a Route> {
+    let winner = wanted(path, all, want)?;
     let mut instead = &winner.says.identity;
     // Each names one that isn't silent for the next, so this ends.
     'verdicts: for _ in 0..verdicts.len() {
@@ -162,7 +185,7 @@ pub fn heard<'a>(path: &Path, all: &[&'a Route], verdicts: &[Verdict]) -> Option
     if *instead == winner.says.identity {
         return Some(winner);
     }
-    if let Some(route) = best(path, &of(all, instead)) {
+    if let Some(route) = wanted(path, &of(all, instead), want) {
         return Some(route);
     }
     let mut rest = Vec::new();
@@ -171,7 +194,7 @@ pub fn heard<'a>(path: &Path, all: &[&'a Route], verdicts: &[Verdict]) -> Option
             rest.push(route);
         }
     }
-    match best(path, &rest) {
+    match wanted(path, &rest, want) {
         Some(route) => Some(route),
         None => Some(winner),
     }

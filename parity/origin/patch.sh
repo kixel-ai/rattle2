@@ -41,7 +41,23 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 		replace $origin $'\n\tfn '"$name(" $'\n\tfn '"${name}_alone("
 	done
 	replace $origin $'\n\tfn best_route(\n\t\t&self,\n\t\tpath: &Path,\n\t\thorizon: Horizon,\n\t\texcluded: &HashSet<u64>,\n\t\tonly: impl Fn(&RouteEntry) -> bool,\n\t) -> Option<&RouteEntry> {\n\t\tlet own' $'\n\tfn best_route_alone(\n\t\t&self,\n\t\tpath: &Path,\n\t\thorizon: Horizon,\n\t\texcluded: &HashSet<u64>,\n\t\tonly: impl Fn(&RouteEntry) -> bool,\n\t) -> Option<&RouteEntry> {\n\t\tlet own'
-	# It hears of each change.
+	# The port has nothing of this rule for moving on from moq-lite-06, so our scripts turn it off.
+	replace $origin $'\t\tif entry.node.is_some() || entry.link == Link::Local {\n\t\t\treturn false;\n\t\t}\n\t\tself.dominators' $'\t\tif entry.node.is_some() || entry.link == Link::Local || !table_twin::is_migrating() {\n\t\t\treturn false;\n\t\t}\n\t\tself.dominators'
+	# A listing hands out what the port's does, but for one that a session starts over by hand.
+	replace $origin $'struct OriginConsumerState {\n' $'struct OriginConsumerState {\n\ttwin: Option<table_twin::ListTwin>,\n'
+	for name in take_prefix synced sources_synced; do
+		replace $origin $'\n\tfn '"$name("$'&' $'\n\tfn '"${name}_alone("$'&'
+	done
+	replace $origin $'\t\tself.sources_synced() && self.owed' $'\t\tself.sources_synced_alone() && self.owed'
+	replace $origin $'\t\tlet best = match presented.is_empty() {\n' $'\t\tcursor.left_where_dominated(routes, &absolute);\n\t\tlet best = match presented.is_empty() {\n'
+	replace $origin $'\t\tself.ended = true;\n' $'\t\tself.ended_there();\n\t\tself.ended = true;\n'
+	replace $origin $'\t\t\t\tfor cursor in cursors {\n\t\t\t\t\tlet id' $'\t\t\t\tlet is_alone = cursors.len() == 1;\n\t\t\t\tfor cursor in cursors {\n\t\t\t\t\tlet id'
+	replace $origin $'\t\t\t\t\tids.push(id);' $'\t\t\t\t\ttable.listed(id, is_alone);\n\t\t\t\t\tids.push(id);'
+	replace $origin $'if let Some(cursor) = state.cursors.remove(id) {\n' $'if let Some(cursor) = state.cursors.remove(id) {\n\t\t\t\tstate.unlisted(&cursor);\n'
+	replace $origin $'\t\tfor id in &self.ids {\n\t\t\tlet Some(cursor) = table.cursors.get(id)' $'\t\tstate.twin = None;\n\t\tfor id in &self.ids {\n\t\t\tlet Some(cursor) = table.cursors.get(id)'
+	replace $origin $'fn add_snapshot(&mut self, prefix: &Path, snapshot: SnapshotEntry) {\n' $'fn add_snapshot(&mut self, prefix: &Path, snapshot: SnapshotEntry) {\n\t\tself.awaits(prefix, &snapshot);\n'
+	replace $origin $'fn remove_snapshot(&mut self, prefix: &Path, id: u64) {\n' $'fn remove_snapshot(&mut self, prefix: &Path, id: u64) {\n\t\tself.landed(id);\n'
+	# The table hears of each change.
 	replace $origin $'shared.reannounced(prefix, &route.hops);\n\t\t\tlet id' $'shared.routes.twin.pause();\n\t\t\tshared.reannounced(prefix, &route.hops);\n\t\t\tlet id'
 	replace $origin $'shared.sync_changed(prefix, Gone::End, Changed::Added(id));' $'shared.routes.announced(prefix, id);\n\t\t\tshared.sync_changed(prefix, Gone::End, Changed::Added(id));'
 	replace $origin $'shared.reannounced(prefix, &route.hops);\n\t\t\tlet stale' $'shared.routes.twin.pause();\n\t\t\tshared.reannounced(prefix, &route.hops);\n\t\t\tlet stale'

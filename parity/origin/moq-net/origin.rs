@@ -1,7 +1,7 @@
 //! Runs scripts on moq-net's own origin, and makes them up. `patch.sh` adds this to moq-net's module `origin`, whose table is private to it.
 //! What a script means is in `rattle/moq_origin/src/{origin,world}.rt`, and this does the same with moq's own.
 
-use super::table_twin::IS_ON;
+use super::table_twin::{IS_MIGRATING, IS_ON};
 use super::*;
 
 const PATHS: [&str; 8] = ["", "a", "a/b", "a/b/c", "a/.x", "a/.x/y", "b", "a/bc"];
@@ -90,12 +90,63 @@ impl Bytes<'_> {
 	}
 }
 
+/// What a listing shows.
+struct Scope {
+	root: Path,
+	allowed: Vec<Path>,
+	horizon: Horizon,
+	hidden: Hidden,
+	is_covering: bool,
+	holes: Vec<Path>,
+	exact: Exact,
+	is_lookup: bool,
+}
+
+impl Bytes<'_> {
+	fn scope(&mut self) -> Scope {
+		let [root, which, is] = std::array::from_fn(|_| self.byte());
+		let root = path(root);
+		let horizon = self.horizon();
+		let [hole, only, other] = std::array::from_fn(|_| self.byte());
+		let mut allowed: Vec<Path> = Vec::new();
+		for it in (0..8).filter(|bit| which >> bit & 1 == 1).map(path) {
+			if it.has_prefix(&root) && !allowed.iter().any(|head| it.has_prefix(head)) {
+				allowed.push(it);
+			}
+		}
+		if allowed.is_empty() {
+			allowed.push(root.clone());
+		}
+		let is_lookup = is % 4 == 3;
+		let include = is_lookup || is / 4 % 4 == 0;
+		Scope {
+			root,
+			allowed,
+			horizon,
+			hidden: Hidden { include, from: (!include && is / 4 % 4 == 1).then(|| path(hole / 8)) },
+			is_covering: is_lookup || is / 16 % 2 == 1,
+			holes: if other / 64 == 3 { vec![path(hole)] } else { Vec::new() },
+			exact: match only % 4 {
+				3 => Exact::of(vec![path(only / 4), path(other), path(other / 8)]).expect("some"),
+				_ => Exact::Whole,
+			},
+			is_lookup,
+		}
+	}
+}
+
 struct Runner {
 	producer: Producer,
 	/// Kept, or the origin would end.
 	_driver: Driver,
 	/// Each with its id, its prefix, and how far that is below the announced one.
 	announced: Vec<(AnnounceProducer, u64, Path, u8)>,
+	/// Each listing that was started.
+	listed: Vec<Routes>,
+	/// The sessions that have yet to send what they have.
+	awaited: Vec<Snapshot>,
+	/// As the port numbers them.
+	tokens: Vec<crate::auth::Credential>,
 	text: String,
 }
 
@@ -104,10 +155,10 @@ fn bit(is: bool, bit: u64) -> u64 {
 }
 
 impl Runner {
-	fn new() -> Self {
+	fn new(tokens: &[crate::auth::Credential]) -> Self {
 		let node = NonZeroU64::new(9);
 		let (producer, driver) = Producer::new(Config { node, update_hold: Duration::ZERO, ..Config::default() });
-		Self { producer, _driver: driver, announced: Vec::new(), text: String::new() }
+		Self { producer, _driver: driver, announced: Vec::new(), listed: Vec::new(), awaited: Vec::new(), tokens: tokens.to_vec(), text: String::new() }
 	}
 
 	fn put(&mut self, name: &str, number: u64) {
@@ -237,7 +288,106 @@ impl Runner {
 				}
 			}
 			7 => self.ask(bytes),
+			8 => {
+				let scope = bytes.scope();
+				self.list(scope);
+				self.put_list(self.listed.len() - 1);
+			}
+			9 => {
+				let [list, count] = std::array::from_fn(|_| bytes.byte());
+				let Some(index) = usize::from(list).checked_rem(self.listed.len()) else { return };
+				for _ in 0..1 + count % 4 {
+					let Some((event, is_lost)) = self.listed[index].try_next_with_lost() else { break };
+					self.put_event(&event, is_lost);
+				}
+				self.put_list(index);
+			}
+			10 => {
+				let path = path(bytes.byte());
+				let link = bytes.byte();
+				if link % 2 == 1 {
+					self.awaited.pop();
+				} else {
+					let link = [Link::Local, Link::Peer, Link::Upstream][usize::from(link / 2 % 3)];
+					let shared = self.producer.shared.clone();
+					let snapshot = shared.lock().snapshot(&shared, path, link, &Landing::default());
+					self.awaited.push(snapshot);
+				}
+				for index in 0..self.listed.len() {
+					self.put_list(index);
+				}
+			}
 			_ => {}
+		}
+	}
+
+	fn list(&mut self, scope: Scope) {
+		let Scope { root, allowed, horizon, hidden, is_covering, holes, exact, is_lookup } = scope;
+		let prefix = |path: &Path| crate::Prefix::all().rooted(path.as_str()).expect("a prefix");
+		let state = kio::Producer::<OriginConsumerState>::default();
+		let cursor = TableCursor {
+			heads: if is_lookup { vec![root.clone()] } else { allowed.clone() },
+			root: root.clone(),
+			allowed: allowed.iter().map(prefix).collect(),
+			horizon,
+			hidden,
+			covering: is_covering,
+			state: state.clone(),
+			under: Path::default(),
+			holes,
+			exact,
+			shared: Default::default(),
+			mount: None,
+			interested: false,
+			current: HashMap::new(),
+			ranked: horizon.node == NodeFilter::Own,
+			lookup: is_lookup,
+		};
+		let (stats, shared, timers) = (stats::Session::default(), &self.producer.shared, self.producer.timers.clone());
+		self.listed.push(Routes::new(root, vec![cursor], state, stats, shared, timers));
+	}
+
+	/// How many events a listing has for its reader, and whether that is in sync.
+	fn put_list(&mut self, index: usize) {
+		let state = self.listed[index].state.read();
+		let (left, is_told, is_synced) = (state.pending.len(), state.sources_synced(), state.synced());
+		drop(state);
+		self.put("left", left as u64);
+		self.put("synced", bit(is_told, 1) | bit(is_synced, 2));
+	}
+
+	fn put_event(&mut self, event: &RouteEvent, is_lost: bool) {
+		self.word(match event.kind {
+			RouteKind::Start => "start",
+			RouteKind::Update => "update",
+			RouteKind::Restart => "restart",
+			RouteKind::End => "end",
+			RouteKind::Offline => "offline",
+		});
+		self.text.push('/');
+		self.word(event.announce.prefix.as_str());
+		let route = &event.announce.route;
+		self.word(route.identity().as_str());
+		self.put("epoch", route.epoch);
+		for hop in route.hops.iter() {
+			self.put("hop", hop.id());
+		}
+		self.put("cost", route.cost.value());
+		if let Some(auth) = &route.auth {
+			let number = self.tokens.iter().position(|it| it == auth).expect("one of ours");
+			self.put("auth", number as u64);
+		}
+		if let Some(peer) = route.peer_node {
+			self.put("peer", peer.get());
+		}
+		if let Some(node) = route.node {
+			self.put(if node.marked { "marked" } else { "node" }, node.relay.get());
+		}
+		self.put("above", route.lane.above.into());
+		let is = bit(route.available, 1) | bit(route.draining, 2) | bit(is_lost, 4);
+		self.put("says", is | bit(route.identity().is_minted(), 8));
+		if let Some(priority) = route.lane.priority {
+			self.put("priority", (i64::from(priority) + 200).unsigned_abs());
 		}
 	}
 
@@ -281,10 +431,11 @@ impl Runner {
 /// What moq's origin does by a script, with the port beside it or not.
 pub fn real(script: &[u8], is_beside: bool) -> String {
 	IS_ON.store(is_beside, std::sync::atomic::Ordering::Relaxed);
+	IS_MIGRATING.store(false, std::sync::atomic::Ordering::Relaxed);
 	let tokens = crate::auth::Handle::new();
 	let tokens: Vec<_> = (0..6u8).map(|it| tokens.add(vec![it]).expect("a token")).collect();
 	let mut bytes = Bytes { rest: script[1..].iter(), tokens: &tokens };
-	let mut runner = Runner::new();
+	let mut runner = Runner::new(&tokens);
 	while bytes.rest.len() > 0 {
 		runner.step(&mut bytes);
 		runner.text.push('\n');
@@ -299,22 +450,33 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
 	let paths: Vec<u8> = (0..1 + below(3)).map(|_| below(8) as u8).collect();
 	let is_tame = below(2) == 0;
 	for _ in 0..4 + below(50) {
-		let op = [0, 0, 0, 0, 3, 3, 4, 5, 5, 6, 7, 7][below(12) as usize];
+		let op = [0, 0, 0, 0, 0, 3, 3, 3, 4, 5, 5, 6, 7, 8, 9, 9, 9, 10][below(18) as usize];
 		script.push(op);
 		let any = |below: &mut dyn FnMut(u64) -> u64| below(256) as u8;
-		if matches!(op, 0 | 6 | 7) {
+		if matches!(op, 0 | 6 | 7 | 10) {
 			script.push(paths[below(paths.len() as u64) as usize]);
 		}
 		let left = match op {
 			0 => 10,
 			3 => 8,
 			4 => 1,
-			5 | 6 => 2,
+			5 | 6 | 9 => 2,
+			8 => 8,
+			10 => 1,
 			_ => 5,
 		};
 		let from = script.len();
 		for _ in 0..left {
 			script.push(any(below));
+		}
+		// Most listings show much.
+		if op == 8 && is_tame {
+			script[from] = [0, 0, 1, paths[0]][below(4) as usize];
+			script[from + 1] |= 1 << paths[0];
+			script[from + 3] = 0;
+			script[from + 4] = [0, 0, 0, 48][below(4) as usize];
+			script[from + 6] = 0;
+			script[from + 7] %= 64;
 		}
 		// Most sessions serve all that they announce.
 		if op == 0 && is_tame {

@@ -1,4 +1,4 @@
-deps = ["kio", "paths", "kixel_net", "kixel_route", "front_track", "moq_front", "origin_route", "origin_table"]
+deps = ["kio", "paths", "kixel_net", "kixel_route", "front_track", "moq_front", "origin_route", "origin_table", "origin_list"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -37,16 +37,25 @@ exports = [
   "moq_origin::export::impl-Machine::wanted",
   "moq_origin::routes::impl-Routes::announce",
   "moq_origin::routes::impl-Routes::at",
+  "moq_origin::routes::impl-Routes::await_session",
   "moq_origin::routes::impl-Routes::best",
   "moq_origin::routes::impl-Routes::best_of",
+  "moq_origin::routes::impl-Routes::close_list",
   "moq_origin::routes::impl-Routes::covers",
   "moq_origin::routes::impl-Routes::demote",
+  "moq_origin::routes::impl-Routes::end",
   "moq_origin::routes::impl-Routes::hides_from",
   "moq_origin::routes::impl-Routes::is_absent",
+  "moq_origin::routes::impl-Routes::is_synced",
+  "moq_origin::routes::impl-Routes::landed",
   "moq_origin::routes::impl-Routes::len",
   "moq_origin::routes::impl-Routes::new",
+  "moq_origin::routes::impl-Routes::next",
+  "moq_origin::routes::impl-Routes::open_list",
   "moq_origin::routes::impl-Routes::others",
+  "moq_origin::routes::impl-Routes::pending",
   "moq_origin::routes::impl-Routes::retract",
+  "moq_origin::routes::impl-Routes::take",
   "moq_origin::routes::impl-Routes::update",
   "moq_origin::routes::impl-Routes::withdraw",
 ]

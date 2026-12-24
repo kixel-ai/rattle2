@@ -66,14 +66,18 @@ type Script = fn(&mut dyn FnMut(u64) -> u64) -> Vec<u8>;
 
 /// What moq answers, or where the two differ.
 fn agreed(script: &[u8], real: Real) -> Result<String, String> {
-    let answer = std::panic::catch_unwind(|| real(script, true));
-    let answer = answer.map_err(|it| match it.downcast::<String>() {
-        Ok(why) => *why,
-        Err(_) => "it panicked".to_owned(),
-    })?;
+    let beside = std::panic::catch_unwind(|| real(script, true));
+    let (answer, why) = match beside {
+        Ok(answer) => (answer, String::new()),
+        // By itself, moq still answers.
+        Err(it) => (
+            real(script, false),
+            it.downcast::<String>().map_or_else(|_| String::new(), |it| *it),
+        ),
+    };
     let ours = port::answer(script);
     let ours = std::str::from_utf8(ours.bytes()).expect("text");
-    if answer == ours {
+    if answer == ours && why.is_empty() {
         return Ok(answer);
     }
     let lines = answer.lines().zip(ours.lines());
@@ -82,7 +86,7 @@ fn agreed(script: &[u8], real: Real) -> Result<String, String> {
     let before: Vec<_> = answer.lines().take(same).collect();
     let before = before.join("\n");
     let (theirs, ours) = (step(&answer), step(ours));
-    Err(format!("{before}\nmoq:  {theirs}\nours: {ours}"))
+    Err(format!("{why}\n{before}\nmoq:  {theirs}\nours: {ours}"))
 }
 
 /// The shortest script that we find by leaving out bytes on which they still differ.

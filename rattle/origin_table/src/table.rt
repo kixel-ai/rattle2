@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use kixel_net::{Identity, Path};
-use origin_route::pick::{self, Verdict, against};
+use kixel_route::prefix::below;
+use origin_route::pick::{self, Verdict, Want, against};
 use origin_route::route::{Grant, Horizon, Link, Nodes, Route, Says, Server, depth, has};
 
 use crate::verdicts::Verdicts;
@@ -115,7 +116,7 @@ impl Table {
     }
 
     /// Those that may serve this reader there.
-    fn open(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>) -> Vec<&Route> {
+    pub fn open(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>) -> Vec<&Route> {
         let mut found = Vec::new();
         'routes: for route in self.covering(path) {
             if pick::is_open(route, path, horizon, excluded) {
@@ -127,8 +128,29 @@ impl Table {
 
     /// The route that a request for this path goes to.
     pub fn best(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>) -> Option<&Route> {
-        let open = self.open(path, horizon, excluded);
-        pick::heard(path, &open, &self.in_force(path, horizon.nodes))
+        self.first(path, horizon.nodes, &self.open(path, horizon, excluded), Want::Serving)
+    }
+
+    /// The first of these routes, which all cover the path, for a reader who sees those of these nodes.
+    pub fn first<'a>(&self, path: &Path, nodes: Nodes, these: &[&'a Route], want: Want) -> Option<&'a Route> {
+        pick::heard(path, these, &self.in_force(path, nodes), want)
+    }
+
+    /// How many segments the route is below the prefix that was announced.
+    pub fn below(&self, id: u64) -> Option<usize> {
+        Some(self.nodes.get(self.prefixes.get(&id)?)?.get(&id)?.below)
+    }
+
+    /// The prefixes that have a route at or below this one.
+    pub fn beneath(&self, prefix: &Path) -> Vec<&Path> {
+        let mut found = Vec::new();
+        if let Some((at, _)) = self.nodes.get_key_value(prefix) {
+            found.push(at);
+        }
+        'below: for (at, _) in below(&self.nodes, prefix) {
+            found.push(at);
+        }
+        found
     }
 
     /// The same among the routes of one identity.
@@ -187,10 +209,9 @@ impl Table {
 
     // ---- Changes
 
-    /// Adds a route, and gives its id.
+    /// Adds a route, and gives its id. Comes after `reannounced` with its prefix and hops.
     pub fn announce(&mut self, new: New) -> u64 {
         let New { prefix, below, mut says, grant, server, link, priority, is_local, is_shown } = new;
-        self.reannounced(&prefix, &says.hops);
         let id = self.tick();
         let is_stale = self.is_withdrawn(&prefix, &says.hops);
         says.above = says.above.saturating_add(below);
@@ -230,11 +251,10 @@ impl Table {
         Some((prefix, filed))
     }
 
-    /// What the route's session says of it now. Everybody sees it from then on.
+    /// What the route's session says of it now. Everybody sees it from then on. Comes after `reannounced` with its prefix and hops.
     pub fn update(&mut self, id: u64, mut says: Says) -> bool {
         let Some(prefix) = self.prefixes.get(&id) else { return false; };
         let prefix = prefix.clone();
-        self.reannounced(&prefix, &says.hops);
         let is_stale = self.is_withdrawn(&prefix, &says.hops);
         let now = self.tick();
         let Some((_, Filed { route: old, below })) = self.take(id) else { return false; };
@@ -289,7 +309,7 @@ impl Table {
                             self.withdrawn.insert(prefix.clone(), peers);
                         }
                     }
-                    self.restale(&prefix, peer);
+                    let _ = self.restale(&prefix, peer);
                 }
             }
         }
@@ -346,10 +366,10 @@ impl Table {
         false
     }
 
-    /// The relay that sent this has the prefix again, and so do the routes that lead through it.
-    fn reannounced(&mut self, prefix: &Path, hops: &[u64]) {
+    /// The relay that sent this has the prefix again, and so do the routes that lead through it. Whether any did.
+    pub fn reannounced(&mut self, prefix: &Path, hops: &[u64]) -> bool {
         if hops.is_empty() {
-            return;
+            return false;
         }
         let sender = hops[hops.len() - 1];
         let was_withdrawn = match self.withdrawn.get_mut(prefix) {
@@ -357,19 +377,22 @@ impl Table {
             None => false,
         };
         if was_withdrawn {
-            self.restale(prefix, sender);
+            let is_changed = self.restale(prefix, sender);
             self.prune(prefix);
+            return is_changed;
         }
+        false
     }
 
-    /// What this relay reaches of the prefix has changed.
-    fn restale(&mut self, prefix: &Path, peer: u64) {
+    /// What this relay reaches of the prefix has changed. Whether a route did with it.
+    fn restale(&mut self, prefix: &Path, peer: u64) -> bool {
         let mut changed = Vec::new();
         'routes: for route in self.at(prefix) {
             if has(&route.says.hops, peer) && self.is_withdrawn(prefix, &route.says.hops) != route.is_stale {
                 changed.push(route.id);
             }
         }
+        let is_changed = !changed.is_empty();
         'changed: for id in changed {
             let now = self.next;
             if let Some((prefix, Filed { route: old, below })) = self.take(id) {
@@ -382,6 +405,7 @@ impl Table {
                 self.settle(&prefix, &old, Filed { route, below });
             }
         }
+        is_changed
     }
 
     /// Forgets the relays that no route here leads through any more.

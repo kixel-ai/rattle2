@@ -66,7 +66,7 @@ fn spread(path: &Path, identity: &Identity) -> u64
 }
 
 /// The lowest priority of a link on the way.
-fn priority(route: &Route) -> i8
+pub fn priority(route: &Route) -> i8
     ensures { result ≡ specs.priority route.now }
 {
     match route.says.lowest {

@@ -1,4 +1,4 @@
-//! The table of routes, for Rust, which names each path and stream by its text.
+//! The table of routes and the listings of it, for Rust, which names each path and stream by its text.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -6,6 +6,9 @@ use std::sync::Arc;
 use kixel_net::identity::wire::decoded;
 use kixel_net::{Identity, NodeId, Path};
 use kixel_route::NodeName;
+use origin_list::buffer::{Event, Gone, Phase, Shown};
+use origin_list::list::Lists;
+use origin_list::scope::Scope;
 use origin_route::route::{Grant, Horizon, Link, Nodes, Route, Says, Server};
 use origin_table::table::{New, Table, End};
 
@@ -72,6 +75,93 @@ pub struct State {
     pub is_retired: bool,
 }
 
+/// What a listing shows, as [`Scope`].
+#[derive(Debug, Clone, Drop)]
+pub struct Reach {
+    pub root: String,
+    pub allowed: Vec<String>,
+    pub sight: Sight,
+    pub veils: Option<Vec<String>>,
+    pub is_covering: bool,
+    pub holes: Vec<String>,
+    pub exact: Option<Vec<String>>,
+    pub is_ranked: bool,
+    pub is_lookup: bool,
+}
+
+/// What a listing says next, as [`Event`].
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Change {
+    pub kind: Phase,
+    pub name: String,
+    pub identity: String,
+    pub is_minted: bool,
+    pub epoch: u64,
+    pub hops: Vec<u64>,
+    pub cost: u64,
+    pub auth: Option<u64>,
+    pub peer: Option<u64>,
+    pub node: Option<(u64, bool)>,
+    pub above: usize,
+    pub is_available: bool,
+    pub is_draining: bool,
+    pub priority: Option<i8>,
+    pub is_lost: bool,
+}
+
+fn change(event: Event) -> Change {
+    let Event { kind, name, shown, is_lost } = event;
+    let Shown { identity, epoch, hops, cost, auth, peer, node, above, is_available, is_draining, priority } = shown;
+    let node = match node {
+        Some(node) => Some((node.relay.get(), node.marked)),
+        None => None,
+    };
+    Change {
+        kind,
+        name: name.as_str().to_string(),
+        identity: identity.as_str().to_string(),
+        is_minted: identity.is_minted(),
+        epoch,
+        hops,
+        cost,
+        auth,
+        peer,
+        node,
+        above,
+        is_available,
+        is_draining,
+        priority,
+        is_lost,
+    }
+}
+
+fn path_set(texts: &Option<Vec<String>>) -> Option<Option<BTreeSet<Path>>> {
+    let Some(texts) = texts else { return Some(None); };
+    let mut set = BTreeSet::new();
+    'texts: for path in paths(texts)? {
+        set.insert(path);
+    }
+    Some(Some(set))
+}
+
+fn scope(view: Reach) -> Option<Scope> {
+    let veils = match &view.veils {
+        Some(veils) => Some(paths(veils)?),
+        None => None,
+    };
+    Some(Scope {
+        root: Path::new(&view.root).ok()?,
+        allowed: paths(&view.allowed)?,
+        horizon: horizon(view.sight)?,
+        veils,
+        is_covering: view.is_covering,
+        holes: paths(&view.holes)?,
+        exact: path_set(&view.exact)?,
+        is_ranked: view.is_ranked,
+        is_lookup: view.is_lookup,
+    })
+}
+
 fn paths(texts: &[String]) -> Option<Vec<Path>> {
     let mut paths = Vec::new();
     'texts: for text in texts {
@@ -112,16 +202,7 @@ pub(crate) fn says(told: Told) -> Option<Says> {
 }
 
 pub(crate) fn grant(limits: Limits) -> Option<Grant> {
-    let exact = match &limits.exact {
-        Some(texts) => {
-            let mut exact = BTreeSet::new();
-            'texts: for path in paths(texts)? {
-                exact.insert(path);
-            }
-            Some(exact)
-        }
-        None => None,
-    };
+    let exact = path_set(&limits.exact)?;
     Some(Grant { closed: paths(&limits.closed)?, veiled: paths(&limits.veiled)?, exact, is_alone: limits.is_alone })
 }
 
@@ -145,15 +226,16 @@ fn number(route: Option<&Route>) -> Option<u64> {
     Some(route?.id)
 }
 
-/// The table by itself. A text that is no path or no identity gives nothing.
+/// The table and its listings. A text that is no path or no identity gives nothing.
 #[derive(Drop)]
 pub struct Routes {
     table: Table,
+    lists: Lists,
 }
 
 impl Routes {
     pub fn new() -> Routes {
-        Routes { table: Table::new() }
+        Routes { table: Table::new(), lists: Lists::new() }
     }
 
     pub fn len(&self) -> usize {
@@ -173,27 +255,105 @@ impl Routes {
             is_local,
             is_shown,
         };
-        Some(self.table.announce(new))
+        let prefix = new.prefix.clone();
+        self.reannounced(&prefix, &new.says.hops);
+        let id = self.table.announce(new);
+        self.changed(&prefix, Gone::Ended);
+        Some(id)
     }
 
-    pub fn update(&mut self, id: u64, told: Told) -> bool {
-        match says(told) {
-            Some(says) => self.table.update(id, says),
-            None => false,
+    fn reannounced(&mut self, prefix: &Path, hops: &[u64]) {
+        if self.table.reannounced(prefix, hops) {
+            self.changed(prefix, Gone::Ended);
         }
     }
 
+    fn changed(&mut self, prefix: &Path, gone: Gone) {
+        let _ = self.lists.changed(&self.table, prefix, gone);
+    }
+
+    fn prefix(&self, id: u64) -> Option<Path> {
+        Some(self.table.find(id)?.prefix.clone())
+    }
+
+    pub fn update(&mut self, id: u64, told: Told) -> bool {
+        let (Some(says), Some(prefix)) = (says(told), self.prefix(id)) else { return false; };
+        self.reannounced(&prefix, &says.hops);
+        let is_there = self.table.update(id, says);
+        self.changed(&prefix, Gone::Ended);
+        is_there
+    }
+
     pub fn withdraw(&mut self, id: u64) -> bool {
-        self.table.withdraw(id)
+        let Some(prefix) = self.prefix(id) else { return false; };
+        let is_there = self.table.withdraw(id);
+        self.changed(&prefix, Gone::Ended);
+        is_there
     }
 
     pub fn retract(&mut self, id: u64, end: End) -> bool {
-        self.table.retract(id, end).is_some()
+        let Some(prefix) = self.prefix(id) else { return false; };
+        let is_there = self.table.retract(id, end).is_some();
+        let gone = match end {
+            End::Lost | End::Retired { has_ended: false } => Gone::Offline,
+            End::Ended | End::Withdrawn | End::Retired { has_ended: true } => Gone::Ended,
+        };
+        self.changed(&prefix, gone);
+        is_there
     }
 
     pub fn demote(&mut self, path: &str, silent: (&str, bool), live: (&str, bool)) -> Option<bool> {
-        Some(self.table.demote(&Path::new(path).ok()?, identity(silent.0, silent.1)?, identity(live.0, live.1)?))
+        let path = Path::new(path).ok()?;
+        let is_there = self.table.demote(&path, identity(silent.0, silent.1)?, identity(live.0, live.1)?);
+        self.changed(&path, Gone::Ended);
+        Some(is_there)
     }
+
+    // ---- Listings
+
+    pub fn open_list(&mut self, view: Reach) -> Option<u64> {
+        Some(self.lists.open(&self.table, scope(view)?))
+    }
+
+    pub fn close_list(&mut self, id: u64) {
+        self.lists.close(id);
+    }
+
+    pub fn next(&mut self, id: u64) -> Option<Change> {
+        Some(change(self.lists.next(id)?))
+    }
+
+    /// The change by this name, before its turn.
+    pub fn take(&mut self, id: u64, name: &str) -> Option<Change> {
+        Some(change(self.lists.take(id, &Path::new(name).ok()?)?))
+    }
+
+    /// How many changes the reader of a listing has yet to read.
+    pub fn pending(&self, id: u64) -> usize {
+        self.lists.waiting(id)
+    }
+
+    /// Whether all sessions have sent what they had when they came, and whether the reader has read it too.
+    pub fn is_synced(&self, id: u64) -> Option<(bool, bool)> {
+        let buffer = self.lists.buffer(id)?;
+        Some((buffer.is_told(), buffer.is_synced()))
+    }
+
+    /// A session has yet to send what it has at or below this prefix.
+    pub fn await_session(&mut self, prefix: &str, link: Link) -> Option<u64> {
+        Some(self.lists.await_session(Path::new(prefix).ok()?, link))
+    }
+
+    pub fn landed(&mut self, id: u64) {
+        self.lists.landed(id);
+    }
+
+    /// The origin is gone.
+    pub fn end(&mut self) {
+        self.lists.end();
+    }
+
+    // ---- Asking the table
 
     /// The routes that are filed at this prefix.
     pub fn at(&self, prefix: &str) -> Option<Vec<State>> {

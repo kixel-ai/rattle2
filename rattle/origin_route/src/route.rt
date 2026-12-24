@@ -164,7 +164,7 @@ pub fn is_same(one: &Path, other: &Path) -> bool
 }
 
 /// Whether the path is below `head`, with a hidden segment there.
-fn hides(head: &Path, path: &Path) -> bool
+pub fn hides(head: &Path, path: &Path) -> bool
     ensures { result ≡ specs.hides head.now.text path.now.text }
 {
     if !path.has_prefix(head) {
@@ -185,9 +185,9 @@ fn hides(head: &Path, path: &Path) -> bool
 }
 
 impl Grant {
-    /// The session may serve this path.
-    fn permits(&self, path: &Path) -> bool
-        ensures { result ≡ specs.permits self.now path.now.text }
+    /// Nothing keeps the path or what is below it from the session, but that it may only serve some.
+    pub fn opens(&self, path: &Path) -> bool
+        ensures { result ≡ specs.opens self.now path.now.text }
     {
         'closed: for head in &self.closed {
             if path.has_prefix(head) {
@@ -199,7 +199,14 @@ impl Grant {
                 return false;
             }
         }
-        match &self.exact {
+        true
+    }
+
+    /// The session may serve this path.
+    fn permits(&self, path: &Path) -> bool
+        ensures { result ≡ specs.permits self.now path.now.text }
+    {
+        self.opens(path) && match &self.exact {
             Some(exact) => exact.contains(path),
             None => true,
         }
@@ -253,11 +260,18 @@ impl Route {
 }
 
 impl Horizon {
+    /// Whether this reader sees routes that come over such a link.
+    pub fn admits_link(&self, link: Link) -> bool
+        ensures { result ≡ specs.links self.now link }
+    {
+        !(self.is_local && link != Link::Local) && !(self.is_upstream && link == Link::Upstream)
+    }
+
     /// Whether this reader sees the route.
     pub fn admits(&self, route: &Route) -> bool
         ensures { result ≡ specs.admits self.now route.now }
     {
-        if (self.is_local && route.link != Link::Local) || (self.is_upstream && (route.link == Link::Upstream || route.says.is_marked)) {
+        if !self.admits_link(route.link) || (self.is_upstream && route.says.is_marked) {
             return false;
         }
         if let Some(peer) = self.exclude {

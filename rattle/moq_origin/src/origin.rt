@@ -7,6 +7,9 @@
 //! - 5: a route goes: the route, and how.
 //! - 6: a judge found one stream at a path silent and another live.
 //! - 7: somebody asks: the path, which routes they see, two routes that they don't want, and the stream.
+//! - 8: a listing starts, with what it shows.
+//! - 9: the reader of a listing reads: the listing, and how many events.
+//! - 10: a session has yet to send what it has below a path, or has sent it: the path and the link.
 //!
 //! Each step gives a line. After a change it has the routes at the prefix that changed, each with when it got its rank and what
 //! hides it, and then the route that serves each path, for a reader who sees all of them.
@@ -14,7 +17,9 @@
 use std::collections::BTreeSet;
 
 use kixel_net::Path;
-use origin_route::route::{Horizon, Nodes, Route};
+use origin_list::buffer::{Event, Gone, Phase};
+use origin_list::list::Lists;
+use origin_route::route::{Horizon, Link, Nodes, Route};
 use origin_table::table::{End, Table};
 
 use crate::reader::Reader;
@@ -28,6 +33,11 @@ struct Origin {
     table: Table,
     /// Each route that was announced, with its prefix and how far that is below the announced one.
     announced: Vec<(u64, Path, usize)>,
+    lists: Lists,
+    /// Each listing that was started.
+    listed: Vec<u64>,
+    /// The sessions that have yet to send what they have.
+    awaited: Vec<u64>,
 }
 
 fn put_route(out: &mut String, route: Option<&Route>) {
@@ -44,6 +54,42 @@ fn bit(is: bool, bit: u64) -> u64 {
     if is { bit } else { 0 }
 }
 
+fn put_some(out: &mut String, name: &str, number: Option<u64>) {
+    if let Some(number) = number {
+        put(out, name, number);
+    }
+}
+
+fn put_event(out: &mut String, event: &Event) {
+    put_word(out, match event.kind {
+        Phase::Start => "start",
+        Phase::Update => "update",
+        Phase::Restart => "restart",
+        Phase::End => "end",
+        Phase::Offline => "offline",
+    });
+    out.push('/');
+    put_word(out, event.name.as_str());
+    let shown = &event.shown;
+    put_word(out, shown.identity.as_str());
+    put(out, "epoch", shown.epoch);
+    'hops: for hop in &shown.hops {
+        put(out, "hop", *hop);
+    }
+    put(out, "cost", shown.cost);
+    put_some(out, "auth", shown.auth);
+    put_some(out, "peer", shown.peer);
+    if let Some(node) = shown.node {
+        put(out, if node.marked { "marked" } else { "node" }, node.relay.get());
+    }
+    put(out, "above", shown.above as u64);
+    let is = bit(shown.is_available, 1) | bit(shown.is_draining, 2) | bit(event.is_lost, 4) | bit(shown.identity.is_minted(), 8);
+    put(out, "says", is);
+    if let Some(priority) = shown.priority {
+        put(out, "priority", (priority as i64).saturating_add(200).unsigned_abs());
+    }
+}
+
 impl Origin {
     /// The route of this number.
     fn nth(&self, number: u8) -> Option<(u64, Path, usize)> {
@@ -51,6 +97,18 @@ impl Origin {
             return None;
         }
         self.announced.get(number as usize % self.announced.len()).cloned()
+    }
+
+    fn reannounced(&mut self, prefix: &Path, hops: &[u64]) {
+        if self.table.reannounced(prefix, hops) {
+            let _ = self.lists.changed(&self.table, prefix, Gone::Ended);
+        }
+    }
+
+    /// Something changed at this prefix. If a route went, it went that way.
+    fn changed(&mut self, prefix: &Path, gone: Gone, out: &mut String) {
+        let _ = self.lists.changed(&self.table, prefix, gone);
+        self.put_table(prefix, out);
     }
 
     fn put_table(&self, prefix: &Path, out: &mut String) {
@@ -70,22 +128,27 @@ impl Origin {
             0..=2 => {
                 let Some(new) = reader.new_route(script) else { return; };
                 let (prefix, below) = (new.prefix.clone(), new.below);
+                self.reannounced(&prefix, &new.says.hops);
                 let id = self.table.announce(new);
                 self.announced.push((id, prefix.clone(), below));
-                self.put_table(&prefix, out);
+                self.changed(&prefix, Gone::Ended, out);
             }
             3 => {
                 let route = self.nth(reader.byte(script));
                 let Some(says) = reader.says(script) else { return; };
                 let Some((id, prefix, below)) = route else { return; };
+                if self.table.find(id).is_none() {
+                    return;
+                }
+                self.reannounced(&prefix, &says.hops);
                 if self.table.update(id, within(says, &prefix, below)) {
-                    self.put_table(&prefix, out);
+                    self.changed(&prefix, Gone::Ended, out);
                 }
             }
             4 => {
                 let Some((id, prefix, _)) = self.nth(reader.byte(script)) else { return; };
                 if self.table.withdraw(id) {
-                    self.put_table(&prefix, out);
+                    self.changed(&prefix, Gone::Ended, out);
                 }
             }
             5 => {
@@ -98,8 +161,12 @@ impl Origin {
                     _ => End::Retired { has_ended: false },
                 };
                 let Some((id, prefix, _)) = route else { return; };
+                let gone = match end {
+                    End::Lost | End::Retired { has_ended: false } => Gone::Offline,
+                    _ => Gone::Ended,
+                };
                 if self.table.retract(id, end).is_some() {
-                    self.put_table(&prefix, out);
+                    self.changed(&prefix, gone, out);
                 }
             }
             6 => {
@@ -108,7 +175,7 @@ impl Origin {
                 let live = identity(reader.byte(script));
                 let (Some(silent), Some(live)) = (silent, live) else { return; };
                 if silent != live && self.table.demote(&path, silent, live) {
-                    self.put_table(&path, out);
+                    self.changed(&path, Gone::Ended, out);
                 }
             }
             7 => {
@@ -142,7 +209,56 @@ impl Origin {
                     put(out, "hides", bit(table.hides_from(&path, peer), 1));
                 }
             }
+            8 => {
+                let scope = reader.scope(script);
+                let list = self.lists.open(&self.table, scope);
+                self.listed.push(list);
+                self.put_list(list, out);
+            }
+            9 => {
+                let list = reader.byte(script);
+                let count = reader.byte(script);
+                if self.listed.is_empty() {
+                    return;
+                }
+                let list = self.listed[list as usize % self.listed.len()];
+                'events: for _ in 0..1 + count % 4 {
+                    match self.lists.next(list) {
+                        Some(event) => put_event(out, &event),
+                        None => break,
+                    }
+                }
+                self.put_list(list, out);
+            }
+            10 => {
+                let path = path(reader.byte(script));
+                let link = reader.byte(script);
+                if link % 2 == 1 {
+                    if let Some(id) = self.awaited.pop() {
+                        self.lists.landed(id);
+                    }
+                } else {
+                    let link = match link / 2 % 3 {
+                        0 => Link::Local,
+                        1 => Link::Peer,
+                        _ => Link::Upstream,
+                    };
+                    let id = self.lists.await_session(path, link);
+                    self.awaited.push(id);
+                }
+                'lists: for list in &self.listed {
+                    self.put_list(*list, out);
+                }
+            }
             _ => {}
+        }
+    }
+
+    /// How many events a listing has for its reader, and whether that is in sync.
+    fn put_list(&self, list: u64, out: &mut String) {
+        if let Some(buffer) = self.lists.buffer(list) {
+            put(out, "left", buffer.len() as u64);
+            put(out, "synced", bit(buffer.is_told(), 1) | bit(buffer.is_synced(), 2));
         }
     }
 
@@ -162,7 +278,7 @@ pub fn run(script: &[u8]) -> String {
     let mut out = String::new();
     let mut reader = Reader::new();
     let _ = reader.byte(script);
-    let mut origin = Origin { table: Table::new(), announced: Vec::new() };
+    let mut origin = Origin { table: Table::new(), announced: Vec::new(), lists: Lists::new(), listed: Vec::new(), awaited: Vec::new() };
     'steps: for _ in 0..script.len() {
         if reader.is_done(script) {
             break;

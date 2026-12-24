@@ -416,10 +416,61 @@ public_type moq_origin::routes::State {
     implements "Eq"
     drop "moq_origin::routes::State::impl-Drop::drop"
 }
+public_type moq_origin::routes::Reach {
+    doc What a listing shows, as [`Scope`].
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    field "root" "String" public
+    field "allowed" "Vec<String>" public
+    field "sight" "Sight" public
+    field "veils" "Option<Vec<String>>" public
+    field "is_covering" "bool" public
+    field "holes" "Vec<String>" public
+    field "exact" "Option<Vec<String>>" public
+    field "is_ranked" "bool" public
+    field "is_lookup" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "moq_origin::routes::Reach::impl-Drop::drop"
+}
+public_type moq_origin::routes::Change {
+    doc What a listing says next, as [`Event`].
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "kind" "Phase" public
+    field "name" "String" public
+    field "identity" "String" public
+    field "is_minted" "bool" public
+    field "epoch" "u64" public
+    field "hops" "Vec<u64>" public
+    field "cost" "u64" public
+    field "auth" "Option<u64>" public
+    field "peer" "Option<u64>" public
+    field "node" "Option<(u64, bool)>" public
+    field "above" "usize" public
+    field "is_available" "bool" public
+    field "is_draining" "bool" public
+    field "priority" "Option<i8>" public
+    field "is_lost" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_origin::routes::Change::impl-Drop::drop"
+}
 public_type moq_origin::routes::Routes {
-    doc The table by itself. A text that is no path or no identity gives nothing.
+    doc The table and its listings. A text that is no path or no identity gives nothing.
     derive "Drop"
     field "table" "Table" private
+    field "lists" "Lists" private
     send
     sync
     drop "moq_origin::routes::Routes::impl-Drop::drop"
@@ -476,6 +527,72 @@ public_fn "moq_origin::routes::impl-Routes::demote" {
     parameter silent "(&str, bool)"
     parameter live "(&str, bool)"
     result "Option<bool>"
+}
+public_fn "moq_origin::routes::impl-Routes::open_list" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter view "Reach" "moq_origin::routes::Reach"
+    result "Option<u64>"
+}
+public_fn "moq_origin::routes::impl-Routes::close_list" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+}
+public_fn "moq_origin::routes::impl-Routes::next" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    result "Option<Change>" "moq_origin::routes::Change"
+}
+public_fn "moq_origin::routes::impl-Routes::take" {
+    doc The change by this name, before its turn.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    parameter name "&str"
+    result "Option<Change>" "moq_origin::routes::Change"
+}
+public_fn "moq_origin::routes::impl-Routes::pending" {
+    doc How many changes the reader of a listing has yet to read.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    result "usize"
+}
+public_fn "moq_origin::routes::impl-Routes::is_synced" {
+    doc Whether all sessions have sent what they had when they came, and whether the reader has read it too.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter id "u64"
+    result "Option<(bool, bool)>"
+}
+public_fn "moq_origin::routes::impl-Routes::await_session" {
+    doc A session has yet to send what it has at or below this prefix.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter prefix "&str"
+    parameter link "Link" "origin_route::route::Link"
+    result "Option<u64>"
+}
+public_fn "moq_origin::routes::impl-Routes::landed" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter id "u64"
+}
+public_fn "moq_origin::routes::impl-Routes::end" {
+    doc The origin is gone.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
 }
 public_fn "moq_origin::routes::impl-Routes::at" {
     doc The routes that are filed at this prefix.
@@ -574,6 +691,8 @@ public_impl moq_origin "crate::fmt::Debug" for "Limits < >"
 public_impl moq_origin "crate::fmt::Debug" for "Origin < >"
 public_impl moq_origin "crate::fmt::Debug" for "Sight < >"
 public_impl moq_origin "crate::fmt::Debug" for "State < >"
+public_impl moq_origin "crate::fmt::Debug" for "Reach < >"
+public_impl moq_origin "crate::fmt::Debug" for "Change < >"
 crate kio
 crate paths
 crate kixel_net
@@ -762,4 +881,29 @@ public_type origin_table::table::End {
     implements "PartialEq"
     implements "Eq"
     drop "origin_table::table::End::impl-Drop::drop"
+}
+crate origin_list
+public_type origin_list::buffer::Phase {
+    doc What happened to a route.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Start" unit
+    variant "Update" unit
+    doc It is the same stream, and something else about it has changed.
+    variant "Restart" unit
+    doc Another stream has taken its place.
+    variant "End" unit
+    variant "Offline" unit
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_list::buffer::Phase::impl-Drop::drop"
 }

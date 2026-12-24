@@ -1,0 +1,211 @@
+//! What serves one path, as a reader follows it: a listing that looks for that path, and the broadcasts that it leads to.
+
+use kixel_net::Identity;
+
+use crate::buffer::{Event, Phase};
+
+/// Whether a path is there now, for a reader who asks for no more than that.
+pub fn is_present(kind: Phase) -> Option<bool> {
+    match kind {
+        Phase::Start => Some(true),
+        Phase::Update | Phase::Restart => None,
+        Phase::End | Phase::Offline => Some(false),
+    }
+}
+
+/// What a listing that looks for one path says of it.
+#[derive(Drop)]
+pub struct Follow {
+    /// The stream that serves the path.
+    serving: Option<Identity>,
+}
+
+impl Follow {
+    pub fn new() -> Follow {
+        Follow { serving: None }
+    }
+
+    pub fn is_served(&self) -> bool {
+        self.serving.is_some()
+    }
+
+    /// What this event of the listing means for the path. Nothing, if it is of another path or ends what never started.
+    pub fn hear(&mut self, event: &Event) -> Option<Phase> {
+        if !event.name.is_empty() {
+            return None;
+        }
+        let kind = match (event.kind, &self.serving) {
+            (Phase::End | Phase::Offline, None) => return None,
+            (Phase::End | Phase::Offline, Some(_)) => {
+                self.serving = None;
+                return Some(event.kind);
+            }
+            (_, None) => Phase::Start,
+            (Phase::Start, Some(before)) => if *before == event.shown.identity { Phase::Update } else { Phase::Restart },
+            (kind, Some(_)) => kind,
+        };
+        self.serving = Some(event.shown.identity.clone());
+        Some(kind)
+    }
+}
+
+/// What the reader was given last.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+enum Given {
+    /// Nothing yet. The first answer waits until all sessions have said what they have.
+    Initial,
+    Nothing,
+    Live,
+    /// A broadcast that has ended since, which the reader has yet to hear.
+    Ended,
+}
+
+#[derive(Drop)]
+struct Last {
+    /// Which stream it is, if it says.
+    identity: Option<Identity>,
+    /// An answer brought it again, so if it ends, the reader is owed another one.
+    is_repeated: bool,
+}
+
+/// What to do for the reader.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Step {
+    Wait,
+    /// Tell the reader that nothing serves the path.
+    TellEnd,
+    /// Ask for the path, and say what came of it. An earlier question doesn't count any more.
+    Ask,
+}
+
+/// What came of asking for the path.
+#[derive(Clone, Drop, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// The broadcast that the reader has already.
+    Same,
+    /// Another one, and its stream if it says.
+    Other(Option<Identity>),
+    Refused,
+}
+
+/// A reader who gets each broadcast that serves a path, one after the other.
+#[derive(Drop)]
+pub struct Following {
+    /// The only stream that it wants, if it named one.
+    pin: Option<Identity>,
+    follow: Follow,
+    /// The path is served by something that the reader hasn't been given.
+    is_unseen: bool,
+    is_asking: bool,
+    last: Option<Last>,
+    given: Given,
+    /// The last question was refused, so another route may answer it.
+    is_refused: bool,
+}
+
+impl Following {
+    pub fn new(pin: Option<Identity>) -> Following {
+        Following { pin, follow: Follow::new(), is_unseen: false, is_asking: false, last: None, given: Given::Initial, is_refused: false }
+    }
+
+    /// The first answer is on its way, or another one that was asked for.
+    pub fn is_settling(&self, is_answering: bool) -> bool {
+        (self.given == Given::Initial && self.is_unseen) || (self.is_asking && is_answering)
+    }
+
+    /// The stream that the reader was given last, whose end makes it ask again once that no longer serves the path.
+    pub fn last(&self) -> Option<&Identity> {
+        match &self.last {
+            Some(Last { identity: Some(identity), .. }) => Some(identity),
+            _ => None,
+        }
+    }
+
+    fn end(&mut self) {
+        if self.given == Given::Live {
+            self.given = Given::Ended;
+        }
+        self.last = None;
+    }
+
+    /// The listing says this.
+    pub fn hear(&mut self, event: &Event) {
+        let Some(kind) = self.follow.hear(event) else { return; };
+        let is_other = match &self.pin {
+            Some(pin) => event.shown.identity != *pin,
+            None => false,
+        };
+        match kind {
+            // Another stream took the path from the one that the reader wants, which may come back.
+            Phase::Restart if is_other => {
+                self.end();
+                return;
+            }
+            Phase::Start | Phase::Restart => self.is_unseen = true,
+            Phase::End | Phase::Offline => {
+                self.is_unseen = false;
+                self.end();
+            }
+            Phase::Update => if self.is_refused {
+                self.is_unseen = true;
+            } else {
+                return;
+            },
+        }
+        // What was asked for was for the routes before.
+        self.is_asking = false;
+    }
+
+    /// What to do next. `is_closed`: the broadcast that the reader was given last has closed. `is_moved`: its stream no longer serves
+    /// the path. `is_told`: all sessions have said what they had when they came.
+    pub fn step(&mut self, is_closed: bool, is_moved: bool, is_told: bool) -> Step {
+        if self.given == Given::Ended {
+            self.given = Given::Nothing;
+            return Step::TellEnd;
+        }
+        if !self.is_unseen && self.follow.is_served() && is_closed {
+            if let Some(last) = &self.last {
+                if last.is_repeated || last.identity.is_none() || is_moved {
+                    self.is_unseen = true;
+                }
+            }
+        }
+        if !self.is_unseen || self.is_asking {
+            return Step::Wait;
+        }
+        if self.given == Given::Initial {
+            if self.pin.is_none() && !is_told {
+                return Step::Wait;
+            }
+            self.given = Given::Nothing;
+        }
+        self.is_asking = true;
+        Step::Ask
+    }
+
+    /// The question was answered. Whether the reader gets that.
+    pub fn answered(&mut self, answer: Answer) -> bool {
+        self.is_asking = false;
+        // After a refusal, the reader waits until the route changes.
+        self.is_unseen = false;
+        self.is_refused = false;
+        match answer {
+            Answer::Refused => {
+                self.is_refused = true;
+                self.last = None;
+                true
+            }
+            Answer::Same => {
+                if let Some(last) = &mut self.last {
+                    last.is_repeated = true;
+                }
+                false
+            }
+            Answer::Other(identity) => {
+                self.last = Some(Last { identity, is_repeated: false });
+                self.given = Given::Live;
+                true
+            }
+        }
+    }
+}

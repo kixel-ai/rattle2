@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kixel_net::identity::wire::decoded;
 use kixel_net::{Identity, NodeId, Path};
 use kixel_route::NodeName;
+use origin_list::scope::Scope;
 use origin_route::route::{Grant, Horizon, Link, Nodes, Says, Server, depth};
 use origin_table::table::New;
 
@@ -169,6 +170,63 @@ impl Reader {
                 6 => named(2),
                 _ => Nodes::Any,
             },
+        }
+    }
+
+    /// What a listing shows, in eight bytes.
+    pub fn scope(&mut self, script: &[u8]) -> Scope {
+        let root = path(self.byte(script));
+        let which = self.byte(script);
+        let is = self.byte(script);
+        let horizon = self.horizon(script);
+        let hole = self.byte(script);
+        let only = self.byte(script);
+        let other = self.byte(script);
+        let mut allowed: Vec<Path> = Vec::new();
+        let mut bits = which;
+        'paths: for number in 0..8u8 {
+            let it = path(number);
+            // They are in order, so what covers a path comes before it.
+            let mut is_new = bits % 2 == 1 && it.has_prefix(&root);
+            'allowed: for head in &allowed {
+                if it.has_prefix(head) {
+                    is_new = false;
+                }
+            }
+            if is_new {
+                allowed.push(it);
+            }
+            bits = bits / 2;
+        }
+        if allowed.is_empty() {
+            allowed.push(root.clone());
+        }
+        let is_lookup = is % 4 == 3;
+        let veils = match is / 4 % 4 {
+            _ if is_lookup => None,
+            0 => None,
+            1 => Some(paths(hole / 8)),
+            _ => Some(allowed.clone()),
+        };
+        let exact = if only % 4 == 3 {
+            let mut exact = BTreeSet::new();
+            exact.insert(path(only / 4));
+            exact.insert(path(other));
+            exact.insert(path(other / 8));
+            Some(exact)
+        } else {
+            None
+        };
+        Scope {
+            root,
+            allowed,
+            horizon,
+            veils,
+            is_covering: is_lookup || is / 16 % 2 == 1,
+            holes: if other / 64 == 3 { paths(hole) } else { Vec::new() },
+            exact,
+            is_ranked: horizon.nodes == Nodes::Own,
+            is_lookup,
         }
     }
 }

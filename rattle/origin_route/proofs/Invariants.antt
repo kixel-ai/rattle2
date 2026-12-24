@@ -5,7 +5,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kixel_net.specs.Path use within
 from Rattle.origin_route.crate.given use
-    rank-fnv-given, route-depth-given, route-has-given, route-hides-given, route-impl-Grant-permits-given
+    rank-fnv-given, route-depth-given, route-has-given, route-hides-given, route-impl-Grant-opens-given
 from Rattle.origin_route.specs.Rank use fnv
 from Rattle.origin_route.specs.Route use any_above, any_hides, any_is, cuts, is_dotted, is_exact
 from RattleGenerated.Prelude use eqb, false, length, true, ⊤, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌, ◌++◌, ◌&&◌, not
@@ -32,8 +32,8 @@ route-hides = record {
   bytes = λ now. is_dotted now.is_first now.is_escaping now.bytes-iterator ≡ is_dotted (eqb (length now.head.now.text) 0) false (drop (length now.head.now.text) now.path.now.text);
 }
 
-abbrev pub route-impl-Grant-permits {𝓁} : route-impl-Grant-permits-given {𝓁, _}
-route-impl-Grant-permits = record {
+abbrev pub route-impl-Grant-opens {𝓁} : route-impl-Grant-opens-given {𝓁, _}
+route-impl-Grant-opens = record {
   closed = λ now. any_above now.closed-iterator now.path.now.text ≡ any_above now.self.now.closed now.path.now.text;
   veiled = λ now.
     (any_above now.self.now.closed now.path.now.text ≡ false)

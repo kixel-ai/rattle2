@@ -1,22 +1,64 @@
-//! Our table of routes beside moq-net's own, whatever changes that one: moq's tests or our scripts. `patch.sh` adds this to moq-net's module
-//! `origin`, gives `RouteTable` a `Twin`, and renames what this file has by the old name.
+//! Our table of routes and its listings beside moq-net's own, whatever changes those: moq's tests or our scripts. `patch.sh` adds this to
+//! moq-net's module `origin`, gives `RouteTable` and `OriginConsumerState` a twin, and renames what this file has by the old name.
 //!
-//! Each change goes to the port too, and leaves both with the same routes. Whatever moq asks its table, the port is asked as well.
+//! Each change goes to the port too, and leaves both with the same routes. Whatever moq asks its table, the port is asked as well, and
+//! whatever a listing hands out, so does the port's.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ::port::{Limits, Origin, Routes, Server, State, Told, Sight, End};
+use ::port::{Change, End, Limits, Origin, Phase, Reach, Routes, Server, Sight, State, Told};
 
 use super::*;
 
 /// Whether the port runs at all. Not while we record what moq does by itself.
 pub static IS_ON: AtomicBool = AtomicBool::new(true);
 
-/// The port, and whether it is up to date. Some of moq's tests change a table by hand, and then the port knows nothing of it.
+/// Whether moq lets a claim of moq-lite-07 take the place of a route over older links. Our scripts turn that off.
+pub static IS_MIGRATING: AtomicBool = AtomicBool::new(true);
+
+pub(super) fn is_migrating() -> bool {
+	IS_MIGRATING.load(Ordering::Relaxed)
+}
+
+/// The port, which one origin shares with its listings.
+#[derive(Default)]
+struct Port {
+	/// Some of moq's tests change a table by hand, which the port knows nothing of. There it isn't, or has another number of routes.
+	routes: Option<Routes>,
+	/// Each credential's number.
+	credentials: Vec<crate::auth::CredentialRef>,
+	/// The port's number for each snapshot.
+	awaited: HashMap<u64, u64>,
+}
+
+type Shared = Arc<std::sync::Mutex<Port>>;
+
+/// The port, and whether moq is in the middle of a change.
 #[derive(Default)]
 pub struct Twin {
-	routes: Option<Routes>,
+	port: Shared,
 	is_paused: bool,
+}
+
+/// The port's listing beside a listing.
+pub struct ListTwin {
+	port: Shared,
+	list: u64,
+}
+
+fn open(port: &Shared) -> std::sync::MutexGuard<'_, Port> {
+	port.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Port {
+	fn number(&mut self, credential: Option<&crate::auth::Credential>) -> Option<u64> {
+		let credential = credential?;
+		let index = self.credentials.iter().position(|it| it.is(credential)).unwrap_or_else(|| {
+			self.credentials.push(credential.downgrade());
+			self.credentials.len() - 1
+		});
+		Some(index as u64)
+	}
 }
 
 fn node(of: Option<crate::route::NodeName>) -> Option<(u64, bool)> {
@@ -46,15 +88,14 @@ fn texts(paths: &[Path]) -> Vec<String> {
 }
 
 /// What an update says: the port counts by itself how far below its announcement the route is filed.
-fn told(entry: &RouteEntry) -> Told {
+fn told(entry: &RouteEntry, auth: Option<u64>) -> Told {
 	Told {
 		identity: entry.identity.as_str().to_string(),
 		is_minted: entry.identity.is_minted(),
 		epoch: entry.epoch,
 		hops: entry.hops.iter().map(|it| it.id()).collect(),
 		cost: entry.cost.value(),
-		// Only a listing tells this one, and that has its own number for each.
-		auth: None,
+		auth,
 		via: entry.via.id(),
 		peer: entry.peer_node.map(|it| it.get()),
 		node: node(entry.node),
@@ -87,25 +128,41 @@ impl Twin {
 
 impl RouteTable {
 	/// The port, if it has heard of every change.
-	fn port(&self) -> Option<&Routes> {
+	fn port(&self) -> Option<std::sync::MutexGuard<'_, Port>> {
 		if self.twin.is_paused || !IS_ON.load(Ordering::Relaxed) {
 			return None;
 		}
-		(self.twin.routes.as_ref()).filter(|it| it.len() == self.len)
+		let port = open(&self.twin.port);
+		let is_current = port.routes.as_ref().is_some_and(|it| it.len() == self.len);
+		is_current.then_some(port)
+	}
+
+	/// What the port answers, if it has heard of every change.
+	fn ask<T>(&self, ask: impl FnOnce(&Routes) -> Option<T>) -> Option<T> {
+		let port = self.port()?;
+		Some(ask(port.routes.as_ref()?).expect("a path"))
+	}
+
+	/// Tells the port, if there is one.
+	fn tell(&self, tell: impl FnOnce(&mut Routes)) {
+		if let Some(routes) = &mut open(&self.twin.port).routes {
+			tell(routes);
+		}
 	}
 
 	/// Both have the same routes at this prefix.
 	fn settle(&mut self, prefix: &Path) {
 		self.twin.is_paused = false;
-		if let Some(port) = self.port() {
-			let ours = port.at(prefix.as_str()).expect("a path");
+		if let Some(ours) = self.ask(|port| port.at(prefix.as_str())) {
 			let theirs: Vec<_> = self.node(prefix).into_iter().flat_map(Entries::iter).map(state).collect();
 			assert_eq!(ours, theirs, "the routes at {prefix}");
 		}
 	}
 
 	pub(super) fn announced(&mut self, prefix: &Path, id: u64) {
-		if IS_ON.load(Ordering::Relaxed) && (self.twin.routes.is_some() || self.len == 1) {
+		let port = self.twin.port.clone();
+		let mut port = open(&port);
+		if IS_ON.load(Ordering::Relaxed) && (port.routes.is_some() || self.len == 1) {
 			let entry = self.entry(prefix, id).expect("a route");
 			let server = match (&entry.server, &entry.source) {
 				(Some(server), _) if server.lock().publishing => Server::Handler,
@@ -116,11 +173,7 @@ impl RouteTable {
 			let origin = Origin {
 				below: entry.below.into(),
 				server,
-				link: match entry.link {
-					Link::Local => ::port::Link::Local,
-					Link::Peer => ::port::Link::Peer,
-					Link::Upstream => ::port::Link::Upstream,
-				},
+				link: link(entry.link),
 				priority: entry.priority.value(),
 				is_local: entry.local,
 				is_shown: entry.advertised,
@@ -131,46 +184,41 @@ impl RouteTable {
 				exact: entry.exact.paths().map(texts),
 				is_alone: entry.alone,
 			};
-			let told = told(entry);
-			let port = self.twin.routes.get_or_insert_with(Routes::new);
-			let ours = port.announce(prefix.as_str(), told, limits, origin);
+			let told = told(entry, port.number(entry.auth.as_ref()));
+			let routes = port.routes.get_or_insert_with(Routes::new);
+			let ours = routes.announce(prefix.as_str(), told, limits, origin);
 			assert_eq!(ours, Some(id), "the route's id");
 		}
+		drop(port);
 		self.settle(prefix);
 	}
 
 	pub(super) fn updated(&mut self, prefix: &Path, id: u64) {
-		let told = told(self.entry(prefix, id).expect("a route"));
-		if let Some(port) = &mut self.twin.routes {
-			assert!(port.update(id, told));
-		}
+		let entry = self.entry(prefix, id).expect("a route");
+		let auth = open(&self.twin.port).number(entry.auth.as_ref());
+		let told = told(entry, auth);
+		self.tell(|port| assert!(port.update(id, told)));
 		self.settle(prefix);
 	}
 
 	pub(super) fn withdrew(&mut self, prefix: &Path, id: u64) {
-		if let Some(port) = &mut self.twin.routes {
-			assert!(port.withdraw(id));
-		}
+		self.tell(|port| assert!(port.withdraw(id)));
 		self.settle(prefix);
 	}
 
 	pub(super) fn retracted(&mut self, entry: &RouteEntry, how: Retract) {
-		if let Some(port) = &mut self.twin.routes {
-			let why = match how {
-				Retract::Lost => End::Lost,
-				Retract::Ended => End::Ended,
-				Retract::Withdrawn => End::Withdrawn,
-				Retract::Retired { ended } => End::Retired { has_ended: ended },
-			};
-			assert!(port.retract(entry.id, why));
-		}
+		let end = match how {
+			Retract::Lost => End::Lost,
+			Retract::Ended => End::Ended,
+			Retract::Withdrawn => End::Withdrawn,
+			Retract::Retired { ended } => End::Retired { has_ended: ended },
+		};
+		self.tell(|port| assert!(port.retract(entry.id, end)));
 		self.settle(&entry.prefix);
 	}
 
 	pub(super) fn demotes(&mut self, path: &Path, silent: &Identity, live: &Identity) {
-		if let Some(port) = &mut self.twin.routes {
-			assert_eq!(port.demote(path.as_str(), named(silent), named(live)), Some(true));
-		}
+		self.tell(|port| assert_eq!(port.demote(path.as_str(), named(silent), named(live)), Some(true)));
 	}
 
 	// ---- What moq asks its table
@@ -185,9 +233,9 @@ impl RouteTable {
 		// The port has no filter but its own.
 		let is_whole = self.covering(path).all(|it| !it.live() || only(it));
 		let theirs = self.best_route_alone(path, horizon, excluded, only);
-		if let Some(port) = self.port().filter(|_| is_whole) {
-			let excluded: Vec<u64> = excluded.iter().copied().collect();
-			let ours = port.best(path.as_str(), sight(horizon), &excluded).expect("a path");
+		let excluded: Vec<u64> = excluded.iter().copied().collect();
+		let ours = is_whole.then(|| self.ask(|port| port.best(path.as_str(), sight(horizon), &excluded)));
+		if let Some(ours) = ours.flatten() {
 			assert_eq!(ours, theirs.map(|it| it.id), "the best route of {path} for {horizon:?}");
 		}
 		theirs
@@ -201,9 +249,8 @@ impl RouteTable {
 		identity: &Identity,
 	) -> Option<&RouteEntry> {
 		let theirs = self.best_of_alone(path, horizon, excluded, identity);
-		if let Some(port) = self.port() {
-			let excluded: Vec<u64> = excluded.iter().copied().collect();
-			let ours = port.best_of(path.as_str(), sight(horizon), &excluded, named(identity)).expect("a path");
+		let excluded: Vec<u64> = excluded.iter().copied().collect();
+		if let Some(ours) = self.ask(|port| port.best_of(path.as_str(), sight(horizon), &excluded, named(identity))) {
 			assert_eq!(ours, theirs.map(|it| it.id), "the best route of {path} by {identity} for {horizon:?}");
 		}
 		theirs
@@ -217,9 +264,8 @@ impl RouteTable {
 		identity: &Identity,
 	) -> Vec<&RouteEntry> {
 		let theirs = self.ranked_alone(path, horizon, excluded, identity);
-		if let Some(port) = self.port() {
-			let excluded: Vec<u64> = excluded.iter().copied().collect();
-			let ours = port.others(path.as_str(), sight(horizon), &excluded, named(identity)).expect("a path");
+		let excluded: Vec<u64> = excluded.iter().copied().collect();
+		if let Some(ours) = self.ask(|port| port.others(path.as_str(), sight(horizon), &excluded, named(identity))) {
 			let ids: Vec<u64> = theirs.iter().map(|it| it.id).collect();
 			assert_eq!(ours, ids, "the routes of {path} by {identity} for {horizon:?}");
 		}
@@ -228,18 +274,170 @@ impl RouteTable {
 
 	pub(super) fn covers(&self, path: &Path, id: u64) -> bool {
 		let theirs = self.covers_alone(path, id);
-		if let Some(port) = self.port() {
-			assert_eq!(port.covers(path.as_str(), id), Some(theirs), "whether {id} covers {path}");
+		if let Some(ours) = self.ask(|port| port.covers(path.as_str(), id)) {
+			assert_eq!(ours, theirs, "whether {id} covers {path}");
 		}
 		theirs
 	}
 
 	pub(super) fn absent(&self, path: &Path, horizon: Horizon, identity: Option<&Identity>) -> bool {
 		let theirs = self.absent_alone(path, horizon, identity);
-		if let Some(port) = self.port() {
-			let ours = port.is_absent(path.as_str(), sight(horizon), identity.map(named));
-			assert_eq!(ours, Some(theirs), "whether {path} is absent for {horizon:?}");
+		if let Some(ours) = self.ask(|port| port.is_absent(path.as_str(), sight(horizon), identity.map(named))) {
+			assert_eq!(ours, theirs, "whether {path} is absent for {horizon:?}");
 		}
 		theirs
+	}
+}
+
+// ---- Listings
+
+fn link(of: Link) -> ::port::Link {
+	match of {
+		Link::Local => ::port::Link::Local,
+		Link::Peer => ::port::Link::Peer,
+		Link::Upstream => ::port::Link::Upstream,
+	}
+}
+
+impl OriginState {
+	/// A listing starts. One that reads through a mount has several cursors, and then the port has none.
+	pub(super) fn listed(&mut self, id: ConsumerId, is_alone: bool) {
+		if !is_alone || !IS_ON.load(Ordering::Relaxed) {
+			return;
+		}
+		let Some(cursor) = self.cursors.get(&id).filter(|it| it.mount.is_none()) else { return };
+		let shared = self.routes.twin.port.clone();
+		let mut port = open(&shared);
+		if self.routes.len == 0 {
+			port.routes.get_or_insert_with(Routes::new);
+		}
+		let Some(routes) = port.routes.as_mut().filter(|it| it.len() == self.routes.len) else { return };
+		let veils = match (&cursor.hidden.include, &cursor.hidden.from) {
+			(true, _) => None,
+			(false, Some(from)) => Some(vec![from.as_str().to_string()]),
+			(false, None) => Some(texts(&cursor.heads)),
+		};
+		let view = Reach {
+			root: cursor.root.as_str().to_string(),
+			allowed: cursor.allowed.iter().map(|it| it.as_str().to_string()).collect(),
+			sight: sight(cursor.horizon),
+			veils,
+			is_covering: cursor.covering,
+			holes: texts(&cursor.holes),
+			exact: cursor.exact.paths().map(texts),
+			is_ranked: cursor.ranked,
+			is_lookup: cursor.lookup,
+		};
+		let list = routes.open_list(view).expect("a scope");
+		drop(port);
+		if let Ok(mut state) = cursor.state.write() {
+			state.twin = Some(ListTwin { port: shared, list });
+		}
+	}
+
+	pub(super) fn unlisted(&self, cursor: &TableCursor) {
+		if let Ok(mut state) = cursor.state.write()
+			&& let Some(ListTwin { port, list }) = state.twin.take()
+			&& let Some(routes) = &mut open(&port).routes
+		{
+			routes.close_list(list);
+		}
+	}
+
+	pub(super) fn awaits(&self, prefix: &Path, snapshot: &SnapshotEntry) {
+		let port = &mut *open(&self.routes.twin.port);
+		if IS_ON.load(Ordering::Relaxed) && self.routes.len == 0 {
+			port.routes.get_or_insert_with(Routes::new);
+		}
+		if let Some(routes) = &mut port.routes {
+			let number = routes.await_session(prefix.as_str(), link(snapshot.link)).expect("a path");
+			port.awaited.insert(snapshot.id, number);
+		}
+	}
+
+	pub(super) fn landed(&self, id: u64) {
+		let port = &mut *open(&self.routes.twin.port);
+		if let Some(routes) = &mut port.routes
+			&& let Some(number) = port.awaited.remove(&id)
+		{
+			routes.landed(number);
+		}
+	}
+}
+
+impl TableCursor {
+	/// moq keeps a claim of moq-lite-07 in the place of a route over older links, until those are gone. The port doesn't, so it leaves
+	/// a listing of this node's own claims where that happens.
+	pub(super) fn left_where_dominated(&self, routes: &RouteTable, path: &Path) {
+		let is_dominated = |entries: &Entries| entries.iter().any(|it| entries.dominated(it));
+		if self.horizon.node == NodeFilter::Own
+			&& routes.nodes(path).any(is_dominated)
+			&& let Ok(mut state) = self.state.write()
+		{
+			state.twin = None;
+		}
+	}
+}
+
+impl OriginConsumerState {
+	pub(super) fn take_prefix(&mut self, prefix: Path) -> (RouteEvent, bool) {
+		let (event, is_lost) = self.take_prefix_alone(prefix);
+		if let Some(ListTwin { port, list }) = &self.twin {
+			let port = &mut *open(port);
+			let RouteEvent { kind, announce: Announce { prefix, route } } = &event;
+			let theirs = Change {
+				kind: match kind {
+					RouteKind::Start => Phase::Start,
+					RouteKind::Update => Phase::Update,
+					RouteKind::Restart => Phase::Restart,
+					RouteKind::End => Phase::End,
+					RouteKind::Offline => Phase::Offline,
+				},
+				name: prefix.as_str().to_string(),
+				identity: route.identity().as_str().to_string(),
+				is_minted: route.identity().is_minted(),
+				epoch: route.epoch,
+				hops: route.hops.iter().map(|it| it.id()).collect(),
+				cost: route.cost.value(),
+				auth: port.number(route.auth.as_ref()),
+				peer: route.peer_node.map(|it| it.get()),
+				node: node(route.node),
+				above: route.lane.above.into(),
+				is_available: route.available,
+				is_draining: route.draining,
+				priority: route.lane.priority,
+				is_lost,
+			};
+			let routes = port.routes.as_mut().expect("a listing's port");
+			let ours = routes.take(*list, prefix.as_str());
+			assert_eq!(ours, Some(theirs), "what the listing says of {prefix}");
+			assert_eq!(routes.pending(*list), self.pending.len(), "what is left of the listing");
+		}
+		(event, is_lost)
+	}
+
+	fn is_synced_there(&self) -> Option<(bool, bool)> {
+		let ListTwin { port, list } = self.twin.as_ref()?;
+		open(port).routes.as_ref()?.is_synced(*list)
+	}
+
+	pub(super) fn synced(&self) -> bool {
+		let theirs = self.synced_alone();
+		assert_eq!(self.is_synced_there().map_or(theirs, |(_, it)| it), theirs, "whether the listing is in sync");
+		theirs
+	}
+
+	pub(super) fn sources_synced(&self) -> bool {
+		let theirs = self.sources_synced_alone();
+		assert_eq!(self.is_synced_there().map_or(theirs, |(it, _)| it), theirs, "whether the listing was told all");
+		theirs
+	}
+
+	pub(super) fn ended_there(&self) {
+		if let Some(ListTwin { port, .. }) = &self.twin
+			&& let Some(routes) = &mut open(port).routes
+		{
+			routes.end();
+		}
 	}
 }

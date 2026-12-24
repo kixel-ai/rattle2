@@ -231,16 +231,6 @@ patch_at list at bytes i within =
           ∙ sym (ap (λ b. cond b (byte_at at bytes i) (get_elem? list i)) (isnt_between at (at + length bytes) i (inr ge)))
     ]
 
-only_one : (first i : ℕ) (more : List ℕ) (at : ℕ) → i ≢ at → byte_at at (first ∷ more) i ≡ byte_at (at + 1) more i
-only_one first i more at other =
-    let cases : (i < at) ⊎ (at < i) = omega other in
-    elim cases [
-      | inl lt ↦ byte_before at (first ∷ more) i lt ∙ sym (byte_before (at + 1) more i (omega lt))
-      | inr gt ↦
-        let next : i - at ≡ suc (i - (at + 1)) = omega gt in
-        byte_from at (first ∷ more) i (omega gt) ∙ ap (get_elem? (first ∷ more)) next ∙ sym (byte_from (at + 1) more i (omega gt))
-    ]
-
 -- What the test of a bit in `fill` says.
 bit_is : (words : List ℕ) (at word : ℕ) → get_elem? words (at / 64) ≡ Some word
     → ((bit_and (word / 2 ^ (at % 64)) 1 ≡ 0) → is_set words at ≡ false) × (¬ (bit_and (word / 2 ^ (at % 64)) 1 ≡ 0) → is_set words at ≡ true)

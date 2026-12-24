@@ -112,10 +112,6 @@ mod _ (query : ℕ → Ordering) where
       by Equal is _ (Some _) _ now _ = rw is (now, used.1)
       by Greater is _ _ _ _ more = rw is (used.0, more)
 
--- A page that is there counts for its part.
-pub part_of : (query : ℕ → Ordering) (page : page-Page) (pages : Pages) → lookup query pages ≡ Some page → page.count ≤ in_pages pages
-part_of query page pages found = omega (sum_changed query None page pages found)
-
 pub no_pages : (pages : Pages) → Used pages → in_pages pages ≡ 0 → pages ≡ []
 no_pages [] _ _ = refl
 no_pages (_ ∷ _) used none = absurd (omega (used.0.0, none))

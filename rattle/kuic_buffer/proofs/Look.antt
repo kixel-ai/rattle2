@@ -184,22 +184,6 @@ length_skip to (span ∷ rest) =
       | inr (inr part) ↦ subst goal (sym (skip_part to span rest part.0 part.1)) omega
     ]
 
-pub skip_same : (to from_ : ℕ) (spans : Spans) → Ordered from_ spans → to ≤ from_ → skip to spans ≡ spans
-skip_same _ _ [] _ _ = refl
-skip_same to from_ (span ∷ rest) ordered before = skip_none to span rest (omega (ordered.0, ordered.1, before)) (omega (ordered.0, before))
-
--- The first one's front is read.
-pub total_skip : (span : Span) (rest : Spans) (count : ℕ) → Ordered (end_of span) rest → count ≤ length span.1
-    → total (skip (span.0 + count) (span ∷ rest)) + count ≡ length span.1 + total rest
-total_skip span rest count ordered within =
-    let to = span.0 + count in
-    let goal : Spans → Type 0 = λ it. total it + count ≡ length span.1 + total rest in
-    elim (sides span.0 (end_of span) to) [
-      | inl gone ↦ subst goal (sym (skip_gone to span rest gone ∙ skip_same to (end_of span) rest ordered (omega within))) (omega (gone, within))
-      | inr (inl none) ↦ subst goal (sym (skip_none to span rest none.0 none.1)) (omega none)
-      | inr (inr part) ↦ subst goal (sym (skip_part to span rest part.0 part.1)) (omega (length-drop (to - span.0) span.1, within))
-    ]
-
 -- ---- With no gap
 
 pub tiles_ordered : (from_ end : ℕ) (spans : Spans) → Tiles from_ end spans → Ordered from_ spans

@@ -115,11 +115,6 @@ put_some old new index offset count bytes some says =
     let nonzero : eqb count 0 ≡ false = grind only some in
     subst (λ (it : Bool). cond it (new ≡ old) (Put old new index offset (take count bytes))) nonzero says
 
-pub put_none : (old new : Spans) (index offset count : ℕ) (bytes : List ℕ) → count ≡ 0 → Puts old new index offset count bytes → new ≡ old
-put_none old new index offset count bytes none says =
-    let zero : eqb count 0 ≡ true = grind only none in
-    subst (λ (it : Bool). cond it (new ≡ old) (Put old new index offset (take count bytes))) zero says
-
 -- ---- Bytes into gaps
 
 -- The next bytes come behind those that are done.

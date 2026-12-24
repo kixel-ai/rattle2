@@ -2440,7 +2440,7 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/ed17f7d78b3229b9f5ecf359b1d
 | **It decides the same as moq's own policy, and knows the same after each call**: every time, delay, error and address | **Tested** by `just parity moq_reconnect`, which runs the port [beside moq's policy](parity/reconnect/moq-net/lockstep.rs) on 100,000 random scripts, in the 94 tests that `moq-net` has for this, and in `moq-tokio`'s search of moq's model with [`klaw`](https://github.com/kixel-ai/klaw), whose 3.5 million states cover each order of answers, GOAWAYs, closes and times of one address. A planted mistake that the proof lets pass, a young session that doesn't sit out a restart, fails two of each |
 | The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 recorded scripts](rattle/moq_reconnect/moq.txt) and [2,703 inputs](rattle/moq_reconnect/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
 
-**This holds only if Rust does its part:** it calls `next` until that says `Wait`, and again by that time and after all that it tells. It answers each dial, probe and question by its number, says each GOAWAY, close and change of idleness, closes what it is told to close, and calls `end` if it stops early.
+**This holds only if Rust does its part:** it calls `next` until that says `Wait`, and again by that time and after all that it tells. When a probe got through, it does so before it goes on with the handshake, so that the session it leaves has given up its credentials. It answers each dial, probe and question by its number, says each GOAWAY, close and change of idleness, closes what it is told to close, and calls `end` if it stops early.
 
 **The proof doesn't say** which of two allowed things comes first, or that a choice is the best one. So the comparison came first, and it found two mistakes: credentials that came too late for their dial left the policy waiting forever, and the error of such a dial had the number of a later one. Rules forbid both now.
 
@@ -2448,6 +2448,7 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/ed17f7d78b3229b9f5ecf359b1d
 
 - Each dial, probe and question has a number, and an answer to an old one changes nothing. moq takes any answer for the dial in flight, and its caller has to drop the old one.
 - It says when to stop each probe or question, and when to close each session. In moq they end as the policy drops them, and its caller has to know when a probe does.
+- When a probe gets through, `next` says to leave the live session. moq's `probed` does that itself, before it returns.
 - If a session closes just as its probe gets through, the close always goes first. In moq that depends on which of its two watchers wakes first.
 - Spans are 64-bit nanoseconds, and the jitter draws an integer.
 

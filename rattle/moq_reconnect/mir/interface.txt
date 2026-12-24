@@ -119,7 +119,8 @@ public_fn "moq_reconnect::export::impl-Machine::failed" {
 }
 public_fn "moq_reconnect::export::impl-Machine::probed" {
     doc Whether the probe of this number reached the address over the better transport. If this gives `true`, it is the dial in flight
-    doc now: go on with its handshake, and answer with `connected` or `failed`. Else drop it.
+    doc now. First do what `next` says until that waits, as the live session has to leave before another one can use its credentials.
+    doc Only then go on with the handshake, and answer with `connected` or `failed`. If this gives `false`, drop the probe.
     on "Machine" "moq_reconnect::export::Machine"
     total
     receiver "&mut self" "moq_reconnect::export::Machine"
@@ -130,7 +131,7 @@ public_fn "moq_reconnect::export::impl-Machine::probed" {
     result "bool"
 }
 public_fn "moq_reconnect::export::impl-Machine::signed" {
-    doc The credentials for the question of this number are there.
+    doc The credentials for the question of this number are there. If this gives `false`, that question isn't open any more, so drop them.
     on "Machine" "moq_reconnect::export::Machine"
     total
     receiver "&mut self" "moq_reconnect::export::Machine"

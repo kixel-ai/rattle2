@@ -122,7 +122,8 @@ impl Machine {
     }
 
     /// Whether the probe of this number reached the address over the better transport. If this gives `true`, it is the dial in flight
-    /// now: go on with its handshake, and answer with `connected` or `failed`. Else drop it.
+    /// now. First do what `next` says until that waits, as the live session has to leave before another one can use its credentials.
+    /// Only then go on with the handshake, and answer with `connected` or `failed`. If this gives `false`, drop the probe.
     pub fn probed(&mut self, now: u64, id: u64, is_reached: bool, die: u32) -> bool {
         match self.it_mut() {
             Some(it) => it.probed(Instant::from_nanos(now), id, is_reached, die),
@@ -130,7 +131,7 @@ impl Machine {
         }
     }
 
-    /// The credentials for the question of this number are there.
+    /// The credentials for the question of this number are there. If this gives `false`, that question isn't open any more, so drop them.
     pub fn signed(&mut self, id: u64) -> bool {
         match self.it_mut() {
             Some(it) => it.signed(id),

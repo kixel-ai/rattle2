@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use false, ⊤, ◌≡◌
+from Rattle.ietf_tracks.types use Crowded, Full, publish-Pumped, talk-Response, talk-Said
+
+-- A subscription that waits for a stream has said that it is accepted, and owes no answer to an update.
+abbrev pub WaitsAnswered : talk-Response → publish-Pumped → Type 0
+WaitsAnswered it Full = (it.said ≡ talk-Said.Accepted) × (it.owes ≡ false)
+WaitsAnswered it Crowded = (it.said ≡ talk-Said.Accepted) × (it.owes ≡ false)
+WaitsAnswered _ _ = ⊤

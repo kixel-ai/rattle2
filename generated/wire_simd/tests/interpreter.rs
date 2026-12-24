@@ -11,13 +11,15 @@ fn compare(run: fn(&[u8]) -> u64, answers: &str) {
     let cases = include_str!("../../../rattle/wire_simd/mir/cases.txt");
     assert_eq!(cases.lines().count(), 238);
     assert_eq!(answers.lines().count(), 238);
-    for (case, expected) in cases.lines().zip(answers.lines()) {
-        // In a block of its own, so that a sanitizer sees a read past the end.
-        let bytes: Box<[u8]> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        assert_eq!(run(&bytes).to_string(), expected, "{case}");
-    }
+    record::each_set(wire_simd::allow_avx2, || {
+        for (case, expected) in cases.lines().zip(answers.lines()) {
+            // In a block of its own, so that a sanitizer sees a read past the end.
+            let bytes: Box<[u8]> = (0..case.len() / 2)
+                .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
+                .collect();
+            assert_eq!(run(&bytes).to_string(), expected, "{case}");
+        }
+    });
 }
 
 #[test]

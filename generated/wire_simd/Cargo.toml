@@ -9,12 +9,17 @@ license = "MIT OR Apache-2.0"
 [lib]
 path = "../lib.rs"
 
+[features]
+# For its own tests, `allow_avx2`, by which they run both sets of vector registers.
+sets = []
+
 [build-dependencies]
 mir2rs = { workspace = true }
 
 [dev-dependencies]
 record = { workspace = true }
 swole = "=0.2.0"
+wire_simd = { path = ".", features = ["sets"] }
 
 [[bench]]
 name = "wire"

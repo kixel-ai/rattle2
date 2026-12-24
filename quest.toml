@@ -124,6 +124,8 @@ paths = [
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
   "rattle/interpret.sh",
+  "rattle/loudness/mir/**",
+  "rattle/rbsp/mir/**",
   "rattle/slab/mir/**",
   "rattle/snek_ledger/mir/**",
   "rattle/snek_plan/mir/**",

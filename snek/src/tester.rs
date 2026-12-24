@@ -90,7 +90,8 @@ fn run_cargo(words: &Words) -> Result<ExitCode> {
         bail!("say with one --target how Cargo runs");
     };
     let environment = inherited();
-    let target = named(&host(&environment)?.0, name)?;
+    let host = host(&environment)?.0;
+    let target = named(&host, name)?;
     let mut cargo = match target.tool {
         Tool::Cargo => process::command(&environment, OsStr::new("cargo"), &target.environment),
         Tool::Miri => {
@@ -107,12 +108,16 @@ fn run_cargo(words: &Words) -> Result<ExitCode> {
     };
     if let (Some(triple), Tool::Cargo) = (&target.triple, target.tool) {
         cargo.env("CARGO_BUILD_TARGET", triple);
-        if let Some(emulator) = target.emulator {
-            let name = triple.to_uppercase().replace('-', "_");
-            cargo
-                .env(format!("CARGO_TARGET_{name}_RUNNER"), emulator)
-                .env("RATTLE2_EMULATOR", emulator);
-        }
+    }
+    if let (Some(emulator), Tool::Cargo) = (target.emulator, target.tool) {
+        let triple = target.triple.as_ref().unwrap_or(&host.triple);
+        let name = triple.to_uppercase().replace('-', "_");
+        cargo
+            .env(format!("CARGO_TARGET_{name}_RUNNER"), emulator)
+            .env("RATTLE2_EMULATOR", emulator);
+    }
+    if let Some(it) = target.cpu {
+        cargo.env("QEMU_CPU", it);
     }
     process::leave_no_cores()?;
     // What comes after `--` is for the tests.

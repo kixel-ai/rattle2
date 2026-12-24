@@ -1,0 +1,12 @@
+//! The halves of a moq-transport session: one track published to a peer, or taken from one, and one group on its own stream.
+//!
+//! They write with the types of [`talk`], and take the engine by `&mut`. `moq_ietf_session` gives each its stream.
+#![total]
+#![never_panics]
+
+pub mod alias;
+pub mod group_in;
+pub mod publish;
+pub mod subscribe;
+pub mod talk;
+pub mod wire;

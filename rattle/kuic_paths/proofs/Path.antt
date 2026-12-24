@@ -10,6 +10,7 @@ from Rattle.kuic_sent.specs.Entries use Each, EndsBefore, Last
 from Rattle.kuic_sent.specs.Flight use sent
 from Rattle.kuic_sent.specs.Lemmas.Listed use each_map
 from Rattle.kuic_sent.specs.Sent use packets
+from Rattle.kuic_spaces.specs.Spaces use SameDates, last_asked
 from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
 from std.Path use ap, subst, sym, ◌∙◌
 from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
@@ -38,3 +39,11 @@ path-impl-Path-C-sent-sent-requires-clause-last generics known =
         ]
       | inr none ↦ rw (subst (Tracked all) none.in-None.is known.packets.ensures.value) _
     ]
+
+pub path-restart_all-returns {𝓁} : needs.path-restart_all-returns-goal {𝓁}
+unfolding SameDates
+path-restart_all-returns known =
+    let old = known.args.spaces.old in
+    let new = known.args.spaces.new in
+    let same : (space : SpaceId) → last_asked new space ≡ last_asked old space = elim [ SpaceId.Data ↦ grind_qf | SpaceId.Initial ↦ grind_qf | SpaceId.Handshake ↦ grind_qf ] in
+    same

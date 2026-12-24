@@ -14,16 +14,19 @@ public_type kuic_streams::edge::VarInt {
 }
 public_fn "kuic_streams::edge::impl-VarInt::new" {
     on "VarInt" "kuic_streams::edge::VarInt"
+    total
     parameter number "u64"
     result "Option<VarInt>" "kuic_streams::edge::VarInt"
 }
 public_fn "kuic_streams::edge::impl-VarInt::from_u32" {
     on "VarInt" "kuic_streams::edge::VarInt"
+    total
     parameter number "u32"
     result "VarInt" "kuic_streams::edge::VarInt"
 }
 public_fn "kuic_streams::edge::impl-VarInt::get" {
     on "VarInt" "kuic_streams::edge::VarInt"
+    total
     receiver "self" "kuic_streams::edge::VarInt"
     result "u64"
     clause "ensures"
@@ -246,18 +249,21 @@ public_type kuic_streams::edge::Endpoint {
 public_fn "kuic_streams::edge::impl-Endpoint::new" {
     doc There is none if there can't be that many streams.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     parameter config "Config" "kuic_streams::edge::Config"
     result "Option<Endpoint>" "kuic_streams::edge::Endpoint"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::start" {
     doc The transport parameters of a peer arrived that is set up this way.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter peer "Config" "kuic_streams::edge::Config"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::can_send" {
     doc Whether [`Self::transmit`] would have a packet.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&self" "kuic_streams::edge::Endpoint"
     parameter size "usize"
     result "bool"
@@ -265,12 +271,14 @@ public_fn "kuic_streams::edge::impl-Endpoint::can_send" {
 public_fn "kuic_streams::edge::impl-Endpoint::next_datagram" {
     doc The bytes of the frame that a packet would start with, if that is a datagram and there is nothing but streams and those.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     result "Option<usize>"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::transmit" {
     doc The next packet with at most `size` bytes of frames, or waits for something to send.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter size "usize"
     parameter now "u64"
@@ -279,6 +287,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::transmit" {
 public_fn "kuic_streams::edge::impl-Endpoint::duplicate" {
     doc A packet with what the peer didn't acknowledge yet of the streams in an earlier one, to find out what the path carries.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter number "u64"
     parameter size "usize"
@@ -287,6 +296,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::duplicate" {
 public_fn "kuic_streams::edge::impl-Endpoint::receive" {
     doc A packet arrived with these bytes. After an error, [`Self::lose`] the connection.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter bytes "&[u8]"
     parameter now "u64"
@@ -295,16 +305,19 @@ public_fn "kuic_streams::edge::impl-Endpoint::receive" {
 public_fn "kuic_streams::edge::impl-Endpoint::acked" {
     doc The peer acknowledged a packet. After the last of an ACK frame, call [`Self::end_acks`].
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter number "u64"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::end_acks" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::lost" {
     doc A packet is lost, as far as we can tell.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter number "u64"
 }
@@ -312,6 +325,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::probe" {
     doc Sends what a packet carried again without a sign that it is lost, as nothing was heard for long. Says whether there is
     doc anything.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter number "u64"
     result "bool"
@@ -319,23 +333,27 @@ public_fn "kuic_streams::edge::impl-Endpoint::probe" {
 public_fn "kuic_streams::edge::impl-Endpoint::handle_timeout" {
     doc Time passed, as at one of the deadlines in [`Self::stats`].
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter now "u64"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::lose" {
     doc The connection ended. What arrived can still be read.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter now "u64"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::is_lost" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&self" "kuic_streams::edge::Endpoint"
     result "bool"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::set_packet_size" {
     doc The path takes this many bytes of frames in a packet from now on. Says whether a datagram was dropped for that.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter size "usize"
     result "bool"
@@ -343,22 +361,26 @@ public_fn "kuic_streams::edge::impl-Endpoint::set_packet_size" {
 public_fn "kuic_streams::edge::impl-Endpoint::next_wake" {
     doc The next one to call again. Ask until there is none after each call.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     result "Option<Wake>" "kuic_streams::edge::Wake"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::set_limits" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter limits "Limits" "kuic_streams::edge::Limits"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::resets_at" {
     doc Whether the peer gets what comes before the offset of a reset.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&self" "kuic_streams::edge::Endpoint"
     result "bool"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::stats" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&self" "kuic_streams::edge::Endpoint"
     result "Stats" "kuic_streams::edge::Stats"
 }
@@ -366,6 +388,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::quiesce" {
     doc Ends every stream with `code` but those in `keep`, and each one that is opened from now on. Says whether all of them
     doc ended, or waits for that.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter code "VarInt" "kuic_streams::edge::VarInt"
     parameter keep "&[VarInt]" "kuic_streams::edge::VarInt"
@@ -374,6 +397,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::quiesce" {
 public_fn "kuic_streams::edge::impl-Endpoint::abandon_quiesce" {
     doc Ends them now, whatever the peer didn't get yet.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter code "VarInt" "kuic_streams::edge::VarInt"
     parameter keep "&[VarInt]" "kuic_streams::edge::VarInt"
@@ -381,11 +405,13 @@ public_fn "kuic_streams::edge::impl-Endpoint::abandon_quiesce" {
 public_fn "kuic_streams::edge::impl-Endpoint::discard_unread" {
     doc Forgets all that arrived and nobody read, once the connection ended.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::open" {
     doc Opens a stream, or waits for room for one.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter uni "bool"
     parameter group "Option<u64>"
@@ -395,6 +421,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::open" {
 public_fn "kuic_streams::edge::impl-Endpoint::accept" {
     doc Accepts a stream that the peer opened, or waits for one.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter uni "bool"
     result "Result<Option<VarInt>, Fail>" "kuic_streams::edge::VarInt" "kuic_streams::edge::Fail"
@@ -402,6 +429,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::accept" {
 public_fn "kuic_streams::edge::impl-Endpoint::write" {
     doc Takes the front of `bytes` and says how many, or waits for credit.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter bytes "&[u8]"
@@ -409,6 +437,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::write" {
 }
 public_fn "kuic_streams::edge::impl-Endpoint::finish" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     result "Result<(), Fail>" "kuic_streams::edge::Fail"
@@ -416,6 +445,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::finish" {
 public_fn "kuic_streams::edge::impl-Endpoint::reset" {
     doc Gives a stream up. The peer still gets what comes before `keep`, if [`Self::resets_at`].
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter keep "u64"
@@ -425,6 +455,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::reset" {
 public_fn "kuic_streams::edge::impl-Endpoint::ended" {
     doc How the stream ended, or waits for that.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     result "Result<Option<End>, Fail>" "kuic_streams::edge::End" "kuic_streams::edge::Fail"
@@ -432,6 +463,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::ended" {
 public_fn "kuic_streams::edge::impl-Endpoint::has_acked" {
     doc Whether the peer has all before `offset`, or waits for that.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter offset "u64"
@@ -439,6 +471,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::has_acked" {
 }
 public_fn "kuic_streams::edge::impl-Endpoint::progress" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     result "Progress" "kuic_streams::edge::Progress"
@@ -446,6 +479,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::progress" {
 public_fn "kuic_streams::edge::impl-Endpoint::observe_acks" {
     doc What the peer didn't get yet before `offset`. [`Self::next_report`] tells how that changes, even after a reset.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter offset "u64"
@@ -453,17 +487,20 @@ public_fn "kuic_streams::edge::impl-Endpoint::observe_acks" {
 }
 public_fn "kuic_streams::edge::impl-Endpoint::next_report" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     result "Option<Report>" "kuic_streams::edge::Report"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::release" {
     doc The application is done with the ID of a stream that it sent on.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::set_priority" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter priority "i64"
@@ -471,6 +508,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::set_priority" {
 }
 public_fn "kuic_streams::edge::impl-Endpoint::open_group" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter priority "i64"
     result "u64"
@@ -478,17 +516,20 @@ public_fn "kuic_streams::edge::impl-Endpoint::open_group" {
 public_fn "kuic_streams::edge::impl-Endpoint::close_group" {
     doc Lets nothing more join a group. What is in it still goes out.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter group "u64"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::set_group_priority" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter group "u64"
     parameter priority "i64"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::set_group" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter group "Option<u64>"
@@ -497,6 +538,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::set_group" {
 public_fn "kuic_streams::edge::impl-Endpoint::lease" {
     doc Has [`Self::leased`] give what arrived, once that is `want` bytes or the stream ended, or waits for it.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter want "u64"
@@ -504,6 +546,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::lease" {
 }
 public_fn "kuic_streams::edge::impl-Endpoint::leased" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     result "&[u8]"
@@ -511,6 +554,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::leased" {
 public_fn "kuic_streams::edge::impl-Endpoint::restore" {
     doc Hands a lease back. The first `read` bytes are read, and still count against the connection's window.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter read "usize"
@@ -519,6 +563,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::restore" {
 public_fn "kuic_streams::edge::impl-Endpoint::give_back" {
     doc Hands a lease back, and lets the peer send more for all that was read.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter read "usize"
@@ -526,6 +571,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::give_back" {
 }
 public_fn "kuic_streams::edge::impl-Endpoint::stop" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter code "VarInt" "kuic_streams::edge::VarInt"
@@ -534,6 +580,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::stop" {
 public_fn "kuic_streams::edge::impl-Endpoint::received_reset" {
     doc The peer's code if it reset the stream, or waits for one.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     result "Result<Option<VarInt>, Fail>" "kuic_streams::edge::VarInt" "kuic_streams::edge::Fail"
@@ -541,6 +588,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::received_reset" {
 public_fn "kuic_streams::edge::impl-Endpoint::set_stream_window" {
     doc Lets the peer send at most `window` bytes ahead of what is read. Says how much the stream may hold now.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter window "u64"
@@ -548,6 +596,7 @@ public_fn "kuic_streams::edge::impl-Endpoint::set_stream_window" {
 }
 public_fn "kuic_streams::edge::impl-Endpoint::set_read_priority" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter id "VarInt" "kuic_streams::edge::VarInt"
     parameter priority "i64"
@@ -555,11 +604,13 @@ public_fn "kuic_streams::edge::impl-Endpoint::set_read_priority" {
 public_fn "kuic_streams::edge::impl-Endpoint::max_datagram_size" {
     doc The most bytes of a datagram that a packet and the peer take.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&self" "kuic_streams::edge::Endpoint"
     result "Option<usize>"
 }
 public_fn "kuic_streams::edge::impl-Endpoint::send_datagram" {
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     parameter bytes "&[u8]"
     parameter group "Option<u64>"
@@ -569,21 +620,25 @@ public_fn "kuic_streams::edge::impl-Endpoint::send_datagram" {
 public_fn "kuic_streams::edge::impl-Endpoint::receive_datagram" {
     doc The next datagram that arrived, or waits for one.
     on "Endpoint" "kuic_streams::edge::Endpoint"
+    total
     receiver "&mut self" "kuic_streams::edge::Endpoint"
     result "Result<Option<Vec<u8>>, Fail>" "alloc::vec::Vec" "kuic_streams::edge::Fail"
 }
 public_fn kuic_streams::script::pair_cases {
     doc Two endpoints that talk to each other, over a network that loses, repeats and reorders packets as the input says.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_streams::script::wire_cases {
     doc One endpoint whose peer sends any frames, and acknowledges any packets.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 crate kio
 crate rangemap
+crate record
 crate kuic_base
 crate kuic_fields
 crate kuic_ack

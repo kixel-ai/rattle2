@@ -214,9 +214,7 @@ impl Jitter {
 
     /// The port also says when to ask again, which moq-mux keeps in a timer.
     pub(crate) fn full(&mut self, track: usize, now: u64) -> (bool, Option<u64>) {
-        let full = self.then(now, |buffer| {
-            buffer.full(&key(track), &kio::Waiter::noop())
-        });
+        let full = self.then(now, |buffer| buffer.full(&key(track), &kio::Waiter::noop()));
         (full, None)
     }
 

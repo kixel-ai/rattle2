@@ -43,6 +43,4 @@ exports = [
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
-interpreted = [
-  "moq_jitter::jitter_cases",
-]
+interpreted = ["moq_jitter::jitter_cases"]

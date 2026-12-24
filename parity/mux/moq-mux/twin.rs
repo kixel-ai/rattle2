@@ -83,7 +83,15 @@ impl<K, T> DerefMut for Buffer<K, T> {
 impl<K, T> Drop for Buffer<K, T> {
     fn drop(&mut self) {
         if !std::thread::panicking() {
-            println!("the port agreed on {} calls{}", self.calls, if self.port.is_none() { ", and then left" } else { "" });
+            println!(
+                "the port agreed on {} calls{}",
+                self.calls,
+                if self.port.is_none() {
+                    ", and then left"
+                } else {
+                    ""
+                }
+            );
         }
     }
 }
@@ -154,11 +162,30 @@ impl<T> Buffer<u16, T> {
         let bits = |it: Option<f64>| it.map(f64::to_bits);
         assert_eq!(
             (it.dropped, it.trimmed, it.out_of_tolerance, it.margin_epoch),
-            (real.dropped(), real.trimmed(), real.out_of_tolerance(), real.margin_epoch())
+            (
+                real.dropped(),
+                real.trimmed(),
+                real.out_of_tolerance(),
+                real.margin_epoch()
+            )
         );
         assert_eq!(
-            [it.drift, it.offset, it.margin, it.lasting_margin, it.spare_seen].map(bits),
-            [real.drift(), real.offset(), real.margin(), real.lasting_margin(), real.spare_seen()].map(bits)
+            [
+                it.drift,
+                it.offset,
+                it.margin,
+                it.lasting_margin,
+                it.spare_seen
+            ]
+            .map(bits),
+            [
+                real.drift(),
+                real.offset(),
+                real.margin(),
+                real.lasting_margin(),
+                real.spare_seen()
+            ]
+            .map(bits)
         );
         assert_eq!(port.front_deadline(), self.real.front_deadline().map(nanos));
         assert_eq!(port.has_pending(), self.real.has_pending());
@@ -222,12 +249,17 @@ impl<T> Buffer<u16, T> {
         .1
     }
 
-    pub(crate) fn poll_pending(&mut self, waiter: &kio::Waiter) -> Poll<Result<Ready<u16, T>, Error>> {
+    pub(crate) fn poll_pending(
+        &mut self,
+        waiter: &kio::Waiter,
+    ) -> Poll<Result<Ready<u16, T>, Error>> {
         self.both(
             &[],
             |it| {
                 let polled = it.poll_pending(waiter);
-                let wake = it.pending().and_then(|it| it.engine.next_available_deadline(Some(&it.held)));
+                let wake = it
+                    .pending()
+                    .and_then(|it| it.engine.next_available_deadline(Some(&it.held)));
                 (wake, polled)
             },
             |it, now, (wake, polled)| {
@@ -276,7 +308,11 @@ impl<T> Buffer<u16, T> {
         );
     }
 
-    pub(crate) fn start(&mut self, keys: impl IntoIterator<Item = u16>, expect: impl IntoIterator<Item = u16>) {
+    pub(crate) fn start(
+        &mut self,
+        keys: impl IntoIterator<Item = u16>,
+        expect: impl IntoIterator<Item = u16>,
+    ) {
         let (keys, expect) = (Vec::from_iter(keys), Vec::from_iter(expect));
         self.both(
             &[&keys[..], &expect].concat(),
@@ -285,7 +321,11 @@ impl<T> Buffer<u16, T> {
         );
     }
 
-    pub(crate) fn expect_pending(&mut self, keys: impl IntoIterator<Item = u16>, expect: impl IntoIterator<Item = u16>) {
+    pub(crate) fn expect_pending(
+        &mut self,
+        keys: impl IntoIterator<Item = u16>,
+        expect: impl IntoIterator<Item = u16>,
+    ) {
         let (keys, expect) = (Vec::from_iter(keys), Vec::from_iter(expect));
         self.both(
             &[&keys[..], &expect].concat(),
@@ -296,7 +336,11 @@ impl<T> Buffer<u16, T> {
 
     pub(crate) fn hold_pending(&mut self, ready: Ready<u16, T>) {
         let given = out(&ready, 0);
-        self.both(&[], |it| it.hold_pending(ready), |it, _, ()| it.hold_pending(given));
+        self.both(
+            &[],
+            |it| it.hold_pending(ready),
+            |it, _, ()| it.hold_pending(given),
+        );
     }
 
     pub(crate) fn take_pending(&mut self) -> Vec<Ready<u16, T>> {
@@ -333,15 +377,27 @@ impl<T> Buffer<u16, T> {
     }
 
     pub(crate) fn lose(&mut self, key: &u16, ahead: bool) {
-        self.both(&[*key], |it| it.lose(key, ahead), |it, _, ()| it.lose((*key).into(), ahead));
+        self.both(
+            &[*key],
+            |it| it.lose(key, ahead),
+            |it, _, ()| it.lose((*key).into(), ahead),
+        );
     }
 
     pub(crate) fn forget(&mut self, key: &u16) {
-        self.both(&[*key], |it| it.forget(key), |it, _, ()| it.forget((*key).into()));
+        self.both(
+            &[*key],
+            |it| it.forget(key),
+            |it, _, ()| it.forget((*key).into()),
+        );
     }
 
     pub(crate) fn shed(&mut self, before: Instant) {
-        self.both(&[], |it| it.shed(before), |it, _, ()| it.shed(nanos(before)));
+        self.both(
+            &[],
+            |it| it.shed(before),
+            |it, _, ()| it.shed(nanos(before)),
+        );
     }
 
     pub(crate) fn discard(&mut self, ready: &Ready<u16, T>) {
@@ -362,16 +418,30 @@ impl<T> Buffer<u16, T> {
 
     pub(crate) fn projected(&self, key: &u16, restart: u64, decode: Decode) -> Option<Instant> {
         let at = self.real.projected(key, restart, decode);
-        if let Some(it) = self.port.as_ref().filter(|_| usize::from(*key) < self.tracks.get()) {
-            assert_eq!(it.projected((*key).into(), restart, decode.as_nanos()), at.map(nanos));
+        if let Some(it) = self
+            .port
+            .as_ref()
+            .filter(|_| usize::from(*key) < self.tracks.get())
+        {
+            assert_eq!(
+                it.projected((*key).into(), restart, decode.as_nanos()),
+                at.map(nanos)
+            );
         }
         at
     }
 
     pub(crate) fn placement(&self, key: &u16, restart: u64, decode: Decode) -> Option<Instant> {
         let at = self.real.placement(key, restart, decode);
-        if let Some(it) = self.port.as_ref().filter(|_| usize::from(*key) < self.tracks.get()) {
-            assert_eq!(it.placement((*key).into(), restart, decode.as_nanos()), at.map(nanos));
+        if let Some(it) = self
+            .port
+            .as_ref()
+            .filter(|_| usize::from(*key) < self.tracks.get())
+        {
+            assert_eq!(
+                it.placement((*key).into(), restart, decode.as_nanos()),
+                at.map(nanos)
+            );
         }
         at
     }

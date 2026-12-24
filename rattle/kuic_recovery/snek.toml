@@ -67,6 +67,6 @@ pairs = [["packets[*/port]", "packets[*/kuic]"]]
 # What it is a port of, and what compares the two.
 [oracle]
 harness = "parity/kuic_recovery"
-ported = ["moq.quic-base", "moq.quic-ids", "moq.quic-recovery", "moq.quic-wire"]
+ported = ["moq.quic-assembler", "moq.quic-base", "moq.quic-ids", "moq.quic-recovery", "moq.quic-wire"]
 answers = "moq.txt"
 count = 2000000

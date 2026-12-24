@@ -17,9 +17,8 @@ use bytes::Bytes;
 pub struct Assembling(Assembler);
 
 impl Assembling {
-    /// Without a copy, and with the size of the datagram that the bytes are in.
-    pub fn insert(&mut self, offset: u64, bytes: Bytes, allocation_size: usize) {
-        self.0.insert(offset, bytes, allocation_size);
+    pub fn insert(&mut self, offset: u64, bytes: &[u8]) {
+        self.0.insert(offset, bytes);
     }
 
     pub fn read(&mut self, max: usize) -> Option<Bytes> {
@@ -52,8 +51,7 @@ pub fn assembler() -> Assembling {
 }
 
 pub fn insert(it: &mut Assembling, offset: u64, bytes: &[u8]) {
-    // As if it came in a datagram of its own.
-    it.insert(offset, Bytes::copy_from_slice(bytes), bytes.len() + 40);
+    it.insert(offset, bytes);
 }
 
 pub fn read(it: &mut Assembling, max: usize) -> Option<Bytes> {

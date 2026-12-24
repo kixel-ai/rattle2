@@ -1,0 +1,510 @@
+-- The goals of `page.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Page ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_set_other, at_set_same, at_take, has_some
+from Rattle.kuic_buffer.crate.needs use
+    page-copy-returns-goal,
+    page-fill-bytes-preserved-goal,
+    page-impl-Page-empty-invariant_of-result-goal,
+    page-impl-Page-empty-returns-goal,
+    page-impl-Page-forget-cast-count-goal,
+    page-impl-Page-forget-invariant_of-self-goal,
+    page-impl-Page-forget-overflow_sub-count-goal,
+    page-impl-Page-forget-returns-clause-count-goal,
+    page-impl-Page-forget-returns-clause-itself-goal,
+    page-impl-Page-forget-returns-goal,
+    page-impl-Page-from-returns-clause-none-goal,
+    page-impl-Page-from-returns-goal,
+    page-impl-Page-gap-returns-goal,
+    page-impl-Page-put-invariant_of-self-goal,
+    page-impl-Page-put-overflow_add-count-goal,
+    page-impl-Page-put-overflow_sub-new-goal,
+    page-impl-Page-put-returns-clause-itself-goal,
+    page-impl-Page-put-returns-goal,
+    page-mask-returns-goal,
+    page-run-returns-then-low-lt64-clause-all-goal,
+    page-run-returns-then-low-lt64-clause-stops-goal,
+    page-run-words-preserved-goal,
+    page-set-overflow_add-before-goal,
+    page-set-returns-clause-before-goal,
+    page-set-words-preserved-goal
+from Rattle.core.specs.Numbers.Bits use count_ones
+from Rattle.kuic_buffer.crate.proofs.Bits use
+    bit_at, bit_in, blank, clear_bits, count_tally, is_between, isnt_between, mask_bits, or_bits, range_next, tally_most, tally_none, tally_range,
+    tally_same, tally_split, tally_zero, trailing, word_count, word_set
+from Rattle.kuic_buffer.crate.proofs.Pages use held_none, held_some
+from Rattle.kuic_buffer.specs.Bytes use byte_at, or_else
+from Rattle.kuic_buffer.specs.Lemmas use at_dropped, beyond, byte_after, byte_before, byte_from, or_none
+from Rattle.kuic_buffer.specs.State use Counted, between, held, is_set, ones, patch, tally
+from Rattle.kuic_buffer.types use page-Page
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], bit_and, cond, drop, false, inl, inr, length, min, not, refl, take, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌++◌,
+    ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌^◌
+from native.Bits use test_bit, test_bit-div-two-pow, test_bit_of_lt-two-pow, zero-test_bit, test_bit-zero, bit_and-one
+from native.Bool use eqb
+from native.List use drop-drop, get_elem?, length-append, length-drop, length-take, length-take_of_le, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Bits
+
+pub page-mask-returns {𝓁} : page-mask-returns-goal {𝓁}
+page-mask-returns known i = mask_bits known.args.low known.args.len i known.requires.0 known.requires.1
+
+-- What the first bits that are set say of the page's.
+run_step : (words : List ℕ) (at word count : ℕ) → get_elem? words (at / 64) ≡ Some word → word < 2 ^ 64
+    → ((i : ℕ) → i < count → test_bit (word / 2 ^ (at % 64)) i ≡ true)
+    → (at % 64 + count ≤ 64) × ((i : ℕ) → at ≤ i → i < at + count → is_set words i ≡ true)
+run_step words at word count is small all =
+    (most, λ i after before.
+      let same : at + (i - at) ≡ i = omega after in
+      ap (is_set words) (sym same) ∙ bit_at words at (i - at) word is (omega (before, after, most))
+        ∙ sym (test_bit-div-two-pow (at % 64) word (i - at)) ∙ all (i - at) (omega (before, after)))
+  where
+    most : at % 64 + count ≤ 64
+    most =
+      let cases : (at % 64 + count ≤ 64) ⊎ (64 - at % 64 < count) = omega in
+      elim cases [
+        | inl fits ↦ fits
+        | inr over ↦
+          let sum : at % 64 + (64 - at % 64) ≡ 64 = omega in
+          let on = all (64 - at % 64) over in
+          let off = test_bit-div-two-pow (at % 64) word (64 - at % 64) ∙ ap (test_bit word) sum ∙ test_bit_of_lt-two-pow 64 word 64 small omega in
+          absurd (grind only (on, off))
+      ]
+
+shifted_small : (word low : ℕ) → word < 2 ^ 64 → word / 2 ^ low < 2 ^ 64
+shifted_small word low small = grind only small
+
+pub page-run-words-preserved {𝓁} : page-run-words-preserved-goal {𝓁}
+page-run-words-preserved known =
+    let at = known.words.at in
+    let words = known.args.present.now in
+    let word = known.element-present.value in
+    let count = known.trailing_ones.result in
+    let was = known.words.invariant in
+    let low = known.low.is in
+    let bits = subst (λ n. (i : ℕ) → i < count → test_bit (word / 2 ^ n) i ≡ true) low
+      (trailing (word / 2 ^ known.low.result) count (shifted_small word known.low.result known.ranges-present.value) known.trailing_ones.ensures.value).0 in
+    let step = run_step words at word count known.element-present.is known.ranges-present.value bits in
+    let next : known.at.result ≡ at + count = omega (known.at.is, known.count.is) in
+    (omega (next, was.0), omega (next, step.0, low, known.words-test.is, known.requires),
+      λ i after before.
+        let cases : (i < at) ⊎ (at ≤ i) = omega in
+        elim cases [ inl lt ↦ was.2 i after lt | inr ge ↦ step.1 i ge (omega (before, next)) ])
+
+pub page-run-returns-then-low-lt64-clause-all {𝓁} : page-run-returns-then-low-lt64-clause-all-goal {𝓁}
+page-run-returns-then-low-lt64-clause-all known i after before =
+    let at = known.words.at in
+    let words = known.args.present.now in
+    let word = known.element-present.value in
+    let count = known.trailing_ones.result in
+    let was = known.words.invariant in
+    let bits = subst (λ n. (i : ℕ) → i < count → test_bit (word / 2 ^ n) i ≡ true) known.low.is
+      (trailing (word / 2 ^ known.low.result) count (shifted_small word known.low.result known.ranges-present.value) known.trailing_ones.ensures.value).0 in
+    let step = run_step words at word count known.element-present.is known.ranges-present.value bits in
+    let next : known.at.result ≡ at + count = omega (known.at.is, known.count.is) in
+    let cases : (i < at) ⊎ (at ≤ i) = omega in
+    elim cases [ inl lt ↦ was.2 i after lt | inr ge ↦ step.1 i ge (omega (before, next, known.min.ensures.value, was.0, known.words-test.is)) ]
+
+pub page-run-returns-then-low-lt64-clause-stops {𝓁} : page-run-returns-then-low-lt64-clause-stops-goal {𝓁}
+page-run-returns-then-low-lt64-clause-stops known before =
+    let at = known.words.at in
+    let words = known.args.present.now in
+    let word = known.element-present.value in
+    let count = known.trailing_ones.result in
+    let was = known.words.invariant in
+    let small : at % 64 + count < 64 = omega (known.if-low-lt64.is, known.count.is, known.low.is) in
+    let off = (trailing (word / 2 ^ known.low.result) count (shifted_small word known.low.result known.ranges-present.value) known.trailing_ones.ensures.value).1 (omega small) in
+    let here : known.args.start + (known.min.result - known.args.start) ≡ at + count =
+      omega (before, known.at.is, known.count.is, known.min.ensures.value, was.0, known.words-test.is) in
+    ap (is_set words) here ∙ bit_at words at count word known.element-present.is small
+      ∙ sym (test_bit-div-two-pow (at % 64) word count) ∙ ap (λ n. test_bit (word / 2 ^ n) count) (sym known.low.is) ∙ off
+
+no_ones : count_ones 64 0 ≡ 0
+no_ones = count_tally 64 0 ∙ tally_none (test_bit 0) 0 64 (λ i _ _. zero-test_bit i)
+
+-- The bits from `at` on are still the old ones.
+rest_same : (old now : List ℕ) (start at count : ℕ) (to : Bool) → ((i : ℕ) → is_set now i ≡ cond (between start at i) to (is_set old i))
+    → tally (is_set now) at count ≡ ones old at count
+rest_same old now start at count to bits =
+    tally_same (is_set now) (is_set old) at count (λ i after _. bits i ∙ ap (λ b. cond b to (is_set old i)) (isnt_between start at i (inr after)))
+
+pub page-set-overflow_add-before {𝓁} : page-set-overflow_add-before-goal {𝓁}
+page-set-overflow_add-before known =
+    let at = known.words.at in
+    let was = known.words.invariant in
+    let old = known.args.present.old in
+    let len = known.min-len.result in
+    let end = known.args.end in
+    let is = known.min-len.ensures.value in
+    let count = word_count known.words.present at len known.element-present.value known.mask-mask.result known.element-present.is
+      (omega (is, known.low.is)) (subst (λ low. (i : ℕ) → test_bit known.mask-mask.result i ≡ between low (low + len) i) known.low.is known.mask-mask.ensures.value) in
+    let size : end - at ≡ len + (end - at - len) = omega (is) in
+    omega (known.count_ones.ensures.value.0, count, rest_same old known.words.present known.args.start at len known.args.to was.bits,
+      ap (tally (is_set old) at) size, tally_split (is_set old) at len (end - at - len), was.count,
+      tally_most (is_set old) known.args.start (end - known.args.start), known.ranges.end)
+
+pub page-set-words-preserved {𝓁} : page-set-words-preserved-goal {𝓁}
+page-set-words-preserved known =
+    let at = known.words.at in
+    let was = known.words.invariant in
+    let old = known.args.present.old in
+    let now = known.words.present in
+    let len = known.min-len.result in
+    let start = known.args.start in
+    let end = known.args.end in
+    let to = known.args.to in
+    let word = known.element-present.value in
+    let mask = known.mask-mask.result in
+    let is = known.min-len.ensures.value in
+    let next = known.at.is in
+    let low = at % 64 in
+    let small : low + len ≤ 64 = omega (is, known.low.is) in
+    let masks = subst (λ low. (i : ℕ) → test_bit mask i ≡ between low (low + len) i) known.low.is known.mask-mask.ensures.value in
+    let count = word_count now at len word mask known.element-present.is small masks in
+    let size : end - at ≡ len + (end - at - len) = omega is in
+    let left : end - at - len ≡ end - known.at.result = omega next in
+    let more : known.if-word-ne0.before ≡ known.words.before + count_ones 64 (bit_and word mask) = elim known.if-word-ne0.branch [
+      | inl way ↦ omega (way.before-is, way.before-2.is, way.count_ones.ensures.value.0)
+      | inr way ↦ omega (way.before-is, ap (count_ones 64) way.if-word-ne0.is, no_ones)
+    ] in
+    let new : (j : ℕ) → j < 64 → test_bit known.if-to.value j ≡ cond (between low (low + len) j) to (test_bit word j) =
+      λ j under. elim known.if-to.branch [
+        | inl way ↦ ap (λ n. test_bit n j) way.value-is ∙ or_bits word mask low (low + len) j masks
+            ∙ ap (λ b. cond (between low (low + len) j) b (test_bit word j)) (sym way.if-to.is)
+        | inr way ↦ ap (λ n. test_bit n j) way.value-is ∙ clear_bits word mask low (low + len) j known.mask-mask.range under masks
+            ∙ ap (λ b. cond (between low (low + len) j) b (test_bit word j)) (sym way.if-to.is)
+      ] in
+    record {
+      within = (omega (next, was.within.0), omega (next, is, known.words-test.is));
+      bits = λ i.
+        word_set now at len word known.if-to.value i to known.element-present.is (at_bound now (at / 64) known.element-present.is) small new
+          ∙ ap (cond (between at (at + len) i) to) (was.bits i) ∙ range_next start at len i to (is_set old i) was.within.0
+          ∙ ap (λ n. cond (between start n i) to (is_set old i)) (sym next);
+      count = omega (more, count, rest_same old now start at len to was.bits, ap (tally (is_set old) at) size,
+        tally_split (is_set old) at len (end - at - len), was.count, ap (λ n. tally (is_set old) n (end - at - len)) next,
+        ap (tally (is_set old) known.at.result) left);
+    }
+
+pub page-set-returns-clause-before {𝓁} : page-set-returns-clause-before-goal {𝓁}
+page-set-returns-clause-before known =
+    let at = known.words.at in
+    let left = known.args.end - at in
+    omega (known.words.invariant.count, tally_most (is_set known.args.present.old) at left, known.words-test.is)
+
+-- ---- Bytes
+
+pub page-copy-returns {𝓁} : page-copy-returns-goal {𝓁}
+page-copy-returns known =
+    let out = known.args.out.old in
+    let at = known.args.at in
+    let one = known.split_at_mut.ensures in
+    let two = known.split_at_mut-2.ensures in
+    let len = known.len.ensures.value in
+    known.end-out ∙ one.writes_back
+      ∙ ap (λ (it : List ℕ). it ++ known.split_at_mut.result.1.new) (known.end-value-2.0 ∙ one.front)
+      ∙ ap (λ (it : List ℕ). take at out ++ it)
+        (known.end-value-2.1.0 ∙ two.writes_back
+          ∙ ap (λ (it : List ℕ). it ++ known.split_at_mut-2.result.1.new) (known.end-value.0 ∙ known.copy_from_slice.ensures.value)
+          ∙ ap (λ (it : List ℕ). known.args.bytes.now ++ it)
+            (known.end-value.1.0 ∙ two.rest ∙ ap (drop known.len.result) one.rest ∙ drop-drop known.len.result at out
+              ∙ ap (λ n. drop (at + n) out) len))
+
+pub patch_at : (list : List ℕ) (at : ℕ) (bytes : List ℕ) (i : ℕ) → at + length bytes ≤ length list
+    → get_elem? (patch list at bytes) i ≡ cond (between at (at + length bytes) i) (byte_at at bytes i) (get_elem? list i)
+patch_at list at bytes i within =
+    let size = length-take_of_le at list (omega within) in
+    let back = bytes ++ drop (at + length bytes) list in
+    let cases : (i < at) ⊎ ((at ≤ i) × (i < at + length bytes)) ⊎ (at + length bytes ≤ i) = omega in
+    elim cases [
+      | inl lt ↦ at_front (take at list) back i (omega (size, lt)) ∙ at_take list at i lt
+          ∙ sym (ap (λ b. cond b (byte_at at bytes i) (get_elem? list i)) (isnt_between at (at + length bytes) i (inl lt)))
+      | inr (inl in_) ↦ at_back (take at list) back i (i - at) (omega (size, in_)) ∙ at_front bytes (drop (at + length bytes) list) (i - at) (omega in_)
+          ∙ sym (byte_from at bytes i in_.0)
+          ∙ sym (ap (λ b. cond b (byte_at at bytes i) (get_elem? list i)) (is_between at (at + length bytes) i in_.0 in_.1))
+      | inr (inr ge) ↦
+        let same : at + length bytes + (i - (at + length bytes)) ≡ i = omega ge in
+        at_back (take at list) back i (i - at) (omega (size, ge)) ∙ at_back bytes (drop (at + length bytes) list) (i - at) (i - (at + length bytes)) (omega ge)
+          ∙ at_dropped list (at + length bytes) (i - (at + length bytes)) ∙ ap (get_elem? list) same
+          ∙ sym (ap (λ b. cond b (byte_at at bytes i) (get_elem? list i)) (isnt_between at (at + length bytes) i (inr ge)))
+    ]
+
+only_one : (first i : ℕ) (more : List ℕ) (at : ℕ) → i ≢ at → byte_at at (first ∷ more) i ≡ byte_at (at + 1) more i
+only_one first i more at other =
+    let cases : (i < at) ⊎ (at < i) = omega other in
+    elim cases [
+      | inl lt ↦ byte_before at (first ∷ more) i lt ∙ sym (byte_before (at + 1) more i (omega lt))
+      | inr gt ↦
+        let next : i - at ≡ suc (i - (at + 1)) = omega gt in
+        byte_from at (first ∷ more) i (omega gt) ∙ ap (get_elem? (first ∷ more)) next ∙ sym (byte_from (at + 1) more i (omega gt))
+    ]
+
+-- What the test of a bit in `fill` says.
+bit_is : (words : List ℕ) (at word : ℕ) → get_elem? words (at / 64) ≡ Some word
+    → ((bit_and (word / 2 ^ (at % 64)) 1 ≡ 0) → is_set words at ≡ false) × (¬ (bit_and (word / 2 ^ (at % 64)) 1 ≡ 0) → is_set words at ≡ true)
+bit_is words at word is =
+    let zero_ : at + 0 ≡ at = omega in
+    let low : at % 64 + 0 ≡ at % 64 = omega in
+    let bit = ap (is_set words) (sym zero_) ∙ bit_at words at 0 word is omega ∙ sym (test_bit-div-two-pow (at % 64) word 0) in
+    let test = bit_and-one (word / 2 ^ (at % 64)) in
+    (grind only (bit, test), grind only (bit, test))
+
+pub page-fill-bytes-preserved {𝓁} : page-fill-bytes-preserved-goal {𝓁}
+page-fill-bytes-preserved known =
+    let was = known.bytes.invariant in
+    let at = known.bytes.at in
+    let from_ = known.args.at in
+    let all = known.args.bytes.now in
+    let words = known.args.present.now in
+    let old = known.args.into.old in
+    let now = known.bytes.into in
+    let byte = known.in-Some.field-0.now in
+    let more = known.borrow-next.new in
+    let first : known.bytes.bytes-iterator ≡ byte ∷ more = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let size = ap (λ (it : List ℕ). length it) first in
+    let next = known.at.is in
+    let here : get_elem? all (at - from_) ≡ Some byte =
+      let zero_ : at - from_ + 0 ≡ at - from_ = omega in
+      ap (get_elem? all) (sym zero_) ∙ sym (at_dropped all (at - from_) 0) ∙ ap (λ (it : List ℕ). get_elem? it 0) (sym was.rest ∙ first) in
+    let there = byte_from from_ all at was.within.0 ∙ here in
+    let bit = bit_is words at known.element-present.value known.element-present.is in
+    let set_here : get_elem? known.if-present-eq0.into at ≡ cond (not (is_set words at)) (Some byte) (get_elem? old at) =
+      elim known.if-present-eq0.branch [
+        | inl way ↦ ap (λ (it : List ℕ). get_elem? it at) way.into-is ∙ at_set_same now at byte (at_bound now at way.element-into.is)
+            ∙ sym (ap (λ b. cond (not b) (Some byte) (get_elem? old at)) (bit.0 way.if-present-eq0.is))
+        | inr way ↦ ap (λ (it : List ℕ). get_elem? it at) way.into-is ∙ was.holds at
+            ∙ ap (λ b. cond (b && not (is_set words at)) (byte_at from_ all at) (get_elem? old at)) (isnt_between from_ at at (inr omega))
+            ∙ sym (ap (λ b. cond (not b) (Some byte) (get_elem? old at)) (bit.1 way.if-present-eq0.is))
+      ] in
+    let elsewhere : (i : ℕ) → i ≢ at → get_elem? known.if-present-eq0.into i ≡ get_elem? now i = λ i other.
+      elim known.if-present-eq0.branch [
+        | inl way ↦ ap (λ (it : List ℕ). get_elem? it i) way.into-is ∙ at_set_other now at i byte other
+        | inr way ↦ ap (λ (it : List ℕ). get_elem? it i) way.into-is
+      ] in
+    let ranges : (i : ℕ) → i ≢ at → between from_ at i ≡ between from_ known.at.result i = λ i other. grind only (other, next, was.within.0) in
+    record {
+      within = (omega (next, was.within.0), omega (next, size, was.within.1));
+      rest =
+        let step : at - from_ + 1 ≡ known.at.result - from_ = omega (next, was.within.0) in
+        ap (λ (it : List ℕ). drop 1 it) (sym first ∙ was.rest) ∙ drop-drop 1 (at - from_) all ∙ ap (λ n. drop n all) step;
+      holds = λ i.
+        let cases : (i ≡ at) ⊎ (i ≢ at) = omega in
+        elim cases [
+          | inl same ↦ subst (λ i. get_elem? known.if-present-eq0.into i
+              ≡ cond (between from_ known.at.result i && not (is_set words i)) (byte_at from_ all i) (get_elem? old i)) (sym same)
+              (set_here ∙ sym (ap (λ b. cond (b && not (is_set words at)) (byte_at from_ all at) (get_elem? old at))
+                  (is_between from_ known.at.result at was.within.0 (omega next))
+                ∙ ap (λ it. cond (not (is_set words at)) it (get_elem? old at)) there))
+          | inr other ↦ elsewhere i other ∙ was.holds i
+              ∙ ap (λ b. cond (b && not (is_set words i)) (byte_at from_ all i) (get_elem? old i)) (ranges i other)
+        ];
+    }
+
+-- ---- A page
+
+pub page-impl-Page-empty-invariant_of-result {𝓁} : page-impl-Page-empty-invariant_of-result-goal {𝓁}
+page-impl-Page-empty-invariant_of-result known = record { exact = sym (tally_none (is_set (replicate 16 0)) 0 1024 (λ i _ _. blank 16 i)) }
+
+pub page-impl-Page-empty-returns {𝓁} : page-impl-Page-empty-returns-goal {𝓁}
+page-impl-Page-empty-returns known i = ap (λ b. cond b (get_elem? (replicate 1024 0) i) None) (blank 16 i)
+
+-- How many are set after a range was.
+ranged : (old new : List ℕ) (start end : ℕ) (to : Bool) → start ≤ end → end ≤ 1024
+    → ((i : ℕ) → is_set new i ≡ cond (between start end i) to (is_set old i))
+    → ones new 0 1024 + ones old start (end - start) ≡ ones old 0 1024 + cond to (end - start) 0
+ranged old new start end to = tally_range (is_set old) (is_set new) start end 1024 to
+
+-- No tactic may look into a sum of 1,024 bits, so these are about numbers.
+up : (old new there len more count : ℕ) → new + there ≡ old + len → there ≤ len → more ≡ len - there → count ≡ old → count + more ≡ new
+up old new there len more count = λ sum small is was. omega
+
+down : (old new there count : ℕ) → new + there ≡ old + 0 → count ≡ old → (there ≤ count) × (count - there ≡ new)
+down old new there count = λ sum was. (omega, omega)
+
+fits : (count all more : ℕ) → count ≡ all → all ≤ 1024 → more ≤ 1024 → count + more < 2 ^ 32
+fits count all more = λ is most few. omega
+
+
+pub page-impl-Page-put-overflow_sub-new {𝓁} : page-impl-Page-put-overflow_sub-new-goal {𝓁}
+page-impl-Page-put-overflow_sub-new known =
+    let at = known.args.at in
+    omega (known.set-there.ensures.before, tally_most (is_set known.args.self.old.present) at (at + known.len.result - at), known.len.ensures.value, known.len-2.ensures.value)
+
+pub page-impl-Page-put-overflow_add-count {𝓁} : page-impl-Page-put-overflow_add-count-goal {𝓁}
+page-impl-Page-put-overflow_add-count known =
+    fits _ _ _ known.ranges.self-invariant.exact (tally_most (is_set known.args.self.old.present) 0 1024)
+      (omega only (known.new.is, known.len-2.ensures.value, known.requires))
+
+pub page-impl-Page-put-returns-clause-itself {𝓁} : page-impl-Page-put-returns-clause-itself-goal {𝓁}
+page-impl-Page-put-returns-clause-itself known =
+    let at = known.args.at in
+    let len = known.len.result in
+    let old = known.args.self.old.present in
+    let says = known.set-there.ensures in
+    let size : at + len - at ≡ known.len-2.result = omega only (known.len.ensures.value, known.len-2.ensures.value) in
+    subst Counted (sym known.end-self)
+      (up (ones old 0 1024) (ones known.borrow-set.new 0 1024) (ones old at (at + len - at)) (at + len - at) known.new.result known.args.self.old.count
+        (ranged old known.borrow-set.new at (at + len) true omega (omega only (known.requires, known.len.ensures.value)) says.value)
+        (tally_most (is_set old) at (at + len - at))
+        (known.new.is ∙ ap (λ n. n - known.set-there.result) (sym size) ∙ ap (λ n. at + len - at - n) says.before)
+        known.ranges.self-invariant.exact,
+      known.ranges-if-there-eq0.self-bytes-length)
+
+pub page-impl-Page-put-invariant_of-self {𝓁} : page-impl-Page-put-invariant_of-self-goal {𝓁}
+page-impl-Page-put-invariant_of-self known =
+    let at = known.args.at in
+    let len = known.len.result in
+    let old = known.args.self.old.present in
+    let says = known.set-there.ensures in
+    let size : at + len - at ≡ known.len-2.result = omega only (known.len.ensures.value, known.len-2.ensures.value) in
+    record {
+      exact = up (ones old 0 1024) (ones known.borrow-set.new 0 1024) (ones old at (at + len - at)) (at + len - at) known.new.result known.args.self.old.count
+        (ranged old known.borrow-set.new at (at + len) true omega (omega only (known.requires, known.len.ensures.value)) says.value)
+        (tally_most (is_set old) at (at + len - at))
+        (known.new.is ∙ ap (λ n. n - known.set-there.result) (sym size) ∙ ap (λ n. at + len - at - n) says.before)
+        known.ranges.self-invariant.exact;
+    }
+
+-- Only the bytes that had no bit are new.
+filled : (was is : Bool) (range : Bool) (old new byte : Option ℕ) → is ≡ cond range true was → new ≡ cond (range && not was) byte old
+    → (range ≡ false → byte ≡ None) → (was ≡ true → old ≢ None) → cond is new None ≡ or_else (cond was old None) byte
+filled true is true old new byte one two _ some = rw (one, two) (first old byte (some refl))
+  where
+    first : (a b : Option ℕ) → a ≢ None → a ≡ or_else a b
+    first None _ some = absurd (some refl)
+    first (Some _) _ _ = refl
+filled true is false old new byte one two none _ = rw (one, two, none refl) (sym (or_none old))
+filled false is true _ _ _ one two _ _ = rw (one, two) refl
+filled false is false _ _ _ one _ none _ = rw (one, none refl) refl
+
+pub page-impl-Page-put-returns {𝓁} : page-impl-Page-put-returns-goal {𝓁}
+page-impl-Page-put-returns known i =
+    let old = known.args.self.old in
+    let at = known.args.at in
+    let bytes = known.args.bytes.now in
+    let len = known.len.ensures.value in
+    let end = at + length bytes in
+    let range = between at end i in
+    let says = known.set-there.ensures in
+    let bits : is_set known.borrow-set.new i ≡ cond range true (is_set old.present i) =
+      says.value i ∙ ap (λ n. cond (between at (at + n) i) true (is_set old.present i)) len in
+    let new : get_elem? known.if-there-eq0.self-bytes i ≡ cond (range && not (is_set old.present i)) (byte_at at bytes i) (get_elem? old.bytes i) =
+      elim known.if-there-eq0.branch [
+        | inl way ↦ ap (λ (it : List ℕ). get_elem? it i) (way.self-bytes-is ∙ way.copy.ensures.value)
+            ∙ patch_at old.bytes at bytes i (omega (known.requires, known.ranges.self-bytes-length))
+            ∙ clear range (is_set old.present i) (λ in_.
+              let place = inside at end i in_ in
+              tally_zero (is_set old.present) at (at + known.len.result - at) (sym says.before ∙ way.if-there-eq0.is) i place.0 (omega (place.1, len)))
+        | inr way ↦ ap (λ (it : List ℕ). get_elem? it i) way.self-bytes-is ∙ way.fill.ensures.value i
+      ] in
+    ap (λ (self : page-Page). held self i) known.end-self
+      ∙ filled (is_set old.present i) (is_set known.borrow-set.new i) range (get_elem? old.bytes i) (get_elem? known.if-there-eq0.self-bytes i) (byte_at at bytes i)
+        bits new (λ out. outside at bytes i out)
+        (λ set_. λ none. has_byte (omega (bit_in old.present i set_, known.ranges.self-present-length, known.ranges.self-bytes-length)) none)
+  where
+    has_byte : i < length known.args.self.old.bytes → get_elem? known.args.self.old.bytes i ≢ None
+    has_byte within none = absurd (grind only (sym (has_some known.args.self.old.bytes i within).1 ∙ none))
+    clear : (range was : Bool) → (range ≡ true → was ≡ false) → {a b : Option ℕ} → cond range a b ≡ cond (range && not was) a b
+    clear false _ _ = refl
+    clear true false _ = refl
+    clear true true off = absurd (grind only (off refl))
+    inside : (start end i : ℕ) → between start end i ≡ true → (start ≤ i) × (i < end)
+    inside start end i is = (grind only is, grind only is)
+    outside : (at : ℕ) (bytes : List ℕ) (i : ℕ) → between at (at + length bytes) i ≡ false → byte_at at bytes i ≡ None
+    outside at bytes i is =
+      let cases : (i < at) ⊎ (at + length bytes ≤ i) = grind only is in
+      elim cases [ inl lt ↦ byte_before at bytes i lt | inr ge ↦ byte_after at bytes i ge ]
+
+pub page-impl-Page-from-returns {𝓁} : page-impl-Page-from-returns-goal {𝓁}
+page-impl-Page-from-returns known i before =
+    let page = known.args.self.now in
+    let at = known.args.at in
+    let front = known.split_at-2.ensures.front in
+    let count = known.run-count.result in
+    let size = ap (λ (it : List ℕ). length it) front ∙ length-take count known.split_at.result.1.now in
+    let lt : i < count = omega (size, before) in
+    ap (λ b. cond b (get_elem? page.bytes (at + i)) None) (known.run-count.ensures.all (at + i) omega (omega lt))
+      ∙ sym (ap (λ (it : List ℕ). get_elem? it i) front ∙ at_take known.split_at.result.1.now count i lt
+        ∙ ap (λ (it : List ℕ). get_elem? it i) known.split_at.ensures.rest ∙ at_dropped page.bytes at i)
+
+pub page-impl-Page-from-returns-clause-none {𝓁} : page-impl-Page-from-returns-clause-none-goal {𝓁}
+page-impl-Page-from-returns-clause-none known none =
+    let page = known.args.self.now in
+    let at = known.args.at in
+    let count = known.run-count.result in
+    let within = known.run-count.ensures.within in
+    let len = ap (λ (it : List ℕ). length it) known.split_at-2.ensures.front ∙ length-take count known.split_at.result.1.now in
+    let rest = ap (λ (it : List ℕ). length it) known.split_at.ensures.rest ∙ length-drop at page.bytes in
+    let zero_ : count ≡ 0 = omega (none, len, rest, within, known.min.ensures.value, known.ranges.self-bytes-length, known.requires) in
+    let here : at + count ≡ at = omega zero_ in
+    held_none page at (ap (is_set page.present) (sym here) ∙ known.run-count.ensures.stops (omega (zero_, known.min.ensures.value, known.requires)))
+
+abbrev Gap : page-Page → (start end : ℕ) → Option ℕ → Type 0
+Gap page start end result = elim result [
+    | Some at ↦ (start ≤ at) × (at < end) × (held page at ≡ None)
+    | None ↦ (i : ℕ) → start ≤ i → i < end → held page i ≢ None
+  ]
+
+pub page-impl-Page-gap-returns {𝓁} : page-impl-Page-gap-returns-goal {𝓁}
+page-impl-Page-gap-returns known =
+    let page = known.args.self.now in
+    let start = known.args.start in
+    let end = known.args.end in
+    let says = known.run.ensures in
+    elim known.if-at-end.branch [
+      | inl way ↦ subst (Gap page start end) (sym way.value-is)
+          (omega known.at.is, way.if-at-end.is, held_none page known.at.result (ap (is_set page.present) known.at.is ∙ says.stops (omega (way.if-at-end.is, known.at.is))))
+      | inr way ↦ subst (Gap page start end) (sym way.value-is)
+          (λ i after before. held_some page i (known.ranges.self-invariant.exact, known.ranges.self-bytes-length) (omega (before, known.requires))
+            (says.all i after (omega (before, way.if-at-end.is, known.at.is))))
+    ]
+
+-- What `forget` takes away.
+abbrev Downs : (old new : List ℕ) (start end gone count : ℕ) → Type 0
+Downs old new start end gone count = (gone ≤ count) × (count - gone ≡ ones new 0 1024)
+
+downs : (old new : List ℕ) (start end gone count : ℕ) → start ≤ end → end ≤ 1024 → ((i : ℕ) → is_set new i ≡ cond (between start end i) false (is_set old i))
+    → gone ≡ ones old start (end - start) → count ≡ ones old 0 1024 → Downs old new start end gone count
+downs old new start end gone count one two bits before was =
+    let is = down (ones old 0 1024) (ones new 0 1024) (ones old start (end - start)) count (ranged old new start end false one two bits) was in
+    subst (λ n. (n ≤ count) × (count - n ≡ ones new 0 1024)) (sym before) is
+
+pub page-impl-Page-forget-overflow_sub-count {𝓁} : page-impl-Page-forget-overflow_sub-count-goal {𝓁}
+page-impl-Page-forget-overflow_sub-count known =
+    (downs known.args.self.old.present known.borrow-set.new known.args.start known.args.end known.set-gone.result known.args.self.old.count
+      known.requires.0 known.requires.1 known.set-gone.ensures.value known.set-gone.ensures.before known.ranges.self-invariant.exact).0
+
+pub page-impl-Page-forget-cast-count {𝓁} : page-impl-Page-forget-cast-count-goal {𝓁}
+page-impl-Page-forget-cast-count known =
+    omega only (known.set-gone.ensures.before, tally_most (is_set known.args.self.old.present) known.args.start (known.args.end - known.args.start), known.requires)
+
+pub page-impl-Page-forget-invariant_of-self {𝓁} : page-impl-Page-forget-invariant_of-self-goal {𝓁}
+page-impl-Page-forget-invariant_of-self known = record {
+    exact = (downs known.args.self.old.present known.borrow-set.new known.args.start known.args.end known.set-gone.result known.args.self.old.count
+      known.requires.0 known.requires.1 known.set-gone.ensures.value known.set-gone.ensures.before known.ranges.self-invariant.exact).1;
+  }
+
+pub page-impl-Page-forget-returns-clause-itself {𝓁} : page-impl-Page-forget-returns-clause-itself-goal {𝓁}
+page-impl-Page-forget-returns-clause-itself known = subst Counted (sym known.end-self)
+    ((downs known.args.self.old.present known.borrow-set.new known.args.start known.args.end known.set-gone.result known.args.self.old.count
+      known.requires.0 known.requires.1 known.set-gone.ensures.value known.set-gone.ensures.before known.ranges.self-invariant.exact).1,
+    known.ranges.self-bytes-length)
+
+pub page-impl-Page-forget-returns {𝓁} : page-impl-Page-forget-returns-goal {𝓁}
+page-impl-Page-forget-returns known i =
+    let old = known.args.self.old in
+    ap (λ (self : page-Page). held self i) known.end-self
+      ∙ ap (λ b. cond b (get_elem? old.bytes i) None) (known.set-gone.ensures.value i)
+      ∙ by (between known.args.start known.args.end i) (is_set old.present i) (get_elem? old.bytes i)
+  where
+    by : (range was : Bool) (byte : Option ℕ) → cond (cond range false was) byte None ≡ cond range None (cond was byte None)
+    by true _ _ = refl
+    by false _ _ = refl
+
+pub page-impl-Page-forget-returns-clause-count {𝓁} : page-impl-Page-forget-returns-clause-count-goal {𝓁}
+page-impl-Page-forget-returns-clause-count known =
+    let small = (downs known.args.self.old.present known.borrow-set.new known.args.start known.args.end known.set-gone.result known.args.self.old.count
+      known.requires.0 known.requires.1 known.set-gone.ensures.value known.set-gone.ensures.before known.ranges.self-invariant.exact).0 in
+    omega only (ap (λ (self : page-Page). self.count) known.end-self, small)

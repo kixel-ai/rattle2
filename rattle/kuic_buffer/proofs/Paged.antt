@@ -1,0 +1,223 @@
+-- The goals of what the assembler does to one page.
+from RattleGenerated.Prelude use ThisTarget
+mod Paged ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.kuic_buffer.crate.needs use
+    assembler-forget-returns-goal, assembler-put-returns-goal, assembler-put-returns-in-Some-goal
+from Rattle.kuic_buffer.crate.proofs.Bits use is_between, isnt_between
+from Rattle.kuic_buffer.crate.proofs.Look use tiles_total
+from Rattle.kuic_buffer.crate.proofs.Pages use
+    all_gone, change_gone, change_new, change_old, dropped, few_pages, good_at, goods, makes_good, sum_fits,
+    swapped, was_there
+from Rattle.kuic_buffer.crate.proofs.Stored use before_front, none_in_pieces, shifted
+from Rattle.kuic_buffer.specs.Bytes use Spans, Tiles, byte_at, look, or_else
+from Rattle.kuic_buffer.specs.Lemmas use byte_after, byte_before, byte_from, byte_some, cases, or_none, or_or
+from Rattle.kuic_buffer.specs.State use Counted, Dropped, Good, Next, Pages, Placed, Rising, Used, Within, between, held, held_any, count_any, in_pages, page_at, paged, stored
+from Rattle.kuic_buffer.types use assembler-Assembler, page-Page
+from Rattle.std.specs.Collections.BTree use IsValid, Lends, altered
+from RattleOwnership.References use MutValue
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, max, min, refl, take, true, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌,
+    ◌≤◌, ◌∷◌, ◌⊎◌, ◌^◌
+from native.Bool use eqb
+from native.List use get_elem?, length-take
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What an assembler's pages are, whatever is in its pieces.
+abbrev pub Paged : (front end : ℕ) → Pages → Type 0
+Paged front end pages = Rising pages × Used pages × Within front end pages
+
+pub few : (read front window : ℕ) (pages : Pages) → Paged front (read + window) pages → read ≤ front → front ≤ read + window
+    → length pages * 1024 ≤ window + 2 * 1023
+few read front window pages is one two = omega (few_pages front (read + window) pages is.0 (goods pages is.1) is.2 two, one)
+
+-- They have no more bytes than the window, and none is at the last offset there is.
+pub fits_in : (read front window : ℕ) (pages : Pages) → Paged front (read + window) pages → front ≤ read + window → front < 2 ^ 64
+    → (in_pages pages + front ≤ read + window) × (in_pages pages + front < 2 ^ 64)
+fits_in read front window pages is one two =
+    let fit = sum_fits front (min (read + window) (2 ^ 64 - 1)) pages is.0 is.1 (λ at some. ((is.2 at some).0, omega (is.2 at some))) (omega (one, two)) in
+    (omega fit, omega (fit, two))
+
+-- ---- Bytes into a page
+
+some_byte : (old : Option ℕ) (byte : Option ℕ) → byte ≢ None → or_else old byte ≢ None
+some_byte None _ some = some
+some_byte (Some _) _ _ = λ none. absurd (grind only none)
+
+-- What is lent of a map, and what it is after.
+lent : {old new : Pages} {index : ℕ} {got : Option (MutValue page-Page)} (it : MutValue page-Page) → Lends nat_cmp old new (nat_cmp index) got → got ≡ Some it
+    → (page_at old index ≡ Some it.old) × (Rising old × Rising new) × (new ≡ altered (nat_cmp index) None (Some it.new) old)
+lent {old} {new} {index} it lends is =
+    let some = subst (Lends nat_cmp old new (nat_cmp index)) is lends in
+    (some.0, (some.1.0.0.ascends, some.1.0.1.ascends), some.1.1)
+
+unlent : {old new : Pages} {index : ℕ} {got : Option (MutValue page-Page)} → Lends nat_cmp old new (nat_cmp index) got → got ≡ None
+    → (page_at old index ≡ None) × (new ≡ old)
+unlent {old} {new} {index} lends is = subst (Lends nat_cmp old new (nat_cmp index)) is lends
+
+puts_old : (old new : Pages) (offset : ℕ) (bytes : List ℕ) (count : ℕ) (was page : page-Page) → Rising old × Rising new → Used old
+    → page_at old (offset / 1024) ≡ Some was → new ≡ altered (nat_cmp (offset / 1024)) None (Some page) old → Counted page → 0 < length bytes
+    → ((i : ℕ) → held page i ≡ or_else (held was i) (byte_at (offset % 1024) bytes i)) → page.count ≡ was.count + count → Placed old new offset bytes count
+puts_old old new offset bytes count was page rising used found is counted some holds sum =
+    let index = offset / 1024 in
+    let at = offset % 1024 in
+    let good = makes_good page at counted (λ none. some_byte (held was at) (byte_at at bytes at) (byte_some at bytes at omega (omega some)) (sym (holds at) ∙ none)) in
+    (page, change_old old new index was page rising.0 rising.1 used found good is,
+      (λ i. holds i ∙ ap (λ it. or_else (held_any it i) (byte_at at bytes i)) (sym found)),
+      omega (sum, ap count_any found))
+
+puts_new : (old new : Pages) (offset : ℕ) (bytes : List ℕ) (count : ℕ) (page : page-Page) → Rising old × Rising new → Used old
+    → page_at old (offset / 1024) ≡ None → new ≡ altered (nat_cmp (offset / 1024)) (Some (offset / 1024, page)) (Some page) old → Counted page → 0 < length bytes
+    → ((i : ℕ) → held page i ≡ byte_at (offset % 1024) bytes i) → page.count ≡ count → Placed old new offset bytes count
+puts_new old new offset bytes count page rising used none is counted some holds sum =
+    let index = offset / 1024 in
+    let at = offset % 1024 in
+    let good = makes_good page at counted (λ gone. byte_some at bytes at omega (omega some) (sym (holds at) ∙ gone)) in
+    (page, change_new old new index page rising.0 rising.1 used none good is,
+      (λ i. holds i ∙ ap (λ it. or_else (held_any it i) (byte_at at bytes i)) (sym none)),
+      omega (sum, ap count_any none))
+
+pub put_looks : (old new : Pages) (offset : ℕ) (bytes : List ℕ) (count : ℕ) → Placed old new offset bytes count → offset % 1024 + length bytes ≤ 1024 → (o : ℕ)
+    → paged new o ≡ or_else (paged old o) (byte_at offset bytes o)
+put_looks old new offset bytes count (page, change, holds, _) small o =
+    let index = offset / 1024 in
+    let i = o % 1024 in
+    let cases : (o / 1024 ≡ index) ⊎ (o / 1024 ≢ index) = omega in
+    swapped old new index (Some page) change.1 o ∙ (elim cases [
+      | inl same ↦
+        let here : eqb (o / 1024) index ≡ true = grind only same in
+        let base = index * 1024 in
+        let byte : byte_at (offset % 1024) bytes i ≡ byte_at offset bytes o =
+          let one : offset - base ≡ offset % 1024 = omega in
+          let two : o - base ≡ i = omega same in
+          ap (λ n. byte_at n bytes i) (sym one) ∙ ap (byte_at (offset - base) bytes) (sym two) ∙ shifted base offset bytes o omega (omega same) in
+        ap (λ b. cond b (held page i) (paged old o)) here ∙ holds i ∙ ap (or_else (held_any (page_at old index) i)) byte
+          ∙ ap (λ n. or_else (held_any (page_at old n) i) (byte_at offset bytes o)) (sym same)
+      | inr other ↦
+        let gone : eqb (o / 1024) index ≡ false = grind only other in
+        let out : (o < offset) ⊎ (offset + length bytes ≤ o) = omega (other, small) in
+        let none : byte_at offset bytes o ≡ None = elim out [ inl lt ↦ byte_before offset bytes o lt | inr ge ↦ byte_after offset bytes o ge ] in
+        ap (λ b. cond b (held page i) (paged old o)) gone ∙ sym (ap (or_else (paged old o)) none ∙ or_none (paged old o))
+    ])
+
+pub put_paged : (old new : Pages) (offset : ℕ) (bytes : List ℕ) (count front end : ℕ) → Placed old new offset bytes count → offset % 1024 + length bytes ≤ 1024
+    → Paged front end old → front ≤ offset → offset + length bytes ≤ end → offset + length bytes < 2 ^ 64 → Paged front end new
+put_paged old new offset bytes count front end put small is after before under =
+    (put.1.0, put.1.2,
+      λ at some.
+        let looks = put_looks old new offset bytes count put small at in
+        by (paged old at) refl (cases at offset) (cases at (offset + length bytes)) (λ none. some (looks ∙ none)))
+  where
+    by : {at : ℕ} (it : Option ℕ) → paged old at ≡ it → (at < offset) ⊎ (offset ≤ at) → (at < offset + length bytes) ⊎ (offset + length bytes ≤ at)
+        → or_else (paged old at) (byte_at offset bytes at) ≢ None → (front ≤ at) × (at < end) × (at + 1 < 2 ^ 64)
+    by {at} (Some _) there _ _ _ = is.2 at (λ none. absurd (grind only (none, there)))
+    by None _ (inr ge) (inl lt) _ = (omega (ge, after), omega (lt, before), omega (lt, under))
+    by {at} None none (inl lt) _ some = absurd (some (ap (λ it. or_else it (byte_at offset bytes at)) none ∙ byte_before offset bytes at lt))
+    by {at} None none _ (inr ge) some = absurd (some (ap (λ it. or_else it (byte_at offset bytes at)) none ∙ byte_after offset bytes at ge))
+
+pub assembler-put-returns-in-Some {𝓁} : assembler-put-returns-in-Some-goal {𝓁}
+assembler-put-returns-in-Some known =
+    let it = known.in-Some.field-0 in
+    let page = known.deref_mut-page in
+    let offset = known.args.offset in
+    let lends = subst (λ n. Lends nat_cmp known.args.pages.old known.borrow-get_mut.new (nat_cmp n) known.get_mut.result) known.index.is known.get_mut.ensures.value in
+    let parts = lent it lends known.in-Some.is in
+    let same = known.end-pages in
+    let after = page.ensures.unnamed-2 in
+    let before = page.ensures.value in
+    puts_old known.args.pages.old known.args.pages.new offset known.args.bytes.now known.put.result page.result.old page.result.new
+      (parts.1.0, subst Rising (sym same) parts.1.1) known.requires.unnamed-1.1 (parts.0 ∙ ap Some (sym before))
+      (same ∙ parts.2 ∙ ap (λ (p : page-Page). altered (nat_cmp (offset / 1024)) None (Some p) known.args.pages.old) after) known.put.ensures.itself
+      known.requires.some.0
+      (λ i. known.put.ensures.value i ∙ ap (λ n. or_else (held page.result.old i) (byte_at n known.args.bytes.now i)) known.at.is)
+      known.put.ensures.count
+
+pub assembler-put-returns {𝓁} : assembler-put-returns-goal {𝓁}
+assembler-put-returns known =
+    let page = known.deref_mut-page-2 in
+    let offset = known.args.offset in
+    let old = known.args.pages.old in
+    let lends = subst (λ n. Lends nat_cmp old known.borrow-get_mut.new (nat_cmp n) known.get_mut.result) known.index.is known.get_mut.ensures.value in
+    let parts = unlent lends known.in-None.is in
+    let alters = known.insert.ensures.value.1 in
+    let before : page.result.old ≡ known.empty.result = page.ensures.value ∙ known.new-page.ensures.value in
+    let is : known.args.pages.new ≡ altered (nat_cmp (offset / 1024)) (Some (offset / 1024, page.result.new)) (Some page.result.new) old =
+      alters.1 ∙ ap (λ n. altered (nat_cmp n) (Some (n, known.borrow-deref_mut-2.new)) (Some known.borrow-deref_mut-2.new) known.borrow-get_mut.new) known.index.is
+        ∙ ap (λ (p : page-Page). altered (nat_cmp (offset / 1024)) (Some (offset / 1024, p)) (Some p) known.borrow-get_mut.new) page.ensures.unnamed-2
+        ∙ ap (altered (nat_cmp (offset / 1024)) (Some (offset / 1024, page.result.new)) (Some page.result.new)) parts.1 in
+    puts_new old known.args.pages.new offset known.args.bytes.now known.put-new.result page.result.new
+      (known.requires.unnamed-1.0, alters.0.1.ascends) known.requires.unnamed-1.1 parts.0 is known.put-new.ensures.itself known.requires.some.0
+      (λ i. known.put-new.ensures.value i
+        ∙ ap (λ (p : page-Page). or_else (held p i) (byte_at known.at.result known.args.bytes.now i)) before
+        ∙ ap (λ it. or_else it (byte_at known.at.result known.args.bytes.now i)) (known.empty.ensures.value i)
+        ∙ ap (λ n. byte_at n known.args.bytes.now i) known.at.is)
+      (omega (known.put-new.ensures.count, ap (λ (p : page-Page). p.count) before, known.empty.ensures.count))
+
+-- ---- Bytes out of a page
+
+drops_none : (pages : Pages) (index start end : ℕ) → Rising pages → Used pages → page_at pages index ≡ None → Dropped pages pages index start end 0
+drops_none pages index start end rising used none =
+    (None,
+      (rising, (λ sought. by sought (eqb sought index) refl), used, omega (ap count_any none)),
+      (λ i. sym (ap (λ it. cond (between start end i) None (held_any it i)) none ∙ both (between start end i))),
+      omega (ap count_any none))
+  where
+    nothing : Option ℕ
+    nothing = None
+    by : (sought : ℕ) (b : Bool) → eqb sought index ≡ b → page_at pages sought ≡ cond b None (page_at pages sought)
+    by sought true is = let same : sought ≡ index = grind only is in ap (page_at pages) same ∙ none
+    by _ false _ = refl
+    both : (b : Bool) → cond b None None ≡ nothing
+    both true = refl
+    both false = refl
+
+drops_old : (old new : Pages) (index start end count : ℕ) (was page : page-Page) → Rising old × Rising new → Used old → page_at old index ≡ Some was
+    → new ≡ altered (nat_cmp index) None (Some page) old → Counted page → 0 < page.count
+    → ((i : ℕ) → held page i ≡ cond (between start end i) None (held was i)) → page.count + count ≡ was.count → Dropped old new index start end count
+drops_old old new index start end count was page rising used found is counted some holds sum =
+    (Some page, change_old old new index was page rising.0 rising.1 used found (some, counted.0, counted.1) is,
+      (λ i. holds i ∙ ap (λ it. cond (between start end i) None (held_any it i)) (sym found)),
+      omega (sum, ap count_any found))
+
+drops_all : (old middle new : Pages) (index start end count : ℕ) (was page : page-Page) → Rising old × Rising new → Used old → page_at old index ≡ Some was
+    → middle ≡ altered (nat_cmp index) None (Some page) old → new ≡ altered (nat_cmp index) None None middle
+    → ((i : ℕ) → cond (between start end i) None (held was i) ≡ None) → count ≡ was.count → Dropped old new index start end count
+drops_all old middle new index start end count was page rising used found first second holds sum =
+    (None, change_gone old middle new index was page rising.0 rising.1 used found first second,
+      (λ i. sym (ap (λ it. cond (between start end i) None (held_any it i)) found ∙ holds i)),
+      omega (sum, ap count_any found))
+
+pub assembler-forget-returns {𝓁} : assembler-forget-returns-goal {𝓁}
+assembler-forget-returns known =
+    let old = known.args.pages.old in
+    let middle = known.borrow-get_mut.new in
+    let index = known.args.index in
+    let start = known.args.start in
+    let end = known.args.end in
+    let it = known.in-Some.field-0 in
+    let parts = lent it known.get_mut-page.ensures.value known.in-Some.is in
+    let used = known.requires.unnamed-1.1 in
+    let was = known.deref_mut-page.result.old in
+    let page = known.deref_mut-page.result.new in
+    let found = parts.0 ∙ ap Some (sym known.deref_mut-page.ensures.value) in
+    let first = parts.2 ∙ ap (λ (p : page-Page). altered (nat_cmp index) None (Some p) old) (known.end-page ∙ known.deref_mut-page.ensures.unnamed-2) in
+    let says = known.forget-gone.ensures in
+    let count : known.count.result ≡ page.count =
+      known.count.ensures.value ∙ ap (λ (p : page-Page). p.count) (known.deref-page.ensures.value ∙ known.deref_mut-page.ensures.unnamed-2) in
+    elim known.if-count-eq0.branch [
+      | inl way ↦
+        let alters = way.remove.ensures.removes.1 in
+        let zero_ = sym count ∙ way.if-count-eq0.is in
+        drops_all old middle known.args.pages.new index start end known.forget-gone.result was page (known.requires.unnamed-1.0, alters.0.1.ascends) used found first
+          alters.1 (λ i. sym (says.value i) ∙ all_gone page i says.itself zero_) (omega (says.count, zero_))
+      | inr way ↦
+        let same = way.end-pages in
+        drops_old old known.args.pages.new index start end known.forget-gone.result was page (parts.1.0, subst Rising (sym same) parts.1.1) used found
+          (same ∙ first) says.itself (positive page.count (λ none. way.if-count-eq0.is (count ∙ none))) says.value says.count
+    ]
+  where
+    positive : (n : ℕ) → n ≢ 0 → 0 < n
+    positive zero some = absurd (some refl)
+    positive (suc _) _ = omega

@@ -1,55 +1,48 @@
--- The goals of `Assembler`.
+-- The goals of `Assembler` but for frames.
 from RattleGenerated.Prelude use ThisTarget
 mod Assembler ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
-from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at, take_at
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, has_some
 from Rattle.kuic_buffer.crate.needs use
+    assembler-impl-Assembler-advance-forget-requires-goal,
     assembler-impl-Assembler-advance-invariant_of-self-goal,
-    assembler-impl-Assembler-advance-overflow_add-read-goal,
+    assembler-impl-Assembler-advance-overflow_add-at-goal,
+    assembler-impl-Assembler-advance-overflow_add-to-goal,
     assembler-impl-Assembler-advance-returns-goal,
     assembler-impl-Assembler-buffered-returns-clause-bounded-goal,
     assembler-impl-Assembler-buffered-returns-clause-none-goal,
     assembler-impl-Assembler-buffered-returns-goal,
-    assembler-impl-Assembler-insert-invariant_of-self-2-goal,
-    assembler-impl-Assembler-insert-returns-goal,
-    assembler-impl-Assembler-insert-returns-then-is_empty-goal,
-    assembler-impl-Assembler-insert-returns-then-len-le2048-goal,
-    assembler-impl-Assembler-insert-write-requires-clause-exact-goal,
-    assembler-impl-Assembler-is_contiguous_to-pieces-preserved-goal,
-    assembler-impl-Assembler-is_contiguous_to-pieces-smaller-goal,
-    assembler-impl-Assembler-is_contiguous_to-returns-else-get-clause-no-goal,
-    assembler-impl-Assembler-is_contiguous_to-returns-else-span-clause-no-goal,
-    assembler-impl-Assembler-is_contiguous_to-returns-then-start-cursor-clause-no-goal,
-    assembler-impl-Assembler-read-returns-goal,
-    assembler-impl-Assembler-read-returns-then-start-read-goal,
-    assembler-impl-Assembler-read_cells-invariant_of-self-goal,
-    assembler-impl-Assembler-read_cells-overflow_sub-buffered-goal,
-    assembler-impl-Assembler-read_cells-returns-goal,
-    assembler-impl-Assembler-truncate-invariant_of-self-goal,
-    assembler-impl-Assembler-truncate-returns-goal,
-    assembler-impl-Assembler-truncate-returns-then-is_empty-goal
-from Rattle.kuic_buffer.crate.proofs.Cells use
-    Cells, filled_cells_of, filled_fits, filled_join, filled_somes, length_cells_of, length_somes, spread_looks
+    assembler-impl-Assembler-forget-invariant_of-self-goal,
+    assembler-impl-Assembler-forget-returns-clause-all-goal,
+    assembler-impl-Assembler-next-next_paged-requires-goal,
+    assembler-impl-Assembler-next-returns-goal,
+    assembler-impl-Assembler-next-returns-then-front-read-goal,
+    assembler-impl-Assembler-next_paged-returns-goal,
+    assembler-impl-Assembler-next_paged-returns-in_err-page-goal,
+    assembler-impl-Assembler-next_paged-returns-then-is_empty-goal,
+    assembler-impl-Assembler-put-invariant_of-self-goal,
+    assembler-impl-Assembler-put-overflow_add-buffered-goal,
+    assembler-impl-Assembler-put-returns-goal
+from Rattle.kuic_buffer.crate.proofs.Bits use is_between, isnt_between, tally_none
 from Rattle.kuic_buffer.crate.proofs.Look use
-    beyond, byte_after, byte_before, byte_none, byte_take, cases, cond_same, either, if_ge, if_lt, last_cut, last_skip, last_since, length_cut,
-    length_skip, look_after, look_before, look_cut, look_join, look_skip, look_span, neither, not_none, or_none, or_or, or_same, ordered_cut,
-    ordered_skip, total_skip
-from Rattle.kuic_buffer.crate.proofs.Slabs use around, got_none, got_one, inside
-from Rattle.kuic_buffer.crate.proofs.Stored use
-    again, cell_after, cell_before, cell_from, cell_none, cells_back, cells_cut, cells_front, clipped, counted_cells, counted_same,
-    counted_spans, first_span, shifted, unclipped
-from Rattle.kuic_buffer.crate.proofs.Stream use last_at, last_join, ordered_from, ordered_last, ordered_split
-from Rattle.kuic_buffer.specs.Bytes use Ordered, Span, Spans, byte_at, cut, end_of, last_end, look, or_else, skip, total
-from Rattle.kuic_buffer.specs.State use Reads, arrives, cell_at, cells_of, counted, filled, flat, somes, stored
-from Rattle.kuic_buffer.types use assembler-Assembler
+    byte_after, byte_before, byte_from, cases, either, if_ge, if_lt, look_skip, neither, or_none, or_or, tiles_ordered, tiles_skip, tiles_total
+from Rattle.kuic_buffer.crate.proofs.Paged use Paged, few, fits_in, put_looks, put_paged
+from Rattle.kuic_buffer.crate.proofs.Pages use
+    counted_pages, counted_parts, dropped, good_at, goods, held_some, no_pages, was_there
+from Rattle.kuic_buffer.crate.proofs.Stored use before_front, before_read, first_span, none_in_pieces, some_in_pieces
+from Rattle.kuic_buffer.specs.Bytes use Span, Spans, Tiles, byte_at, end_of, look, or_else, skip, total
+from Rattle.kuic_buffer.specs.State use
+    Dropped, Good, InOne, Next, Pages, Placed, Rising, Used, Within, between, count_any, counted, held, held_any, in_pages, is_set, page_at, paged, stored
+from Rattle.kuic_buffer.types use assembler-Assembler, page-Page
+from Rattle.std.specs.Collections.BTree use seen
 from RattleOwnership.References use RefValue
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, max, min, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌,
-    ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌^◌
+    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, max, min, refl, take, true, usize_bits, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌,
+    ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌, ◌^◌
+from RattleStatements.ThisTarget use usize_bits_cases
 from native.Bool use eqb, ltb
-from native.List use get_elem?, length-append, length-drop, length-take, length-take_of_le, take-append-drop, take_of_length-le
+from native.List use get_elem?, length-take_of_le
 from std.Path use ap, subst, sym, ◌∙◌
 
 empty : {A : Type 0} (list : List A) → length list ≡ 0 → list ≡ []
@@ -59,566 +52,435 @@ empty (_ ∷ _) is = absurd (omega is)
 pub is_nil : {A : Type 0} (list : List A) {got : Bool} → got ≡ eqb (length list) 0 → got ≡ true → list ≡ []
 is_nil list says is = empty list (grind only (says, is))
 
--- If one of the two has something, the other has nothing.
-other : {A B : Type 0} (a : List A) (b : List B) → (a ≡ []) ⊎ (b ≡ []) → 0 < length a → b ≡ []
-other a _ (inl none) some = absurd (omega (ap (λ (it : List _). length it) none, some))
-other _ _ (inr none) _ = none
+-- What it says of its pages.
+pages_of : (it : assembler-Assembler Spans) → Rising it.pages → Used it.pages → Within it.front (it.read + it.window) it.pages
+    → Paged it.front (it.read + it.window) it.pages
+pages_of it one two three = (one, two, three)
 
-pub not_nil : {A : Type 0} (list : List A) {got : Bool} → got ≡ eqb (length list) 0 → got ≡ false → 0 < length list
-not_nil list says is = grind only (says, is)
+pub front_after : (it : assembler-Assembler Spans) → Tiles it.read it.front it.pieces → it.read ≤ it.front
+front_after it whole = omega (tiles_total it.read it.front it.pieces whole)
 
--- What the two have at an offset, if one is empty.
-abbrev pub has : (read : ℕ) → Spans → Cells → ℕ → Option ℕ
-has read pieces cells at = or_else (look pieces at) (cell_at read cells at)
+-- ---- Bytes into a page
 
-pub in_pieces : (read : ℕ) (pieces : Spans) (cells : Cells) (at : ℕ) → cells ≡ [] → has read pieces cells at ≡ look pieces at
-in_pieces read pieces cells at none =
-    ap (λ (it : Cells). has read pieces it at) none ∙ ap (or_else (look pieces at)) (cell_none read at) ∙ or_none (look pieces at)
+placed_sum : (old new : Pages) (offset : ℕ) (bytes : List ℕ) (count : ℕ) → Placed old new offset bytes count → in_pages new ≡ in_pages old + count
+placed_sum old new offset bytes count placed = omega only (placed.1.3, placed.3)
 
-in_cells : (read : ℕ) (pieces : Spans) (cells : Cells) (at : ℕ) → pieces ≡ [] → has read pieces cells at ≡ cell_at read cells at
-in_cells read pieces cells at none = ap (λ (it : Spans). has read it cells at) none
+pub assembler-impl-Assembler-put-overflow_add-buffered {𝓁} : assembler-impl-Assembler-put-overflow_add-buffered-goal {𝓁}
+assembler-impl-Assembler-put-overflow_add-buffered known =
+    let it = known.args.self.old in
+    let is = known.ranges.self-invariant in
+    let new = known.borrow-put.new in
+    let bytes = known.args.bytes.now in
+    let ask = known.requires in
+    let puts = known.put.ensures.value in
+    let pages = put_paged it.pages new known.args.offset bytes known.put.result it.front (it.read + it.window) puts ask.some.1
+      (pages_of it is.sorted is.used is.inside) ask.after ask.fits.0 ask.fits.1 in
+    omega only (is.exact, placed_sum it.pages new known.args.offset bytes known.put.result puts, (fits_in it.read it.front it.window new pages is.fits.0 is.fits.1).1)
 
--- ---- Counting
+pub assembler-impl-Assembler-put-invariant_of-self {𝓁} : assembler-impl-Assembler-put-invariant_of-self-goal {𝓁}
+assembler-impl-Assembler-put-invariant_of-self known =
+    let it = known.args.self.old in
+    let is = known.ranges.self-invariant in
+    let new = known.borrow-put.new in
+    let bytes = known.args.bytes.now in
+    let ask = known.requires in
+    let puts = known.put.ensures.value in
+    let pages = put_paged it.pages new known.args.offset bytes known.put.result it.front (it.read + it.window) puts ask.some.1
+      (pages_of it is.sorted is.used is.inside) ask.after ask.fits.0 ask.fits.1 in
+    record {
+      whole = is.whole;
+      sorted = pages.0;
+      used = pages.1;
+      inside = pages.2;
+      bounded = few it.read it.front it.window new pages (front_after it is.whole) is.fits.0;
+      fits = is.fits;
+      exact = omega only (is.exact, placed_sum it.pages new known.args.offset bytes known.put.result puts);
+    }
+
+pub assembler-impl-Assembler-put-returns {𝓁} : assembler-impl-Assembler-put-returns-goal {𝓁}
+assembler-impl-Assembler-put-returns known o =
+    let it = known.args.self.old in
+    let offset = known.args.offset in
+    let bytes = known.args.bytes.now in
+    ap (λ (self : assembler-Assembler Spans). stored self o) known.end-self
+      ∙ ap (or_else (look it.pieces o)) (put_looks it.pages known.borrow-put.new offset bytes known.put.result known.put.ensures.value known.requires.some.1 o)
+      ∙ sym (or_or (look it.pieces o) (paged it.pages o) (byte_at offset bytes o))
+
+-- ---- Bytes out of a page
+
+dropped_sum : (old new : Pages) (index start end count : ℕ) → Dropped old new index start end count → in_pages new + count ≡ in_pages old
+dropped_sum old new index start end count drops = omega only (drops.1.3, drops.3)
+
+drop_paged : (old new : Pages) (index start end count front limit : ℕ) → Dropped old new index start end count → end ≤ 1024
+    → Paged front limit old → Paged front limit new
+drop_paged old new index start end count front limit drops small is =
+    (drops.1.0, drops.1.2, λ at some. is.2 at (was_there (dropped old new index start end count drops small at) some))
+
+pub assembler-impl-Assembler-forget-invariant_of-self {𝓁} : assembler-impl-Assembler-forget-invariant_of-self-goal {𝓁}
+assembler-impl-Assembler-forget-invariant_of-self known =
+    let it = known.args.self.old in
+    let is = known.ranges.self-invariant in
+    let new = known.borrow-forget.new in
+    let drops = known.forget.ensures.value in
+    let pages = drop_paged it.pages new known.args.index known.args.start known.args.end known.forget.result it.front (it.read + it.window) drops
+      known.requires.1 (pages_of it is.sorted is.used is.inside) in
+    record {
+      whole = is.whole;
+      sorted = pages.0;
+      used = pages.1;
+      inside = pages.2;
+      bounded = few it.read it.front it.window new pages (front_after it is.whole) is.fits.0;
+      fits = is.fits;
+      exact = omega only (is.exact, dropped_sum it.pages new known.args.index known.args.start known.args.end known.forget.result drops);
+    }
+
+-- A page that has no byte counts none.
+emptied : (page : Option page-Page) → (((it : page-Page) → page ≡ Some it → Good it)) → ((i : ℕ) → i < 1024 → held_any page i ≡ None) → count_any page ≡ 0
+emptied None _ _ = refl
+emptied (Some page) good none =
+    let is = good page refl in
+    is.1 ∙ tally_none (is_set page.present) 0 1024 (λ i _ small. off i (omega small) (is_set page.present i) refl)
+  where
+    off : (i : ℕ) → i < 1024 → (b : Bool) → is_set page.present i ≡ b → is_set page.present i ≡ false
+    off _ _ false is = is
+    off i small true is = absurd (held_some page i ((good page refl).1, (good page refl).2) small is (none i small))
+
+pub assembler-impl-Assembler-forget-returns-clause-all {𝓁} : assembler-impl-Assembler-forget-returns-clause-all-goal {𝓁}
+assembler-impl-Assembler-forget-returns-clause-all known starts ends there =
+    let it = known.args.self.old in
+    let is = known.ranges.self-invariant in
+    let index = known.args.index in
+    let new = known.borrow-forget.new in
+    let drops = known.forget.ensures.value in
+    let self_ : eqb index index ≡ true = grind in
+    let gone = emptied drops.0
+      (λ page same. good_at_new page (drops.1.1 index ∙ ap (λ b. cond b drops.0 (page_at it.pages index)) self_ ∙ same))
+      (λ i small. drops.2 i ∙ ap (λ b. cond b None (held_any (page_at it.pages index) i)) (inside i small)) in
+    let some = positive (page_at it.pages index) refl in
+    omega (ap (λ (self : assembler-Assembler Spans). self.buffered) known.end-self, is.exact, gone, drops.3, some,
+      dropped_sum it.pages new index known.args.start known.args.end known.forget.result drops)
+  where
+    good_at_new : (page : page-Page) → page_at known.borrow-forget.new known.args.index ≡ Some page → Good page
+    good_at_new page same = goods known.borrow-forget.new known.forget.ensures.value.1.2 known.args.index page same
+    inside : (i : ℕ) → i < 1024 → between known.args.start known.args.end i ≡ true
+    inside i small = grind only (starts, ends, small)
+    positive : (page : Option page-Page) → page_at known.args.self.old.pages known.args.index ≡ page → 0 < count_any (page_at known.args.self.old.pages known.args.index)
+    positive None is = absurd (there is)
+    positive (Some page) is =
+        omega (ap count_any is, (goods known.args.self.old.pages known.ranges.self-invariant.used known.args.index page is).0)
+
+-- ---- How many there are
 
 pub assembler-impl-Assembler-buffered-returns {𝓁} : assembler-impl-Assembler-buffered-returns-goal {𝓁}
 assembler-impl-Assembler-buffered-returns known =
     let it = known.args.self.now in
     let is = known.ranges.self-invariant in
-    elim is.one [
-      | inl none ↦ is.exact ∙ omega (ap filled none)
-          ∙ sym (counted_same (has it.read it.pieces it.cells) (look it.pieces) it.read it.window
-              (λ at _. in_pieces it.read it.pieces it.cells at none)
-            ∙ counted_spans it.read it.pieces it.window is.ordered is.inside.0)
-      | inr none ↦ is.exact ∙ omega (ap total none)
-          ∙ sym (counted_same (has it.read it.pieces it.cells) (cell_at it.read it.cells) it.read it.window
-              (λ at _. in_cells it.read it.pieces it.cells at none)
-            ∙ counted_cells it.read it.cells it.window is.inside.1)
-    ]
+    let end = it.read + it.window in
+    let after = front_after it is.whole in
+    let size : end - it.read ≡ it.window = omega in
+    let left : it.front + (end - it.front) ≡ end = omega only (is.fits.0) in
+    let parts = counted_parts (stored it) (paged it.pages) it.read it.front end after is.fits.0
+      (λ at one two none. some_in_pieces it.read it.front it.pieces at is.whole one two (neither (look it.pieces at) (paged it.pages at) none).0)
+      (λ at ge. ap (λ a. or_else a (paged it.pages at)) (none_in_pieces it.read it.front it.pieces at is.whole (inr ge))) in
+    let more = counted_pages it.pages it.front (end - it.front) is.sorted (goods it.pages is.used)
+      (λ at some. let here = is.inside at some in (here.0, omega only (here.1, left))) in
+    is.exact ∙ ap (λ n. it.front - it.read + n) (sym more) ∙ sym parts ∙ ap (counted (stored it) it.read) size
 
 pub assembler-impl-Assembler-buffered-returns-clause-bounded {𝓁} : assembler-impl-Assembler-buffered-returns-clause-bounded-goal {𝓁}
 assembler-impl-Assembler-buffered-returns-clause-bounded known =
     let it = known.args.self.now in
     let is = known.ranges.self-invariant in
-    elim is.one [
-      | inl none ↦ omega (is.exact, ap filled none, ordered_last it.read it.pieces is.ordered, is.inside.0)
-      | inr none ↦ omega (is.exact, ap total none, filled_fits it.cells, is.inside.1)
-    ]
-
-no_spans : (from_ : ℕ) (spans : Spans) (at : ℕ) → Ordered from_ spans → total spans ≡ 0 → look spans at ≡ None
-no_spans _ [] _ _ _ = refl
-no_spans _ (_ ∷ _) _ ordered none = absurd (omega (ordered.1, none))
-
-no_cells : (cells : Cells) (i : ℕ) → filled cells ≡ 0 → flat (get_elem? cells i) ≡ None
-no_cells [] _ _ = refl
-no_cells (None ∷ _) zero _ = refl
-no_cells (Some _ ∷ _) _ none = absurd (omega none)
-no_cells (None ∷ rest) (suc i) none = no_cells rest i (omega none)
+    omega only (is.exact, front_after it is.whole,
+      (fits_in it.read it.front it.window it.pages (pages_of it is.sorted is.used is.inside) is.fits.0 is.fits.1).0)
 
 pub assembler-impl-Assembler-buffered-returns-clause-none {𝓁} : assembler-impl-Assembler-buffered-returns-clause-none-goal {𝓁}
 assembler-impl-Assembler-buffered-returns-clause-none known none at =
     let it = known.args.self.now in
     let is = known.ranges.self-invariant in
-    ap (λ a. or_else a (cell_at it.read it.cells at)) (no_spans it.read it.pieces at is.ordered (omega (is.exact, none)))
-      ∙ ap (cond (ltb at it.read) None) (no_cells it.cells (at - it.read) (omega (is.exact, none)))
-      ∙ cond_same (ltb at it.read) None
+    let pages = no_pages it.pages is.used (omega only (is.exact, none)) in
+    let side : (at < it.read) ⊎ (it.front ≤ at) = omega only (is.exact, none) in
+    either (look it.pieces at) (paged it.pages at) None None (none_in_pieces it.read it.front it.pieces at is.whole side)
+      (ap (λ (list : Pages). paged list at) pages)
 
--- ---- Reading from the window
+-- ---- What comes next
 
-pub assembler-impl-Assembler-read_cells-overflow_sub-buffered {𝓁} : assembler-impl-Assembler-read_cells-overflow_sub-buffered-goal {𝓁}
-assembler-impl-Assembler-read_cells-overflow_sub-buffered known =
-    let out = known.take-out.result in
-    omega (known.ranges.self-invariant.exact, ap filled known.take-out.ensures.value, filled_join (somes out) known.borrow-take.new,
-      filled_somes out, known.len-2.ensures.value)
+there : (bytes : List ℕ) (i : ℕ) → i < length bytes → get_elem? bytes i ≢ None
+there bytes i lt none = absurd (grind only (sym (has_some bytes i lt).1 ∙ none))
 
-pub assembler-impl-Assembler-read_cells-invariant_of-self {𝓁} : assembler-impl-Assembler-read_cells-invariant_of-self-goal {𝓁}
-assembler-impl-Assembler-read_cells-invariant_of-self known =
-    let it = known.args.self.old in
-    let was = known.ranges.self-invariant in
-    let out = known.take-out.result in
-    let took = known.take-out.ensures.value in
-    let none = other it.cells it.pieces was.one known.requires in
-    let same : known.if-is_empty.self-cells ≡ known.borrow-take.new = elim known.if-is_empty.branch [
-      | inl way ↦ way.self-cells-is ∙ way.new-cells.ensures.value ∙ sym (is_nil known.borrow-take.new known.is_empty.ensures.value way.if-is_empty.is)
-      | inr way ↦ way.self-cells-is
-    ] in
-    let len = ap (λ (it : Cells). length it) took ∙ length-append (somes out) known.borrow-take.new in
-    let left = ap (λ (it : Cells). length it) same in
-    record {
-      ordered = subst (Ordered (it.read + known.len.result)) (sym none) _;
-      one = inr none;
-      exact = omega (was.exact, ap filled took, filled_join (somes out) known.borrow-take.new, filled_somes out, known.len-2.ensures.value,
-        ap filled same);
-      inside = (omega (ap (last_end (it.read + known.len.result)) none), omega (was.inside.1, len, left));
-      few = was.few;
-      fits = (omega (was.fits.0, len, left, length_somes out, known.len.ensures.value),
-        omega (ap (last_end (it.read + known.len.result)) none, was.fits.0, len, length_somes out, known.len.ensures.value));
-    }
+-- If they read as these bytes, they are there.
+next_of : (it : assembler-Assembler Spans) (bytes : List ℕ) → (it.read < it.front → it.read + length bytes ≤ it.front)
+    → (it.front ≡ it.read → it.read % 1024 + length bytes ≤ 1024) → ((i : ℕ) → i < length bytes → stored it (it.read + i) ≡ get_elem? bytes i) → Next it bytes
+next_of it bytes one two holds = ((one, two, λ i lt none. there bytes i lt (sym (holds i lt) ∙ none)), holds)
 
-pub assembler-impl-Assembler-read_cells-returns {𝓁} : assembler-impl-Assembler-read_cells-returns-goal {𝓁}
-assembler-impl-Assembler-read_cells-returns known =
-    let it = known.args.self.old in
-    let new = known.args.self.new in
-    let was = known.ranges.self-invariant in
-    let out = known.take-out.result in
-    let took = known.take-out.ensures.value in
-    let none = other it.cells it.pieces was.one known.requires in
-    let same : known.if-is_empty.self-cells ≡ known.borrow-take.new = elim known.if-is_empty.branch [
-      | inl way ↦ way.self-cells-is ∙ way.new-cells.ensures.value ∙ sym (is_nil known.borrow-take.new known.is_empty.ensures.value way.if-is_empty.is)
-      | inr way ↦ way.self-cells-is
-    ] in
-    let to : it.read + known.len.result ≡ it.read + length out = omega known.len.ensures.value in
-    let old : (at : ℕ) → has it.read it.pieces it.cells at ≡ cell_at it.read (somes out ++ known.borrow-take.new) at =
-      λ at. in_cells it.read it.pieces it.cells at none ∙ ap (λ (cells : Cells). cell_at it.read cells at) took in
-    let front = (rw known.in-Some.is at known.front.ensures.value).1 ∙ ap (λ (cell : Option ℕ). Some cell) known.in-Some-front.is in
-    ((ap (λ (self : assembler-Assembler Spans). self.read) known.end-self ∙ to,
-        (λ at before.
-          let lt : at < it.read + length out = omega (before, ap (λ (self : assembler-Assembler Spans). self.read) known.end-self, to) in
-          old at ∙ cells_front it.read out known.borrow-take.new at lt),
-        (λ at.
-          ap (λ (self : assembler-Assembler Spans). has self.read self.pieces self.cells at) known.end-self
-            ∙ in_cells (it.read + known.len.result) it.pieces known.if-is_empty.self-cells at none
-            ∙ ap (λ n. cell_at n known.if-is_empty.self-cells at) to
-            ∙ ap (λ (cells : Cells). cell_at (it.read + length out) cells at) same
-            ∙ cells_back it.read out known.borrow-take.new at
-            ∙ ap (cond (ltb at (it.read + length out)) None) (sym (old at))
-            ∙ ap (λ n. cond (ltb at n) None (has it.read it.pieces it.cells at)) (sym to ∙ sym (ap (λ (self : assembler-Assembler Spans). self.read) known.end-self)))),
-      known.take-out.ensures.len, known.take-out.ensures.some known.in-Some-front.field-0 front)
+first_next : (it : assembler-Assembler Spans) (pieces : Spans) (most count : ℕ) (all bytes : List ℕ) → it.pieces ≡ pieces → Tiles it.read it.front it.pieces
+    → it.read < it.front → ((span : Span) → get_elem? it.pieces 0 ≡ Some span → all ≡ span.1) → count ≡ min (length all) most → bytes ≡ take count all
+    → Next it bytes × (length bytes ≤ most) × (0 < most → 0 < length bytes)
+first_next it [] _ _ _ _ is whole some _ _ _ = absurd (omega only (subst (Tiles it.read it.front) is whole, some))
+first_next it (span ∷ rest) most count all bytes is tiles some says least front =
+    let whole = subst (Tiles it.read it.front) is tiles in
+    let same = says span (ap (λ (list : Spans). get_elem? list 0) is) in
+    let len = ap (λ (list : List ℕ). length list) same in
+    let small : count ≤ length span.1 = omega only (least, len) in
+    let made : bytes ≡ take count span.1 = front ∙ ap (take count) same in
+    let size : length bytes ≡ count = ap (λ (list : List ℕ). length list) made ∙ length-take_of_le count span.1 small in
+    let past = tiles_total (end_of span) it.front rest whole.2 in
+    (next_of it bytes (λ _. omega only (size, small, past, whole.0)) (λ same. absurd (omega only (same, some)))
+        (λ i lt.
+          let here : i < count = omega only (lt, size) in
+          let one : span.0 ≤ it.read + i = omega only (whole.0) in
+          let two : it.read + i - span.0 ≡ i = omega only (whole.0) in
+          let byte = byte_from span.0 span.1 (it.read + i) one ∙ ap (get_elem? span.1) two in
+          let first = has_some span.1 i (omega only (here, small)) in
+          ap (λ (list : Spans). or_else (look list (it.read + i)) (paged it.pages (it.read + i))) is
+            ∙ ap (λ got. or_else (or_else got (look rest (it.read + i))) (paged it.pages (it.read + i))) (byte ∙ first.1)
+            ∙ sym first.1 ∙ sym (at_take span.1 count i here) ∙ ap (λ (list : List ℕ). get_elem? list i) (sym made)),
+      omega only (size, least),
+      λ any. omega only (size, least, any, whole.1, len))
 
--- ---- Reading from the pieces
+pub assembler-impl-Assembler-next-returns-then-front-read {𝓁} : assembler-impl-Assembler-next-returns-then-front-read-goal {𝓁}
+assembler-impl-Assembler-next-returns-then-front-read known =
+    first_next known.args.self.now known.args.self.now.pieces known.args.most known.min.result known.bytes-bytes.result.now known.split_at.result.0.now refl
+      known.ranges.self-invariant.whole known.if-front-read.is known.bytes-bytes.ensures.value
+      (known.min.ensures.value ∙ ap (λ n. min n known.args.most) known.len.ensures.value) known.split_at.ensures.front
 
--- What the first span says once it starts where the reader is.
-abbrev pub Front : (read : ℕ) → Spans → Span → Type 0
-Front read pieces span = (pieces ≡ span ∷ drop 1 pieces) × (span.0 ≡ read) × (0 < length span.1) × Ordered (end_of span) (drop 1 pieces)
+pub assembler-impl-Assembler-next-next_paged-requires {𝓁} : assembler-impl-Assembler-next-next_paged-requires-goal {𝓁}
+assembler-impl-Assembler-next-next_paged-requires known =
+    omega only (known.if-front-read.is, front_after known.args.self.now known.ranges.self-invariant.whole)
 
-pub front_of : (read : ℕ) (pieces : Spans) (span : Span) → get_elem? pieces 0 ≡ Some span → span.0 ≤ read → Ordered read pieces → Front read pieces span
-front_of read pieces span at starts ordered =
-    let is = first_span pieces span at in
-    let here = subst (Ordered read) is ordered in
-    (is, omega (here.0, starts), here.1, here.2)
+pub assembler-impl-Assembler-next-returns {𝓁} : assembler-impl-Assembler-next-returns-goal {𝓁}
+assembler-impl-Assembler-next-returns known =
+    let it = known.args.self.now in
+    let is = known.ranges.self-invariant in
+    elim known.if-is_empty.branch [
+      | inl way ↦ rw way.value-is
+          (either (look it.pieces it.read) (paged it.pages it.read) None None
+            (none_in_pieces it.read it.front it.pieces it.read is.whole (inr known.if-front-read.is))
+            (ap (λ (list : Pages). paged list it.read) (is_nil it.pages known.is_empty.ensures.value way.if-is_empty.is)))
+      | inr way ↦ rw way.value-is way.next_paged.ensures.value
+    ]
 
-pub assembler-impl-Assembler-read-returns-then-start-read {𝓁} : assembler-impl-Assembler-read-returns-then-start-read-goal {𝓁}
-assembler-impl-Assembler-read-returns-then-start-read known =
-    let it = known.args.self.old in
-    let (span, at, start, _, _) = rw known.in_ok-start.is at known.span-start.ensures.value in
-    let is = first_span it.pieces span at in
-    let here = subst (Ordered it.read) is known.ranges.self-invariant.ordered in
-    (known.end-self,
-      in_pieces it.read it.pieces it.cells it.read (is_nil it.cells known.is_empty.ensures.value known.if-not-is_empty.is)
-        ∙ ap (λ (spans : Spans). look spans it.read) is
-        ∙ look_before span.0 (span ∷ drop 1 it.pieces) it.read (omega, here.1, here.2) (omega (start, known.if-start-read.is)))
+-- ---- What comes next, in a page
 
--- What `advance` asks for, of the first span.
-abbrev Starts : (it : assembler-Assembler Spans) (count : ℕ) → Span → Type 0
-Starts it count span = Front it.read it.pieces span × (count ≤ length span.1)
+-- Where an offset is that is so far behind another in the same page.
+near : (read i : ℕ) → read % 1024 + i < 1024 → ((read + i) / 1024 ≡ read / 1024) × ((read + i) % 1024 ≡ read % 1024 + i)
+near read i lt = (omega lt, omega lt)
 
-starts_of : (it : assembler-Assembler Spans) (count : ℕ) (span : Span) → Ordered it.read it.pieces
-    → ((first : Span) × (get_elem? it.pieces 0 ≡ Some first) × (first.0 ≤ it.read) × (count ≤ length first.1))
-    → get_elem? it.pieces 0 ≡ Some span → Starts it count span
-starts_of it count span ordered (first, at, before, within) here =
-    let is : Some first ≡ Some span = sym at ∙ here in
-    let same : first ≡ span = cc only is in
-    subst (Starts it count) same (front_of it.read it.pieces first at before ordered, within)
+pub in_page : (pages : Pages) (page : page-Page) (read i : ℕ) → page_at pages (read / 1024) ≡ Some page → read % 1024 + i < 1024
+    → paged pages (read + i) ≡ held page (read % 1024 + i)
+in_page pages page read i found lt =
+    let at = near read i lt in
+    ap (λ n. held_any (page_at pages n) ((read + i) % 1024)) at.0 ∙ ap (held_any (page_at pages (read / 1024))) at.1
+      ∙ ap (λ it. held_any it (read % 1024 + i)) found
 
--- And how far they go.
-goes : (it : assembler-Assembler Spans) (count : ℕ) (span : Span) → Starts it count span → it.read + count ≤ last_end it.read it.pieces
-goes it count span (front, within) =
-    omega (ap (last_end it.read) front.0, ordered_last (end_of span) (drop 1 it.pieces) front.3, within, front.1)
+-- With no piece left, all is in pages.
+only_paged : (it : assembler-Assembler Spans) (at : ℕ) → Tiles it.read it.front it.pieces → it.front ≡ it.read → stored it at ≡ paged it.pages at
+only_paged it at whole same =
+    let side : (at < it.read) ⊎ (it.front ≤ at) = omega only same in
+    ap (λ a. or_else a (paged it.pages at)) (none_in_pieces it.read it.front it.pieces at whole side)
 
-pub assembler-impl-Assembler-advance-overflow_add-read {𝓁} : assembler-impl-Assembler-advance-overflow_add-read-goal {𝓁}
-assembler-impl-Assembler-advance-overflow_add-read known =
-    let it = known.args.self.old in
-    let first = known.requires.first in
-    omega (goes it known.args.count first.0 (starts_of it known.args.count first.0 known.ranges.self-invariant.ordered first first.1),
-      known.ranges.self-invariant.fits.1)
+pub assembler-impl-Assembler-next_paged-returns-in_err-page {𝓁} : assembler-impl-Assembler-next_paged-returns-in_err-page-goal {𝓁}
+assembler-impl-Assembler-next_paged-returns-in_err-page known =
+    let it = known.args.self.now in
+    let none : page_at it.pages (it.read / 1024) ≡ None = sym known.get-page.ensures.value ∙ ap seen known.in_err-page.is in
+    only_paged it it.read known.ranges.self-invariant.whole known.requires ∙ ap (λ page. held_any page (it.read % 1024)) none
+
+-- The page that was found.
+pub found_ : (it : assembler-Assembler Spans) (got : Option (RefValue page-Page)) (page : RefValue page-Page) (is : page-Page) → seen got ≡ page_at it.pages (it.read / 1024)
+    → got ≡ Some page → is ≡ page.now → page_at it.pages (it.read / 1024) ≡ Some is
+found_ it got page is says some same = sym says ∙ ap seen some ∙ ap Some (sym same)
+
+pub assembler-impl-Assembler-next_paged-returns-then-is_empty {𝓁} : assembler-impl-Assembler-next_paged-returns-then-is_empty-goal {𝓁}
+assembler-impl-Assembler-next_paged-returns-then-is_empty known =
+    let it = known.args.self.now in
+    let page = known.deref-page.result.now in
+    let found = found_ it known.get-page.result known.in_ok-page.field-0 page known.get-page.ensures.value known.in_ok-page.is known.deref-page.ensures.value in
+    let none : length known.from-bytes.result.now ≡ 0 = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+    only_paged it it.read known.ranges.self-invariant.whole known.requires ∙ ap (λ got. held_any got (it.read % 1024)) found
+      ∙ known.from-bytes.ensures.none none
+
+pub assembler-impl-Assembler-next_paged-returns {𝓁} : assembler-impl-Assembler-next_paged-returns-goal {𝓁}
+assembler-impl-Assembler-next_paged-returns known =
+    let it = known.args.self.now in
+    let page = known.deref-page.result.now in
+    let found = found_ it known.get-page.result known.in_ok-page.field-0 page known.get-page.ensures.value known.in_ok-page.is known.deref-page.ensures.value in
+    let all = known.from-bytes.result.now in
+    let bytes = known.split_at.result.0.now in
+    let count = known.min.result in
+    let says = known.from-bytes.ensures in
+    let some : length all ≢ 0 = λ none. grind only (known.is_empty.ensures.value, known.if-is_empty.is, none) in
+    let least : count ≡ min (length all) known.args.most = known.min.ensures.value ∙ ap (λ n. min n known.args.most) known.len.ensures.value in
+    let made : bytes ≡ take count all = known.split_at.ensures.front in
+    let size : length bytes ≡ count = ap (λ (list : List ℕ). length list) made ∙ length-take_of_le count all (omega only least) in
+    let within : it.read % 1024 + length bytes ≤ 1024 = omega only (says.most.1, size, least) in
+    (next_of it bytes (λ some. absurd (omega only (some, known.requires))) (λ _. within)
+        (λ i lt.
+          only_paged it (it.read + i) known.ranges.self-invariant.whole known.requires ∙ in_page it.pages page it.read i found (omega only (lt, within))
+            ∙ says.value i (omega only (lt, size, least)) ∙ sym (at_take all count i (omega only (lt, size))) ∙ ap (λ (list : List ℕ). get_elem? list i) (sym made)),
+      omega only (size, least),
+      λ any. positive (length all) (length bytes) known.args.most some any (size ∙ least))
+  where
+    positive : (all bytes most : ℕ) → all ≢ 0 → 0 < most → bytes ≡ min all most → 0 < bytes
+    positive zero _ _ some _ _ = absurd (some refl)
+    positive (suc _) _ _ _ any is = omega only (any, is)
+
+-- ---- After a read
+
+-- Where the bytes that are there end.
+abbrev Goes : assembler-Assembler Spans → (count : ℕ) → Type 0
+Goes it count = (it.read + count < 2 ^ 64) × (it.read + count ≤ it.read + it.window)
+
+goes : (it : assembler-Assembler Spans) (count : ℕ) → Tiles it.read it.front it.pieces → Within it.front (it.read + it.window) it.pages
+    → (it.front ≤ it.read + it.window) × (it.front < 2 ^ 64) → InOne it count → Goes it count
+goes it zero whole _ fits _ = let after = front_after it whole in (omega only (after, fits), omega)
+goes it (suc count) whole inside fits one = elim (cases it.read it.front) [
+    | inl lt ↦ let to = one.0 lt in (omega only (to, fits), omega only (to, fits))
+    | inr ge ↦
+      let same : it.front ≡ it.read = omega only (front_after it whole, ge) in
+      let last = inside (it.read + count) (λ none. one.2 count omega (only_paged it (it.read + count) whole same ∙ none)) in
+      (omega only last, omega only last)
+  ]
+
+pub assembler-impl-Assembler-advance-overflow_add-to {𝓁} : assembler-impl-Assembler-advance-overflow_add-to-goal {𝓁}
+assembler-impl-Assembler-advance-overflow_add-to known =
+    let is = known.ranges.self-invariant in
+    (goes known.args.self.old known.args.count is.whole is.inside is.fits known.requires).0
+
+wide : 1024 < 2 ^ usize_bits
+wide = elim usize_bits_cases [ inl e ↦ grind (e) | inr e ↦ grind (e) ]
+
+pub assembler-impl-Assembler-advance-overflow_add-at {𝓁} : assembler-impl-Assembler-advance-overflow_add-at-goal {𝓁}
+assembler-impl-Assembler-advance-overflow_add-at known =
+    let same : known.args.self.old.front ≡ known.args.self.old.read = omega only (known.if-front-read.is, front_after known.args.self.old known.ranges.self-invariant.whole) in
+    omega (known.requires.1 same, known.at.is, known.target-width, wide)
+
+pub assembler-impl-Assembler-advance-forget-requires {𝓁} : assembler-impl-Assembler-advance-forget-requires-goal {𝓁}
+assembler-impl-Assembler-advance-forget-requires known =
+    let same : known.args.self.old.front ≡ known.args.self.old.read = omega only (known.if-front-read.is, front_after known.args.self.old known.ranges.self-invariant.whole) in
+    (omega, omega only (known.requires.1 same, known.at.is))
+
+-- What a new state has to say, after bytes from the pieces and after bytes from a page.
+abbrev Sound : assembler-Assembler Spans → Type 0
+Sound it =
+    Tiles it.read it.front it.pieces × Paged it.front (it.read + it.window) it.pages × (length it.pages * 1024 ≤ it.window + 2 * 1023)
+    × ((it.front ≤ it.read + it.window) × (it.front < 2 ^ 64)) × (it.buffered ≡ it.front - it.read + in_pages it.pages)
+
+-- And what it has.
+abbrev Left : (old new : assembler-Assembler Spans) → (to : ℕ) → Type 0
+Left old new to = (o : ℕ) → stored new o ≡ cond (ltb o to) None (stored old o)
+
+from_there : (old new : assembler-Assembler Spans) → Sound new → ((o : ℕ) → new.read ≤ o → stored new o ≡ stored old o) → Left old new new.read
+from_there old new (whole, pages, _, _, _) same o = elim (cases o new.read) [
+    | inl lt ↦ before_read new whole pages.2 o lt ∙ sym (if_lt o new.read None (stored old o) lt)
+    | inr ge ↦ same o ge ∙ sym (if_ge o new.read None (stored old o) ge)
+  ]
+
+no_tiles : (at : ℕ) (pieces : Spans) → Tiles at at pieces → pieces ≡ []
+no_tiles _ [] _ = refl
+no_tiles at (span ∷ rest) whole = absurd (omega (tiles_total at at (span ∷ rest) whole, whole.1))
+
+-- What `advance` makes of it, before it says how far it read.
+abbrev Moved : (it self : assembler-Assembler Spans) (to : ℕ) → Type 0
+Moved it self to = Sound (record self { read = to }) × Left it (record self { read = to }) to
+
+in_pieces : (it : assembler-Assembler Spans) (count : ℕ) → Sound it → it.read + count ≤ it.front
+    → Moved it (record it { buffered = it.buffered - count; pieces = skip (it.read + count) it.pieces }) (it.read + count)
+in_pieces it count (whole, pages, few_, fits, exact) past =
+    let to = it.read + count in
+    let new : assembler-Assembler Spans = record it { read = to; buffered = it.buffered - count; pieces = skip to it.pieces } in
+    let sound : Sound new =
+      (tiles_skip to it.read it.front it.pieces whole omega past,
+        (pages.0, pages.1, λ at some. let here = pages.2 at some in (here.0, omega only (here.1), here.2)),
+        few_, (omega only (fits.0), fits.1), omega only (exact, past)) in
+    (sound,
+      from_there it new sound (λ o ge.
+        ap (λ a. or_else a (paged it.pages o))
+          (look_skip to it.read it.pieces o (tiles_ordered it.read it.front it.pieces whole) ∙ if_ge o to None (look it.pieces o) ge)))
+
+in_a_page : (it : assembler-Assembler Spans) (count buffered : ℕ) (pages : Pages) (start end : ℕ) → it.front ≡ it.read → it.read + count < 2 ^ 64
+    → start ≡ it.read → end ≡ it.read + count → Sound (record it { buffered = buffered; pages = pages })
+    → ((o : ℕ) → paged pages o ≡ cond (between start end o) None (paged it.pages o))
+    → Moved it (record it { front = it.read + count; buffered = buffered; pages = pages }) (it.read + count)
+in_a_page it count buffered pages start end same fits begins ends (whole, is, few_, _, exact) holds =
+    let to = it.read + count in
+    let new : assembler-Assembler Spans = record it { read = to; front = to; buffered = buffered; pages = pages } in
+    let gone = no_tiles it.read it.pieces (subst (λ n. Tiles it.read n it.pieces) same whole) in
+    let after : (at : ℕ) → paged pages at ≢ None → to ≤ at = λ at some. elim (cases at to) [
+        | inr ge ↦ ge
+        | inl lt ↦
+          absurd (some (holds at ∙ ap (λ b. cond b None (paged it.pages at))
+            (is_between start end at (omega only (begins, same, (is.2 at some).0)) (omega only (ends, lt)))))
+      ] in
+    let sound : Sound new =
+      (subst (Tiles to to) (sym gone) refl,
+        (is.0, is.1, λ at some. let here = is.2 at some in (after at some, omega only (here.1), here.2)),
+        few_, (omega, fits), omega only (exact, same)) in
+    (sound,
+      from_there it new sound (λ o ge.
+        ap (or_else (look it.pieces o)) (holds o ∙ ap (λ b. cond b None (paged it.pages o)) (isnt_between start end o (inr (omega only (ends, ge)))))))
+
+by_skip : (it self : assembler-Assembler Spans) (count to : ℕ) (pieces : Spans) → Sound it → to ≡ it.read + count → it.read + count ≤ it.front
+    → pieces ≡ skip to it.pieces → self ≡ record it { buffered = it.buffered - count; pieces = pieces } → Moved it self to
+by_skip it self count to pieces sound is past skips made =
+    let cut : pieces ≡ skip (it.read + count) it.pieces = skips ∙ ap (λ n. skip n it.pieces) is in
+    let whole : self ≡ record it { buffered = it.buffered - count; pieces = skip (it.read + count) it.pieces } =
+      made ∙ ap (λ list. record it { buffered = it.buffered - count; pieces = list }) cut in
+    subst (Moved it self) (sym is) (subst (λ of. Moved it of (it.read + count)) (sym whole) (in_pieces it count sound past))
+
+by_forget : (it middle self : assembler-Assembler Spans) (count to start end : ℕ) → it.front ≡ it.read → it.read + count < 2 ^ 64 → to ≡ it.read + count
+    → start ≡ it.read → end ≡ it.read + count → middle ≡ record it { buffered = middle.buffered; pages = middle.pages } → Sound middle
+    → ((o : ℕ) → paged middle.pages o ≡ cond (between start end o) None (paged it.pages o)) → self ≡ record middle { front = to } → Moved it self to
+by_forget it middle self count to start end same fits is begins ends kept sound holds made =
+    let whole : self ≡ record it { front = it.read + count; buffered = middle.buffered; pages = middle.pages } =
+      made ∙ ap (λ (of : assembler-Assembler Spans). record of { front = to }) kept
+        ∙ ap (λ n. record it { front = n; buffered = middle.buffered; pages = middle.pages }) is in
+    subst (Moved it self) (sym is) (subst (λ of. Moved it of (it.read + count)) (sym whole)
+      (in_a_page it count middle.buffered middle.pages start end same fits begins ends (subst Sound kept sound) holds))
 
 pub assembler-impl-Assembler-advance-invariant_of-self {𝓁} : assembler-impl-Assembler-advance-invariant_of-self-goal {𝓁}
 assembler-impl-Assembler-advance-invariant_of-self known =
     let it = known.args.self.old in
-    let was = known.ranges.self-invariant in
-    let first = known.requires.first in
-    let span = first.0 in
+    let self = known.if-front-read.self in
+    let is = known.ranges.self-invariant in
     let count = known.args.count in
-    let starts = starts_of it count span was.ordered first first.1 in
-    let front = starts.0 in
-    let to = it.read + count in
-    let none = known.requires.pieces in
-    let new = known.skip.ensures.value in
-    let begins : span.0 + count ≡ to = omega front.1 in
-    let left = total_skip span (drop 1 it.pieces) count front.3 starts.1 in
-    let all = ap total front.0 in
-    let same : total known.borrow-skip.new ≡ total (skip (span.0 + count) (span ∷ drop 1 it.pieces)) =
-      ap total new ∙ ap (λ (spans : Spans). total (skip to spans)) front.0 ∙ ap (λ n. total (skip n (span ∷ drop 1 it.pieces))) (sym begins) in
-    let past = goes it count span starts in
-    let ends = last_skip to it.read it.pieces in
-    let last = ap (last_end to) new in
+    let to = known.to.result in
+    let moved : Moved it self to = elim known.if-front-read.branch [
+      | inl way ↦ by_skip it self count to way.borrow-skip.new (is.whole, (is.sorted, is.used, is.inside), is.bounded, is.fits, is.exact) known.to.is
+          (known.requires.0 way.if-front-read.is) way.skip.ensures.value way.self-is
+      | inr way ↦
+        let new = way.ranges-returned-self.self-invariant in
+        let at = way.at.is in
+        by_forget it way.borrow-forget.new self count to (it.read / 1024 * 1024 + way.at.result) (it.read / 1024 * 1024 + (way.at.result + count))
+          (omega only (way.if-front-read.is, front_after it is.whole)) (omega only (known.to.is, known.to.range)) known.to.is (omega only at) (omega only at)
+          way.forget.ensures.same (new.whole, (new.sorted, new.used, new.inside), new.bounded, new.fits, new.exact) way.forget.ensures.value way.self-is
+    ] in
+    let sound = moved.0 in
     record {
-      ordered = subst (Ordered to) (sym new) (ordered_skip to it.read it.pieces was.ordered);
-      one = inl none;
-      exact = omega (was.exact, ap filled none, same, left, all, starts.1);
-      inside = (omega (last, ends, past, was.inside.0), was.inside.1);
-      few = omega (ap (λ (spans : Spans). length spans) new, length_skip to it.pieces, was.few);
-      fits = (omega (ap (λ (cells : Cells). length cells) none, past, was.fits.1), omega (last, ends, past, was.fits.1));
+      whole = sound.0;
+      sorted = sound.1.0;
+      used = sound.1.1;
+      inside = sound.1.2;
+      bounded = sound.2;
+      fits = sound.3;
+      exact = sound.4;
     }
 
 pub assembler-impl-Assembler-advance-returns {𝓁} : assembler-impl-Assembler-advance-returns-goal {𝓁}
-assembler-impl-Assembler-advance-returns known span at =
+assembler-impl-Assembler-advance-returns known =
     let it = known.args.self.old in
-    let was = known.ranges.self-invariant in
+    let self = known.if-front-read.self in
+    let is = known.ranges.self-invariant in
     let count = known.args.count in
-    let starts = starts_of it count span was.ordered known.requires.first at in
-    let front = starts.0 in
-    let within = starts.1 in
-    let rest = drop 1 it.pieces in
-    let to = it.read + count in
-    let none = known.requires.pieces in
-    let len = length-take_of_le count span.1 within in
-    let reads : known.args.self.new.read ≡ to = ap (λ (self : assembler-Assembler Spans). self.read) known.end-self in
-    let old : (o : ℕ) → has it.read it.pieces it.cells o ≡ look it.pieces o = λ o. in_pieces it.read it.pieces it.cells o none in
-    (omega (reads, len),
-      (λ o before.
-        let lt : o < to = omega (before, reads) in
-        let some : to - span.0 ≡ count = omega front.1 in
-        old o ∙ ap (λ (spans : Spans). look spans o) front.0
-          ∙ ap (or_else (byte_at span.0 span.1 o)) (look_before (end_of span) rest o front.3 (omega (lt, within, front.1)))
-          ∙ or_none (byte_at span.0 span.1 o)
-          ∙ sym (byte_take span.0 to span.1 o (omega front.1) (omega (within, front.1)) ∙ if_lt o to (byte_at span.0 span.1 o) None lt)
-          ∙ ap (λ n. byte_at span.0 (take n span.1) o) some ∙ ap (λ n. byte_at n (take count span.1) o) front.1),
-      (λ o.
-        ap (λ (self : assembler-Assembler Spans). has self.read self.pieces self.cells o) known.end-self
-          ∙ in_pieces to known.borrow-skip.new it.cells o none
-          ∙ ap (λ (spans : Spans). look spans o) known.skip.ensures.value ∙ look_skip to it.read it.pieces o was.ordered
-          ∙ ap (cond (ltb o to) None) (sym (old o)) ∙ ap (λ n. cond (ltb o n) None (has it.read it.pieces it.cells o)) (sym reads)))
-
-pub assembler-impl-Assembler-read-returns {𝓁} : assembler-impl-Assembler-read-returns-goal {𝓁}
-assembler-impl-Assembler-read-returns known =
-    let it = known.args.self.old in
-    let new = known.args.self.new in
-    let (span, at, start, _, _) = rw known.in_ok-start.is at known.span-start.ensures.value in
-    let front = front_of it.read it.pieces span at (omega (start, known.if-start-read.is)) known.ranges.self-invariant.ordered in
-    let count = known.min-count.result in
-    let bytes = known.bytes-bytes.ensures.value span at in
-    let size = ap (λ (it : List ℕ). length it) bytes in
-    let within : count ≤ length span.1 = omega (known.min-count.ensures.value, known.len.ensures.value, size) in
-    let (clones, are, made) = known.extend_from_slice.ensures.value in
-    let out : known.borrow-extend_from_slice.new ≡ take count span.1 =
-      made ∙ ap (λ (list : List ℕ). list ++ clones) known.with_capacity-out.ensures.value
-        ∙ equal_clones known.split_at.result.0.now clones are ∙ known.split_at.ensures.front ∙ ap (take count) bytes in
-    let len : length known.borrow-extend_from_slice.new ≡ count = ap (λ (it : List ℕ). length it) out ∙ length-take_of_le count span.1 within in
-    (subst (Reads (stored it) (stored new) it.read new.read) (sym out) (known.advance.ensures.value span at),
-      omega (len, known.min-count.ensures.value),
-      λ some. omega (len, known.min-count.ensures.value, known.len.ensures.value, size, front.2, some))
-
--- ---- Cutting
-
-pub assembler-impl-Assembler-truncate-invariant_of-self {𝓁} : assembler-impl-Assembler-truncate-invariant_of-self-goal {𝓁}
-assembler-impl-Assembler-truncate-invariant_of-self known =
-    let it = known.args.self.old in
-    let end = known.args.end in
-    let was = known.ranges.self-invariant in
-    let new = known.cut.ensures.value in
-    let ends = last_cut end it.read it.pieces was.ordered in
-    let last = ap (last_end it.read) new in
-    record {
-      ordered = subst (Ordered it.read) (sym new) (ordered_cut end it.read it.pieces was.ordered);
-      one = inl (is_nil it.cells known.is_empty.ensures.value known.if-is_empty.is);
-      exact = omega (was.exact, known.cut.ensures.count);
-      inside = (omega (last, ends.0, was.inside.0), was.inside.1);
-      few = omega (ap (λ (spans : Spans). length spans) new, length_cut end it.pieces, was.few);
-      fits = (was.fits.0, omega (last, ends.0, was.fits.1));
-    }
-
-pub assembler-impl-Assembler-truncate-returns-then-is_empty {𝓁} : assembler-impl-Assembler-truncate-returns-then-is_empty-goal {𝓁}
-assembler-impl-Assembler-truncate-returns-then-is_empty known o =
-    let it = known.args.self.old in
-    let end = known.args.end in
-    let none = is_nil it.cells known.is_empty.ensures.value known.if-is_empty.is in
-    ap (λ (self : assembler-Assembler Spans). has self.read self.pieces self.cells o) known.end-self
-      ∙ in_pieces it.read known.borrow-cut.new it.cells o none ∙ ap (λ (spans : Spans). look spans o) known.cut.ensures.value
-      ∙ look_cut end it.read it.pieces o known.ranges.self-invariant.ordered
-      ∙ ap (λ got. cond (ltb o end) got None) (sym (in_pieces it.read it.pieces it.cells o none))
-
-pub assembler-impl-Assembler-truncate-returns {𝓁} : assembler-impl-Assembler-truncate-returns-goal {𝓁}
-assembler-impl-Assembler-truncate-returns known o =
-    let it = known.args.self.old in
-    let end = known.args.end in
-    let none = other it.cells it.pieces known.ranges.self-invariant.one (not_nil it.cells known.is_empty.ensures.value known.if-is_empty.is) in
-    let same : known.if-is_empty-2.self-cells ≡ known.borrow-keep.new = elim known.if-is_empty-2.branch [
-      | inl way ↦ way.self-cells-is ∙ way.new-cells.ensures.value ∙ sym (is_nil known.borrow-keep.new known.is_empty-2.ensures.value way.if-is_empty-2.is)
-      | inr way ↦ way.self-cells-is
-    ] in
-    let cells : known.if-is_empty-2.self-cells ≡ take (end - it.read) it.cells =
-      same ∙ known.keep.ensures.value ∙ ap (λ n. take n it.cells) known.saturating_sub.ensures.value in
-    ap (λ (self : assembler-Assembler Spans). has self.read self.pieces self.cells o) known.end-self
-      ∙ in_cells it.read known.borrow-cut.new known.if-is_empty-2.self-cells o (known.cut.ensures.value ∙ ap (cut end) none)
-      ∙ ap (λ (list : Cells). cell_at it.read list o) cells ∙ cells_cut it.read end it.cells o
-      ∙ ap (λ got. cond (ltb o end) got None) (sym (in_cells it.read it.pieces it.cells o none))
-
--- ---- Whether all is there
-
-pub assembler-impl-Assembler-is_contiguous_to-returns-else-get-clause-no {𝓁} : assembler-impl-Assembler-is_contiguous_to-returns-else-get-clause-no-goal {𝓁}
-assembler-impl-Assembler-is_contiguous_to-returns-else-get-clause-no known _ =
-    let it = known.args.self.now in
-    let cursor = known.cells.cursor in
-    let none = other it.cells it.pieces known.ranges.self-invariant.one (not_nil it.cells known.is_empty.ensures.value known.if-not-is_empty.is) in
-    let after = known.cells.invariant.0 in
-    let gone : flat (get_elem? it.cells (cursor - it.read)) ≡ None = elim known.not-in-Some.branch [
-      | inl way ↦ ap flat (beyond it.cells (cursor - it.read)
-          (got_none known.get.result it.cells (cursor - it.read) known.get.ensures.value way.in-None.is))
-      | inr way ↦ ap flat (got_one known.get.result it.cells (cursor - it.read) way.in-Some.field-0 known.get.ensures.value way.in-Some.is) ∙ way.in-None-get.is
-    ] in
-    (cursor, after, known.cells-test.is, in_cells it.read it.pieces it.cells cursor none ∙ cell_from it.read it.cells cursor after ∙ gone)
-
-pub assembler-impl-Assembler-is_contiguous_to-returns-else-span-clause-no {𝓁} : assembler-impl-Assembler-is_contiguous_to-returns-else-span-clause-no-goal {𝓁}
-assembler-impl-Assembler-is_contiguous_to-returns-else-span-clause-no known _ =
-    let it = known.args.self.now in
-    let cursor = known.pieces.cursor in
-    let none = is_nil it.cells known.is_empty.ensures.value known.if-not-is_empty.is in
-    let ordered = known.ranges.self-invariant.ordered in
-    let beyond_ = rw known.in-None-span.is at known.span-start.ensures.value in
-    let ends : last_end it.read it.pieces ≤ cursor =
-      omega (known.pieces.invariant.1, ap (last_end it.read) (take_of_length-le it.pieces {i = known.pieces.index} beyond_)) in
-    (cursor, omega (ordered_last it.read it.pieces ordered, known.pieces.invariant.1,
-        ap (last_end it.read) (take_of_length-le it.pieces {i = known.pieces.index} beyond_)), known.pieces-test.is,
-      in_pieces it.read it.pieces it.cells cursor none ∙ look_after it.read it.pieces cursor ordered ends)
-
--- The pieces before an index and the one there.
-abbrev Around : (read : ℕ) → Spans → (index : ℕ) → Span → Type 0
-Around read pieces index span =
-    (pieces ≡ take index pieces ++ (span ∷ drop (suc index) pieces)) × Ordered read (take index pieces)
-    × Ordered (last_end read (take index pieces)) (span ∷ drop (suc index) pieces)
-
-around_at : (read : ℕ) (pieces : Spans) (index : ℕ) (span : Span) → get_elem? pieces index ≡ Some span → Ordered read pieces → Around read pieces index span
-around_at read pieces index span at ordered =
-    let is = around pieces index span at in
-    let parts = ordered_split read (take index pieces) (span ∷ drop (suc index) pieces) (subst (Ordered read) is ordered) in
-    (is, parts.0, parts.1)
-
-pub assembler-impl-Assembler-is_contiguous_to-returns-then-start-cursor-clause-no {𝓁} : assembler-impl-Assembler-is_contiguous_to-returns-then-start-cursor-clause-no-goal {𝓁}
-assembler-impl-Assembler-is_contiguous_to-returns-then-start-cursor-clause-no known _ =
-    let it = known.args.self.now in
-    let cursor = known.pieces.cursor in
-    let index = known.pieces.index in
-    let front = take index it.pieces in
-    let none = is_nil it.cells known.is_empty.ensures.value known.if-not-is_empty.is in
-    let (span, at, start, _, _) = rw known.in-Some-span.is at known.span-start.ensures.value in
-    let parts = around_at it.read it.pieces index span at known.ranges.self-invariant.ordered in
-    let back = span ∷ drop (suc index) it.pieces in
-    let here = known.pieces.invariant.1 in
-    (cursor, omega (ordered_last it.read front parts.1, here), known.pieces-test.is,
-      in_pieces it.read it.pieces it.cells cursor none ∙ ap (λ (spans : Spans). look spans cursor) parts.0 ∙ look_join front back cursor
-        ∙ either (look front cursor) (look back cursor) None None (look_after it.read front cursor parts.1 (omega here))
-          (look_before span.0 back cursor (omega, parts.2.1, parts.2.2) (omega (start, known.if-start-cursor.is))))
-
-pub assembler-impl-Assembler-is_contiguous_to-pieces-preserved {𝓁} : assembler-impl-Assembler-is_contiguous_to-pieces-preserved-goal {𝓁}
-assembler-impl-Assembler-is_contiguous_to-pieces-preserved known =
-    let it = known.args.self.now in
-    let index = known.pieces.index in
-    let none = is_nil it.cells known.is_empty.ensures.value known.if-not-is_empty.is in
-    let (span, at, start, stop, _) = rw known.in-Some-span.is at known.span-start.ensures.value in
-    let next : known.index.result ≡ suc index = omega known.index.is in
-    (omega (next, at_bound it.pieces index at),
-      stop ∙ sym (ap (λ n. last_end it.read (take n it.pieces)) next ∙ last_at it.pieces index span it.read at),
-      λ o after before. elim (cases o known.pieces.cursor) [
-        | inl lt ↦ known.pieces.invariant.2 o after lt
-        | inr ge ↦ λ gone. look_span it.pieces index span o at (omega (start, known.if-start-cursor.is, ge)) (omega (before, stop))
-            (sym (in_pieces it.read it.pieces it.cells o none) ∙ gone)
-      ])
-
-pub assembler-impl-Assembler-is_contiguous_to-pieces-smaller {𝓁} : assembler-impl-Assembler-is_contiguous_to-pieces-smaller-goal {𝓁}
-assembler-impl-Assembler-is_contiguous_to-pieces-smaller known =
-    let (span, at, _, _, _) = rw known.in-Some-span.is at known.span-start.ensures.value in
-    omega (known.index.is, at_bound known.args.self.now.pieces known.pieces.index at)
-
--- ---- Frames
-
--- The part of a frame that isn't read yet, by offset and bytes.
-abbrev Part : (read offset : ℕ) → List ℕ → (offset2 : ℕ) → List ℕ → Type 0
-Part read offset bytes offset2 bytes2 =
-    (read ≤ offset2) × (offset2 + length bytes2 ≡ offset + length bytes)
-    × ((o : ℕ) → byte_at offset2 bytes2 o ≡ arrives read offset bytes o)
-
-ending : (got : Option ℕ) (Holds : Type 0) (value it : ℕ)
-    → elim got [ Some it ↦ Holds × (it ≡ value) | None ↦ ¬ Holds ] → got ≡ Some it → it ≡ value
-ending None _ _ _ _ is = absurd (grind only is)
-ending (Some _) _ _ _ says is = sym (inside _ _ is) ∙ says.1
-
-pub assembler-impl-Assembler-insert-returns-then-is_empty {𝓁} : assembler-impl-Assembler-insert-returns-then-is_empty-goal {𝓁}
-assembler-impl-Assembler-insert-returns-then-is_empty known o =
-    let it = known.args.self.old in
-    let offset = known.args.offset in
-    let bytes = known.args.bytes.now in
-    let end : known.in-Some.field-0 ≡ offset + length bytes =
-      (rw known.in-Some.is at known.checked_add-end.ensures.value).1 ∙ omega known.len.ensures.value in
-    let nothing : arrives it.read offset bytes o ≡ None = elim known.after-if-end-read-2.branch [
-      | inl way ↦ (elim (cases o it.read) [
-          | inl lt ↦ if_lt o it.read None (byte_at offset bytes o) lt
-          | inr ge ↦ if_ge o it.read None (byte_at offset bytes o) ge ∙ byte_after offset bytes o (omega (way.if-end-read.is, end, ge))
-        ])
-      | inr way ↦ ap (λ (list : List ℕ). arrives it.read offset list o) (is_nil bytes way.is_empty.ensures.value way.if-is_empty.is)
-          ∙ ap (cond (ltb o it.read) None) (byte_none offset o) ∙ cond_same (ltb o it.read) None
-    ] in
-    ap (λ (self : assembler-Assembler Spans). has self.read self.pieces self.cells o) known.end-self
-      ∙ sym (ap (or_else (has it.read it.pieces it.cells o)) nothing ∙ or_none (has it.read it.pieces it.cells o))
-
-pub assembler-impl-Assembler-insert-returns-then-len-le2048 {𝓁} : assembler-impl-Assembler-insert-returns-then-len-le2048-goal {𝓁}
-assembler-impl-Assembler-insert-returns-then-len-le2048 known o =
-    let it = known.args.self.old in
-    let offset = known.args.offset in
-    let bytes = known.args.bytes.now in
-    let none = is_nil it.cells known.is_empty-2.ensures.value known.if-is_empty-2.is in
-    let bytes2 = known.if-offset-read.bytes.now in
-    let offset2 = known.if-offset-read.offset in
-    let part : byte_at offset2 bytes2 o ≡ arrives it.read offset bytes o = elim known.if-offset-read.branch [
-      | inl way ↦ ap (λ n. byte_at n bytes2 o) way.offset-is
-          ∙ ap (λ (list : RefValue (List ℕ)). byte_at it.read list.now o) way.bytes-is
-          ∙ ap (λ (list : List ℕ). byte_at it.read list o) way.split_at-bytes.ensures.rest
-          ∙ clipped it.read offset bytes o (omega way.if-offset-read.is)
-      | inr way ↦ ap (λ n. byte_at n bytes2 o) way.offset-is ∙ ap (λ (list : RefValue (List ℕ)). byte_at offset list.now o) way.bytes-is
-          ∙ unclipped it.read offset bytes o way.if-offset-read.is
-    ] in
-    let (done, _, all, holds) = known.place.ensures.unnamed-3 in
-    let whole : take done bytes2 ≡ bytes2 = take_of_length-le bytes2 {i = done} (omega (all known.if-place.is)) in
-    ap (λ (self : assembler-Assembler Spans). has self.read self.pieces self.cells o) known.end-self
-      ∙ in_pieces it.read known.borrow-place.new it.cells o none ∙ holds o
-      ∙ ap (λ (list : List ℕ). or_else (look it.pieces o) (byte_at offset2 list o)) whole
-      ∙ ap (or_else (look it.pieces o)) part
-      ∙ ap (λ got. or_else got (arrives it.read offset bytes o)) (sym (in_pieces it.read it.pieces it.cells o none))
-
--- ---- Frames into the window
-
-pub assembler-impl-Assembler-insert-write-requires-clause-exact {𝓁} : assembler-impl-Assembler-insert-write-requires-clause-exact-goal {𝓁}
-assembler-impl-Assembler-insert-write-requires-clause-exact known =
-    let it = known.args.self.old in
-    let was = known.ranges.self-invariant in
-    elim known.if-is_empty-2.branch [
-      | inl way ↦ way.self-buffered-is ∙ way.place.ensures.exact ∙ sym (filled_cells_of it.read way.borrow-place.new)
-          ∙ ap filled (sym (way.self-cells-is ∙ way.spread-cells.ensures.value))
+    let to = known.to.result in
+    let moved : Moved it self to = elim known.if-front-read.branch [
+      | inl way ↦ by_skip it self count to way.borrow-skip.new (is.whole, (is.sorted, is.used, is.inside), is.bounded, is.fits, is.exact) known.to.is
+          (known.requires.0 way.if-front-read.is) way.skip.ensures.value way.self-is
       | inr way ↦
-        let none = other it.cells it.pieces was.one (not_nil it.cells known.is_empty-2.ensures.value way.if-is_empty-2.is) in
-        way.self-buffered-is ∙ was.exact ∙ omega (ap total none) ∙ ap filled (sym way.self-cells-is)
-    ]
-
--- The window before the bytes go in, whether it was there or is made of the pieces. The pieces may have some of the bytes.
-abbrev Ready : (read limit : ℕ) → Spans → Cells → (offset : ℕ) → List ℕ → Spans → Cells → Type 0
-Ready read limit old_pieces old_cells offset bytes pieces cells =
-    (pieces ≡ []) × (read + length cells ≤ limit)
-    × ((o : ℕ) → or_else (cell_at read cells o) (byte_at offset bytes o) ≡ or_else (has read old_pieces old_cells o) (byte_at offset bytes o))
-
-ready_window : (read limit : ℕ) (pieces : Spans) (cells : Cells) (offset : ℕ) (bytes : List ℕ) → pieces ≡ [] → read + length cells ≤ limit
-    → Ready read limit pieces cells offset bytes pieces cells
-ready_window read limit pieces cells offset bytes none within =
-    (none, within, λ o. ap (λ got. or_else got (byte_at offset bytes o)) (sym (in_cells read pieces cells o none)))
-
-ready_pieces : (read limit : ℕ) (pieces : Spans) (cells : Cells) (offset : ℕ) (bytes : List ℕ) (placed : Spans) (done : ℕ) → cells ≡ []
-    → Ordered read placed → last_end read placed ≤ limit
-    → ((o : ℕ) → look placed o ≡ or_else (look pieces o) (byte_at offset (take done bytes) o))
-    → Ready read limit pieces cells offset bytes [] (cells_of read placed)
-ready_pieces read limit pieces cells offset bytes placed done none ordered within holds =
-    (refl, omega (length_cells_of read placed ordered, within),
-      λ o.
-        let new = byte_at offset bytes o in
-        ap (λ got. or_else got new) (spread_looks read placed o ordered ∙ holds o)
-          ∙ or_or (look pieces o) (byte_at offset (take done bytes) o) new
-          ∙ ap (or_else (look pieces o)) (again offset done bytes o)
-          ∙ ap (λ got. or_else got new) (sym (in_pieces read pieces cells o none)))
-
--- What `write` leaves.
-written : (read offset : ℕ) (bytes : List ℕ) (old new : Cells) (o : ℕ) → read ≤ offset
-    → ((i : ℕ) → flat (get_elem? new i) ≡ or_else (flat (get_elem? old i)) (byte_at (offset - read) bytes i))
-    → cell_at read new o ≡ or_else (cell_at read old o) (byte_at offset bytes o)
-written read offset bytes old new o after holds = elim (cases o read) [
-    | inl lt ↦ cell_before read new o lt
-        ∙ sym (either (cell_at read old o) (byte_at offset bytes o) None None (cell_before read old o lt) (byte_before offset bytes o (omega (lt, after))))
-    | inr ge ↦ cell_from read new o ge ∙ holds (o - read)
-        ∙ either (flat (get_elem? old (o - read))) (byte_at (offset - read) bytes (o - read)) (cell_at read old o) (byte_at offset bytes o)
-          (sym (cell_from read old o ge)) (shifted read offset bytes o after ge)
-  ]
-
-pub assembler-impl-Assembler-insert-invariant_of-self-2 {𝓁} : assembler-impl-Assembler-insert-invariant_of-self-2-goal {𝓁}
-assembler-impl-Assembler-insert-invariant_of-self-2 known =
-    let it = known.args.self.old in
-    let was = known.ranges.self-invariant in
-    let offset = known.args.offset in
-    let bytes = known.args.bytes.now in
-    let says = rw known.in-Some.is at known.checked_add-end.ensures.value in
-    let end : known.in-Some.field-0 ≡ offset + length bytes = says.1 ∙ omega known.len.ensures.value in
-    let bytes2 = known.if-offset-read.bytes.now in
-    let offset2 = known.if-offset-read.offset in
-    let ends : (it.read ≤ offset2) × (offset2 + length bytes2 ≡ offset + length bytes) = elim known.if-offset-read.branch [
-      | inl way ↦ (omega way.offset-is,
-          omega (way.offset-is, ap (λ (list : RefValue (List ℕ)). length list.now) way.bytes-is,
-            ap (λ (list : List ℕ). length list) way.split_at-bytes.ensures.rest, length-drop (it.read - offset) bytes, way.if-offset-read.is, end,
-            known.if-end-read.is))
-      | inr way ↦ (omega (way.offset-is, way.if-offset-read.is),
-          omega (way.offset-is, ap (λ (list : RefValue (List ℕ)). length list.now) way.bytes-is))
+        let new = way.ranges-returned-self.self-invariant in
+        let at = way.at.is in
+        by_forget it way.borrow-forget.new self count to (it.read / 1024 * 1024 + way.at.result) (it.read / 1024 * 1024 + (way.at.result + count))
+          (omega only (way.if-front-read.is, front_after it is.whole)) (omega only (known.to.is, known.to.range)) known.to.is (omega only at) (omega only at)
+          way.forget.ensures.same (new.whole, (new.sorted, new.used, new.inside), new.bounded, new.fits, new.exact) way.forget.ensures.value way.self-is
     ] in
-    let limit = min (it.read + it.window) (2 ^ 64 - 1) in
-    let more : offset2 + length bytes2 ≤ limit = omega (ends.1, end, known.if-end-window.is, known.if-end-read.is, says.0, known.len.ensures.value) in
-    let ready : Ready it.read limit it.pieces it.cells offset2 bytes2 known.if-is_empty-2.self-pieces known.if-is_empty-2.self-cells =
-      elim known.if-is_empty-2.branch [
-        | inl way ↦
-          let (done, _, _, holds) = way.place.ensures.unnamed-3 in
-          let placed = way.place.ensures.ordered it.read was.ordered ends.0 in
-          subst (λ (pieces : Spans). Ready it.read limit it.pieces it.cells offset2 bytes2 pieces known.if-is_empty-2.self-cells)
-            (sym (way.self-pieces-is ∙ way.slabs-pieces.ensures.value))
-            (subst (λ (cells : Cells). Ready it.read limit it.pieces it.cells offset2 bytes2 [] cells)
-              (sym (way.self-cells-is ∙ way.spread-cells.ensures.value))
-              (ready_pieces it.read limit it.pieces it.cells offset2 bytes2 way.borrow-place.new done
-                (is_nil it.cells known.is_empty-2.ensures.value way.if-is_empty-2.is) placed.0
-                (omega (placed.1, more, was.inside.0, was.fits.1)) holds))
-        | inr way ↦
-          let none = other it.cells it.pieces was.one (not_nil it.cells known.is_empty-2.ensures.value way.if-is_empty-2.is) in
-          subst (λ (pieces : Spans). Ready it.read limit it.pieces it.cells offset2 bytes2 pieces known.if-is_empty-2.self-cells) (sym way.self-pieces-is)
-            (subst (λ (cells : Cells). Ready it.read limit it.pieces it.cells offset2 bytes2 it.pieces cells) (sym way.self-cells-is)
-              (ready_window it.read limit it.pieces it.cells offset2 bytes2 none (omega (was.inside.1, was.fits.0))))
-      ] in
-    let len = known.write.ensures.len in
-    let last = ap (last_end it.read) ready.0 in
-    record {
-      ordered = subst (Ordered it.read) (sym ready.0) _;
-      one = inr ready.0;
-      exact = known.write.ensures.exact ∙ omega (ap total ready.0);
-      inside = (omega last, omega (len, ready.1, more, ends.0));
-      few = omega (ap (λ (list : Spans). length list) ready.0);
-      fits = (omega (len, ready.1, more, ends.0), omega (last, more, ends.0));
-    }
-
-pub assembler-impl-Assembler-insert-returns {𝓁} : assembler-impl-Assembler-insert-returns-goal {𝓁}
-assembler-impl-Assembler-insert-returns known o =
-    let it = known.args.self.old in
-    let was = known.ranges.self-invariant in
-    let offset = known.args.offset in
-    let bytes = known.args.bytes.now in
-    let bytes2 = known.if-offset-read.bytes.now in
-    let offset2 = known.if-offset-read.offset in
-    let part : (it.read ≤ offset2) × (byte_at offset2 bytes2 o ≡ arrives it.read offset bytes o) = elim known.if-offset-read.branch [
-      | inl way ↦ (omega way.offset-is, ap (λ n. byte_at n bytes2 o) way.offset-is
-          ∙ ap (λ (list : RefValue (List ℕ)). byte_at it.read list.now o) way.bytes-is
-          ∙ ap (λ (list : List ℕ). byte_at it.read list o) way.split_at-bytes.ensures.rest
-          ∙ clipped it.read offset bytes o (omega way.if-offset-read.is))
-      | inr way ↦ (omega (way.offset-is, way.if-offset-read.is),
-          ap (λ n. byte_at n bytes2 o) way.offset-is ∙ ap (λ (list : RefValue (List ℕ)). byte_at offset list.now o) way.bytes-is
-            ∙ unclipped it.read offset bytes o way.if-offset-read.is)
-    ] in
-    let limit = it.read + it.window + (offset2 + length bytes2) in
-    let ready : Ready it.read limit it.pieces it.cells offset2 bytes2 known.if-is_empty-2.self-pieces known.if-is_empty-2.self-cells =
-      elim known.if-is_empty-2.branch [
-        | inl way ↦
-          let (done, _, _, holds) = way.place.ensures.unnamed-3 in
-          let placed = way.place.ensures.ordered it.read was.ordered part.0 in
-          subst (λ (pieces : Spans). Ready it.read limit it.pieces it.cells offset2 bytes2 pieces known.if-is_empty-2.self-cells)
-            (sym (way.self-pieces-is ∙ way.slabs-pieces.ensures.value))
-            (subst (λ (cells : Cells). Ready it.read limit it.pieces it.cells offset2 bytes2 [] cells)
-              (sym (way.self-cells-is ∙ way.spread-cells.ensures.value))
-              (ready_pieces it.read limit it.pieces it.cells offset2 bytes2 way.borrow-place.new done
-                (is_nil it.cells known.is_empty-2.ensures.value way.if-is_empty-2.is) placed.0 (omega (placed.1, was.inside.0)) holds))
-        | inr way ↦
-          let none = other it.cells it.pieces was.one (not_nil it.cells known.is_empty-2.ensures.value way.if-is_empty-2.is) in
-          subst (λ (pieces : Spans). Ready it.read limit it.pieces it.cells offset2 bytes2 pieces known.if-is_empty-2.self-cells) (sym way.self-pieces-is)
-            (subst (λ (cells : Cells). Ready it.read limit it.pieces it.cells offset2 bytes2 it.pieces cells) (sym way.self-cells-is)
-              (ready_window it.read limit it.pieces it.cells offset2 bytes2 none (omega was.inside.1)))
-      ] in
-    ap (λ (self : assembler-Assembler Spans). has self.read self.pieces self.cells o) known.end-self
-      ∙ in_cells it.read known.if-is_empty-2.self-pieces known.borrow-write.new o ready.0
-      ∙ written it.read offset2 bytes2 known.if-is_empty-2.self-cells known.borrow-write.new o part.0 known.write.ensures.unnamed-3
-      ∙ ready.2 o ∙ ap (or_else (has it.read it.pieces it.cells o)) part.1
+    (ap (λ (new : assembler-Assembler Spans). new.read) known.end-self ∙ known.to.is,
+      λ o. ap (λ (new : assembler-Assembler Spans). stored new o) known.end-self ∙ moved.1 o
+        ∙ ap (λ n. cond (ltb o n) None (stored it o)) known.to.is)

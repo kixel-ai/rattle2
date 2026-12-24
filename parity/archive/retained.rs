@@ -208,6 +208,6 @@ fn retained_agree() {
         Vec::new(),
         input,
         retained,
-        translated_objects::retained_cases,
+        translated::retained_cases,
     );
 }

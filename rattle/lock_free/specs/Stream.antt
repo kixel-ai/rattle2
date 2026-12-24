@@ -1,0 +1,45 @@
+-- What a ring's log says of its samples.
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.history.specs use Log
+from Rattle.lock_free.types use block-Block as Block
+from RattleOwnership.Model use Model, listed, number, number_of, unlisted
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The value of a `Seen` of a log's `Seen`.
+abbrev pub Key : Type 0
+Key = Model × Log
+
+-- One block, of the ring that this key names.
+abbrev pub IsOne : Key → List Block → Type 0
+IsOne key blocks = (it : Block) × (blocks ≡ [ it ]) × (it.key ≡ key)
+
+-- No place is empty, and each has blocks of that ring.
+abbrev pub AllOf : Key → List (Option Block) → Type 0
+AllOf key places = (at : ℕ) → at < length places → (it : Block) × (get_elem? places at ≡ some (some it)) × (it.key ≡ key)
+
+abbrev pub block_item : List ℕ → Model
+block_item samples = listed (map number samples)
+
+abbrev pub samples_in : Model → List ℕ
+samples_in block = map number_of (unlisted block)
+
+-- All samples that were ever written, in order.
+abbrev pub stream : List Model → List ℕ
+stream [] = []
+stream (block ∷ rest) = samples_in block ++ stream rest
+
+abbrev pub in_block : Block → List ℕ
+in_block it = take it.len it.samples
+
+-- What a reader has, but hasn't given out.
+abbrev pub left_in : (held : List Block) (at : ℕ) → List ℕ
+left_in [] _ = []
+left_in (it ∷ _) at = drop at (in_block it)
+
+-- A reader that knows the stream `old`, of which it has yet to give out `left`, gives out `given`. Whatever it gave out
+-- before, that and `given` are how the stream starts, with nothing twice, missing or out of order.
+abbrev pub GoesOn : (old left given new left_2 : List ℕ) → Type 0
+GoesOn old left given new left_2 = (before : List ℕ) → before ++ left ≡ old → (before ++ given) ++ left_2 ≡ new

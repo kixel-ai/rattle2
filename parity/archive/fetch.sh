@@ -24,5 +24,5 @@ if ! grep -q "mod parity_written;" "$crate/src/lib.rs"; then
 	add consumer/index.rs tracks parity_tracks
 	add producer/model.rs writes parity
 	add producer/track.rs retained parity_retained
-	sed -i "s|^\[dev-dependencies\]\$|&\ntranslated = { package = \"moq_archive\", path = \"$PWD/generated/moq_archive\" }\\ntranslated_objects = { package = \"moq_archive_objects\", path = \"$PWD/generated/moq_archive_objects\" }|" "$crate/Cargo.toml"
+	sed -i "s|^\[dev-dependencies\]\$|&\ntranslated = { package = \"moq_archive\", path = \"$PWD/generated/moq_archive\" }|" "$crate/Cargo.toml"
 fi

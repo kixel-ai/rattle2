@@ -173,6 +173,6 @@ fn written_agree() {
         Vec::new(),
         input,
         written,
-        translated_objects::written_cases,
+        translated::written_cases,
     );
 }

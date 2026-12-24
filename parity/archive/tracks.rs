@@ -301,6 +301,6 @@ fn tracks_agree() {
         Vec::new(),
         input,
         tracks,
-        translated_objects::tracks_cases,
+        translated::tracks_cases,
     );
 }

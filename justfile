@@ -37,7 +37,7 @@ explain *arguments:
 prune *arguments:
     rattle/snek.sh cache prune {{ arguments }}
 
-# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
+# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses. With `--rust`, keep it in Rattle's dialect of Rust, and prove only that it is memory-safe.
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
@@ -50,7 +50,7 @@ snek-bugs: toolchain
     quest gate python3 -I snek/planted.py
     quest gate python3 -I snek/planted.py --rattle
 
-# Test `just migrate` on a crate of Rust and one that uses it.
+# Test `just migrate` on small crates of Rust, and rattle/thiserror.
 test-migrate: toolchain
     quest gate rattle/test_migrate.sh
 
@@ -170,6 +170,10 @@ fanout: toolchain
 fanout-bench mode *args:
     parity/fanout/fetch.sh
     nix develop .#bench --command quest gate parity/fanout/bench.sh {{ mode }} {{ args }}
+
+# Compare the audio ring, the write-once cell and Rattle's other ways to share a number with Rust's (sim, bench or threads).
+lock-free-bench mode *args: (fetch "lock_free" "worker")
+    nix develop .#bench --command quest gate parity/lock_free/bench.sh {{ mode }} {{ args }}
 
 # Compare moq's relay on one chat track with the fanout ring, an engine per worker and what moq has (sim), or test the seam (test). It gets moq from GitHub.
 relay-bench mode *args:
@@ -300,14 +304,13 @@ archive count="500000":
     ARCHIVE_COUNT={{ count }} quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity -- --nocapture
 
 # Record what moq's own archive answers, which `just ci` compares with rattle/moq_archive and rattle/moq_archive_objects. Then run
-# `just mir moq_archive moq_archive_objects`.
+# `just mir moq_archive`, which has both.
 archive-record:
     parity/archive/fetch.sh
     rm -rf .tmp/archive/answers
     mkdir -p .tmp/archive/answers
     ARCHIVE_COUNT=5000 ARCHIVE_RECORD="$PWD/.tmp/archive/answers" quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity
-    cd .tmp/archive/answers && cat indexes keys tables writes >"{{ justfile_directory() }}/rattle/moq_archive/moq.txt"
-    cd .tmp/archive/answers && cat retained tracks written >"{{ justfile_directory() }}/rattle/moq_archive_objects/moq.txt"
+    cat .tmp/archive/answers/{indexes,keys,retained,tables,tracks,writes,written} >rattle/moq_archive_objects/moq.txt
 
 # Compare what a relay does when it is replaced or stopped, and when a link's token changes, with moq-relay's own code, on this many
 # random scripts of each kind. It gets moq from GitHub.
@@ -354,6 +357,29 @@ model-record:
     parity/wire/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record model >.tmp/wire/model.txt
     mv .tmp/wire/model.txt rattle/moq_model/moq.txt
+
+# Compare rattle/flate with zlib-rs in both directions, on moq's compressed tracks and this many random groups. It gets moq from GitHub.
+flate count="40000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/flate/Cargo.toml -- {{ count }}
+
+# Record a few of those frames as zlib-rs sends them, which `just ci` compares with rattle/flate. Then run `just mir flate`.
+flate-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/flate/Cargo.toml -- record >.tmp/wire/frames.txt
+    mv .tmp/wire/frames.txt rattle/flate/frames.txt
+
+# Compare what those tracks cost rattle/flate and zlib-rs, with swole (sim or bench).
+flate-bench mode *args:
+    parity/wire/fetch.sh
+    cd parity/flate && nix develop ../..#bench --command quest gate swole {{ mode }} {{ args }} -- --bench flate
+
+# Count what a frame of each takes with zlib-rs, through mir2rs, and as Rattle compiles it at -O3.
+flate-native *tracks: toolchain
+    parity/wire/fetch.sh
+    quest gate rattle/snek.sh prove --o3 rattle/flate/flate_bench
+    quest gate cargo build --release --manifest-path parity/flate/Cargo.toml
+    nix develop .#bench --command quest gate python3 -I parity/flate/native.py {{ tracks }}
 
 # Compare the cache of rattle/moq_track with moq-net's own, on an eighth of this many random scripts.
 track count="4000000":

@@ -1,0 +1,8 @@
+//! moq-net's priority queue, as Rust.
+
+#![total(derives)]
+
+pub mod kio;
+pub mod priority;
+pub mod slab;
+pub mod track;

@@ -1,7 +1,7 @@
 //! Writes a function's body. `logic/semantics/denotation/src` in Rattle says what each statement does.
 
 use crate::code::{BOOL, Code, Kind, POINTER, Scalar, U8, U32, U64, literal};
-use crate::debug::Scope as Written;
+use crate::debug::{self, Scope as Written};
 use crate::emit::{Dispatch, Emitter, Method, Purpose};
 use crate::form::Form;
 use crate::once;
@@ -121,6 +121,9 @@ pub fn text<'t>(
         };
         body.set(index, value);
     }
+    if let Some(written) = written {
+        body.names(written, statements, parameters)?;
+    }
     body.statements(statements)?;
     if body.is_live {
         // Rattle proved that every way through the body returns.
@@ -192,6 +195,64 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             if let Err(error) = term {
                 return Err(format!("the term t{index} has no value: {error}"));
             }
+        }
+        Ok(())
+    }
+
+    /// Tells debuggers what the parameters are called, and where the value of each is.
+    fn names(&mut self, written: Written, body: &[Statement], types: &[Id]) -> Result<()> {
+        let mut all = Vec::new();
+        let known = written.parameters(types.len());
+        for (index, it) in known.iter().enumerate() {
+            let next = &known[(index + 1) % known.len()].name;
+            let name = planted!(self.code.options, NextName => next, &it.name);
+            if name == "_" {
+                continue;
+            }
+            let Some(ty) = self.emitter.debug_type(types[index])? else {
+                continue;
+            };
+            let Some(own) = &mut self.emitter.debug else {
+                continue;
+            };
+            let variable = own.variable(written, index, name, ty);
+            let place = own.location(written, None);
+            all.push(variable);
+            let mut tells = |what: &str, value: &str, how: &str| {
+                let _ = writeln!(
+                    self.code.text,
+                    "  #dbg_{what}({value}, !{variable}, {how}, !{place})"
+                );
+            };
+            let local = &self.locals[index];
+            match &local.held {
+                // Each statement that changes it writes there.
+                None => {
+                    let ways = debug::parts(&local.form, false);
+                    for (room, how) in local.rooms.iter().zip(&ways) {
+                        tells("declare", &format!("ptr {room}"), how);
+                    }
+                }
+                // Nothing says whether it lives there from then on, or the statement only copies it.
+                Some(_)
+                    if local.is_once
+                        && debug::is_stored(body, index)
+                        && (it.is_mutable || self.emitter.has_cell(types[index])?) => {}
+                Some(Value::Leaves(values)) => {
+                    let ways = debug::parts(&local.form, true);
+                    let leaves = local.form.leaves.iter().flatten();
+                    for ((leaf, value), how) in leaves.zip(values).zip(&ways) {
+                        tells("value", &format!("{} {value}", leaf.scalar.text()), how);
+                    }
+                }
+                Some(Value::Memory { pointer, .. }) => {
+                    tells("declare", &format!("ptr {pointer}"), "!DIExpression()");
+                }
+                Some(Value::Any) => {}
+            }
+        }
+        if let Some(own) = &mut self.emitter.debug {
+            own.keep(written, &all);
         }
         Ok(())
     }

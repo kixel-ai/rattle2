@@ -2,7 +2,7 @@
 0303e153ef81ab526384dd775c8a147db76bdf00217e96814a3bbc1fb7875f19  sources.sha256
 fn c_abi::crowded
 rattle/c_abi/src/lib.rt
-66 a b c d visit sample side last
+66 a b c d mut visit sample side last
 68*2 69*2 70*8 71*3 72*2 73 74*6 72 76*3
 fn c_abi::loudest
 rattle/c_abi/src/lib.rt
@@ -14,7 +14,7 @@ rattle/c_abi/src/lib.rt
 62 63
 fn c_abi::nth
 rattle/c_abi/src/lib.rt
-37 values index visit
+37 values index mut visit
 39*2 40*2 41*9 42*3
 fn c_abi::peeked
 rattle/c_abi/src/lib.rt

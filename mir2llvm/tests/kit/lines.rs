@@ -24,9 +24,12 @@ const CALLS: [(&str, &str); 6] = [
     ("c_abi_shifted", "raw::shifted("),
 ];
 
-/// What the check says of [`Mistake::NextLine`] and [`Mistake::OtherFile`].
-pub const NEXT_LINE: &str = "at a line that has no `raw::";
-pub const OTHER_FILE: &str = "no source is called rattle/other/";
+/// The mistakes in debug information, and what the check says of each.
+pub const MISTAKES: [(Mistake, &str); 3] = [
+    (Mistake::NextLine, "at a line that has no `raw::"),
+    (Mistake::OtherFile, "no source is called rattle/other/"),
+    (Mistake::NextName, "has other parameters"),
+];
 
 /// A function at an address: the one that is there, or one that LLVM put that into.
 #[derive(Clone, Debug)]
@@ -100,6 +103,34 @@ impl<'t> Sources<'t> {
         }
     }
 
+    /// What the source calls the function's parameters. None of them is a pattern.
+    fn parameters(&mut self, file: &str, path: &str) -> Result<Vec<String>> {
+        let (first, last) = self.function(file, path)?;
+        let text = self.lines(file)?[first - 1..last].join(" ");
+        let list = text.split_once('(').map(|it| it.1).unwrap_or_default();
+        let (mut names, mut depth, mut start) = (Vec::new(), 0, 0);
+        for (at, it) in list.char_indices() {
+            match it {
+                '(' | '[' | '<' => depth += 1,
+                ')' if depth == 0 => {
+                    names.push(&list[start..at]);
+                    break;
+                }
+                ')' | ']' | '>' => depth -= 1,
+                ',' if depth == 0 => {
+                    names.push(&list[start..at]);
+                    start = at + 1;
+                }
+                _ => {}
+            }
+        }
+        let name = |it: &&str| {
+            let name = it.split_once(':')?.0.trim();
+            Some(name.strip_prefix("mut ").unwrap_or(name).to_string())
+        };
+        Ok(names.iter().filter_map(name).collect())
+    }
+
     /// The text of the line in `c_abi` that these frames lead to, and the function that has it.
     fn text(&mut self, frames: &[Frame]) -> Result<(String, String)> {
         let is_own = |it: &&Frame| it.function.starts_with("c_abi::");
@@ -134,7 +165,7 @@ impl Code {
             };
             let mut words = rest.split_whitespace();
             let does = words.next().unwrap_or_default();
-            if does.starts_with("nop") {
+            if does.starts_with("nop") || does == "int3" {
                 // What fills the space between two functions is in neither.
                 continue;
             }
@@ -231,6 +262,9 @@ pub fn check(
         let code = Code::read(&built.shared, &own)?;
         calls(root, &code, level)?;
         is_private(root, &built)?;
+        if level == 0 {
+            names(root, &built)?;
+        }
         for frames in code.frames.values() {
             all += 1;
             known += usize::from(frames.iter().any(|it| it.line.is_some()));
@@ -360,6 +394,184 @@ fn export(shared: &Path, name: &str) -> Result<u64> {
         own.and_then(|it| hex(it.get(2)?))
     };
     found.ok_or(format!("{} doesn't export {name}", shared.display()))
+}
+
+/// Compares the parameters that a debugger names with those that the source has. PDB leaves out one whose value isn't known.
+fn names(root: &Path, built: &Built) -> Result<()> {
+    let symbols = built.symbols.as_ref().ok_or("a library without symbols")?;
+    let is_windows = symbols.extension().is_some_and(|it| it == "pdb");
+    let mut dump = Command::new(if is_windows {
+        "llvm-pdbutil"
+    } else {
+        "llvm-dwarfdump"
+    });
+    if is_windows {
+        dump.args(["dump", "--symbols"]);
+    }
+    let shown = run(dump.arg(symbols))?;
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let (mut kind, mut function) = ("", String::new());
+    for line in shown.lines() {
+        // Such as `    1156 | S_LOCAL [size = 20] `values``, and in DWARF the name comes some lines after `DW_TAG_`.
+        let name = if is_windows {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let Some(own) = words.get(2).filter(|it| it.starts_with("S_")) else {
+                continue;
+            };
+            kind = own;
+            line.split('`').nth(1)
+        } else if line.starts_with("0x") {
+            kind = line.split_once("DW_TAG_").map_or("", |it| it.1);
+            None
+        } else {
+            let name = line.trim().strip_prefix("DW_AT_name\t(\"");
+            name.and_then(|it| it.strip_suffix("\")"))
+        };
+        let Some(name) = name else {
+            continue;
+        };
+        match kind {
+            "S_GPROC32" | "S_LPROC32" | "subprogram" => function = name.into(),
+            "S_LOCAL" | "formal_parameter" => {
+                let own = found.entry(function.clone()).or_default();
+                own.push(name.into());
+            }
+            _ => {}
+        }
+    }
+    let mut sources = Sources::new(root);
+    let own: Vec<_> = found
+        .iter()
+        .filter(|it| it.0.starts_with("c_abi::"))
+        .collect();
+    if own.len() != 8 {
+        return Err(format!(
+            "not each function of c_abi has parameters: {own:?}"
+        ));
+    }
+    for (path, own) in own {
+        let mut wanted = sources.parameters("rattle/c_abi/src/lib.rt", path)?;
+        if is_windows {
+            wanted.retain(|it| it != "visit");
+        }
+        if *own != wanted {
+            return Err(format!(
+                "{path} has other parameters than {wanted:?}: {own:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What [`DEBUGGER`] says where there is no GDB.
+pub const NO_DEBUGGER: &str = "no debugger";
+
+/// Has GDB do [`DEBUGGED`] with a program.
+pub const DEBUGGER: &str = "\
+#!/usr/bin/env bash
+command -v gdb >/dev/null || { echo no debugger; exit 0; }
+exec gdb -nx -batch -x \"$PWD/debugger.gdb\" \"$PWD/PROGRAM\"
+";
+
+/// It stops in both functions that call back to C and shows the parameters. It goes through one by lines, and through the other to C.
+pub const DEBUGGED: &str = "\
+set pagination off
+set debuginfod enabled off
+set breakpoint pending on
+set width 0
+break c_abi::crowded
+break c_abi::nth
+break visits
+disable 3
+run
+info args
+next
+next
+next
+enable 3
+continue
+info args
+continue
+backtrace
+";
+
+/// Compares what GDB said with the source, and with what `lines.c` passes. At the start of a function each value is still known, and
+/// without optimizations it goes through all lines.
+pub fn check_debugger(root: &Path, said: &str, level: u32) -> Result<()> {
+    let mut sources = Sources::new(root);
+    let file = "rattle/c_abi/src/lib.rt";
+    let calls = [
+        (
+            "crowded",
+            vec![
+                "a = 1",
+                "b = 2",
+                "c = 3",
+                "d = 4",
+                "sample = {_0 = 5, _1 = 0, _2 = 0}",
+            ],
+        ),
+        ("nth", vec!["index = 1"]),
+    ];
+    let mut rest = said;
+    for (name, values) in calls {
+        let path = format!("c_abi::{name}");
+        let stop = format!(", {path} (");
+        let (_, after) = rest
+            .split_once(&stop)
+            .ok_or(format!("GDB doesn't stop in {path}: {said}"))?;
+        rest = after;
+        let next = after.split_once(", c_abi::nth (");
+        let own = next.map_or(after, |it| it.0);
+        for it in &values {
+            if !own.lines().any(|line| line == *it) {
+                return Err(format!(
+                    "GDB has other parameters than `{it}` in {path}: {own}"
+                ));
+            }
+        }
+        for it in sources.parameters(file, &path)? {
+            if !own
+                .lines()
+                .any(|line| line.starts_with(&format!("{it} = ")))
+            {
+                return Err(format!("GDB doesn't name {it} in {path}: {own}"));
+            }
+        }
+        if level > 0 {
+            continue;
+        }
+        if name == "nth" {
+            // Such as `#3  0x… in c_abi::nth (…) at rattle/c_abi/src/lib.rt:40`.
+            let mut frames = own
+                .lines()
+                .filter(|it| it.starts_with('#') && it.contains(&path));
+            let place = frames
+                .next()
+                .and_then(|it| it.rsplit_once(") at ")?.1.rsplit_once(':'));
+            let (file, line) = place.ok_or(format!("GDB has no line of {path}: {own}"))?;
+            let line: usize = line.parse().map_err(|it| format!("{line}: {it}"))?;
+            let text = sources.lines(file)?.get(line - 1);
+            if !text.is_some_and(|it| it.contains("raw::call(")) {
+                return Err(format!(
+                    "GDB sees C called at a line that has no `raw::call(`: {own}"
+                ));
+            }
+            continue;
+        }
+        // It shows a line as its number and a tab, and its text if it finds the source, which isn't there.
+        let step = |it: &str| it.split_once('\t')?.0.rsplit(' ').next()?.parse().ok();
+        let steps: Vec<usize> = own.lines().filter_map(step).collect();
+        let (first, last) = sources.function(file, &path)?;
+        let is_inside = steps.iter().all(|it| (first..=last).contains(it));
+        let is_onward = steps.windows(2).all(|it| it[0] < it[1]);
+        if steps.len() != 4 || !is_inside || !is_onward {
+            return Err(format!(
+                "GDB goes from line to line in {path} by {steps:?}: {own}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Refuses a file that says where it was made.

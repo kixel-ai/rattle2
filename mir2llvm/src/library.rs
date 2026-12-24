@@ -167,6 +167,10 @@ impl Library<'_> {
         run(&mut opt)?;
         let object = work.join("whole.o");
         let mut llc = tools::llc(Path::new("only.bc"), self.level, Path::new("whole.o"));
+        if options.has_debug && !target.is_apple() && !target.is_windows() {
+            // GDB passes over what has no line, and shows the last one before it. So no function may follow another in one table.
+            llc.arg("--function-sections");
+        }
         run(llc.current_dir(&work))?;
         let names = |of: &str| -> Result<BTreeSet<String>> {
             let mut nm = Command::new("llvm-nm");

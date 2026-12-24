@@ -136,7 +136,7 @@ fn run_platforms(root: &Path, wanted: &[String]) -> Result<()> {
         run: Box::new(move |folder| {
             let programs = Programs::build(root, folder, target)?;
             match programs.place(host)? {
-                Some(place) => Ok(format!(" ({} programs)", programs.run(root, &place)?)),
+                Some(place) => Ok(format!(" ({})", programs.run(root, &place)?)),
                 None => Ok(" (only compiled)".into()),
             }
         }),
@@ -448,7 +448,7 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
         run: Box::new(move |folder| {
             let programs = Programs::of_library(root, folder, tools::host())?;
             let place = programs.place(None)?.ok_or("this host runs nothing")?;
-            Ok(format!(" ({} programs)", programs.run(root, &place)?))
+            Ok(format!(" ({})", programs.run(root, &place)?))
         }),
     }];
     let package = move |folder: &Path, target, mistake| {
@@ -483,10 +483,7 @@ fn traces(root: &Path) -> Vec<Job<'_>> {
     let mut jobs = Vec::new();
     for target in Target::ALL {
         let name = format!("lines-{}", target.name());
-        for (mistake, message) in [
-            (Mistake::NextLine, lines::NEXT_LINE),
-            (Mistake::OtherFile, lines::OTHER_FILE),
-        ] {
+        for (mistake, message) in lines::MISTAKES {
             let name = format!("{name}-{mistake:?}");
             jobs.push(seen(&name, message, move |folder| {
                 lines::check(root, folder, target, Some(mistake))

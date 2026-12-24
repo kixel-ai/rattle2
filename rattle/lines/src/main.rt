@@ -229,23 +229,27 @@ impl<'a> Lines<'a> {
         Some((*path, *source, span))
     }
 
-    /// The line of a function's name, or a `-`, and each parameter's name after a space, or a `_` for a pattern. A closure has
-    /// neither, as the item is the function that it is in.
+    /// The line of a function's name, or a `-`, and each parameter's name after a space, with a `mut` before one that may change, or a
+    /// `_` for a pattern. A closure has neither, as the item is the function that it is in.
     fn head(&self, file: ItemId, item: Item<'_>) -> (String, String) {
         let ItemKind::Function(function) = item.kind() else {
             return (String::from("-"), String::new());
         };
         let mut names = String::new();
         for index in 0..function.parameters().len() {
+            let mut is_mutable = false;
             let name = match function.parameters().element(index) {
                 Parameter::Receiver { name, .. } => Some(name),
                 Parameter::Pattern { pattern, .. } => match pattern.kind() {
                     PatternKind::Path(path) => path.as_ident(),
-                    PatternKind::Binding { name, .. } => Some(name),
+                    PatternKind::Binding { by_reference: false, access, name } => {
+                        is_mutable = access.is_mutable();
+                        Some(name)
+                    }
                     _ => None,
                 },
             };
-            names.push(' ');
+            names.push_str(if is_mutable { " mut " } else { " " });
             names.push_str(name.map_or("_", |it| it.as_str()));
         }
         let line = self.place(file, function.name().span()).map(|(_, source, span)| source.line(0, span));

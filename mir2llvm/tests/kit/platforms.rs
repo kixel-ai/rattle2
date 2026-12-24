@@ -79,8 +79,16 @@ fn more(target: Target) -> &'static [Part] {
 pub struct Program {
     name: String,
     mistake: Option<&'static str>,
-    /// The library whose addresses it prints, if it does.
-    traced: Option<PathBuf>,
+    says: Says,
+}
+
+/// What a program says, beside how it ends.
+enum Says {
+    Nothing,
+    /// Addresses in this library.
+    Trace(PathBuf),
+    /// What GDB sees in a library that LLVM optimized this far.
+    Debugger(u32),
 }
 
 /// The programs of a target.
@@ -275,7 +283,7 @@ impl Programs {
         self.all.push(Program {
             name,
             mistake,
-            traced: None,
+            says: Says::Nothing,
         });
         Ok(())
     }
@@ -357,27 +365,49 @@ impl Programs {
     fn traces(&mut self, root: &Path) -> Result<()> {
         let caller = root.join("mir2llvm/tests/programs/lines.c");
         let caller = self.c(&caller, &["-O1", "-fasynchronous-unwind-tables"])?;
-        for (level, mistake) in [
-            (0, None),
-            (3, None),
-            (3, Some((Mistake::NextLine, lines::NEXT_LINE))),
-            (3, Some((Mistake::OtherFile, lines::OTHER_FILE))),
-        ] {
+        let good = [(0, None), (3, None)];
+        let mistakes = lines::MISTAKES.map(|it| (0, Some(it)));
+        for (level, mistake) in good.into_iter().chain(mistakes) {
             let mut options = self.options(level);
             options.has_debug = true;
             options.mistake = mistake.map(|it| it.0);
             let end = mistake.map_or(format!("O{level}"), |it| format!("{:?}", it.0));
             let own = self.work.join(format!("traced-{end}"));
             let (built, _) = shipped(root, &format!("traced{end}"), &own, level, &options)?;
-            let file = built.shared.file_name().ok_or("a library without a name")?;
-            std::fs::copy(&built.shared, self.run.join(file)).map_err(|it| it.to_string())?;
+            self.adds(&built.shared)?;
             let library = built.import.unwrap_or(built.shared.clone());
+            // No backtrace has names of parameters.
+            let seen = mistake.filter(|it| it.0 != Mistake::NextName);
             let inputs = [caller.clone(), library];
-            self.link(format!("lines-{end}"), &inputs, mistake.map(|it| it.1))?;
+            self.link(format!("lines-{end}"), &inputs, seen.map(|it| it.1))?;
             if let Some(it) = self.all.last_mut() {
-                it.traced = Some(built.shared);
+                it.says = Says::Trace(built.shared);
+            }
+            if self.has_debugger() {
+                self.adds(built.symbols.as_ref().ok_or("a library without symbols")?)?;
+                let name = format!("gdb-{end}");
+                let script = lines::DEBUGGER.replace("PROGRAM", &format!("lines-{end}"));
+                tools::save(self.run.join(&name), &script)?;
+                self.all.push(Program {
+                    name,
+                    mistake: mistake.map(|it| it.1),
+                    says: Says::Debugger(level),
+                });
             }
         }
+        tools::save(self.run.join("debugger.gdb"), lines::DEBUGGED)?;
+        Ok(())
+    }
+
+    /// Whether it is a system that may have GDB. No program on macOS may debug another unless a person turned that on.
+    fn has_debugger(&self) -> bool {
+        matches!(self.target, Target::LinuxX64 | Target::LinuxArm64)
+    }
+
+    /// Has this file go along to where the programs run.
+    fn adds(&self, file: &Path) -> Result<()> {
+        let name = file.file_name().ok_or("a file without a name")?;
+        std::fs::copy(file, self.run.join(name)).map_err(|it| it.to_string())?;
         Ok(())
     }
 
@@ -392,8 +422,7 @@ impl Programs {
         mistake: Option<&'static str>,
     ) -> Result<()> {
         let (built, _) = shipped(root, library, &self.work, level, options)?;
-        let file = built.shared.file_name().ok_or("a library without a name")?;
-        std::fs::copy(&built.shared, self.run.join(file)).map_err(|it| it.to_string())?;
+        self.adds(&built.shared)?;
         let shared = built.import.unwrap_or(built.shared);
         for (kind, library) in [("shared", shared), ("static", built.archive)] {
             if mistake.is_some() && kind == "static" {
@@ -463,8 +492,8 @@ impl Programs {
         self.link(name, &inputs, mistake.map(|it| it.1))
     }
 
-    /// Runs them all there, and gives how many ended as they have to.
-    pub fn run(&self, root: &Path, place: &Place) -> Result<usize> {
+    /// Runs them all there, and says how many ended as they have to.
+    pub fn run(&self, root: &Path, place: &Place) -> Result<String> {
         let mut command = match place {
             Place::Here(prefix) => {
                 let mut command = Command::new("bash");
@@ -500,7 +529,7 @@ impl Programs {
             }
         };
         let said = tools::run_within(&mut command, ALL)?;
-        let mut wrong = String::new();
+        let (mut wrong, mut skipped) = (String::new(), 0);
         let mut rest = said.as_str();
         for it in &self.all {
             let mark = format!("\n= {} ", it.name);
@@ -509,9 +538,14 @@ impl Programs {
                 .ok_or(format!("{} didn't run: {rest}", it.name))?;
             let (code, after) = after.split_once('\n').ok_or("a program without a code")?;
             rest = after;
-            let outcome = match (code.trim(), &it.traced) {
-                ("0", None) => Ok(()),
-                ("0", Some(library)) => lines::check_trace(root, library, own),
+            let outcome = match (code.trim(), &it.says) {
+                ("0", Says::Nothing) => Ok(()),
+                ("0", Says::Trace(library)) => lines::check_trace(root, library, own),
+                ("0", Says::Debugger(_)) if own.trim() == lines::NO_DEBUGGER => {
+                    skipped += 1;
+                    continue;
+                }
+                ("0", Says::Debugger(level)) => lines::check_debugger(root, own, *level),
                 _ => Err(format!("it ended with {code}:\n{own}")),
             };
             let error = match (outcome, it.mistake) {
@@ -525,7 +559,11 @@ impl Programs {
             let _ = writeln!(wrong, "{}: {error}", it.name);
         }
         match wrong.is_empty() {
-            true => Ok(self.all.len()),
+            true if skipped > 0 => Ok(format!(
+                "{} programs, and {skipped} more need GDB",
+                self.all.len() - skipped
+            )),
+            true => Ok(format!("{} programs", self.all.len())),
             false => Err(wrong),
         }
     }

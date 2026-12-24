@@ -108,6 +108,8 @@ pub enum Mistake {
     NextLine,
     /// Debug information has another file for each function.
     OtherFile,
+    /// Debuggers call each parameter like the one after it.
+    NextName,
 }
 
 /// How to translate.

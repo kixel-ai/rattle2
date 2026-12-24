@@ -22,10 +22,19 @@ pub struct Written {
     pub file: String,
     /// The line with its name, if it has one.
     pub line: Option<usize>,
-    /// The name of each parameter, or `_` for a pattern. There is none at all if they aren't known.
-    pub names: Vec<String>,
+    /// The parameters. There is none at all if they aren't known.
+    pub parameters: Vec<Parameter>,
     /// The line of each statement, as [`crate::marks::numbers`] counts them.
     pub statements: Vec<Option<usize>>,
+}
+
+/// What a parameter is called.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Parameter {
+    /// `_` for a pattern.
+    pub name: String,
+    /// Whether it is a `mut`, so that the function may change it.
+    pub is_mutable: bool,
 }
 
 /// Where each function is written, by the path that MIR has for it.
@@ -55,7 +64,7 @@ impl Lines {
                     "-" => None,
                     _ => Some(line.parse().map_err(|_| refused(line))?),
                 },
-                names: names.split(' ').skip(1).map(str::to_owned).collect(),
+                parameters: parameters(names.split(' ').skip(1)).ok_or_else(|| refused(names))?,
                 marks: BTreeMap::new(),
             };
             if names.split(' ').next() != Some("names") {
@@ -87,7 +96,7 @@ impl Lines {
             let written = Written {
                 file: file.ok_or_else(|| format!("no crate has {}", own.file))?,
                 line: own.line,
-                names: own.names.clone(),
+                parameters: own.parameters.clone(),
                 statements: marks.into_iter().map(line).collect(),
             };
             lines.0.insert(function, written);
@@ -100,7 +109,10 @@ impl Lines {
         let mut text = made_of(folder)?;
         for (path, it) in &self.0 {
             let _ = writeln!(text, "fn {path}\n{}", it.file);
-            let names = it.names.iter().map(|it| format!(" {it}"));
+            let names = it.parameters.iter().map(|it| {
+                let before = if it.is_mutable { " mut" } else { "" };
+                format!("{before} {}", it.name)
+            });
             let _ = writeln!(text, "{}{}", shown(it.line), names.collect::<String>());
             let mut runs: Vec<(Option<usize>, usize)> = Vec::new();
             for line in &it.statements {
@@ -155,7 +167,7 @@ impl Lines {
                 let mut written = Written {
                     file,
                     line: line(words.next()?)?,
-                    names: words.map(str::to_owned).collect(),
+                    parameters: parameters(words)?,
                     statements: Vec::new(),
                 };
                 for it in rest.next()?.split_whitespace() {
@@ -175,8 +187,26 @@ impl Lines {
 struct Marked<'t> {
     file: &'t str,
     line: Option<usize>,
-    names: Vec<String>,
+    parameters: Vec<Parameter>,
     marks: BTreeMap<u64, usize>,
+}
+
+/// The parameters that these words name. A `mut` says something of the word after it.
+fn parameters<'t>(words: impl Iterator<Item = &'t str>) -> Option<Vec<Parameter>> {
+    let mut all = Vec::new();
+    let mut is_mutable = false;
+    for it in words {
+        if it == "mut" && !is_mutable {
+            is_mutable = true;
+            continue;
+        }
+        all.push(Parameter {
+            name: it.into(),
+            is_mutable,
+        });
+        is_mutable = false;
+    }
+    (!is_mutable).then_some(all)
 }
 
 fn shown(line: Option<usize>) -> String {

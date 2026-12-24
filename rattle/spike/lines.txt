@@ -382,7 +382,7 @@ library/heap/src/alloc/kept.rt
 62 63 64*3 65
 fn heap::alloc::kept::keep
 library/heap/src/alloc/kept.rt
-68 block size
+68 mut block size
 71*3 72*2 73 74 75*12 76*2 77 75*2 79 80
 fn heap::alloc::kept::kept_like
 library/heap/src/alloc/kept.rt

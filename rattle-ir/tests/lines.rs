@@ -1,6 +1,6 @@
 //! Where each statement is written, by what `rattle/lines` wrote, and the file that keeps it.
 
-use rattle_ir::lines::{LINES, Lines, Written};
+use rattle_ir::lines::{LINES, Lines, Parameter, Written};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -14,7 +14,7 @@ fn joined(marks: &[(&str, &[Option<u64>])], written: &str) -> Result<Lines, Stri
     Lines::joined(marks.collect::<BTreeMap<_, _>>(), written, &folders)
 }
 
-const WRITTEN: &str = "fn 1f slab::f\n/crates/slab/src/store.rt\n6\nnames self _ count\n100 7\n101 9\n\
+const WRITTEN: &str = "fn 1f slab::f\n/crates/slab/src/store.rt\n6\nnames self _ mut count\n100 7\n101 9\n\
      fn 2f core::g\n/rattle/rattle/library/core/src/num.rt\n-\nnames\n5 3\n";
 
 fn both() -> Lines {
@@ -36,7 +36,12 @@ fn a_mark_leads_to_the_line_that_the_compiler_says() {
     let expected = Written {
         file: "rattle/slab/src/store.rt".into(),
         line: Some(6),
-        names: ["self", "_", "count"].map(String::from).into(),
+        parameters: [("self", false), ("_", false), ("count", true)]
+            .map(|(name, is_mutable)| Parameter {
+                name: name.into(),
+                is_mutable,
+            })
+            .into(),
         statements: vec![Some(9), None, None, Some(7), Some(7)],
     };
     assert_eq!(lines["slab::f"], expected);
@@ -74,6 +79,7 @@ fn what_the_compiler_never_writes_is_refused() {
     assert!(refused(&format!("{file}x\nnames\n")));
     assert!(refused(&format!("{file}-\n1 1\n")));
     assert!(refused(&format!("{file}-\nnames\n1\n")));
+    assert!(refused(&format!("{file}-\nnames mut\n")));
     assert!(refused(
         "fn 1f slab::f\n/crates/other/src/a.rt\n-\nnames\n1 1\n"
     ));

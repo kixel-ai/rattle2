@@ -20,7 +20,8 @@ pub fn numbers(body: &[Statement]) -> HashMap<*const Statement, usize> {
     found
 }
 
-fn walk(body: &[Statement], visit: &mut impl FnMut(&Statement)) {
+/// Visits each statement, in the order in which MIR has them.
+pub fn walk(body: &[Statement], visit: &mut impl FnMut(&Statement)) {
     for statement in body {
         visit(statement);
         for inner in bodies(statement) {

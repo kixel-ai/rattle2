@@ -150,7 +150,7 @@ Before reaching for a `Mutex`, `unsafe`, or foreign glue, check [`.agents/skills
 
 ### Foreign calls
 
-What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. [`native_ffi.sh`](native_ffi.sh) has the steps, `snek prove --foreign`, a link and `snek prove --image FILE --axiom CRATE`, and the [README](../README.md#foreign-calls) what they cost.
+What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](../README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
 
 - **Ask for as few clauses as you can.** A `&mut [T]` keeps its length by its type, and a `u8` needs no bound. Leave out what the caller can check, and say nothing of the foreign side's own state.
 - **Test each axiom,** as [`native/tests/contracts`](../native/tests/contracts) does, and see a false one caught there. Rattle proves whatever it implies.

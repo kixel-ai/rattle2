@@ -91,9 +91,15 @@ fn describe(standing: &Standing, folders: &BTreeMap<String, String>) -> String {
             Some(mir) => format!("proven (Rattle's MIR, {:.12})", mir.to_string()),
             None => "proven (Rattle's MIR)".to_owned(),
         },
-        Standing::Conditional(_) => {
-            "proven only if what it assumes of foreign code holds (Rattle's MIR)".to_owned()
-        }
+        Standing::Conditional(it) if it.list().is_none() => format!(
+            "conditional (Rattle's MIR, if the contracts of the foreign functions in {} hold)",
+            it.foreign().join(" and ")
+        ),
+        Standing::Conditional(it) => format!(
+            "conditional (Rattle's MIR, if all {} axioms about foreign code hold: {})",
+            it.axioms().len(),
+            it.axioms().join(", ")
+        ),
         Standing::Tested(_) => "tested (Rattle's own binary)".to_owned(),
         Standing::Trial(it) if it.only().is_empty() => {
             "trial passed, which proves nothing".to_owned()

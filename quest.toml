@@ -55,6 +55,8 @@ paths = [
   "Cargo.*",
   "flake.*",
   "generated/*/Cargo.toml",
+  # The foreign code of `rattle/native_ffi`.
+  "native/**",
   "rattle/**",
   "rust-toolchain.toml",
   "snek.toml",

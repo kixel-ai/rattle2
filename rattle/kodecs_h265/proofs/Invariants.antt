@@ -2,65 +2,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.kodecs_h265.crate.given as given
-from Rattle.kodecs_h265.specs use Reads, left
+from Rattle.rbsp.specs use Reads, left
 from RattleGenerated.Prelude use ⊤, length, ◌-◌, ◌+◌, ◌*◌, ◌≤◌, ◌<◌, ◌≡◌, ◌^◌
 
--- ---- Bits
-
-abbrev pub bits-impl-BitReader-a-bits {𝓁} : given.bits-impl-BitReader-a-bits-given {𝓁, _}
-bits-impl-BitReader-a-bits = record {
-  bits = λ now. Reads now.self.old × (now.i ≤ now.count) × (now.value < 2 ^ now.i);
-  bits-measure = λ now. now.count - now.i;
-}
-
-abbrev pub bits-impl-BitReader-a-code {𝓁} : given.bits-impl-BitReader-a-code-given {𝓁, _}
-bits-impl-BitReader-a-code = record {
-  zeros = λ now. Reads now.self.old × (now.zeros ≤ 31) × (now.base + 1 ≡ 2 ^ now.zeros);
-  zeros-measure = λ now. 31 - now.zeros;
-}
-
-abbrev pub bits-impl-BitReader-a-has_more {𝓁} : given.bits-impl-BitReader-a-has_more-given {𝓁, _}
-bits-impl-BitReader-a-has_more = record { align = λ now. Reads now.ahead; align-measure = λ now. left now.ahead }
-
-abbrev pub bits-impl-BitReader-a-finish {𝓁} : given.bits-impl-BitReader-a-finish-given {𝓁, _}
-bits-impl-BitReader-a-finish = record { align = λ now. Reads now.rest; align-measure = λ now. left now.rest }
-
-abbrev pub bits-impl-BitReader-a-finish_extension {𝓁} : given.bits-impl-BitReader-a-finish_extension-given {𝓁, _}
-bits-impl-BitReader-a-finish_extension = record {
-  zeros = λ now. now.end ≤ length now.self.data.now;
-  zeros-measure = λ now. now.end;
-}
-
-abbrev pub bits-last_bit {𝓁} : given.bits-last_bit-given {𝓁, _}
-bits-last_bit = record { bits = λ now. now.at ≤ 7; bits-measure = λ now. now.at }
-
-abbrev pub bits-ceil_log2 {𝓁} : given.bits-ceil_log2-given {𝓁, _}
-bits-ceil_log2 = record {
-  bits = λ now. (now.bits ≤ 32) × (now.power ≡ 2 ^ now.bits);
-  bits-measure = λ now. 32 - now.bits;
-}
-
 -- ---- NAL units
-
-abbrev pub nal-trim {𝓁} : given.nal-trim-given {𝓁, _}
-nal-trim = record { zeros = λ now. now.end ≤ length now.bytes.now; zeros-measure = λ now. now.end }
 
 abbrev pub nal-impl-Units-a-next {𝓁} : given.nal-impl-Units-a-next-given {𝓁, _}
 nal-impl-Units-a-next = record {
   units = λ now. length now.self.old.rest.now ≤ length now.args.self.old.rest.now;
   units-measure = λ now. length now.self.rest.now;
-}
-
-abbrev pub nal-start_code {𝓁} : given.nal-start_code-given {𝓁, _}
-nal-start_code = record {
-  bytes = λ now. (now.at ≤ length now.bytes.now) × (now.at ≤ now.max_bytes);
-  bytes-measure = λ now. length now.bytes - now.at;
-}
-
-abbrev pub nal-unescape {𝓁} : given.nal-unescape-given {𝓁, _}
-nal-unescape = record {
-  bytes = λ now. (now.i ≤ length now.payload.now) × (length now.out ≤ now.i) × (now.zeros ≤ 2);
-  bytes-measure = λ now. length now.payload - now.i;
 }
 
 abbrev pub nal-escapes_before {𝓁} : given.nal-escapes_before-given {𝓁, _}

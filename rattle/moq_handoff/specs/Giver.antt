@@ -1,0 +1,27 @@
+-- What the relay that is replaced keeps.
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, false, ℕ, ⊤, ◌≡◌, ◌≤◌
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_handoff.types use Nobody, Offered, Serves, giver-Giver as Giver, giver-Successor as Successor
+
+-- It never sent more sockets than it has, and doesn't accept beside a successor that serves.
+abbrev pub IsGiver : Successor → Bool → ℕ → Type 0
+IsGiver (Offered sent _) _ count = sent ≤ count
+IsGiver Serves accepts _ = accepts ≡ false
+IsGiver _ _ _ = ⊤
+
+-- It sent this many to a successor that it gives up then.
+abbrev pub IsOffered : Successor → (sent : ℕ) → Instant → Type 0
+IsOffered it sent until = it ≡ Offered sent until
+
+-- It has the same sockets, and accepts on them if it did.
+abbrev pub Keeps : {S : Type 0} → Giver S → Giver S → Type 0
+Keeps old new = (new.sockets ≡ old.sockets) × (new.accepts ≡ old.accepts)
+
+-- When it has to look at the time again: to give up a successor, or else to drain.
+abbrev pub wakes : {S : Type 0} → Giver S → Option Instant
+wakes it = by it.successor
+  where
+    by : Successor → Option Instant
+    by Nobody = it.leaves
+    by (Offered _ until) = Some until
+    by Serves = None

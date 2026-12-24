@@ -52,6 +52,10 @@ fn leaf_cases() {
         if cfg!(miri) && (index % 16 != 0 || case.len() > 2 * 60) {
             continue;
         }
-        assert_eq!(kuic_wire::leaf_cases(&bytes(case)).to_string(), answer, "{case}");
+        assert_eq!(
+            kuic_wire::leaf_cases(&bytes(case)).to_string(),
+            answer,
+            "{case}"
+        );
     }
 }

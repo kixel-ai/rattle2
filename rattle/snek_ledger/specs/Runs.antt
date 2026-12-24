@@ -65,7 +65,7 @@ pub record Holds (assumes : Bool) (h : List Run) (it : Ledger) (needs : List ℕ
   pub is_done : at it.states id ≡ Some (Done wrote)
   pub shown : Shown h it.toolchain it.steps (is_fine assumes) id wrote
   -- And nothing of its crate was left out.
-  pub whole : IsWhole it needs step.about
+  pub whole : IsWhole assumes it needs step.about
 
 abbrev pub AllHold : Bool → List Run → Ledger → List ℕ → Type 0
 AllHold assumes h it needs = ((id : ℕ) × Has needs id) × ((id : ℕ) → Has needs id → Holds assumes h it needs id)

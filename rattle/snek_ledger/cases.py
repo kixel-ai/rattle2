@@ -79,7 +79,7 @@ def spoil(steps, needs):
     elif kind == 2:
         step.is_kept = True
     elif kind == 3:
-        step.is_foreign, step.words = True, ["image.sh"]
+        step.is_foreign, step.words = True, random.choice([["image.sh"], ["bash", step.words[1]]])
     elif kind == 4 and len(needs) > 1:
         needs.remove(random.choice(needs))
     elif kind == 5:

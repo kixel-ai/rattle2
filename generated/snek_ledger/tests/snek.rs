@@ -135,11 +135,16 @@ fn spoiled(plan: &Plan, random: &mut Random) -> Plan {
         "a/file",
         "",
     ];
-    match random.below(8) {
+    match random.below(9) {
         0 => step.kept = Some("/proofs/cache".to_owned()),
         1 => step.command[0] = "bash".to_owned(),
         2 => step.command.truncate(random.below(2)),
         3 => step.has_checkout ^= true,
+        // Foreign code, which may have any command, such as one with the name of a step of Rattle's.
+        4 => {
+            step.kind = plan::Kind::Image;
+            step.command[0] = "bash".to_owned();
+        }
         _ => {
             let at = 2 + random.below(step.command.len().max(3) - 2);
             let at = at.min(step.command.len());

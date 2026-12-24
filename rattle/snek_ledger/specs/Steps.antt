@@ -74,14 +74,19 @@ IsMarked needs marks = (id : ℕ) → at marks id ≡ Some true → Has needs id
 abbrev pub IsClosed : List Input → List Bool → Type 0
 IsClosed inputs marks = (input : Input) (id : ℕ) → Has inputs input → input.source ≡ types.Step id → at marks id ≡ Some true
 
-abbrev pub HasRun : Ledger → List ℕ → ℕ → Text → Type 0
-HasRun it needs about word =
+-- Rattle ran this step. Foreign code may have any command, so the step's name alone says nothing.
+abbrev pub is_run : Bool → List Text → Text → Bool
+is_run assumes command word = proves assumes command && runs command word
+
+abbrev pub HasRun : Bool → Ledger → List ℕ → ℕ → Text → Type 0
+HasRun assumes it needs about word =
     (id : ℕ) × (step : Step)
-    × Has needs id × (at it.steps id ≡ Some step) × (step.about ≡ about) × (runs step.command word ≡ true)
+    × Has needs id × (at it.steps id ≡ Some step) × (step.about ≡ about) × (is_run assumes step.command word ≡ true)
 
 -- Among the steps are those of this crate that compile its MIR and that check the types of its theorem, or link that.
-abbrev pub IsWhole : Ledger → List ℕ → ℕ → Type 0
-IsWhole it needs about = HasRun it needs about BODIES × (HasRun it needs about TYPING ⊎ HasRun it needs about VERDICT)
+abbrev pub IsWhole : Bool → Ledger → List ℕ → ℕ → Type 0
+IsWhole assumes it needs about =
+    HasRun assumes it needs about BODIES × (HasRun assumes it needs about TYPING ⊎ HasRun assumes it needs about VERDICT)
 
 pub record IsSound (assumes : Bool) (it : Ledger) (needs : List ℕ) (id : ℕ) : Type 0 where
   pub step : Step
@@ -90,7 +95,7 @@ pub record IsSound (assumes : Bool) (it : Ledger) (needs : List ℕ) (id : ℕ) 
   pub is_done : at it.states id ≡ Some (Done files)
   pub fine : is_fine assumes step ≡ true
   pub closed : (input : Input) (other : ℕ) → Has step.inputs input → input.source ≡ types.Step other → Has needs other
-  pub whole : IsWhole it needs step.about
+  pub whole : IsWhole assumes it needs step.about
 
 abbrev pub Rests : Bool → Ledger → List ℕ → Type 0
 Rests assumes it needs = (id : ℕ) → Has needs id → IsSound assumes it needs id

@@ -171,7 +171,7 @@ fn is_sound(it: &Ledger, needs: &[usize], marks: &[bool], id: usize, assumes: bo
         State::Done(_) => true,
         _ => false,
     };
-    is_done && is_fine(step, assumes) && is_closed(&step.inputs, marks) && is_whole(it, needs, step.about)
+    is_done && is_fine(step, assumes) && is_closed(&step.inputs, marks) && is_whole(it, needs, step.about, assumes)
 }
 
 /// Whether this step proves something, or a proof that `assumes` may wait for it.
@@ -201,24 +201,31 @@ fn is_closed(inputs: &[Input], marks: &[bool]) -> bool
 }
 
 /// Whether these have the steps of this crate without which nothing of it is proven. Either of the last two reads its theorem.
-fn is_whole(it: &Ledger, needs: &[usize], about: usize) -> bool
-    ensures { result ≡ true → specs.IsWhole it.now needs.now about }
+fn is_whole(it: &Ledger, needs: &[usize], about: usize, assumes: bool) -> bool
+    ensures { result ≡ true → specs.IsWhole assumes it.now needs.now about }
 {
-    has_run(it, needs, about, &BODIES) && (has_run(it, needs, about, &TYPING) || has_run(it, needs, about, &VERDICT))
+    has_run(it, needs, about, &BODIES, assumes) && (has_run(it, needs, about, &TYPING, assumes) || has_run(it, needs, about, &VERDICT, assumes))
 }
 
-fn has_run(it: &Ledger, needs: &[usize], about: usize, step: &[u8]) -> bool
-    ensures { result ≡ true → specs.HasRun it.now needs.now about step.now }
+/// Whether Rattle ran this step for the crate. Foreign code may have any command, so its name alone says nothing.
+fn has_run(it: &Ledger, needs: &[usize], about: usize, step: &[u8], assumes: bool) -> bool
+    ensures { result ≡ true → specs.HasRun assumes it.now needs.now about step.now }
 {
     let mut i = 0;
     'needs: while i < needs.len() {
         let id = needs[i];
-        if id < it.steps.len() && it.steps[id].about == about && runs(&it.steps[id].command, step) {
+        if id < it.steps.len() && it.steps[id].about == about && is_run(&it.steps[id].command, step, assumes) {
             return true;
         }
         i += 1;
     }
     false
+}
+
+fn is_run(command: &[Vec<u8>], step: &[u8], assumes: bool) -> bool
+    ensures { result ≡ specs.is_run assumes command.now step.now }
+{
+    proves(command, assumes) && runs(command, step)
 }
 
 /// For each of so many steps, whether it is one of these.

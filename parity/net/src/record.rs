@@ -1,5 +1,5 @@
 //! Writes inputs and the real crates' answers, as the hashes that the `*_cases` functions of `rattle/moq_wire`
-//! and `rattle/moq_route` give.
+//! and `rattle/moq_model` give.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -7,20 +7,9 @@ use std::path::Path;
 use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
-use crate::codec::{Pool, hex, mutate_message, real, subscribe};
-use crate::scripts::{MODEL, ROUTES, Run, SCRIPTS, TRACK, announce_stream, announces};
-
-fn mix(hash: u64, bytes: &[u8]) -> u64 {
-    bytes.iter().fold(hash, |hash, &it| {
-        hash.wrapping_mul(31).wrapping_add(u64::from(it))
-    })
-}
-
-pub fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len() / 2)
-        .map(|it| u8::from_str_radix(&text[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-        .collect()
-}
+use crate::codec::{Pool, mutate_message, real, subscribe};
+use crate::run::{self, hex, mix, unhex};
+use crate::scripts::{MODEL, SCRIPTS, announce_stream, announces};
 
 fn answer(target: &str, data: &[u8]) -> u64 {
     match real(target, data) {
@@ -100,7 +89,7 @@ fn named(root: &Path) -> Vec<(&'static str, Vec<u8>)> {
 }
 
 pub fn print() {
-    let root = Path::new(".tmp/wire/moq/rs/moq-net");
+    let root = Path::new(".tmp/net/moq/rs/moq-net");
     let mut random = Pcg64Mcg::seed_from_u64(9);
     let mut inputs: BTreeSet<(&str, Vec<u8>)> = named(root).into_iter().collect();
     // Messages of each kind and version, and of each kind a few that are changed.
@@ -148,49 +137,26 @@ pub fn print() {
             mix(1, &announces(&stream, compress))
         );
     }
-    print_scripts(&mut random, &SCRIPTS, 120, 90);
-}
-
-/// The same for the route layer, which needs longer scripts.
-pub fn print_routes() {
-    print_scripts(&mut Pcg64Mcg::seed_from_u64(10), &ROUTES, 120, 200);
+    run::print(&mut random, &SCRIPTS, 120, 90);
 }
 
 /// The same for moq-net's model.
 pub fn print_model() {
     let mut random = Pcg64Mcg::seed_from_u64(10);
-    print_scripts(&mut random, &MODEL, 60, 90);
+    run::print(&mut random, &MODEL, 60, 90);
     // More runs than `Skipped` keeps, which random ones rarely have.
     let mut script = vec![0; 90];
     random.fill_bytes(&mut script);
     script[..6].copy_from_slice(&[1, 1, 11, 0, 77, 0]);
     let (name, run, _) = MODEL[3];
     println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
-}
-
-/// The same for moq-net's cache.
-pub fn print_track() {
-    print_scripts(&mut Pcg64Mcg::seed_from_u64(10), &TRACK, 240, 90);
-}
-
-fn print_scripts(
-    random: &mut Pcg64Mcg,
-    scripts: &[(&str, Run, Run)],
-    count: usize,
-    longest: usize,
-) {
-    for (name, run, _) in scripts {
-        for _ in 0..count {
-            // Of a few, the one that gives the most, since most texts are refused.
-            let script = (0..12)
-                .map(|_| {
-                    let mut script = vec![0; random.random_range(4..longest)];
-                    random.fill_bytes(&mut script);
-                    script
-                })
-                .max_by_key(|it| run(it).len())
-                .expect("a few");
-            println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
-        }
+    // More gaps than a record may have, of which all are open, or a quarter is held or given up, with a reader that reports and
+    // one that doesn't. They are short, since the interpreter is slow with so many.
+    let (name, run, _) = MODEL[4];
+    for (silent, pattern) in [(1, 0), (0, 0), (1, 0b1100_0000), (1, 0b1000_0000), (0, 0b1000_0000)] {
+        let mut script = vec![0; 24];
+        random.fill_bytes(&mut script);
+        script[..12].copy_from_slice(&[1, 0, 1, silent, 24, 77, 0, 0, 0, 214, pattern, 0]);
+        println!("{name} {} {}", hex(&script), mix(1, &run(&script)));
     }
 }

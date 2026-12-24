@@ -785,6 +785,8 @@ public_type moq_wire::messages::Kind {
     variant "Goaway" unit
     variant "Auth" unit
     variant "AuthReply" unit
+    variant "DatagramsResponse" unit
+    doc What a publisher answers on a Datagrams Stream.
     send
     sync
     implements "Clone"
@@ -861,6 +863,8 @@ public_type moq_wire::messages::Message {
     field "0" "Vec<u8>" private
     variant "AuthReply" tuple
     field "0" "AuthReply" private
+    variant "DatagramsResponse" tuple
+    field "0" "DatagramsResponse" private
     send
     sync
     implements "Clone"
@@ -1471,6 +1475,9 @@ public_type moq_wire::messages::SubscribeResponse {
     field "0" "SubscribeSkip" private
     variant "Old" tuple
     field "0" "SubscribeOld" private
+    variant "Path" tuple
+    doc The relays that the track comes through, the sender last. Only over a Kixel link.
+    field "0" "Vec<u64>" private
     send
     sync
     implements "Clone"
@@ -1700,6 +1707,25 @@ public_type moq_wire::messages::DatagramsInfo {
     implements "Eq"
     drop "moq_wire::messages::DatagramsInfo::impl-Drop::drop"
 }
+public_type moq_wire::messages::DatagramsResponse {
+    doc What a publisher answers on a subscription to a track of datagrams.
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Info" tuple
+    field "0" "DatagramsInfo" private
+    variant "Path" tuple
+    doc The relays that the track comes through, the sender last. Only over a Kixel link.
+    field "0" "Vec<u64>" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_wire::messages::DatagramsResponse::impl-Drop::drop"
+}
 public_fn moq_wire::messages::write {
     doc Writes a message, as [`read`] takes it.
     doc
@@ -1900,7 +1926,7 @@ public_fn moq_wire::ietf_cases {
     result "u64"
 }
 public_fn moq_wire::message_cases {
-    doc As [`lite_cases`], for a message that is a value in [`messages`], and with lite-08.
+    doc As [`lite_cases`], for a message that is a value in [`messages`], and also over a Kixel link.
     total
     parameter bytes "&[u8]"
     result "u64"
@@ -2032,6 +2058,7 @@ public_impl moq_wire "Show < Here >" for "TracksEvent"
 public_impl moq_wire "Show < Here >" for "Datagrams"
 public_impl moq_wire "Show < Here >" for "DatagramsUpdate"
 public_impl moq_wire "Show < Here >" for "DatagramsInfo"
+public_impl moq_wire "Show < Here >" for "DatagramsResponse"
 public_impl moq_wire "Show < Here >" for "Draft"
 public_impl moq_wire "Show < Here >" for "DraftKind"
 public_impl moq_wire "Show < Here >" for "DraftMessage"
@@ -2167,9 +2194,11 @@ public_type moq_coding::lite::Version {
     doc ANNOUNCE_START may copy a path head from a live
     doc announcement on the same stream, and name a Route ID in place of the hop chain.
     doc Adds the Auth Stream. SUBSCRIBE carries a list of ranges.
-    variant "Lite08" unit
-    doc Lite-08, still work in progress: advertised over ALPN as `moq-lite-08-wip` and
-    doc only when a caller names it. Metadata frames carry timestamps without lengths.
+    variant "Kixel" unit
+    doc The data plane of a Kixel link's MoQ service: lite-07's, its stream types moved into the
+    doc range the link gives the service, with SUBSCRIBE_PATH and DATAGRAMS_PATH. The link itself
+    doc runs everything else a session needs, so no SETUP, AUTH, GOAWAY, PROBE, or Announce Stream
+    doc exists here.
     send
     sync
     implements "Clone"

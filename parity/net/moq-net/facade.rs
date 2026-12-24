@@ -19,13 +19,12 @@ use super::expiry::Wakes;
 use super::frame::Payload;
 use super::ordered::Ordered;
 use super::pace::{Pace, Reading};
-use super::record::{Beside, Pending, Record, Report, SkipEnd, SkipLookup, Standing};
+use super::record::{Beside, Gap, Pending, Record, Report, SkipEnd, SkipLookup, Standing};
 use super::skipped::Skipped;
 use super::skips::Skips;
 use super::slots::Slots;
 use super::subscription::{Budget, Cover};
 use super::track::Hole;
-pub use super::track::cached;
 use super::weak_cache::{WeakCache, WeakEntry};
 use super::{Timestamp, cache, clock, flate, frame, group, pace, record, skips};
 use crate::clock::Instant;
@@ -309,8 +308,8 @@ impl Handed {
         self.0.fold_below(floor, judged.map(cover_of).as_ref());
     }
 
-    pub fn reopen(&mut self, judged: &[Range<u64>]) {
-        self.0.reopen(&cover_of(judged));
+    pub fn reopen(&mut self, judged: &[Range<u64>]) -> Vec<Range<u64>> {
+        self.0.reopen(&cover_of(judged))
     }
 
     pub fn settle_below(&mut self, floor: u64) {
@@ -735,6 +734,43 @@ impl Reader {
         let skips = silent.then_some(&self.skips as &dyn SkipLookup);
         self.record
             .settle_with(|| self.track.clone(), &mut self.misses, standing, skips);
+    }
+
+    pub fn crowded(&self) -> bool {
+        self.record.crowded()
+    }
+
+    pub fn gaps(&self) -> Vec<Range<u64>> {
+        self.record.gaps().into_iter().map(|it| it.0).collect()
+    }
+
+    /// Each gap is what the pattern says of its place, over and over: open, given up or held.
+    pub fn judge_gaps(&mut self, pattern: u8, reports: bool) {
+        let mut gaps = self.record.gaps();
+        for (index, (_, is)) in gaps.iter_mut().enumerate() {
+            *is = match pattern >> (index % 4 * 2) & 3 {
+                0 | 1 => Gap::Open,
+                2 => Gap::Given,
+                _ => Gap::Held,
+            };
+        }
+        self.record.judge_gaps(gaps, reports);
+    }
+
+    pub fn exceed(&mut self) {
+        self.record.exceed();
+    }
+
+    pub fn exceeded(&self) -> bool {
+        match self.record.exceeded() {
+            None => false,
+            Some(crate::Error::Stream(crate::StreamError::Cancel)) => true,
+            Some(error) => panic!("{error} is new"),
+        }
+    }
+
+    pub fn take_back(&mut self, run: Range<u64>) {
+        self.record.take_back(run);
     }
 
     pub fn billed(&self) -> u64 {

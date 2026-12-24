@@ -29,22 +29,46 @@ pub enum Version {
     /// announcement on the same stream, and name a Route ID in place of the hop chain.
     /// Adds the Auth Stream. SUBSCRIBE carries a list of ranges.
     Lite07,
-    /// Lite-08, still work in progress: advertised over ALPN as `moq-lite-08-wip` and
-    /// only when a caller names it. Metadata frames carry timestamps without lengths.
-    Lite08,
+    /// The data plane of a Kixel link's MoQ service: lite-07's, its stream types moved into the
+    /// range the link gives the service, with SUBSCRIBE_PATH and DATAGRAMS_PATH. The link itself
+    /// runs everything else a session needs, so no SETUP, AUTH, GOAWAY, PROBE, or Announce Stream
+    /// exists here.
+    Kixel,
 }
+
+/// The first of the stream types that a Kixel link gives its MoQ service, which are 0x20 to 0x2f.
+const LINK_TYPES: u64 = 0x20;
 
 // Feature predicates list the old versions explicitly, so a future version falls
 // forward to the newest behavior.
 impl Version {
-    pub fn meta_format(self) -> Option<crate::Format>
-        ensures { specs.is_some result ≡ specs.since_7 self }
+    /// Whether a Kixel link carries the session, and runs its control plane.
+    pub fn is_link(self) -> bool
+        ensures { result ≡ specs.is_link self }
     {
-        match self {
-            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06 => None,
-            Self::Lite07 => Some(crate::Format::Sizes),
-            _ => Some(crate::Format::Times),
-        }
+        matches!(self, Self::Kixel)
+    }
+
+    /// What the version adds to every stream type, which on a Kixel link other services share.
+    fn first_type(self) -> u64
+        ensures { result ≡ specs.first_type self }
+    {
+        if self.is_link() { LINK_TYPES } else { 0 }
+    }
+
+    /// The stream type this version writes `kind` as. Each is less than 16.
+    pub fn stream_type(self, kind: u64) -> u64
+        requires { kind < 16 }
+        ensures { result ≡ specs.first_type self + kind }
+    {
+        self.first_type() + kind
+    }
+
+    /// What the stream type `wire` means in this version, if the session may open it.
+    pub fn read_stream_type(self, wire: u64) -> Option<u64>
+        ensures inverse { (kind : ℕ) → wire ≡ specs.first_type self + kind → result ≡ Some kind }
+    {
+        wire.checked_sub(self.first_type())
     }
 
     /// Whether SETUP recognizes the Implementation parameter.
@@ -245,7 +269,7 @@ impl Version {
     {
         match self {
             Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 => true,
-            Self::Lite06 | Self::Lite07 | Self::Lite08 => false,
+            Self::Lite06 | Self::Lite07 | Self::Kixel => false,
         }
     }
 
@@ -456,7 +480,10 @@ impl Version {
     pub fn has_meta(self) -> bool
         ensures { result ≡ specs.since_7 self }
     {
-        self.meta_format().is_some()
+        !matches!(
+            self,
+            Self::Lite01 | Self::Lite02 | Self::Lite03 | Self::Lite04 | Self::Lite05 | Self::Lite06
+        )
     }
 
     /// The timescale the wire carries for a track with `timescale`, or `None` when its
@@ -484,7 +511,7 @@ impl fmt::Display for Version {
             Self::Lite05 => f.write_str("moq-lite-05"),
             Self::Lite06 => f.write_str("moq-lite-06"),
             Self::Lite07 => f.write_str("moq-lite-07"),
-            Self::Lite08 => f.write_str("moq-lite-08-wip"),
+            Self::Kixel => f.write_str("moq-lite-07 over kixel"),
         }
     }
 }

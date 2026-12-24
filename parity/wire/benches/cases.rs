@@ -4,25 +4,20 @@
 mod cases;
 
 use cases::Case;
-use parity_wire::scripts::{MODEL, ROUTES, Run, SCRIPTS, TRACK};
+use parity_wire::run::Script;
+use parity_wire::scripts::{ROUTES, TRACK};
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let of = |name: &'static str, recorded: &'static str, scripts: &'static [(&str, Run, Run)]| {
-        // Not `clock`, since only kio's wakes who waits for it.
-        let same = scripts.iter().filter(|it| it.0 != "clock");
-        same.flat_map(move |&(kind, original, port)| {
+    let of = |name: &'static str, recorded: &'static str, scripts: &'static [Script]| {
+        scripts.iter().flat_map(move |&(kind, original, port)| {
             let inputs = cases::of_kind(recorded, kind);
             cases::pair(&format!("{name}/{kind}"), inputs, original, port)
         })
     };
-    let wire = include_str!("../../../rattle/moq_wire/moq.txt");
     let route = include_str!("../../../rattle/moq_route/moq.txt");
-    let model = include_str!("../../../rattle/moq_model/moq.txt");
     let track = include_str!("../../../rattle/moq_track/moq.txt");
-    of("moq_wire", wire, &SCRIPTS)
-        .chain(of("moq_route", route, &ROUTES))
-        .chain(of("moq_model", model, &MODEL))
+    of("moq_route", route, &ROUTES)
         .chain(of("moq_track", track, &TRACK))
         .collect()
 }

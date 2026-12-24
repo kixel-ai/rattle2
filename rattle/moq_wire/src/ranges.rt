@@ -97,6 +97,7 @@ fn put_ranges(out: &mut Vec<u8>, ranges: &[(u64, Range)]) {
 
 fn put_live(out: &mut Vec<u8>, live: &LiveRanges) {
     put(out, live.next());
+    put(out, live.extra() as u64);
     put_policy(out, live.top());
     put_bool(out, live.reports_starts());
     put_ranges(out, &numbered(live));

@@ -545,6 +545,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_route"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_wire"
 version = "0.0.0"
 dependencies = [
@@ -595,8 +602,10 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "parity-net"
 version = "0.0.0"
 dependencies = [
+ "kixel-net",
  "moq-net",
  "moq_model",
+ "moq_route",
  "moq_wire",
  "rand",
  "rand_pcg",

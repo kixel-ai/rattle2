@@ -377,7 +377,8 @@ public_type moq_session::edge::Origin {
     field "cost" "Option<u64>" public
     doc What it costs to go through the link to the peer, at least 1. Without it, the peer says, or else it is 1.
     field "claims" "usize" public
-    doc How many announcements the peer may have at once, and the bytes that their paths may take.
+    doc How many announcements the peer may have at once, and the bytes that their paths may take. As many of ours may lie above
+    doc prefixes that it asks for, each counted once for each of these.
     field "bytes" "usize" public
     field "tracks" "usize" public
     doc How many tracks the peer may list for one broadcast, and the bytes that their names may take. A listing that has more
@@ -1749,7 +1750,7 @@ crate moq_net
 crate session_answer
 crate session_asks
 public_type session_asks::held::Limits {
-    doc How much of what the peer announces is kept. A peer that announces more is cut off.
+    doc How much is kept of what the peer announces and asks for. A peer that goes past it is cut off.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -1757,7 +1758,8 @@ public_type session_asks::held::Limits {
     derive "PartialEq"
     derive "Eq"
     field "claims" "usize" public
-    doc Routes and claims together, and also the places that the claims are filed at.
+    doc Routes and claims together, and also the places that the claims are filed at. Each claim told to the peer that is above
+    doc prefixes it asks for counts once for each, apart from these.
     field "bytes" "usize" public
     doc The bytes of the paths of all claims.
     send

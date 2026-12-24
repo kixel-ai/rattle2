@@ -608,6 +608,59 @@ fn what_came_and_went_is_forgotten() {
     assert!(grants < 2000, "{grants}");
 }
 
+/// A claim above many prefixes that the peer asks for is held once for each, whether or not the peer reads.
+#[test]
+fn a_peer_may_ask_for_only_so_much_below_a_claim() {
+    // Removes the prefixes with these IDs, and asks for these below "a".
+    let edit = |remove: &[u8], add: std::ops::Range<u8>| {
+        let mut body = vec![0, remove.len() as u8];
+        body.extend(remove);
+        body.push(add.len() as u8);
+        for name in add {
+            body.extend([3, b'a', b'/', b'0' + name, 0]);
+        }
+        [&[5, body.len() as u8][..], &body[..]].concat()
+    };
+    let origin = Origin {
+        claims: 8,
+        ..origin()
+    };
+    for reads in [true, false] {
+        let mut peer = Peer::new(origin);
+        // These lie in a prefix, so each is held once anyway.
+        for name in 0..20 {
+            assert!(peer.end.announce(&format!("a/1/{name}"), &named("one"), 1));
+        }
+        peer.say(&edit(&[], 0..4));
+        assert!(peer.end.announce("a", &named("one"), 1));
+        assert!(peer.end.unannounce("a", &named("one")));
+        assert!(peer.end.announce("a", &named("one"), 2));
+        peer.read();
+        peer.say(&edit(&[], 4..8));
+        peer.read();
+        peer.say(&edit(&[0, 1], 8..9));
+        assert_eq!(peer.closed, None);
+        peer.read();
+        // That makes 7, and then 9.
+        peer.say(&edit(&[], b'a' - b'0'..b'c' - b'0'));
+        if reads {
+            peer.read();
+        }
+        assert_eq!(peer.closed, Some(TOO_MANY), "{reads}");
+    }
+    // So it is if the claim comes last. One of its identity that is closer to a prefix stands there instead.
+    let mut peer = Peer::new(origin);
+    peer.say(&edit(&[], 0..9));
+    peer.read();
+    assert!(peer.end.announce("a/1", &named("one"), 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
+    peer.drive();
+    assert_eq!(peer.closed, None);
+    assert!(peer.end.unannounce("a/1", &named("one")));
+    peer.drive();
+    assert_eq!(peer.closed, Some(TOO_MANY));
+}
+
 /// What no peer sends that follows the protocol.
 #[test]
 fn a_peer_that_breaks_the_protocol_is_cut_off() {

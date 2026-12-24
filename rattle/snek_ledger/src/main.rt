@@ -1,0 +1,14 @@
+//! The ledger as a program, since Rattle gives only a program the MIR that `mir2rs` translates to `generated/snek_ledger`.
+//! `lib.rt` is the same crate for others. Nothing ships it: [`replay`] is how it is compared with `snek`.
+
+#![total]
+
+pub mod command;
+pub mod ledger;
+pub mod replay;
+pub mod settle;
+
+/// Reaches all of it, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    if replay::replay(&[]).is_empty() && replay::replayed(&[1, 2, 3]) != 0 { 0 } else { 1 }
+}

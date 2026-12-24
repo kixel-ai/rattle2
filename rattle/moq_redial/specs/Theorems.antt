@@ -1,0 +1,30 @@
+-- A run of redirects is a loop only if an endpoint really came twice.
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, [], eqb, false, inl, inr, refl, true, ℕ, ◌+◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from Rattle.moq_redial.specs.Loops use ComesBack, Left, Run, departed, is_mark, trail
+from Rattle.moq_redial.types use trail-Trail as Trail
+from std.Path use ap, sym, ◌∙◌
+
+-- The mark is an endpoint that the run has left.
+marked : (run : Run) (mark : ℕ) → (trail run).mark ≡ Some mark → Left mark run
+marked [] mark is = absurd (grind only is)
+marked (hop ∷ before) mark is = by (marked before mark) (eqb ((trail before).hops + 1) (trail before).span) refl
+  where
+    by : ((trail before).mark ≡ Some mark → Left mark before)
+        → (is_new : Bool) → eqb ((trail before).hops + 1) (trail before).span ≡ is_new → Left mark (hop ∷ before)
+    by _ true new = inl (grind only (is, new))
+    by earlier false old = inr (earlier (grind only (is, old)))
+
+pub loops_are_real : (run : Run) → (trail run).looped ≡ true → ComesBack run
+loops_are_real [] is = absurd (grind only is)
+loops_are_real (hop ∷ before) is =
+    by (marked before hop.1) (loops_are_real before) (is_mark (trail before).mark hop.1) refl
+  where
+    is_one : (mark : Option ℕ) → is_mark mark hop.1 ≡ true → mark ≡ Some hop.1
+    is_one None back = absurd (grind only back)
+    is_one (Some mark) back = grind only back
+    by : ((trail before).mark ≡ Some hop.1 → Left hop.1 before)
+        → ((trail before).looped ≡ true → ComesBack before)
+        → (is_back : Bool) → is_mark (trail before).mark hop.1 ≡ is_back → ComesBack (hop ∷ before)
+    by left _ true back = inl (left (is_one (trail before).mark back))
+    by _ earlier false back = inr (earlier (grind only (is, back)))

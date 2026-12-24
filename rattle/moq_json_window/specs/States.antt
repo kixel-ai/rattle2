@@ -1,0 +1,43 @@
+-- What the encoder and the decoder keep.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.moq_json_doc.specs.Reading use Is
+from Rattle.moq_json_doc.specs.Values use spelled
+from Rattle.moq_json_doc.specs.Document use Members
+from Rattle.moq_json_window.specs.Frames use entries_of
+from Rattle.moq_json_window.specs.Window use Reader, end_of, most_index, told
+from Rattle.moq_json_window.types use Many, One, decoder-Change as Change, decoder-Fresh as Fresh
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- The decoder
+
+pub record Reading (front end : ℕ) (joined reading : Bool) : Type 0 where
+  pub ordered : front ≤ end
+  pub small : end ≤ most_index
+  pub after_header : reading ≡ true → joined ≡ true
+
+-- The reader that these numbers are. What it was told before isn't kept.
+abbrev pub Stands : (joined : Bool) (front end : ℕ) → Option Reader → Type 0
+Stands false _ _ reader = reader ≡ none
+Stands true front end reader = (it : Reader) × (reader ≡ some it) × (it.front ≡ front) × (end_of it ≡ end)
+
+abbrev pub IsFresh : Fresh → List (List ℕ) → Type 0
+IsFresh (One value) entries = entries ≡ [ spelled [] value ]
+IsFresh (Many values) entries = (m : Members) × Is 7 126 m values.rest.now × (entries ≡ entries_of m)
+
+-- What a change tells: which of the entries that the reader had are gone, which it missed, and what is new from `index` on.
+pub record Tells (before : Reader) (change : Change) (after : Reader) : Type 0 where
+  pub fresh : List (List ℕ)
+  pub is : after ≡ told before after.front (change.skipped_to - change.skipped_from) fresh
+  pub fresh_is : IsFresh change.fresh fresh
+  pub popped_from : change.popped_from ≡ before.front
+  pub popped_to : (change.popped_to ≤ end_of before) × (change.popped_to ≤ after.front)
+      × (change.popped_to < end_of before → change.popped_to ≡ after.front)
+  pub skipped_from : change.skipped_from ≡ end_of before
+  pub skipped_to : change.skipped_from ≤ change.skipped_to
+  pub index : change.index ≡ change.skipped_to
+  pub all : end_of after ≡ change.index + length fresh

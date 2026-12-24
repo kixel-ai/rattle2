@@ -1,0 +1,63 @@
+-- How long the waits are.
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, false, leb, ltb, max, min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌, ◌≡◌, ◌≤◌
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_redial.types use pacing-Backoff as Backoff, pacing-Retry as Retry
+
+abbrev pub capped : Option ℕ → ℕ → ℕ
+capped None delay = delay
+capped (Some most) delay = min delay most
+
+-- The delay before the first walk after a healthy session.
+abbrev pub first : Backoff → ℕ
+first it = capped it.max it.initial
+
+-- The delay after one of this length.
+abbrev pub grown : Backoff → ℕ → ℕ
+grown it delay = capped it.max (min (delay * max it.multiplier 1) (2 ^ 64 - 1))
+
+-- How long a session has to last to start a new run of redirects.
+abbrev pub settled : Backoff → ℕ
+settled it = capped_or it.max it.healthy
+  where
+    capped_or : Option ℕ → ℕ → ℕ
+    capped_or None healthy = healthy
+    capped_or (Some most) _ = most
+
+-- The clock has a last instant.
+abbrev pub after : Instant → ℕ → Instant
+after now span = record { nanos = min (now.nanos + span) (2 ^ 64 - 1); }
+
+-- A wait before a walk lasts from a quarter of the delay to all of it, so only no delay makes no wait.
+abbrev pub WalkWait : ℕ → ℕ → Type 0
+WalkWait delay wait = (delay ≤ 4 * wait) × (wait ≤ delay)
+
+-- One before a probe lasts from half of the delay to all of it.
+abbrev pub ProbeWait : ℕ → ℕ → Type 0
+ProbeWait delay wait = (delay ≤ 2 * wait) × (wait ≤ delay)
+
+abbrev pub ProbeAt : ℕ → Instant → Instant → Type 0
+ProbeAt delay now at = (wait : ℕ) × ProbeWait delay wait × (at ≡ after now wait)
+
+-- As after a healthy session.
+abbrev pub fresh : Backoff → Instant → Retry
+fresh backoff now = record { delay = first backoff; start = now; }
+
+-- Whether the window for giving up has passed.
+abbrev pub is_spent : Option ℕ → Instant → Instant → Bool
+is_spent None _ _ = false
+is_spent (Some window) start now = leb window (now.nanos - start.nanos)
+
+-- Whether it passed before now.
+abbrev pub is_over : Option ℕ → Instant → Instant → Bool
+is_over None _ _ = false
+is_over (Some window) start now = ltb window (now.nanos - start.nanos)
+
+-- What the window leaves of a wait.
+abbrev pub left : Option ℕ → Instant → Instant → ℕ → ℕ
+left None _ _ wait = wait
+left (Some window) start now wait = min wait (window - (now.nanos - start.nanos))
+
+-- A wait before a walk, cut to what is left of the window.
+abbrev pub Until : Option ℕ → Retry → Instant → Instant → Type 0
+Until window retry now at = (wait : ℕ) × WalkWait retry.delay wait × (at ≡ after now (left window retry.start now wait))

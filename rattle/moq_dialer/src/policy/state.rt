@@ -1,0 +1,286 @@
+//! All that a policy knows, as plain data, and its clocks to be set. Both are only for tests: one that runs a policy beside another one
+//! compares what the two know, and a model checker lets the times come in any order. Nothing is proven of what they give.
+
+use kio::clock::Instant;
+use moq_redial::pacing::Retry;
+use moq_redial::probing::Pace;
+use moq_redial::trail::Trail;
+
+use super::{Phase, Policy};
+use crate::action::{News, Why};
+use crate::session::{Answer, Cap, Deadline, Live, Peer, Probing, Stage};
+
+/// What a policy does now, or its probe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doing {
+    Start,
+    Next,
+    /// It waits for credentials.
+    Asking,
+    /// They came, or there are none.
+    Answered,
+    Dialing,
+    /// The peer hasn't answered the credential.
+    Pending,
+    Serving,
+    /// A GOAWAY established the session at this time, and is acted on next.
+    Observed(u64),
+    /// The peer restarts, and the policy waits until it closes the session.
+    Handoff,
+    /// It waits, until the next walk or probe.
+    Waiting,
+    /// It waits after a restart.
+    Restarting,
+    Over,
+}
+
+/// What Rust said of a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Facts {
+    pub is_told: bool,
+    pub is_closed: bool,
+    pub is_idle: bool,
+}
+
+/// The probe of a live session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Probe {
+    pub doing: Doing,
+    pub delay: u64,
+    /// When it is due, or late.
+    pub by: Option<u64>,
+}
+
+/// The live session, but for its stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Newest {
+    pub facts: Facts,
+    pub since: u64,
+    pub is_silent: bool,
+    pub is_accepted: bool,
+    pub is_synced: bool,
+    pub probe: Option<Probe>,
+}
+
+/// The session before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Former {
+    pub facts: Facts,
+    /// When its time is up.
+    pub by: u64,
+    /// Its peer said so.
+    pub is_fixed: bool,
+    /// That time counts now.
+    pub is_running: bool,
+    pub is_closing: bool,
+    /// The endpoint that a redirect of its peer would leave.
+    pub watch: Option<u64>,
+}
+
+/// A trail of redirects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hops {
+    pub mark: Option<u64>,
+    pub span: u64,
+    pub hops: u64,
+    pub looped: bool,
+}
+
+/// A policy, without the numbers of its sessions and dials.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct State {
+    pub doing: Doing,
+    /// Which address that is about.
+    pub index: Option<usize>,
+    /// When it ends by itself.
+    pub by: Option<u64>,
+    /// That is only so soon as there are other addresses.
+    pub is_slow: bool,
+    pub live: Option<Newest>,
+    pub old: Option<Former>,
+    pub is_moved: bool,
+    pub is_established: bool,
+    pub is_wanted: bool,
+    /// The delay of the next wait, and when the window for giving up began.
+    pub delay: u64,
+    pub start: u64,
+    pub last: Option<Why>,
+    pub failure: Option<Why>,
+    pub walk: Option<Why>,
+    pub trail: Hops,
+}
+
+/// A time that a policy has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clock {
+    /// When what it does ends by itself.
+    By,
+    /// When the live session came.
+    Since,
+    /// When the probe is due, or late.
+    Probe,
+    /// When the time of the old session is up.
+    Old,
+}
+
+impl Policy {
+    pub fn state(&self) -> State {
+        let (doing, index, by, is_slow) = match &self.phase {
+            Phase::Start => (Doing::Start, None, None, false),
+            Phase::Next(index) => (Doing::Next, Some(*index), None, false),
+            Phase::Signing { index, deadline, answer } => (asked(answer), Some(*index), nanos(*deadline), is_slow(*deadline)),
+            Phase::Dialing { index, deadline, flight: _ } => (Doing::Dialing, Some(*index), nanos(*deadline), is_slow(*deadline)),
+            Phase::Live(live) => match live.stage {
+                Stage::Pending(deadline) => (Doing::Pending, Some(live.index), nanos(deadline), is_slow(deadline)),
+                Stage::Serving => (Doing::Serving, Some(live.index), None, false),
+                Stage::Observed(at) => (Doing::Observed(at.to_nanos()), Some(live.index), None, false),
+                Stage::Handoff => (Doing::Handoff, Some(live.index), None, false),
+            },
+            Phase::Backoff { until, is_restart: true } => (Doing::Restarting, None, Some(until.to_nanos()), false),
+            Phase::Backoff { until, is_restart: false } => (Doing::Waiting, None, Some(until.to_nanos()), false),
+            Phase::Over(_) => (Doing::Over, None, None, false),
+        };
+        let live = match &self.phase {
+            Phase::Live(live) => Some(newest(live)),
+            _ => None,
+        };
+        let old = match &self.old {
+            Some(old) => Some(Former {
+                facts: facts(&old.peer),
+                by: old.cap.at().to_nanos(),
+                is_fixed: matches!(old.cap, Cap::Peer(_)),
+                is_running: old.cap.due().is_some(),
+                is_closing: old.is_closing,
+                watch: match old.watch {
+                    Some(place) => Some(place.endpoint),
+                    None => None,
+                },
+            }),
+            None => None,
+        };
+        let Retry { delay, start } = self.retry;
+        let Trail { mark, span, hops, looped, .. } = self.trail;
+        State {
+            doing,
+            index,
+            by,
+            is_slow,
+            live,
+            old,
+            is_moved: self.moved.is_some(),
+            is_established: self.is_established,
+            is_wanted: self.is_wanted,
+            delay,
+            start: start.to_nanos(),
+            last: self.last,
+            failure: self.failure,
+            walk: self.walk,
+            trail: Hops { mark, span, hops, looped },
+        }
+    }
+
+    /// What it has yet to tell.
+    pub fn news(&self) -> &Vec<News> {
+        &self.news
+    }
+
+    /// Has one of its times come at `at`, if it has that time.
+    pub fn set_clock(&mut self, clock: Clock, at: Instant) {
+        if let Clock::Old = clock {
+            if let Some(old) = &mut self.old {
+                old.cap = match old.cap {
+                    Cap::Peer(_) => Cap::Peer(at),
+                    Cap::Ours { at: _, is_running } => Cap::Ours { at, is_running },
+                };
+            }
+            return;
+        }
+        match &mut self.phase {
+            Phase::Signing { index: _, deadline, answer: _ } => set(deadline, at),
+            Phase::Dialing { index: _, deadline, flight: _ } => set(deadline, at),
+            Phase::Backoff { until, is_restart: _ } => *until = at,
+            Phase::Live(live) => match clock {
+                Clock::Since => live.since = at,
+                Clock::By => {
+                    if let Stage::Pending(deadline) = &mut live.stage {
+                        set(deadline, at);
+                    }
+                }
+                _ => {
+                    let Some(probe) = &mut live.probe else { return };
+                    match &mut probe.state {
+                        Probing::Due(due) => *due = at,
+                        Probing::Signing { deadline, answer: _ } => *deadline = Some(at),
+                        Probing::Dialing { deadline, flight: _ } => *deadline = Some(at),
+                    }
+                }
+            },
+            _ => {}
+        }
+    }
+
+    /// Forgets what only counts over many sessions: the last failure, the trail of redirects, and how many probes failed.
+    pub fn forget(&mut self) {
+        self.last = None;
+        self.trail = Trail::new();
+        if let Phase::Live(live) = &mut self.phase {
+            if let Some(probe) = &mut live.probe {
+                probe.pace = Pace::new();
+            }
+        }
+    }
+}
+
+fn set(deadline: &mut Option<Deadline>, at: Instant) {
+    if let Some(it) = deadline {
+        it.at = at;
+    }
+}
+
+fn asked(answer: &Answer) -> Doing {
+    if let Answer::Asked(_) = answer { Doing::Asking } else { Doing::Answered }
+}
+
+fn nanos(deadline: Option<Deadline>) -> Option<u64> {
+    match deadline {
+        Some(it) => Some(it.at.to_nanos()),
+        None => None,
+    }
+}
+
+fn is_slow(deadline: Option<Deadline>) -> bool {
+    match deadline {
+        Some(it) => it.is_slow,
+        None => false,
+    }
+}
+
+fn facts(peer: &Peer) -> Facts {
+    Facts { is_told: peer.goaway.is_some(), is_closed: peer.closed.is_some(), is_idle: peer.is_idle }
+}
+
+fn newest(live: &Live) -> Newest {
+    let probe = match &live.probe {
+        Some(probe) => {
+            let (doing, by) = match &probe.state {
+                Probing::Due(at) => (Doing::Waiting, Some(*at)),
+                Probing::Signing { deadline, answer } => (asked(answer), *deadline),
+                Probing::Dialing { deadline, flight: _ } => (Doing::Dialing, *deadline),
+            };
+            let by = match by {
+                Some(at) => Some(at.to_nanos()),
+                None => None,
+            };
+            Some(Probe { doing, delay: probe.pace.delay, by })
+        }
+        None => None,
+    };
+    Newest {
+        facts: facts(&live.peer),
+        since: live.since.to_nanos(),
+        is_silent: live.is_silent,
+        is_accepted: live.is_accepted,
+        is_synced: live.is_synced,
+        probe,
+    }
+}

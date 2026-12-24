@@ -1,0 +1,66 @@
+//! The text that a script gives.
+
+use moq_dialer::action::{End, Fate, Why};
+use moq_redial::place::Refusal;
+
+/// Adds `name number `.
+pub fn put(out: &mut String, name: &str, number: u64) {
+    out.push_str(name);
+    out.push(' ');
+    out.push_str(&number.to_string());
+    out.push(' ');
+}
+
+pub fn put_word(out: &mut String, word: &str) {
+    out.push_str(word);
+    out.push(' ');
+}
+
+pub fn put_why(out: &mut String, why: Why) {
+    match why {
+        Why::Said(number) => put(out, "said", number),
+        Why::Slow(_) => put_word(out, "slow"),
+        Why::Late(_) => put_word(out, "late"),
+        Why::Redirected => put_word(out, "redirected"),
+        Why::Loop => put_word(out, "loop"),
+    }
+}
+
+pub fn put_some_why(out: &mut String, why: Option<Why>) {
+    match why {
+        Some(why) => put_why(out, why),
+        None => put_word(out, "nothing"),
+    }
+}
+
+pub fn fate(it: Fate) -> &'static str {
+    match it {
+        Fate::Closed => "closed",
+        Fate::Overdue => "overdue",
+        Fate::Unanswered => "unanswered",
+        Fate::Dropped => "dropped",
+    }
+}
+
+pub fn put_end(out: &mut String, end: End) {
+    match end {
+        End::Clean => put_word(out, "clean"),
+        End::Failed(why) => put_why(out, why),
+        End::Exhausted(last) => {
+            put_word(out, "exhausted");
+            put_some_why(out, last);
+        }
+        End::Refused(why) => {
+            put_word(out, "refused");
+            put_word(out, match why {
+                Refusal::Malformed => "malformed",
+                Refusal::Downgrade => "downgrade",
+                Refusal::Local => "local",
+                Refusal::Host => "host",
+                Refusal::Pin => "pin",
+            });
+        }
+        End::Fixed => put_word(out, "fixed"),
+        End::Spent => put_word(out, "spent"),
+    }
+}

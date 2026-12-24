@@ -512,6 +512,8 @@ pub fn talk(weather: Weather, streams: u64, seed: u64) -> Tally {
                     ear.on_timeout();
                 }
             }
+            // All that was written arrived, and an end is still to write more.
+            _ if (0..2).any(|side| ends[side].end.established && lens[side].len() < streams as usize) => {}
             _ => fail("nothing happens any more"),
         }
     }

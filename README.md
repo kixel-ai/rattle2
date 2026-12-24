@@ -1155,6 +1155,63 @@ if let Some(it) = sent.transmit {
 - An Initial or Handshake packet with nothing else to ask gets a PING too, so a probe always asks for an ACK.
 - `qlog`, several paths and the counters that nothing reads yet aren't ported.
 
+## QUIC receiving
+
+[`kuic_packets_in`](rattle/kuic_packets_in) takes a datagram of one path apart: into packets, and each into frames. It ports `connection/mod.rs` from `handle_datagram` to where `process_payload` acts on a frame, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic). It is the first code to read what a stranger sends:
+
+```rust
+let (mut datagram, credit) = Datagram::new(&mut bytes);
+'packets: while let Some(sealed) = datagram.next(&ids, grease) {
+    let reader = Reader { session: &mut session, timers: &mut timers, kept: &mut kept };
+    if let Step::Data(mut packet) = open(&mut path, &mut ring, &reading, reader, arrived, sealed) {
+        while let Some(frame) = packet.next(&rules, &mut stats) {
+            match frame {
+                Ok(it) => act(it),
+                Err(error) => { packet.give_up(); close(error); break 'packets; }
+            }
+        }
+        let read = packet.finish(&mut path, context, max_ack_delay, None);
+    }
+}
+credit.count(&mut path, &arrived, local, context, &frequency);
+```
+
+What comes back can't be ignored by accident. `Step` lists all that a packet may be. A packet that opened and the `Credit` of a datagram are linear, so the program compiles only if each is read to its end or given up by name, and counted. Handshake packets give a `HandshakeFrame`, which has no variant for a frame that isn't allowed there.
+
+| | |
+|---|---|
+| **No panic, overflow or index out of bounds** (`#![never_panics]`) on any bytes at all, and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any congestion controller and cipher that do so | **Proven** |
+| **What no key opens changes nothing but the count for the integrity limit** ([`Judged`](rattle/kuic_packets_in/specs/Open.antt)). What is dropped for its address, its token or its header changes nothing at all. A client's packet without keys changes only what is kept | **Proven** |
+| **No packet number is taken twice** ([`at_most_once`](rattle/kuic_packets_in/lemmas/Once.antt)), over any number of packets, whatever happens between them that forgets no number | **Proven** for `open`. That the rest of a connection forgets none is for [the next crate](quest/m10/kuic-connection.md) |
+| **What is kept is bounded:** 4 packets without keys and 16 of 1-RTT before the handshake ended, each of at most 65,535 bytes ([`Kept`](rattle/kuic_packets_in/src/kept.rt)). One that is kept comes back as it was, and in order | **Proven** |
+| **Only the frames of [RFC 9000's table 3](https://www.rfc-editor.org/rfc/rfc9000#section-12.4) are read at each level** ([`in_handshake`](rattle/kuic_packets_in/specs/Frames.antt), [`may_send`](rattle/kuic_packets_in/specs/Frames.antt)), and in 1-RTT only those that this peer may send by its side and by what we told it. Each that is allowed is read as it was written | **Proven** |
+| **A datagram counts once,** and to an address that isn't validated only if it came from there ([`Credit::count`](rattle/kuic_packets_in/src/datagram.rt)) | **Proven** |
+| **A packet is acknowledged only once all its frames were read,** and then it is: at once if it's of the handshake or was marked CE, and else its timer runs ([`Hears`](rattle/kuic_packets_in/specs/Numbers.antt)). It can only go unacknowledged if 64 ranges of later packets are | **Proven**, up to the queue of ACKs. That [`transmit`](#quic-sending) sends them in time is tested |
+| During the handshake, and from a peer that may not move, only packets from the path's address are read. No 1-RTT packet is before the handshake ended (RFC 9001, section 5.7). A server's Initials all need the token of the first. Packets without protection go only to a client in its handshake, as `Plain`, and change nothing | **Proven** |
+| Two ends finish a handshake and deliver their streams while a stranger sends too, over a network that loses, repeats, reorders and damages datagrams | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh) on random connections, with toy keys, in an unproved build and, some of them, in Rattle's interpreter. It also reads [made-up packets](rattle/kuic_packets_script/expected.txt), with each frame at each level, that we checked one by one |
+| The header is read right, and a key opens only what the peer sealed | [As for the wire](#quic-wire), and trusted to the crypto provider |
+| It does what `kuic` does with the same packets | **Not tested** yet. That, and the translation to Rust, come with [the connection](quest/m10/kuic-connection.md) |
+
+**What a stranger or a peer can make it do** is bounded for each datagram:
+
+| It sends | The bound |
+|---|---|
+| Many packets in one datagram | Each takes at least a byte, and `next` never sees one twice. **Proven** |
+| Garbage that has to be decrypted | One key for each packet, or two while the phase before may still come. It's as much work as the datagram has bytes, and each counts to the integrity limit, which ends the connection. The limit is **proven** |
+| Packets whose keys never come | 4 copies, only for a client in its handshake. **Proven** |
+| 1-RTT packets before the handshake ended | 16 copies, only of what the peer's key opened. **Proven** |
+| Many tiny frames | Each takes at least a byte, which is **proven**, and a run of PADDING is one |
+| ACK ranges without end | At least 2 bytes each, read once as an iterator. Of the peer's packets we keep 64 ranges, and none is kept of its ACK here. **Proven** for the 64 |
+| Many PATH_CHALLENGEs in a packet | Only the first counts bytes to its address, so the answers stay under 3 times what came. [`take_size`](rattle/kuic_packets_in/src/packet.rt) gives them once |
+
+**It differs from `kuic`:**
+
+- **A server compares an Initial's token before it decrypts it,** and before the packet's number is taken.
+- **A datagram counts to its address after its packets were read,** and not before, so one that moves the path counts there.
+- **A packet is noted for its ACK after its frames were read,** and not before. One of the handshake that the connection drops, as its source ID is wrong, isn't acknowledged.
+- A frame that isn't allowed is reported by the type that came, also for one of a family, such as `0x1d`.
+- `qlog`, several paths and 0-RTT aren't ported. 0-RTT packets are skipped.
+
 ## QMux
 
 [`rattle/qmux`](rattle/qmux) is `kuic`'s `connection::mux`: QUIC's streams and datagrams, with credit, priorities, keep-alives and a close, over a transport that keeps the order, such as TCP or a WebSocket. It is a port of moq's [`mux`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/mux) and [`streams`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/streams), on drafts 00, 01 and 02. It does no IO, has one owner and takes the time as an argument:

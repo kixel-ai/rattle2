@@ -2339,18 +2339,18 @@ Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MI
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
-**It is quick enough to run before every push.** `snek prove --check` of everything, 27 programs among it, on `azure-x64` with 64 cores and a load of 100 to 160 from other work, once each, except for the second row, which is the slower of two:
+**It is quick enough to run before every push.** What `snek prove --check` of 30 programs costs, in seconds of CPU time, once each on an x86-64 host with other work:
 
-| What changed | Time | Steps that ran, of 415 |
+| What changed | CPU time | Steps that ran, of 669 |
 |---|---:|---:|
-| everything, with an empty cache | 4 min 21 s | 415 |
-| nothing | 4.1 s | 0 |
-| a comment in `spike` | 4.7 s | 5 |
-| a comment in `kuic_ids` | 7.4 s | 5 |
-| a comment in `moq_wire` | 40 s | 5 |
-| a comment in `kio` | 1 min 7 s | 13 |
+| nothing | 9 s | 0 |
+| a comment in `kio` | 17 s | 12 |
+| a comment at the top of two files of `moq_wire` | 54 s | 5 |
+| one line of `moq_wire` | 198 s | 3 |
 
-An edit's time is mostly the interpreter's, which has to answer again since a comment moves the places that MIR names.
+With an empty cache, all 415 steps of 27 programs once took 4 min 21 s on `azure-x64`, with 64 cores and a load of 100 to 160 from other work.
+
+The interpreter costs the most, so each function that it runs is a step of its own, which sees only [the MIR that the function reaches](rattle/interpret.sh). It answers again only when that, its inputs or the interpreter changes.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops tests, lints, debug assertions and `?Sized`, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. A bound goes to a type parameter, its associated type or an `impl Trait`, and only where one place can be meant. The rest it leaves to you, and names, with each file that only tests used. Those tests still check the original Rust, not what it writes. For a stack of crates, migrate the lowest first, and pass those that a crate uses with `--dep`, in that order. [Its test](rattle/test_migrate.sh) does so with two small ones. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 

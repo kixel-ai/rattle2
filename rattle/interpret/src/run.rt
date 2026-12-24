@@ -14,18 +14,16 @@ use mir::{
 
 /// A case is a line of hexadecimal. Prints a line for each, such as `returned 6`.
 pub fn run(
-    units: &[Unit],
+    unit: &Unit,
     limits: CompilationConfig,
     name: &str,
     seed: u64,
     cases: &str,
 ) -> Result<String, String> {
     let mut callee = None;
-    for unit in units {
-        for it in unit.functions() {
-            if it.name().as_str() == name {
-                callee = Some((it.id(), it.item().clone()));
-            }
+    for it in unit.functions() {
+        if it.name().as_str() == name {
+            callee = Some((it.id(), it.item().clone()));
         }
     }
     let Some((id, packed)) = callee else {
@@ -34,15 +32,13 @@ pub fn run(
 
     // This takes far longer than most cases, and no run changes it.
     let mut program = Program::new(limits);
-    for unit in units {
-        for it in unit.functions() {
-            program.add_function(it.id(), it.name().as_str(), it.item().clone());
-        }
-        for it in unit.declarations() {
-            program.add_declaration(it.id(), it.item().clone());
-        }
+    for it in unit.functions() {
+        program.add_function(it.id(), it.name().as_str(), it.item().clone());
     }
-    let main = ItemId::root("mirtext").child("entry");
+    for it in unit.declarations() {
+        program.add_declaration(it.id(), it.item().clone());
+    }
+    let main = ItemId::root("interpret").child("entry");
     let mut text = String::new();
     for line in cases.lines() {
         // Replaces the entry of the case before.

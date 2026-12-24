@@ -1,20 +1,27 @@
-//! What moq-relay decides when it is replaced or stopped, or when a link's token changes.
+//! What moq-relay decides when it is replaced or stopped, which relays it dials, and what it does when a link's token changes.
 //!
-//! The decisions are in `moq_drain`, `moq_handoff` and `moq_rotate`. This program runs them on scripts, which `parity/handoff`
-//! runs with the real relay too. Only a program has the MIR that `mir2rs` translates to `generated/moq_relay`.
+//! The decisions are in `moq_dial`, `moq_drain`, `moq_handoff` and `moq_rotate`. This program runs them on scripts, which
+//! `parity/handoff` runs with the real relay too. Only a program has the MIR that `mir2rs` translates to `generated/moq_relay`.
 
 #![total]
 
+mod dials;
 mod drains;
 pub mod export;
 mod givers;
 mod links;
+mod phases;
 mod takers;
 mod text;
 
 /// What a relay's drain does, by the script that `drains.rt` describes.
 pub fn drain(script: &[u8]) -> Answer {
     Answer { text: drains::run(script) }
+}
+
+/// What all of a relay's drains do, by the script that `phases.rt` describes.
+pub fn phases(script: &[u8]) -> Answer {
+    Answer { text: phases::run(script) }
 }
 
 /// What a relay does with those that would replace it, by the script that `givers.rt` describes.
@@ -30,6 +37,11 @@ pub fn taker(script: &[u8]) -> Answer {
 /// What a link does while its token changes, by the script that `links.rt` describes.
 pub fn link(script: &[u8]) -> Answer {
     Answer { text: links::run(script) }
+}
+
+/// Which peers a relay dials, by the script that `dials.rt` describes.
+pub fn dial(script: &[u8]) -> Answer {
+    Answer { text: dials::run(script) }
 }
 
 /// What a script gave, with a line for each step.
@@ -57,6 +69,10 @@ pub fn drain_cases(script: &[u8]) -> u64 {
     drain(script).hash()
 }
 
+pub fn phases_cases(script: &[u8]) -> u64 {
+    phases(script).hash()
+}
+
 pub fn giver_cases(script: &[u8]) -> u64 {
     giver(script).hash()
 }
@@ -65,11 +81,16 @@ pub fn taker_cases(script: &[u8]) -> u64 {
     taker(script).hash()
 }
 
+pub fn dial_cases(script: &[u8]) -> u64 {
+    dial(script).hash()
+}
+
 pub fn link_cases(script: &[u8]) -> u64 {
     link(script).hash()
 }
 
 fn main() -> u8 {
     let script = [2, 1, 12, 0, 5, 3, 200, 9];
-    if drain_cases(&script) ^ giver_cases(&script) ^ taker_cases(&script) ^ link_cases(&script) == 0 { 1 } else { 0 }
+    let known = drain_cases(&script) ^ phases_cases(&script) ^ giver_cases(&script) ^ taker_cases(&script);
+    if known ^ link_cases(&script) ^ dial_cases(&script) == 0 { 1 } else { 0 }
 }

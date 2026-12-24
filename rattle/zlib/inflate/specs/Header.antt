@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 -- What the parts of a block's header are read as.
 from Prim.Native.Nat use ℕ
@@ -7,7 +8,7 @@ from Rattle.common.specs.Codes use lengths_of
 from Rattle.common.specs.Reading use Reads, unread
 from Rattle.common.types use bits-Bits as Bits
 from Rattle.format.specs.Deflate use length_code
-from Rattle.inflate.specs.Entries use Ready
+from Rattle.inflate.specs.Entries use AreFull
 from Rattle.inflate.types use tables-Tables as Tables
 from Rattle.lemmas.specs.Chained.Deflate use header, with_triples
 from Rattle.lemmas.specs.Chained.Huffman use words
@@ -40,6 +41,6 @@ mod _ (input : List ℕ) (b : Bits) where
   ReadsHeader t none = header (unread input b) ≡ none
   ReadsHeader t (some after) =
       Reads input after 0
-      × Ready t
+      × AreFull t.main t.back
       × (header (unread input b)
           ≡ some (lengths_of t.main.code, lengths_of t.back.code, unread input after))

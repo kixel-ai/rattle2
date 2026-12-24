@@ -1,0 +1,66 @@
+-- What two drains say together.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Both ⦃this_target : ThisTarget⦄ where
+
+use Rattle.moq_drain.crate.needs as needs
+from RattleGenerated.Prelude use None, Option, Some, ℕ, inl, inr, true, ◌≡◌, ◌≤◌, refl
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_drain.specs.Drain use IsWake, NoneBefore
+from Rattle.moq_drain.specs.Drains use drain
+from Rattle.moq_drain.types use Clients, Links, drain-Drain as Drain, drains-Side as Side
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Nothing is due in a drain before a time that isn't later than its own.
+before : (it : Drain) (wake : Option Instant) (at : Instant)
+    → ((own : Instant) → wake ≡ Some own → IsWake it own)
+    → (wake ≡ None → (own : Instant) → NoneBefore it own)
+    → ((own : Instant) → wake ≡ Some own → at.nanos ≤ own.nanos)
+    → NoneBefore it at
+before it None at _ none _ = none refl at
+before it (Some own) at some _ first =
+    let none = (some own refl).0 in
+    let least = first own refl in
+    (λ id session by has moves. omega (none.0 id session by has moves, least), λ window has cut. omega (none.1 window has cut, least))
+
+same_drain : (one two : Drain) → Some one ≡ Some two → one ≡ two
+same_drain _ _ same = grind only same
+
+pub drains-impl-Drains-wake-returns-clause-some {𝓁} : needs.drains-impl-Drains-wake-returns-clause-some-goal {𝓁}
+drains-impl-Drains-wake-returns-clause-some known at is = (all, elim (known.sooner.ensures.one at is) [
+    | inl one ↦ (Clients, known.args.self.now.clients, refl, known.wake-clients.ensures.some at one)
+    | inr two ↦ elim known.match-links.branch [
+      | inl way ↦ (Links, way.in-Some.field-0, way.in-Some.is, way.wake-links.ensures.some at (sym way.links-is ∙ two))
+      | inr way ↦ absurd (grind only (way.links-is, two))
+    ]
+  ])
+  where
+    all : (side : Side) (it : Drain) → drain known.args.self.now side ≡ Some it → NoneBefore it at
+    all Clients it same =
+        subst (λ (it : Drain). NoneBefore it at) (same_drain _ it same)
+          (before known.args.self.now.clients known.wake-clients.result at known.wake-clients.ensures.some known.wake-clients.ensures.idle
+            λ own has. known.sooner.ensures.first at own is (inl has))
+    all Links it same = elim known.match-links.branch [
+      | inl way ↦
+          subst (λ (it : Drain). NoneBefore it at) (same_drain _ it (sym way.in-Some.is ∙ same))
+            (before way.in-Some.field-0 way.wake-links.result at way.wake-links.ensures.some way.wake-links.ensures.idle
+              λ own has. known.sooner.ensures.first at own is (inr (way.links-is ∙ has)))
+      | inr way ↦ absurd (grind only (way.in-None.is, same))
+    ]
+
+pub drains-impl-Drains-is_over-returns-clause-waits {𝓁} : needs.drains-impl-Drains-is_over-returns-clause-waits-goal {𝓁}
+drains-impl-Drains-is_over-returns-clause-waits known all =
+    let first = all Clients known.args.self.now.clients refl in
+    let clients : known.is_over.result ≡ true = known.is_over.ensures.waits first.0 first.1 in
+    elim known.after-if-is_over.branch [
+      | inl way ↦ way.value-is
+      | inr way ↦ elim way.not-then-is_over.branch [
+        | inl off ↦ absurd (grind only (off.if-is_over.is, clients))
+        | inr on ↦ elim on.match-links.branch [
+          | inl some ↦
+              let links = all Links some.in-Some.field-0 some.in-Some.is in
+              absurd (grind only (on.if-is_over-then-is_over.is, some.value-is, some.is_over-in-Some.ensures.waits links.0 links.1))
+          | inr none ↦ absurd (grind only (on.if-is_over-then-is_over.is, none.value-is))
+        ]
+      ]
+    ]

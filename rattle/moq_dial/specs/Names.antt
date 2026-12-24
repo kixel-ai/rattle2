@@ -1,0 +1,31 @@
+-- What a table of values by name says of each.
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, true, ℕ, ◌&&◌
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.kuic_tokens.specs.Hashes use siphash
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.moq_dial.specs.Targets use same_bytes
+from Rattle.moq_dial.types use names-Names as Names, names-Seeds as Seeds
+use Rattle.std.specs.Collections.Hashed as hashed
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some it = hashed.is_some it
+
+abbrev pub tagged : Seeds → List ℕ → Tagged (List ℕ)
+tagged seeds name = record { tag = siphash seeds.key0 seeds.key1 name; key = name }
+
+-- As `Tagged` derives it.
+abbrev pub same_name : Tagged (List ℕ) → Tagged (List ℕ) → Bool
+same_name x y = is_eq (nat_cmp x.tag y.tag) && (same_bytes x.key y.key && true)
+
+mod _ {V : Type 0} where
+  abbrev pub value_in : Seeds → List (Tagged (List ℕ) × V) → List ℕ → Option V
+  value_in seeds map name = hashed.lookup map (same_name (tagged seeds name))
+
+  abbrev pub at : Names V → List ℕ → Option V
+  at it name = value_in it.seeds it.map name
+
+  abbrev pub has : Names V → List ℕ → Bool
+  has it name = is_some (at it name)
+
+  abbrev pub size : Names V → ℕ
+  size it = hashed.size it.map

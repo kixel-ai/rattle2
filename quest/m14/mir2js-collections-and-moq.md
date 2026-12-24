@@ -12,7 +12,7 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 **An API for callers**
 
-- The exports are flat but for a `Vec` and a `String`. Wrap them in what the `.d.ts` of [Node and React Native](/quest/m13/ffi-node-and-react-native.md) says, once that is there, and count the wrappers in the sizes.
+- The exports are flat but for a `Vec` and a `String`. Wrap them in what the `.d.ts` of [Node and React Native](/quest/m13/ffi-node-and-react-native.md) says, once that is there, and count the wrappers in the sizes. An `Option` is `T | undefined` there. The variant's number and the block, index and count of a slice are only for the flat exports.
 - A `Vec` of a tuple or of another `Vec` is refused, as no package has the functions for it. `moq_wire` and the others say which ones a caller needs. Add those of plain elements to `[js.vec]` in [`js_std`'s `snek.toml`](/rattle/js_std/snek.toml).
 - A map is a value of `js_std` too. Give it a class in the runtime's `values.ts` and a rule in `mir2js/src/shell.rs`, as a `Vec` has. `js_std` can only have the functions for keys and values that it knows, so a crate with others has its own, as with a `Vec` of its structs.
 - Only functions of `alloc`, `std`, `heap` and `js_std` are shared, with the same generic arguments and the same memory. Those of `core` stay in each package, as they are small and get faster with what is known of one caller.

@@ -261,7 +261,7 @@ fn exports_of(
         module.export(emitter, interface, path, Some(name), None)?;
     }
     // A caller that gets a `Vec` of the crate's own type has the functions for it here.
-    for it in Element::own(emitter, &module.elements) {
+    for it in Element::own(emitter, &module.elements, interface)? {
         module.export_vec(emitter, shared, of_vec, &it)?;
     }
     Ok(())

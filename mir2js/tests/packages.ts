@@ -97,11 +97,25 @@ const CHECKS: Record<string, () => void> = {
 		same(boundary.Vec_Shelf_len(shelves), 2);
 		const [isThere, ...last] = boundary.Vec_Shelf_pop(shelves);
 		same(isThere, 1);
+		const [isFirst, block, index] = boundary.Vec_Shelf_at(shelves, 0);
+		same([isFirst, block.length > index, boundary.Vec_Shelf_at(shelves, 1)[0]], [1, true, 0]);
 		const others = boundary.Vec_Shelf_new();
 		for (let i = 0; i < 5; i++) boundary.Vec_Shelf_push(others, ...last);
 		boundary.Vec_Shelf_append(shelves, others);
 		same(boundary.Vec_Shelf_len(shelves), 6);
 		same(boundary.last_shelf(shelves).at(-1), last.at(-1));
+	},
+
+	"a Vec of a struct that is Copy"() {
+		const all = boundary.Vec_Sample_new();
+		boundary.Vec_Sample_push(all, true, 5, -1);
+		boundary.Vec_Sample_extend(all, ...boundary.Vec_Sample_as_slice(all));
+		same(boundary.Vec_Sample_set(all, 0, false, std.u64_from_js(2n ** 63n), 7), true);
+		const [isThere, isLast, at, level] = boundary.Vec_Sample_get(all, 0);
+		same([isThere, isLast, std.u64_to_js(at), level], [1, false, 2n ** 63n, 7]);
+		same(boundary.Vec_Sample_get(all, 1), [1, true, 5, -1]);
+		boundary.Vec_Sample_truncate(all, 1);
+		same(boundary.Vec_Sample_get(all, 1)[0], 0);
 	},
 
 	"a value that a function took"() {
@@ -151,21 +165,23 @@ const CHECKS: Record<string, () => void> = {
 	},
 
 	"wide integers"() {
-		const cases: [(value: bigint) => std.Wide, bigint, bigint][] = [
-			[std.u64_from_js, 0n, 2n ** 64n - 1n],
-			[std.i64_from_js, -(2n ** 63n), 2n ** 63n - 1n],
-			[std.u128_from_js, 0n, 2n ** 128n - 1n],
-			[std.i128_from_js, -(2n ** 127n), 2n ** 127n - 1n],
+		const cases: [(value: bigint) => std.Wide, (value: std.Wide) => bigint, bigint, bigint][] = [
+			[std.u64_from_js, std.u64_to_js, 0n, 2n ** 64n - 1n],
+			[std.usize_from_js, std.usize_to_js, 0n, 2n ** 64n - 1n],
+			[std.i64_from_js, std.i64_to_js, -(2n ** 63n), 2n ** 63n - 1n],
+			[std.isize_from_js, std.isize_to_js, -(2n ** 63n), 2n ** 63n - 1n],
+			[std.u128_from_js, std.u128_to_js, 0n, 2n ** 128n - 1n],
+			[std.i128_from_js, std.i128_to_js, -(2n ** 127n), 2n ** 127n - 1n],
 		];
-		for (const [from, least, most] of cases) {
-			for (const it of [least, 0n, 7n, 2n ** 53n - 1n, 2n ** 53n, 2n ** 60n + 1n, most]) same(std.Wide_to_js(from(it)), it);
+		for (const [from, to, least, most] of cases) {
+			for (const it of [least, 0n, 7n, 2n ** 53n - 1n, 2n ** 53n, 2n ** 60n + 1n, most]) same(to(from(it)), it);
 			same(from(2n ** 53n - 1n), 9007199254740991);
 			for (const it of [least - 1n, most + 1n]) throws(() => from(it), "isn't an integer of");
 		}
-		same(std.Wide_to_js(std.i64_from_js(-(2n ** 53n) - 1n)), -(2n ** 53n) - 1n);
+		same(std.i64_to_js(std.i64_from_js(-(2n ** 53n) - 1n)), -(2n ** 53n) - 1n);
 		const all = std.Vec_u64_new();
 		for (const it of [std.u64_from_js(2n ** 63n), 5]) std.Vec_u64_push(all, it);
-		same(std.Wide_to_js(std.Vec_u64_get(all, 0)[1]), 2n ** 63n);
+		same(std.u64_to_js(std.Vec_u64_get(all, 0)[1]), 2n ** 63n);
 		same(std.Vec_u64_get(all, 1), [1, 5]);
 		same(std.Vec_u64_get(all, std.u64_from_js(2n ** 63n)), [0, 0]);
 	},
@@ -199,11 +215,18 @@ export function run(): { count: number; failed: string[] } {
 }
 
 /** Nothing calls this. Each line has to be a mistake that TypeScript sees. */
-export function mistakes(all: std.Vec<"u8">, one: std.VecRef<"u8">, text: std.RattleString): void {
+export function mistakes(all: std.Vec<"u8">, one: std.VecRef<"u8">, mut: std.VecRefMut<"u8">, text: std.RattleString, part: std.RattleStringRef): void {
+	std.Vec_u8_push(mut, std.Vec_u8_len(one) + std.RattleString_len(part));
 	// @ts-expect-error an element of another type
 	std.Vec_u16_len(all);
 	// @ts-expect-error a reference where the function takes the value
-	std.Vec_u8_append(all, one);
+	std.Vec_u8_append(all, mut);
+	// @ts-expect-error a change through a shared reference
+	std.Vec_u8_push(one, 1);
+	// @ts-expect-error a change of what a shared reference gave
+	std.RattleString_clear(std.Vec_RattleString_at(std.Vec_RattleString_new(), 0)[1] ?? text);
+	// @ts-expect-error a change of a String through a shared reference
+	std.RattleString_clear(part);
 	// @ts-expect-error an array of JavaScript's
 	std.Vec_u8_len(Uint8Array.of(1));
 	// @ts-expect-error a string of JavaScript's

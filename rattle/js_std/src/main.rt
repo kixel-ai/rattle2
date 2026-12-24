@@ -2,7 +2,7 @@
 //! them from there, so that a value goes from one to another as it is.
 //!
 //! `snek.toml` says which elements the functions in `vec` and `copies` are translated for. A crate whose exports have a `Vec` of a struct
-//! or an enum has those of `vec` for it in its own package.
+//! or an enum has them for that in its own package.
 
 #![targets("x86_64-linux")]
 

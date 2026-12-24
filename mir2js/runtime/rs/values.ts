@@ -18,13 +18,18 @@ class Place {
 	}
 }
 
-/** Rattle's `&Vec<T>` or `&mut Vec<T>`, where `T` is the element's type as Rattle has it. It is valid until whatever holds the `Vec` changes. */
+/** Rattle's `&Vec<T>`, where `T` is the element's type as Rattle has it. It is valid until whatever holds the `Vec` changes. */
 export class VecRef<T extends string> extends Place {
 	declare protected readonly element: T;
 }
 
-/** Rattle's `Vec<T>`. A function that takes one by value has it from then on, and any later use throws. */
-export class Vec<T extends string> extends VecRef<T> {
+/** Rattle's `&mut Vec<T>`, which also goes for a `&Vec<T>`. */
+export class VecRefMut<T extends string> extends VecRef<T> {
+	declare protected readonly isMut: true;
+}
+
+/** Rattle's `Vec<T>`, which also goes for a reference. A function that takes one by value has it from then on, and any later use throws. */
+export class Vec<T extends string> extends VecRefMut<T> {
 	declare protected readonly isOwned: true;
 
 	constructor(header: Slots) {
@@ -32,13 +37,18 @@ export class Vec<T extends string> extends VecRef<T> {
 	}
 }
 
-/** Rattle's `&String` or `&mut String`, which is valid until whatever holds the `String` changes. */
+/** Rattle's `&String`, which is valid until whatever holds the `String` changes. */
 export class RattleStringRef extends Place {
 	declare protected readonly isString: true;
 }
 
-/** Rattle's `String`, which is UTF-8. A function that takes one by value has it from then on, and any later use throws. */
-export class RattleString extends RattleStringRef {
+/** Rattle's `&mut String`, which also goes for a `&String`. */
+export class RattleStringRefMut extends RattleStringRef {
+	declare protected readonly isMut: true;
+}
+
+/** Rattle's `String`, which is UTF-8 and also goes for a reference. A function that takes one by value has it from then on, and any later use throws. */
+export class RattleString extends RattleStringRefMut {
 	declare protected readonly isOwned: true;
 
 	constructor(header: Slots) {

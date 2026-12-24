@@ -3214,7 +3214,7 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 | The TypeScript does what the MIR says | **Tested**, in Node, Bun and headless Chromium, and in the first two also in a debug build. For each export that isn't refused, it gives what Rattle's interpreter gave on [each call that it recorded](rattle/js_std/mir/calls.txt) and each input. In Node and Bun it also gives what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on [every operator with every type](mir2js/tests/programs.rs), and on [programs about memory](mir2js/tests/run/memory.mir) and [about ranges](mir2js/tests/run/bounds.mir) |
 | A `Vec` and a `String` go between two packages of one bundle, and to JavaScript's own values and back | **Tested**, by [one program](mir2js/tests/packages.ts) in all three engines. No proof is about the conversions |
 | Integers past 2^53 | **Tested** against `BigInt`, on [every pair of numbers where a limb or a type ends](mir2js/tests/wide.mjs) |
-| Those tests would see a mistake in it | **Tested**, on [35 that we planted](mir2js/tests/planted.py), such as `<=` for `<`, a sum taken for a plain number, a `Vec` that two owners have, and a link to another version of `js_std` |
+| Those tests would see a mistake in it | **Tested**, on [36 that we planted](mir2js/tests/planted.py), such as `<=` for `<`, a sum taken for a plain number, a `Vec` that two owners have, and a link to another version of `js_std` |
 | It refuses what it can't translate | **Tested**, [each construct by its name](mir2js/tests/refuse.rs) |
 | `tsc --strict` accepts it, and only its [runtime](mir2js/runtime/rs.ts) has a cast | **Tested** |
 | `mirtext`, TypeScript, the bundler and the engine | Trusted |
@@ -3239,8 +3239,8 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 
 ### Rattle's values in JavaScript
 
-- **A `Vec<u8>` is a `Vec<"u8">`, and a `String` is a `RattleString`.** Each is a class of its own, which TypeScript tells from an array, a string and a `Vec` of anything else. A reference to one, which only functions give, is a `VecRef` or a `RattleStringRef`. In an `Option` or a `Result` it is `undefined` unless the variant's number, which comes before it, says that it is there.
-- **The functions are named after the type:** `Vec_u8_push`, `Vec_f32_len`, `RattleString_push_str`. `js_std` has those of a `Vec` for each number, for `String`, and for an `Object`, which is any value of JavaScript's own. Rattle can move and copy an `Object` but not look into it. If an export takes or gives a `Vec` of a struct or an enum, its own package has the functions for that, such as `Vec_Shelf_push`. Two packages can have them for the same type, and either one's take the other's `Vec`.
+- **A `Vec<u8>` is a `Vec<"u8">`, and a `String` is a `RattleString`.** Each is a class of its own, which TypeScript tells from an array, a string and a `Vec` of anything else. A reference to one, which only functions give, is a `VecRef` or a `RattleStringRef`, or a `VecRefMut` or a `RattleStringRefMut` if Rattle's is a `&mut`. TypeScript refuses a change through one of the first two. In an `Option` or a `Result` it is `undefined` unless the variant's number, which comes before it, says that it is there.
+- **The functions are named after the type:** `Vec_u8_push`, `Vec_f32_len`, `RattleString_push_str`. `js_std` has those of a `Vec` for each number, for `String`, and for an `Object`, which is any value of JavaScript's own. Rattle can move and copy an `Object` but not look into it. If an export takes or gives a `Vec` of a struct or an enum, its own package has the functions for that, such as `Vec_Shelf_push`. Two packages can have them for the same type, and either one's take the other's `Vec`. For an element that is `Copy` there is `get`, which gives its fields, and for any other one `at`, which gives a reference.
 - **Nobody has those of any other `Vec`,** so `snek js` refuses the export: ``no package has the functions of a `Vec<(u16, bool)>` ``.
 - **A call that takes a value by value empties it.** Any later use throws. **A stale reference isn't seen:** a `VecRef`, a slice or a view is only valid until the `Vec` changes, as in Rattle, but here nothing checks it.
 - **Each conversion is a call that you write:**
@@ -3249,12 +3249,12 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 |---|---|
 | `Vec_u8_from_js(array)`, `Vec_u8_to_js(vec)` | A copy. Also for the other types that have a typed array, and for `Object` |
 | `Vec_u8_from_js_owned(array)` | Nothing. The array is the `Vec`'s from then on |
-| `Vec_u8_view_js(vec)` | Nothing. It is what the `Vec` has now |
+| `Vec_u8_view_js(vec)` | Nothing. It is what the `Vec` has now, and writing there changes that |
 | `RattleString_from_js(text)`, `RattleString_to_js(string)` | An encoding or a decoding. The first throws for half of a surrogate pair |
-| `u64_from_js(bigint)`, `Wide_to_js(integer)` | A `BigInt`. The first throws for one that isn't a `u64`. Also for `i64`, `u128` and `i128` |
+| `u64_from_js(bigint)`, `u64_to_js(integer)` | A `BigInt`. The first throws for one that isn't a `u64`. Also for `usize`, `i64`, `isize`, `u128` and `i128` |
 
-- A `Vec` of floats takes no NaN, since a float of Rattle's is never one.
-- **One version of `js_std` for all.** The names in its `link.ts` end in a hash of everything in there, so a page that has packages of two versions doesn't load, instead of mixing them. Generate all packages with one commit.
+- A `Vec` of floats takes no NaN, since a float of Rattle's is never one. Nothing looks at what you write to a view.
+- **One version of `js_std` for all.** The names in its `link.ts` end in a hash of everything in there, and each package takes at least one, so a page that has packages of two versions doesn't load, instead of mixing them. Generate all packages with one commit.
 - A `Vec` of 64-bit integers has no call for a whole array, and none for its slice as a `BigUint64Array`, since its block is a plain array.
 
 ### How fast and how large
@@ -3283,17 +3283,17 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 | `varint` without the function that hashes | 3,408 | | 1,065 |
 | `comb` | 2,640 | 14,562 | |
 | `spike` | 1,340 | refused | |
-| what `boundary` exports | 29,828 | | |
-| what `kuic_base` exports | 15,783 | | |
-| those five on one page | 45,481 | | |
-| `js_std`: bytes and text, from JavaScript and back | 1,007 | | |
-| all of `js_std` | 13,022 | | |
+| what `boundary` exports | 30,328 | | |
+| what `kuic_base` exports | 15,995 | | |
+| those five on one page | 46,168 | | |
+| `js_std`: bytes and text, from JavaScript and back | 1,018 | | |
+| all of `js_std` | 13,076 | | |
 
 - Most of the WebAssembly is the part of Rust's `std` that reports a panic, and it still needs JavaScript to call it, which isn't counted. Nor is what a friendlier API would add to `mir2js`.
 - `moq/js` returns a `bigint` for a number that it reads, and only reads QUIC's form here, where ours looks at a byte for the form first.
 - **What ranges won,** timed side by side with [the spike](https://github.com/kixel-ai/rattle2/pull/185): in V8, `comb` takes 4.7 µs instead of 16.5, reading a varint 26 ns instead of 54, and hashing 280 instead of 338. Bun gains 13 to 36%. Nothing got slower. What is left in `varint` is real 64-bit arithmetic.
-- **What sharing costs a page with one crate:** `boundary` grew by 2,218 bytes (8%) and `kuic_base` by 792 (5%). Most of that is the functions for a `Vec` of their structs, which a bundler drops if the page doesn't call them. The rest is what makes and opens the classes. `comb` grew by 49 bytes for its ranges, and `varint` and `spike` shrank. It costs no time.
-- **What it saves:** the five crates together take 7% less than before, as they have one `Vec`.
+- **What sharing costs a page with one crate:** `boundary` grew by 2,718 bytes (10%) and `kuic_base` by 1,004 (7%). Of that, 2,003 and 834 bytes are the functions for a `Vec` of their structs, which a bundler drops if the page doesn't call them. The rest is what makes and opens the classes. `comb` grew by 49 bytes for its ranges, and `varint` and `spike` shrank. It costs no time.
+- **What it saves:** the five crates together take 6% less than before, as they have one `Vec`.
 
 **Is it worth going on?** Yes for protocol code, and no for loops over samples:
 

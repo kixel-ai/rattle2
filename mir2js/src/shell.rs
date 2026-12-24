@@ -119,9 +119,11 @@ impl Elements {
                 lead(emitter, vars, element)?;
                 return Ok(vec![Piece::Owned(place)]);
             }
-            Surface::Reference { target, .. } if is_held(target) => {
+            Surface::Reference { target, is_mut, .. } if is_held(target) => {
                 let own = id_of(emitter, target)?;
-                let place = self.place(emitter, target, own, first, when, "Ref")?;
+                let is_mut = plant!(*is_mut, "js-any-reference" => false);
+                let class = if is_mut { "RefMut" } else { "Ref" };
+                let place = self.place(emitter, target, own, first, when, class)?;
                 lead(emitter, vars, own)?;
                 return Ok(vec![Piece::Lent(place)]);
             }

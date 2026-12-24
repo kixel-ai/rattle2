@@ -53,6 +53,9 @@ pub fn define(program: &mut Program, interface: &Interface) -> Result<()> {
     }
 }
 
+/// What every other package takes from the library, by a name that only this version has.
+const VERSION: &str = "VERSION";
+
 /// What a `Vec` can be of.
 pub struct Element {
     pub id: Id,
@@ -95,10 +98,19 @@ impl Element {
     }
 
     /// The types that the library has no functions for, and that a crate's exports have a `Vec` of.
-    pub fn own(emitter: &Emitter, elements: &Elements) -> Vec<Element> {
-        let all = elements.own.values();
-        all.map(|(id, surface)| Element::new(emitter, *id, surface.clone(), false))
-            .collect()
+    pub fn own(
+        emitter: &Emitter,
+        elements: &Elements,
+        interface: &Interface,
+    ) -> Result<Vec<Element>> {
+        let all = elements.own.iter();
+        all.map(|(path, (id, surface))| {
+            let shape = interface.types.get(path);
+            let shape = shape.ok_or_else(|| format!("{path} isn't in the interface"))?;
+            let is_copy = shape.derives.iter().any(|it| it == "Copy");
+            Ok(Element::new(emitter, *id, surface.clone(), is_copy))
+        })
+        .collect()
     }
 
     /// The generic arguments of a function for it.
@@ -134,12 +146,13 @@ impl Element {
             return String::new();
         };
         let (ty, borrowed) = (format!("rs.Vec<{own:?}>"), format!("rs.VecRef<{own:?}>"));
-        let (given, nan) = match self.leaf {
+        let (given, nan, own_nan) = match self.leaf {
             Some(Leaf::Float(_)) => (
                 "rs.withoutNan(array)",
                 " It throws for a NaN, which no float of Rattle's is.",
+                ", and nothing there looks for a NaN",
             ),
-            _ => ("array", ""),
+            _ => ("array", "", ""),
         };
         format!(
             "/** A `Vec` with a copy of the array.{nan} */\n\
@@ -148,7 +161,7 @@ impl Element {
              export const Vec_{name}_from_js_owned = (array: {array}): {ty} => rs.fromTypedOwned({array}, {given});\n\n\
              /** A copy of the `Vec`. */\n\
              export const Vec_{name}_to_js = (items: {borrowed}): {array} => rs.toTyped({array}, items);\n\n\
-             /** What the `Vec` has now, without a copy. It is valid until the `Vec` changes. */\n\
+             /** What the `Vec` has now, without a copy. It is valid until the `Vec` changes. Writing there changes the `Vec`{own_nan}. */\n\
              export const Vec_{name}_view_js = (items: {borrowed}): {array} => rs.viewTyped({array}, items);\n\n"
         )
     }
@@ -162,21 +175,29 @@ export const RattleString_from_js: (text: string) => rs.RattleString = rs.fromSt
 /** The text as a string of JavaScript's. */
 export const RattleString_to_js: (text: rs.RattleStringRef) => string = rs.toString;
 
-/** An integer of 64 or 128 bits as a `bigint`. One up to 2^53 - 1 in magnitude is a number already. */
-export const Wide_to_js: (value: rs.Wide) => bigint = rs.toBigInt;
-
-/** A `u64` or a `usize`. It throws for any other integer. A number up to 2^53 - 1 is one already. */
-export const u64_from_js = (value: bigint): rs.Wide => rs.fromBigInt(value, 64, false);
-
-/** An `i64` or an `isize`. It throws for any other integer. */
-export const i64_from_js = (value: bigint): rs.Wide => rs.fromBigInt(value, 64, true);
-
-/** It throws for any other integer. */
-export const u128_from_js = (value: bigint): rs.Wide => rs.fromBigInt(value, 128, false);
-
-/** It throws for any other integer. */
-export const i128_from_js = (value: bigint): rs.Wide => rs.fromBigInt(value, 128, true);
 ";
+
+/// The functions between a wide integer and a `bigint`.
+fn integers() -> String {
+    let mut text = String::new();
+    for (name, bits, is_signed) in [
+        ("u64", 64, false),
+        ("usize", 64, false),
+        ("i64", 64, true),
+        ("isize", 64, true),
+        ("u128", 128, false),
+        ("i128", 128, true),
+    ] {
+        let _ = write!(
+            text,
+            "\n/** A `{name}` of this value. It throws if there is none. A number up to 2^53 - 1 in magnitude is one already. */\n\
+             export const {name}_from_js = (value: bigint): rs.Wide => rs.fromBigInt(value, {bits}, {is_signed});\n\n\
+             /** The value as a `bigint`. */\n\
+             export const {name}_to_js: (value: rs.Wide) => bigint = rs.toBigInt;\n"
+        );
+    }
+    text
+}
 
 /// What the package has for others.
 pub struct Text {
@@ -211,9 +232,13 @@ impl Text {
         })
     }
 
-    /// The lines that import the runtime and these functions, from a package beside this one.
+    /// The lines that import the runtime and these functions, from a package beside this one. One that takes no function still
+    /// asks for this version, whose runtime it has.
     pub fn imports(&self, library: &str, taken: &BTreeSet<String>) -> String {
-        self.import(&format!("../{library}"), taken)
+        let mut names = taken.clone();
+        names.insert(VERSION.into());
+        // Bun leaves out an import that TypeScript doesn't use.
+        self.import(&format!("../{library}"), &names) + &format!("\n{VERSION};\n")
     }
 
     fn import(&self, folder: &str, taken: &BTreeSet<String>) -> String {
@@ -233,23 +258,27 @@ impl Text {
     /// What a program that uses the package sees.
     pub fn index(&self, shells: &str, elements: &[Element]) -> String {
         let mut text = format!(
-            "{HEAD}{}\nexport type {{ RattleString, RattleStringRef, Vec, VecRef, Wide }} from \"./rs.ts\";\n\n{shells}",
+            "{HEAD}{}\nexport type {{ RattleString, RattleStringRef, RattleStringRefMut, Vec, VecRef, VecRefMut, Wide }} from \"./rs.ts\";\n\n{shells}",
             self.import(".", &self.names)
         );
         for element in elements {
             text += &element.conversions();
         }
-        text + CONVERSIONS
+        text + CONVERSIONS + &integers()
     }
 
     pub fn files(&self, name: &str, index: String) -> Vec<(String, String)> {
         let hash = &self.hash;
-        let names: Vec<String> = self
-            .names
-            .iter()
+        let names: Vec<String> = [VERSION]
+            .into_iter()
+            .chain(self.names.iter().map(|it| &**it))
             .map(|it| format!("{it} as {it}_{hash}"))
             .collect();
-        let link = format!("{}\nexport {{ {} }};\n", self.link, names.join(", "));
+        let link = format!(
+            "{}\nconst {VERSION} = true;\n\nexport {{ {} }};\n",
+            self.link,
+            names.join(", ")
+        );
         let mut files = self.runtime.clone();
         files.push(("link.ts".into(), link));
         files.push(("index.ts".into(), index));

@@ -77,6 +77,8 @@ MISTAKES = {
     "js-join": (ANOTHER, "the two aren't one program"),
     "js-same-hash": (ANOTHER, "a package loads with another library"),
     "js-any-vec": (NOBODY, "a `Vec` that nobody has"),
+    # A function that changes a `Vec` through a reference that may not.
+    "js-any-reference": (PACKAGES, "error TS2578: Unused '@ts-expect-error' directive"),
     # The length and the capacity of a `Vec` the other way around.
     "js-shell-order": (PACKAGES, "a Vec goes from one package into the other"),
     # A value that its last owner still has, and one that JavaScript shares where it asked for a copy, or doesn't where it is
@@ -122,7 +124,7 @@ def is_seen(test, output, what):
     if test.startswith("programs::"):
         # compare.mjs starts a line with the name of each function that gave something else.
         return re.search(rf"(?m)^{what}\S* .*: ", output) and " are wrong" in output
-    if test == PACKAGES:
+    if test == PACKAGES and not what.startswith("error TS"):
         return "these are wrong:\n" in output and re.search(rf"(?m)^{re.escape(what)}: ", output)
     return what in output
 

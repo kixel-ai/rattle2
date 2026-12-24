@@ -13,7 +13,7 @@ calls = "js_std::recorded"
 "js_std::string::new" = "RattleString_new"
 "js_std::string::push_str" = "RattleString_push_str"
 
-# What it can call of a `Vec`: `Vec_u8_push` is `push<u8>`.
+# What it can call of a `Vec`: `Vec_u8_push` is `push<u8>`. A crate whose exports have a `Vec` of a struct or an enum has them for that.
 [js.vec]
 # For any element.
 any = [
@@ -31,7 +31,7 @@ copy = [
   "js_std::copies::set",
   "js_std::copies::truncate",
 ]
-# For any other one. A crate whose exports have a `Vec` of a struct or an enum has these and the first for it.
+# For any other one.
 other = ["js_std::vec::at"]
 copied = [
   "u8", "u16", "u32", "u64", "u128", "usize",

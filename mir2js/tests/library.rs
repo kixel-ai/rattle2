@@ -155,6 +155,8 @@ fn a_function_with_a_caller_elsewhere() {
 /// Two packages have a `Vec` of the same struct, and each has the functions for it.
 #[test]
 fn a_vec_of_another_crates_type() {
+    const ONE: &str =
+        "public_type a::One {\nderive \"Clone\"\nderive \"Copy\"\nfield \"it\" \"u32\" public\n}\n";
     const SAME: &str = "
         type a::One { variant(u32) }
         fn NAME {
@@ -166,7 +168,7 @@ fn a_vec_of_another_crates_type() {
             name: name.into(),
             mir: format!("{} {body} }}", SAME.replace("NAME", &head)),
             interface: format!(
-                "crate {name} \"x86_64-linux\"\npublic_fn {name}::{function} {{\n{interface}}}\n"
+                "crate {name} \"x86_64-linux\"\npublic_fn {name}::{function} {{\n{interface}}}\n{ONE}"
             ),
             exports: Exports {
                 plain: vec![format!("{name}::{function}")],
@@ -189,12 +191,12 @@ fn a_vec_of_another_crates_type() {
         import * as a from \"./a/index.ts\";\nimport * as b from \"./b/index.ts\";\n\
         const all = a.made();\nb.Vec_One_push(all, 7);\na.Vec_One_push(all, 8);\n\
         const [, last]: [number, number] = a.Vec_One_pop(all);\n\
-        console.log(b.count(all), last);\n";
+        console.log(b.count(all), last, b.Vec_One_get(all, 0)[1]);\n";
     std::fs::write(folder.path().join("both.ts"), text).expect("a file");
     run::check_types(folder.path(), "both.ts");
     let program = folder.path().join("both.ts");
     let printed = run::script(run::ENGINES[0], program.to_str().expect("UTF-8"), &[]);
-    assert_eq!(printed, "1 8\n");
+    assert_eq!(printed, "1 8 7\n");
 }
 
 /// Two crates have to have been proven with the same library, and their packages written with the same one.
@@ -214,16 +216,23 @@ fn another_library_is_refused() {
         "{error}"
     );
 
-    let folder = tempfile::tempdir().expect("a folder");
-    bundled(folder.path(), false);
-    run::packages(None, true, folder.path());
-    let output = bundle(folder.path()).output().expect("it starts");
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !output.status.success(),
-        "a package loads with another library"
-    );
-    assert!(errors.contains("No matching export"), "{errors}");
+    // The second takes only the runtime.
+    let varint = Source::read(&run::source("varint")).expect("its proof");
+    for own in [boundary(), varint] {
+        let folder = tempfile::tempdir().expect("a folder");
+        run::packages(Some(&own), false, folder.path());
+        let text = format!("export * from \"./{}/index.ts\";\n", own.name);
+        std::fs::write(folder.path().join("packages.ts"), text).expect("a file");
+        run::succeeds(&mut bundle(folder.path()));
+        run::packages(None, true, folder.path());
+        let output = bundle(folder.path()).output().expect("it starts");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "a package loads with another library"
+        );
+        assert!(errors.contains("No matching export"), "{errors}");
+    }
 }
 
 /// A `Vec` that no package has functions for has no use for a caller.

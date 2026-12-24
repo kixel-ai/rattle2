@@ -1133,12 +1133,14 @@ impl Walk<'_, '_, '_, '_> {
         let (x, y) = (self.range(state, a), self.range(state, b));
         let range = match op {
             Binary::Shl(_) | Binary::Shr(_) => range::shift(op, int, x, y),
-            _ => range::binary(op, int, x, y),
+            _ => {
+                let exact = range::binary(op, int, x, y);
+                plant!(exact, "js-sum-of-any" => match op {
+                    Binary::Add(Mode::Strict) if exact.greatest > SAFE => Range::new(0, SAFE),
+                    _ => exact,
+                })
+            }
         };
-        let range = plant!(range, "js-sum-of-any" => match op {
-            Binary::Add(Mode::Strict) if range.greatest > SAFE => Range::new(0, SAFE),
-            _ => range,
-        });
         let value = self.result(state, of, 0, range);
         let test = match op {
             Binary::Lt => Test::Less(a, b),

@@ -1,0 +1,110 @@
+//! The calls in `mir/calls.txt`, which the tests of `mir2js` make again.
+
+use crate::{Object, copies, string, vec};
+use record::{Log, Show};
+
+struct Here;
+
+/// Records a call as `record`'s own does, and names a generic function `push<u8>`.
+macro_rules! call {
+    ($log:ident, $module:ident::$name:ident $(<$T:ty>)? ( $($value:expr),* ) $(; $after:expr)?) => {{
+        let mut name = String::from(stringify!($name));
+        $(name.push('<'); name.push_str(stringify!($T)); name.push('>');)?
+        $log.call(&name);
+        let result = $module::$name$(::<$T>)?($(match $value { it => $log.argument(it) }),*);
+        let result = $log.returned(result);
+        $($log.after(&$after);)?
+        $log.end();
+        result
+    }};
+}
+
+/// A float is its bits.
+impl Show<Here> for f32 {
+    fn show(&self, log: &mut Log<Here>) {
+        log.raw(&self.to_bits().to_string());
+    }
+}
+
+impl Show<Here> for f64 {
+    fn show(&self, log: &mut Log<Here>) {
+        log.quoted(&self.to_bits().to_string());
+    }
+}
+
+/// The replay has an object of JavaScript's for each number.
+impl Show<Here> for Object {
+    fn show(&self, log: &mut Log<Here>) {
+        log.raw(&self.number.to_string());
+    }
+}
+
+/// What a `Vec` of any element does. It grows past each size that Rattle gives a new block.
+macro_rules! any {
+    ($log:ident, $T:ty, [$first:expr, $($more:expr),*]) => {{
+        let mut items = call!($log, vec::new<$T>());
+        call!($log, vec::pop<$T>(&mut items); items);
+        call!($log, vec::append<$T>(&mut items, Vec::new()); items);
+        call!($log, vec::push<$T>(&mut items, $first); items);
+        $(call!($log, vec::push<$T>(&mut items, $more); items);)*
+        for index in 0usize..4 {
+            call!($log, vec::at<$T>(&items, index));
+        }
+        call!($log, vec::at<$T>(&items, usize::MAX));
+        call!($log, vec::len<$T>(&items));
+        call!($log, vec::as_slice<$T>(&items));
+        let mut more = Vec::new();
+        for _ in 0u32..3 {
+            more.push($first);
+            $(more.push($more);)*
+        }
+        call!($log, vec::append<$T>(&mut items, more); items);
+        call!($log, vec::pop<$T>(&mut items); items);
+        items
+    }};
+}
+
+macro_rules! copied {
+    ($log:ident, $T:ty, [$first:expr, $($more:expr),*]) => {{
+        let mut items = any!($log, $T, [$first, $($more),*]);
+        for index in [0usize, 5, 11, usize::MAX] {
+            call!($log, copies::get<$T>(&items, index));
+            call!($log, copies::set<$T>(&mut items, index, $first); items);
+        }
+        call!($log, copies::extend<$T>(&mut items, &[$first, $($more),*]); items);
+        call!($log, copies::extend<$T>(&mut items, &[]); items);
+        for count in [usize::MAX, 13, 2, 0] {
+            call!($log, copies::truncate<$T>(&mut items, count); items);
+        }
+    }};
+}
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    copied!(log, u8, [0, 7, 255]);
+    copied!(log, u16, [1, 256, 65535]);
+    copied!(log, u32, [2, 65536, 4294967295]);
+    copied!(log, u64, [9007199254740991, 9007199254740992, 18446744073709551615]);
+    copied!(log, u128, [3, 18446744073709551616, 340282366920938463463374607431768211455]);
+    copied!(log, usize, [4, 4294967296, 18446744073709551615]);
+    copied!(log, i8, [-128, 0, 127]);
+    copied!(log, i16, [-32768, -1, 32767]);
+    copied!(log, i32, [-2147483648, -1, 2147483647]);
+    copied!(log, i64, [-9223372036854775808, -9007199254740992, 9223372036854775807]);
+    copied!(log, i128, [-170141183460469231731687303715884105728, -9007199254740991, 170141183460469231731687303715884105727]);
+    copied!(log, isize, [-9223372036854775808, -5, 9223372036854775807]);
+    copied!(log, f32, [-0.0, 1.5, 340282350000000000000000000000000000000.0]);
+    copied!(log, f64, [-0.0, 0.1, 5e-324]);
+    copied!(log, Object, [Object { number: 1 }, Object { number: 2 }, Object { number: 1 }]);
+    let _ = any!(log, String, [String::new(), String::from("é"), String::from("two words")]);
+
+    let mut text = call!(log, string::new());
+    for more in ["", "a", "é", "漢字", "🎈", "a longer text that needs a larger block", "\n\"\\"] {
+        call!(log, string::push_str(&mut text, more); text);
+        call!(log, string::len(&text));
+    }
+    call!(log, string::as_str(&text));
+    call!(log, string::clear(&mut text); text);
+    call!(log, string::push_str(&mut text, "again"); text);
+    log.into_text()
+}

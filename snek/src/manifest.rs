@@ -284,13 +284,48 @@ pub struct Ported<'a> {
     pub blob: &'a str,
 }
 
-/// The TypeScript of a program, which has the exports of its `[rs]`. The `mir2js` library reads this too.
+/// The TypeScript of a program, which has the exports of its `[rs]`, or its own if there is no Rust of it. The `mir2js`
+/// library reads this too.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Js {
     /// The exports that `mir2js` has no translation for. Its tests say why.
     #[serde(default)]
     pub refused: Vec<String>,
+    /// The functions that JavaScript can call, each with its name there.
+    #[serde(default)]
+    pub exports: BTreeMap<String, String>,
+    /// Those of a `Vec`, which JavaScript can call for each of some elements.
+    #[serde(default)]
+    pub vec: JsVec,
+    /// The function that calls each export and prints a line for each call.
+    pub calls: Option<String>,
+}
+
+/// The generic functions of a `Vec` that JavaScript can call, and the elements that each is translated for.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JsVec {
+    /// The functions for any element. Every other package has these for the elements that are its own types.
+    #[serde(default)]
+    pub any: Vec<String>,
+    /// Those for elements that are `Copy`.
+    #[serde(default)]
+    pub copy: Vec<String>,
+    /// The elements that are `Copy`, which have both.
+    #[serde(default)]
+    pub copied: Vec<String>,
+    /// The other elements.
+    #[serde(default)]
+    pub moved: Vec<String>,
+}
+
+impl Js {
+    /// The functions whose MIR is printed for it alone.
+    pub fn functions(&self) -> Vec<String> {
+        let vec = self.vec.any.iter().chain(&self.vec.copy);
+        self.exports.keys().chain(vec).cloned().collect()
+    }
 }
 
 /// All of them, checked.
@@ -333,6 +368,8 @@ pub enum Error {
     ForeignRs(String),
     /// This crate's `[c]` stands beside another table that leaves no room for it.
     OtherThanC(String, &'static str),
+    /// Nothing says what JavaScript can call of this crate, or two tables do.
+    BadJs(String),
     /// No crate has this name. Those that there are come with it.
     Unknown(String, Vec<String>),
     /// This crate's `[oracle]` says this, which makes no sense.
@@ -384,6 +421,10 @@ impl fmt::Display for Error {
                     "rattle/{it} has both [c] and [{other}], and a program is for only one of them"
                 )
             }
+            Error::BadJs(it) => write!(
+                f,
+                "rattle/{it} needs its exports either in [rs] or in [js], and `calls` where they are"
+            ),
             Error::Unknown(it, known) => {
                 write!(
                     f,
@@ -580,6 +621,15 @@ impl Manifest {
                 let mut sources = c.sources.iter();
                 sources.try_for_each(|it| check_path(folder, it))?;
             }
+            if let Some(js) = &entry.js {
+                let has_own = !js.functions().is_empty();
+                if has_own == entry.rs.is_some()
+                    || has_own && (entry.c.is_some() || entry.foreign.is_some())
+                    || !has_own && js.calls.is_some()
+                {
+                    return Err(Error::BadJs(folder.clone()));
+                }
+            }
             if let Some(oracle) = &entry.oracle {
                 oracle.check(folder, &manifest.root)?;
             }
@@ -645,12 +695,14 @@ impl Manifest {
         })
     }
 
-    /// The programs whose MIR we keep, by the names that a user has for them, with their folders: those, and the ones that LLVM
-    /// makes a library of.
+    /// The programs whose MIR we keep, by the names that a user has for them, with their folders: those, and the ones that only
+    /// a library of LLVM or TypeScript is made of.
     pub fn kept(&self) -> impl Iterator<Item = (&str, &str)> {
-        let c = self.crates.iter().filter(|it| it.1.c.is_some());
+        let others = self.crates.iter();
+        let others =
+            others.filter(|(_, it)| it.rs.is_none() && (it.c.is_some() || it.js.is_some()));
         self.programs()
-            .chain(c.map(|(folder, _)| (name_of(folder), folder.as_str())))
+            .chain(others.map(|(folder, _)| (name_of(folder), folder.as_str())))
     }
 
     /// The files in rattle/ with what the originals of this crate and of those below it answer.
@@ -716,6 +768,11 @@ impl Manifest {
     /// The library that C calls of this folder's crate, if there is one.
     pub fn c(&self, folder: &str) -> Option<&C> {
         self.crates.get(folder)?.c.as_ref()
+    }
+
+    /// The TypeScript of this folder's crate, if any is made of it.
+    pub fn js(&self, folder: &str) -> Option<&Js> {
+        self.crates.get(folder)?.js.as_ref()
     }
 
     /// The foreign code of this folder's crate, if it says that it has any.

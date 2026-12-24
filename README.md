@@ -1138,8 +1138,8 @@ rattle2_moq.write(Version.LITE07, Message.Group(Group(subscribe=3, key=70_000, f
 | None of it panics, overflows or reads out of bounds, and all of it ends | **Proven** by Rattle, about the MIR of the four crates alone. On wasm32, [that isn't a whole proof](#what-is-proven-and-what-is-only-tested) |
 | These messages are those that `moq_lite` reads and writes | **Tested**, against [Rattle's interpreter](generated/moq_wire/tests/interpreter.rs) and [moq's own answers](generated/moq_wire/tests/moq.rs). No contract says so |
 | [What a token grants](#authorization), and [where samples are](#media-parsers), are as those sections say | **Proven** by Rattle for `Claims::authorize`, `Scope::allows`, `Scope::authorize`, `fragment_frames` and the lists of units themselves, about their MIR |
-| TypeScript in Node and in headless Chromium, and Python, give what Rust does | **Tested** by [`ffi/test.sh`](ffi/test.sh), on the same 46,624 reads, 640 writes, 4,000 calls to a cache that is mostly full, and 63,300 calls of 68 functions of `auth` and `mux`: the inputs recorded from moq and random ones |
-| C does | **Tested** on the same 63,300 calls, one message of each kind and one frame, with AddressSanitizer in the caller |
+| TypeScript in Node and in headless Chromium, and Python, give what Rust does | **Tested** by [`ffi/test.sh`](ffi/test.sh), on the same 46,624 reads, 640 writes, 4,000 calls to a cache that is mostly full, and 63,500 calls of 68 functions of `auth` and `mux`: the inputs recorded from moq and random ones |
+| C does | **Tested** on the same 63,500 calls, one message of each kind and one frame, with AddressSanitizer in the caller |
 | Other browsers do | Not tested |
 
 **It sees mistakes.** `just ffi-bugs` swaps the names of two parameters, and then the numbers of two variants of an enum. Node, Chromium, Python and C each notice both. Rust's own callers can't see either.
@@ -1190,6 +1190,7 @@ That test found a difference that no test of Rust alone had: a declared length a
 | | `moq/js` | Calls |
 |---|---|---|
 | `GrantSchema` | Doesn't look at the clock, so it takes an expired grant | 59 |
+| `Scope.allows`, `ScopeSchema`, `GrantSchema`, `writtenAccess` | Read the pattern `foo/**` as `foo`, as a parsed key's scope has it. Ours take prefixes alone, as Rust does, and `Fields.read` or `read_pattern` gives those of a document. Unread, a pattern is refused, and `allows` nothing | 15 |
 | `Timestamp.as` | Refuses a time or a timescale past 2^53 | 227 |
 | | Gives fractions of a tick, where ours is the nearest tick | the rest |
 | `decodeDataSegment` | Refuses a time past 2^53 | 44 |

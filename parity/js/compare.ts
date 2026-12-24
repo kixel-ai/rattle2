@@ -147,9 +147,21 @@ const equal: Record<string, (args: Json, ours: Json, theirs: Json) => boolean> =
 type Rule = [why: string, explains: (args: Json, ours: Json, theirs: Json, thrown: string) => boolean];
 const refuses = (text: string) => (_: Json, ours: Json, theirs: Json, thrown: string) => !isRefused(ours) && theirs === REFUSED && thrown.includes(text);
 const takes = (error: string) => (_: Json, ours: Json, theirs: Json) => code(ours) === error && theirs !== REFUSED;
+/** Ours takes prefixes alone, and `Fields.read` and `read_pattern` give those of a document's patterns. */
+const PATTERN = "reads the pattern `foo/**` as `foo`, as a parsed key has it";
+const isPattern = (it: string) => it === "**" || (it.endsWith("/**") && !it.slice(0, -3).includes("*"));
+const patterns = (prefixes: (args: Json) => string[]) => (args: Json, ours: Json, theirs: Json) =>
+	(ours === false ? theirs === true : code(ours) === "InvalidPrefix" && theirs !== REFUSED) && prefixes(args).some(isPattern);
+const roles = ({ self }: Json) => [...self.publish, ...self.subscribe];
 /** How moq's TypeScript differs, by function. */
 const rules: Record<string, Rule[]> = {
-	"auth.Grant.validate": [["doesn't look at the clock, so it takes a grant that has expired", takes("GrantExpired")]],
+	"auth.Grant.validate": [
+		["doesn't look at the clock, so it takes a grant that has expired", takes("GrantExpired")],
+		[PATTERN, patterns(roles)],
+	],
+	"auth.Scope.validate": [[PATTERN, patterns(roles)]],
+	"auth.Scope.allows": [[PATTERN, patterns(roles)]],
+	"auth.write_pattern": [[PATTERN, patterns((it) => [it.prefix])]],
 	"mux.Timestamp.ticks": [
 		[
 			"refuses a time or a timescale past 2^53",

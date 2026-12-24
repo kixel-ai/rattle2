@@ -297,6 +297,7 @@ fn cache() {
 /// Prints the calls that the recorded inputs and random ones make, each once unless it has or gives a value of Rust's.
 fn calls() {
     replay::recorded();
+    replay::spelled();
     let mut random = Pcg64Mcg::seed_from_u64(54);
     for _ in 0..200 {
         for script in ["claims", "text", "grant", "wire", "lease"] {

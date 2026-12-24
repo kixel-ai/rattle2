@@ -20,3 +20,9 @@ fn real_crates_agree() {
     assert!(count > 3000, "{count}");
     assert!(replay::calls::take().len() > 10_000);
 }
+
+#[test]
+fn a_prefix_is_no_pattern() {
+    replay::spelled();
+    assert!(!replay::calls::take().is_empty());
+}

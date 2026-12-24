@@ -15,6 +15,7 @@ mod media;
 mod mux;
 
 use crate::{cases, leases};
+pub use auth::spelled;
 
 /// What a script answers.
 pub fn answer(script: &str, input: &[u8]) -> Vec<u8> {

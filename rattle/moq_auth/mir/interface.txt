@@ -256,6 +256,8 @@ public_type moq_auth::decide::Refused {
 public_impl moq_auth::decide "fmt::Display" for "Refused"
 public_type moq_auth::decide::Scope {
     doc What a key may sign: a root, and the prefixes beneath it that a token may name.
+    doc
+    doc A prefix is `foo`, never the pattern `foo/**` that a key's document may have. [`Fields::read`] gives the prefixes of those.
     derive "Debug"
     derive "Clone"
     derive "Default"
@@ -363,6 +365,8 @@ public_fn "moq_auth::decide::impl-Claims::authorize" {
 }
 public_type moq_auth::decide::Grant {
     doc What an auth server grants a session.
+    doc
+    doc A prefix is `foo`, never the pattern `foo/**` that the server's document may have. [`read_pattern`] gives the prefix of one.
     derive "Debug"
     derive "Clone"
     derive "Default"
@@ -452,7 +456,7 @@ public_fn moq_auth::decide::read_pattern {
     result "Result<String, Refused>" "std::string::String" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::write_pattern {
-    doc The pattern that a document has for a prefix.
+    doc The pattern that a document has for a prefix. Refuses what is a pattern already.
     parameter prefix "&str"
     result "Result<String, Refused>" "std::string::String" "moq_auth::decide::Refused"
 }

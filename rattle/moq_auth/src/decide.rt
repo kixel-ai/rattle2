@@ -108,6 +108,8 @@ fn because(error: Error) -> Refused {
 }
 
 /// What a key may sign: a root, and the prefixes beneath it that a token may name.
+///
+/// A prefix is `foo`, never the pattern `foo/**` that a key's document may have. [`Fields::read`] gives the prefixes of those.
 #[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
 pub struct Scope {
     /// The path that the prefixes are relative to.
@@ -268,6 +270,8 @@ impl Claims {
 }
 
 /// What an auth server grants a session.
+///
+/// A prefix is `foo`, never the pattern `foo/**` that the server's document may have. [`read_pattern`] gives the prefix of one.
 #[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
 pub struct Grant {
     /// The prefixes that the session may publish.
@@ -380,7 +384,7 @@ pub fn read_pattern(pattern: &str) -> Result<String, Refused> {
     }
 }
 
-/// The pattern that a document has for a prefix.
+/// The pattern that a document has for a prefix. Refuses what is a pattern already.
 pub fn write_pattern(prefix: &str) -> Result<String, Refused> {
     match Prefix::parse(prefix) {
         Ok(prefix) => Ok(wire::written(&prefix)),

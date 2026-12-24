@@ -347,6 +347,46 @@ pub fn patterns(text: &str) -> Result<String, String> {
         .map_err(|it| it.to_string())
 }
 
+/// Prefixes as someone may spell them, where the scripts only have those that `check_prefix` takes. moq's TypeScript has a
+/// parsed key's as patterns, such as `foo/**`.
+pub fn spelled() {
+    let texts = [
+        "", "a", "/a/", "a/b", "a//b", "**", "a/**", "a/b/**", "/**", "*", "a/*", "a*", "**/a",
+    ];
+    for one in texts {
+        let args = [("prefix", json!(one))];
+        let _ = checked("auth.write_pattern", args, auth::write_pattern(one), |it| {
+            json!(it)
+        });
+        let _ = parse(one);
+        let publish = vec![one.to_string()];
+        let grant = Grant {
+            publish: publish.clone(),
+            ..Grant::default()
+        };
+        let _ = validated(&grant, 0);
+        let scope = Scope {
+            root: String::new(),
+            publish,
+            subscribe: Vec::new(),
+        };
+        let _ = scope.validate();
+        for other in texts {
+            let claims = Claims {
+                publish: vec![other.to_string()],
+                ..Claims::default()
+            };
+            let _ = claims.validate();
+            let _ = claims.authorize("a");
+            let answer = scope.whole().allows(claims.whole());
+            let is_pattern = one.contains('*') || other.contains('*');
+            assert!(!(answer && is_pattern), "{one} allows {other}");
+            let args = [("self", scope.json()), ("claims", claims.json())];
+            call("auth.Scope.allows", args, answer.into());
+        }
+    }
+}
+
 /// The root that a refusal keeps.
 pub fn rooted(text: &str) -> Option<String> {
     let answer = auth::refused_root(text);

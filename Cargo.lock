@@ -1310,6 +1310,7 @@ dependencies = [
 name = "rbsp"
 version = "0.0.0"
 dependencies = [
+ "kodecs_h264",
  "memchr",
  "mir2rs",
  "moq_mux_core",

@@ -1,6 +1,6 @@
 //! Compares the translation with short Rust that doesn't share anything with it, and with what the ports that it might replace give.
 
-use kernels::find;
+use rbsp::find;
 
 /// SplitMix64.
 struct Random(u64);

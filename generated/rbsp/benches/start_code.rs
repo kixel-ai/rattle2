@@ -1,6 +1,6 @@
-//! The loops of `kernels` beside hand-written Rust, for `just rs-bench`.
+//! The search for start codes beside moq's, for `just rs-bench`.
 
-use kernels::find;
+use rbsp::find;
 use std::fmt;
 use swole::bench;
 
@@ -43,12 +43,6 @@ fn code_simd(it: &mut Box<[u8]>) -> Option<usize> {
     find(it)
 }
 
-/// What `moq_mux_core` does.
-#[bench(args = UNITS, setup = unit)]
-fn code_loop(it: &mut Box<[u8]>) -> Option<usize> {
-    moq_mux_core::find_start_code(it).map(|it| it.at())
-}
-
 /// What moq does. It picks AVX2 as it runs.
 #[bench(args = UNITS, setup = unit)]
 fn code_memchr(it: &mut Box<[u8]>) -> Option<usize> {
@@ -63,11 +57,6 @@ fn ones(length: Length) -> Box<[u8]> {
 #[bench(args = UNITS, setup = ones)]
 fn ones_simd(it: &mut Box<[u8]>) -> Option<usize> {
     find(it)
-}
-
-#[bench(args = UNITS, setup = ones)]
-fn ones_loop(it: &mut Box<[u8]>) -> Option<usize> {
-    moq_mux_core::find_start_code(it).map(|it| it.at())
 }
 
 #[bench(args = UNITS, setup = ones)]

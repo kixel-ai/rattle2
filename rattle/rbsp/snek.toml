@@ -14,3 +14,9 @@ interpreted = ["rbsp::cases::start_code_cases"]
 package = "generated/rbsp"
 name = "start_code"
 pairs = [["code_simd[*]", "code_memchr[*]"], ["ones_simd[*]", "ones_memchr[*]"]]
+
+# And its callers with a loop over bytes, which was in both.
+[[rs.benches]]
+package = "generated/rbsp"
+name = "units"
+pairs = [["next_unit[*]", "next_unit_loop[*]"], ["split[*]", "split_loop[*]"]]

@@ -507,6 +507,7 @@ public_fn moq_mux_fmp4::catalog_cases {
     result "u64"
 }
 crate rangemap
+crate rbsp
 crate record
 crate moq_mux_core
 crate mux_init

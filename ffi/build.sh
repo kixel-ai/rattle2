@@ -25,7 +25,7 @@ build() {
 	cp "$library" "$2"
 }
 mv "$out/ffi/web" "$out/web"
-# Every browser with WebCodecs has these registers. Without them, the search for start codes takes twice as long as a loop over bytes.
+# Each browser with WebCodecs has these registers. Without them, the search for start codes is slower than a loop over bytes.
 RUSTFLAGS=-Ctarget-feature=+simd128 build wasm "$out/web/" --features web --target wasm32-wasip1 &
 jobs=($!)
 build python "$out/ffi/python/" --features python &

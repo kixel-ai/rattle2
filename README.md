@@ -968,14 +968,14 @@ It shares the order, the line of writers and the credit with [QMux](#qmux), in `
 
 | Instructions for each packet | `kuic` | Ours | |
 |---|---|---|---|
-| 1 stream, 10 in flight | 10,280 | 7,922 | −23% |
-| 1 stream, 1,000 in flight | 10,404 | 7,977 | −23% |
-| The same, 1 in 10 lost | 13,409 | 10,958 | −18% |
-| 1,000 streams, 10 in flight | 10,549 | 10,964 | +4% |
-| 1,000 streams, 1,000 in flight, 1 in 10 lost | 11,475 | 11,911 | +4% |
-| A stream for each packet, 10 in flight | 12,433 | 14,575 | +17% |
-| A stream for each packet, 1,000 in flight | 12,497 | 15,300 | +22% |
-| The same, 1 in 10 lost | 13,972 | 18,635 | +33% |
+| 1 stream, 10 in flight | 10,280 | 7,923 | −23% |
+| 1 stream, 1,000 in flight | 10,404 | 7,978 | −23% |
+| The same, 1 in 10 lost | 13,409 | 10,960 | −18% |
+| 1,000 streams, 10 in flight | 10,549 | 10,965 | +4% |
+| 1,000 streams, 1,000 in flight, 1 in 10 lost | 11,475 | 11,912 | +4% |
+| A stream for each packet, 10 in flight | 12,433 | 14,576 | +17% |
+| A stream for each packet, 1,000 in flight | 12,497 | 15,301 | +22% |
+| The same, 1 in 10 lost | 13,972 | 18,636 | +33% |
 | Datagrams, 10 in flight | 8,198 | 5,182 | −37% |
 | Datagrams, 1,000 in flight, 1 in 10 lost | 7,664 | 5,159 | −33% |
 

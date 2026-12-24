@@ -1,0 +1,34 @@
+-- Lost packets, each once.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
+from Rattle.kuic_spaces.types use lost-LostPacket, lost-LostPackets
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, true, ◌++◌, ◌∷◌, ◌≡◌
+
+abbrev pub sizes : List lost-LostPacket → ℕ
+sizes [] = 0
+sizes (it ∷ rest) = it.size + sizes rest
+
+-- Each size is what a packet may have.
+abbrev pub Sized : List lost-LostPacket → Type 0
+Sized [] = Unit {0}
+Sized (it ∷ rest) = (it.size < 2 ^ 16) × Sized rest
+
+-- All numbers are above this one, or below.
+abbrev pub Above : (number : ℕ) → List lost-LostPacket → Type 0
+Above number [] = Unit {0}
+Above number (it ∷ rest) = (number < it.number) × Above number rest
+
+abbrev pub Below : (number : ℕ) → List lost-LostPacket → Type 0
+Below number [] = Unit {0}
+Below number (it ∷ rest) = (it.number < number) × Below number rest
+
+abbrev pub Rising : List lost-LostPacket → Type 0
+Rising [] = Unit {0}
+Rising (it ∷ rest) = Above it.number rest × Rising rest
+
+abbrev pub recorded : lost-LostPackets → List lost-LostPacket
+recorded it = elim it.records [ Some records ↦ records.packets | None ↦ [] ]
+
+-- A number that was recorded isn't again.
+abbrev pub Adds : (old : List lost-LostPacket) (packet : lost-LostPacket) (new : List lost-LostPacket) → Bool → Type 0
+Adds old packet new true = Below packet.number old × (new ≡ old ++ [ packet ])
+Adds old packet new false = new ≡ old

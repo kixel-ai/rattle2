@@ -1,0 +1,89 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ⊤, ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_spaces.crate.given use lost-impl-LostPackets-all_spurious-given, lost-impl-LostPackets-expire-given, lost-impl-Records-2-shrink-given, lost-impl-Records-take-given
+from Rattle.kuic_spaces.crate.given use numbers-add_tracked-given, numbers-impl-NumberSpace-newly_acked-given, numbers-requeue_oldest-given, numbers-resend_in_flight-given, numbers-retransmit_all-given, numbers-retransmit_oldest-given
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from Rattle.kuic_spaces.specs.Lemmas.Lost use Turned
+from Rattle.kuic_spaces.specs.Lost use Rising, Sized, sizes
+from RattleGenerated.Prelude use None, Some, length, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
+
+abbrev pub lost-impl-Records-take {𝓁} : lost-impl-Records-take-given {𝓁, _}
+lost-impl-Records-take = record {
+  packets = λ now. record {
+    counted : now.self.old.bytes ≡ sizes now.self.old.packets;
+    sized : Sized now.self.old.packets;
+    turned : Turned now.self.old.packets now.left;
+  };
+  packets-measure = λ now. now.left;
+  ranges = λ now. ⊤;
+  ranges-measure = λ now. length now.ranges.bytes.now + elim now.range [ Some _ ↦ 1 | None ↦ 0 ];
+}
+
+abbrev pub lost-impl-Records-2-shrink {𝓁} : lost-impl-Records-2-shrink-given {𝓁, _}
+lost-impl-Records-2-shrink = record {
+  packets = λ now. record {
+    counted : now.self.old.bytes ≡ sizes now.self.old.packets;
+    sized : Sized now.self.old.packets;
+    rising : Rising now.self.old.packets;
+  };
+  packets-measure = λ now. length now.self.packets;
+}
+
+abbrev pub lost-impl-LostPackets-expire {𝓁} : lost-impl-LostPackets-expire-given {𝓁, _}
+lost-impl-LostPackets-expire = record {
+  packets = λ now. record {
+    counted : now.records.old.bytes ≡ sizes now.records.old.packets;
+    sized : Sized now.records.old.packets;
+    rising : Rising now.records.old.packets;
+  };
+  packets-measure = λ now. length now.records.packets;
+}
+
+abbrev pub lost-impl-LostPackets-all_spurious {𝓁} : lost-impl-LostPackets-all_spurious-given {𝓁, _}
+lost-impl-LostPackets-all_spurious = record {
+  packets = λ now. ⊤;
+  packets-measure = λ now. length now.records.packets - now.at;
+}
+
+abbrev pub numbers-impl-NumberSpace-newly_acked {𝓁} : numbers-impl-NumberSpace-newly_acked-given {𝓁, _}
+numbers-impl-NumberSpace-newly_acked = record {
+  ranges = λ now. ⊤;
+  ranges-measure = λ now. length now.left.bytes.now;
+  packets = λ now. ⊤;
+  packets-measure = λ now. length now.ranges;
+}
+
+abbrev pub numbers-add_tracked {𝓁} : numbers-add_tracked-given {𝓁, _}
+numbers-add_tracked = record {
+  packets = λ now. ⊤;
+  packets-measure = λ now. 2 ^ 64 - now.low;
+}
+
+abbrev pub numbers-retransmit_all {𝓁} : (generics : _) → numbers-retransmit_all-given {𝓁, _} generics
+numbers-retransmit_all generics = record {
+  frames = λ now. ⊤;
+  frames-measure = λ now. length now.left;
+}
+
+abbrev pub numbers-requeue_oldest {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ →
+    (generics : _) → numbers-requeue_oldest-given {𝓁, _} generics
+numbers-requeue_oldest generics = record {
+  packets = λ now. now.taken ≤ now.args.most;
+  packets-measure = λ now. 2 ^ 64 - now.low;
+}
+
+abbrev pub numbers-retransmit_oldest {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ →
+    (generics : _) → numbers-retransmit_oldest-given {𝓁, _} generics
+numbers-retransmit_oldest generics = record {
+  packets = λ now. ⊤;
+  packets-measure = λ now. 2 ^ 64 - now.low;
+}
+
+abbrev pub numbers-resend_in_flight {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ →
+    (generics : _) → numbers-resend_in_flight-given {𝓁, _} generics
+numbers-resend_in_flight generics = record {
+  packets = λ now. ⊤;
+  packets-measure = λ now. 2 ^ 64 - now.low;
+}

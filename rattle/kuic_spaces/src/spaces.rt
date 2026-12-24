@@ -1,0 +1,176 @@
+//! The three spaces: that of 1-RTT, and those of the handshake, which only the first path has, until it's over.
+
+use kio::clock::Instant;
+use kuic_buffer::assembler::Assembler;
+use kuic_packet::SpaceId;
+use kuic_resend::{Retransmits, Streams};
+
+use crate::keys::{Keys, OpenKey};
+use crate::numbers::{NumberSpace, SendableFrames};
+
+/// The numbers of a path.
+#[derive(Drop)]
+pub struct Spaces {
+    pub data: NumberSpace,
+    pub handshake: Option<Box<HandshakeNumbers>>,
+}
+
+#[derive(Drop)]
+pub struct HandshakeNumbers {
+    pub initial: NumberSpace,
+    pub handshake: NumberSpace,
+}
+
+impl Spaces {
+    /// Those of a path that has no handshake.
+    pub fn new(now: Instant) -> Spaces {
+        Spaces { data: NumberSpace::new(now), handshake: None }
+    }
+
+    /// Those of the first path.
+    pub fn with_handshake(now: Instant) -> Spaces {
+        let both = HandshakeNumbers { initial: NumberSpace::new(now), handshake: NumberSpace::new(now) };
+        Spaces { data: NumberSpace::new(now), handshake: Some(Box::new(both)) }
+    }
+
+    /// A space, if the path has it still.
+    #[inline]
+    pub fn get(&self, space: SpaceId) -> Option<&NumberSpace>
+        ensures { elim result [ Some _ ↦ specs.has self.now space ≡ true | None ↦ specs.has self.now space ≡ false ] }
+    {
+        match space {
+            SpaceId::Data => Some(&self.data),
+            SpaceId::Initial => Some(&self.handshake.as_deref()?.initial),
+            SpaceId::Handshake => Some(&self.handshake.as_deref()?.handshake),
+        }
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, space: SpaceId) -> Option<&mut NumberSpace>
+        ensures { elim result [ Some _ ↦ specs.has self.old space ≡ true | None ↦ specs.has self.old space ≡ false ] }
+    {
+        match space {
+            SpaceId::Data => Some(&mut self.data),
+            SpaceId::Initial => Some(&mut self.handshake.as_deref_mut()?.initial),
+            SpaceId::Handshake => Some(&mut self.handshake.as_deref_mut()?.handshake),
+        }
+    }
+
+    #[inline]
+    pub fn has(&self, space: SpaceId) -> bool
+        ensures { result ≡ specs.has self.now space }
+    {
+        space == SpaceId::Data || self.handshake.is_some()
+    }
+
+    /// The handshake is over, and its keys are gone.
+    pub fn end_handshake(&mut self)
+        ensures { (self.new.handshake ≡ None) × (self.new.data ≡ self.old.data) }
+    {
+        self.handshake = None;
+    }
+}
+
+/// What a connection keeps for a level of encryption, whichever path its packets take.
+#[derive(Drop)]
+pub struct PacketSpace<H, P> {
+    pub crypto: Option<Keys<H, P>>,
+    /// What to send.
+    pub pending: Retransmits,
+    /// What came of the peer's handshake.
+    pub crypto_stream: Assembler,
+    /// How much of ours was sent.
+    pub crypto_offset: u64,
+    /// The numbers that these keys were used with, with the skipped ones.
+    pub sent_with_keys: u64,
+}
+
+impl<H: Drop, P: OpenKey + Drop> PacketSpace<H, P> {
+    /// `window` is the most of the peer's handshake to keep.
+    pub fn new(window: u64) -> PacketSpace<H, P>
+        ensures { result.crypto ≡ None }
+    {
+        PacketSpace { crypto: None, pending: Retransmits::new(), crypto_stream: Assembler::new(window), crypto_offset: 0, sent_with_keys: 0 }
+    }
+
+    /// How many bytes of a 1-RTT packet are its header and tag.
+    pub fn overhead_1rtt(&self, cid_len: u8, number_len: u8) -> usize {
+        // All tags have 16 bytes that there may be before one was chosen.
+        let tag = match &self.crypto {
+            Some(keys) => keys.packet.local.tag_len(),
+            None => 16,
+        };
+        1 + cid_len as usize + number_len as usize + tag
+    }
+
+    /// The keys are gone, and with them all that needs them.
+    pub fn discard(&mut self, window: u64)
+        ensures { self.new.crypto ≡ None }
+    {
+        self.crypto = None;
+        self.pending = Retransmits::new();
+        self.crypto_stream = Assembler::new(window);
+    }
+
+    /// What there is to send with these numbers. It frees the memory of empty queues.
+    pub fn can_send<S: Streams>(&mut self, numbers: &NumberSpace, streams: &S) -> SendableFrames
+        ensures { self.new.crypto ≡ self.old.crypto }
+    {
+        let is_pending = !self.pending.is_empty(streams);
+        if !is_pending && self.pending.holds_memory() {
+            self.pending = Retransmits::new();
+        }
+        SendableFrames { acks: numbers.acks.can_send(), other: is_pending || numbers.ping_pending || numbers.immediate_ack_pending }
+    }
+}
+
+/// The levels of encryption of a connection.
+#[derive(Drop)]
+pub struct PacketSpaces<H, P> {
+    pub data: PacketSpace<H, P>,
+    pub handshake: Option<Box<HandshakeSpaces<H, P>>>,
+}
+
+#[derive(Drop)]
+pub struct HandshakeSpaces<H, P> {
+    pub initial: PacketSpace<H, P>,
+    pub handshake: PacketSpace<H, P>,
+}
+
+impl<H: Drop, P: OpenKey + Drop> PacketSpaces<H, P> {
+    pub fn new(initial: PacketSpace<H, P>, window: u64) -> PacketSpaces<H, P> {
+        let both = HandshakeSpaces { initial, handshake: PacketSpace::new(window) };
+        PacketSpaces { data: PacketSpace::new(window), handshake: Some(Box::new(both)) }
+    }
+
+    /// A space, unless it's gone with the handshake, when there are no keys and nothing to send.
+    #[inline]
+    pub fn get(&self, space: SpaceId) -> Option<&PacketSpace<H, P>> {
+        match space {
+            SpaceId::Data => Some(&self.data),
+            SpaceId::Initial => Some(&self.handshake.as_deref()?.initial),
+            SpaceId::Handshake => Some(&self.handshake.as_deref()?.handshake),
+        }
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, space: SpaceId) -> Option<&mut PacketSpace<H, P>> {
+        match space {
+            SpaceId::Data => Some(&mut self.data),
+            SpaceId::Initial => Some(&mut self.handshake.as_deref_mut()?.initial),
+            SpaceId::Handshake => Some(&mut self.handshake.as_deref_mut()?.handshake),
+        }
+    }
+
+    pub fn end_handshake(&mut self)
+        ensures { (self.new.handshake ≡ None) × (self.new.data ≡ self.old.data) }
+    {
+        self.handshake = None;
+    }
+
+    /// The keys of a space, if there are any.
+    #[inline]
+    pub fn keys(&self, space: SpaceId) -> Option<&Keys<H, P>> {
+        self.get(space)?.crypto.as_ref()
+    }
+}

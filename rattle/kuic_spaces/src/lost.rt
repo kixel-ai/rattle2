@@ -1,0 +1,278 @@
+//! The packets of a space that count as lost, and may still be acknowledged late.
+//!
+//! Only packets that counted in flight are kept, as nothing answers the loss of another. They are forgotten by age, and once they are
+//! more bytes than a congestion window let out.
+
+use kio::clock::Instant;
+use kuic_frame::Ack;
+use std::collections::VecDeque;
+use std::time::Duration;
+
+#[derive(Copy, Clone, Debug)]
+pub struct LostPacket {
+    pub number: u64,
+    pub time_sent: Instant,
+    /// The address that it went to.
+    pub generation: u64,
+    /// The bytes that it counted in flight.
+    pub size: u16,
+    /// It was marked ECT(0).
+    pub ecn: bool,
+    /// The congestion controller of its path answered the loss.
+    pub answered: bool,
+}
+
+/// Packets by number, each at most once. Most connections never have any, and no memory for them.
+#[derive(Drop)]
+pub struct LostPackets {
+    records: Option<Box<Records>>,
+}
+
+#[derive(Copy, Clone, Debug)]
+struct Flight {
+    bytes: u64,
+    at: Instant,
+}
+
+/// A packet that was forgotten to make room.
+#[derive(Copy, Clone, Debug)]
+struct Forgotten {
+    time_sent: Instant,
+    generation: u64,
+}
+
+#[derive(Drop)]
+struct Records {
+    packets: VecDeque<LostPacket>,
+    /// The sum of their sizes.
+    bytes: u128,
+    /// The controller that answered the losses before this number is gone.
+    answers_from: u64,
+    /// The most bytes in flight when losses were found, and when. More of that flight may turn out lost once the window was cut.
+    flight: Option<Flight>,
+    /// The last one with an answer that was forgotten to make room. Until it would be old, the answer stands.
+    forgotten: Option<Forgotten>,
+    ghost counted: { bytes ≡ specs.sizes packets },
+    ghost sized: { specs.Sized packets },
+    ghost rising: { specs.Rising packets },
+}
+
+#[inline]
+fn is_recent(now: Instant, at: Instant, age: Duration) -> bool {
+    now.saturating_duration_since(at) <= age
+}
+
+/// Whether the controller of now answered the loss.
+#[inline]
+fn is_answered(packet: &LostPacket, answers_from: u64) -> bool {
+    packet.answered && packet.number >= answers_from
+}
+
+impl Records {
+    fn new() -> Records
+        ensures { result.packets ≡ [] }
+    {
+        Records { packets: VecDeque::new(), bytes: 0, answers_from: 0, flight: None, forgotten: None }
+    }
+
+    /// Adds a packet with a number above all others, and refuses any other.
+    fn push(&mut self, packet: LostPacket) -> bool
+        ensures { specs.Adds self.old.packets packet self.new.packets result }
+    {
+        if let Some(last) = self.packets.back() {
+            if packet.number <= last.number {
+                return false;
+            }
+        }
+        self.bytes += packet.size as u128;
+        self.packets.push_back(packet);
+        true
+    }
+
+    fn pop_first(&mut self) -> Option<LostPacket>
+        ensures { self.new.answers_from ≡ self.old.answers_from }
+        ensures first { elim result [ Some it ↦ self.old.packets ≡ it ∷ self.new.packets | None ↦ (self.old.packets ≡ []) × (self.new.packets ≡ []) ] }
+    {
+        let packet = self.packets.pop_front()?;
+        self.bytes -= packet.size as u128;
+        Some(packet)
+    }
+
+    /// Takes out the packets that the peer has after all, the last first.
+    fn take(&mut self, ack: &Ack<'_>) -> Vec<LostPacket> {
+        let mut taken = Vec::new();
+        let mut ranges = ack.iter();
+        let mut range = ranges.next();
+        let answers_from = self.answers_from;
+        // Each packet moves from the back to the front, so that all are in order again at the end.
+        let mut left = self.packets.len();
+        'packets: while left > 0 {
+            left -= 1;
+            let Some(packet) = self.packets.pop_back() else { continue };
+            'ranges: while let Some((start, _)) = range {
+                if start <= packet.number {
+                    break;
+                }
+                range = ranges.next();
+            }
+            let is_acked = match range {
+                Some((_, end)) => packet.number <= end,
+                None => false,
+            };
+            if is_acked {
+                self.bytes -= packet.size as u128;
+                taken.push(LostPacket { answered: is_answered(&packet, answers_from), ..packet });
+            } else {
+                self.packets.push_front(packet);
+            }
+        }
+        taken
+    }
+}
+
+impl LostPackets {
+    pub fn new() -> LostPackets
+        ensures { specs.recorded result ≡ [] }
+    {
+        LostPackets { records: None }
+    }
+
+    /// Records a loss. A number that isn't above all others was recorded already, and changes nothing.
+    pub fn insert(&mut self, packet: LostPacket) -> bool
+        ensures { specs.Adds (specs.recorded self.old) packet (specs.recorded self.new) result }
+    {
+        let mut records = match self.records.take() {
+            Some(records) => records,
+            None => Box::new(Records::new()),
+        };
+        let is_new = records.push(packet);
+        self.records = Some(records);
+        is_new
+    }
+
+    /// Takes out the packets that an ACK says weren't lost.
+    pub fn take_acked(&mut self, ack: &Ack<'_>) -> Vec<LostPacket> {
+        let Some(records) = self.records.as_deref_mut() else { return Vec::new() };
+        let taken = records.take(ack);
+        if !taken.is_empty() {
+            self.release();
+        }
+        taken
+    }
+
+    /// Forgets the packets that were sent more than `age` ago. They are lost in the order that they were sent.
+    pub fn expire(&mut self, now: Instant, age: Duration) {
+        let Some(records) = self.records.as_deref_mut() else { return };
+        'packets: while let Some(packet) = records.packets.front() {
+            if is_recent(now, packet.time_sent, age) {
+                break;
+            }
+            let _ = records.pop_first();
+        }
+        if let Some(flight) = &records.flight {
+            if !is_recent(now, flight.at, age) {
+                records.flight = None;
+            }
+        }
+        if let Some(forgotten) = &records.forgotten {
+            if !is_recent(now, forgotten.time_sent, age) {
+                records.forgotten = None;
+            }
+        }
+        self.release();
+    }
+
+    /// Forgets the oldest packets until the others fit in `window` bytes, or in the largest recent flight. `in_flight` is what was in
+    /// flight before the losses that were found now. Returns those that it forgot.
+    pub fn make_room(&mut self, now: Instant, window: u64, in_flight: u64) -> Vec<LostPacket> {
+        let mut records = match self.records.take() {
+            Some(records) => records,
+            None => Box::new(Records::new()),
+        };
+        let flight = match &records.flight {
+            Some(flight) if flight.bytes > in_flight => flight.bytes,
+            _ => {
+                records.flight = Some(Flight { bytes: in_flight, at: now });
+                in_flight
+            }
+        };
+        let forgotten = records.shrink(window.max(flight));
+        self.records = Some(records);
+        forgotten
+    }
+
+    /// Frees the memory with the last packet, unless one that was forgotten early still counts.
+    fn release(&mut self) {
+        let is_done = match self.records.as_deref() {
+            Some(records) => records.packets.is_empty() && records.forgotten.is_none(),
+            None => false,
+        };
+        if is_done {
+            self.records = None;
+        }
+    }
+
+    /// Whether each loss at this address that the controller answered was none, if there was any.
+    pub fn all_spurious(&self, generation: u64) -> bool {
+        let Some(records) = self.records.as_deref() else { return true };
+        if let Some(forgotten) = &records.forgotten {
+            if forgotten.generation == generation {
+                return false;
+            }
+        }
+        let mut at = 0;
+        'packets: while at < records.packets.len() {
+            let packet = &records.packets[at];
+            if packet.generation == generation && is_answered(packet, records.answers_from) {
+                return false;
+            }
+            at += 1;
+        }
+        true
+    }
+
+    /// The controller that answered losses is gone.
+    pub fn forget_answers(&mut self)
+        ensures { specs.recorded self.new ≡ specs.recorded self.old }
+    {
+        if let Some(records) = self.records.as_deref_mut() {
+            records.forgotten = None;
+            if let Some(last) = records.packets.back() {
+                records.answers_from = last.number.saturating_add(1);
+            }
+        }
+    }
+
+    /// The lowest number.
+    pub fn first(&self) -> Option<u64> {
+        Some(self.records.as_deref()?.packets.front()?.number)
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length (specs.recorded self.now)) 0 }
+    {
+        match self.records.as_deref() {
+            Some(records) => records.packets.is_empty(),
+            None => true,
+        }
+    }
+}
+
+impl Records {
+    /// Forgets the oldest packets until the others are no more than this many bytes. Returns them.
+    fn shrink(&mut self, most: u64) -> Vec<LostPacket>
+        ensures { specs.sizes self.new.packets ≤ most }
+    {
+        let mut gone = Vec::new();
+        'packets: while self.bytes > most as u128 {
+            let Some(packet) = self.pop_first() else { break };
+            let answered = is_answered(&packet, self.answers_from);
+            if answered {
+                self.forgotten = Some(Forgotten { time_sent: packet.time_sent, generation: packet.generation });
+            }
+            gone.push(LostPacket { answered, ..packet });
+        }
+        gone
+    }
+}

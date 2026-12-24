@@ -15,6 +15,7 @@ const MAX_BLOCKS: usize = 64;
 const LAZY: u64 = 10;
 
 /// The packets to acknowledge, and whether it's time to.
+#[derive(Drop)]
 pub struct PendingAcks {
     /// Whether an ACK goes even in a packet of its own.
     is_due: bool,

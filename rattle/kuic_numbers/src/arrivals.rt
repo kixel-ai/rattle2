@@ -8,6 +8,7 @@ use kuic_ack::timestamps;
 use kuic_base::array_range_set::ArrayRangeSet;
 
 /// When packets came since the last ACK. Each is reported at most once: a lost ACK loses its times.
+#[derive(Drop)]
 pub struct Arrivals {
     /// Packets and when they came, the oldest first.
     received: VecDeque<(u64, Instant)>,

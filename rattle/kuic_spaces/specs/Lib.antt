@@ -1,0 +1,10 @@
+-- The names that the crate's clauses use.
+pub mod Keys
+pub mod Lemmas
+pub mod Lost
+pub mod Marks
+pub mod Spaces
+pub from Keys use *
+pub from Lost use *
+pub from Marks use *
+pub from Spaces use *

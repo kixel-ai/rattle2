@@ -1,0 +1,328 @@
+-- The goals of `dials.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Turning ⦃this_target : ThisTarget⦄ where
+
+use Rattle.moq_dial.crate.needs as needs
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, not, refl, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.moq_dial.specs.Dials use
+    Cleared, Filled, IsAimed, Moves, Turned, if_same, is_found, is_found_source, is_in, is_own, listed, marked, turned, unless_own, wanted, wish
+from Rattle.moq_dial.specs.Lemmas use either, equal, in_more, is_nothing, itself, popped
+from Rattle.moq_dial.specs.Names use at, has, is_some, size, value_in
+from Rattle.moq_dial.specs.Targets use same_bytes, want
+from Rattle.moq_dial.specs.Wishes use IsLed, marked_aimed, marked_wish, one_moves, one_wishes, stays, turned_elsewhere, turned_wants
+from Rattle.moq_dial.types use Api, Found, Handle, Static, dials-Entry as Entry, names-Names as Names, target-Source as Source, target-Target as Target
+from Rattle.std.contracts use collections-hash_map-map-HashMap-kept_invariants-Hidden, collections-hash_map-map-HashMap-read-Hidden
+from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
+from Rattle.core.specs.Lemmas.Unsafe.Elements use is_nil
+from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
+from Rattle.moq_dial.specs.Walks use clears, fills, only_gone, sees, starts
+from Rattle.std.specs.Collections.BTree use Ascends
+from RattleOwnership.References use MutValue
+from native.List use length-append
+from std.Path use ap, subst, sym, ◌∙◌
+
+is_that : (source : Source) → is_found_source source ≡ true → source ≡ Found
+is_that Found _ = refl
+is_that Static e = absurd (grind only e)
+is_that Api e = absurd (grind only e)
+is_that Handle e = absurd (grind only e)
+
+-- Whether a name is there, after it was put or taken.
+noted : (same wanted : Bool) (value was now : Option ⊤) → is_some value ≡ wanted → now ≡ cond same value was
+    → is_some now ≡ cond (same && true) wanted (is_some was)
+noted true wanted value was now is e = ap is_some e ∙ is
+noted false wanted value was now is e = ap is_some e
+
+-- ---- What a step does with an entry
+
+twice : {A : Type 0} (same : Bool) (value was : Option A) → cond same value (cond same None was) ≡ cond same value was
+twice true _ _ = refl
+twice false _ _ = refl
+
+-- The set's tables after a step of one peer.
+mod _ {D : Type 0} {aims : D → List ℕ → Target → Type 0} (peer : List ℕ) (source : Source) (to : Option Target)
+    (next : Option (Entry D)) (other : List ℕ) (was now : Option (Entry D))
+    (step : now ≡ cond (same_bytes peer other) next was) where
+  still_aimed : ((it : Entry D) → next ≡ Some it → IsAimed aims peer it) → ((it : Entry D) → was ≡ Some it → IsAimed aims other it)
+      → (it : Entry D) → now ≡ Some it → IsAimed aims other it
+  still_aimed ours theirs it is = elim (either (same_bytes peer other)) [
+      | inl same ↦
+        subst (λ k. IsAimed aims k it) (equal peer other same)
+          (ours it (sym (step ∙ ap (λ b. cond b next was) same) ∙ is))
+      | inr apart ↦ theirs it (sym (step ∙ ap (λ b. cond b next was) apart) ∙ is)
+    ]
+
+is_led : {D : Type 0} {aims : D → List ℕ → Target → Type 0} (it : Option (Entry D)) (peer : List ℕ)
+    → ((entry : Entry D) → it ≡ Some entry → IsAimed aims peer entry) → IsLed (wish it)
+is_led None _ _ = tt
+is_led (Some entry) _ each = let (to, led, _) = each entry refl in (to, led)
+
+-- Either this source is the one that is counted, and its wish is `to`, or it changes nothing of that.
+counts : {D : Type 0} (source : Source) (to : Option Target) (next was : Option (Entry D))
+    → wish next ≡ turned (wish was) source to
+    → is_found next ≡ cond (is_found_source source) (is_some to) (is_found was)
+counts Found to next was wishes = ap (λ w. is_some (wanted w Found)) wishes ∙ ap is_some (turned_wants (wish was) Found to)
+counts Static to next was wishes = ap (λ w. is_some (wanted w Found)) wishes ∙ ap is_some (turned_elsewhere (wish was) Static to (λ e. grind only e))
+counts Api to next was wishes = ap (λ w. is_some (wanted w Found)) wishes ∙ ap is_some (turned_elsewhere (wish was) Api to (λ e. grind only e))
+counts Handle to next was wishes = ap (λ w. is_some (wanted w Found)) wishes ∙ ap is_some (turned_elsewhere (wish was) Handle to (λ e. grind only e))
+
+counting : {D : Type 0} (peer other : List ℕ) (source : Source) (to : Option Target) (next was now : Option (Entry D))
+    → now ≡ cond (same_bytes peer other) next was
+    → (same_bytes peer other ≡ true → wish next ≡ turned (wish was) source to)
+    → (had : Bool) → is_found was ≡ had
+    → is_found now ≡ cond (same_bytes peer other && is_found_source source) (is_some to) had
+counting peer other source to next was now step wishes had is = elim (either (same_bytes peer other)) [
+    | inl same ↦
+      ap is_found (step ∙ ap (λ b. cond b next was) same) ∙ counts source to next was (wishes same)
+        ∙ ap (cond (is_found_source source) (is_some to)) is
+        ∙ ap (λ b. cond (b && is_found_source source) (is_some to) had) (sym same)
+    | inr apart ↦
+      ap is_found (step ∙ ap (λ b. cond b next was) apart) ∙ is
+        ∙ ap (λ b. cond (b && is_found_source source) (is_some to) had) (sym apart)
+  ]
+
+no_wish : {D : Type 0} (it : Option (Entry D)) → wish it ≡ None → it ≡ None
+no_wish None _ = refl
+no_wish (Some _) e = absurd (grind only e)
+
+mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub dials-note-returns-clause-is : needs.dials-note-returns-clause-is-goal {𝓁}
+  dials-note-returns-clause-is known other =
+      let which : is_found_source known.args.source ≡ known.eq.result = grind in
+      let same = same_bytes known.args.peer.now other in
+      elim known.if-eq.branch [
+        | inl way ↦
+          let name : way.clone.result ≡ known.args.peer.now = grind only (equal_clones, way.clone.ensures.value) in
+          let value : is_some way.if-is_wanted.value ≡ known.args.is_wanted = grind only (way.if-is_wanted.branch) in
+          noted same known.args.is_wanted way.if-is_wanted.value (at known.args.found.old other) (at known.args.found.new other) value
+              (way.set.ensures.is other ∙ ap (λ n. cond (same_bytes n other) way.if-is_wanted.value (at known.args.found.old other)) name)
+            ∙ ap (λ b. cond (same && b) known.args.is_wanted (has known.args.found.old other)) (sym (which ∙ way.if-eq.is))
+        | inr way ↦
+          ap (λ it. has it other) way.end-found
+            ∙ grind only (which, way.if-eq.is)
+      ]
+
+  pub dials-note-returns-clause-few : needs.dials-note-returns-clause-few-goal {𝓁}
+  dials-note-returns-clause-few known most was room =
+      let which : is_found_source known.args.source ≡ known.eq.result = grind in
+      elim known.if-eq.branch [
+        | inl way ↦
+          let name : way.clone.result ≡ known.args.peer.now = grind only (equal_clones, way.clone.ensures.value) in
+          let value : is_some way.if-is_wanted.value ≡ known.args.is_wanted = grind only (way.if-is_wanted.branch) in
+          let had : is_some way.set.result ≡ has known.args.found.old known.args.peer.now =
+            ap is_some way.set.ensures.was ∙ ap (has known.args.found.old) name in
+          let room = room (is_that known.args.source (which ∙ way.if-eq.is)) in
+          grind (way.set.ensures.size, value, had, room, was)
+        | inr way ↦ subst (λ it. size it ≤ most) (sym way.end-found) was
+      ]
+
+  pub dials-impl-Dials-D-turn-invariant_of-self : needs.dials-impl-Dials-D-turn-invariant_of-self-goal {𝓁}
+  dials-impl-Dials-D-turn-invariant_of-self generics known =
+      let old = known.args.self.old in
+      let peer = known.args.peer in
+      let kept = known.ranges.self-invariant in
+      let next = known.turned-next.result in
+      let step : (other : List ℕ) → at known.borrow-set.new other ≡ cond (same_bytes peer other) next (at old.peers other) =
+        λ other. known.set.ensures.is other
+          ∙ ap (cond (same_bytes peer other) next)
+              (known.take-was.ensures.is other ∙ ap (λ n. cond (same_bytes n other) None (at old.peers other)) known.deref.ensures.value)
+          ∙ twice (same_bytes peer other) next (at old.peers other) in
+      let was : known.take-was.result ≡ at old.peers peer =
+        known.take-was.ensures.was ∙ ap (at old.peers) known.deref.ensures.value in
+      let wishes : wish next ≡ turned (wish (at old.peers peer)) known.args.source known.args.to =
+        known.turned-next.ensures.wish ∙ ap (λ it. turned (wish it) known.args.source known.args.to) was in
+      let wanted = known.is_some.ensures.value in
+      record {
+        aimed = λ other.
+          still_aimed {aims = generics.D-Dial.aims} peer known.args.source known.args.to next other (at old.peers other) (at known.borrow-set.new other) (step other)
+            (subst (λ k. (it : _) → next ≡ Some it → IsAimed generics.D-Dial.aims k it) known.deref-2.ensures.value known.turned-next.ensures.aimed)
+            (kept.aimed other);
+        apart = λ other own. elim (either (same_bytes peer other)) [
+          | inl same ↦
+            let own_name : old.own ≡ Some peer = own ∙ ap Some (sym (equal peer other same)) in
+            let own_true : is_own old.own peer ≡ true = ap (λ o. is_own o peer) own_name ∙ itself peer in
+            let let_go : known.args.to ≡ None = is_nothing known.args.to
+              (λ some. grind only (own_true, known.requires.apart some)) in
+            step other ∙ ap (λ b. cond b next (at old.peers other)) same
+              ∙ no_wish next (wishes ∙ ap (λ it. turned (wish it) known.args.source known.args.to) (kept.apart peer own_name)
+                ∙ ap (turned None known.args.source) let_go)
+          | inr else ↦ step other ∙ ap (λ b. cond b next (at old.peers other)) else ∙ kept.apart other own
+        ];
+        counted = λ other. counting peer other known.args.source known.args.to next (at old.peers other) (at known.borrow-set.new other)
+          (step other) (λ same. wishes ∙ ap (λ n. turned (wish (at old.peers n)) known.args.source known.args.to) (equal peer other same))
+          (has old.found other) (kept.counted other)
+          ∙ sym (known.note.ensures.is other ∙ ap (λ w. cond (same_bytes peer other && is_found_source known.args.source) w (has old.found other)) wanted);
+        few = known.note.ensures.few old.most_found kept.few
+          (λ is some. known.requires.room is (λ none. grind only (some, wanted, none)));
+      }
+
+  pub dials-impl-Dials-D-found-returns-clause-wishes : needs.dials-impl-Dials-D-found-returns-clause-wishes-goal {𝓁}
+  dials-impl-Dials-D-found-returns-clause-wishes _ known _ other =
+      one_wishes known.args.peer other Found (Some known.args.target) (at known.args.self.old.peers) (at known.args.self.new.peers)
+        known.turn.ensures.turned (known.turn.ensures.others other)
+
+  pub dials-impl-Dials-D-found-returns-clause-moves : needs.dials-impl-Dials-D-found-returns-clause-moves-goal {𝓁}
+  dials-impl-Dials-D-found-returns-clause-moves _ known other =
+      one_moves known.args.peer other (at known.args.self.old.peers) (at known.args.self.new.peers)
+        known.turn.ensures.moves (known.turn.ensures.others other)
+
+  pub dials-impl-Dials-D-lost-returns-clause-moves : needs.dials-impl-Dials-D-lost-returns-clause-moves-goal {𝓁}
+  dials-impl-Dials-D-lost-returns-clause-moves _ known other = elim known.if-not-is_frozen.branch [
+      | inl way ↦
+        one_moves known.args.peer other (at known.args.self.old.peers) (at known.args.self.new.peers)
+          way.turn.ensures.moves (way.turn.ensures.others other)
+      | inr way ↦ subst (λ it. Moves (at known.args.self.old.peers other) (at it.peers other)) (sym way.end-self) (stays (at known.args.self.old.peers other))
+    ]
+
+  marks : {D : Type 0} (peer other : List ℕ) (number : ℕ) (old new : Names (Entry D)) (got : Option (MutValue (Entry D)))
+      → (got ≡ None → (at old peer ≡ None) × (new ≡ old))
+      → ((it : MutValue (Entry D)) → got ≡ Some it → (Some it.new ≡ marked number (Some it.old)) × (at old peer ≡ Some it.old)
+          × (at new other ≡ cond (same_bytes peer other) (Some it.new) (at old other)))
+      → at new other ≡ if_same peer other (marked number) (at old other)
+  marks peer other number old new None none _ = elim (either (same_bytes peer other)) [
+      | inl same ↦
+        let nothing : at old other ≡ None = ap (at old) (sym (equal peer other same)) ∙ (none refl).0 in
+        ap (λ it. at it other) (none refl).1 ∙ nothing ∙ ap (marked number) (sym nothing)
+          ∙ ap (λ b. cond b (marked number (at old other)) (at old other)) (sym same)
+      | inr else ↦ ap (λ it. at it other) (none refl).1 ∙ ap (λ b. cond b (marked number (at old other)) (at old other)) (sym else)
+    ]
+  marks peer other number old new (Some it) _ some =
+      let (marked_so, was, is) = some it refl in
+      elim (either (same_bytes peer other)) [
+        | inl same ↦
+          let own : Some it.old ≡ at old other = sym was ∙ ap (at old) (equal peer other same) in
+          is ∙ ap (λ b. cond b (Some it.new) (at old other)) same ∙ marked_so ∙ ap (marked number) own
+            ∙ ap (λ b. cond b (marked number (at old other)) (at old other)) (sym same)
+        | inr else ↦
+          is ∙ ap (λ b. cond b (Some it.new) (at old other)) else
+            ∙ ap (λ b. cond b (marked number (at old other)) (at old other)) (sym else)
+      ]
+
+  pub dials-impl-Dials-D-ended-returns-clause-marks : needs.dials-impl-Dials-D-ended-returns-clause-marks-goal {𝓁}
+  dials-impl-Dials-D-ended-returns-clause-marks _ known other =
+      ap (λ it. at it.peers other) known.end-self ∙
+        marks known.args.peer.now other known.args.number known.args.self.old.peers known.borrow-get_mut.new known.get_mut.result
+          known.get_mut.ensures.none
+          (λ it is.
+            let found = known.get_mut.ensures.some it is in
+            (elim known.after-match-get_mut.branch [
+                | inl way ↦
+                  subst {A = MutValue (Entry _)} (λ v. Some v.new ≡ marked known.args.number (Some v.old))
+                    (grind only (is, way.in-Some.is)) way.mark.ensures.value
+                | inr way ↦ absurd (grind only (is, way.in-None.is))
+              ],
+              found.0, found.2 other))
+
+  pub dials-impl-Dials-D-ended-invariant_of-self : needs.dials-impl-Dials-D-ended-invariant_of-self-goal {𝓁}
+  dials-impl-Dials-D-ended-invariant_of-self generics known =
+      let old = known.args.self.old in
+      let peer = known.args.peer.now in
+      let number = known.args.number in
+      let kept = known.ranges.self-invariant in
+      let step : (other : List ℕ) → at known.borrow-get_mut.new other ≡ if_same peer other (marked number) (at old.peers other) =
+        λ other.
+        marks known.args.peer.now other known.args.number known.args.self.old.peers known.borrow-get_mut.new known.get_mut.result
+          known.get_mut.ensures.none
+          (λ it is.
+            let found = known.get_mut.ensures.some it is in
+            (elim known.after-match-get_mut.branch [
+                | inl way ↦
+                  subst {A = MutValue (Entry _)} (λ v. Some v.new ≡ marked known.args.number (Some v.old))
+                    (grind only (is, way.in-Some.is)) way.mark.ensures.value
+                | inr way ↦ absurd (grind only (is, way.in-None.is))
+              ],
+              found.0, found.2 other)) in
+      record {
+        aimed = λ other. marked_aimed generics.D-Dial.aims peer other number (at old.peers other) (at known.borrow-get_mut.new other)
+          (step other) (kept.aimed other);
+        apart = λ other own.
+          no_wish _ (marked_wish peer other number (at old.peers other) (at known.borrow-get_mut.new other) (step other)
+            ∙ ap wish (kept.apart other own));
+        counted = λ other.
+          ap (λ w. is_some (wanted w Found))
+              (marked_wish peer other number (at old.peers other) (at known.borrow-get_mut.new other) (step other))
+            ∙ kept.counted other;
+        few = kept.few;
+      }
+
+  mod _ ⦃the-tree-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+      ⦃the-tree-kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
+    pub dials-impl-Dials-D-unlisted-peers-preserved : needs.dials-impl-Dials-D-unlisted-peers-preserved-goal {𝓁}
+    dials-impl-Dials-D-unlisted-peers-preserved generics known =
+        let name = known.in-Some.field-0.0.now in
+        let entry = known.in-Some.field-0.1.now in
+        let desired = known.args.desired.now in
+        let goes = known.lets_go.result in
+        let when : goes ≡ (is_some (want entry.wants known.args.source) && not (is_some (listed desired name.key))) =
+          known.lets_go.ensures.value ∙ ap (λ k. is_some (want entry.wants known.args.source) && not (is_some (listed desired k))) known.deref.ensures.value in
+        let grown : known.if-lets_go.gone ≡ cond goes (known.peers.gone ++ [ name.key ]) known.peers.gone =
+          elim known.if-lets_go.branch [
+            | inl way ↦
+              let same : way.clone.result ≡ name.key = grind only (equal_clones, way.clone.ensures.value) in
+              way.gone-is ∙ way.push.ensures.value ∙ ap (λ k. known.peers.gone ++ [ k ]) same
+                ∙ ap (λ b. cond b (known.peers.gone ++ [ name.key ]) known.peers.gone) (sym way.if-lets_go.is)
+            | inr way ↦ way.gone-is ∙ ap (λ b. cond b (known.peers.gone ++ [ name.key ]) known.peers.gone) (sym way.if-lets_go.is)
+          ] in
+        let first : known.peers.peers-iterator ≡ (name, entry) ∷ known.borrow-next.new =
+          grind only (known.next.ensures.value.lower, known.in-Some.is) in
+        let peers = known.args.self.now.peers in
+        (only_gone {D = generics.D.Value} name.key known.peers.gone known.if-lets_go.gone (is_some (want entry.wants known.args.source)) desired goes when grown known.peers.invariant.0,
+          λ peer away wants. sees peers.seeds name entry known.borrow-next.new known.peers.gone known.if-lets_go.gone
+            (at peers peer) known.args.source desired goes when grown peer away wants
+            (subst (λ l. (is_in known.peers.gone peer ≡ true) ⊎ (value_in peers.seeds l peer ≡ at peers peer)) first (known.peers.invariant.1 peer away wants)))
+
+    pub dials-impl-Dials-D-list-gone-preserved : needs.dials-impl-Dials-D-list-gone-preserved-goal {𝓁}
+    dials-impl-Dials-D-list-gone-preserved generics known =
+        let name = known.in-Some.field-0 in
+        let split = popped known.gone.gone known.borrow-pop.new known.pop.result name known.pop.ensures.last known.pop.ensures.rest known.in-Some.is in
+        let (same, only, cleared) = known.gone.invariant in
+        let last : (peer : List ℕ) → same_bytes name peer ≡ true → is_in known.gone.gone peer ≡ true =
+          λ peer e. ap (λ l. is_in l peer) split ∙ in_more known.borrow-pop.new name peer ∙ grind only e in
+        (grind only (same, known.turn.ensures.same),
+          λ peer there. only peer (ap (λ l. is_in l peer) split ∙ in_more known.borrow-pop.new name peer ∙ grind only there),
+          λ peer. clears known.args.source (listed known.args.desired peer) known.gone.gone known.borrow-pop.new name peer
+            (at known.args.self.old.peers peer) (at known.gone.self.peers peer) (at known.borrow-turn.new.peers peer) split
+            (λ e. only peer (last peer e))
+            (is_led {aims = generics.D-Dial.aims} _ peer (known.ranges.self-invariant.aimed peer))
+            (is_led {aims = generics.D-Dial.aims} _ peer (known.ranges-gone.self-invariant.aimed peer))
+            (λ e. subst (λ k. Turned known.args.source None (at known.gone.self.peers k) (at known.borrow-turn.new.peers k)) (equal name peer e)
+              (known.turn.ensures.turned, known.turn.ensures.moves))
+            (known.turn.ensures.others peer) (cleared peer))
+
+    pub dials-impl-Dials-D-list-gone-smaller : needs.dials-impl-Dials-D-list-gone-smaller-goal {𝓁}
+    dials-impl-Dials-D-list-gone-smaller generics known =
+        let split = popped known.gone.gone known.borrow-pop.new known.pop.result known.in-Some.field-0 known.pop.ensures.last known.pop.ensures.rest known.in-Some.is in
+        grind (split, length-append)
+
+    pub dials-impl-Dials-D-list-left-init : needs.dials-impl-Dials-D-list-left-init-goal {𝓁}
+    dials-impl-Dials-D-list-left-init generics known =
+        let (same, _, cleared) = known.gone.invariant in
+        let done : known.gone.gone ≡ [] = is_nil known.gone.gone (known.pop.ensures.some known.in-None.is) in
+        (same, known.len.ensures.valid.ascends,
+          λ peer. starts known.args.source known.args.self.old.own peer (listed known.args.desired peer)
+            (at known.args.self.old.peers peer) (at known.gone.self.peers peer)
+            (is_led {aims = generics.D-Dial.aims} _ peer (known.ranges.self-invariant.aimed peer))
+            (subst (λ l. Cleared known.args.source (listed known.args.desired peer) (is_in l peer) (at known.args.self.old.peers peer) (at known.gone.self.peers peer))
+              done (cleared peer)))
+
+    pub dials-impl-Dials-D-list-left-preserved : needs.dials-impl-Dials-D-list-left-preserved-goal {𝓁}
+    dials-impl-Dials-D-list-left-preserved generics known =
+        let (name, to) = known.in-Some-pop_first.field-0 in
+        let (same, ascends, filled) = known.left.invariant in
+        let first : known.left.left ≡ (name, to) ∷ known.borrow-pop_first.new =
+          grind only (known.pop_first.ensures.value, known.in-Some-pop_first.is) in
+        let order = subst (Ascends (list_cmp nat_cmp)) first ascends in
+        let own = known.args.self.old.own in
+        let wants : known.unless_own-to.result ≡ unless_own own name (Some to) =
+          known.unless_own-to.ensures.value ∙ ap (λ o. unless_own o known.deref.result.now (Some to)) same.0
+            ∙ ap (λ k. unless_own own k (Some to)) known.deref.ensures.value in
+        (grind only (same, known.turn-in-Some.ensures.same), order.1,
+          λ peer. fills known.args.source own name to known.borrow-pop_first.new peer (listed known.args.desired peer)
+            (at known.args.self.old.peers peer) (at known.left.self.peers peer) (at known.borrow-turn-in-Some-3.new.peers peer) order.0
+            (λ e. subst (λ k. Turned known.args.source (unless_own own name (Some to)) (at known.left.self.peers k) (at known.borrow-turn-in-Some-3.new.peers k)) (equal name peer e)
+              (known.turn-in-Some.ensures.turned ∙ ap (turned (wish (at known.left.self.peers name)) known.args.source) wants, known.turn-in-Some.ensures.moves))
+            (known.turn-in-Some.ensures.others peer)
+            (subst (λ l. Filled known.args.source own peer (listed l peer) (listed known.args.desired peer) (at known.args.self.old.peers peer) (at known.left.self.peers peer))
+              first (filled peer)))

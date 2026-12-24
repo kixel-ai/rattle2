@@ -168,12 +168,12 @@ run = '''
 set -euo pipefail
 found=$(git ls-files -co --exclude-standard -- 'rattle/**/snek.toml' | xargs grep -l '^\[rs\]')
 [ -n "$found" ]
-# As `crates` builds it, which also translates in a sixth of the time.
-cargo build -q --release -p snek
+# As `crates` builds it, with an optimized `mir2rs`.
+cargo build -q -p snek
 failed=0
 for it in $found; do
   it=$(dirname "${it#rattle/}")
-  "${CARGO_TARGET_DIR:-target}/release/snek" rs emit "$it" || { echo "mir2rs refuses rattle/$it" >&2 && failed=1; }
+  "${CARGO_TARGET_DIR:-target}/debug/snek" rs emit "$it" || { echo "mir2rs refuses rattle/$it" >&2 && failed=1; }
 done
 exit $failed
 '''

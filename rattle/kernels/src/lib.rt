@@ -1,0 +1,7 @@
+//! The loops, for crates above them. `main.rt` is the same as a program, which gives the MIR that `mir2rs` translates.
+
+#![never_panics]
+#![total]
+
+pub mod levels;
+pub mod start_code;

@@ -1,0 +1,186 @@
+-- What the lanes of three comparisons say of the places that they test, and what the places of each 1 do.
+from RattleGenerated.Prelude use ThisTarget
+mod Codes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Numbers.Simd use earlier_are_unset, first_is_set, get_or-zip_with, leading_unset-lt, none_set
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.core.specs.Numbers.Simd use any, both, leading_unset
+from Rattle.core.specs.Text.Bytes use IsFirstPlace, Lacks
+from Rattle.kernels.crate.needs use
+    start_code-find_by_byte-ones-preserved-goal, start_code-find_by_byte-returns-goal,
+    start_code-find_by_byte-returns-then-bytes-eq0-goal, start_code-skip-blocks-preserved-goal, start_code-skip-returns-in-Some-goal
+from Rattle.kernels.specs use IsCode, IsFirstCode, IsNextCode, NoneBefore
+from native.Bool use eqb
+from native.List use
+    drop, get_elem?, get_elem?-eq-get_or, get_or, get_or-drop, get_or-replicate, get_or-take, length, length-drop,
+    length-replicate, length-take, length-zip_with, replicate, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], zip_with, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+get_elem?-drop : (n : ℕ) (list : List ℕ) (i : ℕ) → get_elem? (drop n list) i ≡ get_elem? list (n + i)
+get_elem?-drop zero list i = ap (get_elem? list) omega
+get_elem?-drop (suc n) [] i = refl
+get_elem?-drop (suc n) (x ∷ list) i = get_elem?-drop n list i ∙ ap (get_elem? (x ∷ list)) {x = suc (n + i)} omega
+
+abbrev block : List ℕ → ℕ → List ℕ
+block bytes start = take 32 (drop start bytes)
+
+abbrev same : List ℕ → (start value : ℕ) → List Bool
+same bytes start value = zip_with eqb (block bytes start) (replicate 32 value)
+
+abbrev codes : List ℕ → ℕ → List Bool
+codes bytes at = zip_with both (zip_with both (same bytes at 0) (same bytes (at + 1) 0)) (same bytes (at + 2) 1)
+
+side : (i at : ℕ) → (i < at) ⊎ (at ≤ i)
+side zero zero = inr omega
+side zero (suc _) = inl omega
+side (suc i) zero = inr omega
+side (suc i) (suc at) = elim (side i at) [ inl early ↦ inl (omega only early) | inr late ↦ inr (omega only late) ]
+
+mod _ (bytes : List ℕ) where
+  length-same : (start value : ℕ) → start + 32 ≤ length bytes → length (same bytes start value) ≡ 32
+  length-same start value fits =
+      grind_qf only (length-zip_with eqb (block bytes start) (replicate 32 value), length-replicate 32 value,
+        length-take 32 (drop start bytes), length-drop start bytes, fits)
+
+  same-lane : (start value k : ℕ) → start + 32 ≤ length bytes → k < 32
+      → get_or (same bytes start value) k false ≡ eqb (get_or bytes (start + k) 0) value
+  same-lane start value k fits below =
+      let sized : length (block bytes start) ≡ 32 =
+        grind_qf only (length-take 32 (drop start bytes), length-drop start bytes, fits) in
+      get_or-zip_with eqb (block bytes start) (replicate 32 value) k 0 value false (omega only (sized, below))
+        (omega only (length-replicate 32 value, below))
+      ∙ grind_qf only (get_or-take 32 (drop start bytes) k 0 below, get_or-drop start bytes k 0, get_or-replicate value value 32 below)
+
+  mod _ (at : ℕ) (fits : at + 34 ≤ length bytes) where
+    length-codes : length (codes bytes at) ≡ 32
+    length-codes =
+        let one = same bytes at 0 in
+        let two = same bytes (at + 1) 0 in
+        grind_qf only (length-zip_with both one two, length-zip_with both (zip_with both one two) (same bytes (at + 2) 1),
+          length-same at 0 omega, length-same (at + 1) 0 omega, length-same (at + 2) 1 omega)
+
+    codes-lane : (k : ℕ) → k < 32
+        → get_or (codes bytes at) k false
+          ≡ both (both (eqb (get_or bytes (at + k) 0) 0) (eqb (get_or bytes (at + 1 + k) 0) 0)) (eqb (get_or bytes (at + 2 + k) 0) 1)
+    codes-lane k below =
+        let one = same bytes at 0 in
+        let two = same bytes (at + 1) 0 in
+        let three = same bytes (at + 2) 1 in
+        let sized : (length one ≡ 32) × (length two ≡ 32) × (length three ≡ 32) =
+          (length-same at 0 omega, length-same (at + 1) 0 omega, length-same (at + 2) 1 omega) in
+        get_or-zip_with both (zip_with both one two) three k false false false
+          (grind_qf only (length-zip_with both one two, sized, below)) (omega only (sized, below))
+        ∙ grind_qf only (get_or-zip_with both one two k false false false (omega only (sized, below)) (omega only (sized, below)),
+            same-lane at 0 k omega below, same-lane (at + 1) 0 k omega below, same-lane (at + 2) 1 k omega below)
+
+    lane-is_code : (k : ℕ) → k < 32 → get_or (codes bytes at) k false ≡ true → IsCode bytes (at + k)
+    lane-is_code k below is =
+        grind_qf (codes-lane k below, is, get_elem?-eq-get_or bytes 0 {n = at + k} omega,
+          get_elem?-eq-get_or bytes 0 {n = at + 1 + k} omega, get_elem?-eq-get_or bytes 0 {n = at + 2 + k} omega)
+
+    lane-is_none : (k : ℕ) → k < 32 → get_or (codes bytes at) k false ≡ false → IsCode bytes (at + k) → ⊥
+    lane-is_none k below is code =
+        grind_qf (codes-lane k below, is, code, get_elem?-eq-get_or bytes 0 {n = at + k} omega,
+          get_elem?-eq-get_or bytes 0 {n = at + 1 + k} omega, get_elem?-eq-get_or bytes 0 {n = at + 2 + k} omega)
+
+    none-until : (end : ℕ) → end ≤ 32 → NoneBefore bytes at → ((k : ℕ) → k < end → get_or (codes bytes at) k false ≡ false)
+        → NoneBefore bytes (at + end)
+    none-until end short before clear i below code = elim (side i at)
+      [ inl early ↦ before i early code
+      | inr late ↦ lane-is_none (i - at) (omega only (late, below, short)) (clear (i - at) (omega only (late, below)))
+          (subst (IsCode bytes) (omega only late) code) ]
+
+    pub block-first : NoneBefore bytes at → any (codes bytes at) ≡ true
+        → leading_unset (codes bytes at) < 32 × IsFirstCode bytes (some (at + leading_unset (codes bytes at)))
+    block-first before some_set =
+        let place = leading_unset (codes bytes at) in
+        let below : place < 32 = omega only (leading_unset-lt (codes bytes at) some_set, length-codes) in
+        (below, (lane-is_code place below (first_is_set (codes bytes at) some_set),
+          none-until place (omega only below) before λ k early. earlier_are_unset (codes bytes at) k early))
+
+    pub block-none : NoneBefore bytes at → any (codes bytes at) ≡ false → NoneBefore bytes (at + 32)
+    block-none before clear = none-until 32 omega before λ k _is_in. none_set (codes bytes at) k clear
+
+pub start_code-skip-blocks-preserved {𝓁} : start_code-skip-blocks-preserved-goal {𝓁}
+start_code-skip-blocks-preserved known = grind_qf (block-none known.args.bytes.now known.blocks.at)
+
+pub start_code-skip-returns-in-Some {𝓁} : start_code-skip-returns-in-Some-goal {𝓁}
+start_code-skip-returns-in-Some known =
+    let bytes = known.args.bytes.now in
+    let at = known.blocks.at in
+    let some_set : any (codes bytes at) ≡ true = grind_qf in
+    let is : known.in-Some.field-0 ≡ leading_unset (codes bytes at) = grind_qf in
+    let fits : at + 34 ≤ length bytes = omega in
+    let first = block-first bytes at fits known.blocks.invariant.2 some_set in
+    subst (λ n. IsNextCode bytes (32 * ((length bytes - 2) / 32)) (at + n)) (sym is)
+      (omega only (first.0, fits, known.blocks.invariant.0), first.1.1, λ _. first.1.0)
+
+-- ---- By each 1
+
+mod _ (bytes : List ℕ) (at : ℕ) (before : NoneBefore bytes (at - 2)) where
+  -- A code ends with its 1.
+  ends_with_one : (i : ℕ) → at ≤ i + 2 → IsCode bytes i → get_elem? (drop at bytes) (i + 2 - at) ≡ some 1
+  ends_with_one i late code = get_elem?-drop at bytes (i + 2 - at) ∙ ap (get_elem? bytes) {y = i + 2} (omega only late) ∙ code.2
+
+  none-to : (end : ℕ) → Lacks (drop at bytes) 1 0 end → NoneBefore bytes (at + end - 2)
+  none-to end lacks i below code = elim (side (i + 2) at)
+    [ inl early ↦ before i (omega only early) code
+    | inr late ↦ lacks (i + 2 - at) omega (omega only (late, below)) (ends_with_one i late code) ]
+
+  pub none-at_all : Lacks (drop at bytes) 1 0 (length (drop at bytes)) → (i : ℕ) → IsCode bytes i → ⊥
+  none-at_all lacks i code = elim (side (i + 2) at)
+    [ inl early ↦ before i (omega only early) code
+    | inr late ↦ lacks (i + 2 - at) omega (at_bound (drop at bytes) (i + 2 - at) (ends_with_one i late code)) (ends_with_one i late code) ]
+
+  mod _ (ahead : ℕ) (first : IsFirstPlace (drop at bytes) 1 0 (some ahead)) where
+    pub one-within : get_elem? bytes (at + ahead) ≡ some 1
+    one-within = sym (get_elem?-drop at bytes ahead) ∙ first.1
+
+    pub one-first : NoneBefore bytes (at + ahead - 2)
+    one-first = none-to ahead first.2
+
+    pub one-other : (2 ≤ at + ahead → IsCode bytes (at + ahead - 2) → ⊥) → NoneBefore bytes (at + ahead + 1 - 2)
+    one-other isnt i below code = elim (side i (at + ahead - 2))
+      [ inl early ↦ one-first i early code
+      | inr late ↦ isnt (omega only below) (subst (IsCode bytes) (omega only (late, below)) code) ]
+
+place : (rest : List ℕ) {bytes : List ℕ} {result found : Option ℕ} → bytes ≡ rest → result ≡ found
+    → IsFirstPlace bytes 1 0 result → IsFirstPlace rest 1 0 found
+place rest {found = found} same is = subst (λ (it : List ℕ × Option ℕ). IsFirstPlace it.0 1 0 it.1) {y = (rest, found)} λ i. (same i, is i)
+
+pub start_code-find_by_byte-returns {𝓁} : start_code-find_by_byte-returns-goal {𝓁}
+start_code-find_by_byte-returns known =
+    let at = known.ones.at in
+    none-at_all known.args.bytes.now at known.ones.invariant.1
+      (place (drop at known.args.bytes.now) {found = none} known.split_at.ensures.rest known.in-None.is known.find_byte.ensures.value)
+
+pub start_code-find_by_byte-returns-then-bytes-eq0 {𝓁} : start_code-find_by_byte-returns-then-bytes-eq0-goal {𝓁}
+start_code-find_by_byte-returns-then-bytes-eq0 known =
+    let bytes = known.args.bytes.now in
+    let at = known.ones.at in
+    let ahead = known.in-Some.field-0 in
+    let first = place (drop at bytes) {found = some ahead} known.split_at.ensures.rest known.in-Some.is known.find_byte.ensures.value in
+    let one = known.one.result in
+    ((known.element-bytes-2.is ∙ ap some known.if-bytes-eq0-then-bytes-eq0.is,
+        ap (get_elem? bytes) {y = one - 1} omega ∙ known.element-bytes.is ∙ ap some known.if-bytes-eq0.is,
+        ap (get_elem? bytes) {y = at + ahead} omega ∙ one-within bytes at known.ones.invariant.1 ahead first),
+      subst (λ n. NoneBefore bytes (n - 2)) (sym known.one.is) (one-first bytes at known.ones.invariant.1 ahead first))
+
+pub start_code-find_by_byte-ones-preserved {𝓁} : start_code-find_by_byte-ones-preserved-goal {𝓁}
+start_code-find_by_byte-ones-preserved known =
+    let bytes = known.args.bytes.now in
+    let at = known.ones.at in
+    let ahead = known.in-Some.field-0 in
+    let first = place (drop at bytes) {found = some ahead} known.split_at.ensures.rest known.in-Some.is known.find_byte.ensures.value in
+    let one = known.one.result in
+    let inside : at + ahead < length bytes = at_bound bytes (at + ahead) (one-within bytes at known.ones.invariant.1 ahead first) in
+    let isnt : 2 ≤ at + ahead → IsCode bytes (at + ahead - 2) → ⊥ = λ late code.
+      let two : get_elem? bytes (one - 2) ≡ some 0 = ap (get_elem? bytes) omega ∙ code.0 in
+      let last : get_elem? bytes (one - 1) ≡ some 0 = ap (get_elem? bytes) omega ∙ code.1 in
+      grind_qf only (known.not-then-one-ge2.branch, two, last, late, known.one.is) in
+    (omega, subst (λ n. NoneBefore bytes (n - 2)) omega (one-other bytes at known.ones.invariant.1 ahead first isnt))

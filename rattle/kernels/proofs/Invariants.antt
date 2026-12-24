@@ -1,0 +1,43 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌%◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.kernels.crate.given use
+    levels-amplitudes-given, levels-decibels-given, start_code-find_by_byte-given, start_code-rest-given,
+    start_code-skip-given
+from Rattle.kernels.specs use NoneBefore
+from native.List use length
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub start_code-skip {𝓁} : start_code-skip-given {𝓁, _}
+start_code-skip = record {
+  blocks = λ now. (now.at % 32 ≡ 0) × (now.at ≡ 0 ⊎ now.at + 2 ≤ now.len) × NoneBefore now.bytes.now now.at;
+  blocks-measure = λ now. now.len - now.at;
+}
+
+abbrev pub start_code-rest {𝓁} : start_code-rest-given {𝓁, _}
+start_code-rest = record {
+  rest = λ now. now.at ≤ length now.bytes.now × NoneBefore now.bytes.now now.at;
+  rest-measure = λ now. length now.bytes - now.at;
+}
+
+-- A code ends with its 1, so none that begins two places or more before `at` was missed.
+abbrev pub start_code-find_by_byte {𝓁} : start_code-find_by_byte-given {𝓁, _}
+start_code-find_by_byte = record {
+  ones = λ now. now.at ≤ length now.bytes.now × NoneBefore now.bytes.now (now.at - 2);
+  ones-measure = λ now. length now.bytes - now.at;
+}
+
+abbrev pub levels-decibels {𝓁} : levels-decibels-given {𝓁, _}
+levels-decibels = record {
+  lanes = λ now. now.at ≤ length now.peaks.old × (length now.peaks.old ≡ length now.args.peaks.old);
+  lanes-measure = λ now. length now.peaks - now.at;
+}
+
+abbrev pub levels-amplitudes {𝓁} : levels-amplitudes-given {𝓁, _}
+levels-amplitudes = record {
+  lanes = λ now. now.at ≤ length now.levels.old × (length now.levels.old ≡ length now.args.levels.old);
+  lanes-measure = λ now. length now.levels - now.at;
+}

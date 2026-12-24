@@ -1,0 +1,11 @@
+-- The labels in `skip`'s machine code.
+from Prim.Native.Nat use ℕ
+
+abbrev pub blocks : ℕ
+blocks = 0
+
+abbrev pub finish : ℕ
+finish = 1
+
+abbrev pub found : ℕ
+found = 2

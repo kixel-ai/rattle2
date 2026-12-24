@@ -1,0 +1,255 @@
+-- `skip`'s machine code gives the next start code.
+from RattleGenerated.Prelude use ThisTarget
+mod Skip {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.start_code_asm.crate.assembly as assembly
+from Rattle.kernels.specs use IsCode, IsNextCode, NoneBefore
+from Rattle.start_code_asm.specs.Labels use blocks
+from RattleAssembly.Body use passed, shared_slice, unsigned
+from RattleAssembly.Calls use Computes, Entry, Passed, found_in, registers_at, saved, word
+from RattleAssembly.Machine use Instruction
+from RattleAssembly.Proofs.Bits use trailing_zeros-with_bits, with_bits-cong
+from RattleAssembly.Proofs.Lanes use lane-first, lane-joined
+from RattleAssembly.Proofs.Running use From, begin, job, run, within
+from RattleAssembly.Operands use is_negative
+from RattleAssembly.Scalar use trailing_zeros
+from RattleAssembly.State use Registers, joined, lane, rax, rdi, rsi, size64, size8
+from RattleAssembly.Vector use with_bits
+from native.Bits use bit_and-zero, bit_and_self
+from native.Bool use eqb, ltb
+from native.List use get_elem?, get_elem?-eq-get_or, get_or, get_or-eq_default, length
+from native.Nat use one-le-pow, pow-suc
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev code : List Instruction
+code = (assembly.skip-body {𝓁}).code
+
+side : (i at : ℕ) → (i < at) ⊎ (at ≤ i)
+side zero zero = inr omega
+side zero (suc _) = inl omega
+side (suc i) zero = inr omega
+side (suc i) (suc at) = elim (side i at) [ inl early ↦ inl (omega only early) | inr late ↦ inr (omega only late) ]
+
+-- ---- Lanes
+
+abbrev Shows : (vector : ℕ) (lanes : ℕ → ℕ) → Type 0
+Shows vector lanes = (k : ℕ) → k < 32 → lane size8 k vector ≡ lanes k
+
+abbrev mark : Bool → ℕ
+mark it = cond it 255 0
+
+compared : {z value : ℕ} (y : ℕ → ℕ) → ((k : ℕ) → y k < 256) → Shows z (λ _. value)
+    → Shows (joined size8 32 λ k. cond (eqb (lane size8 k z) (lane size8 k (joined size8 32 y))) (2 ^ 8 - 1) 0)
+        λ k. mark (eqb value (y k))
+compared {value = value} y small is k below =
+    let loaded : lane size8 k (joined size8 32 y) ≡ y k = lane-joined size8 k 32 y below ∙ omega (small k) in
+    lane-joined size8 k 32 _ below ∙ rw (is k below, loaded) (each (eqb value (y k)))
+  where
+    each : (it : Bool) → cond it (2 ^ 8 - 1) 0 % 2 ^ 8 ≡ mark it
+    each true = refl
+    each false = refl
+
+both : {a b : ℕ} {f g : ℕ → Bool} → Shows a (λ k. mark (f k)) → Shows b (λ k. mark (g k))
+    → Shows (joined size8 32 λ k. bit_and (lane size8 k a) (lane size8 k b)) λ k. mark (f k && g k)
+both {f = f} {g = g} one other k below = lane-joined size8 k 32 _ below ∙ rw (one k below, other k below) (each (f k) (g k))
+  where
+    each : (x y : Bool) → bit_and (mark x) (mark y) % 2 ^ 8 ≡ mark (x && y)
+    each true true = refl
+    each true false = refl
+    each false true = refl
+    each false false = refl
+
+bits : {v : ℕ} {f : ℕ → Bool} → Shows v (λ k. mark (f k))
+    → with_bits 32 (λ k. is_negative size8 (lane size8 k v)) ≡ with_bits 32 f
+bits {f = f} is = with_bits-cong 32 _ f λ k below. ap (is_negative size8) (is k below) ∙ each (f k)
+  where
+    each : (it : Bool) → is_negative size8 (mark it) ≡ it
+    each true = refl
+    each false = refl
+
+-- ---- The number with a bit for each lane
+
+with_bits-lt : (count : ℕ) (f : ℕ → Bool) → with_bits count f < 2 ^ count
+unfolding with_bits
+with_bits-lt zero f = omega
+with_bits-lt (suc count) f = by_last (f count) (with_bits-lt count f)
+  where
+    by_last : (last : Bool) → with_bits count f < 2 ^ count → with_bits count f + 2 ^ count * cond last 1 0 < 2 ^ suc count
+    by_last true small = omega (small, pow-suc 2 count)
+    by_last false small = omega (small, pow-suc 2 count)
+
+none_set : (count : ℕ) (f : ℕ → Bool) → with_bits count f ≡ 0 → (k : ℕ) → k < count → f k ≡ false
+unfolding with_bits
+none_set zero f _ k below = absurd omega
+none_set (suc count) f is k below = by_last (λ zero. none_set count f zero k) (f count) refl is
+  where
+    by_last : (with_bits count f ≡ 0 → k < count → f k ≡ false) → (last : Bool) → f count ≡ last → with_bits count f + 2 ^ count * cond last 1 0 ≡ 0 → f k ≡ false
+    by_last _ true _ clash = absurd (omega (clash, one-le-pow count 2 omega))
+    by_last earlier false last is_zero = elim (side k count)
+      [ inl early ↦ earlier (omega only is_zero) early
+      | inr late ↦ ap f (omega only (late, below)) ∙ last ]
+
+all_clear : (count : ℕ) (f : ℕ → Bool) → ((k : ℕ) → k < count → f k ≡ false) → with_bits count f ≡ 0
+unfolding with_bits
+all_clear zero f _ = refl
+all_clear (suc count) f clear = rw (clear count omega) (omega (all_clear count f λ k below. clear k omega))
+
+first_set : (f : ℕ → Bool) → ¬ (with_bits 32 f ≡ 0)
+    → let first = trailing_zeros 64 (with_bits 32 f) in
+      (first < 32) × ((k : ℕ) → k < first → f k ≡ false) × (f first ≡ true)
+first_set f some_set =
+    let first = trailing_zeros 64 (with_bits 32 f) in
+    let is = trailing_zeros-with_bits 32 32 f in
+    elim (side first 32)
+      [ inl below ↦ (below, λ k early. is.0 k early (omega only (early, below)), is.1 below)
+      | inr late ↦ absurd (some_set (all_clear 32 f λ k below. is.0 k (omega only (late, below)) below)) ]
+
+-- ---- Codes
+
+-- Two places can't both be the next.
+only_one : {bytes : List ℕ} {end one other : ℕ} → IsNextCode bytes end one → IsNextCode bytes end other → one ≡ other
+only_one {one = one} {other = other} a b = elim (side one other)
+  [ inl less ↦ absurd (b.1 one less (a.2 (omega only (less, b.0))))
+  | inr more ↦ elim (side other one)
+    [ inl less ↦ absurd (a.1 other less (b.2 (omega only (less, a.0))))
+    | inr same ↦ omega only (more, same) ] ]
+
+mod _ (m : List ℕ) where
+  abbrev byte : ℕ → ℕ
+  byte i = get_or m i 0
+
+  -- Whether one begins at `i + k`, as the lanes of three loads tell.
+  abbrev hit : (i k : ℕ) → Bool
+  hit i k = (eqb 0 (byte (i + k)) && eqb 0 (byte (i + 1 + k))) && eqb 1 (byte (i + 2 + k))
+
+  is_code : (i k : ℕ) → i + k + 2 < length m → hit i k ≡ true → IsCode m (i + k)
+  is_code i k inside is =
+      grind_qf (get_elem?-eq-get_or m 0 {n = i + k} omega, get_elem?-eq-get_or m 0 {n = i + 1 + k} omega,
+        get_elem?-eq-get_or m 0 {n = i + 2 + k} omega)
+
+  is_none : (i k : ℕ) → i + k + 2 < length m → hit i k ≡ false → IsCode m (i + k) → ⊥
+  is_none i k inside is code =
+      grind_qf (get_elem?-eq-get_or m 0 {n = i + k} omega, get_elem?-eq-get_or m 0 {n = i + 1 + k} omega,
+        get_elem?-eq-get_or m 0 {n = i + 2 + k} omega)
+
+  further : (i count : ℕ) → i + count + 1 < length m → ((k : ℕ) → k < count → hit i k ≡ false) → NoneBefore m i
+      → NoneBefore m (i + count)
+  further i count inside clear before j below code = elim (side j i)
+    [ inl early ↦ before j early code
+    | inr late ↦ is_none i (j - i) (omega only (late, below, inside)) (clear (j - i) (omega only (late, below)))
+        (subst (IsCode m) (omega only late) code) ]
+
+  abbrev end : ℕ
+  end = 32 * ((length m - 2) / 32)
+
+  -- The next one from `at` on, of the `left` places before the end.
+  scan : (at left : ℕ) → ℕ
+  scan at zero = at
+  scan at (suc left) = cond (hit at 0) at (scan (suc at) left)
+
+  scan-is : (at left : ℕ) → at + left ≡ end → NoneBefore m at → IsNextCode m end (scan at left)
+  unfolding scan
+  scan-is at zero is before = (omega, before, λ _never. absurd omega)
+  scan-is at (suc left) is before = by_hit (scan-is (suc at) left omega) (hit at 0) refl
+    where
+      by_hit : (NoneBefore m (suc at) → IsNextCode m end (scan (suc at) left)) → (it : Bool) → hit at 0 ≡ it → IsNextCode m end (cond it at (scan (suc at) left))
+      by_hit _ true hits = (omega, before, λ _. subst (IsCode m) omega (is_code at 0 omega hits))
+      by_hit later false misses =
+          later
+            (subst (NoneBefore m) omega (further at 1 omega (λ k below. ap (hit at) {y = 0} omega ∙ misses) before))
+
+  pub answer : ℕ
+  answer = scan 0 end
+
+  pub answer-is : IsNextCode m end answer
+  unfolding answer
+  answer-is = scan-is 0 end omega λ _ _never _. absurd omega
+
+  -- What the loop's mask is.
+  lanes : (i : ℕ) (s : Registers) → ((i : ℕ) → byte i < 256) → Shows (s.vector 0) (λ _. 0) → Shows (s.vector 1) (λ _. 1)
+      → let load = λ (z i : ℕ). joined size8 32 λ k.
+          cond (eqb (lane size8 k z) (lane size8 k (joined size8 32 λ k. byte (i + k)))) (2 ^ 8 - 1) 0 in
+        let and = λ (a b : ℕ). joined size8 32 λ k. bit_and (lane size8 k a) (lane size8 k b) in
+        with_bits 32
+          (λ k. is_negative size8
+            (lane size8 k (and (and (load (s.vector 0) i) (load (s.vector 0) (i + 1))) (load (s.vector 1) (i + 2)))))
+        ≡ with_bits 32 (hit i)
+  lanes i s small zeros ones =
+      bits (both (both (compared (λ k. byte (i + k)) (λ k. small (i + k)) zeros)
+          (compared (λ k. byte (i + 1 + k)) (λ k. small (i + 1 + k)) zeros))
+        (compared (λ k. byte (i + 2 + k)) (λ k. small (i + 2 + k)) ones))
+
+  -- ---- The code
+
+  abbrev call : List Passed
+  call = passed [ shared_slice (unsigned size8) m ] tt
+
+  mod _ (small : (i : ℕ) → byte i < 256) (entry : Entry) (fits : entry.general rdi + length m < 2 ^ 64) (short : length m < 2 ^ 63) where
+    abbrev Before : (i : ℕ) → Registers → Type 0
+    Before i s =
+        (saved s ≡ saved (registers_at entry))
+        × ((s.general rdi ≡ entry.general rdi) × (s.general rsi ≡ length m) × (s.general rax ≡ i))
+        × (i % 32 ≡ 0) × (i + 34 ≤ length m)
+        × Shows (s.vector 0) (λ _. 0) × Shows (s.vector 1) (λ _. 1)
+        × NoneBefore m i
+
+    by_blocks : (left i : ℕ) (s : Registers) → length m < i + left → Before i s
+        → From (job code call (some (word size64 answer)) entry) blocks s (found_in entry call)
+    by_blocks zero i s enough now = absurd omega
+    by_blocks (suc left) i s enough now =
+        let (is_saved, registers, aligned, room, zeros, ones, before) = now in
+        run (
+          within 0 i omega (
+            within 0 (i + 1) omega (
+              within 0 (i + 2) omega (
+                (λ is_found.
+                  let is = lanes i s small zeros ones in
+                  let some_set : ¬ (with_bits 32 (hit i) ≡ 0) = λ clear. grind_qf only (is_found, bit_and-zero 0, is ∙ clear) in
+                  let (below, clear, set) = first_set (hit i) some_set in
+                  let first = trailing_zeros 64 (with_bits 32 (hit i)) in
+                  let next : IsNextCode m end (i + first) =
+                    (omega only (aligned, room, below),
+                      further i first (omega only (room, below)) clear before,
+                      λ _. is_code i first (omega only (room, below)) set) in
+                  let same : i + first ≡ answer = only_one next answer-is in
+                  run (is_saved, omega (ap (trailing_zeros 64) is, same, below, registers.2), tt),
+                λ is_none.
+                  let is = lanes i s small zeros ones in
+                  let clear : with_bits 32 (hit i) ≡ 0 = grind_qf only (is_none, bit_and_self (with_bits 32 (hit i)), is) in
+                  let further = further i 32 omega (none_set 32 (hit i) clear) before in
+                  (λ again. by_blocks left (i + 32) _ omega
+                      (is_saved, (registers.0, registers.1, omega), omega, grind_qf, zeros, ones, further),
+                    λ is_done.
+                      let next : IsNextCode m end (i + 32) = (omega, further, λ early. absurd grind_qf) in
+                      run (is_saved, omega (only_one next answer-is), tt)))))))
+
+  pub computes : ((i : ℕ) → byte i < 256) → length m < 2 ^ 63 → Computes code call (some (word size64 answer))
+  computes small short = begin omega λ entry known.
+      let passes = known.passes in
+      (λ is_short.
+          let next : IsNextCode m end 0 = (omega, (λ _ _never. absurd omega), λ early. absurd grind_qf) in
+          run (refl, omega (only_one next answer-is), tt),
+        λ is_long.
+          by_blocks small entry omega short (suc (length m)) 0 _ omega
+            (refl, omega, omega, grind_qf,
+              (λ k below. simp (lane-joined, lane-first size8 0 _ omega) omega),
+              (λ k below. simp (lane-joined, lane-first size8 0 _ omega) omega),
+              λ _ _never. absurd omega))
+
+pub skip-asm-by_hand : assembly.skip {𝓁}
+skip-asm-by_hand _ bytes valid _ =
+    let small : (i : ℕ) → get_or bytes.now i 0 < 256 = λ i. elim (side i (length bytes.now))
+      [ inl inside ↦ valid.0.1 i inside | inr past ↦ omega (get_or-eq_default bytes.now 0 past) ] in
+    record {
+      result = answer bytes.now;
+      left = tt;
+      is_valid = omega (answer-is bytes.now);
+      is_allowed = answer-is bytes.now;
+      is_only = λ _ _ _ allowed. (only_one allowed (answer-is bytes.now), refl);
+      computes = computes bytes.now small omega;
+    }

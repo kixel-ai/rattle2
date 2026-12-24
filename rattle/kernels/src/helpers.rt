@@ -1,0 +1,150 @@
+//! `core`'s small helpers, each beside the plain way, to count what each saves.
+
+use core::slice::words::rfind_byte;
+
+pub fn cube_roots(values: &mut [f64]) {
+    'values: for it in values.iter_mut() {
+        *it = it.cbrt_nearest();
+    }
+}
+
+/// Swaps two items by two borrows at once.
+pub fn swap_disjoint(items: &mut [u64], one: usize, other: usize) {
+    if let Ok([one, other]) = items.get_disjoint_mut([one, other]) {
+        core::mem::swap(one, other);
+    }
+}
+
+pub fn swap_split(items: &mut [u64], one: usize, other: usize) {
+    let (low, high) = if one < other { (one, other) } else { (other, one) };
+    if low == high || high >= items.len() {
+        return;
+    }
+    let (front, back) = items.split_at_mut(high);
+    core::mem::swap(&mut front[low], &mut back[0]);
+}
+
+/// The sum of the places of all bits that are set.
+pub fn places_lowest(words: &[u64]) -> u64 {
+    let mut sum = 0u64;
+    'words: for word in words {
+        let mut rest = *word;
+        'bits: for _ in 0..64 {
+            let Some(place) = rest.lowest_one() else { break };
+            sum = sum.wrapping_add(place as u64);
+            rest &= rest.wrapping_sub(1);
+        }
+    }
+    sum
+}
+
+pub fn places_zeros(words: &[u64]) -> u64 {
+    let mut sum = 0u64;
+    'words: for word in words {
+        let mut rest = *word;
+        'bits: for _ in 0..64 {
+            if rest == 0 {
+                break;
+            }
+            sum = sum.wrapping_add(rest.trailing_zeros() as u64);
+            rest &= rest.wrapping_sub(1);
+        }
+    }
+    sum
+}
+
+/// Multiplies a long number by a word, and gives the carry.
+pub fn scale_carrying(limbs: &mut [u64], by: u64) -> u64 {
+    let mut carry = 0;
+    'limbs: for limb in limbs.iter_mut() {
+        let (low, high) = limb.carrying_mul(by, carry);
+        *limb = low;
+        carry = high;
+    }
+    carry
+}
+
+pub fn scale_wide(limbs: &mut [u64], by: u64) -> u64 {
+    let mut carry = 0u64;
+    'limbs: for limb in limbs.iter_mut() {
+        let wide = (*limb as u128).wrapping_mul(by as u128).wrapping_add(carry as u128);
+        *limb = (wide % (1 << 64)) as u64;
+        carry = (wide >> 64) as u64;
+    }
+    carry
+}
+
+pub fn below_select(values: &[u64], limit: u64) -> u64 {
+    let mut sum = 0u64;
+    'values: for it in values {
+        sum = sum.wrapping_add(core::hint::select_unpredictable(*it < limit, *it, 0));
+    }
+    sum
+}
+
+pub fn below_if(values: &[u64], limit: u64) -> u64 {
+    let mut sum = 0u64;
+    'values: for it in values {
+        if *it < limit {
+            sum = sum.wrapping_add(*it);
+        }
+    }
+    sum
+}
+
+pub fn equal_bulk(one: &[u8], other: &[u8]) -> bool {
+    one == other
+}
+
+pub fn equal_loop(one: &[u8], other: &[u8]) -> bool {
+    if one.len() != other.len() {
+        return false;
+    }
+    'bytes: for (one, other) in one.iter().zip(other) {
+        if *one != *other {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn copy_bulk(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_copies(bytes);
+    out
+}
+
+pub fn copy_loop(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    'bytes: for byte in bytes {
+        out.push(*byte);
+    }
+    out
+}
+
+pub fn last_bulk(bytes: &[u8], byte: u8) -> Option<usize> {
+    rfind_byte(byte, bytes)
+}
+
+pub fn last_loop(bytes: &[u8], byte: u8) -> Option<usize> {
+    let mut at = bytes.len();
+    'bytes: for it in bytes.iter().rev() {
+        at = at.wrapping_sub(1);
+        if *it == byte {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// Uses all of them.
+pub fn all(bytes: &[u8]) -> bool {
+    let mut words = [3u64, 5];
+    cube_roots(&mut [1.0, 2.0]);
+    swap_disjoint(&mut words, 0, 1);
+    swap_split(&mut words, 0, 1);
+    let sums = places_lowest(&words) ^ places_zeros(&words) ^ scale_carrying(&mut words, 7) ^ scale_wide(&mut words, 7)
+        ^ below_select(&words, 9) ^ below_if(&words, 9);
+    let ends = last_bulk(bytes, 1) == last_loop(bytes, 1);
+    ends && sums == 0 && equal_bulk(&copy_bulk(bytes), &copy_loop(bytes)) && equal_loop(bytes, bytes)
+}

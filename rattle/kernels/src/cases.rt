@@ -1,0 +1,38 @@
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/kernels` compile this same file as
+//! Rust, against the translation, so it has to mean the same in both languages.
+
+use crate::levels::{amplitudes, decibels};
+use crate::start_code::{find, find_by_byte};
+
+fn mixed(hash: u64, value: u64) -> u64 {
+    (hash ^ value).wrapping_mul(0x100000001b3).rotate_left(5)
+}
+
+/// Where the first start code is, plus 1, or 0. Both ways have to agree.
+pub fn start_code_cases(bytes: &[u8]) -> u64 {
+    let (one, other) = (find(bytes), find_by_byte(bytes));
+    if one != other {
+        return u64::MAX;
+    }
+    match one {
+        Some(at) => (at as u64).wrapping_add(1),
+        None => 0,
+    }
+}
+
+/// Each two bytes are the upper half of a float's bits. A NaN counts as one, whichever it is.
+pub fn level_cases(bytes: &[u8]) -> u64 {
+    let mut peaks = Vec::new();
+    for pair in bytes.as_chunks::<2>().0 {
+        peaks.push(f32::from_bits(u32::from_be_bytes([pair[0], pair[1], 0, 0])));
+    }
+    let mut levels = peaks.clone();
+    decibels(&mut peaks);
+    amplitudes(&mut levels);
+    let mut hash = 7;
+    for it in peaks.iter().chain(levels.iter()) {
+        let bits = if it.is_nan() { 1 } else { it.to_bits() };
+        hash = mixed(hash, bits as u64);
+    }
+    hash
+}

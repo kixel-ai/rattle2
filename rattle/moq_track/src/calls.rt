@@ -4,7 +4,7 @@ use crate::config::Config;
 use crate::ahead::ahead_trace;
 use crate::below::{asked_trace, datagram_trace};
 use crate::drift::late_trace;
-use crate::edge::{Came, Engine, Event, Group, Moment, Newest, Order, Pin, Range, Reader, Session, Start, Step, Taken, Track};
+use crate::edge::{Came, Ended, Engine, Event, Group, Moment, Newest, Order, Pin, Range, Reader, Session, Start, Step, Taken, Track};
 use crate::heads::heads_trace;
 use crate::moves::moves_trace;
 use crate::script::cache_trace;
@@ -14,7 +14,8 @@ struct Here;
 
 shown! { hidden Config, Engine, Group, Pin, Reader, Session, Track }
 shown! { enum Event { Fetch { track, key }, Evicted { track, key }, Fold { track, bytes }, Asked { track } } }
-shown! { enum Step { Wait, Chunk { len, left }, Group(key), Finished(key), Cut(key), Shed(count), Dropped(key), Skipped(key), End } }
+shown! { enum Step { Wait, Chunk { len, left }, Group(key), Finished(key), Cut(key), Shed(frame), Dropped { key, is_late }, Skipped(key), End(why) } }
+shown! { enum Ended { Range, Finished, Closed } }
 shown! { enum Taken { All, Part(count) } }
 shown! { struct Moment { wall, media } }
 shown! { struct Came { frames, bytes } }

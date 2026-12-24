@@ -26,7 +26,9 @@ enum Look {
     Past { next: u64, is_late: bool },
     /// The same, but until this tick a group may still come there.
     Hole { next: u64, until: u64 },
-    End,
+    /// The track ended before this key.
+    Finished,
+    Closed,
 }
 
 /// What a reader finds next.
@@ -45,12 +47,24 @@ pub enum Step {
     Cut(u64),
     /// The group's frames before the one with this index are gone, which the reader didn't have all of. It goes on there.
     Shed(u64),
-    /// The group is gone, or it took too long, so its rest is left out.
-    Dropped(u64),
+    /// The rest of the group is left out. If it `is_late`, its time was up for this reader, and else it is gone: it was
+    /// evicted, or its publisher dropped it.
+    Dropped { key: u64, is_late: bool },
     /// The groups up to this one won't come.
     Skipped(u64),
-    /// The track or the reader's range ends.
-    End,
+    /// There is nothing more.
+    End(Ended),
+}
+
+/// Why a reader gets nothing more.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// It is through its range. The track may go on.
+    Range,
+    /// The track ended before its range did.
+    Finished,
+    /// The track was closed, or the reader was.
+    Closed,
 }
 
 impl Engine {
@@ -93,12 +107,12 @@ impl Engine {
         }
     }
 
-    /// What the reader gets next. `End` too if there is no such reader. After `Wait`, `waker` comes out of `pop_woken`
+    /// What the reader gets next. After `Wait`, `waker` comes out of `pop_woken`
     /// when it has to be called again.
     #[inline]
     #[total]
     pub fn poll(&mut self, reader: Id, waker: u64) -> Step {
-        let Some(it) = self.readers.get_mut(reader) else { return Step::End };
+        let Some(it) = self.readers.get_mut(reader) else { return Step::End(Ended::Closed) };
         if let Some(parked) = it.parked {
             let track = it.track;
             let is_parked = self.is_parked(track, parked);
@@ -112,7 +126,7 @@ impl Engine {
                 it.parked = None;
             }
         }
-        let Some(it) = self.readers.get_mut(reader) else { return Step::End };
+        let Some(it) = self.readers.get_mut(reader) else { return Step::End(Ended::Closed) };
         match it.group {
             Some(group) => self.poll_group(reader, group, waker),
             None => self.poll_track(reader, waker),
@@ -179,13 +193,14 @@ impl Engine {
     #[inline]
     #[total]
     fn poll_group(&mut self, reader: Id, group: Id, waker: u64) -> Step {
-        let Some(it) = self.readers.get_mut(reader) else { return Step::End };
+        let Some(it) = self.readers.get_mut(reader) else { return Step::End(Ended::Closed) };
         let Some(cached) = self.groups.get_mut(group) else {
             it.group = None;
             let key = it.next;
             it.next = key.saturating_add(1);
             self.moved_on(reader);
-            return Step::Dropped(key);
+            // A reader only runs out of time while the group is there.
+            return Step::Dropped { key, is_late: false };
         };
         if let Some((len, left)) = cached.group.take(it.position, &mut self.woken) {
             it.position = it.position.saturating_add(1);
@@ -207,7 +222,7 @@ impl Engine {
             }
             Found::Pending => {
                 if cached.is_edge {
-                    let Some(ticket) = cached.group.park(reader.slot(), waker, Moment::never()) else { return Step::End };
+                    let Some(ticket) = cached.group.park(reader.slot(), waker, Moment::never()) else { return Step::End(Ended::Closed) };
                     it.parked = Some(Parked { place: Place::Group(group), ticket, waker });
                     return Step::Wait(ticket);
                 }
@@ -270,14 +285,14 @@ impl Engine {
     /// Waits in a group that isn't its track's newest, unless the reader gives up on it.
     #[total]
     fn wait_late(&mut self, reader: Id, group: Id, waker: u64) -> Step {
-        let Some(it) = self.readers.get(reader) else { return Step::End };
+        let Some(it) = self.readers.get(reader) else { return Step::End(Ended::Closed) };
         let (track, key) = (it.track, it.next);
         let Some(until) = self.patience(track, key, None, it.end, it.budget) else {
             self.leave(reader);
-            return Step::Dropped(key);
+            return Step::Dropped { key, is_late: true };
         };
-        let Some(cached) = self.groups.get_mut(group) else { return Step::End };
-        let Some(ticket) = cached.group.park(reader.slot(), waker, until) else { return Step::End };
+        let Some(cached) = self.groups.get_mut(group) else { return Step::End(Ended::Closed) };
+        let Some(ticket) = cached.group.park(reader.slot(), waker, until) else { return Step::End(Ended::Closed) };
         if let Some(it) = self.readers.get_mut(reader) {
             it.parked = Some(Parked { place: Place::Group(group), ticket, waker });
         }
@@ -332,10 +347,10 @@ impl Engine {
     /// leaves it out once it has a later one, or none is left to wait for.
     #[total]
     fn poll_track(&mut self, reader: Id, waker: u64) -> Step {
-        let Some(it) = self.readers.get(reader) else { return Step::End };
+        let Some(it) = self.readers.get(reader) else { return Step::End(Ended::Closed) };
         let (track, from, end, budget) = (it.track, it.next, it.end, it.budget);
         if from >= end {
-            return Step::End;
+            return Step::End(Ended::Range);
         }
         let mut key = from;
         // What is before this is gone, and not only too late.
@@ -358,8 +373,8 @@ impl Engine {
                 }
                 Look::Tail | Look::Gap(_) if settled > from => return self.skip_to(reader, settled),
                 Look::Tail => {
-                    let Some(it) = self.tracks.get_mut(track) else { return Step::End };
-                    let Some(ticket) = it.line.park(key, reader.slot(), waker) else { return Step::End };
+                    let Some(it) = self.tracks.get_mut(track) else { return Step::End(Ended::Closed) };
+                    let Some(ticket) = it.line.park(key, reader.slot(), waker) else { return Step::End(Ended::Closed) };
                     it.looks_back = it.looks_back || key > from;
                     if let Some(it) = self.readers.get_mut(reader) {
                         it.parked = Some(Parked { place: Place::Tail, ticket, waker });
@@ -373,7 +388,8 @@ impl Engine {
                     return Step::Group(key);
                 }
                 Look::Lost => return self.fetch(reader, track, key),
-                Look::End => return Step::End,
+                Look::Finished => return Step::End(Ended::Finished),
+                Look::Closed => return Step::End(Ended::Closed),
             }
         }
         match hole {
@@ -394,7 +410,7 @@ impl Engine {
     /// What there is for a reader at this key.
     #[total]
     fn look(&self, id: Id, key: u64, end: u64, budget: Moment) -> Look {
-        let Some(track) = self.tracks.get(id) else { return Look::End };
+        let Some(track) = self.tracks.get(id) else { return Look::Closed };
         let mut found = match track.line.find(key) {
             Spot::Here(group) => {
                 let Some(cached) = self.groups.get(group) else { return Look::Here(group) };
@@ -403,7 +419,7 @@ impl Engine {
                 }
                 return Look::Here(group);
             }
-            Spot::Next => return if track.line.is_open() { Look::Tail } else { Look::End },
+            Spot::Next => return if track.line.is_open() { Look::Tail } else { Look::Finished },
             Spot::Late { opened, last } => {
                 let given_up = opened.saturating_add(track.grace);
                 if given_up > self.now {
@@ -431,8 +447,8 @@ impl Engine {
 
     #[total]
     fn wait_gap(&mut self, reader: Id, track: Id, key: u64, waker: u64, until: Moment) -> Step {
-        let Some(it) = self.tracks.get_mut(track) else { return Step::End };
-        let Some(ticket) = it.line.park_late(key, reader.slot(), waker, until) else { return Step::End };
+        let Some(it) = self.tracks.get_mut(track) else { return Step::End(Ended::Closed) };
+        let Some(ticket) = it.line.park_late(key, reader.slot(), waker, until) else { return Step::End(Ended::Closed) };
         if let Some(it) = self.readers.get_mut(reader) {
             if key > it.next {
                 if let Some(track) = self.tracks.get_mut(track) {
@@ -448,7 +464,7 @@ impl Engine {
     /// The reader goes on at `next`, for none before it comes.
     #[total]
     fn skip_to(&mut self, reader: Id, next: u64) -> Step {
-        let Some(it) = self.readers.get_mut(reader) else { return Step::End };
+        let Some(it) = self.readers.get_mut(reader) else { return Step::End(Ended::Closed) };
         let next = next.min(it.end).max(it.next.saturating_add(1));
         it.next = next;
         self.moved_on(reader);

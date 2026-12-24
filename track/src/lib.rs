@@ -33,8 +33,8 @@
 )]
 
 pub use moq_track::{
-    Came, Config, Engine, Event, Group, Moment, Newest, Order, Pin, Range, Session, Start, Taken,
-    Track,
+    Came, Config, Ended, Engine, Event, Group, Moment, Newest, Order, Pin, Range, Session, Start,
+    Taken, Track,
 };
 use std::ops::Deref;
 use std::task::{Context, Poll, Waker};
@@ -61,12 +61,13 @@ pub enum Step {
     Cut(u64),
     /// The group's frames before the one with this index are gone, which the reader didn't have all of. It goes on there.
     Shed(u64),
-    /// The group is gone, or it took too long, so its rest is left out.
-    Dropped(u64),
+    /// The rest of the group is left out. If it `is_late`, its time was up for this reader, and else it is gone: it was
+    /// evicted, or its publisher dropped it.
+    Dropped { key: u64, is_late: bool },
     /// The groups up to this one won't come.
     Skipped(u64),
-    /// The track or the reader's range ends.
-    End,
+    /// There is nothing more.
+    End(Ended),
 }
 
 /// The engine, and the tasks that wait for it. Those that still do are woken when it is dropped.
@@ -140,9 +141,11 @@ impl Tracks {
             moq_track::Step::Finished(key) => Poll::Ready(Step::Finished(key)),
             moq_track::Step::Cut(key) => Poll::Ready(Step::Cut(key)),
             moq_track::Step::Shed(frame) => Poll::Ready(Step::Shed(frame)),
-            moq_track::Step::Dropped(key) => Poll::Ready(Step::Dropped(key)),
+            moq_track::Step::Dropped { key, is_late } => {
+                Poll::Ready(Step::Dropped { key, is_late })
+            }
             moq_track::Step::Skipped(key) => Poll::Ready(Step::Skipped(key)),
-            moq_track::Step::End => Poll::Ready(Step::End),
+            moq_track::Step::End(why) => Poll::Ready(Step::End(why)),
         };
         // A reader that moves on can make room, or give up a place that others wait in.
         self.wake();

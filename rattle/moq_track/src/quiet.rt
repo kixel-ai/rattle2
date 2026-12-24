@@ -40,7 +40,7 @@ fn is_whole(engine: &mut Engine, track: Id, len: usize) -> bool {
                     }
                 }
             }
-            Step::Wait(_) | Step::End => break,
+            Step::Wait(_) | Step::End(_) => break,
             Step::Group(_) | Step::Finished(_) => {}
             _ => return false,
         }

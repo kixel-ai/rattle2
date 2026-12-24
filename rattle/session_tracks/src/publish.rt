@@ -5,7 +5,7 @@ use moq_coding::StreamError;
 use moq_coding::coding::DecodeError;
 use moq_lite::{Edge, Groups, Largest, LiveRanges, Policy, Position, Range, RangeEdit};
 use track_engine::engine::Engine;
-use track_engine::read::Step;
+use track_engine::read::{Ended, Step};
 use session_parts::cover::{Cover, RUNS_MAX};
 use session_parts::talk::{ANSWER_MAX, Answers};
 use std::time::Duration;
@@ -336,12 +336,12 @@ impl Publication {
                 self.is_sliced = self.is_sliced || !slice.is_whole();
                 Ok(Pumped::Open { reader: finder, key, slice })
             }
-            Step::Skipped(last) | Step::Dropped(last) => {
+            Step::Skipped(last) => {
                 self.pass(last.saturating_add(1).min(self.placed.end))?;
                 Ok(Pumped::Again)
             }
-            Step::End => {
-                self.end(engine)?;
+            Step::End(why) => {
+                self.end(engine, why)?;
                 Ok(Pumped::Again)
             }
             // It is in no group.
@@ -350,25 +350,28 @@ impl Publication {
     }
 
     /// The track or the range has no more groups.
-    fn end(&mut self, engine: &mut Engine) -> Result<(), StreamError> {
+    fn end(&mut self, engine: &mut Engine, why: Ended) -> Result<(), StreamError> {
         self.stop(engine);
-        if self.next < self.placed.end {
-            // It was closed, with all that it had.
-            let Some(end) = engine.next_key(self.track) else { return Err(StreamError::Evicted) };
-            if end > 0 {
-                let largest = largest(engine, self.track);
-                self.resolve(None, end, largest)?;
-                self.pass(end)?;
-            }
-            if !self.answers.is_ended() && self.answers.pipe().is_open() && (end == 0 || self.answers.is_started()) {
-                if !self.answers.end(end, VERSION) {
-                    return Err(StreamError::Internal);
+        let largest = largest(engine, self.track);
+        match why {
+            // With all that it had.
+            Ended::Closed => return Err(StreamError::Evicted),
+            Ended::Finished => {
+                let end = engine.next_key(self.track).unwrap_or(0);
+                if end > 0 {
+                    self.resolve(None, end, largest)?;
+                    self.pass(end)?;
+                }
+                if !self.answers.is_ended() && self.answers.pipe().is_open() && (end == 0 || self.answers.is_started()) {
+                    if !self.answers.end(end, VERSION) {
+                        return Err(StreamError::Internal);
+                    }
                 }
             }
-        } else {
-            let largest = largest(engine, self.track);
-            self.resolve(None, self.placed.end, largest)?;
-            self.pass(self.placed.end)?;
+            Ended::Range => {
+                self.resolve(None, self.placed.end, largest)?;
+                self.pass(self.placed.end)?;
+            }
         }
         self.is_done = true;
         Ok(())

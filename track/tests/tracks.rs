@@ -1,7 +1,7 @@
 //! What a caller sees: who is woken, what it reads, and that the budget holds.
 
 use rattle_track::{
-    Config, Event, Moment, Newest, Order, Range, Reader, Start, Step, Taken, Track, Tracks,
+    Config, Ended, Event, Moment, Newest, Order, Range, Reader, Start, Step, Taken, Track, Tracks,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -53,7 +53,7 @@ impl Viewer {
         let mut steps = Vec::new();
         while let Some(step) = self.poll(tracks) {
             steps.push(step);
-            if step == Step::End {
+            if matches!(step, Step::End(_)) {
                 break;
             }
         }
@@ -101,7 +101,7 @@ fn all_that_can_happen_wakes() {
     tracks.commands().finish(group);
     check(&mut tracks, &[Step::Finished(0)]);
     tracks.commands().finish_track(track);
-    check(&mut tracks, &[Step::End]);
+    check(&mut tracks, &[Step::End(Ended::Finished)]);
 }
 
 /// Its readers get all that came, whether they wait or come later.
@@ -298,7 +298,7 @@ fn nothing_happens_after_the_end() {
     publish(&mut tracks, track, 0, b"0");
     let mut viewer = Viewer::new(&mut tracks, track, Some(0), u64::MAX);
     tracks.commands().end();
-    assert_eq!(viewer.read(&mut tracks), [Step::End]);
+    assert_eq!(viewer.read(&mut tracks), [Step::End(Ended::Closed)]);
     assert!(tracks.commands().begin(track, 1).is_none());
     assert!(tracks.commands().open_track(None, 0, false).is_none());
     assert_eq!(tracks.engine().allocated(), 0);
@@ -350,7 +350,11 @@ fn the_newest_group_has_no_deadline() {
     let (len, left) = (4, 0);
     assert_eq!(
         viewer.read(&mut tracks),
-        [Step::Chunk { len, left }, Step::Finished(0), Step::End]
+        [
+            Step::Chunk { len, left },
+            Step::Finished(0),
+            Step::End(Ended::Finished)
+        ]
     );
 }
 
@@ -368,7 +372,7 @@ fn a_finished_track_still_has_its_newest_group() {
             Step::Group(1),
             Step::Chunk { len, left },
             Step::Finished(1),
-            Step::End
+            Step::End(Ended::Finished)
         ]
     );
 }
@@ -527,7 +531,13 @@ fn a_reader_leaves_a_group_that_the_media_is_past() {
     assert!(!viewer.is_woken());
     timed(&mut tracks, fast, 15);
     assert!(viewer.is_woken());
-    assert_eq!(viewer.poll(&mut tracks), Some(Step::Dropped(0)));
+    assert_eq!(
+        viewer.poll(&mut tracks),
+        Some(Step::Dropped {
+            key: 0,
+            is_late: true
+        })
+    );
     // The first one ends where a frame of it can't be.
     assert!(!tracks.commands().finish_at(slow, 11));
     assert!(tracks.commands().finish_at(fast, 16));
@@ -609,7 +619,7 @@ fn a_reader_waits_for_what_is_expected() {
     viewer.read(&mut tracks);
     tracks.set_end(&viewer.reader, 6);
     assert!(viewer.is_woken());
-    assert_eq!(viewer.poll(&mut tracks), Some(Step::End));
+    assert_eq!(viewer.poll(&mut tracks), Some(Step::End(Ended::Range)));
 }
 
 /// The newest group is known by how far it came, also once nothing of it is left.
@@ -649,4 +659,22 @@ fn a_track_knows_its_newest_group() {
     assert_eq!(commands.newest(track, u64::MAX), newest(20, 3, true));
     // Of the others, only what is here counts.
     assert_eq!(commands.newest(track, 19), None);
+}
+
+/// A reader learns whether a group is gone because it gave up on it, or because the track did.
+#[test]
+fn a_dropped_group_says_why() {
+    let (mut tracks, track) = open(Config::new(1 << 20));
+    let group = tracks.commands().begin(track, 0).expect("room");
+    let mut patient = Viewer::new(&mut tracks, track, Some(0), u64::MAX);
+    let mut hasty = Viewer::new(&mut tracks, track, Some(0), 5);
+    assert_eq!(patient.read(&mut tracks), [Step::Group(0)]);
+    assert_eq!(hasty.read(&mut tracks), [Step::Group(0)]);
+    publish(&mut tracks, track, 1, b"1");
+    tracks.commands().advance(10);
+    let dropped = |is_late| Some(Step::Dropped { key: 0, is_late });
+    assert_eq!(hasty.poll(&mut tracks), dropped(true));
+    assert_eq!(patient.poll(&mut tracks), None);
+    tracks.commands().abort(group);
+    assert_eq!(patient.poll(&mut tracks), dropped(false));
 }

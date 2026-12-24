@@ -669,8 +669,8 @@ impl Endpoint {
             Found::Group(key) => Step::Group(key),
             Found::Finished(key) => Step::Finished(key),
             Found::Cut(key) => Step::Cut(key),
-            Found::Shed(_) | Found::Dropped(_) | Found::Skipped(_) => Step::Lost,
-            Found::End => Step::End,
+            Found::Shed(_) | Found::Dropped { key: _, is_late: _ } | Found::Skipped(_) => Step::Lost,
+            Found::End(_) => Step::End,
         }
     }
 

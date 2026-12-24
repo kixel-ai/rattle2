@@ -252,14 +252,17 @@ public_type moq_track::edge::Step {
     variant "Shed" tuple
     doc The group's frames before the one with this index are gone, which the reader didn't have all of. It goes on there.
     field "0" "u64" private
-    variant "Dropped" tuple
-    doc The group is gone, or it took too long, so its rest is left out.
-    field "0" "u64" private
+    variant "Dropped" named
+    doc The rest of the group is left out. If it `is_late`, its time was up for this reader, and else it is gone: it was
+    doc evicted, or its publisher dropped it.
+    field "key" "u64" private
+    field "is_late" "bool" private
     variant "Skipped" tuple
     doc The groups up to this one won't come.
     field "0" "u64" private
-    variant "End" unit
-    doc The track or the reader's range ends.
+    variant "End" tuple
+    doc There is nothing more.
+    field "0" "Ended" private
     send
     sync
     implements "Clone"
@@ -757,6 +760,7 @@ public_impl moq_track "Show < Here >" for "Session"
 public_impl moq_track "Show < Here >" for "Track"
 public_impl moq_track "Show < Here >" for "Event"
 public_impl moq_track "Show < Here >" for "Step"
+public_impl moq_track "Show < Here >" for "Ended"
 public_impl moq_track "Show < Here >" for "Taken"
 public_impl moq_track "Show < Here >" for "Moment"
 public_impl moq_track "Show < Here >" for "Came"
@@ -886,6 +890,25 @@ public_type track_engine::engine::Taken {
     variant "Part" tuple
     doc Only so many bytes, for there is no room. The rest has to be tried again, also if that is only the frame's end.
     field "0" "usize" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type track_engine::read::Ended {
+    doc Why a reader gets nothing more.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Range" unit
+    doc It is through its range. The track may go on.
+    variant "Finished" unit
+    doc The track ended before its range did.
+    variant "Closed" unit
+    doc The track was closed, or the reader was.
     send
     sync
     implements "Clone"

@@ -79,7 +79,7 @@
 {"call":"Engine::set_end","args":[{"object":"engine"},{"object":"timed reader"},"130"],"result":null}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"Finished":"100"}}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"Skipped":"129"}}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":"End"}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"End":"Range"}}
 {"call":"Engine::close_reader","args":[{"object":"engine"},{"object":"timed reader"}],"result":null}
 {"call":"Engine::close_track","args":[{"object":"engine"},{"object":"timed track"}],"result":null}
 {"call":"Engine::used","args":[{"object":"engine"}],"result":"132"}

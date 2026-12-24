@@ -2,7 +2,7 @@
 
 use track_engine::engine::{Engine, Event, Taken};
 use track_engine::config::Config;
-use track_engine::read::Step;
+use track_engine::read::{Ended, Step};
 use track_demand::demand::{Order, Range, Start};
 use track_ledger::table::Id;
 use track_parts::owed::Moment;
@@ -336,7 +336,9 @@ fn ends(engine: &mut Engine, reader: Id) -> bool {
     'polls: while left > 0 {
         left -= 1;
         match engine.poll(reader, 1 << 40) {
-            Step::End | Step::Wait(_) => return true,
+            Step::End(Ended::Closed) => return false,
+            Step::End(_) => return true,
+            Step::Wait(_) => return true,
             _ => {}
         }
     }
@@ -529,7 +531,9 @@ fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher
             Step::Finished(_) if it.owed > 0 => return None,
             Step::Cut(_) if it.owed > 0 => return None,
             Step::Cut(_) => it.cuts = it.cuts.saturating_add(1),
-            Step::End => return Some(it),
+            // No track is closed yet.
+            Step::End(Ended::Closed) => return None,
+            Step::End(_) => return Some(it),
             _ => {}
         }
     }

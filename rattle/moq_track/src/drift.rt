@@ -478,11 +478,11 @@ fn drain(engine: &mut Engine, reader: Id, waker: u64, most: u64, words: &mut Vec
             }
             Step::Group(key) => pair(words, 1, key),
             Step::Finished(key) => pair(words, 3, key),
-            Step::Dropped(key) => pair(words, 4, key),
+            Step::Dropped { key, is_late } => pair(words, if is_late { 4 } else { 11 }, key),
             Step::Cut(key) => pair(words, 9, key),
             Step::Shed(position) => pair(words, 10, position),
             Step::Skipped(last) => pair(words, 5, last),
-            Step::End => {
+            Step::End(_) => {
                 pair(words, 7, 0);
                 return false;
             }

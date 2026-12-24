@@ -223,7 +223,8 @@ impl GroupOut {
                     self.finish(false);
                     return false;
                 }
-                // Its time isn't up yet, so the engine had no room for it.
+                Step::Dropped { key: _, is_late: true } => self.give_up(StreamError::Old),
+                // The engine had no room for it.
                 _ => self.give_up(StreamError::Evicted),
             }
         }

@@ -173,7 +173,7 @@ fn take(engine: &mut Engine, reader: Id, frames: u64) -> (u64, bool) {
             }
             Step::Wait(_) => return (count.saturating_mul(8).saturating_add(16), true),
             Step::Shed(_) => 17,
-            Step::Dropped(_) => 18,
+            Step::Dropped { key: _, is_late: _ } => 18,
             _ => 19,
         };
         engine.close_reader(reader);

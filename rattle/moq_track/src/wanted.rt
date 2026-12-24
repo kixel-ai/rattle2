@@ -1,0 +1,457 @@
+//! What moq-net's own track runs too, in `parity/wire/moq-net/wanted.rs`: one subscriber whose ranges overlap, change and end,
+//! over groups that come late, end, fail and expire. It has to get the same groups in the same order, and be woken for each.
+
+use crate::words::{at, mixed, pair};
+use track_demand::demand::{Order, Range, Start};
+use track_engine::config::Config;
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+use track_parts::group::Frame;
+use track_parts::owed::Moment;
+use track_subscriber::subscriber::{Next, Subscriber};
+
+/// The bytes before the ranges and the steps.
+const HEAD: usize = 2;
+/// The bytes of each range.
+const RANGE: usize = 4;
+
+/// A group's key, how far its frames got, and the group while it is open.
+#[derive(Clone, Copy)]
+struct Made {
+    key: u64,
+    high: u64,
+    is_dropped: bool,
+    /// Whether none comes between it and the one before it.
+    is_next: bool,
+    group: Option<Id>,
+}
+
+/// Whether groups fail, or else ranges from a time or a distance may end. If one starts below all that is here, moq-net waits
+/// for a group between that failed, and ours is over then.
+#[total]
+fn fails(bytes: &[u8]) -> bool {
+    at(bytes, 1) % 64 < 32
+}
+
+/// The range that four bytes say. `next` is the first key after all groups.
+#[total]
+fn range(bytes: &[u8], from: usize, next: u64) -> Range {
+    let (kind, first) = (at(bytes, from), at(bytes, from.saturating_add(1)));
+    let (last, how) = (at(bytes, from.saturating_add(2)), at(bytes, from.saturating_add(3)));
+    let max = if how % 32 == 31 { None } else { Some(how % 32) };
+    Range {
+        start: match kind % 8 {
+            0 => Start::Oldest,
+            1 | 2 | 3 => Start::Time(near(next, first)),
+            4 => Start::Live { min: None, max },
+            5 | 6 => Start::Live { min: Some(first % 24), max },
+            _ => Start::Live { min: Some(0), max },
+        },
+        end: if last < 128 && !(matches!(kind % 8, 1 | 2 | 3 | 5 | 6) && fails(bytes)) { Some(near(next, last)) } else { None },
+        priority: if how / 64 % 2 == 1 { 1 } else { 0 },
+        order: if how < 128 { Order::Descending } else { Order::Ascending },
+    }
+}
+
+#[total]
+fn near(next: u64, by: u64) -> u64 {
+    next.saturating_add(by % 48).saturating_sub(32)
+}
+
+#[total]
+fn ranges(bytes: &[u8], from: usize, count: usize, next: u64) -> Vec<Range> {
+    let mut all = Vec::new();
+    let mut from = from;
+    'ranges: for _ in 0..count {
+        all.push(range(bytes, from, next));
+        from = from.saturating_add(RANGE);
+    }
+    all
+}
+
+/// The subscriber, and whether it waits for a wake.
+struct Reader {
+    groups: Subscriber,
+    waits: bool,
+    woken: bool,
+    /// Whether a group came between two ranges that aren't next to each other. To moq-net those below it aren't late because of
+    /// it, and to ours they are. So nothing more is compared.
+    is_over: bool,
+    /// What it was given, and after how many updates.
+    had: Vec<(u64, u64)>,
+    updates: u64,
+    is_impatient: bool,
+    is_finished: bool,
+    /// Which keys came, or never do.
+    settled: Vec<bool>,
+}
+
+/// Whether it was given a group before two updates. If the first one took that out of the ranges and the other put it back,
+/// moq-net waits for it to come once more, and doesn't say that they are over.
+#[total]
+fn has_again(it: &Reader) -> bool {
+    match it.had.first() {
+        Some((_, updates)) => !it.is_finished && updates.saturating_add(2) <= it.updates,
+        None => false,
+    }
+}
+
+/// Whether a range still wants a group that never came, while some reader's patience was limited. moq-net forgets such a group
+/// once it would be too late, and may say that the ranges are over. Ours waits until the engine gives it up.
+#[total]
+fn has_missing(it: &Reader) -> bool {
+    if !it.is_impatient || it.is_finished {
+        return false;
+    }
+    'keys: for (key, is_settled) in it.settled.iter().enumerate() {
+        if !*is_settled && it.groups.wants(key as u64) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether moq-net may have forgotten this key, since it had a later group that isn't the newest while its patience was limited.
+/// If a group came there after all, it wouldn't give it, even to a range that waits longer. Ours does.
+#[total]
+fn is_forgotten(it: &Reader, made: &Vec<Made>, key: u64) -> bool {
+    if !it.is_impatient {
+        return false;
+    }
+    let newest = match made.last() {
+        Some(it) => it.key,
+        None => 0,
+    };
+    'had: for (had, _) in it.had.iter() {
+        if key < *had && *had < newest {
+            return true;
+        }
+    }
+    false
+}
+
+/// Notes that these came, or never do.
+#[total]
+fn settle(settled: &mut Vec<bool>, first: u64, end: u64) {
+    'grow: for _ in settled.len() as u64..end.min(65536) {
+        settled.push(false);
+    }
+    'keys: for key in first..end {
+        if let Some(it) = settled.get_mut(key as usize) {
+            *it = true;
+        }
+    }
+}
+
+/// Whether one of these is live and waits for so long, and no longer.
+#[total]
+fn is_impatient(bytes: &[u8], from: usize, count: usize) -> bool {
+    let mut from = from;
+    'ranges: for _ in 0..count {
+        if at(bytes, from) % 8 >= 4 && at(bytes, from.saturating_add(3)) % 32 != 31 {
+            return true;
+        }
+        from = from.saturating_add(RANGE);
+    }
+    false
+}
+
+#[total]
+fn has_hole(groups: &Subscriber, made: &Vec<Made>) -> bool {
+    let (first, end) = (groups.start(), groups.end());
+    'made: for it in made.iter() {
+        if !it.is_dropped && first < it.key && it.key < end && !groups.wants(it.key) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The next group of the reader. False if there is none now.
+#[total]
+fn next(engine: &mut Engine, it: &mut Reader, made: &Vec<Made>, words: &mut Vec<u8>) -> bool {
+    if it.is_over {
+        return false;
+    }
+    wake(engine, it);
+    let was_woken = it.woken || !it.waits;
+    it.woken = false;
+    let found = it.groups.poll(engine, 0);
+    it.waits = found == Next::Wait;
+    if has_hole(&it.groups, made) {
+        it.is_over = true;
+        if let Next::Group { key: _, reader } = found {
+            engine.close_reader(reader);
+        }
+        pair(words, 98, 0);
+        return false;
+    }
+    match found {
+        Next::Wait | Next::End(_) if has_again(it) || has_missing(it) => {
+            pair(words, 97, 0);
+            return false;
+        }
+        Next::Wait => {
+            pair(words, 6, 0);
+            return false;
+        }
+        Next::Group { key, reader } => {
+            engine.close_reader(reader);
+            it.had.push((key, it.updates));
+            pair(words, 1, key);
+        }
+        Next::End(_) => pair(words, 7, 0),
+        Next::Full => pair(words, 8, 0),
+    }
+    // Nobody would have looked.
+    if !was_woken {
+        pair(words, 99, 0);
+    }
+    matches!(found, Next::Group { .. })
+}
+
+#[total]
+fn wake(engine: &mut Engine, it: &mut Reader) {
+    let mut left: usize = 4096;
+    'woken: while left > 0 {
+        left -= 1;
+        if engine.pop_woken().is_none() {
+            break;
+        }
+        it.woken = true;
+    }
+}
+
+/// Does what the bytes say, two for each step, and gives what the subscriber found.
+#[total]
+pub fn wanted_trace(bytes: &[u8]) -> Vec<u8> {
+    let mut words = Vec::new();
+    // moq-net waits for a missing group until its publisher says that it never comes.
+    let config = Config::new(1 << 30).with_expiry(u64::MAX).with_grace(u64::MAX);
+    let mut engine = Engine::new(config);
+    trace(&mut engine, bytes, &mut words);
+    engine.close();
+    words
+}
+
+/// The same as one number, for the tests.
+#[total]
+pub fn wanted_cases(bytes: &[u8]) -> u64 {
+    mixed(&wanted_trace(bytes))
+}
+
+#[total]
+fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
+    let Some(track) = engine.open_track(None, 0, false) else { return };
+    // To moq-net a track starts at 0, whichever group comes first.
+    engine.expect(track, 0);
+    if at(bytes, 1) >= 192 {
+        let age = at(bytes, 1) % 32 + 1;
+        engine.set_age(track, Moment { wall: age, media: age });
+    }
+    let count = (at(bytes, 0) % 5) as usize;
+    let Some(groups) = Subscriber::open(engine, track, ranges(bytes, HEAD, count, 0)) else { return };
+    let is_impatient = at(bytes, 1) >= 192 || is_impatient(bytes, HEAD, count);
+    let (had, settled) = (Vec::new(), Vec::new());
+    let mut reader = Reader { groups, waits: false, woken: false, is_over: false, had, updates: 0, is_impatient, is_finished: false, settled };
+    let mut made: Vec<Made> = Vec::new();
+    steps(engine, track, bytes, HEAD + RANGE * count, &mut reader, &mut made, words);
+    drain(engine, &mut reader, &made, bytes.len(), words);
+    engine.finish_track(track);
+    reader.is_finished = true;
+    drain(engine, &mut reader, &made, bytes.len(), words);
+    let Reader { groups, waits: _, woken: _, is_over: _, had: _, updates: _, is_impatient: _, is_finished: _, settled: _ } = reader;
+    groups.close(engine);
+}
+
+#[total]
+fn drain(engine: &mut Engine, reader: &mut Reader, made: &Vec<Made>, most: usize, words: &mut Vec<u8>) {
+    'drain: for _ in 0..most {
+        if !next(engine, reader, made, words) {
+            break;
+        }
+    }
+}
+
+#[total]
+fn steps(engine: &mut Engine, track: Id, bytes: &[u8], from: usize, reader: &mut Reader, made: &mut Vec<Made>, words: &mut Vec<u8>) {
+    let mut now: u64 = 0;
+    let mut step = from;
+    'steps: while step < bytes.len() && !reader.is_over {
+        let op = at(bytes, step) % 256;
+        let more = at(bytes, step.saturating_add(1)) % 256;
+        step = step.saturating_add(2);
+        pair(words, op, more);
+        // How far the newest group's frames got.
+        let next_key = match made.last() {
+            Some(it) => it.high.saturating_add(1),
+            None => 0,
+        };
+        match op % 16 {
+            0 | 1 | 2 => {
+                let key = if op % 16 == 0 { next_key } else { next_key.saturating_add(more % 8) };
+                let is_next = op % 16 == 2 && more / 8 % 2 == 1;
+                if is_next {
+                    // Before the first group, it is where the track starts.
+                    if made.is_empty() { engine.expect(track, key) } else { engine.skip(track, next_key, key) }
+                    settle(&mut reader.settled, next_key, key);
+                }
+                settle(&mut reader.settled, key, key.saturating_add(1));
+                let mut it = Made { key, high: key, is_dropped: false, is_next, group: engine.begin(track, key) };
+                if more < 192 {
+                    write(engine, &mut it, key.saturating_add(more / 16 % 4), words);
+                }
+                made.push(it);
+            }
+            3 | 4 => {
+                let key = next_key.saturating_sub(more % 32 + 1);
+                if !is_forgotten(reader, made, key) {
+                    create_late(engine, track, made, &mut reader.settled, key, more < 192, words);
+                }
+            }
+            9 if !fails(bytes) => {}
+            5 | 6 | 7 | 8 | 9 => {
+                if let Some(index) = choose(made, more % 16) {
+                    change(engine, made, &mut reader.settled, index, op % 16, more / 16, words);
+                }
+            }
+            // None comes any more between one group and the one before it.
+            10 => {
+                if let Some(last) = made.len().checked_sub(1) {
+                    let index = last - more as usize % made.len();
+                    let from = match index.checked_sub(1) {
+                        Some(below) => made[below].high.saturating_add(1),
+                        None => 0,
+                    };
+                    engine.skip(track, from, made[index].key);
+                    settle(&mut reader.settled, from, made[index].key);
+                    made[index].is_next = true;
+                }
+            }
+            11 => {
+                now = now.saturating_add(more % 16);
+                engine.advance(now);
+            }
+            12 => {
+                let count = (more % 5) as usize;
+                // If a later one failed, and the ranges left it and came back, moq-net may give a group that was too late for its
+                // publisher's limit. Ours doesn't.
+                if reader.updates == 0 || at(bytes, 1) < 192 || !fails(bytes) {
+                    reader.groups.update(engine, ranges(bytes, step, count, next_key));
+                    reader.updates = reader.updates.saturating_add(1);
+                    reader.is_impatient = reader.is_impatient || is_impatient(bytes, step, count);
+                }
+                step = step.saturating_add(RANGE * count);
+            }
+            _ => drain(engine, reader, made, (more % 4) as usize + 1, words),
+        }
+        wake(engine, reader);
+    }
+}
+
+/// A group below another, where there is room between their times.
+#[total]
+fn create_late(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: &mut Vec<bool>, key: u64, writes: bool, words: &mut Vec<u8>) {
+    let mut index: usize = 0;
+    let mut is_free = false;
+    'sorted: for it in made.iter() {
+        if it.key >= key {
+            is_free = it.key > key && !it.is_next && is_free_above(made, index, key);
+            break;
+        }
+        index = index.saturating_add(1);
+    }
+    if !is_free {
+        return;
+    }
+    let mut it = Made { key, high: key, is_dropped: false, is_next: false, group: engine.begin(track, key) };
+    settle(settled, key, key.saturating_add(1));
+    pair(words, 20, key);
+    if writes {
+        write(engine, &mut it, key, words);
+    }
+    if index < made.len() {
+        made.insert(index, it);
+    }
+}
+
+/// Whether the group before this one is over by `key`, and none from it on was dropped. moq-net still counts where those start.
+#[total]
+fn is_free_above(made: &Vec<Made>, index: usize, key: u64) -> bool {
+    'made: for (at, it) in made.iter().enumerate() {
+        if at < index && it.high >= key || at >= index && it.is_dropped {
+            return false;
+        }
+    }
+    true
+}
+
+/// One of the open groups, counted from the newest.
+#[total]
+fn choose(made: &Vec<Made>, back: u64) -> Option<usize> {
+    let mut open: usize = 0;
+    'count: for it in made.iter() {
+        if it.group.is_some() {
+            open = open.saturating_add(1);
+        }
+    }
+    if open == 0 {
+        return None;
+    }
+    let mut left = open - 1 - (back % 16) as usize % open;
+    'find: for (index, it) in made.iter().enumerate() {
+        if it.group.is_some() {
+            if left == 0 {
+                return Some(index);
+            }
+            left -= 1;
+        }
+    }
+    None
+}
+
+/// Writes a frame, unless its time isn't one that the group can have now.
+#[total]
+fn write(engine: &mut Engine, it: &mut Made, time: u64, words: &mut Vec<u8>) {
+    let Some(group) = it.group else { return };
+    let is_right = engine.write_frame(group, Frame { bytes: b"x", left: 0, time: Some(time) }).is_some();
+    if is_right {
+        it.high = time.max(it.key);
+    }
+    pair(words, 22, is_right as u64);
+}
+
+/// Writes to an open group, or ends it.
+#[total]
+fn change(engine: &mut Engine, made: &mut Vec<Made>, settled: &mut Vec<bool>, index: usize, kind: u64, by: u64, words: &mut Vec<u8>) {
+    let above = match made.get(index.saturating_add(1)) {
+        Some(it) => it.key,
+        None => u64::MAX,
+    };
+    let Some(it) = made.get_mut(index) else { return };
+    if kind < 7 {
+        write(engine, it, it.high.saturating_add(by).min(above.saturating_sub(1)), words);
+        return;
+    }
+    let Some(group) = it.group.take() else { return };
+    match kind {
+        7 => {
+            engine.finish(group);
+        }
+        // It ends at a time, and no other starts before that.
+        8 => {
+            let end = it.high.saturating_add(1).saturating_add(by).min(above);
+            let is_right = engine.finish_at(group, end);
+            if is_right && end > it.key.saturating_add(1) {
+                settle(settled, it.key, end);
+            }
+            it.is_dropped = !is_right;
+            it.high = it.high.max(end.saturating_sub(1));
+            pair(words, 22, is_right as u64);
+        }
+        _ => {
+            engine.abort(group);
+            it.is_dropped = true;
+        }
+    }
+}

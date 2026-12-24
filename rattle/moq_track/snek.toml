@@ -5,6 +5,7 @@ deps = [
   "track_engine",
   "track_ledger",
   "track_parts",
+  "track_subscriber",
 ]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
@@ -79,6 +80,7 @@ exports = [
   "moq_track::drift::late_trace",
   "moq_track::moves::moves_trace",
   "moq_track::script::cache_trace",
+  "moq_track::wanted::wanted_trace",
   "moq_track::ahead::ahead_cases",
   "moq_track::below::asked_cases",
   "moq_track::below::datagram_cases",
@@ -88,6 +90,7 @@ exports = [
   "moq_track::cases::engine_cases",
   "moq_track::quiet::quiet_cases",
   "moq_track::script::cache_cases",
+  "moq_track::wanted::wanted_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -101,6 +104,7 @@ interpreted = [
   "moq_track::cases::engine_cases",
   "moq_track::quiet::quiet_cases",
   "moq_track::script::cache_cases",
+  "moq_track::wanted::wanted_cases",
 ]
 
 # It prints a line for each call in `mir/calls.txt`.

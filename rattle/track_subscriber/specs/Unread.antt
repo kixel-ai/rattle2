@@ -1,0 +1,44 @@
+-- Which groups a subscription still wants, and which of them goes first.
+from Rattle.rangemap.specs.Ranges use Runs, covers
+from Rattle.track_demand.types use Ascending, Descending, demand-Order as Order
+from Rattle.track_engine.specs use is_here
+from Rattle.track_ledger.types use table-Id
+from Rattle.track_subscriber.types use Group, spans-Span as Span, subscriber-Next as Next, subscriber-Subscriber as Subscriber
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, leb, true, ℕ, ◌&&◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌||◌
+
+-- It had it, or it was too late for it.
+abbrev pub is_gone : (had : Runs (Unit {0})) (late : Runs ℕ) (key : ℕ) → Bool
+is_gone had late key = covers had key || covers late key
+
+abbrev pub AllGone : (first last : ℕ) (had : Runs (Unit {0})) (late : Runs ℕ) → Type 0
+AllGone first last had late = (key : ℕ) → first ≤ key → key ≤ last → is_gone had late key ≡ true
+
+-- Nothing that it had is forgotten.
+abbrev pub Grows : (old new : Runs (Unit {0})) → Type 0
+Grows old new = (key : ℕ) → covers old key ≡ true → covers new key ≡ true
+
+abbrev pub Groups : Type 0
+Groups = List (ℕ × table-Id)
+
+-- This group is here and not gone.
+abbrev pub IsLeft : (had : Runs (Unit {0})) (late : Runs ℕ) → Groups → ℕ → Type 0
+IsLeft had late groups key = (is_here key groups ≡ true) × (is_gone had late key ≡ false)
+
+-- Some range has it.
+abbrev pub wants : List Span → ℕ → Bool
+wants [] _ = false
+wants (span ∷ rest) key = (leb span.first key && leb key span.last) || wants rest key
+
+-- A range has it too, so it is one that the subscription still has to give.
+abbrev pub IsNext : Subscriber → Groups → ℕ → Type 0
+IsNext it groups key = IsLeft it.had it.late groups key × (wants it.spans key ≡ true)
+
+-- The one that was found doesn't go after this one.
+abbrev pub GoesFirst : Order → Option ℕ → ℕ → Type 0
+GoesFirst _ None _ = ⊥
+GoesFirst Descending (Some found) key = key ≤ found
+GoesFirst Ascending (Some found) key = found ≤ key
+
+-- The group that an answer gives.
+abbrev pub given : Next → Option ℕ
+given next = elim next [ Group key _ ↦ Some key | _ ↦ None ]

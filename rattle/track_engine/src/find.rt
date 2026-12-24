@@ -1,0 +1,169 @@
+//! What a reader of many groups at once asks of a track: `track_subscriber`. It opens a reader for each group.
+
+use crate::engine::Engine;
+use crate::parts::{Parked, Place};
+use crate::read::{Ended, Step};
+use rangemap::one_sided::{at_or_after, at_or_before};
+use std::collections::BTreeMap;
+use track_demand::demand::Order;
+use track_ledger::table::Id;
+use track_parts::owed::Moment;
+use track_parts::timeline::Spot;
+
+/// The highest key from `first` to `last`.
+#[total]
+fn newest_in<V>(map: &BTreeMap<u64, V>, first: u64, last: u64) -> Option<u64>
+    ensures {
+        elim result [
+            Some key ↦ (first ≤ key) × (key ≤ last) × (specs.is_here key map.now ≡ true) × specs.NoneIn (key + 1) (last + 1) map.now
+            | None ↦ specs.NoneIn first (last + 1) map.now
+        ]
+    }
+{
+    let (key, _) = at_or_before(map, &last)?;
+    if *key < first { None } else { Some(*key) }
+}
+
+/// The lowest one.
+#[total]
+fn oldest_in<V>(map: &BTreeMap<u64, V>, first: u64, last: u64) -> Option<u64>
+    ensures {
+        elim result [
+            Some key ↦ (first ≤ key) × (key ≤ last) × (specs.is_here key map.now ≡ true) × specs.NoneIn first key map.now
+            | None ↦ specs.NoneIn first (last + 1) map.now
+        ]
+    }
+{
+    let (key, _) = at_or_after(map, &first)?;
+    if *key > last { None } else { Some(*key) }
+}
+
+/// What a reader thinks of a group.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// It is worth reading.
+    Fresh,
+    /// It is too late, but may not be for a reader that waits longer.
+    Late,
+    /// It is too late for any reader, for its publisher keeps no group for longer.
+    LateForAll,
+}
+
+impl Engine {
+    /// The first group that is here from `first` to `last`, in this order.
+    #[total]
+    pub fn group_in(&self, track: Id, first: u64, last: u64, order: Order) -> Option<u64>
+        ensures {
+            elim result [
+                Some key ↦ (first ≤ key) × (key ≤ last) × (specs.is_here key (specs.groups_of self.now track) ≡ true)
+                | None ↦ specs.NoneIn first (last + 1) (specs.groups_of self.now track)
+            ]
+        }
+        ensures newest {
+            elim result [
+                Some key ↦ order ≡ specs.Descending → specs.NoneIn (key + 1) (last + 1) (specs.groups_of self.now track)
+                | None ↦ ⊤
+            ]
+        }
+        ensures oldest {
+            elim result [
+                Some key ↦ order ≡ specs.Ascending → specs.NoneIn first key (specs.groups_of self.now track)
+                | None ↦ ⊤
+            ]
+        }
+    {
+        let groups = self.tracks.get(track)?.line.groups();
+        match order {
+            Order::Descending => newest_in(groups, first, last),
+            Order::Ascending => oldest_in(groups, first, last),
+        }
+    }
+
+    /// Whether a group that is here is too late for a reader that stops before `end` and waits for so long.
+    #[total]
+    pub fn verdict(&self, track: Id, key: u64, end: u64, budget: Moment) -> Verdict {
+        let Some(it) = self.tracks.get(track) else { return Verdict::Fresh };
+        let Some(id) = it.line.get(key) else { return Verdict::Fresh };
+        let Some(cached) = self.groups.get(id) else { return Verdict::Fresh };
+        let closes = cached.group.closes();
+        if cached.is_edge {
+            Verdict::Fresh
+        } else if self.judge(it, key, closes, end, budget.min(it.age)).is_none() {
+            if it.age.wall <= budget.wall && it.age.media <= budget.media { Verdict::LateForAll } else { Verdict::Late }
+        } else if self.judge(it, key, closes, u64::MAX, it.age).is_none() {
+            Verdict::LateForAll
+        } else {
+            Verdict::Fresh
+        }
+    }
+
+    /// The first key from this one on that is here or that may still come by itself.
+    #[total]
+    pub fn gone_until(&self, track: Id, key: u64) -> u64
+        ensures { (key ≤ result) × specs.NoneIn key result (specs.groups_of self.now track) }
+    {
+        let Some(it) = self.tracks.get(track) else { return key };
+        let next = match it.line.find(key) {
+            Spot::Gone(next) => next,
+            Spot::Late { opened, last } if opened.saturating_add(it.grace) <= self.now => last.saturating_add(1),
+            _ => return key,
+        };
+        match self.group_in(track, key, u64::MAX, Order::Ascending) {
+            Some(here) => next.min(here).max(key),
+            None => next.max(key),
+        }
+    }
+
+    /// The group that has this time: where a range from it starts. If the last one before it ended by then, that is where it
+    /// ended. `None` if no group that is here starts by this time.
+    #[total]
+    pub fn containing(&self, track: Id, time: u64) -> Option<u64> {
+        let key = self.group_in(track, 0, time, Order::Descending)?;
+        let cached = self.groups.get(self.tracks.get(track)?.line.get(key)?)?;
+        match cached.group.closes() {
+            Some(end) if time > key && end <= time => Some(end.max(key.saturating_add(1))),
+            _ => Some(key),
+        }
+    }
+
+    /// The time that a live track is at: its newest frame's, or its newest group's if that is later. `None` if no group is here.
+    #[total]
+    pub fn edge(&self, track: Id) -> Option<u64> {
+        let newest = self.group_in(track, 0, u64::MAX, Order::Descending)?;
+        let it = self.tracks.get(track)?;
+        let Some(started) = it.came.newest(u64::MAX) else { return Some(newest) };
+        let Some(id) = it.line.get(started) else { return Some(newest) };
+        match self.groups.get(id) {
+            Some(cached) => Some(newest.max(cached.group.latest())),
+            None => Some(newest),
+        }
+    }
+
+    /// The key of the group that came first of all. `None` if none did.
+    #[total]
+    pub fn first_key(&self, track: Id) -> Option<u64> {
+        let line = &self.tracks.get(track)?.line;
+        if line.next() > 0 { Some(line.origin()) } else { None }
+    }
+
+    /// Waits until any group comes, also a late one, or none does any more. As `poll`, but it gives no group.
+    #[total]
+    pub fn wait_any(&mut self, reader: Id, waker: u64) -> Step {
+        let Some(it) = self.readers.get(reader) else { return Step::End(Ended::Closed) };
+        let id = it.track;
+        if let Some(parked) = it.parked {
+            if parked.waker == waker && self.is_parked(id, parked) {
+                return Step::Wait(parked.ticket);
+            }
+        }
+        self.unpark(reader);
+        let Some(track) = self.tracks.get_mut(id) else { return Step::End(Ended::Closed) };
+        // Any key that can't be here does, for whatever lands wakes all who wait there.
+        let Some(ticket) = track.line.park(u64::MAX, reader.slot(), waker) else { return Step::End(Ended::Finished) };
+        track.looks_back = true;
+        if let Some(it) = self.readers.get_mut(reader) {
+            it.parked = Some(Parked { place: Place::Tail, ticket, waker });
+        }
+        Step::Wait(ticket)
+    }
+}

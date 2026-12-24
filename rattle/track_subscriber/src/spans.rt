@@ -1,0 +1,119 @@
+//! Where the ranges of a subscription are: moq-net's `subscription/window.rs`.
+
+use track_demand::demand::{Order, Range, Start};
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+
+/// Whether it is known where a range starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// It is, for good.
+    Known,
+    /// Not before the first group comes. Until then all are read.
+    First,
+    /// Not before a group comes that says which one has its time. Until then those from that time on are read.
+    Time,
+    /// Not before there is a group to measure its distance from. Until then none is read.
+    Edge,
+}
+
+/// One range, and the groups that it has now: from `first` to `last`, or none if that is before it.
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub range: Range,
+    /// The reader that asks the publisher for it.
+    pub asker: Id,
+    pub first: u64,
+    pub last: u64,
+    pub place: Place,
+}
+
+/// For how many ticks a range waits for a late group. moq-net's `Range::budget`.
+pub fn budget_of(range: Range) -> u64 {
+    match range.start {
+        Start::Live { max, .. } => max.unwrap_or(u64::MAX),
+        Start::Oldest | Start::Time(_) => u64::MAX,
+    }
+}
+
+/// Whether the range `new` starts where `old` does, so that only how it is read changes. moq-net's `Range::retunes`.
+pub fn retunes(old: Range, new: Range) -> bool {
+    let same_start = match (old.start, new.start) {
+        (Start::Live { min: old, .. }, Start::Live { min: new, .. }) => old == new,
+        (old, new) => old == new,
+    };
+    same_start && old.end == new.end
+}
+
+/// The order of the range with the highest priority, and the newest first if two have that. moq-net's `Policy::top`.
+pub fn order_of(ranges: &Vec<Range>) -> Order {
+    let Some(first) = ranges.first() else { return Order::Descending };
+    let (mut priority, mut order) = (first.priority, first.order);
+    'ranges: for range in ranges.iter() {
+        if range.priority > priority {
+            (priority, order) = (range.priority, range.order);
+        } else if range.priority == priority && range.order == Order::Descending {
+            order = Order::Descending;
+        }
+    }
+    order
+}
+
+impl Span {
+    /// A range that isn't placed yet.
+    pub fn new(range: Range, asker: Id) -> Span {
+        Span { range, asker, first: 1, last: 0, place: Place::Edge }
+    }
+
+    /// Says where the range starts, as far as the groups that are here tell. `latest` is where one without a distance does.
+    /// moq-net's `Window::place_range`.
+    pub fn place(&mut self, engine: &Engine, track: Id, latest: Option<u64>) {
+        // Each end includes its group.
+        self.last = self.range.end.unwrap_or(u64::MAX);
+        self.first = 0;
+        self.place = Place::Known;
+        match self.range.start {
+            Start::Oldest => {}
+            Start::Time(time) if time > self.last => (self.first, self.last) = (1, 0),
+            Start::Time(time) => self.start_at(engine, track, time),
+            Start::Live { min, .. } => {
+                let Some(latest) = latest else {
+                    self.place = Place::First;
+                    return;
+                };
+                if min == Some(0) {
+                    self.first = latest;
+                    return;
+                }
+                let Some(edge) = engine.edge(track) else {
+                    (self.first, self.last, self.place) = (1, 0, Place::Edge);
+                    return;
+                };
+                if let Some(min) = min {
+                    self.start_at(engine, track, edge.saturating_sub(min));
+                }
+            }
+        }
+    }
+
+    /// It starts at the group that has this time.
+    fn start_at(&mut self, engine: &Engine, track: Id, time: u64) {
+        // None starts before 0.
+        if time == 0 {
+            return;
+        }
+        if let Some(first) = engine.containing(track, time) {
+            self.first = first;
+        } else if engine.edge(track).is_none() && engine.gone_until(track, 0) <= time {
+            (self.first, self.place) = (time, Place::Time);
+        }
+    }
+
+    /// Whether it may have this group, wherever it will start.
+    pub fn may_have(&self, key: u64) -> bool {
+        match self.place {
+            Place::Edge => key <= self.range.end.unwrap_or(u64::MAX),
+            _ => self.first <= key && key <= self.last,
+        }
+    }
+}

@@ -1,0 +1,497 @@
+//! The subscription: which groups it had, and what it waits for.
+
+use crate::spans::{Place, Span, budget_of, order_of, retunes};
+use crate::unread::{Gone, next_in};
+use rangemap::map::RangeInclusiveMap;
+use rangemap::set::RangeInclusiveSet;
+use track_demand::demand::{Order, Range};
+use track_engine::engine::Engine;
+use track_engine::find::Verdict;
+use track_engine::read::{Ended, Step};
+use track_ledger::table::Id;
+use track_parts::owed::Moment;
+
+/// How many runs of groups it tells apart, as moq-net does.
+const RUNS_MAX: u64 = 4096;
+/// What a run costs in memory, for the ledger. moq-net's `RUN_OVERHEAD`.
+const RUN_BYTES: u64 = 112;
+
+/// What a subscription gets next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Next {
+    /// Nothing yet. The waker comes out of `Engine::pop_woken` once it is worth another call.
+    Wait,
+    /// This group, and a reader that is at its start. Whoever gets it closes it once it says that the group is over, for then it
+    /// would go on to the next one.
+    Group { key: u64, reader: Id },
+    /// There is no room for another reader. The group stays for later.
+    Full,
+    /// There is nothing more. If only its ranges are over, others may give it more.
+    End(Ended),
+}
+
+/// A subscription to some ranges of a track. It is linear, for its readers have to be closed.
+pub struct Subscriber {
+    track: Id,
+    /// The reader that waits for any group. What this has on record is billed to it.
+    sleeper: Id,
+    /// The reader that waits for a missing group to come or not to, and its key.
+    scout: Option<(Id, u64)>,
+    spans: Vec<Span>,
+    order: Order,
+    /// What it had, keys between those that never come, and what is below `floor`.
+    had: RangeInclusiveSet,
+    /// What was too late, and for how long it would have waited, or `u64::MAX` if it was for good. More time offers it again.
+    late: RangeInclusiveMap<u64>,
+    /// Whether its ranges changed since the last poll.
+    has_moved: bool,
+    /// So many runs were too many that nothing before this is told apart any more, and none of it given.
+    floor: u64,
+    /// No group before this comes any more that a range wants.
+    settled: u64,
+    billed: u64,
+}
+
+impl Subscriber {
+    /// Subscribes to these ranges of a track. `None` if it is gone, or if there is no room.
+    pub fn open(engine: &mut Engine, track: Id, ranges: Vec<Range>) -> Option<Subscriber> {
+        // It never comes to a group, so no writer waits for it.
+        let sleeper = engine.open_reader(track, Some(u64::MAX), u64::MAX, 0)?;
+        let mut it = Subscriber {
+            track,
+            sleeper,
+            scout: None,
+            spans: Vec::new(),
+            order: Order::Descending,
+            had: RangeInclusiveSet::new(),
+            late: RangeInclusiveMap::new(),
+            has_moved: false,
+            floor: 0,
+            settled: 0,
+            billed: 0,
+        };
+        if it.replace(engine, ranges) {
+            Some(it)
+        } else {
+            it.close(engine);
+            None
+        }
+    }
+
+    /// Changes the ranges. Whoever waits is woken, and gets no group again that it had. A range whose patience or priority is all
+    /// that changes stays where it is, if that goes for all of them. False if there is no room, and then some ranges are missing.
+    pub fn update(&mut self, engine: &mut Engine, ranges: Vec<Range>) -> bool
+        ensures keeps { specs.Grows self.old.had self.new.had }
+    {
+        let is_done = self.replace(engine, ranges);
+        self.has_moved = true;
+        self.rest(engine);
+        self.settled = 0;
+        // This wakes it.
+        engine.set_budget(self.sleeper, Moment::at(0));
+        is_done
+    }
+
+    fn replace(&mut self, engine: &mut Engine, ranges: Vec<Range>) -> bool
+        ensures keeps { (self.new.had ≡ self.old.had) × (self.new.floor ≡ self.old.floor) }
+    {
+        self.order = order_of(&ranges);
+        let mut stays = ranges.len() == self.spans.len();
+        'pairs: for (range, span) in ranges.iter().zip(self.spans.iter()) {
+            stays = stays && retunes(span.range, *range);
+        }
+        if stays {
+            'retunes: for (range, span) in ranges.iter().zip(self.spans.iter_mut()) {
+                span.range = *range;
+                engine.ask(span.asker, Some(*range));
+            }
+            return true;
+        }
+        let latest = newest(engine, self.track);
+        let before = std::mem::replace(&mut self.spans, Vec::new());
+        let mut is_done = true;
+        'opens: for range in ranges.iter() {
+            let Some(asker) = engine.open_reader(self.track, Some(u64::MAX), u64::MAX, 0) else {
+                is_done = false;
+                break;
+            };
+            engine.ask(asker, Some(*range));
+            let mut span = Span::new(*range, asker);
+            span.place(engine, self.track, latest);
+            self.spans.push(span);
+        }
+        // Last, so that what both have is asked for all along.
+        'closes: for span in before.iter() {
+            engine.close_reader(span.asker);
+        }
+        is_done
+    }
+
+    /// Gives up the subscription. The readers of its groups go on.
+    pub fn close(mut self, engine: &mut Engine) {
+        self.rest(engine);
+        let Subscriber { track: _, sleeper, scout: _, spans, order: _, had: _, late: _, has_moved: _, floor: _, settled: _, billed: _ } = self;
+        'closes: for span in spans.iter() {
+            engine.close_reader(span.asker);
+        }
+        engine.close_reader(sleeper);
+    }
+
+    /// The next group, or that there is none yet. moq-net's `poll_recv_group`.
+    pub fn poll(&mut self, engine: &mut Engine, waker: u64) -> Next
+        ensures once { elim (specs.given result) [ Some key ↦ (specs.covers self.old.had key ≡ false) × (specs.covers self.new.had key ≡ true) | None ↦ ⊤ ] }
+        ensures keeps { specs.Grows self.old.had self.new.had }
+    {
+        self.place(engine);
+        if self.has_moved {
+            self.has_moved = false;
+            self.widen();
+        }
+        let Some(key) = self.pick(engine) else { return self.sleep(engine, waker) };
+        let (budget, end) = (self.budget(key), self.end());
+        let Some(reader) = engine.open_reader(self.track, Some(key), end, 0) else { return Next::Full };
+        engine.set_budget(reader, budget);
+        // It is here, so this only enters it.
+        engine.poll(reader, waker);
+        self.had.insert(&(key..=key));
+        self.join(engine, key);
+        self.settle(engine);
+        Next::Group { key, reader }
+    }
+
+    /// Places the ranges again that wait for a group to say where they start. The first one says it for all.
+    fn place(&mut self, engine: &Engine)
+        ensures { self.new ≡ record self.old { spans = self.new.spans } }
+    {
+        let mut waits = false;
+        'waits: for span in self.spans.iter() {
+            waits = waits || span.place == Place::First;
+        }
+        let latest = if waits { engine.first_key(self.track) } else { newest(engine, self.track) };
+        'spans: for span in self.spans.iter_mut() {
+            if waits && latest.is_some() || matches!(span.place, Place::Time | Place::Edge) {
+                span.place(engine, self.track, latest);
+            }
+        }
+    }
+
+    /// The group that goes first of those that are here, wanted, new and not too late.
+    fn pick(&mut self, engine: &Engine) -> Option<u64>
+        ensures same { self.new ≡ record self.old { late = self.new.late } }
+        ensures left { elim result [ Some key ↦ specs.IsNext self.new (specs.groups_of engine.now self.new.track) key | None ↦ ⊤ ] }
+        ensures goes_first {
+            (key : ℕ) → specs.IsNext self.new (specs.groups_of engine.now self.new.track) key → specs.GoesFirst self.new.order result key
+        }
+    {
+        // moq-net leaves the oldest ones out first, before it looks at the newest. If that one is dropped later, they stay late.
+        if self.order == Order::Descending {
+            self.first(engine, Order::Ascending);
+        }
+        self.first(engine, self.order)
+    }
+
+    /// The first one in this order. Those before it were too late.
+    fn first(&mut self, engine: &Engine, order: Order) -> Option<u64>
+        ensures same { self.new ≡ record self.old { late = self.new.late } }
+        ensures left { elim result [ Some key ↦ specs.IsNext self.new (specs.groups_of engine.now self.new.track) key | None ↦ ⊤ ] }
+        ensures goes_first {
+            (key : ℕ) → specs.IsNext self.new (specs.groups_of engine.now self.new.track) key → specs.GoesFirst order result key
+        }
+    {
+        let (mut low, mut high) = (0, u64::MAX);
+        let end = self.end();
+        'late: while low <= high {
+            let key = self.candidate(engine, low, high, order)?;
+            let budget = self.budget(key);
+            match engine.verdict(self.track, key, end, budget) {
+                Verdict::Fresh => return Some(key),
+                Verdict::Late => self.late.insert(&(key..=key), budget.wall),
+                Verdict::LateForAll => {
+                    self.late.insert(&(key..=key), u64::MAX);
+                }
+            }
+            match order {
+                Order::Descending => high = key.checked_sub(1)?,
+                Order::Ascending => low = key.checked_add(1)?,
+            }
+        }
+        None
+    }
+
+    /// The first one from `low` to `high`, too late or not.
+    fn candidate(&self, engine: &Engine, low: u64, high: u64, order: Order) -> Option<u64>
+        ensures left {
+            elim result [
+                Some key ↦ (low ≤ key) × (key ≤ high) × specs.IsNext self.now (specs.groups_of engine.now self.now.track) key
+                | None ↦ ⊤
+            ]
+        }
+        ensures goes_first {
+            (key : ℕ) → low ≤ key → key ≤ high → specs.IsNext self.now (specs.groups_of engine.now self.now.track) key
+              → specs.GoesFirst order result key
+        }
+    {
+        let gone = Gone { had: &self.had, late: &self.late };
+        let mut best = None;
+        'spans: for span in self.spans.iter() {
+            let found = next_in(engine, self.track, span.first.max(low), span.last.min(high), order, gone);
+            best = sooner(order, best, found);
+        }
+        best
+    }
+
+    /// How long a group is waited for, by the range that waits longest. moq-net's `Budget::at`.
+    pub fn budget(&self, key: u64) -> Moment {
+        let mut budget = 0;
+        'spans: for span in self.spans.iter() {
+            if span.may_have(key) {
+                budget = budget_of(span.range).max(budget);
+            }
+        }
+        Moment { wall: budget, media: budget }
+    }
+
+    /// The first key after all ranges. A reader of a group stays with it as long as `budget` and this say, so tell it both after
+    /// an `update`.
+    pub fn end(&self) -> u64 {
+        let mut end = 0;
+        'spans: for span in self.spans.iter() {
+            if span.first <= span.last {
+                end = span.last.saturating_add(1).max(end);
+            }
+        }
+        end
+    }
+
+    /// The first key of all ranges, as far as it is known where they start.
+    pub fn start(&self) -> u64 {
+        let mut start = u64::MAX;
+        'spans: for span in self.spans.iter() {
+            if span.first <= span.last {
+                start = span.first.min(start);
+            }
+        }
+        start
+    }
+
+    /// Whether some range has this group, whatever became of it.
+    pub fn wants(&self, key: u64) -> bool {
+        'spans: for span in self.spans.iter() {
+            if span.first <= key && key <= span.last {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Forgets that groups were too late that no range has any more, so that they are judged again if one has them later, and those
+    /// that a range waits longer for now. moq-net's `Skipped::widened`.
+    fn widen(&mut self)
+        ensures { self.new ≡ record self.old { late = self.new.late } }
+    {
+        let mut kept = RangeInclusiveMap::new();
+        'final: for (run, judged) in self.late.overlapping(&(0..=u64::MAX)) {
+            if *judged == u64::MAX {
+                kept.insert(&(*run.start()..=*run.end()), *judged);
+            }
+        }
+        let mut wider = Vec::new();
+        'spans: for span in self.spans.iter() {
+            if span.first <= span.last {
+                let budget = budget_of(span.range);
+                'runs: for (run, judged) in self.late.overlapping(&(span.first..=span.last)) {
+                    let run = (*run.start()).max(span.first)..=(*run.end()).min(span.last);
+                    kept.insert(&run, *judged);
+                    if *judged < budget {
+                        wider.push(run);
+                    }
+                }
+            }
+        }
+        'wider: for run in wider.iter() {
+            kept.remove(run);
+        }
+        self.late = kept;
+    }
+
+    /// Nothing is there. Waits for the next group, unless none comes.
+    fn sleep(&mut self, engine: &mut Engine, waker: u64) -> Next
+        ensures same { self.new ≡ record self.old { scout = self.new.scout; settled = self.new.settled } }
+        ensures none { specs.given result ≡ None }
+    {
+        if self.is_over(engine, waker) {
+            return Next::End(Ended::Range);
+        }
+        match engine.wait_any(self.sleeper, waker) {
+            Step::End(ended) => Next::End(ended),
+            _ => Next::Wait,
+        }
+    }
+
+    /// Whether each range ends, and nothing that they still want can come. Else the scout waits for the first one that may, however
+    /// late it is. moq-net's `Cursor::is_exhausted`.
+    fn is_over(&mut self, engine: &mut Engine, waker: u64) -> bool
+        ensures { self.new ≡ record self.old { scout = self.new.scout; settled = self.new.settled } }
+    {
+        'open: for span in self.spans.iter() {
+            if span.range.end.is_none() || span.place != Place::Known {
+                return false;
+            }
+        }
+        'missing: while let Some(first) = self.missing(self.settled) {
+            let next = engine.gone_until(self.track, first);
+            if first < next {
+                self.settled = next;
+                continue;
+            }
+            let scout = match self.scout {
+                Some((scout, key)) if key == first => scout,
+                _ => {
+                    self.rest(engine);
+                    let Some(scout) = engine.open_reader(self.track, Some(first), first.saturating_add(1), u64::MAX) else { return false };
+                    self.scout = Some((scout, first));
+                    scout
+                }
+            };
+            // It is parked now. If the track is over, the sleeper finds that too.
+            engine.poll(scout, waker);
+            return false;
+        }
+        true
+    }
+
+    /// The first key from this one on that some range has and that isn't gone.
+    fn missing(&self, from: u64) -> Option<u64> {
+        let gone = Gone { had: &self.had, late: &self.late };
+        let mut best: Option<u64> = None;
+        'spans: for span in self.spans.iter() {
+            let mut first = span.first.max(from);
+            'gone: while first <= span.last {
+                match gone.around(first) {
+                    Some((_, last)) => match last.checked_add(1) {
+                        Some(next) => first = next,
+                        None => break,
+                    },
+                    None => {
+                        best = sooner(Order::Ascending, best, Some(first));
+                        break;
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    fn rest(&mut self, engine: &mut Engine)
+        ensures { self.new ≡ record self.old { scout = None } }
+    {
+        if let Some((scout, _)) = self.scout.take() {
+            engine.close_reader(scout);
+        }
+    }
+
+    /// Joins what it had around this group, and at the first gap, where none comes between any more. Else each group would stay a
+    /// run of its own, since the keys of a session are times.
+    fn join(&mut self, engine: &Engine, key: u64)
+        ensures keeps { specs.Grows self.old.had self.new.had }
+    {
+        if let Some(above) = key.checked_add(1) {
+            self.skip(engine, above);
+        }
+        if let Some(last) = key.checked_sub(1) {
+            if let Some(below) = self.had.overlapping(&(0..=last)).next_back() {
+                let above = (*below.end()).saturating_add(1);
+                self.skip(engine, above);
+            }
+        }
+        if let Some(first) = self.missing(0) {
+            self.skip(engine, first);
+        }
+    }
+
+    /// Takes the keys from this one on as had that never come.
+    fn skip(&mut self, engine: &Engine, first: u64)
+        ensures keeps { specs.Grows self.old.had self.new.had }
+    {
+        let next = engine.gone_until(self.track, first);
+        if first < next {
+            self.had.insert(&(first..=next - 1));
+        }
+    }
+
+    /// How many runs of groups it has on record. The one that starts at 0 is free.
+    fn runs(&self) -> u64 {
+        (self.had.len() as u64).saturating_sub(1).saturating_add(self.late.len() as u64)
+    }
+
+    /// Pays for what it has on record, and forgets the oldest if that is too much.
+    fn settle(&mut self, engine: &mut Engine)
+        ensures keeps { specs.Grows self.old.had self.new.had }
+    {
+        'folds: loop {
+            let runs = self.runs();
+            let bytes = runs.saturating_mul(RUN_BYTES);
+            if runs <= RUNS_MAX && (bytes == self.billed || engine.record(self.sleeper, bytes)) {
+                self.billed = bytes;
+                return;
+            }
+            if !self.fold() {
+                return;
+            }
+        }
+    }
+
+    /// Frees so many bytes of what it has on record, or all of it, as `Event::Fold` asks for.
+    pub fn free(&mut self, engine: &mut Engine, bytes: u64)
+        ensures keeps { specs.Grows self.old.had self.new.had }
+    {
+        let runs = self.runs();
+        let most = runs.saturating_sub(bytes.div_ceil(RUN_BYTES));
+        'folds: while self.runs() > most {
+            if !self.fold() {
+                break;
+            }
+        }
+        self.settle(engine);
+    }
+
+    /// Takes the lowest run and all before it as had. False if there is none.
+    fn fold(&mut self) -> bool
+        ensures keeps { specs.Grows self.old.had self.new.had }
+        ensures lost { (key : ℕ) → self.new.floor ≤ key → specs.is_gone self.new.had self.new.late key ≡ specs.is_gone self.old.had self.old.late key }
+        ensures floor { cond result (self.old.floor < self.new.floor) (self.new ≡ self.old) }
+    {
+        let from = self.floor;
+        let mut last = u64::MAX;
+        if let Some(run) = self.had.overlapping(&(from..=u64::MAX)).next() {
+            last = *run.end();
+        }
+        if let Some((run, _)) = self.late.overlapping(&(from..=u64::MAX)).next() {
+            last = last.min(*run.end());
+        }
+        if last < from || last == u64::MAX {
+            return false;
+        }
+        self.had.insert(&(0..=last));
+        self.late.remove(&(0..=last));
+        self.floor = last + 1;
+        true
+    }
+}
+
+/// The newest group that a track had.
+fn newest(engine: &Engine, track: Id) -> Option<u64> {
+    engine.next_key(track)?.checked_sub(1)
+}
+
+/// The one of these two that goes first.
+fn sooner(order: Order, one: Option<u64>, other: Option<u64>) -> Option<u64> {
+    match (one, other) {
+        (Some(one), Some(other)) => Some(match order {
+            Order::Descending => one.max(other),
+            Order::Ascending => one.min(other),
+        }),
+        (Some(one), None) => Some(one),
+        (None, other) => other,
+    }
+}

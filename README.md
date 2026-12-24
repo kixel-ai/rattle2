@@ -1555,7 +1555,7 @@ What `std` has beside that, and whether it could replace the C and Rust that [`n
 - **Interop.** There is no `SETUP` and no discovery: a reader has to know the path and the identity of a broadcast. It is IPv4 on loopback only.
 - **Most of MoQ.** A subscription is live, for whole groups, from the newest one on. There is no fetch, and one group at a time for each track.
 - **A life of many tracks.** The number of a track isn't used again, so a relay ends its service after 65,536 of them. It also stays subscribed to a track that nobody reads any more.
-- **Room for many quiet tracks.** Small groups lie between large ones, and a slab of 256 KiB is only used again once all of its groups are gone. So 256 tracks whose newest group stays can keep all 64 MiB of a worker, and then [nobody gets new groups](https://github.com/kixel-ai/rattle2/issues/117). One publisher can do that alone.
+- **Room for more than 32 MiB of groups that stay.** Up to there a worker [moves small ones out of its slabs](#workers), so quiet tracks can't fill all 64 MiB. Above that, whoever keeps more can still leave others without new groups, and one publisher can do that alone.
 - **A way back for a declined track.** Once a publisher says that it won't send a track, nobody gets that from it until it connects again.
 - **Clean ends.** If a publisher leaves, readers can miss its last groups. If another has the same broadcast, they have to ask again.
 - **Any defense against a forged address.** Whoever can send UDP from a publisher's address and port can send datagrams for it.
@@ -1579,6 +1579,8 @@ assert_eq!(store.get(&reader), Some(&b"hello"[..]));
 | Each write adds the bytes it was given, and a read returns them | **Proven** for the store, and for a write to a frame |
 | The cache loses no `SliceRef`, so a slab that none of its groups is in can be used again | **Proven** (`AllOut`) |
 | Eviction and shrinking spare each track's newest group and those with a pin, expiry spares the newest ones, and the sums of what the groups cost are exact | **Proven** (`Spares`, `SparesEdges` and `Tallied`) |
+| The store never aborts for a lack of memory. A write then gets `None`, and `is_short` says that it was for that. What is out stays as it is | **Proven**, by [the list of what it may do](rattle/slab/specs/Allows.antt). [A test](slab/tests/refuse.rs) refuses it each of its first 100 allocations. The cache's own lists may still abort |
+| `append_whole` gets `None` only for more bytes than a slab has, if as many slabs as may be have readers, or for a lack of memory. The count of those slabs is exact | **Proven** |
 | No panic, no overflow and no index out of bounds, and each function ends | **Proven**, for a 32-bit and a 64-bit `usize` |
 | The translation does what Rattle's interpreter does | **Tested** on 203 inputs in debug, release, AddressSanitizer, wasm32 and armv7, and those of up to 24 bytes in Miri. [Safe Rust that makes the same calls](generated/slab/tests/interpreter.rs) to the store gets the same |
 | The cache evicts the same groups as moq's formulas | **Tested** against [a plain model](slab/tests/cache.rs) that adds up all groups each time. We wrote that model too, so moq's own cache is not compared |
@@ -1615,13 +1617,19 @@ assert_eq!(store.get(&reader), Some(&b"hello"[..]));
 
 Another worker is a reader whose transport is a queue. If that queue is full, nothing waits and nothing is stored for it: its place in the track stays where it is, until newer groups overwrite the ones it still needs. So the oldest groups are dropped first, and counted.
 
+**Quiet tracks can't keep the slabs.** A slab is only used again once all of its groups are gone, so a few bytes that stay could keep 256 KiB. If no slab is free, [the table](rattle/worker/src/shelf.rt) moves groups to the heap until an eighth of the slabs is, the smallest first, as [`moq_track`](#tracks) does. A group moves once at most, also while many readers send it. If all groups have more than half of the bytes that the slabs may take, none moves, and new ones are lost.
+
 | Claim | How we know |
 |---|---|
 | No panic, no overflow and no index out of bounds in the engine, and each function ends | **Proven** by Rattle, about its MIR, for a 32-bit and a 64-bit `usize` |
 | The engine's [table](rattle/worker/src/shelf.rt) has every `SliceRef` that is out, each once, so none leaks or goes back twice | **Proven** ([`AllOut`](rattle/worker/specs/Lib.antt)) |
+| While all groups, each counted once and with those that readers still send, have at most **half** of the bytes that the slabs may take, a group that fits in a slab is only lost for a lack of memory. That holds for any sizes, in any order | **Proven** for each call of the table (`full`, on [`put`](rattle/worker/src/shelf.rt)). Above half it isn't true: 256 groups of just over half a slab take all 256 slabs |
+| The groups on the heap have at most half of the bytes that the slabs may take, so both together at most 1.5 times | **Proven** (`few`), without what the allocator adds |
+| A new track gets all of its groups after [400 quiet ones](worker/tests/quiet.rs) | **Tested** with the sizes of [the report](https://github.com/kixel-ai/rattle2/issues/117), and lost each one before |
 | The table gives a reader the bytes that were put there under that number, whatever else changed | **Proven** for each call of the table. That the engine asks for the right cell is **tested** |
 | Each group from where a reader [starts](rattle/worker/src/cursor.rt) to where it is counts as taken or as lost | **Proven**, as an invariant of the type. That a taken one was sent is **tested** |
 | No path through the engine drops a reader that it took out of a list, or a track that another worker has to hear of | **Proven** by [linear types](rattle/worker/src/owed.rt): a path that forgets one doesn't compile. That it goes to the right list is **tested** |
+| The table does what [a plain list](rattle/worker/src/quiet.rt) does, with few and small slabs | **Tested** on 206 inputs, in Rattle's interpreter and in the translation |
 | After any hand-overs, evictions and full queues, every reader gets the newest group | **Tested** on 206 inputs, in Rattle's interpreter and in the translation, and on 500,000 random ones without proofs. This is not proven |
 | The queues, the sleep and the wake | **Tested**, and the queue has `unsafe`: by [threads](worker/tests/threads.rs) in ThreadSanitizer and AddressSanitizer, and by one queue between two threads in Miri. ThreadSanitizer sees a race if either `Release` in the queue is `Relaxed` |
 

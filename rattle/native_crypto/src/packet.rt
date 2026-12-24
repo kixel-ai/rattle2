@@ -8,7 +8,8 @@ use crate::Keys;
 /// How long the connection IDs are.
 const CID: usize = 8;
 
-/// Appends a packet with a short header to the bytes, and returns whether it could.
+/// Appends a packet with a short header to the bytes, and returns whether it could. If not, none of its payload is left
+/// there.
 #[total]
 pub fn seal(out: &mut Vec<u8>, keys: &Keys, number: u64, payload: &[u8]) -> bool {
     let Some(short) = PacketNumber::new(number, number.saturating_sub(1)) else { return false };
@@ -19,6 +20,7 @@ pub fn seal(out: &mut Vec<u8>, keys: &Keys, number: u64, payload: &[u8]) -> bool
     let packet = &mut out[partial.start..];
     // The header key looks at bytes that start four after the number.
     if packet.len() < partial.header_len + 4 + keys.hide.sample_size() {
+        out.truncate(partial.start);
         return false;
     }
     partial.finish(packet, &keys.hide, Some((PathId(0), number, &keys.seal)));

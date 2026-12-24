@@ -54,6 +54,7 @@ fn what_rests_on_foreign_code_never_says_proven() {
     assert!(matches!(all["rattle/z"], Standing::Proven(_)));
     for name in ["rattle/a", "rattle/b"] {
         assert!(matches!(&all[name], Standing::Conditional(it) if it.axioms().is_none()));
+        assert_eq!(all[name].was(), Some(Was::Conditional));
     }
     let mut joined = |axioms| {
         let image = file("image");

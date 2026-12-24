@@ -209,6 +209,7 @@ impl Standing {
     pub fn was(&self) -> Option<Was> {
         match self {
             Standing::Proven(_) => Some(Was::Proven),
+            Standing::Conditional(_) => Some(Was::Conditional),
             Standing::Tested(_) => Some(Was::Tested),
             Standing::Trial(_) => Some(Was::Trial),
             Standing::Failed { .. } => Some(Was::Failed),

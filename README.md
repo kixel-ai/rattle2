@@ -637,40 +637,40 @@ A native relay needs a TLS stack, an AEAD, and many datagrams in one system call
 |---|---:|---:|
 | Calls C, or Rust | 1.9 ns | 33 |
 | Calls Rattle | 0.8 ns | 8 |
-| Is called by Rust, and changes stacks | 6.0 ns | 150 |
-| Protects a packet of 1200 bytes, in 2 calls | 103 ns | 3,553 |
-| Opens it, in 2 calls | 91 ns | 3,627 |
+| Is called by Rust, and changes stacks | 5.6 ns | 150 |
+| Protects a packet of 1200 bytes, in 2 calls | 102 ns | 3,546 |
+| Opens it, in 2 calls | 91 ns | 3,620 |
 | Protects it with `kuic_packet`'s header and a copy | 111 ns | 3,897 |
-| Opens that | 102 ns | 3,921 |
+| Opens that | 101 ns | 3,921 |
 
 | Rust alone (`rustc`) | Time | Instructions |
 |---|---:|---:|
-| Calls C | 0.9 ns | 9 |
-| Protects the packet with the same `rind` | 100 ns | 3,475 |
-| Opens it | 87 ns | 3,540 |
+| Calls C | 1.0 ns | 9 |
+| Protects the packet with the same `rind` | 99 ns | 3,468 |
+| Opens it | 85 ns | 3,533 |
 
 These are ns for each datagram of 1200 bytes over loopback, whose receiver's side of the kernel is in the time to send. A run is one entry with GSO, and 64 datagrams take two:
 
 | Native Rattle | 1 | 8 | 64 | Run of 8 | Runs for 64 |
 |---|---:|---:|---:|---:|---:|
-| Send | 647 | 570 | 561 | 91 | 35 |
-| Receive | 220 | 116 | 93 | 34 | 17 |
+| Send | 634 | 568 | 556 | 90 | 34 |
+| Receive | 216 | 116 | 92 | 34 | 17 |
 
 | Rust alone (`rustc`) | 1 | 8 | 64 | Run of 8 | Runs for 64 |
 |---|---:|---:|---:|---:|---:|
-| Send with the same C | 606 | 543 | 532 | 87 | 34 |
-| Send with `quinn-udp` | 600 | 613 | 615 | 89 | 37 |
-| Send with `std` | 554 | 569 | 569 | | |
-| Send with our C over `io_uring` | 674 | 674 | 663 | 100 | 39 |
-| Receive with the same C | 219 | 118 | 98 | 34 | 17 |
-| Receive with `quinn-udp` | 300 | 141 | 114 | 44 | 19 |
-| Receive with `std` | 178 | 120 | 110 | | |
-| Receive with our C over `io_uring` | 304 | 242 | 223 | 47 | 21 |
+| Send with the same C | 599 | 541 | 528 | 86 | 34 |
+| Send with `quinn-udp` | 594 | 603 | 604 | 89 | 36 |
+| Send with `std` | 553 | 566 | 565 | | |
+| Send with our C over `io_uring` | 664 | 674 | 661 | 98 | 39 |
+| Receive with the same C | 217 | 116 | 97 | 33 | 17 |
+| Receive with `quinn-udp` | 300 | 137 | 114 | 44 | 19 |
+| Receive with `std` | 176 | 120 | 108 | | |
+| Receive with our C over `io_uring` | 303 | 238 | 219 | 45 | 21 |
 
-Two runs differed by up to 5%, and by 2% for most. Sending 64 from Rattle takes 5% longer than from Rust, which isn't the call: that is only 334 instructions more for all 64. We don't know what it is.
+Each time is the fastest of four runs, since other work on the machine only adds to it. A second run came within 7% of each, but the slowest took up to 80% longer. Sending 64 from Rattle takes 5% longer than from Rust, which isn't the call: that is only 188 instructions more for all 64. We don't know what it is.
 
-- **The boundary is cheap enough for each packet.** It adds 3 to 4 ns to one, or 3% to 5% of its cryptography. For UDP it is shared by the whole batch. A handler that Rust calls for each packet would pay 6 ns more, so let Rattle own the loop.
-- **GSO is what counts,** and not the number of calls: a run of datagrams is 15 times as cheap to send as each by itself, while `sendmmsg` alone saves 6%.
+- **The boundary is cheap enough for each packet.** It adds 3 to 6 ns to one, or 3% to 7% of its cryptography. For UDP it is shared by the whole batch. A handler that Rust calls for each packet would pay 6 ns more, so let Rattle own the loop.
+- **GSO is what counts,** and not the number of calls: a run of datagrams is 16 times as cheap to send as each by itself, while `sendmmsg` alone saves 7%.
 - **These calls stay foreign:** the TLS handshake, sealing and opening, the masks of packet numbers, and sending and receiving in batches with their control data. Headers, packet numbers, buffers and the event loop don't have to be. [An audit](quest/m8/pure-rattle-crypto-audit-spike.md) looks at cryptography in Rattle.
 - **No `io_uring` behind these functions.** A `&mut [u8]` ends when the call returns, so [the ring](native/bench/ring.c) has to wait for the kernel, and then it is slower each time. It could only gain by keeping buffers between calls. That takes ones that the foreign side owns, with contracts about its state that are harder to believe.
 
@@ -1581,7 +1581,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [38 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of the [mistakes](snek/planted.py) that we planted in `snek`, one at a time.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops tests, lints, debug assertions and `?Sized`, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. A bound goes to a type parameter, its associated type or an `impl Trait`, and only where one place can be meant. The rest it leaves to you, and names, with each file that only tests used. Those tests still check the original Rust, not what it writes. For a stack of crates, migrate the lowest first, and pass those that a crate uses with `--dep`, in that order. [Its test](rattle/test_migrate.sh) does so with two small ones. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 

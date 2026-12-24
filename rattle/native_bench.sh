@@ -15,24 +15,6 @@ sim | bench) ;;
 esac
 crates=(rattle/{rangemap,kuic_base,kuic_fields,kuic_packet,native_crypto,native_udp,native_bench})
 rattle/snek.sh prove --foreign "${crates[@]}"
-env -u LIBURING_INCLUDE -u LIBURING_LIB cargo build --release --manifest-path native/bench/Cargo.toml -p native-bench-image --target-dir .tmp/native
-rattle/snek.sh prove --unproved --image .tmp/native/release/libnative_bench_image.so "${crates[@]}"
-
-# The shared object is what Rattle's linker wrote, so all that loads it stays in the sandbox, which has no network and none
-# of our folders but these. Cargo builds the benchmarks in there, from these copies of what they depend on.
-mkdir -p .tmp/native_bench/target native/bench/target
-cargo vendor --locked --quiet --manifest-path native/bench/Cargo.toml .tmp/native_bench/vendor >/dev/null
-sources=()
-for it in Cargo.toml Cargo.lock rust-toolchain.toml native .tmp/native_bench/vendor; do sources+=(--ro-bind "$PWD/$it" "$PWD/$it"); done
-# shellcheck disable=SC2016 # The inner Bash expands them.
-exec rattle/sandbox.sh --offline --read-proofs "${sources[@]}" \
-	--bind "$PWD/.tmp/native_bench/target" "$PWD/native/bench/target" \
-	bash -euc '
-		export PATH=$1 LIBURING_INCLUDE=$2 LIBURING_LIB=$3 CARGO_HOME=/tmp/cargo CARGO_NET_OFFLINE=true
-		export RATTLE2_NATIVE_BENCH=/proofs/native_bench-unproved
-		mkdir "$CARGO_HOME"
-		printf "[source.crates-io]\nreplace-with = \"copies\"\n[source.copies]\ndirectory = \"%s\"\n" \
-			"$4/.tmp/native_bench/vendor" >"$CARGO_HOME/config.toml"
-		cd "$4/native/bench"
-		exec swole "${@:5}" -- -p native-bench --bench native
-	' bash "$PATH" "$LIBURING_INCLUDE" "$LIBURING_LIB" "$PWD" "$@"
+env -u LIBURING_INCLUDE -u LIBURING_LIB rattle/native_cargo.sh bench cargo build --release -p native-bench-image
+rattle/snek.sh prove --unproved --image .tmp/native/bench/target/release/libnative_bench_image.so "${crates[@]}"
+exec rattle/native_cargo.sh bench env RATTLE2_NATIVE_BENCH=/proofs/native_bench-unproved swole "$@" -- -p native-bench --bench native

@@ -264,13 +264,13 @@ pub fn place(path: &Path, fill: impl FnOnce(&mut NamedTempFile) -> Result<()>) -
     Ok(())
 }
 
-/// Whether a source may have an `extern` of another language than Rattle. It may be in a comment, and then the crate only
-/// seems to rest on more than it does.
+/// Whether a source has an `extern` that isn't clearly Rattle's own. It may be in a comment, and then the crate only seems to
+/// rest on more than it does.
 pub fn declares_foreign(source: &[u8]) -> bool {
     let source = String::from_utf8_lossy(source);
     source.split("extern").skip(1).any(|after| {
-        let after = after.trim_start();
-        (after.starts_with(['"', '{'])) && !after.starts_with("\"Rattle\"")
+        !after.starts_with(|it: char| it.is_alphanumeric() || it == '_')
+            && !after.trim_start().starts_with("\"Rattle\"")
     })
 }
 

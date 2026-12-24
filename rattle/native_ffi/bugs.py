@@ -13,7 +13,7 @@ from mutants import check_all, prove  # noqa: E402
 
 BELOW = [RATTLE / it for it in ["rangemap", "kuic_base", "kuic_fields", "kuic_packet"]]
 OURS = ["native_crypto", "native_udp", "native_ffi"]
-IMAGE = RATTLE.parent / ".tmp/native/release/native-image"
+IMAGE = RATTLE.parent / ".tmp/native/image/target/release/native-image"
 AXIOMS = ["native_crypto", "native_udp"]
 
 UDP, CRYPTO, MAIN = "native_udp/src/foreign.rt", "native_crypto/src/foreign.rt", "native_ffi/src/main.rt"

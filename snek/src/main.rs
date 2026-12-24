@@ -453,7 +453,11 @@ impl Host {
                     .get(&self.repo.root.join(&aim.folder))
                     .is_some_and(|it| it.files.contains_key("src/main.rt"));
                 // A program that others use as a library is another crate there.
-                if !(is_program && aim.claim == Claim::Proven { mir: None }) {
+                let is_library = matches!(
+                    aim.claim,
+                    Claim::Proven { mir: None } | Claim::Conditional { axioms: None }
+                );
+                if !(is_program && is_library) {
                     let rank = self.is_usual(&plan, aim);
                     let best = recorded
                         .entry((aim.folder.as_str(), target))

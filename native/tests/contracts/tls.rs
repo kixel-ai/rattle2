@@ -219,16 +219,20 @@ fn header_keys_refuse_bad_lengths() {
     let sample = usize::from(hide.sample_len());
     assert_eq!((sample, none.sample_len()), (16, 0));
     let plain: Vec<u8> = (0..40).collect();
+    let mut is_hidden = false;
     for number_at in [0, 1, 9, 19, 20, 21, 36, 40, 41, usize::MAX - 4, usize::MAX] {
         let mut packet = Guarded::new(&plain);
         let fits = (1..=plain.len() - 4 - sample).contains(&number_at);
         assert_eq!(hide.hide(number_at, &mut packet), fits, "{number_at}");
-        assert_eq!(packet[..] != plain[..], fits);
+        // A mask of 13 bits can be zero, though not each time.
+        is_hidden |= packet[..] != plain[..];
+        assert!(fits || packet[..] == plain[..]);
         assert_eq!(show.show(number_at, &mut packet), fits);
         assert_eq!(packet[..], plain[..]);
         assert!(!none.hide(number_at, &mut packet) && !none.show(number_at, &mut packet));
         assert_eq!(packet[..], plain[..]);
     }
+    assert!(is_hidden);
     for len in 0..=4 + sample {
         let mut packet = Guarded::new(&plain[..len]);
         assert!(!hide.hide(1, &mut packet) && packet[..] == plain[..len]);

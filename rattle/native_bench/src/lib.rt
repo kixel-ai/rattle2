@@ -101,7 +101,7 @@ pub extern "C" fn rattle2_bench_port(bench: &Bench) -> u16 {
 pub extern "C" fn rattle2_bench_seal(bench: &mut Bench) {
     'packets: for number in 0..PACKETS {
         let packet = &mut bench.packets[number * PACKET..(number + 1) * PACKET];
-        packet[0] = 0x41;
+        packet[0] = 0x40;
         packet[NUMBER_AT] = number as u8;
         bench.client.seal.encrypt(PathId(0), number as u64, packet, HEADER);
         bench.client.hide.encrypt(NUMBER_AT, packet);

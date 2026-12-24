@@ -6,7 +6,7 @@ fn main() {
     // The image has no ring, so its build has neither of these.
     let [Some(include), Some(lib)] = ["LIBURING_INCLUDE", "LIBURING_LIB"].map(|name| {
         println!("cargo::rerun-if-env-changed={name}");
-        std::env::var(name).ok()
+        std::env::var(name).ok().filter(|it| !it.is_empty())
     }) else {
         return;
     };

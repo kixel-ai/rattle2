@@ -114,7 +114,7 @@ fn alone() -> Alone {
 
 fn seal_alone(it: &mut Alone) {
     for (number, packet) in it.packets.chunks_exact_mut(PACKET).enumerate() {
-        packet[0] = 0x41;
+        packet[0] = 0x40;
         packet[NUMBER_AT] = number as u8;
         assert!(it.seal.seal(0, number as u64, packet, HEADER));
         assert!(it.hide.hide(NUMBER_AT, packet));

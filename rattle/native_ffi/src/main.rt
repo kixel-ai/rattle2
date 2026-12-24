@@ -113,15 +113,18 @@ fn exchange(ip: IpAddr, from: &Keys, to: &Keys, coalesces: bool) -> bool {
 
 #[unconfined]
 fn main() -> u8 {
-    let Some((client, server)) = handshake(&new_identity(), b"from the client", b"from the server") else { return 1 };
+    let identity = new_identity();
+    let Some((client, server)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
+    // Each exchange numbers its packets from 0, so none uses the key of another.
+    let Some((client_v6, server_v6)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
     let (v4, v6) = (IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST));
     if !exchange(v4, &client, &server, true) {
         2
     } else if !exchange(v4, &server, &client, false) {
         3
-    } else if !exchange(v6, &client, &server, true) {
+    } else if !exchange(v6, &client_v6, &server_v6, true) {
         4
-    } else if !exchange(v6, &server, &client, false) {
+    } else if !exchange(v6, &server_v6, &client_v6, false) {
         5
     } else {
         0

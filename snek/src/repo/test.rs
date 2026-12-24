@@ -105,6 +105,7 @@ fn a_foreign_declaration_is_seen() {
         "unsafe extern \"C\" {",
         "extern\n\"Rust\" {}",
         "extern {",
+        "extern /* a comment */ \"C\" {",
         "extern \"Rattle\" {} extern \"C\" fn f() {}",
     ] {
         assert!(declares_foreign(it.as_bytes()), "{it}");

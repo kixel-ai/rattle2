@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from RattleGenerated.Prelude use Some, [], ⊤, ◌≡◌, ◌∷◌, ◌⊎◌
+from RattleGenerated.Prelude use None, Some, [], ⊤, ◌++◌, ◌≡◌, ◌∷◌, ◌⊎◌
 from Rattle.moq_mux_core.crate.given use
     annexb-find_start_code-given, annexb-from_length_prefixed-given, annexb-payload-given, annexb-sei_value-given,
     annexb-to_length_prefixed-given, annexb-unescape-given,
@@ -14,8 +14,8 @@ from Rattle.moq_mux_core.crate.given use
     whole-prefixed_units-given, whole-sei_messages-given
 from Rattle.moq_mux_core.specs use AllApart, Found, IsCode, Row, SamePayloads, SameRanges
 from Rattle.moq_mux_core.specs.Written use
-    Ahead, Claims, Counting, Each, FileLeft, Item, ItemFits, MoofLeft, Muxed, Placeable, PlacedAs, Readable, Sum, TrafLeft, boxes, fragment, moof, traf
-from Rattle.moq_mux_core.types use annexb-Span, whole-Sei as Sei
+    Ahead, Claims, Counting, Each, FileLeft, Item, ItemFits, MoofLeft, Muxed, Placeable, Pairs, PlacedAs, Readable, Stamped, Sum, TimeFits, TrafLeft, boxes, fragment, moof, traf
+from Rattle.moq_mux_core.types use annexb-Span, fmp4-Placed as Placed, whole-Sei as Sei
 from RattleOwnership.References use RefValue
 from native.List use drop, get_elem?, length, take
 from std.List use List
@@ -118,7 +118,10 @@ fmp4-find = record {
 abbrev pub fmp4-stamp {𝓁} : fmp4-stamp-given {𝓁, _}
 fmp4-stamp = record {
   earliest = λ now. ⊤;
-  samples = λ now. SamePayloads now.placed.now now.samples;
+  samples = λ now. SamePayloads now.placed.now now.samples
+      × (now.args.first ≡ None → Each (TimeFits now.args.decode_time) now.args.placed.now
+        → (done : List Placed) × (rest : List Placed) × (now.args.placed.now ≡ done ++ rest)
+          × Pairs (Stamped now.args.decode_time now.args.track) done now.samples × Each (TimeFits now.args.decode_time) rest);
   samples-measure = λ now. length now.placed - length now.samples;
 }
 

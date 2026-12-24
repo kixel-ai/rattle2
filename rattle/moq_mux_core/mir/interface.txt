@@ -73,6 +73,7 @@ public_fn moq_mux_core::annexb::within {
     result "&[u8]"
     clause "requires"
     clause "ensures"
+    clause "ensures"
 }
 public_type moq_mux_core::annexb::StartCode {
     doc A start code in a buffer.
@@ -653,6 +654,7 @@ public_fn "moq_mux_core::fmp4::impl-BoxHeader::read" {
     result "Result<Option<BoxHeader>, FragmentError>" "moq_mux_core::fmp4::BoxHeader" "moq_mux_core::fmp4::FragmentError"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_type moq_mux_core::fmp4::Defaults {
     doc What a sample has if its fragment doesn't say, from the track's `trex` box.
@@ -680,6 +682,7 @@ public_fn "moq_mux_core::fmp4::impl-Defaults::new" {
     parameter duration "u32"
     parameter flags "u32"
     result "Defaults" "moq_mux_core::fmp4::Defaults"
+    clause "ensures"
 }
 public_type moq_mux_core::fmp4::Track {
     doc What reading a track's fragments takes from its init segment.
@@ -708,6 +711,7 @@ public_fn "moq_mux_core::fmp4::impl-Track::new" {
     parameter is_video "bool"
     parameter defaults "Defaults" "moq_mux_core::fmp4::Defaults"
     result "Track" "moq_mux_core::fmp4::Track"
+    clause "ensures"
 }
 public_type moq_mux_core::fmp4::Sample {
     doc A sample of a fragment.
@@ -772,6 +776,7 @@ public_fn "moq_mux_core::fmp4::impl-Fragment::read" {
     parameter shown "Option<Timestamp>" "moq_mux_core::time::Timestamp"
     parameter track "Track" "moq_mux_core::fmp4::Track"
     result "Result<Fragment, FragmentError>" "moq_mux_core::fmp4::Fragment" "moq_mux_core::fmp4::FragmentError"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -1079,6 +1084,29 @@ public_fn moq_mux_core::whole::fragment_frames {
     clause "ensures"
     clause "ensures"
 }
+public_type moq_mux_core::written::Entry {
+    doc A sample's entry in the `trun` box.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "duration" "Option<u32>" public
+    doc Its ticks, if they are known.
+    field "size" "u32" public
+    doc Its bytes.
+    field "is_sync" "bool" public
+    field "composition" "i32" public
+    doc How many ticks after it decodes it is shown.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_mux_core::written::Entry::impl-Drop::drop"
+}
 public_fn moq_mux_core::annexb_cases {
     parameter bytes "&[u8]"
     result "u64"
@@ -1120,4 +1148,5 @@ public_impl moq_mux_core "crate::fmt::Debug" for "Range < >"
 public_impl moq_mux_core "crate::fmt::Debug" for "Units < >"
 public_impl moq_mux_core "crate::fmt::Debug" for "Sei < >"
 public_impl moq_mux_core "crate::fmt::Debug" for "Frame < >"
+public_impl moq_mux_core "crate::fmt::Debug" for "Entry < >"
 crate rangemap

@@ -5,6 +5,7 @@ pub mod Fragments
 pub mod Counting
 pub mod Fragment
 pub mod Placing
+pub mod Stamping
 pub mod Reading
 pub mod Whole
 

@@ -3,10 +3,11 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, �
 from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.core.specs.Numbers.Int use Fits, unsigned
 from Rattle.moq_mux_core.types use
-    annexb-Span as Span, fmp4-Atom as Atom, fmp4-Entry as Found, fmp4-Placed as Placed, fmp4-Run as Run, fmp4-Tfhd as Tfhd, fmp4-Traf as Traf, written-Entry as Entry
+    annexb-Span as Span, fmp4-Atom as Atom, fmp4-Entry as Found, fmp4-Placed as Placed, fmp4-Run as Run, fmp4-Tfhd as Tfhd, fmp4-Traf as Traf, written-Entry as Entry,
+    fmp4-Sample as Sample, fmp4-Track as Track, time-Timestamp as Timestamp
 from native.Bool use eqb
 from native.List use drop, length, take
-from std.Bool use Bool, cond, false, not, true, ◌||◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from Rattle.rangemap.specs use Runs, covers
 from RattleIntegers.Integer use pos, ◌+ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
 from std.Logic use ◌≢◌, ◌⊎◌
@@ -323,3 +324,43 @@ pub record Placeable (it : Muxed) (found : Traf) (default_duration origin start 
   pub no_default : default_duration ≡ 0
   pub starts : start ≡ origin + (moof_size it.samples + 8)
   pub ends : end ≡ start + length it.payload
+
+-- ---- What the samples are given back as
+
+abbrev pub Pairs : {A B : Type 0} → (A → B → Type 0) → List A → List B → Type 0
+Pairs _ [] [] = Unit {0}
+Pairs _ [] (_ ∷ _) = ⊥
+Pairs _ (_ ∷ _) [] = ⊥
+Pairs test (a ∷ as_) (b ∷ bs) = test a b × Pairs test as_ bs
+
+abbrev pub TimeFits : (base : ℕ) → Placed → Type 0
+TimeFits base it = (pos 0 ≤ℤ pos base +ℤ it.at) × (pos base +ℤ it.at <ℤ pos (2 ^ 61))
+
+abbrev pub LastsFor : Track → Option ℕ → Option Timestamp → Type 0
+LastsFor _ none found = found ≡ none
+LastsFor track (some n) found = (it : Timestamp) × (found ≡ some it) × (it.value ≡ n) × (it.scale ≡ track.timescale)
+
+pub record Stamped (base : ℕ) (track : Track) (from : Placed) (it : Sample) : Type 0 where
+  pub payload_is : it.payload ≡ from.payload
+  pub at_is : pos it.at.value ≡ pos base +ℤ from.at
+  pub scale_is : it.at.scale ≡ track.timescale
+  pub lasts : LastsFor track from.duration it.duration
+  pub if_sync : from.flags ≡ 0x02000000 → it.is_keyframe ≡ track.is_video
+  pub if_not : from.flags ≡ 0x00010000 → it.is_keyframe ≡ false
+
+-- The sample that was read of an entry whose bytes start at `start`, and that decodes at `time`.
+pub record IsSample (track : Track) (start time : ℕ) (from : Entry) (it : Sample) : Type 0 where
+  pub starts : it.payload.start ≡ start
+  pub ends : it.payload.end ≡ start + from.size
+  pub at_is : pos it.at.value ≡ pos time +ℤ from.composition
+  pub scale_is : it.at.scale ≡ track.timescale
+  pub lasts : LastsFor track (duration_of (ticks from)) it.duration
+  pub keyframe_is : it.is_keyframe ≡ track.is_video && from.is_sync
+
+-- These samples were read of these entries, in the same order.
+abbrev pub ReadAs : Track → (start time : ℕ) → List Entry → List Sample → Type 0
+ReadAs _ _ _ [] [] = Unit {0}
+ReadAs _ _ _ [] (_ ∷ _) = ⊥
+ReadAs _ _ _ (_ ∷ _) [] = ⊥
+ReadAs track start time (from ∷ rest) (it ∷ more) =
+    IsSample track start time from it × ReadAs track (start + from.size) (time + ticks from) rest more

@@ -450,7 +450,9 @@ pub struct Defaults {
 
 impl Defaults {
     /// The size, duration and flags of a sample that a `trex` box has.
-    pub fn new(size: u32, duration: u32, flags: u32) -> Defaults {
+    pub fn new(size: u32, duration: u32, flags: u32) -> Defaults
+        ensures { (result.size ≡ size) × (result.duration ≡ duration) × (result.flags ≡ flags) }
+    {
         Defaults { size, duration, flags }
     }
 }
@@ -466,7 +468,9 @@ pub struct Track {
 
 impl Track {
     /// A track with this scale, of video or else of audio.
-    pub fn new(timescale: Timescale, is_video: bool, defaults: Defaults) -> Track {
+    pub fn new(timescale: Timescale, is_video: bool, defaults: Defaults) -> Track
+        ensures { (result.timescale ≡ timescale) × (result.is_video ≡ is_video) × (result.defaults ≡ defaults) }
+    {
         Track { timescale, is_video, defaults }
     }
 }
@@ -627,6 +631,10 @@ fn place(traf: &Traf<'_>, defaults: Defaults, origin: usize, mdat: Span) -> Resu
 /// Gives each sample its time: `first` for the one that is shown first, if that is there.
 fn stamp(placed: &Vec<Placed>, decode_time: u64, first: Option<u64>, track: Track) -> Result<Vec<Sample>, FragmentError>
     ensures { (all : _) → result ≡ Ok all → specs.SamePayloads placed.now all }
+    ensures inverse {
+        first ≡ None → specs.Each (specs.TimeFits decode_time) placed.now
+        → (all : _) × (result ≡ Ok all) × specs.Pairs (specs.Stamped decode_time track) placed.now all
+    }
 {
     let mut earliest = i64::MAX;
     'earliest: for it in placed.iter() {
@@ -718,6 +726,10 @@ impl Fragment {
             (it : _) → result ≡ Ok it → (i j : ℕ) (one two : _)
             → get_elem? it.samples i ≡ Some one → get_elem? it.samples j ≡ Some two → i < j
             → specs.Apart one.payload two.payload
+        }
+        ensures inverse {
+            (it : specs.Muxed) → specs.Readable it → data.now ≡ specs.fragment it → shown ≡ None → track.defaults.duration ≡ 0
+            → (found : _) × (result ≡ Ok found) × specs.ReadAs track (specs.moof_size it.samples + 8) it.base it.samples found.samples
         }
     {
         let (traf, decode_time, origin, mdat) = find(data)?;

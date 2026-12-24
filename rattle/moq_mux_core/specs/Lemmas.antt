@@ -1,4 +1,5 @@
 -- Proofs that other crates use.
 pub mod Boxes
 pub mod Placed
+pub mod Stamped
 pub mod Written

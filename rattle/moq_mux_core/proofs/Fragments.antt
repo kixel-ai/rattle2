@@ -7,9 +7,9 @@ from RattleGenerated.Prelude use
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.moq_mux_core.crate.needs use
-    fmp4-impl-Fragment-sample-returns-then-index-len-goal, fmp4-stamp-samples-preserved-goal
+    fmp4-impl-Fragment-sample-returns-then-index-len-goal
 use Rattle.moq_mux_core.crate.needs as needs
-from Rattle.moq_mux_core.specs use AllApart, Apart, Found, Inside, SamePayloads
+from Rattle.moq_mux_core.specs use SamePayloads, AllApart, Apart, Found, Inside, SamePayloads
 from Rattle.moq_mux_core.types use annexb-Span as Span, fmp4-Placed as Placed, fmp4-Sample as Sample
 from Rattle.rangemap.specs use Runs, covers
 from native.List use get_elem?, get_elem?-eq-none
@@ -98,11 +98,11 @@ placed_next known =
 
 -- ---- The times
 
-pub fmp4-stamp-samples-preserved {𝓁} : fmp4-stamp-samples-preserved-goal {𝓁}
-fmp4-stamp-samples-preserved known i it at =
+pub stamped_next {𝓁} : (known : needs.fmp4-stamp-at-samples-preserved {𝓁}) → SamePayloads known.args.placed.now known.borrow-push.new
+stamped_next known i it at =
     let at' = subst (λ l. get_elem? l i ≡ Some it) known.push.ensures.value at in
     elim (pushed known.samples.samples _ i at') [
-      inl was ↦ known.samples.invariant i it was
+      inl was ↦ known.samples.invariant.0 i it was
       | inr is ↦ grind
     ]
 

@@ -875,8 +875,8 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | The same, 16 MiB | 44,514, 1.58 µs | 71,650 | 71,842, 2.54 µs |
 | The first is lost and comes last | 208,878, 5.52 µs | 111,904 | **160,334, 6.83 µs** |
 | Shuffled | 209,979, 5.61 µs | 141,342 | **175,868, 7.70 µs** |
-| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 73,090, 3.08 µs | 197,550 | 197,492, 4.51 µs |
-| The same, from writes of 200 bytes | 141,057, 9.85 µs | 235,727 | 235,672, 6.37 µs |
+| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 73,090, 3.08 µs | 197,550 | 197,475, 4.51 µs |
+| The same, from writes of 200 bytes | 141,057, 9.85 µs | 235,727 | 235,656, 6.37 µs |
 
 | A window of 4 MiB with gaps | `kuic` | Before | Now |
 |---|---:|---:|---:|
@@ -1691,7 +1691,7 @@ What `std` has beside that, and whether it could replace the C and Rust that [`n
 
 ## Slabs
 
-[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, unless `set_size` changes it for new ones, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
+[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, unless `set_size` changes it for new ones, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock and no atomic, and one `unsafe` block, which takes zeroed memory from the allocator and is [proven by hand](rattle/slab/proofs/Zeroed.antt). [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
 
 ```rust
 let mut store = StreamSlab::new(64 * 1024, 16);
@@ -2364,7 +2364,7 @@ These are `swole`'s, which counts what clears memory byte by byte, so they are h
 
 ## Tracks
 
-What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock, no reference count and no `unsafe`. [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped. Only Rattle can call its datagrams and its pace so far.
+What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock and no reference count, and no `unsafe` but for [the slabs' one](#slabs). [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped. Only Rattle can call its datagrams and its pace so far.
 
 | Crate | What it has |
 |---|---|

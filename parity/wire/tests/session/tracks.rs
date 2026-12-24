@@ -2,6 +2,7 @@
 
 use super::announce::{WAYS, both, endpoint, producer, route};
 use super::control::run;
+use super::driver::Outcome;
 use super::{
     Driver, Ours, Theirs, connect, during, link, named, read_theirs, until, write_ours,
     write_theirs,
@@ -10,7 +11,7 @@ use moq_net::broadcast::{Consumer, Kind, Listed as Info, Tracks, TracksEvent, Tr
 use moq_net::origin::{Producer, RouteOptions};
 use moq_net::track::{Range, Subscription};
 use moq_net::{Error, StreamError, Timescale, datagram, session, track};
-use moq_session::{Endpoint, Listed, Origin, Rights, Start, Stream};
+use moq_session::{Endpoint, Identity, Listed, Origin, Rights, Start, Stream};
 use std::time::Duration;
 
 /// What either side reads: `+name` with what the track says of itself, `-name`, `~name` if it finished, `synced`,
@@ -252,7 +253,7 @@ fn we_get_what_they_listed() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         let asked = driver
             .endpoint
-            .subscribe("a/b", "late", Start::Oldest, None, 0, sink);
+            .subscribe("a/b", None, "late", Start::Oldest, None, 0, sink);
         assert!(asked.is_some());
         until(&mut driver, |it| {
             (reader.read(&mut it.endpoint) == [0]).then_some(())
@@ -575,6 +576,168 @@ fn both_find_the_newest_announced() {
             }
         }
     });
+}
+
+/// Several broadcasts of one path have a track `v`, whose groups start at ten times the broadcast's place here. The newest of
+/// the path has none, and whoever names no broadcast gets that one. A session minted the first identity.
+fn older() -> [moq_net::Identity; 3] {
+    let minted = moq_net::fuzz::minted_identity();
+    [minted, "one".parse().unwrap(), "two".parse().unwrap()]
+}
+
+/// An identity of moq-net's as an application of ours has it, which has to hear of a minted one.
+async fn heard_of(identity: &moq_net::Identity) -> Identity {
+    let origin = producer(false);
+    let options = RouteOptions::default().with_identity(identity.clone(), 1);
+    let _route = origin.route("a", options).unwrap();
+    let (_session, mut driver) = connect(Some(&origin), true, 1 << 20).await;
+    assert!(driver.endpoint.want("a"));
+    until(&mut driver, |it| it.endpoint.announced()).await;
+    driver.endpoint.identity().unwrap()
+}
+
+fn ask(driver: &mut Driver, identity: Option<&Identity>) -> Ours {
+    let end = &mut driver.endpoint;
+    let sink = end.open_track().unwrap();
+    let reader = Ours::new(end, sink);
+    let asked = end.subscribe("a/b", identity, "v", Start::Oldest, None, 0, sink);
+    assert!(asked.is_some());
+    reader
+}
+
+/// Our reader has these groups now, and no subscription is over.
+async fn has(driver: &mut Driver, reader: &mut Ours, wanted: &[u64]) {
+    until(driver, |it| {
+        assert_eq!((it.closed, it.outcome), (None, None));
+        (reader.read(&mut it.endpoint) == wanted).then_some(())
+    })
+    .await;
+}
+
+async fn outcome(driver: &mut Driver) -> Outcome {
+    until(driver, |it| it.outcome.take()).await
+}
+
+#[test]
+fn we_get_the_broadcast_that_we_name() {
+    for (is_client, room, forwards) in WAYS {
+        run(async {
+            let origin = producer(forwards);
+            let identities = older();
+            let routes = identities.clone().map(|it| {
+                let options = RouteOptions::default().with_identity(it, 1);
+                origin.route("a/b", options).unwrap()
+            });
+            let _newest = route(&origin, "a/b", "newest", 1);
+            let [_kept, one, two] = [0, 1, 2].map(|at: usize| {
+                let info = track::Info::default().with_max_age(None);
+                let track = routes[at].broadcast().create_track("v", info).unwrap();
+                write_theirs(&track, at as u64 * 10);
+                track
+            });
+            let theirs = serves(&origin, forwards);
+            let (_session, mut driver) = link(theirs, is_client, room, endpoint(7, forwards)).await;
+            let mut readers = Vec::new();
+            for (at, identity) in identities.iter().enumerate() {
+                let mut reader = ask(&mut driver, Some(&heard_of(identity).await));
+                has(&mut driver, &mut reader, &[at as u64 * 10]).await;
+                readers.push(reader);
+            }
+            // NOT_FOUND, and UNROUTABLE: the text of a minted one alone is another.
+            ask(&mut driver, None);
+            assert_eq!(outcome(&mut driver).await, Outcome::Refused(0x33));
+            ask(&mut driver, Some(&named(identities[0].as_str())));
+            assert_eq!(outcome(&mut driver).await, Outcome::Refused(0x36));
+
+            // One ends, and who has it keeps it, until its track goes too. No other takes its place.
+            routes[1].withdraw();
+            write_theirs(&one, 11);
+            has(&mut driver, &mut readers[1], &[10, 11]).await;
+            ask(&mut driver, Some(&named("one")));
+            assert_eq!(outcome(&mut driver).await, Outcome::Refused(0x36));
+            routes[1].broadcast().close();
+            drop(one);
+            write_theirs(&two, 21);
+            assert_eq!(outcome(&mut driver).await, Outcome::Refused(0x36));
+            has(&mut driver, &mut readers[2], &[20, 21]).await;
+            assert_eq!(readers[1].read(&mut driver.endpoint), [10, 11]);
+            assert!(readers[1].is_over);
+            let _finished = two.finish().unwrap();
+            assert_eq!(outcome(&mut driver).await, Outcome::Complete);
+            assert_eq!(readers[0].read(&mut driver.endpoint), [0]);
+            assert!(!readers[0].is_over);
+        });
+    }
+}
+
+#[test]
+fn they_get_the_broadcast_that_they_name() {
+    for (is_client, room, forwards) in WAYS {
+        run(async {
+            let origin = producer(forwards);
+            let identities = older();
+            let mut endpoint = endpoint(7, forwards);
+            let mut tracks = Vec::new();
+            for (at, identity) in identities.iter().enumerate() {
+                let identity = heard_of(identity).await;
+                let track = endpoint.open_track().unwrap();
+                let info = moq_session::Info::new();
+                assert!(endpoint.publish("a/b", &identity, "v", info, track));
+                assert!(endpoint.announce("a/b", &identity, 1));
+                write_ours(&mut endpoint, track, at as u64 * 10);
+                tracks.push(track);
+            }
+            assert!(endpoint.announce("a/b", &named("newest"), 1));
+            let theirs = serves(&origin, forwards);
+            let (session, mut driver) = link(theirs, is_client, room, endpoint).await;
+            let mut readers = Vec::new();
+            for (at, identity) in identities.iter().enumerate() {
+                let mut follow = origin.consume().follow("a/b", identity.clone()).unwrap();
+                let remote = during(&mut driver, follow.available()).await;
+                let remote = remote.unwrap().unwrap().track("v").unwrap();
+                // From its first group on, as a gap or the live edge would take a second range.
+                let first = at as u64 * 10;
+                let asked = Subscription::default().with_ranges([track::Start::Time(first).into()]);
+                let subscribing = remote.subscribe(asked);
+                let mut reader = during(&mut driver, subscribing).await.unwrap();
+                let group = during(&mut driver, read_theirs(&mut reader)).await;
+                assert_eq!(group, Some(first));
+                readers.push(reader);
+            }
+            let newest = session.consume_broadcast("a/b").unwrap();
+            let subscribing = newest.track("v").unwrap();
+            let subscribing = subscribing.subscribe(Subscription::default());
+            let refused = during(&mut driver, subscribing).await.err().unwrap();
+            assert!(
+                matches!(refused, Error::Stream(StreamError::NotFound)),
+                "{refused}"
+            );
+
+            // As with theirs, but for the code.
+            assert!(driver.endpoint.unannounce("a/b", &named("one")));
+            write_ours(&mut driver.endpoint, tracks[1], 11);
+            let next = during(&mut driver, read_theirs(&mut readers[1])).await;
+            assert_eq!(next, Some(11));
+            driver.endpoint.close_track(tracks[1]);
+            write_ours(&mut driver.endpoint, tracks[2], 21);
+            let failed = during(&mut driver, readers[1].recv_group())
+                .await
+                .err()
+                .unwrap();
+            assert!(
+                matches!(failed, Error::Stream(StreamError::Evicted)),
+                "{failed}"
+            );
+            let next = during(&mut driver, read_theirs(&mut readers[2])).await;
+            assert_eq!(next, Some(21));
+            driver.endpoint.finish_track(tracks[2]);
+            assert_eq!(
+                during(&mut driver, read_theirs(&mut readers[2])).await,
+                None
+            );
+            assert_eq!(driver.closed, None);
+        });
+    }
 }
 
 /// We stop, and ask once more.

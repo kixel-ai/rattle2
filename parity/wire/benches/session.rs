@@ -17,6 +17,13 @@ mod port {
         endpoint.publish("a/b", &identity, "video", Info::new(), track)
     }
 
+    /// Asks for it.
+    pub fn subscribe(endpoint: &mut Endpoint, track: Track) -> bool {
+        endpoint
+            .subscribe("a/b", None, "video", Start::Oldest, None, 0, track)
+            .is_some()
+    }
+
     /// It asks nothing of who moves the bytes.
     pub fn says_nothing(event: &Event) -> bool {
         matches!(event, Event::Setup(_))

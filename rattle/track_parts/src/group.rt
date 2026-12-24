@@ -23,8 +23,7 @@ pub struct Chunk {
     /// How many bytes of its frame follow. The frame ends here if there are none.
     left: u64,
     /// The frame's time, if it has one.
-    timed: bool,
-    time: u64,
+    time: Option<u64>,
 }
 
 impl Place {
@@ -84,7 +83,7 @@ impl Chunk {
     #[inline]
     #[total]
     pub fn time(&self) -> Option<u64> {
-        if self.timed { Some(self.time) } else { None }
+        self.time
     }
 }
 
@@ -96,6 +95,9 @@ struct Times {
     latest: u64,
     /// Where its publisher says that it ends.
     end: Option<u64>,
+    /// That of the chunks that come next.
+    next: Option<u64>,
+    ghost onward: { elim next [ Some time ↦ latest ≤ time | None ↦ ⊤ ] },
 }
 
 /// What a group has at a position.
@@ -243,7 +245,7 @@ impl Group {
             price,
             slots: Slots::new(0),
             slots_cost: 0,
-            times: Times { first: None, latest: 0, end: None },
+            times: Times { first: None, latest: 0, end: None, next: None },
             came: Came { frames: 0, bytes: 0 },
             taken: 0,
             unread: 0,
@@ -332,20 +334,42 @@ impl Group {
         true
     }
 
-    /// Whether this may come next: the rest of a frame has to be as large as it was said to be, and no time goes back.
+    /// Whether so many bytes may come next, of whose frame `left` follow: its rest has to be as large as it was said to be.
     #[inline]
     #[total]
-    pub fn takes(&self, frame: &Frame<'_>) -> bool
-        ensures { result ≡ true → (self.now.owed ≡ 0) ⊎ (self.now.owed ≡ length frame.now.bytes.now + frame.now.left) }
-        ensures onward { (time : _) → result ≡ true → frame.now.time ≡ Some time → self.now.times.latest ≤ time }
+    pub fn takes(&self, bytes: &[u8], left: u64) -> bool
+        ensures { result ≡ true → (self.now.owed ≡ 0) ⊎ (self.now.owed ≡ length bytes.now + left) }
     {
-        if self.owed > 0 && (frame.left > self.owed || self.owed - frame.left != frame.bytes.len() as u64) {
-            return false;
+        self.owed == 0 || (left <= self.owed && self.owed - left == bytes.len() as u64)
+    }
+
+    /// Says when the chunks are that come next, if they have a time. False if that is before the last one's, and then nothing
+    /// changes.
+    ///
+    /// They have it from here, so that a write without times pays nothing for them.
+    #[inline]
+    #[total]
+    pub fn date(&mut self, time: Option<u64>) -> bool
+        ensures {
+            result ≡ true → (self.new ≡ record self.old { times = record self.old.times { next = time } })
+                × (elim time [ Some it ↦ self.old.times.latest ≤ it | None ↦ ⊤ ])
         }
-        match frame.time {
-            Some(time) => time >= self.times.latest,
-            None => true,
+        ensures stays { result ≡ false → self.new ≡ self.old }
+    {
+        if let Some(it) = time {
+            if it < self.times.latest {
+                return false;
+            }
         }
+        self.times.next = time;
+        true
+    }
+
+    /// The time of the chunks that come next.
+    #[inline]
+    #[total]
+    pub fn dated(&self) -> Option<u64> {
+        self.times.next
     }
 
     /// Changes whenever its waiters are woken, all of them at once.
@@ -389,7 +413,7 @@ impl Group {
     /// this, or if there is no slab.
     #[inline]
     #[total]
-    pub fn write(&mut self, store: &mut StreamSlab, frame: Frame<'_>, woken: &mut Vec<u64>) -> Option<(u32, Unbilled)>
+    pub fn write(&mut self, store: &mut StreamSlab, bytes: &[u8], left: u64, woken: &mut Vec<u64>) -> Option<(u32, Unbilled)>
         ensures {
             elim result [
                 | Some it ↦ (it.1.cost ≡ specs.cost_of self.new) × (self.new.end ≡ self.old.end + 1) × (self.new.waiters ≡ [])
@@ -399,16 +423,15 @@ impl Group {
         }
         ensures onward {
             (it : _) → result ≡ Some it
-            → elim frame.time [
+            → elim self.old.times.next [
                 Some time ↦ (self.old.times.latest ≤ time) × (self.new.times.latest ≡ time)
                 | None ↦ self.new.times.latest ≡ self.old.times.latest
             ]
         }
     {
-        if !self.grows || self.end == u64::MAX || self.bytes > u64::MAX - u32::MAX as u64 || !self.takes(&frame) {
+        if !self.grows || self.end == u64::MAX || self.bytes > u64::MAX - u32::MAX as u64 || !self.takes(bytes, left) {
             return None;
         }
-        let Frame { bytes, left, time } = frame;
         let before = self.cost();
         let whole = left.checked_add(bytes.len() as u64)?;
         let piece = place(store, bytes, left == 0 && !self.is_partial())?;
@@ -419,7 +442,8 @@ impl Group {
         if self.slots.reserve(end) {
             self.slots_cost = self.slots.cost(self.base, self.head.len(), self.price);
         }
-        self.chunks.push_back(Chunk { place: Place::Slab(piece), len: count, left, timed: time.is_some(), time: time.unwrap_or(0) });
+        let time = self.times.next;
+        self.chunks.push_back(Chunk { place: Place::Slab(piece), len: count, left, time });
         self.end = end + 1;
         self.bytes += count as u64;
         self.unread += count as u64;
@@ -724,7 +748,7 @@ impl Group {
             return;
         }
         self.bytes -= bytes;
-        let Chunk { place, len: _, left: _, timed: _, time: _ } = chunk;
+        let Chunk { place, len: _, left: _, time: _ } = chunk;
         place.release(store);
     }
 
@@ -749,7 +773,7 @@ impl Group {
     {
         'head: while let Some(chunk) = self.head.pop_back() {
             self.bytes -= chunk.len as u64;
-            let Chunk { place, len: _, left: _, timed: _, time: _ } = chunk;
+            let Chunk { place, len: _, left: _, time: _ } = chunk;
             place.release(store);
         }
         self.head_cost = 0;

@@ -150,6 +150,18 @@ impl GroupIn {
                         None => {}
                         // Each group has a frame.
                         Some(0) => if self.has_frames { self.at = At::Span } else { return Err(Broken::Track) },
+                        // One that is here whole, and is nothing but its bytes, goes on at once.
+                        Some(record) if self.kind.is_plain() && record > 1 && record - 1 <= rest.len() as u64 => {
+                            let count = (record - 1) as usize;
+                            let (body, more) = rest.split_at(count);
+                            rest = more;
+                            let taken = self.write(engine, body, 0)?;
+                            if taken < count {
+                                self.at = At::Body((count - taken) as u64);
+                                return Ok((count - taken).saturating_add(rest.len()));
+                            }
+                            self.has_frames = true;
+                        }
                         Some(record) => if !self.start(engine, record - 1)? {
                             return Ok(rest.len());
                         }
@@ -307,7 +319,11 @@ impl GroupIn {
     /// Gives how many bytes the engine took.
     fn write(&mut self, engine: &mut Engine, bytes: &[u8], left: u64) -> Result<usize, Broken> {
         let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
-        match engine.write_frame(group, Frame { bytes, left, time: self.time }) {
+        let taken = match self.time {
+            None => engine.write(group, bytes, left),
+            time => engine.write_frame(group, Frame { bytes, left, time }),
+        };
+        match taken {
             Some(Taken::All) => Ok(bytes.len()),
             Some(Taken::Part(count)) => Ok(count),
             None => Err(self.refused(engine, group)),

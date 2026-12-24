@@ -170,7 +170,7 @@ impl Framing for Lite {
         Ok(follows)
     }
 
-    #[inline]
+    #[inline(always)]
     fn copy(&mut self, bytes: &[u8]) -> bool {
         bytes.len() as u64 <= self.frames.left() && self.frames.pipe().is_open() && self.frames.copy(bytes)
     }

@@ -101,7 +101,7 @@ fn any_listing_comes_to_rest() {
 #[test]
 #[cfg_attr(miri, ignore = "the recorded cases are enough")]
 fn any_frames_arrive_as_they_were_written() {
-    let count = if cfg!(debug_assertions) { 100 } else { COUNT };
+    let count = if cfg!(debug_assertions) { 1000 } else { COUNT };
     scripts(14, count, 400, |script| {
         let hash = moq_session::frame_cases(script);
         assert!(hash >= 100, "{hash} from {script:?}");

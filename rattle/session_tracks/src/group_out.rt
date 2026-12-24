@@ -249,6 +249,7 @@ impl<F: Framing> GroupOut<F> {
     }
 
     /// The reader's last chunk goes out.
+    #[inline(always)]
     fn lend(&mut self, engine: &Engine, len: usize) {
         if len as u64 > self.frames.left() || !self.frames.pipe().is_open() {
             return self.give_up(StreamError::Internal);

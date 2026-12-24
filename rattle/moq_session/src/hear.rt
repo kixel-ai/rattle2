@@ -223,24 +223,12 @@ impl Session {
             // The engine says when there is room.
             return bytes.len();
         }
-        let at = group.subscription;
-        let key = group.key;
-        let track = match self.subscription(at) {
-            Some(it) => match it.ready() {
-                Some(kind) => Some((it.track, kind)),
-                None => None,
-            },
-            None => return 0,
-        };
-        let Some(stream) = self.streams.get_mut(id) else { return 0 };
-        let Some((track, kind)) = track else {
-            // Nobody knows what its frames have, or an earlier group may be on its way.
-            stream.rereads = false;
-            stream.is_waiting = !bytes.is_empty();
-            return bytes.len();
-        };
-        if !self.begin(engine, id, track, kind) {
-            return 0;
+        let (at, key) = (group.subscription, group.key);
+        // One that began is of a subscription that goes on, as the end of that ends its groups too.
+        if !group.is_begun() {
+            if let Some(left) = self.wait_to_begin(engine, id, at, bytes) {
+                return left;
+            }
         }
         let Some(stream) = self.streams.get_mut(id) else { return 0 };
         stream.is_waiting = false;
@@ -265,6 +253,23 @@ impl Session {
             }
         }
         0
+    }
+
+    /// Starts a group once its subscription is ready for it. Until then, or if it can't, gives how many bytes are left.
+    fn wait_to_begin(&mut self, engine: &mut Engine, id: Id, at: Id, bytes: &[u8]) -> Option<usize> {
+        let (track, kind) = match self.subscription(at) {
+            Some(it) => (it.track, it.ready()),
+            None => return Some(0),
+        };
+        let Some(kind) = kind else {
+            // Nobody knows what its frames have, or an earlier group may be on its way.
+            if let Some(stream) = self.streams.get_mut(id) {
+                stream.rereads = false;
+                stream.is_waiting = !bytes.is_empty();
+            }
+            return Some(bytes.len());
+        };
+        if self.begin(engine, id, track, kind) { None } else { Some(0) }
     }
 
     /// Starts a group in the engine, once. False if there is no use in the rest of it.

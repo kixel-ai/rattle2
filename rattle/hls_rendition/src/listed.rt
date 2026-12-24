@@ -1,0 +1,116 @@
+//! The rows that a rendition's playlist has, of all its tracks.
+
+use hls_escape::Token;
+use hls_window::{Row, evicts};
+
+use crate::track::{Source, Track};
+
+/// A row, and the track that it is of.
+#[derive(Clone, Copy, Drop)]
+pub struct Listed<'a> {
+    pub row: &'a Row,
+    pub track: &'a Track,
+    /// Whether another track replaced that one.
+    pub is_inherited: bool,
+}
+
+impl<'a> Listed<'a> {
+    /// The tag of its URL.
+    pub fn tag(&self) -> &'a Token
+        ensures { result.now ≡ specs.tag_of (specs.shown_as self.now) }
+    {
+        match &self.row.cut {
+            Some(tag) => tag,
+            None => &self.track.source().tag,
+        }
+    }
+
+    pub fn source(&self) -> &'a Source {
+        self.track.source()
+    }
+
+    /// The init segment that it needs, once that is built.
+    pub fn init(&self) -> &'a Option<Token> {
+        self.track.init()
+    }
+
+    /// Whether the next row covers all of it. Players load the last row even if it has no duration, so it waits for that one.
+    fn is_covered(&self) -> bool
+        ensures { result ≡ true → specs.is_gap self.now.row.now ≡ true }
+    {
+        self.row.is_gap() && self.row.duration() == 0
+    }
+}
+
+/// What a playlist has.
+#[derive(Drop)]
+pub struct Playlist<'a> {
+    /// Oldest first.
+    pub rows: Vec<Listed<'a>>,
+    /// The number of its first segment, or of the first that there will be.
+    pub sequence: u64,
+    /// How many discontinuities came before that segment or start with it.
+    pub discontinuity: u64,
+}
+
+/// Adds the rows of `track` to `out`.
+pub(crate) fn show<'a>(track: &'a Track, is_inherited: bool, out: &mut Vec<Listed<'a>>)
+    ensures { specs.all_shown out.new ≡ specs.all_shown out.old ++ specs.rows_shown is_inherited track.now track.now.lister.window.rows }
+{
+    'shown: for row in track.window().rows() {
+        out.push(Listed { row, track, is_inherited });
+    }
+}
+
+/// How many of the oldest `rows` have left the playlist, of the first `inherited`, which are of tracks before the newest. That
+/// one drops its own.
+///
+/// They leave as if one track had listed them all. Those before a jump in the numbers leave too, as each later segment's number
+/// would change once they are gone.
+pub(crate) fn left(rows: &Vec<Listed<'_>>, inherited: usize, depth: u128) -> usize
+    requires { inherited ≤ specs.length rows.now }
+    ensures { result ≤ inherited }
+    ensures joins { specs.Joins result inherited (specs.all_shown rows.now) }
+{
+    let mut left = 0;
+    let mut at = 1;
+    'numbers: while at < rows.len() && at <= inherited {
+        if rows[at - 1].row.segment.checked_add(1) != Some(rows[at].row.segment) {
+            left = at;
+        }
+        at += 1;
+    }
+    let Some(newest) = rows.last() else { return left };
+    let mut expired = 0;
+    let mut at = left;
+    'media: while at < inherited && at + 1 < rows.len() {
+        if let Some(expiry) = rows[at].track.expiry() && expiry.passes(rows[at].row, newest.row) {
+            expired = at + 1;
+        }
+        at += 1;
+    }
+    'playlist: while left < inherited {
+        let rest = match rows.get(left + 1) {
+            Some(second) => newest.row.end.saturating_sub(second.row.start),
+            None => 0,
+        };
+        if left >= expired && !evicts(depth, rows.len() - left, rest) {
+            break;
+        }
+        left += 1;
+    }
+    left
+}
+
+/// Where the playlist ends: before the gaps at the end that the next row covers.
+pub(crate) fn end(rows: &Vec<Listed<'_>>, start: usize) -> usize
+    requires { start ≤ specs.length rows.now }
+    ensures { (start ≤ result) × (result ≤ specs.length rows.now) }
+    ensures leaves { specs.OnlyGaps (specs.drop result (specs.all_shown rows.now)) }
+{
+    let mut end = rows.len();
+    'covered: while end > start && rows[end - 1].is_covered() {
+        end -= 1;
+    }
+    end
+}

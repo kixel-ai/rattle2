@@ -3,14 +3,18 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.hls_grid.specs use UpTo, all_counted, listings, slot_segment
 from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
+from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Slot as Slot
 from Rattle.hls_rendition.types use All, Nothing, Part, Through, Whole, lister-Lister as Lister, share-At as At,
-    share-Share as Share, share-Taken as Taken, track-Source as Source, track-Track as Track
-from Rattle.hls_window.specs use Consecutive, Follows, drop, get_elem?, length, upcoming
+    share-Share as Share, share-Taken as Taken, track-Claim as Claim, track-Source as Source, track-Track as Track,
+    listed-Listed as Listed, listed-Playlist as Playlist, tracks-Tracks as Tracks, tracks-Waiting as Waiting
+from Rattle.hls_window.specs use Consecutive, Follows, upcoming
+from RattleOwnership.References use RefValue
+from std.List use map
 from Rattle.hls_window.types use Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 pub from Rattle.hls_grid.specs use Count, empty, held, state
-pub from Rattle.hls_window.specs use raised, slot_groups
+pub from Rattle.hls_window.specs use drop, get_elem?, is_gap, length, raised, slot_groups
 
 -- ---- Groups
 
@@ -123,6 +127,10 @@ pub record Sound (grid : Grid) (it : Lister) : Type 0 where
 abbrev pub IsLive : Window → Type 0
 IsLive it = it.phase ≡ Live
 
+-- It has no row, and gets none.
+abbrev pub IsSilent : Window → Type 0
+IsSilent it = (it.rows ≡ []) × (IsLive it → ⊥)
+
 abbrev pub IsOpen : Lister → Type 0
 IsOpen it = IsLive it.window × (length it.window.rows ≤ 256)
 
@@ -176,6 +184,7 @@ IsOpenGroup held (Some (group, _)) = (first : ℕ) × (get_elem? held 0 ≡ Some
 abbrev pub Retires : (old new : Lister) → Type 0
 Retires old new = (new ≡ record old { window = new.window; next = new.next; is_pending = new.is_pending; share = new.share })
     × (new.window.rows ≡ old.window.rows) × (new.share ≢ All) × (IsLive new.window → IsLive old.window)
+    × (new.is_pending ≡ false → IsLive new.window → ⊥)
     × (IsLive new.window ⊎ ((new.is_pending ≡ true) ⊎ (new.window.rows ≢ [])) → new.from.1.start ≤ new.next)
 
 -- What a track leaves to the next, which reads the same groups if `is_same`.
@@ -223,3 +232,152 @@ Gathers old new slots rows true =
 abbrev pub newest : (seen : Option ℕ) → (group : Option (ℕ × Option At)) → Option ℕ
 newest seen None = seen
 newest _ (Some (group, _)) = Some group
+
+-- ---- One track after another
+
+-- What `one` is to a track of `source` that starts from `before` after it, whether directly or not. Its numbers and its count end
+-- where those of the other start. If that directly follows it on the same track, then so do its groups.
+pub record Hands (one : Track) (before : Before) (turn : ℕ) (source : Source) : Type 0 where
+  pub sound : Sound one.grid one.lister
+  pub over : one.lister.share ≢ All
+  pub low : one.lister.from.1.start ≤ one.lister.next
+  pub start : one.lister.next ≤ before.start
+  pub count : one.lister.listing.before.discontinuity ≤ before.discontinuity
+  pub is_broken : before.is_broken ≡ true
+  pub later : one.turn < turn
+  pub after : turn ≡ one.turn + 1 → source.track ≡ one.source.track → limit one.lister.share ≡ Some before.after
+
+abbrev pub Passes : (one other : Track) → Type 0
+Passes one other = Hands one other.lister.from.1 other.turn other.source
+
+abbrev pub Each : {A : Type 0} (Is : A → Type 0) → List A → Type 0
+Each _ [] = ⊤
+Each Is (it ∷ rest) = Is it × Each Is rest
+
+-- Each and any later one.
+abbrev pub Pairs : {A : Type 0} (Are : A → A → Type 0) → List A → Type 0
+Pairs _ [] = ⊤
+Pairs Are (it ∷ rest) = Each (Are it) rest × Pairs Are rest
+
+-- What a claim becomes if the track that leaves it listed nothing: the one before that, if any, leaves it.
+abbrev pub GoesAfter : (old new : Claim) → Source → (last : Option (RefValue Track)) → Type 0
+GoesAfter old new source None = (new.before.start ≡ old.before.start) × (new.before.discontinuity ≡ old.before.discontinuity)
+GoesAfter old new source (Some last) = (old.before.start ≤ new.before.start) × (last.now.lister.next ≤ new.before.start)
+    × (new.before.discontinuity ≡ old.before.discontinuity) × (new.turn ≡ raised last.now.turn)
+    × (source.track ≡ last.now.source.track → new.before.after ≡ (left last.now.lister true).after)
+
+-- It starts with a discontinuity if anything came before it.
+abbrev pub IsAfter : (before : List Track) (now : Track) → Waiting → Type 0
+IsAfter before now it = (before ≢ []) ⊎ (now.is_listing ≡ true) → it.is_broken ≡ true
+
+-- What is true while a track waits for `now` to be complete.
+abbrev pub Waits : (before : List Track) (now : Track) (is_stale : Bool) → Waiting → Type 0
+Waits before now is_stale it = (now.lister.share ≢ All) × (now.turn < 18446744073709551615)
+    × (is_stale ≡ false → IsAfter before now it)
+
+-- What every track before it hands to the one that waits, once that takes `claim`.
+abbrev pub Continues : (before : List Track) (now : Track) → Source → Claim → Type 0
+Continues before now source claim = Each (λ one. Hands one claim.before claim.turn source) before
+    × (now.lister.window.rows ≢ [] → Hands now claim.before claim.turn source)
+
+-- ---- The rows of all tracks
+
+-- A row that there still is, the track that it is of, and whether another replaced that one.
+pub record Entry : Type 0 where
+  pub row : Row
+  pub track : Track
+  pub is_inherited : Bool
+
+abbrev pub shown_as : Listed → Entry
+shown_as it = record { row = it.row.now; track = it.track.now; is_inherited = it.is_inherited }
+
+abbrev pub all_shown : List Listed → List Entry
+all_shown [] = []
+all_shown (it ∷ rest) = shown_as it ∷ all_shown rest
+
+abbrev pub rows_shown : (is_inherited : Bool) → Track → List Row → List Entry
+rows_shown _ _ [] = []
+rows_shown is_inherited track (row ∷ rows) =
+    record { row = row; track = track; is_inherited = is_inherited } ∷ rows_shown is_inherited track rows
+
+abbrev pub earlier : List Track → List Entry
+earlier [] = []
+earlier (track ∷ tracks) = rows_shown true track track.lister.window.rows ++ earlier tracks
+
+-- Those of the track that is read, which are of the newest unless one waits.
+abbrev pub of_now : Tracks → List Entry
+of_now it = elim it.next [
+  | None ↦ rows_shown false it.now it.now.lister.window.rows
+  | Some _ ↦ cond it.is_stale [] (rows_shown true it.now it.now.lister.window.rows)
+]
+
+abbrev pub entries : Tracks → List Entry
+entries it = earlier it.before ++ of_now it
+
+-- How many are of tracks before the newest.
+abbrev pub inherited : Tracks → ℕ
+inherited it = elim it.next [ None ↦ length (earlier it.before) | Some _ ↦ length (entries it) ]
+
+abbrev pub tag_of : Entry → Token
+tag_of it = elim it.row.cut [ Some tag ↦ tag | None ↦ it.track.source.tag ]
+
+-- What stays the same of a row for as long as there is one: its number, groups and times, its URL and its init segment.
+abbrev pub fixed : Entry → Row × Source × ℕ × Option Token
+fixed it = (it.row, it.track.source, it.track.turn, it.track.init)
+
+-- Rows only leave, oldest first.
+abbrev pub OnlyLeave : (old new : List Entry) → Type 0
+OnlyLeave old new = (count : ℕ) × (map fixed new ≡ drop count (map fixed old))
+
+-- ---- What a playlist has
+
+abbrev pub Has : ℕ → List ℕ → Type 0
+Has _ [] = ⊥
+Has group (it ∷ rest) = (group ≡ it) ⊎ Has group rest
+
+-- The count rises where a row starts with a discontinuity, unless it can't be counted, and nowhere else.
+abbrev pub Marks : (one other : Row) → Type 0
+Marks one other = ((other.is_broken ≡ false) × (other.discontinuity ≡ one.discontinuity))
+    ⊎ ((other.is_broken ≡ true) × ((one.discontinuity < other.discontinuity) ⊎ (one.discontinuity ≡ 18446744073709551615)))
+
+-- What is true of a row and any later one. If both are of one track, or the later one's directly followed on the same track, then
+-- so do their groups.
+pub record Precedes (one other : Entry) : Type 0 where
+  pub segment : one.row.segment < other.row.segment
+  pub count : one.row.discontinuity ≤ other.row.discontinuity
+  pub marks : one.row.segment + 1 ≡ other.row.segment → Marks one.row other.row
+  pub groups : other.track.source.track ≡ one.track.source.track → other.track.turn ≤ one.track.turn + 1
+      → (group later : ℕ) → Has group one.row.groups.starts → Has later other.row.groups.starts → group < later
+
+abbrev pub OnlyGaps : List Entry → Type 0
+OnlyGaps [] = ⊤
+OnlyGaps (it ∷ rest) = (is_gap it.row ≡ true) × OnlyGaps rest
+
+-- Numbers without a hole.
+abbrev pub InTurn : (first : ℕ) → List Entry → Type 0
+InTurn _ [] = ⊤
+InTurn first (it ∷ rest) = (it.row.segment ≡ first) × InTurn (first + 1) rest
+
+-- The same from row `start` on, up to row `end` and the one after it.
+abbrev pub Joins : (start end : ℕ) → List Entry → Type 0
+Joins start end rows = (at : ℕ) (one other : Entry) → start ≤ at → at < end → get_elem? rows at ≡ Some one
+    → get_elem? rows (at + 1) ≡ Some other → one.row.segment + 1 ≡ other.row.segment
+
+pub record IsPlaylist (it : Tracks) (result : Playlist) : Type 0 where
+  pub gone : List Entry
+  pub later : List Entry
+  pub is : entries it ≡ gone ++ (all_shown result.rows ++ later)
+  pub all : OnlyGaps later
+  pub turn : InTurn result.sequence (all_shown result.rows)
+  pub count : (first : Entry) (rest : List Entry) → all_shown result.rows ≡ first ∷ rest
+      → result.discontinuity ≡ first.row.discontinuity
+  pub order : Pairs Precedes (all_shown result.rows)
+
+abbrev pub Unserved : (tag : List ℕ) (segment : ℕ) → Entry → Type 0
+Unserved tag segment it = it.row.segment ≡ segment → (tag_of it).text ≢ tag
+
+-- The row with this number and tag, or `None` if there is none.
+abbrev pub Finds : (tag : List ℕ) (segment : ℕ) → List Entry → Option Listed → Type 0
+Finds tag segment rows None = Each (Unserved tag segment) rows
+Finds tag segment rows (Some listed) = (index : ℕ) × (get_elem? rows index ≡ Some (shown_as listed))
+    × (listed.row.now.segment ≡ segment) × ((tag_of (shown_as listed)).text ≡ tag)

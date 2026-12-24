@@ -5,8 +5,9 @@ use std::mem;
 
 use hls_escape::Token;
 use hls_grid::Timestamp;
-use hls_window::{Cursor, Expiry, Lost, Next, Phase, Row, evicts};
+use hls_window::{Cursor, Lost, Next, Phase};
 
+use crate::listed::{Listed, Playlist, end, left, show};
 use crate::track::{Claim, Size, Source, Track};
 
 /// A track that waits until the one it replaces has listed its last segment.
@@ -19,38 +20,6 @@ struct Waiting {
     start: u64,
     /// Whether anything came before it.
     is_broken: bool,
-}
-
-/// A row of the playlist.
-#[derive(Clone, Copy, Drop)]
-pub struct Listed<'a> {
-    pub row: &'a Row,
-    /// The track that it is of, and its init segment.
-    pub source: &'a Source,
-    pub init: &'a Option<Token>,
-    /// Whether that is a track which the newest one replaced.
-    pub is_inherited: bool,
-}
-
-impl<'a> Listed<'a> {
-    /// The tag of its URL.
-    pub fn tag(&self) -> &'a Token {
-        match &self.row.cut {
-            Some(tag) => tag,
-            None => &self.source.tag,
-        }
-    }
-}
-
-/// What the playlist has.
-#[derive(Drop)]
-pub struct Playlist<'a> {
-    /// Oldest first.
-    pub rows: Vec<Listed<'a>>,
-    /// The number of its first segment, or of the first that there will be.
-    pub sequence: u64,
-    /// How many discontinuities came before that segment or start with it.
-    pub discontinuity: u64,
 }
 
 /// The tracks of one rendition. Each time is one of the track that is read.
@@ -73,6 +42,27 @@ pub struct Tracks {
     is_dropped: bool,
     /// How it ended for good, whatever its tracks still send.
     over: Option<Phase>,
+    ghost chain: { specs.Pairs specs.Passes (before ++ [ now ]) },
+    ghost waits: { (it : _) → next ≡ Some it → specs.Waits before now is_stale it },
+    ghost whole: { next ≡ None → is_dropped ≡ false → now.lister.share ≡ types.All },
+    ghost stale: { is_stale ≡ true → (before ≡ []) × (next ≢ None) },
+}
+
+/// What `next` goes on from, after `now` and those `before` it. If the timeline `is_anew`, none of them counts.
+fn claim(before: &VecDeque<Track>, now: &Track, next: &Waiting, is_anew: bool) -> Claim
+    requires { (now.now.lister.share ≢ types.All) × (now.now.turn < 18446744073709551615) }
+    requires chain { specs.Pairs specs.Passes (before.now ++ [ now.now ]) }
+    ensures {
+        is_anew ≡ false → specs.IsAfter before.now now.now next.now → specs.Continues before.now now.now next.now.source result
+    }
+{
+    let mut claim = now.hand_over(&next.source);
+    if is_anew {
+        claim.anew(next.start);
+    } else if !now.is_listing() {
+        claim.follow(before.back(), &next.source);
+    }
+    claim.starting(next.start, next.is_broken)
 }
 
 impl Tracks {
@@ -143,7 +133,9 @@ impl Tracks {
     ///
     /// The one before it still lists the segment that waits for its end. Until then, all that comes is of that one. It all ends
     /// after 2^64 tracks, which no stream has, as they could no longer be counted.
-    pub fn replace(&mut self, source: Source) {
+    pub fn replace(&mut self, source: Source)
+        ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
+    {
         if self.over.is_some() || self.is_dropped {
             return;
         }
@@ -152,12 +144,10 @@ impl Tracks {
             next.source = source;
             next.init = None;
             next.max_age = None;
-            if self.is_stale && let Some(mut next) = self.next.take() {
+            if self.is_stale {
                 // Of the one before it, there is nothing left to wait for.
                 next.is_broken = next.start > 0;
-                let mut claim = self.now.hand_over(&next.source);
-                claim.anew(next.start);
-                self.start(next, claim);
+                self.start(true);
             }
             return;
         }
@@ -173,7 +163,9 @@ impl Tracks {
     }
 
     /// The catalog no longer has it. It still lists the segment that waits for its end.
-    pub fn retire(&mut self) {
+    pub fn retire(&mut self)
+        ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
+    {
         if self.is_dropped {
             return;
         }
@@ -185,163 +177,102 @@ impl Tracks {
     }
 
     /// Once the track that is read has listed its last segment, the next one is read.
-    fn go_on(&mut self) {
-        if self.now.is_over() && self.is_ready() && let Some(next) = self.next.take() {
-            let mut claim = self.now.hand_over(&next.source);
-            if !self.now.is_listing() {
-                claim.follow(self.before.back(), &next.source);
-            }
-            self.start(next, claim);
+    fn go_on(&mut self)
+        ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
+    {
+        if self.now.is_over() && !self.is_dropped && self.over.is_none() {
+            self.start(false);
         }
         self.release();
     }
 
-    /// Reads `next` from now on, which goes on from `claim`.
-    fn start(&mut self, next: Waiting, claim: Claim) {
-        let mut track = Track::new(next.source, claim.starting(next.start, next.is_broken), self.depth, next.start);
+    /// Reads the track that waits from now on, if there is one. If the timeline `is_anew`, nothing that came before it counts.
+    fn start(&mut self, is_anew: bool)
+        requires { is_anew ≡ true → self.old.is_stale ≡ true }
+        ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
+    {
+        let Some(next) = self.next.take() else { return };
+        let claim = claim(&self.before, &self.now, &next, is_anew);
+        let mut track = Track::new(next.source, claim, self.depth, next.start);
         track.set_init(next.init);
         track.set_max_age(next.max_age);
         let old = mem::replace(&mut self.now, track);
-        if old.is_listing() && !self.is_stale {
+        if old.window().len() > 0 && !self.is_stale {
             self.before.push_back(old);
         }
         self.is_stale = false;
     }
 
-    /// Whether a track waits that is to be read.
-    fn is_ready(&self) -> bool {
-        self.next.is_some() && !self.is_dropped && self.over.is_none()
-    }
-
     /// Lets go of tracks of which the playlist has no row.
-    fn release(&mut self) {
-        let count = self.before.len();
-        if count == 0 {
-            return;
-        }
-        let left = self.left();
-        let mut end = 0;
-        for _ in 0..count {
-            if let Some(track) = self.before.pop_front() {
-                let rows = track.window().len();
-                end += rows;
-                if rows > 0 && end > left {
-                    self.before.push_back(track);
-                }
-            }
+    fn release(&mut self)
+        ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
+    {
+        let mut left = self.left();
+        'before: while let Some(oldest) = self.before.front() && oldest.window().len() <= left {
+            left -= oldest.window().len();
+            self.before.pop_front();
         }
     }
 
-    /// The rows of all tracks, oldest first, each with when its media goes. Beside them, how many are of tracks before the
-    /// newest.
-    fn all(&self) -> (Vec<(&Row, Option<Expiry>)>, usize) {
+    /// How many of the rows that are held have left the playlist, of those before the newest track's.
+    fn left(&self) -> usize
+        ensures { result ≤ specs.inherited self.now }
+    {
+        let (rows, inherited) = self.held();
+        left(&rows, inherited, self.depth)
+    }
+
+    /// Every row that there still is, oldest first, also those that left the playlist with their track still in it. Beside them,
+    /// how many are of tracks before the newest.
+    fn held(&self) -> (Vec<Listed<'_>>, usize)
+        ensures { (specs.all_shown result.0 ≡ specs.entries self.now) × (result.1 ≡ specs.inherited self.now) }
+    {
         let mut rows = Vec::new();
         'before: for track in &self.before {
-            'rows: for row in track.window().rows() {
-                rows.push((row, track.expiry()));
-            }
+            show(track, true, &mut rows);
         }
         if self.next.is_some() {
             if !self.is_stale {
-                'last: for row in self.now.window().rows() {
-                    rows.push((row, self.now.expiry()));
-                }
+                show(&self.now, true, &mut rows);
             }
-            let count = rows.len();
-            return (rows, count);
+            let inherited = rows.len();
+            return (rows, inherited);
         }
-        let count = rows.len();
-        'own: for row in self.now.window().rows() {
-            rows.push((row, None));
-        }
-        (rows, count)
-    }
-
-    /// How many of the oldest rows have left the playlist, of those before the newest track's. That one drops its own.
-    ///
-    /// They leave as if one track had listed them all. Those before a jump in the numbers leave too, as each later segment's
-    /// number would change once they are gone.
-    fn left(&self) -> usize {
-        let (rows, inherited) = self.all();
-        let mut left = 0;
-        let mut at = 1;
-        'numbers: while at < rows.len() && at <= inherited {
-            if rows[at - 1].0.segment.checked_add(1) != Some(rows[at].0.segment) {
-                left = at;
-            }
-            at += 1;
-        }
-        let Some(&(newest, _)) = rows.last() else { return 0 };
-        let mut expired = 0;
-        let mut at = left;
-        'media: while at + 1 < rows.len() {
-            if let (row, Some(expiry)) = rows[at] && expiry.passes(row, newest) {
-                expired = at + 1;
-            }
-            at += 1;
-        }
-        'playlist: while left < inherited {
-            let rest = match rows.get(left + 1) {
-                Some(&(second, _)) => newest.end.saturating_sub(second.start),
-                None => 0,
-            };
-            if left >= expired && !evicts(self.depth, rows.len() - left, rest) {
-                break;
-            }
-            left += 1;
-        }
-        left
+        let inherited = rows.len();
+        show(&self.now, false, &mut rows);
+        (rows, inherited)
     }
 
     /// What the playlist lists.
-    ///
-    /// Players load the last row even if it has no duration, so one that another covers waits for the next.
-    pub fn playlist(&self) -> Playlist<'_> {
-        let left = self.left();
+    pub fn playlist(&self) -> Playlist<'_>
+        ensures { specs.IsPlaylist self.now result }
+    {
+        let (held, inherited) = self.held();
+        let mut at = left(&held, inherited, self.depth);
+        let end = end(&held, at);
         let mut rows = Vec::new();
-        let mut at = 0;
-        'held: for row in self.held() {
-            if at >= left {
-                rows.push(row);
-            }
+        'listed: while at < end {
+            rows.push(held[at]);
             at += 1;
         }
-        'covered: while let Some(last) = rows.last() && last.row.is_gap() && last.row.duration() == 0 {
-            rows.pop();
-        }
         let (sequence, discontinuity) = match (rows.first(), &self.next) {
-            (Some(first), _) if first.is_inherited => (first.row.segment, first.row.discontinuity),
-            (_, Some(next)) => (next.start, 0),
-            (_, None) => (self.now.window().sequence(), self.now.window().discontinuity()),
+            (Some(first), _) => (first.row.segment, first.row.discontinuity),
+            (None, Some(next)) => (next.start, 0),
+            (None, None) => (self.now.window().sequence(), self.now.window().discontinuity()),
         };
         Playlist { rows, sequence, discontinuity }
     }
 
     /// The row for the URL of segment `segment` under `tag`. Tracks may have one tag, but never the same segment.
-    pub fn find(&self, tag: &[u8], segment: u64) -> Option<Listed<'_>> {
-        'tracks: for listed in self.held() {
+    pub fn find(&self, tag: &[u8], segment: u64) -> Option<Listed<'_>>
+        ensures { specs.Finds tag.now segment (specs.entries self.now) result }
+    {
+        'served: for listed in self.held().0 {
             if listed.row.segment == segment && listed.tag().bytes() == tag {
                 return Some(listed);
             }
         }
         None
-    }
-
-    /// Every row that there still is, also those that left the playlist with their track still in it.
-    fn held(&self) -> Vec<Listed<'_>> {
-        let mut rows = Vec::new();
-        'before: for track in &self.before {
-            'rows: for row in track.window().rows() {
-                rows.push(Listed { row, source: track.source(), init: track.init(), is_inherited: true });
-            }
-        }
-        if !(self.next.is_some() && self.is_stale) {
-            let is_inherited = self.next.is_some();
-            'now: for row in self.now.window().rows() {
-                rows.push(Listed { row, source: self.now.source(), init: self.now.init(), is_inherited });
-            }
-        }
-        rows
     }
 
     /// The init segment of the newest track.
@@ -438,7 +369,9 @@ impl Tracks {
     }
 
     /// Another rendition lists what the publisher sends from now on, so this one ends with what it has.
-    pub fn cut(&mut self) {
+    pub fn cut(&mut self)
+        ensures { specs.OnlyLeave (specs.entries self.old) (specs.entries self.new) }
+    {
         if self.phase() == Phase::Live {
             self.over = Some(Phase::Ended);
         } else {

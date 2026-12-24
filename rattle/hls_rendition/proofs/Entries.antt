@@ -1,0 +1,59 @@
+-- The rows of all tracks, as one list.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_rendition.specs use Entry, Joins, all_shown, drop, get_elem?, length, shown_as
+from Rattle.hls_rendition.types use listed-Listed as Listed
+from RattleGenerated.Prelude use List, None, Option, Some, [], refl, ◌++◌, ◌∷◌, ◌≡◌, inl, inr, ◌⊎◌
+from native.Decide use dec_lt
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Lists of rows
+
+pub shown-append : (one other : List Listed) → all_shown (one ++ other) ≡ all_shown one ++ all_shown other
+shown-append [] other = refl
+shown-append (it ∷ one) other = ap (λ rest. shown_as it ∷ rest) (shown-append one other)
+
+pub shown-length : (rows : List Listed) → length (all_shown rows) ≡ length rows
+shown-length [] = refl
+shown-length (_ ∷ rows) = ap suc (shown-length rows)
+
+pub shown-at : (rows : List Listed) (at : ℕ) {it : Listed} → get_elem? rows at ≡ Some it → get_elem? (all_shown rows) at ≡ Some (shown_as it)
+shown-at [] at is = absurd (cc (is))
+shown-at (one ∷ rows) zero {it} is = ap (λ found. elim found [ None ↦ None | Some it ↦ Some (shown_as it) ]) is
+shown-at (one ∷ rows) (suc at) is = shown-at rows at is
+
+pub drop-at : {A : Type 0} (list : List A) (at : ℕ) {it : A} → get_elem? list at ≡ Some it → drop at list ≡ it ∷ drop (suc at) list
+drop-at [] at is = absurd (cc (is))
+drop-at (one ∷ list) zero {it} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ] ∷ list) is
+drop-at (one ∷ list) (suc at) is = drop-at list at is
+
+pub at-within : {A : Type 0} (list : List A) (at : ℕ) {it : A} → get_elem? list at ≡ Some it → at < length list
+at-within [] at is = absurd (cc (is))
+at-within (one ∷ list) zero _ = omega
+at-within (one ∷ list) (suc at) is = omega (at-within list at is)
+
+-- ---- Numbers without a hole
+
+pub joins-none : (at : ℕ) (rows : List Entry) → Joins at at rows
+joins-none at rows i one other ge lt = absurd (omega (ge, lt))
+
+pub joins-next : (start at : ℕ) (rows : List Entry) (one other : Entry) → Joins start at rows → get_elem? rows at ≡ Some one
+    → get_elem? rows (at + 1) ≡ Some other → one.row.segment + 1 ≡ other.row.segment → Joins start (at + 1) rows
+joins-next start at rows one other joins here next is i one' other' ge lt first second = elim (dec_lt i at) [
+  | yes before ↦ joins i one' other' ge before first second
+  | no late ↦
+      let same : i ≡ at = omega (late, lt) in
+      let one-is = some-is (sym first ∙ ap (get_elem? rows) same ∙ here) in
+      let other-is = some-is (sym second ∙ ap (λ at. get_elem? rows (at + 1)) same ∙ next) in
+      ap (λ it. it.row.segment + 1) one-is ∙ is ∙ sym (ap (λ it. it.row.segment) other-is)
+]
+  where
+    some-is : {one other : Entry} → Some one ≡ Some other → one ≡ other
+    some-is {one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+-- Up to row `end`, if there is no row after `at`.
+pub joins-all : (start at end : ℕ) (rows : List Entry) → Joins start at rows → (end ≤ at) ⊎ (length rows ≤ at + 1)
+    → Joins start end rows
+joins-all start at end rows joins (inl le) i one other ge lt first second =
+    joins i one other ge (omega (lt, le)) first second
+joins-all start at end rows joins (inr last) i one other ge lt first second =
+    joins i one other ge (omega (at-within rows (i + 1) second, last)) first second

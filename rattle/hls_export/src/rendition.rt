@@ -139,7 +139,7 @@ impl Rendition {
         let mut has_own = playlist.rows.is_empty();
         'listed: for it in playlist.rows {
             let map = if it.is_inherited {
-                let Some(init) = it.init else { return None };
+                let Some(init) = it.init() else { return None };
                 Some(init.clone())
             } else {
                 has_own = true;

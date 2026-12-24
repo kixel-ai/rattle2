@@ -1,7 +1,9 @@
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
 from Rattle.hls_grid.specs use
     Within, Event, Does, step, arrivals, Arrives, is_back, group_at, Reaches, nanos, Breaks, Finishes, all_nanos, Ends as EndsAt,
-    Stops as StopsAt
+    Stops as StopsAt, get_elem?
+from Rattle.hls_rendition.crate.proofs.Entries use
+    shown-append, joins-none, joins-next, shown-at, joins-all, shown-length, drop-at
 from Rattle.hls_rendition.crate.proofs.Starts use
     sound-new, sound-target, sound-restart, ends-front, below-open, rows-below, sound-turned
 from Rattle.hls_rendition.crate.proofs.Told use runs-told, told-one, told-then, Comes
@@ -13,8 +15,9 @@ mod Calls
 mod Sounds
 mod Starts
 mod Told
+mod Entries
 
-from Prim.Native.Nat use ◌+◌, ◌≤◌, ℕ
+from Prim.Native.Nat use ◌+◌, ◌≤◌, ℕ, ◌-◌, suc
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Slot as Slot
 from Rattle.hls_rendition.crate.needs use
@@ -29,7 +32,9 @@ from Rattle.hls_rendition.crate.needs use
     track-impl-Track-group-list-requires-clause-lists-goal, track-impl-Track-reach-list-requires-clause-lists-goal,
     track-impl-Track-group_end-list-requires-clause-lists-goal,
     track-impl-Track-break_continuity-list-requires-clause-lists-goal, track-impl-Track-finish-list-requires-clause-lists-goal,
-    track-impl-Track-stop-list-requires-clause-lists-goal, track-impl-Track-leave-returns-goal
+    track-impl-Track-stop-list-requires-clause-lists-goal, track-impl-Track-leave-returns-goal, listed-show-shown-preserved-goal,
+    listed-left-numbers-preserved-goal, listed-left-playlist-init-goal, listed-end-covered-init-goal,
+    listed-end-covered-preserved-goal
 from Rattle.hls_rendition.crate.proofs.Calls use
     IsTaken, gathered-anew, gathered-before, gathered-row, gathered-skip, last-after, last-before, last-none, last-row, listed-none, listed-row, adds-anew, pushed-row, raises, runs-slot, taken-nothing, taken-part,
     taken-whole
@@ -38,11 +43,12 @@ from Rattle.hls_rendition.crate.proofs.Slots use anew-starts, front-within
 from Rattle.hls_rendition.crate.proofs.Sounds use pushed-drops, runs-last, runs-share, sound-last, sound-runs
 from Rattle.hls_rendition.specs use
     Ends, Gathered, Gathers, IsLast, IsListing, Sound, limit, newest, Stays, Restarts, groups_of, held, state, Shares, Below,
-    IsOpenGroup, IsLive
+    IsOpenGroup, IsLive, Entry, rows_shown, all_shown, Joins, shown_as, OnlyGaps, drop
 from Rattle.hls_rendition.types use All, Part, Whole, lister-Lister as Lister, share-Share as Share
 from Rattle.hls_window.specs use length
 from Rattle.hls_window.types use listing-Row as Row
 from RattleGenerated.Prelude use List, [], inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use drop-length
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -405,7 +411,7 @@ lister-impl-Lister-retire-returns known =
           rows-below old.from.1 it.lists.marks new.next old.window.rows it.lists.are below some in
     let from = ap (λ it. it.from) same in
     (
-      (same ∙ rw (share, next, pending) refl, rows, λ all. over (sym share ∙ all), live, λ why. elim why [
+      (same ∙ rw (share, next, pending) refl, rows, λ all. over (sym share ∙ all), live, λ off. ends over (sym pending ∙ off), λ why. elim why [
         | inl on ↦ omega (runs.left, still on, ap (λ from. from.1.start) from)
         | inr (inl on) ↦ elim how [
             | inl stays ↦ omega (runs.left, next, stays, ap (λ from. from.1.start) from)
@@ -483,3 +489,66 @@ pub track-impl-Track-leave-returns {𝓁} : track-impl-Track-leave-returns-goal 
 track-impl-Track-leave-returns known =
     (known.eq.result, known.leave.ensures.value, λ same.
         known.eq.ensures.value ∙ rw same (list_eq_itself _ known.args.self.now.source.track (λ x. grind)))
+
+-- ---- The rows of all tracks
+
+pub listed-show-shown-preserved {𝓁} : listed-show-shown-preserved-goal {𝓁}
+listed-show-shown-preserved known =
+    let is_inherited = known.args.is_inherited in
+    let track = known.args.track.now in
+    let row = known.in-Some.field-0 in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let one : Entry = record { row = row.now; track = track; is_inherited = is_inherited } in
+    let more = rows_shown is_inherited track known.borrow-next.new in
+    let pushed : all_shown known.borrow-push.new ≡ all_shown known.shown.out ++ [ one ] = ap all_shown known.push.ensures.value
+          ∙ shown-append known.shown.out [ record { row = row; track = known.args.track; is_inherited = is_inherited } ] in
+    let same : all_shown known.borrow-push.new ++ more ≡ all_shown known.shown.out ++ (one ∷ more)
+          = ap (λ rows. rows ++ more) pushed ∙ append_assoc (all_shown known.shown.out) [ one ] more in
+    same ∙ ap (λ rows. all_shown known.shown.out ++ rows_shown is_inherited track rows) (sym next) ∙ known.shown.invariant
+
+pub listed-left-numbers-preserved {𝓁} : listed-left-numbers-preserved-goal {𝓁}
+listed-left-numbers-preserved known =
+    let (before, at, le, within, joins) = known.numbers.invariant in
+    let rows = known.args.rows.now in
+    let Next : Type 0 = (known.if-not-eq.left ≤ known.numbers.at) × (known.if-not-eq.left ≤ known.args.inherited)
+          × Joins known.if-not-eq.left known.numbers.at (all_shown rows) in
+    let (less, within', joins') : Next = elim known.if-not-eq.branch [
+      | inl breaks ↦
+          rw breaks.left-is (omega, known.if-at-inherited.is, joins-none known.numbers.at (all_shown rows))
+      | inr follows ↦
+          rw follows.left-is (omega (le, at), within, subst (λ at. Joins known.numbers.left at (all_shown rows)) (sym at)
+              (joins-next known.numbers.left before (all_shown rows) (shown_as known.element-value.value) (shown_as known.element-value-2.value)
+                  joins
+                  (shown-at rows before (ap (get_elem? rows) (omega at) ∙ ap (λ rows. get_elem? rows (known.numbers.at - 1)) (sym known.deref.ensures.value) ∙ known.element-value.is))
+                  (shown-at rows (before + 1) (ap (get_elem? rows) (sym at) ∙ ap (λ rows. get_elem? rows known.numbers.at) (sym known.deref-then-at-inherited.ensures.value) ∙ known.element-value-2.is))
+                  (grind (known.eq.ensures.value, follows.if-not-eq.is, known.checked_add.ensures.value))))
+    ] in
+    (known.numbers.at, known.at.is, less, within', joins')
+
+pub listed-left-playlist-init {𝓁} : listed-left-playlist-init-goal {𝓁}
+listed-left-playlist-init known =
+    let (before, at, le, within, joins) = known.numbers.invariant in
+    let rows = known.args.rows.now in
+    (within, joins-all known.numbers.left before known.args.inherited (all_shown rows) joins (elim known.not-then-at-len.branch [
+      | inl short ↦ inr (omega (short.if-at-len.is, at, known.len.ensures.value, shown-length rows))
+      | inr past ↦ inl (omega (past.if-at-inherited.is, at))
+    ]))
+
+pub listed-end-covered-init {𝓁} : listed-end-covered-init-goal {𝓁}
+listed-end-covered-init known =
+    let rows = known.args.rows.now in
+    let len = known.len-end.ensures.value in
+    (omega (known.requires, len), omega len,
+        subst OnlyGaps (sym (ap (λ count. drop count (all_shown rows)) (len ∙ sym (shown-length rows)) ∙ drop-length (all_shown rows))) _)
+
+pub listed-end-covered-preserved {𝓁} : listed-end-covered-preserved-goal {𝓁}
+listed-end-covered-preserved known =
+    let (more, less, gaps) = known.covered.invariant in
+    let rows = known.args.rows.now in
+    let end = known.end.result in
+    let last = shown-at rows end (ap (λ rows. get_elem? rows end) (sym known.deref.ensures.value)
+          ∙ ap (get_elem? known.deref.result.now) known.end.is ∙ known.element-value.is) in
+    let after : known.covered.end ≡ suc end = omega (known.end.is, known.if-end-start.is) in
+    (omega (known.end.is, known.if-end-start.is), omega (known.end.is, less),
+        rw (drop-at (all_shown rows) end last) (known.is_covered.ensures.value known.if-is_covered.is,
+            subst (λ at. OnlyGaps (drop at (all_shown rows))) after gaps))

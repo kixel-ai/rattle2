@@ -1,10 +1,12 @@
 -- What each loop keeps true, and why it ends.
 
-from RattleGenerated.Prelude use ThisTarget
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use ThisTarget, ⊤
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_rendition.crate.given as given
-from Rattle.hls_rendition.specs use Gathered, Pushed
+from Rattle.hls_rendition.specs use
+    Gathered, Pushed, Each, Joins, OnlyGaps, Unserved, all_shown, drop, earlier, entries, length, rows_shown
 from RattleGenerated.Prelude use ◌++◌, ◌≡◌
 
 abbrev pub lister-impl-Lister-gather {𝓁} : given.lister-impl-Lister-gather-given {𝓁, _}
@@ -16,4 +18,51 @@ abbrev pub lister-impl-Lister-add {𝓁} : given.lister-impl-Lister-add-given {�
 lister-impl-Lister-add = record {
   rows = λ now. (now.self.old ≡ record now.args.self.old { window = now.self.old.window })
       × (done : _) × (now.args.rows ≡ done ++ now.rows-iterator) × Pushed now.args.self.old.window.rows done now.self.old.window;
+}
+
+abbrev pub listed-show {𝓁} : given.listed-show-given {𝓁, _}
+listed-show = record {
+  shown = λ now. all_shown now.out.old ++ rows_shown now.is_inherited now.track.now now.shown-iterator
+      ≡ all_shown now.args.out.old ++ rows_shown now.is_inherited now.track.now now.track.now.lister.window.rows;
+}
+
+abbrev pub listed-left {𝓁} : given.listed-left-given {𝓁, _}
+listed-left = record {
+  numbers = λ now. (before : ℕ) × (now.at ≡ before + 1) × (now.left ≤ before) × (now.left ≤ now.inherited)
+      × Joins now.left before (all_shown now.rows.now);
+  numbers-measure = λ now. now.inherited + 1 - now.at;
+  media = λ now. ⊤;
+  media-measure = λ now. now.inherited - now.at;
+  playlist = λ now. (now.left ≤ now.inherited) × Joins now.left now.inherited (all_shown now.rows.now);
+  playlist-measure = λ now. now.inherited - now.left;
+}
+
+abbrev pub listed-end {𝓁} : given.listed-end-given {𝓁, _}
+listed-end = record {
+  covered = λ now. (now.start ≤ now.end) × (now.end ≤ length now.rows.now) × OnlyGaps (drop now.end (all_shown now.rows.now));
+  covered-measure = λ now. now.end;
+}
+
+abbrev pub tracks-impl-Tracks-release {𝓁} : given.tracks-impl-Tracks-release-given {𝓁, _}
+tracks-impl-Tracks-release = record {
+  before = λ now. (gone : _) × (now.self.old ≡ record now.args.self.old { before = now.self.old.before })
+      × (now.args.self.old.before ≡ gone ++ now.self.old.before);
+  before-measure = λ now. length now.self.before;
+}
+
+abbrev pub tracks-impl-Tracks-held {𝓁} : given.tracks-impl-Tracks-held-given {𝓁, _}
+tracks-impl-Tracks-held = record {
+  before = λ now. all_shown now.rows ++ earlier now.before-iterator ≡ earlier now.self.now.before;
+}
+
+abbrev pub tracks-impl-Tracks-playlist {𝓁} : given.tracks-impl-Tracks-playlist-given {𝓁, _}
+tracks-impl-Tracks-playlist = record {
+  listed = λ now. (now.at ≤ now.end) × (drop now.at-initial (all_shown now.held) ≡ all_shown now.rows ++ drop now.at (all_shown now.held));
+  listed-measure = λ now. now.end - now.at;
+}
+
+abbrev pub tracks-impl-Tracks-find {𝓁} : given.tracks-impl-Tracks-find-given {𝓁, _}
+tracks-impl-Tracks-find = record {
+  served = λ now. (done : _) × (entries now.self.now ≡ all_shown done ++ all_shown now.served-iterator)
+      × Each (Unserved now.tag.now now.segment) (all_shown done);
 }

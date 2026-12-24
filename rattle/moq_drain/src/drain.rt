@@ -1,0 +1,467 @@
+//! The sessions of a relay, and the drain that sees them off.
+//!
+//! The drain gives every session a GOAWAY once, and closes what is left at a deadline that is fixed when it starts. It holds
+//! each session by a number, from the moment that its connection is accepted until its end is reported.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+
+use crate::table::Table;
+
+/// Who is at the other end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Client,
+    /// Another relay, which dialed this one.
+    AcceptedLink,
+    /// Another relay, which this one dialed. It never leaves by itself.
+    DialedLink,
+}
+
+/// How far a session is. It only ever moves down this list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    /// Its handshake or its authorization is under way.
+    Pending,
+    /// It serves, and has had no GOAWAY.
+    Fresh,
+    /// It serves, and has had its GOAWAY.
+    Told,
+    /// The deadline closed it.
+    Cut,
+    /// It closed at this time, and has yet to report its end.
+    Ending(Instant),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Session {
+    pub role: Role,
+    pub phase: Phase,
+}
+
+/// When a drain started, and when it cuts what is left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub started: Instant,
+    pub deadline: Instant,
+}
+
+/// What Rust has to do next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Send this session a GOAWAY, with the time that it has left.
+    Goaway { id: u64, left: Duration },
+    /// Close this session, as the deadline has passed. If it was pending, it is forgotten.
+    Close { id: u64 },
+    /// Close this dialed link, which nobody needs any more.
+    Release { id: u64 },
+}
+
+/// How a drain went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Drained {
+    /// Sessions that were still open at the deadline.
+    pub forced: u64,
+    /// Links to other relays among those.
+    pub forced_links: u64,
+    /// Sessions that had closed before the deadline, and reported it at the deadline or later.
+    pub ending: u64,
+    /// From the start until the last one left.
+    pub elapsed: Duration,
+}
+
+/// This long after, or the clock's last instant if that is sooner.
+fn after(now: Instant, patience: Duration) -> Instant
+    ensures { specs.IsAfter now patience result }
+{
+    match now.checked_add(patience) {
+        Some(at) => at,
+        None => Instant::from_nanos(u64::MAX),
+    }
+}
+
+#[derive(Drop)]
+pub struct Drain {
+    /// How long a drain takes at most.
+    patience: Duration,
+    window: Option<Window>,
+    sessions: Table<Session>,
+    /// The number of the next session. None is used twice.
+    next: u64,
+    /// Each session below this has had its GOAWAY, or needs none.
+    told: u64,
+    /// Each session below this was closed by the deadline, or needn't be.
+    cut: u64,
+    /// The accepted sessions that are open. While there are any, no dialed link is released.
+    accepted: Table<()>,
+    /// The dialed links that carry nothing now.
+    idle: Table<()>,
+    forced: u64,
+    forced_links: u64,
+    ending: u64,
+    last: Instant,
+    ghost sound: { specs.IsSound next told cut sessions.map },
+    ghost held: { (id : _) → specs.at accepted.map id ≡ specs.held (specs.at sessions.map id) },
+    ghost links: { (id : _) → specs.at idle.map id ≢ None → specs.is_link (specs.at sessions.map id) ≡ true },
+}
+
+impl Drain {
+    pub fn new(patience: Duration) -> Drain
+        ensures { (result.window ≡ None) × ((id : _) → specs.at result.sessions.map id ≡ None) }
+    {
+        Drain {
+            patience,
+            window: None,
+            sessions: Table::new(),
+            next: 0,
+            told: 0,
+            cut: 0,
+            accepted: Table::new(),
+            idle: Table::new(),
+            forced: 0,
+            forced_links: 0,
+            ending: 0,
+            last: Instant::ZERO,
+        }
+    }
+
+    /// When the drain started and when it ends, if it did start.
+    pub fn window(&self) -> Option<Window>
+        ensures { result ≡ self.now.window }
+    {
+        self.window
+    }
+
+    /// What is known of a session.
+    pub fn session(&self, id: u64) -> Option<Session>
+        ensures { result ≡ specs.at self.now.sessions.map id }
+    {
+        match self.sessions.get(id) {
+            Some(it) => Some(*it),
+            None => None,
+        }
+    }
+
+    /// How many sessions it waits for, or would.
+    pub fn len(&self) -> usize {
+        self.sessions.len()
+    }
+
+    /// Starts the drain. Again, this does nothing: the first deadline stays.
+    pub fn start(&mut self, now: Instant)
+        ensures first {
+            self.old.window ≡ None
+            → (w : _) × (self.new.window ≡ Some w) × (w.started ≡ now) × specs.IsAfter now self.old.patience w.deadline
+        }
+        ensures again { (w : _) → self.old.window ≡ Some w → self.new.window ≡ Some w }
+        ensures kept { specs.SameSessions self.old self.new }
+        ensures moves { specs.Moves self.old self.new None }
+    {
+        if self.window.is_some() {
+            return;
+        }
+        self.window = Some(Window { started: now, deadline: after(now, self.patience) });
+        self.last = now;
+    }
+
+    /// Whether the deadline has passed.
+    fn is_late(&self, now: Instant) -> bool
+        ensures { result ≡ specs.is_late self.now.window now }
+    {
+        match self.window {
+            Some(window) => window.deadline <= now,
+            None => false,
+        }
+    }
+
+    /// Whether the drain is over: it started, and every session has left. Then no other one gets in.
+    pub fn is_over(&self) -> bool
+        ensures over { result ≡ true → (self.now.window ≢ None) × ((id : _) → specs.at self.now.sessions.map id ≡ None) }
+        ensures waits { (self.now.window ≢ None) → ((id : _) → specs.at self.now.sessions.map id ≡ None) → result ≡ true }
+    {
+        self.window.is_some() && self.sessions.is_empty()
+    }
+
+    /// Adds a session in this phase.
+    fn add(&mut self, session: Session) -> Option<u64>
+        requires { (session.phase ≡ types.Pending) ⊎ (session.phase ≡ types.Fresh) }
+        ensures { specs.Adds self.old self.new session result }
+    {
+        let id = self.next;
+        let next = id.checked_add(1)?;
+        if matches!(session.phase, Phase::Fresh) && !matches!(session.role, Role::DialedLink) {
+            self.accepted.set(id, ());
+        }
+        self.sessions.set(id, session);
+        self.next = next;
+        Some(id)
+    }
+
+    /// Someone connected. The connection holds the drain until it is served or fails. `None` refuses it, which the caller
+    /// then closes: the drain is over, or past its deadline.
+    pub fn enter(&mut self, role: Role, now: Instant) -> Option<u64>
+        ensures {
+            specs.Adds self.old self.new (record { role = role; phase = types.Pending }) result
+        }
+        ensures refuses { specs.is_late self.old.window now ≡ true → result ≡ None }
+        ensures over {
+            (self.old.window ≢ None) → ((id : _) → specs.at self.old.sessions.map id ≡ None) → result ≡ None
+        }
+        ensures moves { specs.Moves self.old self.new None }
+    {
+        if self.is_late(now) || self.is_over() {
+            return None;
+        }
+        self.add(Session { role, phase: Phase::Pending })
+    }
+
+    /// A pending connection has a session now, or this relay dials a link, for which there is no `pending`. `None` refuses it,
+    /// which the caller then closes: the deadline has passed.
+    pub fn serve(&mut self, pending: u64, now: Instant) -> Option<u64>
+        ensures gone { specs.IsPending self.old pending → specs.has self.new pending ≡ None }
+        ensures only { ¬ (specs.IsPending self.old pending) → (result ≡ None) × specs.SameSessions self.old self.new }
+        ensures late { specs.is_late self.old.window now ≡ true → result ≡ None }
+        ensures served { (id : _) → result ≡ Some id → specs.Serves self.old self.new pending id }
+        ensures others {
+            result ≡ None
+            → (k : _) → (k ≢ pending) → specs.has self.new k ≡ specs.has self.old k
+        }
+        ensures window { self.new.window ≡ self.old.window }
+        ensures moves { specs.Moves self.old self.new None }
+    {
+        let it = self.session(pending)?;
+        if !matches!(it.phase, Phase::Pending) {
+            return None;
+        }
+        self.forget(pending);
+        if self.is_late(now) {
+            self.left_at(now);
+            return None;
+        }
+        self.add(Session { role: it.role, phase: Phase::Fresh })
+    }
+
+    /// Nothing is known of this session from now on.
+    fn forget(&mut self, id: u64)
+        ensures { specs.Becomes self.old self.new id None }
+        ensures next { (self.new.next ≡ self.old.next) × (self.new.told ≡ self.old.told) × (self.new.cut ≡ self.old.cut) }
+    {
+        self.sessions.remove(id);
+        self.accepted.remove(id);
+        self.idle.remove(id);
+    }
+
+    /// The last one to leave decides how long the drain took.
+    fn left_at(&mut self, now: Instant)
+        ensures { specs.SameSessions self.old self.new }
+        ensures window { self.new.window ≡ self.old.window }
+    {
+        if now > self.last {
+            self.last = now;
+        }
+    }
+
+    /// A session closed, by either side. It holds the drain until it `left`.
+    pub fn closed(&mut self, id: u64, now: Instant)
+        ensures ends {
+            (it : _) → specs.has self.old id ≡ Some it → specs.serves it.phase ≡ true
+            → specs.Becomes self.old self.new id (Some (record { role = it.role; phase = types.Ending now }))
+        }
+        ensures only {
+            ((it : _) → specs.has self.old id ≡ Some it → specs.serves it.phase ≡ false)
+            → specs.SameSessions self.old self.new × (self.new.window ≡ self.old.window)
+        }
+        ensures next { self.new.next ≡ self.old.next }
+        ensures moves { specs.Moves self.old self.new None }
+    {
+        let Some(it) = self.session(id) else { return };
+        if !serves(it.phase) {
+            return;
+        }
+        self.count_forced(it, now);
+        self.accepted.remove(id);
+        self.idle.remove(id);
+        self.sessions.set(id, Session { role: it.role, phase: Phase::Ending(now) });
+    }
+
+    /// A session has reported its end, or a pending connection failed. The drain waits for it no more.
+    pub fn left(&mut self, id: u64, now: Instant)
+        ensures { specs.Becomes self.old self.new id None }
+        ensures next { self.new.next ≡ self.old.next }
+        ensures moves { specs.Moves self.old self.new None }
+    {
+        let Some(it) = self.session(id) else { return };
+        match it.phase {
+            Phase::Pending => {}
+            Phase::Ending(closed) => {
+                if let Some(window) = self.window {
+                    if closed < window.deadline && window.deadline <= now {
+                        self.ending = self.ending.saturating_add(1);
+                    }
+                }
+            }
+            _ => self.count_forced(it, now),
+        }
+        self.forget(id);
+        self.left_at(now);
+    }
+
+    fn count_forced(&mut self, it: Session, now: Instant)
+        ensures { specs.SameSessions self.old self.new × (self.new.window ≡ self.old.window) }
+        ensures same {
+            (self.new.told ≡ self.old.told) × (self.new.cut ≡ self.old.cut) × (self.new.sessions ≡ self.old.sessions)
+            × (self.new.accepted ≡ self.old.accepted) × (self.new.idle ≡ self.old.idle)
+        }
+    {
+        if self.is_late(now) {
+            self.forced = self.forced.saturating_add(1);
+            if !matches!(it.role, Role::Client) {
+                self.forced_links = self.forced_links.saturating_add(1);
+            }
+        }
+    }
+
+    /// Whether a dialed link carries nothing now. Once no accepted session is open, the drain releases such a link.
+    pub fn idle(&mut self, id: u64, is_idle: bool)
+        ensures { specs.SameSessions self.old self.new × (self.new.window ≡ self.old.window) }
+        ensures moves { specs.Moves self.old self.new None }
+    {
+        if !is_idle {
+            self.idle.remove(id);
+            return;
+        }
+        if let Some(it) = self.session(id) {
+            if serves(it.phase) && matches!(it.role, Role::DialedLink) {
+                self.idle.set(id, ());
+            }
+        }
+    }
+
+    /// What Rust has to do next. Call it until it gives `None`: after the start, when a session was served, closed or left,
+    /// when a link has nothing to carry, and at the deadline.
+    pub fn next(&mut self, now: Instant) -> Option<Step>
+        ensures { specs.Does self.old self.new now result }
+        ensures quiet { result ≡ None → self.old.window ≢ None → specs.IsQuiet self.new now }
+        ensures same { (self.new.window ≡ self.old.window) × (self.new.next ≡ self.old.next) }
+        ensures moves { specs.Moves self.old self.new (specs.told result) }
+    {
+        let window = self.window?;
+        if let Some(id) = self.untold() {
+            return Some(Step::Goaway { id, left: window.deadline.saturating_duration_since(now) });
+        }
+        if window.deadline <= now {
+            return match self.overdue() {
+                Some(id) => {
+                    self.left_at(window.deadline);
+                    Some(Step::Close { id })
+                }
+                None => None,
+            };
+        }
+        if !self.accepted.is_empty() {
+            return None;
+        }
+        let id = self.idle.next(0)?;
+        self.idle.remove(id);
+        Some(Step::Release { id })
+    }
+
+    /// Gives a session that has had no GOAWAY, and marks it as told.
+    fn untold(&mut self) -> Option<u64>
+        ensures told {
+            (id : _) → result ≡ Some id
+            → (it : _) × (specs.has self.old id ≡ Some it) × (it.phase ≡ types.Fresh)
+              × specs.Becomes self.old self.new id (Some (record { role = it.role; phase = types.Told }))
+        }
+        ensures none {
+            result ≡ None
+            → specs.SameSessions self.old self.new × (self.new.told ≡ self.new.next)
+              × ((id : _) (it : _) → specs.has self.new id ≡ Some it → it.phase ≢ types.Fresh)
+        }
+        ensures same {
+            (self.new.window ≡ self.old.window) × (self.new.next ≡ self.old.next) × (self.new.cut ≡ self.old.cut)
+        }
+    {
+        'search: while let Some(id) = self.sessions.next(self.told) {
+            let Some(it) = self.session(id) else { break };
+            self.told = id + 1;
+            if matches!(it.phase, Phase::Fresh) {
+                self.sessions.set(id, Session { role: it.role, phase: Phase::Told });
+                return Some(id);
+            }
+        }
+        self.told = self.next;
+        None
+    }
+
+    /// Gives a session that is still open though all should be closed, and marks it as cut. A pending one is forgotten.
+    fn overdue(&mut self) -> Option<u64>
+        requires { self.old.told ≡ self.old.next }
+        ensures cut {
+            (id : _) → result ≡ Some id
+            → (it : _) × (specs.has self.old id ≡ Some it)
+              × (((it.phase ≡ types.Pending) × specs.Becomes self.old self.new id None)
+                ⊎ ((it.phase ≡ types.Told)
+                  × specs.Becomes self.old self.new id (Some (record { role = it.role; phase = types.Cut }))))
+        }
+        ensures none {
+            result ≡ None
+            → specs.SameSessions self.old self.new
+              × ((id : _) (it : _) → specs.has self.new id ≡ Some it → specs.is_over it.phase ≡ true)
+        }
+        ensures same { (self.new.window ≡ self.old.window) × (self.new.next ≡ self.old.next) }
+    {
+        'search: while let Some(id) = self.sessions.next(self.cut) {
+            let Some(it) = self.session(id) else { break };
+            match it.phase {
+                Phase::Pending => {
+                    self.forget(id);
+                    self.cut = id + 1;
+                    return Some(id);
+                }
+                Phase::Told => {
+                    self.sessions.set(id, Session { role: it.role, phase: Phase::Cut });
+                    self.cut = id + 1;
+                    return Some(id);
+                }
+                _ => self.cut = id + 1,
+            }
+        }
+        self.cut = self.next;
+        None
+    }
+
+    /// When to ask for the next step though nothing else happened.
+    pub fn wake(&self) -> Option<Instant>
+        ensures { result ≡ elim self.now.window [ Some window ↦ Some window.deadline | None ↦ None ] }
+    {
+        match self.window {
+            Some(window) => Some(window.deadline),
+            None => None,
+        }
+    }
+
+    /// How the drain went, once it is over.
+    pub fn drained(&self) -> Option<Drained>
+        ensures over { (it : _) → result ≡ Some it → (id : _) → specs.has self.now id ≡ None }
+    {
+        let window = self.window?;
+        if !self.is_over() {
+            return None;
+        }
+        Some(Drained {
+            forced: self.forced,
+            forced_links: self.forced_links,
+            ending: self.ending,
+            elapsed: self.last.saturating_duration_since(window.started),
+        })
+    }
+}
+
+/// Whether a session in this phase still serves. One that the deadline closed doesn't.
+fn serves(phase: Phase) -> bool
+    ensures { result ≡ specs.serves phase }
+{
+    matches!(phase, Phase::Fresh | Phase::Told | Phase::Cut)
+}

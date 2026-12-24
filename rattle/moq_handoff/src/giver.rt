@@ -1,0 +1,203 @@
+//! The relay that is replaced.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+
+/// What a successor sends once it serves.
+pub const TOOK: u8 = 84;
+
+/// Where the relay that replaces this one is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Successor {
+    Nobody,
+    /// It asked for the sockets, and was sent copies of this many.
+    Offered(usize),
+    /// It serves on all of them.
+    Serves,
+}
+
+/// What Rust has to do next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    Nothing,
+    /// Tell the relay that connected why it gets nothing, and close the connection.
+    Refuse,
+    /// Send copies of the sockets, as `batch` says.
+    Offer,
+    /// Close the connection, and take new handshakes back, as the successor may have steered them to itself.
+    TakeBack,
+    /// Stop accepting, and drain. The successor accepts on the same sockets.
+    Retire,
+    /// Drain, as no relay takes over.
+    Drain,
+}
+
+/// A relay's listening sockets, and who else has them.
+pub struct Giver<S> {
+    sockets: Vec<S>,
+    successor: Successor,
+    /// Whether the relay that this one replaced still runs. Then no third one may join.
+    beside: bool,
+    /// Whether this relay accepts on its sockets.
+    accepts: bool,
+    /// When it drains unless another relay takes over, once its service manager has left it.
+    leaves: Option<Instant>,
+    ghost sound: { specs.IsGiver successor accepts (length sockets) },
+}
+
+impl<S> Giver<S> {
+    /// A relay that serves on these sockets, beside the one that it replaced if there is one.
+    pub fn new(sockets: Vec<S>, beside: bool) -> Giver<S>
+        ensures { (result.sockets ≡ sockets) × (result.accepts ≡ true) × (result.successor ≡ types.Nobody) }
+    {
+        Giver { sockets, successor: Successor::Nobody, beside, accepts: true, leaves: None }
+    }
+
+    /// The sockets, to send copies of.
+    pub fn sockets(&self) -> &[S]
+        ensures { result.now ≡ self.now.sockets }
+    {
+        self.sockets.as_slice()
+    }
+
+    pub fn accepts(&self) -> bool
+        ensures { result ≡ self.now.accepts }
+    {
+        self.accepts
+    }
+
+    pub fn successor(&self) -> Successor
+        ensures { result ≡ self.now.successor }
+    {
+        self.successor
+    }
+
+    /// A relay connected to take over. It gets the sockets, unless another one is before it.
+    pub fn connected(&mut self) -> Act
+        ensures { specs.Keeps self.old self.new }
+        ensures offers { result ≡ types.Offer → self.new.successor ≡ types.Offered 0 }
+        ensures refuses { result ≢ types.Offer → (result ≡ types.Refuse) × (self.new ≡ self.old) }
+    {
+        if self.beside || !matches!(self.successor, Successor::Nobody) {
+            return Act::Refuse;
+        }
+        self.successor = Successor::Offered(0);
+        Act::Offer
+    }
+
+    /// The next sockets to send copies of, at most this many at once: from the first number up to the second.
+    pub fn batch(&mut self, most: usize) -> Option<(usize, usize)>
+        ensures { specs.Keeps self.old self.new }
+        ensures some {
+            (from : _) (to : _) → result ≡ Some (from, to)
+            → (self.old.successor ≡ types.Offered from) × (self.new.successor ≡ types.Offered to)
+              × (from < to) × (to ≤ from + most) × (to ≤ length self.old.sockets)
+        }
+        ensures none { result ≡ None → self.new ≡ self.old }
+        ensures all {
+            (from : _) → result ≡ None → 0 < most → self.old.successor ≡ types.Offered from
+            → from ≡ length self.old.sockets
+        }
+    {
+        let Successor::Offered(from) = self.successor else { return None };
+        let left = self.sockets.len() - from;
+        let count = left.min(most);
+        if count == 0 {
+            return None;
+        }
+        self.successor = Successor::Offered(from + count);
+        Some((from, from + count))
+    }
+
+    /// The successor answered. Only this makes a relay stop accepting: the answer says that the successor serves, and comes
+    /// after all sockets were sent.
+    pub fn answered(&mut self, answer: &[u8]) -> Act
+        ensures kept { self.new.sockets ≡ self.old.sockets }
+        ensures retires {
+            result ≡ types.Retire
+            → (self.old.successor ≡ types.Offered (length self.old.sockets)) × (answer.now ≡ [ types.giver-TOOK ])
+              × (self.new.successor ≡ types.Serves) × (self.new.accepts ≡ false)
+        }
+        ensures otherwise { result ≢ types.Retire → specs.Keeps self.old self.new }
+        ensures fails {
+            (sent : _) → self.old.successor ≡ types.Offered sent → result ≢ types.Retire
+            → (result ≡ types.TakeBack) × (self.new.successor ≡ types.Nobody)
+        }
+    {
+        let Successor::Offered(sent) = self.successor else { return Act::Nothing };
+        if sent == self.sockets.len() && answer.len() == 1 && answer[0] == TOOK {
+            self.successor = Successor::Serves;
+            self.accepts = false;
+            return Act::Retire;
+        }
+        self.successor = Successor::Nobody;
+        Act::TakeBack
+    }
+
+    /// The connection to the successor ended: it exited. Before it served, this relay goes on as if nobody had come. After that,
+    /// it takes new handshakes back while it drains.
+    pub fn gone(&mut self) -> Act
+        ensures { specs.Keeps self.old self.new }
+        ensures alone { self.new.successor ≡ types.Nobody }
+        ensures back { self.old.successor ≢ types.Nobody → result ≡ types.TakeBack }
+    {
+        if matches!(self.successor, Successor::Nobody) {
+            return Act::Nothing;
+        }
+        self.successor = Successor::Nobody;
+        Act::TakeBack
+    }
+
+    /// The relay that this one replaced exited, so this one may take all handshakes, and be replaced itself.
+    pub fn alone(&mut self) -> Act
+        ensures { specs.Keeps self.old self.new × (self.new.successor ≡ self.old.successor) }
+    {
+        if !self.beside {
+            return Act::Nothing;
+        }
+        self.beside = false;
+        Act::TakeBack
+    }
+
+    /// The process that stands in for this relay left it to its successor, which has this long to come.
+    pub fn left(&mut self, now: Instant, window: Duration)
+        ensures { specs.Keeps self.old self.new × (self.new.successor ≡ self.old.successor) }
+        ensures again { (at : _) → self.old.leaves ≡ Some at → self.new.leaves ≡ Some at }
+    {
+        if self.leaves.is_none() && !matches!(self.successor, Successor::Serves) {
+            self.leaves = Some(now.saturating_add(window));
+        }
+    }
+
+    /// When to call `due`.
+    pub fn wake(&self) -> Option<Instant>
+        ensures { result ≡ self.now.leaves }
+    {
+        self.leaves
+    }
+
+    /// Drains if no relay took over in time.
+    pub fn due(&mut self, now: Instant) -> Act
+        ensures { specs.Keeps self.old self.new × (self.new.successor ≡ self.old.successor) }
+        ensures drains {
+            result ≡ types.Drain
+            → (self.old.successor ≢ types.Serves) × ((at : _) × (self.old.leaves ≡ Some at) × (at.nanos ≤ now.nanos))
+        }
+    {
+        let Some(at) = self.leaves else { return Act::Nothing };
+        if now < at || matches!(self.successor, Successor::Serves) {
+            return Act::Nothing;
+        }
+        self.leaves = None;
+        Act::Drain
+    }
+
+    /// The relay exits, and gives all its sockets to be closed.
+    pub fn exit(self) -> Vec<S>
+        ensures { result ≡ self.sockets }
+    {
+        let Giver { sockets, successor: _, beside: _, accepts: _, leaves: _ } = self;
+        sockets
+    }
+}

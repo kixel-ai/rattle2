@@ -1,0 +1,9 @@
+//! How a relay that stops lets its sessions go: moq-relay's `shutdown.rs`, with one owner and the time as an argument.
+//!
+//! Sockets, GOAWAYs on the wire, tasks and clocks stay in Rust, which carries out each [`Step`](drain::Step).
+
+#![total]
+#![targets("x86_64-linux")]
+
+pub mod drain;
+pub mod table;

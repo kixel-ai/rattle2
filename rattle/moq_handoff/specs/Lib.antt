@@ -1,0 +1,7 @@
+-- The names that the crate's clauses use.
+
+pub mod Giver
+pub mod Lemmas
+pub mod Taker
+unfoldable pub from Giver use *
+unfoldable pub from Taker use *

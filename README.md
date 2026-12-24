@@ -74,6 +74,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
 | [`moq_session`](#sessions), one path of a moq-lite session as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
 | Two of these come to rest, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
+| [`cancellation`](#cancellation), one subscriber as an `async fn` and as steps, leaves no piece of a slab behind and stops its stream, wherever its executor drops it | **Proven** by Rattle, about its MIR, [as below](#cancellation) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
@@ -1786,6 +1787,63 @@ These don't do the same work. `moq-net` also has announcements, timestamps, stat
 
 **What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, announcements, fetches, probes and tokens. It refuses such a SUBSCRIBE with a reason, and resets such a stream. Without announcements our tracks have no identity, so it refuses a request for a certain one too. An update of the priority reaches the groups that start after it, but not those under way. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
+## Cancellation
+
+[`rattle/cancellation`](rattle/cancellation) has one small task twice, to decide if our state machines should be futures. A frame comes on a stream into a [slab](#slabs). Whoever stops early must give the slab its bytes back and tell the peer to stop. It is native Rattle with a stream in memory, and nothing ships it.
+
+- [`steps.rt`](rattle/cancellation/src/steps.rt) is the sans-IO way: a linear `Receiver` that borrows the store for each step, and one `end` for all ways to stop.
+- [`task.rt`](rattle/cancellation/src/task.rt) has `receive`, an `async fn` with a `canceled` clause, and `receive_all`, a `#[linear]` one around the steps.
+
+**We decided:**
+
+| | | Why |
+|---|---|---|
+| Coroutines in `mir2rs`, and in a translator to JavaScript | **No** | A pass of about 1,000 lines that only tests would check, for futures that we don't want to write |
+| `async fn` in native Rattle binaries | **No** for a protocol's state. At most a thin shell around steps, which then is `#[linear]` | It proves less, with more lines, and is no faster |
+| `canceled` clauses | **Yes** on any `async fn` that can be dropped and holds something. **No** as a reason to write one | They find real mistakes, but neither a hang nor `mem::forget` |
+
+| Claim | How we know |
+|---|---|
+| Both leave the same behind, wherever their executor stops them: the whole frame, or no piece of the slab and a stream that is told to stop | **Proven** by Rattle, as [one contract](rattle/cancellation/specs/Lib.antt) for both |
+| The steps have a result once they waited more often than twice the bytes that the stream has left, plus one | **Proven** for the steps. **No clause can say it of a future** |
+| Dropping the future at any `await`, or before its first poll, does the same | **Proven**, by its `canceled` clause |
+| They agree on 5 streams, each stopped after 0 to 11 waits | **Tested** by `just cancellation-sim` |
+| A waker is called | **Nothing says so,** of either. The stream in memory never needs one |
+
+**What each can say:**
+
+| | Steps | `async fn` | Linear `async fn` around the steps |
+|---|---|---|---|
+| Stopping early cleans up | `end`, which linearity makes everyone call. It says how to end the stream, and only the driver's contract says that this was done | `canceled`, and a guard whose `Drop` does it | Can't be stopped early |
+| `mem::forget` | Doesn't compile | **Passes:** the piece stays out and the stream open | Doesn't compile |
+| Progress | A clause of `push`, and one of the driver | Can't | Can't, but `push` still does |
+| Two at once on one store | Yes | No, as each borrows the store until it ends. In a `RefCell`, contracts see nothing of it | No |
+
+**A stuck task passes.** [`hang`](rattle/cancellation/src/task.rt) waits forever and never reads, and is proven `#[total]` with the clauses of `receive`. That is no mistake in Rattle, whose docs say that no contract says that a future is ever ready. A `push` that takes nothing and asks for more fails its `progress` clause.
+
+**What they cost.** Lines leave out blanks, comments and the 150 lines of proof that all share. Instructions are those in user space for each frame at `-O3`:
+
+| | Steps | `async fn` | Linear `async fn` around the steps |
+|---|---:|---:|---:|
+| Lines of source, with the driver | 88 | 78 | 40, and 65 of the steps |
+| Lines of proof | 102 | 175 | 73, and 25 of the steps |
+| A frame of 64 B in one read | 194 | 194 | 172 |
+| 1200 B in one | 323 | 322 | 300 |
+| 4096 B in 8 | 1,184 | 1,204 | 1,182 |
+| 4096 B in 64 | 5,423 | 5,612 | 5,590 |
+
+The `async fn` needs more proof for its guard, for each `await`, and to carry its clauses through an executor that takes any future. Its body reads better, as one loop with no `Step`.
+
+**What `mir2rs` would need.** In the MIR, `receive` is a struct with a tag and what lives across an `await`, and plain functions that make, poll, finish and drop it. Only `poll` is new: it starts with `entry resume`, which jumps to one of its `label`s by the tag, and here one of them is in a `switch` in a loop. Rust has no such jump.
+
+- With those three lines taken out of a copy, `mir2rs` translated all the rest, the `Waker` included. So the jump is all that is missing inside a crate.
+- Rattle has [a pass](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/passes/common/resume) that turns the jump into nested blocks and copies the rest of a loop's turn. It is 1,004 lines of Rattle, and 2,389 of contracts and proofs. Ours would have no proof, and make the 11,205 lines that we only test up to a tenth longer, with the most intricate control flow in them.
+- To hand Rust such a future also takes `Pin`, wakers and lifetimes at the [boundary](#what-safe-rust-can-call), which we haven't estimated.
+
+So [`mir2rs` refuses a coroutine by name](mir2rs/tests/refuse.rs), as **tested**. If a crate that we ship ever needs one, port that pass first.
+
+**What this can't show:** the task has one owner, one stream and one piece at a time, and nothing here ran on a real socket or runtime.
+
 ## Authorization
 
 What moq's [`moq-auth`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-auth) decides, in [`moq_auth`](rattle/moq_auth): what a token, a key's scope and an auth server's grant allow, and when a lease is due or over. It stands on [`kixel_net`](rattle/kixel_net)'s prefixes, which the wire codecs use too.
@@ -2112,6 +2170,7 @@ just native-ffi                 # prove rattle/native_ffi, compare its axioms, a
 just native-ffi-bench bench     # time calls between Rattle and foreign code beside Rust alone, or count instructions (sim)
 just native-relay               # prove rattle/native_relay, compile it at -O3, and test it over loopback
 just native-relay-bench         # compare its instructions and time for each frame with the same cores through mir2rs and rustc
+just cancellation-sim           # prove rattle/cancellation, compare its two receivers, and count the instructions of each
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just relay-bench sim            # count what moq's relay runs for each frame with either, with moq's ring and as it is, or test the seam (test)
 just relay-process              # count a real moq-relay's instructions for each frame with each, over QUIC, 20 minutes

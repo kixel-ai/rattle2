@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Pieces
+pub mod Keeping
+pub mod Stepping
+pub mod Tasking
+pub mod Running
+pub mod Linear
+
+pub from Rattle.cancellation.crate.proofs.Keeping use *
+pub from Rattle.cancellation.crate.proofs.Linear use *
+pub from Rattle.cancellation.crate.proofs.Running use *
+pub from Rattle.cancellation.crate.proofs.Stepping use *
+pub from Rattle.cancellation.crate.proofs.Tasking use *
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

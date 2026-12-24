@@ -1,0 +1,320 @@
+//! What can be in a `snek.toml`: its tables, and the keys of each with what they take.
+
+use snek_toml::lines::Value;
+
+/// Which file it is.
+#[derive(Clone, Copy)]
+pub enum Of {
+    /// The one at the root.
+    All,
+    /// One of a crate.
+    Crate,
+}
+
+/// A table. What comes with one is the last of its names, which may be any.
+#[derive(Clone, Copy)]
+pub enum Table<'a> {
+    /// What comes before the first header.
+    Top,
+    /// `[rs]`
+    Rs,
+    /// `[rs.stand-ins]`
+    StandIns,
+    /// `[rs.wrappers]`
+    Wrappers,
+    /// `[[rs.benches]]`, the only one that can be there again.
+    Bench,
+    /// `[c]`
+    C,
+    /// `[c.exports]`
+    Exports,
+    /// `[c.imports]`
+    Imports,
+    /// `[js]`
+    Js,
+    /// `[foreign]`
+    Foreign,
+    /// `[oracle]`
+    Oracle,
+    /// `[oracle.files]`
+    Files,
+    /// `[oracle.files.PIN]`
+    FilesOf(&'a [u8]),
+    /// `[rattle]`
+    Prover,
+    /// `[rattle.stdlib]`
+    Stdlib,
+    /// `[upstream]`
+    Upstreams,
+    /// `[upstream.NAME]`
+    Upstream(&'a [u8]),
+    /// `[upstream.NAME.pins]`
+    Pins(&'a [u8]),
+}
+
+/// What a key takes.
+#[derive(Clone, Copy)]
+pub enum Kind {
+    AText,
+    SomeTexts,
+    ATruth,
+    ANumber,
+    /// A number of bytes under 4 GiB.
+    ASize,
+    /// The names of places where Rust is tested.
+    Runners,
+    /// Lists of two texts each.
+    Pairs,
+    /// 64 lowercase hexadecimal digits.
+    ADigest,
+}
+
+pub fn is(text: &[u8], name: &[u8]) -> bool
+    ensures { result ≡ specs.is text.now name.now }
+{
+    text == name
+}
+
+/// The table that such a header is of, if there is one.
+pub fn table_of<'a>(of: Of, names: &[&'a [u8]], is_item: bool) -> Option<Table<'a>>
+    ensures { result ≡ specs.table_of of names.now is_item }
+{
+    if names.is_empty() || names.len() > 3 {
+        return None;
+    }
+    let first = names[0];
+    if is_item {
+        return if names.len() == 2 && is_crate(of) && is(first, b"rs") && is(names[1], b"benches") { Some(Table::Bench) } else { None };
+    }
+    if names.len() == 1 {
+        match of {
+            Of::All => of_all(first),
+            Of::Crate => of_crate(first),
+        }
+    } else if names.len() == 2 {
+        match of {
+            Of::All => in_all(first, names[1]),
+            Of::Crate => in_crate(first, names[1]),
+        }
+    } else {
+        match of {
+            Of::All => if is(first, b"upstream") && is(names[2], b"pins") { Some(Table::Pins(names[1])) } else { None },
+            Of::Crate => if is(first, b"oracle") && is(names[1], b"files") { Some(Table::FilesOf(names[2])) } else { None },
+        }
+    }
+}
+
+fn is_crate(of: Of) -> bool
+    ensures { result ≡ specs.is_crate of }
+{
+    match of {
+        Of::All => false,
+        Of::Crate => true,
+    }
+}
+
+fn of_all<'a>(name: &'a [u8]) -> Option<Table<'a>>
+    ensures { result ≡ specs.of_all name }
+{
+    if is(name, b"rattle") {
+        Some(Table::Prover)
+    } else if is(name, b"upstream") {
+        Some(Table::Upstreams)
+    } else {
+        None
+    }
+}
+
+fn of_crate<'a>(name: &'a [u8]) -> Option<Table<'a>>
+    ensures { result ≡ specs.of_crate name }
+{
+    if is(name, b"rs") {
+        Some(Table::Rs)
+    } else if is(name, b"c") {
+        Some(Table::C)
+    } else if is(name, b"js") {
+        Some(Table::Js)
+    } else if is(name, b"foreign") {
+        Some(Table::Foreign)
+    } else if is(name, b"oracle") {
+        Some(Table::Oracle)
+    } else {
+        None
+    }
+}
+
+fn in_all<'a>(first: &'a [u8], second: &'a [u8]) -> Option<Table<'a>>
+    ensures { result ≡ specs.in_all first second }
+{
+    if is(first, b"rattle") && is(second, b"stdlib") {
+        Some(Table::Stdlib)
+    } else if is(first, b"upstream") {
+        Some(Table::Upstream(second))
+    } else {
+        None
+    }
+}
+
+fn in_crate<'a>(first: &'a [u8], second: &'a [u8]) -> Option<Table<'a>>
+    ensures { result ≡ specs.in_crate first second }
+{
+    if is(first, b"rs") && is(second, b"stand-ins") {
+        Some(Table::StandIns)
+    } else if is(first, b"rs") && is(second, b"wrappers") {
+        Some(Table::Wrappers)
+    } else if is(first, b"c") && is(second, b"exports") {
+        Some(Table::Exports)
+    } else if is(first, b"c") && is(second, b"imports") {
+        Some(Table::Imports)
+    } else if is(first, b"oracle") && is(second, b"files") {
+        Some(Table::Files)
+    } else {
+        None
+    }
+}
+
+/// What this key of the table takes, if the table has such a key.
+pub fn kind_of(of: Of, table: Table<'_>, key: &[u8]) -> Option<Kind>
+    ensures { result ≡ specs.kind_of of table key.now }
+{
+    match table {
+        Table::Top => match of {
+            Of::All => of_root(key),
+            Of::Crate => one(key, b"deps", Kind::SomeTexts, None),
+        },
+        Table::Rs => of_rs(key),
+        Table::Bench => of_bench(key),
+        Table::C => of_c(key),
+        Table::Js => one(key, b"refused", Kind::SomeTexts, None),
+        Table::Foreign => of_foreign(key),
+        Table::Oracle => of_oracle(key),
+        Table::Prover => one(key, b"commit", Kind::AText, one(key, b"compiler", Kind::ADigest, None)),
+        Table::Stdlib => one(key, b"release", Kind::AText, one(key, b"sha256", Kind::ADigest, None)),
+        Table::Upstream(_) => one(key, b"url", Kind::AText, None),
+        Table::Files | Table::Upstreams => None,
+        Table::Wrappers => Some(Kind::Runners),
+        // Any name.
+        Table::StandIns | Table::Exports | Table::Imports | Table::FilesOf(_) | Table::Pins(_) => Some(Kind::AText),
+    }
+}
+
+/// This kind if the key has that name, or else what the other names say.
+fn one(key: &[u8], name: &[u8], kind: Kind, or: Option<Kind>) -> Option<Kind>
+    ensures { result ≡ specs.one key.now name.now kind or }
+{
+    if is(key, name) { Some(kind) } else { or }
+}
+
+fn of_root(key: &[u8]) -> Option<Kind>
+    ensures { result ≡ specs.of_root key.now }
+{
+    one(key, b"targets", Kind::Runners, one(key, b"repository", Kind::AText, None))
+}
+
+fn of_rs(key: &[u8]) -> Option<Kind>
+    ensures { result ≡ specs.of_rs key.now }
+{
+    let more = one(key, b"shown", Kind::SomeTexts, one(key, b"avx2", Kind::ATruth, one(key, b"targets", Kind::Runners, None)));
+    let more = one(key, b"interpreted", Kind::SomeTexts, one(key, b"calls", Kind::AText, more));
+    one(key, b"package", Kind::AText, one(key, b"exports", Kind::SomeTexts, more))
+}
+
+fn of_bench(key: &[u8]) -> Option<Kind>
+    ensures { result ≡ specs.of_bench key.now }
+{
+    let more = one(key, b"checkout", Kind::AText, one(key, b"pairs", Kind::Pairs, one(key, b"threads", Kind::Pairs, None)));
+    one(key, b"package", Kind::AText, one(key, b"name", Kind::AText, one(key, b"harness", Kind::AText, more)))
+}
+
+fn of_c(key: &[u8]) -> Option<Kind>
+    ensures { result ≡ specs.of_c key.now }
+{
+    let more = one(key, b"interpreted", Kind::SomeTexts, one(key, b"calls", Kind::AText, one(key, b"shown", Kind::SomeTexts, None)));
+    one(key, b"opaque", Kind::SomeTexts, one(key, b"sources", Kind::SomeTexts, one(key, b"host", Kind::SomeTexts, more)))
+}
+
+fn of_foreign(key: &[u8]) -> Option<Kind>
+    ensures { result ≡ specs.of_foreign key.now }
+{
+    let more = one(key, b"axioms", Kind::AText, one(key, b"stack", Kind::ASize, None));
+    one(key, b"image", Kind::AText, one(key, b"sources", Kind::SomeTexts, more))
+}
+
+fn of_oracle(key: &[u8]) -> Option<Kind>
+    ensures { result ≡ specs.of_oracle key.now }
+{
+    let more = one(key, b"count", Kind::ANumber, one(key, b"profile", Kind::AText, one(key, b"test", Kind::AText, None)));
+    let more = one(key, b"ported", Kind::SomeTexts, one(key, b"answers", Kind::AText, more));
+    one(key, b"harness", Kind::AText, one(key, b"checkout", Kind::AText, more))
+}
+
+/// Whether such a key takes this value.
+pub fn fits(kind: Kind, value: &Value<'_>) -> bool
+    ensures { result ≡ specs.fits kind value.now }
+{
+    match value {
+        Value::Text(text) => match kind {
+            Kind::AText => true,
+            Kind::ADigest => is_hex(text, 64),
+            _ => false,
+        },
+        Value::Number(it) => match kind {
+            Kind::ANumber => true,
+            Kind::ASize => *it < 1 << 32,
+            _ => false,
+        },
+        Value::Truth(_) => match kind {
+            Kind::ATruth => true,
+            _ => false,
+        },
+        Value::Texts(items) => match kind {
+            Kind::SomeTexts => true,
+            Kind::Runners => are_runners(items),
+            // An empty list is one of both.
+            Kind::Pairs => items.is_empty(),
+            _ => false,
+        },
+        Value::Lists(lists) => match kind {
+            Kind::Pairs => are_pairs(lists),
+            _ => false,
+        },
+    }
+}
+
+/// Whether it is that many lowercase hexadecimal digits.
+pub fn is_hex(text: &[u8], count: usize) -> bool
+    ensures { result ≡ specs.is_hex text.now count }
+{
+    if text.len() != count {
+        return false;
+    }
+    'digits: for &it in text {
+        if !(it >= b'0' && it <= b'9' || it >= b'a' && it <= b'f') {
+            return false;
+        }
+    }
+    true
+}
+
+fn are_runners(names: &[&[u8]]) -> bool
+    ensures { result ≡ specs.are_runners names.now }
+{
+    'names: for &it in names {
+        let is_one = is(it, b"host") || is(it, b"asan") || is(it, b"tsan") || is(it, b"wasm32") || is(it, b"armv7") || is(it, b"simd");
+        if !is_one {
+            return false;
+        }
+    }
+    true
+}
+
+fn are_pairs(lists: &[Vec<&[u8]>]) -> bool
+    ensures { result ≡ specs.are_pairs lists.now }
+{
+    'lists: for it in lists {
+        if it.len() != 2 {
+            return false;
+        }
+    }
+    true
+}

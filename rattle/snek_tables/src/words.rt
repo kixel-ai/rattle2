@@ -1,0 +1,97 @@
+//! Which names, paths and commits can be in a `snek.toml`.
+
+use crate::keys::is;
+
+/// Whether a crate can have this name, which none of the standard library has.
+pub fn is_name(name: &[u8]) -> bool
+    ensures { result ≡ specs.is_name name.now }
+{
+    if name.is_empty() || name[0] >= b'0' && name[0] <= b'9' {
+        return false;
+    }
+    'letters: for &it in name {
+        if !(it == b'_' || it >= b'a' && it <= b'z' || it >= b'0' && it <= b'9') {
+            return false;
+        }
+    }
+    !is_library(name)
+}
+
+/// Whether a crate of the standard library has this name.
+fn is_library(name: &[u8]) -> bool
+    ensures { result ≡ specs.is_library name.now }
+{
+    is(name, b"core") || is(name, b"os") || is(name, b"access") || is(name, b"heap") || is(name, b"global") || is(name, b"alloc") || is(name, b"std")
+}
+
+/// Whether it can be a release or a repository, which shell scripts and `gh` get.
+pub fn is_word(word: &[u8]) -> bool
+    ensures { result ≡ specs.is_word word.now }
+{
+    if word.is_empty() || !is_letter(word[0]) {
+        return false;
+    }
+    'letters: for &it in word {
+        if !(is_letter(it) || it == b'-' || it == b'_' || it == b'.' || it == b'/') {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_letter(it: u8) -> bool
+    ensures { result ≡ specs.is_letter it }
+{
+    it >= b'a' && it <= b'z' || it >= b'A' && it <= b'Z' || it >= b'0' && it <= b'9'
+}
+
+/// What a part of a path is so far.
+#[derive(Clone, Copy)]
+pub enum Part {
+    Nothing,
+    /// `.`
+    OneDot,
+    /// `..`
+    TwoDots,
+    AName,
+}
+
+/// Whether it is a path to something below: no part of it is empty, `.` or `..`.
+pub fn is_path(path: &[u8]) -> bool
+    ensures { result ≡ specs.is_path path.now }
+{
+    let mut part = Part::Nothing;
+    'bytes: for &it in path {
+        if it == b'/' {
+            if !is_part(part) {
+                return false;
+            }
+            part = Part::Nothing;
+        } else {
+            part = longer(part, it);
+        }
+    }
+    is_part(part)
+}
+
+fn is_part(part: Part) -> bool
+    ensures { result ≡ specs.is_part part }
+{
+    match part {
+        Part::AName => true,
+        _ => false,
+    }
+}
+
+fn longer(part: Part, byte: u8) -> Part
+    ensures { result ≡ specs.longer part byte }
+{
+    if byte != b'.' {
+        return Part::AName;
+    }
+    match part {
+        Part::Nothing => Part::OneDot,
+        Part::OneDot => Part::TwoDots,
+        _ => Part::AName,
+    }
+}

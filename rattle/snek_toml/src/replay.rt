@@ -68,7 +68,7 @@ fn value_of(value: &Value<'_>, out: &mut Vec<u8>) {
     }
 }
 
-fn coded(why: Why) -> (u8, u8) {
+pub fn coded(why: Why) -> (u8, u8) {
     match why {
         Why::Literal => (0, 0),
         Why::Multiline => (1, 0),
@@ -89,27 +89,30 @@ fn coded(why: Why) -> (u8, u8) {
     }
 }
 
-fn texts(items: &[&[u8]], out: &mut Vec<u8>) {
+pub fn texts(items: &[&[u8]], out: &mut Vec<u8>) {
     number(items.len() as u64, out);
     'items: for item in items {
         write(item, out);
     }
 }
 
-fn write(text: &[u8], out: &mut Vec<u8>) {
+pub fn write(text: &[u8], out: &mut Vec<u8>) {
     number(text.len() as u64, out);
     out.extend_from_copies(text);
 }
 
-fn number(it: u64, out: &mut Vec<u8>) {
+pub fn number(it: u64, out: &mut Vec<u8>) {
     out.extend_from_copies(&it.to_le_bytes());
 }
 
 /// A hash of what `replay` writes, for the interpreter, which only prints numbers.
 pub fn replayed(text: &[u8]) -> u64 {
-    let out = replay(text);
+    hashed(&replay(text))
+}
+
+pub fn hashed(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
-    'bytes: for &byte in &out {
+    'bytes: for &byte in bytes {
         hash = (hash ^ byte as u64).wrapping_mul(0x100000001b3);
     }
     hash

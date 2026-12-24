@@ -1,0 +1,8 @@
+-- The names that the crate's clauses use.
+
+pub mod Keys
+pub mod Sections
+pub mod Words
+unfoldable pub from Keys use *
+unfoldable pub from Sections use *
+unfoldable pub from Words use *

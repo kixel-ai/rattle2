@@ -1,0 +1,16 @@
+-- The goals of `checks.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Checks ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+use Rattle.snek_file.crate.needs as needs
+from std.List use append-nil, append_assoc
+
+pub checks-pins-sections-preserved {𝓁} : needs.checks-pins-sections-preserved-goal {𝓁}
+checks-pins-sections-preserved known = grind (with_elements, append_assoc known.sections.out)
+
+pub checks-pins-returns {𝓁} : needs.checks-pins-returns-goal {𝓁}
+checks-pins-returns known = grind (with_elements, append-nil known.sections.out)
+
+pub checks-more_pins-returns {𝓁} : needs.checks-more_pins-returns-goal {𝓁}
+checks-more_pins-returns known = grind (with_elements, append_assoc known.args.out, append-nil known.args.out)

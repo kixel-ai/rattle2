@@ -1,0 +1,9 @@
+-- The names that the crate's clauses use.
+
+pub mod Entry
+pub mod Checks
+pub mod Root
+unfoldable pub from Entry use *
+unfoldable pub from Checks use *
+unfoldable pub from Root use has_pin, has_dot, has_upstream, IsRoot, is_pin, is_upstream, more_pins, pins_of, root, upstreams
+unfoldable pub from Rattle.snek_tables.specs.Keys use all

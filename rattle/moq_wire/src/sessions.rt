@@ -4,17 +4,42 @@
 use crate::api::{
     AnnounceDecoder, Cost, Credential, Identity, Path, Prefix, Relative, RequestSize, RequestToken, Role, SessionError, Setup, StreamError,
     Timescale, Timestamp, Token, Version, Versions, closing_messages, codes, control, credential, data, encode_target, framed, has, ietf_version,
-    init, lite_version, minted, named, need, path_ref, random_identity, random_node, read_version, select, session_error, slice,
+    init, kixel, link, lite_version, minted, named, need, path_ref, random_identity, random_node, read_version, select, session_error, slice,
     stream_code, stream_error, undecided, version, version_bytes,
 };
 use crate::script::{Script, debugged, put, put_bool, put_option, put_text, shown};
 
-/// Any version, and the last one twice.
+/// Any version.
 fn any(script: &mut Script<'_>) -> Option<Version> {
-    match script.byte() % 13 {
-        11 | 12 => Version::from_code(0xff0dad08),
-        index => version(index),
+    version(script.byte() % 11)
+}
+
+/// What a kind of stream or datagram starts with. It is mostly in range, and has the size that it says.
+fn linked(script: &mut Script<'_>, kind: u8, step: u8) -> Vec<u8> {
+    let mut body = Vec::new();
+    let count = script.byte() % 40;
+    let mut typed = script.byte() % 8;
+    if step % 2 == 0 {
+        // The relays of a path, of which one is there twice at times, or is none.
+        typed = if kind == 0 { 6 } else { 1 };
+        body.push(count);
+        let same = script.byte();
+        for index in 0..count {
+            body.push(if index == same { script.byte() % 40 } else { index + 1 });
+        }
+    } else {
+        for _ in 0..count % 9 {
+            body.push(script.byte());
+        }
     }
+    let size = u8::try_from(body.len()).unwrap_or(0);
+    match kind {
+        0 | 1 => body.insert(0, size),
+        5 => typed = size,
+        _ => typed += 0x20 * (step / 2 % 2),
+    }
+    body.insert(0, typed);
+    body
 }
 
 fn put_name(out: &mut Vec<u8>, version: Option<Version>) {
@@ -60,7 +85,7 @@ pub fn run(bytes: &[u8]) -> Vec<u8> {
     for _ in 0..script.len() {
         let Some(step) = script.next() else { break };
         out.push(step);
-        match step % 8 {
+        match step % 9 {
             0 => {
                 let Some(version) = any(&mut script) else { continue };
                 put_text(&mut out, &shown(&version));
@@ -197,6 +222,21 @@ pub fn run(bytes: &[u8]) -> Vec<u8> {
                 size.add(&path(&mut script));
                 size.remove(&one);
                 put_bool(&mut out, size.fits());
+            }
+            7 => {
+                let kind = script.byte() % 6;
+                let bytes = linked(&mut script, kind, step);
+                let Some(older) = lite_version(script.byte() % 7 + 1) else { continue };
+                for version in [kixel(), older] {
+                    match link(kind, &bytes, version) {
+                        Ok(written) => {
+                            out.push(1);
+                            out.extend_from_slice(&written);
+                        }
+                        Err(error) => put_text(&mut out, &shown(&error)),
+                    }
+                }
+                put_text(&mut out, &shown(&kixel()));
             }
             _ => {
                 let named = path(&mut script);

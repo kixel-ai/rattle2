@@ -22,7 +22,7 @@ pub struct Target {
     marks: &'static [&'static str],
 }
 
-pub const TARGETS: [Target; 5] = [
+pub const TARGETS: [Target; 6] = [
     Target {
         name: "grid",
         real: moq_hls::open::grid,
@@ -42,6 +42,13 @@ pub const TARGETS: [Target; 5] = [
             "ENDLIST",
             "DATE-TIME",
         ],
+    },
+    Target {
+        name: "replace",
+        real: moq_hls::open::replace,
+        port: port::replace,
+        input: inputs::replace,
+        marks: &["EXTINF", "X-DISCONTINUITY\n", "ENDLIST", "run2"],
     },
     Target {
         name: "media",
@@ -162,6 +169,7 @@ fn record(target: &Target) {
     let most = match target.name {
         "grid" => 80,
         "export" => 48,
+        "replace" => 24,
         _ => 16,
     };
     for _ in 0..50_000 {

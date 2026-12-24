@@ -23,12 +23,12 @@ shown! { struct Refused { code, message } }
 shown! { struct Scope { root, publish, subscribe } }
 shown! { enum Due { Revalidate, Expired } }
 shown! { enum Link { Peer, Upstream } }
-shown! { enum Reason { Forbidden, Expired, Malformed, Refused } }
+shown! { enum Reason { Forbidden, Expired, Malformed, Limit, Refused } }
 shown! {
     enum Code {
         UselessToken, UselessScope, InvalidRoot, RootMismatch, NoAccess, ScopeExceeded, InvalidPrefix, UselessGrant, UnboundedRevalidate,
         ShortRevalidate, GrantExpired, InvalidGrant, InvalidLabel, InvalidTier, InvalidMetadata, InvalidDetail, InvalidTokenId,
-        InvalidLink, InvalidRate, Conflict,
+        InvalidLink, InvalidRate, Conflict, TooManyPrefixes,
     }
 }
 

@@ -17,7 +17,7 @@ use session_parts::half::How;
 use session_parts::inbox::Inbox;
 use session_parts::pipe::Pipe;
 use session_lists::{Hearing, Listing};
-use session_parts::talk::{Answers, Once};
+use session_parts::talk::{Answers, Frames, Once};
 use track_ledger::table::Id;
 
 /// What a stream is for, and what it knows.
@@ -51,7 +51,7 @@ pub enum Role {
     Asked(Answers),
     Publication(Publication),
     Subscription(Subscription),
-    GroupOut(GroupOut),
+    GroupOut(GroupOut<Frames>),
     /// The peer will say GROUP.
     Group,
     GroupIn(GroupIn),

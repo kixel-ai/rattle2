@@ -236,7 +236,7 @@ pub struct Origin {
 impl Origin {
     /// One that only announces its own.
     pub fn new(id: u64) -> Origin {
-        Origin { id, forwards: false, cost: None, claims: 100_000, bytes: 16 * 1024 * 1024, tracks: 100_000, names: 16 * 1024 * 1024 }
+        Origin { id, forwards: false, cost: None, claims: 100_000, bytes: 16 * 1024 * 1024, tracks: 1_000, names: 256 * 1024 }
     }
 }
 

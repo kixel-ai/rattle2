@@ -392,7 +392,13 @@ fn a_peer_can_list_only_so_much() {
 /// An application that reads nothing holds back the peer, and then gets all.
 #[test]
 fn an_unread_listing_holds_back_the_peer() {
-    let mut peer = Peer::new(SETUP);
+    // By default it takes 1,000 tracks, which need no second read.
+    let origin = Origin {
+        tracks: 20_000,
+        names: 1 << 20,
+        ..Origin::new(7)
+    };
+    let mut peer = Peer::with(endpoint(origin, Rights::all()), SETUP);
     let stream = peer.list(None);
     let said: Vec<u8> = (0..20_000)
         .flat_map(|it| add(&format!("track{it}")))

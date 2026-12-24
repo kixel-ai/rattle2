@@ -848,6 +848,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_ietf_session"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_jitter"
 version = "0.0.0"
 dependencies = [
@@ -1266,6 +1274,15 @@ dependencies = [
  "rind-rcgen",
  "rind-rustls",
  "rustls",
+]
+
+[[package]]
+name = "rattle-priority"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "kio",
+ "moq_priority",
 ]
 
 [[package]]

@@ -7,7 +7,7 @@ from Rattle.wait.crate.given use
     tasks-impl-Tasks-copy-given,
     channel-impl-Channel-T-new-given, queue-impl-Queue-T-new-given, signal-impl-Signal-new-given, tasks-impl-Tasks-new-given,
     table-impl-WaitTable-change-given, table-impl-WaitTable-new-given, table-remove-given,
-    table-take_woken-given, ticket-deliver_all-given
+    table-take_woken-given, ticket-deliver_from-given
 from Rattle.history.contracts use Ledger-read-Hidden
 from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
 from Rattle.wait.specs.Waiters use Delivered, WakesEnd, item_of, waiting_from, without, woken_from
@@ -52,17 +52,17 @@ table-remove = record {
 -- ---- Tickets
 
 -- What is left to do is enough.
-abbrev pub ticket-deliver_all {𝓁} : (generics : _) → ticket-deliver_all-given {𝓁, _} generics
-ticket-deliver_all generics = record {
-  loop-left = λ now.
+abbrev pub ticket-deliver_from {𝓁} : (generics : _) → ticket-deliver_from-given {𝓁, _} generics
+ticket-deliver_from generics = record {
+  left = λ now.
       let wakes = generics.D-Dispatch.wakes in
       let ends = generics.D-Dispatch.wake-total_if now.this-call in
       record {
-        told : (new : _) → Delivered wakes now.dispatch.old (reverse now.left) new
-            → Delivered wakes now.args.dispatch.old now.args.tickets new;
+        told : (new : _) → Delivered wakes now.dispatch.old (reverse now.tickets.old) new
+            → Delivered wakes now.args.dispatch.old now.args.tickets.old new;
         ends : WakesEnd wakes ends now.args.dispatch.old → WakesEnd wakes ends now.dispatch.old;
       };
-  loop-left-measure = λ now. length now.left;
+  left-measure = λ now. length now.tickets;
 }
 
 -- ---- The locked types

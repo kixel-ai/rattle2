@@ -3,7 +3,8 @@
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌, ◌+◌
 from Rattle.kio.types use clock-Instant
 from RattleGenerated.Prelude use Bool, None, Option, Some, false, length, not, true, ◌&&◌
-from Rattle.session_parts.types use announce-MESSAGE_MAX, announce-Says, listing-Lists, listing-MESSAGE_MAX, pipe-Life, pipe-OUT_MAX, pipe-Pipe, timers-Alarm, timers-Timer
+from Rattle.session_parts.types use announce-MESSAGE_MAX, announce-Says, listing-Lists, listing-MESSAGE_MAX, pipe-Life, pipe-OUT_MAX, pipe-Pipe, share-Used,
+    timers-Alarm, timers-Timer
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
@@ -39,6 +40,12 @@ Room it = (is_open it.pipe ≡ true) × (length it.pipe.out + announce-MESSAGE_M
 -- Any message fits.
 abbrev pub HasRoom : listing-Lists → Type 0
 HasRoom it = (is_open it.pipe ≡ true) × (length it.pipe.out + listing-MESSAGE_MAX ≤ pipe-OUT_MAX)
+
+-- ---- Shares
+
+-- No kind of stream has more than this.
+abbrev pub Within : ℕ → share-Used → Type 0
+Within share it = (it.asks ≤ share) × (it.groups_in ≤ share) × (it.controls ≤ share) × (it.groups_out ≤ share)
 
 -- ---- Timers
 

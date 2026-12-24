@@ -1,0 +1,94 @@
+-- Who gets a ticket: whoever is parked on an entry whose rank changes, once.
+from Prim.Native.Nat use suc, zero
+from Rattle.moq_priority.specs.Queue use Among, HasAt
+from Rattle.moq_priority.specs.Slab use at
+from Rattle.moq_priority.types use Overflow, Vec, priority-Location, priority-PriorityEntry, priority-PriorityItem
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, eqb, leb, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌
+
+-- The rank that an entry reports, where 0 goes first. All of the overflow share the last one.
+abbrev pub rank_of : priority-Location → ℕ
+rank_of (Vec index) = cond (leb index 255) index 255
+rank_of Overflow = 255
+
+abbrev pub Entries : Type 0
+Entries = List (Option priority-PriorityEntry)
+
+abbrev pub Ranks : Entries → (id rank : ℕ) → Type 0
+Ranks entries id rank = (e : priority-PriorityEntry) × (at entries id ≡ Some e) × (rank ≡ rank_of e.location)
+
+-- ---- Counting numbers. Two entries may wait for one task, so a number may be there more than once.
+
+abbrev pub times : ℕ → List ℕ → ℕ
+times _ [] = 0
+times number (x ∷ rest) = cond (eqb x number) 1 0 + times number rest
+
+abbrev pub named : ℕ → Option ℕ → ℕ
+named _ None = 0
+named number (Some x) = cond (eqb x number) 1 0
+
+-- How many entries this number is parked on.
+abbrev pub waiting : ℕ → Entries → ℕ
+waiting _ [] = 0
+waiting number (None ∷ rest) = waiting number rest
+waiting number (Some e ∷ rest) = named number e.waiter + waiting number rest
+
+-- How many entries it was parked on whose rank is another one now.
+abbrev pub reranked : ℕ → (before after : Entries) → ℕ
+reranked _ [] _ = 0
+reranked _ (_ ∷ _) [] = 0
+reranked number (None ∷ before) (_ ∷ after) = reranked number before after
+reranked number (Some _ ∷ before) (None ∷ after) = reranked number before after
+reranked number (Some e ∷ before) (Some f ∷ after) =
+    cond (eqb (rank_of e.location) (rank_of f.location)) 0 (named number e.waiter) + reranked number before after
+
+-- ---- What a change does
+
+-- Whoever is parked on an entry stays there exactly while its rank does.
+abbrev pub SettledAt : (before after : Entries) → ℕ → Type 0
+SettledAt before after id =
+    (e f : priority-PriorityEntry) → at before id ≡ Some e → at after id ≡ Some f
+    → ((rank_of f.location ≡ rank_of e.location) × (f.waiter ≡ e.waiter))
+      ⊎ ((rank_of f.location ≢ rank_of e.location) × (f.waiter ≡ None))
+
+abbrev pub Settled : (before after : Entries) → Type 0
+Settled before after = (id : ℕ) → SettledAt before after id
+
+-- The same, for a step that only touches the entries of these items.
+abbrev pub SettledIn : List priority-PriorityItem → (before after : Entries) → Type 0
+SettledIn list before after =
+    (id : ℕ)
+    → (at after id ≡ at before id)
+      ⊎ ((i : ℕ) × (x : priority-PriorityItem) × HasAt list i x × (x.id ≡ id) × SettledAt before after id)
+
+-- The same again, once such a step has come to this place of the list.
+abbrev pub SettledSoFar : List priority-PriorityItem → (passed : ℕ) → (before after : Entries) → Type 0
+SettledSoFar list passed before after =
+    (id : ℕ)
+    → (at after id ≡ at before id)
+      ⊎ ((i : ℕ) × (x : priority-PriorityItem) × (i < passed) × HasAt list i x × (x.id ≡ id) × SettledAt before after id)
+
+-- Each number has as many tickets and parked entries together as before, so none is lost and none is given twice.
+abbrev pub Balanced : (before after : Entries) (had has : List ℕ) → Type 0
+Balanced before after had has =
+    (number : ℕ) → times number has + waiting number after ≡ times number had + waiting number before
+
+-- One ticket for each entry with somebody parked whose rank changed, beside those that there were, and no other. Who is on
+-- one that kept its rank still is, and nobody is on one that didn't.
+abbrev pub Woke : (before after : Entries) (had has : List ℕ) → Type 0
+Woke before after had has =
+    ((number : ℕ) → times number has ≡ times number had + reranked number before after) × Settled before after
+
+-- A stream that is steered goes out, and in again at another place. Each is a change of its own, as in moq: one that closes
+-- ranks as it goes, and opens them again as it comes back, is woken though its rank is the same in the end. Nobody gets two
+-- tickets, since nobody is parked any more after the first.
+abbrev pub WokeTwice : (before after : Entries) (had has : List ℕ) → Type 0
+WokeTwice before after had has =
+    (between : Entries) × (half : List ℕ) × Woke before between had half × Woke between after half has
+
+-- Who is parked on this entry from now on, and no other entry changes. It also says the entry's rank.
+abbrev pub Parked : (before after : Entries) → (id waiter rank : ℕ) → Type 0
+Parked before after id waiter rank =
+    ((e : priority-PriorityEntry) × (f : priority-PriorityEntry) × (at before id ≡ Some e) × (at after id ≡ Some f) × (f.waiter ≡ Some waiter)
+      × (f.location ≡ e.location) × (rank ≡ rank_of e.location))
+    × ((other : ℕ) → other ≢ id → at after other ≡ at before other)

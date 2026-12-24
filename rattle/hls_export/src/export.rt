@@ -4,6 +4,7 @@ use hls_escape::Token;
 use hls_grid::Timestamp;
 use hls_mpd::{self as mpd, Manifest};
 use hls_playlist::{Audio, Kind, Video, master};
+use hls_rendition::{Size, Source};
 
 use crate::rendition::Rendition;
 
@@ -17,17 +18,31 @@ pub fn timestamp(value: u64, scale: u64) -> Option<Timestamp> {
     Timestamp::new(value, scale)
 }
 
-/// The groups to fetch for the URL of a segment, by where each starts in the track's own units. `None` for a segment that isn't
-/// listed, and an empty slice for a gap, which has nothing to fetch.
-pub fn groups(rendition: &Rendition, segment: u64) -> Option<&[u64]> {
-    let row = rendition.segment(segment)?;
-    Some(row.groups.starts())
+/// A picture's size in pixels.
+pub fn size(width: u32, height: u32) -> Size {
+    Size { width, height }
+}
+
+/// What the catalog says of a rendition's track. No two sources of one rendition have the same `id`. `track` is the broadcast and
+/// the track, in bytes that are the same only for the same track. `tag` names the track, its config and the rules that number it.
+/// The join `interval` is in nanoseconds.
+pub fn source(id: u64, track: Vec<u8>, tag: Token, interval: u64, size: Option<Size>) -> Source {
+    Source { id, track, tag, interval, size }
+}
+
+/// What to fetch for the URL of a segment: the `id` of the source, which may be one that was replaced since, and its groups, by where
+/// each starts in the track's own units. `None` for a segment that isn't listed, and no groups for a gap.
+pub fn groups<'a>(rendition: &'a Rendition, tag: &[u8], segment: u64) -> Option<(u64, &'a [u64])>
+    ensures { specs.Fetches tag.now segment (specs.entries rendition.now.tracks) result }
+{
+    let it = rendition.segment(tag, segment)?;
+    Some((it.source().id, it.row.groups.starts()))
 }
 
 /// The same for a segment as the DASH manifest names it: by its start in milliseconds.
-pub fn groups_at(rendition: &Rendition, millis: u64) -> Option<&[u64]> {
-    let row = rendition.segment_at(millis)?;
-    Some(row.groups.starts())
+pub fn groups_at<'a>(rendition: &'a Rendition, tag: &[u8], millis: u64) -> Option<(u64, &'a [u64])> {
+    let segment = rendition.segment_at(tag, millis)?;
+    groups(rendition, tag, segment)
 }
 
 /// The multivariant playlist. Its URLs are each video's, once for each group of audio, or without video each audio's.

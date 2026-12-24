@@ -1,18 +1,9 @@
-public_impl moq_priority::cases "Wake" for "Woken"
-public_impl moq_priority::cases "Drop" for "Stream"
+public_impl moq_priority::cases "Dispatch" for "Woken"
 public_fn moq_priority::cases::queue_cases {
     doc Does what the bytes say, three at a time, and hashes each rank and wake that comes of it.
+    total
     parameter bytes "&[u8]"
     result "u64"
-    clause "panics_only_if"
-}
-public_fn moq_priority::cases::churn {
-    doc A session with this many group streams at once, on four tracks: each step opens the next group and closes the oldest
-    doc stream, and each eighth raises a stream's priority.
-    parameter streams "usize"
-    parameter steps "u64"
-    result "u64"
-    clause "panics_only_if"
 }
 public_type moq_priority::claims::Claiming {
     send
@@ -75,36 +66,74 @@ public_fn "moq_priority::claims::impl-Roll::release" {
     clause "ensures"
     clause "ensures"
 }
-public_type moq_priority::kio::Waiter {
-    field "waker" "Waker" private
+public_type moq_priority::export::Queue {
+    doc A session's group streams, each with a rank. After a call that says so, `pop_woken` gives the tasks to wake.
+    field "state" "PriorityState" private
+    field "tickets" "Slot<Vec<WokenTicket>>" private invariant
+    doc The tickets that nobody took yet. A vector of them is linear, which this isn't.
+    ghost "rests"
+    ghost "full"
     send
     sync
-    drop "moq_priority::kio::impl-Drop-for-Waiter::drop"
+    drop "moq_priority::export::impl-Drop-for-Queue::drop"
 }
-public_impl moq_priority::kio "Drop" for "Waiter"
-public_fn "moq_priority::kio::impl-Waiter::new" {
-    on "Waiter" "moq_priority::kio::Waiter"
-    parameter waker "Waker"
-    result "Self" "moq_priority::kio::Waiter"
+public_impl moq_priority::export "Drop" for "Queue"
+public_impl moq_priority::export "Dispatch" for "Number"
+public_fn "moq_priority::export::impl-Queue::new" {
+    on "Queue" "moq_priority::export::Queue"
+    total
+    result "Queue" "moq_priority::export::Queue"
 }
-public_fn "moq_priority::kio::impl-Waiter::waker" {
-    on "Waiter" "moq_priority::kio::Waiter"
-    receiver "&self" "moq_priority::kio::Waiter"
-    result "&Waker"
+public_fn "moq_priority::export::impl-Queue::insert" {
+    doc Adds a stream, and gives the number of its entry. Another one has it only after `remove`. Then call `pop_woken`.
+    on "Queue" "moq_priority::export::Queue"
+    total
+    receiver "&mut self" "moq_priority::export::Queue"
+    parameter priority "Priority" "moq_priority::priority::Priority"
+    result "usize"
 }
-public_fn "moq_priority::kio::impl-Waiter::park" {
-    doc Leaves its waker there, unless one of the same task is there already, and returns one that it replaced.
-    on "Waiter" "moq_priority::kio::Waiter"
-    receiver "&self" "moq_priority::kio::Waiter"
-    parameter parked "&mut Option<Waker>"
-    result "Option<Waker>"
-    clause "panics_only_if"
+public_fn "moq_priority::export::impl-Queue::remove" {
+    doc Takes an entry out. Says if it was there. Then call `pop_woken`.
+    on "Queue" "moq_priority::export::Queue"
+    total
+    receiver "&mut self" "moq_priority::export::Queue"
+    parameter id "usize"
+    result "bool"
 }
-public_fn moq_priority::kio::wake_all {
-    doc Wakes each, and leaves none.
-    parameter wakers "&mut Vec<Waker>" "alloc::vec::Vec"
+public_fn "moq_priority::export::impl-Queue::rank" {
+    doc The rank of an entry, where 0 goes first, or `None` if there is none.
+    on "Queue" "moq_priority::export::Queue"
+    total
+    receiver "&self" "moq_priority::export::Queue"
+    parameter id "usize"
+    result "Option<u8>"
+}
+public_fn "moq_priority::export::impl-Queue::watch" {
+    doc The same, and `pop_woken` gives `waiter` once it changes. An entry has one waiter, so this replaces the last.
+    on "Queue" "moq_priority::export::Queue"
+    total
+    receiver "&mut self" "moq_priority::export::Queue"
+    parameter id "usize"
+    parameter waiter "u64"
+    result "Option<u8>"
+}
+public_fn "moq_priority::export::impl-Queue::steer" {
+    doc Changes an entry's track priority and order, and gives its new rank. Then call `pop_woken`.
+    on "Queue" "moq_priority::export::Queue"
+    total
+    receiver "&mut self" "moq_priority::export::Queue"
+    parameter id "usize"
+    parameter track "i8"
+    parameter order "Order" "moq_priority::track::Order"
+    result "Option<u8>"
+}
+public_fn "moq_priority::export::impl-Queue::pop_woken" {
+    doc The waiter of an entry whose rank changed, the last one first.
+    on "Queue" "moq_priority::export::Queue"
+    total
+    receiver "&mut self" "moq_priority::export::Queue"
+    result "Option<u64>"
     clause "ensures"
-    clause "panics_only_if"
 }
 public_type moq_priority::priority::Priority {
     doc A group stream's rank: its subscription's track priority, the publisher's priority for
@@ -203,91 +232,6 @@ public_impl moq_priority::priority "PartialEq" for "PriorityItem"
 public_impl moq_priority::priority "Eq" for "PriorityItem"
 public_impl moq_priority::priority "PartialOrd" for "PriorityItem"
 public_impl moq_priority::priority "Ord" for "PriorityItem"
-public_impl moq_priority::priority "HasKey" for "Shared"
-public_type moq_priority::priority::PriorityQueue {
-    derive "Clone"
-    field "state" "Arc<KeyedMutex<Shared>>" private
-    send
-    sync
-    implements "Clone"
-    drop "moq_priority::priority::impl-Drop-for-PriorityQueue::drop"
-}
-public_impl moq_priority::priority "Default" for "PriorityQueue"
-public_fn "moq_priority::priority::impl-PriorityQueue::insert" {
-    on "PriorityQueue" "moq_priority::priority::PriorityQueue"
-    receiver "&self" "moq_priority::priority::PriorityQueue"
-    parameter priority "Priority" "moq_priority::priority::Priority"
-    result "PriorityHandle" "moq_priority::priority::PriorityHandle"
-    clause "panics_only_if"
-}
-public_impl moq_priority::priority "Drop" for "Place"
-public_type moq_priority::priority::PriorityHandle {
-    field "place" "Place" private
-    field "track" "i8" private
-    doc This item's track priority and order, the only parts of its rank a handle owns;
-    doc the rest is fixed when the item is queued.
-    field "order" "Order" private
-    field "seen" "u8" private
-    doc Last value observed via [`current`](Self::current)/[`next`](Self::next), so
-    doc `next` fires only on a real change.
-    ghost "is_queued"
-    send
-    sync
-    drop "moq_priority::priority::impl-Drop-for-PriorityHandle::drop"
-}
-public_impl moq_priority::priority "Drop" for "PriorityEntry"
-public_impl moq_priority::priority "Drop" for "PriorityState"
-public_impl moq_priority::priority "Drop" for "Shared"
-public_impl moq_priority::priority "Drop" for "PriorityQueue"
-public_impl moq_priority::priority "Drop" for "PriorityHandle"
-public_fn "moq_priority::priority::impl-PriorityHandle::current" {
-    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
-    receiver "&mut self" "moq_priority::priority::PriorityHandle"
-    result "u8"
-}
-public_fn "moq_priority::priority::impl-PriorityHandle::send_order_of" {
-    doc A queue rank as a transport send order, where HIGHER values are transmitted
-    doc first (the W3C `sendOrder` / quinn convention, and the model's
-    doc `Range::priority` semantics). The queue rank is the opposite
-    doc (0 = most urgent), so this is the one place the two conventions meet; every
-    doc other rank this handle hands out stays in the queue's own direction.
-    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
-    total
-    parameter rank "u8"
-    result "u8"
-}
-public_fn "moq_priority::priority::impl-PriorityHandle::send_order" {
-    doc This item's current rank as a send order.
-    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
-    receiver "&mut self" "moq_priority::priority::PriorityHandle"
-    result "u8"
-}
-public_fn "moq_priority::priority::impl-PriorityHandle::watch" {
-    doc Observe the rank and wake on its next change, including while waiting for stream credit.
-    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
-    receiver "&mut self" "moq_priority::priority::PriorityHandle"
-    parameter waiter "&kio::Waiter" "moq_priority::kio::Waiter"
-    result "u8"
-    clause "panics_only_if"
-}
-public_fn "moq_priority::priority::impl-PriorityHandle::poll_next" {
-    doc Poll for a rank change since the last observed value.
-    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
-    receiver "&mut self" "moq_priority::priority::PriorityHandle"
-    parameter waiter "&kio::Waiter" "moq_priority::kio::Waiter"
-    result "Poll<u8>"
-    clause "panics_only_if"
-}
-public_fn "moq_priority::priority::impl-PriorityHandle::steer" {
-    doc Change this item's track priority and order and re-sort the queue, returning its
-    doc new rank. No-op if neither changed.
-    on "PriorityHandle" "moq_priority::priority::PriorityHandle"
-    receiver "&mut self" "moq_priority::priority::PriorityHandle"
-    parameter track "i8"
-    parameter order "Order" "moq_priority::track::Order"
-    result "u8"
-    clause "panics_only_if"
-}
 public_fn moq_priority::priority::recv_group {
     doc The receive priority of a group stream: always below a control stream or an
     doc unidentified one, ranked by its subscription's `priority` and then its `order`, like the
@@ -302,8 +246,135 @@ public_fn moq_priority::priority::recv_group {
     clause "ensures"
     clause "ensures"
 }
+public_type moq_priority::queue::PriorityQueue {
+    doc The group streams of a session, each with a rank.
+    derive "Drop"
+    field "state" "PriorityState" private
+    field "roll" "Roll" private
+    doc Counts the claim that each handle has on its entry.
+    ghost "rests"
+    ghost "claimed"
+    send
+    sync
+    drop "moq_priority::queue::PriorityQueue::impl-Drop::drop"
+}
+public_type moq_priority::queue::PriorityHandle {
+    doc A stream's place in the queue. It is linear, so only `end` is rid of one, and no entry is left behind.
+    field "id" "usize" private invariant
+    field "seen" "u8" private
+    doc The rank that this handle gave last, so `poll_next` is ready only on a real change.
+    field "claim" "Claim" private
+    ghost "owns"
+    send
+    sync
+}
+public_fn "moq_priority::queue::impl-PriorityQueue::new" {
+    on "PriorityQueue" "moq_priority::queue::PriorityQueue"
+    total
+    result "PriorityQueue" "moq_priority::queue::PriorityQueue"
+}
+public_fn "moq_priority::queue::impl-PriorityQueue::insert" {
+    on "PriorityQueue" "moq_priority::queue::PriorityQueue"
+    total
+    receiver "&mut self" "moq_priority::queue::PriorityQueue"
+    parameter priority "Priority" "moq_priority::priority::Priority"
+    parameter tickets "&mut Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
+    result "PriorityHandle" "moq_priority::queue::PriorityHandle"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_priority::queue::impl-PriorityHandle::end" {
+    doc Takes the stream out of the queue.
+    on "PriorityHandle" "moq_priority::queue::PriorityHandle"
+    total
+    receiver "self" "moq_priority::queue::PriorityHandle"
+    parameter queue "&mut PriorityQueue" "moq_priority::queue::PriorityQueue"
+    parameter tickets "&mut Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_priority::queue::impl-PriorityHandle::current" {
+    on "PriorityHandle" "moq_priority::queue::PriorityHandle"
+    total
+    receiver "&mut self" "moq_priority::queue::PriorityHandle"
+    parameter queue "&mut PriorityQueue" "moq_priority::queue::PriorityQueue"
+    result "u8"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_priority::queue::impl-PriorityHandle::send_order_of" {
+    doc A queue rank as a transport send order, where HIGHER values are transmitted
+    doc first (the W3C `sendOrder` / quinn convention, and the model's
+    doc `Range::priority` semantics). The queue rank is the opposite
+    doc (0 = most urgent), so this is the one place the two conventions meet; every
+    doc other rank this handle hands out stays in the queue's own direction.
+    on "PriorityHandle" "moq_priority::queue::PriorityHandle"
+    total
+    parameter rank "u8"
+    result "u8"
+    clause "ensures"
+}
+public_fn "moq_priority::queue::impl-PriorityHandle::send_order" {
+    doc This item's current rank as a send order.
+    on "PriorityHandle" "moq_priority::queue::PriorityHandle"
+    total
+    receiver "&mut self" "moq_priority::queue::PriorityHandle"
+    parameter queue "&mut PriorityQueue" "moq_priority::queue::PriorityQueue"
+    result "u8"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_priority::queue::impl-PriorityHandle::watch" {
+    doc Observe the rank, and get a ticket for `waiter` on its next change, including while waiting for stream credit.
+    on "PriorityHandle" "moq_priority::queue::PriorityHandle"
+    total
+    receiver "&mut self" "moq_priority::queue::PriorityHandle"
+    parameter queue "&mut PriorityQueue" "moq_priority::queue::PriorityQueue"
+    parameter waiter "u64"
+    result "u8"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_priority::queue::impl-PriorityHandle::poll_next" {
+    doc Poll for a rank change since the last observed value.
+    on "PriorityHandle" "moq_priority::queue::PriorityHandle"
+    total
+    receiver "&mut self" "moq_priority::queue::PriorityHandle"
+    parameter queue "&mut PriorityQueue" "moq_priority::queue::PriorityQueue"
+    parameter waiter "u64"
+    result "Poll<u8>"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_priority::queue::impl-PriorityHandle::steer" {
+    doc Change this item's track priority and order and re-sort the queue, returning its
+    doc new rank. No-op if neither changed.
+    on "PriorityHandle" "moq_priority::queue::PriorityHandle"
+    total
+    receiver "&mut self" "moq_priority::queue::PriorityHandle"
+    parameter queue "&mut PriorityQueue" "moq_priority::queue::PriorityQueue"
+    parameter track "i8"
+    parameter order "Order" "moq_priority::track::Order"
+    parameter tickets "&mut Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
+    result "u8"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
 public_fn moq_priority::search::position {
     doc Where the item is, or belongs.
+    total
     generic "T"
     parameter items "&[T]"
     parameter item "&T"
@@ -392,3 +463,11 @@ public_type moq_priority::track::Order {
 public_impl moq_priority "crate::fmt::Debug" for "Priority < >"
 public_impl moq_priority "crate::fmt::Debug" for "PriorityItem < >"
 public_impl moq_priority "crate::fmt::Debug" for "Order < >"
+crate history
+crate wait
+public_type wait::ticket::WokenTicket {
+    doc Whoever has one has to wake its waiter: a ticket is linear, so losing one doesn't compile.
+    field "waker" "u64" private
+    send
+    sync
+}

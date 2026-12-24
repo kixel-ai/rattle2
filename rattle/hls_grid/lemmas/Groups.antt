@@ -15,25 +15,25 @@ from std.Path use ap, subst, sym, ◌∙◌
 
 -- ---- Lists within lists
 
-within-same : (all : List ℕ) → Within all all
+pub within-same : (all : List ℕ) → Within all all
 within-same [] = _
 within-same (x ∷ all) = inl (refl, within-same all)
 
-within-is : {few all : List ℕ} → few ≡ all → Within few all
+pub within-is : {few all : List ℕ} → few ≡ all → Within few all
 within-is {few} is = subst (Within few) is (within-same few)
 
-within-later : (few : List ℕ) (y : ℕ) (all : List ℕ) → Within few all → Within few (y ∷ all)
+pub within-later : (few : List ℕ) (y : ℕ) (all : List ℕ) → Within few all → Within few (y ∷ all)
 within-later [] y all _ = _
 within-later (x ∷ few) y all rest = inr rest
 
-within-append : (one all few more : List ℕ) → Within one all → Within few more → Within (one ++ few) (all ++ more)
+pub within-append : (one all few more : List ℕ) → Within one all → Within few more → Within (one ++ few) (all ++ more)
 within-append [] [] few more _ rest = rest
 within-append [] (y ∷ all) few more _ rest = within-later few y (all ++ more) (within-append [] all few more _ rest)
 within-append (x ∷ one) [] few more never _ = absurd never
 within-append (x ∷ one) (y ∷ all) few more (inl (is, there)) rest = inl (is, within-append one all few more there rest)
 within-append (x ∷ one) (y ∷ all) few more (inr there) rest = inr (within-append (x ∷ one) all few more there rest)
 
-within-within : (few some all : List ℕ) → Within few some → Within some all → Within few all
+pub within-within : (few some all : List ℕ) → Within few some → Within some all → Within few all
 within-within [] some all _ _ = _
 within-within (x ∷ few) [] all never _ = absurd never
 within-within (x ∷ few) (y ∷ some) [] _ never = absurd never
@@ -44,7 +44,7 @@ within-within (x ∷ few) (y ∷ some) (z ∷ all) (inr there) (inl (_, rest)) =
 
 -- ---- Slots
 
-listings-append : (front back : List Slot) → listings (front ++ back) ≡ listings front ++ listings back
+pub listings-append : (front back : List Slot) → listings (front ++ back) ≡ listings front ++ listings back
 listings-append [] back = refl
 listings-append (Media it ∷ front) back = ap (λ rest. it.groups.starts ++ rest) (listings-append front back)
     ∙ sym (append_assoc it.groups.starts (listings front) (listings back))
@@ -263,7 +263,7 @@ finished-keeps length it reach end =
         (settled-here length it at)
         (within-is (append-nil (held it)))
 
-step-keeps : (length : ℕ) (it : State) (event : Event) → Keeps (step length it event) (held it ++ arrivals [ event ])
+pub step-keeps : (length : ℕ) (it : State) (event : Event) → Keeps (step length it event) (held it ++ arrivals [ event ])
 step-keeps length it (Arrives is_back group) = arrived-keeps length it is_back group
 step-keeps length it (Reaches at) = rw (append-nil (held it)) (reached-keeps length it.pending it.newest at)
 step-keeps length it (Declares at) = rw (append-nil (held it)) (declared-keeps it.pending it.newest at)

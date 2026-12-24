@@ -8,7 +8,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-kongest = { git = "https://github.com/moq-dev/moq", rev = "7274b5ec45122df3e38b0712f8ce0416d17b1f78", features = [
+kongest = { git = "https://github.com/moq-dev/moq", rev = "e54eebe875009541acfb8c8ca45a0dfe40c4c987", features = [
   "lab",
 ] }
 rand = "0.10.5"

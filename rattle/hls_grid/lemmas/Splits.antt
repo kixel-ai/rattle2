@@ -1,0 +1,34 @@
+-- The last of a segment's groups, and its first ones.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use Gets, HasAt
+from Rattle.hls_grid.specs use Lasts, UpTo, get_elem?, length
+from RattleGenerated.Prelude use List, None, Option, Some, [], refl, ◌++◌, ◌∷◌, ◌≡◌
+from RattleOwnership.References use RefValue
+from std.Path use ap, ◌∙◌
+
+some-is : {one other : ℕ} → Some one ≡ Some other → one ≡ other
+some-is {one = one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+last-at : (groups : List ℕ) (index : ℕ) {last : ℕ} → index + 1 ≡ length groups → get_elem? groups index ≡ Some last
+    → Lasts groups (Some last)
+last-at [] index _ is = absurd (cc (is))
+last-at (group ∷ []) zero _ is = ([], ap (λ it. [ it ]) (some-is is))
+last-at (group ∷ []) (suc index) ends _ = absurd (omega ends)
+last-at (group ∷ next ∷ rest) zero ends _ = absurd (omega ends)
+last-at (group ∷ next ∷ rest) (suc index) ends is =
+    let (front, same) = last-at (next ∷ rest) index (omega ends) is in
+    (group ∷ front, ap (λ rest. group ∷ rest) same)
+
+none-last : (groups : List ℕ) → (0 < length groups → ⊥) → groups ≡ []
+none-last [] _ = refl
+none-last (group ∷ rest) none = absurd (none omega)
+
+pub lasts : (groups : List ℕ) (result : Option (RefValue ℕ))
+    → Gets (0 < length groups) (λ it. HasAt groups (length groups - 1) it.now) result
+    → Lasts groups (elim result [ None ↦ None | Some it ↦ Some it.now ])
+lasts groups None none = none-last groups none
+lasts groups (Some it) (some, is) = last-at groups (length groups - 1) (omega some) is
+
+pub up-append : (last : ℕ) (groups : List ℕ) (group : ℕ) → UpTo last groups → group ≤ last → UpTo last (groups ++ [ group ])
+up-append last [] group _ le = (le, _)
+up-append last (it ∷ groups) group (first, rest) le = (first, up-append last groups group rest le)

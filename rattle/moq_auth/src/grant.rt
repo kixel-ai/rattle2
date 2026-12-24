@@ -11,7 +11,7 @@ use kixel_net::{Path, Prefix, Prefixes};
 use crate::access::Access;
 use crate::error::Error;
 use crate::rate::Rate;
-use crate::tier;
+use crate::{tier, wire};
 
 /// The most entries that `metadata` may have.
 const MAX_METADATA_ENTRIES: usize = 64;
@@ -161,10 +161,22 @@ impl Grant {
         ensures fresh {
             (done : _) → result ≡ Ok done → (expires : _) → self.now.expires ≡ Some expires → wall.nanos < expires.nanos
         }
+        ensures short {
+            (done : _) → result ≡ Ok done
+            → (length self.now.publish.path.members ≤ 1024) × (length self.now.publish.exclude_hidden.members ≤ 1024)
+            × (length self.now.subscribe.path.members ≤ 1024) × (length self.now.dial.members ≤ 1024)
+            × (length self.now.accept.members ≤ 1024)
+        }
     {
         if self.publish.path.is_empty() && self.subscribe.path.is_empty() && self.dial.is_empty() && self.accept.is_empty() {
             return Err(Error::UselessGrant);
         }
+        // Reading a document refuses these too, but nothing read a grant that a program built.
+        bounded("publish", &self.publish.path)?;
+        bounded("exclude_hidden", &self.publish.exclude_hidden)?;
+        bounded("subscribe", &self.subscribe.path)?;
+        bounded("dial", &self.dial)?;
+        bounded("accept", &self.accept)?;
         if let Some(cadence) = self.revalidate {
             if self.expires.is_none() {
                 return Err(Error::UnboundedRevalidate);
@@ -224,6 +236,15 @@ impl Grant {
             }
         }
         Ok(())
+    }
+}
+
+fn bounded(field: &str, prefixes: &Prefixes) -> Result<(), Error>
+    ensures { (done : _) → result ≡ Ok done → length prefixes.now.members ≤ 1024 }
+{
+    match wire::bounded(prefixes.len()) {
+        Ok(()) => Ok(()),
+        Err(error) => Err(Error::InvalidGrant(format!("{field}: {error}"))),
     }
 }
 

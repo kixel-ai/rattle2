@@ -153,13 +153,21 @@ const isPattern = (it: string) => it === "**" || (it.endsWith("/**") && !it.slic
 const patterns = (prefixes: (args: Json) => string[]) => (args: Json, ours: Json, theirs: Json) =>
 	(ours === false ? theirs === true : code(ours) === "InvalidPrefix" && theirs !== REFUSED) && prefixes(args).some(isPattern);
 const roles = ({ self }: Json) => [...self.publish, ...self.subscribe];
+const isLong = ({ self }: Json, ours: Json, theirs: Json) => ours === null && theirs === REFUSED && Object.values(self).some((it) => Array.isArray(it) && it.length > 1024);
+/** Ours counts those of a token or a scope in `Fields.read`. */
+const LONG = "refuses a list of over 1,024 prefixes here, and not as it reads one";
 /** How moq's TypeScript differs, by function. */
 const rules: Record<string, Rule[]> = {
 	"auth.Grant.validate": [
 		["doesn't look at the clock, so it takes a grant that has expired", takes("GrantExpired")],
 		[PATTERN, patterns(roles)],
+		["counts a list as it is written, and ours without what it says twice", isLong],
 	],
-	"auth.Scope.validate": [[PATTERN, patterns(roles)]],
+	"auth.Claims.validate": [[LONG, isLong]],
+	"auth.Scope.validate": [
+		[PATTERN, patterns(roles)],
+		[LONG, isLong],
+	],
 	"auth.Scope.allows": [[PATTERN, patterns(roles)]],
 	"auth.write_pattern": [[PATTERN, patterns((it) => [it.prefix])]],
 	"mux.Timestamp.ticks": [

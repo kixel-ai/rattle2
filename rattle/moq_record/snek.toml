@@ -1,11 +1,11 @@
 deps = ["rangemap", "moq_coding"]
 
 # What it is a port of.
-[oracle.files."moq.wire"]
-"rs/moq-net/src/model/delivered.rs" = "29dfb1004b47511c548203f150a64ad4794cffbe"
-"rs/moq-net/src/model/record.rs" = "4b4451a65f260146eaebca702313b2b3019b2feb"
+[oracle.files."moq.net"]
+"rs/moq-net/src/model/delivered.rs" = "8fbdca95efb3324fa9b0b28ea6a19671942cf1f9"
+"rs/moq-net/src/model/record.rs" = "4f6d439f441e487fdd8fbf627ce9bdc1111a05da"
 "rs/moq-net/src/model/skipped.rs" = "22c54fa426df9120dcc50763208bf8f89f2b20fc"
 "rs/moq-net/src/model/skips.rs" = "841d8a9905796e584e54739337d18f56be10bfbd"
 "rs/moq-net/src/model/subscription/cover.rs" = "afabe31c3d490b894b8667f335bac7ff04094654"
-"rs/moq-net/src/model/subscription/window.rs" = "61c626db891ed55ea295232dc27837193359dd1c"
+"rs/moq-net/src/model/subscription/window.rs" = "24e3c56529571be7fb28b9265b020902d0ca7590"
 "rs/moq-net/src/model/track/hole.rs" = "a6059bfbf083a3830978f8fa8c9a482afea8679e"

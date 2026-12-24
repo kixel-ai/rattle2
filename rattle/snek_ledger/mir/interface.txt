@@ -376,6 +376,7 @@ public_fn snek_ledger::settle::has {
     result "bool"
     clause "ensures"
 }
+crate sha256
 crate snek_key
 public_type snek_key::request::Entry {
     doc A file by its path in the step's sandbox.

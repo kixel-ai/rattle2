@@ -250,7 +250,7 @@ public_type moq_track::edge::Step {
     doc The group ends, but its publisher may have had more of it.
     field "0" "u64" private
     variant "Shed" tuple
-    doc The group's frames up to here are gone.
+    doc The group's frames before the one with this index are gone, which the reader didn't have all of. It goes on there.
     field "0" "u64" private
     variant "Dropped" tuple
     doc The group is gone, or it took too long, so its rest is left out.
@@ -400,6 +400,17 @@ public_fn "moq_track::edge::impl-Engine::next_key" {
     receiver "&self" "moq_track::edge::Engine"
     parameter track "Track" "moq_track::edge::Track"
     result "Option<u64>"
+}
+public_fn "moq_track::edge::impl-Engine::newest" {
+    doc The newest group of a track whose key is at most `at`, how many whole frames of it came, and whether those are all.
+    doc `u64::MAX` finds the newest of all, also once it is gone. Below that one, only what is here counts.
+    on "Engine" "moq_track::edge::Engine"
+    total
+    receiver "&self" "moq_track::edge::Engine"
+    parameter track "Track" "moq_track::edge::Track"
+    parameter at "u64"
+    result "Option<Newest>" "track_engine::engine::Newest"
+    clause "ensures"
 }
 public_fn "moq_track::edge::impl-Engine::begin" {
     doc Starts a group, or answers a `Fetch` for it. `None` if it is there, if the track takes no more, or if there is no
@@ -749,6 +760,7 @@ public_impl moq_track "Show < Here >" for "Step"
 public_impl moq_track "Show < Here >" for "Taken"
 public_impl moq_track "Show < Here >" for "Moment"
 public_impl moq_track "Show < Here >" for "Came"
+public_impl moq_track "Show < Here >" for "Newest"
 public_impl moq_track "Show < Here >" for "Order"
 public_impl moq_track "Show < Here >" for "Start"
 public_impl moq_track "Show < Here >" for "Range"
@@ -845,6 +857,23 @@ public_type track_demand::demand::Range {
 }
 crate track_late
 crate track_engine
+public_type track_engine::engine::Newest {
+    doc How far a group came.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "key" "u64" public
+    field "frames" "u64" public
+    doc How many whole frames of it came, also of those that are gone.
+    field "is_finished" "bool" public
+    doc Whether those are all.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
 public_type track_engine::engine::Taken {
     doc How much of a frame a write took.
     derive "Clone"

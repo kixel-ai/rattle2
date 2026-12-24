@@ -4,7 +4,7 @@ use crate::config::Config;
 use crate::ahead::ahead_trace;
 use crate::below::{asked_trace, datagram_trace};
 use crate::drift::late_trace;
-use crate::edge::{Came, Engine, Event, Group, Moment, Order, Pin, Range, Reader, Session, Start, Step, Taken, Track};
+use crate::edge::{Came, Engine, Event, Group, Moment, Newest, Order, Pin, Range, Reader, Session, Start, Step, Taken, Track};
 use crate::heads::heads_trace;
 use crate::moves::moves_trace;
 use crate::script::cache_trace;
@@ -18,6 +18,7 @@ shown! { enum Step { Wait, Chunk { len, left }, Group(key), Finished(key), Cut(k
 shown! { enum Taken { All, Part(count) } }
 shown! { struct Moment { wall, media } }
 shown! { struct Came { frames, bytes } }
+shown! { struct Newest { key, frames, is_finished } }
 shown! { enum Order { Ascending, Descending } }
 shown! { enum Start { Oldest, Time(time), Live { min, max } } }
 shown! { struct Range { start, end, priority, order } }
@@ -101,6 +102,8 @@ fn commands(log: &mut Log<Here>, engine: &mut Engine) {
     call!(log, Engine::record(to, log.object("reader", reader), 50));
     let to = log.object("engine", &*engine);
     call!(log, Engine::next_key(to, log.object("track", track)));
+    let to = log.object("engine", &*engine);
+    call!(log, Engine::newest(to, log.object("track", track), 9));
     let to = log.object("engine", &*engine);
     call!(log, Engine::group_size(to, log.object("track", track), 1));
     let to = log.object("engine", &*engine);

@@ -43,7 +43,7 @@ pub enum Step {
     Finished(u64),
     /// The group ends, but its publisher may have had more of it.
     Cut(u64),
-    /// The group's frames up to here are gone.
+    /// The group's frames before the one with this index are gone, which the reader didn't have all of. It goes on there.
     Shed(u64),
     /// The group is gone, or it took too long, so its rest is left out.
     Dropped(u64),
@@ -213,13 +213,13 @@ impl Engine {
                 }
                 self.wait_late(reader, group, waker)
             }
-            Found::Shed(position) => {
+            Found::Shed { chunk, frame } => {
                 // To take an answer is a use, even if its frames are gone already.
                 if cached.asked && it.position == 0 {
                     cached.touch(self.now, &mut self.ledger);
                 }
-                it.position = position;
-                Step::Shed(position)
+                it.position = chunk;
+                Step::Shed(frame)
             }
             Found::End => {
                 let key = it.next;

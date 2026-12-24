@@ -45,6 +45,11 @@ abbrev pub Framed : (owed : ℕ) → List group-Chunk → Type 0
 Framed _ [] = ⊤
 Framed owed (chunk ∷ rest) = Continues owed chunk.left rest × Framed owed rest
 
+-- How many frames end in these.
+abbrev pub whole : List group-Chunk → ℕ
+whole [] = 0
+whole (chunk ∷ rest) = cond (eqb chunk.left 0) 1 0 + whole rest
+
 -- No slab has a byte of it.
 abbrev pub OnHeap : group-Chunk → Type 0
 OnHeap chunk = elim chunk.place [ Slab _ ↦ ⊥ | Heap _ ↦ ⊤ ]

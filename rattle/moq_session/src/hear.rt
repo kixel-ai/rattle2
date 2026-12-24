@@ -779,9 +779,9 @@ impl Session {
                 Pumped::Idle | Pumped::Full => self.leave_turn(id),
                 Pumped::Crowded => self.wait_turn(id),
                 Pumped::Again => stream.is_busy = true,
-                Pumped::Open { reader, key } => {
+                Pumped::Open { reader, key, slice } => {
                     stream.is_busy = true;
-                    let mut group = GroupOut::new(Frames::new(Pipe::new()), id, it.track, key, it.max_age(), reader);
+                    let mut group = GroupOut::new(Frames::new(Pipe::new()), id, it.track, key, slice, it.max_age(), reader);
                     group.name(it.id);
                     let opened = Opened { is_bidi: false, priority: it.policy.priority };
                     let mut sent = Stream::ours(Role::GroupOut(group), opened);

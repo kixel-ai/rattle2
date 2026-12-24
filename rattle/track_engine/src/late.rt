@@ -47,7 +47,7 @@ impl Engine {
         };
         if let Some(reach) = reach {
             until.media = reach.saturating_add(budget.media);
-            if let Some(edge) = self.newest(it, key, end) {
+            if let Some(edge) = self.front(it, key, end) {
                 if edge >= until.media {
                     return None;
                 }
@@ -58,7 +58,7 @@ impl Engine {
 
     /// The time of the newest frame that is here, if that is of a group between these two.
     #[total]
-    fn newest(&self, it: &Track, key: u64, end: u64) -> Option<u64> {
+    fn front(&self, it: &Track, key: u64, end: u64) -> Option<u64> {
         let newest = it.came.newest(end)?;
         if newest <= key {
             return None;

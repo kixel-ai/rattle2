@@ -981,8 +981,8 @@ public_fn "moq_session::session::impl-Session::unpublish" {
     parameter track "Id" "track_ledger::table::Id"
 }
 public_fn "moq_session::session::impl-Session::open" {
-    doc Subscribes to a range of a track, whose groups go to `track` of the engine. `None` if there are too many streams, or if
-    doc the range or the names can't be sent.
+    doc Subscribes to a range of whole groups of a track, which go to `track` of the engine. `None` if there are too many
+    doc streams, or if the range or the names can't be sent.
     on "Session" "moq_session::session::Session"
     total
     receiver "&mut self" "moq_session::session::Session"

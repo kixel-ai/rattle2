@@ -1,6 +1,6 @@
 //! What both halves of a session say in the same way.
 
-use moq_lite::{Anchor, Position, Range, Version};
+use moq_lite::{Anchor, Range, Version};
 use std::time::Duration;
 
 /// The one version that a session speaks.
@@ -14,12 +14,45 @@ const TICK: u64 = 100;
 pub struct Placed {
     /// The first group, or the newest one.
     pub start: Option<u64>,
+    /// The first frame that it takes of that one.
+    skips: u64,
     /// It takes whatever is there, so an empty track answers it at once.
     pub is_oldest: bool,
     /// Before this group.
     pub end: u64,
+    /// How many frames it takes of the last group before that, if not all.
+    last: Option<u64>,
     /// How long a group may take once there is a newer one.
     pub max_age: Option<Duration>,
+}
+
+/// The frames that a range takes of a group: from `first` to before `end`, if it has one.
+#[derive(Clone, Copy)]
+pub struct Slice {
+    pub first: u64,
+    pub end: Option<u64>,
+}
+
+impl Slice {
+    pub fn is_whole(&self) -> bool {
+        self.first == 0 && self.end.is_none()
+    }
+}
+
+impl Placed {
+    /// Whether it takes all of each of its groups.
+    pub fn is_whole(&self) -> bool {
+        self.skips == 0 && self.last.is_none()
+    }
+
+    /// What it takes of this group.
+    pub fn slice(&self, key: u64) -> Slice {
+        let is_last = key.checked_add(1) == Some(self.end);
+        Slice {
+            first: if self.start == Some(key) { self.skips } else { 0 },
+            end: if is_last { self.last } else { None },
+        }
+    }
 }
 
 /// How long the engine waits for that. It counts from the start of the tick in which the later group came, which may be up to
@@ -34,12 +67,19 @@ pub fn ticks(max_age: Option<Duration>) -> u64 {
     }
 }
 
-/// `None` for what the engine can't find: a frame within a group, or the group to start with at a time.
+/// `None` for what the engine can't find: the group to start with at a time.
 pub fn place(range: &Range) -> Option<Placed> {
+    let mut skips = 0;
     let (start, is_oldest, max_age) = match range.start {
         None => (Some(0), true, None),
-        Some(Anchor::Absolute(at)) => (Some(whole(at)?), false, None),
-        Some(Anchor::Joined { at, max }) => (Some(whole(at)?), false, max),
+        Some(Anchor::Absolute(at)) => {
+            skips = at.frame;
+            (Some(at.group), false, None)
+        }
+        Some(Anchor::Joined { at, max }) => {
+            skips = at.frame;
+            (Some(at.group), false, max)
+        }
         Some(Anchor::Live { min: None, max }) => (Some(0), true, max),
         Some(Anchor::Live { min: Some(min), max }) => {
             if ticks(Some(min)) != 0 {
@@ -49,16 +89,24 @@ pub fn place(range: &Range) -> Option<Placed> {
         }
         Some(Anchor::Time(_)) => return None,
     };
-    let end = match range.end {
+    let mut last = None;
+    let mut end = match range.end {
         None => u64::MAX,
-        Some(Anchor::Absolute(at)) => whole(at)?,
+        Some(Anchor::Absolute(at)) if at.frame == 0 => at.group,
+        Some(Anchor::Absolute(at)) => {
+            last = Some(at.frame);
+            at.group.checked_add(1)?
+        }
         // A group's key is the time that it starts at, and the one that contains this time is included.
         Some(Anchor::Time(at)) => at.saturating_add(1),
         Some(_) => return None,
     };
-    Some(Placed { start, is_oldest, end, max_age })
-}
-
-fn whole(at: Position) -> Option<u64> {
-    if at.frame == 0 { Some(at.group) } else { None }
+    if let (Some(start), Some(frames)) = (start, last) {
+        // Nothing is between two frames of one group.
+        if skips >= frames && start.checked_add(1) == Some(end) {
+            end = start;
+            last = None;
+        }
+    }
+    Some(Placed { start, skips, is_oldest, end, last, max_age })
 }

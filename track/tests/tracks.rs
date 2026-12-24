@@ -1,7 +1,7 @@
 //! What a caller sees: who is woken, what it reads, and that the budget holds.
 
 use rattle_track::{
-    Config, Event, Moment, Order, Range, Reader, Start, Step, Taken, Track, Tracks,
+    Config, Event, Moment, Newest, Order, Range, Reader, Start, Step, Taken, Track, Tracks,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -610,4 +610,43 @@ fn a_reader_waits_for_what_is_expected() {
     tracks.set_end(&viewer.reader, 6);
     assert!(viewer.is_woken());
     assert_eq!(viewer.poll(&mut tracks), Some(Step::End));
+}
+
+/// The newest group is known by how far it came, also once nothing of it is left.
+#[test]
+fn a_track_knows_its_newest_group() {
+    let mut tracks = Tracks::new(Config::new(1 << 20).with_expiry(5));
+    let track = tracks.commands().open_track(None, 0, false).expect("room");
+    let newest = |key, frames, is_finished| {
+        Some(Newest {
+            key,
+            frames,
+            is_finished,
+        })
+    };
+    assert_eq!(tracks.engine().newest(track, u64::MAX), None);
+    let mut commands = tracks.commands();
+    for (key, frames) in [(10, 2), (20, 3)] {
+        let group = commands.begin(track, key).expect("room");
+        for frame in 0..frames {
+            // The last one isn't whole yet.
+            commands.write(group, b"some", u64::from(frame + 1 == frames));
+        }
+        assert_eq!(commands.newest(track, key), newest(key, frames - 1, false));
+        commands.write(group, b"!", 0);
+        assert!(commands.finish(group));
+        assert_eq!(commands.newest(track, key), newest(key, frames, true));
+    }
+    assert_eq!(commands.newest(track, 9), None);
+    assert_eq!(commands.newest(track, 19), newest(10, 2, true));
+    assert_eq!(commands.newest(track, 21), newest(20, 3, true));
+    commands.finish_track(track);
+    for now in [10, 20] {
+        commands.advance(now);
+        commands.sweep();
+    }
+    assert_eq!(commands.group_size(track, 20), 0);
+    assert_eq!(commands.newest(track, u64::MAX), newest(20, 3, true));
+    // Of the others, only what is here counts.
+    assert_eq!(commands.newest(track, 19), None);
 }

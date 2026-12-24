@@ -1,7 +1,7 @@
 //! What safe Rust drives. It can't have a linear value, so this holds the engine and only ends it when it is dropped.
 
 use track_engine::engine::{self, Event as Asked};
-pub use track_engine::engine::Taken;
+pub use track_engine::engine::{Newest, Taken};
 use crate::config::Config;
 use track_engine::read::Step as Found;
 use std::slot::{self, Slot};
@@ -63,7 +63,7 @@ pub enum Step {
     Finished(u64),
     /// The group ends, but its publisher may have had more of it.
     Cut(u64),
-    /// The group's frames up to here are gone.
+    /// The group's frames before the one with this index are gone, which the reader didn't have all of. It goes on there.
     Shed(u64),
     /// The group is gone, or it took too long, so its rest is left out.
     Dropped(u64),
@@ -242,6 +242,15 @@ impl Engine {
         self.it()?.next_key(track.0)
     }
 
+    /// The newest group of a track whose key is at most `at`, how many whole frames of it came, and whether those are all.
+    /// `u64::MAX` finds the newest of all, also once it is gone. Below that one, only what is here counts.
+    #[total]
+    pub fn newest(&self, track: Track, at: u64) -> Option<Newest>
+        ensures { elim result [ Some it ↦ it.key ≤ at | None ↦ ⊤ ] }
+    {
+        self.it()?.newest(track.0, at)
+    }
+
     /// Starts a group, or answers a `Fetch` for it. `None` if it is there, if the track takes no more, or if there is no
     /// room for it.
     #[inline]
@@ -405,7 +414,7 @@ impl Engine {
             Found::Group(key) => Step::Group(key),
             Found::Finished(key) => Step::Finished(key),
             Found::Cut(key) => Step::Cut(key),
-            Found::Shed(position) => Step::Shed(position),
+            Found::Shed(frame) => Step::Shed(frame),
             Found::Dropped(key) => Step::Dropped(key),
             Found::Skipped(key) => Step::Skipped(key),
             Found::End => Step::End,

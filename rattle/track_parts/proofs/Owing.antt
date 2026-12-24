@@ -2,10 +2,10 @@
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, is_nil, with_last
-from Rattle.track_parts.specs use AllAfter, AllIn, AllOnHeap, CanMove, Continues, Framed, OnHeap, size, waker_of, wakers
+from Rattle.track_parts.specs use AllAfter, AllIn, AllOnHeap, CanMove, Continues, Framed, OnHeap, size, waker_of, wakers, whole
 from Rattle.track_parts.types use group-Chunk, owed-Owed, owed-Paced
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, leb, length, min, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, min, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from native.List use
     drop-append_of_le, drop-drop, get_elem?, get_elem?-eq-get_or, get_or, length-append, length-set, length-take, set
 from std.List use append-nil, append_assoc
@@ -133,6 +133,25 @@ framed_set owed (suc zero) (w ∷ z ∷ xs) x y is len left all =
     (subst (λ it. (w.left ≡ 0) ⊎ (w.left ≡ it)) sum all.0, framed_set owed zero (z ∷ xs) x y is len left all.1)
 framed_set owed (suc (suc at)) (_ ∷ z ∷ xs) x y is len left all =
     (all.0, framed_set owed (suc at) (z ∷ xs) x y (grind only is) len left all.1)
+
+pub whole_push : (xs : List group-Chunk) (x : group-Chunk) → whole (xs ++ [ x ]) ≡ whole xs + cond (eqb x.left 0) 1 0
+whole_push [] x = omega
+whole_push (_ ∷ xs) x = omega (whole_push xs x)
+
+pub whole_first : (xs : List group-Chunk) (x : group-Chunk) → get_elem? xs 0 ≡ Some x
+    → whole xs ≡ cond (eqb x.left 0) 1 0 + whole (drop 1 xs)
+whole_first [] x at = absurd (omega (at_bound [] 0 at))
+whole_first (y ∷ xs) x at =
+    let is : y ≡ x = grind only at in ap (λ (it : group-Chunk). cond (eqb it.left 0) 1 0 + whole xs) is
+
+pub whole_set : (xs : List group-Chunk) (at : ℕ) (old new : group-Chunk) → get_elem? xs at ≡ Some old → new.left ≡ old.left
+    → whole (set xs at new) ≡ whole xs
+whole_set [] at _ _ is _ = absurd (omega (at_bound [] at is))
+whole_set (x ∷ xs) zero old new is same =
+    let one : x ≡ old = grind only is in
+    ap (λ it. cond (eqb it 0) 1 0 + whole xs) (same ∙ sym (ap (λ (it : group-Chunk). it.left) one))
+whole_set (x ∷ xs) (suc at) old new is same =
+    ap (λ it. cond (eqb x.left 0) 1 0 + it) (whole_set xs at old new (grind only is) same)
 
 -- The first of them are on the heap.
 abbrev pub OutTo : ℕ → List group-Chunk → Type 0

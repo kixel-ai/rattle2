@@ -51,10 +51,10 @@ struct Writer {
     owed: u64,
 }
 
-/// What each byte of a group has to be.
+/// What each byte of a frame has to be, which its group and its place there say.
 #[total]
-fn wanted(track: usize, key: u64) -> u8 {
-    ((track as u64 % 3 * 57 + key % 251 * 7) % 251) as u8
+fn wanted(track: usize, key: u64, frame: u64) -> u8 {
+    ((track as u64 % 3 * 57 + key % 251 * 7 + frame % 251 * 13) % 251) as u8
 }
 
 /// A reader, and whether its waker came out since it last waited.
@@ -63,6 +63,8 @@ struct Watcher {
     id: Id,
     track: usize,
     key: u64,
+    /// The index of the frame that it reads next, or is in.
+    frame: u64,
     /// What its last chunk said that follows of the frame.
     owed: u64,
     /// How many groups ended without being whole.
@@ -146,7 +148,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 let end = writer.key.saturating_add(if more % 32 < 8 { more / 32 % 2 } else { 40 });
                 match engine.open_reader(writer.track, from, end, budget) {
                     Some(id) => {
-                        watchers.push(Watcher { id, track: at, key: 0, owed: 0, cuts: 0, is_waiting: false });
+                        watchers.push(Watcher { id, track: at, key: 0, frame: 0, owed: 0, cuts: 0, is_waiting: false });
                         3
                     }
                     None => 4,
@@ -256,6 +258,13 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         }
         hash = fold(hash, engine.ledger().used());
         hash = fold(hash, engine.pinned());
+        if !knows(engine, writer.track, more) {
+            return 0;
+        }
+        if let Some(it) = engine.newest(writer.track, writer.key.saturating_sub(more % 4)) {
+            hash = fold(hash, it.key.saturating_mul(2).saturating_add(it.is_finished as u64));
+            hash = fold(hash, it.frames);
+        }
         hash = answer_all(engine, &writers, hash, more);
         // Asking also makes a reader wait anew, which would hide that it wasn't woken, so most steps don't.
         hash = read_all(engine, &mut watchers, hash, more % 8 == 0);
@@ -286,6 +295,20 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         return 0;
     }
     hash.max(1)
+}
+
+/// Whether a track's newest group is the last one that landed, and no earlier one, or one that is here, is after a key.
+#[total]
+fn knows(engine: &Engine, track: Id, at: u64) -> bool {
+    let next = engine.next_key(track).unwrap_or(0);
+    let Some(newest) = engine.newest(track, u64::MAX) else { return next == 0 };
+    if newest.key.checked_add(1) != Some(next) {
+        return false;
+    }
+    match engine.newest(track, at) {
+        Some(it) => it.key <= at && (at < newest.key || it == newest),
+        None => at < newest.key,
+    }
 }
 
 /// One of the readers wants something else.
@@ -351,7 +374,8 @@ fn start(engine: &mut Engine, writers: &mut Vec<Writer>, at: usize, key: u64) ->
 
 #[total]
 fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, left: u64) -> u64 {
-    let byte = wanted(at, key);
+    let Some(came) = engine.came(group) else { return 31 };
+    let byte = wanted(at, key, came.frames);
     let mut bytes = Vec::new();
     'fill: for _ in 0..len.min(600) {
         bytes.push(byte);
@@ -476,11 +500,14 @@ fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher
                 if bytes.len() != len as usize {
                     return None;
                 }
-                let byte = wanted(it.track, it.key);
+                let byte = wanted(it.track, it.key, it.frame);
                 'bytes: for found in bytes.iter() {
                     if *found != byte {
                         return None;
                     }
+                }
+                if left == 0 {
+                    it.frame = it.frame.saturating_add(1);
                 }
             }
             Step::Group(key) => {
@@ -488,9 +515,17 @@ fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher
                     return None;
                 }
                 it.key = key;
+                it.frame = 0;
                 it.owed = 0;
             }
-            Step::Shed(_) => it.owed = 0,
+            // It is about frames that this one didn't have all of, and the bytes of the next one say whether it is right.
+            Step::Shed(frame) => {
+                if frame <= it.frame {
+                    return None;
+                }
+                it.frame = frame;
+                it.owed = 0;
+            }
             Step::Finished(_) if it.owed > 0 => return None,
             Step::Cut(_) if it.owed > 0 => return None,
             Step::Cut(_) => it.cuts = it.cuts.saturating_add(1),

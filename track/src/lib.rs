@@ -33,7 +33,8 @@
 )]
 
 pub use moq_track::{
-    Came, Config, Engine, Event, Group, Moment, Order, Pin, Range, Session, Start, Taken, Track,
+    Came, Config, Engine, Event, Group, Moment, Newest, Order, Pin, Range, Session, Start, Taken,
+    Track,
 };
 use std::ops::Deref;
 use std::task::{Context, Poll, Waker};
@@ -58,7 +59,7 @@ pub enum Step {
     Finished(u64),
     /// The group ends, but its publisher may have had more of it.
     Cut(u64),
-    /// The group's frames up to here are gone.
+    /// The group's frames before the one with this index are gone, which the reader didn't have all of. It goes on there.
     Shed(u64),
     /// The group is gone, or it took too long, so its rest is left out.
     Dropped(u64),
@@ -138,7 +139,7 @@ impl Tracks {
             moq_track::Step::Group(key) => Poll::Ready(Step::Group(key)),
             moq_track::Step::Finished(key) => Poll::Ready(Step::Finished(key)),
             moq_track::Step::Cut(key) => Poll::Ready(Step::Cut(key)),
-            moq_track::Step::Shed(position) => Poll::Ready(Step::Shed(position)),
+            moq_track::Step::Shed(frame) => Poll::Ready(Step::Shed(frame)),
             moq_track::Step::Dropped(key) => Poll::Ready(Step::Dropped(key)),
             moq_track::Step::Skipped(key) => Poll::Ready(Step::Skipped(key)),
             moq_track::Step::End => Poll::Ready(Step::End),

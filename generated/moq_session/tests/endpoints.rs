@@ -484,13 +484,11 @@ fn all_bytes(end: &mut Endpoint, stream: Stream) -> Vec<u8> {
     let mut all = Vec::new();
     loop {
         while !matches!(end.next(), Event::Idle) {}
-        let bytes = end.bytes(stream);
-        let count = bytes.len();
-        all.extend(bytes);
-        end.wrote(stream, count);
-        if count == 0 {
+        let bytes = written(end, stream);
+        if bytes.is_empty() {
             return all;
         }
+        all.extend(bytes);
     }
 }
 
@@ -502,6 +500,89 @@ fn asking(broadcast: &str, name: &str) -> Vec<u8> {
         .subscribe(broadcast, name, Start::Oldest, None, 0, sink)
         .unwrap();
     all_bytes(&mut end, stream)
+}
+
+/// The same with another range, whose start and end have a type and what that needs.
+fn asking_for(start: &[u8], end: &[u8]) -> Vec<u8> {
+    let mut wire = asking("a", "v");
+    // Neither has a type, and no extensions follow the range.
+    assert!(wire.ends_with(&[0, 0, 0]), "{wire:?}");
+    let place = wire.len() - 3;
+    wire.splice(place..place + 2, [start, end].concat());
+    wire[1] += (start.len() + end.len() - 2) as u8;
+    wire
+}
+
+/// One of the publisher's streams for a group: all that it said, and the code if it was reset then.
+type Sent = (Vec<u8>, Option<u32>);
+
+/// Writes all that a stream has.
+fn written(end: &mut Endpoint, stream: Stream) -> Vec<u8> {
+    let mut all = Vec::new();
+    loop {
+        let bytes = end.bytes(stream);
+        let count = bytes.len();
+        all.extend(bytes);
+        end.wrote(stream, count);
+        if count == 0 {
+            return all;
+        }
+    }
+}
+
+/// Has the publisher answer a SUBSCRIBE. Gives the subscription's stream, and what each group's said.
+fn serve(end: &mut Endpoint, wire: &[u8]) -> (Stream, Vec<Sent>) {
+    let asks = end.accept(true).unwrap();
+    assert_eq!(end.recv(asks, wire), wire.len());
+    (asks, sent(end))
+}
+
+fn sent(end: &mut Endpoint) -> Vec<Sent> {
+    let mut streams: Vec<(Stream, Sent)> = Vec::new();
+    loop {
+        match end.next() {
+            Event::Idle => break,
+            Event::Open {
+                stream,
+                is_bidi: false,
+                ..
+            } => streams.push((stream, Sent::default())),
+            Event::Write(stream) => {
+                let bytes = written(end, stream);
+                let it = streams
+                    .iter_mut()
+                    .find(|it| it.0.serial() == stream.serial());
+                if let Some((_, sent)) = it {
+                    sent.0.extend(bytes);
+                }
+            }
+            Event::Reset(stream, code) => {
+                let it = streams
+                    .iter_mut()
+                    .find(|it| it.0.serial() == stream.serial());
+                if let Some((_, sent)) = it {
+                    sent.1 = Some(code);
+                }
+            }
+            _ => {}
+        }
+    }
+    let is_group = |it: &Sent| it.0.first() == Some(&0);
+    streams
+        .into_iter()
+        .map(|it| it.1)
+        .filter(is_group)
+        .collect()
+}
+
+/// What a group's stream says of frames of one byte each: which group, from which frame on, and GROUP_END if that is so.
+fn slice(key: u8, first: u8, frames: &[u8], is_whole: bool) -> Sent {
+    let mut wire = vec![0, 3, 0, key, first];
+    wire.extend(frames.iter().flat_map(|it| [2, *it]));
+    if is_whole {
+        wire.extend([0, 1]);
+    }
+    (wire, None)
 }
 
 /// One of our endpoints that subscribed, and what the peer sends to it.
@@ -592,12 +673,7 @@ fn an_end_at_a_time_includes_its_group() {
         for key in [0, 10, 20] {
             put(&mut end, source, key, b"frame");
         }
-        let mut wire = asking("a", "v");
-        // The end has no type, and no extensions follow the range.
-        assert!(wire.ends_with(&[0, 0]), "{wire:?}");
-        let place = wire.len() - 2;
-        wire.splice(place..=place, [1, time]);
-        wire[1] += 1;
+        let wire = asking_for(&[0], &[1, time]);
         let stream = end.accept(true).unwrap();
         assert_eq!(end.recv(stream, &wire), wire.len());
         let mut groups = 0;
@@ -614,6 +690,136 @@ fn an_end_at_a_time_includes_its_group() {
         }
         // One stream has its SETUP.
         assert_eq!(groups, count + 1, "{time}");
+    }
+}
+
+/// A publisher with groups 0, 1 and 2, each of three frames.
+fn three_groups() -> Endpoint {
+    let mut end = endpoint();
+    let source = end.open_track().unwrap();
+    assert!(end.publish("a", "v", source));
+    for key in 0..3 {
+        let group = end.begin(source, key).unwrap();
+        for frame in 0..3 {
+            let byte = [10 * key as u8 + frame];
+            assert_eq!(end.write(group, &byte, 0), Some(1));
+        }
+        assert!(end.finish(group));
+    }
+    end
+}
+
+/// A position is a group and a frame in it. A group that ends early doesn't say GROUP_END, as nobody knows what follows.
+#[test]
+fn a_range_starts_and_ends_within_groups() {
+    let whole = |key: u8| slice(key, 0, &[10 * key, 10 * key + 1, 10 * key + 2], true);
+    let cases: [(&[u8], &[u8], Vec<Sent>); 9] = [
+        (&[2, 0, 0], &[2, 2, 0], vec![whole(0), whole(1)]),
+        (
+            &[2, 1, 1],
+            &[0],
+            vec![slice(1, 1, &[11, 12], true), whole(2)],
+        ),
+        (
+            &[2, 0, 0],
+            &[2, 1, 2],
+            vec![whole(0), slice(1, 0, &[10, 11], false)],
+        ),
+        (&[2, 1, 1], &[2, 1, 2], vec![slice(1, 1, &[11], false)]),
+        (
+            &[2, 1, 2],
+            &[2, 2, 1],
+            vec![slice(1, 2, &[12], true), slice(2, 0, &[20], false)],
+        ),
+        // A live join that somebody placed already.
+        (&[4, 2, 1, 0], &[0], vec![slice(2, 1, &[21, 22], true)]),
+        // All of its frames are before that.
+        (&[2, 2, 3], &[0], vec![slice(2, 3, &[], true)]),
+        // Nothing is in it.
+        (&[2, 1, 2], &[2, 1, 2], vec![]),
+        (&[2, 1, 2], &[2, 1, 1], vec![]),
+    ];
+    for (start, stop, wanted) in cases {
+        let (_, found) = serve(&mut three_groups(), &asking_for(start, stop));
+        assert_eq!(found, wanted, "{start:?} {stop:?}");
+    }
+}
+
+/// Frames that come later are counted on from those that came.
+#[test]
+fn a_range_within_a_group_that_grows() {
+    let mut end = endpoint();
+    let source = end.open_track().unwrap();
+    assert!(end.publish("a", "v", source));
+    let group = end.begin(source, 0).unwrap();
+    end.write(group, &[0], 0);
+    let (_, found) = serve(&mut end, &asking_for(&[2, 0, 2], &[2, 0, 4]));
+    assert_eq!(found, [slice(0, 2, &[], false)]);
+    for (frame, sent) in [(1, false), (2, true), (3, true), (4, false)] {
+        end.write(group, &[frame], 0);
+        let mut said: Vec<u8> = Vec::new();
+        loop {
+            match end.next() {
+                Event::Idle => break,
+                Event::Write(stream) => said.extend(written(&mut end, stream)),
+                _ => {}
+            }
+        }
+        assert_eq!(said, if sent { vec![2, frame] } else { vec![] });
+    }
+}
+
+/// The front of a group that the cache dropped is only missed by those who want some of it.
+#[test]
+fn a_range_after_what_was_dropped() {
+    const SLAB: usize = 1 << 16;
+    // The engine keeps 32 MiB of a group, which is 512 frames less than their bookkeeping. Frame 300 is `[0x81, 0x2c]`.
+    for (first, is_there) in [([0x81, 0x2c], true), ([0x80, 0x0a], false)] {
+        let mut end = Endpoint::new(1 << 25, SLAB as u32, 1024);
+        let source = end.open_track().unwrap();
+        assert!(end.publish("a", "v", source));
+        let group = end.begin(source, 0).unwrap();
+        for at in 0..600 {
+            assert_eq!(end.write(group, &vec![at as u8; SLAB], 0), Some(SLAB));
+        }
+        assert!(end.finish(group));
+        let start = [&[2, 0][..], &first].concat();
+        let (_, found) = serve(&mut end, &asking_for(&start, &[0]));
+        let [(wire, reset)] = &found[..] else {
+            panic!("one group")
+        };
+        if is_there {
+            // The header and the frame's length, and then the frame.
+            assert_eq!(wire[..6], [0, 4, 0, 0, first[0], first[1]]);
+            assert_eq!(wire[20], 300_u16 as u8);
+            assert_eq!(*reset, None);
+        } else {
+            assert_eq!(*reset, Some(EVICTED));
+        }
+    }
+}
+
+/// Once a group went out in part, nobody knows which of its frames another range still has to get.
+#[test]
+fn a_range_within_a_group_stays() {
+    for (stop, is_sliced) in [(&[2, 1, 1][..], true), (&[2, 1, 0], false)] {
+        let mut end = three_groups();
+        let (asks, found) = serve(&mut end, &asking_for(&[0], stop));
+        assert_eq!(found.len(), 1 + usize::from(is_sliced));
+        // It removes the range, and adds one without an end.
+        let update = [9, 1, 0, 1, 128, 0, 0, 0, 0, 0];
+        assert_eq!(end.recv(asks, &update), update.len());
+        let mut reset = None;
+        loop {
+            match end.next() {
+                Event::Idle => break,
+                Event::Reset(stream, code) if stream.serial() == asks.serial() => {
+                    reset = Some(code)
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(reset.is_some(), is_sliced);
     }
 }
 

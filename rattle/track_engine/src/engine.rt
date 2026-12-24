@@ -2,6 +2,7 @@
 
 use crate::config::Config;
 use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
+use rangemap::one_sided::at_or_before;
 use slab::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
 use track_demand::demand::Demand;
@@ -44,6 +45,17 @@ pub enum Event {
     Asked { track: Id },
 }
 
+/// How far a group came.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub struct Newest {
+    pub key: u64,
+    /// How many whole frames of it came, also of those that are gone.
+    pub frames: u64,
+    /// Whether those are all.
+    pub is_finished: bool,
+}
+
 pub struct Engine {
     pub(crate) config: Config,
     pub(crate) store: StreamSlab,
@@ -71,6 +83,22 @@ pub enum Taken {
     All,
     /// Only so many bytes, for there is no room. The rest has to be tried again, also if that is only the frame's end.
     Part(usize),
+}
+
+/// How far the group of this key came: what is here of it, or what is known of one that went. It may be here again, with less.
+#[total]
+fn far(last: Option<Newest>, key: u64, here: Option<&Cached>) -> Newest
+    ensures { result.key ≡ key }
+{
+    let mut far = match last {
+        Some(last) if last.key == key => last,
+        _ => Newest { key, frames: 0, is_finished: false },
+    };
+    if let Some(cached) = here {
+        far.frames = far.frames.max(cached.group.came().frames);
+        far.is_finished = far.is_finished || (!cached.group.is_open() && !cached.is_cut);
+    }
+    far
 }
 
 /// What became of a chunk.
@@ -212,6 +240,7 @@ impl Engine {
             grace: self.config.grace,
             demand: Demand::new(),
             latest: None,
+            last: None,
             gaps_bill,
             lost: BTreeMap::new(),
             losses: VecDeque::new(),
@@ -258,6 +287,7 @@ impl Engine {
             grace: _,
             demand: _,
             latest: _,
+            last: _,
             gaps_bill,
             lost: _,
             losses: _,
@@ -389,6 +419,25 @@ impl Engine {
     #[total]
     pub fn next_key(&self, track: Id) -> Option<u64> {
         Some(self.tracks.get(track)?.line.next())
+    }
+
+    /// The newest group of a track whose key is at most `at`. `u64::MAX` finds the newest of all, also once it is gone. Below
+    /// that one, only what is here counts.
+    #[total]
+    pub fn newest(&self, track: Id, at: u64) -> Option<Newest>
+        ensures { elim result [ Some it ↦ it.key ≤ at | None ↦ ⊤ ] }
+    {
+        let it = self.tracks.get(track)?;
+        let newest = it.line.next().checked_sub(1)?;
+        if newest <= at {
+            let here = match it.line.get(newest) {
+                Some(id) => self.groups.get(id),
+                None => None,
+            };
+            return Some(far(it.last, newest, here));
+        }
+        let (key, id) = at_or_before(it.line.groups(), &at)?;
+        Some(far(None, *key, self.groups.get(*id)))
     }
 
     /// A new group that nothing knows yet but the ledger.
@@ -750,6 +799,11 @@ impl Engine {
     pub(crate) fn let_go(&mut self, track: Id, key: u64, id: Id) {
         let passed = self.passed(track, key);
         if let Some(cached) = self.groups.take(id) {
+            if let Some(it) = self.tracks.get_mut(track) {
+                if key.saturating_add(1) == it.line.next() {
+                    it.last = Some(far(it.last, key, Some(&cached)));
+                }
+            }
             self.end_group(cached);
         }
         self.events.push_back(Event::Evicted { track, key, passed });

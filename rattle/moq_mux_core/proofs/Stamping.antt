@@ -1,0 +1,142 @@
+-- The samples of a written fragment get the times that they were written with.
+from RattleGenerated.Prelude use ThisTarget
+mod Stamping ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, ℕ, ◌+◌, ◌<◌, ◌^◌
+from RattleGenerated.Prelude use None, Ok, Some, [], length, pos, ◌+ℤ◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤ℤ◌, ◌<ℤ◌, true, false, inl, inr
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.moq_mux_core.crate.needs as needs
+from Rattle.moq_mux_core.crate.proofs.Fragments use stamped_next
+from Rattle.moq_mux_core.specs.Lemmas.Stamped use all_done, lasting, next_of, pairs_length, pairs_push, subst_both, read_as, some_of, times_of, whole
+from Rattle.moq_mux_core.specs.Written use Muxed, IsTraf, PlacedAs, Placeable, Readable, fragment, moof_size, Each, LastsFor, ReadAs, TimesFit, Pairs, Stamped, TimeFits
+from Rattle.moq_mux_core.types use fmp4-Placed as Placed, fmp4-Sample as Sample, fmp4-Traf as Traf, annexb-Span as Span
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub fmp4-stamp-returns-else-ticks-clause-inverse {𝓁} : needs.fmp4-stamp-returns-else-ticks-clause-inverse-goal {𝓁}
+fmp4-stamp-returns-else-ticks-clause-inverse known none_ fit =
+    let state = known.samples.invariant.1 none_ fit in
+    let same : length state.0 ≡ length known.samples.samples = pairs_length state.0 known.samples.samples state.3 in
+    let more = next_of state.0 state.1 {it = known.element-value.value} (grind (auto, state.2, same, known.element-value, known.len-3.ensures.value)) in
+    let fits = subst (Each (TimeFits known.args.decode_time)) more.1 state.4 in
+    let ticks : (t : ℕ) × (known.match-first.ticks ≡ Some t) × (pos t ≡ pos known.args.decode_time +ℤ known.element-value.value.at) = elim known.match-first.branch [
+      inl way ↦ absurd (grind_qf only (none_, way.in-Some-first.is))
+      | inr way ↦ let sum = whole _ fits.0.0 in
+        ( _, way.ticks-is ∙ some_of way.checked_add_signed-ticks-in-None.ensures.value (grind (auto, sum, fits.0.0, fits.0.1)), sum)
+    ] in
+    absurd (grind_qf only (ticks.1, known.in-None-ticks.is))
+
+pub fmp4-stamp-returns-else-new-clause-inverse {𝓁} : needs.fmp4-stamp-returns-else-new-clause-inverse-goal {𝓁}
+fmp4-stamp-returns-else-new-clause-inverse known none_ fit =
+    let state = known.samples.invariant.1 none_ fit in
+    let same : length state.0 ≡ length known.samples.samples = pairs_length state.0 known.samples.samples state.3 in
+    let more = next_of state.0 state.1 {it = known.element-value.value} (grind (auto, state.2, same, known.element-value, known.len-3.ensures.value)) in
+    let fits = subst (Each (TimeFits known.args.decode_time)) more.1 state.4 in
+    let ticks : (t : ℕ) × (known.match-first.ticks ≡ Some t) × (pos t ≡ pos known.args.decode_time +ℤ known.element-value.value.at) = elim known.match-first.branch [
+      inl way ↦ absurd (grind_qf only (none_, way.in-Some-first.is))
+      | inr way ↦ let sum = whole _ fits.0.0 in
+        ( _, way.ticks-is ∙ some_of way.checked_add_signed-ticks-in-None.ensures.value (grind (auto, sum, fits.0.0, fits.0.1)), sum)
+    ] in
+    let at : pos known.in-Some-ticks.field-0 ≡ pos known.args.decode_time +ℤ known.element-value.value.at = grind_qf only (ticks.1, ticks.2, known.in-Some-ticks.is) in
+    absurd (grind (auto, at, fits.0.1, known.new-at.ensures.value, known.in-None-new.is))
+
+pub fmp4-stamp-returns-clause-inverse {𝓁} : needs.fmp4-stamp-returns-clause-inverse-goal {𝓁}
+fmp4-stamp-returns-clause-inverse known none_ fit =
+    let state = known.samples.invariant.1 none_ fit in
+    let same : length state.0 ≡ length known.samples.samples = pairs_length state.0 known.samples.samples state.3 in
+    let over : state.1 ≡ [] = all_done state.0 state.1 (grind (auto, state.2, same, known.samples-test.is, known.len.ensures.value, known.len-2.ensures.value)) in
+    (known.samples.samples, refl, subst (λ l. Pairs (Stamped known.args.decode_time known.args.track) l known.samples.samples) (sym (state.2 ∙ ap (λ l. state.0 ++ l) over ∙ append-nil state.0)) state.3)
+
+pub fmp4-stamp-samples-preserved {𝓁} : needs.fmp4-stamp-samples-preserved-goal {𝓁}
+fmp4-stamp-samples-preserved known = (stamped_next known, λ none_ fit.
+    let state = known.samples.invariant.1 none_ fit in
+    let same : length state.0 ≡ length known.samples.samples = pairs_length state.0 known.samples.samples state.3 in
+    let more = next_of state.0 state.1 {it = known.element-value.value} (grind (auto, state.2, same, known.element-value, known.len-3.ensures.value)) in
+    let fits = subst (Each (TimeFits known.args.decode_time)) more.1 state.4 in
+    let ticks : (t : ℕ) × (known.match-first.ticks ≡ Some t) × (pos t ≡ pos known.args.decode_time +ℤ known.element-value.value.at) = elim known.match-first.branch [
+      inl way ↦ absurd (grind_qf only (none_, way.in-Some-first.is))
+      | inr way ↦ let sum = whole _ fits.0.0 in
+        ( _, way.ticks-is ∙ some_of way.checked_add_signed-ticks-in-None.ensures.value (grind (auto, sum, fits.0.0, fits.0.1)), sum)
+    ] in
+    let at : pos known.in-Some-ticks.field-0 ≡ pos known.args.decode_time +ℤ known.element-value.value.at = grind_qf only (ticks.1, ticks.2, known.in-Some-ticks.is) in
+    let after : (known.in-Some-new.field-0.value ≡ known.in-Some-ticks.field-0) × (known.in-Some-new.field-0.scale ≡ known.args.track.timescale) =
+      grind (auto, known.new-at.ensures.value, known.in-Some-new.is) in
+    let one : Sample = record { payload = known.element-value.value.payload; at = known.in-Some-new.field-0; duration = known.match-duration.duration;
+        is_keyframe = known.after-if-is_video.is_keyframe; } in
+    let stamped : Stamped known.args.decode_time known.args.track known.element-value.value one = record {
+      payload_is = refl;
+      at_is = ap (λ n. pos n) after.0 ∙ at;
+      scale_is = after.1;
+      lasts = elim known.match-duration.branch [
+        inl way ↦ subst_both (λ from to. LastsFor known.args.track from to) (sym way.in-Some-duration.is) (sym way.duration-is)
+          (lasting known.args.track way.in-Some-duration.field-0 way.new-duration.result way.new-duration.ensures.value grind)
+        | inr way ↦ subst_both (λ from to. LastsFor known.args.track from to) (sym way.in-None-duration.is) (sym way.duration-is) refl
+      ];
+      if_sync = λ is. elim known.after-if-is_video.branch [
+        inl way ↦ way.is_keyframe-is ∙ sym way.if-is_video.is
+        | inr way ↦ way.is_keyframe-is ∙ elim way.not-then-is_video.branch [
+          inl off ↦ sym off.if-is_video.is
+          | inr on ↦ absurd (on.if-flags-eq0.is (ap (λ n. bit_and n 16842752) is))
+        ]
+      ];
+      if_not = λ is. elim known.after-if-is_video.branch [
+        inl way ↦ absurd (grind_qf only (sym way.if-flags-eq0.is ∙ ap (λ n. bit_and n 16842752) is))
+        | inr way ↦ way.is_keyframe-is
+      ];
+    } in
+    (state.0 ++ [ known.element-value.value ], more.0,
+     state.2 ∙ ap (λ l. state.0 ++ l) more.1 ∙ sym (append_assoc state.0 [ known.element-value.value ] more.0),
+     subst (Pairs (Stamped known.args.decode_time known.args.track) (state.0 ++ [ known.element-value.value ])) (sym known.push.ensures.value)
+       (pairs_push state.0 known.samples.samples state.3 stamped),
+     fits.1))
+
+-- ---- The whole fragment
+pub fmp4-impl-Fragment-read-returns-in_err-stamp-clause-inverse {𝓁} : needs.fmp4-impl-Fragment-read-returns-in_err-stamp-clause-inverse-goal {𝓁}
+fmp4-impl-Fragment-read-returns-in_err-stamp-clause-inverse known it can is none_ zero_ =
+    let found = known.find-traf.ensures.inverse it can is in
+    let same : known.in_ok-traf.field-0 ≡ found.0 = grind_qf only (found.1, known.in_ok-traf.is) in
+    let traf_is : IsTraf (moof_size it.samples + 8) it known.in_ok-traf.field-0.0 = subst (λ t. IsTraf (moof_size it.samples + 8) it t.0) (sym same) found.2 in
+    let time : known.in_ok-traf.field-0.1 ≡ it.base = ap (λ t. t.1) same ∙ found.3 in
+    let starts : known.in_ok-traf.field-0.3.start ≡ known.in_ok-traf.field-0.2 + (moof_size it.samples + 8) =
+      omega (ap (λ t. t.3.start) same, found.5, ap (λ t. t.2) same, found.4) in
+    let first : known.match-shown.first ≡ None = elim known.match-shown.branch [
+      inl way ↦ absurd (grind_qf only (none_, way.in-Some.is))
+      | inr way ↦ way.first-is
+    ] in
+    let placing = known.place-placed.ensures.inverse it (record {
+        readable = can; is_traf = traf_is; no_default = zero_; starts = starts;
+        ends = omega (ap (λ t. t.3.end) same, ap (λ t. t.3.start) same, found.5, found.6);
+      }) in
+    let placed : PlacedAs known.in_ok-traf.field-0.3.start 0 it.samples known.in_ok-placed.field-0 =
+      subst (PlacedAs known.in_ok-traf.field-0.3.start 0 it.samples) (grind_qf only (placing.1, known.in_ok-placed.is)) placing.2 in
+    let fits = subst (λ t. Each (TimeFits t) known.in_ok-placed.field-0) (sym time)
+      (times_of it.base known.in_ok-traf.field-0.3.start 0 it.samples known.in_ok-placed.field-0 placed (subst (λ t. TimesFit t it.samples) omega can.times_fit)) in
+    let stamping = known.stamp.ensures.inverse first fits in
+    absurd (grind_qf only (stamping.1, known.in_err-stamp.is))
+
+pub fmp4-impl-Fragment-read-returns-clause-inverse {𝓁} : needs.fmp4-impl-Fragment-read-returns-clause-inverse-goal {𝓁}
+fmp4-impl-Fragment-read-returns-clause-inverse known it can is none_ zero_ =
+    let found = known.find-traf.ensures.inverse it can is in
+    let same : known.in_ok-traf.field-0 ≡ found.0 = grind_qf only (found.1, known.in_ok-traf.is) in
+    let traf_is : IsTraf (moof_size it.samples + 8) it known.in_ok-traf.field-0.0 = subst (λ t. IsTraf (moof_size it.samples + 8) it t.0) (sym same) found.2 in
+    let time : known.in_ok-traf.field-0.1 ≡ it.base = ap (λ t. t.1) same ∙ found.3 in
+    let starts : known.in_ok-traf.field-0.3.start ≡ known.in_ok-traf.field-0.2 + (moof_size it.samples + 8) =
+      omega (ap (λ t. t.3.start) same, found.5, ap (λ t. t.2) same, found.4) in
+    let first : known.match-shown.first ≡ None = elim known.match-shown.branch [
+      inl way ↦ absurd (grind_qf only (none_, way.in-Some.is))
+      | inr way ↦ way.first-is
+    ] in
+    let placing = known.place-placed.ensures.inverse it (record {
+        readable = can; is_traf = traf_is; no_default = zero_; starts = starts;
+        ends = omega (ap (λ t. t.3.end) same, ap (λ t. t.3.start) same, found.5, found.6);
+      }) in
+    let placed : PlacedAs known.in_ok-traf.field-0.3.start 0 it.samples known.in_ok-placed.field-0 =
+      subst (PlacedAs known.in_ok-traf.field-0.3.start 0 it.samples) (grind_qf only (placing.1, known.in_ok-placed.is)) placing.2 in
+    let fits = subst (λ t. Each (TimeFits t) known.in_ok-placed.field-0) (sym time)
+      (times_of it.base known.in_ok-traf.field-0.3.start 0 it.samples known.in_ok-placed.field-0 placed (subst (λ t. TimesFit t it.samples) omega can.times_fit)) in
+    let stamping = known.stamp.ensures.inverse first fits in
+    (record { samples = known.in_ok-stamp.field-0; }, refl,
+     subst_both (λ start time. ReadAs known.args.track start time it.samples known.in_ok-stamp.field-0) (ap (λ t. t.3.start) same ∙ found.5) (omega time)
+       (read_as known.in_ok-traf.field-0.1 known.in_ok-traf.field-0.3.start 0 known.args.track it.samples known.in_ok-placed.field-0 known.in_ok-stamp.field-0 placed
+         (subst (Pairs (Stamped known.in_ok-traf.field-0.1 known.args.track) known.in_ok-placed.field-0) (grind_qf only (stamping.1, known.in_ok-stamp.is)) stamping.2)))

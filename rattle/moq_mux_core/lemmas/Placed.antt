@@ -1,0 +1,105 @@
+-- Reading the entries of a `trun` one by one.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_mux_core.specs.Lemmas.Written use entries_size
+from Rattle.moq_mux_core.specs.Written use
+    Ahead, Each, EntryFits, FirstFlags, Muxed, PlacedAs, Placeable, Readable, Timed, any, duration_of, entries, entry, first_flags, flags, has_duration, is_moved,
+    shape, ticks, total_size
+from Rattle.moq_mux_core.types use fmp4-Placed as Placed, written-Entry as Entry
+from Rattle.rangemap.specs use Runs
+from RattleIntegers.Integer use ℤ, negsuc, pos
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+unticked : (it : Entry) → has_duration it ≡ false → ticks it ≡ 0
+unticked it is = go it.duration is
+  where
+    go : (has : Option ℕ) → elim has [ none ↦ false | some _ ↦ true ] ≡ false → elim has [ none ↦ 0 | some n ↦ n ] ≡ 0
+    go none _ = refl
+    go (some _) is_ = grind_qf only is_
+
+unmoved : (it : Entry) → is_moved it ≡ false → it.composition ≡ pos 0
+unmoved it is = go it.composition is
+  where
+    go : (n : ℤ) → elim n [ pos zero ↦ false | _ ↦ true ] ≡ false → n ≡ pos 0
+    go (pos zero) _ = refl
+    go (pos (suc _)) is_ = grind_qf only is_
+    go (negsuc _) is_ = grind_qf only is_
+
+split_or : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+split_or true b is = absurd (grind_qf only is)
+split_or false b is = (refl, is)
+
+pub unticked_all : (all : List Entry) → any has_duration all ≡ false → Each (λ (one : Entry). ticks one ≡ 0) all
+unticked_all [] _ = tt
+unticked_all (it ∷ rest) is = let both = split_or _ _ is in (unticked it both.0, unticked_all rest both.1)
+
+pub unmoved_all : (all : List Entry) → any is_moved all ≡ false → Each (λ (one : Entry). one.composition ≡ pos 0) all
+unmoved_all [] _ = tt
+unmoved_all (it ∷ rest) is = let both = split_or _ _ is in (unmoved it both.0, unmoved_all rest both.1)
+
+-- The entry that is read next.
+pub record Next (it : Muxed) (rest : List ℕ) (index : ℕ) (ahead : List Entry) (own : Option ℕ) : Type 0 where
+  pub sample : Entry
+  pub others : List Entry
+  pub ahead_is : ahead ≡ sample ∷ others
+  pub first : FirstFlags (shape it.samples) (eqb index 0) own (flags sample)
+  pub rest_is : rest ≡ entry (shape it.samples) sample ++ entries (shape it.samples) others
+
+pub next_entry : {it : Muxed} {first end : ℕ} {rest : List ℕ} {index left offset elapsed : ℕ} {placed : List Placed}
+    {taken : Runs (Unit {0})} {own : Option ℕ} → (now : Ahead it first end rest index left offset elapsed placed taken)
+    → own ≡ cond (shape it.samples).is_single (some (first_flags it.samples)) none
+    → index < length it.samples → Next it rest index now.ahead own
+next_entry {it} {rest = rest} {index = index} {own = own} now own_is less =
+    go now.ahead now.rest_is now.index_is now.is_all
+  where
+    single : (one : Bool) (sample : Entry) (others : List Entry) → one ≡ eqb (length it.samples) 1
+        → own ≡ cond one (some (first_flags it.samples)) none → index + length (sample ∷ others) ≡ length it.samples
+        → (index ≡ 0 → sample ∷ others ≡ it.samples) → cond one ((eqb index 0 ≡ true) × (own ≡ some (flags sample))) (own ≡ none)
+    single true sample others alone is sum all =
+        let zero_ : index ≡ 0 = grind_qf only (alone, sum) in
+        (grind_qf only zero_, is ∙ ap (λ l. some (first_flags l)) (sym (all zero_)))
+    single false _ _ _ is _ _ = is
+    go : (ahead : List Entry) → rest ≡ entries (shape it.samples) ahead → index + length ahead ≡ length it.samples
+        → (index ≡ 0 → ahead ≡ it.samples) → Next it rest index ahead own
+    go [] _ sum _ = absurd (omega (sum, less))
+    go (sample ∷ others) is sum all = record {
+      sample = sample;
+      others = others;
+      ahead_is = refl;
+      first = single (shape it.samples).is_single sample others refl own_is sum all;
+      rest_is = is;
+    }
+
+-- What `or` and `unwrap_or` make of a duration that may not be there.
+pub no_duration : (has : Bool) (n : ℕ) (found own default_ : Option ℕ) (given result : ℕ) → found ≡ cond has (some n) none
+    → own ≡ elim found [ some value ↦ some value | none ↦ default_ ] → result ≡ elim own [ some value ↦ value | none ↦ given ]
+    → default_ ≡ none → given ≡ 0 → (has ≡ false → n ≡ 0) → result ≡ n
+no_duration true n found own default_ given result is one two _ _ _ = grind_qf only (is, one, two)
+no_duration false n found own default_ given result is one two none_ zero_ unticked =
+    grind_qf only (is, one, two, none_, zero_, unticked refl)
+
+pub no_move : (has : Bool) (n : ℤ) → (has ≡ false → n ≡ pos 0) → cond has n (pos 0) ≡ n
+no_move true _ _ = refl
+no_move false _ still = sym (still refl)
+
+pub short_of : (it : Entry) (rest : List Entry) → Timed (it ∷ rest) → ticks it ≡ 0 → 0 < length rest → ⊥
+short_of _ [] _ _ some_ = omega some_
+short_of _ (_ ∷ _) timed zero_ _ = omega (timed.0, zero_)
+
+pub timed_rest : (it : Entry) (rest : List Entry) → Timed (it ∷ rest) → Timed rest
+timed_rest _ [] _ = tt
+timed_rest _ (_ ∷ _) timed = timed.1
+
+pub some_duration : (n : ℕ) → (n ≡ 0 → ⊥) → some n ≡ duration_of n
+some_duration n isnt = grind (auto, isnt)
+
+pub index_next : (index length_ count : ℕ) → count < 2 ^ 32 → index + suc length_ ≡ count → (index + 1) % 2 ^ 32 + length_ ≡ count
+index_next index length_ count fits is = grind only (fits, is)
+
+pub when : {A B : Type 0} {is : Bool} → cond is A B → is ≡ true → A
+when {A} {B} it is = subst (λ b. cond b A B) is it

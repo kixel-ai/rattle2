@@ -1,0 +1,95 @@
+-- What a written fragment has of the frames.
+pub mod Lemmas
+pub from Rattle.moq_mux_core.specs.Lemmas.Written use width
+pub from Rattle.moq_mux_core.specs.Written use
+    Each, EntryFits, MDAT, MFHD, MOOF, Muxed, ReadAs, Readable, Shape, TFDT, TFHD, TRAF, TRUN, any, box, boxes, entries, entry,
+    first_flags, flags, fragment, moof_size, shape, ticks, total_size, trun, trun_word, word
+from Prim.Native.Nat use ℕ, min, ◌<◌, ◌≤◌, ◌^◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.moq_mux_core.types use fmp4-Sample as Sample, time-Timescale as Timescale, time-Timestamp as Timestamp, written-Entry as Entry
+from Rattle.mux_write.types use emit-Fields as Fields, frames-Frame as Frame
+from RattleIntegers.Integer use pos, ◌+ℤ◌
+from std.Bool use Bool, cond, not, ◌&&◌, ◌||◌
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub of : Fields → Shape
+of it = record { durations = it.durations; is_single = it.is_single; compositions = it.compositions; }
+
+abbrev pub muxed : (track sequence base : ℕ) → List Entry → List ℕ → Muxed
+muxed track sequence base samples payload =
+    record { track = track; sequence = sequence; base = base; samples = samples; payload = payload; }
+
+-- The first bytes of a `moof` that has this many, up to its `trun` box's body.
+abbrev pub head : (track sequence base size : ℕ) → List ℕ
+head track sequence base size =
+    (word size ++ (word MOOF ++ (word 16 ++ (word MFHD ++ (word 0 ++ (word sequence ++ (word (size - 24) ++ (word TRAF
+    ++ (word 16 ++ (word TFHD ++ (word 0 ++ (word track ++ (word 20 ++ (word TFDT ++ (word 0x01000000 ++ (big_endian 8 base
+    ++ (word (size - 68) ++ word TRUN)))))))))))))))))
+
+-- The nearest tick, half a tick rounding up.
+abbrev pub nearest : (units : ℕ) → Timestamp → ℕ
+nearest units it = (it.value * units + it.scale.units / 2) / it.scale.units
+
+-- A duration is written exactly, or not at all.
+abbrev pub Exactly : (units : ℕ) → Option Timestamp → Option ℕ → Type 0
+Exactly _ none found = found ≡ none
+Exactly units (some it) found = (n : ℕ) × (found ≡ some n) × (n * it.scale.units ≡ it.value * units)
+
+-- The entry of a frame that decodes at `time`.
+pub record IsOf (units : ℕ) (is_video : Bool) (time : ℕ) (from : Frame) (it : Entry) : Type 0 where
+  pub shown : pos time +ℤ it.composition ≡ pos (nearest units from.at)
+  pub lasts : Exactly units from.duration it.duration
+  pub size_is : it.size ≡ from.size
+  pub sync_is : it.is_sync ≡ not is_video || from.is_keyframe
+  pub fits : EntryFits it
+
+-- The entries of frames that decode from `time` to `end`.
+abbrev pub Resolved : (units : ℕ) → Bool → (time : ℕ) → List Frame → List Entry → (end : ℕ) → Type 0
+Resolved _ _ time [] [] end = time ≡ end
+Resolved _ _ _ [] (_ ∷ _) _ = ⊥
+Resolved _ _ _ (_ ∷ _) [] _ = ⊥
+Resolved units is_video time (from ∷ rest) (it ∷ more) end =
+    IsOf units is_video time from it × Resolved units is_video (time + ticks it) rest more end
+
+-- ---- Frames that are read again
+
+-- Only the last frame may have no duration.
+abbrev pub Lasting : List Frame → Type 0
+Lasting [] = Unit {0}
+Lasting (_ ∷ []) = Unit {0}
+Lasting (it ∷ (next ∷ rest)) = ((time : Timestamp) × (it.duration ≡ some time) × (0 < time.value)) × Lasting (next ∷ rest)
+
+-- What the reader asks of frames: it takes at most 2 MiB of a `moof` box, no empty sample, and times below `2 ^ 61` ticks.
+pub record Plain (units : ℕ) (all : List Frame) : Type 0 where
+  pub any_frame : 1 ≤ length all
+  pub count_fits : length all ≤ 131067
+  pub lasting : Lasting all
+  pub each_fits : Each (λ (it : Frame). (0 < it.size) × (nearest units it.at < 2 ^ 61)) all
+
+-- A duration of 0 is given back as none.
+abbrev pub SameLast : Timescale → Option Timestamp → Option Timestamp → Type 0
+SameLast _ none found = found ≡ none
+SameLast scale (some it) found =
+    ((it.value ≡ 0) × (found ≡ none))
+    ⊎ ((time : Timestamp) × (found ≡ some time) × (time.scale ≡ scale) × (time.value * it.scale.units ≡ it.value * scale.units))
+
+-- The sample that was read of a frame whose bytes start at `start`.
+pub record IsReturned (scale : Timescale) (is_video : Bool) (start : ℕ) (from : Frame) (it : Sample) : Type 0 where
+  pub starts : it.payload.start ≡ start
+  pub ends : it.payload.end ≡ start + from.size
+  pub at_is : it.at.value ≡ nearest scale.units from.at
+  pub scale_is : it.at.scale ≡ scale
+  pub lasts : SameLast scale from.duration it.duration
+  pub keyframe_is : it.is_keyframe ≡ is_video && from.is_keyframe
+
+-- The samples that were read of frames, in the same order, with their bytes one after another.
+abbrev pub Returned : Timescale → Bool → (start : ℕ) → List Frame → List Sample → Type 0
+Returned _ _ _ [] [] = Unit {0}
+Returned _ _ _ [] (_ ∷ _) = ⊥
+Returned _ _ _ (_ ∷ _) [] = ⊥
+Returned scale is_video start (from ∷ rest) (it ∷ more) =
+    IsReturned scale is_video start from it × Returned scale is_video (start + from.size) rest more

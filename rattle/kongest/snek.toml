@@ -4,7 +4,7 @@ deps = ["kio", "rand_pcg"]
 [oracle.files."moq.kongest"]
 "rs/kongest/src/bbr3/delay.rs" = "aecdcc97c5e47c83a1f512f8846dff257e492ba1"
 "rs/kongest/src/bbr3/max_filter.rs" = "4a6dd3f9b18a08c07defdeea947b444ac07a7de1"
-"rs/kongest/src/bbr3/mod.rs" = "22b9b5bbd122fd8ed3459b6f99b740158715ef19"
+"rs/kongest/src/bbr3/mod.rs" = "3fdd6092273d2719b11c5c0018fa0e102061cd2a"
 "rs/kongest/src/cubic.rs" = "03108678fb699fd3d2857681c4f1dcbf00ecb3f9"
 "rs/kongest/src/lib.rs" = "87e032fdc909351fd551c3b5fe3a244b2dc79603"
 "rs/kongest/src/pacer.rs" = "414502fd487d75af9ad02fe244b28c6a24159f31"

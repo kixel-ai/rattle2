@@ -42,3 +42,18 @@ fn any_command_can_limit_the_cache() {
         assert!(Cli::try_parse_from(words.split(' ')).is_err(), "{words}");
     }
 }
+
+/// `just bench` runs what Rust is made of, and `just mir` also keeps the MIR of what LLVM makes a library of.
+#[test]
+fn a_library_for_c_is_kept_and_not_run() {
+    let manifest = Repo::find().unwrap().manifest().unwrap();
+    let own = "c_abi_models".to_owned();
+    let rust = programs(&manifest, &[]).unwrap();
+    let all = kept(&manifest, &[]).unwrap();
+    assert!(rust.contains(&"spike".to_owned()) && !rust.contains(&own));
+    assert!(rust.iter().all(|it| all.contains(it)) && all.contains(&own));
+    let words = [own];
+    assert_eq!(kept(&manifest, &words).unwrap(), words);
+    let error = programs(&manifest, &words).unwrap_err().to_string();
+    assert!(error.ends_with("whose snek.toml has no [rs]"), "{error}");
+}

@@ -4,7 +4,7 @@
 use crate::amf0::{self, Amf0Error, EncodeError, Properties, Value, Values, MAX_DEPTH};
 use crate::chunk::{ChunkError, Decoder};
 use crate::handshake::{Handshake, HandshakeError, Side, RANDOM};
-use crate::serializer::{Encoder, Options, Outgoing};
+use crate::serializer::{Encoder, Outgoing};
 
 /// What a part answered.
 #[derive(Drop)]
@@ -321,8 +321,7 @@ pub fn serializer(bytes: &[u8]) -> Trace {
             data.push(((fill as u32 + i * 7) % 256) as u8);
         }
         let message = Outgoing::new(timestamp, kind, (stream % 3) as u32, &data);
-        let options = Options::new(options % 8 == 0, options / 8 % 4 == 0);
-        out.push(if encoder.encode(message, options, &mut wire) { 1 } else { 0 });
+        out.push(if encoder.encode(message, options % 8 == 0, &mut wire) { 1 } else { 0 });
     }
     put_bytes(&mut out, &wire);
     decode_chunks(&wire, 0, &mut out);

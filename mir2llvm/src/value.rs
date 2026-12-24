@@ -191,11 +191,19 @@ pub fn give(code: &mut Code, form: &Form, value: &Value) {
             Vec::new()
         }
     };
-    match &typed[..] {
+    returns(code, &typed);
+}
+
+/// Returns these registers, each after its type.
+pub fn returns(code: &mut Code, typed: &[String]) {
+    match typed {
         [] => code.line(format_args!("ret void")),
         [only] => code.line(format_args!("ret {only}")),
         _ => {
-            let types = form.registers().unwrap_or_default().join(", ");
+            // No type of a register here has a space outside of its brackets.
+            let ty = |it: &String| it.rsplit_once(' ').map_or(String::new(), |it| it.0.into());
+            let types: Vec<String> = typed.iter().map(ty).collect();
+            let types = types.join(", ");
             let mut whole = "undef".to_string();
             for (index, it) in typed.iter().enumerate() {
                 whole = code.value(format_args!(

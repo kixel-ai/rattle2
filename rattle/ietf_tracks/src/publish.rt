@@ -1,0 +1,305 @@
+//! The publisher's half: one subscription of the peer's, which finds a track's groups and opens a stream for each.
+
+ghost { use Rattle.session_tracks.types as tracks };
+
+use crate::talk::{ANSWER_MAX, Response, Ticket};
+use crate::wire::{largest, resolve};
+use moq_ietf::{Filter, PublishDoneStatus, RequestOk, SubscribeUpdate, priority};
+use session_parts::cover::Cover;
+use session_tracks::publish::GROUPS_MAX;
+use session_tracks::wire::{From, Placed, Slice};
+use track_engine::engine::Engine;
+use track_engine::read::{Ended, Step};
+use track_ledger::table::Id;
+
+/// No group has this key, so one who looks from here on only finds the track's end.
+const NEVER: u64 = u64::MAX - 1;
+
+/// What came of looking for more to do.
+pub enum Pumped {
+    /// Nothing, until something changes.
+    Idle,
+    /// There may be more.
+    Again,
+    /// This group needs a stream, on which the reader has its frames.
+    Open { reader: Id, key: u64, slice: Slice, ticket: Ticket },
+    /// The fill of this request needs a stream that says there is none.
+    NoFill(u64, Ticket),
+    /// It has all the streams that it gets, so it goes on once one of them ends.
+    Full,
+    /// The session has none left, so it goes on once any ends.
+    Crowded,
+    /// It can't go on. Its groups' streams have to end, and then it says so.
+    Failed,
+}
+
+pub struct Publication {
+    pub response: Response,
+    /// The name of its track.
+    pub alias: u64,
+    pub track: Id,
+    /// Which objects it wants. `None` if there can't be any.
+    placed: Option<Placed>,
+    pub priority: i8,
+    /// It wants none for now.
+    is_paused: bool,
+    /// A fill that was asked for, and whether there was anything to fill with.
+    fill: Option<u64>,
+    /// Waits for the next group.
+    finder: Option<Id>,
+    /// What is before this group was found or passed.
+    next: u64,
+    /// All of its groups were found.
+    is_through: bool,
+    /// The groups that got a stream.
+    sent: Cover,
+    /// How many of them may be open.
+    most: usize,
+    /// Why it ends.
+    end: Option<PublishDoneStatus>,
+    ghost few: { most ≤ tracks.publish-GROUPS_MAX },
+}
+
+impl Publication {
+    /// Serves what a SUBSCRIBE asks for, with `most` groups at once.
+    pub fn new(engine: &Engine, response: Response, alias: u64, track: Id, filter: Filter, priority: u8, most: usize) -> Publication {
+        let mut it = Publication {
+            response,
+            alias,
+            track,
+            placed: None,
+            priority: priority::from_wire(priority),
+            is_paused: false,
+            fill: None,
+            finder: None,
+            next: 0,
+            is_through: false,
+            sent: Cover::new(),
+            most: most.min(GROUPS_MAX),
+            end: None,
+        };
+        it.look(engine, filter);
+        it
+    }
+
+    /// Looks for groups from where this filter starts. Those that got a stream don't get another.
+    fn look(&mut self, engine: &Engine, filter: Filter)
+        ensures { self.new.response ≡ self.old.response }
+    {
+        self.placed = resolve(filter, largest(engine, self.track));
+        self.is_through = self.placed.is_none();
+        if let Some(it) = &self.placed {
+            self.next = match it.start {
+                From::Group(key) => key,
+                // A filter is never one of these.
+                From::Newest | From::Time(_) => 0,
+            };
+        }
+    }
+
+    /// The request with this number asks for a fill, or for none.
+    pub fn ask_fill(&mut self, engine: &Engine, request: Option<u64>)
+        ensures { self.new.response ≡ self.old.response }
+    {
+        // Without an object, there is nothing before the subscription.
+        if request.is_some() && largest(engine, self.track).is_some() {
+            self.fill = request;
+        }
+    }
+
+    pub fn pause(&mut self, engine: &mut Engine)
+        ensures { self.new.response ≡ self.old.response }
+    {
+        self.is_paused = true;
+        self.stop(engine);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.is_paused
+    }
+
+    /// Applies an update, and answers it. False if the answer has no room, as the peer reads none.
+    pub fn update(&mut self, engine: &mut Engine, msg: &SubscribeUpdate) -> bool {
+        if !self.response.is_accepted() || self.response.owes() || !self.response.pipe().is_open() {
+            return false;
+        }
+        self.response.owe();
+        if let Some(it) = msg.subscriber_priority {
+            self.priority = priority::from_wire(it);
+        }
+        let is_resumed = self.is_paused && msg.forward == Some(true);
+        if msg.forward == Some(false) {
+            self.pause(engine);
+        }
+        if let Some(filter) = msg.filter {
+            self.stop(engine);
+            self.look(engine, filter);
+        }
+        let mut told = None;
+        if is_resumed {
+            self.stop(engine);
+            // What came meanwhile is lost to it.
+            self.is_paused = false;
+            told = largest(engine, self.track);
+            if let Some(it) = told {
+                self.next = self.next.max(it.group.saturating_add(1));
+            }
+        }
+        if msg.fill.is_some() {
+            self.ask_fill(engine, Some(msg.request_id.0));
+        }
+        self.response.agree(&RequestOk { active: None, largest: told })
+    }
+
+    /// The groups up to `end` got a stream or never will. After too many pauses and updates, the lowest that lie between two of
+    /// them won't either, and nothing says so on the wire.
+    fn pass(&mut self, end: u64)
+        ensures { self.new ≡ record self.old { sent = self.new.sent; next = self.new.next } }
+    {
+        let _ = self.sent.insert(self.next, end);
+        self.next = end;
+    }
+
+    /// Finds no more groups.
+    pub fn stop(&mut self, engine: &mut Engine)
+        ensures { self.new ≡ record self.old { finder = self.new.finder } }
+    {
+        if let Some(finder) = self.finder.take() {
+            engine.close_reader(finder);
+        }
+    }
+
+    /// Ends it for this reason, once its groups' streams ended. The first reason holds.
+    pub fn fail(&mut self, engine: &mut Engine, status: PublishDoneStatus) {
+        self.stop(engine);
+        if self.end.is_none() {
+            self.end = Some(status);
+        }
+    }
+
+    /// Takes one step: finds a group, or says that the subscription ends. `has_room` says that a stream can be opened.
+    pub fn pump(&mut self, engine: &mut Engine, waker: u64, has_room: bool) -> Pumped
+        ensures { specs.WaitsAnswered self.new.response result }
+    {
+        if !self.response.is_accepted() || !self.response.pipe().is_open() || self.response.owes() {
+            return Pumped::Idle;
+        }
+        if let Some(status) = self.end {
+            if self.response.live() == 0 && self.response.pipe().room() >= ANSWER_MAX {
+                self.response.done(status.code(), "");
+            }
+            return Pumped::Idle;
+        }
+        if let Some(request) = self.fill {
+            if self.response.live() >= self.most {
+                return Pumped::Full;
+            }
+            if !has_room {
+                return Pumped::Crowded;
+            }
+            self.fill = None;
+            return Pumped::NoFill(request, self.response.open());
+        }
+        let Some(placed) = self.placed else { return Pumped::Idle };
+        if self.is_paused || self.is_through {
+            return self.watch(engine, waker);
+        }
+        if self.response.live() >= self.most {
+            return Pumped::Full;
+        }
+        if !has_room {
+            return Pumped::Crowded;
+        }
+        let finder = match self.finder {
+            Some(it) => it,
+            None => {
+                let Some(it) = engine.open_reader(self.track, Some(self.next), placed.end, u64::MAX) else {
+                    self.fail(engine, PublishDoneStatus::InternalError);
+                    return Pumped::Failed;
+                };
+                self.finder = Some(it);
+                it
+            }
+        };
+        match engine.poll(finder, waker) {
+            Step::Wait(_) => Pumped::Idle,
+            Step::Group(key) => {
+                if self.sent.contains(key) {
+                    self.next = key.saturating_add(1);
+                    self.stop(engine);
+                    return Pumped::Again;
+                }
+                self.pass(key.saturating_add(1));
+                self.finder = None;
+                Pumped::Open { reader: finder, key, slice: placed.slice(key), ticket: self.response.open() }
+            }
+            Step::Skipped(last) => {
+                self.pass(last.saturating_add(1));
+                Pumped::Again
+            }
+            Step::End(Ended::Range) => {
+                // An update may still ask for more, so this alone doesn't end it.
+                self.stop(engine);
+                self.is_through = true;
+                Pumped::Again
+            }
+            Step::End(Ended::Finished) => {
+                self.fail(engine, PublishDoneStatus::TrackEnded);
+                Pumped::Again
+            }
+            // The track is gone. Or it is in a group, which it never is.
+            _ => {
+                self.fail(engine, PublishDoneStatus::InternalError);
+                Pumped::Failed
+            }
+        }
+    }
+
+    /// Waits for the end of the track, while it wants no group.
+    fn watch(&mut self, engine: &mut Engine, waker: u64) -> Pumped
+        ensures { specs.WaitsAnswered self.new.response result }
+    {
+        let finder = match self.finder {
+            Some(it) => it,
+            None => {
+                let Some(it) = engine.open_reader(self.track, Some(NEVER), u64::MAX, u64::MAX) else {
+                    self.fail(engine, PublishDoneStatus::InternalError);
+                    return Pumped::Failed;
+                };
+                self.finder = Some(it);
+                it
+            }
+        };
+        match engine.poll(finder, waker) {
+            Step::Wait(_) => Pumped::Idle,
+            Step::End(Ended::Finished) => {
+                self.fail(engine, PublishDoneStatus::TrackEnded);
+                Pumped::Again
+            }
+            _ => {
+                self.fail(engine, PublishDoneStatus::InternalError);
+                Pumped::Failed
+            }
+        }
+    }
+
+    /// What is left of it once it ended.
+    pub fn into_response(self) -> Response {
+        let Publication {
+            response,
+            alias: _,
+            track: _,
+            placed: _,
+            priority: _,
+            is_paused: _,
+            fill: _,
+            finder: _,
+            next: _,
+            is_through: _,
+            sent: _,
+            most: _,
+            end: _,
+        } = self;
+        response
+    }
+}

@@ -8,7 +8,7 @@ use track_engine::engine::Engine;
 use track_engine::read::Step;
 use track_ledger::table::Id;
 
-const ENTRY: u64 = 1720;
+const ENTRY: u64 = 1712;
 const LOST: u64 = 72;
 const GAP: u64 = 160;
 const SLOT: u64 = 104;

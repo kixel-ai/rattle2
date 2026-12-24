@@ -1,0 +1,34 @@
+//! What moq's own code and the port cost on the recorded inputs, for `snek rs bench`.
+
+#[path = "../../cases.rs"]
+mod cases;
+
+use cases::Case;
+use parity_net::run::Script;
+use parity_net::scripts::{MODEL, SCRIPTS};
+use swole::bench;
+
+fn all() -> Vec<Case> {
+    let of = |name: &'static str, recorded: &'static str, scripts: &'static [Script]| {
+        // Not `clock`, since only kio's wakes who waits for it.
+        let same = scripts.iter().filter(|it| it.0 != "clock");
+        same.flat_map(move |&(kind, original, port)| {
+            let inputs = cases::of_kind(recorded, kind);
+            cases::pair(&format!("{name}/{kind}"), inputs, original, port)
+        })
+    };
+    let wire = include_str!("../../../rattle/moq_wire/moq.txt");
+    let model = include_str!("../../../rattle/moq_model/moq.txt");
+    of("moq_wire", wire, &SCRIPTS)
+        .chain(of("moq_model", model, &MODEL))
+        .collect()
+}
+
+#[bench(args = all(), setup = Case::ready)]
+fn recorded(case: &Case) {
+    case.run();
+}
+
+fn main() {
+    swole::main();
+}

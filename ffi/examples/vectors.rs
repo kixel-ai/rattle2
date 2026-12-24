@@ -39,7 +39,7 @@ const VERSIONS: [Version; 8] = [
     Version::Lite05,
     Version::Lite06,
     Version::Lite07,
-    Version::Lite08,
+    Version::Kixel,
 ];
 
 /// Those that the tests of each language send.

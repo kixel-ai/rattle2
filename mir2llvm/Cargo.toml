@@ -15,6 +15,7 @@ rattle-ir = { workspace = true }
 [dev-dependencies]
 mir2llvm = { path = ".", features = ["planted"] }
 mir2rs = { workspace = true }
+serde_json = "1"
 tempfile = { workspace = true }
 toml = { workspace = true }
 

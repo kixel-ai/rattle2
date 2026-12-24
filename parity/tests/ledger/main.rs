@@ -6,82 +6,19 @@ extern crate alloc;
 // `simulate.rs` finds these in `snek`, whose tests it belongs to.
 use snek::{Digest, answers, ledger, plan, session};
 
+mod plans;
 #[path = "../../../snek/src/simulate.rs"]
 #[allow(dead_code, reason = "`snek`'s own tests use the rest")]
 mod simulate;
 mod transcript;
 
 use ledger::{Standing, settle};
-use plan::{Aim, Claim, Crate, Level, Mode, Plan, StepId};
+use plan::{Aim, Claim, Plan, StepId};
+use plans::plans;
 use session::{Outputs, Policy, Session, State};
-use simulate::{
-    Random, World, foreign, library, logic, printing, program, stacked, toolchain, tools,
-};
+use simulate::{Random, World, toolchain};
 use std::collections::{BTreeMap, BTreeSet};
 use transcript::{Answers, Told, Transcript};
-
-/// Every mode, with crates of one to three.
-fn plans() -> Vec<Plan> {
-    let mut calling = library("a");
-    calling.is_foreign = true;
-    let mut both = program("c");
-    both.files.extend(library("c").files);
-    let image = simulate::file("image");
-    let only = |list: &[&str]| Mode::Trial {
-        only: list.iter().map(ToString::to_string).collect(),
-    };
-    let prove = |executable| Mode::Prove { executable };
-    let of_library = [
-        prove(None),
-        Mode::Tests,
-        only(&[]),
-        only(&["f", "g"]),
-        Mode::Foreign,
-    ];
-    let of_program = [
-        prove(None),
-        prove(Some(Level::Default)),
-        prove(Some(Level::O3)),
-        Mode::Unproved,
-        Mode::Entry {
-            path: "c::f".to_owned(),
-        },
-        Mode::Marks { functions: image },
-        Mode::Foreign,
-        Mode::Linked(foreign()),
-        Mode::Joined {
-            image,
-            axioms: Some(["a".to_owned()].into()),
-        },
-        Mode::Joined {
-            image,
-            axioms: None,
-        },
-        only(&["c::"]),
-    ];
-    let mut plans = Vec::new();
-    let mut add = |crates: &[Crate], modes: &[Mode]| {
-        for mode in modes {
-            for printing in [None, Some(printing())] {
-                let mut plan = Plan::new();
-                let crates = stacked(crates);
-                if plan
-                    .add(&crates, mode, &logic(), &tools(), printing.as_ref())
-                    .is_ok()
-                {
-                    plans.push(plan);
-                }
-            }
-        }
-    };
-    for below in [library("a"), calling] {
-        add(&[below.clone(), library("b")], &of_library);
-        add(&[below.clone(), library("b"), both.clone()], &of_program);
-        add(&[below, both.clone()], &of_library);
-    }
-    add(&[library("a")], &of_library);
-    plans
-}
 
 /// How often `snek` gave each answer, so that none is compared only where nothing happens.
 type Seen = BTreeMap<&'static str, usize>;

@@ -36,7 +36,16 @@ Inserts old new number packet forgotten = (rest : List (ℕ × Value)) × Forget
 abbrev pub IsWeight : (Value → ℕ) → Type 0
 IsWeight weigh = (a b : Value) → a.generation ≡ b.generation → a.size ≡ b.size → a.ack_eliciting ≡ b.ack_eliciting → weigh a ≡ weigh b
 
+-- What counts of a packet, whatever it carried: which address it went to, its size, and whether it asks for an ACK.
+abbrev pub Load : Type 0
+Load = ℕ × ℕ × Bool
+
+abbrev pub loads : List (ℕ × Value) → List (ℕ × Load)
+loads [] = []
+loads (it ∷ rest) = (it.0, (it.1.generation, it.1.size, it.1.ack_eliciting)) ∷ loads rest
+
 -- The same packets, for all that congestion control counts.
 abbrev pub Same : (old new : List (ℕ × Value)) → Type 0
 Same old new =
     ((weigh : Value → ℕ) → IsWeight weigh → sum weigh new ≡ sum weigh old) × ((limit : ℕ) → EndsBefore old limit → EndsBefore new limit) × (Fit old → Fit new)
+    × (loads new ≡ loads old)

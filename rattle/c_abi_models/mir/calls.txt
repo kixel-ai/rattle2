@@ -1,0 +1,15 @@
+{"call":"picked","args":[true,1,32767],"result":1}
+{"call":"picked","args":[false,-127,32767],"result":-127}
+{"call":"picked","args":[false,-128,32767],"result":32767}
+{"call":"loudest","args":[1069547520,3222274048],"result":1069547520}
+{"call":"loudest","args":[3204448256,1061158912],"result":1061158912}
+{"call":"peeked","args":[null,4000000000],"result":4000000000}
+{"call":"peeked","args":[4294967295,7],"result":4294967295}
+{"call":"nth","args":[[16909060,2,4294967295],"0",{"callback":[[]]}],"result":16909060}
+{"call":"nth","args":[[16909060,2,4294967295],"1",{"callback":[[]]}],"result":2}
+{"call":"nth","args":[[16909060,2,4294967295],"2",{"callback":[[]]}],"result":4294967295}
+{"call":"retimed","args":[{"time":"4294967303","level":3204448256,"channel":40000},"1"],"result":{"time":"4294967304","level":3204448256,"channel":40000}}
+{"call":"turned","args":[{"x":"4609434218613702656","y":"13835621005235585024"}],"result":{"x":"13835621005235585024","y":"4609434218613702656"}}
+{"call":"moved","args":[{"start":"1","end":"4294967303","side":"Right"},"4294967296"],"result":{"start":"4294967297","end":"8589934599","side":"Right"}}
+{"call":"crowded","args":["1","2","3","4",{"callback":[[]]},{"time":"4294967303","level":3204448256,"channel":40000},"Left",255],"result":{"time":"4294967410","level":3204448256,"channel":40000}}
+{"call":"crowded","args":["5","6","7","8",{"callback":[[]]},{"time":"4294967303","level":3204448256,"channel":40000},"Right",254],"result":{"time":"4294967388","level":3204448256,"channel":40126}}

@@ -2185,15 +2185,15 @@ What differs from `moq-net`, which the scripts leave out:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 1 | 54,974 | 10,261 | −81% |
-| 1 of 64 B | 64 | 1,429,459 | 81,914 | −94% |
-| 1 of 64 B | 512 | 14,003,302 | 577,674 | −96% |
-| 30 of 64 B | 1 | 187,147 | 40,984 | −78% |
-| 30 of 64 B | 64 | 5,226,142 | 748,447 | −86% |
-| 30 of 64 B | 512 | 43,214,303 | 5,772,851 | −87% |
-| 30 of 1200 B | 1 | 175,020 | 40,610 | −77% |
-| 30 of 1200 B | 64 | 5,205,777 | 746,690 | −86% |
-| 30 of 1200 B | 512 | 43,009,130 | 5,757,004 | −87% |
+| 1 of 64 B | 1 | 55,046 | 10,357 | −81% |
+| 1 of 64 B | 64 | 1,413,129 | 81,767 | −94% |
+| 1 of 64 B | 512 | 13,872,437 | 575,265 | −96% |
+| 30 of 64 B | 1 | 188,526 | 41,142 | −78% |
+| 30 of 64 B | 64 | 5,210,323 | 743,081 | −86% |
+| 30 of 64 B | 512 | 43,101,442 | 5,726,690 | −87% |
+| 30 of 1200 B | 1 | 176,250 | 40,401 | −77% |
+| 30 of 1200 B | 64 | 5,190,988 | 740,711 | −86% |
+| 30 of 1200 B | 512 | 42,881,561 | 5,710,165 | −87% |
 
 Timestamps, budgets that change and the pace cost the engine 16% to 40% more for a group of one frame, 12% to 15% more for 30 frames and one reader, and nothing for 30 frames and more readers.
 
@@ -2299,10 +2299,10 @@ So the proof kept out panics, endless loops and buffers without a bound, and non
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 139,646 | 33,171 | −76% | 20,076 |
-| 30 of 64 B | 471,005 | 86,271 | −82% | 72,238 |
-| 30 of 1200 B | 474,246 | 274,636 | −42% | 146,755 |
-| 30 of 1200 B, each as it comes | 1,273,755 | 440,553 | −65% | 188,574 |
+| 1 of 64 B | 139,187 | 33,467 | −76% | 20,303 |
+| 30 of 64 B | 472,224 | 83,447 | −82% | 69,831 |
+| 30 of 1200 B | 475,461 | 267,438 | −44% | 141,363 |
+| 30 of 1200 B, each as it comes | 1,275,993 | 434,971 | −66% | 183,369 |
 
 These don't do the same work. `moq-net` also has announcements, timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 

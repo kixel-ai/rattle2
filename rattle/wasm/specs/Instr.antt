@@ -159,12 +159,18 @@ Applies params results before after =
     × (before.stack ≡ base ++ params)
     × (after ≡ record { stack = base ++ results; nesting = before.nesting; is_dead = false })
 
+-- It takes these off the stack.
+abbrev pub Takes : (params : List Val) → (before after : State) → Type 0
+Takes params before after =
+    (base : List Val)
+    × (before.stack ≡ base ++ params)
+    × (after ≡ record { stack = base; nesting = before.nesting; is_dead = before.is_dead })
+
 -- It takes these, and jumps. The standard lets what follows until the construct ends take and give anything. Here
--- nothing may follow.
+-- only another jump may follow.
 abbrev pub Jumps : (params : List Val) → (before after : State) → Type 0
 Jumps params before after =
-    (before.is_dead ≡ false)
-    × (base : List Val)
+    (base : List Val)
     × (before.stack ≡ base ++ params)
     × (after ≡ record { stack = []; nesting = before.nesting; is_dead = true })
 

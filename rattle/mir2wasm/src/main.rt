@@ -6,10 +6,12 @@
 #![total]
 #![targets("x86_64-linux")]
 
-mod body;
 mod compile;
 mod layout;
+mod lower;
+mod mir;
 mod ops;
+mod parse;
 mod program;
 mod text;
 mod types;

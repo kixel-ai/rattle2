@@ -1,175 +1,27 @@
 //! From the text of a program to a module.
 
-use crate::body::Body;
-use crate::program::{Kind, Program};
+use crate::lower::lower;
+use crate::parse::Parser;
 use crate::text::{Reader, Refusal, Span};
-use crate::types::{Term, Types};
-use wasm::{Module, Signature, Val};
 
 ghost { from Rattle.wasm.specs.Module use Gives, IsWasm };
-
-/// The stack is at the bottom of memory and grows down, so a frame that is too large meets the end of it and not data.
-const STACK: i32 = 0x10_0000;
-const PAGES: u32 = 16;
-
-/// The most functions that a module gets.
-const MOST_FUNCTIONS: usize = 10_000;
-
-/// A function with what its parameters stand for.
-#[derive(Drop)]
-pub struct Instance {
-    pub item: usize,
-    pub arguments: Vec<Term>,
-}
-
-/// What comes before a function's body.
-#[derive(Drop)]
-pub struct Header<'a> {
-    pub env: Vec<Term>,
-    /// The types of the parameters, and then of the other variables.
-    pub locals: Vec<Term>,
-    pub params: usize,
-    pub result: usize,
-    pub is_inline: bool,
-    pub body: Reader<'a>,
-}
-
-#[derive(Drop)]
-pub struct Compiler<'a> {
-    pub program: Program<'a>,
-    pub types: Types,
-    pub module: Module,
-    /// By the index that a module has for them.
-    pub instances: Vec<Instance>,
-    /// Where it reads, for the message.
-    pub at: usize,
-}
-
-impl<'a> Compiler<'a> {
-    pub fn read_header(&mut self, item: usize, arguments: &[Term]) -> Result<Header<'a>, Refusal> {
-        let Some(found) = self.program.item(item) else {
-            return Err(Refusal::new("the MIR has a function that isn't defined"));
-        };
-        let mut reader = found.rest;
-        let mut generics: usize = 0;
-        if reader.takes(b"<") {
-            'generics: for _ in 0..=reader.left() {
-                if !reader.has_item(b">", generics == 0)? {
-                    break;
-                }
-                let _ = reader.next();
-                generics = generics.saturating_add(1);
-            }
-        }
-        if generics != arguments.len() {
-            return Err(found.name.refuse("the MIR has too few or too many arguments for "));
-        }
-        let mut signature = reader;
-        reader.skip_header()?;
-        let mut is_inline = false;
-        if reader.takes(b"hint") {
-            is_inline = reader.takes(b"inline") || reader.takes(b"inline_always");
-            reader.skip_line();
-        }
-        let mut env = Vec::new();
-        env.extend_from_copies(arguments);
-        self.types.read_terms(&self.program, &mut reader, &mut env, 32)?;
-
-        let mut locals = Vec::new();
-        signature.expect(b"(")?;
-        'params: for _ in 0..=signature.left() {
-            if !signature.has_item(b")", locals.is_empty())? {
-                break;
-            }
-            self.read_local(&mut signature, &env, &mut locals)?;
-        }
-        let params = locals.len();
-        signature.expect(b"->")?;
-        let result = self.types.read_type(&mut signature, &env).ty()?;
-        'locals: for _ in 0..reader.left() {
-            if !reader.takes(b"let") {
-                break;
-            }
-            self.read_local(&mut reader, &env, &mut locals)?;
-        }
-        Ok(Header { env, locals, params, result, is_inline, body: reader })
-    }
-
-    fn read_local(&self, reader: &mut Reader<'_>, env: &[Term], locals: &mut Vec<Term>) -> Result<(), Refusal> {
-        if reader.index(b'_')? != locals.len() {
-            return Err(Refusal::new("the MIR has variables out of order"));
-        }
-        reader.expect(b":")?;
-        locals.push(self.types.read_type(reader, env));
-        Ok(())
-    }
-
-    /// The index of a function in the module, which gets it if it doesn't have it yet.
-    pub fn instance(&mut self, item: usize, arguments: Vec<Term>, header: &Header<'_>) -> Result<u32, Refusal> {
-        let mut index: usize = 0;
-        'instances: for it in &self.instances {
-            if it.item == item && it.arguments.as_slice() == arguments.as_slice() {
-                return u32::try_from(index).map_err(|_| Refusal::new("the MIR has too many functions"));
-            }
-            index = index.saturating_add(1);
-        }
-        if index >= MOST_FUNCTIONS {
-            return Err(Refusal::new("the MIR has too many functions"));
-        }
-        let mut params = Vec::new();
-        let mut at: usize = 0;
-        'params: for local in &header.locals {
-            if at >= header.params {
-                break;
-            }
-            let ty = self.types.get(local.ty()?)?;
-            'leaves: for leaf in &ty.leaves {
-                params.push(leaf.val());
-            }
-            at = at.saturating_add(1);
-        }
-        let leaves = &self.types.get(header.result)?.leaves;
-        let mut result = None;
-        if leaves.len() == 1 {
-            result = leaves.first().map(|it| it.val());
-        } else if leaves.len() > 1 {
-            // The caller says where the result goes.
-            params.push(Val::I32);
-        }
-        let function = self.module.declare(Signature { params, result })?;
-        self.instances.push(Instance { item, arguments });
-        Ok(function)
-    }
-
-    fn export(&mut self, name: &[u8]) -> Result<(), Refusal> {
-        let Some(item) = self.program.find(Kind::Function, name) else {
-            return Err(Refusal::new("the MIR doesn't have this"));
-        };
-        let header = self.read_header(item, &[])?;
-        let function = self.instance(item, Vec::new(), &header)?;
-        self.module.export(name, function)?;
-        Ok(())
-    }
-}
 
 /// The module with these functions, each of whose names ends its line, or why there is none.
 pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>>
     ensures { Gives IsWasm result }
 {
-    let program = match Program::read(mir) {
-        Ok(program) => program,
+    let mut parser = match Parser::new(mir) {
+        Ok(it) => it,
         Err(it) => return Err(message(mir, it, 0)),
     };
-    let mut compiler =
-        Compiler { program, types: Types::new(), module: Module::new(), instances: Vec::new(), at: 0 };
     let mut name = Vec::new();
     'exports: for &byte in exports {
         if byte != b'\n' {
             name.push(byte);
             continue;
         }
-        if let Err(it) = compiler.export(&name) {
-            let mut text = message(mir, it, compiler.at);
+        if let Err(it) = parser.export(&name) {
+            let mut text = message(mir, it, parser.at);
             text.extend_from_copies(b", for the export `");
             text.extend_from_copies(&name);
             text.extend_from_copies(b"`");
@@ -177,18 +29,15 @@ pub fn compile(mir: &[u8], exports: &[u8]) -> Result<Vec<u8>, Vec<u8>>
         }
         name = Vec::new();
     }
-
-    // Each function can add others that it calls.
-    'functions: for index in 0..MOST_FUNCTIONS {
-        if index >= compiler.instances.len() {
-            break;
-        }
-        if let Err(it) = Body::compile(&mut compiler, index) {
-            return Err(message(mir, it, compiler.at));
-        }
-    }
-    let Compiler { module, .. } = compiler;
-    match module.finish(PAGES, STACK) {
+    let (program, starts) = match parser.finish() {
+        Ok(it) => it,
+        Err((it, at)) => return Err(message(mir, it, at)),
+    };
+    let module = match lower(&program) {
+        Ok(it) => it,
+        Err((it, function)) => return Err(message(mir, it, starts.get(function).copied().unwrap_or(0))),
+    };
+    match module.write() {
         Ok(bytes) => Ok(bytes),
         Err(it) => Err(message(mir, Refusal::from(it), 0)),
     }

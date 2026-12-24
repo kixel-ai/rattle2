@@ -87,11 +87,11 @@ impl State {
         }
     }
 
-    /// Takes the operands off the stack, if they are on top of it, and puts the result there.
-    fn apply(&mut self, params: &[Val], gives: &[Val]) -> Result<(), Invalid>
-        ensures { specs.Does result (specs.Applies params.now gives.now) self.old self.new }
+    /// Takes the operands off the stack, if they are on top of it.
+    fn take(&mut self, params: &[Val]) -> Result<(), Invalid>
+        ensures { specs.Does result (specs.Takes params.now) self.old self.new }
     {
-        if self.is_dead || self.stack.len() < params.len() {
+        if self.stack.len() < params.len() {
             return Err(Invalid);
         }
         let base = self.stack.len() - params.len();
@@ -99,6 +99,17 @@ impl State {
             return Err(Invalid);
         }
         self.stack.truncate(base);
+        Ok(())
+    }
+
+    /// The same, and puts the results there.
+    fn apply(&mut self, params: &[Val], gives: &[Val]) -> Result<(), Invalid>
+        ensures { specs.Does result (specs.Applies params.now gives.now) self.old self.new }
+    {
+        if self.is_dead {
+            return Err(Invalid);
+        }
+        self.take(params)?;
         self.stack.extend_from_copies(gives);
         Ok(())
     }
@@ -149,7 +160,7 @@ impl State {
     fn jump(&mut self, params: &[Val]) -> Result<(), Invalid>
         ensures { specs.Does result (specs.Jumps params.now) self.old self.new }
     {
-        self.apply(params, &[])?;
+        self.take(params)?;
         self.stack = Vec::new();
         self.is_dead = true;
         Ok(())

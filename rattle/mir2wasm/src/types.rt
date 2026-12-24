@@ -48,6 +48,24 @@ impl Scalar {
         }
     }
 
+    pub fn is_float(self) -> bool {
+        match self {
+            Scalar::F32 | Scalar::F64 => true,
+            _ => false,
+        }
+    }
+
+    /// Whether it has a value with these bits.
+    pub fn holds(self, bits: u64) -> bool {
+        match self {
+            Scalar::Bool => bits < 2,
+            Scalar::U8 | Scalar::I8 => bits < 0x100,
+            Scalar::U16 | Scalar::I16 => bits < 0x1_0000,
+            Scalar::U32 | Scalar::I32 | Scalar::F32 => bits < 0x1_0000_0000,
+            Scalar::U64 | Scalar::I64 | Scalar::F64 | Scalar::Address => true,
+        }
+    }
+
     pub fn is_signed(self) -> bool {
         match self {
             Scalar::I8 | Scalar::I16 | Scalar::I32 | Scalar::I64 => true,
@@ -80,36 +98,6 @@ impl Term {
     }
 }
 
-/// A step of moving a value between its variables and memory.
-#[derive(Clone, Copy)]
-pub enum Access {
-    Scalar { leaf: usize, scalar: Scalar, offset: u64 },
-    /// The variable is the variant's index.
-    Tag { leaf: usize, tag: Tag },
-    /// The steps until `End` are only for this variant.
-    Variant { leaf: usize, index: u64 },
-    End,
-}
-
-impl Access {
-    /// The same for a value that is part of another.
-    fn within(self, first_leaf: usize, start: u64) -> Result<Access, TooLarge> {
-        Ok(match self {
-            Access::Scalar { leaf, scalar, offset } => {
-                Access::Scalar { leaf: leaf.checked_add(first_leaf).ok_or(TooLarge)?, scalar, offset: add(offset, start)? }
-            }
-            Access::Tag { leaf, tag } => {
-                let tag = Tag { offset: add(tag.offset, start)?, ..tag };
-                Access::Tag { leaf: leaf.checked_add(first_leaf).ok_or(TooLarge)?, tag }
-            }
-            Access::Variant { leaf, index } => {
-                Access::Variant { leaf: leaf.checked_add(first_leaf).ok_or(TooLarge)?, index }
-            }
-            Access::End => Access::End,
-        })
-    }
-}
-
 #[derive(Clone, Copy)]
 pub struct Field {
     pub ty: usize,
@@ -135,12 +123,13 @@ pub struct Type {
     /// Of an array.
     pub element: Option<(usize, u64)>,
     pub layout: Layout,
-    pub accesses: Vec<Access>,
+    /// Of an enum with more than one variant.
+    pub tag: Option<Tag>,
 }
 
 #[derive(Drop)]
 pub struct Types {
-    types: Vec<Type>,
+    pub types: Vec<Type>,
     /// How many more definitions it may read.
     budget: u32,
 }
@@ -196,15 +185,13 @@ impl Types {
 
     fn scalar(&mut self, scalar: Option<Scalar>, niche: Niche) {
         let mut leaves = Vec::new();
-        let mut accesses = Vec::new();
         let mut size: u64 = 0;
         if let Some(scalar) = scalar {
             leaves.push(scalar);
-            accesses.push(Access::Scalar { leaf: 0, scalar, offset: 0 });
             size = scalar.bytes();
         }
         let layout = Layout { size, align: if size == 0 { 1 } else { size }, niche };
-        self.types.push(Type { key: Key::Scalar, leaves, variants: Vec::new(), element: None, layout, accesses });
+        self.types.push(Type { key: Key::Scalar, leaves, variants: Vec::new(), element: None, layout, tag: None });
     }
 
     pub fn get(&self, id: usize) -> Result<&Type, Refusal> {
@@ -370,22 +357,16 @@ impl Types {
         let niche = if count == 0 { NO_NICHE } else { it.layout.niche };
         let layout = Layout { size, align: it.layout.align, niche };
         let mut leaves = Vec::new();
-        let mut accesses = Vec::new();
         if !it.leaves.is_empty() {
-            'elements: for index in 0..count {
-                let start = multiply(index, it.layout.size)?;
-                let first = leaves.len();
-                if first >= MOST_LEAVES {
+            'elements: for _ in 0..count {
+                if leaves.len() >= MOST_LEAVES {
                     return Err(TooLarge);
-                }
-                'accesses: for access in &it.accesses {
-                    accesses.push(access.within(first, start)?);
                 }
                 leaves.extend_from_copies(&it.leaves);
             }
         }
         let key = Key::Array(element, count);
-        Ok(Type { key, leaves, variants: Vec::new(), element: Some((element, count)), layout, accesses })
+        Ok(Type { key, leaves, variants: Vec::new(), element: Some((element, count)), layout, tag: None })
     }
 
     /// Reads a struct or an enum.
@@ -499,7 +480,7 @@ impl Types {
             offsets.push(places);
         }
         let mut leaves = Vec::new();
-        let mut accesses = Vec::new();
+        let mut tag = None;
         let mut layout = *layouts.first().ok_or(TooLarge)?;
         let is_enum = variants.len() > 1;
         if is_enum {
@@ -531,8 +512,8 @@ impl Types {
                 offsets = in_front;
             }
             layout = plan.layout;
+            tag = Some(plan.tag);
             leaves.push(Scalar::U32);
-            accesses.push(Access::Tag { leaf: 0, tag: plan.tag });
         }
 
         let mut fields_of = Vec::new();
@@ -540,10 +521,6 @@ impl Types {
             let tys = &variants[index];
             let places = offsets.get(index).ok_or(TooLarge)?;
             let mut fields = Vec::new();
-            let steps = accesses.len();
-            if is_enum {
-                accesses.push(Access::Variant { leaf: 0, index: index as u64 });
-            }
             'one: for at in 0..tys.len() {
                 let id = tys[at];
                 let field = self.types.get(id).ok_or(TooLarge)?;
@@ -552,22 +529,12 @@ impl Types {
                 if leaf > MOST_LEAVES {
                     return Err(TooLarge);
                 }
-                'accesses: for access in &field.accesses {
-                    accesses.push(access.within(leaf, offset)?);
-                }
                 leaves.extend_from_copies(&field.leaves);
                 fields.push(Field { ty: id, leaf, offset });
             }
-            if is_enum {
-                if accesses.len() == steps + 1 {
-                    let _ = accesses.pop();
-                } else {
-                    accesses.push(Access::End);
-                }
-            }
             fields_of.push(fields);
         }
-        Ok(Type { key: Key::Named(item, arguments), leaves, variants: fields_of, element: None, layout, accesses })
+        Ok(Type { key: Key::Named(item, arguments), leaves, variants: fields_of, element: None, layout, tag })
     }
 }
 

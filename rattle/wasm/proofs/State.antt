@@ -31,15 +31,14 @@ same_val F64 I64 is = absurd (grind only is)
 same_val F64 F32 is = absurd (grind only is)
 same_val F64 F64 _ = refl
 
-pub state-impl-State-apply-returns {𝓁} : needs.state-impl-State-apply-returns-goal {𝓁}
-state-impl-State-apply-returns it =
+pub state-impl-State-take-returns {𝓁} : needs.state-impl-State-take-returns-goal {𝓁}
+state-impl-State-take-returns it =
     let base = it.base.result in
     let same : drop base it.args.self.old.stack ≡ it.args.params.now = (let are = sym it.eq.ensures.value ∙ it.if-not-eq.is in
       sym (rw it.deref.ensures.value at it.index.ensures.value) ∙ same_if_list_eq _ _ _ are (same_val {𝓁})) in
     let stack : it.args.self.old.stack ≡ take base it.args.self.old.stack ++ it.args.params.now =
       sym (take-append-drop base it.args.self.old.stack) ∙ ap (take base it.args.self.old.stack ++◌) same in
-    let pushed = it.extend_from_copies.ensures.value ∙ ap (◌++ it.args.gives.now) it.truncate.ensures.keeps in
-    (it.if-is_dead.is, take base it.args.self.old.stack, stack, it.end-self ∙ rw (pushed, it.if-is_dead.is) refl)
+    (take base it.args.self.old.stack, stack, it.end-self ∙ rw it.truncate.ensures.keeps refl)
 
 pub state-impl-State-otherwise-returns {𝓁} : needs.state-impl-State-otherwise-returns-goal {𝓁}
 state-impl-State-otherwise-returns it =

@@ -1,0 +1,444 @@
+//! Which front serves a request, and which route each one gets.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use front_track::command::{Candidate, Command};
+use kixel_net::{Identity, Path};
+use kixel_route::prefix::below;
+use moq_front::front::Front;
+use origin_route::route::{Horizon, Link, Route, Server};
+use origin_table::table::Table;
+
+/// What the caller chooses.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Bounds {
+    /// How many fronts there may be. Peers ask for any path below a claim, so this is what bounds them.
+    pub fronts: usize,
+    /// Whether a front hears of the other routes of its stream, for its standbys.
+    pub has_standby: bool,
+}
+
+/// A stream, and which run of its publisher.
+#[derive(Clone, Drop, Debug, PartialEq, Eq)]
+pub struct Run {
+    pub identity: Identity,
+    pub epoch: u64,
+}
+
+/// Who asks.
+#[derive(Clone, Drop)]
+pub struct Requester {
+    /// Which routes they see.
+    pub horizon: Horizon,
+    /// Where their session leads.
+    pub link: Link,
+    /// The stream that they want, if they name one.
+    pub identity: Option<Identity>,
+    /// A session asks for its peer, who needn't ask again for what can't be here.
+    pub is_peer: bool,
+}
+
+/// What requests have to share to have one front.
+#[derive(Clone, Drop, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Key {
+    pub path: Path,
+    pub horizon: Horizon,
+    /// The stream that they named, if it isn't the one that the path has.
+    pub pin: Option<Identity>,
+}
+
+/// Why nothing serves a request.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Miss {
+    /// No route does. One may come.
+    Unroutable,
+    /// The peer asked for what is below a broadcast that is published here, which has nothing there.
+    Absent,
+    /// The handler of that stream answers nobody while a broadcast that is published here has the path.
+    Refused,
+    /// There are as many fronts as there may be.
+    Full,
+}
+
+/// Which front serves a request.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Seat {
+    /// A new one. The caller makes a [`Front`] for it.
+    New(u64),
+    /// One that others have already.
+    Shared(u64),
+    None(Miss),
+}
+
+/// What a route is asked through.
+#[derive(Clone, Drop, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// The route has left, or doesn't stand any more. Nobody has refused.
+    Gone,
+    /// It stands, and nobody answers for it.
+    Refused,
+    /// It is a broadcast that is published here.
+    Broadcast(Run),
+    /// Its session or handler has to answer.
+    Server(Run),
+}
+
+/// What the table has for a front.
+#[derive(Clone, Drop)]
+pub struct Found {
+    /// The routes among the excluded ones that don't cover the path any more.
+    pub gone: Vec<u64>,
+    pub best: Option<Candidate>,
+    /// Another stream has the path now.
+    pub is_superseded: bool,
+    /// The other routes of its stream, if they have changed.
+    pub others: Option<Vec<Candidate>>,
+}
+
+#[derive(Drop)]
+struct Entry {
+    key: Key,
+    /// The stream that it serves, once it has a source.
+    resolved: Option<Identity>,
+    /// What it serves now, or will as far as it knows. Whoever asks for something else gets another front. None between two sources.
+    run: Option<Run>,
+    /// The other routes that it heard of last.
+    others: Vec<Candidate>,
+}
+
+/// The fronts of an origin, but for what each of them does by itself.
+#[derive(Drop)]
+pub struct Fronts {
+    bounds: Bounds,
+    entries: BTreeMap<u64, Entry>,
+    /// The one that a new request may join.
+    open: BTreeMap<Key, u64>,
+    /// By path, for what a change concerns.
+    paths: BTreeMap<Path, BTreeSet<u64>>,
+    next: u64,
+}
+
+fn candidate(route: &Route) -> Candidate {
+    let says = &route.says;
+    Candidate {
+        route: route.id,
+        is_local: route.is_local,
+        is_carried: !says.identity.is_minted(),
+        is_claim: says.node.is_some(),
+        is_draining: says.is_draining,
+    }
+}
+
+fn run(route: &Route) -> Run {
+    Run { identity: route.says.identity.clone(), epoch: route.says.epoch }
+}
+
+/// How this reader's requests see the routes at a path. Nobody hides from a viewer, so viewers share a front. A relay's session keeps
+/// its own, since the routes may lead through that relay later.
+pub fn horizon(table: &Table, path: &Path, by: &Requester) -> Horizon {
+    let exclude = match by.horizon.exclude {
+        Some(peer) if peer != 0 => match by.link {
+            Link::Local => if table.hides_from(path, peer) { Some(peer) } else { None },
+            Link::Peer | Link::Upstream => Some(peer),
+        },
+        _ => None,
+    };
+    // How far a route may lead bounds only what is announced.
+    Horizon { exclude, max_hops: None, ..by.horizon }
+}
+
+/// Whether a broadcast that is published here has the path, and is another stream than this one.
+fn publishes(table: &Table, path: &Path, identity: &Identity) -> bool {
+    match table.best(path, &Horizon::ALL, &BTreeSet::new()) {
+        Some(best) => best.is_local && best.says.identity != *identity,
+        None => false,
+    }
+}
+
+fn miss(table: &Table, path: &Path, horizon: &Horizon, by: &Requester) -> Miss {
+    if by.is_peer && table.is_absent(path, horizon, by.identity.as_ref()) { Miss::Absent } else { Miss::Unroutable }
+}
+
+/// The route that a front may be served from: any of its stream, or if it has none yet, the best.
+fn pick<'a>(table: &'a Table, key: &Key, resolved: &Option<Identity>, excluded: &BTreeSet<u64>) -> Option<&'a Route> {
+    let Key { path, horizon, pin } = key;
+    match resolved {
+        Some(identity) => table.best_of(path, horizon, excluded, identity),
+        None => match pin {
+            Some(identity) => table.best_of(path, horizon, excluded, identity),
+            None => table.best(path, horizon, excluded),
+        },
+    }
+}
+
+impl Fronts {
+    pub fn new(bounds: Bounds) -> Fronts {
+        Fronts { bounds, entries: BTreeMap::new(), open: BTreeMap::new(), paths: BTreeMap::new(), next: 0 }
+    }
+
+    /// How many there are.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// What a front is for.
+    pub fn key(&self, id: u64) -> Option<&Key> {
+        Some(&self.entries.get(&id)?.key)
+    }
+
+    /// The stream that it serves, once it has a source.
+    pub fn resolved(&self, id: u64) -> Option<&Identity> {
+        match &self.entries.get(&id)?.resolved {
+            Some(identity) => Some(identity),
+            None => None,
+        }
+    }
+
+    /// Somebody asks for a path. They get the front that serves just what they want, or a new one if a route does.
+    pub fn request(&mut self, table: &Table, path: &Path, by: &Requester) -> Seat {
+        let horizon = horizon(table, path, by);
+        let nobody = BTreeSet::new();
+        let named = by.identity.as_ref();
+        let Some(best) = table.best(path, &horizon, &nobody) else { return Seat::None(miss(table, path, &horizon, by)); };
+        let mut pin = None;
+        let mut serves = best;
+        if let Some(named) = named {
+            if *named != best.says.identity {
+                match table.best_of(path, &horizon, &nobody, named) {
+                    Some(route) => serves = route,
+                    None => return Seat::None(miss(table, path, &horizon, by)),
+                }
+                if serves.server == Server::Handler && publishes(table, path, named) {
+                    return Seat::None(Miss::Refused);
+                }
+                pin = Some(named.clone());
+            }
+        }
+        let run = run(serves);
+        let key = Key { path: path.clone(), horizon, pin };
+        if let Some(id) = self.open.get(&key) {
+            let id = *id;
+            if let Some(Entry { run: Some(it), .. }) = self.entries.get(&id) {
+                if *it == run {
+                    return Seat::Shared(id);
+                }
+            }
+        }
+        if self.entries.len() >= self.bounds.fronts {
+            return Seat::None(Miss::Full);
+        }
+        self.start(key, run)
+    }
+
+    /// The one before it, if any, stays for those who have it.
+    fn start(&mut self, key: Key, run: Run) -> Seat {
+        let id = self.next;
+        let Some(next) = id.checked_add(1) else { return Seat::None(Miss::Full); };
+        self.next = next;
+        self.open.insert(key.clone(), id);
+        match self.paths.get_mut(&key.path) {
+            Some(ids) => {
+                ids.insert(id);
+            }
+            None => {
+                let mut ids = BTreeSet::new();
+                ids.insert(id);
+                self.paths.insert(key.path.clone(), ids);
+            }
+        }
+        self.entries.insert(id, Entry { key, resolved: None, run: Some(run), others: Vec::new() });
+        Seat::New(id)
+    }
+
+    /// The fronts that have to read the table again, since a route at this prefix has changed.
+    pub fn changed(&self, prefix: &Path) -> Vec<u64> {
+        let mut found = Vec::new();
+        if let Some(ids) = self.paths.get(prefix) {
+            'at: for id in ids {
+                found.push(*id);
+            }
+        }
+        'below: for (_, ids) in below(&self.paths, prefix) {
+            'ids: for id in ids {
+                found.push(*id);
+            }
+        }
+        found
+    }
+
+    /// What the table has for a front whose sources have closed on these routes.
+    pub fn read(&mut self, table: &Table, id: u64, excluded: &BTreeSet<u64>) -> Option<Found> {
+        let entry = self.entries.get_mut(&id)?;
+        let path = &entry.key.path;
+        let mut gone = Vec::new();
+        'excluded: for route in excluded {
+            if !table.covers(path, *route) {
+                gone.push(*route);
+            }
+        }
+        let best = pick(table, &entry.key, &entry.resolved, excluded);
+        // Until it has a source, only what it would ask for now may join it.
+        if entry.resolved.is_none() {
+            if let Some(best) = best {
+                entry.run = Some(run(best));
+            }
+        }
+        let identity = match &entry.resolved {
+            Some(identity) => Some(identity),
+            None => entry.key.pin.as_ref(),
+        };
+        let is_superseded = match identity {
+            // Whatever this front's readers see.
+            Some(identity) => match table.best(path, &Horizon::ALL, &BTreeSet::new()) {
+                Some(winner) => winner.says.identity != *identity,
+                None => false,
+            },
+            None => false,
+        };
+        let mut others = None;
+        if self.bounds.has_standby {
+            if let Some(identity) = &entry.resolved {
+                if !identity.is_minted() {
+                    let first = match best {
+                        Some(best) => Some(best.id),
+                        None => None,
+                    };
+                    let mut found = Vec::new();
+                    'others: for route in table.others(path, &entry.key.horizon, excluded, identity, first) {
+                        found.push(candidate(route));
+                    }
+                    if found != entry.others {
+                        entry.others = found.clone();
+                        others = Some(found);
+                    }
+                }
+            }
+        }
+        let best = match best {
+            Some(best) => Some(candidate(best)),
+            None => None,
+        };
+        Some(Found { gone, best, is_superseded, others })
+    }
+
+    /// A front reads the table, as [`Command::Reselect`] says. `is_closing`: the source that serves it has begun to close.
+    pub fn select(&mut self, table: &Table, id: u64, front: &mut Front, is_closing: bool, out: &mut Vec<Command>)
+        requires { specs.Well front.old }
+        ensures { specs.Well front.new }
+    {
+        let Some(Found { gone, best, is_superseded, others }) = self.read(table, id, front.excluded()) else { return; };
+        front.selected(&gone, best, is_closing, is_superseded, out);
+        if let Some(others) = others {
+            front.alternates(others, out);
+        }
+        if front.is_over() {
+            self.ended(id);
+        }
+    }
+
+    /// What a front has to do to ask this route, as [`Command::Request`] and [`Command::RequestAlternate`] say.
+    pub fn ask(&self, table: &Table, id: u64, route: u64) -> Option<Ask> {
+        let path = &self.entries.get(&id)?.key.path;
+        let route = match table.find(route) {
+            Some(route) if route.stands() && path.has_prefix(&route.prefix) => route,
+            _ => return Some(Ask::Gone),
+        };
+        Some(match route.server {
+            Server::Broadcast => Ask::Broadcast(run(route)),
+            Server::Nobody => Ask::Refused,
+            Server::Handler if publishes(table, path, &route.says.identity) => Ask::Refused,
+            Server::Handler | Server::Session => Ask::Server(run(route)),
+        })
+    }
+
+    /// Whether this route's refusal is the answer for the front: only the best one's is.
+    pub fn is_best(&self, table: &Table, id: u64, route: u64, excluded: &BTreeSet<u64>) -> bool {
+        let Some(entry) = self.entries.get(&id) else { return false; };
+        match pick(table, &entry.key, &entry.resolved, excluded) {
+            Some(best) => best.id == route,
+            None => false,
+        }
+    }
+
+    /// Whether an answer comes too late: the route was asked when it had this run, and now it has another stream, or the front does, or
+    /// a later run has the path.
+    pub fn is_late(&self, table: &Table, id: u64, route: u64, asked: &Run, excluded: &BTreeSet<u64>) -> bool {
+        let Some(entry) = self.entries.get(&id) else { return true; };
+        let there = table.find(route);
+        if let Some(there) = there {
+            if there.says.identity != asked.identity {
+                return true;
+            }
+            if let Some(resolved) = &entry.resolved {
+                if *resolved != asked.identity {
+                    return true;
+                }
+            }
+        }
+        let Some(best) = pick(table, &entry.key, &entry.resolved, excluded) else { return false; };
+        if best.says.identity != asked.identity {
+            return true;
+        }
+        match there {
+            Some(there) => best.tier() == there.tier() && best.says.epoch > there.says.epoch,
+            None => best.says.epoch > asked.epoch,
+        }
+    }
+
+    /// The same for one of the other routes, which only has to keep to the front's stream.
+    pub fn is_other_late(&self, table: &Table, id: u64, route: u64, asked: &Run) -> bool {
+        let Some(entry) = self.entries.get(&id) else { return true; };
+        let is_kept = match table.find(route) {
+            Some(route) => route.says.identity == asked.identity,
+            None => false,
+        };
+        if !is_kept {
+            return true;
+        }
+        match &entry.resolved {
+            Some(resolved) => *resolved != asked.identity,
+            None => false,
+        }
+    }
+
+    /// A front has a source from a route that had this run when it was asked. The first one decides which stream it serves.
+    pub fn attached(&mut self, id: u64, asked: Run) {
+        let Some(entry) = self.entries.get_mut(&id) else { return; };
+        let Run { identity, epoch } = asked;
+        let identity = match &entry.resolved {
+            Some(resolved) => resolved.clone(),
+            None => {
+                entry.resolved = Some(identity.clone());
+                identity
+            }
+        };
+        entry.run = Some(Run { identity, epoch });
+    }
+
+    /// The source that served a front has closed. Nobody joins it until it has another.
+    pub fn detached(&mut self, id: u64) {
+        if let Some(entry) = self.entries.get_mut(&id) {
+            if entry.resolved.is_some() {
+                entry.run = None;
+            }
+        }
+    }
+
+    /// A front is over. What it still has in flight goes on without it.
+    pub fn ended(&mut self, id: u64) {
+        let Some(Entry { key, .. }) = self.entries.remove(&id) else { return; };
+        if self.open.get(&key) == Some(&id) {
+            self.open.remove(&key);
+        }
+        let is_last = match self.paths.get_mut(&key.path) {
+            Some(ids) => {
+                ids.remove(&id);
+                ids.is_empty()
+            }
+            None => false,
+        };
+        if is_last {
+            self.paths.remove(&key.path);
+        }
+    }
+}

@@ -117,6 +117,13 @@ impl Front {
         self.excluded.contains(&route)
     }
 
+    /// The routes that may not, for the table to be read without them.
+    pub fn excluded(&self) -> &BTreeSet<u64>
+        ensures { result.now ≡ self.now.excluded }
+    {
+        &self.excluded
+    }
+
     /// The routes that a track's standby takes turns on.
     pub fn candidates(&self, track: Id) -> Vec<u64> {
         match self.find(track) {

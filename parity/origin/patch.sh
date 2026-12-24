@@ -33,6 +33,7 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace $front $'track.lost.get_or_insert_with(|| refusal.error().clone());\n\t\t\treturn;' $'track.lost.get_or_insert_with(|| refusal.error().clone());\n\t\t\tif !serving {\n\t\t\t\tself.fail_over(name, actions);\n\t\t\t}\n\t\t\treturn;'
 	origin=src/model/origin.rs
 	printf '\n#[path = "%s"]\npub mod table_twin;\n' "$PWD/parity/origin/moq-net/table.rs" >>"$crate/$origin"
+	printf '\n#[path = "%s"]\npub mod fronts_twin;\n' "$PWD/parity/origin/moq-net/fronts.rs" >>"$crate/$origin"
 	printf '\n#[path = "%s"]\npub mod scripts;\n' "$PWD/parity/origin/moq-net/origin.rs" >>"$crate/$origin"
 	printf '\npub mod origin_parity {\n\tpub use super::origin_impl::scripts::*;\n}\n' >>"$crate/src/model/mod.rs"
 	replace $origin $'struct RouteTable {\n' $'struct RouteTable {\n\ttwin: table_twin::Twin,\n'
@@ -57,6 +58,17 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace $origin $'\t\tfor id in &self.ids {\n\t\t\tlet Some(cursor) = table.cursors.get(id)' $'\t\tstate.twin = None;\n\t\tfor id in &self.ids {\n\t\t\tlet Some(cursor) = table.cursors.get(id)'
 	replace $origin $'fn add_snapshot(&mut self, prefix: &Path, snapshot: SnapshotEntry) {\n' $'fn add_snapshot(&mut self, prefix: &Path, snapshot: SnapshotEntry) {\n\t\tself.awaits(prefix, &snapshot);\n'
 	replace $origin $'fn remove_snapshot(&mut self, prefix: &Path, id: u64) {\n' $'fn remove_snapshot(&mut self, prefix: &Path, id: u64) {\n\t\tself.landed(id);\n'
+	# A request gets the same front, and each front reads the same.
+	for name in 'select(&mut self) -> Event {' 'standing(&self, route' 'stale(&self, route' 'alternate_stale(&self, route' 'ask(&self, route: u64)'; do
+		replace $origin $'\n\tfn '"$name" $'\n\tfn '"${name%%(*}_alone(${name#*(}"
+	done
+	replace $origin $'\t\tlet miss = |state: &OriginState| {' $'\t\tlet ours = state.routes.seat(&absolute, self, identity, serving);\n\t\tlet miss = |state: &OriginState| {'
+	replace $origin 'match serving && state.routes.absent(&absolute, horizon, identity) {' 'match fronts_twin::missed(&ours, serving && state.routes.absent(&absolute, horizon, identity)) {'
+	replace $origin $'return kio::Pending::new(Lookup::refused());' $'fronts_twin::refused(&ours);\n\t\t\t\t\treturn kio::Pending::new(Lookup::refused());'
+	replace $origin $'\t\t\tif let Some(held) = held {\n' $'\t\t\tif let Some(held) = held {\n\t\t\t\tstate.routes.shared(&ours, &front.request);\n'
+	replace $origin $'\t\tstate.fronts.insert(\n\t\t\tkey,' $'\t\tstate.routes.minted(&ours, &request);\n\t\tstate.fronts.insert(\n\t\t\tkey,'
+	replace $origin $'\t\t\t\tif serving != previous {\n' $'\t\t\t\tif serving != previous {\n\t\t\t\t\tself.serves_there(serving);\n'
+	replace $origin $'\t\t\t\t\t\tAction::End { err } => {\n' $'\t\t\t\t\t\tAction::End { err } => {\n\t\t\t\t\t\t\tself.ended_there();\n'
 	# The table hears of each change.
 	replace $origin $'shared.reannounced(prefix, &route.hops);\n\t\t\tlet id' $'shared.routes.twin.pause();\n\t\t\tshared.reannounced(prefix, &route.hops);\n\t\t\tlet id'
 	replace $origin $'shared.sync_changed(prefix, Gone::End, Changed::Added(id));' $'shared.routes.announced(prefix, id);\n\t\t\tshared.sync_changed(prefix, Gone::End, Changed::Added(id));'

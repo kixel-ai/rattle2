@@ -26,8 +26,6 @@ use crate::reader::Reader;
 use crate::text::{put, put_word};
 use crate::world::{identity, path, within};
 
-const ALL: Horizon = Horizon { exclude: None, is_local: false, is_upstream: false, max_hops: None, nodes: Nodes::Any };
-
 #[derive(Drop)]
 struct Origin {
     table: Table,
@@ -119,7 +117,7 @@ impl Origin {
         }
         put_word(out, "best");
         'paths: for number in 0..8u8 {
-            put_route(out, self.table.best(&path(number), &ALL, &BTreeSet::new()));
+            put_route(out, self.table.best(&path(number), &Horizon::ALL, &BTreeSet::new()));
         }
     }
 

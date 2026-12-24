@@ -260,6 +260,9 @@ impl Route {
 }
 
 impl Horizon {
+    /// Every route.
+    pub const ALL: Horizon = Horizon { exclude: None, is_local: false, is_upstream: false, max_hops: None, nodes: Nodes::Any };
+
     /// Whether this reader sees routes that come over such a link.
     pub fn admits_link(&self, link: Link) -> bool
         ensures { result ≡ specs.links self.now link }

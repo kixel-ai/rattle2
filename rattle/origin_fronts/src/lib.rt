@@ -1,0 +1,9 @@
+//! The fronts of an origin: when one starts, who joins it, what it reads of the table, and when it is replaced.
+//!
+//! `moq_front` decides what one front does once it was told of the routes. This tells it, and knows which front serves whom: moq-net's
+//! `lookup_inner`, and the `select` of its `FrontServe`.
+
+#![total]
+#![never_panics]
+
+pub mod fronts;

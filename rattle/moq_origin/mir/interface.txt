@@ -466,11 +466,53 @@ public_type moq_origin::routes::Change {
     implements "Eq"
     drop "moq_origin::routes::Change::impl-Drop::drop"
 }
+public_type moq_origin::routes::Found {
+    doc What the table has for a front.
+    derive "Clone"
+    derive "Drop"
+    field "gone" "Vec<u64>" public
+    doc The routes among the excluded ones that don't cover the path any more.
+    field "best" "Option<Candidate>" public
+    field "is_superseded" "bool" public
+    doc Another stream has the path now.
+    field "others" "Option<Vec<Candidate>>" public
+    doc The other routes of its stream, if they have changed.
+    send
+    sync
+    implements "Clone"
+    drop "moq_origin::routes::Found::impl-Drop::drop"
+}
+public_type moq_origin::routes::Way {
+    doc How a front asks a route, as [`Ask`].
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Gone" unit
+    doc The route has left, or doesn't stand any more. Nobody has refused.
+    variant "Refused" unit
+    doc It stands, and nobody answers for it.
+    variant "Broadcast" unit
+    doc It is a broadcast that is published here.
+    variant "Server" unit
+    doc Its session or handler has to answer.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_origin::routes::Way::impl-Drop::drop"
+}
 public_type moq_origin::routes::Routes {
-    doc The table and its listings. A text that is no path or no identity gives nothing.
+    doc The table, its listings and its fronts. A text that is no path or no identity gives nothing.
     derive "Drop"
     field "table" "Table" private
     field "lists" "Lists" private
+    field "fronts" "Fronts" private
     send
     sync
     drop "moq_origin::routes::Routes::impl-Drop::drop"
@@ -478,6 +520,7 @@ public_type moq_origin::routes::Routes {
 public_fn "moq_origin::routes::impl-Routes::new" {
     on "Routes" "moq_origin::routes::Routes"
     total
+    parameter bounds "Bounds" "origin_fronts::fronts::Bounds"
     result "Routes" "moq_origin::routes::Routes"
 }
 public_fn "moq_origin::routes::impl-Routes::len" {
@@ -594,6 +637,107 @@ public_fn "moq_origin::routes::impl-Routes::end" {
     total
     receiver "&mut self" "moq_origin::routes::Routes"
 }
+public_fn "moq_origin::routes::impl-Routes::request" {
+    doc Somebody asks for a path. `named` is the stream that they want, if they name one, and `is_peer` says that a session asks for
+    doc its peer.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter path "&str"
+    parameter view "Sight" "moq_origin::routes::Sight"
+    parameter link "Link" "origin_route::route::Link"
+    parameter named "Option<(&str, bool)>"
+    parameter is_peer "bool"
+    result "Option<Seat>" "origin_fronts::fronts::Seat"
+}
+public_fn "moq_origin::routes::impl-Routes::concerned" {
+    doc The fronts that have to read the table again, since a route at this prefix has changed.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter prefix "&str"
+    result "Option<Vec<u64>>" "alloc::vec::Vec"
+}
+public_fn "moq_origin::routes::impl-Routes::read" {
+    doc What the table has for a front whose sources have closed on these routes.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter front "u64"
+    parameter excluded "&[u64]"
+    result "Option<Found>" "moq_origin::routes::Found"
+}
+public_fn "moq_origin::routes::impl-Routes::ask" {
+    doc What a front has to do to ask this route.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter front "u64"
+    parameter route "u64"
+    result "Option<Way>" "moq_origin::routes::Way"
+}
+public_fn "moq_origin::routes::impl-Routes::is_best" {
+    doc Whether this route's refusal is the answer for the front.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter front "u64"
+    parameter route "u64"
+    parameter excluded "&[u64]"
+    result "bool"
+}
+public_fn "moq_origin::routes::impl-Routes::is_late" {
+    doc Whether the answer of a route comes too late, which was asked when it had this stream and run.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter front "u64"
+    parameter route "u64"
+    parameter asked "(&str, bool)"
+    parameter epoch "u64"
+    parameter excluded "&[u64]"
+    result "Option<bool>"
+}
+public_fn "moq_origin::routes::impl-Routes::is_other_late" {
+    doc The same for one of the other routes.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    parameter front "u64"
+    parameter route "u64"
+    parameter asked "(&str, bool)"
+    result "Option<bool>"
+}
+public_fn "moq_origin::routes::impl-Routes::front_attached" {
+    doc A front has a source from a route that had this stream and run when it was asked.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter front "u64"
+    parameter asked "(&str, bool)"
+    parameter epoch "u64"
+    result "bool"
+}
+public_fn "moq_origin::routes::impl-Routes::front_detached" {
+    doc The source that served a front has closed.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter front "u64"
+}
+public_fn "moq_origin::routes::impl-Routes::front_ended" {
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&mut self" "moq_origin::routes::Routes"
+    parameter front "u64"
+}
+public_fn "moq_origin::routes::impl-Routes::front_count" {
+    doc How many fronts there are.
+    on "Routes" "moq_origin::routes::Routes"
+    total
+    receiver "&self" "moq_origin::routes::Routes"
+    result "usize"
+}
 public_fn "moq_origin::routes::impl-Routes::at" {
     doc The routes that are filed at this prefix.
     on "Routes" "moq_origin::routes::Routes"
@@ -693,6 +837,7 @@ public_impl moq_origin "crate::fmt::Debug" for "Sight < >"
 public_impl moq_origin "crate::fmt::Debug" for "State < >"
 public_impl moq_origin "crate::fmt::Debug" for "Reach < >"
 public_impl moq_origin "crate::fmt::Debug" for "Change < >"
+public_impl moq_origin "crate::fmt::Debug" for "Way < >"
 crate kio
 crate paths
 crate kixel_net
@@ -906,4 +1051,75 @@ public_type origin_list::buffer::Phase {
     implements "PartialEq"
     implements "Eq"
     drop "origin_list::buffer::Phase::impl-Drop::drop"
+}
+crate origin_fronts
+public_type origin_fronts::fronts::Bounds {
+    doc What the caller chooses.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "fronts" "usize" public
+    doc How many fronts there may be. Peers ask for any path below a claim, so this is what bounds them.
+    field "has_standby" "bool" public
+    doc Whether a front hears of the other routes of its stream, for its standbys.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_fronts::fronts::Bounds::impl-Drop::drop"
+}
+public_type origin_fronts::fronts::Miss {
+    doc Why nothing serves a request.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Unroutable" unit
+    doc No route does. One may come.
+    variant "Absent" unit
+    doc The peer asked for what is below a broadcast that is published here, which has nothing there.
+    variant "Refused" unit
+    doc The handler of that stream answers nobody while a broadcast that is published here has the path.
+    variant "Full" unit
+    doc There are as many fronts as there may be.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_fronts::fronts::Miss::impl-Drop::drop"
+}
+public_type origin_fronts::fronts::Seat {
+    doc Which front serves a request.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "New" tuple
+    doc A new one. The caller makes a [`Front`] for it.
+    field "0" "u64" private
+    variant "Shared" tuple
+    doc One that others have already.
+    field "0" "u64" private
+    variant "None" tuple
+    field "0" "Miss" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "origin_fronts::fronts::Seat::impl-Drop::drop"
 }

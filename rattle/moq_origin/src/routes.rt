@@ -1,11 +1,13 @@
-//! The table of routes and the listings of it, for Rust, which names each path and stream by its text.
+//! The table of routes, the listings of it and the fronts, for Rust, which names each path and stream by its text.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use front_track::command::Candidate;
 use kixel_net::identity::wire::decoded;
 use kixel_net::{Identity, NodeId, Path};
 use kixel_route::NodeName;
+use origin_fronts::fronts::{Ask, Bounds, Fronts, Requester, Run, Seat};
 use origin_list::buffer::{Event, Gone, Phase, Shown};
 use origin_list::list::Lists;
 use origin_list::scope::Scope;
@@ -135,6 +137,31 @@ fn change(event: Event) -> Change {
     }
 }
 
+/// What the table has for a front.
+#[derive(Clone, Drop)]
+pub struct Found {
+    /// The routes among the excluded ones that don't cover the path any more.
+    pub gone: Vec<u64>,
+    pub best: Option<Candidate>,
+    /// Another stream has the path now.
+    pub is_superseded: bool,
+    /// The other routes of its stream, if they have changed.
+    pub others: Option<Vec<Candidate>>,
+}
+
+/// How a front asks a route, as [`Ask`].
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Way {
+    /// The route has left, or doesn't stand any more. Nobody has refused.
+    Gone,
+    /// It stands, and nobody answers for it.
+    Refused,
+    /// It is a broadcast that is published here.
+    Broadcast,
+    /// Its session or handler has to answer.
+    Server,
+}
+
 fn path_set(texts: &Option<Vec<String>>) -> Option<Option<BTreeSet<Path>>> {
     let Some(texts) = texts else { return Some(None); };
     let mut set = BTreeSet::new();
@@ -226,16 +253,17 @@ fn number(route: Option<&Route>) -> Option<u64> {
     Some(route?.id)
 }
 
-/// The table and its listings. A text that is no path or no identity gives nothing.
+/// The table, its listings and its fronts. A text that is no path or no identity gives nothing.
 #[derive(Drop)]
 pub struct Routes {
     table: Table,
     lists: Lists,
+    fronts: Fronts,
 }
 
 impl Routes {
-    pub fn new() -> Routes {
-        Routes { table: Table::new(), lists: Lists::new() }
+    pub fn new(bounds: Bounds) -> Routes {
+        Routes { table: Table::new(), lists: Lists::new(), fronts: Fronts::new(bounds) }
     }
 
     pub fn len(&self) -> usize {
@@ -351,6 +379,78 @@ impl Routes {
     /// The origin is gone.
     pub fn end(&mut self) {
         self.lists.end();
+    }
+
+    // ---- Fronts
+
+    /// Somebody asks for a path. `named` is the stream that they want, if they name one, and `is_peer` says that a session asks for
+    /// its peer.
+    pub fn request(&mut self, path: &str, view: Sight, link: Link, named: Option<(&str, bool)>, is_peer: bool) -> Option<Seat> {
+        let identity = match named {
+            Some((text, is_minted)) => Some(identity(text, is_minted)?),
+            None => None,
+        };
+        let by = Requester { horizon: horizon(view)?, link, identity, is_peer };
+        Some(self.fronts.request(&self.table, &Path::new(path).ok()?, &by))
+    }
+
+    /// The fronts that have to read the table again, since a route at this prefix has changed.
+    pub fn concerned(&self, prefix: &str) -> Option<Vec<u64>> {
+        Some(self.fronts.changed(&Path::new(prefix).ok()?))
+    }
+
+    /// What the table has for a front whose sources have closed on these routes.
+    pub fn read(&mut self, front: u64, excluded: &[u64]) -> Option<Found> {
+        let origin_fronts::fronts::Found { gone, best, is_superseded, others } = self.fronts.read(&self.table, front, &set(excluded))?;
+        Some(Found { gone, best, is_superseded, others })
+    }
+
+    /// What a front has to do to ask this route.
+    pub fn ask(&self, front: u64, route: u64) -> Option<Way> {
+        Some(match self.fronts.ask(&self.table, front, route)? {
+            Ask::Gone => Way::Gone,
+            Ask::Refused => Way::Refused,
+            Ask::Broadcast(_) => Way::Broadcast,
+            Ask::Server(_) => Way::Server,
+        })
+    }
+
+    /// Whether this route's refusal is the answer for the front.
+    pub fn is_best(&self, front: u64, route: u64, excluded: &[u64]) -> bool {
+        self.fronts.is_best(&self.table, front, route, &set(excluded))
+    }
+
+    /// Whether the answer of a route comes too late, which was asked when it had this stream and run.
+    pub fn is_late(&self, front: u64, route: u64, asked: (&str, bool), epoch: u64, excluded: &[u64]) -> Option<bool> {
+        let run = Run { identity: identity(asked.0, asked.1)?, epoch };
+        Some(self.fronts.is_late(&self.table, front, route, &run, &set(excluded)))
+    }
+
+    /// The same for one of the other routes.
+    pub fn is_other_late(&self, front: u64, route: u64, asked: (&str, bool)) -> Option<bool> {
+        let run = Run { identity: identity(asked.0, asked.1)?, epoch: 0 };
+        Some(self.fronts.is_other_late(&self.table, front, route, &run))
+    }
+
+    /// A front has a source from a route that had this stream and run when it was asked.
+    pub fn front_attached(&mut self, front: u64, asked: (&str, bool), epoch: u64) -> bool {
+        let Some(identity) = identity(asked.0, asked.1) else { return false; };
+        self.fronts.attached(front, Run { identity, epoch });
+        true
+    }
+
+    /// The source that served a front has closed.
+    pub fn front_detached(&mut self, front: u64) {
+        self.fronts.detached(front);
+    }
+
+    pub fn front_ended(&mut self, front: u64) {
+        self.fronts.ended(front);
+    }
+
+    /// How many fronts there are.
+    pub fn front_count(&self) -> usize {
+        self.fronts.len()
     }
 
     // ---- Asking the table

@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ::port::{Change, End, Limits, Origin, Phase, Reach, Routes, Server, Sight, State, Told};
+use ::port::{Bounds, Change, End, Limits, Origin, Phase, Reach, Routes, Server, Sight, State, Told};
 
 use super::*;
 
@@ -22,21 +22,23 @@ pub(super) fn is_migrating() -> bool {
 
 /// The port, which one origin shares with its listings.
 #[derive(Default)]
-struct Port {
+pub(super) struct Port {
 	/// Some of moq's tests change a table by hand, which the port knows nothing of. There it isn't, or has another number of routes.
-	routes: Option<Routes>,
+	pub(super) routes: Option<Routes>,
 	/// Each credential's number.
 	credentials: Vec<crate::auth::CredentialRef>,
 	/// The port's number for each snapshot.
 	awaited: HashMap<u64, u64>,
+	/// The port's number for each front.
+	pub(super) fronts: Vec<(u64, kio::Weak<PendingFront>)>,
 }
 
-type Shared = Arc<std::sync::Mutex<Port>>;
+pub(super) type Shared = Arc<std::sync::Mutex<Port>>;
 
 /// The port, and whether moq is in the middle of a change.
 #[derive(Default)]
 pub struct Twin {
-	port: Shared,
+	pub(super) port: Shared,
 	is_paused: bool,
 }
 
@@ -46,7 +48,12 @@ pub struct ListTwin {
 	list: u64,
 }
 
-fn open(port: &Shared) -> std::sync::MutexGuard<'_, Port> {
+/// No limit is in moq's way.
+fn new() -> Routes {
+	Routes::new(Bounds { fronts: usize::MAX, has_standby: true })
+}
+
+pub(super) fn open(port: &Shared) -> std::sync::MutexGuard<'_, Port> {
 	port.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -65,7 +72,7 @@ fn node(of: Option<crate::route::NodeName>) -> Option<(u64, bool)> {
 	of.map(|it| (it.relay.get(), it.marked))
 }
 
-fn sight(of: Horizon) -> Sight {
+pub(super) fn sight(of: Horizon) -> Sight {
 	Sight {
 		exclude: of.exclude.map(Hop::id),
 		is_local: of.local,
@@ -79,7 +86,7 @@ fn sight(of: Horizon) -> Sight {
 	}
 }
 
-fn named(identity: &Identity) -> (&str, bool) {
+pub(super) fn named(identity: &Identity) -> (&str, bool) {
 	(identity.as_str(), identity.is_minted())
 }
 
@@ -128,7 +135,7 @@ impl Twin {
 
 impl RouteTable {
 	/// The port, if it has heard of every change.
-	fn port(&self) -> Option<std::sync::MutexGuard<'_, Port>> {
+	pub(super) fn port(&self) -> Option<std::sync::MutexGuard<'_, Port>> {
 		if self.twin.is_paused || !IS_ON.load(Ordering::Relaxed) {
 			return None;
 		}
@@ -185,7 +192,7 @@ impl RouteTable {
 				is_alone: entry.alone,
 			};
 			let told = told(entry, port.number(entry.auth.as_ref()));
-			let routes = port.routes.get_or_insert_with(Routes::new);
+			let routes = port.routes.get_or_insert_with(new);
 			let ours = routes.announce(prefix.as_str(), told, limits, origin);
 			assert_eq!(ours, Some(id), "the route's id");
 		}
@@ -291,7 +298,7 @@ impl RouteTable {
 
 // ---- Listings
 
-fn link(of: Link) -> ::port::Link {
+pub(super) fn link(of: Link) -> ::port::Link {
 	match of {
 		Link::Local => ::port::Link::Local,
 		Link::Peer => ::port::Link::Peer,
@@ -309,7 +316,7 @@ impl OriginState {
 		let shared = self.routes.twin.port.clone();
 		let mut port = open(&shared);
 		if self.routes.len == 0 {
-			port.routes.get_or_insert_with(Routes::new);
+			port.routes.get_or_insert_with(new);
 		}
 		let Some(routes) = port.routes.as_mut().filter(|it| it.len() == self.routes.len) else { return };
 		let veils = match (&cursor.hidden.include, &cursor.hidden.from) {
@@ -347,7 +354,7 @@ impl OriginState {
 	pub(super) fn awaits(&self, prefix: &Path, snapshot: &SnapshotEntry) {
 		let port = &mut *open(&self.routes.twin.port);
 		if IS_ON.load(Ordering::Relaxed) && self.routes.len == 0 {
-			port.routes.get_or_insert_with(Routes::new);
+			port.routes.get_or_insert_with(new);
 		}
 		if let Some(routes) = &mut port.routes {
 			let number = routes.await_session(prefix.as_str(), link(snapshot.link)).expect("a path");

@@ -346,6 +346,7 @@ fn kept<T: Sample, const N: usize>() {
     for _ in 0..ROUNDS {
         let a = T::vector::<N>(&mut random);
         assert_eq!(simd::kept(a), a);
+        assert_eq!(simd::whole(a), a);
     }
 }
 

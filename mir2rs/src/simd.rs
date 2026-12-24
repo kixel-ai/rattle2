@@ -160,6 +160,7 @@ mod arch {
                 }
 
                 #[inline(always)]
+                #[cfg_attr(miri, expect(unused_mut, reason = "only `asm!` changes it"))]
                 fn kept(mut self) -> Self {
                     // SAFETY: there is no instruction, only a comment.
                     #[cfg(not(miri))]
@@ -484,7 +485,8 @@ mod arch {
     impl Register for uint8x16_t {
         const EXISTS: bool = true;
         const BYTES: usize = 16;
-        const KEEPS: bool = true;
+        // Miri has no `asm!`.
+        const KEEPS: bool = !cfg!(miri);
 
         #[inline(always)]
         unsafe fn load(from: *const u8) -> Self {
@@ -499,8 +501,10 @@ mod arch {
         }
 
         #[inline(always)]
+        #[cfg_attr(miri, expect(unused_mut, reason = "only `asm!` changes it"))]
         fn kept(mut self) -> Self {
             // SAFETY: there is no instruction, only a comment.
+            #[cfg(not(miri))]
             unsafe {
                 core::arch::asm!("/* {0:v} */", inout(vreg) self, options(pure, nomem, nostack, preserves_flags));
             }
@@ -737,7 +741,7 @@ mod arch {
             unsafe { v128_store(to.cast(), self) }
         }
 
-        /// Rust has no `asm!` for wasm yet. This is each byte's mean with itself.
+        /// Rust has no `asm!` for wasm yet. This is each byte's mean with itself, which LLVM doesn't see through so far.
         #[inline(always)]
         fn kept(self) -> Self {
             u8x16_avgr(self, self)

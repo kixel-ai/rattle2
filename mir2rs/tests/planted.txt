@@ -70,7 +70,7 @@ session-precondition | subtraction | moq_session | interpreter | debug | unsafe 
 session-bounds | bounds | moq_session | interpreter | debug | unsafe precondition
 session-leak | leak | moq_session | interpreter | asan | LeakSanitizer
 route-leak | leak | moq_route | interpreter tree_cases | asan | LeakSanitizer
-kuic-remainder | remainder | kuic_base | cases | debug | left == right
+kuic-remainder | remainder | kuic_base | cases | debug | unsafe precondition
 kuic-less | less | kuic_base | cases | debug | left == right
 kuic-precondition | subtraction | kuic_base | cases | debug | unsafe precondition
 kuic-bounds | bounds | kuic_base | cases | asan | -buffer-overflow

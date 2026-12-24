@@ -26,7 +26,7 @@ use super::slots::Slots;
 use super::subscription::{Budget, Cover};
 use super::track::Hole;
 pub use super::datagram::datagrams;
-pub use super::track::{ahead, asked, cached, late, moves};
+pub use super::track::{ahead, asked, cached, heads, late, moves};
 use super::weak_cache::{WeakCache, WeakEntry};
 use super::{Timestamp, cache, clock, flate, frame, group, pace, record, skips};
 use crate::clock::Instant;

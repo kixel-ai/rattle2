@@ -4,7 +4,7 @@
 use track_engine::engine::Engine;
 use track_engine::config::Config;
 use track_engine::read::Step;
-use track_ledger::ledger::{FLOATING, FREE, PINNED, PINS};
+use track_ledger::ledger::{FLOATING, FREE, HELD, PINNED, PINS};
 use track_ledger::table::Id;
 
 /// What moq-net bills on a target of 64 bits, which `cached.rs` checks.
@@ -18,6 +18,9 @@ const ENCODER: u64 = 12 << 15;
 /// How many of a track's newest groups the steps can name, and the answers tell of.
 const NAMED: u64 = 12;
 
+/// The source answered a reader.
+const ASKED: u64 = 27;
+
 /// A track, its open group, and a reader with something on record.
 #[derive(Clone, Copy)]
 struct Written {
@@ -26,6 +29,8 @@ struct Written {
     has_codec: bool,
     next: u64,
     reader: Id,
+    /// Who asked for an evicted group, and didn't take the answer yet.
+    asker: Option<Id>,
 }
 
 #[total]
@@ -83,11 +88,12 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
     let mut tracks = Vec::new();
     'opens: for index in 0..3 {
         let session = if index < 2 { local } else { other };
-        let Some(track) = engine.open_track(Some(session), index, false) else { return };
+        let Some(track) = engine.open_track(Some(session), index, true) else { return };
         let Some(reader) = engine.open_reader(track, Some(0), 0, u64::MAX) else { return };
-        tracks.push(Written { track, group: None, has_codec: false, next: 0, reader });
+        tracks.push(Written { track, group: None, has_codec: false, next: 0, reader, asker: None });
     }
     let mut pins: Vec<Id> = Vec::new();
+    let mut asked: Vec<(Id, u64)> = Vec::new();
     let mut now: u64 = 0;
     let mut step = 2;
     'steps: while step < bytes.len() {
@@ -195,6 +201,20 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
                 }
                 None => 20,
             },
+            25 | 26 => match it.asker {
+                None => ask(engine, &mut it, back, more * 16),
+                Some(_) => 22,
+            },
+            27 | 28 => match it.asker.take() {
+                Some(reader) => finish_read(engine, reader, 200),
+                None => 23,
+            },
+            29 => {
+                if let Some(reader) = it.asker.take() {
+                    engine.close_reader(reader);
+                }
+                24
+            }
             _ => {
                 engine.record(it.reader, 0);
                 21
@@ -203,10 +223,22 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
         put(&mut tracks, index, it);
         tell(words, op * 256 + more);
         tell(words, answer);
+        if answer == ASKED {
+            asked.push((it.track, back));
+        }
+        // An answer that was evicted. This side remembers that it can be asked for once more, and bills that. In moq-net any
+        // group can.
+        'asked: for (track, key) in asked.iter() {
+            if engine.group_size(*track, *key) == 0 {
+                tell(words, u64::MAX);
+                return;
+            }
+        }
         tell(words, engine.ledger().used());
         tell(words, engine.ledger().sum(PINNED));
         tell(words, engine.ledger().sum(PINS));
         tell(words, engine.ledger().sum(FLOATING));
+        tell(words, engine.ledger().sum(HELD));
         // moq-net counts only what has a limit.
         tell(words, if limit.is_some() { engine.tab(local) } else { 0 });
         tell(words, engine.ledger().average().unwrap_or(0));
@@ -251,6 +283,12 @@ fn read(engine: &mut Engine, track: Id, key: u64, frames: u64) -> u64 {
     }
     let Some(reader) = engine.open_reader(track, Some(key), key.saturating_add(1), u64::MAX) else { return 13 };
     engine.poll(reader, 0);
+    finish_read(engine, reader, frames)
+}
+
+/// Takes so many frames of the group that a reader is in, and lets go of it.
+#[total]
+fn finish_read(engine: &mut Engine, reader: Id, frames: u64) -> u64 {
     let mut count: u64 = 0;
     'frames: while count < frames {
         match engine.poll(reader, 0) {
@@ -260,4 +298,23 @@ fn read(engine: &mut Engine, track: Id, key: u64, frames: u64) -> u64 {
     }
     engine.close_reader(reader);
     count.saturating_add(100)
+}
+
+/// A reader asks for a group if it was evicted, and the source gives all of it at once. The cache holds that for the reader.
+#[total]
+fn ask(engine: &mut Engine, it: &mut Written, key: u64, size: u64) -> u64 {
+    if it.next == 0 || engine.group_size(it.track, key) > 0 {
+        return 25;
+    }
+    let Some(reader) = engine.open_reader(it.track, Some(key), key.saturating_add(1), u64::MAX) else { return 26 };
+    if let Step::Group(_) = engine.poll(reader, 0) {
+        if let Some(group) = engine.begin(it.track, key) {
+            write(engine, group, size);
+            engine.finish(group);
+        }
+        it.asker = Some(reader);
+        return ASKED;
+    }
+    engine.close_reader(reader);
+    25
 }

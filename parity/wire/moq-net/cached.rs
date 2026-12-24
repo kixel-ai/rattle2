@@ -6,9 +6,11 @@ use std::task::Poll;
 use std::time::Duration;
 
 use super::super::{Timestamp, broadcast, cache, flate, frame::Frame, group};
-use super::{Info, Producer};
+use super::{Fetching, Info, Producer};
 
 const NAMED: u64 = 12;
+/// The source answered a reader.
+const ASKED: u64 = 27;
 
 /// What a group, a remembered eviction, a gap, a frame's slot, a segment of slots and an encoder cost.
 pub fn costs() -> [u64; 6] {
@@ -30,6 +32,10 @@ struct Written {
     next: u64,
     /// What a reader of it has on record.
     record: cache::Reader,
+    /// Who asks its source for evicted groups.
+    requests: super::Requests,
+    /// Who asked for one, and didn't take the answer yet. The source's side holds it for them.
+    asker: Option<(kio::Pending<Fetching>, super::FillGroups)>,
 }
 
 /// A group that is being written, and its codec.
@@ -83,9 +89,14 @@ fn read(track: &Producer, key: u64, frames: u64) -> u64 {
     }
     // A peek doesn't count as a use, and this does.
     let mut fetch = track.consume().fetch_group(key, None);
-    let Poll::Ready(Ok(mut group)) = kio::Task::poll(&mut *fetch, &kio::Waiter::noop()) else {
+    let Poll::Ready(Ok(group)) = kio::Task::poll(&mut *fetch, &kio::Waiter::noop()) else {
         return 13;
     };
+    finish_read(group, frames)
+}
+
+/// Takes so many frames of a group, and lets go of it.
+fn finish_read(mut group: group::Consumer, frames: u64) -> u64 {
     let mut count = 0;
     while count < frames {
         match group.poll_read_frame(&kio::Waiter::noop()) {
@@ -94,6 +105,37 @@ fn read(track: &Producer, key: u64, frames: u64) -> u64 {
         }
     }
     100 + count
+}
+
+impl Written {
+    /// A reader asks for a group if it was evicted, and the source gives all of it at once. The cache holds that for the
+    /// reader.
+    fn ask(&mut self, key: u64, bytes: u64) -> u64 {
+        let is_lost = self.track.state.read().data.eviction.lost.holds(key..=key);
+        if !is_lost || size(&self.track, key) > 0 {
+            return 25;
+        }
+        let fetch = self.track.consume().fetch_group(key, None);
+        let Poll::Ready(Ok(Some(fill))) = self.requests.poll_requested_fill(&kio::Waiter::noop()) else {
+            return 26;
+        };
+        if let Some(mut group) = fill.accept(key, None).unwrap() {
+            write(&mut group, bytes);
+            group.finish().unwrap();
+        }
+        self.asker = Some((fetch, fill));
+        ASKED
+    }
+
+    fn take(&mut self) -> u64 {
+        let Some((mut fetch, _fill)) = self.asker.take() else {
+            return 23;
+        };
+        match kio::Task::poll(&mut *fetch, &kio::Waiter::noop()) {
+            Poll::Ready(Ok(group)) => finish_read(group, 200),
+            _ => 100,
+        }
+    }
 }
 
 pub fn trace(bytes: &[u8]) -> Vec<u8> {
@@ -128,19 +170,23 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             let track = Producer::new(of.clone(), format!("{index}"), info);
             let record = track.state.read().cache.reader();
             Written {
+                requests: track.requests(),
                 track,
                 open: None,
                 next: 0,
                 record,
+                asker: None,
             }
         })
         .collect();
     let mut pins = Vec::new();
+    let mut asked = Vec::new();
     let mut step = 2;
     while step < bytes.len() {
         let (op, more) = (at(step), at(step + 1));
         step += 2;
-        let it = &mut tracks[(op / 32 % 3) as usize];
+        let index = (op / 32 % 3) as usize;
+        let it = &mut tracks[index];
         let back = it.next.saturating_sub(more % NAMED + 1);
         let answer = match op % 32 {
             kind @ (0..=5 | 16 | 17) => {
@@ -230,6 +276,15 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 }
                 None => 20,
             },
+            25 | 26 => match it.asker {
+                None => it.ask(back, more * 16),
+                Some(_) => 22,
+            },
+            27 | 28 => it.take(),
+            29 => {
+                it.asker = None;
+                24
+            }
             _ => {
                 it.record.set(0);
                 21
@@ -238,10 +293,19 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         let raw = pool.raw_counters();
         tell(op * 256 + more);
         tell(answer);
+        if answer == ASKED {
+            asked.push((index, back));
+        }
+        // Ours remembers that an answer can be asked for once more after it was evicted, and bills that.
+        if asked.iter().any(|(index, key)| size(&tracks[*index].track, *key) == 0) {
+            tell(u64::MAX);
+            break;
+        }
         tell(raw.used);
         tell(raw.pinned.unsigned_abs());
         tell(raw.pins.unsigned_abs());
         tell(raw.floating.unsigned_abs());
+        tell(raw.fill_held.unsigned_abs());
         tell(local.edges.used());
         tell(pool.average().unwrap_or(0));
         for it in &tracks {

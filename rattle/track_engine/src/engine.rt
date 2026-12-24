@@ -535,7 +535,7 @@ impl Engine {
     }
 
     #[total]
-    fn promote(&mut self, id: Id) {
+    pub(crate) fn promote(&mut self, id: Id) {
         if let Some(cached) = self.groups.get_mut(id) {
             cached.is_edge = true;
         }
@@ -763,7 +763,12 @@ impl Engine {
     pub(crate) fn shed(&mut self, id: Id, shed: Shed) -> u64 {
         let warm = self.config.warm;
         let Some(cached) = self.groups.get_mut(id) else { return 0 };
-        let warm = if cached.is_edge { warm } else { 0 };
+        // Whoever reads the head needs the rest from the source.
+        let fills = match self.tracks.get(cached.track) {
+            Some(it) => it.fills,
+            None => false,
+        };
+        let warm = if cached.is_edge && fills { warm } else { 0 };
         let before = cached.group.cost();
         let unbilled = cached.group.shed(&mut self.store, shed, warm, &mut self.woken);
         if !unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry()) {

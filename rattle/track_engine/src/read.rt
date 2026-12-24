@@ -444,18 +444,31 @@ impl Engine {
     #[total]
     fn fetch(&mut self, reader: Id, track: Id, key: u64) -> Step {
         let Some(id) = self.insert(track, key, true) else { return self.skip_to(reader, key) };
+        self.charge(track);
         self.found(track, key);
         let now = self.now;
+        let mut is_newest = false;
         if let Some(it) = self.tracks.get_mut(track) {
             if let Landed::Refused = it.line.land(key, id, now, &mut self.woken) {
                 self.let_go(track, key, id);
                 return self.skip_to(reader, key);
             }
-            it.order.push_back(id);
+            // The newest was dropped, and comes again.
+            is_newest = key.saturating_add(1) == it.line.next();
+            if is_newest {
+                it.latest = Some(id);
+            } else {
+                it.order.push_back(id);
+            }
         }
         self.bill_gaps(track);
+        if is_newest {
+            self.promote(id);
+            self.moved(track);
+        }
         self.events.push_back(Event::Fetch { track, key });
         self.enter(reader, id);
+        self.expire_some(track);
         Step::Group(key)
     }
 

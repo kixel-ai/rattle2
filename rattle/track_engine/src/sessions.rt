@@ -146,12 +146,12 @@ impl Engine {
             it.listed = false;
             let Some(latest) = it.latest else { continue };
             let Some(cached) = self.groups.get_mut(latest) else { continue };
+            // The session pays for the head too, so that goes once a reader took it, and no new one is kept.
+            let is_past_head = cached.group.is_past_head();
             let end = cached.group.taken();
-            if cached.group.head_cost() > 0 && end >= cached.group.base() {
-                let unbilled = cached.group.cool(&mut self.store);
-                unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
-            }
-            self.shed(latest, Shed { end, debt: u64::MAX, cap: u64::MAX });
+            let shed = cached.group.shed(&mut self.store, Shed { end, debt: u64::MAX, cap: u64::MAX }, 0, &mut self.woken);
+            let unbilled = if is_past_head { shed.then(cached.group.cool(&mut self.store)) } else { shed };
+            unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
         }
     }
 
@@ -195,7 +195,12 @@ impl Engine {
         let Some(newest) = self.groups.get(latest) else { return };
         let arrived = newest.arrived;
         let room = session.limit.saturating_sub(self.ledger.sum(session.tab));
-        if self.size(demoted) <= room {
+        let is_answer = match self.groups.get(demoted) {
+            Some(it) => it.asked,
+            None => false,
+        };
+        // An answer can be asked for once more.
+        if !is_answer && self.size(demoted) <= room {
             if let Some(cached) = self.groups.get_mut(demoted) {
                 cached.floor = true;
                 if let Some(it) = self.tracks.get_mut(track) {

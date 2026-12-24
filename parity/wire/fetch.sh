@@ -48,11 +48,14 @@ if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
 		#[path = "../../../../../../../parity/wire/moq-net/probe.rs"]
 		pub(super) mod probe;
 	RUST
+	# A smaller head, so that a script needn't write megabytes.
+	sed -i 's/^pub(super) const WARM: u64 = 1024 \* 1024;/pub(super) const WARM: u64 = 2048;/' "$net/model/group.rs"
 	# How much it has, which only its own tests ask.
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(impl\b)/$1/' "$net"/model/{expiry,weak_cache}.rs
 	# A clock that a script moves, and what the cache has counted.
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(#\[derive\(Clone, Copy\)\]\npub\(super\) struct RawCounters)/$1/; s/#\[cfg\(test\)\]\n(\tpub\(super\) fn (?:raw_counters|step)\b)/$1/g; s/#\[cfg\(test\)\]\n(\tfn date\b)/$1/' "$net/model/cache.rs"
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(\tpub\(in super::super\) fn date_cache_accesses\b)/$1/' "$net/model/track/state.rs"
+	perl -0pi -e 's/#\[cfg\(test\)\]\n(\tpub fn holds\(&self, groups)/$1/' "$net/model/track/miss.rs"
 	sed -i 's/^pub(super) struct Captured(Box/pub(super) struct Captured(pub(super) Box/' "$net/model/clock.rs"
 	cat >>"$net/model/datagram.rs" <<-'RUST'
 
@@ -67,6 +70,8 @@ if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
 		pub mod asked;
 		#[path = "../../../../../../../parity/wire/moq-net/cached.rs"]
 		pub mod cached;
+		#[path = "../../../../../../../parity/wire/moq-net/heads.rs"]
+		pub mod heads;
 		#[path = "../../../../../../../parity/wire/moq-net/late.rs"]
 		pub mod late;
 		#[path = "../../../../../../../parity/wire/moq-net/moves.rs"]

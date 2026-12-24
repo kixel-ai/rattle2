@@ -3,6 +3,7 @@
 
 use moq_track::ahead::ahead_trace;
 use moq_track::drift::late_trace;
+use moq_track::heads::heads_trace;
 use moq_track::moves::moves_trace;
 use moq_track::quiet::quiet_cases;
 use moq_track::script::cache_trace;
@@ -32,7 +33,7 @@ fn main() -> ExitCode {
     let mut out: Vec<u8> = Vec::new();
     let mut name = "cache";
     for line in text.lines() {
-        if line == "late" || line == "asked" || line == "datagrams" || line == "quiet" || line == "ahead" || line == "moves" {
+        if line == "late" || line == "asked" || line == "datagrams" || line == "quiet" || line == "ahead" || line == "moves" || line == "heads" {
             name = line;
             continue;
         }
@@ -47,6 +48,7 @@ fn main() -> ExitCode {
             "late" => late_trace(&bytes),
             "ahead" => ahead_trace(&bytes),
             "moves" => moves_trace(&bytes),
+            "heads" => heads_trace(&bytes),
             "quiet" => vec_of(quiet_cases(&bytes)),
             "asked" => asked_trace(&bytes),
             "datagrams" => datagram_trace(&bytes),

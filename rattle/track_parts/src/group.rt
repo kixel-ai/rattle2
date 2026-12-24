@@ -190,6 +190,9 @@ pub struct Group {
     bytes: u64,
     /// The head's bytes, and what its slots cost.
     head_cost: u64,
+    /// How many of its first chunks are the head once something goes, as far as `keep` looked, and what they will cost.
+    start: usize,
+    start_cost: u64,
     price: Price,
     slots: Slots,
     slots_cost: u64,
@@ -223,6 +226,8 @@ impl Group {
             grows: true,
             bytes: 0,
             head_cost: 0,
+            start: 0,
+            start_cost: 0,
             price,
             slots: Slots::new(0),
             slots_cost: 0,
@@ -349,6 +354,13 @@ impl Group {
     #[total]
     pub fn head_cost(&self) -> u64 {
         self.head_cost
+    }
+
+    /// Whether a reader took all of its head.
+    #[inline]
+    #[total]
+    pub fn is_past_head(&self) -> bool {
+        self.taken >= self.head.len() as u64
     }
 
     /// Writes as much of a frame as fits in a slab, and wakes whoever waited for it. `last` says that the frame ends with
@@ -578,8 +590,8 @@ impl Group {
     }
 
     /// Drops whole frames from the front. A group that still grows keeps its newest one unless `Shed::end` says that it
-    /// was read, for the reader that is about to take it. Its head stays: as many of its first frames as cost `warm`
-    /// at most, with their slots.
+    /// was read, for the reader that is about to take it. Its head stays: its first frames until they cost `warm`
+    /// with their slots, and never more than twice that.
     #[total]
     pub fn shed(&mut self, store: &mut StreamSlab, shed: Shed, warm: u64, woken: &mut Vec<u64>) -> Unbilled
         ensures cost { result.cost ≡ specs.cost_of self.new }
@@ -587,22 +599,22 @@ impl Group {
     {
         let before = self.cost();
         let mut freed: u64 = 0;
+        let mut kept = self.keep(warm);
         // Without a look at the front if that can't go, for its frame may have many chunks and still grow.
-        'frames: while freed < shed.cap && self.base < shed.end {
-            let Some((count, bytes)) = self.front() else { break };
-            if self.base.saturating_add(count as u64) > shed.end {
+        'frames: while freed < shed.cap && self.base.saturating_add(kept as u64) < shed.end {
+            let Some((count, bytes)) = self.frame(kept) else { break };
+            if self.base.saturating_add(kept as u64).saturating_add(count as u64) > shed.end || bytes > shed.debt.saturating_sub(freed) {
                 break;
             }
-            let is_head = warm > 0 && self.base == self.head.len() as u64 && bytes.saturating_add(self.price.slots(count)) <= warm.saturating_sub(self.head_cost);
-            if !is_head && bytes > shed.debt.saturating_sub(freed) {
-                break;
+            // Only now, for its slots cost more until those that it leaves are gone.
+            'head: while kept > 0 {
+                kept -= 1;
+                self.pop(store, true, woken);
             }
             'chunks: for _ in 0..count {
-                self.pop(store, is_head, woken);
+                self.pop(store, false, woken);
             }
-            if !is_head {
-                freed = freed.saturating_add(bytes);
-            }
+            freed = freed.saturating_add(bytes);
         }
         if self.base == self.end {
             self.slots = Slots::new(self.end);
@@ -617,17 +629,37 @@ impl Group {
         if self.grows { self.newest } else { self.end }
     }
 
-    /// How many chunks the first frame has, and their bytes. `None` if it isn't whole.
+    /// How many of its first chunks are its head, if nothing went yet. It looks at each frame once in the group's life.
     #[total]
-    fn front(&self) -> Option<(usize, u64)>
-        ensures { elim result [ Some it ↦ 0 < it.0 × it.0 ≤ length self.now.chunks | None ↦ ⊤ ] }
+    fn keep(&mut self, warm: u64) -> usize
+        ensures { self.new ≡ record self.old { start = self.new.start; start_cost = self.new.start_cost } }
+    {
+        if self.base > 0 {
+            return 0;
+        }
+        'frames: while self.start_cost < warm && self.start < self.chunks.len() {
+            let Some((count, bytes)) = self.frame(self.start) else { break };
+            let cost = self.start_cost.saturating_add(bytes).saturating_add(self.price.slots(count));
+            if cost > warm.saturating_mul(2) {
+                break;
+            }
+            self.start = self.start.saturating_add(count);
+            self.start_cost = cost;
+        }
+        if warm > 0 { self.start } else { 0 }
+    }
+
+    /// How many chunks the frame has that starts at so many, and their bytes. `None` if it isn't whole.
+    #[total]
+    fn frame(&self, start: usize) -> Option<(usize, u64)>
+        ensures { elim result [ Some it ↦ 0 < it.0 × start + it.0 ≤ length self.now.chunks | None ↦ ⊤ ] }
     {
         let mut bytes: u64 = 0;
-        'chunks: for index in 0..self.chunks.len() {
+        'chunks: for index in start..self.chunks.len() {
             let chunk = self.chunks.get(index)?;
             bytes = bytes.saturating_add(chunk.len as u64);
             if chunk.last {
-                return Some((index + 1, bytes));
+                return Some((index - start + 1, bytes));
             }
         }
         None
@@ -734,6 +766,8 @@ impl Group {
             grows: _,
             bytes: _,
             head_cost: _,
+            start: _,
+            start_cost: _,
             price: _,
             slots: _,
             slots_cost: _,

@@ -17,19 +17,6 @@ def Written (after : Mem) (out tag unused version dst at_ count token tokens len
     else if tag = 4 then [5, unused, version, 6, dst, at_, count, 0, 0, 0, read]
     else [6, 0, version, 6, dst, at_, count, 0, 0, 0, read])
 
-theorem lowest (x : BitVec 32) : (x &&& 255#32).toNat = x.toNat % 256 := by
-  rw [BitVec.toNat_and, show (255#32).toNat = 2 ^ 8 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod]
-theorem lowest64 (x : BitVec 64) : (x &&& 255#64).toNat = x.toNat % 256 := by
-  rw [BitVec.toNat_and, show (255#64).toNat = 2 ^ 8 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod]
-
-/-- That the numbers in memory are these. -/
-macro "holds" : tactic => `(tactic| (
-  simp -implicitDefEqProofs only [Holds, Nat.add_assoc, Nat.reduceAdd]
-  (try looked)
-  simp -implicitDefEqProofs only [lowest64, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, true_and, and_true]
-  repeat' with_reducible apply And.intro
-  all_goals place))
-
 set_option maxHeartbeats 2000000 in
 theorem finish {σ : Type} (host : Host σ) (fuel : Nat) (mem : Mem) (world : World σ) (g l0 l1 l2 out f l5 l6 l7 l8 l9 l10 : BitVec 32)
     (l11 l12 l13 l14 l15 l16 l17 l18 : BitVec 64) (m : Nat) (left : (mem.read32 (f.toNat + 12)).toNat = m) (less : m ≤ l1.toNat)

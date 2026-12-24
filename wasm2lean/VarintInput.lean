@@ -41,6 +41,14 @@ theorem quic_more (mem : Mem) (a n k more : Nat) (kind : (mem.read8 a).toNat / 6
       else some (Spec.number ((mem.read8 a).toNat % 2 ^ 6 :: input mem (a + 1) more), input mem (a + 1 + more) (n - 1 - more)) := by
   rw [quic_input _ _ _ some_, kind, size, take_input]
 
+/-- One of moq-transport whose first byte starts with `k` ones. -/
+theorem ones_more (mem : Mem) (a n k bits : Nat) (is : Spec.ones (mem.read8 a).toNat = k) (size : 7 - k = bits) (some_ : 0 < n) :
+    Spec.leadingOnes (input mem a n) = if n - 1 < k then none
+      else some (Spec.number ((mem.read8 a).toNat % 2 ^ bits :: input mem (a + 1) k), input mem (a + 1 + k) (n - 1 - k)) := by
+  rw [leadingOnes_input _ _ _ some_, is, size, take_input]
+
+theorem ones_nothing (mem : Mem) (a : Nat) : Spec.leadingOnes (input mem a 0) = none := rfl
+
 theorem quic_nothing (mem : Mem) (a : Nat) : Spec.quic (input mem a 0) = none := rfl
 
 end Leaf

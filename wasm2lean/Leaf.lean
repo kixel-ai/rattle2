@@ -394,12 +394,22 @@ variable {x y : BitVec 64} {b0 b1 b2 b3 b4 b5 b6 b7 c0 c1 c2 c3 c4 c5 c6 c7 : Na
 theorem byte (x : BitVec 8) : Word (BitVec.setWidth 64 x) x.toNat 0 0 0 0 0 0 0 := by
   have := x.isLt; exact ⟨by rw [BitVec.toNat_setWidth]; omega, by omega⟩
 
+theorem wide (x : BitVec 8) : Word (BitVec.setWidth 64 (BitVec.setWidth 32 x)) x.toNat 0 0 0 0 0 0 0 := by
+  have := x.isLt; exact ⟨by rw [BitVec.toNat_setWidth, BitVec.toNat_setWidth]; omega, by omega⟩
+
 /-- The lowest `k` bits of a byte. -/
 theorem low (x : BitVec 8) (mask : BitVec 32) (k : Nat) (is : mask.toNat = 2 ^ k - 1) (less : k ≤ 8) :
     Word (BitVec.setWidth 64 (BitVec.setWidth 32 x &&& mask)) (x.toNat % 2 ^ k) 0 0 0 0 0 0 0 := by
   have := x.isLt; have := Nat.mod_le x.toNat (2 ^ k)
   exact ⟨by rw [BitVec.toNat_setWidth, BitVec.toNat_and, is, Nat.and_two_pow_sub_one_eq_mod, BitVec.toNat_setWidth,
     Nat.mod_eq_of_lt (show x.toNat < 2 ^ 32 by omega)]; omega, by omega⟩
+
+/-- The lowest `k` bits of a word that isn't larger than a byte's place. -/
+theorem part (x : BitVec 32) (mask : BitVec 64) (k : Nat) (is : mask.toNat = 2 ^ k - 1) (less : 2 ^ k ≤ 256) :
+    Word (BitVec.setWidth 64 x &&& mask) (x.toNat % 2 ^ k) 0 0 0 0 0 0 0 := by
+  have := x.isLt; have := Nat.mod_lt x.toNat (Nat.two_pow_pos k)
+  exact ⟨by rw [BitVec.toNat_and, is, Nat.and_two_pow_sub_one_eq_mod, BitVec.toNat_setWidth,
+    Nat.mod_eq_of_lt (show x.toNat < 2 ^ 64 by omega)]; omega, by omega⟩
 
 /-- A load of two bytes, and either of them on its own. -/
 theorem half (m : Mem) (a : Nat) :
@@ -530,7 +540,11 @@ syntax "bytes" : tactic
 macro_rules
   | `(tactic| bytes) => `(tactic| first
     | with_reducible exact Word.byte _
+    | with_reducible exact Word.wide _
     | with_reducible exact Word.low _ 63#32 6 (by decide) (by decide)
+    | with_reducible exact Word.part _ 255#64 8 (by decide) (by decide)
+    | with_reducible exact Word.part _ 127#64 7 (by decide) (by decide)
+    | with_reducible exact Word.part _ 63#64 6 (by decide) (by decide)
     | with_reducible exact Word.half _ _
     | with_reducible exact Word.word _ _
     | with_reducible exact Word.whole _ _
@@ -577,6 +591,11 @@ theorem input_kept {P : Nat → Prop} {m n : Mem} (h : Mem.EqOn P m n) (a k : Na
   rw [h.read8 (a + i) (fun j _ => by rw [show j = 0 by omega]; exact there i (List.mem_range.mp it))]
 
 /-! ### Following a path -/
+
+theorem lowest (x : BitVec 32) : (x &&& 255#32).toNat = x.toNat % 256 := by
+  rw [BitVec.toNat_and, show (255#32).toNat = 2 ^ 8 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod]
+theorem lowest64 (x : BitVec 64) : (x &&& 255#64).toNat = x.toNat % 256 := by
+  rw [BitVec.toNat_and, show (255#64).toNat = 2 ^ 8 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod]
 
 theorem if_idx {α : Type} (x : BitVec 32) (n : Nat) (a b : α) :
     (bif I32.isIdx x n then a else b) = if x.toNat = n then a else b := by
@@ -625,7 +644,10 @@ macro "summed" : tactic => `(tactic| (
   refine Word.number (by bytes) ?_
   simp -implicitDefEqProofs (disch := omega) only [Spec.number, List.foldl, input_behind, List.range, List.range.loop,
     List.map, Nat.reduceAdd, Nat.reducePow, Nat.or_zero, Nat.zero_or, add_toNat, Nat.add_assoc]
-  omega))
+  first
+    | omega
+    | (simp -implicitDefEqProofs only [BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod]
+       omega)))
 
 /-- That stores changed nothing else. -/
 macro "kept" : tactic => `(tactic| repeat first
@@ -640,5 +662,13 @@ macro "kept" : tactic => `(tactic| repeat first
   | (with_reducible refine kept8 ?_ ?_
      rotate_left
      (intro j _ _ h; (try dsimp only at h); place)))
+
+/-- That the numbers in memory are these. -/
+macro "holds" : tactic => `(tactic| (
+  simp -implicitDefEqProofs only [Holds, Nat.add_assoc, Nat.reduceAdd]
+  (try looked)
+  simp -implicitDefEqProofs only [lowest64, BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, true_and, and_true]
+  repeat' with_reducible apply And.intro
+  all_goals place))
 
 end Leaf

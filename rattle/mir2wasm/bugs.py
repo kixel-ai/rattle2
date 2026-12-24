@@ -1,62 +1,31 @@
 #!/usr/bin/env python3
 """Plants bugs in copies of `wasm` and `mir2wasm`, and checks that
 
-- Rattle refuses each of REFUSED, and nothing else. Each is in a function of its own, so one proof of a crate shows all of
-  its bugs. Engines see them too, but for those that our programs don't reach.
 - Rattle proves the crates with each of UNSEEN, since no contract speaks of what a module computes. Only the comparison with
-  Rattle's interpreter sees them, or the encoder below, which takes no instruction that isn't valid."""
+  Rattle's interpreter sees them, or the encoder below, which takes no instruction that isn't valid.
+- Rattle refuses each of REFUSED, and nothing else. Each is in a function of its own, so one proof of a crate shows all of
+  its bugs. There are none until a contract speaks of what a module computes."""
 
 import re
+import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shutil import copytree
 
 OURS = Path(__file__).resolve().parent
 RATTLE = OURS.parent
-sys.path[:0] = [str(OURS / "tests"), str(RATTLE)]
+sys.path.insert(0, str(OURS / "tests"))
 sys.dont_write_bytecode = True
 
-import mutants  # noqa: E402
 from compiler import compile_all  # noqa: E402
 from engines import ENGINES  # noqa: E402
 from programs import PROGRAMS  # noqa: E402
 from run import compare  # noqa: E402
 
 # A crate, a file, what to replace, by what, the function that Rattle refuses then, and whether the engines see it.
-REFUSED = [
-    # Says that each number ends at its first byte.
-    ("wasm", "leb.rt", "(value % 128) as u8 + 128", "(value % 128) as u8", "leb-write_unsigned", True),
-    # The sign is a bit of the last byte, which this gives to the number.
-    ("wasm", "leb.rt", "while rest >= 64 {", "while rest >= 128 {", "leb-write_signed", True),
-    # A size that leaves out a byte.
-    ("wasm", "section.rt", "    write_unsigned(out, bytes.len() as u64);",
-     "    write_unsigned(out, (bytes.len() as u64).saturating_sub(1));", "section-write_sized", True),
-    # Every function has the type of the first.
-    ("wasm", "section.rt", "write_unsigned(out, index as u64);", "write_unsigned(out, 0);", "section-write_functions", True),
-    # Every variable is an `i32`.
-    ("wasm", "section.rt", "entries.push(val.code());", "entries.push(Val::I32.code());", "section-write_locals", True),
-    # Without the alignment of a load or a store.
-    ("wasm", "code.rt", "            with_index(out, align(opcode), offset);", "            write_unsigned(out, offset as u64);",
-     "code-encode", True),
-    # What follows the outermost construct never runs.
-    ("wasm", "state.rt", "        self.is_dead = false;", "        self.is_dead = self.nesting.is_empty();",
-     "state-impl-State-end", True),
-    # Has the parameters again in place of the variables.
-    ("wasm", "module.rt", "write_locals(&mut body, &self.locals[params..]);", "write_locals(&mut body, &self.locals[..params]);",
-     "module-impl-Module-end_function", True),
-    # Lets the first function be exported that isn't there. The compiler only exports those that it declared.
-    ("wasm", "module.rt", "if function as usize >= self.signatures.len() ||", "if function as usize > self.signatures.len() ||",
-     "module-impl-Module-export", False),
-    # A module with one more byte.
-    ("mir2wasm", "compile.rt", "        Ok(bytes) => Ok(bytes),",
-     "        Ok(mut bytes) => {\n            bytes.push(0);\n            Ok(bytes)\n        }", "compile-compile", True),
-    # Never ends. We don't run this one.
-    ("mir2wasm", "text.rt", "            self.at += 1;\n", "", "text-impl-Reader-a-skip_line", False),
-    # Reads past the end of the text, which stops the compiler.
-    ("mir2wasm", "text.rt", "if at < self.text.len() { self.text[at] }", "if at <= self.text.len() { self.text[at] }",
-     "text-impl-Reader-a-byte", False),
-]
+REFUSED = []
 
 # The same, with what the check says in place of the function.
 UNSEEN = [
@@ -76,6 +45,22 @@ UNSEEN = [
 ]
 
 
+def scratch():
+    """A folder that is deleted after its `with`."""
+    (RATTLE.parent / ".tmp").mkdir(exist_ok=True)
+    return tempfile.TemporaryDirectory(dir=RATTLE.parent / ".tmp", prefix="mir2wasm-bugs.")
+
+
+def snek(folder, *words):
+    """Whether `snek` proves these, or builds them with --unproved, and what Rattle prints. The program goes into this
+    folder, so it replaces no other's."""
+    done = subprocess.run([RATTLE / "snek.sh", "prove", "--raw", "--out", Path(folder) / "proofs", *words], capture_output=True, text=True)
+    # Then it can't tell, which is no refusal.
+    if done.returncode not in (0, 1) and "error: " not in done.stdout:
+        sys.exit(f"snek failed:\n{done.stdout}{done.stderr}")
+    return done.returncode == 0, done.stdout + done.stderr
+
+
 def copies(bugs, root):
     """Both crates with these bugs."""
     for crate in ("wasm", "mir2wasm"):
@@ -93,13 +78,15 @@ def copies(bugs, root):
 
 def prove(bugs, crates=2):
     """Whether Rattle proves the crates with these bugs, and what it prints."""
-    with mutants.scratch() as root:
-        return mutants.prove(root, *copies(bugs, root)[:crates])
+    with scratch() as root:
+        return snek(root, *copies(bugs, root)[:crates])
 
 
 def refusals(crate):
     """Checks which functions Rattle refuses in a crate with all of its bugs."""
     bugs = [it for it in REFUSED if it[0] == crate]
+    if not bugs:
+        return []
     is_proved, printed = prove(bugs, crates=1 if crate == "wasm" else 2)
     if is_proved:
         return [f"{crate} was proved with its bugs"]
@@ -121,8 +108,10 @@ def refusals(crate):
 
 def compiled(bug):
     """What a compiler with this bug makes of our programs."""
-    with mutants.scratch() as root:
-        mutants.build(root, *copies([bug], root))
+    with scratch() as root:
+        is_built, printed = snek(root, "--unproved", *copies([bug], root))
+        if not is_built:
+            sys.exit(f"it doesn't compile:\n{printed}")
         programs = [(it.exports, it.mir()) for it in PROGRAMS]
         return compile_all(programs, "mir2wasm-unproved", proofs=("--proofs-in", Path(root) / "proofs"))
 

@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Language {
     C,
+    Go,
 }
 
 #[derive(Args)]
@@ -45,8 +46,12 @@ pub fn run(task: Task) -> Result<()> {
         task.lock,
         task.breaking,
     )?;
-    if task.lang.contains(&Language::C) {
-        for (path, text) in snek_ffi::files(&library).map_err(|it| anyhow!(it))? {
+    for language in &task.lang {
+        let files = match language {
+            Language::C => snek_ffi::files(&library),
+            Language::Go => snek_ffi::go_files(&library),
+        };
+        for (path, text) in files.map_err(|it| anyhow!(it))? {
             let path = out.join(path);
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;

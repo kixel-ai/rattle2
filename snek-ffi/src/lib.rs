@@ -4,6 +4,7 @@
 //!
 //! - [`collect`] fills an [`ir::Api`] from a crate's `interface.txt` and MIR, with the [`leaf`] facts of its functions.
 //! - [`abi`] decides each C name and signature, which [`header`] and [`glue`] then write.
+//! - [`go`] writes Go over that C.
 
 #![cfg_attr(
     not(test),
@@ -13,6 +14,7 @@
 pub mod abi;
 pub mod collect;
 pub mod glue;
+pub mod go;
 pub mod header;
 pub mod ir;
 pub mod leaf;
@@ -20,4 +22,4 @@ pub mod lock;
 pub mod name;
 mod package;
 
-pub use package::{Files, Library, files, read};
+pub use package::{Files, Library, files, go_files, read};

@@ -11,7 +11,8 @@ mkdir -p .tmp
 out=$(mktemp -d "$PWD/.tmp/snek-ffi-planted.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
-# A mistake, the test of `cargo test -p snek-ffi` that sees it or `c` and a program of test.sh, and what that then says.
+# A mistake, the test of `cargo test -p snek-ffi` that sees it or `c` and a program of test.sh, and what that then says. `go` is
+# the Go of test.sh, over a library without the mistake. None of these hangs, and Go's own limit would stop one after a minute.
 mistakes='
 leaf-loop | leaf::test::a_loop | left == right
 leaf-recursion | leaf::test::a_call_of_itself | left == right
@@ -30,6 +31,15 @@ free-inside | c moq_wire | LeakSanitizer
 variant-number | c boundary | of boundary.s calls.txt, plain: this isn.t so
 early-end | c handles | lends: this isn.t so
 end-first | c handles | heap-use-after-free
+go-swap | go | of calls.txt: got
+go-exclusive | go | got <nil>, not slab: the object is borrowed
+go-moved | go | MOVED
+go-leak | go | LeakSanitizer
+go-early | go | heap-use-after-free
+go-dangling | go | invalid pointer found on stack
+go-twice | go | heap-use-after-free
+go-early-end | go | heap-use-after-free
+go-forget | go | LeakSanitizer
 '
 
 # Whether a run failed, and said this.
@@ -41,7 +51,9 @@ one() {
 	local mistake=$1 test=$2 message=$3 status=0
 	local features=planted
 	[ "$test" != "c moq_wire" ] || features+=,moq_wire
-	if [[ "$test" = "c "* ]]; then
+	if [ "$test" = go ]; then
+		GO_MISTAKE=$mistake PROGRAMS=go snek-ffi/test.sh --features planted >"$out/$mistake" 2>&1 || status=$?
+	elif [[ "$test" = "c "* ]]; then
 		MIR2RS_PLANTED=$mistake PROGRAMS=${test#c } snek-ffi/test.sh --no-default-features --features "$features" >"$out/$mistake" 2>&1 || status=$?
 	else
 		(cd snek-ffi && MIR2RS_PLANTED=$mistake cargo test -q -p snek-ffi --features planted "$test" -- --exact) >"$out/$mistake" 2>&1 || status=$?

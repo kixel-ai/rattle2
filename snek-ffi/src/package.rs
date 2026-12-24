@@ -4,7 +4,7 @@ use crate::abi::Abi;
 use crate::collect::{Source, collect};
 use crate::ir::Api;
 use crate::lock::Lock;
-use crate::{glue, header};
+use crate::{glue, go, header};
 use rattle_ir::proof;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -73,6 +73,9 @@ impl Library {
     }
 }
 
+/// The C types that every library's header shares.
+pub(crate) const STD_HEADER: &str = include_str!("../../snek-std/include/snek/std.h");
+
 /// Paths below the output folder, and the text of each.
 pub type Files = Vec<(String, String)>;
 
@@ -82,10 +85,12 @@ pub fn files(library: &Library) -> Result<Files> {
     let made = header::header(&abi);
     Ok(vec![
         (format!("include/{}.h", abi.prefix), made.text),
-        (
-            "include/snek/std.h".into(),
-            include_str!("../../snek-std/include/snek/std.h").into(),
-        ),
+        ("include/snek/std.h".into(), STD_HEADER.into()),
         ("glue.rs".into(), glue::glue(&abi, made.contract)),
     ])
+}
+
+/// The Go package over the C functions of [`files`], with the headers that it needs.
+pub fn go_files(library: &Library) -> Result<Files> {
+    go::files(&Abi::new(&library.api, &library.name)?)
 }

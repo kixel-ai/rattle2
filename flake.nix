@@ -122,6 +122,8 @@
               LIBURING_LIB = "${pkgs.liburing}/lib";
             };
           };
+          # What `snek ffi --lang go` writes is tested in this shell.
+          devShells.go = pkgs.mkShell { packages = [ pkgs.go ]; };
           # What the third-party programs' own tests need: `just third-party-tests` uses this shell. They ask for exactly
           # this OpenSSL, and some stop at any other before they check much.
           devShells.third-party =

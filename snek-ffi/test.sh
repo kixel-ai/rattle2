@@ -5,7 +5,9 @@
 # interpreter recorded, in each form that the function has, and compares the answers. All of it, the Rust too, runs with
 # AddressSanitizer, which has to find a planted leak and two planted double frees. `lent` is a library written by hand.
 #
-# PROGRAMS has the programs to run, for planted.sh. With none, it runs all of them, and checks that they call every function.
+# `go` makes the same calls of `moq_wire` and `slab` with the package that `snek ffi --lang go` writes.
+#
+# PROGRAMS has the programs to run, for planted.sh, and GO_MISTAKE one that only the Go has. With none, it runs all of them, and checks that they call every function.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -80,10 +82,30 @@ messages() {
 	program messages snek-ffi/replay/messages.c
 	"$out/messages"
 }
+# Go's own AddressSanitizer uses the C compiler's runtime, which the library shares then. cgocheck2 looks for pointers to Go's
+# memory where C could keep them. Nothing may wait for longer than a minute.
+go() {
+	local it
+	mkdir "$out/go"
+	cp -r snek-ffi/go/. "$out/go"
+	for it in moq_wire slab; do MIR2RS_PLANTED=${GO_MISTAKE:-} "$writer" --go "$out/go" "rattle/$it"; done
+	(
+		cd "$out/go"
+		export RATTLE=$OLDPWD/rattle GOEXPERIMENT=cgocheck2 GOTOOLCHAIN=local GOPROXY=off
+		export CGO_LDFLAGS="$library -Wl,-rpath,$(dirname "$library")"
+		nix develop "$OLDPWD#go" --command go test -asan -count=1 -timeout 60s -coverpkg=./go/... -coverprofile=covered .
+		nix develop "$OLDPWD#go" --command go tool cover -func=covered >functions
+		# Every function that a caller sees, but for those that only make text.
+		if awk '$3 == "0.0%" && $2 ~ /^[A-Z]/ && $2 !~ /^(Error|String)$/' functions | grep .; then
+			echo "no test calls these functions of Go" >&2
+			exit 1
+		fi
+	)
+}
 
 jobs=()
-for it in ${PROGRAMS:-"${crates[@]}" handles messages}; do
-	case $it in handles | messages) "$it" & ;; *) replay "$it" & ;; esac
+for it in ${PROGRAMS:-"${crates[@]}" handles messages go}; do
+	case $it in handles | messages | go) "$it" & ;; *) replay "$it" & ;; esac
 	jobs+=($!)
 done
 failed=0
@@ -100,4 +122,4 @@ if ! comm -13 "$out/called" "$out/exported" >"$out/uncalled" || [ -s "$out/uncal
 	cat "$out/uncalled" >&2
 	exit 1
 fi
-echo "C agrees, in $(wc -l <"$out/exported") functions"
+echo "C and Go agree, in $(wc -l <"$out/exported") functions of C"

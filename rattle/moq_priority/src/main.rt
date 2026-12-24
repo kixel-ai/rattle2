@@ -5,6 +5,7 @@
 #![never_panics]
 
 pub mod cases;
+pub mod claims;
 pub mod kio;
 pub mod priority;
 pub mod slab;

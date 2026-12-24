@@ -1,0 +1,83 @@
+//! Claims on the slots of a slab that is behind a lock. They exist only in proofs: they take no room, and do nothing.
+//!
+//! The roll is under the lock, and counts the claims on each slot. Whoever has a claim shows it to the roll, and learns that
+//! the slot is on it, whatever other threads did meanwhile.
+
+use std::algebra::{Algebra, Element};
+
+pub struct Claiming;
+
+unsafe impl Algebra for Claiming {
+    ghost compose = { specs.claims.composition };
+}
+
+/// How many claims there are on each slot.
+#[derive(Drop)]
+pub struct Roll {
+    part: Element<Claiming>,
+    ghost is_whole: { part.part ≡ specs.claims.whole (specs.claims.live_in part.part) },
+}
+
+/// A contract sees which slots it is for, as the counts that it adds.
+#[derive(Drop)]
+pub struct Claim {
+    part: Element<Claiming>,
+    ghost is_claim: { part.part ≡ specs.claims.claimed (specs.claims.taken_in part.part) },
+}
+
+impl std::marker::Model for Roll {
+    ghost Value = { specs.claims.Counts };
+    ghost Roll = { λ part. specs.claims.live_of part };
+}
+
+impl std::marker::Model for Claim {
+    ghost Value = { specs.claims.Counts };
+    ghost Claim = { λ part. specs.claims.taken_of part };
+}
+
+impl Roll {
+    #[total]
+    #[inline(always)]
+    pub fn new() -> Roll
+        ensures { result.counts ≡ [] }
+    {
+        Roll { part: Element::new() }
+    }
+
+    #[total]
+    #[inline(always)]
+    pub fn claim(&mut self) -> Claim
+        ghost slot: { ℕ }
+        ensures roll { self.new ≡ specs.claims.more self.old (specs.claims.one slot) }
+        ensures claim { result ≡ record { name = self.old.name; counts = specs.claims.one slot } }
+    {
+        let mut spare = Element::new();
+        std::mem::swap(&mut self.part, &mut spare);
+        let (whole, part) = spare.split();
+        self.part = whole;
+        Claim { part }
+    }
+
+    /// The roll has whatever is claimed.
+    #[total]
+    #[inline(always)]
+    pub fn check(&mut self, claim: &mut Claim)
+        requires { claim.old.name ≡ self.old.name }
+        ensures same { (self.new ≡ self.old) × (claim.new ≡ claim.old) }
+        ensures there { specs.claims.fits claim.old.counts self.old.counts ≡ true }
+    {
+        self.part.exchange(&mut claim.part);
+    }
+
+    /// Ends what the claim is for, and leaves one for nothing.
+    #[total]
+    #[inline(always)]
+    pub fn release(&mut self, claim: &mut Claim)
+        requires { claim.old.name ≡ self.old.name }
+        ensures roll { self.new ≡ specs.claims.fewer self.old claim.old.counts }
+        ensures claim { claim.new ≡ record { name = claim.old.name; counts = [] } }
+        ensures there { specs.claims.fits claim.old.counts self.old.counts ≡ true }
+    {
+        self.part.exchange(&mut claim.part);
+    }
+}

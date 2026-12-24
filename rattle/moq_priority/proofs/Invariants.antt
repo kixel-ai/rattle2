@@ -3,7 +3,10 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
 from Rattle.moq_priority.contracts {𝓁} use slab-Entry-read
-from Rattle.moq_priority.crate.given {𝓁} use slab-Slab-is_parametric-goal
+from Rattle.moq_priority.crate.given {𝓁} use
+    claims-impl-Roll-check-given, claims-impl-Roll-claim-given, claims-impl-Roll-new-given, claims-impl-Roll-release-given,
+    slab-Slab-is_parametric-goal
+from Rattle.moq_priority.specs.Claims use add, claimed, less, live_in, one, rest_in, whole
 from Rattle.moq_priority.specs.Slab use Chain, link, links, occupied
 from Rattle.moq_priority.types use slab-Entry
 from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
@@ -38,3 +41,22 @@ slab-Slab-is_parametric a b π read e =
         chained = (it.lower.chained.0, subst (λ l. Chain l (number_of (left_of (right_of (right_of (right_of e))))) it.lower.chained.0) same it.lower.chained.1);
         counted = it.lower.counted ∙ ap occupied same;
       } })
+
+abbrev pub claims-impl-Roll-new : claims-impl-Roll-new-given
+claims-impl-Roll-new = record { new-ghosts = record { part = whole [] } }
+
+abbrev pub claims-impl-Roll-claim : (ghosts : _) → claims-impl-Roll-claim-given ghosts
+claims-impl-Roll-claim ghosts = record {
+  new-spare-ghosts = record { part = whole [] };
+  split-whole-ghosts = record { parts = λ old. (whole (add (live_in old) (one ghosts.slot)), claimed (one ghosts.slot)) };
+}
+
+abbrev pub claims-impl-Roll-check : claims-impl-Roll-check-given
+claims-impl-Roll-check = record {
+  exchange-ghosts = record { parts = λ both. (whole (live_in both), claimed (rest_in both)) };
+}
+
+abbrev pub claims-impl-Roll-release : claims-impl-Roll-release-given
+claims-impl-Roll-release = record {
+  exchange-ghosts = record { parts = λ both. (whole (less (live_in both) (rest_in both)), claimed []) };
+}

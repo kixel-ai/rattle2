@@ -2,6 +2,7 @@
 
 #![total(derives)]
 
+pub mod claims;
 pub mod kio;
 pub mod priority;
 pub mod slab;

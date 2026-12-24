@@ -1,2 +1,4 @@
+pub mod Claims
 pub mod Slab
+pub use Claims as claims
 pub use Slab as slab

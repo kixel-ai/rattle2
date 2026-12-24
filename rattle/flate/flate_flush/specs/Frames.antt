@@ -2,7 +2,7 @@
 from Prim.Native.Nat use min
 from Rattle.flate_flush.specs.Flush use flush, frame, tail
 from Rattle.flate_flush.specs.Keeps use Keeps, keeps_drop
-from Rattle.flate_flush.specs.Grows use Reaches, reaches_on
+from Rattle.flate_flush.specs.Grows use reaches_on
 from Rattle.format.specs.Bits use bits
 from Rattle.lemmas.specs.Base use
     List, Option, [], ap, append-nil, append_assoc, drop, drop-take, inl, inr, length, lengths, refl, some, split,

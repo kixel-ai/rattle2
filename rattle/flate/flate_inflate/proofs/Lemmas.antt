@@ -1,5 +1,4 @@
 -- What a frame gives, by what its blocks give after the kept end of the group.
-from Prim.Native.Nat use min
 from Rattle.common.specs.Output use Fails
 from Rattle.common.specs.Reading use Reads, position, unread
 from Rattle.common.types use Error, bits-Bits as Bits

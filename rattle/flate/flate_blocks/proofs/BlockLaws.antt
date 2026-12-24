@@ -53,9 +53,6 @@ rewound s t at word count place g =
 length-padding : (all : List ℕ) → length (padding all) ≡ (8 - length all % 8) % 8
 length-padding all = length-lsb _ 0
 
-pub padded : (all : List ℕ) → length (all ++ padding all) % 8 ≡ 0
-padded all = omega (lengths, length-padding all)
-
 -- BFINAL is 0.
 abbrev IsHead : (kind head : ℕ) → Type 0
 IsHead kind head = (head < 8) × (head / 2 ≡ kind) × (eqb (head % 2) 1 ≡ false)

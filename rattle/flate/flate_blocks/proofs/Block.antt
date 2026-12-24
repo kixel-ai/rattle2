@@ -15,7 +15,7 @@ from Rattle.flate_blocks.crate.needs {𝓁} use
 from Rattle.flate_blocks.crate.proofs.BlockLaws use
     closed, dynamic_added, fixed_added, grows_on, length-stored, rewound, stored_added
 from Rattle.flate_blocks.crate.proofs.HeaderLaws use both_added
-from Rattle.flate_blocks.specs use Adds, bits, lsb, padding, word
+from Rattle.flate_blocks.specs use bits, lsb, padding, word
 from Rattle.flate_blocks.specs.Walks use walk_inside, walk_tokens
 from Rattle.lemmas.specs.Base use
     List, ap, drop, get_or_past, length, lengths, sym, take, take-append-drop, take-take, take_all, ℕ, ◌++◌, ◌+◌, ◌∙◌, ◌≡◌, ◌≤◌

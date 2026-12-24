@@ -4,6 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 publish.workspace = true
 build = "../build.rs"
+license = "Apache-2.0"
 
 [lib]
 path = "../lib.rs"

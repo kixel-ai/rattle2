@@ -20,7 +20,7 @@ from Rattle.flate_blocks.crate.proofs.SpellingLaws use
 from Rattle.flate_blocks.specs use IsCoded, at, token_bits
 from Rattle.format.specs.Deflate use fixed_distances, fixed_lengths
 from Rattle.common.specs.Lemmas.Symbols use length_symbol-holds
-from Rattle.lemmas.specs.Base use List, ap, inl, inr, length, lengths, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌^◌
+from Rattle.lemmas.specs.Base use List, ap, inl, inr, length, lengths, ℕ, ◌%◌, ◌/◌, ◌^◌
 from Rattle.lemmas.specs.Ops use ops
 
 entries : (k : AtSpell)

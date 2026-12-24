@@ -5,9 +5,9 @@ from Rattle.format.specs.Parser use and_then
 from Rattle.lemmas.specs.Base use
     List, Option, [], length, none, refl, some, subst, suc, zero, ℕ, ◌*◌, ◌+◌, ◌==◌, ◌∷◌, ◌≡◌, ◌≤◌
 from Rattle.lemmas.specs.BitLaws use IsBits
-from Rattle.lemmas.specs.Chained.Bits use pick, with_number
+from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.lemmas.specs.Chained.Deflate use Decoded, block
-from Rattle.lemmas.specs.Ratio use Has, Paid, block_paid
+from Rattle.lemmas.specs.Ratio use Paid, block_paid
 from Rattle.lemmas.specs.Readers use Alike, Holds, both, held, neither, pick_both, weaker
 
 abbrev Within : (bs out o : List ℕ) → Type 0

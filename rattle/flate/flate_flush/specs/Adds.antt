@@ -1,6 +1,6 @@
 -- What a writer's bits are to a reader: blocks that add to the output.
 from Rattle.flate_flush.specs.Flush use flush
-from Rattle.flate_flush.specs.Grows use Agree, Reaches, flushed_grows, grown, reaches_on
+from Rattle.flate_flush.specs.Grows use Agree, flushed_grows, grown, reaches_on
 from Rattle.flate_flush.specs.Keeps use Keeps, cancel
 from Rattle.lemmas.specs.Base use
     List, Option, [], ap, append-nil, append_assoc, drop, drop_at, length, none, none-ne-some, refl, some, some-injective,
@@ -19,9 +19,6 @@ Adds old new before after =
 
 pub rest-IsBits : (p q : List ℕ) → IsBits (p ++ q) → IsBits q
 rest-IsBits p q b = subst IsBits (drop_at p q (length p) refl) (drop-IsBits (length p) (p ++ q) b)
-
-pub adds_none : (all out : List ℕ) → Adds all all out out
-adds_none all out = ([], sym (append-nil all), λ more b whole. refl)
 
 pub adds_both : {a b c u v w : List ℕ} → Adds a b u v → Adds b c v w → Adds a c u w
 adds_both {a} {b} {c} {u} {v} {w} (p, is, reads) (q, is', reads') = (p ++ q,

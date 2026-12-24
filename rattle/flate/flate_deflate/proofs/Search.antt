@@ -1,8 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Search {𝓁} ⦃this_target : ThisTarget⦄ where
-from Rattle.flate_blocks.specs.Tokens use IsMatch
 from Rattle.flate_blocks.specs.Walks use tells_more, tells_nothing
-from Rattle.lemmas.specs.Base use inl, inr, length, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌
+from Rattle.lemmas.specs.Base use inl, inr
 use Rattle.flate_deflate.crate.needs {𝓁} as needs
 
 pub search-search-places-init : needs.search-search-places-init-goal

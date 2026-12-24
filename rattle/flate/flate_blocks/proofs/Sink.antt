@@ -24,7 +24,6 @@ from Rattle.flate_blocks.specs.Sink use written
 from Rattle.lemmas.specs.Base use
     List, [], ap, append-nil, append_assoc, bit_and, drop, inl, inr, length, lengths, refl, subst,
     sym, take, take-append-le, take-take, take_all, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌
-from Rattle.lemmas.specs.BitLaws use bits-append
 from Rattle.lemmas.specs.Ops use ops
 from Rattle.lemmas.specs.Paste use paste
 

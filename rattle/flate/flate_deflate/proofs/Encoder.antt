@@ -3,7 +3,7 @@ mod Encoder {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.flate_deflate.crate.proofs.Lemmas use closed_gives, first_stay, next_part, nothing_gives, part_adds
 from Rattle.flate_deflate.specs use kept
 from Rattle.flate_flush.specs.Frames use moved, reached
-from Rattle.lemmas.specs.Base use List, ap, drop, inl, inr, length, lengths, subst, sym, take, ℕ, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Base use List, ap, drop, inl, inr, length, lengths, take, ℕ, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌
 from Rattle.lemmas.specs.Ops use ops
 from Rattle.lemmas.specs.Paste use paste
 use Rattle.flate_deflate.crate.needs {𝓁} as needs

@@ -67,6 +67,7 @@ cache = false
 run = """
 if [ "$(uname -sm)" = "Linux x86_64" ]; then
   rattle/toolchain.sh
+  rattle/zlib/check.sh
   rattle/snek.sh prove --check
   # Or no other host could test the Rust.
   rattle/snek.sh upload --check

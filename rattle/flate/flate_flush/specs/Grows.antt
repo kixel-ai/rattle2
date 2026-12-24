@@ -15,9 +15,8 @@ from Rattle.lemmas.specs.Chained.Deflate use
     read_lengths, run_extra, run_least, run_value, split, stored_block, under_header, with_run,
     with_triples
 from Rattle.lemmas.specs.Chained.Huffman use bind, decode, with_code, whole, words
-from Rattle.lemmas.specs.Fuel use block_follows
 from Rattle.lemmas.specs.HuffmanLaws use decode_leaves
-from Rattle.lemmas.specs.Readers use Alike, Holds, both, held, neither, pick_both, test_both
+from Rattle.lemmas.specs.Readers use Alike, Holds, both, neither, pick_both, test_both
 from Rattle.lemmas.specs.TableLaws use distance_bounds
 
 -- ---- reading bits that are bits

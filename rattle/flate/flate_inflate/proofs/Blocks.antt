@@ -4,7 +4,7 @@ from Rattle.common.specs.Lemmas.Blocks use unloaded
 from Rattle.flate_flush.specs.Steps use flush_short
 from Rattle.flate_inflate.crate.proofs.Lemmas use at_end, block_fails, headed, last_fails
 from Rattle.format.specs.Parser use and_then
-from Rattle.lemmas.specs.Base use and_mask, length, refl, sym, take, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.Base use and_mask, refl, sym, take, ◌∙◌
 from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.lemmas.specs.Fuel use block_follows
 from Rattle.lemmas.specs.Num use ahead, length-ahead

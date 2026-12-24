@@ -3,9 +3,11 @@
 
 use std::collections::HashSet;
 
-use crate::emit::Instance;
 use crate::syntax::{Callee, Generic, ImplConstant, Rvalue, Statement, Vector};
 use crate::types::{Environment, Id, Result, Type, Types, lookup};
+
+/// A function with its generic arguments.
+pub type Instance = (String, Vec<Id>);
 
 /// Whether the body, and all that it calls, uses each witness as one of its own trait. Rattle checked that for every
 /// type, so only a table that is never there can break it. What we can't tell here is `true`, and then the translation

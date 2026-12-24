@@ -1,0 +1,338 @@
+//! Runs a policy on a script. The first six bytes are its options, and each two after them are a step: what it is by the first byte
+//! modulo 16, and the second adds to it.
+//!
+//! - 0 to 2: ask the policy what to do until it waits, and 3: only until the first thing that a caller sees.
+//! - 4 and 5: time goes on to the end of the last wait, or to one nanosecond before it. Then ask until it waits.
+//! - 6: time goes on by one of eight spans.
+//! - 7: the dial in flight gave a session. An odd rest makes its peer silent, and the next bit has it run on a fallback.
+//! - 8: that dial failed, with a verdict by the rest.
+//! - 9: the probe in flight reached the address, if the rest is odd.
+//! - 10: the question in flight has its answer, which is a refusal for each fourth.
+//! - 11: the live session's peer accepted the credential, and an odd rest has it synced too.
+//! - 12: a GOAWAY, on the old session if the rest is odd. The next two bits give its deadline, and the others the place.
+//! - 13: a session closes, the old one if the rest is odd.
+//! - 14: a session carries nothing, or something again: the live one if the rest is odd, and nothing if the next bit is set.
+//! - 15: the caller wants another session, the live one is synced or on a fallback, or the credentials are gone for good.
+//!
+//! An answer without its dial goes to the one before. The same second byte also makes the dice.
+
+use moq_dialer::action::{Goaway, Verdict};
+use moq_dialer::config::{Config, Restart};
+use moq_redial::pacing::Backoff;
+use moq_redial::place::{Address, Named, Place, Redirect, Tier};
+
+use crate::export::{Machine, Order};
+use crate::text::{fate, put, put_end, put_some_why, put_why, put_word};
+
+const MILLI: u64 = 1_000_000;
+const SECOND: u64 = 1000 * MILLI;
+/// More than any policy does before it waits.
+const MOST: u32 = 100;
+
+fn at(script: &[u8], index: usize) -> u8 {
+    if index < script.len() { script[index] } else { 0 }
+}
+
+fn pick<T: Copy>(of: [T; 4], by: u8) -> T {
+    of[(by % 4) as usize]
+}
+
+/// The addresses, which `parity/reconnect` has as URLs.
+fn address(index: u8) -> Address {
+    let id = (index % 16) as u64;
+    let (endpoint, host, tier, is_local) = match index % 16 {
+        0 | 3 | 13 => (0, 0, Tier::Encrypted, false),
+        1 => (1, 0, Tier::Encrypted, false),
+        2 => (2, 0, Tier::Encrypted, false),
+        4 | 14 => (4, 1, Tier::Encrypted, false),
+        5 => (5, 0, Tier::Plain, false),
+        6 => (6, 0, Tier::Plain, false),
+        7 => (7, 0, Tier::Encrypted, false),
+        8 => (8, 2, Tier::Encrypted, true),
+        9 => (9, 3, Tier::Encrypted, true),
+        10 => (10, 4, Tier::Other, true),
+        11 => (11, 0, Tier::Other, false),
+        12 => (12, 1, Tier::Plain, false),
+        _ => (15, 5, Tier::Plain, true),
+    };
+    Address { id, place: Place { endpoint, host, tier, is_local }, is_fixed: matches!(index % 16, 13 | 14) }
+}
+
+/// What a GOAWAY names. A URL has no fixed socket addresses.
+fn named(by: u8) -> Named {
+    match by % 32 {
+        13 => Named::There(address(0)),
+        14 => Named::There(address(4)),
+        30 | 31 => Named::Malformed,
+        by => if by < 16 { Named::There(address(by)) } else { Named::Nothing },
+    }
+}
+
+fn config(script: &[u8]) -> Config {
+    let (one, two, three) = (at(script, 0), at(script, 1), at(script, 2));
+    let extra = at(script, 3);
+    Config {
+        backoff: Backoff {
+            initial: pick([SECOND, 0, 200 * MILLI, 3 * SECOND], one),
+            multiplier: pick([2, 0, 1, 3], one / 4),
+            max: pick([Some(30 * SECOND), None, Some(2 * SECOND), Some(SECOND)], one / 16),
+            healthy: if extra == 255 { 0 } else { pick([5 * SECOND, SECOND, 40 * SECOND, 10 * SECOND], two) },
+            window: pick([Some(300 * SECOND), None, Some(10 * SECOND), Some(0)], one / 64),
+        },
+        redirect: pick([Redirect::SameHost, Redirect::Follow, Redirect::Ignore, Redirect::Follow], two / 4),
+        handover: pick([10 * SECOND, 60 * SECOND, 0, 3 * SECOND], two / 16),
+        restart: if two / 64 % 2 == 1 { Restart::Handoff } else { Restart::Redial },
+        connect: pick([Some(10 * SECOND), None, Some(3 * SECOND), Some(5 * SECOND)], three),
+        is_once: three / 64 == 3,
+        is_pinned: two / 128 == 1,
+        is_patient: three / 8 % 2 == 1,
+        is_direct: three / 16 % 4 == 3,
+        is_signed: three / 4 % 2 == 1 && three / 16 % 4 != 3,
+    }
+}
+
+fn addresses(script: &[u8]) -> Vec<Address> {
+    let extra = at(script, 3);
+    let (one, two) = (at(script, 4), at(script, 5));
+    let mut all = Vec::new();
+    if extra == 254 {
+        return all;
+    }
+    all.push(address(one));
+    if extra % 4 == 1 || extra % 4 == 2 {
+        all.push(address(one / 16));
+    }
+    if extra % 4 == 2 {
+        all.push(address(two));
+    }
+    all
+}
+
+/// What the caller keeps: the numbers of what is in flight, or was at last.
+#[derive(Drop)]
+struct Caller {
+    machine: Machine,
+    now: u64,
+    until: Option<u64>,
+    dial: u64,
+    probe: u64,
+    question: u64,
+    is_over: bool,
+}
+
+pub fn run(script: &[u8]) -> String {
+    let mut out = String::new();
+    let now = SECOND;
+    let machine = match Machine::new(config(script), addresses(script), now) {
+        Ok(machine) => machine,
+        Err(_) => {
+            put_word(&mut out, "invalid");
+            return out;
+        }
+    };
+    let none = u64::MAX;
+    let mut caller = Caller { machine, now, until: None, dial: none, probe: none, question: none, is_over: false };
+    'steps: for index in 0..script.len() / 2 {
+        if index < 3 {
+            continue;
+        }
+        let (what, rest) = (at(script, 2 * index), at(script, 2 * index + 1));
+        caller.step(&mut out, index as u64, what % 16, rest);
+        out.push('\n');
+        if caller.is_over {
+            break;
+        }
+    }
+    for id in caller.machine.end() {
+        put(&mut out, "left", id);
+    }
+    out
+}
+
+impl Caller {
+    fn step(&mut self, out: &mut String, index: u64, what: u8, rest: u8) {
+        let die = (rest as u32) * 0x0101_0101;
+        match what {
+            0..=2 => self.ask(out, die, false),
+            3 => self.ask(out, die, true),
+            4 => {
+                self.now = self.now.max(self.until.unwrap_or(self.now.saturating_add(SECOND)));
+                self.ask(out, die, false);
+            }
+            5 => {
+                if let Some(until) = self.until {
+                    self.now = self.now.max(until.saturating_sub(1));
+                }
+                self.ask(out, die, false);
+            }
+            6 => {
+                let spans = [1, 100, 500, 1000, 3000, 5000, 20_000, 300_000];
+                self.now = self.now.saturating_add(MILLI * spans[(rest % 8) as usize]);
+            }
+            7 => {
+                let id = self.dial;
+                if self.machine.connected(self.now, id, rest % 2 == 1) {
+                    put(out, "connected", id);
+                    if rest / 2 % 2 == 1 {
+                        self.machine.fallback(self.now, id, die);
+                    }
+                }
+            }
+            8 => {
+                let verdict = pick([Verdict::Retry, Verdict::Retry, Verdict::Unusable, Verdict::Settled], rest);
+                self.machine.failed(self.now, self.dial, index, verdict, die);
+            }
+            9 => {
+                let id = self.probe;
+                if self.machine.probed(self.now, id, rest % 2 == 1, die) {
+                    put(out, "through", id);
+                    self.dial = id;
+                }
+            }
+            10 => {
+                let id = self.question;
+                let is_asked = if rest % 4 == 3 { self.machine.unsigned(id, index) } else { self.machine.signed(id) };
+                if is_asked {
+                    put(out, "answered", id);
+                }
+            }
+            11 => {
+                if let Some((id, _)) = self.machine.live() {
+                    self.machine.accepted(id);
+                    if rest % 2 == 1 {
+                        self.machine.synced(id);
+                    }
+                }
+            }
+            12 => {
+                if let Some(id) = self.session(rest % 2 == 1) {
+                    let deadline = pick([None, Some(0), Some(SECOND), Some(20 * SECOND)], rest / 2);
+                    self.machine.goaway(id, Goaway { to: named(rest / 8), deadline });
+                }
+            }
+            13 => {
+                if let Some(id) = self.session(rest % 2 == 1) {
+                    self.machine.closed(id, index);
+                }
+            }
+            14 => {
+                if let Some(id) = self.session(rest % 2 == 0) {
+                    self.machine.idle(id, rest / 2 % 2 == 1);
+                }
+            }
+            _ => match rest % 4 {
+                1 => if let Some((id, _)) = self.machine.live() {
+                    self.machine.synced(id);
+                },
+                2 => if let Some((id, _)) = self.machine.live() {
+                    self.machine.fallback(self.now, id, die);
+                },
+                3 if rest >= 192 => self.machine.revoked(index),
+                _ => self.machine.handover(),
+            },
+        }
+    }
+
+    fn session(&self, is_old: bool) -> Option<u64> {
+        if is_old {
+            let (id, _) = self.machine.old()?;
+            Some(id)
+        } else {
+            let (id, _) = self.machine.live()?;
+            Some(id)
+        }
+    }
+
+    /// Does what the policy says, until it waits or, for a single thing, until the caller would tell others.
+    fn ask(&mut self, out: &mut String, die: u32, is_single: bool) {
+        'ask: for _ in 0..MOST {
+            let Some(order) = self.machine.next(self.now, die) else { return };
+            match order {
+                Order::Sign { id, address, is_probe, why } => {
+                    self.question = id;
+                    put(out, if is_probe { "sign_probe" } else { "sign" }, id);
+                    // moq asks by the URL alone.
+                    put(out, "at", match address {
+                        13 => 0,
+                        14 => 4,
+                        it => it,
+                    });
+                    put_some_why(out, why);
+                    continue;
+                }
+                Order::Abandon(id) => {
+                    put(out, "abandon", id);
+                    continue;
+                }
+                Order::Leave(id) => {
+                    put(out, "leave", id);
+                    continue;
+                }
+                Order::Finish(id) => {
+                    put(out, "finish", id);
+                    continue;
+                }
+                Order::Release { id, fate: it } => {
+                    put(out, fate(it), id);
+                    continue;
+                }
+                Order::Dial { id, address } => {
+                    self.dial = id;
+                    put(out, "dial", id);
+                    put(out, "at", address);
+                }
+                Order::Probe { id, address } => {
+                    self.probe = id;
+                    put(out, "probe", id);
+                    put(out, "at", address);
+                }
+                Order::Established(id) => put(out, "established", id),
+                Order::Migrating => put_word(out, "migrating"),
+                Order::Retired => put_word(out, "retired"),
+                Order::Offline(why) => {
+                    put_word(out, "offline");
+                    put_some_why(out, why);
+                }
+                Order::Retrying(why) => {
+                    put_word(out, "retrying");
+                    put_why(out, why);
+                }
+                Order::Wait(until) => {
+                    self.until = until;
+                    put_word(out, "wait");
+                    self.tell(out);
+                    return;
+                }
+                Order::Done(end) => {
+                    put_word(out, "done");
+                    put_end(out, end);
+                    self.is_over = true;
+                    return;
+                }
+            }
+            if is_single {
+                return;
+            }
+        }
+        put_word(out, "busy");
+    }
+
+    /// What anyone may ask the policy.
+    fn tell(&self, out: &mut String) {
+        if let Some(until) = self.until {
+            put(out, "until", until);
+        }
+        if let Some((id, is_established)) = self.machine.live() {
+            put(out, if is_established { "serves" } else { "live" }, id);
+        }
+        if let Some((id, at)) = self.machine.old() {
+            put(out, "old", id);
+            put(out, "by", at);
+        }
+        put_word(out, "to");
+        for id in self.machine.addresses() {
+            out.push_str(&id.to_string());
+            out.push(' ');
+        }
+    }
+}

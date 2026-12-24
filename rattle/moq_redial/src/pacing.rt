@@ -1,0 +1,137 @@
+//! How long to wait before the next walk over the addresses, and when to give up.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+
+/// When to dial again after a failure, and when to give up. Each span is in nanoseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Backoff {
+    /// The first delay. Zero turns waiting off.
+    pub initial: u64,
+    /// How much each delay grows. 0 and 1 keep it as it is.
+    pub multiplier: u32,
+    /// No delay is longer, not even the first.
+    pub max: Option<u64>,
+    /// How long a session has to last to count as healthy.
+    pub healthy: u64,
+    /// How long to go on after the first failure. With `None`, the policy never gives up.
+    pub window: Option<u64>,
+}
+
+impl Backoff {
+    fn capped(&self, delay: u64) -> u64
+        ensures { result ≡ specs.capped self.now.max delay }
+    {
+        match self.max {
+            Some(max) => delay.min(max),
+            None => delay,
+        }
+    }
+
+    /// The delay before the first walk after a healthy session.
+    pub fn first(&self) -> u64
+        ensures { result ≡ specs.first self.now }
+    {
+        self.capped(self.initial)
+    }
+
+    /// The delay after one of this length.
+    pub fn grown(&self, delay: u64) -> u64
+        ensures { result ≡ specs.grown self.now delay }
+    {
+        self.capped(delay.saturating_mul(self.multiplier.max(1) as u64))
+    }
+
+    /// How long a session has to last to start a new run of redirects. One that outlasted the longest delay dials again no faster
+    /// than a wait would allow.
+    pub fn settled(&self) -> u64
+        ensures { result ≡ specs.settled self.now }
+    {
+        match self.max {
+            Some(max) => max,
+            None => self.healthy,
+        }
+    }
+}
+
+/// A delay between `least` and `most`, as the die says.
+pub(crate) fn between(least: u64, most: u64, die: u32) -> u64
+    requires { least ≤ most }
+    ensures { (least ≤ result) × (result ≤ most) }
+{
+    least + ((((most - least) as u128) * (die as u128)) >> 32) as u64
+}
+
+/// The wait before a walk: from a quarter of the delay to all of it. A short delay still spreads many clients widely.
+pub fn walk_wait(delay: u64, die: u32) -> u64
+    ensures { specs.WalkWait delay result }
+{
+    between(delay.div_ceil(4), delay, die)
+}
+
+/// The time from `earlier` to `later`, or zero if that is the wrong way around.
+pub fn elapsed(earlier: Instant, later: Instant) -> u64
+    ensures { result ≡ later.nanos - earlier.nanos }
+{
+    later.to_nanos().saturating_sub(earlier.to_nanos())
+}
+
+/// So long after this instant, or the clock's last one if that is sooner.
+pub fn after(now: Instant, span: u64) -> Instant
+    ensures { result ≡ specs.after now span }
+{
+    now.saturating_add(Duration::from_nanos(span))
+}
+
+/// How long the wait before the next walk is, and since when the policy has failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Retry {
+    pub delay: u64,
+    pub start: Instant,
+}
+
+impl Retry {
+    pub fn new(backoff: &Backoff, now: Instant) -> Retry
+        ensures { result ≡ specs.fresh backoff.now now }
+    {
+        Retry { delay: backoff.first(), start: now }
+    }
+
+    /// A session served this long, and ended now. If that was healthy, the failures start again.
+    pub fn settle(&mut self, backoff: &Backoff, now: Instant, tenure: u64) -> bool
+        ensures healthy { result ≡ leb backoff.now.healthy tenure }
+        ensures resets { self.new ≡ cond result (specs.fresh backoff.now now) self.old }
+    {
+        let healthy = tenure >= backoff.healthy;
+        if healthy {
+            *self = Retry::new(backoff, now);
+        }
+        healthy
+    }
+
+    /// Whether the window for giving up has passed.
+    pub fn is_spent(&self, window: Option<u64>, now: Instant) -> bool
+        ensures { result ≡ specs.is_spent window self.now.start now }
+    {
+        match window {
+            Some(window) => elapsed(self.start, now) >= window,
+            None => false,
+        }
+    }
+
+    /// When to walk again, or `None` if the window has passed already. A wait never outlasts the window.
+    pub fn until(&self, window: Option<u64>, now: Instant, die: u32) -> Option<Instant>
+        ensures some { (at : _) → result ≡ Some at → specs.Until window self.now now at }
+        ensures none { result ≡ None → specs.is_over window self.now.start now ≡ true }
+    {
+        let wait = walk_wait(self.delay, die);
+        match window {
+            None => Some(after(now, wait)),
+            Some(window) => match window.checked_sub(elapsed(self.start, now)) {
+                Some(left) => Some(after(now, wait.min(left))),
+                None => None,
+            },
+        }
+    }
+}

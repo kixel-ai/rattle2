@@ -1,0 +1,45 @@
+//! What the caller chooses.
+
+use moq_redial::pacing::Backoff;
+use moq_redial::place::Redirect;
+
+/// What to do when a peer that goes names no place, as it restarts where it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Restart {
+    /// Dial the same addresses again at once, while the old session serves.
+    Redial,
+    /// Do that once. If the new session is told to go before it is healthy, it came from the same process, so stay on it until the
+    /// peer closes it.
+    Handoff,
+}
+
+/// The policy for one peer. Each span is in nanoseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Config {
+    pub backoff: Backoff,
+    pub redirect: Redirect,
+    /// How long an old session serves after a GOAWAY at the most, if the peer didn't say less.
+    pub handover: u64,
+    pub restart: Restart,
+    /// How long a dial and its handshake may take, until the peer has answered the credential.
+    pub connect: Option<u64>,
+    /// End with the first session, and dial no other one.
+    pub is_once: bool,
+    /// The dials pin a certificate, which only fits the host that it was pinned for.
+    pub is_pinned: bool,
+    /// Go on after a failure even if no session was ever established.
+    pub is_patient: bool,
+    /// The addresses are no URLs, so every GOAWAY is a restart, and nothing is a fallback.
+    pub is_direct: bool,
+    /// Ask for the credentials of each dial with `Sign` first.
+    pub is_signed: bool,
+}
+
+/// Why there can be no policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Invalid {
+    /// There is no address.
+    Empty,
+    /// Every session would be healthy, however short, and nothing would ever slow the dials down.
+    Healthy,
+}

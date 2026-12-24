@@ -1,0 +1,48 @@
+//! Compares, transforms and quantizes the 16 blocks of a macroblock, as often as asked. It is Rust and Rattle, so that all
+//! compilers get one program.
+
+use h264_transform::{Qp, forward4x4, quant4x4, satd4x4};
+
+fn number(at: usize) -> u64 {
+    let words: Vec<String> = std::env::args().collect();
+    match words.get(at) {
+        Some(word) => match word.parse::<u64>() {
+            Ok(it) => it,
+            Err(_) => panic!("not a number"),
+        },
+        None => panic!("how many rounds?"),
+    }
+}
+
+fn plane(state: &mut u64, spread: u64) -> Vec<u8> {
+    let mut plane: Vec<u8> = Vec::new();
+    for it in 0..1024u64 {
+        *state = state.wrapping_mul(0x5851f42d4c957f2d).wrapping_add(0x14057b7ef767814f);
+        plane.push(((40 + it % 64 * 2 + it / 64 * 3 + (*state >> 33) % spread) & 255) as u8);
+    }
+    plane
+}
+
+fn main() {
+    let mut state = 1u64;
+    let src = plane(&mut state, 24);
+    let pred = plane(&mut state, 12);
+    let qp = match Qp::try_from(28) {
+        Ok(it) => it,
+        Err(_) => panic!("a QP"),
+    };
+    let mut all = 0u64;
+    for _ in 0..number(1) {
+        for block in 0..16usize {
+            let at = block / 4 * 256 + block % 4 * 4;
+            if let Some(it) = satd4x4(&src[at..], 64, &pred[at..], 64) {
+                all = all.wrapping_add(it as u64);
+            }
+            if let Some(it) = forward4x4(&src[at..], 64, &pred[at..], 64) {
+                let levels = quant4x4(&it, qp, false);
+                all = all.wrapping_add(levels.nonzero() as u64).wrapping_add((levels.scan()[0] as i64).cast_unsigned());
+            }
+        }
+    }
+    println!("{all}");
+}

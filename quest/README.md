@@ -2,7 +2,7 @@
 
 ## Goal
 
-Make `rattle2` the painless toolchain (non-Bazel driver, pre-checked stdlib bundle, Ubuntu sandbox) and single `MIR -> unsafe Rust` backend (`mir2rs`) to migrate MoQ to native Rattle crate-by-crate, replacing [rust2](https://github.com/kixel-ai/rust2) in stages.
+Make `rattle2` the painless toolchain (non-Bazel driver, pre-checked stdlib bundle, Ubuntu sandbox) and the backends from its MIR (`mir2rs` for Rust, `mir2llvm` for native bindings) to migrate MoQ to native Rattle crate-by-crate, replacing [rust2](https://github.com/kixel-ai/rust2) in stages.
 
 **We want to be Rattle-native eventually. Any Rust tools, `mir2rs` and `snek` included, are for bootstrapping.** If Rattle is too slow to use in CI, we fix it, rather than hiding behind committed MIR indefinitely.
 
@@ -27,7 +27,7 @@ Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding lan
 - **m14** adds `snek js`, which turns Rattle's MIR into plain TypeScript without WebAssembly, compiles MoQ's proven cores with it, and then removes rust2 from this repository.
 - **m15** investigates every low-level and non-advertised Rattle feature (lock-free atomics and `KeyedOnce`/`SetOnce`/`TakeOnce`, `specs/Allows.antt` OOM-abort freedom and allocators, `promise`/`Condvar::listen`/`Scope::defer`/thread-locals, pinning and linear `Future`s with `canceled` clauses, verified x86-64 `asm fn` and `*_faithful`/`*_nearest`/bulk primitives, verified Linux syscalls including Landlock/vectored IO/`Signals`/`Logged` FS/DNS, and `#[dialect(Rust)]`/macro contracts/proof modularity/PGO+LTO) to find where `moq`, `moq.pro` and `kodecs` benefit from them. What is left is [a waker that can't panic](/quest/m15/waker.md).
 - **m16** runs selected moonshots: [linear QUIC packet sealing keys](/README.md#the-key-that-seals) preventing nonce reuse (done), [streaming verified DEFLATE](/README.md#deflate) extending Rattle's `examples/zlib` with sync flush (done), and a native x86-64 QUIC relay combining `kuic`, `moq_track`, `moq_route`, `moq_auth`, `native_ffi`, Landlock and OOM-abort freedom.
-- **m17** holds deferred compiler experiments (`mir2wasm` soundness and `mir2llvm` spike) behind active ports, feature investigations and moonshots. Neither ships anything. Upkeep that only saves CPU time waits there too.
+- **m17** holds deferred compiler experiments (`mir2wasm` soundness) behind active ports, feature investigations and moonshots. They ship nothing. Upkeep that only saves CPU time waits there too.
 
 Rules for every port:
 
@@ -37,6 +37,6 @@ Rules for every port:
 - **No bounds checks inside on 64-bit.** Inputs are checked once at the crate boundary by Rattle-proved newtypes (`below!` macro with `TryFrom`/`Into`); on 64-bit, `mir2rs` lowers MIR's `.strict` arithmetic and divisors to `unchecked_*` and `assert_unchecked` (checked by Rust `ub_checks` under `debug_assertions`), and ported crates run their tests under ASan or Miri to catch raw-pointer offset bugs.
 - **Safe 32-bit fallback until 32-bit `core` verdicts exist.** On 32-bit targets (`wasm32` and `armv7`), `mir2rs` keeps `.strict` arithmetic checked (aborting on overflow) because Rattle's `core` [can't be proved for 32 bits](/rattle/stdlib32), and it has no 32-bit host.
 - **MoQ's public API may change** where a newtype or the `Wait` API says what a function needs; caller panics inside callbacks abort the process since Rattle has no unwinding.
-- **For Rust callers, every native platform goes through `rustc`.** `mir2rs` computes struct layouts via target-generic `const` blocks (`size_of::<usize>()`) for 64-bit, `wasm32` and `armv7`.
+- **Rust callers get every platform through `rustc`,** and native bindings through [`mir2llvm`](/README.md#straight-to-llvm). Until that has [what a binding needs](/README.md#what-it-lacks-for-a-binding), `snek ffi` uses `mir2rs` too, which computes struct layouts via target-generic `const` blocks (`size_of::<usize>()`) for 64-bit, `wasm32` and `armv7`.
 - **Test a theorem before proving it**, by brute force on the real code, and test stand-in contracts differentially against the real Rust crates they model.
 - **Keep the trust base explicit:** prove with Anthropic's unpatched Rattle, pinned with its pre-checked stdlib bundle, and start every step without AnTT's cache.

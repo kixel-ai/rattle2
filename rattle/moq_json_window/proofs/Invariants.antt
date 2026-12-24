@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_json_doc.specs.Values use Contents
+from Rattle.moq_json_window.crate.given use frame-count-given, frame-field-given, frame-skip-given
+from Rattle.moq_json_window.specs.Parsed use Counting, Seeking, Skipping
+from native.List use length
+
+abbrev pub frame-field {𝓁} : frame-field-given {𝓁, _}
+frame-field = record {
+  members = λ now. Contents 8 now.rest.now × Seeking now.members.now now.key.now now.rest.now;
+  members-measure = λ now. length now.rest;
+}
+
+abbrev pub frame-count {𝓁} : frame-count-given {𝓁, _}
+frame-count = record {
+  records = λ now. Counting now.records.now now.rest.now now.count;
+  records-measure = λ now. length now.rest;
+}
+
+abbrev pub frame-skip {𝓁} : frame-skip-given {𝓁, _}
+frame-skip = record {
+  records = λ now. Contents 7 now.rest.now × Skipping now.records.now now.rest.now now.count now.left;
+  records-measure = λ now. now.left;
+}

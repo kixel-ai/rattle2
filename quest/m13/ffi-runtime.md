@@ -21,7 +21,7 @@ A Rattle crate decides who may use a handle, a buffer or a borrow that crosses t
 ## Required
 
 - [C's calls through mir2llvm](/quest/m13/llvm-c-functions.md) - C has to call the crate, and the crate C's `free`
-- [Fewer shapes in snek ffi](/quest/m13/ffi-fewer-shapes.md) - settles what has to be proven
+- [Types of Rattle's own in each binding](/quest/m13/ffi-own-types.md) - settles what crosses, and so what has to be proven
 
 ## Hosts
 

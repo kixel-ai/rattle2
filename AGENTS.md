@@ -7,6 +7,7 @@ rattle2 is a public set of experiments that compile [Rattle](https://github.com/
 - Check every translated function against Rattle's own interpreter, and see that check fail on a deliberately broken translator.
 - Rattle is pinned to one commit. Treat its repository as untrusted code: build and run it in a sandbox without access to credentials or the home directory.
 - Rattle takes no contributions, so work around problems here instead of filing them upstream.
+- Bindings are for agents, so don't trade anything for looks. Give each language types of our own, which go from one call into the next without a copy. Any cost at the boundary is a call that the caller writes, and so can avoid.
 - Lean on Rattle's own primitives (ghost state, linear types, separation-logic borrows, `#[total]`, leveled locks) instead of porting Rust workarounds, and factor recurring proof patterns into reusable helpers.
 
 # Rattle & AnTT highlights

@@ -1,0 +1,302 @@
+//! The floats of the clock: a median, an upper envelope, and the conversions that Rust's `Duration` makes.
+
+use std::collections::VecDeque;
+use std::num::MaybeNan;
+use std::num::casts::FloatCast;
+use std::time::Duration;
+
+pub type Real = MaybeNan<f64>;
+
+pub const SECOND: u64 = 1_000_000_000;
+/// How often the clock is steered.
+pub const STEER: u64 = 2 * SECOND;
+/// How long the least time to spare is taken over.
+pub const MARGIN: u64 = SECOND;
+/// How far back the floors are kept, in seconds of decode time.
+pub const RATE_WINDOW: Real = Real::new(600.0);
+/// The same in nanoseconds.
+pub const WINDOW: u64 = 600 * SECOND;
+/// How many steps a track's lead is the median of: a rate window's worth.
+pub const LEADS: usize = 300;
+/// How many floors a series keeps at most. Only a source whose decode times stand still reaches it. moq-mux has no such bound.
+pub const FLOORS: usize = 4096;
+/// The clock closes a gap over this many seconds.
+pub const RESPONSE: Real = Real::new(600.0);
+/// The furthest the clock runs off ours: 810 Hz of 27 MHz (ISO/IEC 13818-1 2.4.2.1).
+pub const MAX_DRIFT: Real = Real::new(3e-5);
+/// How fast that may change in a second: 0.075 Hz/s of 27 MHz.
+pub const MAX_SLEW: Real = Real::new(2.7777777777777776e-9);
+/// Past this rate a source is no clock, but a feed that doesn't keep up.
+pub const CLOCK: Real = Real::new(1e-3);
+/// How near two depths are to be the same, in seconds.
+pub const FIT: Real = Real::new(1e-9);
+/// The part of the delay that a frame may lag as jitter.
+pub const STEP: Real = Real::new(0.25);
+/// How far off the pace of their media a track's frames may arrive behind a pause.
+pub const PACE: Real = Real::new(0.05);
+
+pub fn real(value: f64) -> Real {
+    Real::new(value)
+}
+
+/// Rust's `x as f64`.
+pub fn float(value: i128) -> Real {
+    value.cast()
+}
+
+/// Rust's `x as i128`.
+pub fn whole(value: Real) -> i128 {
+    value.cast()
+}
+
+/// The same float, whichever NaN it is.
+fn plain(value: Real) -> f64 {
+    f64::from_bits(value.to_bits())
+}
+
+/// Rust's `copysign`.
+pub fn with_sign(value: Real, sign: Real) -> Real {
+    value.copysign(plain(sign))
+}
+
+/// Rust's `signum`.
+pub fn signum(value: Real) -> Real {
+    if value.is_nan() { value } else { with_sign(real(1.0), value) }
+}
+
+/// Rust's `clamp`, but for `low` past `high`, where that panics.
+pub fn clamp(value: Real, low: Real, high: Real) -> Real {
+    let value = if value < low { low } else { value };
+    if value > high { high } else { value }
+}
+
+/// `x as f64 / 1e9`.
+pub fn seconds(nanos: i128) -> Real {
+    float(nanos) / 1e9
+}
+
+/// `Duration::as_secs_f64`, which rounds twice.
+pub fn span(nanos: u64) -> Real {
+    float((nanos / SECOND) as i128) + float((nanos % SECOND) as i128) / 1e9
+}
+
+/// `Duration::from_secs_f64` in nanoseconds. Below 0 and for a NaN it gives 0, where that panics.
+pub fn nanos(seconds: Real) -> u64 {
+    match Duration::try_from_secs_f64(plain(seconds)) {
+        Ok(it) => u64::try_from(it.as_nanos()).unwrap_or(u64::MAX),
+        Err(_) => if seconds > 0.0 { u64::MAX } else { 0 },
+    }
+}
+
+/// How long after `from` the instant `to` is, below 0 if before.
+pub fn since(from: u64, to: u64) -> i128 {
+    to as i128 - from as i128
+}
+
+/// `span` after `at`, if an instant holds it.
+pub fn offset(at: u64, span: i128) -> Option<u64> {
+    u64::try_from((at as i128).saturating_add(span)).ok()
+}
+
+/// The later of two, where none is before all.
+pub fn later(one: Option<u64>, other: Option<u64>) -> Option<u64> {
+    match (one, other) {
+        (Some(one), Some(other)) => Some(one.max(other)),
+        (None, it) | (it, None) => it,
+    }
+}
+
+/// A number that sorts as `f64::total_cmp` does.
+pub fn key(value: Real) -> i64 {
+    let bits = value.to_bits();
+    flip(bits).cast_signed()
+}
+
+/// Its own inverse.
+fn flip(bits: u64) -> u64 {
+    if bits >> 63 == 1 { bits ^ (u64::MAX >> 1) } else { bits }
+}
+
+/// What a sort by `f64::total_cmp` puts in the middle, or 0 of none.
+fn median(keys: &mut Vec<i64>) -> Real {
+    keys.sort_unstable();
+    match keys.get(keys.len() / 2) {
+        Some(it) => real(f64::from_bits(flip(it.cast_unsigned()))),
+        None => real(0.0),
+    }
+}
+
+/// A track's last leads and their median: how much more slack it had than the track sent latest, in seconds.
+#[derive(Drop)]
+pub struct Leads {
+    recent: VecDeque<Real>,
+    pub median: Real,
+    ghost bounded: { length recent ≤ types.fit-LEADS },
+}
+
+impl Leads {
+    pub fn new(lead: Real) -> Leads
+    {
+        let mut recent = VecDeque::new();
+        recent.push_back(lead);
+        Leads { recent, median: lead }
+    }
+
+    pub fn push(&mut self, lead: Real)
+    {
+        if self.recent.len() >= LEADS {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(lead);
+        let mut keys = Vec::with_capacity(self.recent.len());
+        'keys: for it in self.recent.iter() {
+            keys.push(key(*it));
+        }
+        self.median = median(&mut keys);
+    }
+}
+
+/// A floor of the clock's: when it decodes, and its phase, both in seconds.
+#[derive(Clone, Copy, Drop)]
+pub struct Point {
+    pub at: Real,
+    pub phase: Real,
+}
+
+/// Floors in the order that they decode.
+#[derive(Drop)]
+pub struct Series {
+    points: VecDeque<Point>,
+    ghost bounded: { length points ≤ types.fit-FLOORS },
+}
+
+impl Series {
+    pub fn new() -> Series
+    {
+        Series { points: VecDeque::new() }
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.points }
+    {
+        self.points.len()
+    }
+
+    pub fn last(&self) -> Option<Real> {
+        match self.points.back() {
+            Some(it) => Some(it.phase),
+            None => None,
+        }
+    }
+
+    /// Adds a floor at its place.
+    pub fn sample(&mut self, point: Point)
+    {
+        if self.points.len() >= FLOORS {
+            self.points.pop_front();
+        }
+        let mut place = self.points.len();
+        'place: while place > 0 {
+            match self.points.get(place - 1) {
+                Some(it) if it.at > point.at => place -= 1,
+                _ => break,
+            }
+        }
+        self.points.insert(place, point);
+    }
+
+    /// Forgets what decodes more than the rate window before `now`.
+    pub fn window(&mut self, now: Real)
+    {
+        'window: while let Some(it) = self.points.front() {
+            if !(now - it.at > RATE_WINDOW) {
+                break;
+            }
+            self.points.pop_front();
+        }
+    }
+
+    /// Moves every floor down.
+    pub fn lower(&mut self, by: Real)
+    {
+        let mut at = 0;
+        'points: while at < self.points.len() {
+            if let Some(it) = self.points.get_mut(at) {
+                it.phase -= by;
+            }
+            at += 1;
+        }
+    }
+
+    /// The least and the greatest phase.
+    pub fn range(&self) -> (Real, Real) {
+        let mut low = real(f64::INFINITY);
+        let mut high = real(f64::NEG_INFINITY);
+        'points: for it in self.points.iter() {
+            low = low.min(it.phase);
+            high = high.max(it.phase);
+        }
+        (low, high)
+    }
+
+    /// Where the floors' own envelope at this slope is at `now`.
+    pub fn above(&self, slope: Real, now: Real) -> Option<Real> {
+        let mut most: Option<Real> = None;
+        'points: for it in self.points.iter() {
+            let at = it.phase + slope * (now - it.at);
+            most = Some(match most {
+                Some(most) => most.max(at),
+                None => at,
+            });
+        }
+        most
+    }
+
+    /// The upper envelope: the slope of its edge over the floors' mean time, and where that edge's line is at `now`.
+    pub fn envelope(&self, now: Real) -> Option<(Real, Real)> {
+        let mut hull: Vec<Point> = Vec::with_capacity(self.points.len());
+        let mut total = real(0.0);
+        'points: for it in self.points.iter() {
+            total += it.at;
+            if let Some(last) = hull.last().copied() {
+                if it.at == last.at {
+                    if it.phase <= last.phase {
+                        continue;
+                    }
+                    hull.pop();
+                }
+            }
+            'hull: while hull.len() >= 2 {
+                let one = hull[hull.len() - 2];
+                let two = hull[hull.len() - 1];
+                if (two.phase - one.phase) * (it.at - one.at) <= (it.phase - one.phase) * (two.at - one.at) {
+                    hull.pop();
+                } else {
+                    break;
+                }
+            }
+            hull.push(*it);
+        }
+        let mean = total / float(self.points.len() as i128);
+        let mut left: Option<Point> = None;
+        'edges: for it in hull.iter() {
+            if let Some(left) = left {
+                if left.at <= mean && mean <= it.at && it.at > left.at {
+                    let slope = (it.phase - left.phase) / (it.at - left.at);
+                    return Some((slope, left.phase + slope * (now - left.at)));
+                }
+            }
+            left = Some(*it);
+        }
+        None
+    }
+
+    /// How far the median floor lies below the line of this slope that is at `at` at `now`.
+    pub fn depth(&self, slope: Real, at: Real, now: Real) -> Real {
+        let mut below = Vec::with_capacity(self.points.len());
+        'points: for it in self.points.iter() {
+            below.push(key(at - slope * (now - it.at) - it.phase));
+        }
+        median(&mut below)
+    }
+}

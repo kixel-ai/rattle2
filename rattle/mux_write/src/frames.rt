@@ -1,0 +1,69 @@
+//! What a `trun` box has of each frame.
+
+use moq_mux_core::time::{DurationError, Timescale, Timestamp};
+use moq_mux_core::written::Entry;
+
+/// A frame of a track, in the order that they decode.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Frame {
+    /// When it is shown.
+    pub at: Timestamp,
+    /// How long it lasts in decode order, if known.
+    pub duration: Option<Timestamp>,
+    /// How many bytes it has.
+    pub size: u32,
+    pub is_keyframe: bool,
+}
+
+/// Why frames can't be written as a fragment.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum WriteError {
+    /// A time doesn't fit its field.
+    TimeOverflow,
+    /// A duration has no exact number of ticks.
+    Duration(DurationError),
+    /// The frames' sizes don't add up to the payload's.
+    Payload,
+    /// The boxes are larger than their sizes or offsets can say.
+    TooLarge,
+}
+
+/// The entries of frames, and the decode time after them.
+#[derive(Drop)]
+pub struct Entries {
+    pub samples: Vec<Entry>,
+    pub end: u64,
+}
+
+/// Gives each frame its entry, where the first one decodes at `base`.
+pub fn resolve(timescale: Timescale, is_video: bool, base: u64, frames: &[Frame]) -> Result<Entries, WriteError>
+    ensures { (it : _) → result ≡ Ok it → specs.Resolved timescale.units is_video base frames.now it.samples it.end }
+{
+    let mut samples: Vec<Entry> = Vec::with_capacity(frames.len());
+    let mut at = base;
+    'frames: for frame in frames.iter() {
+        let duration = match frame.duration {
+            Some(it) => match it.exact_ticks(timescale) {
+                Ok(it) => Some(it),
+                Err(error) => return Err(WriteError::Duration(error)),
+            },
+            None => None,
+        };
+        let shown = frame.at.ticks(timescale).ok_or(WriteError::TimeOverflow)?;
+        let composition = i32::try_from(shown as i128 - at as i128).map_err(|_| WriteError::TimeOverflow)?;
+        samples.push(Entry { duration, size: frame.size, is_sync: !is_video || frame.is_keyframe, composition });
+        at = at.checked_add(duration.unwrap_or(0) as u64).ok_or(WriteError::TimeOverflow)?;
+    }
+    Ok(Entries { samples, end: at })
+}
+
+/// How many bytes the samples have, or the most that 64 bits hold.
+pub fn total_size(samples: &Vec<Entry>) -> u64
+    ensures { result ≡ min (specs.total_size samples.now) (2 ^ 64 - 1) }
+{
+    let mut total: u64 = 0;
+    'samples: for it in samples.iter() {
+        total = total.saturating_add(it.size as u64);
+    }
+    total
+}

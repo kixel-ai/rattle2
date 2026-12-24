@@ -23,8 +23,8 @@ import run
 from run import BINDINGS, CPUS, IS_ARM_LINUX, NEXTEST, REPO, TESTS, Failure, Target, Translator, Workspace, output_of, sha
 
 UNUSED_FOR = 30 * 24 * 60 * 60
-# These have tests that no generated crate is in, which `quest.toml` runs by themselves.
-TOOLS = {"migrate", "mir2rs", "parity", "rattle-native", "snek"}
+# These have tests that no generated crate is in, which `quest.toml` runs by themselves. `record` and its `marks` have none.
+TOOLS = {"marks", "migrate", "mir2rs", "parity", "rattle-ir", "rattle-native", "record", "snek"}
 # Rattle proved it only for x86-64, and `mir2rs` refuses it on 32 bits.
 WIDE = "spike"
 
@@ -185,7 +185,8 @@ class Passes:
         parts += [it.read_bytes() for it in cargo_configs(Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo"), REPO)]
         # A new member changes none of the others, and Cargo's own answers say what it resolved.
         manifest = tomllib.loads((REPO / "Cargo.toml").read_text())
-        del manifest["workspace"]["members"], manifest["workspace"]["dependencies"]
+        for key in ["members", "exclude", "dependencies"]:
+            del manifest["workspace"][key]
         parts.append(json.dumps(manifest, sort_keys=True))
         # Not of this file, which only decides what is tested and what is kept.
         parts.append(Path(run.__file__).read_bytes())

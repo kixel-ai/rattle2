@@ -1,0 +1,6 @@
+//! The jitter buffer of [`jitter_store`] on the clock of [`jitter_clock`]: `Engine` of moq-mux's `jitter`.
+
+#![total]
+#![never_panics]
+
+pub mod engine;

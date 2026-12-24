@@ -1,0 +1,70 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use [], ⊤, ◌++◌, ◌≡◌
+from Rattle.mux_timing.crate.given use
+    clock-impl-Clock-release-given,
+    clock-impl-GroupClock-finish_cadence-given,
+    clock-impl-GroupClock-push-given,
+    clock-least_step-given,
+    timing-cap_segment_end-given,
+    timing-infer-given,
+    timing-is_monotonic-given,
+    timing-tail-given,
+    timing-time_by_codec-given,
+    timing-time_group-given
+from Rattle.mux_timing.specs use held_sizes, sizes
+from native.List use length
+from std.List use List
+
+abbrev pub clock-least_step {𝓁} : clock-least_step-given {𝓁, _}
+clock-least_step = record { all = λ now. ⊤; }
+
+abbrev pub clock-impl-GroupClock-finish_cadence {𝓁} : clock-impl-GroupClock-finish_cadence-given {𝓁, _}
+clock-impl-GroupClock-finish_cadence = record { highest = λ now. ⊤; }
+
+abbrev pub clock-impl-GroupClock-push {𝓁} : clock-impl-GroupClock-push-given {𝓁, _}
+clock-impl-GroupClock-push = record {
+  ties = λ now. ⊤;
+  order = λ now. now.before + length now.order-iterator ≤ length now.self.old.highest;
+  slots = λ now. now.place ≤ length now.self.old.slots;
+  slots-measure = λ now. length now.self.slots - now.place;
+}
+
+abbrev pub clock-impl-Clock-release {𝓁} : clock-impl-Clock-release-given {𝓁, _}
+clock-impl-Clock-release = record {
+  frames = λ now. sizes now.out.old ++ held_sizes now.self.old ≡ sizes now.args.out.old ++ held_sizes now.args.self.old;
+  frames-measure = λ now. length now.self.group.held;
+}
+
+abbrev pub timing-tail {𝓁} : timing-tail-given {𝓁, _}
+timing-tail = record { frames = λ now. ⊤; }
+
+abbrev pub timing-is_monotonic {𝓁} : timing-is_monotonic-given {𝓁, _}
+timing-is_monotonic = record { frames = λ now. ⊤; }
+
+abbrev pub timing-time_group {𝓁} : timing-time_group-given {𝓁, _}
+timing-time_group = record {
+  frames = λ now. sizes now.frames.old ≡ sizes now.args.frames.old;
+  frames-measure = λ now. length now.frames - now.at;
+}
+
+abbrev pub timing-infer {𝓁} : timing-infer-given {𝓁, _}
+timing-infer = record {
+  frames = λ now. sizes now.frames.old ≡ sizes now.args.frames.old;
+  frames-measure = λ now. length now.frames - now.at;
+}
+
+abbrev pub timing-cap_segment_end {𝓁} : timing-cap_segment_end-given {𝓁, _}
+timing-cap_segment_end = record {
+  frames = λ now. sizes now.frames.old ≡ sizes now.args.frames.old;
+  frames-measure = λ now. length now.frames - now.at;
+}
+
+abbrev pub timing-time_by_codec {𝓁} : timing-time_by_codec-given {𝓁, _}
+timing-time_by_codec = record {
+  frames = λ now. sizes now.frames.old ≡ sizes now.args.frames.old;
+  frames-measure = λ now. length now.frames - now.at;
+}

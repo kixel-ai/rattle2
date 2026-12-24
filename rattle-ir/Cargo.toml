@@ -1,0 +1,18 @@
+[package]
+name = "rattle-ir"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# The mistakes of mir2rs/tests/planted.py, which the environment picks from. Only that test turns it on.
+planted = []
+
+[dependencies]
+sha2 = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

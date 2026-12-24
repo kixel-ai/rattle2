@@ -1,0 +1,31 @@
+-- The frames of a group are one stream of deflate blocks (RFC 1951), each ended by an empty stored block, whose last four
+-- bytes are left out (RFC 7692, 7.2.1). So a frame can copy from the ones before it.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.format.specs.Bits use bits
+from Rattle.format.specs.Parser use and_then, ◌==◌
+from Rattle.lemmas.specs.Chained.Bits use pick, with_number
+from Rattle.lemmas.specs.Chained.Deflate use block
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- What `out` grows to by the blocks that `bs` is. None of them may be marked as the stream's last, and the last one has to
+-- end where the bits do. Each block takes some bits, so as many turns as there are bits are enough.
+unfoldable pub flushed : (turns : ℕ) (bs out : List ℕ) → Option (List ℕ)
+unfolding and_then block
+flushed _ [] out = some out
+flushed zero (b ∷ bs) out = none
+flushed (suc f) (b ∷ bs) out = with_number 1 (b ∷ bs) λ final r. with_number 2 r λ kind r'.
+    and_then (block kind r' out) λ o r''. pick (final == 1) none (flushed f r'' o)
+
+abbrev pub flush : (bs out : List ℕ) → Option (List ℕ)
+flush bs out = flushed (length bs) bs out
+
+-- the end of an empty stored block, which isn't sent
+abbrev pub tail : List ℕ
+tail = [ 0, 0, 255, 255 ]
+
+-- What the group's content grows to by a frame that was sent as this. One with no content is sent as nothing.
+unfoldable pub frame : (sent past : List ℕ) → Option (List ℕ)
+frame [] past = some past
+frame (x ∷ xs) past = flush (bits (x ∷ xs ++ tail)) past

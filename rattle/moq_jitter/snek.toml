@@ -1,0 +1,46 @@
+deps = ["jitter_clock", "jitter_engine", "jitter_steer", "jitter_store"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_jitter::cases::jitter",
+  "moq_jitter::jitter::impl-Jitter::add",
+  "moq_jitter::jitter::impl-Jitter::adopted",
+  "moq_jitter::jitter::impl-Jitter::at",
+  "moq_jitter::jitter::impl-Jitter::await_held",
+  "moq_jitter::jitter::impl-Jitter::await_pending_held",
+  "moq_jitter::jitter::impl-Jitter::cancel",
+  "moq_jitter::jitter::impl-Jitter::commit",
+  "moq_jitter::jitter::impl-Jitter::discard",
+  "moq_jitter::jitter::impl-Jitter::dropped",
+  "moq_jitter::jitter::impl-Jitter::expect",
+  "moq_jitter::jitter::impl-Jitter::expect_pending",
+  "moq_jitter::jitter::impl-Jitter::follows_loss",
+  "moq_jitter::jitter::impl-Jitter::forget",
+  "moq_jitter::jitter::impl-Jitter::front_deadline",
+  "moq_jitter::jitter::impl-Jitter::full",
+  "moq_jitter::jitter::impl-Jitter::has_pending",
+  "moq_jitter::jitter::impl-Jitter::hold_behind",
+  "moq_jitter::jitter::impl-Jitter::hold_pending",
+  "moq_jitter::jitter::impl-Jitter::holds",
+  "moq_jitter::jitter::impl-Jitter::is_committed",
+  "moq_jitter::jitter::impl-Jitter::lose",
+  "moq_jitter::jitter::impl-Jitter::new",
+  "moq_jitter::jitter::impl-Jitter::peek",
+  "moq_jitter::jitter::impl-Jitter::pending_failed",
+  "moq_jitter::jitter::impl-Jitter::placement",
+  "moq_jitter::jitter::impl-Jitter::poll",
+  "moq_jitter::jitter::impl-Jitter::poll_pending",
+  "moq_jitter::jitter::impl-Jitter::projected",
+  "moq_jitter::jitter::impl-Jitter::push",
+  "moq_jitter::jitter::impl-Jitter::resume_pending",
+  "moq_jitter::jitter::impl-Jitter::shed",
+  "moq_jitter::jitter::impl-Jitter::start",
+  "moq_jitter::jitter::impl-Jitter::stats",
+  "moq_jitter::jitter::impl-Jitter::take_pending",
+  "moq_jitter::jitter_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["moq_jitter::jitter_cases"]

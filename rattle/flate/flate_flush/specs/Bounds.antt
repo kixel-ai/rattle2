@@ -1,0 +1,46 @@
+-- How much a frame can add: 1032 bytes for each that is read, since a match of 258 takes two bits at least.
+from Rattle.flate_flush.specs.Flush use flush, flushed
+from Rattle.flate_flush.specs.Grows use number_on
+from Rattle.format.specs.Parser use and_then
+from Rattle.lemmas.specs.Base use
+    List, Option, [], length, none, refl, some, subst, suc, zero, ℕ, ◌*◌, ◌+◌, ◌==◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.BitLaws use IsBits
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block
+from Rattle.lemmas.specs.Ratio use Paid, block_paid
+from Rattle.lemmas.specs.Readers use Alike, Holds, both, held, neither, pick_both, weaker
+
+abbrev Within : (bs out o : List ℕ) → Type 0
+Within bs out o = length o ≤ length out + 129 * length bs
+
+mod _ (n : ℕ) (P : List ℕ × List ℕ → Type 0) where
+  chained : (d : Decoded) (K : List ℕ → List ℕ → Option (List ℕ))
+      → Holds P d
+      → ((o r : List ℕ) → P (o, r) → Alike (λ (q : List ℕ). length q ≤ n) (K o r) (K o r))
+      → Alike (λ (q : List ℕ). length q ≤ n) (and_then d K) (and_then d K)
+  unfolding and_then
+  chained none K h next = neither
+  chained (some p) K h next = next p.0 p.1 h
+
+flushed_within : (f : ℕ) (bs out : List ℕ)
+    → IsBits bs
+    → Alike (Within bs out) (flushed f bs out) (flushed f bs out)
+unfolding flushed
+flushed_within f [] out b = both out omega
+flushed_within zero (x ∷ bs) out b = neither
+flushed_within (suc f) (x ∷ bs) out b =
+    let R = Alike (Within (x ∷ bs) out) in
+    let more : ℕ → List ℕ → List ℕ → Option (List ℕ) =
+      λ final o r. pick (final == 1) none (flushed f r o) in
+    number_on R neither 1 (x ∷ bs) _ _ b λ final r₁ _ b₁ l₁.
+      number_on R neither 2 r₁ _ _ b₁ λ kind r₂ _ b₂ l₂.
+        chained _ (Paid r₂ out) (block kind r₂ out) (more final) (block_paid kind r₂ out b₂).holds
+          λ o r₃ h.
+            pick_both R (final == 1) neither
+              (weaker (flushed_within f r₃ o h.0) λ q k. omega (k, h.1, l₁, l₂))
+
+pub flush_within : (bs out o : List ℕ)
+    → IsBits bs
+    → flush bs out ≡ some o
+    → length o ≤ length out + 129 * length bs
+flush_within bs out o b = held (flushed_within (length bs) bs out b) o

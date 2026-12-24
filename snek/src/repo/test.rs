@@ -41,6 +41,11 @@ fn a_crate_is_its_four_folders() {
     fs::write(foreign, "unsafe extern \"C\" {}").unwrap();
     let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
     assert!(found.is_foreign);
+    assert!(found.of_program.is_empty());
+    fs::write(repo.root.join("rattle/a/src/main.rt"), "mod foreign;").unwrap();
+    let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
+    let of_program: Vec<_> = found.of_program.iter().collect();
+    assert_eq!(of_program, ["src/foreign.rt", "src/main.rt"]);
 }
 
 #[test]
@@ -125,8 +130,13 @@ fn program() -> (TempDir, Repo) {
     for (path, text) in [
         ("snek.toml", ROOT),
         ("rattle/a/snek.toml", ""),
-        ("rattle/a/inner/snek.toml", "deps = [\"a\"]"),
-        ("rattle/a/inner/src/lib.rt", ""),
+        // What only its own program has, which `p` isn't made of.
+        ("rattle/a/src/main.rt", "mod cases;"),
+        ("rattle/a/src/cases.rt", ""),
+        ("rattle/a/cases.py", ""),
+        ("rattle/a/moq.txt", ""),
+        ("rattle/p/inner/snek.toml", "deps = [\"a\"]"),
+        ("rattle/p/inner/src/lib.rt", ""),
         (
             "rattle/p/snek.toml",
             "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]",
@@ -209,7 +219,7 @@ fn the_sources_are_all_that_the_mir_comes_from() {
             true,
         ),
         ("rattle/other/src/lib.rt", "fn g() {}", true),
-        ("rattle/a/inner/src/lib.rt", "fn g() {}", true),
+        ("rattle/p/inner/src/lib.rt", "fn g() {}", true),
         ("snek.toml", &ROOT.replace("3237c149", "4237c149"), false),
         ("snek.toml", &ROOT.replace("o/r", "o/s"), true),
     ] {
@@ -233,6 +243,22 @@ fn a_crate_without_a_manifest_is_noticed() {
         refused.contains("rattle/new/snek.toml") && refused.contains("unknown field `dep`"),
         "{refused}"
     );
+}
+
+#[test]
+fn a_crate_can_be_named_as_a_part() {
+    let folder = tempfile::tempdir().unwrap();
+    for (file, text) in [
+        ("group/lemmas/snek.toml", ""),
+        ("group/lemmas/specs/Lib.antt", ""),
+        ("group/lemmas/lemmas/Lib.antt", ""),
+    ] {
+        write(&folder.path().join(file), text.as_bytes()).unwrap();
+    }
+    let mut found = Vec::new();
+    find(folder.path(), "", &mut found).unwrap();
+    let names: Vec<_> = found.iter().map(|it| it.0.as_str()).collect();
+    assert_eq!(names, ["group/lemmas"]);
 }
 
 #[test]

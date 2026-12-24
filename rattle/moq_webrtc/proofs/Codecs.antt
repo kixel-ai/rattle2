@@ -1,0 +1,23 @@
+-- The goals of `codec.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Codecs ⦃this_target : ThisTarget⦄ where
+
+use Rattle.moq_webrtc.crate.needs as needs
+from Rattle.moq_webrtc.specs use started
+from Rattle.moq_webrtc.types use H264, H265
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+
+pub codec-start_each-loop-unit-preserved {𝓁} : needs.codec-start_each-loop-unit-preserved-goal {𝓁}
+codec-start_each-loop-unit-preserved known =
+    let unit = known.in-Some.field-0.now in
+    let rest = started known.borrow-next.new in
+    grind (append_assoc known.loop-unit.out (0 ∷ 0 ∷ 0 ∷ 1 ∷ []) unit,
+      append_assoc known.loop-unit.out ((0 ∷ 0 ∷ 0 ∷ 1 ∷ []) ++ unit) rest, append_assoc (0 ∷ 0 ∷ 0 ∷ 1 ∷ []) unit rest)
+
+pub codec-start_each-returns {𝓁} : needs.codec-start_each-returns-goal {𝓁}
+codec-start_each-returns known = grind (append-nil known.loop-unit.out)
+
+pub codec-impl-Convert-new-returns-clause-some {𝓁} : needs.codec-impl-Convert-new-returns-clause-some-goal {𝓁}
+codec-impl-Convert-new-returns-clause-some known =
+    let sets = known.args.sets in
+    grind (append_assoc (started sets.vps) (started sets.sps) (started sets.pps))

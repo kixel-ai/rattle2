@@ -1,6 +1,6 @@
-"""test.py PROGRAM
+"""test.py PROGRAM (--gives-rights-up | --keeps-rights) WORKERS
 
-Runs `native_relay` over loopback with 1, 4 and 16 workers, and compares each byte that arrives with what was sent. The
+Runs `native_relay` over loopback, and compares each byte that arrives with what was sent. The
 peers are wire.py's, which shares no code with the relay."""
 
 import asyncio
@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parent.parent / "lockdown"))
+from capable import as_root  # noqa: E402
 from wire import Peer, ANSWER, PART, REQUEST, STOP, STREAM, datagram, end, group, record, start, subscribe, varint  # noqa: E402
 
 NAME = "live/room", "run-1"
@@ -111,6 +113,19 @@ async def datagrams(port, _):
 def memory(process):
     lines = Path(f"/proc/{process.pid}/status").read_text().splitlines()
     return next(int(line.split()[1]) // 1024 for line in lines if line.startswith("VmRSS"))
+
+
+async def locked(port, process):
+    """Each thread gave up what the relay started with. Only Rattle says that it did so before it heard of a peer."""
+    await (await publisher(port, NAME[0])).close()
+    # The main thread and the workers, of which some may still have to start.
+    while len(threads := list(Path(f"/proc/{process.pid}/task").glob("*/status"))) < int(process.args[2]) + 1:
+        await asyncio.sleep(0.01)
+    threads = [it.read_text() for it in threads]
+    for it in threads:
+        has = dict(line.split(":\t") for line in it.splitlines() if line.startswith(("Cap", "NoNewPrivs")))
+        assert has["NoNewPrivs"] == "1" and {has[it] for it in ("CapInh", "CapPrm", "CapEff")} == {"0" * 16}, has
+    return f"{len(threads)} threads"
 
 
 async def slow(port, process):
@@ -228,13 +243,18 @@ async def hostile(port, _):
     return f"{len(bad)} refused, 300 of noise"
 
 
+def all_open(peer, ids):
+    """Whether the relay took these subscriptions. `reader` may have tried others before its publisher was known."""
+    return all(peer.answers.get(id, [b""])[0] for id in ids)
+
+
 async def limits(port, process):
     """A peer that wants more than its share loses its connection, or the group that is too large."""
     source = await publisher(port, NAME[0])
     greedy = await reader(port, NAME[0])
     for id in range(5000, 5000 + 1023):
         greedy.writer.write(subscribe(id, *NAME, "video"))
-    await greedy.until(lambda: len(greedy.answers) == 1024 and all(it[0] for it in greedy.answers.values()))
+    await greedy.until(lambda: all_open(greedy, range(5000, 5000 + 1023)))
     greedy.writer.write(subscribe(9999, *NAME, "video"))
     await greedy.until(lambda: greedy.is_closed)
     claims = await publisher(port, "live/0")
@@ -312,7 +332,7 @@ async def crowd(port, _):
     lazy = await reader(port, NAME[0], "0")
     names = [f"{it} {'x' * 300}" for it in range(400)]
     lazy.writer.write(b"".join(subscribe(5000 + it, *NAME, name) for it, name in enumerate(names)))
-    await lazy.until(lambda: len(lazy.answers) == 401 and all(it[0] for it in lazy.answers.values()))
+    await lazy.until(lambda: all_open(lazy, range(5000, 5000 + 400)))
     ids = [await source.publishes(*NAME, name, False) for name in names]
     lazy.task.cancel()
     await asyncio.sleep(0)
@@ -337,9 +357,10 @@ async def crowd(port, _):
     return "400 tracks for a reader that stops"
 
 
-async def run(program, workers):
-    for case in (many, datagrams, slow, leaves, hostile, limits, ends, crowd):
-        with subprocess.Popen([program, "0", str(workers)], stdout=subprocess.PIPE, text=True) as process:
+async def run(program, rights, workers):
+    first = {"--gives-rights-up": [locked], "--keeps-rights": []}[rights]
+    for case in (*first, many, datagrams, slow, leaves, hostile, limits, ends, crowd):
+        with subprocess.Popen([program, "0", str(workers)], preexec_fn=as_root, stdout=subprocess.PIPE, text=True) as process:
             try:
                 port = int(process.stdout.readline().split(":")[2].split()[0])
                 said = await asyncio.wait_for(case(port, process), 120)
@@ -349,5 +370,4 @@ async def run(program, workers):
                 process.kill()
 
 
-for count in [int(it) for it in sys.argv[2:]] or (1, 4, 16):
-    asyncio.run(run(sys.argv[1], count))
+asyncio.run(run(sys.argv[1], sys.argv[2], int(sys.argv[3])))

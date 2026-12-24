@@ -1,0 +1,123 @@
+-- What waits to go to a subscriber.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.webrtc_rate.specs.Meters use covers, is_paused
+from Rattle.webrtc_rate.types use
+    Front, Idle, Nothing, Queued, Repair, Waiting, egress-Audio as Audio, egress-Egress as Egress, egress-Offer as Offer,
+    egress-Packet as Packet, meter-Meter as Meter
+from Rattle.kio.types use clock-Instant as Instant
+from native.Bool use leb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub is_empty : List Packet → Bool
+is_empty [] = true
+is_empty (_ ∷ _) = false
+
+abbrev pub is_idle : Audio → Bool
+is_idle Idle = true
+is_idle (Waiting _ _) = false
+is_idle (Queued _ _) = false
+
+abbrev pub is_waiting : Audio → Bool
+is_waiting Idle = false
+is_waiting (Waiting _ _) = true
+is_waiting (Queued _ _) = false
+
+abbrev pub is_pending : Egress → Bool
+is_pending it = not (is_idle it.audio) || not (is_empty it.video)
+
+abbrev pub is_skipped : List Bool → ℕ → Bool
+is_skipped skipping line = get_or skipping line false
+
+abbrev pub expires : Audio → Option Instant
+expires Idle = none
+expires (Waiting _ at) = some at
+expires (Queued at _) = some at
+
+abbrev pub after : Audio → (now : ℕ) → Option Instant → (is_paused : Bool) → Audio
+after audio _ none _ = audio
+after audio now (some at) paused = cond (leb at.nanos now || paused) Idle audio
+
+-- Audio doesn't outlive its deadline, nor a limit of nothing.
+abbrev pub updated : Egress → (now : ℕ) → Audio
+updated it now = after it.audio now (expires it.audio) (is_paused it.meter)
+
+-- What goes next, the first first. Audio goes before video.
+abbrev pub active_in : Audio → List Packet → List Packet
+active_in Idle video = video
+active_in (Waiting _ _) _ = []
+active_in (Queued _ packets) _ = packets
+
+abbrev pub active : Egress → List Packet
+active it = active_in it.audio it.video
+
+abbrev pub bytes_of : Option Packet → Option ℕ
+bytes_of none = none
+bytes_of (some it) = some it.bytes
+
+abbrev pub first_of : List Packet → Option Packet
+first_of [] = none
+first_of (it ∷ _) = some it
+
+-- What the next thing to go costs.
+abbrev pub head_in : Audio → List Packet → Option ℕ
+head_in Idle video = bytes_of (first_of video)
+head_in (Waiting bytes _) _ = some bytes
+head_in (Queued _ packets) _ = bytes_of (first_of packets)
+
+abbrev pub head : Egress → Option ℕ
+head it = head_in it.audio it.video
+
+abbrev pub or_zero : Option ℕ → ℕ
+or_zero none = 0
+or_zero (some it) = it
+
+abbrev pub head_or_none : Egress → ℕ
+head_or_none it = or_zero (head it)
+
+-- An offer is of a packet that is there, and there is credit for it.
+abbrev pub covers_first : Meter → List Packet → Type 0
+covers_first _ [] = ⊥
+covers_first meter (it ∷ _) = covers meter it.bytes ≡ true
+
+abbrev pub IsFunded : Offer → Meter → Audio → List Packet → Type 0
+IsFunded Nothing _ _ _ = Unit
+IsFunded Front meter audio video = covers_first meter (active_in audio video)
+IsFunded (Repair bytes) meter _ _ = covers meter bytes ≡ true
+
+abbrev pub offered_in : Offer → Egress → ℕ
+offered_in Nothing _ = 0
+offered_in Front it = head_or_none it
+offered_in (Repair bytes) _ = bytes
+
+abbrev pub offered : Egress → ℕ
+offered it = offered_in it.offer it
+
+abbrev pub bill_of : Option Packet → Option ℕ
+bill_of none = none
+bill_of (some it) = it.bill
+
+abbrev pub bill_in : Offer → Egress → Option ℕ
+bill_in Nothing _ = none
+bill_in Front it = bill_of (first_of (active it))
+bill_in (Repair _) _ = none
+
+abbrev pub bill : Egress → Option ℕ
+bill it = bill_in it.offer it
+
+abbrev pub audio_length : Audio → ℕ
+audio_length Idle = 0
+audio_length (Waiting _ _) = 0
+audio_length (Queued _ packets) = length packets
+
+abbrev pub lengths : Egress → ℕ
+lengths it = audio_length it.audio + length it.video
+
+-- The last packet of a frame carries the bill.
+abbrev pub billed : List Packet → Option ℕ → List Packet
+billed [] _ = []
+billed (it ∷ []) bill = record { «data» = it.«data»; dst = it.dst; ip = it.ip; bytes = it.bytes; bill = bill } ∷ []
+billed (it ∷ next ∷ rest) bill = it ∷ billed (next ∷ rest) bill

@@ -17,6 +17,11 @@ hls-race | race | hls | threads | tsan | data race
 fanout-saturating | saturating | fanout | interpreter | debug | left == right
 fanout-leak | leak | fanout | interpreter | asan | LeakSanitizer
 fanout-race | race | fanout | threads | tsan | data race
+priority-order | order | moq_priority | interpreter | debug | unchecked_sub cannot overflow
+priority-leak | leak | moq_priority | interpreter | asan | LeakSanitizer
+lock_free-order | order | lock_free | interpreter | debug | left == right
+lock_free-leak | leak | lock_free | ring | asan | LeakSanitizer
+lock_free-race | race | lock_free | threads | tsan | data race
 slab-saturating | saturating | slab | interpreter | debug | left == right
 slab-precondition | subtraction | slab | interpreter | debug | unsafe precondition
 slab-bounds | bounds | slab | interpreter | debug | unsafe precondition
@@ -51,6 +56,11 @@ model-saturating | saturating | moq_model | interpreter | debug | left == right
 model-precondition | subtraction | moq_model | interpreter | debug | unsafe precondition
 model-bounds | bounds | moq_model | interpreter flate_cases | asan | -buffer-overflow
 model-leak | leak | moq_model | moq | asan | LeakSanitizer
+flate-remainder | remainder | flate | interpreter | debug | left == right
+flate-less | less | flate | interpreter | debug | unsafe precondition
+flate-precondition | subtraction | flate | interpreter | debug | unsafe precondition
+flate-bounds | bounds | flate | interpreter | asan | -buffer-overflow
+flate-leak | leak | flate | interpreter | asan | LeakSanitizer
 track-saturating | saturating | moq_track | interpreter | debug | left == right
 track-precondition | subtraction | moq_track | interpreter | debug | unsafe precondition
 track-bounds | bounds | moq_track | interpreter cache_cases | debug | left == right
@@ -132,6 +142,9 @@ lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
 lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
 lane-width | lane-width | wire_simd | interpreter | debug | left == right
 lane-bounds | bounds | wire_simd | interpreter xor_cases | asan | -buffer-overflow
+kernels-bitmask | bitmask | kernels | interpreter start_codes | debug | left == right
+kernels-bounds | bounds | kernels | interpreter start_codes | asan | -buffer-overflow
+loudness-float | float | loudness | interpreter levels_of_sound | debug | left == right
 select | select | kongest | interpreter | debug | left == right
 wide | wide | boundary kongest | interpreter | armv7 | another alignment
 wide-slice | wide-slice | mir2rs | refuse | debug | it has another alignment
@@ -164,3 +177,7 @@ long-name | long-name | mir2rs | runs | debug | the names are too long
 fold-names | fold-names | mir2rs | runs | debug | only_what_does_the_same_is_there_once
 fold-callees | fold-callees | boundary | interpreter | debug | SIGABRT
 owned-linear | owned-linear | mir2rs | refuse | debug | pub struct T
+doorbell-variant | variant-swap | doorbell | interpreter | debug | left == right
+doorbell-precondition | subtraction | doorbell | interpreter | debug | unsafe precondition
+doorbell-bounds | bounds | doorbell | interpreter | asan | -buffer-overflow
+doorbell-race | race | doorbell | threads | tsan | data race

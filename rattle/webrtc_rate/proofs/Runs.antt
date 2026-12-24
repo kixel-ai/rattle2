@@ -1,0 +1,72 @@
+-- One step after another: a whole session never gets more than its first burst and what it earned.
+from Prim.Native.Nat use max, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.kongest.specs.Pacers use IsPaid
+from Rattle.kongest.types use pacer-payload-Pacer as Pacer
+from Rattle.webrtc_rate.specs.Meters use Spends, burst, cap_of, clock, rate, worth
+from Rattle.webrtc_rate.types use meter-Cap as Cap, meter-Limited as Limited, meter-Meter as Meter
+from native.Nat use mul-add, mul-le-mul_left
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- What is earned in two parts.
+earned_twice : (bps : ℕ) {a b c : ℕ} → a ≤ b → b ≤ c → bps * (b - a) + bps * (c - b) ≡ bps * (c - a)
+earned_twice bps {a} {b} {c} one two = sym (mul-add bps (b - a) (c - b)) ∙ ap (λ time. bps * time) (omega only (one, two))
+
+pays_twice : {a b c : Pacer} {t u x y : ℕ} → IsPaid a t x b → IsPaid b u y c → IsPaid a (max t u) (x + y) c
+pays_twice {a} {b} {c} one two =
+    let parts = earned_twice a.bps one.clock.0 two.clock.0 in
+    record {
+      pays = grind only (one, two, parts);
+      clock = omega only (one.clock, two.clock);
+      keeps = (two.keeps.0 ∙ one.keeps.0, two.keeps.1 ∙ one.keeps.1);
+    }
+
+pub spends_twice : (a b c : Meter) {t u x y : ℕ} → Spends a t x b → Spends b u y c → Spends a (max t u) (x + y) c
+spends_twice (record { limited = none }) (record { limited = none }) (record { limited = none }) _ _ = grind
+spends_twice (record { limited = some _ }) (record { limited = some _ }) (record { limited = some _ }) one two =
+    (two.0 ∙ one.0, pays_twice one.1 two.1)
+spends_twice (record { limited = none }) (record { limited = none }) (record { limited = some _ }) _ two = absurd two
+spends_twice (record { limited = none }) (record { limited = some _ }) _ one _ = absurd one
+spends_twice (record { limited = some _ }) (record { limited = none }) _ one _ = absurd one
+spends_twice (record { limited = some _ }) (record { limited = some _ }) (record { limited = none }) _ two = absurd two
+
+spends_none : (a : Meter) → Spends a 0 0 a
+spends_none (record { limited = none }) = grind
+spends_none (record { limited = some it }) = grind
+
+-- Two steps at one time, of which the first pays for nothing.
+pub spends_after : (a b c : Meter) {t y : ℕ} → Spends a t 0 b → Spends b t y c → Spends a t y c
+spends_after a b c {t} {y} one two =
+    subst (λ time. Spends a time y c) (omega only) (subst (λ bytes. Spends a (max t t) bytes c) (omega only) (spends_twice a b c one two))
+
+-- What a session did: when, and how many bytes went out.
+pub data Run : Meter → List (ℕ × ℕ) → Meter → Type 0 where
+  done : (it : Meter) → Run it [] it
+  step : {a : Meter} (b : Meter) {c : Meter} {now bytes : ℕ} {rest : List (ℕ × ℕ)}
+      → Spends a now bytes b → Run b rest c → Run a ((now, bytes) ∷ rest) c
+
+abbrev pub total : List (ℕ × ℕ) → ℕ
+total [] = 0
+total ((_, bytes) ∷ rest) = bytes + total rest
+
+abbrev pub latest : List (ℕ × ℕ) → ℕ
+latest [] = 0
+latest ((now, _) ∷ rest) = max now (latest rest)
+
+run_spends : (a : Meter) {c : Meter} {steps : List (ℕ × ℕ)} → Run a steps c → Spends a (latest steps) (total steps) c
+run_spends a (done _) = spends_none a
+run_spends a (step b {c} one rest) = spends_twice a b c one (run_spends b rest)
+
+-- However a session goes, all bytes that it sent cost no more than its burst and what its rate gave until then.
+pub within_budget : (a : Meter) {c : Meter} {cap : Cap} {steps : List (ℕ × ℕ)} (start : ℕ)
+    → cap_of a ≡ some cap → rate a ≡ cap.bps → worth a ≤ burst (some cap) → clock a start ≡ start → Run a steps c
+    → total steps * 8000000000 ≤ cap.bps * (cap.burst + (latest steps - start))
+within_budget (record { limited = none }) start is _ _ _ _ = absurd (grind only is)
+within_budget (record { limited = some it }) {c = record { limited = none }} start _ bps few at run = absurd (run_spends _ run)
+within_budget (record { limited = some it }) {c = record { limited = some last }} {cap = cap} {steps = steps} start _ bps few at run =
+    let spent = (run_spends _ run).1 in
+    let time : last.pacer.prev.nanos - it.pacer.prev.nanos ≤ latest steps - start = omega only (spent.clock, at) in
+    let earned : it.pacer.bps * (last.pacer.prev.nanos - it.pacer.prev.nanos) ≤ cap.bps * (latest steps - start) =
+      subst (λ b. b * (last.pacer.prev.nanos - it.pacer.prev.nanos) ≤ cap.bps * (latest steps - start)) (sym bps) (mul-le-mul_left cap.bps time) in
+    grind only (spent.pays, earned, few, mul-add cap.bps cap.burst (latest steps - start))

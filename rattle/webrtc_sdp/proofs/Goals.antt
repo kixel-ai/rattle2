@@ -1,0 +1,78 @@
+-- The goals of `lines.rt` and `refuse.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Goals ⦃this_target : ThisTarget⦄ where
+
+use Rattle.webrtc_sdp.crate.needs as needs
+from Rattle.webrtc_sdp.crate.proofs.Lists use
+    no_texts, rises, starts_append, starts_grow, stays_under, text_append, texts_append, texts_grow, under_append
+from Rattle.webrtc_sdp.specs.Texts use all_under, bit, is_rising, text_of, texts_of
+from Rattle.webrtc_sdp.types use FirstOfKind
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from std.Bool use true
+from native.List use length, length-append, take-append-drop
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub lines-first_line-returns {𝓁} : needs.lines-first_line-returns-goal {𝓁}
+lines-first_line-returns known = grind (take-append-drop, append-nil known.args.text.now)
+
+pub lines-add-returns {𝓁} : needs.lines-add-returns-goal {𝓁}
+lines-add-returns known =
+    let line = known.args.line in
+    let session = text_of known.args.session.old in
+    let sections = known.args.sections.old in
+    elim known.if-is_media.branch [
+      | inl media ↦
+        grind (texts_append sections ((line ∷ []) ∷ []), append_assoc session (texts_of sections) line.now, append-nil line.now)
+      | inr other ↦ elim other.after-match-last_mut.branch [
+          | inl some ↦ grind (texts_grow sections some.in-Some.field-0.old line, append_assoc session (texts_of sections) line.now)
+          | inr none ↦ grind (no_texts sections, text_append known.args.session.old (line ∷ []), append-nil session, append-nil (text_of known.args.session.new), append-nil line.now)
+        ]
+    ]
+
+pub lines-add-returns-clause-starts {𝓁} : needs.lines-add-returns-clause-starts-goal {𝓁}
+lines-add-returns-clause-starts known all =
+    let line = known.args.line in
+    let sections = known.args.sections.old in
+    elim known.if-is_media.branch [
+      | inl media ↦ grind (starts_append sections line all)
+      | inr other ↦ elim other.after-match-last_mut.branch [
+          | inl some ↦ grind (starts_grow sections some.in-Some.field-0.old line)
+          | inr none ↦ grind
+        ]
+    ]
+
+pub lines-split_sections-lines-preserved {𝓁} : needs.lines-split_sections-lines-preserved-goal {𝓁}
+lines-split_sections-lines-preserved known =
+    let before = text_of known.lines.session ++ texts_of known.lines.sections in
+    grind (append_assoc before known.first_line-line.result.0.now known.first_line-line.result.1.now)
+
+pub lines-split_sections-returns {𝓁} : needs.lines-split_sections-returns-goal {𝓁}
+lines-split_sections-returns known = grind (append-nil (text_of known.lines.session ++ texts_of known.lines.sections))
+
+pub refuse-sort-loop-section-preserved {𝓁} : needs.refuse-sort-loop-section-preserved-goal {𝓁}
+refuse-sort-loop-section-preserved known =
+    let (up, under, _, few) = known.loop-section.invariant in
+    let list = known.loop-section.refused in
+    let index = known.loop-section.index in
+    let after : (is_rising known.if-keep.refused ≡ true) × (all_under (index + 1) known.if-keep.refused ≡ true) =
+      elim known.if-keep.branch [
+        | inl way ↦ (grind only (way.refused-is, up), grind only (way.refused-is, stays_under list index under))
+        | inr way ↦
+          let answer = way.in_ok-mid.field-0.1 in
+          (grind (rises list index answer up under), grind (under_append list index answer under))
+      ] in
+    let counted : (known.args.lines ≡ FirstOfKind) → length known.if-keep.kept ≤ bit known.match-kind_of.audio + bit known.match-kind_of.video =
+      λ play. let before = few play in elim known.if-keep.branch [
+        | inl way ↦
+          let more : length known.if-keep.kept ≡ length known.loop-section.kept + 1 =
+            ap (λ it. length it) (way.kept-is ∙ way.push.ensures.value) ∙ length-append known.loop-section.kept (known.in-Some.field-0 ∷ []) in
+          elim known.match-kind_of.branch [
+            | inl kind ↦ grind (before, more)
+            | inr (inl kind) ↦ grind (before, more)
+            | inr (inr kind) ↦ grind (before, more)
+          ]
+        | inr way ↦ grind (before)
+      ] in
+    (after.0, grind only (after, known.index.is), grind, counted)

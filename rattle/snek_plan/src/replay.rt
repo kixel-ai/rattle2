@@ -1,0 +1,62 @@
+//! Reads what a claim is about and then what `snek_ledger::replay` reads, and answers the same: how `snek` in Rust is compared with
+//! this.
+//!
+//! No contract says that the bytes are read right. Only that comparison does.
+
+use crate::covers::{Subject, settle};
+use crate::crates::{Crate, File, Logic};
+use snek_ledger::replay::{Reader, hashed, one, say};
+
+fn files(reader: &mut Reader<'_>) -> Option<Vec<File>> {
+    let count = reader.number()?;
+    let mut files = Vec::new();
+    'files: for _ in 0..count {
+        files.push(File { path: reader.text()?, digest: reader.digest()?, is_of_program: reader.flag()? });
+    }
+    Some(files)
+}
+
+fn crates(reader: &mut Reader<'_>) -> Option<Vec<Crate>> {
+    let count = reader.number()?;
+    let mut crates = Vec::new();
+    'crates: for _ in 0..count {
+        crates.push(Crate { name: reader.text()?, files: files(reader)?, below: reader.texts()?, is_foreign: reader.flag()? });
+    }
+    Some(crates)
+}
+
+fn subject(reader: &mut Reader<'_>) -> Option<Subject> {
+    let logic = Logic { crates: reader.texts()?, linux: reader.texts()? };
+    Some(Subject { logic, chain: crates(reader)?, as_program: reader.flag()? })
+}
+
+/// Does all that the bytes say to one ledger, up to the first thing that they don't say whole. After the plan, each is what
+/// `snek_ledger::replay` takes, or 6 with what a claim is about, and the claim with its steps, for what this says of it.
+pub fn replay(bytes: &[u8]) -> Vec<u8> {
+    let mut reader = Reader { bytes, at: 0 };
+    let mut out = Vec::new();
+    let Some(mut ledger) = reader.ledger() else {
+        return out;
+    };
+    // Each takes a byte at least.
+    'events: for _ in 0..bytes.len() {
+        if reader.peek() == Some(6) {
+            let _ = reader.byte();
+            let Some(of) = subject(&mut reader) else {
+                return out;
+            };
+            let Some(aim) = reader.aim() else {
+                return out;
+            };
+            say(&settle(&ledger, &aim, &of), &mut out);
+        } else if one(&mut reader, &mut ledger, &mut out).is_none() {
+            return out;
+        }
+    }
+    out
+}
+
+/// A hash of what `replay` writes, for the interpreter, which only prints numbers.
+pub fn replayed(bytes: &[u8]) -> u64 {
+    hashed(&replay(bytes))
+}

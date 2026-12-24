@@ -1,0 +1,62 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_datagrams.crate.given use
+    held-impl-Held-clear-given, held-impl-Held-find-given, held-impl-Held-pass-given, held-impl-Held-trim-given,
+    script-trace-given, track_ledger-table-Table-is_parametric-goal, tracks-impl-Datagrams-close-given,
+    tracks-impl-Datagrams-sweep-given, script-drain-given
+from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from native.List use length-map
+
+-- A bound on how many there are says nothing of what they are.
+pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
+track_ledger-table-Table-is_parametric = grind length-map
+
+abbrev pub held-impl-Held-trim {𝓁} : held-impl-Held-trim-given {𝓁, _}
+held-impl-Held-trim = record {
+  stored = λ now. record {
+    placed : now.self.old.first + length now.self.old.stored ≡ now.next;
+    next : now.next ≡ now.args.self.old.tail.next;
+    tail : now.self.old.tail ≡ now.args.self.old.tail;
+    end : now.self.old.end ≡ now.args.self.old.end;
+  };
+  stored-measure = λ now. length now.self.stored;
+}
+
+abbrev pub held-impl-Held-clear {𝓁} : held-impl-Held-clear-given {𝓁, _}
+held-impl-Held-clear = record {
+  stored = λ _. 0 ≤ 0;
+  stored-measure = λ now. length now.self.stored;
+}
+
+abbrev pub held-impl-Held-find {𝓁} : held-impl-Held-find-given {𝓁, _}
+held-impl-Held-find = record {
+  old = λ _. 0 ≤ 0;
+  old-measure = λ now. length now.self.stored - now.at;
+}
+
+abbrev pub held-impl-Held-pass {𝓁} : held-impl-Held-pass-given {𝓁, _}
+held-impl-Held-pass = record {
+  passed = λ now. length now.self.old.stored ≡ length now.args.self.old.stored;
+  passed-measure = λ now. length now.self.stored - now.at;
+}
+
+abbrev pub script-trace {𝓁} : script-trace-given {𝓁, _}
+script-trace = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. length now.bytes - now.step;
+  leaves = λ _. 0 ≤ 0;
+  leaves-measure = λ now. length now.readers;
+}
+
+abbrev pub script-drain {𝓁} : script-drain-given {𝓁, _}
+script-drain = record { finds = λ _. 0 ≤ 0; }
+
+abbrev pub tracks-impl-Datagrams-sweep {𝓁} : tracks-impl-Datagrams-sweep-given {𝓁, _}
+tracks-impl-Datagrams-sweep = record { tracks = λ _. 0 ≤ 0; }
+
+abbrev pub tracks-impl-Datagrams-close {𝓁} : tracks-impl-Datagrams-close-given {𝓁, _}
+tracks-impl-Datagrams-close = record {
+  tracks = λ _. 0 ≤ 0;
+  tracks-measure = λ now. length now.tracks.places;
+}

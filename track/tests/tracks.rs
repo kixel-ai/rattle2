@@ -1,6 +1,8 @@
 //! What a caller sees: who is woken, what it reads, and that the budget holds.
 
-use rattle_track::{Config, Event, Reader, Step, Taken, Track, Tracks};
+use rattle_track::{
+    Config, Event, Moment, Order, Range, Reader, Start, Step, Taken, Track, Tracks,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll, Wake, Waker};
@@ -395,8 +397,10 @@ fn gaps_never_cost_more_than_the_limit() {
     for key in 0..50 {
         let group = tracks.commands().begin(track, 2 * key).expect("room");
         tracks.commands().abort(group);
-        // The group costs 256 and each gap 64, so four of them stay at most.
-        assert_eq!(tracks.engine().used(), 64 * key.min(4));
+        // Each gap costs 64, and so does each group that was dropped. The next group needs 256, so there is never room for
+        // more than five.
+        let used = tracks.engine().used();
+        assert!((64..=5 * 64).contains(&used), "{used}");
     }
     // The reader of a gap that was given up goes on, and that of one that is left waits.
     let mut early = Viewer::new(&mut tracks, track, Some(1), u64::MAX);
@@ -454,8 +458,8 @@ fn a_head_of_empty_frames_ends() {
     }
     let steps = viewer.read(&mut tracks);
     let shed = steps.iter().position(|it| matches!(it, Step::Shed(_)));
-    // The group itself, and frames of 32 each.
-    assert_eq!(shed, Some(1 + 1000 / 32));
+    // The group itself, and frames of 32 each until they cost that much.
+    assert_eq!(shed, Some(1 + 1000_usize.div_ceil(32)));
 }
 
 #[test]
@@ -490,4 +494,119 @@ fn a_head_of_a_full_budget_is_paid_for() {
         assert!(engine.group_size(track, 0) <= engine.used());
         assert!(engine.used() <= max);
     }
+}
+
+/// How late a group is also goes by how far the frames of later ones are.
+#[test]
+fn a_reader_leaves_a_group_that_the_media_is_past() {
+    let (mut tracks, track) = open(Config::new(1 << 20));
+    let mut viewer = Viewer::new(&mut tracks, track, Some(0), u64::MAX);
+    let slow = tracks.commands().begin(track, 0).expect("room");
+    let timed = |tracks: &mut Tracks, group, time| {
+        assert_eq!(
+            tracks.commands().write_timed(group, time, b"x", true),
+            Some(Taken::All)
+        );
+    };
+    timed(&mut tracks, slow, 0);
+    viewer.read(&mut tracks);
+    assert_eq!(tracks.time(&viewer.reader), Some(0));
+    let fast = tracks.commands().begin(track, 10).expect("room");
+    timed(&mut tracks, fast, 10);
+    tracks.commands().skip(track, 1, 10);
+    let budget = |media| Moment {
+        wall: u64::MAX,
+        media,
+    };
+    tracks.set_budget(&viewer.reader, budget(5));
+    assert!(viewer.is_woken());
+    // The first group may still give what is before the second one starts.
+    assert_eq!(viewer.poll(&mut tracks), None);
+    timed(&mut tracks, fast, 14);
+    assert!(!viewer.is_woken());
+    timed(&mut tracks, fast, 15);
+    assert!(viewer.is_woken());
+    assert_eq!(viewer.poll(&mut tracks), Some(Step::Dropped(0)));
+    // The first one ends where a frame of it can't be.
+    assert!(!tracks.commands().finish_at(slow, 11));
+    assert!(tracks.commands().finish_at(fast, 16));
+}
+
+#[test]
+fn a_publisher_hears_what_its_readers_ask_for() {
+    let (mut tracks, track) = open(Config::new(1 << 20));
+    let viewer = Viewer::new(&mut tracks, track, None, u64::MAX);
+    let range = Range {
+        start: Start::Live {
+            min: None,
+            max: Some(3),
+        },
+        end: None,
+        priority: 1,
+        order: Order::Ascending,
+    };
+    tracks.ask(&viewer.reader, Some(range));
+    let mut commands = tracks.commands();
+    assert!(matches!(commands.pop_event(), Some(Event::Asked { .. })));
+    assert_eq!(commands.demand(track), Some(vec![range]));
+    assert_eq!(commands.demand(track), None);
+    drop(commands);
+    tracks.close_reader(viewer.reader);
+    assert_eq!(tracks.commands().demand(track), Some(vec![]));
+}
+
+/// A reader never sees that its group came from two sources.
+#[test]
+fn another_source_goes_on_with_a_group() {
+    let (mut tracks, track) = open(Config::new(1 << 20));
+    let mut viewer = Viewer::new(&mut tracks, track, Some(0), u64::MAX);
+    let group = tracks.commands().begin(track, 0).expect("room");
+    tracks.commands().write(group, b"one", true);
+    tracks.commands().write(group, b"tw", false);
+    let newest = tracks.commands().begin(track, 1).expect("room");
+    viewer.read(&mut tracks);
+    let mut commands = tracks.commands();
+    commands.reroute(track);
+    let events: Vec<_> = std::iter::from_fn(|| commands.pop_event()).collect();
+    let asks = |wanted| {
+        let asks = |it: &Event| matches!(it, Event::Fetch { key, .. } if *key == wanted);
+        events.iter().any(asks)
+    };
+    // The newest group goes on where it is, by the new source's subscription.
+    assert!(asks(0) && !asks(1));
+    assert_eq!(commands.write(newest, b"1", true), Some(Taken::All));
+    let group = commands.begin(track, 0).expect("room");
+    let came = commands.came(group).expect("a group");
+    assert_eq!((came.frames, came.bytes), (1, 2));
+    commands.write(group, b"o", true);
+    assert!(commands.finish(group));
+    drop(commands);
+    let (len, last) = (1, true);
+    assert_eq!(
+        viewer.read(&mut tracks),
+        [
+            Step::Chunk { len, last },
+            Step::Finished(0),
+            Step::Group(1),
+            Step::Chunk { len, last }
+        ]
+    );
+}
+
+/// The range of a reader can end earlier than where it waits, and a track can start later than its first group.
+#[test]
+fn a_reader_waits_for_what_is_expected() {
+    let (mut tracks, track) = open(Config::new(1 << 20).with_grace(100));
+    tracks.commands().expect(track, 3);
+    publish(&mut tracks, track, 5, b"5");
+    let mut viewer = Viewer::new(&mut tracks, track, Some(3), u64::MAX);
+    assert_eq!(viewer.poll(&mut tracks), None);
+    tracks.commands().skip(track, 3, 5);
+    assert!(viewer.is_woken());
+    assert_eq!(viewer.poll(&mut tracks), Some(Step::Skipped(4)));
+    assert_eq!(viewer.poll(&mut tracks), Some(Step::Group(5)));
+    viewer.read(&mut tracks);
+    tracks.set_end(&viewer.reader, 6);
+    assert!(viewer.is_woken());
+    assert_eq!(viewer.poll(&mut tracks), Some(Step::End));
 }

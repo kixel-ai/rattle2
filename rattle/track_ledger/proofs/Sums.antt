@@ -2,8 +2,8 @@
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same
-from Rattle.track_parts.specs use at, count_in, count_of, hit, part_of, share_of, stamp_in, stamps_of, used_by
-from Rattle.track_parts.types use ledger-Entry
+from Rattle.track_ledger.specs use at, count_in, count_of, hit, part_of, share_of, stamp_in, stamps_of, used_by
+from Rattle.track_ledger.types use ledger-Entry
 from RattleGenerated.Prelude use
     List, None, Option, Some, [], cond, eqb, false, inl, inr, length, refl, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌^◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from native.List use get_elem?, get_or, replicate, set

@@ -1,10 +1,15 @@
 //! What safe Rust drives. It can't have a linear value, so this holds the engine and only ends it when it is dropped.
 
-use crate::engine::{self, Event as Asked, Taken};
+use track_engine::engine::{self, Event as Asked};
+pub use track_engine::engine::Taken;
 use crate::config::Config;
-use crate::read::Step as Found;
+use track_engine::read::Step as Found;
 use std::slot::{self, Slot};
-use track_parts::table::Id;
+use track_ledger::table::Id;
+pub use track_demand::demand::{Order, Range, Start};
+use track_parts::group::Frame;
+pub use track_parts::group::Came;
+pub use track_parts::owed::Moment;
 
 /// A track, until it is closed.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,6 +45,8 @@ pub enum Event {
     Evicted { track: Track, key: u64 },
     /// The track's readers have to fold so many bytes of what they have on record.
     Fold { track: Track, bytes: u64 },
+    /// The track's readers may ask for something else together, which `demand` gives.
+    Asked { track: Track },
 }
 
 /// What a reader finds next.
@@ -86,7 +93,7 @@ impl Drop for Engine {
 impl Engine {
     #[total]
     pub fn new(config: Config) -> Engine {
-        let [slot] = slot::from_array([engine::Engine::new(config)]);
+        let [slot] = slot::from_array([engine::Engine::new(config.0)]);
         Engine { slot, is_open: true, left: Vec::new() }
     }
 
@@ -129,6 +136,7 @@ impl Engine {
             Asked::Fetch { track, key } => Event::Fetch { track: Track(track), key },
             Asked::Evicted { track, key, passed: _ } => Event::Evicted { track: Track(track), key },
             Asked::Fold { track, bytes } => Event::Fold { track: Track(track), bytes },
+            Asked::Asked { track } => Event::Asked { track: Track(track) },
         })
     }
 
@@ -256,12 +264,30 @@ impl Engine {
         self.it_mut()?.write(group.0, bytes, last)
     }
 
+    /// The same for a frame that has a time, in the units of its track. A reader is as late as the media is ahead of it. `None`
+    /// too if it is before the last frame's, or not between the times of the groups around it.
+    #[inline]
+    #[total]
+    pub fn write_timed(&mut self, group: Group, time: u64, bytes: &[u8], last: bool) -> Option<Taken> {
+        self.it_mut()?.write_frame(group.0, Frame { bytes, last, time: Some(time) })
+    }
+
     /// Ends a group. Its last frame has to be whole, or the group is dropped.
     #[inline]
     #[total]
     pub fn finish(&mut self, group: Group) -> bool {
         match self.it_mut() {
             Some(it) => it.finish(group.0),
+            None => false,
+        }
+    }
+
+    /// Ends a group at this time, before which no later group starts. If one of its frames is later, or another group starts
+    /// before, the group is dropped.
+    #[total]
+    pub fn finish_at(&mut self, group: Group, end: u64) -> bool {
+        match self.it_mut() {
+            Some(it) => it.finish_at(group.0, end),
             None => false,
         }
     }
@@ -276,11 +302,78 @@ impl Engine {
         }
     }
 
-    /// Drops a group, which nobody can ask for again.
+    /// Drops a group that this side couldn't finish. A reader can ask for it again if the source has it.
     #[total]
     pub fn abort(&mut self, group: Group) {
         if let Some(it) = self.it_mut() {
             it.abort(group.0);
+        }
+    }
+
+    /// The track starts at this group, so a reader waits for it even if later ones come first.
+    #[total]
+    pub fn expect(&mut self, track: Track, first: u64) {
+        if let Some(it) = self.it_mut() {
+            it.expect(track.0, first);
+        }
+    }
+
+    /// The groups from `from` to before `end` never come, or came already. Nobody waits for them any more.
+    #[total]
+    pub fn skip(&mut self, track: Track, from: u64, end: u64) {
+        if let Some(it) = self.it_mut() {
+            it.skip(track.0, from, end);
+        }
+    }
+
+    /// The track's publisher keeps no group for longer than this, so nobody waits for one that is as late.
+    #[total]
+    pub fn set_age(&mut self, track: Track, age: Moment) {
+        if let Some(it) = self.it_mut() {
+            it.set_age(track.0, age);
+        }
+    }
+
+    /// Another source feeds the track. A `Fetch` asks it for each group that the last one didn't finish and a reader is in, but
+    /// for the newest: its subscription goes on with that where `came` says. Nothing may write for the last one any more.
+    #[total]
+    pub fn reroute(&mut self, track: Track) {
+        if let Some(it) = self.it_mut() {
+            it.reroute(track.0);
+        }
+    }
+
+    /// Asks the source for the rest of a group that it didn't finish, by another `Fetch`. `begin` then gives the group again,
+    /// and `came` says from where it goes on. If no reader is in it, or this source was asked twice already, it is dropped, and
+    /// the answer is false.
+    #[total]
+    pub fn retry(&mut self, group: Group) -> bool {
+        match self.it_mut() {
+            Some(it) => it.retry(group.0),
+            None => false,
+        }
+    }
+
+    /// How much of a group came: so many whole frames, and so many bytes of the next one.
+    #[total]
+    pub fn came(&self, group: Group) -> Option<Came> {
+        self.it()?.came(group.0)
+    }
+
+    /// How many bytes more a group's writer may take before it is more than `window` ahead of the fastest reader, if it has
+    /// `partial` bytes that it hasn't written yet. `None` if nothing holds it back.
+    #[total]
+    pub fn room(&mut self, group: Group, partial: u64, window: u64) -> Option<u64> {
+        self.it_mut()?.room(group.0, partial, window)
+    }
+
+    /// Whether a group's writer has to wait, for it is more than `window` ahead. Then `waker` comes out of `pop_woken` once a
+    /// reader takes something, or once none is left to wait for.
+    #[total]
+    pub fn hold(&mut self, group: Group, partial: u64, window: u64, waker: u64) -> bool {
+        match self.it_mut() {
+            Some(it) => it.hold(group.0, partial, window, waker),
+            None => false,
         }
     }
 
@@ -324,6 +417,44 @@ impl Engine {
         self.it()?.bytes(reader.0)
     }
 
+    /// The time of the frame that the last chunk is of.
+    #[inline]
+    #[total]
+    pub fn time(&self, reader: Reader) -> Option<u64> {
+        self.it()?.time(reader.0)
+    }
+
+    /// From now on the reader stays with a group for this long once a later one came: so many ticks, and while the media is
+    /// less than so far past it.
+    #[total]
+    pub fn set_budget(&mut self, reader: Reader, budget: Moment) {
+        if let Some(it) = self.it_mut() {
+            it.set_budget(reader.0, budget);
+        }
+    }
+
+    /// The reader stops before this group. One that it is in, it still reads to the end.
+    #[total]
+    pub fn set_end(&mut self, reader: Reader, end: u64) {
+        if let Some(it) = self.it_mut() {
+            it.set_end(reader.0, end);
+        }
+    }
+
+    /// What the reader wants the track's publisher to send, or nothing if it takes what is there.
+    #[total]
+    pub fn ask(&mut self, reader: Reader, range: Option<Range>) {
+        if let Some(it) = self.it_mut() {
+            it.ask(reader.0, range);
+        }
+    }
+
+    /// What a track's readers ask for together, the most urgent first, if that may have changed since the last time.
+    #[total]
+    pub fn demand(&mut self, track: Track) -> Option<Vec<Range>> {
+        self.it_mut()?.demand(track.0)
+    }
+
     /// Bills a reader for what it has on record elsewhere. False if there is no room for more.
     #[total]
     pub fn record(&mut self, reader: Reader, bytes: u64) -> bool {
@@ -334,7 +465,8 @@ impl Engine {
     }
 
     /// Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires,
-    /// and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may.
+    /// and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may, or if
+    /// the track ended.
     #[total]
     pub fn pin(&mut self, track: Track, first: u64, last: u64) -> Option<Pin> {
         Some(Pin(self.it_mut()?.pin(track.0, first, last)?))

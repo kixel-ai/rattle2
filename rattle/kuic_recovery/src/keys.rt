@@ -1,11 +1,8 @@
-//! Which keys open a packet. These hide nothing from anyone.
+//! The keys of the tests, which hide nothing from anyone, and a TLS session that gives them.
 
-use crate::log::{note_bytes, note_flag};
-use kio::clock::Instant;
 use kuic_fields::PathId;
-use kuic_packet::{FixedLength, HeaderKey, PacketKey, PartialDecode, Sent, SpaceId};
-use kuic_spaces::keys::{EndPacket, Phases, Refused, open, unprotect_header};
-use kuic_spaces::{KeyPair, Keys, OpenKey, PacketSpace, PacketSpaces, PrevKeys, Spaces};
+use kuic_keys::{LevelKeys, Limits, NextKeys, OpenKey, PacketKeys};
+use kuic_packet::{HeaderKey, PacketKey, Sent};
 
 /// Covers what a header key has to with a mask of the two bytes that it looks at.
 #[derive(Drop)]
@@ -44,6 +41,41 @@ impl HeaderKey for Mask {
     }
 }
 
+/// One step of the sum over a packet's bytes.
+fn step(sum: u8, byte: u8) -> u8
+    ensures { result ≡ specs.step sum byte }
+{
+    (sum % 0x80 * 2 + sum / 0x80) ^ byte
+}
+
+/// The sum of these bytes.
+fn sum(key: u8, bytes: &[u8]) -> u8
+    ensures { result ≡ specs.sum key bytes.now }
+{
+    let mut sum = key;
+    'bytes: for &byte in bytes {
+        sum = step(sum, byte);
+    }
+    sum
+}
+
+/// What a packet's payload is changed by.
+fn mix(secret: u8, path: PathId, number: u64) -> u8
+    ensures { result ≡ specs.mix secret path.field-0 number }
+{
+    (number % 0x100) as u8 ^ (path.0 % 0x100) as u8 ^ secret
+}
+
+/// Changes all bytes from `at` up to `end`.
+fn change(key: u8, packet: &mut [u8], at: usize, end: usize)
+    requires { end ≤ length packet.old }
+    ensures { length packet.new ≡ length packet.old }
+{
+    'payload: for at in at..end {
+        packet[at] = packet[at] ^ key;
+    }
+}
+
 /// Changes every byte of a payload by its secret, and ends it with a sum of three.
 #[derive(Drop)]
 pub struct Seal {
@@ -56,26 +88,6 @@ impl Seal {
         ensures { result.sent ≡ [] }
     {
         Seal { secret, sent: Sent::new() }
-    }
-
-    fn key(&self, path: PathId, number: u64) -> u8 {
-        (number % 0x100) as u8 ^ (path.0 % 0x100) as u8 ^ self.secret
-    }
-
-    /// The sum of a packet up to `end`, whose payload it changes. With `opens` it was changed before.
-    fn apply(&self, key: u8, packet: &mut [u8], header_len: usize, end: usize, opens: bool) -> u8
-        requires { end ≤ length packet.old }
-        ensures { length packet.new ≡ length packet.old }
-    {
-        let mut sum = key;
-        'payload: for at in 0..end {
-            let before = packet[at];
-            if at >= header_len {
-                packet[at] = before ^ key;
-            }
-            sum = sum.rotate_left(1) ^ if opens { before } else { packet[at] };
-        }
-        sum
     }
 }
 
@@ -90,21 +102,43 @@ impl PacketKey for Seal {
     fn encrypt(&mut self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
         self.sent.add(path, number);
         let end = packet.len() - 3;
-        let key = self.key(path, number);
-        let sum = self.apply(key, packet, header_len, end, false);
+        let key = mix(self.secret, path, number);
+        change(key, packet, header_len, end);
+        let sum = sum(key, &packet[..end]);
         packet[end] = sum;
         packet[end + 1] = key;
         packet[end + 2] = !sum;
     }
 }
 
-impl OpenKey for Seal {
+/// Opens what [`Seal`] of the same secret sealed.
+#[derive(Drop)]
+pub struct Opener {
+    secret: u8,
+}
+
+/// Whether a packet has the right sum behind its first `end` bytes.
+fn is_good(key: u8, packet: &[u8], end: usize) -> bool
+    requires { end + 3 ≤ length packet.now }
+    ensures { result ≡ specs.is_good key packet.now end }
+{
+    let sum = sum(key, &packet[..end]);
+    packet[end] == sum && packet[end + 1] == key && packet[end + 2] == !sum
+}
+
+impl OpenKey for Opener {
+    ghost opens = { λ key path number header_len packet. specs.opens key.secret path number header_len packet };
+
     fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
-        let len = packet.len().checked_sub(3)?.checked_sub(header_len)?;
-        let end = header_len + len;
-        let key = self.key(path, number);
-        let sum = self.apply(key, packet, header_len, end, true);
-        if packet[end] == sum && packet[end + 1] == key && packet[end + 2] == !sum { Some(len) } else { None }
+        if packet.len() - header_len < 3 {
+            return None;
+        }
+        let end = packet.len() - 3;
+        let key = mix(self.secret, path, number);
+        let is_good = is_good(key, packet, end);
+        // A wrong key leaves other bytes, as a real one may.
+        change(key, packet, header_len, end);
+        if is_good { Some(end - header_len) } else { None }
     }
 
     fn ends_with(packet: &[u8], token: &[u8; 16]) -> bool {
@@ -122,101 +156,32 @@ pub fn protect(packet: &mut Vec<u8>, number_at: usize, header_len: usize, secret
     }
 }
 
-fn pair(secret: u8) -> KeyPair<Seal> {
-    KeyPair { local: Seal::new(secret), remote: Seal::new(secret) }
+/// Each key phase has the secret after that of the one before.
+#[derive(Copy, Clone, Drop)]
+pub struct Session {
+    /// The secret of the next keys that it gives.
+    pub secret: u8,
+    pub limits: Limits,
 }
 
-fn space(number: u8) -> SpaceId {
-    match number % 3 {
-        0 => SpaceId::Initial,
-        1 => SpaceId::Handshake,
-        _ => SpaceId::Data,
+impl Session {
+    pub fn keys(&self, secret: u8) -> PacketKeys<Seal, Opener>
+        ensures { result.seal.sent ≡ [] }
+    {
+        PacketKeys { seal: Seal::new(secret), open: Opener { secret }, limits: self.limits }
+    }
+
+    pub fn level(&self, secret: u8) -> LevelKeys<Mask, Seal, Opener>
+        ensures { result.packet.seal.sent ≡ [] }
+    {
+        LevelKeys { hide: Mask, show: Mask, packet: self.keys(secret) }
     }
 }
 
-/// The keys of a connection.
-#[derive(Drop)]
-pub struct Keyring {
-    spaces: PacketSpaces<Mask, Seal>,
-    numbers: Spaces,
-    phase: bool,
-    prev: Option<PrevKeys<Seal>>,
-    next: KeyPair<Seal>,
-}
-
-impl Keyring {
-    pub fn new() -> Keyring {
-        let numbers = Spaces::with_handshake(Instant::from_nanos(0));
-        Keyring { spaces: PacketSpaces::new(PacketSpace::new(0), 0), numbers, phase: false, prev: None, next: pair(0) }
-    }
-
-    pub fn install(&mut self, at: u8, secret: u8) {
-        if let Some(it) = self.spaces.get_mut(space(at)) {
-            it.crypto = Some(Keys { header: KeyPair { local: Mask, remote: Mask }, packet: pair(secret) });
-        }
-    }
-
-    pub fn discard(&mut self, at: u8) {
-        if let Some(it) = self.spaces.get_mut(space(at)) {
-            it.discard(0);
-        }
-    }
-
-    pub fn end_handshake(&mut self) {
-        self.spaces.end_handshake();
-        self.numbers.end_handshake();
-    }
-
-    /// A packet of this number came.
-    pub fn receive(&mut self, at: u8, number: u64) {
-        if let Some(it) = self.numbers.get_mut(space(at)) {
-            let _ = it.dedup.insert(number.min(crate::numbers::LAST));
-            it.rx_packet = it.rx_packet.max(number);
-        }
-    }
-
-    /// The next key phase starts. `end` is the packet of the peer that ended the last one, if one did.
-    pub fn update(&mut self, before: u8, next: u8, end: Option<(u32, u64)>, update_unacked: bool) {
-        let end = match end {
-            Some((path, number)) => Some(EndPacket { path: PathId(path), number, at: Instant::from_nanos(0) }),
-            None => None,
-        };
-        self.prev = Some(PrevKeys { keys: pair(before), end, update_unacked });
-        self.next = pair(next);
-        self.phase = !self.phase;
-    }
-
-    pub fn forget(&mut self) {
-        self.prev = None;
-    }
-
-    /// Reads one packet, whose reset token may be 16 times a byte.
-    pub fn open(&self, datagram: &[u8], path: u32, token: Option<u8>, phase_start: Option<u64>, log: &mut Vec<u64>) {
-        let Ok(partial) = PartialDecode::new(datagram, &FixedLength::new(8), false) else { return log.push(50) };
-        let (_, from) = datagram.split_at(partial.start());
-        let (packet, _) = from.split_at(partial.len());
-        let mut packet = packet.to_vec();
-        let token = match token {
-            Some(it) => Some([it; 16]),
-            None => None,
-        };
-        let Some(shown) = unprotect_header(partial, &mut packet, &self.spaces, token.as_ref()) else { return log.push(51) };
-        note_flag(log, shown.stateless_reset);
-        let Some(read) = shown.packet else { return log.push(52) };
-        let phases = Phases { key_phase: self.phase, prev: self.prev.as_ref(), next: Some(&self.next), phase_start };
-        let numbers = self.numbers.get(read.header.space());
-        match open(&read, &mut packet, PathId(path), &self.spaces, numbers, &phases) {
-            Ok(it) => {
-                log.push(it.number);
-                note_bytes(log, &packet[read.header_len..read.header_len + it.payload_len]);
-                note_flag(log, it.is_current);
-                note_flag(log, it.update_acked);
-                note_flag(log, it.is_update);
-            }
-            Err(Refused::Dropped) => log.push(60),
-            Err(Refused::Unprotected) => log.push(61),
-            Err(Refused::ReservedBits) => log.push(62),
-            Err(Refused::KeyUpdate) => log.push(63),
-        }
+impl NextKeys<Seal, Opener> for Session {
+    fn next_keys(&mut self) -> PacketKeys<Seal, Opener> {
+        let keys = self.keys(self.secret);
+        self.secret = self.secret.wrapping_add(1);
+        keys
     }
 }

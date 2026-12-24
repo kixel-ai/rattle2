@@ -1,0 +1,24 @@
+//! The keys of a connection, from its first Initial packet to its last key update.
+//!
+//! A [`Keyring`] has them all: those of the handshake's two levels, and those of 1-RTT, which change as the connection goes on. Every
+//! packet that the connection sends is sealed here, and every one that it reads is opened here.
+//!
+//! - [`install`](Keyring::install) the keys of a level when the handshake gives them, [`discard_initial`](Keyring::discard_initial)
+//!   and [`confirm`](Keyring::confirm) when RFC 9001 says so, and [`retire`](Keyring::retire) all in the end. It is linear, so whoever
+//!   forgets that doesn't compile.
+//! - Ask [`prepare`](Keyring::prepare) before each packet. It may start a key phase, and says when a key is used up. Then
+//!   [`seal`](Keyring::seal) it.
+//! - [`open`](Keyring::open) follows the peer into its next key phase, once a packet of that opened.
+//!
+//! A caller keeps `Behind` of the specs: each path's packet number counter is at or above the next number of each key. All calls here
+//! but `seal` keep it by themselves.
+#![total]
+
+pub mod keyring;
+pub mod level;
+pub mod open;
+pub mod phases;
+
+pub use keyring::{Keyring, Room};
+pub use level::{LevelKeys, Limits, NextKeys, PacketKeys, Sizes};
+pub use open::{Arrival, EndPacket, OpenKey, Opened, OtherPhase, Refused, Unprotected, other_phase};

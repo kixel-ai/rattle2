@@ -14,6 +14,10 @@ fn moq_mux_agrees() {
             "write" => moq_mux_fmp4::write_cases,
             "segment" => moq_mux_fmp4::segment_cases,
             "remux" => moq_mux_fmp4::remux_cases,
+            "scale" => moq_mux_fmp4::scale_cases,
+            "init" => moq_mux_fmp4::init_cases,
+            "pass" => moq_mux_fmp4::pass_cases,
+            "stream" => moq_mux_fmp4::stream_cases,
             other => panic!("{other} is new"),
         };
         // A block of its own, so that a sanitizer sees a read past the end.

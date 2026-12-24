@@ -155,10 +155,15 @@ crypto-bench: toolchain
     cargo build --release --manifest-path parity/crypto/Cargo.toml
     quest gate rattle/corpus/third_party.sh bench "${CARGO_TARGET_DIR:-target}/release/snek" "${CARGO_TARGET_DIR:-parity/crypto/target}/release/parity-crypto"
 
+# Test the Rust of all crates, or of these, on each target that this host runs or on those of `--target`, such as `just test slab --target asan,armv7`. What passed before is skipped.
+[positional-arguments]
+test *args:
+    quest gate rattle/snek.sh test "$@"
+
 # Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:

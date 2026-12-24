@@ -1,0 +1,35 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, max, ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.mux_init.crate.given use
+    boxes-extends-given, boxes-largest-given, boxes-put_tracks-given, language-find-given, language-primary-given
+from Rattle.mux_init.specs use boxes, extends, largest, traks
+from native.List use length
+
+abbrev pub language-find {𝓁} : language-find-given {𝓁, _}
+language-find = record {
+  rows = λ now. now.size ≡ now.args.size;
+  rows-measure = λ now. length now.table - now.at;
+}
+
+abbrev pub language-primary {𝓁} : language-primary-given {𝓁, _}
+language-primary = record {
+  bytes = λ now. now.at ≤ length now.args.tag.now;
+  bytes-measure = λ now. length now.tag - now.at;
+}
+
+abbrev pub boxes-largest {𝓁} : boxes-largest-given {𝓁, _}
+boxes-largest = record { tracks = λ now. max now.largest (largest now.tracks-iterator) ≡ largest now.args.tracks.now; }
+
+abbrev pub boxes-extends {𝓁} : boxes-extends-given {𝓁, _}
+boxes-extends = record {
+  tracks = λ now. now.out ++ boxes (extends now.tracks-iterator) ≡ boxes (extends now.args.tracks.now);
+}
+
+abbrev pub boxes-put_tracks {𝓁} : boxes-put_tracks-given {𝓁, _}
+boxes-put_tracks = record {
+  tracks = λ now. now.out.old ++ boxes (traks now.tracks-iterator) ≡ now.args.out.old ++ boxes (traks now.args.tracks.now);
+}

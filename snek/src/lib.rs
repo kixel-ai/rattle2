@@ -1,4 +1,5 @@
-//! What `snek` decides: which steps prove a crate, in which order, what each may reuse, and what that makes `proven`.
+//! What `snek` decides: which steps prove a crate, in which order, what each may reuse, and what that makes `proven`. Also which
+//! tests its Rust needs, and what passed.
 //!
 //! It is `no_std`, so nothing here can reach a file, a process, a clock or a thread. The binary does all of that, and
 //! this can move to native Rattle.
@@ -31,5 +32,6 @@ pub mod plan;
 pub mod session;
 #[cfg(test)]
 mod simulate;
+pub mod testing;
 
 pub use digest::Digest;

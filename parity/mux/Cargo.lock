@@ -1155,6 +1155,7 @@ dependencies = [
  "moq_jitter",
  "moq_mux_core",
  "moq_mux_fmp4",
+ "mp4-atom",
  "rand",
  "rand_pcg",
  "swole",

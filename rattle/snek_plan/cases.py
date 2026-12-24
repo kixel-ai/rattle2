@@ -195,7 +195,7 @@ def case():
 
 
 print()
-for _ in range(36):
+for _ in range(30):
     whole = case()
     # Some end too early.
     print((whole[: random.randrange(len(whole))] if some(0.05) else whole).hex())

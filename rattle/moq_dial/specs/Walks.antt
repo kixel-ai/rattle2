@@ -1,0 +1,178 @@
+-- One more step of the loops of `list` and `unlisted`, for each peer.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, cond, false, inl, inr, not, refl, true, ℕ, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, []
+from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes as alike
+from Rattle.core.specs.Lemmas.Traits.Cmp use equals_itself, less_of_at_most, list_ties, text_total
+from Rattle.core.specs.Lemmas.Traits.Hash use both
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, list_cmp, nat_cmp
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.moq_dial.specs.Dials use Cleared, Filled, Turned, is_in, is_own, listed, unless_own, wanted, wish
+from Rattle.moq_dial.specs.Lemmas use either, equal, in_more, is_nothing, itself, not_none
+from Rattle.moq_dial.specs.Names use is_some, same_name, tagged, value_in
+from Rattle.moq_dial.specs.Targets use same_bytes, want
+from Rattle.moq_dial.specs.Wishes use IsLed, again, let_go, stays, turned_wants
+from Rattle.moq_dial.types use dials-Entry as Entry, names-Seeds as Seeds, target-Source as Source, target-Target as Target
+from Rattle.std.specs.Collections.BTree use Each, pick
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- The order of names
+
+tie : (x y : List ℕ) → list_cmp nat_cmp x y ≡ Equal → same_bytes x y ≡ true
+tie x y e = list_ties (λ x y. is_eq (nat_cmp x y)) nat_cmp (λ _ _. refl) x y ∙ ap is_eq e
+
+flip : (x y : List ℕ) → same_bytes x y ≡ true → same_bytes y x ≡ true
+flip x y e = ap (λ k. same_bytes k x) (sym (equal x y e)) ∙ itself x
+
+untied : (x y : List ℕ) → list_cmp nat_cmp y x ≢ Equal → same_bytes x y ≡ false
+untied x y apart = elim (either (same_bytes x y)) [
+    | inl same ↦ absurd (apart (ap (list_cmp nat_cmp y) (equal x y same) ∙ equals_itself text_total y))
+    | inr other ↦ other
+  ]
+
+-- What comes before all of a list isn't in it.
+absent : (sought name : List ℕ) (rest : List (List ℕ × Target)) → list_cmp nat_cmp sought name ≢ Greater
+    → Each (λ it. list_cmp nat_cmp name it.0 ≡ Less) rest → listed rest sought ≡ None
+absent _ _ [] _ _ = refl
+absent sought name (first ∷ rest) at_most above =
+    ap (λ p. pick p None (Some first.1) (listed rest sought)) (less_of_at_most text_total sought name first.0 at_most above.0)
+
+mod _ {D : Type 0} where
+  -- ---- `unlisted`
+
+  Ahead : Seeds → List (Tagged (List ℕ) × Entry D) → List (List ℕ) → Option (Entry D) → List ℕ → Type 0
+  Ahead seeds left gone own peer = (is_in gone peer ≡ true) ⊎ (value_in seeds left peer ≡ own)
+
+  pub sees : (seeds : Seeds) (name : Tagged (List ℕ)) (entry : Entry D) (rest : List (Tagged (List ℕ) × Entry D))
+      (gone new : List (List ℕ)) (own : Option (Entry D)) (source : Source) (desired : List (List ℕ × Target)) (goes : Bool)
+      → goes ≡ (is_some (want entry.wants source) && not (is_some (listed desired name.key)))
+      → new ≡ cond goes (gone ++ [ name.key ]) gone
+      → (peer : List ℕ) → listed desired peer ≡ None → wanted (wish own) source ≢ None
+      → (is_in gone peer ≡ true) ⊎ (value_in seeds ((name, entry) ∷ rest) peer ≡ own)
+      → (is_in new peer ≡ true) ⊎ (value_in seeds rest peer ≡ own)
+  sees seeds name entry rest gone new own source desired goes when is peer away wants ahead = elim ahead [
+      | inl there ↦ inl (ap (λ l. is_in l peer) is ∙ grown goes there)
+      | inr first ↦ elim (either (same_name (tagged seeds peer) name)) [
+          | inr other ↦ inr (sym (ap (λ b. cond b (Some entry) (value_in seeds rest peer)) other) ∙ first)
+          | inl same ↦
+            let named : peer ≡ name.key = equal peer name.key (both _ true (both _ (same_bytes peer name.key && true) same).1).0 in
+            let own_is : Some entry ≡ own = sym (ap (λ b. cond b (Some entry) (value_in seeds rest peer)) same) ∙ first in
+            let some : want entry.wants source ≢ None = λ none. wants (ap (λ o. wanted (wish o) source) (sym own_is) ∙ none) in
+            let gone_from : listed desired name.key ≡ None = ap (listed desired) (sym named) ∙ away in
+            let goes_so : goes ≡ true = grind only (when, is_there _ some, gone_from) in
+            inl (ap (λ l. is_in l peer) (is ∙ ap (λ b. cond b (gone ++ [ name.key ]) gone) goes_so)
+              ∙ in_more gone name.key peer
+              ∙ grind only (ap (λ k. same_bytes k peer) (sym named) ∙ itself peer))
+        ]
+    ]
+    where
+      is_there : {A : Type 0} (it : Option A) → it ≢ None → is_some it ≡ true
+      is_there None none = absurd (none refl)
+      is_there (Some _) _ = refl
+
+      grown : (goes : Bool) → is_in gone peer ≡ true → is_in (cond goes (gone ++ [ name.key ]) gone) peer ≡ true
+      grown false there = there
+      grown true there = in_more gone name.key peer ∙ grind only there
+
+  pub only_gone : (name : List ℕ) (gone new : List (List ℕ)) (has : Bool) (desired : List (List ℕ × Target)) (goes : Bool)
+      → goes ≡ (has && not (is_some (listed desired name)))
+      → new ≡ cond goes (gone ++ [ name ]) gone
+      → ((peer : List ℕ) → is_in gone peer ≡ true → listed desired peer ≡ None)
+      → (peer : List ℕ) → is_in new peer ≡ true → listed desired peer ≡ None
+  only_gone name gone new has desired false when is only peer there = only peer (ap (λ l. is_in l peer) (sym is) ∙ there)
+  only_gone name gone new has desired true when is only peer there =
+      let split : (is_in gone peer || same_bytes name peer) ≡ true =
+        sym (in_more gone name peer) ∙ ap (λ l. is_in l peer) (sym is) ∙ there in
+      elim (either (same_bytes name peer)) [
+        | inl same ↦ ap (listed desired) (sym (equal name peer same)) ∙ none_of (listed desired name) (grind only when)
+        | inr other ↦ only peer (grind only (split, other))
+      ]
+    where
+      none_of : {A : Type 0} (it : Option A) → is_some it ≡ false → it ≡ None
+      none_of None _ = refl
+      none_of (Some _) e = absurd (grind only e)
+
+  -- ---- `list`
+
+  -- One of those that are no longer wanted is taken out.
+  pub clears : (source : Source) (desired : Option Target) (gone rest : List (List ℕ)) (name peer : List ℕ)
+      (old was now : Option (Entry D))
+      → gone ≡ rest ++ [ name ]
+      → (same_bytes name peer ≡ true → desired ≡ None)
+      → IsLed (wish old) → IsLed (wish was)
+      → (same_bytes name peer ≡ true → Turned source None was now)
+      → (same_bytes name peer ≡ false → now ≡ was)
+      → Cleared source desired (is_in gone peer) old was
+      → Cleared source desired (is_in rest peer) old now
+  clears source desired gone rest name peer old was now is away led_old led turn else cleared = elim (either (same_bytes name peer)) [
+      | inr other ↦
+        let there : is_in gone peer ≡ is_in rest peer =
+          ap (λ l. is_in l peer) is ∙ in_more rest name peer ∙ ap (λ b. is_in rest peer || b) other ∙ or_false (is_in rest peer) in
+        subst (λ b. Cleared source desired b old now) there
+          (subst (λ e. Cleared source desired (is_in gone peer) old e) (sym (else other)) cleared)
+      | inl same ↦ elim cleared [
+          | inl still ↦ inr (away same, subst (λ e. Turned source None e now) still.0 (turn same))
+          | inr done ↦
+            let none : wanted (wish was) source ≡ None = ap (λ w. wanted w source) done.1.0 ∙ turned_wants (wish old) source None in
+            inr (away same, subst (λ e. Turned source None old e) (sym (again was now source led none (turn same))) done.1)
+        ]
+    ]
+    where
+      or_false : (b : Bool) → (b || false) ≡ b
+      or_false true = refl
+      or_false false = refl
+
+  never : (own : Option (List ℕ)) (peer : List ℕ) → unless_own own peer None ≡ None
+  never own peer = elim (either (is_own own peer)) [
+      | inl itself ↦ ap (λ b. cond b None None) itself
+      | inr other ↦ ap (λ b. cond b None None) other
+    ]
+
+  -- The first loop is done, so what it left alone the source wants, or never wanted.
+  pub starts : (source : Source) (own : Option (List ℕ)) (peer : List ℕ) (desired : Option Target) (old now : Option (Entry D))
+      → IsLed (wish old) → Cleared source desired false old now → Filled source own peer desired desired old now
+  starts source own peer None old now led (inl still) =
+      let none : wanted (wish old) source ≡ None = is_nothing _ (λ some. grind only (still.1 refl some)) in
+      inl (refl, subst (λ to. Turned source to old now) (sym (never own peer))
+        (subst (λ e. Turned source None old e) (sym still.0) (let_go old source led none)))
+  starts source own peer None old now _ (inr done) =
+      inl (refl, subst (λ to. Turned source to old now) (sym (never own peer)) done.1)
+  starts source own peer (Some to) old now _ (inl still) = inr ((λ e. grind only e), refl, still.0)
+  starts source own peer (Some to) old now _ (inr done) = absurd (grind only (done.0))
+
+  -- The next one of the list is put in.
+  pub fills : (source : Source) (own : Option (List ℕ)) (name : List ℕ) (to : Target) (rest : List (List ℕ × Target))
+      (peer : List ℕ) (desired : Option Target) (old was now : Option (Entry D))
+      → Each (λ it. list_cmp nat_cmp name it.0 ≡ Less) rest
+      → (same_bytes name peer ≡ true → Turned source (unless_own own name (Some to)) was now)
+      → (same_bytes name peer ≡ false → now ≡ was)
+      → Filled source own peer (listed ((name, to) ∷ rest) peer) desired old was
+      → Filled source own peer (listed rest peer) desired old now
+  fills source own name to rest peer desired old was now above turn else filled =
+      placed (list_cmp nat_cmp peer name) refl
+    where
+      own_target : listed ((name, to) ∷ rest) peer ≡ Some to → Turned source (unless_own own peer (Some to)) was now
+          → listed rest peer ≡ None → Filled source own peer (listed rest peer) desired old now
+      own_target first turned none = elim filled [
+          | inl done ↦ absurd (grind only (first, done.0))
+          | inr ahead ↦
+            let all : desired ≡ Some to = sym ahead.1 ∙ first in
+            inl (none, subst (λ d. Turned source (unless_own own peer d) old now) (sym all)
+              (subst (λ e. Turned source (unless_own own peer (Some to)) e now) ahead.2 turned))
+        ]
+
+      placed : (place : Ordering) → list_cmp nat_cmp peer name ≡ place → Filled source own peer (listed rest peer) desired old now
+      placed Equal is =
+          let same : same_bytes name peer ≡ true = flip peer name (tie peer name is) in
+          let named : name ≡ peer = equal name peer same in
+          own_target (ap (λ p. pick p None (Some to) (listed rest peer)) is)
+            (subst (λ k. Turned source (unless_own own k (Some to)) was now) named (turn same))
+            (absent peer name rest (λ e. grind only (is, e)) above)
+      placed Less is =
+          let nothing : listed ((name, to) ∷ rest) peer ≡ None = ap (λ p. pick p None (Some to) (listed rest peer)) is in
+          let gone : listed rest peer ≡ None = absent peer name rest (λ e. grind only (is, e)) above in
+          subst (λ e. Filled source own peer (listed rest peer) desired old e) (sym (else (untied name peer (λ e. grind only (is, e)))))
+            (subst (λ l. Filled source own peer l desired old was) (nothing ∙ sym gone) filled)
+      placed Greater is =
+          let still : listed ((name, to) ∷ rest) peer ≡ listed rest peer = ap (λ p. pick p None (Some to) (listed rest peer)) is in
+          subst (λ e. Filled source own peer (listed rest peer) desired old e) (sym (else (untied name peer (λ e. grind only (is, e)))))
+            (subst (λ l. Filled source own peer l desired old was) still filled)

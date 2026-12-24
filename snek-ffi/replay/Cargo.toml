@@ -1,0 +1,30 @@
+[package]
+name = "ffi-replay"
+version = "0.0.0"
+description = "The C functions of proven crates in one library, for tests to call"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["moq_wire", "slab"]
+# The large ones, which few mistakes of ../planted.sh need.
+moq_wire = ["dep:moq_wire"]
+slab = ["dep:slab"]
+# The mistakes of ../planted.sh, which the environment picks from. Only that test turns it on.
+planted = ["snek-ffi/planted"]
+
+[dependencies]
+boundary = { path = "../../generated/boundary" }
+moq_wire = { path = "../../generated/moq_wire", optional = true }
+slab = { path = "../../generated/slab", optional = true }
+snek-std = { path = "../../snek-std" }
+
+[build-dependencies]
+serde_json = "1"
+snek-ffi = { workspace = true }
+
+[lints]
+workspace = true

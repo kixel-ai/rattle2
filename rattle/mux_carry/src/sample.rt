@@ -1,0 +1,376 @@
+//! What a sample is, as `stsd` says: its entry with the codec's record. mp4-atom writes that again box by box, in an order of its
+//! own. This takes only boxes that it would write as they are, but for `esds`, whose sizes most packagers spread over 4 bytes.
+
+use crate::reading::{next, Fields, Reader};
+use mux_init::boxes::put_box;
+use mux_init::entry::put_spacing;
+use crate::spatial::{is_same, HFOV, ST3D, SV3D, VEXU};
+use mux_init::records::{avcc, hvcc, is_mapping, lhvc, put_descriptor};
+
+const AVC1: u32 = 0x6176_6331;
+const AVC3: u32 = 0x6176_6333;
+const AVCC: u32 = 0x6176_6343;
+const HVC1: u32 = 0x6876_6331;
+const HEV1: u32 = 0x6865_7631;
+const HVCC: u32 = 0x6876_6343;
+const LHVC: u32 = 0x6c68_7643;
+const AV01: u32 = 0x6176_3031;
+const AV1C: u32 = 0x6176_3143;
+const VP08: u32 = 0x7670_3038;
+const VP09: u32 = 0x7670_3039;
+const VPCC: u32 = 0x7670_6343;
+const OPUS: u32 = 0x4f70_7573;
+const DOPS: u32 = 0x644f_7073;
+const MP4A: u32 = 0x6d70_3461;
+const ESDS: u32 = 0x6573_6473;
+const FLAC: u32 = 0x664c_6143;
+const DFLA: u32 = 0x6466_4c61;
+const AC_3: u32 = 0x6163_2d33;
+const DAC3: u32 = 0x6461_6333;
+const EC_3: u32 = 0x6563_2d33;
+const DEC3: u32 = 0x6465_6333;
+const BTRT: u32 = 0x6274_7274;
+const COLR: u32 = 0x636f_6c72;
+const PASP: u32 = 0x7061_7370;
+const FIEL: u32 = 0x6669_656c;
+const CCST: u32 = 0x6363_7374;
+const TAIC: u32 = 0x7461_6963;
+
+/// Boxes that mp4-atom doesn't know, so that moq-mux drops them whatever they have: Dolby Vision's, and those of high dynamic range.
+const DROPPED: [u32; 6] = [0x6476_6343, 0x6476_7643, 0x6d64_6376, 0x636c_6c69, 0x536d_446d, 0x436f_4c4c];
+
+/// A sample entry.
+#[derive(Debug, Drop)]
+pub struct Entry {
+    pub kind: u32,
+    pub is_video: bool,
+    /// How large its picture is, or 0 of audio.
+    size: (u16, u16),
+    /// Its fields, the codec's record, and the boxes ahead of `pasp`.
+    front: Vec<u8>,
+    /// Its own `pasp`, as a box.
+    shape: Vec<u8>,
+    /// The boxes after that.
+    back: Vec<u8>,
+    /// The samples of an Opus track that only warm its decoder up, of 48,000 a second.
+    pub pre_skip: u16,
+}
+
+/// Whether these are only zeros.
+fn is_zero(bytes: &[u8]) -> bool {
+    'bytes: for it in bytes.iter() {
+        if *it != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether an encoder's name is one of up to 31 bytes, of which the last is no zero, with its length ahead and zeros after it.
+fn is_name(bytes: &[u8]) -> bool {
+    let Some((length, rest)) = bytes.split_first() else { return false };
+    let Some((name, padding)) = rest.split_at_checked(*length as usize) else { return false };
+    is_zero(padding) && name.last() != Some(&0) && crate::reading::is_text(name)
+}
+
+/// Whether the first 78 bytes of a video's entry have a 0 wherever mp4-atom writes one.
+fn is_picture(it: &[u8]) -> bool {
+    let mut it = Reader { rest: it };
+    let mut parts = || -> Option<bool> {
+        let start = is_zero(it.take(6)?);
+        let _place = it.take(2)?;
+        let middle = is_zero(it.take(16)?);
+        let _size_and_resolution = it.take(12)?;
+        let after = is_zero(it.take(4)?);
+        let _frames = it.take(2)?;
+        let name = is_name(it.take(32)?);
+        let _depth = it.take(2)?;
+        Some(start && middle && after && name && it.take(2)? == &[0xff, 0xff])
+    };
+    parts() == Some(true)
+}
+
+/// Whether the first 28 bytes of the entry of audio do, without the fields that QuickTime has after them.
+fn is_sound(it: &[u8]) -> bool {
+    let mut it = Reader { rest: it };
+    let mut parts = || -> Option<bool> {
+        let start = is_zero(it.take(6)?);
+        let _place = it.take(2)?;
+        let middle = is_zero(it.take(8)?);
+        let _channels_and_bits = it.take(4)?;
+        Some(start && middle && is_zero(it.take(4)?))
+    };
+    parts() == Some(true)
+}
+
+fn is_av1c(it: &[u8]) -> bool {
+    match it {
+        &[0x81, _, _, delay, ..] => delay == 0 || delay / 16 == 1,
+        _ => false,
+    }
+}
+
+fn is_vpcc(it: &[u8]) -> bool {
+    match it {
+        &[1, 0, 0, 0, _, _, depth, _, _, matrix, high, low, ref more @ ..] => {
+            let samples = depth / 2 % 8;
+            let is_sound = samples <= 3 && (matrix != 0 || samples == 3);
+            is_sound && more.len() == u16::from_be_bytes([high, low]) as usize
+        }
+        _ => false,
+    }
+}
+
+fn is_dops(it: &[u8]) -> bool {
+    match it {
+        &[0, _, _, _, _, _, _, _, _, _, 0] => true,
+        &[0, channels, _, _, _, _, _, _, _, _, _, streams, coupled, ref table @ ..] => {
+            table.len() == channels as usize && channels != 0 && is_mapping(streams, coupled, table)
+        }
+        _ => false,
+    }
+}
+
+fn is_colr(it: &[u8]) -> bool {
+    match it.split_at_checked(4) {
+        Some((b"nclx", rest)) => match rest {
+            &[_, _, _, _, _, _, is_full] => is_full == 0 || is_full == 0x80,
+            _ => false,
+        },
+        Some((b"nclc", rest)) => rest.len() == 6,
+        Some((kind, _)) => kind == b"prof" || kind == b"rICC",
+        None => false,
+    }
+}
+
+/// Whether this is a `dec3` with a 0 in each reserved bit, and with nothing after its streams.
+fn is_dec3(it: &[u8]) -> bool {
+    let mut it = Reader { rest: it };
+    let mut parts = || -> Option<bool> {
+        let _rate = it.byte()?;
+        let streams = it.byte()? % 8;
+        let mut is_plain = true;
+        'streams: for _ in 0..=streams {
+            let first = it.byte()?;
+            let _mode = it.byte()?;
+            let last = it.byte()?;
+            // Where the channels are of the streams that depend on this one, if there are some.
+            if last > 1 {
+                let _places = it.byte()?;
+            }
+            is_plain = is_plain && first % 2 == 0 && last < 32 && last != 1;
+        }
+        Some(is_plain && it.rest.is_empty())
+    };
+    parts() == Some(true)
+}
+
+/// Whether mp4-atom reads a box like this and writes the same.
+fn is_kept(kind: u32, body: &[u8]) -> bool {
+    match kind {
+        AVCC => avcc(body).is_some_and(|it| it.bytes.as_slice() == body),
+        HVCC => hvcc(body).is_some_and(|it| it.as_slice() == body),
+        LHVC => lhvc(body).is_some_and(|it| it.as_slice() == body),
+        AV1C => is_av1c(body),
+        VPCC => is_vpcc(body),
+        DOPS => is_dops(body),
+        // Only the stream's own block.
+        DFLA => body.len() == 42 && body.starts_with(&[0, 0, 0, 0, 0x80, 0, 0, 0x22]),
+        DAC3 => body.len() == 3 && body[2] % 32 == 0,
+        DEC3 => is_dec3(body),
+        BTRT => body.len() == 12,
+        COLR => is_colr(body),
+        PASP => body.len() == 8,
+        FIEL => body.len() == 2,
+        TAIC => body.len() == 21 && body.starts_with(&[0; 4]) && body[20] % 64 == 0,
+        ST3D | SV3D | VEXU | HFOV => is_same(0, kind, body, 4),
+        CCST => match body {
+            &[0, 0, 0, 0, bits, 0, 0, 0] => bits % 4 == 0,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+/// Takes a descriptor of MPEG-4, whose size takes 7 bits of each of up to 4 bytes.
+fn descriptor<'a>(it: &mut Reader<'a>, tag: u8) -> Option<&'a [u8]> {
+    if it.byte()? != tag {
+        return None;
+    }
+    let mut size = 0_usize;
+    'groups: for _ in 0..4 {
+        let byte = it.byte()?;
+        size = size % 0x20_0000 * 128 + (byte % 128) as usize;
+        if byte < 128 {
+            return it.take(size);
+        }
+    }
+    None
+}
+
+/// Reads the `esds` of one stream that depends on no other, and writes it with sizes that take no more bytes than they need.
+fn esds(body: &[u8]) -> Option<Vec<u8>> {
+    let mut it = Reader { rest: body };
+    if it.take(4)? != &[0, 0, 0, 0] {
+        return None;
+    }
+    let mut stream = Reader { rest: descriptor(&mut it, 3)? };
+    let head = stream.take(3)?;
+    let mut decoder = Reader { rest: descriptor(&mut stream, 4)? };
+    let how = decoder.take(13)?;
+    // No tag but these, and no field that a flag announces. The lowest bit of the second byte is always set.
+    if head[2] >= 32 || how[1] % 2 == 0 {
+        return None;
+    }
+    let mut inner = Vec::new();
+    inner.extend_from_slice(how);
+    if !decoder.rest.is_empty() {
+        let config = descriptor(&mut decoder, 5)?;
+        if config.is_empty() {
+            return None;
+        }
+        put_descriptor(&mut inner, 5, config)?;
+    }
+    // MP4's own way to cut a stream into packets, whatever this says.
+    let packets = descriptor(&mut stream, 6)?;
+    if packets.is_empty() || !decoder.rest.is_empty() || !stream.rest.is_empty() || !it.rest.is_empty() {
+        return None;
+    }
+    let mut outer = Vec::new();
+    outer.extend_from_slice(head);
+    put_descriptor(&mut outer, 4, inner.as_slice())?;
+    put_descriptor(&mut outer, 6, &[2])?;
+    let mut out = Vec::new();
+    out.extend_from_slice(&[0, 0, 0, 0]);
+    put_descriptor(&mut out, 3, outer.as_slice())?;
+    Some(out)
+}
+
+/// Adds the boxes of a kind to `out`, and says how many there are.
+fn copy(out: &mut Vec<u8>, data: &[u8], kind: u32) -> Option<usize>
+    ensures {
+        (count : ℕ) → result ≡ Some count →
+            (added : List specs.Item) × (out.new ≡ out.old ++ specs.boxes added) × (length added ≡ count)
+            × specs.Each (specs.Kept data.now) added
+    }
+{
+    let mut rest = data;
+    let mut count = 0;
+    'boxes: while let Some(it) = next(&mut rest) {
+        if it.kind != kind {
+            continue 'boxes;
+        }
+        if kind == ESDS {
+            put_box(out, kind, esds(it.body)?.as_slice())?;
+        } else {
+            put_box(out, kind, it.body)?;
+        }
+        count += 1;
+    }
+    Some(count)
+}
+
+/// Whether each box is one that a sample entry of moq-mux's may have, and is as mp4-atom writes it, or is dropped. Only `colr` may
+/// be there more than once.
+fn is_plain(data: &[u8], record: u32, is_video: bool) -> bool {
+    let mut rest = data;
+    let mut kinds: Vec<u32> = Vec::new();
+    'boxes: while !rest.is_empty() {
+        let Some(it) = next(&mut rest) else { return false };
+        if crate::reading::is_room(it.kind) || DROPPED.contains(&it.kind) {
+            continue 'boxes;
+        }
+        let is_known = it.kind == record || it.kind == BTRT || is_video && matches!(it.kind, COLR | PASP | FIEL | CCST | TAIC | LHVC | ST3D | SV3D | VEXU | HFOV);
+        let is_again = it.kind != COLR && kinds.contains(&it.kind);
+        if !is_known || is_again || it.kind != ESDS && !is_kept(it.kind, it.body) {
+            return false;
+        }
+        kinds.push(it.kind);
+    }
+    true
+}
+
+/// How many samples an Opus track skips.
+fn pre_skip(record: &[u8]) -> u16 {
+    match record {
+        &[_, _, high, low, ..] => u16::from_be_bytes([high, low]),
+        _ => 0,
+    }
+}
+
+impl Entry {
+    /// Reads the one entry of an `stsd`.
+    pub fn read(stsd: &[u8]) -> Option<Entry>
+        ensures { (it : _) → result ≡ Some it → specs.IsEntry stsd.now it }
+    {
+        let mut fields = Fields { rest: stsd };
+        if fields.word()? != 0 || fields.word()? != 1 {
+            return None;
+        }
+        let mut rest = fields.rest;
+        let entry = next(&mut rest)?;
+        if !rest.is_empty() {
+            return None;
+        }
+        // The codec's record, the boxes after it and ahead of `pasp`, and those after that.
+        let (record, front, back): (u32, &[u32], &[u32]) = match entry.kind {
+            AVC1 | AVC3 => (AVCC, &[BTRT, COLR, ST3D, SV3D, VEXU, HFOV], &[TAIC, FIEL]),
+            HVC1 => (HVCC, &[LHVC, BTRT, COLR, ST3D, SV3D, VEXU, HFOV], &[TAIC, FIEL, CCST]),
+            HEV1 => (HVCC, &[LHVC, BTRT, COLR, ST3D, SV3D, VEXU, HFOV], &[TAIC, FIEL]),
+            AV01 => (AV1C, &[BTRT, CCST, COLR, ST3D, SV3D, VEXU, HFOV], &[TAIC]),
+            VP08 | VP09 => (VPCC, &[BTRT, COLR, ST3D, SV3D, VEXU, HFOV], &[]),
+            OPUS => (DOPS, &[BTRT], &[]),
+            MP4A => (ESDS, &[BTRT], &[]),
+            FLAC => (DFLA, &[], &[]),
+            AC_3 => (DAC3, &[], &[]),
+            EC_3 => (DEC3, &[], &[]),
+            _ => return None,
+        };
+        let is_video = !matches!(entry.kind, OPUS | MP4A | FLAC | AC_3 | EC_3);
+        let (fields, boxes) = entry.body.split_at_checked(if is_video { 78 } else { 28 })?;
+        let is_sound = if is_video { is_picture(fields) } else { is_sound(fields) };
+        if !is_sound || !is_plain(boxes, record, is_video) {
+            return None;
+        }
+        let mut it = Entry {
+            kind: entry.kind,
+            is_video,
+            size: (0, 0),
+            front: fields.to_vec(),
+            shape: Vec::new(),
+            back: Vec::new(),
+            pre_skip: 0,
+        };
+        if is_video {
+            let mut size = Fields { rest: fields.get(24..)? };
+            it.size = (size.half()?, size.half()?);
+        }
+        if copy(&mut it.front, boxes, record)? != 1 {
+            return None;
+        }
+        if entry.kind == OPUS {
+            it.pre_skip = pre_skip(crate::reading::find(boxes, DOPS)?);
+        }
+        'front: for kind in front.iter() {
+            copy(&mut it.front, boxes, *kind)?;
+        }
+        copy(&mut it.shape, boxes, PASP)?;
+        'back: for kind in back.iter() {
+            copy(&mut it.back, boxes, *kind)?;
+        }
+        Some(it)
+    }
+
+    /// Its body. A picture without a shape of its own gets that of the catalog.
+    pub fn body(&self, aspect: Option<(u32, u32)>) -> Option<Vec<u8>>
+        ensures { (out : _) → result ≡ Some out → (shape : _) × (out ≡ specs.entry self.now shape) }
+    {
+        let mut out = self.front.clone();
+        out.extend_from_slice(self.shape.as_slice());
+        if self.is_video && self.shape.is_empty() {
+            put_spacing(&mut out, aspect, self.size.0, self.size.1)?;
+        }
+        out.extend_from_slice(self.back.as_slice());
+        Some(out)
+    }
+}

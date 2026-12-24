@@ -1,0 +1,19 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.mux_scale.crate.given use gcd-given, rational-given
+
+abbrev pub gcd {𝓁} : gcd-given {𝓁, _}
+gcd = record {
+  steps = λ now. 0 < now.last + now.rest;
+  steps-measure = λ now. now.rest;
+}
+
+abbrev pub rational {𝓁} : rational-given {𝓁, _}
+rational = record {
+  terms = λ now. ⊤;
+  terms-measure = λ now. now.denominator;
+}

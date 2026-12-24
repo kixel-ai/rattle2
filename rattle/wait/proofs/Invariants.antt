@@ -4,51 +4,25 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.wait.crate.given use
     export-impl-Notifier-copy-given, export-impl-Notifier-new-given, export-impl-Numbers-copy-given, export-impl-Numbers-new-given,
     export-impl-Scheduler-copy-given, export-impl-Scheduler-new-given, signal-impl-Signal-copy-given, queue-impl-Queue-u64-copy-given,
-    tasks-impl-Tasks-copy-given, history-impl-Ledger-append-given, history-impl-Ledger-compare-given,
-    history-impl-Ledger-new-given, history-impl-Ledger-witness-given,
+    tasks-impl-Tasks-copy-given,
     channel-impl-Channel-T-new-given, queue-impl-Queue-T-new-given, signal-impl-Signal-new-given, tasks-impl-Tasks-new-given,
     table-impl-WaitTable-change-given, table-impl-WaitTable-new-given, table-remove-given,
     table-take_woken-given, ticket-deliver_all-given
+from Rattle.history.contracts use Ledger-read-Hidden
 from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
-from Rattle.wait.specs.History use listed_in, owner, seen
-from Rattle.wait.specs.Waiters use Delivered, WakesEnd, waiting_from, without, woken_from
+from Rattle.wait.specs.Waiters use Delivered, WakesEnd, item_of, waiting_from, without, woken_from
 from RattleGenerated.Prelude use drop, length, take, ◌-◌, ◌≤◌, ◌≡◌
 
 from std.Option use some
 from std.List use [], reverse, ◌++◌, ◌∷◌
 
--- ---- The history
-
-abbrev pub history-impl-Ledger-new {𝓁} : (ghosts : _) → history-impl-Ledger-new-given {𝓁} ghosts
-history-impl-Ledger-new ghosts = record { new-ghosts = record { part = owner [ ghosts.first ] } }
-
-abbrev pub history-impl-Ledger-append {𝓁} : (ghosts : _) → history-impl-Ledger-append-given {𝓁} ghosts
-history-impl-Ledger-append ghosts = record {
-  new-spare-ghosts = record { part = owner [] };
-  split-whole-ghosts = record {
-    parts = λ old. let states = listed_in old ++ [ ghosts.next ] in (owner states, seen states);
-  };
-}
-
-abbrev pub history-impl-Ledger-witness {𝓁} : history-impl-Ledger-witness-given {𝓁}
-history-impl-Ledger-witness = record {
-  new-spare-ghosts = record { part = owner [] };
-  split-whole-ghosts = record { parts = λ old. (owner (listed_in old), seen (listed_in old)) };
-}
-
-abbrev pub history-impl-Ledger-compare {𝓁} : history-impl-Ledger-compare-given {𝓁}
-history-impl-Ledger-compare = record {
-  new-whole-ghosts = record { part = owner [] };
-  new-prefix-ghosts = record { part = seen [] };
-}
-
 -- ---- The table
 
 abbrev pub table-impl-WaitTable-new {𝓁} : table-impl-WaitTable-new-given {𝓁}
-table-impl-WaitTable-new = record { new-2-ghosts = λ args. record { first = args.state } }
+table-impl-WaitTable-new = record { new-2-ghosts = λ args. record { items = [ item_of args.state ] } }
 
 abbrev pub table-impl-WaitTable-change {𝓁} : table-impl-WaitTable-change-given {𝓁}
-table-impl-WaitTable-change = record { append-ghosts = λ args. record { next = args.next } }
+table-impl-WaitTable-change = record { append-ghosts = λ args. record { next = item_of args.next } }
 
 abbrev pub table-take_woken {𝓁} : table-take_woken-given {𝓁, _}
 table-take_woken = record {
@@ -98,10 +72,11 @@ signal-impl-Signal-new ghosts = record { with_level-ghosts = record { level = gh
 
 abbrev pub queue-impl-Queue-T-new {𝓁}
   : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄
+  → ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄
   → (generics ghosts : _) → queue-impl-Queue-T-new-given {𝓁} generics ghosts
 queue-impl-Queue-T-new _ ghosts = record { with_level-ghosts = λ _. record { level = ghosts.level } }
 
-abbrev pub channel-impl-Channel-T-new {𝓁} : (generics ghosts : _) → channel-impl-Channel-T-new-given {𝓁} generics ghosts
+abbrev pub channel-impl-Channel-T-new {𝓁} : ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄ → (generics ghosts : _) → channel-impl-Channel-T-new-given {𝓁} generics ghosts
 channel-impl-Channel-T-new _ ghosts = record { with_level-ghosts = record { level = ghosts.level } }
 
 abbrev pub tasks-impl-Tasks-new {𝓁} : (ghosts : _) → tasks-impl-Tasks-new-given {𝓁} ghosts

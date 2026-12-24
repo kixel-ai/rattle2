@@ -93,6 +93,11 @@ pub fn ledger(bytes: &[u8]) -> Trace {
     Trace { bytes: ledger::run(bytes) }
 }
 
+/// Runs a subscriber's own steps on `ledger.rt`, of whose groups `late` in 256 come late. Gives a hash of what it said.
+pub fn ledger_flow(late: u8, groups: u32) -> u64 {
+    ledger::flow(late, groups)
+}
+
 /// Runs the script on `paths.rt`.
 pub fn paths(bytes: &[u8]) -> Trace {
     Trace { bytes: paths::run(bytes) }

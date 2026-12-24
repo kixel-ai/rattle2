@@ -130,6 +130,13 @@ impl AckFrequencyState {
         self.max_ack_delay
     }
 
+    /// How long the peer may wait, by its last word or by our last request that it has for sure.
+    pub fn peer_max_ack_delay(&self) -> Duration
+        ensures { result ≡ self.now.peer_max_ack_delay }
+    {
+        self.peer_max_ack_delay
+    }
+
     /// The peer said its own delay.
     pub fn set_peer_max_ack_delay(&mut self, delay: Duration)
         ensures { (self.new.peer_max_ack_delay ≡ delay) × (self.new.in_flight ≡ self.old.in_flight) }

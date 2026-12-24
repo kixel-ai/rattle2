@@ -98,6 +98,13 @@ impl Marks {
         }
     }
 
+    /// Starts the counts anew, as they failed a check. They may be garbage, and another address could trust marks again.
+    pub fn forget_feedback(&mut self)
+        ensures { (self.new.prior_ce ≡ self.old.prior_ce) × (self.new.prior_forgotten ≡ self.old.prior_forgotten) }
+    {
+        self.feedback = no_marks();
+    }
+
     /// Checks the counts of an ACK of `newly_acked` marked packets. Returns whether there is congestion. After an error nothing
     /// changed.
     pub fn detect(&mut self, newly_acked: u64, counts: EcnCounts) -> Result<bool, EcnError>

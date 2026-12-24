@@ -1,0 +1,27 @@
+pub from Rattle.core.specs.Unsafe.Slot use IsFull
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from Rattle.moq_ietf_session.types use session-OFFERS_MAX, session-STREAMS_MAX, session-Session, session-Next, Do, Done, Close, Idle
+from Rattle.session_parts.specs use Within
+from Rattle.std.specs.btree use entries
+from RattleGenerated.Prelude use None, length, ◌*◌, ◌≡◌, ◌≢◌
+from std.Bool use false, true
+
+-- What a session is between any two steps.
+abbrev pub Whole : session-Session → Type 0
+Whole it = (it.streams.max ≡ session-STREAMS_MAX) × (length it.offers ≤ session-OFFERS_MAX)
+    × Within it.share it.used × (4 * it.share ≤ session-STREAMS_MAX)
+
+-- What most steps leave alone.
+abbrev pub Keeps : session-Session → session-Session → Type 0
+Keeps old new = (new.subscriptions ≡ old.subscriptions) × (new.closing ≡ old.closing) × (new.is_closed ≡ old.is_closed)
+
+abbrev pub count : session-Session → ℕ
+count it = length (entries it.subscriptions)
+
+-- A step of a session that is over. It ends a subscription, of which there is one less then, or the connection, and has
+-- nothing to do only after that. So the connection ends after as many calls as there are subscriptions, and one.
+abbrev pub IsLast : session-Session → session-Session → session-Next → Type 0
+IsLast old new (Do (Done _ _)) = (count new < count old) × (new.closing ≢ None) × (new.is_closed ≡ false)
+IsLast _ new (Do (Close _)) = new.is_closed ≡ true
+IsLast old _ Idle = old.is_closed ≡ true
+IsLast _ _ _ = ⊥

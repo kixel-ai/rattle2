@@ -1,0 +1,38 @@
+-- What a packet that is sent does to the timer.
+from RattleGenerated.Prelude use ThisTarget
+mod Sent ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_loss.crate.needs as needs
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_loss.specs.Flight use Dates
+from Rattle.kuic_loss.specs.Lemmas.Timer use arms_joined, joined_asks, joined_silent, sent_joined
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+
+pub timeout-date-returns {𝓁} : needs.timeout-date-returns-goal {𝓁}
+unfolding Dates
+timeout-date-returns = grind auto
+
+pub timeout-on_sent-arm-requires {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
+    → needs.timeout-on_sent-arm-requires-goal {𝓁}
+timeout-on_sent-arm-requires generics known =
+    let joined = sent_joined known.args.path.old.tracked known.borrow-sent.new.tracked known.args.space known.args.number known.args.packet known.sent.result known.sent.ensures.value known.if-not-sent.is in
+    grind (auto, joined, joined_asks, joined_silent)
+
+pub timeout-on_sent-returns {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
+    → needs.timeout-on_sent-returns-goal {𝓁}
+timeout-on_sent-returns generics known =
+    let joined = sent_joined known.args.path.old.tracked known.borrow-sent.new.tracked known.args.space known.args.number known.args.packet known.sent.result known.sent.ensures.value known.if-not-sent.is in
+    grind (auto, joined)
+
+pub timeout-on_sent-returns-clause-timed {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
+    → needs.timeout-on_sent-returns-clause-timed-goal {𝓁}
+timeout-on_sent-returns-clause-timed generics known =
+    let joined = sent_joined known.args.path.old.tracked known.borrow-sent.new.tracked known.args.space known.args.number known.args.packet known.sent.result known.sent.ensures.value known.if-not-sent.is in
+    grind (auto, joined, joined_asks, joined_silent)
+
+pub timeout-on_sent-returns-clause-armed {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
+    → needs.timeout-on_sent-returns-clause-armed-goal {𝓁}
+timeout-on_sent-returns-clause-armed generics known =
+    let joined = sent_joined known.args.path.old.tracked known.borrow-sent.new.tracked known.args.space known.args.number known.args.packet known.sent.result known.sent.ensures.value known.if-not-sent.is in
+    grind (auto, joined, arms_joined)

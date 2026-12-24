@@ -1,0 +1,65 @@
+-- When the timer of loss detection is set.
+mod Timer {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_loss.specs.Flight use Dated, MayProbe
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_sent.specs {𝓁} use Drains, Joins, Value, asks_to, loads, sent, sum
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs use SameDates, last_asked
+from Rattle.kuic_spaces.types use spaces-Spaces
+from Rattle.kuic_timing.specs use at, path_timer
+from Rattle.kuic_timing.types use timer-PathTimer
+from RattleGenerated.Prelude use Bool, None, Option, false, min, true, ◌*◌, ◌-◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+-- Each packet that asks for an ACK is dated, in each space.
+unfoldable pub AllDated : flight-Outstanding → spaces-Spaces → Type 0
+AllDated tracked spaces = (space : SpaceId) → Dated (last_asked spaces space) (loads (sent tracked space))
+
+-- No packet of this space that went to the address of now asks for an ACK.
+abbrev pub Quiet : flight-Outstanding → SpaceId → Type 0
+Quiet tracked space = sum (asks_to tracked.current.generation) (sent tracked space) ≡ 0
+
+-- Why there may be no timer:
+-- 1. The connection is closed.
+-- 2. The address isn't validated, and got three times what came from it, so no probe may go there (RFC 9002, section 6.2.2.1).
+-- 3. No packet asks for an ACK that went to the address of now, in a space that may probe, which 1-RTT may not until the handshake is
+--    confirmed (RFC 9002, section 6.2.1). What went to an address before is left out, as `kuic` has it: its ACKs follow the peer to the
+--    new address, and the ACK that validates that finds the rest lost.
+abbrev pub Excused : timer-Context → (validated : Bool) (received sent : ℕ) → flight-Outstanding → Type 0
+Excused context validated received sent tracked =
+    (context.closed ≡ true)
+    ⊎ ((validated ≡ false) × (min (3 * received) (2 ^ 64 - 1) ≤ sent))
+    ⊎ ((space : SpaceId) → MayProbe context space → Quiet tracked space)
+
+unfoldable pub Arms : timer-Context → (deadline : Option clock-Instant) (validated : Bool) (received sent : ℕ) → flight-Outstanding → Type 0
+Arms context deadline validated received sent tracked = deadline ≡ None → Excused context validated received sent tracked
+
+-- A packet joins those of its space, as one that goes to the address of now. Others of the space may have left.
+unfoldable pub Joined : (old new : flight-Outstanding) → SpaceId → (number : ℕ) → Value → Type 0
+Joined old new space number packet =
+    Joins (loads (sent old space)) (loads (sent new space)) number (old.current.generation, packet.size, packet.ack_eliciting)
+    × ((other : SpaceId) → other ≢ space → sent new other ≡ sent old other)
+    × (new.current.generation ≡ old.current.generation)
+
+mod _ {C : Type 0} where
+  abbrev pub Timed : path-Path C → Type 0
+  Timed path = AllDated path.tracked path.spaces
+
+  -- The timer is set, or there is a reason why not.
+  abbrev pub Armed : timer-Context → path-Path C → Type 0
+  Armed context path =
+      Arms context (at path.timers.table.deadlines (path_timer timer-PathTimer.LossDetection)) path.«data».validated path.«data».total_recvd path.«data».total_sent
+        path.tracked
+
+  -- Packets of the path may have left flight, and none came. It's known as before when the last ones were sent.
+  abbrev pub Drained : (old new : path-Path C) → Type 0
+  Drained old new = Drains old.tracked new.tracked × SameDates old.spaces new.spaces
+
+  -- The packet joins those in flight, or nothing changed.
+  abbrev pub Sends : (old new : path-Path C) → SpaceId → (number : ℕ) → Value → Bool → Type 0
+  Sends old new space number packet true = Joined old.tracked new.tracked space number packet
+  Sends old new space number packet false = new ≡ old

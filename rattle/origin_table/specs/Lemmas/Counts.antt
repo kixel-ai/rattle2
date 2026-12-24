@@ -1,0 +1,143 @@
+-- One map has no more entries than another that each of them points into.
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, flipped, tied
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, is_eq
+from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
+from Rattle.origin_table.specs.Lemmas.Filed use each-lookup
+from Rattle.std.specs.Collections.BTree use Ascends, Each, altered, is_some, keyed, lookup, pick, put
+from Rattle.std.specs.Lemmas.Ordered use lookup-removed
+from RattleGenerated.Prelude use None, Option, Some, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+some-is : {A : Type 0} (one other : A) → Some one ≡ Some other → one ≡ other
+some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+-- ---- A map that loses an entry
+
+mod _ {K V : Type 0} (query : K → Ordering) where
+  pub removed-one : (value : V) (list : List (K × V)) → lookup query list ≡ Some value → length list ≡ 1 + length (altered query None None list)
+  removed-one value [] is = absurd (grind only is)
+  removed-one value (first ∷ rest) is = by (query first.0) is (removed-one value rest)
+    where
+      by : (it : Ordering) → pick it None (Some first.1) (lookup query rest) ≡ Some value
+          → (lookup query rest ≡ Some value → length rest ≡ 1 + length (altered query None None rest))
+          → length (first ∷ rest) ≡ 1 + length (pick it (put None (first ∷ rest)) (put (keyed first.0 None) rest) (first ∷ altered query None None rest))
+      by Less is _ = absurd (grind only is)
+      by Equal _ _ = omega
+      by Greater is after = omega (after is)
+
+  each-left : (P : K → Type 0) (list : List (K × V)) → Each (λ (it : K × V). P it.0) list → Each (λ (it : K × V). P it.0) (altered query None None list)
+  each-left P [] _ = tt
+  each-left P (first ∷ rest) (one, more) = by (query first.0) (each-left P rest more)
+    where
+      by : (it : Ordering) → Each (λ (it : K × V). P it.0) (altered query None None rest)
+          → Each (λ (it : K × V). P it.0) (pick it (put None (first ∷ rest)) (put (keyed first.0 None) rest) (first ∷ altered query None None rest))
+      by Less _ = (one, more)
+      by Equal _ = more
+      by Greater after = (one, after)
+
+  pub ascends-left : (cmp : K → K → Ordering) (list : List (K × V)) → Ascends cmp list → Ascends cmp (altered query None None list)
+  ascends-left cmp [] _ = tt
+  ascends-left cmp (first ∷ rest) (above, sorted) = by (query first.0) (ascends-left cmp rest sorted)
+    where
+      by : (it : Ordering) → Ascends cmp (altered query None None rest)
+          → Ascends cmp (pick it (put None (first ∷ rest)) (put (keyed first.0 None) rest) (first ∷ altered query None None rest))
+      by Less _ = (above, sorted)
+      by Equal _ = sorted
+      by Greater after = (each-left (λ key. cmp first.0 key ≡ Less) rest above, after)
+
+-- ---- What a look-up says of each entry
+
+mod _ {K V : Type 0} {cmp : K → K → Ordering} (order : IsTotalOrder cmp) where
+  -- Whoever is found after the first entry is found with it.
+  found-later : (first : K × V) (rest : List (K × V)) (key : K) (value : V) → Each (λ (it : K × V). cmp first.0 it.0 ≡ Less) rest
+      → lookup (cmp key) rest ≡ Some value → cmp key first.0 ≡ Greater
+  found-later first rest key value above is =
+      let (other, same, less) = each-lookup (cmp key) (λ (it : K × V). cmp first.0 it.0 ≡ Less) rest value above is in
+      order.congr key other first.0 same ∙ flipped order less
+
+  pub each-found : (P : K → V → Type 0) (list : List (K × V)) → Ascends cmp list → ((key : K) (value : V) → lookup (cmp key) list ≡ Some value → P key value)
+      → Each (λ (it : K × V). P it.0 it.1) list
+  each-found P [] _ _ = tt
+  each-found P (first ∷ rest) (above, sorted) all = (
+      all first.0 first.1 (ap (λ it. pick it None (Some first.1) (lookup (cmp first.0) rest)) (equals_itself order first.0)),
+      each-found P rest sorted (λ key value is. all key value
+        (ap (λ it. pick it None (Some first.1) (lookup (cmp key) rest)) (found-later first rest key value above is) ∙ is)))
+
+-- ---- Keys of a map
+
+mod _ {L : Type 0} (dmp : L → L → Ordering) where
+  -- No key of this list ties with an earlier one.
+  abbrev pub Apart : List L → Type 0
+  Apart [] = Unit {0}
+  Apart (first ∷ rest) = Each (λ (it : L). is_eq (dmp it first) ≡ false) rest × Apart rest
+
+  abbrev pub AllIn : {V : Type 0} → List (L × V) → List L → Type 0
+  AllIn big ids = Each (λ (it : L). is_some (lookup (dmp it) big) ≡ true) ids
+
+mod _ {L V : Type 0} {dmp : L → L → Ordering} (orders : IsTotalOrder dmp) where
+  still : (id : L) (big : List (L × V)) (ids : List L) → Ascends dmp big → Each (λ (it : L). is_eq (dmp it id) ≡ false) ids
+      → AllIn dmp big ids → AllIn dmp (altered (dmp id) None None big) ids
+  still id big [] _ _ _ = tt
+  still id big (first ∷ rest) sorted (off, apart) (is, more) =
+      (ap is_some (lookup-removed orders id first big sorted) ∙ ap (λ on. is_some (cond on None (lookup (dmp first) big))) off ∙ is,
+        still id big rest sorted apart more)
+
+  -- Different keys that a map all has are no more than its entries.
+  pub pigeon : (ids : List L) (big : List (L × V)) → Ascends dmp big → Apart dmp ids → AllIn dmp big ids → length ids ≤ length big
+  pigeon [] _ _ _ _ = omega
+  pigeon (first ∷ rest) big sorted (apart, others) (is, more) =
+      by (pigeon rest (altered (dmp first) None None big) (ascends-left (dmp first) dmp big sorted) others (still first big rest sorted apart more))
+        (lookup (dmp first) big) refl is
+    where
+      by : length rest ≤ length (altered (dmp first) None None big) → (it : Option V) → lookup (dmp first) big ≡ it → is_some it ≡ true → length (first ∷ rest) ≤ length big
+      by _ None _ is = absurd (grind only is)
+      by after (Some value) found _ = omega (after, removed-one (dmp first) value big found)
+
+-- ---- Two maps
+
+mod _ {K L V W : Type 0} {cmp : K → K → Ordering} (order : IsTotalOrder cmp) {dmp : L → L → Ordering} (orders : IsTotalOrder dmp)
+    (point : W → L) (named : V → K) where
+  -- An entry points at one that has its key.
+  abbrev pub Points : List (L × V) → K → W → Type 0
+  Points big key at = (value : V) × (lookup (dmp (point at)) big ≡ Some value) × (cmp key (named value) ≡ Equal)
+
+  abbrev pub points : List (K × W) → List L
+  points small = map (λ (it : K × W). point it.1) small
+
+  apart-from : (key : K) (at : W) (big : List (L × V)) (rest : List (K × W)) → Points big key at → Each (λ (it : K × W). cmp key it.0 ≡ Less) rest
+      → Each (λ (it : K × W). Points big it.0 it.1) rest → Each (λ (it : L). is_eq (dmp it (point at)) ≡ false) (points rest)
+  apart-from key at big [] _ _ _ = tt
+  apart-from key at big (first ∷ rest) (value, is, same) (less, above) ((there, found, ties), more) = (
+      by_bool (is_eq (dmp (point first.1) (point at))) (λ one. absurd (never one)) (λ apart. apart),
+      apart-from key at big rest (value, is, same) above more)
+    where
+      never : is_eq (dmp (point first.1) (point at)) ≡ true → ⊥
+      never one =
+          let both = some-is there value (sym found ∙ same-lookup orders (point first.1) (point at) big (tied (dmp (point first.1) (point at)) one) ∙ is) in
+          let back = ap (λ (it : V). cmp first.0 (named it)) (sym both) ∙ ties in
+          absurd (grind only (order.congr key (named value) first.0 same ∙ flipped order back, less))
+
+  pub all-apart : (small : List (K × W)) (big : List (L × V)) → Ascends cmp small → Each (λ (it : K × W). Points big it.0 it.1) small
+      → Apart dmp (points small) × AllIn dmp big (points small)
+  all-apart [] _ _ _ = (tt, tt)
+  all-apart (first ∷ rest) big (above, sorted) (one, more) =
+      let (apart, all) = all-apart rest big sorted more in
+      ((apart-from first.0 first.1 big rest one above more, apart), (ap is_some one.1, all))
+
+  same-length : (small : List (K × W)) → length (points small) ≡ length small
+  same-length [] = refl
+  same-length (_ ∷ rest) = omega (same-length rest)
+
+  pub fewer-each : (small : List (K × W)) (big : List (L × V)) → Ascends cmp small → Ascends dmp big → Each (λ (it : K × W). Points big it.0 it.1) small
+      → length small ≤ length big
+  fewer-each small big sorted others all =
+      let (apart, in-it) = all-apart small big sorted all in
+      omega (pigeon orders (points small) big others apart in-it, same-length small)
+
+  pub fewer : (small : List (K × W)) (big : List (L × V)) → Ascends cmp small → Ascends dmp big
+      → ((key : K) (at : W) → lookup (cmp key) small ≡ Some at → Points big key at) → length small ≤ length big
+  fewer small big sorted others all = fewer-each small big sorted others (each-found order (Points big) small sorted all)

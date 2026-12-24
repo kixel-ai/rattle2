@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Index
+pub mod Same
 pub mod Fronts
 
 from Rattle.core.specs.Lemmas.Auto use auto

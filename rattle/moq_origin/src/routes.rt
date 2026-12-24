@@ -316,14 +316,17 @@ impl Routes {
     pub fn update(&mut self, id: u64, told: Told) -> bool {
         let (Some(says), Some(prefix)) = (says(told), self.prefix(id)) else { return false; };
         self.reannounced(&prefix, &says.hops);
-        let is_there = self.table.update(id, says);
+        let is_there = self.table.update(id, says).is_some();
         self.changed(&prefix, Gone::Ended);
         is_there
     }
 
     pub fn withdraw(&mut self, id: u64) -> bool {
         let Some(prefix) = self.prefix(id) else { return false; };
-        let is_there = self.table.withdraw(id);
+        let is_there = match self.table.withdraw(id) {
+            Some((_, was_there)) => was_there,
+            None => false,
+        };
         self.changed(&prefix, Gone::Ended);
         is_there
     }

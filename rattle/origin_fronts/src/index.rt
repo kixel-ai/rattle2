@@ -8,6 +8,7 @@ use kixel_net::Path;
 pub fn enlist(paths: &mut BTreeMap<Path, BTreeSet<u64>>, path: &Path, id: u64)
     ensures lists { specs.is_listed paths.new path.now id ≡ true }
     ensures stays { specs.StaysListed paths.old paths.new }
+    ensures keeps { (ok : List ℕ → ℕ → Bool) → specs.Kept ok paths.old → ok path.now.text id ≡ true → specs.Kept ok paths.new }
 {
     match paths.get_mut(path) {
         Some(ids) => {
@@ -23,7 +24,8 @@ pub fn enlist(paths: &mut BTreeMap<Path, BTreeSet<u64>>, path: &Path, id: u64)
 
 /// It was, and is over.
 pub fn unlist(paths: &mut BTreeMap<Path, BTreeSet<u64>>, path: &Path, id: u64)
-    ensures { specs.StaysBut id paths.old paths.new }
+    ensures stays { specs.StaysBut id paths.old paths.new }
+    ensures keeps { (ok then : List ℕ → ℕ → Bool) → specs.Kept ok paths.old → specs.Loses ok then path.now.text id → specs.Kept then paths.new }
 {
     let Some(ids) = paths.get_mut(path) else { return; };
     ids.remove(&id);

@@ -157,7 +157,7 @@ impl Origin {
                     None => return,
                 };
                 self.reannounced(&prefix, &says.hops);
-                if self.table.update(id, within(says, &prefix, below)) {
+                if self.table.update(id, within(says, &prefix, below)).is_some() {
                     if !is_same {
                         self.desk.released(&self.table, id);
                     }
@@ -166,7 +166,7 @@ impl Origin {
             }
             4 => {
                 let Some((id, prefix, _)) = self.nth(reader.byte(script)) else { return; };
-                if self.table.withdraw(id) {
+                if let Some((_, true)) = self.table.withdraw(id) {
                     self.desk.released(&self.table, id);
                     self.changed(&prefix, Gone::Ended, out);
                 }

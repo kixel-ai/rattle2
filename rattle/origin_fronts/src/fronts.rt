@@ -113,12 +113,15 @@ pub struct Fronts {
     bounds: Bounds,
     entries: BTreeMap<u64, Entry>,
     /// The one that a new request may join.
-    open: BTreeMap<Key, u64>,
+    by_key: BTreeMap<Key, u64>,
     /// By path, for what a change concerns.
     paths: BTreeMap<Path, BTreeSet<u64>>,
     next: u64,
     ghost few: { length entries ≤ bounds.fronts },
     ghost indexed: { specs.IsIndexed entries paths },
+    ghost listed: { specs.Kept (specs.has_path entries) paths },
+    ghost opens: { specs.Opens entries by_key },
+    ghost fits: { (length by_key ≤ length entries) × (length (specs.all_ids paths) ≤ length entries) },
     ghost fresh: { specs.IsFresh entries next },
 }
 
@@ -266,7 +269,7 @@ fn turn(entry: &mut Entry, asked: Option<Run>)
 
 impl Fronts {
     pub fn new(bounds: Bounds) -> Fronts {
-        Fronts { bounds, entries: BTreeMap::new(), open: BTreeMap::new(), paths: BTreeMap::new(), next: 0 }
+        Fronts { bounds, entries: BTreeMap::new(), by_key: BTreeMap::new(), paths: BTreeMap::new(), next: 0 }
     }
 
     /// How many there are.
@@ -319,11 +322,10 @@ impl Fronts {
         }
         let run = run(serves);
         let key = Key { path: path.clone(), horizon, pin };
-        if let Some(id) = self.open.get(&key) {
+        if let Some(id) = self.by_key.get(&key) {
             let id = *id;
-            if let Some(Entry { key: its, run: Some(serves), .. }) = self.entries.get(&id) {
-                // The key is the same, as they are kept by it. But whoever joins must never get a route that its reader may not see.
-                if *its == key && *serves == run {
+            if let Some(Entry { run: Some(serves), .. }) = self.entries.get(&id) {
+                if *serves == run {
                     return Seat::Shared(id);
                 }
             }
@@ -342,7 +344,7 @@ impl Fronts {
         let id = self.next;
         let Some(next) = id.checked_add(1) else { return Seat::Nobody(Miss::Full); };
         self.next = next;
-        self.open.insert(key.clone(), id);
+        self.by_key.insert(key.clone(), id);
         enlist(&mut self.paths, &key.path, id);
         self.entries.insert(id, Entry { key, resolved: None, run: Some(run), others: Vec::new() });
         Seat::New(id)
@@ -452,8 +454,8 @@ impl Fronts {
         ensures { specs.HadNone self.new id }
     {
         let Some(Entry { key, .. }) = self.entries.remove(&id) else { return; };
-        if self.open.get(&key) == Some(&id) {
-            self.open.remove(&key);
+        if !self.by_key.is_empty() && self.by_key.get(&key) == Some(&id) {
+            self.by_key.remove(&key);
         }
         unlist(&mut self.paths, &key.path, id);
     }

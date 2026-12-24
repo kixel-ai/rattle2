@@ -1,7 +1,7 @@
 -- Which front a request gets, and what a front hears of the table.
 
 from Prim.Native.Nat use ℕ, ◌≤◌
-from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp, text_eq
 from Rattle.front_track.types use command-Candidate as Candidate
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
 from Rattle.kixel_route.specs.Prefix use scan_below
@@ -13,7 +13,7 @@ from Rattle.origin_route.specs.Rank use is_claim
 from Rattle.origin_route.types use Any, Handler, Local, Peer, Upstream, route-Horizon as Horizon, route-Link as Link, route-Route as Route
 from Rattle.origin_table.specs.Table use best_at, best_of_at, covers, is_hidden_from, path_cmp
 from Rattle.origin_table.types use table-Table as Table
-from Rattle.std.specs.Collections.BTree use BTreeMap, has, keys, lookup
+from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, has, keys, lookup
 from RattleGenerated.Prelude use None, Option, Some, length
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
@@ -116,6 +116,31 @@ StaysBut gone old new = (path : Path) (id : ℕ) → is_eq (nat_cmp id gone) ≡
 -- Each front is found by its path.
 abbrev pub IsIndexed : Entries → Paths → Type 0
 IsIndexed entries paths = (id : ℕ) (entry : Entry) → lookup (nat_cmp id) entries ≡ Some entry → is_listed paths entry.key.path id ≡ true
+
+abbrev pub Open : Type 0
+Open = BTreeMap Key ℕ
+
+-- The front that a new request for this key may join is there, and is for that key.
+abbrev pub IsOpen : Entries → Key → (id : ℕ) → Type 0
+IsOpen entries key id = (entry : Entry) × (lookup (nat_cmp id) entries ≡ Some entry) × (entry.key ≡ key)
+
+abbrev pub Opens : Entries → Open → Type 0
+Opens entries seats = Each (λ (it : Key × ℕ). IsOpen entries it.0 it.1) seats
+
+-- This front is there, and is for that path.
+abbrev pub has_path : Entries → (text : List ℕ) (id : ℕ) → Bool
+has_path entries text id = elim (lookup (nat_cmp id) entries) [ None ↦ false | Some entry ↦ text_eq entry.key.path.text text ]
+
+abbrev pub Fine : (ok : List ℕ → ℕ → Bool) (text : List ℕ) → Set → Type 0
+Fine ok text set = (1 ≤ length set) × Ascends nat_cmp set × ((id : ℕ) → has (nat_cmp id) set ≡ true → ok text id ≡ true)
+
+-- All that is listed at a path is right, and no list is empty.
+abbrev pub Kept : (ok : List ℕ → ℕ → Bool) → Paths → Type 0
+Kept ok paths = Ascends path_cmp paths × ((path : Path) (set : Set) → lookup (path_cmp path) paths ≡ Some set → Fine ok path.text set)
+
+-- What was right still is, but for this front at that path.
+abbrev pub Loses : (ok then : List ℕ → ℕ → Bool) (text : List ℕ) (id : ℕ) → Type 0
+Loses ok then text id = (there : List ℕ) (other : ℕ) → ok there other ≡ true → (there ≡ text → is_eq (nat_cmp other id) ≡ false) → then there other ≡ true
 
 -- This front serves the run, or will as far as it knows.
 abbrev pub Serves : Fronts → (id : ℕ) (text : List ℕ) → Horizon → Run → Type 0

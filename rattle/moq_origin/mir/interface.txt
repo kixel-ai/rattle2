@@ -1423,7 +1423,7 @@ public_type origin_fronts::fronts::Seat {
     variant "Shared" tuple
     doc One that others have already.
     field "0" "u64" private
-    variant "None" tuple
+    variant "Nobody" tuple
     field "0" "Miss" private
     send
     sync

@@ -730,6 +730,7 @@ name = "moq_auth"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -744,6 +745,7 @@ name = "moq_mux_core"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -758,6 +760,7 @@ name = "moq_track"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1376,6 +1379,7 @@ name = "slab"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]

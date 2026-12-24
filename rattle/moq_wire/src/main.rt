@@ -7,8 +7,10 @@
 mod adverts;
 mod announce;
 mod api;
+mod calls;
 mod clock;
 mod codes;
+pub mod drafts;
 mod ietf;
 pub mod leaf;
 mod ledger;
@@ -16,6 +18,7 @@ mod lite;
 pub mod messages;
 mod objects;
 mod options;
+pub mod path;
 mod paths;
 mod ranges;
 mod requests;
@@ -259,7 +262,17 @@ pub fn announces_cases(bytes: &[u8]) -> u64 {
     }
 }
 
+/// Prints `mir/calls.txt`.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[partial]
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     let bytes = [6, 13, 3, 1, 2, 0];
     let codecs = lite_cases(&bytes) ^ message_cases(&bytes) ^ ietf_cases(&bytes) ^ announces_cases(&bytes);
     let scripts = clock_cases(&bytes) ^ ledger_cases(&bytes) ^ paths_cases(&bytes) ^ times_cases(&bytes);

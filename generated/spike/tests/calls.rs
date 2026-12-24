@@ -9,7 +9,7 @@ mod calls;
 #[test]
 fn each_call_answers_the_same() {
     record::assert_same(
-        &calls::text(),
+        &calls::script(),
         include_str!("../../../rattle/spike/mir/calls.txt"),
     );
 }

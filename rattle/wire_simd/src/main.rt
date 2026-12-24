@@ -66,7 +66,7 @@ pub fn scalar_mask(bytes: &mut [u8], key: u32)
 #[partial]
 #[unconfined]
 fn recorded() {
-    record::print(&calls::text());
+    record::print(&calls::script());
 }
 
 /// Reaches all of them, since a verdict keeps only what `main` uses.

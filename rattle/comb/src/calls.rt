@@ -20,7 +20,7 @@ impl Show<Here> for Sample {
     }
 }
 
-pub fn text() -> String {
+pub fn script() -> String {
     let mut log: Log<Here> = Log::empty();
     let (half, quarter, one): (Sample, Sample, Sample) = (0.5f32.into(), (-0.25f32).into(), 1.0f32.into());
     log.gives("old");

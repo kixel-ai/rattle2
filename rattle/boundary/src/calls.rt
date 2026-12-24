@@ -48,7 +48,7 @@ impl Show<Here> for Scale {
 }
 
 #[partial]
-pub fn text() -> String {
+pub fn script() -> String {
     let mut log: Log<Here> = Log::empty();
     numbers(&mut log);
     owned(&mut log);

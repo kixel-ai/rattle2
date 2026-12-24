@@ -7,7 +7,7 @@ struct Here;
 
 shown! { hidden Coefficients, Levels, Qp }
 
-pub fn text() -> String {
+pub fn script() -> String {
     let mut log: Log<Here> = Log::empty();
     let src = [
         9, 200, 31, 4, 90, // Each row has a byte that isn't in the block.

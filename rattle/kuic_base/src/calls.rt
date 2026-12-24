@@ -1,0 +1,98 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/kuic_base` compile this same file as Rust.
+
+use crate::coding::UnexpectedEnd;
+use crate::plain::{Offsets, Packets, Span, Varint, read_varint, varint_size, write_varint};
+use crate::script::{codec_cases, sets_cases, varint_cases};
+use crate::varint::VarIntBoundsExceeded;
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Offsets, Packets }
+shown! { struct Span { start, end } }
+shown! { struct Varint { value, read } }
+shown! { struct UnexpectedEnd {} }
+shown! { struct VarIntBoundsExceeded {} }
+
+const LARGEST: u64 = 0x3fff_ffff_ffff_ffff;
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    offsets(&mut log);
+    packets(&mut log);
+    varints(&mut log);
+    call!(log, sets_cases(&[0, 2, 9, 4, 16, 5]));
+    call!(log, varint_cases(&[0, 2, 9, 4]));
+    call!(log, codec_cases(&[7, 6, 9, 3, 12, 3]));
+    log.into_text()
+}
+
+/// The set moves to a tree once it has more than one range.
+fn offsets(log: &mut Log<Here>) {
+    log.gives("offsets");
+    let mut set = call!(log, Offsets::new());
+    call!(log, Offsets::min(&set));
+    call!(log, Offsets::pop_min(&mut set));
+    call!(log, Offsets::insert(&mut set, 10, 20));
+    call!(log, Offsets::insert(&mut set, 12, 15));
+    call!(log, Offsets::insert(&mut set, 5, 5));
+    call!(log, Offsets::insert(&mut set, 9, 5));
+    call!(log, Offsets::insert(&mut set, 30, 40));
+    call!(log, Offsets::insert(&mut set, 50, u64::MAX));
+    call!(log, Offsets::len(&set));
+    call!(log, Offsets::contains(&set, 19));
+    call!(log, Offsets::contains(&set, 20));
+    call!(log, Offsets::overlapping(&set, 15, 35));
+    call!(log, Offsets::overlapping(&set, 20, 30));
+    call!(log, Offsets::remove(&mut set, 12, 33));
+    call!(log, Offsets::remove(&mut set, 12, 33));
+    call!(log, Offsets::overlapping(&set, 0, u64::MAX));
+    call!(log, Offsets::insert(&mut set, 12, 33));
+    call!(log, Offsets::len(&set));
+    call!(log, Offsets::min(&set));
+    call!(log, Offsets::pop_min(&mut set));
+    call!(log, Offsets::pop_min(&mut set));
+    call!(log, Offsets::pop_min(&mut set));
+    log.drops("offsets");
+}
+
+fn packets(log: &mut Log<Here>) {
+    log.gives("packets");
+    let mut set = call!(log, Packets::new());
+    call!(log, Packets::max(&set));
+    call!(log, Packets::insert_one(&mut set, 7));
+    call!(log, Packets::insert_one(&mut set, 7));
+    call!(log, Packets::insert_one(&mut set, 9));
+    call!(log, Packets::insert_one(&mut set, u64::MAX));
+    call!(log, Packets::spans(&set));
+    call!(log, Packets::insert_one(&mut set, 8));
+    call!(log, Packets::insert(&mut set, 20, 30));
+    call!(log, Packets::insert(&mut set, 30, 20));
+    call!(log, Packets::spans(&set));
+    call!(log, Packets::len(&set));
+    call!(log, Packets::contains(&set, 9));
+    call!(log, Packets::contains(&set, 10));
+    call!(log, Packets::min(&set));
+    call!(log, Packets::max(&set));
+    call!(log, Packets::remove(&mut set, 8, 25));
+    call!(log, Packets::remove(&mut set, 8, 25));
+    call!(log, Packets::pop_min(&mut set));
+    call!(log, Packets::pop_min(&mut set));
+    call!(log, Packets::pop_min(&mut set));
+    log.drops("packets");
+}
+
+fn varints(log: &mut Log<Here>) {
+    let mut out: Vec<u8> = Vec::new();
+    for value in [0, 63, 64, 16_383, 16_384, 0x3fff_ffff, 0x4000_0000, LARGEST, LARGEST + 1, u64::MAX] {
+        call!(log, varint_size(value));
+        call!(log, write_varint(value, &mut out); out);
+    }
+    let mut at: usize = 0;
+    while let Ok(it) = call!(log, read_varint(out.get(at..).unwrap_or(&[]))) {
+        at = at.saturating_add(it.read);
+    }
+    call!(log, read_varint(&[0xc0, 0, 0]));
+    // More bytes than it takes.
+    call!(log, read_varint(&[0x40, 1, 9]));
+}

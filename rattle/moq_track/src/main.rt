@@ -4,6 +4,7 @@
 //! to `generated/moq_track`.
 #![never_panics]
 
+mod calls;
 pub mod cases;
 pub mod config;
 pub mod edge;
@@ -17,8 +18,16 @@ mod sessions;
 pub use cases::engine_cases;
 pub use script::cache_cases;
 
+/// Prints `mir/calls.txt`.
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
 /// 0 if the cases find nothing wrong.
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     let bytes = &[80, 72, 91, 45, 12, 200, 36, 71, 28, 7, 100, 14, 254, 246, 9, 16, 83, 3, 33];
     if engine_cases(bytes) == 0 { 1 } else { 0 }
 }

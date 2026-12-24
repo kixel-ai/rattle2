@@ -1,0 +1,177 @@
+//! The range sets and varints as a language without Rust's ranges and iterators asks for them. Everything here only
+//! converts: the module that has the set or the varint decides, and has the contracts.
+
+use crate::array_range_set::ArrayRangeSet;
+use crate::coding::{Codec, Reader, UnexpectedEnd};
+use crate::range_set::RangeSet;
+use crate::varint::{VarInt, VarIntBoundsExceeded};
+
+/// The numbers from `start`, up to but without `end`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub start: u64,
+    /// The first number that isn't in it.
+    pub end: u64,
+}
+
+/// A set of numbers that has any number of gaps, such as the bytes of a stream that arrived.
+#[derive(Drop)]
+pub struct Offsets {
+    set: RangeSet,
+}
+
+impl Offsets {
+    /// An empty one.
+    #[total]
+    pub fn new() -> Offsets {
+        Offsets { set: RangeSet::new() }
+    }
+
+    /// How many ranges it has.
+    #[total]
+    pub fn len(&self) -> usize {
+        self.set.len()
+    }
+
+    /// Whether it has this number.
+    #[total]
+    pub fn contains(&self, number: u64) -> bool {
+        self.set.contains(number)
+    }
+
+    /// Adds the numbers of a range, and says whether any is new. A range that ends before it starts has none.
+    #[total]
+    pub fn insert(&mut self, start: u64, end: u64) -> bool {
+        self.set.insert(start..end)
+    }
+
+    /// Removes the numbers of a range, and says whether any was there.
+    #[total]
+    pub fn remove(&mut self, start: u64, end: u64) -> bool {
+        self.set.remove(start..end)
+    }
+
+    /// The smallest number.
+    #[total]
+    pub fn min(&self) -> Option<u64> {
+        self.set.min()
+    }
+
+    /// Removes and gives the lowest range.
+    #[total]
+    pub fn pop_min(&mut self) -> Option<Span> {
+        let range = self.set.pop_min()?;
+        Some(Span { start: range.start, end: range.end })
+    }
+
+    /// The parts of this range that the set has, in order.
+    #[total]
+    pub fn overlapping(&self, start: u64, end: u64) -> Vec<Span> {
+        let mut spans = Vec::new();
+        for range in self.set.overlapping(start..end) {
+            spans.push(Span { start: range.start, end: range.end });
+        }
+        spans
+    }
+}
+
+/// A set of numbers with few gaps, in one block of memory, such as the packets to acknowledge.
+#[derive(Drop)]
+pub struct Packets {
+    set: ArrayRangeSet,
+}
+
+impl Packets {
+    /// An empty one.
+    #[total]
+    pub fn new() -> Packets {
+        Packets { set: ArrayRangeSet::new() }
+    }
+
+    /// How many ranges it has.
+    #[total]
+    pub fn len(&self) -> usize {
+        self.set.len()
+    }
+
+    /// Whether it has this number.
+    #[total]
+    pub fn contains(&self, number: u64) -> bool {
+        self.set.contains(number)
+    }
+
+    /// Adds a number, and says whether it is new.
+    #[total]
+    pub fn insert_one(&mut self, number: u64) -> bool {
+        self.set.insert_one(number)
+    }
+
+    /// Adds the numbers of a range, and says whether any is new. A range that ends before it starts has none.
+    #[total]
+    pub fn insert(&mut self, start: u64, end: u64) -> bool {
+        self.set.insert(start..end)
+    }
+
+    /// Removes the numbers of a range, and says whether any was there.
+    #[total]
+    pub fn remove(&mut self, start: u64, end: u64) -> bool {
+        self.set.remove(start..end)
+    }
+
+    /// The smallest number.
+    #[total]
+    pub fn min(&self) -> Option<u64> {
+        self.set.min()
+    }
+
+    /// The largest number.
+    #[total]
+    pub fn max(&self) -> Option<u64> {
+        self.set.max()
+    }
+
+    /// Removes and gives the lowest range.
+    #[total]
+    pub fn pop_min(&mut self) -> Option<Span> {
+        let range = self.set.pop_min()?;
+        Some(Span { start: range.start, end: range.end })
+    }
+
+    /// All ranges, in order.
+    #[total]
+    pub fn spans(&self) -> Vec<Span> {
+        let mut spans = Vec::new();
+        for range in self.set.iter() {
+            spans.push(Span { start: range.start, end: range.end });
+        }
+        spans
+    }
+}
+
+/// A varint, and how many bytes it had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Varint {
+    pub value: u64,
+    pub read: usize,
+}
+
+/// How many bytes a varint takes. Fails at 2^62 and above.
+#[total]
+pub fn varint_size(value: u64) -> Result<usize, VarIntBoundsExceeded> {
+    Ok(VarInt::from_u64(value)?.size())
+}
+
+/// Reads the varint that `bytes` start with. Fails if it ends early.
+#[total]
+pub fn read_varint(bytes: &[u8]) -> Result<Varint, UnexpectedEnd> {
+    let mut reader = Reader::new(bytes);
+    let value = VarInt::decode(&mut reader)?;
+    Ok(Varint { value: value.into_inner(), read: bytes.len().saturating_sub(reader.remaining()) })
+}
+
+/// Adds a varint to `out`, in as few bytes as it takes. Fails at 2^62 and above, and then adds nothing.
+#[total]
+pub fn write_varint(value: u64, out: &mut Vec<u8>) -> Result<(), VarIntBoundsExceeded> {
+    VarInt::from_u64(value)?.encode(out);
+    Ok(())
+}

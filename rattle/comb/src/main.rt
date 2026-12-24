@@ -236,7 +236,7 @@ pub fn filter_into(buf: &[MaybeNan<f32>], comb: Comb<'_>, out: &mut [MaybeNan<f3
 #[partial]
 #[unconfined]
 fn recorded() {
-    record::print(&calls::text());
+    record::print(&calls::script());
 }
 
 /// Reaches all of them, since a verdict keeps only what `main` uses.

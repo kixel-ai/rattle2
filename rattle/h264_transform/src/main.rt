@@ -113,7 +113,7 @@ pub fn scalar_quant4x4(coefficients: &Coefficients, qp: Qp, skip_dc: bool) -> Le
 #[partial]
 #[unconfined]
 fn recorded() {
-    record::print(&calls::text());
+    record::print(&calls::script());
 }
 
 /// Reaches all of them, since a verdict keeps only what `main` uses.

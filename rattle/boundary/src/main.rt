@@ -275,7 +275,7 @@ pub(crate) fn number(bytes: &[u8], start: usize) -> u64 {
 #[partial]
 #[unconfined]
 fn recorded() {
-    record::print(&calls::text());
+    record::print(&calls::script());
 }
 
 #[partial]

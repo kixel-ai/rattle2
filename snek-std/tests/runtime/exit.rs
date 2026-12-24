@@ -2,8 +2,7 @@
 //! every other thread, wherever it was, before the exiting thread's thread locals drop, so a
 //! lock one of them held stays held, and a teardown taking it would hang the exit. Each case
 //! runs in a process of this test's binary, which jams a lock as such a thread would and
-//! exits, and must end. A thread exiting alone still gives back its nodes and drops what
-//! other threads freed of its values.
+//! exits, and must end. A thread exiting alone still gives back its nodes.
 
 #[path = "../../src/lib.rs"]
 #[allow(
@@ -13,12 +12,10 @@
 )]
 pub mod rt;
 
-use std::ffi::c_void;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use rt::{Object, Thread, Unsent};
+use rt::Object;
 
 /// The variable naming the case a process of this binary runs, as [`child`] reads it.
 const CASE: &str = "SNEK_EXIT_CASE";
@@ -28,19 +25,16 @@ const CASE: &str = "SNEK_EXIT_CASE";
 enum Case {
     /// The lender nodes' shared pool, which this thread's kept nodes go back to.
     Nodes,
-    /// This thread's queue, which drops what other threads freed of its values.
-    Queue,
     /// No lock: a thread exits alone, then the process exits.
     Join,
 }
 
 impl Case {
-    const ALL: [Case; 3] = [Case::Nodes, Case::Queue, Case::Join];
+    const ALL: [Case; 2] = [Case::Nodes, Case::Join];
 
     fn name(self) -> &'static str {
         match self {
             Case::Nodes => "nodes",
-            Case::Queue => "queue",
             Case::Join => "join",
         }
     }
@@ -91,73 +85,36 @@ fn exits() {
     }
 }
 
-static DROPS: AtomicUsize = AtomicUsize::new(0);
-
-/// A value that is not `Send`, counting its drops.
-struct Counted;
-
-impl Drop for Counted {
-    fn drop(&mut self) {
-        DROPS.fetch_add(1, Ordering::SeqCst);
-    }
+/// Make and free a value, as a binding does, so that this thread keeps nodes.
+fn value() {
+    let handle = Object::<u64>::new(0);
+    // SAFETY: a live handle, freed once.
+    unsafe { Object::<u64>::free(handle) };
 }
 
 /// Run `case` in this process, which is its own, and exit.
 fn child(case: Case) -> ! {
-    // This thread's record and kept nodes, as a binding's value makes them.
-    let handle = Object::<Unsent<Counted>>::unsent(Counted);
-    // SAFETY: a live handle, freed once.
-    unsafe { Object::<Unsent<Counted>>::free(handle) };
-    assert_eq!(
-        DROPS.load(Ordering::SeqCst),
-        1,
-        "freed here, it drops at once"
-    );
+    value();
     if let Case::Join = case {
         join();
     }
     // Another thread making and freeing values, as a binding's would while the process exits.
     std::thread::spawn(|| {
         loop {
-            let handle = Object::<u64>::new(0);
-            // SAFETY: as above.
-            unsafe { Object::<u64>::free(handle) };
+            value();
         }
     });
     match case {
         Case::Nodes => rt::jam_nodes(),
-        Case::Queue => Thread::here().jam(),
         Case::Join => {}
     }
     std::process::exit(0)
 }
 
-/// A thread exiting alone gives back the nodes it kept, and drops the value of its that
-/// another thread freed.
+/// A thread exiting alone gives back the nodes it kept.
 fn join() {
-    let (made, sent) = std::sync::mpsc::channel();
-    let (exit, exits) = std::sync::mpsc::channel::<()>();
-    let thread = std::thread::spawn(move || {
-        let handle = Object::<Unsent<Counted>>::unsent(Counted);
-        made.send(handle as usize).unwrap();
-        exits.recv().unwrap();
-    });
-    let handle = sent.recv().unwrap() as *const c_void;
-    // SAFETY: a live handle, freed once; its value drops on its own thread.
-    unsafe { Object::<Unsent<Counted>>::free(handle) };
-    assert_eq!(
-        DROPS.load(Ordering::SeqCst),
-        1,
-        "its drop waits for its thread"
-    );
     let pooled = rt::pooled();
-    exit.send(()).unwrap();
-    thread.join().unwrap();
-    assert_eq!(
-        DROPS.load(Ordering::SeqCst),
-        2,
-        "its thread dropped it as it exited"
-    );
+    std::thread::spawn(value).join().unwrap();
     assert!(
         rt::pooled() > pooled,
         "its thread gave back its nodes as it exited"

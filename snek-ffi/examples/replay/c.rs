@@ -16,7 +16,6 @@ type Result<T> = std::result::Result<T, Error>;
 enum Mode {
     Plain,
     Ref,
-    Homed,
 }
 
 /// A value that later calls name, in a C variable of its own.
@@ -26,7 +25,7 @@ struct Named {
     /// What the interpreter showed of it, if that isn't just its name.
     shown: Option<Value>,
     /// Whether it is a checked borrow, which nothing frees, and not a handle.
-    borrow: Option<Mutability>,
+    borrow: bool,
 }
 
 struct Writer<'a> {
@@ -49,11 +48,8 @@ pub fn program(abi: &Abi, calls: &[Value], answered: &[String]) -> Result<String
     let mut out = format!(
         "// Written by snek-ffi/examples/replay.\n#include \"{lib}.h\"\n#include \"test.h\"\n\n"
     );
-    let mut modes = vec![(Mode::Plain, "plain"), (Mode::Ref, "ref")];
-    if abi.api.unsent() {
-        modes.push((Mode::Homed, "homed"));
-    }
-    for &(mode, name) in &modes {
+    let modes = [(Mode::Plain, "plain"), (Mode::Ref, "ref")];
+    for (mode, name) in modes {
         let mut writer = Writer {
             abi,
             mode,
@@ -93,7 +89,7 @@ pub fn program(abi: &Abi, calls: &[Value], answered: &[String]) -> Result<String
             let takes_bytes = matches!(&function.params[..], [it] if matches!(&it.ty, Type::Ref(_, it) if **it == Type::Slice));
             let is_answered = answered.iter().any(|it| it == function.name());
             let is_plain = function.receiver.is_none() && function.ok == Type::Int(Int::U64);
-            if !(takes_bytes && is_answered && is_plain) || mode == Mode::Homed {
+            if !(takes_bytes && is_answered && is_plain) {
                 continue;
             }
             let (form, export) = match mode {
@@ -244,7 +240,6 @@ impl Writer<'_> {
         let mode = match self.mode {
             Mode::Plain => "p",
             Mode::Ref => "r",
-            Mode::Homed => "h",
         };
         format!("{stem}_{mode}{}", self.count)
     }
@@ -613,7 +608,7 @@ impl Writer<'_> {
                 variable,
                 ty,
                 shown,
-                borrow: None,
+                borrow: false,
             },
         );
     }
@@ -623,7 +618,7 @@ impl Writer<'_> {
         let (ty, key) = (Type::Object(i), value.to_string());
         self.check(got.to_string());
         // A checked borrow of what had this name gives way.
-        if let Some(known) = self.named.get(&key).filter(|it| it.borrow.is_none()) {
+        if let Some(known) = self.named.get(&key).filter(|it| !it.borrow) {
             let variable = known.variable.clone();
             self.probe(i, got, &variable)?;
             self.line(format!("{}_free((void *){got});", self.abi.object(i)));
@@ -833,7 +828,7 @@ impl Writer<'_> {
             .named
             .remove(key)
             .ok_or_else(|| format!("nothing is called {key}"))?;
-        let (Type::Object(i), None) = (&it.ty, it.borrow) else {
+        let (Type::Object(i), false) = (&it.ty, it.borrow) else {
             return Ok(());
         };
         let variable = &it.variable;
@@ -932,17 +927,12 @@ impl Writer<'_> {
 
     /// A checked borrow of what a variable has, which may be one itself.
     fn lend(&self, i: usize, is_mut: bool, variable: &str) -> String {
-        let borrow = self
-            .named
-            .values()
-            .find(|it| it.variable == variable)
-            .and_then(|it| it.borrow);
-        match (borrow, is_mut) {
-            (Some(Mutability::Mut), false) => format!("{variable}.shared"),
-            (Some(_), _) => variable.to_string(),
-            (None, true) => format!("{}_as_mut({variable})", self.abi.object(i)),
-            (None, false) => format!("{}_as_ref({variable})", self.abi.object(i)),
+        let mut named = self.named.values();
+        if named.any(|it| it.variable == variable && it.borrow) {
+            return variable.to_string();
         }
+        let part = if is_mut { "as_mut" } else { "as_ref" };
+        format!("{}_{part}({variable})", self.abi.object(i))
     }
 
     fn call(&mut self, owner: Option<&Type>, function: &Function, call: &Value) -> Result<()> {
@@ -954,7 +944,7 @@ impl Writer<'_> {
             .into_iter()
             .flatten()
             .map(Value::to_string);
-        let is_borrow = names.any(|it| self.named.get(&it).is_some_and(|it| it.borrow.is_some()));
+        let is_borrow = names.any(|it| self.named.get(&it).is_some_and(|it| it.borrow));
         let is_twin = self.mode != Mode::Plain || is_borrow;
         let (export, twin) = match (plain, twin) {
             (Some(plain), twin) if !is_twin || twin.is_none() => (plain, None),
@@ -1053,16 +1043,6 @@ impl Writer<'_> {
         }
         args.append(&mut outs);
         let twin = twin.map(|it| it.returns);
-        // A value that isn't `Send` drops on its home, some time after it was freed here. Only such a function tells when.
-        if self.mode == Mode::Homed
-            && function.receiver.is_none()
-            && function.params.is_empty()
-            && export.call.ret != Ty::Void
-            && !abi.has_handles(&function.ok)
-        {
-            self.line(format!("{}();", export.call.name));
-            return Ok(());
-        }
         self.answered(function, &export, twin, args, &call["result"])?;
         for (count, wanted) in counts {
             self.check(format!("{count} == {wanted}"));
@@ -1151,11 +1131,7 @@ impl Writer<'_> {
         if export.call.has_status() {
             args.push("&status".into());
         }
-        let name = match self.mode == Mode::Homed && export.homed {
-            true => export.call.homed().name,
-            false => export.call.name.clone(),
-        };
-        let made = format!("{name}({})", args.join(", "));
+        let made = format!("{}({})", export.call.name, args.join(", "));
         if let Some(err) = &function.err {
             let (is_ok, held) = result(value)?;
             self.check(format!("{made} == {is_ok}"));
@@ -1220,7 +1196,7 @@ impl Writer<'_> {
             (Lent::Str, _) => format!("{got}.bytes.raw"),
             (Lent::Bytes, Mutability::Mut) => format!("{got}.shared.raw"),
             (Lent::Object(_), Mutability::Not) => format!("{got}.raw"),
-            (Lent::Object(_), Mutability::Mut) => format!("{got}.shared.raw"),
+            (Lent::Object(_), Mutability::Mut) => return Err("a `&mut` of an object".into()),
         };
         if value.is_null() {
             self.check(format!("!{raw}.ptr"));
@@ -1240,7 +1216,7 @@ impl Writer<'_> {
         };
         let (key, owner) = (value.to_string(), Type::Object(i));
         let known = self.named.get(&key).map(|it| it.variable.clone());
-        let (Some(known), Mutability::Not) = (known, back.m) else {
+        let Some(known) = known else {
             // It is what another one holds.
             self.keep(
                 key.clone(),
@@ -1250,7 +1226,7 @@ impl Writer<'_> {
                 None,
             );
             if let Some(it) = self.named.get_mut(&key) {
-                it.borrow = Some(back.m);
+                it.borrow = true;
             }
             return Ok(());
         };
@@ -1342,7 +1318,7 @@ impl Writer<'_> {
         Ok(name)
     }
 
-    /// Takes apart or frees all that still has a name, and has Rust drop what waits for this thread.
+    /// Takes apart or frees all that still has a name.
     fn finish(&mut self) -> Result<()> {
         while let Some(key) = self.named.keys().min().cloned() {
             self.end(&key)?;

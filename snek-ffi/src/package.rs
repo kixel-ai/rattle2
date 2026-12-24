@@ -36,11 +36,23 @@ pub struct Library {
 
 /// The API of the proven crate in this folder of `rattle/`, whose MIR [`proof::mir`] has.
 pub fn read(folder: &Path) -> Result<Library> {
+    read_without(folder, &[])
+}
+
+/// As [`read`], without these of its exports, as a crate of examples has some that no language gets.
+pub fn read_without(folder: &Path, left_out: &[&str]) -> Result<Library> {
     let own = || {
         let config = folder.join("snek.toml");
         let manifest: Manifest = toml::from_str(&proof::read(&config)?)
             .map_err(|error| format!("{}: {error}", config.display()))?;
-        let own = manifest.rs.ok_or("its snek.toml has no [rs]")?;
+        let mut own = manifest.rs.ok_or("its snek.toml has no [rs]")?;
+        if let Some(it) = left_out
+            .iter()
+            .find(|it| !own.exports.iter().any(|own| own == *it))
+        {
+            return Err(format!("it doesn't export {it}, which is to be left out"));
+        }
+        own.exports.retain(|it| !left_out.contains(&it.as_str()));
         let first = own.exports.first().ok_or("its snek.toml has no exports")?;
         let (name, _) = (first.split_once("::"))
             .ok_or("an export has to be a path that starts at its crate")?;

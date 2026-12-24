@@ -51,8 +51,10 @@ pub enum Step {
     Chunk { len: u32, last: bool },
     /// A group starts.
     Group(u64),
-    /// The group ends.
+    /// The group ends, and that was all of it.
     Finished(u64),
+    /// The group ends, but its publisher may have had more of it.
+    Cut(u64),
     /// The group's frames up to here are gone.
     Shed(u64),
     /// The group is gone, or it took too long, so its rest is left out.
@@ -125,7 +127,7 @@ impl Engine {
     pub fn pop_event(&mut self) -> Option<Event> {
         Some(match self.it_mut()?.pop_event()? {
             Asked::Fetch { track, key } => Event::Fetch { track: Track(track), key },
-            Asked::Evicted { track, key } => Event::Evicted { track: Track(track), key },
+            Asked::Evicted { track, key, passed: _ } => Event::Evicted { track: Track(track), key },
             Asked::Fold { track, bytes } => Event::Fold { track: Track(track), bytes },
         })
     }
@@ -264,6 +266,16 @@ impl Engine {
         }
     }
 
+    /// Ends a group that may have had more than what came. Its last frame has to be whole, or the group is dropped.
+    #[inline]
+    #[total]
+    pub fn cut(&mut self, group: Group) -> bool {
+        match self.it_mut() {
+            Some(it) => it.cut(group.0),
+            None => false,
+        }
+    }
+
     /// Drops a group, which nobody can ask for again.
     #[total]
     pub fn abort(&mut self, group: Group) {
@@ -297,6 +309,7 @@ impl Engine {
             Found::Chunk { len, last } => Step::Chunk { len, last },
             Found::Group(key) => Step::Group(key),
             Found::Finished(key) => Step::Finished(key),
+            Found::Cut(key) => Step::Cut(key),
             Found::Shed(position) => Step::Shed(position),
             Found::Dropped(key) => Step::Dropped(key),
             Found::Skipped(key) => Step::Skipped(key),

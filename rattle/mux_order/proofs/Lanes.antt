@@ -1,0 +1,53 @@
+-- Each frame of a track goes on in the order that it came.
+from RattleGenerated.Prelude use ThisTarget
+mod Lanes ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], drop, length, refl, ℕ, ◌++◌, ◌<◌, ◌≡◌, ◌∷◌, inl, inr
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.mux_order.crate.needs as needs
+from Rattle.mux_cut.specs use IsWritten, info_of
+from Rattle.mux_order.specs use Goes, clock_sizes, lane_sizes
+from Rattle.mux_timing.specs use sizes
+from Rattle.mux_timing.specs.Lemmas.Sizes use last_of, no_last, sizes_append
+from Rattle.mux_timing.types use timing-Frame as Frame
+from native.List use take-append-drop
+from std.List use List, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+sizes_some : (all : List Frame) → 0 < length all → 0 < length (sizes all)
+sizes_some [] some_ = some_
+sizes_some (_ ∷ _) _ = omega
+
+pub lane-impl-Lane-time_run-returns {𝓁} : needs.lane-impl-Lane-time_run-returns-goal {𝓁}
+lane-impl-Lane-time_run-returns known =
+    let old = known.args.self.old in
+    let same : sizes known.after-match-pop.self-run ≡ sizes old.run = elim known.after-match-pop.branch [
+        inl way ↦
+          let last = way.in-Some.field-0 in
+          ap sizes (way.self-run-is ∙ way.push.ensures.value) ∙ sizes_append known.borrow-pop.new _
+            ∙ ap (λ l. sizes l ++ [ last.size ]) known.pop.ensures.rest ∙ sym (sizes_append _ [ last ])
+            ∙ sym (ap sizes (last_of old.run last (sym known.pop.ensures.last ∙ way.in-Some.is)))
+        | inr way ↦ ap sizes (way.self-run-is ∙ known.pop.ensures.rest ∙ no_last old.run (sym known.pop.ensures.last ∙ way.in-None.is))
+      ] in
+    (ap lane_sizes known.end-self ∙ ap (λ l. l ++ (sizes old.pending ++ clock_sizes old.clock)) same,
+     ap (λ s. s.payload) known.end-self, (ap (λ s. s.muxer) known.end-self, ap (λ s. s.track.muxer) known.end-self))
+
+pub lane-impl-Lane-emit-returns {𝓁} : needs.lane-impl-Lane-emit-returns-goal {𝓁}
+lane-impl-Lane-emit-returns known it is =
+    let old = known.args.self.old in
+    let wrote = known.emit.ensures.value it is in
+    let frames : known.replace-frames.result ≡ old.run = grind (auto, known.replace-frames.ensures) in
+    let empty : known.borrow-replace.new ≡ [] = grind (auto, known.replace-frames.ensures, known.new.ensures) in
+    let own : known.deref-2.result.now ≡ known.replace-own.result = grind (auto, known.deref-2.ensures.value) in
+    let split : old.payload ≡ known.replace-own.result ++ known.borrow-replace-2.new =
+      grind (auto, known.replace-own.ensures, known.split_off-rest.ensures, take-append-drop known.min.result old.payload) in
+    (sizes old.run, known.replace-own.result,
+     sizes_some old.run (subst (λ l. 0 < length l) frames wrote.0),
+     ap (λ l. sizes old.run ++ l)
+       (sym (ap lane_sizes known.end-self ∙ ap (λ l. sizes l ++ (sizes old.pending ++ clock_sizes old.clock)) empty)),
+     split ∙ ap (λ l. known.replace-own.result ++ l) (sym (ap (λ s. s.payload) known.end-self)),
+     (wrote.1, wrote.2,
+      subst (λ b. IsWritten (info_of old.track.muxer known.args.sequence) wrote.1 (sizes old.run) b wrote.2) own
+        (subst (λ l. IsWritten (info_of old.track.muxer known.args.sequence) wrote.1 (sizes l) known.deref-2.result.now wrote.2) frames wrote.3),
+      wrote.4),
+     (ap (λ s. s.muxer) known.end-self, ap (λ s. s.track.muxer) known.end-self ∙ wrote.6))

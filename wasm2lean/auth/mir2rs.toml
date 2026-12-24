@@ -1,0 +1,7 @@
+# The functions that `module.rs` exports, of the MIR that ships.
+mir = "../../rattle/moq_auth/mir"
+exports = [
+  "moq_auth::leaf::asked",
+  "moq_auth::leaf::ends",
+  "moq_auth::leaf::due",
+]

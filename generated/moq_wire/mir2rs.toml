@@ -37,6 +37,7 @@ exports = [
   "moq_wire::impl-Decoded::consumed",
   "moq_wire::impl-Decoded::written",
   "moq_wire::impl-Trace::bytes",
+  "moq_wire::leaf::leaf_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -56,4 +57,5 @@ interpreted = [
   "moq_wire::adverts_cases",
   "moq_wire::sessions_cases",
   "moq_wire::announces_cases",
+  "moq_wire::leaf::leaf_cases",
 ]

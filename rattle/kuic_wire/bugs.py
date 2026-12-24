@@ -71,8 +71,10 @@ BUGS = {
         ("decode.rt", "if packet.len() - at < 4 + key.sample_size() {", "if packet.len() - at < key.sample_size() {",
          "decode-show-"),
         # A token that is one byte further on.
-        ("decode.rt", "let token_at = size - buf.remaining();", "let token_at = size - buf.remaining() + 1;",
-         "decode-read_type-"),
+        ("decode.rt", "let len = get_var(buf)?;\n            let at = size - buf.remaining();",
+         "let len = get_var(buf)?;\n            let at = size - buf.remaining() + 1;", "decode-read_kind-"),
+        # Takes a connection ID that no version 1 has room for.
+        ("decode.rt", "if len as usize > MAX_CID_SIZE {", "if len as usize > MAX_CID_SIZE + 1 {", "decode-find_cid-"),
         # Leaves two bytes for a length that needs four.
         ("encode.rt", "} else if max_len < 1 << 14 {", "} else if max_len <= 1 << 14 {", "encode-impl-Header-write-"),
         # The peer would take the number for another.

@@ -107,7 +107,7 @@ impl Retransmits {
         MAX_RETIRED.saturating_mul(paths).saturating_sub(self.retire_cids.len() as u64)
     }
 
-    /// The first of the peer's connection IDs to retire, taken out.
+    /// Takes out one of the peer's connection IDs to retire, the last that was added.
     pub fn pop_retired(&mut self) -> Option<(PathId, u64)> {
         self.retire_cids.pop()
     }

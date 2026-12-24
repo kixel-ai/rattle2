@@ -54,7 +54,7 @@ route-less | less | moq_route | interpreter tree_cases | debug | unsafe precondi
 model-select | lane-choice | moq_model | interpreter hashed_cases | debug | unsafe precondition
 model-saturating | saturating | moq_model | interpreter | debug | left == right
 model-precondition | subtraction | moq_model | interpreter | debug | unsafe precondition
-model-bounds | bounds | moq_model | interpreter flate_cases | asan | -buffer-overflow
+model-bounds | bounds | moq_model | interpreter | asan | -buffer-overflow
 model-leak | leak | moq_model | moq | asan | LeakSanitizer
 flate-remainder | remainder | flate | interpreter | debug | left == right
 flate-less | less | flate | interpreter | debug | unsafe precondition

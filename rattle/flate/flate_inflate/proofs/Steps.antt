@@ -1,0 +1,109 @@
+-- What each step of a flow does to what the frame makes.
+from Rattle.common.specs.Reading use Reads, position, unread
+from Rattle.common.types use Error, bits-Bits as Bits
+from Rattle.flate_flush.specs.Grows use Agree, Reaches
+from Rattle.flate_flush.specs.Moves use block_move, coded_move, stored_few
+from Rattle.flate_flush.specs.Steps use unless_last
+from Rattle.flate_inflate.crate.proofs.Lemmas use after_longer, like, longer, moves, refused, stops, too_long
+from Rattle.flate_inflate.specs use Copies, Goes, IsOver, Leads, Refuses, Slides, Stops, Takes, after, text, written
+from Rattle.flate_inflate.types use flow-Flow as Flow
+from Rattle.format.specs.Parser use and_then
+from Rattle.inflate.specs.Symbols use rest
+from Rattle.inflate.types use tables-Tables as Tables
+from Rattle.lemmas.specs.Base use
+    List, Option, ap, append_assoc, drop, inl, inr, length, lengths, none, refl, some, split, subst, sym, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∙◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use IsBits, bits-bits, drop-IsBits
+from Rattle.lemmas.specs.Num use ahead
+from Rattle.format.specs.Bits use bits
+from Rattle.lemmas.specs.Chained.Deflate use block
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use length-append, length-take_of_le
+
+unread_bits : (input : List ℕ) (b : Bits) → IsBits (unread input b)
+unfolding ahead
+unread_bits input b = drop-IsBits (position b) (bits input) (bits-bits input)
+
+pub to_like : {whole : Option (List ℕ)} {front front' : List ℕ} {start start' : ℕ} {r r' : Option (List ℕ)}
+    → front ≡ front' → start ≡ start' → r ≡ r'
+    → Leads whole front start r → Leads whole front' start' r'
+to_like {whole} a b c l =
+    subst (λ (p : List ℕ × ℕ × Option (List ℕ)). Leads whole p.0 p.1 p.2) (λ i. (a i, b i, c i)) l
+
+-- ---- one after the other
+
+pub same_size : {before : List ℕ} {whole : Option (List ℕ)} {size size' : ℕ} (e : Error)
+    → size ≡ size' → Refuses before whole size e → Refuses before whole size' e
+same_size {before} {whole} e is r = subst (λ (n : ℕ). Refuses before whole n e) is r
+
+pub first_goes : (old mid new : Flow) {r r' : Option (List ℕ)} {input : List ℕ} {at : ℕ} (result : Result Bits Error)
+    → mid.output.size ≡ old.output.size
+    → Goes r r' old mid
+    → Takes r' input at mid new result
+    → Takes r input at old new result
+first_goes old mid new (Ok to) size goes (reads, on, size', more) =
+    (reads, on, size' ∙ size, λ before whole l. more before whole (goes before whole l))
+first_goes old mid new (Err e) size goes stops = λ before whole l. same_size e size (stops before whole (goes before whole l))
+
+-- ---- a move
+
+pub slid : (old new : Flow) (K : List ℕ → Option (List ℕ))
+    → old.start ≤ old.end × old.end ≤ length old.window
+    → ((p v : List ℕ) → Reaches p v → Agree p v (K (p ++ v)) (K v))
+    → Slides old new
+    → Goes (K (text old)) (K (text new)) old new
+slid old new K order agree (written-is, _, _, start-is, end-is, text-is, _) = λ before whole l.
+    let w = text old in
+    let gone = old.end - new.end in
+    let long : length w ≡ old.end = length-take_of_le old.end old.window order.1 in
+    let far : (gone ≡ 0) ⊎ (32768 + gone ≤ length w) =
+      split old.end 32768 (λ few. inl (omega (end-is, few))) λ more. inr (omega (end-is, more, long)) in
+    to_like (append_assoc before (written old.output) (drop old.start w) ∙ ap (λ (x : List ℕ). before ++ x) (sym written-is))
+      (omega (lengths, long, start-is, end-is)) (ap K (sym text-is))
+      (moves gone K (omega (long, order)) far agree l)
+
+pub after_slides : (kind : ℕ) (input : List ℕ) (b : Bits) (p v : List ℕ)
+    → Reaches p v
+    → Agree p v (after kind (unread input b) (p ++ v)) (after kind (unread input b) v)
+after_slides kind input b p v far = block_move (unread input b) p v (unread_bits input b) far kind
+
+pub rest_slides : (t : Tables) (input : List ℕ) (b : Bits) (p v : List ℕ)
+    → Reaches p v
+    → Agree p v (and_then (rest t input b (p ++ v)) (unless_last 0)) (and_then (rest t input b v) (unless_last 0))
+rest_slides t input b p v far = coded_move (unread input b) p v (unread_bits input b) far _ _
+
+-- ---- a frame that is longer than it said
+
+pub over : (f : Flow) {r : Option (List ℕ)}
+    → f.start ≤ f.end × f.end ≤ length f.window
+    → ((x : List ℕ) → r ≡ some x → length (text f) ≤ length x)
+    → IsOver f
+    → Stops r f Error.TooSmall
+over f {r} order more is = λ before whole l.
+    too_long (length before + f.output.size) l λ x e.
+      omega (more x e, length-take_of_le f.end f.window order.1, is, order, length-append before (written f.output))
+
+pub no_room : (f : Flow) (input : List ℕ) (b : Bits)
+    → f.start ≤ f.end × f.end ≤ length f.window
+    → (f.start + (f.output.size - length (written f.output)) + 322 ≤ length f.window) ⊎ (length f.window ≡ 98625)
+    → f.end ≤ 32768
+    → ((q : List ℕ × List ℕ) → block 0 (unread input b) (text f) ≡ some q → length f.window < length q.0)
+    → Stops (after 0 (unread input b) (text f)) f Error.TooSmall
+no_room f input b order ready low small = λ before whole l.
+    too_long (length before + f.output.size) l λ x e.
+      let (q, is, on) = longer (block 0 (unread input b) (text f)) x e in
+      let few = stored_few (unread input b) (text f) q (unread_bits input b) is in
+      omega (small q is, few, on, ready, low, order, length-take_of_le f.end f.window order.1, length-append before (written f.output))
+
+-- ---- a stored block's copy, unless the window has no room
+
+pub copies : (old new : Flow) (input : List ℕ) (b : Bits) (result : Result Bits Error)
+    → (((q : List ℕ × List ℕ) → block 0 (unread input b) (text old) ≡ some q → length old.window < length q.0)
+      → result ≡ Err Error.TooSmall
+      → Stops (after 0 (unread input b) (text old)) old Error.TooSmall)
+    → Copies input b old new result
+    → Takes (after 0 (unread input b) (text old)) input (position b) old new result
+copies old new input b (Ok to) full (reads, on, out, start, is) =
+    ( reads, on, ap (λ o. o.size) out
+    , λ before whole l. to_like (ap (λ o. before ++ written o) (sym out)) (sym start) is l)
+copies old new input b (Err Error.Invalid) full nothing = λ before whole l. stops l (refused nothing)
+copies old new input b (Err Error.TooSmall) full (_, small) = full small refl

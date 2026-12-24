@@ -1927,7 +1927,7 @@ Agda has no unavailable claims, so nothing here speaks of those. Its down links 
 
 ## Groups and frames
 
-What `moq-net` decides about groups and frames, apart from its cache, at the same commit. [`moq_data`](rattle/moq_data) has its tables, [`moq_record`](rattle/moq_record) which groups a reader got, skipped or lost, and [`moq_pace`](rattle/moq_pace) how fast a frame is read and when a group expires. All of it has one owner and no lock, clock or I/O. [`moq_model`](rattle/moq_model) is what Rust can call. [`rattle-model`](model) wraps that in safe Rust, with the DEFLATE codec, and with random hash keys for maps that a peer fills. The rest is only called by test scripts so far.
+What `moq-net` decides about groups and frames, apart from its cache, at the same commit. [`moq_data`](rattle/moq_data) has its tables, [`moq_record`](rattle/moq_record) which groups a reader got, skipped or lost, and [`moq_pace`](rattle/moq_pace) how fast a frame is read and when a group expires. All of it has one owner and no lock, clock or I/O. [`moq_model`](rattle/moq_model) is what Rust can call. [`rattle-model`](model) wraps that in safe Rust, with [our DEFLATE codec](#deflate), and with random hash keys for maps that a peer fills. The rest is only called by test scripts so far.
 
 | Claim | How we know |
 |---|---|
@@ -1936,9 +1936,9 @@ What `moq-net` decides about groups and frames, apart from its cache, at the sam
 | The map and the list behind an ordered map agree: every key has its own node, and that node has the key | **Proven** ([`Ordered`](rattle/moq_data/specs/Ordered.antt)). That the list goes from the newest entry to the oldest is only **tested** |
 | A slot's key is never used again, and finds the value that was put there | **Proven** ([`Slots`](rattle/moq_data/src/slots.rt)) |
 | A group is handed out once, unless it was given back | **Proven** ([`Delivered`](rattle/moq_record/src/delivered.rt)), over the proven [ranges](#ranges) |
-| Inflating never writes beyond the size that a frame declared, and only a frame of exactly that size is whole | **Proven** of [`Output`](rattle/moq_data/src/flate.rt), which `rattle-model` asks before and after each call of the codec. The codec, `zlib-rs`, and that code around it are only **tested**. [Ours](#deflate) can take its place |
+| The segments of a frame that is read never have more bytes than it declared, only a frame of exactly that size is whole, and all of them together have room for at most twice the bytes that they hold | **Proven** of [`Output`](rattle/moq_data/src/flate.rt), which [the codec](#deflate) writes to |
 | A peer can't pick keys that collide | **Trusted** to SipHash and the system's random numbers. Rattle's `HashMap` promises nothing of a hasher with keys, so a map hashes [a tag](rattle/moq_data/src/seeds.rt) that SipHash made. That equal keys have equal tags is only **tested** |
-| What it reports as skipped or lost, which reads it wakes, and every other answer is `moq-net`'s | **Tested** by `just parity moq_model`: 500,000 random scripts for each of eight parts, and 125,000 groups of compressed frames |
+| What it reports as skipped or lost, which reads it wakes, and every other answer is `moq-net`'s | **Tested** by `just parity moq_model`: 500,000 random scripts for each of eight parts, and 125,000 groups of frames that each side compressed, some of them broken, [but for one kind](#where-it-differs-from-zlib-rs) |
 
 What differs from `moq-net`:
 
@@ -1959,14 +1959,17 @@ What differs from `moq-net`:
 | A frame that the decoder takes has the size that it declared, and is what [the specification](rattle/flate/flate_flush/specs/Flush.antt) says its bits mean after the frames before it. One that it calls malformed has no meaning there | **Proven** ([`Answers`](rattle/flate/flate_inflate/specs/Lib.antt)), over that example's specification of a block |
 | What the encoder sends is within `moq-net`'s own `flate::bound` | **Proven** |
 | Between frames, the encoder keeps at most 64 KiB of what the group had, and the decoder 65,858 bytes | **Proven** |
+| While it reads a frame, the decoder's window and segments have room for at most 98,625 bytes and twice what the frame gave so far, whatever size it declared | **Proven** ([`Flow`](rattle/flate/flate_inflate/src/flow.rt)), in every state between two calls. Rattle's `Vec` promises only at least the room that was asked for, so of the window this is its length |
+| With all that comes on top, `rattle-model` allocates for a frame at most its length, three times what it gives, and 192 KiB | **Tested** with [an allocator that counts](model/tests/flate_memory.rs). On top are a copy of what was sent, the tables, and what is copied from while a window or a segment grows |
 | That specification is DEFLATE as others have it | **Tested**: `zlib-rs` reads what we write, we read what it writes, and both refuse the same broken frames, [but for one kind](#where-it-differs-from-zlib-rs) |
 
-`just parity flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. 300,000 of those had 7.2 million frames, of which both refused 1.7 million, and ours another 0.3 million that stop inside a block. **The Rust is tested** on [273 cases](rattle/flate/cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release, AddressSanitizer, wasm32 and armv7. Miri runs the short cases.
+`just parity flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. The 40,000 that it takes by default had 966,000 frames, of which both refused 232,000, and ours another 43,000 that stop inside a block. **The Rust is tested** on [279 cases](rattle/flate/cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release, AddressSanitizer, wasm32 and armv7. Miri runs the short cases.
 
 ### Where it differs from zlib-rs
 
 - **A frame that stops inside a block is refused.** `zlib-rs` gives what it has so far, and waits. No writer that flushes sends one, so for `moq-net` it's a broken frame.
-- **The decoder refuses a size that no frame this short can have** (about 1,032 bytes for each that was sent), before it allocates anything for it. For any other it allocates about twice what was declared, so a caller still has to cap that, as `moq-net` does at 32 MiB.
+- **The decoder refuses a size that no frame this short can have** (about 1,032 bytes for each that was sent), before it allocates anything for it. Any other costs what it gives. One of 32 KiB that declares 32 MiB and gives 3 bytes makes `rattle-model` allocate 128 KiB. What a frame really gives can still be 1,032 times what was sent, so a caller has to cap the size, as `moq-net` does at 32 MiB.
+- **It gives segments of 1 MiB**, the last of which can be shorter.
 - **The encoder has one level.** It tries up to 16 places for a match, where `zlib-rs` tries up to 128 at level 6, and it takes no dictionary.
 
 ### What it costs
@@ -1975,19 +1978,33 @@ For a frame of each track, in user space on one core of a Core Ultra 7 270K Plus
 
 | Track, and bytes per frame | Sent by `zlib-rs`, and by ours | Instructions to write: `zlib-rs` | `mir2rs` | Rattle `-O3` | To read: `zlib-rs` | `mir2rs` | Rattle `-O3` |
 |---|---|---|---|---|---|---|---|
-| Telemetry, 321 | 59.5, 56.5 | 44,425 | 16,763 | 15,126 | 5,852 | 3,303 | 2,537 |
-| Routes, 113 | 23.8, 23.1 | 24,874 | 6,048 | 5,488 | 2,931 | 2,343 | 1,710 |
-| `moq-stats`, 1,872 | 301.0, 290.7 | 155,009 | 130,307 | 115,000 | 31,426 | 24,731 | 20,983 |
-| A log, 140 | 35.8, 35.5 | 30,828 | 7,572 | 6,913 | 3,796 | 2,699 | 1,982 |
-| Catalogs, 1,466 | 429.3, 425.2 | 158,014 | 112,689 | 98,933 | 43,830 | 44,993 | 34,780 |
-| `moq-net`'s `group_inflate`, 223 | 8.7, 8.7 | 15,850 | 4,271 | 3,713 | 1,775 | 1,481 | 1,057 |
-| `moq-net`'s `group_compressed_updates`, 513 | 26.0, 24.0 | 24,590 | 8,501 | 7,070 | 5,273 | 3,496 | 2,222 |
+| Telemetry, 321 | 59.5, 56.5 | 44,424 | 16,765 | 15,126 | 5,853 | 3,538 | 2,717 |
+| Routes, 113 | 23.8, 23.1 | 24,873 | 6,050 | 5,488 | 2,932 | 2,562 | 1,888 |
+| `moq-stats`, 1,872 | 301.0, 290.7 | 155,008 | 130,320 | 115,000 | 31,427 | 25,041 | 21,269 |
+| A log, 140 | 35.8, 35.5 | 30,827 | 7,574 | 6,913 | 3,797 | 2,918 | 2,180 |
+| Catalogs, 1,466 | 429.3, 425.2 | 158,015 | 112,702 | 98,933 | 43,833 | 44,343 | 34,933 |
+| `moq-net`'s `group_inflate`, 223 | 8.7, 8.7 | 15,849 | 4,273 | 3,713 | 1,776 | 1,726 | 1,256 |
+| `moq-net`'s `group_compressed_updates`, 513 | 26.0, 24.0 | 24,591 | 8,503 | 7,070 | 5,276 | 3,535 | 2,389 |
 
 - **It writes 1.4 to 8.5 times as fast** as `zlib-rs` by the clock (`just rs-bench flate --wall`, through `mir2rs`), and sends a little less. For each frame, `zlib-rs` clears a buffer of 48 KiB, and for each group a table of 128 KiB, which costs it more than most of these frames do.
-- **It reads 0.5 to 1.4 times as fast.** It wins on `moq-stats`, telemetry and catalogs. It loses on groups of tiny frames, where its window grows from nothing in each new decoder. Those take 4 µs for 32 frames.
+- **It reads 0.5 to 1.4 times as fast**, with a decoder that is used again. It wins on `moq-stats`, telemetry and catalogs, and loses on the other four, by up to 0.07 µs a frame.
+- **Segments cost a copy more**: about 240 instructions for a small frame, most of them for the list of its segments, up to 16% more than without them. A frame of 3 MB that doesn't compress takes 0.29 ms, and `zlib-rs` 0.13 ms. One of text takes 0.86 ms, and `zlib-rs` 1.67 ms.
+- **A new decoder costs 1.4 µs**, or 29,000 instructions, once it reads a block with the fixed codes. It makes their tables, which `zlib-rs` has as constants. `reset` keeps them and the window, so a group of one tiny frame then takes 0.18 µs instead of 1.6. `moq-net` makes a new one for each group.
 - **An encoder has up to 210 KiB**, and that of `zlib-rs` 384 KiB.
 
-[`rattle-model`](model) still has `zlib-rs`.
+[`rattle-model`](model) calls it. Beside the `zlib-rs` that it had, and which it also made anew for each group to read, a frame of those seven tracks takes this many instructions:
+
+| Track | To write, before | Now | To read, before | Now |
+|---|---|---|---|---|
+| Telemetry | 113,662 | 17,818 | 7,549 | 4,386 |
+| Routes | 94,013 | 7,104 | 4,635 | 3,124 |
+| `moq-stats` | 225,596 | 132,722 | 33,422 | 27,377 |
+| A log | 99,931 | 8,879 | 5,461 | 3,548 |
+| Catalogs | 412,171 | 114,893 | 94,453 | 51,814 |
+| `group_inflate` | 103,396 | 8,228 | 6,106 | 2,879 |
+| `group_compressed_updates` | 286,731 | 12,379 | 56,449 | 31,914 |
+
+These are `swole`'s, which counts what clears memory byte by byte, so they are higher than those above. By the clock, reading takes 0.7 to 1.1 times as long as before on the first six. Groups of a frame or a few read slower, as each pays for the tables: `group_compressed_updates` went from 0.7 to 1.5 µs a frame, and groups of one frame of 21 bytes from 0.6 to 1.5 µs. Writing one of those went from 3.4 to 0.4 µs, and from 3.2 to 0.1 µs.
 
 ## Tracks
 

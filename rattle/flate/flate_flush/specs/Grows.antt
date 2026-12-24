@@ -136,7 +136,7 @@ reaches_on p w t (inl e) = inl e
 reaches_on p w t (inr h) = inr (omega lengths)
 
 -- Two runs, the first of which also has `p` in front of its output, add the same.
-abbrev Both : (p w : List ℕ) (x y : Decoded) → Type 0
+abbrev pub Both : (p w : List ℕ) (x y : Decoded) → Type 0
 Both p w x y =
     (d : Decoded) × (x ≡ adds (p ++ w) d) × (y ≡ adds w d) × Holds (λ q. IsBits q.1) d
 
@@ -180,7 +180,7 @@ copied (suc n) d p w h =
 near : (k e : ℕ) → k ≤ 29 → e < 2 ^ distance_extra k → distance_base k + e ≤ 32768
 near k e h l = omega (distance_bounds k h)
 
-coded_grows : (ws ds : List (List ℕ)) (f : ℕ) (bs p w : List ℕ)
+pub coded_grows : (ws ds : List (List ℕ)) (f : ℕ) (bs p w : List ℕ)
     → IsBits bs
     → Reaches p w
     → Both p w (coded_block ws ds f bs (p ++ w)) (coded_block ws ds f bs w)
@@ -259,7 +259,7 @@ under_grows none p w b far = nothing p w
 under_grows (some h) p w b far =
     coded_grows (words h.0) (words h.1) (suc (length h.2)) h.2 p w b far
 
-block_grows : (kind : ℕ) (bs p w : List ℕ)
+pub block_grows : (kind : ℕ) (bs p w : List ℕ)
     → IsBits bs
     → Reaches p w
     → Both p w (block kind bs (p ++ w)) (block kind bs w)
@@ -296,7 +296,7 @@ mod _ (p w : List ℕ) where
       b ∙ ap {B = Option (List ℕ)} some (append_assoc w t q))
 
   -- A block, and then more of them.
-  chained : (x y : Decoded) (K K' : List ℕ → List ℕ → Option (List ℕ))
+  pub chained : (x y : Decoded) (K K' : List ℕ → List ℕ → Option (List ℕ))
       → Both p w x y
       → ((t r : List ℕ) → IsBits r → Agree p (w ++ t) (K (p ++ (w ++ t)) r) (K' (w ++ t) r))
       → Agree p w (and_then x K) (and_then y K')

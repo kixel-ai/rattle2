@@ -1,0 +1,157 @@
+-- What a run comes to: a step starts once, after all below it, and never above one that failed, and each run ends.
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use same_or_not
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.types use ledger-Step as Step
+from Rattle.snek_schedule.specs.Lemmas.Stories use stays
+from Rattle.snek_schedule.specs.Marks use IsOver, Reads, is_over
+from Rattle.snek_schedule.specs.Story use
+    AllCame, Event, Held, IsFair, What, absent, failed, fits, found, has_come, is_order, last, looked, may_follow, passed, started
+from Rattle.snek_schedule.types use Blocked, Missing, schedule-Mark as Mark, schedule-Schedule as Schedule
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, true, ◌&&◌
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Once
+
+abbrev is_started : What → Bool
+is_started started = true
+is_started _ = false
+
+-- How often a step was started.
+abbrev pub starts : List Event → ℕ → ℕ
+starts [] _ = 0
+starts (first ∷ rest) id = cond (eqb first.about id && is_started first.what) 1 0 + starts rest id
+
+-- Whether that was so, by what was said last.
+abbrev has_started : Option What → ℕ
+has_started (Some started) = 1
+has_started (Some passed) = 1
+has_started (Some failed) = 1
+has_started _ = 0
+
+counted : (same : Bool) (what : What) (before : Option What) (n : ℕ) → (same ≡ true → may_follow before what ≡ true)
+    → n ≡ has_started before
+    → cond (same && is_started what) 1 0 + n ≡ has_started (cond same (Some what) before)
+counted same what before n may is = grind
+
+all_counted : (steps : List Step) (h : List Event) (id : ℕ) → IsFair steps h → starts h id ≡ has_started (last h id)
+all_counted steps [] id fair = refl
+all_counted steps (first ∷ rest) id fair =
+    counted (eqb first.about id) first.what (last rest id) (starts rest id)
+      (λ is. let same : first.about ≡ id = grind in ap (λ it. may_follow (last rest it) first.what) (sym same) ∙ fair.0)
+      (all_counted steps rest id fair.2)
+
+at_most_one : (said : Option What) → has_started said ≤ 1
+at_most_one said = grind
+
+pub starts_once : (steps : List Step) (h : List Event) (id : ℕ) → IsFair steps h → starts h id ≤ 1
+starts_once steps h id fair = omega (all_counted steps h id fair, at_most_one (last h id))
+
+-- ---- After all below it
+
+-- Step `id` reads what `from` writes, or what one does that reads it in turn.
+pub data Above (steps : List Step) : ℕ → ℕ → Type 0 where
+  here : {id from : ℕ} → Reads steps id from → Above steps id from
+  over : {id between from : ℕ} → Reads steps id between → Above steps between from → Above steps id from
+
+first_is_order : (what : What) → may_follow None what ≡ true → is_order what ≡ true
+first_is_order what may = grind_qf
+
+said_otherwise : (first : Event) (rest : List Event) (id : ℕ) → first.about ≢ id → last (first ∷ rest) id ≡ last rest id
+said_otherwise first rest id differs = grind
+
+-- Once anything was said of a step, all that it reads from has come.
+pub all_have_come : (steps : List Step) (h : List Event) (id : ℕ) (what : What) → IsFair steps h → last h id ≡ Some what
+    → AllCame steps h id
+all_have_come steps [] id what fair is _ _ = absurd (grind_qf only is)
+all_have_come steps (first ∷ rest) id what fair is from reads =
+    stays rest first.about from first.what fair.0
+      (elim (same_or_not first.about id) [
+        | inl same ↦
+          let one = subst (λ it. Reads steps it from) (sym same) reads in
+          go (last rest first.about) refl (λ before some. all_have_come steps rest first.about before fair.2 some from one) one
+        | inr other ↦ all_have_come steps rest id what fair.2 (sym (said_otherwise first rest id other) ∙ is) from reads
+      ])
+  where
+    go : (said : Option What) → last rest first.about ≡ said
+        → ((before : What) → last rest first.about ≡ Some before → has_come (last rest from) ≡ true)
+        → Reads steps first.about from → has_come (last rest from) ≡ true
+    go None none _ one = fair.1 (first_is_order first.what (sym (ap (λ it. may_follow it first.what) none) ∙ fair.0)) from one
+    go (Some before) some by_then _ = by_then before some
+
+nothing_came : has_come None ≡ true → ⊥
+nothing_came is = grind_qf
+
+some_said : (said : Option What) → has_come said ≡ true → (what : What) × (said ≡ Some what)
+some_said None came = absurd (nothing_came came)
+some_said (Some what) came = (what, refl)
+
+-- Of each step that ever got an order, all below it had come, however far.
+pub all_below_came : (steps : List Step) (h : List Event) {id from : ℕ} (what : What) → IsFair steps h → last h id ≡ Some what
+    → Above steps id from → has_come (last h from) ≡ true
+all_below_came steps h {id} {from} what fair is (here reads) = all_have_come steps h id what fair is from reads
+all_below_came steps h {id} {from} what fair is (over {between = between} reads more) =
+    let said = some_said (last h between) (all_have_come steps h id what fair is between reads) in
+    all_below_came steps h said.0 fair said.1 more
+
+fair_before : (steps : List Step) (later earlier : List Event) → IsFair steps (later ++ earlier) → IsFair steps earlier
+fair_before steps [] earlier fair = fair
+fair_before steps (first ∷ rest) earlier fair = fair_before steps rest earlier fair.2
+
+-- When a step gets an order, all below it have come before that.
+pub starts_after_all_below : (steps : List Step) (later earlier : List Event) (order : Event) (from : ℕ)
+    → IsFair steps (later ++ order ∷ earlier) → is_order order.what ≡ true → Above steps order.about from
+    → has_come (last earlier from) ≡ true
+starts_after_all_below steps later earlier order from fair orders above =
+    let own = fair_before steps later (order ∷ earlier) fair in
+    go own.1 own.2 above
+  where
+    go : (is_order order.what ≡ true → AllCame steps earlier order.about) → IsFair steps earlier → Above steps order.about from
+        → has_come (last earlier from) ≡ true
+    go came fair (here reads) = came orders from reads
+    go came fair (over {between = between} reads more) =
+        let said = some_said (last earlier between) (came orders between reads) in
+        all_below_came steps earlier said.0 fair said.1 more
+
+-- ---- Never above one that failed
+
+failed_is_no_come : has_come (Some failed) ≡ true → ⊥
+failed_is_no_come is = grind_qf
+
+-- Nothing is ever said of a step above one that failed. It gets no order.
+pub never_starts : (steps : List Step) (h : List Event) (id from : ℕ) → IsFair steps h → Above steps id from
+    → last h from ≡ Some failed → last h id ≡ None
+never_starts steps h id from fair above failed_now = go (last h id) refl
+  where
+    go : (said : Option What) → last h id ≡ said → last h id ≡ None
+    go None is = is
+    go (Some what) is =
+        absurd (failed_is_no_come (ap has_come (sym failed_now) ∙ all_below_came steps h what fair is above))
+
+settled_by_none : (mark : Mark) → is_over mark ≡ true → fits mark None ≡ true → (mark ≡ Blocked) ⊎ (mark ≡ Missing)
+settled_by_none mark ends fit = grind_qf
+
+-- Once the schedule is over, such a step is blocked, which is how it is reported.
+pub is_reported : (h : List Event) (it : Schedule) (id from : ℕ) (mark : Mark) → Held h it → IsOver it.marks
+    → Above it.ledger.steps id from → last h from ≡ Some failed → at it.marks id ≡ Some mark → mark ≡ Blocked
+is_reported h it id from mark held ended above failed_now is =
+    let none = never_starts it.ledger.steps h id from held.fair above failed_now in
+    elim (settled_by_none mark (ended id mark is) (ap (fits mark) (sym none) ∙ held.fit id mark is)) [
+    | inl blocked ↦ blocked
+    | inr missing ↦ absurd (failed_is_no_come (ap has_come (sym failed_now) ∙ came (held.missing id (is ∙ ap Some missing)) above))
+    ]
+  where
+    came : AllCame it.ledger.steps h id → Above it.ledger.steps id from → has_come (last h from) ≡ true
+    came all (here reads) = all from reads
+    came all (over {between = between} reads more) =
+        let said = some_said (last h between) (all between reads) in
+        all_below_came it.ledger.steps h said.0 held.fair said.1 more
+
+-- ---- Each run ends
+
+-- No run is longer than this, whatever comes of its steps. `next` gives an order until then, or it is over once nothing is on its way.
+pub always_ends : (h : List Event) (it : Schedule) → Held h it → length h ≤ 4 * length it.ledger.steps
+always_ends h it held = omega held.short

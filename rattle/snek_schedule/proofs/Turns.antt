@@ -1,0 +1,129 @@
+-- The goals of what one step's turn does.
+from RattleGenerated.Prelude use ThisTarget
+mod Turns ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, drop_next, has_some, same_or_not
+use Rattle.snek_schedule.crate.needs as needs
+from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed, same_some
+from Rattle.snek_ledger.specs.Steps use ask, at, put, read, read_all, request
+from Rattle.snek_ledger.types use ledger-Input as Input, ledger-State as State
+from Rattle.snek_key.types use request-Entry as Entry
+from Rattle.snek_schedule.specs.Lemmas.Stories use at_least, sum_pushed, sum_set
+from Rattle.snek_schedule.specs.Marks use
+    IsSound, goes, how_many_run, is_running, now_running, one_if, sum, to_come
+from Rattle.snek_schedule.types use Running, Waiting, schedule-Mark as Mark
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?-eq-none, lengths, set
+from Prim.Native.Nat use suc, zero
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub schedule-is_after-returns {𝓁} : needs.schedule-is_after-returns-goal {𝓁}
+schedule-is_after-returns known _ input from there is =
+    let below = at_bound known.args.inputs.now there.0 there.1 in
+    known.inputs.invariant.0 there.0 from input omega there.1 is
+
+pub schedule-is_ordered-returns {𝓁} : needs.schedule-is_ordered-returns-goal {𝓁}
+schedule-is_ordered-returns known _ id step is =
+    let below = at_bound known.args.steps.now id is in
+    known.steps.invariant.0 id step omega is
+
+pub schedule-impl-Schedule-turn-returns-then-id-len {𝓁} : needs.schedule-impl-Schedule-turn-returns-then-id-len-goal {𝓁}
+schedule-impl-Schedule-turn-returns-then-id-len known =
+    inl (known.end-self, λ mark is.
+      let below = at_bound known.args.self.old.marks known.args.id is in absurd omega)
+
+one_runs : (mark : Mark) → is_running mark ≡ true → one_if (is_running mark) ≡ 1
+one_runs mark is = grind_qf
+
+pub schedule-impl-Schedule-put-overflow_sub-running {𝓁} : needs.schedule-impl-Schedule-put-overflow_sub-running-goal {𝓁}
+schedule-impl-Schedule-put-overflow_sub-running known =
+    let old = known.args.self.old in
+    let mark = known.element-value.value in
+    let there : at old.marks known.args.id ≡ Some mark =
+      ap (λ it. at it known.args.id) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let runs = sym known.is_running-else-is_running.ensures.value ∙ known.if-is_running-else-is_running.is in
+    omega (known.ranges.self-invariant.sound.counted, at_least (λ it. one_if (is_running it)) old.marks known.args.id mark there, one_runs mark runs)
+
+-- How many run once a step has another mark.
+counts : (marks : List Mark) (id : ℕ) (from to : Mark) (running : ℕ) → at marks id ≡ Some from → goes from to ≡ true
+    → running ≡ how_many_run marks → now_running (is_running to) (Some from) running ≡ how_many_run (set marks id to)
+counts marks id from to running there goes is =
+    let moved = sum_set (λ it. one_if (is_running it)) marks id from to there in
+    let one = at_least (λ it. one_if (is_running it)) marks id from there in
+    grind only (moved, one, goes, is)
+
+fewer : (one jobs running : ℕ) (from : Option Mark) (runs : Bool) → (runs ≡ true → running < jobs) → running ≤ jobs
+    → one ≡ now_running runs from running → one ≤ jobs
+fewer one jobs running from true few less is = omega (few refl, is)
+fewer one jobs running (Some Running) false few less is = omega (less, is)
+fewer one jobs running from false few less is = grind
+
+pub schedule-impl-Schedule-put-invariant_of-self {𝓁} : needs.schedule-impl-Schedule-put-invariant_of-self-goal {𝓁}
+schedule-impl-Schedule-put-invariant_of-self known =
+    let old = known.args.self.old in let id = known.args.id in let to = known.args.to in
+    let sound = known.ranges.self-invariant.sound in
+    let from = has_some old.marks id known.requires.is_there in
+    let marks : known.borrow-deref_mut.new ≡ set old.marks id to =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it id to) known.deref_mut.ensures.before in
+    let running : known.if-is_running.self-running ≡ now_running (is_running to) (at old.marks id) old.running = grind auto in
+    record {
+      sound = record {
+        marked = ap length marks ∙ grind only (lengths, sound.marked);
+        ordered = sound.ordered;
+        counted = running ∙ ap (λ it. now_running (is_running to) it old.running) from.1
+          ∙ counts old.marks id from.0 to old.running from.1 (known.requires.goes from.0 from.1) sound.counted
+          ∙ sym (ap how_many_run marks);
+        few = fewer known.if-is_running.self-running old.jobs old.running (at old.marks id) (is_running to) known.requires.few sound.few running;
+        some = sound.some
+      }
+    }
+
+-- ---- What a step waits for
+
+read_there : (states : List State) (inputs : List Input)
+    → ((k : ℕ) (input : Input) → at inputs k ≡ Some input → (digest : List ℕ) × (read states input ≡ Some digest))
+    → (files : List Entry) × (read_all states inputs ≡ Some files)
+read_there states [] all = ([], refl)
+read_there states (first ∷ rest) all =
+    let own = all 0 first refl in
+    let others = read_there states rest (λ k. all (suc k)) in
+    (record { path = first.path; digest = own.0 } ∷ others.0,
+      ap (λ it. put first.path it (read_all states rest)) own.1 ∙ ap (put first.path (Some own.0)) others.1)
+
+pub schedule-impl-Schedule-need-returns-clause-whole {𝓁} : needs.schedule-impl-Schedule-need-returns-clause-whole-goal {𝓁}
+schedule-impl-Schedule-need-returns-clause-whole known whole =
+    let it = known.args.self.now in let id = known.args.id in let step = known.element-value.value in
+    let is_step : at it.ledger.steps id ≡ Some step =
+      ap (λ list. at list id) (sym known.deref-step.ensures.value) ∙ known.element-value.is in
+    let is_whole : known.inputs.is_whole ≡ true = grind auto in
+    let each = known.inputs.invariant.0 is_whole in
+    let inside : (k : ℕ) (input : Input) → at step.inputs k ≡ Some input → k < known.inputs.i =
+      λ k input is. let below = at_bound step.inputs k is in omega in
+    let files = read_there it.ledger.states step.inputs (λ k input is. (each k input (inside k input is) is).0) in
+    record {
+      all = λ from reads.
+        let same : reads.0 ≡ step = same_some (sym reads.2 ∙ is_step) in
+        let there = reads.3 in
+        let is : at step.inputs there.0 ≡ Some reads.1 = sym (ap (λ it. at it.inputs there.0) same) ∙ there.1 in
+        (each there.0 reads.1 (inside there.0 reads.1 is) is).1 from reads.4;
+      request = request it.ledger.toolchain step files.0;
+      asks = ap (λ found. ask it.ledger.toolchain found (λ step. read_all it.ledger.states step.inputs)) is_step
+        ∙ ap (λ found. elim found [ None ↦ None | Some files ↦ Some (request it.ledger.toolchain step files) ]) files.1
+    }
+
+-- ---- A new schedule
+
+pub schedule-impl-Schedule-new-steps-preserved {𝓁} : needs.schedule-impl-Schedule-new-steps-preserved-goal {𝓁}
+schedule-impl-Schedule-new-steps-preserved known =
+    let marks = known.steps.marks in let before = known.steps.invariant.0 in
+    let now = known.push.ensures.value in
+    (record {
+        all = λ id mark is. elim (at_pushed marks Waiting id (sym (ap (λ it. at it id) now) ∙ is)) [
+          | inl there ↦ before.all id mark there
+          | inr same ↦ sym same
+        ];
+        left = ap (sum to_come) now ∙ grind only (sum_pushed to_come marks Waiting, before.left, ap length now, lengths);
+        none = ap how_many_run now ∙ grind only (sum_pushed (λ it. one_if (is_running it)) marks Waiting, before.none)
+      }, grind auto)

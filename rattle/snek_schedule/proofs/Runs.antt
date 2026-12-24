@@ -1,0 +1,126 @@
+-- The goals of what a schedule is asked and told: what each does to the run so far.
+from RattleGenerated.Prelude use ThisTarget
+mod Runs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, same_or_not
+use Rattle.snek_schedule.crate.needs as needs
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_schedule.specs.Lemmas.Scans use Scanned, all_over, goes_by, looks, none_run, runs, settles
+from Rattle.snek_schedule.specs.Lemmas.Stories use answered, same_keeps
+from Rattle.snek_schedule.specs.Marks use IsIdle, IsOver, IsSound, Starts, Turned, goes, is_looking, is_open, is_running
+from Rattle.snek_schedule.specs.Story use Held, event, looked, started
+from Rattle.snek_schedule.types use
+    Broken, Lacking, Looking, Passed, Refused, Reused, Running, schedule-Mark as Mark, schedule-Schedule as Schedule
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, false, inl, inr, true, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+looking_goes : (from to : Mark) → is_looking from ≡ true → (to ≡ Reused) ⊎ (to ≡ Lacking) → (goes from to ≡ true) × (is_open from ≡ false)
+looking_goes from to looks (inl is) = (grind_qf, grind_qf)
+looking_goes from to looks (inr is) = (grind_qf, grind_qf)
+
+running_goes : (from to : Mark) → is_running from ≡ true → (to ≡ Passed) ⊎ (to ≡ Refused) ⊎ (to ≡ Broken)
+    → (goes from to ≡ true) × (is_open from ≡ false)
+running_goes from to runs is = (grind_qf, grind_qf)
+
+pub schedule-impl-Schedule-found-returns-clause-story {𝓁} : needs.schedule-impl-Schedule-found-returns-clause-story-goal {𝓁}
+schedule-impl-Schedule-found-returns-clause-story known h held =
+    let old = known.args.self.old in let id = known.args.id in
+    let from = known.element-value.value in let to = known.if-is_there.mark in
+    let there : at old.marks id ≡ Some from = ap (λ it. at it id) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let goes_there = looking_goes from to (sym known.is_looking.ensures.value ∙ known.if-not-is_looking.is) grind_qf in
+    let now = known.end-self ∙ known.put.ensures.value in
+    let steps : known.match-found.self-ledger.steps ≡ old.ledger.steps = grind_qf in
+    same_keeps _ (ap (λ it. it.ledger.steps) now ∙ steps) (ap (λ it. it.marks) now)
+      (answered h old.ledger.steps old.marks id from to held there goes_there.0 goes_there.1)
+
+pub schedule-impl-Schedule-ended-returns-clause-story {𝓁} : needs.schedule-impl-Schedule-ended-returns-clause-story-goal {𝓁}
+schedule-impl-Schedule-ended-returns-clause-story known h held =
+    let old = known.args.self.old in let id = known.args.id in
+    let from = known.element-value.value in let to = known.match-ended.mark in
+    let there : at old.marks id ≡ Some from = ap (λ it. at it id) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let goes_there = running_goes from to (sym known.is_running.ensures.value ∙ known.if-not-is_running.is) grind_qf in
+    let now = known.end-self ∙ known.put.ensures.value in
+    let steps : known.match-ended.self-ledger.steps ≡ old.ledger.steps = grind_qf in
+    same_keeps _ (ap (λ it. it.ledger.steps) now ∙ steps) (ap (λ it. it.marks) now)
+      (answered h old.ledger.steps old.marks id from to held there goes_there.0 goes_there.1)
+
+-- ---- What is next
+
+some_best : (before now : Option ℕ) (id : ℕ) → now ≡ None → (now ≡ Some id) ⊎ ((now ≡ before) × (before ≡ None → ⊥)) → ⊥
+some_best before now id none (inl is) = grind_qf only (none, is)
+some_best before now id none (inr is) = is.1 (sym is.0 ∙ none)
+
+pub schedule-impl-Schedule-next-returns-in-Look-clause-story {𝓁} : needs.schedule-impl-Schedule-next-returns-in-Look-clause-story-goal {𝓁}
+schedule-impl-Schedule-next-returns-in-Look-clause-story known h held =
+    let it = known.steps.self in let id = known.steps.id in
+    let turned = subst (λ turn. Turned it id turn known.borrow-turn.new) known.in-Look.is known.turn.ensures.value in
+    subst (Held (event id looked ∷ h)) (sym (known.end-self ∙ turned.0))
+      (looks h it id (known.steps.invariant.held h held) turned.1 turned.2)
+
+pub schedule-impl-Schedule-next-steps-preserved {𝓁} : needs.schedule-impl-Schedule-next-steps-preserved-goal {𝓁}
+schedule-impl-Schedule-next-steps-preserved known =
+    let old = known.args.self.old in let it = known.steps.self in let id = known.steps.id in let best = known.steps.best in
+    let new = known.borrow-turn.new in let scanned = known.steps.invariant in let next = known.id.is in
+    let sound = known.ranges-returned-self.self-invariant.sound in
+    elim known.match-turn.branch [
+    | inl way ↦
+      let turned = subst (λ turn. Turned it id turn new) way.in-Nothing.is known.turn.ensures.value in
+      subst (λ best. Scanned old new best known.id.result) (sym way.best-is)
+        (elim turned [
+          | inl idle ↦
+            subst (λ it. Scanned old it best known.id.result) (sym idle.0)
+              (goes_by old it best best id known.id.result next scanned
+                (λ one is. let before = scanned.starts one is in (omega (next, before.0), before.1)) (λ none. (none, idle.1)))
+          | inr settled ↦
+            subst (λ it. Scanned old it best known.id.result) (sym settled.1)
+              (settles old it best id known.id.result settled.3.0 settled.0 next scanned settled.3.1 settled.3.2 settled.2 settled.4
+                (subst (λ it. IsSound it.ledger.steps it.kinds it.marks it.jobs it.running) settled.1 sound))
+        ])
+    | inr way ↦
+      let turned = subst (λ turn. Turned it id turn new) way.in-Run.is known.turn.ensures.value in
+      subst (λ it. Scanned old it known.match-turn.best known.id.result) (sym turned.0)
+        (goes_by old it best known.match-turn.best id known.id.result next scanned
+          (λ one is. elim way.if-is_before.branch [
+            | inl first ↦
+              let same : id ≡ one = same_some (sym (way.best-is ∙ first.best-is) ∙ is) in
+              (omega (next, same), subst (Starts it) same turned.1)
+            | inr later ↦
+              let before = scanned.starts one (sym (way.best-is ∙ later.best-is) ∙ is) in
+              (omega (next, before.0), before.1)
+          ])
+          (λ none. absurd (some_best best known.match-turn.best id none
+            (elim way.if-is_before.branch [
+              | inl first ↦ inl (way.best-is ∙ first.best-is)
+              | inr later ↦ inr (way.best-is ∙ later.best-is, λ is. grind_qf only (way.is_before.ensures.value is, later.if-is_before.is))
+            ]))))
+    ]
+
+pub schedule-impl-Schedule-next-returns-in_err-best-clause-over {𝓁} :
+    needs.schedule-impl-Schedule-next-returns-in_err-best-clause-over-goal {𝓁}
+schedule-impl-Schedule-next-returns-in_err-best-clause-over known _ none =
+    let it = known.steps.self in let scanned = known.steps.invariant in
+    subst (λ it. IsOver it.marks) (sym known.end-self)
+      (all_over it.ledger.steps it.marks scanned.sound.ordered
+        (λ id below. scanned.idle known.in_err-best.is id (omega (below, known.steps-test.is, known.len.ensures.value)))
+        (subst (λ it. IsIdle it.marks) known.end-self none))
+
+pub schedule-impl-Schedule-next-returns-then-running-jobs-clause-over {𝓁} :
+    needs.schedule-impl-Schedule-next-returns-then-running-jobs-clause-over-goal {𝓁}
+schedule-impl-Schedule-next-returns-then-running-jobs-clause-over known _ none =
+    let it = known.steps.self in let sound = known.steps.invariant.sound in
+    let idle = subst (λ it. IsIdle it.marks) known.end-self none in
+    absurd (omega (known.if-running-jobs.is, sound.some, sound.counted, none_run it.marks (λ id mark is. (idle id mark is).1)))
+
+pub schedule-impl-Schedule-next-put-requires-clause-is_there {𝓁} : needs.schedule-impl-Schedule-next-put-requires-clause-is_there-goal {𝓁}
+schedule-impl-Schedule-next-put-requires-clause-is_there known =
+    let it = known.steps.self in let id = known.in_ok-best.field-0 in
+    at_bound it.marks id (known.steps.invariant.starts id known.in_ok-best.is).1.waits.1
+
+pub schedule-impl-Schedule-next-returns-clause-story {𝓁} : needs.schedule-impl-Schedule-next-returns-clause-story-goal {𝓁}
+schedule-impl-Schedule-next-returns-clause-story known h held =
+    let it = known.steps.self in let id = known.in_ok-best.field-0 in let scanned = known.steps.invariant in
+    subst (Held (event id started ∷ h)) (sym known.put.ensures.value)
+      (runs h it id (scanned.held h held) (scanned.starts id known.in_ok-best.is).1)

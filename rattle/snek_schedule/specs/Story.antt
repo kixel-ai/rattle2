@@ -1,0 +1,133 @@
+-- What a run is: the orders that a schedule gave and the answers that it took, the last one first.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.snek_key.types use request-Request as Request
+from Rattle.snek_ledger.specs.Runs use IsKept, Ran, Run
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.types use ledger-Step as Step
+from Rattle.snek_schedule.specs.Marks use Reads, sum, to_come
+from Rattle.snek_schedule.types use
+    Blocked, Broken, Lacking, Look, Looking, Missing, Passed, Refused, Reused, Running, Waiting,
+    schedule-Ended as Ended, schedule-Found as Found, schedule-Mark as Mark, schedule-Order as Order, schedule-Schedule as Schedule
+use Rattle.snek_schedule.types as types
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, true
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+pub data What : Type 0 where
+  -- An order to look a step up, and what came of it: it was there whole, or it wasn't.
+  looked : What
+  found : What
+  absent : What
+  -- An order to run it, and whether it passed with all its outputs.
+  started : What
+  passed : What
+  failed : What
+
+pub record Event : Type 0 where
+  pub about : ℕ
+  pub what : What
+
+-- What was said last of a step.
+abbrev pub last : List Event → ℕ → Option What
+last [] _ = None
+last (first ∷ rest) id = cond (eqb first.about id) (Some first.what) (last rest id)
+
+-- ---- Which runs there can be
+
+-- What can follow what of one step. So each starts at most once, and ends at most once.
+abbrev pub may_follow : Option What → What → Bool
+may_follow None looked = true
+may_follow None started = true
+may_follow (Some looked) found = true
+may_follow (Some looked) absent = true
+may_follow (Some absent) started = true
+may_follow (Some started) passed = true
+may_follow (Some started) failed = true
+may_follow _ _ = false
+
+abbrev pub is_order : What → Bool
+is_order looked = true
+is_order started = true
+is_order _ = false
+
+-- Its outputs are there, from this run or an earlier one.
+abbrev pub has_come : Option What → Bool
+has_come (Some found) = true
+has_come (Some passed) = true
+has_come _ = false
+
+abbrev pub AllCame : List Step → List Event → ℕ → Type 0
+AllCame steps h id = (from : ℕ) → Reads steps id from → has_come (last h from) ≡ true
+
+-- Each thing that was said could follow what was said before it. A step is ordered only once all that it reads from has come.
+abbrev pub IsFair : List Step → List Event → Type 0
+IsFair _ [] = Unit {0}
+IsFair steps (first ∷ rest) =
+    (may_follow (last rest first.about) first.what ≡ true)
+    × (is_order first.what ≡ true → AllCame steps rest first.about)
+    × IsFair steps rest
+
+-- ---- What a schedule makes of it
+
+-- Whether a step's mark is right about what was said last of it.
+abbrev pub fits : Mark → Option What → Bool
+fits Waiting None = true
+fits Looking (Some looked) = true
+fits Lacking (Some absent) = true
+fits Running (Some started) = true
+fits Reused (Some found) = true
+fits Passed (Some passed) = true
+fits Refused (Some failed) = true
+fits Broken (Some failed) = true
+fits Missing None = true
+fits Missing (Some absent) = true
+fits Blocked None = true
+fits Blocked (Some absent) = true
+fits _ _ = false
+
+-- What each call to a schedule keeps.
+pub record Keeps (h : List Event) (steps : List Step) (marks : List Mark) : Type 0 where
+  pub fair : IsFair steps h
+  pub fit : (id : ℕ) (mark : Mark) → at marks id ≡ Some mark → fits mark (last h id) ≡ true
+  -- One is missing only if it could have run.
+  pub missing : (id : ℕ) → at marks id ≡ Some Missing → AllCame steps h id
+  pub short : length h + sum to_come marks ≤ 4 * length steps
+
+abbrev pub Held : List Event → Schedule → Type 0
+Held h it = Keeps h it.ledger.steps it.marks
+
+abbrev pub event : ℕ → What → Event
+event id what = record { about = id; what = what }
+
+-- The run with what `next` gave.
+abbrev pub ordered : Option Order → List Event → List Event
+ordered None h = h
+ordered (Some (Look id)) h = event id looked ∷ h
+ordered (Some (types.Run id)) h = event id started ∷ h
+
+abbrev pub is_for : Option Order → ℕ → Bool
+is_for None _ = false
+is_for (Some (Look id)) other = eqb id other
+is_for (Some (types.Run id)) other = eqb id other
+
+-- The answer that brings a step to this mark.
+abbrev pub answer : Mark → What
+answer Reused = found
+answer Lacking = absent
+answer Passed = passed
+answer _ = failed
+
+-- The run with an answer, if the schedule took it.
+abbrev pub heard : ℕ → Option Mark → List Event → List Event
+heard _ None h = h
+heard id (Some mark) h = event id (answer mark) ∷ h
+
+-- What whoever gives an answer promises, for the ledger.
+abbrev pub IsKeptIf : List Run → Request → Found → Type 0
+IsKeptIf h asked (types.Whole files) = IsKept h asked files
+IsKeptIf _ _ types.Nothing = Unit {0}
+
+abbrev pub RanIf : List Run → Request → Ended → Type 0
+RanIf h asked (types.Passed files) = Ran h asked files
+RanIf _ _ _ = Unit {0}

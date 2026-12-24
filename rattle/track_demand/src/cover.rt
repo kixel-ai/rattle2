@@ -1,0 +1,153 @@
+//! Some ranges of a track's groups, merged where one takes in another: `spans` of moq-net's `model/subscription.rs`.
+
+use std::collections::BTreeMap;
+
+/// Groups that somebody wants. Those that start at a time are on a line, so they merge. How far behind its live edge a reader
+/// joins says nothing of where that is, so such a range only takes in others with the same lag and end.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[total]
+pub enum Span {
+    /// From the oldest one that is here to the one that has the time `end`, or `u64::MAX` for all to come.
+    Oldest { end: u64 },
+    /// Those with a time from `start` to `end`.
+    Time { start: u64, end: u64 },
+    /// From where a reader joins that wants at least `min` of what already was, while a group is at most `max` late.
+    Live { min: Option<u64>, end: u64, max: u64 },
+}
+
+/// From one time to another, both in it.
+#[derive(Clone, Copy)]
+pub struct Run {
+    pub start: u64,
+    pub end: u64,
+}
+
+/// Ranges that are merged.
+#[derive(Drop)]
+pub struct Cover {
+    /// The furthest end of those from the oldest group on.
+    oldest: Option<u64>,
+    /// By their starts, with some time between one and the next.
+    runs: Vec<Run>,
+    /// The widest `max` for each lag and end.
+    joins: BTreeMap<(Option<u64>, u64), u64>,
+}
+
+impl Cover {
+    #[total]
+    pub fn new() -> Cover {
+        Cover { oldest: None, runs: Vec::new(), joins: BTreeMap::new() }
+    }
+
+    /// Whether it has all groups, and those to come.
+    #[total]
+    fn has_all(&self) -> bool {
+        self.oldest == Some(u64::MAX)
+    }
+
+    /// Takes one in. They come by their starts.
+    #[total]
+    pub fn add(&mut self, span: Span) {
+        match span {
+            Span::Oldest { end } => self.oldest = Some(self.oldest.unwrap_or(0).max(end)),
+            Span::Time { start, end } => put(&mut self.runs, Run { start, end }),
+            Span::Live { min, end, max } => {
+                let widest = self.joins.get(&(min, end)).copied().unwrap_or(0);
+                self.joins.insert((min, end), widest.max(max));
+            }
+        }
+    }
+
+    /// Whether everything of the range is in it.
+    #[total]
+    pub fn covers(&self, span: Span) -> bool {
+        if self.has_all() {
+            return true;
+        }
+        match span {
+            Span::Oldest { end } => self.oldest.is_some_and(|furthest| furthest >= end),
+            Span::Time { start, end } => {
+                let next = self.runs.partition_point(|run| run.start <= start);
+                match next.checked_sub(1) {
+                    Some(at) => self.runs.get(at).is_some_and(|run| run.start <= start && run.end >= end),
+                    None => false,
+                }
+            }
+            Span::Live { min, end, max } => self.joins.get(&(min, end)).is_some_and(|widest| *widest >= max),
+        }
+    }
+
+    /// Takes in all of another one.
+    #[total]
+    pub fn extend(&mut self, other: &Cover) {
+        if let Some(end) = other.oldest {
+            self.add(Span::Oldest { end });
+        }
+        let most = self.runs.len().saturating_add(other.runs.len());
+        let old = std::mem::replace(&mut self.runs, Vec::with_capacity(most));
+        let (mut one, mut two) = (0, 0);
+        'runs: loop {
+            let run = match (old.get(one), other.runs.get(two)) {
+                (Some(first), Some(second)) => {
+                    if first.start <= second.start {
+                        one += 1;
+                        *first
+                    } else {
+                        two += 1;
+                        *second
+                    }
+                }
+                (Some(first), None) => {
+                    one += 1;
+                    *first
+                }
+                (None, Some(second)) => {
+                    two += 1;
+                    *second
+                }
+                (None, None) => break,
+            };
+            put(&mut self.runs, run);
+        }
+        'joins: for (key, max) in other.joins.iter() {
+            self.add(Span::Live { min: key.0, end: key.1, max: *max });
+        }
+    }
+
+    /// Gives what is in it, as few ranges as that takes, but for those that `above` has.
+    #[total]
+    pub fn spans(&self, above: &Cover, spans: &mut Vec<Span>) {
+        if self.has_all() {
+            give(above, Span::Oldest { end: u64::MAX }, spans);
+            return;
+        }
+        if let Some(end) = self.oldest {
+            give(above, Span::Oldest { end }, spans);
+        }
+        'runs: for run in self.runs.iter() {
+            give(above, Span::Time { start: run.start, end: run.end }, spans);
+        }
+        'joins: for (key, max) in self.joins.iter() {
+            give(above, Span::Live { min: key.0, end: key.1, max: *max }, spans);
+        }
+    }
+}
+
+#[total]
+fn give(above: &Cover, span: Span, spans: &mut Vec<Span>) {
+    if !above.covers(span) {
+        spans.push(span);
+    }
+}
+
+/// Puts a run after the others, or makes the last one longer.
+#[total]
+fn put(runs: &mut Vec<Run>, run: Run) {
+    if let Some(last) = runs.last_mut() {
+        if run.start <= last.end.saturating_add(1) {
+            last.end = last.end.max(run.end);
+            return;
+        }
+    }
+    runs.push(run);
+}

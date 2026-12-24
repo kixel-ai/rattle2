@@ -1,0 +1,60 @@
+//! What tests ask of the engine as a whole.
+
+use crate::engine::Engine;
+use track_ledger::ledger::{Entry, RECORDED};
+use track_ledger::table::Id;
+
+impl Engine {
+    /// How many wakes `pop_woken` has to give.
+    #[total]
+    pub fn waking(&self) -> usize {
+        self.woken.len()
+    }
+
+    /// Whether each group is billed for what it is, and the total is all of them, and what the tracks and readers have. Also
+    /// whether only the newest group of an open track is spared for that.
+    #[total]
+    pub fn is_billed(&self) -> bool {
+        let mut all: u64 = 0;
+        'groups: for slot in 0..self.groups.slots() {
+            let Some(id) = self.groups.at(slot) else { continue };
+            let Some(it) = self.groups.get(id) else { continue };
+            let is_right = same(self.ledger.entry(&it.fixed), it.fixed_entry(self.config.entry))
+                && same(self.ledger.entry(&it.content), it.content_entry());
+            let is_edge = match self.tracks.get(it.track) {
+                Some(track) => track.line.is_open() && track.latest == Some(id),
+                None => false,
+            };
+            if !is_right || it.is_edge != is_edge || it.readers != self.count_readers(id) {
+                return false;
+            }
+            all = all.saturating_add(it.group.cost()).saturating_add(self.config.entry).saturating_add(it.codec);
+        }
+        'tracks: for slot in 0..self.tracks.slots() {
+            let Some(id) = self.tracks.at(slot) else { continue };
+            let Some(it) = self.tracks.get(id) else { continue };
+            let gone = (it.losses.len() as u64).saturating_mul(self.config.lost);
+            let late = (it.line.gaps() as u64).saturating_mul(self.config.gap);
+            all = all.saturating_add(gone).saturating_add(late);
+        }
+        all.saturating_add(self.ledger.sum(RECORDED)).saturating_add(self.spares().saturating_mul(64)) == self.ledger.used()
+    }
+
+    #[total]
+    fn count_readers(&self, group: Id) -> u32 {
+        let mut count: u32 = 0;
+        'readers: for slot in 0..self.readers.slots() {
+            let Some(id) = self.readers.at(slot) else { continue };
+            let Some(it) = self.readers.get(id) else { continue };
+            if it.group == Some(group) {
+                count = count.saturating_add(1);
+            }
+        }
+        count
+    }
+}
+
+#[total]
+fn same(a: Entry, b: Entry) -> bool {
+    a.bytes == b.bytes && a.class == b.class && a.tab == b.tab && a.pin == b.pin && a.sampled == b.sampled
+}

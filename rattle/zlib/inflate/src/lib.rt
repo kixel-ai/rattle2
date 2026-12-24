@@ -6,6 +6,7 @@
 
 #![total]
 
+mod fixed;
 mod header;
 mod symbols;
 mod table;
@@ -13,29 +14,27 @@ mod tables;
 
 use common::Bits;
 pub use symbols::{Part, symbols};
-pub use tables::Tables;
+pub use tables::{Tables, Views};
+use fixed::fixed;
 
-/// The tables for a block with codes, and where its data starts. It makes them for each kind when it first needs them.
+/// The tables for a block with codes, and where its data starts. It makes some only for a block with codes of its own, when
+/// it first needs them, and shows those in `place`.
 pub fn tables<'a>(
     kind: u64,
-    fixed: &'a mut Option<Tables>,
     own: &'a mut Option<Tables>,
+    place: &'a mut Option<Views<'a>>,
     input: &[u8],
     bits: Bits,
-) -> Option<(&'a Tables, Bits)>
+) -> Option<(&'a Views<'a>, Bits)>
     requires kind { 0 < kind × kind < 4 }
-    requires kept { specs.BothKept fixed.old own.old }
+    requires kept { specs.OwnKept own.old }
     requires reads { specs.Reads input.now bits 0 }
-    ensures kept { specs.BothKept fixed.new own.new }
+    ensures kept { specs.OwnKept own.new }
+    ensures spares { kind ≢ 2 → own.new ≡ own.old }
     ensures starts { specs.Starts kind input.now bits result }
 {
     if kind == 1 {
-        let tables = fixed.get_or_insert_with(
-            ||
-                ensures { specs.IsFixed result }
-            { Tables::fixed(input.len()) },
-        );
-        return Some((tables, bits));
+        return Some((fixed(), bits));
     }
     if kind != 2 {
         return None;
@@ -46,5 +45,5 @@ pub fn tables<'a>(
         { Tables::new(input.len()) },
     );
     let bits = header::header(input, bits, tables)?;
-    Some((tables, bits))
+    Some((place.insert(tables.view()), bits))
 }

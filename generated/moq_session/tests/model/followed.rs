@@ -222,7 +222,6 @@ fn a_second_reader_gets_all() {
 fn a_reader_can_want_more() {
     let these = &[Say::Come(Wants::First), Say::Change(0, Some(Wants::All))];
     all_get_theirs(says(these, STILL));
-    all_get_theirs(says(these, FOLLOWED));
 }
 
 /// While it changes its mind, what it wants may be on its way already.

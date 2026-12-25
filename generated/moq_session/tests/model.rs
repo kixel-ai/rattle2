@@ -1134,28 +1134,29 @@ impl World {
     /// Nothing is under way, and no endpoint has a stream but for announcements, the tokens that it presents and a listing that
     /// goes on, or the connection is closed.
     fn is_at_rest(&self) -> bool {
+        if self.closed.is_some() || !self.wire.is_empty() {
+            return self.closed.is_some();
+        }
+        // It hears all again to get there, which is most of what a scene costs.
+        let subscriber = self.end(SUBSCRIBER);
+        let is_open = |it: &Listing| matches!(it.how, How::Open | How::Synced);
         let mut says = self.scene.says.iter().copied().flatten();
-        let mut listings = self.end(SUBSCRIBER).listings.into_iter();
         // The endpoint may keep a subscription for the readers.
-        let has_followers = self.end(SUBSCRIBER).readers.iter().any(Option::is_some);
-        let has_control = has_followers
+        let has_control = subscriber.readers.iter().any(Option::is_some)
             || says.any(|it| *it == Say::Ask)
-            || listings.any(|it| matches!(it.how, How::Open | How::Synced));
-        self.closed.is_some()
-            || self.wire.is_empty()
-                && self.lanes.iter().all(|(name, it)| {
-                    let is_over = it.is_over && (it.fin || it.reset.is_some());
-                    let may_stay = if it.is_bidi {
-                        has_control
-                    } else {
-                        name.1 == ANNOUNCE
-                    };
-                    let stays = may_stay && !it.fin && it.reset.is_none();
-                    it.stop.is_none() && (is_over || stays && it.bytes.is_empty() && !it.is_full)
-                })
-                && [PUBLISHER, SUBSCRIBER]
-                    .into_iter()
-                    .all(|side| has_control || self.end(side).end.is_quiet())
+            || subscriber.listings.iter().any(is_open);
+        let are_done = self.lanes.iter().all(|(name, it)| {
+            let is_over = it.is_over && (it.fin || it.reset.is_some());
+            let may_stay = if it.is_bidi {
+                has_control
+            } else {
+                name.1 == ANNOUNCE
+            };
+            let stays = may_stay && !it.fin && it.reset.is_none();
+            it.stop.is_none() && (is_over || stays && it.bytes.is_empty() && !it.is_full)
+        });
+        let are_quiet = || subscriber.end.is_quiet() && self.end(PUBLISHER).end.is_quiet();
+        are_done && (has_control || are_quiet())
     }
 
     /// What an end shows once nothing is under way. Rights that ended and a session that did take it all away.
@@ -1309,23 +1310,42 @@ impl Fair for World {
     }
 }
 
+/// What a run may come to, told whether nothing more can happen.
+type Goal = Box<dyn Fn(&World, bool) -> bool + Sync>;
+
 fn live(scene: Scene) -> Result<Stats, Error<World>> {
-    klaw::checker(World::new(scene)).live(&[Property::eventually(
-        "the subscription ends and both endpoints come to rest",
-        |it: &World| it.is_settled() && it.is_at_rest(),
-    )])
+    comes_to(scene, vec![])
 }
 
-/// Every order keeps the rules and comes to rest, and some end in each of these ways. `quiet` lets it end in no other.
-fn holds(scene: Scene, outcomes: &[Ended]) {
-    let stats = live(scene).unwrap_or_else(|error| panic!("{scene:?}: {error}"));
-    println!("{scene:?}: {stats:?}");
-    for outcome in outcomes {
-        let end = klaw::checker(World::new(scene))
-            .find(|it, is_quiet| is_quiet && it.outcome == Some(*outcome))
-            .expect("no bound");
-        assert!(end.is_some(), "{scene:?}: {outcome:?}");
+/// Some run comes to each of `goals` too. The search that checks the rules looks for them, as each search of its own would
+/// cost as much again.
+fn comes_to(scene: Scene, goals: Vec<Goal>) -> Result<Stats, Error<World>> {
+    const NAMES: [&str; 5] = ["1", "2", "3", "4", "5"];
+    assert!(goals.len() <= NAMES.len());
+    let mut checker = klaw::checker(World::new(scene)).cover("any state", |_, _| true);
+    for (name, goal) in NAMES.into_iter().zip(goals) {
+        checker = checker.cover(name, goal);
     }
+    let covered = checker.live(&[Property::eventually(
+        "the subscription ends and both endpoints come to rest",
+        |it: &World| it.is_settled() && it.is_at_rest(),
+    )])?;
+    Ok(covered.stats)
+}
+
+/// Every order keeps the rules and comes to rest, and some come to each of these.
+fn passes(scene: Scene, goals: Vec<Goal>) {
+    let stats = comes_to(scene, goals).unwrap_or_else(|error| panic!("{scene:?}: {error}"));
+    println!("{scene:?}: {stats:?}");
+}
+
+/// The same, and some end in each of these ways.
+fn holds(scene: Scene, outcomes: &[Ended]) {
+    let ends = |it: &Ended| -> Goal {
+        let outcome = Some(*it);
+        Box::new(move |it, is_quiet| is_quiet && it.outcome == outcome)
+    };
+    passes(scene, outcomes.iter().map(ends).collect());
 }
 
 /// A timed track of compressed frames, with holes that nobody waits for: if only a timer got the reader past one, it would never end.
@@ -1416,8 +1436,7 @@ const NEWS: Scene = Scene {
 
 /// Every order keeps the rules and comes to rest with the right broadcasts on both sides.
 fn shows(scene: Scene) {
-    let stats = live(scene).unwrap_or_else(|error| panic!("{scene:?}: {error}"));
-    println!("{scene:?}: {stats:?}");
+    passes(scene, vec![]);
 }
 
 /// A broadcast ends, and another one comes in two runs, while the other side asks for them.
@@ -1561,11 +1580,8 @@ fn announcements_end_with_what_they_need() {
             shown: [&[], &[("a", 1)]],
             ..NEWS
         };
-        shows(scene);
-        let shown = klaw::checker(World::new(scene))
-            .find(|it, _| !it.end(SUBSCRIBER).shown.is_empty())
-            .expect("no bound");
-        assert!(shown.is_some(), "{life:?}: it never shows the broadcast");
+        let shows = Box::new(|it: &World, _| !it.end(SUBSCRIBER).shown.is_empty());
+        passes(scene, vec![shows]);
     }
 }
 
@@ -1583,13 +1599,10 @@ fn an_end_can_leave() {
 
 /// Every order leaves the subscriber's listings in one of these ways, and some in each.
 fn hears(scene: Scene) {
-    shows(scene);
-    for heard in scene.heard {
-        let end = klaw::checker(World::new(scene))
-            .find(|it, is_quiet| is_quiet && it.has_heard(heard))
-            .expect("no bound");
-        assert!(end.is_some(), "{scene:?}: {heard:?}");
-    }
+    let ends = |heard: &'static &[Heard]| -> Goal {
+        Box::new(move |it, is_quiet| is_quiet && it.has_heard(heard))
+    };
+    passes(scene, scene.heard.iter().map(ends).collect());
 }
 
 /// A track goes and others come, before the subscriber asks or while it hears the answer.
@@ -1843,18 +1856,18 @@ fn a_track_of_datagrams_comes_as_it_comes() {
         ..FED
     };
     for scene in [FED, few, Scene { room: 3, ..few }] {
-        holds(scene, &[Ended::Complete]);
-        let mut finds = 0;
-        for wanted in [&[][..], &[0], &[0, 0]] {
-            let has = |it: &World, _: bool| it.owed == wanted;
-            let found = klaw::checker(World::new(scene)).find(has);
-            finds += usize::from(found.expect("no bound").is_some());
-        }
-        assert_eq!(finds, 3, "{scene:?}");
+        passes(
+            scene,
+            vec![
+                Box::new(|it, is_quiet| is_quiet && it.outcome == Some(Ended::Complete)),
+                Box::new(|it, _| it.owed.is_empty()),
+                Box::new(|it, _| it.owed == [0]),
+                Box::new(|it, _| it.owed == [0, 0]),
+                // Only of two datagrams can the later one come first.
+                Box::new(move |it, _| scene.later == 1 || it.owed == [1, 0]),
+            ],
+        );
     }
-    let is_swapped = |it: &World, _: bool| it.owed == [1, 0];
-    let found = klaw::checker(World::new(FED)).find(is_swapped);
-    assert!(found.expect("no bound").is_some());
 }
 
 #[test]

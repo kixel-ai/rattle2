@@ -2960,7 +2960,7 @@ Nine more, of 84 to 220,515 states, have a track of datagrams that get lost, com
 
 [Twelve more](generated/moq_session/tests/follow/model.rs), of 472 to 295,813 states, follow a track of up to three groups for readers that come, change, leave and come back, while the publisher answers at any time, gives groups up, or ends. In each fair run every reader gets what it wants, or hears that it won't come. If the publisher gives a group up and doesn't say so, or doesn't say where the track ended, the model finds it.
 
-[Seven more](generated/moq_session/tests/model/followed.rs), of 1,857 to 27,880 states, have ours on both sides: one follows a track of up to three groups that the other publishes, for one or two readers that come, change and leave at any time, also with one group at a time. In each fair run every reader gets what it wants, nothing comes to a reader twice, and no stream is left once nobody follows the track. A START that is lost is found.
+[Seven more](generated/moq_session/tests/model/followed.rs), of 1,857 to 25,989 states, have ours on both sides: one follows a track of up to three groups that the other publishes, for one or two readers that come, change and leave at any time, also with one group at a time. In each fair run every reader gets what it wants, nothing comes to a reader twice, and no stream is left once nobody follows the track. A START that is lost is found.
 
 All this says nothing of longer tracks, of two tracks at once, or of a delivery that takes a part of what waits.
 
@@ -3088,10 +3088,10 @@ Datagrams had one that the proof allowed, and the random scripts found it: **no 
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 140,116 | 35,707 | −75% | 22,484 |
-| 30 of 64 B | 472,995 | 86,560 | −82% | 72,367 |
-| 30 of 1200 B | 476,435 | 270,909 | −43% | 143,897 |
-| 30 of 1200 B, each as it comes | 1,276,170 | 450,998 | −65% | 189,259 |
+| 1 of 64 B | 140,116 | 38,382 | −73% | 25,132 |
+| 30 of 64 B | 472,995 | 88,678 | −81% | 74,377 |
+| 30 of 1200 B | 476,435 | 275,653 | −42% | 147,249 |
+| 30 of 1200 B, each as it comes | 1,276,170 | 459,212 | −64% | 194,703 |
 
 These don't do the same work. `moq-net` also has statistics, and works across threads. Times and compression aren't in use here. That a session knows of them costs a group of small frames 1% to 2%, most of it once for each group, and one of large frames nothing. That a subscription may have many ranges and more than one stream costs 1% to 4%. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
@@ -3105,7 +3105,7 @@ These don't do the same work. `moq-net` also has statistics, and works across th
 - **Our Track Stream** stays open until the peer has answered the SUBSCRIBE, so the demand never lapses between the two.
 - **Too many ranges** for one message are joined across the narrowest gap. If the peer refuses them, the track is over for its readers.
 
-[Random readers](generated/moq_session/tests/follow/main.rs) come, change and leave against a publisher written from the draft, which loses groups, answers late, refuses and breaks off, 2,000 times in each of six tests. 200,000 of each passed once. [The same readers](parity/wire/tests/session/follow.rs) go to ours and to `moq-net`'s subscriber, 300 times: without live readers a publisher owes both the same groups at the same priorities, and with them it never owes ours less. [Three more tests](generated/moq_session/tests/follow/both.rs) have our own publisher at the other end, also one that loses groups or has few streams, and 160,000 runs of each passed once. The two differ in what is said to get there, as ours trims and `moq-net` doesn't. Four mistakes that we planted pass the proof, and these tests find each: an OLD that settles every reader, a DROP that is kept for good, a group that is asked for again in vain, and a change that is never sent.
+[Random readers](generated/moq_session/tests/follow/main.rs) come, change and leave against a publisher written from the draft, which loses groups, answers late, refuses and breaks off, 2,000 times in each of six tests. 200,000 of each passed once. [The same readers](parity/wire/tests/session/follow.rs) go to ours and to `moq-net`'s subscriber, 300 times: without live readers a publisher owes both the same groups at the same priorities, and with them it never owes ours less. [Three more tests](generated/moq_session/tests/follow/both.rs) have our own publisher at the other end, also one that loses groups or has few streams. Of the last 80,000 runs of each, one failed, by [a fault of that publisher](https://github.com/kixel-ai/rattle2/issues/340) that is still open: it says nothing of the first keys of a group that ends before a range starts in it, until the track ends. The two differ in what is said to get there, as ours trims and `moq-net` doesn't. Four mistakes that we planted pass the proof, and these tests find each: an OLD that settles every reader, a DROP that is kept for good, a group that is asked for again in vain, and a change that is never sent.
 
 They found these, which the proof allowed, and [each has a test](generated/moq_session/tests/follow/direct.rs):
 

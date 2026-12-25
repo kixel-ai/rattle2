@@ -23,11 +23,12 @@ Decided 2026-12-25: ✅ delete all mutant/planted runners, `plant!`/`Mistake` fa
   - Remove the `planted` Cargo feature and all `plant!` / `#[cfg(feature = "planted")]` / `MIR2RS_PLANTED` / `MIR2JS_PLANTED` hooks from `rattle-ir`, `mir2rs`, `mir2js`, `mir2llvm`, `snek-ffi`, and `snek-ffi/replay/build.rs`.
   - Remove `--mistakes` from `snek` ([`snek/src/tester.rs`](/snek/src/tester.rs), `snek/src/tester/mistakes.rs`) and `MISTAKES` / `mir2rs/tests/planted.txt` from [`snek/src/testing/workspace.rs`](/snek/src/testing/workspace.rs) and its tests.
   - Remove planted checks from [`mir2llvm/tests/check.rs`](/mir2llvm/tests/check.rs), [`mir2llvm/tests/kit/lines.rs`](/mir2llvm/tests/kit/lines.rs), [`mir2llvm/tests/kit/platforms.rs`](/mir2llvm/tests/kit/platforms.rs), and [`mir2llvm/examples/emit.rs`](/mir2llvm/examples/emit.rs) (updating [`mir2llvm/bench/bench.py`](/mir2llvm/bench/bench.py) to drop the unproved `--mistake no-alias` row or replace it with a plain benchmark flag without `Mistake`).
-- **Update rules and documentation ([`AGENTS.md`](/AGENTS.md), [`README.md`](/README.md)):**
+- **Update rules, skills, and documentation ([`AGENTS.md`](/AGENTS.md), [`.agents/skills/rattle/SKILL.md`](/.agents/skills/rattle/SKILL.md), [`README.md`](/README.md)):**
   - Remove `, and see that check fail on a deliberately broken translator` from [`AGENTS.md`](/AGENTS.md) so agent rules match the repo's actual verification policy (relying on Rattle's MIR proofs, differential parity, refusal tests, sanitizers, and `mir2llvm` translation validation rather than mutant runners).
+  - Update [`.agents/skills/rattle/SKILL.md`](/.agents/skills/rattle/SKILL.md) (line 26) to drop the `(keep translator negative tests such as mir2rs/tests/planted.py)` clause so the required Rattle skill no longer contradicts [`AGENTS.md`](/AGENTS.md).
   - Remove stale planted-runner references from [`README.md`](/README.md) while keeping the explicit proven (Rattle 64-bit MIR) vs. tested (`mir2rs`, `mir2js`, `mir2llvm`, `snek-ffi`) boundary clear.
 - **Verification (tested, not proven):**
-  - Confirm `rg "plant!|planted\.py|planted\.sh|enum Mistake|MIR2RS_PLANTED|MIR2JS_PLANTED"` has zero hits outside `wasm2lean/` (retired separately) and historical quest commentary.
+  - Confirm `rg --hidden --glob '!.git' "plant!|planted\.py|planted\.sh|planted\.txt|enum Mistake|MIR2RS_PLANTED|MIR2JS_PLANTED"` has zero hits outside `wasm2lean/` (retired separately) and historical quest commentary.
   - Run `just ci` via `quest gate` and verify every remaining gate passes cleanly (`prove`, `clippy`, `tools`, `mir2llvm`, `mir2js`, `snek-ffi`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`, `crates`, `emit`, `native`, `ffi`, `quest-check`).
 
 ## Closes

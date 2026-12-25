@@ -19,7 +19,7 @@ Decided 2026-12-25: ✅ drop `moq` `0.23/ffi-exporter.md` (`rust2-ffi`) and buil
   - Support passing opaque driver handles and borrowed/owned byte buffers cleanly across the Rattle <-> foreign Rust boundary using `snek ffi`'s linear `opaque` handle rules from [the C functions quest](/quest/m13/ffi-glue-c.md).
 - **Verification:**
   - Build a minimal end-to-end fixture in `rattle2` where a proven Rattle FFI facade calls a Rust `staticlib` driver (spawning a background thread / channel) and is packed and called from C, Python, and Go under ASan/TSan.
-  - Plant an unlisted axiom, a leaked driver symbol, and a dropped handle while borrowed — confirm each fails the build or test loudly.
+  - Add negative integration tests verifying that an unlisted axiom fails `snek prove --check`, an exported internal driver symbol fails the symbol-visibility check, and a borrowed handle cannot be dropped while live.
 
 ## Required
 

@@ -20,7 +20,7 @@ Decided 2026-12-25: ✅ narrow `rattle-ir`'s shared analysis quest to strictly w
   - In `rattle-ir`, verify `mir/peers.txt` against `mir/program.sha256` and refuse any scalar-peer substitution not recorded there. When targeting a backend without vector registers (`mir2js`, or `--scalar` `mir2llvm` builds), `rattle-ir` lowers calls to the verified scalar peer — unlocking `wire_simd` (and `rbsp` while in-repo) in `mir2js` and powering scalar fallback in [the `wasm32` backend](/quest/m13/llvm-wasm32.md). Prove the equivalence theorem on an in-repo SIMD crate (`wire_simd`, plus `rbsp` if not yet retired to `moq-dev/kodecs`).
 - **Proven vs tested & verification:**
   - **Proven** by Rattle (64-bit MIR): each scalar-peer equivalence theorem (`simd_fn == scalar_fn`).
-  - **Tested only:** `rattle-ir`'s range fixpoint and `snek`'s emission of `mir/peers.txt` run after Rattle's MIR, so they are tested, never proven. Run differential tests comparing `--no-range-facts` vs enabled ranges against Rattle's interpreter across all recorded crates in `mir2llvm` and `mir2js` plus Rattle's corpus; plant widened-range, wrong-branch-prune, and tampered/unrecorded `mir/peers.txt` bugs and confirm CI catches every one.
+  - **Tested only:** `rattle-ir`'s range fixpoint and `snek`'s emission of `mir/peers.txt` run after Rattle's MIR, so they are tested, never proven. Run differential tests comparing `--no-range-facts` vs enabled ranges against Rattle's interpreter across all recorded crates in `mir2llvm` and `mir2js` plus Rattle's corpus, and add unit tests verifying refusal of tampered or unrecorded `mir/peers.txt` entries without adding mutant hooks to `rattle-ir`.
 
 ## Related
 

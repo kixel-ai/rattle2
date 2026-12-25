@@ -435,7 +435,8 @@ impl Publication {
     fn open(&mut self, engine: &mut Engine, waker: u64, key: u64, has_room: bool) -> Result<Pumped, StreamError>
         ensures { elim result [ Ok it ↦ specs.Opens self.old it self.new | Err _ ↦ specs.Goes self.old self.new ] }
     {
-        let wanted = match self.ranges.stand(key, engine.passed(self.track, key), engine.now()) {
+        let passed = if self.ranges.is_timed() { engine.passed(self.track, key) } else { u64::MAX };
+        let wanted = match self.ranges.stand(key, passed, engine.now()) {
             Stand::Wanted(it) => it,
             Stand::Old(max_age) => {
                 self.name(key, key, self.why_late(engine, max_age))?;

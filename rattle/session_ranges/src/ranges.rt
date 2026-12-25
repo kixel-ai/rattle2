@@ -186,6 +186,11 @@ impl Ranges {
         self.live.top()
     }
 
+    /// Whether some group gets too old for one of them. If none does, nobody has to ask the engine when the next one came.
+    pub fn is_timed(&self) -> bool {
+        self.spans.as_slice().iter().any(|it| it.budget != u64::MAX)
+    }
+
     /// What they make of a group, whose next one came at `passed`, or `u64::MAX` if none did.
     pub fn stand(&self, key: u64, passed: u64, now: u64) -> Stand {
         let mut is_theirs = false;

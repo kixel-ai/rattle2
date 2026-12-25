@@ -30,7 +30,7 @@ impl Publication {
             let order = span.policy.order;
             let (found, is_wanted) = match self.seek(engine, first, last, order) {
                 None => (None, false),
-                Some(key) if span.wants(engine.passed(self.track, key), engine.now()) => (Some(key), true),
+                Some(key) if span.budget == u64::MAX || span.wants(engine.passed(self.track, key), engine.now()) => (Some(key), true),
                 Some(key) => (Some(key), false),
             };
             let quiet = match found {

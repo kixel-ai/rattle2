@@ -1,0 +1,52 @@
+-- What a `Life`, a `Piece` of one and its `Ended` own: an atom of the lifetime logic, and a count of its pieces.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Cells.Counting use fcounted, fpiece
+from RattleAssertions.Shares use Share
+from RattleOwnership.Atom use is_atom_alive
+from RattleOwnership.Formula use Definition, Formula, fatom, fdead, fincluded
+from RattleOwnership.Formula.Forms use ffalse
+from RattleOwnership.Lifetime use Lifetime
+from RattleOwnership.Model use Model, left_of, number_of, right_of
+from std.List use [], ◌∷◌
+from std.Option use none
+
+-- Which lifetime. Nothing else is to be known of it, but that no two that begin are the same while either lasts.
+abbrev pub Id : Type 0
+Id = Model
+
+pub record Life : Type 0 where
+  pub id : Id
+  pub out : ℕ
+
+abbrev pub life_of : (model : Model) → Life
+life_of model = record { id = left_of model; out = number_of (right_of model) }
+
+abbrev pub atom_of : (id : Id) → ℕ
+atom_of id = number_of (left_of id)
+
+abbrev pub counter_of : (id : Id) → ℕ
+counter_of id = number_of (right_of id)
+
+abbrev pub lasting : (id : Id) → Lifetime
+lasting id = atom_of id ∷ []
+
+mod _ {𝓁} where
+  abbrev pub in_part : (id : Id) → Share → Formula {𝓁}
+  in_part id share = fatom (is_atom_alive (atom_of id) λ _. share)
+
+  abbrev pub life_definition : Definition {𝓁}
+  life_definition = record {
+    owned = λ m _. fcounted (in_part (left_of m)) (counter_of (left_of m)) (number_of (right_of m));
+    lent = λ _ _ _. ffalse;
+    pinned = none;
+  }
+
+  abbrev pub piece_definition : Definition {𝓁}
+  piece_definition = record {
+    owned = λ m _. fpiece (in_part m) (counter_of m);
+    lent = λ κ m _. fincluded κ (lasting m);
+    pinned = none;
+  }
+
+  abbrev pub ended_definition : Definition {𝓁}
+  ended_definition = record { owned = λ m _. fdead (lasting m); lent = λ _ _ _. ffalse; pinned = none; }

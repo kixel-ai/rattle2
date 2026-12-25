@@ -1,0 +1,4 @@
+pub mod Kept
+pub mod Life
+pub use Rattle.ffi_runtime.specs.Kept as kept
+pub use Rattle.ffi_runtime.specs.Life as life

@@ -1,0 +1,80 @@
+//! A lifetime as a value. It begins and ends when safe code says so, and not with a scope: whoever has a `Piece` of it
+//! may use what was lent for it, and it can't end before all pieces are back.
+//!
+//! None of this exists at run time. The four functions at the top are proved by hand, and each is one law of the logic.
+
+use std::marker::{Owns, PhantomData};
+use std::mem;
+
+/// A contract sees which lifetime it is, and how many pieces of it are out. It is linear: only `end` ends it.
+pub struct Life(PhantomData<()>);
+
+unsafe impl Owns for Life {
+    ghost Value = { specs.life.Life };
+    ghost decode = { λ _. specs.life.life_of };
+    ghost definition = { specs.life.life_definition };
+}
+
+/// It is linear too, so a piece that nobody gives back is one that somebody still has.
+pub struct Piece(PhantomData<()>);
+
+unsafe impl Owns for Piece {
+    ghost Value = { specs.life.Id };
+    ghost decode = { λ _ id. id };
+    ghost definition = { specs.life.piece_definition };
+}
+
+/// The lifetime is over, and with it every `&` that was lent for it.
+pub struct Ended(pub(crate) PhantomData<()>);
+
+unsafe impl Owns for Ended {
+    ghost Value = { specs.life.Id };
+    ghost decode = { λ _ id. id };
+    ghost definition = { specs.life.ended_definition };
+}
+
+unsafe impl Send for Life {}
+unsafe impl Sync for Life {}
+unsafe impl Send for Piece {}
+unsafe impl Sync for Piece {}
+unsafe impl Send for Ended {}
+unsafe impl Sync for Ended {}
+
+impl Life {
+    #[inline]
+    #[total]
+    pub fn new() -> Life
+        ensures { result.out ≡ 0 }
+    {
+        Life(PhantomData)
+    }
+
+    #[inline]
+    #[total]
+    fn split(self) -> (Life, Piece)
+        ensures { (result.0 ≡ record self { out = self.out + 1 }) × (result.1 ≡ self.id) }
+    {
+        (self, Piece(PhantomData))
+    }
+
+    #[inline]
+    #[total]
+    fn join(self, piece: Piece) -> Life
+        requires { piece ≡ self.id }
+        ensures { (result.id ≡ self.id) × (result.out + 1 ≡ self.out) }
+    {
+        let Piece(_) = piece;
+        self
+    }
+
+    /// Nobody can have a piece any more, or a `&` that a piece gave.
+    #[inline]
+    #[total]
+    pub fn end(self) -> Ended
+        requires { self.out ≡ 0 }
+        ensures { result ≡ self.id }
+    {
+        let Life(_) = self;
+        Ended(PhantomData)
+    }
+}

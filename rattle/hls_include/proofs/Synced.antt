@@ -1,9 +1,9 @@
 -- What becomes of the includes as another catalog is gone through, name by name.
 from Rattle.core.specs.Lemmas.Traits.Cmp use equals_itself, text_total
 from Rattle.core.specs.Traits.Cmp use Equal, list_cmp, nat_cmp
-from Rattle.hls_export.crate.proofs.Maps use Changes, changes, now-has
-from Rattle.hls_export.specs.Includes use Named, at, goes_on
-from Rattle.hls_export.types use include-Include as Include
+from Rattle.hls_include.specs.Lemmas.Maps use Changes, changes, now-has
+from Rattle.hls_include.specs use Named, at, goes_on
+from Rattle.hls_include.types use Include
 from Rattle.std.specs.Collections.BTree use Ascends, altered, entries, lookup, pick
 from Rattle.std.specs.Lemmas.Ordered use lookup-removed
 from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ℕ, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌

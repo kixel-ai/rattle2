@@ -1,14 +1,12 @@
 -- How far the includes of a broadcast are, by a full look at each of them and at all of its renditions.
 
+pub mod Lemmas
+
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.core.specs.Traits.Cmp use is_eq, list_cmp, list_eq, nat_cmp
-from Rattle.hls_export.specs.Offers use any, is_listable as may_be_listed, is_settled, is_waited
-from Rattle.hls_export.types use
-    include-Include as Include, include-Included as Included, include-Includes as Includes, include-Listing as Listing, include-Lookup as Lookup,
-    include-Place as Place, include-Publisher as Publisher, include-Reading as Reading, include-Share as Share, include-Standing as Standing,
-    offer-Offer as Offer, Asked, Ended, Found, In, Known, Listable, Listed, Offline, Online, Out, Pending, Refused, Settled, Unannounced, Unknown,
-    Unread, Wait
-from Rattle.hls_window.types use window-Phase as Phase
+from Rattle.hls_include.types use
+    Asked, Ended, Found, In, Include, Included, Includes, Known, Listable, Listed, Listing, Lookup, Offline, Online, Out, Pending, Place, Publisher,
+    Reading, Refused, Settled, Share, Standing, Unannounced, Unknown, Unread, Wait
 from Rattle.std.specs.Collections.BTree use BTreeMap, entries, lookup
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌
 
@@ -110,16 +108,6 @@ waits is_listable all = some_is (λ it. is_pending (stands it)) (entries all)
 
 abbrev pub is_empty : Named Include → Bool
 is_empty all = elim (entries all) [ [] ↦ true | _ ∷ _ ↦ false ]
-
--- It has all that it waits for, of the broadcast itself and of its includes. With includes, it doesn't wait for renditions of its own
--- if it has none that may be listed.
-abbrev pub has_all : (catalog : Phase) → List Offer → Named Include → Bool
-has_all catalog own all = let may = any (may_be_listed catalog) own in
-    not (waits may all) && ((not (is_empty all) && not may) || is_settled catalog own)
-
--- What a rendition is to the broadcast that includes its own.
-abbrev pub share : (has_media : Option Bool) → Offer → Share
-share has_media it = cond (is_waited it) (elim has_media [ None ↦ Asked | Some can ↦ cond can In Out ]) Out
 
 -- ---- Steps
 

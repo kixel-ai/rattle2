@@ -30,4 +30,5 @@ macro_rules! agree {
 
 agree! {
     export_cases grid_cases low_latency_cases master_cases media_cases mpd_cases replace_cases
+    request_cases
 }

@@ -3,12 +3,12 @@
 //! A player keeps the renditions of the first playlist that it gets. So that one waits for each that may still come, and for none that
 //! can't.
 
+use hls_include::{Included, Share};
 use hls_mpd::Span;
 use hls_playlist::Kind;
 use hls_rendition::Standing;
 use hls_window::Phase;
 
-use crate::include::{Included, Share};
 
 /// What the caller knows of the broadcast that a rendition's track is in.
 #[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]

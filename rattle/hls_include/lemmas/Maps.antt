@@ -2,7 +2,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, text_total
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, list_cmp, nat_cmp
-from Rattle.hls_export.specs.Includes use Named, at, bit, bit_of, some_is, tally
+from Rattle.hls_include.specs use Named, at, bit, bit_of, some_is, tally
 from Rattle.std.specs.Collections.BTree use Alters, Ascends, BTreeMap, altered, entries, keyed, lookup, put
 from Rattle.std.specs.Lemmas.Ordered use lookup-inserted, lookup-removed, lookup-replaced
 from RattleGenerated.Prelude use

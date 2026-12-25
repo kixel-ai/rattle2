@@ -362,239 +362,6 @@ public_fn hls_export::export::has_our_rules {
     parameter tag "&[u8]"
     result "bool"
 }
-public_type hls_export::include::Share {
-    doc What one rendition of an include is to the multivariant playlist.
-    derive "Debug"
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "Out" unit
-    doc It isn't listed, and nothing waits for it.
-    variant "Asked" unit
-    doc Whether it can be listed isn't known yet.
-    variant "In" unit
-    doc It can be. That needs none of its media.
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "hls_export::include::Share::impl-Drop::drop"
-}
-public_type hls_export::include::Reading {
-    doc What is known of the catalog of an include's publisher.
-    derive "Debug"
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "Unread" unit
-    doc Nothing yet.
-    variant "Listed" unit
-    doc Its renditions, but not how long their segments are, which the first catalog says for all.
-    variant "Known" unit
-    doc Both, or that it ended.
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "hls_export::include::Reading::impl-Drop::drop"
-}
-public_type hls_export::include::Event {
-    doc What happens to an include.
-    derive "Drop"
-    enum
-    variant "Unannounced" unit
-    doc Nothing serves its broadcast, or it may not be known here.
-    variant "Asked" unit
-    doc Whether anything does is asked again.
-    variant "Unrouted" unit
-    doc Its broadcast can't be had for now, though no one refused it.
-    variant "Offline" unit
-    doc Its publisher left.
-    variant "Refused" unit
-    doc It may not be read, or its reference names no broadcast. That is final.
-    variant "Online" named
-    doc It has this publisher now, which starts without any rendition. `token` is what its URLs name it by, and `is_minted` says that
-    doc it has no name of its own, only one that this server made up.
-    field "token" "Vec<u8>" private
-    field "is_minted" "bool" private
-    variant "Reads" tuple
-    doc This much is known of the publisher's catalog.
-    field "0" "Reading" private
-    variant "Offers" named
-    doc The catalog has this rendition with that share, or has it no more.
-    field "key" "Vec<u8>" private
-    field "share" "Option<Share>" private
-    send
-    sync
-    drop "hls_export::include::Event::impl-Drop::drop"
-}
-public_type hls_export::include::Lookup {
-    doc What a request for a rendition of an include gets.
-    derive "Debug"
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "Wait" unit
-    doc Nothing yet.
-    variant "Refused" unit
-    doc What refused the include.
-    variant "Ended" unit
-    doc The include's publisher left, or another one took over, or the broadcast that includes it ended.
-    variant "Unknown" unit
-    doc There is no such include, or it has no such rendition.
-    variant "Found" unit
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "hls_export::include::Lookup::impl-Drop::drop"
-}
-public_type hls_export::include::Included {
-    doc How many includes are how far.
-    derive "Debug"
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    field "all" "u64" public
-    doc All of them, which is more than the others together: some have settled without a rendition that can be listed.
-    field "pending" "u64" public
-    doc It isn't known yet what they have.
-    field "offline" "u64" public
-    doc They have no publisher.
-    field "listable" "u64" public
-    doc They have a rendition that can be listed.
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "hls_export::include::Included::impl-Drop::drop"
-}
-public_fn "hls_export::include::impl-Included::is_awaited" {
-    doc Whether the multivariant playlist waits for them. One that has no publisher is only waited for if nothing else can be listed,
-    doc neither of an include nor, as `is_listable` says, of the broadcast itself.
-    on "Included" "hls_export::include::Included"
-    total
-    receiver "self" "hls_export::include::Included"
-    parameter is_listable "bool"
-    result "bool"
-    clause "ensures"
-}
-public_type hls_export::include::Listing {
-    doc What a catalog says of its includes: the name of each, and what it refers to.
-    derive "Drop"
-    field "0" "BTreeMap<Vec<u8>, Vec<u8>>" private
-    send
-    sync
-    drop "hls_export::include::Listing::impl-Drop::drop"
-}
-public_fn "hls_export::include::impl-Listing::new" {
-    on "Listing" "hls_export::include::Listing"
-    total
-    result "Listing" "hls_export::include::Listing"
-    clause "ensures"
-}
-public_fn "hls_export::include::impl-Listing::add" {
-    doc A name that no URL can have is left out: a player resolves `.` and `..` away, and a part of a path isn't empty.
-    on "Listing" "hls_export::include::Listing"
-    total
-    receiver "&mut self" "hls_export::include::Listing"
-    parameter name "Vec<u8>" "alloc::vec::Vec"
-    parameter reference "Vec<u8>" "alloc::vec::Vec"
-}
-public_type hls_export::include::Includes {
-    doc The includes of a broadcast.
-    derive "Drop"
-    field "is_named" "bool" private
-    doc Whether a publisher needs a name of its own, as one server of many would list another under other URLs.
-    field "all" "BTreeMap<Vec<u8>, Include>" private invariant
-    field "counts" "Included" private invariant
-    field "is_over" "bool" private
-    ghost "counted"
-    send
-    sync
-    drop "hls_export::include::Includes::impl-Drop::drop"
-}
-public_fn "hls_export::include::impl-Includes::new" {
-    on "Includes" "hls_export::include::Includes"
-    total
-    parameter is_named "bool"
-    result "Includes" "hls_export::include::Includes"
-}
-public_fn "hls_export::include::impl-Includes::sync" {
-    doc Another catalog. An include that still refers to the same goes on, and the others start anew. Gives the names of those, which
-    doc the caller is to follow.
-    on "Includes" "hls_export::include::Includes"
-    total
-    receiver "&mut self" "hls_export::include::Includes"
-    parameter listing "Listing" "hls_export::include::Listing"
-    result "Vec<Vec<u8>>" "alloc::vec::Vec" "alloc::vec::Vec"
-    clause "ensures"
-    clause "ensures"
-}
-public_fn "hls_export::include::impl-Includes::on" {
-    doc Something happened to the include of this name. Nothing does to one that the catalog doesn't have anymore.
-    on "Includes" "hls_export::include::Includes"
-    total
-    receiver "&mut self" "hls_export::include::Includes"
-    parameter name "&[u8]"
-    parameter event "Event" "hls_export::include::Event"
-    clause "ensures"
-}
-public_fn "hls_export::include::impl-Includes::end" {
-    doc The broadcast ended, and all includes with it. None is added after that.
-    on "Includes" "hls_export::include::Includes"
-    total
-    receiver "&mut self" "hls_export::include::Includes"
-    clause "ensures"
-}
-public_fn "hls_export::include::impl-Includes::counts" {
-    doc How many are how far, which takes no look at any.
-    on "Includes" "hls_export::include::Includes"
-    total
-    receiver "&self" "hls_export::include::Includes"
-    result "Included" "hls_export::include::Included"
-    clause "ensures"
-}
-public_fn "hls_export::include::impl-Includes::lists" {
-    doc Whether the multivariant playlist has the rendition `key` of an include.
-    on "Includes" "hls_export::include::Includes"
-    total
-    receiver "&self" "hls_export::include::Includes"
-    parameter name "&[u8]"
-    parameter key "&[u8]"
-    result "bool"
-    clause "ensures"
-}
-public_fn "hls_export::include::impl-Includes::look_up" {
-    doc What a request gets for the rendition `key` of an include whose publisher its URL calls `token`.
-    on "Includes" "hls_export::include::Includes"
-    total
-    receiver "&self" "hls_export::include::Includes"
-    parameter name "&[u8]"
-    parameter token "&[u8]"
-    parameter key "&[u8]"
-    result "Lookup" "hls_export::include::Lookup"
-    clause "ensures"
-}
 public_type hls_export::offer::Binding {
     doc What the caller knows of the broadcast that a rendition's track is in.
     derive "Debug"
@@ -689,7 +456,7 @@ public_fn "hls_export::offer::impl-Offer::share" {
     total
     receiver "self" "hls_export::offer::Offer"
     parameter has_media "Option<bool>"
-    result "Share" "hls_export::include::Share"
+    result "Share" "hls_include::Share"
     clause "ensures"
 }
 public_type hls_export::offer::Offers {
@@ -752,7 +519,7 @@ public_fn "hls_export::offer::impl-Offers::has_all" {
     on "Offers" "hls_export::offer::Offers"
     total
     receiver "self" "hls_export::offer::Offers"
-    parameter includes "Included" "hls_export::include::Included"
+    parameter includes "Included" "hls_include::Included"
     result "bool"
     clause "ensures"
 }
@@ -1603,11 +1370,6 @@ public_fn hls_export::request_cases {
     result "u64"
 }
 public_impl hls_export "crate::fmt::Debug" for "Clock < >"
-public_impl hls_export "crate::fmt::Debug" for "Share < >"
-public_impl hls_export "crate::fmt::Debug" for "Reading < >"
-public_impl hls_export "crate::fmt::Debug" for "Lookup < >"
-public_impl hls_export "crate::fmt::Debug" for "Standing < >"
-public_impl hls_export "crate::fmt::Debug" for "Included < >"
 public_impl hls_export "crate::fmt::Debug" for "Binding < >"
 public_impl hls_export "crate::fmt::Debug" for "Offer < >"
 public_impl hls_export "crate::fmt::Debug" for "Offers < >"
@@ -1618,6 +1380,92 @@ public_impl hls_export "crate::fmt::Debug" for "Span < >"
 public_impl hls_export "crate::fmt::Debug" for "Range < >"
 public_impl hls_export "crate::fmt::Debug" for "Served < >"
 public_impl hls_export "crate::fmt::Debug" for "Found < >"
+public_fn "hls_include::impl-Included::is_awaited" {
+    doc Whether the multivariant playlist waits for them. One that has no publisher is only waited for if nothing else can be listed,
+    doc neither of an include nor, as `is_listable` says, of the broadcast itself.
+    on "Included" "hls_include::Included"
+    total
+    receiver "self" "hls_include::Included"
+    parameter is_listable "bool"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Listing::new" {
+    on "Listing" "hls_include::Listing"
+    total
+    result "Listing" "hls_include::Listing"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Listing::add" {
+    doc A name that no URL can have is left out: a player resolves `.` and `..` away, and a part of a path isn't empty.
+    on "Listing" "hls_include::Listing"
+    total
+    receiver "&mut self" "hls_include::Listing"
+    parameter name "Vec<u8>" "alloc::vec::Vec"
+    parameter reference "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn "hls_include::impl-Includes::new" {
+    on "Includes" "hls_include::Includes"
+    total
+    parameter is_named "bool"
+    result "Includes" "hls_include::Includes"
+}
+public_fn "hls_include::impl-Includes::sync" {
+    doc Another catalog. An include that still refers to the same goes on, and the others start anew. Gives the names of those, which
+    doc the caller is to follow.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&mut self" "hls_include::Includes"
+    parameter listing "Listing" "hls_include::Listing"
+    result "Vec<Vec<u8>>" "alloc::vec::Vec" "alloc::vec::Vec"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::on" {
+    doc Something happened to the include of this name. Nothing does to one that the catalog doesn't have anymore.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&mut self" "hls_include::Includes"
+    parameter name "&[u8]"
+    parameter event "Event" "hls_include::Event"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::end" {
+    doc The broadcast ended, and all includes with it. None is added after that.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&mut self" "hls_include::Includes"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::counts" {
+    doc How many are how far, which takes no look at any.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&self" "hls_include::Includes"
+    result "Included" "hls_include::Included"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::lists" {
+    doc Whether the multivariant playlist has the rendition `key` of an include.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&self" "hls_include::Includes"
+    parameter name "&[u8]"
+    parameter key "&[u8]"
+    result "bool"
+    clause "ensures"
+}
+public_fn "hls_include::impl-Includes::look_up" {
+    doc What a request gets for the rendition `key` of an include whose publisher its URL calls `token`.
+    on "Includes" "hls_include::Includes"
+    total
+    receiver "&self" "hls_include::Includes"
+    parameter name "&[u8]"
+    parameter token "&[u8]"
+    parameter key "&[u8]"
+    result "Lookup" "hls_include::Lookup"
+    clause "ensures"
+}
 crate hls_escape
 public_type hls_escape::text::Token {
     doc Text that needs no escaping anywhere: a tag, a hash or a generation. It has no dot, which separates those in a URL.
@@ -1676,6 +1524,154 @@ public_type hls_grid::time::Timestamp {
     implements "PartialEq"
     implements "Eq"
     drop "hls_grid::time::Timestamp::impl-Drop::drop"
+}
+crate hls_include
+public_type hls_include::Share {
+    doc What one rendition of an include is to the multivariant playlist.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Out" unit
+    doc It isn't listed, and nothing waits for it.
+    variant "Asked" unit
+    doc Whether it can be listed isn't known yet.
+    variant "In" unit
+    doc It can be. That needs none of its media.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_include::Share::impl-Drop::drop"
+}
+public_type hls_include::Reading {
+    doc What is known of the catalog of an include's publisher.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Unread" unit
+    doc Nothing yet.
+    variant "Listed" unit
+    doc Its renditions, but not how long their segments are, which the first catalog says for all.
+    variant "Known" unit
+    doc Both, or that it ended.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_include::Reading::impl-Drop::drop"
+}
+public_type hls_include::Event {
+    doc What happens to an include.
+    derive "Drop"
+    enum
+    variant "Unannounced" unit
+    doc Nothing serves its broadcast, or it may not be known here.
+    variant "Asked" unit
+    doc Whether anything does is asked again.
+    variant "Unrouted" unit
+    doc Its broadcast can't be had for now, though no one refused it.
+    variant "Offline" unit
+    doc Its publisher left.
+    variant "Refused" unit
+    doc It may not be read, or its reference names no broadcast. That is final.
+    variant "Online" named
+    doc It has this publisher now, which starts without any rendition. `token` is what its URLs name it by, and `is_minted` says that
+    doc it has no name of its own, only one that this server made up.
+    field "token" "Vec<u8>" private
+    field "is_minted" "bool" private
+    variant "Reads" tuple
+    doc This much is known of the publisher's catalog.
+    field "0" "Reading" private
+    variant "Offers" named
+    doc The catalog has this rendition with that share, or has it no more.
+    field "key" "Vec<u8>" private
+    field "share" "Option<Share>" private
+    send
+    sync
+    drop "hls_include::Event::impl-Drop::drop"
+}
+public_type hls_include::Lookup {
+    doc What a request for a rendition of an include gets.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc Nothing yet.
+    variant "Refused" unit
+    doc What refused the include.
+    variant "Ended" unit
+    doc The include's publisher left, or another one took over, or the broadcast that includes it ended.
+    variant "Unknown" unit
+    doc There is no such include, or it has no such rendition.
+    variant "Found" unit
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_include::Lookup::impl-Drop::drop"
+}
+public_type hls_include::Included {
+    doc How many includes are how far.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "all" "u64" public
+    doc All of them, which is more than the others together: some have settled without a rendition that can be listed.
+    field "pending" "u64" public
+    doc It isn't known yet what they have.
+    field "offline" "u64" public
+    doc They have no publisher.
+    field "listable" "u64" public
+    doc They have a rendition that can be listed.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_include::Included::impl-Drop::drop"
+}
+public_type hls_include::Listing {
+    doc What a catalog says of its includes: the name of each, and what it refers to.
+    derive "Drop"
+    field "0" "BTreeMap<Vec<u8>, Vec<u8>>" private
+    send
+    sync
+    drop "hls_include::Listing::impl-Drop::drop"
+}
+public_type hls_include::Includes {
+    doc The includes of a broadcast.
+    derive "Drop"
+    field "is_named" "bool" private
+    doc Whether a publisher needs a name of its own, as one server of many would list another under other URLs.
+    field "all" "BTreeMap<Vec<u8>, Include>" private invariant
+    field "counts" "Included" private invariant
+    field "is_over" "bool" private
+    ghost "counted"
+    send
+    sync
+    drop "hls_include::Includes::impl-Drop::drop"
 }
 crate hls_playlist
 public_type hls_playlist::master::Kind {

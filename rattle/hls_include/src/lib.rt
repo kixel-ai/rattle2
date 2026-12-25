@@ -2,6 +2,8 @@
 //!
 //! A player keeps the renditions of the first playlist that it gets, so that one waits until it is known what each include has. How many
 //! are how far is counted as they change, so that a request looks at none of them.
+#![total]
+#![never_panics]
 
 use std::collections::BTreeMap;
 use std::mem::replace;

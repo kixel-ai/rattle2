@@ -1,0 +1,6 @@
+deps = []
+
+# What it is a port of.
+[oracle.files."moq.hls-export"]
+"rs/moq-hls/src/export/include.rs" = "6e5cfb25a029e9ad6083d7532493be504b957e15"
+"rs/moq-hls/src/export/include/settling.rs" = "02e78cef51dde18174ff856790257c4e0f57dd85"

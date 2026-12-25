@@ -1,6 +1,6 @@
 from Prim.Native.Nat use suc
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
-from Rattle.hls_export.crate.proofs.Maps use inserted, now-has, removed, replaced
+from Rattle.hls_include.specs.Lemmas.Maps use inserted, now-has, removed, replaced
 from Rattle.hls_export.crate.proofs.Names use
     AreGone, Alive, Forgets, forget-none, forget-one, gone-then, has-last, has-more, looked, stays-then, total
 from Rattle.hls_parts.specs use HasAll
@@ -10,13 +10,10 @@ from Rattle.hls_rendition.types use track-Track as Track, tracks-Tracks as Track
 from RattleGenerated.Prelude use ThisTarget, None, Option, Some, ℕ, min, ◌+◌, ◌<◌, ◌≤◌, max, ◌-◌, take, List
 mod proofs ⦃this_target : ThisTarget⦄ where
 mod Lists
-mod Maps
 mod Names
-mod Synced
 mod Texts
 pub mod Asked
 pub mod Gathered
-pub mod Included
 pub mod Paths
 
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -50,7 +47,6 @@ from std.Path use ap, subst, sym, ◌∙◌
 
 pub from Rattle.hls_export.crate.proofs.Asked use *
 pub from Rattle.hls_export.crate.proofs.Gathered use *
-pub from Rattle.hls_export.crate.proofs.Included use *
 pub from Rattle.hls_export.crate.proofs.Paths use *
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)

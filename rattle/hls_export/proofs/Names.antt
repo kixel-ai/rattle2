@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, min, suc
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, text_total
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, list_cmp, nat_cmp
-from Rattle.hls_export.crate.proofs.Maps use Changes
+from Rattle.hls_include.specs.Lemmas.Maps use Changes
 from Rattle.hls_export.specs use Has, held_in
 from Rattle.hls_export.types use counts-Named as Named
 from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, entries, lookup, get_elem?

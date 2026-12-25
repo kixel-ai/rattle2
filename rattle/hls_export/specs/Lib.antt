@@ -1,6 +1,5 @@
 -- What a rendition's playlist and manifest say of its rows.
 
-pub mod Includes
 pub mod Offers
 pub mod Request
 
@@ -9,14 +8,12 @@ from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
 from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named, rendition-LowLatency as LowLatency, rendition-Rendition as Rendition, rendition-Served as Served, ButLast, SoFar, Whole
 pub from Rattle.hls_export.specs.Offers use
-    Added, Gathers, Outlines, any, has_video, is_awaited, is_in_manifest, is_listable, is_listed, is_over, is_over_or, is_playable, is_refused,
-    is_represented, is_settled, is_shown_video, is_started, is_there, is_waited, is_waited_video, presentation
+    Added, Gathers, Outlines, any, has_all, has_video, is_awaited, is_in_manifest, is_listable, is_listed, is_over, is_over_or, is_playable, is_refused,
+    is_represented, is_settled, is_shown_video, is_started, is_there, is_waited, is_waited_video, presentation, share
 pub from Rattle.hls_export.specs.Request use
     AreUnescaped, EndsInFile, Gives, GivesSoFar, IsOrdered, IsSegmentName, KeepsOthers, Names, Unescapes, after, before, directive, escaped, fields, hex_value,
     is_directive, kind_name, number, place_parts, reload, signed, takes_delta, text_of
-pub from Rattle.hls_export.specs.Includes use
-    Puts, at, bit_of, goes_on, has_all, include_of, is_same, is_share, lists, looks_up, one_more, publisher_stands, recount, reference_of, share, share_of, stands, tally,
-    waits
+pub from Rattle.hls_include.specs use recount
 from Rattle.hls_mpd.specs use Text, read
 from Rattle.hls_mpd.types use mpd-Span as Span
 pub from Rattle.hls_playlist.specs use Reads, Tags, audio_urls, video_urls

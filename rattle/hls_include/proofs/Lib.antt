@@ -1,33 +1,38 @@
 -- How far the includes are is what a full look at them says, after each step.
 from RattleGenerated.Prelude use ThisTarget
-mod Included ⦃this_target : ThisTarget⦄ where
+mod proofs ⦃this_target : ThisTarget⦄ where
+mod Synced
 
 from Prim.Native.Nat use zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Cmp use list_cmp, list_eq, nat_cmp
-from Rattle.hls_export.crate.needs use
-    include-impl-Included-is_awaited-returns-goal, include-impl-Includes-on-add-requires-goal,
-    include-impl-Includes-on-invariant_of-self-goal, include-impl-Includes-on-remove-requires-goal,
-    include-impl-Includes-on-returns-clause-stays-goal,
-    include-impl-Includes-sync-add-requires-goal, include-impl-Includes-sync-invariant_of-self-goal,
-    include-impl-Includes-sync-listed-init-goal, include-impl-Includes-sync-listed-smaller-goal, include-impl-Includes-sync-returns-goal,
-    include-impl-Includes-sync-listed-preserved-goal, include-impl-Includes-sync-remove-in-Some-requires-goal,
-    include-impl-Publisher-offer-invariant_of-self-goal, include-impl-Publisher-offer-overflow_add-asked-goal,
-    include-impl-Publisher-offer-overflow_add-listable-goal, include-impl-Publisher-offer-overflow_sub-asked-goal,
-    include-impl-Publisher-offer-overflow_sub-listable-goal,
-    include-impl-Publisher-standing-returns-goal, include-put-returns-goal
-from Rattle.hls_export.crate.proofs.Maps use bit-fits, changes, removed, replaced, tally-altered, tally-any, tally-fits, tally-has
-from Rattle.hls_export.crate.proofs.Synced use Syncs, syncs-all, syncs-none, syncs-one
-from Rattle.hls_export.specs.Includes use
+from Rattle.hls_include.crate.needs use
+    impl-Included-is_awaited-returns-goal, impl-Includes-on-add-requires-goal,
+    impl-Includes-on-invariant_of-self-goal, impl-Includes-on-remove-requires-goal,
+    impl-Includes-on-returns-clause-stays-goal,
+    impl-Includes-sync-add-requires-goal, impl-Includes-sync-invariant_of-self-goal,
+    impl-Includes-sync-listed-init-goal, impl-Includes-sync-listed-smaller-goal, impl-Includes-sync-returns-goal,
+    impl-Includes-sync-listed-preserved-goal, impl-Includes-sync-remove-in-Some-requires-goal,
+    impl-Publisher-offer-invariant_of-self-goal, impl-Publisher-offer-overflow_add-asked-goal,
+    impl-Publisher-offer-overflow_add-listable-goal, impl-Publisher-offer-overflow_sub-asked-goal,
+    impl-Publisher-offer-overflow_sub-listable-goal,
+    impl-Publisher-standing-returns-goal, put-returns-goal
+from Rattle.hls_include.specs.Lemmas.Maps use bit-fits, changes, removed, replaced, tally-altered, tally-any, tally-fits, tally-has
+from Rattle.hls_include.crate.proofs.Synced use Syncs, syncs-all, syncs-none, syncs-one
+from Rattle.hls_include.specs use
     Named, Puts, at, bit, bit_of, can_list, goes_on, is_offline, is_pending, is_share, one_more, recount, some_is, stands, tally
-from Rattle.hls_export.types use
-    include-Include as Include, include-Included as Included, include-Share as Share, include-Standing as Standing, Asked, In, Listable, Pending, Settled
+from Rattle.hls_include.types use
+    Include, Included, Share, Standing, Asked, In, Listable, Pending, Settled
 from Rattle.core.specs.Lemmas.Traits.Cmp use text_total
 from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
 from Rattle.std.specs.Collections.BTree use Alters, altered, entries, keyed, lookup
 from Rattle.std.specs.Lemmas.Ordered use lookup-altered
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, length, ltb, not, refl, true, ⊤, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
 
 -- ---- Maps
 
@@ -40,10 +45,10 @@ puts old new name added value fills alters = (
     λ is. ap (λ list. tally is list + bit_of is (at old name)) alters.1
         ∙ tally-altered is (list_cmp nat_cmp name) name added value (entries old) fills)
 
-pub include-put-returns {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+pub put-returns {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
     ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
-    → include-put-returns-goal {𝓁}
-include-put-returns g known =
+    → put-returns-goal {𝓁}
+put-returns g known =
     let old = known.args.all.old in
     let new = known.args.all.new in
     let name = known.args.name in
@@ -59,8 +64,8 @@ include-put-returns g known =
 
 -- ---- One publisher
 
-pub include-impl-Publisher-standing-returns {𝓁} : include-impl-Publisher-standing-returns-goal {𝓁}
-include-impl-Publisher-standing-returns known =
+pub impl-Publisher-standing-returns {𝓁} : impl-Publisher-standing-returns-goal {𝓁}
+impl-Publisher-standing-returns known =
     let it = known.args.self.now in
     let (asked, listable) = known.ranges.self-invariant.counted in
     let any : ltb 0 it.asked ≡ some_is (is_share Asked) (entries it.renditions)
@@ -82,24 +87,24 @@ counted {is} {old} {new} {key} {was} {share} held (found, puts) lost got sized s
     let most = bit-fits is share in
     (omega only (held, lost, one, has), omega only (held, got, sized, small, fits, most), omega only (held, lost, got, one, has, moves))
 
-pub include-impl-Publisher-offer-overflow_sub-asked {𝓁} : include-impl-Publisher-offer-overflow_sub-asked-goal {𝓁}
-include-impl-Publisher-offer-overflow_sub-asked known =
+pub impl-Publisher-offer-overflow_sub-asked {𝓁} : impl-Publisher-offer-overflow_sub-asked-goal {𝓁}
+impl-Publisher-offer-overflow_sub-asked known =
     (counted known.ranges.self-invariant.counted.0 known.put-was.ensures.value known.one.ensures.value refl known.len.ensures.value known.len.ensures.fits).0
 
-pub include-impl-Publisher-offer-overflow_add-asked {𝓁} : include-impl-Publisher-offer-overflow_add-asked-goal {𝓁}
-include-impl-Publisher-offer-overflow_add-asked known =
+pub impl-Publisher-offer-overflow_add-asked {𝓁} : impl-Publisher-offer-overflow_add-asked-goal {𝓁}
+impl-Publisher-offer-overflow_add-asked known =
     (counted known.ranges.self-invariant.counted.0 known.put-was.ensures.value known.one.ensures.value known.one-2.ensures.value known.len.ensures.value known.len.ensures.fits).1
 
-pub include-impl-Publisher-offer-overflow_sub-listable {𝓁} : include-impl-Publisher-offer-overflow_sub-listable-goal {𝓁}
-include-impl-Publisher-offer-overflow_sub-listable known =
+pub impl-Publisher-offer-overflow_sub-listable {𝓁} : impl-Publisher-offer-overflow_sub-listable-goal {𝓁}
+impl-Publisher-offer-overflow_sub-listable known =
     (counted known.ranges.self-invariant.counted.1 known.put-was.ensures.value known.one-3.ensures.value refl known.len.ensures.value known.len.ensures.fits).0
 
-pub include-impl-Publisher-offer-overflow_add-listable {𝓁} : include-impl-Publisher-offer-overflow_add-listable-goal {𝓁}
-include-impl-Publisher-offer-overflow_add-listable known =
+pub impl-Publisher-offer-overflow_add-listable {𝓁} : impl-Publisher-offer-overflow_add-listable-goal {𝓁}
+impl-Publisher-offer-overflow_add-listable known =
     (counted known.ranges.self-invariant.counted.1 known.put-was.ensures.value known.one-3.ensures.value known.one-4.ensures.value known.len.ensures.value known.len.ensures.fits).1
 
-pub include-impl-Publisher-offer-invariant_of-self {𝓁} : include-impl-Publisher-offer-invariant_of-self-goal {𝓁}
-include-impl-Publisher-offer-invariant_of-self known = record {
+pub impl-Publisher-offer-invariant_of-self {𝓁} : impl-Publisher-offer-invariant_of-self-goal {𝓁}
+impl-Publisher-offer-invariant_of-self known = record {
   counted =
       let (asked, listable) = known.ranges.self-invariant.counted in
       let size = known.len.ensures in
@@ -177,21 +182,21 @@ all_fit all size sized small = (by in_all, by in_pending, by in_offline, by in_l
 rest_fits : (standing : Standing) (rest : Included) → Fits (one_more standing rest) → Fits rest
 rest_fits standing rest (all, pending, offline, listable) = (omega all, omega pending, omega offline, omega listable)
 
-pub include-impl-Includes-on-remove-requires {𝓁} : include-impl-Includes-on-remove-requires-goal {𝓁}
-include-impl-Includes-on-remove-requires known =
+pub impl-Includes-on-remove-requires {𝓁} : impl-Includes-on-remove-requires-goal {𝓁}
+impl-Includes-on-remove-requires known =
     let include = known.in-Some.field-0 in
     let (here, _) = rw known.in-Some.is at known.get_mut.ensures.value in
     let (rest, is) = taken known.args.self.old.all known.args.name.now include.old here in
     (rest, known.ranges.self-invariant.counted ∙ is ∙ ap (λ it. one_more it rest) (sym known.standing.ensures.value))
 
-pub include-impl-Includes-on-add-requires {𝓁} : include-impl-Includes-on-add-requires-goal {𝓁}
-include-impl-Includes-on-add-requires known =
+pub impl-Includes-on-add-requires {𝓁} : impl-Includes-on-add-requires-goal {𝓁}
+impl-Includes-on-add-requires known =
     rest_fits known.standing.result known.borrow-remove.new
         (subst Fits (sym known.ranges.self-invariant.counted ∙ known.remove.ensures.value)
             (all_fit known.args.self.old.all known.len.result known.len.ensures.value known.len.ensures.fits))
 
-pub include-impl-Includes-on-invariant_of-self {𝓁} : include-impl-Includes-on-invariant_of-self-goal {𝓁}
-include-impl-Includes-on-invariant_of-self known = record {
+pub impl-Includes-on-invariant_of-self {𝓁} : impl-Includes-on-invariant_of-self-goal {𝓁}
+impl-Includes-on-invariant_of-self known = record {
   counted =
       let old = known.args.self.old in
       let new = known.borrow-get_mut.new in
@@ -211,16 +216,16 @@ include-impl-Includes-on-invariant_of-self known = record {
       ];
 }
 
-pub include-impl-Included-is_awaited-returns {𝓁} : include-impl-Included-is_awaited-returns-goal {𝓁}
+pub impl-Included-is_awaited-returns {𝓁} : impl-Included-is_awaited-returns-goal {𝓁}
 unfolding in_pending in_offline in_listable
-include-impl-Included-is_awaited-returns known all is =
+impl-Included-is_awaited-returns known all is =
     let pending = ap (λ it. ltb 0 it.pending) is ∙ tally-any in_pending (entries all) in
     let offline = ap (λ it. ltb 0 it.offline) is ∙ tally-any in_offline (entries all) in
     let listable = ap (λ it. ltb 0 it.listable) is ∙ tally-any in_listable (entries all) in
     grind_qf only (pending, offline, listable, known.after-if-pending-gt0.branch)
 
-pub include-impl-Includes-on-returns-clause-stays {𝓁} : include-impl-Includes-on-returns-clause-stays-goal {𝓁}
-include-impl-Includes-on-returns-clause-stays known other differs =
+pub impl-Includes-on-returns-clause-stays {𝓁} : impl-Includes-on-returns-clause-stays-goal {𝓁}
+impl-Includes-on-returns-clause-stays known other differs =
     let old = known.args.self.old in
     let new = known.borrow-get_mut.new in
     let name = known.args.name.now in
@@ -265,27 +270,27 @@ taken_is : (standing : Standing) (one other : Included) → one_more standing on
 taken_is standing one other same = same_counts one other (omega (ap (λ it. it.all) same)) (omega (ap (λ it. it.pending) same))
     (omega (ap (λ it. it.offline) same)) (omega (ap (λ it. it.listable) same))
 
-pub include-impl-Includes-sync-listed-init {𝓁} : include-impl-Includes-sync-listed-init-goal {𝓁}
-include-impl-Includes-sync-listed-init known =
+pub impl-Includes-sync-listed-init {𝓁} : impl-Includes-sync-listed-init-goal {𝓁}
+impl-Includes-sync-listed-init known =
     let empty : known.borrow-replace.new ≡ [] = known.replace-old.ensures.unnamed-2 ∙ known.new.ensures.value in
     (known.new-counts.ensures.value ∙ ap recount (sym empty), known.len.ensures.valid.ascends,
         λ name. subst (λ old. Syncs known.args.self.old.all known.args.listing.field-0 old known.borrow-replace.new known.args.listing.field-0 name)
             (sym known.replace-old.ensures.value) (syncs-none known.args.self.old.all known.args.listing.field-0 known.borrow-replace.new empty name))
 
-pub include-impl-Includes-sync-add-requires {𝓁} : include-impl-Includes-sync-add-requires-goal {𝓁}
-include-impl-Includes-sync-add-requires known = subst Fits (sym known.listed.invariant.0)
+pub impl-Includes-sync-add-requires {𝓁} : impl-Includes-sync-add-requires-goal {𝓁}
+impl-Includes-sync-add-requires known = subst Fits (sym known.listed.invariant.0)
     (all_fit known.listed.self-all known.len-in-Some.result known.len-in-Some.ensures.value known.len-in-Some.ensures.fits)
 
-pub include-impl-Includes-sync-remove-in-Some-requires {𝓁} : include-impl-Includes-sync-remove-in-Some-requires-goal {𝓁}
-include-impl-Includes-sync-remove-in-Some-requires known =
+pub impl-Includes-sync-remove-in-Some-requires {𝓁} : impl-Includes-sync-remove-in-Some-requires-goal {𝓁}
+impl-Includes-sync-remove-in-Some-requires known =
     let (was, put) = known.put.ensures.value in
     let old = known.in-Some-put.field-0 in
     (recount known.borrow-put.new, renewed known.listed.self-all known.borrow-put.new known.in-Some.field-0.0 known.match-remove.include old
         known.borrow-add.new put (counted_with known.match-remove.include known.add.ensures.value known.standing.ensures.value known.listed.invariant.0)
         (sym was ∙ known.in-Some-put.is) ∙ ap (λ it. one_more it (recount known.borrow-put.new)) (sym known.standing-in-Some.ensures.value))
 
-pub include-impl-Includes-sync-listed-preserved {𝓁} : include-impl-Includes-sync-listed-preserved-goal {𝓁}
-include-impl-Includes-sync-listed-preserved known =
+pub impl-Includes-sync-listed-preserved {𝓁} : impl-Includes-sync-listed-preserved-goal {𝓁}
+impl-Includes-sync-listed-preserved known =
     let (was, put) = known.put.ensures.value in
     let old = known.listed.self-all in
     let new = known.borrow-put.new in
@@ -323,14 +328,14 @@ include-impl-Includes-sync-listed-preserved known =
             known.borrow-pop_first.new name reference include begins ascends (removed known.listed.old known.borrow-remove.new name alters)
             (changes old new name (Some include) put.0) gets all)
 
-pub include-impl-Includes-sync-listed-smaller {𝓁} : include-impl-Includes-sync-listed-smaller-goal {𝓁}
-include-impl-Includes-sync-listed-smaller known = omega (ap length (rw known.in-Some.is at known.pop_first.ensures.value))
+pub impl-Includes-sync-listed-smaller {𝓁} : impl-Includes-sync-listed-smaller-goal {𝓁}
+impl-Includes-sync-listed-smaller known = omega (ap length (rw known.in-Some.is at known.pop_first.ensures.value))
 
-pub include-impl-Includes-sync-invariant_of-self {𝓁} : include-impl-Includes-sync-invariant_of-self-goal {𝓁}
-include-impl-Includes-sync-invariant_of-self known = record { counted = known.listed.invariant.0; }
+pub impl-Includes-sync-invariant_of-self {𝓁} : impl-Includes-sync-invariant_of-self-goal {𝓁}
+impl-Includes-sync-invariant_of-self known = record { counted = known.listed.invariant.0; }
 
-pub include-impl-Includes-sync-returns {𝓁} : include-impl-Includes-sync-returns-goal {𝓁}
-include-impl-Includes-sync-returns known _ name =
+pub impl-Includes-sync-returns {𝓁} : impl-Includes-sync-returns-goal {𝓁}
+impl-Includes-sync-returns known _ name =
     let first = known.args.self.old.all in
     let listed = known.args.listing.field-0 in
     ap (λ it. at it.all name) known.end-self

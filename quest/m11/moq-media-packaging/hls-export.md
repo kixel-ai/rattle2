@@ -6,7 +6,7 @@ What moq-hls's driver decides is ported and proven, as [its playlists, parts, bl
 
 ## Plan
 
-- Build on [`hls_export`](/rattle/hls_export/src/rendition.rt), whose `Rendition` is one playlist, `Offers` all of a broadcast and `Includes` those of others. Only this crate can export to Rust, so a part that others don't need is a module of it, as [`include`](/rattle/hls_export/src/include.rt) is.
+- Build on [`hls_export`](/rattle/hls_export/src/rendition.rt), whose `Rendition` is one playlist, `Offers` all of a broadcast and [`Includes`](/rattle/hls_include/src/lib.rt) those of others. Give the driver a crate of its own as `Includes` has: `hls_export` can export its functions by name without wrappers.
 - **The driver** polls tasks, so port only what it decides and leave the tasks in Rust. That is the order of its two lanes and when it is done. Take the `klaw` model of it (`driver/model.rs`) as statements to prove for any number of renditions and steps:
   - `LeadsFirst`: in each pass, every catalog watcher is polled before any media watcher.
   - `RetireBeforeRead`: if a catalog and a group that follows it are both there, the catalog retires the old rendition before that reads the group. Where the group came before its catalog, the port holds it if the picture's size changed, until `replace` or the next group.

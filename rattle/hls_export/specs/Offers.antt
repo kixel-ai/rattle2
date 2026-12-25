@@ -4,6 +4,8 @@ from Prim.Native.Nat use ℕ
 from Rattle.hls_export.types use
     offer-Binding as Binding, offer-Offer as Offer, offer-Offers as Offers, offer-Outline as Outline, offer-Presentation as Presentation, Denied, Nothing, Of,
     Open, Refused, Unannounced, Unnamed, Unserved
+from Rattle.hls_include.specs use Named, is_empty, waits
+from Rattle.hls_include.types use Include, Share, Asked, In, Out
 from Rattle.hls_playlist.types use master-Kind as Kind, Audio, Video
 from Rattle.hls_window.types use window-Phase as Phase, Ended, Failed, Live
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, ltb, min, not, true, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌
@@ -87,6 +89,16 @@ is_there catalog it = not (is_waited it) || is_listed catalog it
 -- It has each that it waits for, and one at all unless the catalog is over.
 abbrev pub is_settled : (catalog : Phase) → List Offer → Bool
 is_settled catalog all = each (is_there catalog) all && (is_over_or catalog (any is_waited all) || any (is_listed catalog) all)
+
+-- It has all that it waits for, of the broadcast itself and of those that it includes. With any of these, it doesn't wait for renditions of
+-- its own if it has none that may be listed.
+abbrev pub has_all : (catalog : Phase) → List Offer → Named Include → Bool
+has_all catalog own all = let may = any (is_listable catalog) own in
+    not (waits may all) && ((not (is_empty all) && not may) || is_settled catalog own)
+
+-- What a rendition is to the broadcast that includes its own.
+abbrev pub share : (has_media : Option Bool) → Offer → Share
+share has_media it = cond (is_waited it) (elim has_media [ None ↦ Asked | Some can ↦ cond can In Out ]) Out
 
 -- Whether the first that the manifest can wait for has a segment.
 abbrev pub first : List Offer → Option Bool

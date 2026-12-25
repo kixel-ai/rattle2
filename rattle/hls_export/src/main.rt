@@ -7,7 +7,6 @@ pub mod cases;
 pub mod clock;
 pub mod counts;
 pub mod export;
-pub mod include;
 pub mod offer;
 pub mod query;
 pub mod range;
@@ -20,7 +19,7 @@ pub use export::{
     Recorded, bit_rate, cut_groups, emit, groups, groups_at, has_our_rules, include_uri, manifest, multivariant, part_groups,
     recorded, rendition_uri, report, request, size, skip, source, timestamp, token,
 };
-pub use include::{Event, Included, Includes, Listing, Lookup, Reading, Share};
+pub use hls_include::{Event, Included, Includes, Listing, Lookup, Reading, Share};
 pub use offer::{Binding, Offer, Offers, Outline, Presentation};
 pub use query::{Reload, child_query, reload, takes_delta};
 pub use range::Range;

@@ -1,6 +1,7 @@
 deps = [
   "hls_escape",
   "hls_grid",
+  "hls_include",
   "hls_mpd",
   "hls_parts",
   "hls_playlist",
@@ -39,16 +40,6 @@ exports = [
   "hls_export::export::source",
   "hls_export::export::timestamp",
   "hls_export::export::token",
-  "hls_export::include::impl-Included::is_awaited",
-  "hls_export::include::impl-Includes::counts",
-  "hls_export::include::impl-Includes::end",
-  "hls_export::include::impl-Includes::lists",
-  "hls_export::include::impl-Includes::look_up",
-  "hls_export::include::impl-Includes::new",
-  "hls_export::include::impl-Includes::on",
-  "hls_export::include::impl-Includes::sync",
-  "hls_export::include::impl-Listing::add",
-  "hls_export::include::impl-Listing::new",
   "hls_export::offer::impl-Offer::is_awaited",
   "hls_export::offer::impl-Offer::is_listed",
   "hls_export::offer::impl-Offer::is_playable",
@@ -133,6 +124,16 @@ exports = [
   "hls_export::mpd_cases",
   "hls_export::replace_cases",
   "hls_export::request_cases",
+  "hls_include::impl-Included::is_awaited",
+  "hls_include::impl-Includes::counts",
+  "hls_include::impl-Includes::end",
+  "hls_include::impl-Includes::lists",
+  "hls_include::impl-Includes::look_up",
+  "hls_include::impl-Includes::new",
+  "hls_include::impl-Includes::on",
+  "hls_include::impl-Includes::sync",
+  "hls_include::impl-Listing::add",
+  "hls_include::impl-Listing::new",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -161,3 +162,8 @@ count = 200000
 [oracle.files."moq.hls-export"]
 "rs/moq-hls/src/export/mod.rs" = "979946439341fada229d7285c7f2036cd625b84e"
 "rs/moq-hls/src/export/rendition.rs" = "a9fd3a5fb14bd90c0b49d9b80521743cb5a3ad88"
+"rs/moq-hls/src/export/renditions.rs" = "56b336af274f6724485fc13629bf1230a7a3af01"
+"rs/moq-hls/src/export/route.rs" = "2cb03dd6241fd28e93df1755686d447557d428b2"
+"rs/moq-hls/src/server/mod.rs" = "16d59c40a0d2a50a31449f556e0b46a25ade0cbf"
+"rs/moq-hls/src/server/range.rs" = "01f5b2916a02cf1304c64666e17bc4f5dae76cda"
+"rs/moq-hls/src/server/routes.rs" = "f4e33fc05f05abb17e45acb6fd2cb11a20b59126"

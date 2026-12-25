@@ -1,4 +1,4 @@
-//! What Rust calls beside a `Rendition`, as `mir2rs` exports only functions of this crate.
+//! What Rust calls beside a `Rendition`.
 
 use hls_escape::{Token, write};
 use hls_grid::Timestamp;

@@ -175,7 +175,7 @@ impl Session {
             let Some(id) = self.streams.at(slot) else { continue };
             let Some(stream) = self.streams.get_mut(id) else { continue };
             let held = match &mut stream.role {
-                Role::Publication(_, held) | Role::Listing(_, held) => held,
+                Role::Publication(_, held) | Role::Listing(_, held) | Role::DatagramsOut(_, held) => held,
                 _ => continue,
             };
             held.permit = self.access.allows(held.broadcast.as_str());
@@ -617,8 +617,10 @@ impl Session {
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             if let Some(stream) = self.streams.get(id) {
-                if matches!(stream.role, Role::Publication(_, _) | Role::GroupOut(_, _) | Role::InfoOut(_) | Role::Asked(_)) {
-                    return true;
+                match stream.role {
+                    Role::Publication(_, _) | Role::GroupOut(_, _) | Role::InfoOut(_) | Role::Asked(_) => return true,
+                    Role::DatagramsAsked(_) | Role::DatagramsOut(_, _) => return true,
+                    _ => {}
                 }
             }
         }

@@ -1,5 +1,6 @@
 //! Compares the translations of `rattle/h264_mc_spike` and `rattle/h264_cabac_spike` with the decoder of kodecs-h264.
 
+pub mod cabac;
 pub mod motion;
 #[path = "../../kodecs/src/run.rs"]
 pub mod run;
@@ -15,6 +16,7 @@ pub fn main() {
     let (name, work) = words::asked();
     let targets = match name.as_str() {
         "h264_mc_spike" => motion::TARGETS,
+        "h264_cabac_spike" => cabac::TARGETS,
         _ => panic!("this compares no {name}"),
     };
     match work {

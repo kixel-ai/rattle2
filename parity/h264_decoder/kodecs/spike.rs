@@ -1,5 +1,6 @@
 //! What `parity/h264_decoder` calls of kodecs-h264's decoder, which keeps it private. `patch.sh` adds this to its crate.
 
+pub use crate::decode::cabac::bins::Bins;
 use crate::decode::mc::{Block, Filter, Kernels, PAD, Plane, Set, Write, interpolate};
 
 /// The sets of kernels that this CPU runs.

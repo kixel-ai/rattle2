@@ -75,6 +75,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "h264_cabac_spike"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "h264_mc_spike"
 version = "0.0.0"
 dependencies = [
@@ -141,6 +148,7 @@ dependencies = [
 name = "parity-h264-decoder"
 version = "0.0.0"
 dependencies = [
+ "h264_cabac_spike",
  "h264_mc_spike",
  "kodecs-h264",
  "rand",

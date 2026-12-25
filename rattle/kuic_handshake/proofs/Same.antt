@@ -1,0 +1,21 @@
+-- IDs that compare as the same are.
+from RattleGenerated.Prelude use ThisTarget
+mod Same ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_handshake.crate.needs use params-is_same-returns-goal, plain-is_same-returns-goal
+from Rattle.kuic_handshake.specs.Lemmas.Same use same_bytes
+from RattleGenerated.Prelude use inl, inr
+
+pub plain-is_same-returns {𝓁} : plain-is_same-returns-goal {𝓁}
+plain-is_same-returns known =
+    same_bytes _ (λ x y. (λ is. grind (is), λ is. grind (is))) known.args.a.now known.args.b.now known.as_slice.result.now known.as_slice-2.result.now known.eq.result
+      known.as_slice.ensures.value known.as_slice-2.ensures.value known.eq.ensures.value
+
+pub params-is_same-returns {𝓁} : params-is_same-returns-goal {𝓁}
+params-is_same-returns known = elim known.after-match.branch [
+    inl way ↦
+      let same = same_bytes _ (λ x y. (λ is. grind (is), λ is. grind (is))) way.in-Some.field-0 way.in-Some-2.field-0 way.as_slice.result.now way.as_slice-in-Some.result.now way.eq.result
+        way.as_slice.ensures.value way.as_slice-in-Some.ensures.value way.eq.ensures.value in
+      grind (same, way.in-Some.is, way.in-Some-2.is, way.value-is)
+    | inr rest ↦ grind (rest)
+  ]

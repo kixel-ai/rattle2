@@ -1,0 +1,230 @@
+//! The handshake: what TLS says, what the peer says of itself, and what follows once both know enough.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_base::varint::VarInt;
+use kuic_fields::Side;
+use kuic_frame::{Code, Crypto, NewConnectionId, TransportError};
+use kuic_frames_out::Tokens;
+use kuic_handshake::{Asked, Peer, Session, expected, is_same, refuses_version, retry};
+use kuic_keys::OpenKey;
+use kuic_life::Lost;
+use kuic_numbers::{Arrivals, Random};
+use kuic_packet::{Header, HeaderKey, PacketKey, SpaceId};
+use kuic_packets_in::Plain;
+use kuic_params::TransportParameters;
+use kuic_route::moves::Controllers;
+use kuic_stream_state::Params;
+use qmux_order::Wake;
+use qmux_streams::Limits;
+
+use crate::conn::Connection;
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { from Rattle.kuic_life.types use lost-Lost as Lost };
+ghost { from Rattle.kuic_timing.specs use rank };
+
+/// The TLS alert of a message that lacks the transport parameters (RFC 9001, section 8.2).
+const MISSING_EXTENSION: u8 = 0x6d;
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Session<H, S, O> + Drop, R: Random + Drop, T: Tokens + Drop, F: Controllers<C> + Drop>
+    Connection<C, H, S, O, N, R, T, F>
+{
+    /// Queues what TLS says next, and installs the keys that it gives.
+    pub(crate) fn write_crypto(&mut self, now: Instant) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        self.core.write_crypto(now, &mut self.session, &mut self.parts.packets, &self.parts.frequency)
+    }
+
+    /// A CRYPTO frame came at a level.
+    pub(crate) fn read_crypto(&mut self, space: SpaceId, frame: &Crypto<'_>) -> Result<(), TransportError>
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let level = expected(!self.core.life().state().is_handshake(), self.core.highest());
+        if kuic_handshake::read(&mut self.parts.packets, &mut self.session, space, level, frame)? {
+            self.parts.streams.waits.wake_for(Wake::Connected);
+        }
+        Ok(())
+    }
+
+    /// How much of the peer's handshake was read at a level.
+    pub(crate) fn crypto_read(&self, space: SpaceId) -> u64 {
+        match self.parts.packets.get(space) {
+            Some(it) => it.crypto_stream.bytes_read(),
+            None => 0,
+        }
+    }
+
+    /// A packet came to a client that no key protects. Anyone may have sent it.
+    pub(crate) fn plain(&mut self, now: Instant, plain: &Plain<'_>) -> Result<(), Lost>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
+        ensures deaf { specs.is_answered self.old.core.life.state.phase self.old.names.ids.retry ≡ true → (result ≡ Ok tt) × (self.new ≡ self.old) }
+        ensures phase { rank self.new.core.life.state.phase ≡ rank self.old.core.life.state.phase }
+        ensures ends { elim result [ Err lost ↦ lost ≡ Lost.VersionMismatch | Ok _ ↦ ⊤ ] }
+        ensures refuses {
+            result ≢ Ok tt
+              → specs.Refuses (record {
+                    dst_cid = self.old.names.ids.initial;
+                    src_cid = self.old.names.ours;
+                    version = self.old.names.version;
+                    is_answered = specs.is_answered self.old.core.life.state.phase self.old.names.ids.retry
+                  }) plain.now.header (drop plain.now.header_len plain.now.bytes.now)
+        }
+    {
+        let is_named = match self.core.life().handshake() {
+            Some(it) => it.rem_cid_set,
+            None => return Ok(()),
+        };
+        let ids = self.names.ids;
+        let asked = Asked { dst_cid: ids.initial, src_cid: self.names.ours, version: self.names.version, is_answered: is_named || ids.retry.is_some() };
+        if refuses_version(&asked, &plain.header, plain.bytes.get(plain.header_len..).unwrap_or(&[])) {
+            return Err(Lost::VersionMismatch);
+        }
+        let Some(it) = retry(&asked, &plain.header, plain.bytes, plain.header_len, &self.session) else { return Ok(()) };
+        self.names.ids.retry = Some(it.src_cid);
+        self.names.ids.source = it.src_cid;
+        self.names.token = it.token;
+        let window = self.parts.window();
+        self.core.retry(now, it.src_cid, &mut self.session, &mut self.parts.packets, window, &self.parts.frequency);
+        Ok(())
+    }
+
+    /// Whether a packet of the handshake has the ID that the peer chose, which the first one says (RFC 9000, section 7.2).
+    pub(crate) fn is_named(&mut self, header: &Header) -> bool
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let cid = match header {
+            Header::Initial { src_cid, .. } | Header::Handshake { src_cid, .. } => *src_cid,
+            _ => return false,
+        };
+        let is_first = match self.core.life().handshake() {
+            Some(it) => !it.rem_cid_set && matches!(header, Header::Initial { .. }),
+            None => false,
+        };
+        if is_first {
+            self.names.ids.source = cid;
+            self.core.name_peer(cid);
+            return true;
+        }
+        is_same(&cid, &self.names.ids.source)
+    }
+
+    /// Goes on after a packet of the handshake was read. `before` is the highest level that had keys before it.
+    pub(crate) fn progress(&mut self, now: Instant, space: SpaceId, before: SpaceId) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        if !self.core.life().state().is_handshake() {
+            return Ok(());
+        }
+        let is_client = self.is_client();
+        if !is_client && before == SpaceId::Initial && self.core.highest() != SpaceId::Initial {
+            // The client's first message has all that it says of itself.
+            self.take_params()?;
+        }
+        if space != SpaceId::Handshake || self.session.is_handshaking() {
+            return Ok(());
+        }
+        if is_client {
+            self.take_params()?;
+        } else {
+            self.parts.packets.data.pending.handshake_done = true;
+            self.confirm(now);
+        }
+        self.core.establish(now, &self.parts.frequency);
+        self.parts.streams.waits.wake_for(Wake::Connected);
+        self.report_address();
+        Ok(())
+    }
+
+    /// The handshake is confirmed: a server knows that once it's complete, and a client by HANDSHAKE_DONE (RFC 9001, section 4.1.2).
+    pub(crate) fn confirm(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        if self.core.confirm(now, &mut self.parts.packets, &self.parts.frequency) {
+            self.names.token = Vec::new();
+            self.session.confirmed();
+        }
+    }
+
+    /// Takes what the peer says of itself.
+    fn take_params(&mut self) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let Some(params) = self.session.params()? else {
+            return Err(TransportError::new(Code::crypto(MISSING_EXTENSION), "transport parameters missing"));
+        };
+        self.names.ids.check(&params, self.core.side())?;
+        self.set_params(&params);
+        // The peer may use more of our IDs by now.
+        if let Some(peer) = &self.names.peer {
+            let most = peer.most_ids as u16;
+            self.core.ids_mut().issue_first(most);
+        }
+        Ok(())
+    }
+
+    fn set_params(&mut self, params: &TransportParameters)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let peer = Peer::new(params);
+        let limits = Limits {
+            bidi_local: params.initial_max_stream_data_bidi_local().into_inner(),
+            bidi_remote: params.initial_max_stream_data_bidi_remote().into_inner(),
+            uni: params.initial_max_stream_data_uni().into_inner(),
+            reset_at: params.reset_stream_at(),
+        };
+        self.parts.streams.set_params(Params {
+            limits,
+            max_data: params.initial_max_data().into_inner(),
+            max_bi: params.initial_max_streams_bidi().into_inner(),
+            max_uni: params.initial_max_streams_uni().into_inner(),
+        });
+        let ours = match self.parts.config.max_idle_timeout() {
+            Some(it) => it.into_inner(),
+            None => 0,
+        };
+        self.core.set_idle_timeout(peer.idle_timeout(ours));
+        self.parts.frequency.set_peer_max_ack_delay(peer.max_ack_delay);
+        let most = params.max_receive_timestamps_per_ack().into_inner();
+        if most != 0 {
+            let exponent = params.receive_timestamps_exponent().into_inner().min(20) as u32;
+            self.arrivals = Some(Arrivals::new(most, exponent));
+        }
+        self.core.limit_mtu(peer.max_udp_payload);
+        let ids = self.core.ids_mut();
+        if let Some(token) = params.stateless_reset_token() {
+            ids.set_reset_token(token);
+        }
+        if let Some(preferred) = params.preferred_address() {
+            let frame = NewConnectionId::new(None, VarInt::from_u32(1), VarInt::from_u32(0), preferred.connection_id(), preferred.stateless_reset_token());
+            if let Some(frame) = frame {
+                ids.prefer(&frame);
+            }
+        }
+        self.names.peer = Some(peer);
+    }
+
+    /// A server stops with Initial packets at the client's first Handshake packet, which shows its address to be its own (RFC 9001,
+    /// section 4.9.1, and RFC 9000, section 8.1).
+    pub(crate) fn on_handshake_keys(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        if self.core.side() == Side::Server {
+            let window = self.parts.window();
+            self.core.discard_initial(now, &mut self.parts.packets, window, &self.parts.frequency);
+        }
+        if self.core.validate(now, &self.parts.frequency) {
+            self.queue_tokens();
+        }
+    }
+}

@@ -1,0 +1,62 @@
+-- How a connection's life goes on.
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_life.types use life-Due, life-Life, lost-Lost
+from Rattle.kuic_timing.specs use owes_close, rank
+from Rattle.kuic_timing.types use state-Phase
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, true, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+
+-- 1. An open connection has no reason to end, and no time to go.
+-- 2. A closed one has a reason, and no other deadline than the time to go, which it has until it's over.
+abbrev pub Ends : state-Phase Unit → Option lost-Lost → (idle close stale : Option clock-Instant) → Type 0
+Ends phase lost idle close stale =
+    (rank phase < 2 → (lost ≡ None) × (close ≡ None))
+    × (2 ≤ rank phase → (lost ≢ None) × (idle ≡ None) × (stale ≡ None))
+    × (2 ≤ rank phase → rank phase < 4 → close ≢ None)
+    × (rank phase ≡ 4 → close ≡ None)
+
+-- No phase comes back. A closed connection stays closed, for the same reason, and until the same time.
+unfoldable pub Stays : (old new : life-Life) → Type 0
+Stays old new =
+    (rank old.state.phase ≤ rank new.state.phase)
+    × (2 ≤ rank old.state.phase → (new.lost ≡ old.lost) × (new.close ≡ old.close ⊎ rank new.state.phase ≡ 4))
+
+-- Nothing that counts came:
+-- 1. The end of an idle connection isn't put off, nor may what we send do so more than before.
+-- 2. A closed connection doesn't answer. All that may change is that it stops (RFC 9000, section 10.2).
+unfoldable pub Waits : (old new : life-Life) → Type 0
+Waits old new = (new.idle ≡ old.idle ⊎ new.idle ≡ None) × (new.may_restart ≡ true → old.may_restart ≡ true)
+    × (2 ≤ rank old.state.phase → new.state ≡ old.state ⊎ 3 ≤ rank new.state.phase)
+
+-- Not yet due.
+abbrev pub Later : Option clock-Instant → (now : clock-Instant) → Type 0
+Later None now = ⊤
+Later (Some at) now = now.nanos < at.nanos
+
+abbrev is_set : Option clock-Instant → ℕ
+is_set (Some _) = 1
+is_set None = 0
+
+-- How many deadlines it has.
+abbrev pub waiting : life-Life → ℕ
+waiting it = is_set it.idle + is_set it.close + is_set it.stale
+
+-- Whether the deadline that passed ended the connection for good.
+abbrev pub is_over : Option life-Due → Bool
+is_over (Some life-Due.Ended) = true
+is_over (Some life-Due.Drained) = true
+is_over (Some life-Due.Stale) = false
+is_over None = false
+
+-- Whether the peer said nothing for too long, or can't be reached, so nobody waits for an answer.
+abbrev pub is_silence : lost-Lost → Bool
+is_silence lost-Lost.HandshakeTimeout = true
+is_silence lost-Lost.TimedOut = true
+is_silence lost-Lost.Unreachable = true
+is_silence _ = false
+
+-- Whether the peer said that it closes.
+abbrev pub is_theirs : lost-Lost → Bool
+is_theirs (lost-Lost.ApplicationClosed _ _) = true
+is_theirs (lost-Lost.ConnectionClosed _ _ _) = true
+is_theirs _ = false

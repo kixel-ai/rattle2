@@ -1,0 +1,21 @@
+-- What a path keeps, wherever it goes.
+mod Moves {𝓁} where
+
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_sent.specs {𝓁} use loads, sent
+from Rattle.kuic_sent.specs.Leaving use Leaves
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs use SameDates, SameNumbers
+from Rattle.kuic_spaces.types use spaces-Spaces
+
+-- Packets may have left flight, and none came. It says nothing of where they went, as the path may be at another address.
+unfoldable pub Left : (old new : flight-Outstanding) → Type 0
+Left old new = (space : SpaceId) → Leaves (loads (sent old space)) (loads (sent new space))
+
+-- The path sent nothing, wherever it is by now. No number was taken, and none that came is forgotten.
+unfoldable pub Stays : (old new : flight-Outstanding) (before after : spaces-Spaces) → Type 0
+Stays old new before after = Left old new × SameDates before after × SameNumbers before after
+
+abbrev pub Keeps : {C : Type 0} → (old new : path-Path C) → Type 0
+Keeps old new = Stays old.tracked new.tracked old.spaces new.spaces

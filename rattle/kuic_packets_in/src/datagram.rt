@@ -2,6 +2,7 @@
 
 use kio::clock::Instant;
 use kongest::Controller;
+use kuic_fields::ConnectionId;
 use kuic_loss::{Context, arm};
 use kuic_packet::{FixedLength, PartialDecode};
 use kuic_paths::Path;
@@ -74,6 +75,13 @@ impl<'a> Datagram<'a> {
         let (_, bytes) = packet.split_at_mut(partial.start());
         self.rest = rest;
         Some(Sealed { partial, bytes })
+    }
+}
+
+impl Sealed<'_> {
+    /// The ID that it was sent to. A connection drops those that go elsewhere than the first of their datagram (RFC 9000, section 12.2).
+    pub fn dst_cid(&self) -> ConnectionId {
+        self.partial.header().dst_cid()
     }
 }
 

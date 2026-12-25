@@ -106,6 +106,8 @@ impl<R: Drop> State<R> {
     /// Whether a closed connection has to say so again, for the packet that the peer just sent.
     pub fn answer(&mut self, due: bool)
         ensures { specs.rank self.new.phase ≡ specs.rank self.old.phase }
+        ensures owes { specs.rank self.old.phase ≡ 2 → specs.owes_close self.new.phase ≡ due }
+        ensures rest { specs.rank self.old.phase ≢ 2 → self.new ≡ self.old }
     {
         if let Phase::Closed { send_close, .. } = &mut self.phase {
             *send_close = due;

@@ -1,12 +1,13 @@
 //! Stand-ins for what a connection brings: keys that hide nothing, a congestion controller that a scenario steers, and chance.
 
 use kio::clock::Instant;
-use kongest::{Ack, Ce, Controller, Delivery, Loss, Metrics, Packet, Sent as Began};
+use kongest::{Ack, Ce, Controller, Delivery, Init, Loss, Metrics, Packet, Sent as Began};
 use kuic_fields::PathId;
 use kuic_frames_out::Tokens;
 use kuic_keys::{LevelKeys, Limits, NextKeys, OpenKey, PacketKeys};
 use kuic_numbers::Random;
 use kuic_packet::{HeaderKey, PacketKey, Sent};
+use kuic_route::moves::Controllers;
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -41,7 +42,14 @@ pub struct Seal {
     sent: Sent,
 }
 
-fn tag(secret: u8, path: PathId, number: u64, bytes: &[u8]) -> [u8; 16] {
+impl Seal {
+    pub fn new(secret: u8) -> Seal {
+        Seal { secret, sent: Sent::new() }
+    }
+}
+
+/// The tag of a packet, which any change of it changes.
+pub fn tag(secret: u8, path: PathId, number: u64, bytes: &[u8]) -> [u8; 16] {
     let mut sum = secret as u64;
     for &byte in bytes {
         sum = (sum ^ byte as u64).wrapping_mul(0x100_0000_01b3).rotate_left(5);
@@ -75,6 +83,12 @@ pub struct Opener {
     secret: u8,
 }
 
+impl Opener {
+    pub fn new(secret: u8) -> Opener {
+        Opener { secret }
+    }
+}
+
 impl OpenKey for Opener {
     ghost opens = { λ _ _ _ _ _. None };
 
@@ -105,7 +119,7 @@ impl Session {
 
     fn keys(&self, secret: u8) -> PacketKeys<Seal, Opener> {
         let limits = Limits { seals: self.seals, failures: 1000 };
-        PacketKeys { seal: Seal { secret, sent: Sent::new() }, open: Opener { secret }, limits }
+        PacketKeys { seal: Seal::new(secret), open: Opener::new(secret), limits }
     }
 }
 
@@ -173,6 +187,20 @@ impl Controller for Steady {
 
     fn clone_box(&self) -> Box<dyn Controller> {
         Box::new(*self)
+    }
+}
+
+/// Each address gets a controller like the first.
+#[derive(Drop)]
+pub struct Steadies;
+
+impl Controllers<Steady> for Steadies {
+    fn start(&mut self, init: Init) -> Steady {
+        Steady { window: 1 << 20, paced: None, burst: None, probe: None, full: 0, idle: 0 }
+    }
+
+    fn copy(&mut self, from: &Steady) -> Steady {
+        *from
     }
 }
 

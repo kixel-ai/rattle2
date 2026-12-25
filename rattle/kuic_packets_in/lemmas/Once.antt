@@ -7,7 +7,7 @@ from Rattle.kuic_packet.specs use space_of
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.specs.Lemmas.Numbers use at_each
 from Rattle.kuic_packets_in.specs.Numbers use Accepts, At, Repeats
-from Rattle.kuic_packets_in.specs.Once use Remembers, Runs, Went, is_gone, is_this, times
+from Rattle.kuic_packets_in.specs.Once use Gives, Remembers, Runs, TakesNew, Went, is_gone, is_this, times
 from Rattle.kuic_packets_in.specs.Open {𝓁} use Accepted, Comes, Judged, State, Stops
 from Rattle.kuic_packets_in.specs.Shown use Shown
 from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, open-Reading, open-Step as Step, open-Why as Why, packet-About
@@ -81,6 +81,11 @@ repeats_remembers old new space number there at n =
     at_each (λ it. elim it [ Some it ↦ seen it.dedup n | None ↦ true ]) (λ before after. before ≡ true → after ≡ true) old new space (Repeats number)
       (λ before after changes came. grind only (changes.0.2 n, came)) (λ it came. came) there at
 
+-- Whatever a packet took, no number is forgotten.
+pub went_remembers : (old new : Spaces) (took : Option (SpaceId × ℕ)) → Went old new took → Remembers old new
+went_remembers old new None went = went
+went_remembers old new (Some it) went = accepts_remembers old new it.0 it.1 went
+
 -- What a packet that is given back took.
 abbrev pub Gave : Step → Option (SpaceId × ℕ) → Type 0
 Gave (Step.Handshake packet) took = took ≡ Some (space_of packet.contents.about.header, packet.contents.about.number)
@@ -142,3 +147,35 @@ mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option 
   pub comes_goes : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Comes opens reading arrived old new sealed step → Goes old new step
   comes_goes old new sealed step (inl stops) = stopped old new sealed step stops
   comes_goes old new sealed step (inr (_, _, it, _, _, _, judged)) = judged_goes old new it step judged
+
+  takes_new : (old new : State C O) (it : Shown) (about : packet-About) → Accepted opens reading arrived old new it about → TakesNew old.path.spaces new.path.spaces
+  takes_new old new it about accepted =
+      let (was, is) = accepts_new old.path.spaces new.path.spaces (space_of it.header) about.number (took old new it about accepted) in
+      (space_of it.header, about.number, was, is)
+
+  judged_gives : (old new : State C O) (it : Shown) (step : Step) → Judged opens reading arrived old new it step → Gives old.path.spaces new.path.spaces step
+  judged_gives old new it (Step.Dropped _) judged = tt
+  judged_gives old new it (Step.Locked _) judged = tt
+  judged_gives old new it Step.Early judged = tt
+  judged_gives old new it Step.Reset judged = tt
+  judged_gives old new it (Step.Plain _) judged = tt
+  judged_gives old new it (Step.Handshake packet) (accepted, _, (is, _, _), _, _) =
+      (takes_new old new it packet.contents.about accepted, ap (λ it. it.is_refused) is)
+  judged_gives old new it (Step.Data packet) (accepted, _, (is, _, _), _, _) =
+      (takes_new old new it packet.contents.about accepted, ap (λ it. it.is_refused) is)
+  judged_gives old new it (Step.Fault _) judged = tt
+
+  stops_gives : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Stops opens reading arrived old new sealed step → Gives old.path.spaces new.path.spaces step
+  stops_gives old new sealed (Step.Dropped _) stops = tt
+  stops_gives old new sealed (Step.Locked _) stops = tt
+  stops_gives old new sealed Step.Early stops = tt
+  stops_gives old new sealed Step.Reset stops = tt
+  stops_gives old new sealed (Step.Plain _) stops = tt
+  stops_gives old new sealed (Step.Handshake _) stops = elim stops [ ]
+  stops_gives old new sealed (Step.Data _) stops = elim stops [ ]
+  stops_gives old new sealed (Step.Fault _) stops = tt
+
+  pub comes_gives : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Comes opens reading arrived old new sealed step
+      → Gives old.path.spaces new.path.spaces step
+  comes_gives old new sealed step (inl stops) = stops_gives old new sealed step stops
+  comes_gives old new sealed step (inr (_, _, it, _, _, _, judged)) = judged_gives old new it step judged

@@ -1,10 +1,10 @@
 //! What Rust calls beside a `Rendition`, as `mir2rs` exports only functions of this crate.
 
-use hls_escape::{Token, decimal, quote, write};
+use hls_escape::Token;
 use hls_grid::Timestamp;
 use hls_mpd::{self as mpd, Manifest};
 use hls_parts::Request;
-use hls_playlist::{Audio, Kind, Video, master};
+use hls_playlist::{Audio, Kind, Video, master, media};
 use hls_rendition::{Epoch, Recording, Size, Source};
 
 use crate::clock::Clock;
@@ -147,18 +147,9 @@ pub fn include_uri(parent: &[u8], id: &[u8], identity: &[u8], kind: Kind, name: 
 /// one has its `uri` from the multivariant playlist, and `last_part`. The playlist is of an included broadcast if `is_included`, and must
 /// not have ended.
 pub fn report(is_included: bool, uri: &[u8], segment: u64, part: u64, playlist: &mut Vec<u8>)
-    ensures { (urls : _) → specs.Reads urls playlist.old → specs.Reads urls playlist.new }
+    ensures { specs.Tags playlist.old playlist.new }
 {
-    write(b"#EXT-X-RENDITION-REPORT:URI=\"../../../", playlist);
-    if is_included {
-        write(b"../../../", playlist);
-    }
-    quote(uri, playlist);
-    write(b"\",LAST-MSN=", playlist);
-    decimal(segment as u128, playlist);
-    write(b",LAST-PART=", playlist);
-    decimal(part as u128, playlist);
-    playlist.push(b'\n');
+    media::report(is_included, uri, segment, part, playlist);
 }
 
 /// What `LowLatency` holds back: the longest `part_target_so_far` of the renditions that a player may switch between.

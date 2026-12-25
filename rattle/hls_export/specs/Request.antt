@@ -187,15 +187,28 @@ abbrev pub IsSegmentName : (fields : List (List ℕ)) → SegmentName → Type 0
 IsSegmentName fields it = (at : List ℕ) × IsAt at it.by
     × (fields ≡ elim it.generation [ None ↦ [ it.tag, at ] | Some generation ↦ [ generation, it.tag, at ] ])
 
+-- `master.m3u8`, `manifest.mpd`, `media.m3u8`, `init.HASH.mp4`, and `seg/NAME.m4s`.
+abbrev pub master : List ℕ
+master = [ 109, 97, 115, 116, 101, 114, 46, 109, 51, 117, 56 ]
+
+abbrev pub manifest : List ℕ
+manifest = [ 109, 97, 110, 105, 102, 101, 115, 116, 46, 109, 112, 100 ]
+
+abbrev pub media : List ℕ
+media = [ 109, 101, 100, 105, 97, 46, 109, 51, 117, 56 ]
+
 abbrev pub NamesFile : (parts : List (List ℕ)) → File → Type 0
-NamesFile parts Master = parts ≡ [ [ 109, 97, 115, 116, 101, 114, 46, 109, 51, 117, 56 ] ]
-NamesFile parts Manifest = parts ≡ [ [ 109, 97, 110, 105, 102, 101, 115, 116, 46, 109, 112, 100 ] ]
-NamesFile parts (Media place) = parts ≡ place_parts place ++ [ [ 109, 101, 100, 105, 97, 46, 109, 51, 117, 56 ] ]
+NamesFile parts Master = parts ≡ [ master ]
+NamesFile parts Manifest = parts ≡ [ manifest ]
+NamesFile parts (Media place) = parts ≡ place_parts place ++ [ media ]
 NamesFile parts (Init place hash) = parts ≡ place_parts place ++ [ [ 105, 110, 105, 116, 46 ] ++ hash ++ [ 46, 109, 112, 52 ] ]
 NamesFile parts (Segment place it) = (name : List ℕ) × IsSegmentName (fields 46 name) it
     × (parts ≡ place_parts place ++ [ [ 115, 101, 103 ], name ++ [ 46, 109, 52, 115 ] ])
 
+abbrev pub EndsInFile : (parts broadcast : List (List ℕ)) → File → Type 0
+EndsInFile parts broadcast it = (file : List (List ℕ)) × (parts ≡ broadcast ++ file) × NamesFile file it
+
 -- The path has a slash first, then the parts of the broadcast and those of the file.
 abbrev pub Names : (path : List ℕ) → Route → Type 0
-Names path it = (text : List ℕ) × (parts file : List (List ℕ)) × (path ≡ 47 ∷ text) × AreUnescaped (fields 47 text) parts
-    × (parts ≡ it.broadcast ++ file) × NamesFile file it.file
+Names path it = (text : List ℕ) × (parts : List (List ℕ)) × (path ≡ 47 ∷ text) × AreUnescaped (fields 47 text) parts
+    × EndsInFile parts it.broadcast it.file

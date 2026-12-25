@@ -134,7 +134,9 @@ impl<'a> Script<'a> {
     }
 
     /// Some of `pieces` in a row, with numbers in between.
-    fn pieces(&mut self, pieces: &[&[u8]], most: u8) -> Vec<u8> {
+    fn pieces(&mut self, pieces: &[&[u8]], most: u8) -> Vec<u8>
+        requires { 0 < specs.length pieces.now }
+    {
         let mut text = Vec::new();
         for _ in 0..self.byte() % most.max(1) {
             let byte = self.byte();
@@ -172,9 +174,12 @@ pub fn put_all(bytes: &[u8], out: &mut Vec<u8>) {
 fn put_digits(number: u64, out: &mut Vec<u8>) {
     let mut digits = Vec::new();
     let mut rest = number;
-    'digits: while rest > 0 || digits.len() == 0 {
+    'digits: loop {
         digits.push(b'0' + (rest % 10) as u8);
         rest /= 10;
+        if rest == 0 {
+            break;
+        }
     }
     for &digit in digits.iter().rev() {
         out.push(digit);

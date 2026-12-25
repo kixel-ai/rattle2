@@ -50,7 +50,7 @@ query-cut-returns known =
 -- ---- The query
 
 -- The fields from here on.
-here : {rest : Option (RefValue (List ℕ))} {it : RefValue (List ℕ)} → rest ≡ Some it → text_of rest ≡ Some it.now
+pub here : {rest : Option (RefValue (List ℕ))} {it : RefValue (List ℕ)} → rest ≡ Some it → text_of rest ≡ Some it.now
 here is = ap text_of is
 
 pub query-value-returns-then-eq {𝓁} : query-value-returns-then-eq-goal {𝓁}
@@ -110,8 +110,8 @@ query-child_query-fields-preserved known =
             subst (λ is. Joins is done known.if-not-is_directive.out) (sym way.is_some-is) (subst (Joins known.fields.is_some done) (sym way.out-is) joins))
     ]
 
-less : {before now : Option (List ℕ)} {text : List ℕ} → before ≡ Some text → now ≡ after 38 text → left now < left before
-less {text} was is = rw (is, was) (left-less 38 text)
+pub less : {byte : ℕ} {before now : Option (List ℕ)} {text : List ℕ} → before ≡ Some text → now ≡ after byte text → left now < left before
+less {byte} {text = text} was is = rw (is, was) (left-less byte text)
 
 pub query-value-fields-smaller {𝓁} : query-value-fields-smaller-goal {𝓁}
 query-value-fields-smaller known = less (here known.in-Some.is) known.cut-field.ensures.value.1

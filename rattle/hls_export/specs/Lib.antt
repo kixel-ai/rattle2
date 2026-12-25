@@ -11,11 +11,11 @@ pub from Rattle.hls_export.specs.Offers use
     Added, Outlines, any, has_video, is_awaited, is_in_manifest, is_listable, is_listed, is_over, is_over_or, is_playable, is_refused,
     is_represented, is_settled, is_started, longest, presentation
 pub from Rattle.hls_export.specs.Request use
-    AreUnescaped, Gives, GivesSoFar, IsOrdered, IsSegmentName, KeepsOthers, Names, Unescapes, after, before, directive, fields, hex_value,
+    AreUnescaped, EndsInFile, Gives, GivesSoFar, IsOrdered, IsSegmentName, KeepsOthers, Names, Unescapes, after, before, directive, escaped, fields, hex_value,
     is_directive, kind_name, number, place_parts, reload, signed, takes_delta, text_of
 from Rattle.hls_mpd.specs use Text, read
 from Rattle.hls_mpd.types use mpd-Span as Span
-pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
+pub from Rattle.hls_playlist.specs use Reads, Tags, audio_urls, video_urls
 from Rattle.hls_parts.specs use HasAll, IsIn, IsOf, name_of
 pub from Rattle.hls_parts.specs use Answers, AreOf, Changes, Finishes, Goes, Loses, Pushes, Shows
 from Rattle.hls_parts.types use cut-Cut as Cut
@@ -114,8 +114,12 @@ FetchesPart it tag segment (Some (source, groups, served)) = elim served [
 ]
 
 -- The run that each URL names.
+abbrev pub run_of_token : Option Token → Option (List ℕ)
+run_of_token None = None
+run_of_token (Some run) = Some run.text
+
 abbrev pub run_of : Tracks → Option (List ℕ)
-run_of it = elim it.generation [ None ↦ None | Some run ↦ Some run.text ]
+run_of it = run_of_token it.generation
 
 -- What is to be fetched for a URL of either kind. `None` says that it is of another run, or that there is no such row.
 abbrev pub FetchesNamed : Rendition → SegmentName → Option (ℕ × RefValue (List ℕ) × Served) → Type 0

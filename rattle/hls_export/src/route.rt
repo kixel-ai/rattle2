@@ -1,5 +1,6 @@
 //! The path of a request's URL, which names a file of a broadcast.
 
+use hls_escape::write;
 use hls_playlist::Kind;
 use hls_rendition::By;
 
@@ -65,6 +66,15 @@ fn hex(byte: u8) -> Option<u8>
     }
 }
 
+/// The byte that two digits are, and what is after them.
+fn escaped(text: &[u8]) -> Option<(u8, &[u8])>
+    ensures { (byte rest : _) → result ≡ Some (byte, rest) → specs.escaped text.now ≡ Some (byte, rest.now) }
+    ensures not { result ≡ None → specs.escaped text.now ≡ None }
+{
+    let [high, low, rest @ ..] = text else { return None };
+    Some((hex(*high)? * 16 + hex(*low)?, rest))
+}
+
 /// A part of a path without its escapes. A `%` that starts none stays.
 fn unescape(part: &[u8]) -> Vec<u8>
     ensures { specs.Unescapes part.now result }
@@ -73,8 +83,8 @@ fn unescape(part: &[u8]) -> Vec<u8>
     let mut rest = part;
     'bytes: while let Some((&byte, after)) = rest.split_first() {
         rest = after;
-        if byte == b'%' && let [high, low, after @ ..] = after && let Some(high) = hex(*high) && let Some(low) = hex(*low) {
-            out.push(high * 16 + low);
+        if byte == b'%' && let Some((byte, after)) = escaped(after) {
+            out.push(byte);
             rest = after;
         } else {
             out.push(byte);
@@ -110,17 +120,23 @@ fn between<'a>(text: &'a [u8], front: &[u8], back: &[u8]) -> Option<&'a [u8]>
     if first == front && last == back { Some(middle) } else { None }
 }
 
-/// The identity in `@IDENTITY`.
-fn identity(part: Option<Vec<u8>>) -> Option<Vec<u8>>
-    ensures { (it : _) → result ≡ Some it → part ≡ Some (64 ∷ it) }
+/// The last part, which is taken out.
+fn pop(parts: &mut Vec<Vec<u8>>) -> Option<Vec<u8>>
+    ensures { (it : _) → result ≡ Some it → parts.old ≡ parts.new ++ [ it ] }
 {
-    let part = part?;
+    parts.pop()
+}
+
+/// The identity in `@IDENTITY`.
+fn identity(part: Vec<u8>) -> Option<Vec<u8>>
+    ensures { (it : _) → result ≡ Some it → part ≡ 64 ∷ it }
+{
     let (&first, rest) = part.split_first()?;
     if first != b'@' || rest.len() == 0 {
         return None;
     }
     let mut out = Vec::new();
-    out.extend_from_slice(rest);
+    write(rest, &mut out);
     Some(out)
 }
 
@@ -140,7 +156,7 @@ fn copy(text: &[u8]) -> Vec<u8>
     ensures { result ≡ text.now }
 {
     let mut out = Vec::new();
-    out.extend_from_slice(text);
+    write(text, &mut out);
     out
 }
 
@@ -186,19 +202,43 @@ fn is_included(parts: &Vec<Vec<u8>>) -> bool
 fn place(parts: &mut Vec<Vec<u8>>) -> Option<Place>
     ensures { (it : _) → result ≡ Some it → parts.old ≡ parts.new ++ specs.place_parts it }
 {
-    let last = parts.pop()?;
+    let last = pop(parts)?;
     if last.len() > 1 && last[0] == b'@' && is_included(parts) {
-        let name = parts.pop()?;
-        let kind = kind(&parts.pop()?)?;
-        let id = parts.pop()?;
-        if parts.pop()? != b"include" {
+        let name = pop(parts)?;
+        let kind = kind(&pop(parts)?)?;
+        let id = pop(parts)?;
+        if pop(parts)? != b"include" {
             return None;
         }
-        let include = Some(Include { id, identity: identity(Some(last))? });
-        return Some(Place { identity: identity(parts.pop())?, include, kind, name });
+        let include = Some(Include { id, identity: identity(last)? });
+        return Some(Place { identity: identity(pop(parts)?)?, include, kind, name });
     }
-    let kind = kind(&parts.pop()?)?;
-    Some(Place { identity: identity(parts.pop())?, include: None, kind, name: last })
+    let kind = kind(&pop(parts)?)?;
+    Some(Place { identity: identity(pop(parts)?)?, include: None, kind, name: last })
+}
+
+/// The file that the last parts name, which are taken out.
+fn file(parts: &mut Vec<Vec<u8>>) -> Option<File>
+    ensures { (it : _) → result ≡ Some it → specs.EndsInFile parts.old parts.new it }
+{
+    let name = pop(parts)?;
+    if name == b"master.m3u8" {
+        return Some(File::Master);
+    }
+    if name == b"manifest.mpd" {
+        return Some(File::Manifest);
+    }
+    if name == b"media.m3u8" {
+        return Some(File::Media(place(parts)?));
+    }
+    if let Some(hash) = between(&name, b"init.", b".mp4") && hash.len() > 0 {
+        return Some(File::Init(place(parts)?, copy(hash)));
+    }
+    let segment = segment(between(&name, b"", b".m4s")?)?;
+    if pop(parts)? != b"seg" {
+        return None;
+    }
+    Some(File::Segment(place(parts)?, segment))
 }
 
 /// What the path of a URL names. `None` if that is nothing.
@@ -210,21 +250,6 @@ pub fn route(path: &[u8]) -> Option<Route>
         return None;
     }
     let mut parts = parts(path)?;
-    let name = parts.pop()?;
-    let file = if name == b"master.m3u8" {
-        File::Master
-    } else if name == b"manifest.mpd" {
-        File::Manifest
-    } else if name == b"media.m3u8" {
-        File::Media(place(&mut parts)?)
-    } else if let Some(hash) = between(&name, b"init.", b".mp4") && hash.len() > 0 {
-        File::Init(place(&mut parts)?, copy(hash))
-    } else {
-        let segment = segment(between(&name, b"", b".m4s")?)?;
-        if parts.pop()? != b"seg" {
-            return None;
-        }
-        File::Segment(place(&mut parts)?, segment)
-    };
+    let file = file(&mut parts)?;
     if parts.len() == 0 { None } else { Some(Route { broadcast: parts, file }) }
 }

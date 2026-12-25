@@ -1,0 +1,343 @@
+-- What the path of a URL names.
+from RattleGenerated.Prelude use ThisTarget
+mod Paths ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.hls_export.crate.needs use
+    route-between-returns-goal, route-file-returns-goal, route-file-returns-then-eq-2-goal, route-file-returns-then-eq-3-goal,
+    route-file-returns-then-eq-goal, route-parts-parts-preserved-goal, route-parts-parts-smaller-goal, route-parts-returns-goal,
+    route-place-returns-goal, route-place-returns-then-is_included-goal, route-pop-returns-goal, route-segment-returns-goal,
+    rendition-impl-Rendition-is_current-returns-clause-not-goal, rendition-impl-Rendition-is_current-returns-goal,
+    route-unescape-bytes-preserved-goal, route-unescape-returns-goal
+from Rattle.hls_export.crate.proofs.Asked use here, less
+from Rattle.hls_export.crate.proofs.Texts use fields-cut, left, left-less, same-text
+from Rattle.hls_export.specs use run_of_token
+from Rattle.hls_export.specs.Request use
+    AreUnescaped, EndsInFile, IsAt, IsSegmentName, NamesFile, Unescapes, after, are_digits, before, byte, escape, escaped, fields, fields_of, manifest, master, media,
+    number, nothing, onto, place_parts, signed, text_of
+from Rattle.hls_export.types use route-File as File, route-Place as Place, Manifest, Master
+from Rattle.hls_rendition.types use tracks-By as By, Millis, Number
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+from Rattle.core.specs.Lemmas.Unsafe.Elements use with_last
+from native.List use drop, get_elem?, length, take, take-append-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Escapes
+
+plain : (x : ℕ) (from : List ℕ) → (eqb x 37 ≡ false) ⊎ (escaped from ≡ None) → cond (eqb x 37) (escaped from) None ≡ None
+plain x from (inl other) = ap (λ on. cond on (escaped from) None) other
+plain x from (inr none) = split (eqb x 37)
+  where
+    split : (on : Bool) → cond on (escaped from) None ≡ None
+    split true = none
+    split false = refl
+
+pub route-unescape-bytes-preserved {𝓁} : route-unescape-bytes-preserved-goal {𝓁}
+route-unescape-bytes-preserved known more is =
+    let from = known.in-Some.field-0.1.now in
+    let x = known.in-Some.field-0.0.now in
+    let starts : known.bytes.rest.now ≡ x ∷ from = grind only (known.split_first.ensures.value, known.in-Some.is) in
+    elim known.after-if-byte-eq37.branch [
+      | inl way ↦
+          let one = way.in-Some-escaped.field-0.0 in
+          let found = way.escaped.ensures.value _ _ way.in-Some-escaped.is in
+          let rest = subst (λ rest. Unescapes rest.now more) way.rest-is is in
+          let all = subst (λ text. Unescapes text (one ∷ more)) (sym (starts ∙ ap (λ x. x ∷ from) way.if-byte-eq37.is)) (escape found rest) in
+          subst (Unescapes known.args.part.now)
+            (sym (ap (λ out. out ++ more) (way.out-is ∙ way.push.ensures.value) ∙ append_assoc known.bytes.out [ one ] more))
+            (known.bytes.invariant (one ∷ more) all)
+      | inr way ↦
+          let is-plain = plain x from (elim way.not-then-byte-eq37.branch [
+                  | inl other ↦ inl (grind (other.if-byte-eq37.is))
+                  | inr none ↦ inr (none.escaped.ensures.not none.in-None-escaped.is)
+                ]) in
+          let rest = subst (λ rest. Unescapes rest.now more) way.rest-is is in
+          let all = subst (λ text. Unescapes text (x ∷ more)) (sym starts) (byte is-plain rest) in
+          subst (Unescapes known.args.part.now)
+            (sym (ap (λ out. out ++ more) (way.out-is ∙ way.push-else-byte-eq37.ensures.value) ∙ append_assoc known.bytes.out [ x ] more))
+            (known.bytes.invariant (x ∷ more) all)
+    ]
+
+pub route-unescape-returns {𝓁} : route-unescape-returns-goal {𝓁}
+route-unescape-returns known =
+    let empty : known.bytes.rest.now ≡ [] = grind (known.split_first.ensures.value, known.in-None.is) in
+    subst (Unescapes known.args.part.now) (append-nil known.bytes.out)
+      (known.bytes.invariant [] (subst (λ text. Unescapes text []) (sym empty) nothing))
+
+-- ---- The parts
+
+pub route-parts-parts-preserved {𝓁} : route-parts-parts-preserved-goal {𝓁}
+route-parts-parts-preserved known more rest =
+    let text = known.in-Some.field-0.now in
+    let part = known.unescape-part.result in
+    let (field, after) = known.cut-part.ensures.value in
+    let one = subst (λ text. Unescapes text part) field known.unescape-part.ensures.value in
+    let others = subst (λ rest. AreUnescaped (fields_of 47 rest) more) after rest in
+    let all = subst (λ parts. AreUnescaped parts (part ∷ more)) (sym (fields-cut 47 text)) (one, others) in
+    subst (AreUnescaped (fields 47 known.args.path.now))
+      (sym (ap (λ out. out ++ more) known.push.ensures.value ∙ append_assoc known.parts.out [ part ] more))
+      (known.parts.invariant (part ∷ more) (subst (λ rest. AreUnescaped (fields_of 47 rest) (part ∷ more)) (sym (here known.in-Some.is)) all))
+
+pub route-parts-parts-smaller {𝓁} : route-parts-parts-smaller-goal {𝓁}
+route-parts-parts-smaller known = less (here known.in-Some.is) known.cut-part.ensures.value.1
+
+pub route-parts-returns {𝓁} : route-parts-returns-goal {𝓁}
+route-parts-returns known it is =
+    let none = subst (λ rest. AreUnescaped (fields_of 47 rest) []) (sym (ap text_of known.in-None.is)) tt in
+    subst (AreUnescaped (fields 47 known.args.path.now)) (append-nil known.parts.out ∙ grind (is)) (known.parts.invariant [] none)
+
+-- ---- Between
+
+pub route-between-returns {𝓁} : route-between-returns-goal {𝓁}
+route-between-returns known it is = elim known.after-if-eq.branch [
+  | inl way ↦
+      let text = known.args.text.now in
+      let (first, rest) = known.in_ok-first.field-0 in
+      let (middle, last) = known.in_ok-middle.field-0 in
+      let front : first.now ≡ known.args.front.now = same-text _ _ (grind_qf only (known.eq.ensures.value, way.if-eq.is)) in
+      let back : last.now ≡ known.args.back.now = same-text _ _ (grind_qf only (way.eq-then-eq.ensures.value, way.if-eq-then-eq.is)) in
+      let one : text ≡ first.now ++ rest.now = 
+            grind (known.split_at_checked-first.ensures.value, known.in_ok-first.is, take-append-drop known.len.result text) in
+      let other : rest.now ≡ middle.now ++ last.now = 
+            grind (known.split_at_checked-middle.ensures.value, known.in_ok-middle.is, take-append-drop known.in_ok-checked_sub.field-0 rest.now) in
+      let same : middle ≡ it = grind (is, way.value-is) in
+      one ∙ ap (λ first. first ++ rest.now) front ∙ ap (λ rest. known.args.front.now ++ rest) other
+        ∙ ap (λ last. known.args.front.now ++ (middle.now ++ last)) back
+        ∙ ap (λ middle. known.args.front.now ++ (middle.now ++ known.args.back.now)) same
+        ∙ sym (append_assoc known.args.front.now it.now known.args.back.now)
+  | inr way ↦ absurd (grind (is, way.value-is))
+]
+
+-- ---- The parts that are taken from the end
+
+pub some-same {ℓ} : {A : Type ℓ} {one other : A} → Some one ≡ Some other → one ≡ other
+some-same {A} {one} is = ap (λ it. elim it [ None ↦ one | Some it ↦ it ]) is
+
+-- What holds of the value that is there.
+pub for-some {ℓ} : {A : Type ℓ} (P : A → Type 0) {made : A} → P made → (it : A) → Some made ≡ Some it → P it
+for-some P holds it is = subst P (some-same is) holds
+
+pub route-pop-returns {𝓁} : route-pop-returns-goal {𝓁}
+route-pop-returns known it is =
+    let old = known.args.parts.old in
+    let last = sym known.pop.ensures.last ∙ is in
+    some-last old last ∙ ap (λ front. front ++ [ it ]) (sym known.pop.ensures.rest)
+  where
+    some-last : (old : List (List ℕ)) → get_elem? old (length old - 1) ≡ Some it → old ≡ take (length old - 1) old ++ [ it ]
+    some-last old last = with_last old (length old - 1) omega last
+
+-- One more part from the end.
+pub popped : {result : Option (List ℕ)} {it : List ℕ} {all old new rest : List (List ℕ)}
+    → ((it : List ℕ) → result ≡ Some it → old ≡ new ++ [ it ]) → result ≡ Some it → all ≡ old ++ rest → all ≡ new ++ it ∷ rest
+popped {result} {it} {all} {old} {new} {rest} says is before = before ∙ ap (λ old. old ++ rest) (says it is) ∙ append_assoc new [ it ] rest
+
+three : {one one1 two two1 three : List ℕ} → one ≡ one1 → two ≡ two1 → [ one, two, three ] ≡ [ one1, two1, three ]
+three is is2 = rw (is, is2) refl
+
+six : {one one1 two two1 three four four1 five six six1 : List ℕ} → one ≡ one1 → two ≡ two1 → four ≡ four1 → six ≡ six1
+    → [ one, two, three, four, five, six ] ≡ [ one1, two1, three, four1, five, six1 ]
+six is is2 is4 is6 = rw (is, is2, is4, is6) refl
+
+pub route-place-returns-then-is_included {𝓁} : route-place-returns-then-is_included-goal {𝓁}
+route-place-returns-then-is_included known =
+    let old = known.args.parts.old in
+    let new = known.args.parts.new in
+    let last = known.identity.ensures.value _ known.in_ok-identity.is in
+    let kind = sym known.deref-then-is_included.ensures.value ∙ known.kind-kind.ensures.value _ known.in_ok-kind.is in
+    let include = sym known.deref-then-is_included-2.ensures.value
+            ∙ same-text _ _ (grind_qf only (known.eq.ensures.value, known.if-not-eq.is)) in
+    let first = known.identity-then-is_included.ensures.value _ known.in_ok-identity-2.is in
+    let all = popped known.pop-then-is_included-2.ensures.value known.in_ok-pop-3.is
+            (popped known.pop-then-is_included.ensures.value known.in_ok-pop-2.is
+              (popped known.pop-id.ensures.value known.in_ok-id.is
+                (popped known.pop.ensures.value known.in_ok-pop.is
+                  (popped known.pop-name.ensures.value known.in_ok-name.is
+                    (popped known.pop-last.ensures.value known.in_ok-last.is (sym (append-nil old))))))) in
+    for-some (λ it. old ≡ new ++ place_parts it) (all ∙ ap (λ rest. new ++ rest) (six first include kind last))
+
+pub route-place-returns {𝓁} : route-place-returns-goal {𝓁}
+route-place-returns known =
+    let old = known.args.parts.old in
+    let new = known.args.parts.new in
+    let kind = sym known.deref-2.ensures.value ∙ known.kind-kind-2.ensures.value _ known.in_ok-kind-2.is in
+    let first = known.identity-2.ensures.value _ known.in_ok-identity-3.is in
+    let all = popped known.pop-3.ensures.value known.in_ok-pop-5.is
+            (popped known.pop-2.ensures.value known.in_ok-pop-4.is
+              (popped known.pop-last.ensures.value known.in_ok-last.is (sym (append-nil old)))) in
+    for-some (λ it. old ≡ new ++ place_parts it) (all ∙ ap (λ rest. new ++ rest) (three first kind))
+
+-- ---- The name of a segment
+
+digits-one : (text : List ℕ) → are_digits text ≡ true → fields 46 text ≡ [ text ]
+digits-one [] _ = refl
+digits-one (x ∷ rest) digits =
+    let other : eqb x 46 ≡ false = grind (digits) in
+    let more : are_digits rest ≡ true = grind (digits) in
+    ap (λ on. cond on ([] ∷ fields 46 rest) (onto x (fields 46 rest))) other ∙ ap (onto x) (digits-one rest more)
+
+number-one : (text : List ℕ) {it : ℕ} → number text ≡ Some it → fields 46 text ≡ [ text ]
+number-one text is = digits-one text (grind (is))
+
+signed-one : (text : List ℕ) {it : ℕ} → signed text ≡ Some it → fields 46 text ≡ [ text ]
+signed-one [] is = refl
+signed-one (x ∷ rest) {it} is = split (eqb x 43) refl is
+  where
+    split : (on : Bool) → eqb x 43 ≡ on → cond on (number rest) (number (x ∷ rest)) ≡ Some it → fields 46 (x ∷ rest) ≡ [ x ∷ rest ]
+    split true plus is =
+        let other : eqb x 46 ≡ false = grind (plus) in
+        ap (λ on. cond on ([] ∷ fields 46 rest) (onto x (fields 46 rest))) other ∙ ap (onto x) (number-one rest is)
+    split false _ is = number-one (x ∷ rest) is
+
+at-one : (text : List ℕ) (by : By) → IsAt text by → fields 46 text ≡ [ text ]
+at-one text (Number _) is = signed-one text is
+at-one text (Millis _) (rest, all, is) = ap (fields 46) all ∙ ap (onto 116) (signed-one rest is) ∙ ap (λ text. [ text ]) (sym all)
+
+-- The fields of a name with a dot, and with two.
+two-fields : (name one : List ℕ) {rest : List ℕ} → one ≡ before 46 name → Some rest ≡ after 46 name → fields 46 name ≡ one ∷ fields 46 rest
+two-fields name one is more = fields-cut 46 name ∙ rw (is, sym more) refl
+
+last-field : (text one : List ℕ) → one ≡ before 46 text → None ≡ after 46 text → fields 46 text ≡ [ one ]
+last-field text one is none = fields-cut 46 text ∙ rw (is, sym none) refl
+
+-- The fields that a segment's name has, by what is in its run.
+all-fields : (generation : Option (List ℕ)) (tag at : List ℕ) → List (List ℕ)
+all-fields generation tag at = elim generation [ None ↦ [ tag, at ] | Some generation ↦ [ generation, tag, at ] ]
+
+with-run : {all : List (List ℕ)} {generation : Option (List ℕ)} {run tag at one two three : List ℕ} → generation ≡ Some run
+    → run ≡ one → tag ≡ two → at ≡ three → all ≡ [ one, two, three ] → all ≡ all-fields generation tag at
+unfolding all-fields
+with-run has is is2 is3 all = rw (has, is, is2, is3) all
+
+without-run : {all : List (List ℕ)} {generation : Option (List ℕ)} {tag at one two : List ℕ} → generation ≡ None
+    → tag ≡ one → at ≡ two → all ≡ [ one, two ] → all ≡ all-fields generation tag at
+unfolding all-fields
+without-run has is is2 all = rw (has, is, is2) all
+
+pub route-segment-returns {𝓁} : route-segment-returns-goal {𝓁}
+unfolding all-fields
+route-segment-returns known =
+    let name = known.args.name.now in
+    let rest = known.in_ok-rest.field-0.now in
+    let (one, more) = known.cut-one.ensures.value in
+    let (two, left) = known.cut-two.ensures.value in
+    let cut = two-fields name known.cut-one.result.0.now one (sym (ap text_of known.in_ok-rest.is) ∙ more) in
+    let text = known.match-rest.value-field-2.now in
+    let by = known.after-match-split_first.by in
+    let is : IsAt text by = elim known.after-match-split_first.branch [
+          | inl way ↦
+              let it = way.in-Some-split_first.field-0 in
+              let starts : text ≡ it.0.now ∷ it.1.now = grind only (known.split_first.ensures.value, way.in-Some-split_first.is) in
+              subst (IsAt text) (sym way.by-is)
+                (it.1.now, starts ∙ ap (λ x. x ∷ it.1.now) way.if-split_first-eq116.is, sym way.signed.ensures.value ∙ way.in_ok-signed.is)
+          | inr way ↦ subst (IsAt text) (sym way.by-is) (sym way.signed-else-split_first.ensures.value ∙ way.in_ok-signed-2.is)
+        ] in
+    let tag = known.copy-tag.ensures.value in
+    let generation = known.match-rest.value-field-0 in
+    let all : fields 46 name ≡ all-fields generation known.copy-tag.result text = elim known.match-rest.branch [
+          | inl way ↦
+              let at = way.value-field-2-is in
+              let cuts = two-fields rest known.cut-two.result.0.now two (sym (ap text_of way.in-Some.is) ∙ left) in
+              let ends = ap (fields 46) (sym (ap (λ it. it.now) at)) ∙ at-one text by is ∙ ap (λ it. [ it.now ]) at in
+              with-run way.value-field-0-is way.copy.ensures.value (tag ∙ ap (λ it. it.now) way.value-field-1-is) (ap (λ it. it.now) at)
+                (cut ∙ ap (λ more. known.cut-one.result.0.now ∷ more) (cuts ∙ ap (λ more. known.cut-two.result.0.now ∷ more) ends))
+          | inr way ↦
+              let ends = last-field rest known.cut-two.result.0.now two (sym (ap text_of way.in-None.is) ∙ left) in
+              without-run way.value-field-0-is (tag ∙ ap (λ it. it.now) way.value-field-1-is) (ap (λ it. it.now) way.value-field-2-is)
+                (cut ∙ ap (λ more. known.cut-one.result.0.now ∷ more) ends)
+        ] in
+    for-some (IsSegmentName (fields 46 name)) (text, is, all)
+
+-- ---- The file
+
+-- A file that its name alone names.
+file-alone : {result : Option (List ℕ)} {old new end : List (List ℕ)} {name text : List ℕ} (it : File) (wanted : List ℕ)
+    → ((it : List ℕ) → result ≡ Some it → old ≡ new ++ [ it ]) → result ≡ Some name → end ≡ new → text ≡ name
+    → list_eq eqb text wanted ≡ true → NamesFile [ wanted ] it → EndsInFile old end it
+file-alone {old} {end} {name} it wanted says is ends same eq names =
+    let named : name ≡ wanted = sym same ∙ same-text _ _ eq in
+    ([ wanted ], says name is ∙ ap (λ front. front ++ [ name ]) (sym ends) ∙ ap (λ name. end ++ [ name ]) named, names)
+
+pub route-file-returns-then-eq {𝓁} : route-file-returns-then-eq-goal {𝓁}
+route-file-returns-then-eq known =
+    for-some (EndsInFile known.args.parts.old known.args.parts.new)
+      (file-alone Master master known.pop-name.ensures.value known.in_ok-name.is known.end-parts known.deref.ensures.value
+        (grind_qf only (known.eq.ensures.value, known.if-eq.is)) refl)
+
+pub route-file-returns-then-eq-2 {𝓁} : route-file-returns-then-eq-2-goal {𝓁}
+route-file-returns-then-eq-2 known =
+    for-some (EndsInFile known.args.parts.old known.args.parts.new)
+      (file-alone Manifest manifest known.pop-name.ensures.value known.in_ok-name.is known.end-parts known.deref-2.ensures.value
+        (grind_qf only (known.eq-2.ensures.value, known.if-eq-2.is)) refl)
+
+-- What is in front of the last parts, when a place is.
+placed : {old mid new : List (List ℕ)} (place : Place) (rest : List (List ℕ)) → old ≡ mid ++ rest → mid ≡ new ++ place_parts place
+    → old ≡ new ++ (place_parts place ++ rest)
+placed {new} place rest all is = all ∙ ap (λ mid. mid ++ rest) is ∙ append_assoc new (place_parts place) rest
+
+pub route-file-returns-then-eq-3 {𝓁} : route-file-returns-then-eq-3-goal {𝓁}
+route-file-returns-then-eq-3 known =
+    let place = known.in_ok-place.field-0 in
+    let named : known.in_ok-name.field-0 ≡ media = sym known.deref-3.ensures.value
+            ∙ same-text _ _ (grind_qf only (known.eq-3.ensures.value, known.if-eq-3.is)) in
+    for-some (EndsInFile known.args.parts.old known.args.parts.new)
+      (place_parts place ++ [ media ], placed place [ media ]
+          (known.pop-name.ensures.value _ known.in_ok-name.is ∙ ap (λ name. known.borrow-pop.new ++ [ name ]) named)
+          (known.place.ensures.value place known.in_ok-place.is), refl)
+
+pub route-file-returns {𝓁} : route-file-returns-goal {𝓁}
+route-file-returns known =
+    let place = known.in_ok-place-3.field-0 in
+    let name = known.in_ok-between.field-0.now in
+    let named = sym known.deref-5.ensures.value ∙ known.between-2.ensures.value _ known.in_ok-between.is in
+    let folder : known.in_ok-pop.field-0 ≡ [ 115, 101, 103 ] = sym known.deref-6.ensures.value
+            ∙ same-text _ _ (grind_qf only (known.eq-4.ensures.value, known.if-not-eq.is)) in
+    let rest = popped known.pop.ensures.value known.in_ok-pop.is (known.pop-name.ensures.value _ known.in_ok-name.is)
+            ∙ ap (λ folder. known.borrow-pop-2.new ++ [ folder, known.in_ok-name.field-0 ]) folder
+            ∙ ap (λ name. known.borrow-pop-2.new ++ [ [ 115, 101, 103 ], name ]) named in
+    for-some (EndsInFile known.args.parts.old known.args.parts.new)
+      (place_parts place ++ [ [ 115, 101, 103 ], name ++ [ 46, 109, 52, 115 ] ], placed place _ rest (known.place-2.ensures.value place known.in_ok-place-3.is),
+        (name, known.segment-segment.ensures.value _ known.in_ok-segment.is, refl))
+
+-- ---- The run that a segment's name is of
+
+agree : {one other : Option (List ℕ)} {a b : List ℕ} → one ≡ Some a → other ≡ Some b → list_eq eqb b a ≡ true → one ≡ other
+agree is is2 same = is ∙ ap Some (sym (same-text _ _ same)) ∙ sym is2
+
+differ : {one other : Option (List ℕ)} {a b : List ℕ} → one ≡ Some a → other ≡ Some b → list_eq eqb b a ≡ false → one ≢ other
+differ {a} {b} is is2 other same =
+    let equal : b ≡ a = some-same (sym is2 ∙ sym same ∙ is) in
+    let both : list_eq eqb b a ≡ true = subst (λ a. list_eq eqb b a ≡ true) equal (list_eq_itself eqb b (λ x. grind)) in
+    absurd (cc (other, both))
+
+pub rendition-impl-Rendition-is_current-returns {𝓁} : rendition-impl-Rendition-is_current-returns-goal {𝓁}
+rendition-impl-Rendition-is_current-returns known current =
+    let own = known.args.self.now.tracks.generation in
+    let run = known.generation.ensures.value in
+    elim known.after-match.branch [
+      | inl way ↦
+          agree (way.in-Some-2.is ∙ ap Some (sym way.deref.ensures.value))
+            (ap run_of_token (sym run ∙ way.in-Some.is) ∙ ap Some (sym way.bytes.ensures.value))
+            (grind_qf only (way.eq.ensures.value, way.value-is, current))
+      | inr (inl way) ↦ way.in-None-3.is ∙ sym (ap run_of_token (sym run ∙ way.in-None-2.is))
+      | inr (inr way) ↦ absurd (cc (way.value-is, current))
+    ]
+
+pub rendition-impl-Rendition-is_current-returns-clause-not {𝓁} : rendition-impl-Rendition-is_current-returns-clause-not-goal {𝓁}
+rendition-impl-Rendition-is_current-returns-clause-not known current =
+    let run = known.generation.ensures.value in
+    elim known.after-match.branch [
+      | inl way ↦
+          differ (way.in-Some-2.is ∙ ap Some (sym way.deref.ensures.value))
+            (ap run_of_token (sym run ∙ way.in-Some.is) ∙ ap Some (sym way.bytes.ensures.value))
+            (grind_qf only (way.eq.ensures.value, way.value-is, current))
+      | inr (inl way) ↦ absurd (cc (way.value-is, current))
+      | inr (inr way) ↦ elim way.match.branch [
+        | inl one ↦ λ same. absurd (cc (ap run_of_token (sym run ∙ one.in-Some.is), sym one.in-None.is ∙ same))
+        | inr one ↦ λ same. absurd (cc (ap run_of_token (sym run ∙ one.in-None-2.is), sym one.in-Some-3.is ∙ same))
+      ]
+    ]

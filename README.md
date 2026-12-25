@@ -92,7 +92,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`snek_goals`](#the-goals-in-rattle) reads what Rattle prints of a crate that it refuses. Each line is there once and in order, and says what it is read as. A goal is read, or its line is shown as one that can't be | **Proven** by Rattle, about its MIR, for any text, [as below](#the-goals-in-rattle) |
 | [`snek_manifest`](#the-manifest-in-rattle) reads the root's `snek.toml` and each crate's. No line of one is lost, an unknown key and one that is there twice are refused, and what is read is what the lines set. The chain of each crate has all that it uses, each after what it uses itself | **Proven** by Rattle, about its MIR, for any bytes, [as below](#the-manifest-in-rattle) |
 | [`snek_maker`](#what-makes-the-plan-in-rattle) makes the plan, for every mode. It takes one step for two only if both run, read, write and see the same, a step reads only what one before it writes, and each crate that is to be proven gets a claim | **Proven** by Rattle, about its MIR, for any crates, [as below](#what-makes-the-plan-in-rattle) |
-| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_schedule`, `snek_goals`, `snek_manifest` for the TOML that it takes, and `snek_maker`, whose plans have the same steps and keys | **Tested**, [as below](#the-schedule-in-rattle) |
+| [`snek_standing`](#the-standing-in-rattle) calls a crate `conditional` only if the plan is also a whole proof of the crates that it is given, with the foreign code that was asked for, and names what that takes as given. No record of an earlier run makes a crate `proven` or `conditional` | **Proven** by Rattle, about its MIR, for any plan and any record, [as below](#the-standing-in-rattle) |
+| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_standing`, `snek_schedule`, `snek_goals`, `snek_manifest` for the TOML that it takes, and `snek_maker`, whose plans have the same steps and keys | **Tested**, [as below](#the-schedule-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -4281,7 +4282,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle), [its schedule](#the-schedule-in-rattle), [what reads each `snek.toml`](#the-manifest-in-rattle) and [what makes the plan](#what-makes-the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle), [what it says of a crate](#the-standing-in-rattle), [its schedule](#the-schedule-in-rattle), [what reads each `snek.toml`](#the-manifest-in-rattle) and [what makes the plan](#what-makes-the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
 
 ### The ledger in Rattle
 
@@ -4310,7 +4311,39 @@ These are single runs. The MIR had the same bytes each time.
 | Whoever names the logic | The names of the libraries that a proof may import, in their order |
 | All that the ledger trusts, but for the plan | The same |
 
-**What is only tested** is that those steps are the ones that `snek` runs. [Another test](parity/tests/plan/main.rs) spoils plans, crates and claims, and has `snek` make the plan again for the crates as they are then. The Rattle has to say what `snek` says, but `proven` only if the two plans are the same. An answer that isn't `proven` rests on the ledger alone, and so does `conditional`. This found that the Rust called `specs/specs/It.antt` just `It.antt`, which no crate here has.
+**What is only tested** is that those steps are the ones that `snek` runs. [Another test](parity/tests/plan/main.rs) spoils plans, crates and claims, and has `snek` make the plan again for the crates as they are then. The Rattle has to say what `snek` says, but `proven` only if the two plans are the same. An answer that isn't `proven` rests on the ledger alone, but for `conditional`, whose plan [`snek_standing`](#the-standing-in-rattle) checks. This found that the Rust called `specs/specs/It.antt` just `It.antt`, which no crate here has.
+
+### The standing in Rattle
+
+[`snek_standing`](rattle/snek_standing) says what is known of a crate: what a run shows, what of it may be `conditional` and on which axioms, and what the record of an earlier run adds. **The Rust [`ledger`](snek/src/ledger.rs) and [`explain`](snek/src/explain.rs) still decide.**
+
+**`conditional`** needs a plan that is a whole proof, as [`proven` does](#the-plan-in-rattle), of the crates and in the role that were asked for: a library, a program with foreign code of its own, or one that is added to an image. A plan that isn't is `Wrong`, which is never `unknown` or `stale`. For any plan and any history of runs:
+
+| Theorem | If it says `conditional`, then |
+|---|---|
+| [`nothing_is_stale`](rattle/snek_standing/lemmas/Current.antt) | A process that finished read each file of the crates' proofs as it is now, and its command was that of a step of the proof |
+| `the_list_is_its` | The list of axioms that the claim names was written by the verdict of this program, which may take those of its foreign crates, or those that were asked for, and no others |
+| `the_image_is_current` | The program's own image was linked by the script that was asked for, from each source as it is now |
+
+Each has the ledger's one exception, two texts with the same SHA-256.
+
+**Names of axioms** come from that list, once its hash is the one that the verdict wrote. [`every_axiom`](rattle/snek_standing/lemmas/Axioms.antt) says that the name on each line of the form that Rattle prints is among them. That Rattle prints this form is what we read in its lists, and nothing proves it.
+
+**A record of an earlier run** is only words:
+
+| Theorem | It says |
+|---|---|
+| [`never_makes_proven`, `never_makes_conditional`](rattle/snek_standing/lemmas/Records.antt) | If a crate is shown as either, then the plan of this run says so by itself, whatever the record has |
+| `nothing_changed` | If no change is named, then the compiler, the command and every file are those of then, and none is gone |
+| `none_is_left_out`, `each_is_one` | A new record has each step that the claim needs and whose inputs were there, and no other |
+
+| It trusts | For |
+|---|---|
+| Whoever asks | The crates, their role and their foreign code, which it takes from what was asked for and never from the plan |
+| Whoever hashes the list of axioms | That the hash is that of this text |
+| All that the plan's check trusts | The same |
+
+**What is only tested** is that it says `conditional`, `stale` and each reason when it should. [A test](parity/tests/standing/main.rs) gives the same to both: every crate here in every mode that proves, random crates with foreign code whose plans, roles, claims and files are spoiled, several runs after another with damaged records, and damaged lists of axioms. It found that the Rust ended a line of such a list at `\r\n` too, which it no longer does. We planted 20 mistakes: 11 in the Rattle, 5 in it and its specification alike, and 4 in the Rust. The proof refused 12 of them, and the comparison saw the other 8. How a record is written to a file, and what `snek` prints of one, is still only in Rust.
 
 ### The schedule in Rattle
 
@@ -4382,6 +4415,8 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 | [`crate_says`](rattle/snek_file/lemmas/Says.antt), [`root_says`](rattle/snek_file/lemmas/SaysRoot.antt) | Each thing that is read of a file is [what a line sets](rattle/snek_file/specs/Meaning.antt), below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. One whose `[js]` has exports of its own has no `[rs]`, `[c]` or `[foreign]`. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
 | [`whole_goes_together`](rattle/snek_manifest/lemmas/Together.antt) | If all is well, then each name can be one and is there once, each pin and each crate that a file names is there, and each chain has [what its crate uses, all of it, each once and after what it uses itself](rattle/snek_manifest/specs/Chains.antt). Each stand-in is for a crate in that chain |
 | [`wrong_is_there`](rattle/snek_manifest/lemmas/Together.antt) | If something is refused, then just that is wrong. A cycle is one |
+| [`sources_fit`, `two_commits`, `other_sources`](rattle/snek_manifest/lemmas/Sources.antt) | If all is well, then no file is ported from two commits or has two hashes, and all crates that name one harness name the same sources of it. If one of these is refused, then two crates do say such things |
+| [`ported_are`](rattle/snek_file/lemmas/Ported.antt) | The files that a crate ports are exactly those that its lines name, each with its commit and hash |
 
 | It trusts | For |
 |---|---|
@@ -4390,7 +4425,7 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 
 **What is only tested** is that Rust takes and refuses the same, that a fault has the right line, the rules of `[oracle]`, of the benchmarks and of an upstream's `url`, where the paths of these and of `[c]` lead, and the costs. [A test](parity/tests/manifest/main.rs) compares both on every `snek.toml` here, as they are and damaged, on random sets with one thing wrong, and on every table with every key, kind of value and short path. It found that the Rust read a benchmark's pair of three names as one of the first two, which it now refuses. No file had one.
 
-**Only the Rust refuses** two crates whose `[oracle]` name one harness with other sources, and one file that is ported from two commits. That is about comparisons alone, and no proof depends on it. The native one can't [take over](quest/m12/snek-native-rattle.md) before it refuses them too.
+Which harness a crate builds is told by the tables of its file, and no theorem says that of its lines. For [what goes together](parity/tests/manifest/sources.rs) we planted 11 mistakes: 5 in the Rattle, 4 in it and its specification alike, and 2 in the Rust. The proof refused 7 of them, and the comparison saw the other 4.
 
 **It reads less TOML than Rust does,** and refuses the rest with its line and a reason. Nothing of it is skipped:
 
@@ -4422,12 +4457,12 @@ From the manifest, the hashes of the crates' files and a mode, [`snek_maker`](ra
 
 | Mistake | Seen by |
 |---|---|
-| A step lacks an input, so an entry could be stale under a key that never changes | For `proven`, [`snek_plan`](#the-plan-in-rattle). For the rest, the comparison alone, though such a step mostly fails, since its sandbox has only what its key names |
+| A step lacks an input, so an entry could be stale under a key that never changes | For `proven`, [`snek_plan`](#the-plan-in-rattle), and for `conditional`, `snek_standing`. For the rest, the comparison alone, though such a step mostly fails, since its sandbox has only what its key names |
 | Two steps are taken for one | `made`, and in a `proven` crate `snek_plan` too |
-| A command is wrong | For `proven`, `snek_plan`. For the rest, the comparison alone |
+| A command is wrong | For `proven`, `snek_plan`, and for `conditional`, `snek_standing`. For the rest, the comparison alone |
 | A program passes for a library | `snek_plan`, if whoever asks takes the role from the mode, and not from the plan |
 | A crate is left out | `claimed`, as long as whoever asks looks for a claim of each |
-| A `conditional` crate is planned wrong | The comparison alone |
+| A `conditional` crate is planned wrong | [`snek_standing`](#the-standing-in-rattle), if whoever asks takes the role from what was asked for |
 
 **What is only tested** is that the steps, commands, keys, claims and exports are those of the Rust, and that both refuse the same crates. [A test](parity/tests/maker/main.rs) has both plan every crate here in every mode, and all in one plan. It changes each input that a key depends on, one at a time, and sees that both change the same keys, and that no two steps share one. It also takes random and damaged sets of crates. We planted 26 mistakes: 18 in the Rattle, two in it and its specification alike, and 6 in the Rust. The proof refused 6 of them, and the comparison saw the other 20.
 

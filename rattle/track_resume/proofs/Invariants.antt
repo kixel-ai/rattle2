@@ -1,0 +1,121 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_resume.crate.given use
+    feeds-cap-given, feeds-forgo-given, feeds-leave-given, feeds-needs-given, feeds-owed-given, feeds-retire-given, feeds-writes-given,
+    resume-impl-Resume-close-given, resume-impl-Resume-find-given, resume-impl-Resume-lose-given, resume-impl-Resume-reap-given,
+    sets-add-given, sets-hull-given, sets-meet-given, sets-take-given
+from Rattle.track_resume.specs use AreKept, AreUnder, Grows, among, covers, is_open, is_owed, is_owed_of, is_told, is_written
+from RattleGenerated.Prelude use None, Option, Some, drop, eqb, false, length, ltb, not, true, ℕ, ⊤, ◌-◌, ◌&&◌, ◌||◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+-- ---- The sets
+
+abbrev pub sets-add {𝓁} : sets-add-given {𝓁, _}
+sets-add = record {
+  runs = λ now. (key : ℕ) → (covers now.runs-iterator key || covers now.set.old key)
+      ≡ (covers now.args.more.now key || covers now.args.set.old key);
+}
+
+abbrev pub sets-take {𝓁} : sets-take-given {𝓁, _}
+sets-take = record {
+  runs = λ now. (key : ℕ) → (not (covers now.runs-iterator key) && covers now.set.old key)
+      ≡ (not (covers now.args.less.now key) && covers now.args.set.old key);
+}
+
+abbrev pub sets-meet {𝓁} : sets-meet-given {𝓁, _}
+sets-meet = record {
+  runs = λ now. (key : ℕ) → covers now.args.one.now key ≡ true
+      → (covers now.runs-iterator key ≡ true) ⊎ (covers now.args.other.now key ≡ false);
+}
+
+abbrev pub sets-hull {𝓁} : sets-hull-given {𝓁, _}
+sets-hull = record {
+  runs = λ now. (key : ℕ) → covers now.args.set.now key ≡ true
+      → (covers now.runs-iterator key ≡ true) ⊎ (elim now.all [ Some it ↦ among it key | None ↦ false ] ≡ true);
+}
+
+-- ---- The feeds
+
+abbrev pub feeds-writes {𝓁} : feeds-writes-given {𝓁, _}
+feeds-writes = record {
+  feeds = λ now. is_written now.args.id now.args.key now.feeds-iterator ≡ is_written now.args.id now.args.key now.args.feeds.now;
+}
+
+abbrev pub feeds-owed {𝓁} : feeds-owed-given {𝓁, _}
+feeds-owed = record {
+  feeds = λ now. (key : ℕ) → (is_written now.args.id key now.feeds-iterator || covers now.found key) ≡ is_written now.args.id key now.args.feeds.now;
+}
+
+abbrev pub feeds-needs {𝓁} : feeds-needs-given {𝓁, _}
+feeds-needs = record {
+  feeds = λ now. (key : ℕ) → (not (is_owed_of now.args.of key now.feeds-iterator) && covers now.left key)
+      ≡ (not (is_owed_of now.args.of key now.args.feeds.now)
+        && (not (covers now.args.settled.now key) && covers now.args.wanted.now key));
+}
+
+abbrev pub feeds-cap {𝓁} : feeds-cap-given {𝓁, _}
+feeds-cap = record {
+  feeds = λ now.
+      ((id key : ℕ) → (is_written id key now.kept || (ltb key now.args.from && is_written id key now.feeds-iterator))
+        ≡ (ltb key now.args.from && is_written id key now.args.feeds))
+      × ((of : Option ℕ) (key : ℕ) → (is_owed_of of key now.kept || (ltb key now.args.from && is_owed_of of key now.feeds-iterator))
+        ≡ (ltb key now.args.from && is_owed_of of key now.args.feeds))
+      × ((source : ℕ) → AreUnder (Some source) now.args.from now.kept)
+      × Grows now.args.out.old now.out.old;
+}
+
+abbrev pub feeds-forgo {𝓁} : feeds-forgo-given {𝓁, _}
+feeds-forgo = record {
+  feeds = λ now.
+      let may = λ (other key : ℕ). not (eqb other now.args.id && covers now.args.less.now key) in
+      ((other key : ℕ) → (is_written other key now.kept || (may other key && is_written other key now.feeds-iterator))
+        ≡ (may other key && is_written other key now.args.feeds))
+      × ((key : ℕ) → covers now.args.less.now key ≡ false
+        → (is_owed key now.kept || is_owed key now.feeds-iterator) ≡ is_owed key now.args.feeds)
+      × ((route : Option ℕ) (from : ℕ) → AreUnder route from now.args.feeds
+        → AreUnder route from now.kept × AreUnder route from now.feeds-iterator);
+}
+
+abbrev pub feeds-leave {𝓁} : feeds-leave-given {𝓁, _}
+feeds-leave = record {
+  feeds = λ now. (route : Option ℕ) (from : ℕ) → AreUnder route from now.args.feeds
+      → AreUnder route from now.kept × AreUnder route from now.feeds-iterator;
+}
+
+abbrev pub feeds-retire {𝓁} : feeds-retire-given {𝓁, _}
+feeds-retire = record {
+  feeds = λ now.
+      ((of : Option ℕ) (key : ℕ) → covers now.args.needed.now key ≡ true → is_owed_of of key now.args.feeds ≡ true
+        → (is_owed_of of key now.kept || is_owed_of of key now.feeds-iterator) ≡ true)
+      × ((route : Option ℕ) (from : ℕ) → AreUnder route from now.args.feeds
+        → AreUnder route from now.kept × AreUnder route from now.feeds-iterator)
+      × Grows now.args.out.old now.out.old;
+}
+
+-- ---- The state
+
+abbrev pub resume-impl-Resume-find {𝓁} : resume-impl-Resume-find-given {𝓁, _}
+resume-impl-Resume-find = record {
+  «open» = λ now. (now.index ≤ length now.self.now.«open»)
+      × (is_open now.key (drop now.index now.self.now.«open») ≡ is_open now.key now.self.now.«open»);
+  open-measure = λ now. length now.self.«open» - now.index;
+}
+
+abbrev pub resume-impl-Resume-lose {𝓁} : resume-impl-Resume-lose-given {𝓁, _}
+resume-impl-Resume-lose = record {
+  runs = λ now. ((key : ℕ) → covers now.args.groups.now key ≡ true
+        → (covers now.runs-iterator key ≡ true) ⊎ (is_told key now.out.old ≡ true))
+      × Grows now.args.out.old now.out.old;
+}
+
+abbrev pub resume-impl-Resume-reap {𝓁} : resume-impl-Resume-reap-given {𝓁, _}
+resume-impl-Resume-reap = record {
+  «open» = λ now. AreKept now.args.missing.now now.args.self.old.feeds now.self.old.«open»
+      × Grows now.args.out.old now.out.old;
+  open-measure = λ now. length now.«open»;
+}
+
+abbrev pub resume-impl-Resume-close {𝓁} : resume-impl-Resume-close-given {𝓁, _}
+resume-impl-Resume-close = record { feeds = λ _. ⊤; «open» = λ _. ⊤; open-measure = λ now. length now.«open»; }

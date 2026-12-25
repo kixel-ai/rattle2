@@ -1,0 +1,11 @@
+deps = ["rangemap"]
+
+# What it is a port of.
+[oracle.files."moq.origin"]
+"rs/moq-net/src/model/resume.rs" = "f7d8be8d26d6beff0108af41edea21bfe0844549"
+"rs/moq-net/src/model/resume/copy.rs" = "0d755efe199b4bcc80f342fbe9177d609ab8acf1"
+"rs/moq-net/src/model/resume/fetch.rs" = "75dd1ec54f0394a5f4ba5b80a855e701052d8ec5"
+"rs/moq-net/src/model/resume/fold.rs" = "e39a069df9b9c123d9acd6758ee1389717e603b1"
+"rs/moq-net/src/model/resume/reader.rs" = "b0c00261e63aa4a43e4c74528c090f01747db35b"
+"rs/moq-net/src/model/resume/recover.rs" = "74bc597dd023c63d116a8757f7493b75e7f5cc25"
+"rs/moq-net/src/model/resume/subscriber.rs" = "2232bebca7a714798b1b6b67c1aa68f443633764"

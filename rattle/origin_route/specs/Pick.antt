@@ -6,7 +6,7 @@ from Rattle.kixel_net.types use identity-Identity as Identity
 from Rattle.origin_route.specs.Rank use is_claim, is_less, place, place_cmp
 from Rattle.origin_route.specs.Route use admits, authorizes, serves, stands, tier
 from Rattle.origin_route.types use
-    Serving, Shown, pick-Verdict as Verdict, pick-Want as Want, rank-Place as Place, route-Horizon as Horizon, route-Route as Route
+    Serving, Shown, pick-Verdict as Verdict, pick-Runs as Runs, pick-Want as Want, rank-Place as Place, route-Horizon as Horizon, route-Route as Route
 from Rattle.std.specs.Collections.BTree use BTreeMap, altered, has, lookup, seen
 from RattleGenerated.Prelude use None, Option, Some
 from RattleOwnership.References use RefValue
@@ -98,6 +98,13 @@ only is (first ∷ rest) = cond (is first.now) (first ∷ only is rest) (only is
 
 abbrev pub is_current : List (RefValue Route) → Route → Bool
 is_current all it = not (is_old (epochs [] all) it) && not (is_detour (closest (epochs [] all) [] all) it)
+
+-- What decides that, once for all of them.
+abbrev pub runs : List (RefValue Route) → Runs
+runs all = record { latest = epochs [] all; closest = closest (epochs [] all) [] all }
+
+abbrev pub is_running : Runs → Route → Bool
+is_running it route = not (is_old it.latest route) && not (is_detour it.closest route)
 
 abbrev pub current : List (RefValue Route) → List (RefValue Route)
 current all = only (is_current all) all

@@ -1,0 +1,49 @@
+//! What a track's resume asks for.
+
+/// A group that has begun, whose readers have to be told how it ends.
+///
+/// It is linear, so code that forgets them doesn't compile. It ends since the group is whole, or by [`Command::Drop`].
+pub struct Owed {
+    group: u64,
+}
+
+impl Owed {
+    pub(crate) fn new(group: u64) -> Owed
+        ensures { result.group ≡ group }
+    {
+        Owed { group }
+    }
+
+    pub fn group(&self) -> u64
+        ensures { result ≡ self.now.group }
+    {
+        self.group
+    }
+
+    /// Its readers know.
+    pub fn settle(self) -> u64
+        ensures { result ≡ self.group }
+    {
+        let Owed { group } = self;
+        group
+    }
+}
+
+/// What the caller does. A feed is a subscription to one source, by a number that none had before.
+pub enum Command {
+    /// Subscribe to what the readers want from the group `from` on. If that has begun, only to the rest of it, which starts where the
+    /// engine's `came` says.
+    Subscribe { feed: u64, source: u64, from: u64 },
+    /// Ask for the groups from `first` to before `end`, and only for the rest of those that have begun.
+    Fill { feed: u64, source: u64, first: u64, end: u64 },
+    /// Another feed has the groups from `end` on now, so ask this one for none of them.
+    Cap { feed: u64, end: u64 },
+    /// Nothing more is wanted of this feed.
+    Stop { feed: u64 },
+    /// No route brings the groups from `first` to before `end`, but for those among them that came. Tell the readers.
+    Lose { first: u64, end: u64 },
+    /// The rest of this group won't come. Drop it, and tell its readers.
+    Drop(Owed),
+    /// The track ended, and all of it that was wanted came or was given up.
+    End,
+}

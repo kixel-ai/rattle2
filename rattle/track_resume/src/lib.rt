@@ -1,0 +1,13 @@
+//! How a track goes on when its route changes: moq-net's `model/resume.rs`, for one copy that all routes write to.
+//!
+//! moq-net has a copy of the track for each route, and each of its readers goes from one to the next. `track_engine` has one track for
+//! all of them, whose readers get each group once. So what is left to decide is which route may write which group, what the next route
+//! is asked for, and what is given up. [`resume::Resume`] decides that. It hears what the front and the routes do, and says what to do.
+//! It has no payload, clock, lock, waiter or I/O.
+
+#![total]
+
+pub mod command;
+pub mod feeds;
+pub mod resume;
+pub mod sets;

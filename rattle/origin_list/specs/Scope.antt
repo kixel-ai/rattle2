@@ -1,0 +1,60 @@
+-- Which routes a listing may show.
+
+from Prim.Native.Nat use ℕ
+from Rattle.kixel_net.specs.Path use within
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_list.types use list-Reader as Reader, scope-Scope as Scope
+from Rattle.origin_route.specs.Route use admits, any_above, any_hides, authorizes, looks_up, opens, stands
+from Rattle.origin_route.types use route-Route as Route
+from Rattle.std.specs.Collections.BTree use BTreeMap, has, keys
+from RattleGenerated.Prelude use None, Option, Some
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub some : (is : Path → Bool) → List Path → Bool
+some is [] = false
+some is (first ∷ rest) = is first || some is rest
+
+abbrev Paths : Type 0
+Paths = BTreeMap Path (Unit {0})
+
+abbrev pub is_near : (prefix : List ℕ) → Path → Bool
+is_near prefix head = within head.text prefix || within prefix head.text
+
+abbrev pub leads_to : Option Paths → (prefix : List ℕ) → Bool
+leads_to None _ = true
+leads_to (Some exact) prefix = some (λ it. within prefix it.text) (keys exact)
+
+-- Whether a route at this prefix leads to something that the reader may list.
+abbrev pub reaches : Scope → (prefix : List ℕ) → Bool
+reaches it prefix = cond it.is_lookup (within prefix it.root.text) (some (is_near prefix) it.allowed && leads_to it.exact prefix)
+
+abbrev pub is_named : Option Paths → (text : List ℕ) → Bool
+is_named None _ = true
+is_named (Some exact) text = has (looks_up text) exact
+
+abbrev pub is_veiled : Option (List Path) → (prefix : List ℕ) → Bool
+is_veiled None _ = false
+is_veiled (Some veils) prefix = any_hides veils prefix
+
+-- The reader may ask for this path, and the route's session may serve it.
+abbrev pub is_shared : Scope → Route → (from : List ℕ) → Path → Bool
+is_shared it route from path =
+    (((within from path.text && is_named it.exact path.text) && any_above it.allowed path.text) && not (any_above it.holes path.text)) && authorizes route path.text
+
+abbrev pub shares_some : Scope → Route → Option Paths → Bool
+shares_some it route None = true
+shares_some it route (Some served) = some (is_shared it route (cond (within route.prefix.text it.root.text) it.root.text route.prefix.text)) (keys served)
+
+abbrev pub is_listed : Scope → (prefix : List ℕ) → Bool
+is_listed it prefix = it.is_covering || (any_above it.allowed prefix && is_named it.exact prefix)
+
+abbrev pub sees : Scope → Route → Bool
+sees it route =
+    (((((stands route && admits it.horizon route) && reaches it route.prefix.text) && is_listed it route.prefix.text) && shares_some it route route.grant.exact)
+      && not (is_veiled it.veils route.prefix.text)) && not (any_above it.holes route.prefix.text)
+
+-- What it shows at a prefix, which a lookup is a request for.
+abbrev pub shows : Reader → Route → Bool
+shows it route =
+    cond it.scope.now.is_lookup (authorizes route it.prefix.now.text) (opens route.grant it.prefix.now.text) && sees it.scope.now route

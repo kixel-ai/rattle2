@@ -16,10 +16,16 @@ def script():
     return bytes(options + steps)
 
 
+def resume():
+    """Steps of a track's resume in no order that makes sense, which the recorded ones have. The first byte says that it is one."""
+    return bytes([64] + [random.choice([random.randrange(3) * 16 + random.randrange(16), random.randrange(256)]) for _ in range(random.randrange(4, 160))])
+
+
 random.seed(1)
 recorded = pathlib.Path(__file__).with_name("moq.txt")
 cases = [line.split()[0] for line in recorded.read_text().splitlines()] if recorded.exists() else []
 cases += ["00", "01040000000102000002010700"]
 cases += [script().hex() for _ in range(1200)]
 cases += ["80", "81"] + [origin().hex() for _ in range(300)]
+cases += ["40"] + [resume().hex() for _ in range(300)]
 print(*dict.fromkeys(cases), sep="\n")

@@ -15,10 +15,13 @@ pub struct Seeds {
     pub key1: u64,
 }
 
-/// The values may be linear, so nothing here can lose one.
+/// The values may be linear, so nothing here can lose one. A table of others can be dropped.
+#[derive(Drop)]
 pub struct Names<V> {
     seeds: Seeds,
     map: HashMap<Tagged<Vec<u8>>, V>,
+    // Each name has the tag that it should.
+    ghost tagged: { specs.AreTagged seeds map },
 }
 
 impl<V> Names<V> {
@@ -37,6 +40,11 @@ impl<V> Names<V> {
 
     pub fn len(&self) -> usize
         ensures { result ≡ specs.size self.now }
+        // A caller whose own tables have a list of all names thus bounds this one by its length.
+        ensures covered {
+            (list : _) → ((name : _) → specs.is_some (specs.at self.now name) ≡ true → specs.among list name ≡ true)
+            → result ≤ length list
+        }
     {
         self.map.len()
     }

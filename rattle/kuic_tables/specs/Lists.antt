@@ -1,0 +1,89 @@
+-- Laws of the lists of names that owners have.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, take_next
+from Rattle.kuic_tables.specs.Routes use first_in, lists, same_bytes, same_id, without
+from Rattle.kuic_tables.types use routes-Held as Held
+from Rattle.moq_dial.specs.Lemmas use equal, itself
+from native.List use
+    drop, get_elem?, length, length-append, length-take_of_le, take, take-append-drop, take_left, take_of_length-le
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub same_own : (id : ℕ) → same_id id id ≡ true
+same_own id = grind
+
+pub id_symm : (x y : ℕ) → same_id x y ≡ same_id y x
+id_symm x y = grind
+
+pub symm : (x y : List ℕ) → same_bytes x y ≡ same_bytes y x
+symm x y = by_bool (same_bytes x y)
+    (λ e. e ∙ sym (ap (same_bytes y) (equal x y e) ∙ itself y))
+    λ e. by_bool (same_bytes y x)
+      (λ o. absurd (grind only (e, ap (same_bytes x) (equal y x o), itself x)))
+      λ o. e ∙ sym o
+
+pub without_none : (name : List ℕ) (list : List Held) → lists list name ≡ false → without name list ≡ list
+without_none _ [] _ = refl
+without_none name (first ∷ rest) e = grind only (e, without_none name rest)
+
+pub without_append : (name : List ℕ) (front back : List Held) → without name (front ++ back) ≡ without name front ++ without name back
+without_append _ [] _ = refl
+without_append name (first ∷ rest) back = grind only (without_append name rest back)
+
+pub lists_append : (front back : List Held) (name : List ℕ) → lists (front ++ back) name ≡ (lists front name || lists back name)
+lists_append [] _ _ = refl
+lists_append (first ∷ rest) back name = grind only (lists_append rest back name)
+
+mod _ (name : List ℕ) (here : Held) {list : List Held} {i : ℕ} (is : get_elem? list i ≡ some here)
+    (free : lists (take i list) name ≡ false) where
+  split : list ≡ take i list ++ here ∷ drop (i + 1) list
+  split = sym (take-append-drop i list) ∙ ap (λ l. take i list ++ l) (drop_next list i is)
+
+  pub removed : same_bytes here.name name ≡ true
+      → (i ≤ length (take i list ++ drop (i + 1) list))
+        × (lists (take i (take i list ++ drop (i + 1) list)) name ≡ false)
+        × (without name (take i list ++ drop (i + 1) list) ≡ without name list)
+  removed e =
+      let bound : i < length list = at_bound list i is in
+      let long : length (take i list) ≡ i = length-take_of_le i list (omega only bound) in
+      let front : take i (take i list ++ drop (i + 1) list) ≡ take i list =
+        ap (λ n. take n (take i list ++ drop (i + 1) list)) (sym long) ∙ take_left (take i list) (drop (i + 1) list) in
+      ( omega only (length-append (take i list) (drop (i + 1) list), long)
+      , ap (λ l. lists l name) front ∙ free
+      , without_append name (take i list) (drop (i + 1) list)
+        ∙ sym (ap (without name) split ∙ without_append name (take i list) (here ∷ drop (i + 1) list) ∙ grind only e))
+
+  pub kept : same_bytes here.name name ≡ false → lists (take (i + 1) list) name ≡ false
+  kept e = ap (λ l. lists l name) (take_next list i is) ∙ lists_append (take i list) [ here ] name ∙ grind only (free, e)
+
+pub whole : (list : List Held) (i : ℕ) (name : List ℕ) → length list ≤ i → lists (take i list) name ≡ false
+    → without name list ≡ list
+whole list i name all free = without_none name list (ap (λ l. lists l name) (sym (take_of_length-le list all)) ∙ free)
+
+pub lists_without : (name : List ℕ) (list : List Held) (other : List ℕ)
+    → lists (without name list) other ≡ (lists list other && not (same_bytes name other))
+lists_without _ [] _ = refl
+lists_without name (first ∷ rest) other =
+    by_bool (same_bytes first.name name)
+      (λ e. grind only (e, lists_without name rest other, ap (λ n. same_bytes n other) (equal first.name name e)))
+      λ e. by_bool (same_bytes first.name other)
+        (λ o. grind only (e, o, lists_without name rest other, symm name other, ap (λ n. same_bytes n name) (equal first.name other o)))
+        λ o. grind only (e, o, lists_without name rest other)
+
+pub length_without : (name : List ℕ) (list : List Held) → length (without name list) ≤ length list
+length_without _ [] = omega
+length_without name (first ∷ rest) =
+    by_bool (same_bytes first.name name)
+      (λ e. grind only (e, length_without name rest))
+      λ e. grind only (e, length_without name rest)
+
+-- What an owner has in a role is one of its names.
+pub first_listed : (role : ℕ) (list : List Held) (name : List ℕ) → first_in role list ≡ some name → lists list name ≡ true
+first_listed _ [] _ e = absurd (grind only e)
+first_listed role (first ∷ rest) name e = by_bool (same_id first.role role)
+    (λ here. let is : first.name ≡ name = grind only (here, e) in grind only (ap (same_bytes first.name) (sym is), itself first.name))
+    λ here. grind only (first_listed role rest name (grind only (here, e)))

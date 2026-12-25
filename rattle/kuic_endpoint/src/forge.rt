@@ -1,0 +1,96 @@
+//! Packets as anyone can make them for an endpoint with toy keys. The sums are written apart from those of `kuic_crypto`, which they check.
+
+use crate::hash::at;
+use kuic_connection::types::{Address, Ip};
+use kuic_crypto::toy::Toy;
+
+const PRIME: u64 = 0x100_0000_01b3;
+
+/// Who sends, of 16.
+pub fn place(number: u8) -> Address {
+    let n = number % 16;
+    let ip = if n < 10 {
+        Ip::V4([10, 0, 0, n / 3 + 1])
+    } else {
+        Ip::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, n / 14])
+    };
+    Address { ip, port: 4000 + n as u16 % 3, scope: if n >= 12 { 7 } else { 0 } }
+}
+
+fn step(sum: u64, word: u64) -> u64 {
+    (sum ^ word).wrapping_mul(PRIME)
+}
+
+fn flip(bytes: &mut Vec<u8>, at: usize, by: u8) {
+    if let Some(byte) = bytes.get_mut(at) {
+        *byte ^= by;
+    }
+}
+
+/// Damages one byte.
+pub fn damage(bytes: &mut Vec<u8>, at: usize) {
+    if !bytes.is_empty() {
+        flip(bytes, at % bytes.len(), 0x20);
+    }
+}
+
+fn put_id(out: &mut Vec<u8>, id: &[u8]) {
+    out.push((id.len() % 256) as u8);
+    out.extend_from_slice(id);
+}
+
+/// A number of two bytes, up to 2^14.
+fn put_two(out: &mut Vec<u8>, number: usize) {
+    out.extend_from_slice(&(0x4000 | (number % 0x4000) as u16).to_be_bytes());
+}
+
+/// The start of a long header.
+pub fn long(first: u8, version: u32, dst: &[u8], src: &[u8]) -> Vec<u8> {
+    let mut out = [first].to_vec();
+    out.extend_from_slice(&version.to_be_bytes());
+    put_id(&mut out, dst);
+    put_id(&mut out, src);
+    out
+}
+
+#[derive(Copy, Clone)]
+pub struct Initial<'a> {
+    /// The low four bits are its reserved ones, and how long its number is, of which only 0 is right.
+    pub first: u8,
+    pub version: u32,
+    pub dst: &'a [u8],
+    pub src: &'a [u8],
+    pub token: &'a [u8],
+    pub number: u8,
+    /// How long the packet is, if its header leaves room for that.
+    pub size: usize,
+}
+
+/// A client's first packet, with bytes in it that nobody reads here.
+pub fn initial(it: &Initial<'_>) -> Vec<u8> {
+    let mut out = long(it.first, it.version, it.dst, it.src);
+    put_two(&mut out, it.token.len());
+    out.extend_from_slice(it.token);
+    let number_at = out.len().saturating_add(2);
+    let len = it.size.saturating_sub(number_at).max(21) % 0x4000;
+    put_two(&mut out, len);
+    out.push(it.number);
+    let end = number_at.saturating_add(len).saturating_sub(16);
+    if out.len() < end {
+        out.resize(end, it.number);
+    }
+    let (secret, _) = Toy::new(true, Vec::new(), 0, 0).initial(it.dst);
+    let mut sum = 0xcbf2_9ce4_8422_2325;
+    for word in [secret, 0, it.number as u64] {
+        sum = step(sum, word);
+    }
+    for byte in &out {
+        sum = step(sum, *byte as u64);
+    }
+    out.extend_from_slice(&(sum as u128).to_le_bytes());
+    let sample = number_at.saturating_add(4);
+    let mask = at(&out, sample) ^ at(&out, sample.saturating_add(15)).rotate_left(3);
+    flip(&mut out, 0, mask & 0x0f);
+    flip(&mut out, number_at, mask.rotate_left(1));
+    out
+}

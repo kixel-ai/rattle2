@@ -11,7 +11,7 @@ use moq_net::frame::Frame;
 use moq_net::transport::Error as _;
 use moq_net::transport::memory;
 use moq_net::transport::poll::{RecvStream as _, SendOptions, SendStream as _, Session as _};
-use moq_net::{Server, Session, Timestamp, Version, group, origin, track};
+use moq_net::{Server, Session, Timescale, Timestamp, Version, group, origin, track};
 use moq_session::{
     Config, Endpoint, Group, Identity, Info, Limits, Origin, Probing, RangeLimits, Rights, Track,
 };
@@ -41,6 +41,8 @@ enum Step {
     /// Another frame of it.
     Frame(u64),
     Finish(u64),
+    /// The next whole group, which goes until the second time, or a group that is open and ends there. Only on a track with times.
+    Span(u64, u64),
     /// Nobody gets the rest of it.
     Abort(u64),
     /// These groups never come, and the publisher says so.
@@ -249,6 +251,12 @@ impl Said {
         matches!(self.streams.get(&key), Some((_, Some(Over::Reset(_)))))
     }
 
+    /// Whether the stream of a group said that this key is in its time. moq-net may name such a key as well.
+    fn is_covered(&self, key: u64) -> bool {
+        let group = self.streams.range(..key).next_back();
+        group.is_some_and(|(_, (slice, _))| slice.end.is_some_and(|end| key < end))
+    }
+
     /// The first group of a range that isn't lost, of those that were `made`. Of the others, one may owe what the other said already.
     fn first(&self, id: u64, ends: &[u64], made: &BTreeSet<u64>) -> Option<u64> {
         let end = ends[id as usize].min(self.end.unwrap_or(u64::MAX));
@@ -383,8 +391,8 @@ impl Said {
                 true
             }
             (Some(why), Some(other)) => why == other,
-            (Some(_), None) => !is_last || !other.has(*key, ends),
-            _ => !is_last || !self.has(*key, ends),
+            (Some(_), None) => !is_last || other.is_covered(*key) || !other.has(*key, ends),
+            _ => !is_last || self.is_covered(*key) || !self.has(*key, ends),
         });
         starts
             && lost
@@ -406,12 +414,14 @@ enum Side {
         next: u64,
         /// What readers miss. Nobody else has it.
         misses: Vec<track::FillGroups>,
+        is_timed: bool,
         _origin: (origin::Producer, origin::Route, Session),
     },
     Ours {
         driver: Box<Driver>,
         track: Track,
         groups: BTreeMap<u64, Group>,
+        is_timed: bool,
     },
 }
 
@@ -420,8 +430,14 @@ fn payload(key: u64) -> Vec<u8> {
     vec![key as u8; 3]
 }
 
-fn frame(key: u64) -> Frame {
-    Frame::new(Timestamp::unscaled(key), payload(key))
+/// With times, a group's frames are all at the time that it starts at.
+fn frame(key: u64, is_timed: bool) -> Frame {
+    let time = if is_timed {
+        Timestamp::new(key, Timescale::new(1000).unwrap()).unwrap()
+    } else {
+        Timestamp::unscaled(key)
+    };
+    Frame::new(time, payload(key))
 }
 
 /// moq-net says nothing more of a group that is open for so many milliseconds.
@@ -436,10 +452,13 @@ fn waits(steps: &[Step]) -> u64 {
 }
 
 impl Side {
-    async fn theirs() -> (Side, memory::Session) {
+    async fn theirs(is_timed: bool) -> (Side, memory::Session) {
         let origin = origin();
         let route = origin.route("a", origin::RouteOptions::hidden()).unwrap();
-        let info = track::Info::default().with_max_age(None);
+        let mut info = track::Info::default().with_max_age(None);
+        if is_timed {
+            info = info.with_timescale(Timescale::new(1000).unwrap());
+        }
         let track = route.broadcast().create_track("v", info).unwrap();
         route.announce().unwrap();
         let version: Version = VERSION.parse().unwrap();
@@ -460,12 +479,13 @@ impl Side {
             known: BTreeSet::new(),
             next: 0,
             misses: Vec::new(),
+            is_timed,
             _origin: (origin, route, session),
         };
         (side, peer)
     }
 
-    fn ours() -> (Side, memory::Session) {
+    fn ours(is_timed: bool) -> (Side, memory::Session) {
         let config = Config {
             limits: Limits {
                 streams: 256,
@@ -481,13 +501,18 @@ impl Side {
             Endpoint::with_config(1 << 22, 64, 1024, config, Rights::all(), None, None);
         let track = endpoint.open_track().unwrap();
         let identity = Identity::named("i").unwrap();
-        assert!(endpoint.publish("a", &identity, "v", Info::new(), track));
+        let info = Info {
+            timescale: is_timed.then_some(1000),
+            ..Info::new()
+        };
+        assert!(endpoint.publish("a", &identity, "v", info, track));
         let (transport, peer) = memory::pair(memory::Config::default());
         Peer::greet(&peer);
         let side = Side::Ours {
             driver: Box::new(Driver::new(endpoint, transport)),
             track,
             groups: BTreeMap::new(),
+            is_timed,
         };
         (side, peer)
     }
@@ -503,13 +528,14 @@ impl Side {
                 known,
                 next,
                 misses,
+                is_timed,
                 ..
             } => {
                 let its = |key: &u64| groups.contains_key(key);
                 match step {
                     Step::Put(key) | Step::Begin(key) if !its(key) => {
                         let Some(requests) = requests else { return };
-                        let Ok(it) = requests.create_group(frame(*key)) else {
+                        let Ok(it) = requests.create_group(frame(*key, *is_timed)) else {
                             return;
                         };
                         known.insert(*key);
@@ -522,13 +548,24 @@ impl Side {
                     }
                     Step::Frame(key) => {
                         if let Some(it) = groups.get_mut(key) {
-                            let _ = it.write_frame(frame(*key));
+                            let _ = it.write_frame(frame(*key, *is_timed));
                         }
                     }
                     Step::Finish(key) => {
                         if let Some(it) = groups.remove(key) {
                             let _ = it.finish_at(key + 1);
                         }
+                    }
+                    Step::Span(key, end) => {
+                        if let Some(it) = groups.remove(key) {
+                            it.finish_at(*end).unwrap();
+                        } else if let Some(track) = track {
+                            let it = track.append_group(frame(*key, *is_timed)).unwrap();
+                            it.finish_at(*end).unwrap();
+                            known.extend(*next..*end);
+                        }
+                        *next = (*end).max(*next);
+                        known.extend(*key..*end);
                     }
                     Step::Abort(key) => {
                         if let Some(it) = groups.remove(key) {
@@ -566,29 +603,53 @@ impl Side {
                 driver,
                 track,
                 groups,
+                is_timed,
             } => {
+                let put = |end: &mut Endpoint, it: Group, key: u64| {
+                    let bytes = payload(key);
+                    if *is_timed {
+                        end.write_at(it, key, &bytes, 0)
+                    } else {
+                        end.write(it, &bytes, 0)
+                    }
+                };
+                let close = |end: &mut Endpoint, it: Group, key: u64| {
+                    if *is_timed {
+                        end.finish_at(it, key + 1)
+                    } else {
+                        end.finish(it)
+                    }
+                };
                 let end = &mut driver.endpoint;
                 match step {
                     Step::Put(key) | Step::Begin(key) if !groups.contains_key(key) => {
                         let Some(it) = end.begin(*track, *key) else {
                             return;
                         };
-                        assert_eq!(end.write(it, &payload(*key), 0), Some(3));
+                        assert_eq!(put(end, it, *key), Some(3));
                         if matches!(step, Step::Put(_)) {
-                            assert!(end.finish(it));
+                            assert!(close(end, it, *key));
                         } else {
                             groups.insert(*key, it);
                         }
                     }
                     Step::Frame(key) => {
                         if let Some(it) = groups.get(key) {
-                            let _ = end.write(*it, &payload(*key), 0);
+                            let _ = put(end, *it, *key);
                         }
                     }
                     Step::Finish(key) => {
                         if let Some(it) = groups.remove(key) {
-                            end.finish(it);
+                            close(end, it, *key);
                         }
+                    }
+                    Step::Span(key, until) => {
+                        let it = groups.remove(key).unwrap_or_else(|| {
+                            let it = end.append(*track, *key).unwrap();
+                            assert_eq!(put(end, it, *key), Some(3));
+                            it
+                        });
+                        assert!(end.finish_at(it, *until));
                     }
                     Step::Abort(key) => {
                         if let Some(it) = groups.remove(key) {
@@ -647,7 +708,7 @@ async fn play(
     side.wait(PAUSE).await;
     let mut has_group = false;
     let mut act = |side: &mut Side, step: &Step| {
-        if let Step::Put(key) | Step::Begin(key) = step
+        if let Step::Put(key) | Step::Begin(key) | Step::Span(key, _) = step
             && !std::mem::replace(&mut has_group, true)
         {
             // Otherwise moq-net takes the lowest for one that may still come, and we take the first for the oldest.
@@ -696,9 +757,15 @@ fn run<T>(test: impl Future<Output = T>) -> T {
 }
 
 /// Both publishers' words after each step.
-fn both(before: &[Step], ranges: &[Asked], after: &[Step]) -> [Vec<Said>; 2] {
-    let theirs = run(async { play(Side::theirs().await, before, ranges, after).await });
-    let ours = run(async { play(Side::ours(), before, ranges, after).await });
+fn both(case: &Case) -> [Vec<Said>; 2] {
+    let Case {
+        is_timed,
+        before,
+        ranges,
+        after,
+    } = case;
+    let theirs = run(async { play(Side::theirs(*is_timed).await, before, ranges, after).await });
+    let ours = run(async { play(Side::ours(*is_timed), before, ranges, after).await });
     [theirs, ours]
 }
 
@@ -739,6 +806,7 @@ fn show(said: &Said) -> String {
 
 #[derive(Clone, Debug)]
 struct Case {
+    is_timed: bool,
     before: Vec<Step>,
     ranges: Vec<Asked>,
     after: Vec<Step>,
@@ -797,6 +865,8 @@ impl Case {
                 Step::Gap(from, end) => (*from..*end).all(|key| known.insert(key)),
                 Step::Frame(key) => open.contains(key),
                 Step::Finish(key) => open.remove(key),
+                // No random case has times.
+                Step::Span(..) => false,
                 // If the newest group is lost, we join at the one before it, and moq-net after it.
                 Step::Abort(key) => open.remove(key) && made.last() > Some(key),
                 Step::Update(edit) => {
@@ -821,6 +891,7 @@ impl Case {
             before,
             ranges,
             after,
+            ..
         } = self;
         let asked = || {
             let added = after.iter().filter_map(|it| match it {
@@ -830,7 +901,7 @@ impl Case {
             ranges.iter().chain(added.flatten())
         };
         let made = before.iter().chain(after).filter_map(|it| match it {
-            Step::Put(key) | Step::Begin(key) => Some(*key),
+            Step::Put(key) | Step::Begin(key) | Step::Span(key, _) => Some(*key),
             _ => None,
         });
         let first = made.min();
@@ -841,7 +912,7 @@ impl Case {
             // doesn't say.
             return None;
         }
-        let [mut theirs, ours] = both(before, ranges, after);
+        let [mut theirs, ours] = both(self);
         // moq-net may name a group again or send it again once an update adds a range that has it. The draft has neither.
         if let Some(it) = ours.iter().find_map(|it| it.repeats.as_ref()) {
             return Some(format!("ours: {it}"));
@@ -863,6 +934,10 @@ impl Case {
                     next = next.max(key + 1);
                 }
                 Step::Gap(from, end) => known.extend(*from..*end),
+                Step::Span(_, end) => {
+                    known.extend(next..*end);
+                    next = next.max(*end);
+                }
                 Step::Update(_) => has_update = true,
                 _ => {}
             }
@@ -876,7 +951,7 @@ impl Case {
         // While a group is open, we wait with what may be in it.
         let is_closed = |key: &u64| {
             let mut all = before.iter().chain(after);
-            all.any(|it| matches!(it, Step::Finish(it) | Step::Abort(it) if it == key))
+            all.any(|it| matches!(it, Step::Finish(it) | Step::Abort(it) | Step::Span(it, _) if it == key))
         };
         let mut all = before.iter().chain(after);
         let is_over = has(|it| matches!(it, Step::End))
@@ -903,7 +978,7 @@ impl Case {
             it.agree(ours, &ends, (joins, changes), &late);
         }
         let made = before.iter().chain(after).filter_map(|it| match it {
-            Step::Put(key) | Step::Begin(key) => Some(*key),
+            Step::Put(key) | Step::Begin(key) | Step::Span(key, _) => Some(*key),
             _ => None,
         });
         let mut made: BTreeSet<u64> = made.collect();
@@ -1210,6 +1285,7 @@ fn we_answer_as_they_do() {
     ];
     for (name, before, ranges, after) in cases {
         let case = Case {
+            is_timed: false,
             before,
             ranges,
             after,
@@ -1218,6 +1294,132 @@ fn we_answer_as_they_do() {
             panic!("{name}: {it}");
         }
     }
+}
+
+/// On a track with times a key is a time, a group goes on until it says otherwise, and the media says how late one is.
+#[test]
+fn we_answer_as_they_do_with_times() {
+    use Step::*;
+    let back = |min, max| Asked {
+        start: Anchor::Live(Some(min), max),
+        ..Asked::ALL
+    };
+    let within = |start, end| Asked {
+        start,
+        end,
+        ..Asked::ALL
+    };
+    let spans = |keys: std::ops::Range<u64>| {
+        keys.map(|it| Span(100 * it, 100 * it + 100))
+            .collect::<Vec<_>>()
+    };
+    let cases: Vec<(&str, Vec<Step>, Vec<Asked>, Vec<Step>)> = vec![
+        (
+            "groups that follow each other",
+            spans(0..5),
+            vec![Asked::groups(100, 300), Asked::groups(400, 1000)],
+            vec![Span(500, 600), Span(600, 700), End, Fin],
+        ),
+        (
+            "gaps that the publisher says",
+            vec![Span(0, 50), Span(100, 130)],
+            vec![Asked::ALL],
+            vec![Span(200, 210), Span(300, 400), End, Fin],
+        ),
+        (
+            "a group that goes on",
+            vec![Span(0, 100), Begin(100)],
+            vec![Asked::groups(0, 400)],
+            vec![Span(100, 180), Span(200, 300), Span(400, 500), End, Fin],
+        ),
+        (
+            "a group that ends before the next",
+            vec![Span(0, 100), Begin(100)],
+            vec![Asked::ALL],
+            vec![
+                Span(100, 180),
+                Begin(200),
+                Abort(200),
+                Begin(300),
+                Finish(300),
+                End,
+                Fin,
+            ],
+        ),
+        (
+            "a time in a group",
+            spans(0..5),
+            vec![
+                within(Anchor::Time(250), Anchor::Time(320)),
+                within(Anchor::Time(450), Anchor::None),
+            ],
+            vec![Span(500, 600), End, Fin],
+        ),
+        (
+            "a time in a gap",
+            vec![Span(0, 100), Span(200, 300), Span(300, 400)],
+            vec![within(Anchor::Time(150), Anchor::None)],
+            vec![Span(400, 500), End, Fin],
+        ),
+        (
+            "a live join at the newest group",
+            spans(0..5),
+            vec![live(0, None)],
+            vec![Span(500, 600), End, Fin],
+        ),
+        (
+            "live joins that go back",
+            spans(0..8),
+            vec![back(150, None), back(320, None)],
+            vec![Span(800, 900), End, Fin],
+        ),
+        (
+            "a live join before all groups",
+            spans(0..3),
+            vec![back(5000, None)],
+            vec![Span(300, 400), End, Fin],
+        ),
+        (
+            "an update that goes back",
+            spans(0..5),
+            vec![live(0, None)],
+            vec![
+                Update(Edit {
+                    add: vec![Asked::groups(100, 300)],
+                    ..Edit::default()
+                }),
+                Span(500, 600),
+                End,
+                Fin,
+            ],
+        ),
+        (
+            "a group that the media makes late",
+            vec![Span(0, 100), Begin(100)],
+            vec![back(0, Some(250))],
+            vec![
+                Span(200, 300),
+                Span(300, 400),
+                Span(400, 500),
+                Span(600, 700),
+                Wait(500),
+                Abort(100),
+                End,
+                Fin,
+            ],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, before, ranges, after) in cases {
+        let case = Case {
+            is_timed: true,
+            before,
+            ranges,
+            after,
+        };
+        wrong.extend(case.differs().map(|it| format!("{name}: {it}")));
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 struct Dice(u64);
@@ -1364,6 +1566,7 @@ impl Dice {
         let first = steps.iter().position(|it| matches!(it, Step::Update(_)));
         let after = steps.split_off(first.unwrap_or(steps.len()).min(self.below(8) as usize));
         let mut case = Case {
+            is_timed: false,
             before: steps,
             ranges,
             after,

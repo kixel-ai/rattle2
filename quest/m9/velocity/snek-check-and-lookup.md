@@ -10,7 +10,7 @@ Non-goals: multi-crate `snek check` dependency resolution (owned by [`snek-scale
 
 - **Single-turn `snek check` output ([`snek/src/report.rs`](/snek/src/report.rs)):**
   - Stop hiding goal context behind `.tmp/snek/log/*.trial.txt` when reporting trial failures: inline the compact facts (`known.*`, `now.*`, and pasteable goal signature) for the first open goals directly (full context under `--only`, bounded summary when many goals fail), while still keeping the log file path for full output.
-  - Keep `snek_goals` parity tests passing (only the shell formatting layer in `report.rs` decides what to print).
+  - Keep `snek_goals` parity tests passing if this lands before [snek-kernel-trim.md](/quest/m12/snek-kernel-trim.md) retires `snek_goals` (only the shell formatting layer in `report.rs` decides what to print).
 - **Better `--only` UX ([`snek/src/main.rs`](/snek/src/main.rs), [`snek/src/report.rs`](/snek/src/report.rs)):**
   - Support comma-separated `--only a,b` in addition to repeated `--only a --only b`.
   - When `--only PREFIX` matches zero functions, print the top matching module/function prefixes from the crate's interface (and note when a wrapper crate like `kongest` delegates to `facade`), rather than exiting with a bare miss.
@@ -23,7 +23,7 @@ Non-goals: multi-crate `snek check` dependency resolution (owned by [`snek-scale
 
 - [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - owns the multi-crate `snek check` dependency fix ([#273](https://github.com/kixel-ai/rattle2/issues/273))
 - [Package snek as a standalone multi-repo toolchain](/quest/m9/graduate/snek-standalone.md) - downstream repos inherit the improved `snek check` and `snek lookup`
-- [Move snek's core to a native Rattle binary](/quest/m12/snek-native-rattle.md) - keep `snek_goals` parity tests in sync
+- [Trim m12 native Rattle TCB to the 6 proven kernel crates](/quest/m12/snek-kernel-trim.md) - retires `snek_goals` from the verified kernel
 
 ## Hosts
 

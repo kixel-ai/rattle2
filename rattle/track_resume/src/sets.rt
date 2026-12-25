@@ -53,5 +53,12 @@ pub(crate) fn hull(set: &RangeSet) -> Option<Range<u64>>
         ]
     }
 {
-    Some(set.first()?.start..set.last()?.end)
+    let mut all: Option<Range<u64>> = None;
+    'runs: for run in set.iter() {
+        all = Some(match all {
+            Some(it) => it.start.min(run.start)..it.end.max(run.end),
+            None => run,
+        });
+    }
+    all
 }

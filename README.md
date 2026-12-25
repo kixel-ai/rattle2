@@ -4131,10 +4131,11 @@ let text = it.media_playlist(clock, query, Some(LowLatency { hold_back, is_delta
 
 // A recording, from the oldest segment that there is. It goes on through each track that comes.
 let mut recording = it.record();
-while let Found::Ready = it.next(&mut recording) { // else Pending, Done, Failed, or Lost if it was too slow
+while let Found::Ready = it.next(&mut recording) { // else Pending, Lost if it was too slow, or how the last track ended: Done or Failed
     let row = hls_export::recorded(&it, &recording, clock)?; // its source, groups and times
     hls_export::emit(&mut recording);      // or skip, if the track no longer serves these groups
 }
+// It is complete at Done or Failed, but only once the catalog has dropped the rendition or ended. Until then it may name another track.
 let ids = it.sources();                    // the sources that something may still be fetched from. Drop any other
 ```
 
@@ -4161,7 +4162,7 @@ let ids = it.sources();                    // the sources that something may sti
 | A playlist with parts leaves out only gaps, and segments that still wait for theirs. One that isn't complete comes right after the last one listed ([`Shows`](rattle/hls_parts/specs/Lib.antt)) | **Proven** |
 | **A reload gets what it asked for.** While more is to come, `Ready` says that the segment or part, or a later one, is there. `TooFar` says that it is after the next two segments, or after the next part. `Wait` says that it isn't there, that its init segment isn't, or that the parts have yet to catch up ([`Answers`](rattle/hls_parts/specs/Lib.antt)) | **Proven**, of the segments and parts as they last followed. When a request that names no segment waits, and that each wait ends, is **tested** |
 | At most 257 segments have parts, each at most 65,536 ([`AreCuts`](rattle/hls_parts/specs/Lib.antt)) | **Proven** |
-| **A recording gets each segment once and in order, over all tracks.** Whatever happens in between, it misses none with media without hearing `Lost`. Once the rendition is over, it hears so after at most as many segments as there still are ([`Recorded`](rattle/hls_rendition/lemmas/Recorded.antt)) | **Proven**, until all segments were dropped 2^64 − 1 times. That it only hears `Lost` if media is gone is **tested** |
+| **A recording gets each segment once and in order, over all tracks.** Whatever happens in between, it misses none with media without hearing `Lost`. Once the last track is over, it hears so after at most as many segments as there still are ([`Recorded`](rattle/hls_rendition/lemmas/Recorded.antt)) | **Proven**, until all segments were dropped 2^64 − 1 times. That it only hears `Lost` if media is gone is **tested** |
 | **A slow recording holds nothing back.** Nothing but itself knows its place. At most 256 tracks that left the playlist stay, and none goes before the media after it would have pushed its last segment out of a single track's window ([`Forgets`](rattle/hls_rendition/specs/Lib.antt)) | **Proven**. That it then goes, and what `sources` says, is **tested** |
 | **No text of a catalog gets out of its place**, whatever its bytes. A name in a URL is only unreserved characters and `%`. One in quotes has no quote and no control character. A playlist has no URL but those of its renditions, and a line that isn't one starts with `#`. In the manifest, each name stays in its attribute, and each `&` there starts one of XML's five references | **Proven**, for [every string](rattle/hls_escape/src/text.rt) and for the whole [multivariant playlist](rattle/hls_playlist/src/master.rt), [media playlist](rattle/hls_playlist/src/media.rt) and [manifest](rattle/hls_mpd/src/mpd.rt) |
 | Names in one group of audio differ | **Tested** only |

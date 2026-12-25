@@ -37,9 +37,10 @@ pub enum Found {
     Ready,
     /// There is no later one yet.
     Pending,
-    /// There will be none, so the recording has all.
+    /// The recording has all, as the last track ended. If the catalog still has the rendition, it may name another track, and then
+    /// this recording goes on with that. So it is only complete after `retire` or `cut`, or once the catalog ended.
     Done,
-    /// There will be none, as the rendition failed.
+    /// The same, but the last track failed.
     Failed,
     /// Media that it didn't read is gone, or the publisher restarted.
     Lost,

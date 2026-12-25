@@ -1,4 +1,4 @@
-//! A recording from Rust, over two tracks of one rendition.
+//! A recording from Rust, over the tracks of one rendition.
 
 use hls_export::{Found, Recording, Rendition, Source, Timestamp};
 
@@ -48,16 +48,24 @@ fn it_goes_on_across_tracks_and_ends() {
     it.finish(None, Some(at(4000)));
     (4..7).for_each(|start| group(&mut it, start));
     it.finish(None, Some(at(7000)));
-    let (rest, end) = take(&it, &mut recording);
+    let (second, end) = take(&it, &mut recording);
     assert!(matches!(end, Found::Done));
 
-    let all = [first, rest].concat();
+    // The catalog names one more only after the last ended, so that wasn't all.
+    it.replace(source(2, b"other", b"c"));
+    assert!(matches!(it.next(&mut recording), Found::Pending));
+    (7..9).for_each(|start| group(&mut it, start));
+    it.retire();
+    it.finish(None, Some(at(9000)));
+    let (third, end) = take(&it, &mut recording);
+    assert!(matches!(end, Found::Done));
+
+    let all = [first, second, third].concat();
     assert!(all.windows(2).all(|it| it[0].1 < it[1].1), "{all:?}");
     let groups: Vec<u64> = all.iter().flat_map(|it| it.2.clone()).collect();
-    assert_eq!(groups, [0, 1, 2, 3, 4, 5, 6]);
-    for (source, _, groups) in &all {
-        assert_eq!(*source, u64::from(groups[0] > 3));
-    }
+    assert_eq!(groups, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    let sources: Vec<u64> = all.iter().map(|it| it.0).collect();
+    assert_eq!(sources, [0, 0, 0, 0, 1, 1, 1, 2, 2]);
 }
 
 #[test]

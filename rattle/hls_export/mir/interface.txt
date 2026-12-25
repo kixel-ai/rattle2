@@ -357,9 +357,10 @@ public_type hls_export::rendition::Found {
     variant "Pending" unit
     doc There is no later one yet.
     variant "Done" unit
-    doc There will be none, so the recording has all.
+    doc The recording has all, as the last track ended. If the catalog still has the rendition, it may name another track, and then
+    doc this recording goes on with that. So it is only complete after `retire` or `cut`, or once the catalog ended.
     variant "Failed" unit
-    doc There will be none, as the rendition failed.
+    doc The same, but the last track failed.
     variant "Lost" unit
     doc Media that it didn't read is gone, or the publisher restarted.
     send

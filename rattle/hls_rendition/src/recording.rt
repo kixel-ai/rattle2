@@ -29,9 +29,9 @@ pub enum Next<'a> {
     Ready(Listed<'a>),
     /// There is no later one yet.
     Pending,
-    /// There will be none.
+    /// There is none, as the last track ended. If the catalog names another, the recording goes on with that.
     Done,
-    /// There will be none, as the rendition failed.
+    /// The same, but the last track failed.
     Failed,
 }
 

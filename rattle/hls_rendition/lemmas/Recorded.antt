@@ -295,7 +295,7 @@ all-recorded {now = now} story few has none row one media first = elim (nothing-
 
 -- ---- That it ends
 
--- Once the rendition is over, `next` never says that a segment may follow. If a recording missed nothing, it finds one, or hears how the
+-- Once the last track is over, `next` never says that a segment may follow. If a recording missed nothing, it finds one, or hears how the
 -- rendition ended.
 pub answers : (now : Tracks) (at new : Recording) (answer : Result Next Lost) → phase_of now ≢ Live → HasAll now at → Hears now at new answer
     → ((it : Listed) × (answer ≡ Ok (Ready it))) ⊎ ((answer ≡ Ok Done) ⊎ (answer ≡ Ok types.Failed))

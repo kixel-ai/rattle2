@@ -1,0 +1,3 @@
+-- The names that the crate's clauses use.
+pub from Rattle.kuic_base.specs.Varints use varint
+pub from Rattle.kuic_frame.specs.Rooms use Stays

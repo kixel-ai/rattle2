@@ -1,4 +1,4 @@
-//! What moq-net's own datagram track runs too, in `parity/wire/moq-net/datagrams.rs`. The readers have to get the same.
+//! What moq-net's own datagram track runs too, in `parity/net/moq-net/datagrams.rs`. The readers have to get the same.
 
 use crate::held::Limits;
 use crate::tracks::{Datagrams, Got, Sent};

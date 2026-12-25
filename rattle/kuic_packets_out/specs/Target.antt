@@ -1,0 +1,28 @@
+-- What a call sends, and where to.
+mod Target {𝓁} where
+
+from Rattle.kuic_packets_out.specs.Address use Pays
+from Rattle.kuic_packets_out.types use transmit-Target, transmit-Transmit
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from RattleGenerated.Prelude use None, Some, false, ◌*◌, ◌<◌, ◌≡◌, ◌≤◌
+
+-- What each address gets:
+-- 1. The path's gets datagrams of its MTU at most. One that probes for a larger MTU has no more than the peer takes.
+-- 2. One that the path has left, or another, gets one datagram of 1200 bytes at most. The bytes that came from another are those that its
+--    PATH_CHALLENGE came with.
+abbrev pub Goes : {C : Type 0} → (old new : path-Path C) → transmit-Transmit → Type 0
+Goes old new it =
+    (0 < it.size) × (it.size ≤ it.segment * it.datagrams)
+    × elim it.target [
+        transmit-Target.Path ↦
+          (it.remote ≡ old.«data».remote) × Pays old.«data» new.«data» it.size × (it.segment ≤ old.«data».mtud.peer_max)
+          × (it.probes_mtu ≡ false → it.segment ≤ old.«data».mtud.current)
+        | transmit-Target.Previous ↦
+          (it.size ≤ 1200) × (it.datagrams ≡ 1)
+          × elim old.prev [
+            Some was ↦ (it.remote ≡ was.«data».remote) × elim new.prev [ Some is ↦ Pays was.«data» is.«data» it.size | None ↦ ⊥ ]
+            | None ↦ ⊥
+          ]
+        | transmit-Target.Other heard is_validated ↦
+          (it.size ≤ 1200) × (it.size ≤ old.«data».mtud.current) × (it.datagrams ≡ 1) × (is_validated ≡ false → it.size ≤ 3 * heard)
+      ]

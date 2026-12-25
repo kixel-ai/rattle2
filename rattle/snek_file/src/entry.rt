@@ -1,0 +1,253 @@
+//! What the file of a crate says.
+
+use snek_tables::keys::{Table, is};
+use snek_tables::sections::{Fault, Row, Section, Wrong, number};
+use snek_toml::lines::Value;
+
+/// What is printed of a program, and run in the interpreter.
+#[derive(Drop)]
+pub struct Wanted<'a> {
+    /// What other languages can call. For C they are in the order of the text, where Rust's reader sorts them.
+    pub exports: Vec<&'a [u8]>,
+    pub interpreted: Vec<&'a [u8]>,
+    pub shown: Vec<&'a [u8]>,
+    /// The function that calls each export and prints a line for each call.
+    pub calls: Option<&'a [u8]>,
+}
+
+/// What Rust is made of its MIR.
+#[derive(Drop)]
+pub struct Rs<'a> {
+    /// The name of its package, if that isn't its folder's.
+    pub package: Option<&'a [u8]>,
+    pub wanted: Wanted<'a>,
+}
+
+/// The foreign code that a program is joined to, and what its proof takes as given of that.
+#[derive(Drop)]
+pub struct Foreign<'a> {
+    /// The script that links the image, by its path in the checkout.
+    pub image: &'a [u8],
+    /// The files and folders that the image comes from, by theirs.
+    pub sources: Vec<&'a [u8]>,
+    /// The list of axioms that the verdict may take, by its path in the crate's folder.
+    pub axioms: &'a [u8],
+    /// How many bytes of stack that code can count on, under 4 GiB.
+    pub stack: u64,
+}
+
+/// What the file of a crate says, as far as others need it.
+#[derive(Drop)]
+pub struct Entry<'a> {
+    /// The crates that it uses, by their folders in rattle/.
+    pub deps: Vec<&'a [u8]>,
+    pub rs: Option<Rs<'a>>,
+    /// The same for C, if LLVM makes a library of it.
+    pub c: Option<Wanted<'a>>,
+    pub foreign: Option<Foreign<'a>>,
+    /// The file in its folder with what the original answers.
+    pub answers: Option<&'a [u8]>,
+}
+
+/// The section of this table, if there is one. There can't be two, but for the lists of benchmarks.
+pub fn find<'b, 'a>(all: &'b [Section<'a>], which: Table<'_>) -> Option<&'b Section<'a>>
+    ensures { result ≡ specs.find all.now which }
+{
+    'sections: for it in all {
+        if is_same(it.table, which) {
+            return Some(it);
+        }
+    }
+    None
+}
+
+fn is_same(a: Table<'_>, b: Table<'_>) -> bool
+    ensures { result ≡ specs.is_same a b }
+{
+    match (number(a), number(b)) {
+        (Some((one, text)), Some((other, name))) => one == other && is(text, name),
+        _ => false,
+    }
+}
+
+/// What this key is set to.
+pub fn value<'b, 'a>(rows: &'b [Row<'a>], key: &[u8]) -> Option<&'b Row<'a>>
+    ensures { result ≡ specs.value rows.now key.now }
+{
+    'rows: for it in rows {
+        if is(it.key, key) {
+            return Some(it);
+        }
+    }
+    None
+}
+
+/// The text that this key has. Every other value of a key that takes a text was refused before.
+pub fn text<'a>(rows: &[Row<'a>], key: &[u8]) -> Option<&'a [u8]>
+    ensures { result ≡ specs.text rows.now key.now }
+{
+    match value(rows, key) {
+        Some(Row { value: Value::Text(it), .. }) => Some(*it),
+        _ => None,
+    }
+}
+
+/// The texts that this key has, none if it isn't there.
+pub fn texts<'a>(rows: &[Row<'a>], key: &[u8]) -> Vec<&'a [u8]>
+    ensures { result ≡ specs.texts rows.now key.now }
+{
+    match value(rows, key) {
+        Some(Row { value: Value::Texts(items), .. }) => copied(items),
+        _ => Vec::new(),
+    }
+}
+
+fn copied<'a>(items: &[&'a [u8]]) -> Vec<&'a [u8]>
+    ensures { result ≡ items.now }
+{
+    let mut out = Vec::new();
+    out.extend_from_copies(items);
+    out
+}
+
+/// The number that this key has.
+fn size(rows: &[Row<'_>], key: &[u8]) -> Option<u64>
+    ensures { result ≡ specs.size rows.now key.now }
+{
+    match value(rows, key) {
+        Some(Row { value: Value::Number(it), .. }) => Some(*it),
+        _ => None,
+    }
+}
+
+/// What a section can't do without.
+pub fn need<T>(it: Option<T>, line: u64, key: &'static [u8]) -> Result<T, Fault>
+    ensures { result ≡ specs.need it line key }
+{
+    match it {
+        Some(it) => Ok(it),
+        None => Err(Fault { line, wrong: Wrong::Lacks(key) }),
+    }
+}
+
+/// Nothing, or why this is refused.
+pub fn unless(is_fine: bool, line: u64, wrong: Wrong) -> Result<(), Fault>
+    ensures { result ≡ specs.unless is_fine line wrong }
+{
+    if is_fine { Ok(()) } else { Err(Fault { line, wrong }) }
+}
+
+/// The crate in these sections.
+pub fn entry<'a>(all: &[Section<'a>]) -> Result<Entry<'a>, Fault>
+    ensures { result ≡ specs.entry all.now }
+{
+    let rs = rs_of(all)?;
+    let c = c_of(all)?;
+    let foreign = foreign_of(all)?;
+    Ok(Entry { deps: listed(all, Table::Top, b"deps"), rs, c, foreign, answers: said(all, Table::Oracle, b"answers") })
+}
+
+/// The texts of a key that may not be there, of a table that may not be.
+pub fn listed<'a>(all: &[Section<'a>], which: Table<'_>, key: &[u8]) -> Vec<&'a [u8]>
+    ensures { result ≡ specs.listed all.now which key.now }
+{
+    match find(all, which) {
+        Some(it) => texts(&it.rows, key),
+        None => Vec::new(),
+    }
+}
+
+/// The same for its text.
+pub fn said<'a>(all: &[Section<'a>], which: Table<'_>, key: &[u8]) -> Option<&'a [u8]>
+    ensures { result ≡ specs.said all.now which key.now }
+{
+    text(&find(all, which)?.rows, key)
+}
+
+fn rs_of<'a>(all: &[Section<'a>]) -> Result<Option<Rs<'a>>, Fault>
+    ensures { result ≡ specs.rs_of all.now }
+{
+    let Some(it) = find(all, Table::Rs) else {
+        // Its tables make one too.
+        let is_none = !has(all, Table::StandIns) && !has(all, Table::Wrappers) && !has_bench(all);
+        unless(is_none, 0, Wrong::Lacks(b"exports"))?;
+        return Ok(None);
+    };
+    let rows = it.rows.as_slice();
+    unless(value(rows, b"exports").is_some(), it.line, Wrong::Lacks(b"exports"))?;
+    Ok(Some(Rs { package: text(rows, b"package"), wanted: wanted(rows, texts(rows, b"exports")) }))
+}
+
+/// What a program has, but for its exports.
+fn wanted<'a>(rows: &[Row<'a>], exports: Vec<&'a [u8]>) -> Wanted<'a>
+    ensures { result ≡ specs.wanted rows.now exports }
+{
+    Wanted { exports, interpreted: texts(rows, b"interpreted"), shown: texts(rows, b"shown"), calls: text(rows, b"calls") }
+}
+
+pub fn has(all: &[Section<'_>], which: Table<'_>) -> bool
+    ensures { result ≡ specs.has all.now which }
+{
+    find(all, which).is_some()
+}
+
+fn has_bench(all: &[Section<'_>]) -> bool
+    ensures { result ≡ specs.has_bench all.now }
+{
+    'sections: for it in all {
+        if is_bench(it.table) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_bench(it: Table<'_>) -> bool
+    ensures { result ≡ specs.is_bench it }
+{
+    match it {
+        Table::Bench => true,
+        _ => false,
+    }
+}
+
+fn c_of<'a>(all: &[Section<'a>]) -> Result<Option<Wanted<'a>>, Fault>
+    ensures { result ≡ specs.c_of all.now }
+{
+    let own = find(all, Table::C);
+    let Some(exports) = find(all, Table::Exports) else {
+        unless(own.is_none() && !has(all, Table::Imports), 0, Wrong::Lacks(b"exports"))?;
+        return Ok(None);
+    };
+    let exports = keys(&exports.rows);
+    Ok(Some(match own {
+        Some(it) => wanted(&it.rows, exports),
+        None => wanted(&[], exports),
+    }))
+}
+
+pub fn keys<'a>(rows: &[Row<'a>]) -> Vec<&'a [u8]>
+    ensures { result ≡ specs.names rows.now }
+{
+    let mut out = Vec::new();
+    'rows: for it in rows {
+        out.push(it.key);
+    }
+    out
+}
+
+fn foreign_of<'a>(all: &[Section<'a>]) -> Result<Option<Foreign<'a>>, Fault>
+    ensures { result ≡ specs.foreign_of all.now }
+{
+    let Some(it) = find(all, Table::Foreign) else {
+        return Ok(None);
+    };
+    let rows = it.rows.as_slice();
+    unless(value(rows, b"sources").is_some(), it.line, Wrong::Lacks(b"sources"))?;
+    Ok(Some(Foreign {
+        image: need(text(rows, b"image"), it.line, b"image")?,
+        sources: texts(rows, b"sources"),
+        axioms: need(text(rows, b"axioms"), it.line, b"axioms")?,
+        stack: need(size(rows, b"stack"), it.line, b"stack")?,
+    }))
+}

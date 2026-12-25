@@ -11,7 +11,7 @@ use moq_coding::object::{Properties, TrackProperties};
 use moq_ietf::cluster::{self, Peer};
 use moq_ietf::publish_namespace::Negotiated;
 use moq_ietf::{GoAway, Message, PublishDone, RequestError, object, option, properties};
-use moq_lite::handshake::{self, Client, Server};
+use moq_framing::handshake::{self, Client, Server};
 use moq_lite::{
     AnnounceInit, Auth, AuthError, Compression, ControlType, DataType, Datagram, DatagramsResponse, Framing, Goaway, Group,
     PathRef, SubscribeResponse, TrackInfo, message,

@@ -1,0 +1,44 @@
+-- Where a batch of datagrams is at.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_keys.specs use Keys
+from Rattle.kuic_packets_out.specs.Packet use Opened
+from Rattle.kuic_packets_out.types use batch-Batch, batch-Step, open-Held
+from RattleGenerated.Prelude use None, Option, Some, true, ⊤, ◌*◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+
+-- All that was written is in datagrams of one size, as many as may be, and no more than the address may get.
+abbrev pub Sized : batch-Batch → (len : ℕ) → Type 0
+Sized it len =
+    (len ≤ it.segment * it.datagrams) × (it.segment * it.datagrams ≤ it.budget) × (it.segment * it.datagrams ≤ 65535)
+    × (it.segment ≤ it.budget) × (it.segment * it.most ≤ 65535) × (it.segment ≤ 65535) × (it.min_mtu ≤ 65535)
+    × (it.datagrams ≤ it.most)
+
+-- The last datagram starts where the others end, and a packet that starts at `at` in it has room, and what it may put in flight.
+abbrev pub Starts : batch-Batch → (at : ℕ) → Type 0
+Starts it at =
+    (0 < it.datagrams) × (it.start + it.segment ≡ it.segment * it.datagrams) × (it.capacity ≤ it.start + it.segment) × (it.start ≤ at)
+    × (it.cleared ≡ true → it.capacity ≤ it.allowance.left + at)
+
+-- The packet that isn't sealed yet, or the batch has none.
+abbrev pub Holds : {O : Type 0} → Keys O → batch-Batch → (len : ℕ) → Option open-Held → Type 0
+Holds keys it len None = (len ≡ 0) × (it.datagrams ≡ 0) × (it.capacity ≡ 0)
+Holds keys it len (Some held) =
+    Starts it held.packet.header.start × (held.packet.end + held.packet.tag ≡ it.capacity) × Opened keys len held.packet
+    × (held.packet.asks ≡ true → it.cleared ≡ true)
+
+abbrev pub rest : batch-Step → Option open-Held
+rest (batch-Step.Next held) = held
+rest (batch-Step.Again held) = Some held
+rest (batch-Step.Stop held) = held
+
+-- Another packet may follow, but not once it stops.
+abbrev pub Leaves : {O : Type 0} → Keys O → batch-Batch → (len : ℕ) → batch-Step → Type 0
+Leaves keys it len (batch-Step.Next held) = Holds keys it len held
+Leaves keys it len (batch-Step.Again held) = Holds keys it len (Some held)
+Leaves keys it len (batch-Step.Stop (Some held)) = Holds keys it len (Some held)
+Leaves keys it len (batch-Step.Stop None) = ⊤
+
+-- No packet was written.
+abbrev pub stops : batch-Step → Type 0
+stops (batch-Step.Next _) = ⊤
+stops (batch-Step.Again _) = ⊥
+stops (batch-Step.Stop _) = ⊤

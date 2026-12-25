@@ -1,0 +1,23 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.session_streams.crate.given use
+    streams-impl-Streams-R-N-admit-given, streams-impl-Streams-R-N-2-held-given,
+    track_ledger-table-Table-is_parametric-goal
+from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
+from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
+from native.List use length-map
+from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌≤◌
+
+-- Each stream holds no more than its share.
+abbrev pub streams-impl-Streams-R-N-2-held {𝓁} :
+    ⦃the-deque : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → streams-impl-Streams-R-N-2-held-given {𝓁, _} generics
+streams-impl-Streams-R-N-2-held _ = record { streams = λ now. now.held ≤ now.slot * (inbox-IN_MAX + pipe-OUT_MAX); }
+
+abbrev pub streams-impl-Streams-R-N-admit {𝓁} :
+    ⦃the-deque : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → streams-impl-Streams-R-N-admit-given {𝓁, _} generics
+streams-impl-Streams-R-N-admit _ = record { turns = λ _. 0 ≤ 0; }
+
+-- A bound on how many there are says nothing of what they are.
+pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
+track_ledger-table-Table-is_parametric = grind length-map

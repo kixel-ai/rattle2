@@ -6,14 +6,15 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.hls_grid.specs use UpTo, all_counted, listings, slot_segment
 from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
 from Rattle.hls_escape.types use text-Token as Token
-from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Slot as Slot
+from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Segment as Segment, grid-Slot as Slot
+use Rattle.hls_grid.types as grid
 from Rattle.hls_rendition.types use All, Nothing, Part, Through, Whole, lister-Lister as Lister, share-At as At,
-    share-Share as Share, share-Taken as Taken, track-Claim as Claim, track-Source as Source, track-Track as Track,
-    listed-Listed as Listed, listed-Playlist as Playlist, tracks-Tracks as Tracks, tracks-Waiting as Waiting
+    share-Share as Share, share-Taken as Taken, track-Claim as Claim, track-Open as Open, track-Source as Source, track-Track as Track,
+    listed-Listed as Listed, listed-Playlist as Playlist, tracks-Epoch as Epoch, tracks-Tracks as Tracks, tracks-Waiting as Waiting
 from Rattle.hls_window.specs use Consecutive, Follows, upcoming
 from RattleOwnership.References use RefValue
 pub from std.List use map
-from Rattle.hls_window.types use Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
+from Rattle.hls_window.types use Ended, Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 pub from Rattle.hls_grid.specs use Count, empty, held, state
 pub from Rattle.hls_window.specs use drop, get_elem?, is_gap, length, raised, slot_groups
@@ -228,6 +229,13 @@ abbrev pub Stops : (old new : Track) → Type 0
 Stops old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.init ≡ old.init) × (new.lister.from ≡ old.lister.from)
     × (new.lister.share ≢ All) × (new.lister.listing ≡ old.lister.listing) × (new.lister.window.rows ≡ old.lister.window.rows)
 
+-- The segment whose parts a playlist may list before it is complete, if any: the one that the grid collects groups for, with the
+-- first of these. It has all of its slot so far.
+abbrev pub HasOpen : Track → Option Open → Type 0
+HasOpen _ None = ⊤
+HasOpen it (Some one) = (now : Segment) × (rest : List ℕ) × (it.grid.newest ≡ grid.Open now) × (one.segment ≡ now.segment)
+    × (now.groups.starts ≡ one.groups.now ++ rest) × (one.groups.now ≢ []) × (now.is_whole ≡ true) × IsLive it.lister.window
+
 -- What it leaves to a track of `source`: the numbers from its next on, and its groups if they read the same.
 abbrev pub Leaves : Track → Source → Before → Type 0
 Leaves it source result = (is_same : Bool) × (result ≡ left it.lister is_same) × (source.track ≡ it.source.track → is_same ≡ true)
@@ -434,3 +442,35 @@ Finds tag segment rows None = Each (Unserved tag segment) rows
 Finds tag segment rows (Some listed) = (index : ℕ) × (get_elem? rows index ≡ Some (shown_as listed))
     × (listed.row.now.segment ≡ segment) × ((tag_of (shown_as listed)).text ≡ tag)
     × ((other : ℕ) (it : Entry) → get_elem? rows other ≡ Some it → it.row.segment ≡ segment → other ≡ index)
+
+abbrev pub WasNotOpen : (tag : List ℕ) (segment : ℕ) → Entry → Type 0
+WasNotOpen tag segment it = it.row.segment ≡ segment → it.row.cut ≢ None → it.track.source.tag.text ≢ tag
+
+-- The row with this number that was cut short, and was open under this tag before, or `None` if there is none.
+abbrev pub FindsCut : (tag : List ℕ) (segment : ℕ) → List Entry → Option Listed → Type 0
+FindsCut tag segment rows None = Each (WasNotOpen tag segment) rows
+FindsCut tag segment rows (Some listed) = (index : ℕ) × (get_elem? rows index ≡ Some (shown_as listed))
+    × (listed.row.now.segment ≡ segment) × (listed.row.now.cut ≢ None) × (listed.track.now.source.tag.text ≡ tag)
+
+-- The segment of the track that is read which isn't complete, with its first groups, if it has this number and tag.
+abbrev pub FindsOpen : (tag : List ℕ) (segment : ℕ) → Tracks → Option (RefValue Source × RefValue (List ℕ)) → Type 0
+FindsOpen _ _ _ None = ⊤
+FindsOpen tag segment it (Some (source, groups)) = (one : Open) × HasOpen it.now (Some one) × (one.segment ≡ segment)
+    × (it.now.source.tag.text ≡ tag) × (source.now ≡ it.now.source) × (groups.now ≡ one.groups.now)
+
+-- ---- What a playlist is as a whole
+
+-- Whether more rows arrive.
+abbrev pub phase_of : Tracks → Phase
+phase_of it = elim it.over [
+  | Some over ↦ over
+  | None ↦ elim it.next [ Some _ ↦ cond it.is_dropped Ended Live | None ↦ it.now.lister.window.phase ]
+]
+
+-- The init segment of the newest track, once that is built.
+abbrev pub init_of : Tracks → Option Token
+init_of it = elim it.next [ Some next ↦ next.init | None ↦ it.now.init ]
+
+-- It changes whenever the playlist starts anew.
+abbrev pub epoch_of : Tracks → Epoch
+epoch_of it = record { changes = it.changes; resets = elim it.next [ Some _ ↦ 0 | None ↦ it.now.lister.window.resets ] }

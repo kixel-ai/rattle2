@@ -22,7 +22,7 @@ pub struct Target {
     marks: &'static [&'static str],
 }
 
-pub const TARGETS: [Target; 6] = [
+pub const TARGETS: [Target; 7] = [
     Target {
         name: "grid",
         real: moq_hls::open::grid,
@@ -49,6 +49,13 @@ pub const TARGETS: [Target; 6] = [
         port: port::replace,
         input: inputs::replace,
         marks: &["EXTINF", "X-DISCONTINUITY\n", "ENDLIST", "run2"],
+    },
+    Target {
+        name: "low_latency",
+        real: moq_hls::open::low_latency,
+        port: port::low_latency,
+        input: inputs::low_latency,
+        marks: &["X-PART:", "SKIP:", "PRELOAD-HINT", "ENDLIST"],
     },
     Target {
         name: "media",
@@ -100,6 +107,11 @@ fn outcome(target: &Target, answer: &[u8]) -> String {
     }
 }
 
+/// Its lines, with the other bytes escaped.
+fn shown(answer: &[u8]) -> String {
+    answer.escape_ascii().to_string().replace("\\n", "\n")
+}
+
 /// Leaves out parts of an input for as long as the answers differ.
 fn shrink(target: &Target, mut input: Vec<u8>) -> Vec<u8> {
     let mut size = input.len();
@@ -136,8 +148,8 @@ fn fuzz(target: &Target, count: u64) {
                     "{} {}\nmoq-hls {}\nport    {}",
                     target.name,
                     hex(&input),
-                    String::from_utf8_lossy(&(target.real)(&input)),
-                    String::from_utf8_lossy(&(target.port)(&input))
+                    shown(&(target.real)(&input)),
+                    shown(&(target.port)(&input))
                 );
             }
             *outcomes.entry(outcome(target, &real)).or_default() += 1;
@@ -169,7 +181,7 @@ fn record(target: &Target) {
     let most = match target.name {
         "grid" => 80,
         "export" => 48,
-        "replace" => 24,
+        "replace" | "low_latency" => 24,
         _ => 16,
     };
     for _ in 0..50_000 {

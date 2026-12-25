@@ -2,7 +2,7 @@
 //! is, so that goes out before the rest came.
 
 use crate::publish::Lost;
-use session_parts::talk::{Frames, HEAD_MAX};
+use lite_parts::talk::{Frames, HEAD_MAX};
 use crate::wire::{Slice, VERSION, ticks};
 use moq_coding::StreamError;
 use moq_lite::{Group, Groups};

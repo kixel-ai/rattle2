@@ -379,6 +379,19 @@ few-inherited it = go it.next refl
     go None none = rw none (omega (length-append (earlier it.before) (rows_shown false it.now it.now.lister.window.rows)))
     go (Some _) some = rw some omega
 
+length-rows-shown : (is_inherited : Bool) (track : Track) (rows : List Row) → length (rows_shown is_inherited track rows) ≡ length rows
+length-rows-shown _ _ [] = refl
+length-rows-shown is_inherited track (_ ∷ rows) = ap suc (length-rows-shown is_inherited track rows)
+
+-- All but those of the newest track are inherited.
+pub few-entries : (it : Tracks) → Sound it.now.grid it.now.lister → length (entries it) ≤ inherited it + 256
+few-entries it sound = go it.next refl
+  where
+    go : (next : Option Waiting) → it.next ≡ next → length (entries it) ≤ inherited it + 256
+    go None none = rw none (omega (length-append (earlier it.before) (rows_shown false it.now it.now.lister.window.rows),
+        length-rows-shown false it.now it.now.lister.window.rows, sound.few))
+    go (Some _) some = rw some omega
+
 joins-whole : (it : Tracks) (start : ℕ) → Sound it.now.grid it.now.lister → Joins start (inherited it) (entries it)
     → Joins start (length (entries it)) (entries it)
 joins-whole it start sound joins = go it.next refl

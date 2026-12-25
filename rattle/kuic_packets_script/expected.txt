@@ -1,0 +1,75 @@
+client/nothing: -
+client/hello: 1200 I0[c.]
+client/hello is out: -
+client/ACK alone is padded: 1200 I1[a.]
+client/finished: 1200 I2[a] H0[ac] D0[s.]
+server/first flight: 1200 I0[ac] H0[c]
+server/spreads the rest: -
+server/rest: 1200 H1[c]
+server/rest: 1200 H2[c]
+server/rest: -
+server/rest: -
+server/no bytes for a probe: -
+server/a short probe: 89 H3[c]
+server/a short Handshake probe in place of the Initial's: 121 H4[c]
+segments/one call: 1200 D0[s] | 1200 D1[s] | 1200 D2[s] | 1200 D3[s] | 350 D4[s]
+segments/the most: 1200 D5[s] | 1200 D6[s] | 1200 D7[s] | 1200 D8[s] | 1200 D9[s] | 1200 D10[s] | 1200 D11[s] | 1200 D12[s] | 1200 D13[s] | 1200 D14[s]
+segments/a burst of 3,000: 1200 D15[s] | 1200 D16[s]
+segments/a burst below a datagram: 1200 D17[s]
+segments/no offload: 1200 D18[s]
+window/two of it: 1200 D0[s] | 1200 D1[s]
+window/full: -
+window/only the ACK: 31 D2[a]
+window/loss probes: 1200 D3[s] | 1200 D4[s]
+window/after an ACK: -
+window/none for the handshake: -
+window/a probe of the later space: 85 H0[c]
+pacing/waits: -
+pacing/an ACK goes: 31 D0[a]
+pacing/a PATH_CHALLENGE goes: 1200 D1[qs.]
+pacing/time is up: 130 D2[s]
+rate/a second later: 1200 D3[s] | 1200 D4[s] | 1200 D5[s] | 1200 D6[s] | 1200 D7[s] | 1200 D8[s] | 1200 D9[s] | 1200 D10[s] | 1200 D11[s] | 1200 D12[s]
+rate/a second later: 1200 D13[s] | 1200 D14[s] | 1200 D15[s] | 1200 D16[s] | 1200 D17[s] | 1200 D18[s] | 1200 D19[s] | 1200 D20[s] | 1200 D21[s] | 1200 D22[s]
+rate/a second later: 1200 D23[s] | 1200 D24[s] | 1200 D25[s] | 1200 D26[s] | 1200 D27[s] | 1200 D28[s] | 1200 D29[ss] | 1200 D31[s] | 1200 D32[s] | 1200 D33[s]
+challenge/padded, as far as 3 times go: 1200 D0[qs] | 1200 D1[qs]
+challenge/in the rest too: 1200 D2[qs] | 1200 D3[qs] | 1200 D4[qs] | 1200 D5[qs] | 1200 D6[qs] | 1200 D7[qs] | 1200 D8[qs.]
+challenge/not alone again: -
+challenge/answered: 130 D9[s]
+challenge/short: 300 D0[q.]
+answer/elsewhere: 1200 D0[v.]
+answer/its limit has no room for one: 1200 D1[s] | 1200 D2[s] | 1200 D3[s] | 1200 D4[s] | 350 D5[s]
+answer/to the path's own: 1200 D6[v.]
+previous/challenged: 1200 D0[q.]
+previous/then the new one, as far as 3 times go: 150 D1[q.]
+keep-alive/none is due: -
+keep-alive/goes past the window: 30 D0[p.]
+keep-alive/only once: -
+keep-alive/a PING with an ACK: 31 D1[a]
+mtu/data first: 130 D0[s]
+mtu/then a probe: 1326 D1[p.]
+mtu/one at a time: -
+bandwidth/data: 1200 D0[s] | 1200 D1[s] | 690 D2[s]
+bandwidth/repeats what is in flight: 1200 D3[s] | 1200 D4[s] | 1200 D5[ss] | 1200 D6[s] | 1200 D7[ss] | 1200 D8[s] | 1200 D9[ss] | 1200 D10[s] | 1200 D11[ss] | 1200 D12[s]
+close/1-RTT: 32 D0[x]
+close/all levels: 125 I0[x] H0[x] D0[x]
+close/the last flight: 85 H0[c]
+close/the last flight again: 117 H1[c] D0[x]
+faults/three seals: 130 D0[s]
+faults/three seals:  LastSeal
+faults/three seals:  LastSeal
+faults/the last is for the close: 32 D1[x]
+faults/none is left: 32 D2[x]
+faults/none is left:  NoSeal
+faults/a long token: 1200 I0[c.]
+faults/a token that leaves no room:  Cramped
+chance/calls: 800
+chance/datagrams: 413
+chance/packets: 415
+chance/coalesced: 2
+chance/with loss probes: 71
+chance/keep-alive probes: 29
+chance/to another address: 31
+chance/with padded ACKs beyond the window: 7
+chance/MTU probes: 7
+chance/closed: 60
+chance/faults: 0

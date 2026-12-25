@@ -1,0 +1,88 @@
+-- A name is of one segment for good. What a caller read of its parts is a prefix of what there is later, until they are gone.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_parts.specs use Among, AreCuts, Before, Each, Goes, IsIn, Later, name_of
+from Rattle.hls_parts.types use Cutting, Gone, cut-Cut as Cut, index-Index as Index
+from Rattle.hls_playlist.types use media-Part as Part
+from Rattle.hls_rendition.specs use Pairs
+from RattleGenerated.Prelude use List, [], inl, inr, refl, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.Decide use dec_lt
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub among-each : {A : Type 0} {P Q : A → Type 0} (all : List A) → Each P all → Among Q all → (it : A) × P it × Q it
+among-each [] _ never = absurd never
+among-each (it ∷ _) (is, _) (inl here) = (it, is, here)
+among-each (_ ∷ rest) (_, are) (inr there) = among-each rest are there
+
+pub among-map : {A : Type 0} {P Q : A → Type 0} (all : List A) → ((it : A) → P it → Q it) → Among P all → Among Q all
+among-map [] _ never = never
+among-map (it ∷ _) go (inl here) = inl (go it here)
+among-map (_ ∷ rest) go (inr there) = inr (among-map rest go there)
+
+pub each-map : {A : Type 0} {P Q : A → Type 0} (all : List A) → ((it : A) → P it → Q it) → Each P all → Each Q all
+each-map [] _ _ = _
+each-map (it ∷ rest) go (is, are) = (go it is, each-map rest go are)
+
+pub later-same : (it : Cut) → Later it it
+later-same it = (refl, refl, λ _. refl, inr ([], sym (append-nil it.parts)))
+
+pub later-trans : (one two three : Cut) → Later one two → Later two three → Later one three
+later-trans one two three (id, name, ends, grows) (id', name', ends', grows') =
+    (id' ∙ id, name' ∙ name, λ over. ends' (λ is. over (sym (ap (λ it. it.state) (ends over)) ∙ is)) ∙ ends over, go grows grows')
+  where
+    go : ((two.state ≡ Gone) ⊎ ((more : List Part) × (two.parts ≡ one.parts ++ more)))
+        → ((three.state ≡ Gone) ⊎ ((more : List Part) × (three.parts ≡ two.parts ++ more)))
+        → (three.state ≡ Gone) ⊎ ((more : List Part) × (three.parts ≡ one.parts ++ more))
+    go _ (inl gone) = inl gone
+    go (inl gone) _ = inl (ap (λ it. it.state) (ends' (λ is. absurd (cc (is, gone)))) ∙ gone)
+    go (inr (more, is)) (inr (more', is')) =
+        inr (more ++ more', is' ∙ ap (λ parts. parts ++ more') is ∙ append_assoc one.parts more more')
+
+pub each-self : (cuts : List Cut) → Each (IsIn cuts) cuts
+each-self [] = _
+each-self (it ∷ rest) = (inl refl, each-map rest (λ _ is. inr is) (each-self rest))
+
+pub goes-same : (it : Index) → Goes it it
+goes-same it = (omega, each-map it.cuts (λ one is. inr (among-map it.cuts (λ was same. subst (Later was) same (later-same was)) is))
+    (each-self it.cuts))
+
+-- However many calls there are.
+pub goes-trans : (one two three : Index) → Goes one two → Goes two three → Goes one three
+goes-trans one two three (up, all) (up', all') = (omega (up, up'), each-map three.cuts step all')
+  where
+    step : (it : Cut) → (two.next ≤ it.id) ⊎ Among (λ was. Later was it) two.cuts
+        → (one.next ≤ it.id) ⊎ Among (λ was. Later was it) one.cuts
+    step it (inl fresh) = inl (omega (up, fresh))
+    step it (inr had) =
+        let (was, before, goes) = among-each two.cuts all had in
+        elim before [
+          | inl fresh ↦ inl (rw goes.0 fresh)
+          | inr older ↦ inr (among-map one.cuts (λ first then. later-trans first was it then goes) older)
+        ]
+
+-- No two have one name.
+pub only-one : (cuts : List Cut) → Pairs Before cuts → (one other : Cut) → IsIn cuts one → IsIn cuts other → one.id ≡ other.id
+    → one ≡ other
+only-one [] _ _ _ never _ _ = absurd never
+only-one (it ∷ rest) (order, more) one other (inl here) (inl there) _ = sym here ∙ there
+only-one (it ∷ rest) (order, more) one other (inl here) (inr there) same =
+    let (found, before, is) = among-each rest order there in
+    absurd (before.1 (ap (λ it. it.id) here ∙ same ∙ sym (ap (λ it. it.id) is)))
+only-one (it ∷ rest) (order, more) one other (inr here) (inl there) same =
+    let (found, before, is) = among-each rest order here in
+    absurd (before.1 (ap (λ it. it.id) there ∙ sym same ∙ sym (ap (λ it. it.id) is)))
+only-one (it ∷ rest) (order, more) one other (inr here) (inr there) same = only-one rest more one other here there same
+
+-- The cut that had this name is the one that has it now: of the same segment, with the parts that it had and maybe more.
+pub same-name : (old new : Index) → AreCuts old.next old.cuts → Goes old new → (was it : Cut) → IsIn old.cuts was → IsIn new.cuts it
+    → it.id ≡ was.id → Later was it
+same-name old new are (_, all) was it had has same =
+    let (one, before, is) = among-each new.cuts all has in
+    let (found, (low, _, _), here) = among-each old.cuts are.each had in
+    elim before [
+      | inl fresh ↦ absurd (omega (fresh, ap (λ it. it.id) is, ap (λ it. it.id) here, same, low))
+      | inr older ↦
+          let (first, first_is, goes) = among-each old.cuts (each-self old.cuts) older in
+          let id : first.id ≡ was.id = sym goes.0 ∙ ap (λ it. it.id) is ∙ same in
+          subst (Later was) is (subst (λ first. Later first one) (only-one old.cuts are.order first was first_is had id) goes)
+    ]

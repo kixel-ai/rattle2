@@ -9,7 +9,8 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_loss.specs.Lemmas.Timer use all_dated, arms_drains, arms_joined, joined_asks, joined_silent
 from Rattle.kuic_sent.specs.Lemmas.Drains use drains_refl, drains_then, same_drains
 from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_data, same_dates_refl, same_dates_then
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_refl
 
 pub ruleset default_tactic =
     (auto, all_dated, arms_drains, arms_joined, drains_refl, drains_then, joined_asks, joined_silent, same_dates_data, same_dates_refl, same_dates_then,
-     same_drains)
+     same_drains, same_numbers_refl)

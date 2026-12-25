@@ -1,0 +1,76 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.session_checks.crate.given use
+    pair-impl-Pair-E-H-accept-given,
+    pair-impl-Pair-E-H-lane-given,
+    pair-impl-Pair-E-H-lane_to-given,
+    pair-impl-Pair-E-H-write-given,
+    pair-impl-Pair-E-H-drive-given,
+    pair-impl-Pair-E-H-settle-given,
+    pair-read-given,
+    script-pair-given,
+    script-peer-given,
+    script-groups-given
+from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
+
+abbrev pub pair-impl-Pair-E-H-accept {𝓁} : (generics : _) → pair-impl-Pair-E-H-accept-given {𝓁, _} generics
+pair-impl-Pair-E-H-accept _ = record { lanes = λ _. 0 ≤ 0; }
+
+abbrev pub pair-impl-Pair-E-H-lane {𝓁} : (generics : _) → pair-impl-Pair-E-H-lane-given {𝓁, _} generics
+pair-impl-Pair-E-H-lane _ = record {
+  lanes = λ _. 0 ≤ 0;
+  lanes-measure = λ now. length now.self.lanes - now.at;
+}
+
+abbrev pub pair-impl-Pair-E-H-lane_to {𝓁} : (generics : _) → pair-impl-Pair-E-H-lane_to-given {𝓁, _} generics
+pair-impl-Pair-E-H-lane_to _ = record {
+  lanes = λ _. 0 ≤ 0;
+  lanes-measure = λ now. length now.self.lanes - now.at;
+}
+
+abbrev pub pair-impl-Pair-E-H-write {𝓁} : (generics : _) → pair-impl-Pair-E-H-write-given {𝓁, _} generics
+pair-impl-Pair-E-H-write _ = record {
+  writes = λ _. 0 ≤ 0;
+  writes-measure = λ now. now.left;
+}
+
+abbrev pub pair-impl-Pair-E-H-drive {𝓁} : (generics : _) → pair-impl-Pair-E-H-drive-given {𝓁, _} generics
+pair-impl-Pair-E-H-drive _ = record {
+  events = λ _. 0 ≤ 0;
+  events-measure = λ now. now.left;
+}
+
+abbrev pub pair-impl-Pair-E-H-settle {𝓁} : (generics : _) → pair-impl-Pair-E-H-settle-given {𝓁, _} generics
+pair-impl-Pair-E-H-settle _ = record {
+  rounds = λ _. 0 ≤ 0;
+  rounds-measure = λ now. now.left;
+  lanes = λ _. 0 ≤ 0;
+  lanes-measure = λ now. now.count - now.at;
+}
+
+abbrev pub pair-read {𝓁} : (generics : _) → pair-read-given {𝓁, _} generics
+pair-read _ = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
+  bytes = λ _. 0 ≤ 0;
+}
+
+abbrev pub script-pair {𝓁} : (generics : _) → script-pair-given {𝓁, _} generics
+script-pair _ = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
+}
+
+abbrev pub script-peer {𝓁} : (generics : _) → script-peer-given {𝓁, _} generics
+script-peer _ = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
+  events = λ _. 0 ≤ 0;
+  events-measure = λ now. now.turns;
+  writes = λ _. 0 ≤ 0;
+  bytes = λ _. 0 ≤ 0;
+}
+
+abbrev pub script-groups {𝓁} : (generics : _) → script-groups-given {𝓁, _} generics
+script-groups _ = record { groups = λ _. 0 ≤ 0; }

@@ -3,7 +3,8 @@
 ghost { use Rattle.moq_coding.specs as coding };
 
 use crate::Version;
-use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder, Prefix, varint};
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+use moq_framing::size::{decode_size, fill};
 
 /// The most bytes that a message's body has, unless the message says otherwise.
 pub const MAX_MESSAGE_SIZE: usize = 0xffff;
@@ -36,40 +37,6 @@ pub trait Message<'a> {
             (msg : Self) → r.old.buf.now ≡ wire msg version r.old.form → Carries msg version r.old.form
             → coding.Gives r result msg []
         };
-}
-
-/// Writes the size of a body before it, or drops one that is too big.
-pub fn fill(w: &mut Encoder, prefix: Prefix, max: usize) -> Result<(), EncodeError>
-    requires { prefix.body ≤ length w.old.buf }
-    ensures form { w.new.form ≡ w.old.form }
-    ensures grew { prefix.body ≤ length w.new.buf }
-    ensures wrote {
-        (front body : List ℕ) → w.old.buf ≡ front ++ body → length front ≡ prefix.body → result ≡ Ok tt
-        → (w.new.buf ≡ front ++ coding.prefixed w.old.form body) × coding.Fits w.old.form (length body) × (length body ≤ max)
-    }
-{
-    if w.since(&prefix) > max {
-        w.discard(prefix);
-        return Err(EncodeError::TooLarge);
-    }
-    w.fill(prefix)
-}
-
-/// Reads the size of a body, refusing one past `max`.
-pub fn decode_size(r: &mut Decoder<'_>, max: usize) -> Result<usize, DecodeError>
-    ensures took { coding.Took r result }
-    ensures bounded { (size : _) → result ≡ Ok size → size ≤ max }
-    ensures inverse {
-        (len : ℕ) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form len ++ rest
-        → coding.Fits r.old.form len → len ≤ max → coding.Gives r result len rest
-    }
-{
-    let size = r.varint()?;
-    match usize::try_from(size) {
-        Ok(size) if size <= max => Ok(size),
-        Ok(size) => Err(DecodeError::MessageTooLarge { size, max }),
-        Err(_) => Err(DecodeError::MessageTooLarge { size: varint::HUGE, max }),
-    }
 }
 
 /// Writes a message, after its size.

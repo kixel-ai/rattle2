@@ -1,0 +1,97 @@
+//! What sending goes by, besides the path and the keys.
+
+use kuic_fields::{ConnectionId, Side};
+use kuic_frame::{Close, Code};
+use kuic_frames_out::Sources;
+use kuic_loss::Context;
+use kuic_settings::Bucket;
+use kuic_timing::{Liveness, TimerTable};
+use kuic_timing::stats::UdpStats;
+use std::net::IpAddr;
+use std::time::Duration;
+
+/// What the headers have.
+#[derive(Copy, Clone)]
+pub struct Envelope<'a> {
+    /// The peer's ID in use on the path.
+    pub dst_cid: ConnectionId,
+    /// Ours, for the handshake.
+    pub src_cid: ConnectionId,
+    /// What a client's Initial returns to the server.
+    pub token: &'a [u8],
+    pub version: u32,
+    /// The peer takes packets without the fixed bit (RFC 9287).
+    pub grease: bool,
+    /// The spin bit is used as intended, rather than random.
+    pub spins: bool,
+    /// The address of ours that the path uses.
+    pub local: Option<IpAddr>,
+    ghost short: { length token.now < 2 ^ 62 },
+}
+
+/// What the connection knows, and wants to have sent.
+#[derive(Copy, Clone)]
+pub struct Ask<'a> {
+    pub context: Context,
+    pub envelope: Envelope<'a>,
+    /// How many datagrams one system call may send.
+    pub datagrams: usize,
+    pub established: bool,
+    /// Why it's closed, if it is and the peer didn't close first.
+    pub reason: Option<&'a Close<'a>>,
+    /// The streams may take no more from the application.
+    pub is_full: bool,
+    /// How often to ask a peer that only gets ACKs whether it's there.
+    pub ping: Option<Duration>,
+}
+
+impl Ask<'_> {
+    pub fn is_client(&self) -> bool {
+        self.context.side == Side::Client
+    }
+}
+
+/// The connection's parts that sending changes, each lent for one call.
+#[derive_where(Drop)]
+pub struct Sender<'a, N, R, T> {
+    pub sources: Sources<'a, T>,
+    pub session: &'a mut N,
+    pub random: &'a mut R,
+    pub timers: &'a mut TimerTable,
+    pub liveness: &'a mut Liveness,
+    /// The most to send, whatever the path carries.
+    pub rate: Option<&'a mut Bucket>,
+    pub udp: &'a mut UdpStats,
+}
+
+/// Why the connection has to end. No packet has it.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum Fault {
+    /// A key has one seal left, which is for the close.
+    LastSeal,
+    /// The peer has acknowledged nothing for too many packets.
+    Unheard,
+    /// There is no key that may seal another packet.
+    NoSeal,
+    /// No number is left, or none that the peer could read.
+    NoNumber,
+    /// The header left no room for frames. The peer's token does that to an Initial.
+    Cramped,
+}
+
+impl Fault {
+    /// Whether there can't be a close either.
+    pub fn is_fatal(self) -> bool {
+        !matches!(self, Fault::LastSeal | Fault::Unheard)
+    }
+
+    /// What to say of it.
+    pub fn reason(self) -> (Code, &'static str) {
+        match self {
+            Fault::LastSeal | Fault::NoSeal => (Code::AEAD_LIMIT_REACHED, "confidentiality limit reached"),
+            Fault::Unheard => (Code::PROTOCOL_VIOLATION, "too many unacknowledged packets"),
+            Fault::NoNumber => (Code::PROTOCOL_VIOLATION, "packet number too far past acknowledged"),
+            Fault::Cramped => (Code::PROTOCOL_VIOLATION, "Initial token leaves insufficient packet space"),
+        }
+    }
+}

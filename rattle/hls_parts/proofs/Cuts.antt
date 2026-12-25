@@ -1,0 +1,176 @@
+-- The list of cuts, as calls change it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_parts.specs use
+    Among, AreCuts, Before, Changes, Each, Finishes, Fits, Goes, IsCut, IsIn, IsNew, Later, Loses, Pushes, drop, length, name_of, set, take
+from Rattle.hls_parts.specs.Lemmas.Names use among-each, among-map, each-map, each-self, goes-same, later-same
+from Rattle.hls_parts.types use Cutting, Gone, Whole, cut-Cut as Cut, cut-State as State, index-Index as Index
+from Rattle.hls_playlist.types use media-Part as Part
+from Rattle.hls_rendition.specs use Pairs, get_elem?
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- One of them
+
+pub is-in : (cuts : List Cut) (at : ℕ) {it : Cut} → get_elem? cuts at ≡ Some it → IsIn cuts it
+is-in [] at is = absurd (cc (is))
+is-in (one ∷ rest) zero {it} is = inl (ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is)
+is-in (one ∷ rest) (suc at) is = inr (is-in rest at is)
+
+pub each-in : {P : Cut → Type 0} (cuts : List Cut) → Each P cuts → {it : Cut} → IsIn cuts it → P it
+each-in {P} cuts are here = let (_, is, same) = among-each cuts are here in subst P same is
+
+length-set : (cuts : List Cut) (at : ℕ) (it : Cut) → length (set cuts at it) ≡ length cuts
+length-set [] at it = refl
+length-set (_ ∷ rest) zero it = refl
+length-set (_ ∷ rest) (suc at) it = ap suc (length-set rest at it)
+
+each-set : {P : Cut → Type 0} (cuts : List Cut) (at : ℕ) {it : Cut} → P it → Each P cuts → Each P (set cuts at it)
+each-set [] at _ _ = _
+each-set (_ ∷ rest) zero new (_, are) = (new, are)
+each-set (_ ∷ rest) (suc at) new (is, are) = (is, each-set rest at new are)
+
+pairs-set : (cuts : List Cut) (at : ℕ) {one other : Cut} → get_elem? cuts at ≡ Some one → Later one other
+    → Pairs Before cuts → Pairs Before (set cuts at other)
+pairs-set [] at is _ _ = absurd (cc (is))
+pairs-set (first ∷ rest) zero {one} {other} is goes (before, order) =
+    let same : first ≡ one = ap (λ found. elim found [ None ↦ first | Some it ↦ it ]) is in
+    let segment : other.segment ≡ first.segment = ap (λ name. name.1) goes.1 ∙ sym (ap (λ it. it.segment) same) in
+    let id : other.id ≡ first.id = goes.0 ∙ sym (ap (λ it. it.id) same) in
+    (each-map rest (λ it (low, apart). (omega (low, segment), λ same. apart (sym id ∙ same))) before, order)
+pairs-set (first ∷ rest) (suc at) {one} {other} is goes (before, order) =
+    let (low, apart) = each-in rest before (is-in rest at is) in
+    (each-set rest at (omega (low, ap (λ name. name.1) goes.1), λ same. apart (same ∙ goes.0)) before, pairs-set rest at is goes order)
+
+-- ---- What becomes of one
+
+length-push : (parts : List Part) (part : Part) → length (parts ++ [ part ]) ≡ length parts + 1
+length-push [] part = refl
+length-push (_ ∷ rest) part = omega (length-push rest part)
+
+pub pushes : {part : Part} {most next : ℕ} (old new : Cut) → Pushes part most old new → IsCut next old
+    → Later old new × IsCut next new
+pushes {part} old new (inl (_, same)) is = (subst (Later old) (sym same) (later-same old), subst (IsCut _) (sym same) is)
+pushes {part} {next = next} old new (inr (inl (cutting, room, _, is))) (low, _, gone) = rw is (
+    (refl, refl, λ over. absurd (over cutting), inr ([ part ], refl)),
+    (low, omega (room, length-push old.parts part), λ is. absurd (cc (is, cutting))))
+pushes old new (inr (inr (cutting, _, is))) (low, _, _) = rw is (
+    (refl, refl, λ over. absurd (over cutting), inl refl), (low, omega, λ _. refl))
+
+pub finishes : {next : ℕ} (old new : Cut) → Finishes old new → IsCut next old → Later old new × IsCut next new
+finishes old new (inl (_, same)) is = (subst (Later old) (sym same) (later-same old), subst (IsCut _) (sym same) is)
+finishes old new (inr (cutting, is)) (low, few, _) = rw is (
+    (refl, refl, λ over. absurd (over cutting), inr ([], sym (append-nil old.parts))), (low, few, λ is. absurd (cc (is))))
+
+pub loses : {next : ℕ} (old new : Cut) → Loses old new → IsCut next old → Later old new × IsCut next new
+loses old new (inl (_, same)) is = (subst (Later old) (sym same) (later-same old), subst (IsCut _) (sym same) is)
+loses old new (inr (cutting, is)) (low, _, _) = rw is (
+    (refl, refl, λ over. absurd (over cutting), inl refl), (low, omega, λ _. refl))
+
+-- ---- What becomes of all
+
+pub each-later : (cuts : List Cut) → Each (λ it. Among (λ was. Later was it) cuts) cuts
+each-later cuts = each-map cuts (λ it is. among-map cuts (λ was same. subst (Later was) same (later-same was)) is) (each-self cuts)
+
+pub changed-are : {next at : ℕ} {cuts : List Cut} {one other : Cut} → get_elem? cuts at ≡ Some one → Later one other → IsCut next other
+    → AreCuts next cuts → AreCuts next (set cuts at other)
+changed-are {at = at} {cuts} here goes is are = record {
+  each = each-set cuts at is are.each;
+  order = pairs-set cuts at here goes are.order;
+  few = rw (length-set cuts at _) are.few;
+}
+
+grown-set : (cuts all : List Cut) (at : ℕ) {one other : Cut} → get_elem? cuts at ≡ Some one → Later one other
+    → ((it : Cut) → IsIn cuts it → IsIn all it) → Each (λ it. Among (λ was. Later was it) all) (set cuts at other)
+grown-set [] all at is _ _ = absurd (cc (is))
+grown-set (first ∷ rest) all zero {one} {other} is goes into =
+    let same : first ≡ one = ap (λ found. elim found [ None ↦ first | Some it ↦ it ]) is in
+    (among-map all (λ was same. subst (λ it. Later it other) (sym same) goes) (into one (inl same)), kept rest (λ it is. into it (inr is)))
+  where
+    kept : (more : List Cut) → ((it : Cut) → IsIn more it → IsIn all it) → Each (λ it. Among (λ was. Later was it) all) more
+    kept [] _ = _
+    kept (it ∷ more) into = (among-map all (λ was same. subst (Later was) same (later-same was)) (into it (inl refl)),
+        kept more (λ it is. into it (inr is)))
+grown-set (first ∷ rest) all (suc at) is goes into = (
+    among-map all (λ was same. subst (Later was) same (later-same was)) (into first (inl refl)),
+    grown-set rest all at is goes (λ it is. into it (inr is)))
+
+pub same-goes : (old new : Index) → old.next ≡ new.next → new.cuts ≡ old.cuts → Goes old new
+same-goes old new next is = (omega (next), rw is ((goes-same old).1))
+
+-- The same, from what a call says that it changed.
+pub all-changed : {id next : ℕ} {Becomes : Cut → Cut → Type 0} (old new : List Cut)
+    → ((one other : Cut) → Becomes one other → IsCut next one → Later one other × IsCut next other)
+    → Changes id Becomes old new → AreCuts next old → AreCuts next new × Each (λ it. Among (λ was. Later was it) old) new
+all-changed old new _ (inl (_, same)) are = rw same (are, each-later old)
+all-changed old new step (inr (at, one, other, here, _, becomes, is)) are =
+    let (goes, cut) = step one other becomes (each-in old are.each (is-in old at here)) in
+    rw is (changed-are here goes cut are, grown-set old old at here goes (λ _ is. is))
+
+pub to-goes : (old new : Index) → old.next ≡ new.next → Each (λ it. Among (λ was. Later was it) old.cuts) new.cuts → Goes old new
+to-goes old new next all = (omega (next), each-map new.cuts (λ _ had. inr had) all)
+
+pub in-bounds : (cuts : List Cut) (at : ℕ) {it : Cut} → get_elem? cuts at ≡ Some it → at < length cuts
+in-bounds [] at is = absurd (cc (is))
+in-bounds (_ ∷ rest) zero _ = omega
+in-bounds (_ ∷ rest) (suc at) is = omega (in-bounds rest at is)
+
+pub at-in : (cuts : List Cut) (at : ℕ) {it : Cut} → get_elem? cuts at ≡ Some it → IsIn cuts it
+at-in [] at is = absurd (cc (is))
+at-in (one ∷ rest) zero {it} is = inl (ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is)
+at-in (_ ∷ rest) (suc at) is = inr (at-in rest at is)
+
+pub each-next : {P : Cut → Type 0} (cuts : List Cut) (at : ℕ) {it : Cut} → get_elem? cuts at ≡ Some it → P it → Each P (take at cuts)
+    → Each P (take (suc at) cuts)
+each-next [] at is _ _ = absurd (cc (is))
+each-next {P} (one ∷ rest) zero {it} is holds _ = (subst P (ap (λ found. elim found [ None ↦ it | Some it ↦ it ]) (sym is)) holds, _)
+each-next (one ∷ rest) (suc at) is holds (first, more) = (first, each-next rest at is holds more)
+
+pub each-taken : {P : Cut → Type 0} (cuts : List Cut) (at : ℕ) → length cuts ≤ at → Each P (take at cuts) → Each P cuts
+each-taken [] _ _ _ = _
+each-taken (_ ∷ rest) zero over _ = absurd (omega (over))
+each-taken (_ ∷ rest) (suc at) over (first, more) = (first, each-taken rest at (omega (over)) more)
+
+-- ---- One more
+
+pub each-push : {P : Cut → Type 0} (cuts : List Cut) {cut : Cut} → Each P cuts → P cut → Each P (cuts ++ [ cut ])
+each-push [] _ is = (is, _)
+each-push (_ ∷ rest) (first, more) is = (first, each-push rest more is)
+
+pairs-push : (cuts : List Cut) {cut : Cut} → Pairs Before cuts → Each (λ one. Before one cut) cuts → Pairs Before (cuts ++ [ cut ])
+pairs-push [] _ _ = (_, _)
+pairs-push (one ∷ rest) (order, more) (before, last) = (each-push rest order before, pairs-push rest more last)
+
+pub each-both : {P Q : Cut → Type 0} (cuts : List Cut) → Each P cuts → Each Q cuts → Each (λ it. P it × Q it) cuts
+each-both [] _ _ = _
+each-both (_ ∷ rest) (one, ones) (other, others) = ((one, other), each-both rest ones others)
+
+pub length-more : (cuts : List Cut) (cut : Cut) → length (cuts ++ [ cut ]) ≡ length cuts + 1
+length-more [] cut = refl
+length-more (_ ∷ rest) cut = omega (length-more rest cut)
+
+added : {next segment : ℕ} {it : Index} {had : List Cut} (cut : Cut) → AreCuts it.next it.cuts → Fits segment it had → it.next ≤ next
+    → IsCut next cut → cut.segment ≡ segment → Each (λ one. one.id ≢ cut.id) it.cuts → AreCuts next (it.cuts ++ [ cut ])
+added {it = it} cut are fits more is same apart = record {
+  each = each-push it.cuts (each-map it.cuts (λ _ (low, few, gone). (omega (low, more), few, gone)) are.each) is;
+  order = pairs-push it.cuts are.order (each-map it.cuts (λ _ (low, other). (omega (low, same), other)) (each-both it.cuts fits.low apart));
+  few = omega (length-more it.cuts cut, fits.few);
+}
+
+-- `had` has it at `at`.
+pub added-old : {segment : ℕ} {it : Index} {had : List Cut} (cut : Cut) (at : ℕ) → AreCuts it.next it.cuts → Fits segment it had
+    → get_elem? had at ≡ Some cut → cut.segment ≡ segment → AreCuts it.next (it.cuts ++ [ cut ])
+added-old {it = it} {had} cut at are fits here same =
+    let is = is-in had at here in
+    added cut are fits omega (each-in had fits.each is) same (each-map it.cuts (λ _ apart. each-in had apart is) fits.apart)
+
+pub added-new : {segment next : ℕ} {it : Index} {had : List Cut} (cut : Cut) → AreCuts it.next it.cuts → Fits segment it had
+    → next ≡ it.next + 1 → IsNew it.next cut → cut.segment ≡ segment → AreCuts next (it.cuts ++ [ cut ])
+added-new {it = it} cut are fits more (id, cutting, none) same =
+    added cut are fits (omega (more)) (omega (id, more), omega (ap length none), λ gone. absurd (cc (cutting, gone))) same
+        (each-map it.cuts (λ _ (low, _, _) is. absurd (omega (low, is, id))) are.each)
+
+pub at-drop : (cuts : List Cut) (count : ℕ) → get_elem? (drop count cuts) 0 ≡ get_elem? cuts count
+at-drop cuts zero = refl
+at-drop [] (suc count) = refl
+at-drop (_ ∷ rest) (suc count) = at-drop rest count

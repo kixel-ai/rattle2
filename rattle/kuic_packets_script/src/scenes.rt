@@ -1,0 +1,386 @@
+//! What an end sends in one situation after another. Each line of the log has what a call sent, as [`Got::text`] writes it.
+
+use crate::end::{End, Got, START, address, params};
+use crate::toys::{check, millis};
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_fields::{Dir, Side, StreamId};
+use kuic_frame::{ApplicationClose, Close};
+use kuic_packet::SpaceId;
+use kuic_packets_out::Fault;
+use kuic_paths::{Challenge, CongestionLimit, PathData};
+use kuic_probe::MtuDiscovery;
+use kuic_settings::{Bucket, Config};
+use kuic_timing::{PathTimer, Timer};
+use std::num::NonZeroU64;
+
+/// Scenes add their lines to it.
+#[derive(Drop)]
+pub struct Log(pub String);
+
+impl Log {
+    pub fn add(&mut self, scene: &str, got: &Got) {
+        self.0.push_str(scene);
+        self.0.push_str(": ");
+        self.0.push_str(&got.text());
+        self.0.push('\n');
+    }
+
+    /// Adds what a call sent, which has to be this.
+    fn want(&mut self, scene: &str, got: &Got, wanted: &str) {
+        self.add(scene, got);
+        if got.text() != wanted {
+            self.0.push_str("WRONG, wanted: ");
+            self.0.push_str(wanted);
+            self.0.push('\n');
+        }
+    }
+}
+
+const WIDE: u64 = 1 << 20;
+
+fn client() -> End {
+    End::established(Side::Client, Config::default(), WIDE, 1)
+}
+
+fn server() -> End {
+    End::established(Side::Server, Config::default(), WIDE, 1)
+}
+
+/// Opens a stream, and writes so many bytes.
+pub fn write(end: &mut End, len: usize) -> Option<StreamId> {
+    let Ok(Some(id)) = end.streams.open(Dir::Uni, None, 0, &mut end.packets.data.pending) else { return None };
+    more(end, id, len);
+    Some(id)
+}
+
+pub fn more(end: &mut End, id: StreamId, len: usize) {
+    let mut bytes = Vec::new();
+    bytes.resize(len, 3);
+    let _ = end.streams.write(id, &bytes, &mut end.packets.data.pending);
+}
+
+fn goodbye() -> Close<'static> {
+    Close::Application(ApplicationClose { code: VarInt::from_u32(7), reason: b"bye" })
+}
+
+/// Both flights of a client, and what coalesces.
+fn handshake_of_client(log: &mut Log) {
+    let mut end = End::new(Side::Client, Config::default(), WIDE, 1);
+    log.want("client/nothing", &end.send(), "-");
+    end.crypto(SpaceId::Initial, 300);
+    log.want("client/hello", &end.send(), "1200 I0[c.]");
+    log.want("client/hello is out", &end.send(), "-");
+    end.hears(SpaceId::Initial, 0);
+    log.want("client/ACK alone is padded", &end.send(), "1200 I1[a.]");
+    end.install(SpaceId::Handshake);
+    end.hears(SpaceId::Initial, 1);
+    end.hears(SpaceId::Handshake, 0);
+    end.install(SpaceId::Data);
+    end.established = true;
+    end.streams.set_params(params());
+    end.crypto(SpaceId::Handshake, 40);
+    write(&mut end, 10);
+    log.add("client/finished", &end.send());
+    check(!end.ring.has(SpaceId::Initial), "the Initial keys outlived the first Handshake packet");
+    end.finish();
+}
+
+/// A server may send 3 times what it got until it knows the address.
+fn handshake_of_server(log: &mut Log) {
+    let mut end = End::new(Side::Server, Config::default(), WIDE, 1);
+    end.path.data.total_recvd = 1200;
+    end.hears(SpaceId::Initial, 0);
+    end.crypto(SpaceId::Initial, 100);
+    end.install(SpaceId::Handshake);
+    end.crypto(SpaceId::Handshake, 6000);
+    end.install(SpaceId::Data);
+    log.add("server/first flight", &end.send());
+    log.want("server/spreads the rest", &end.send(), "-");
+    check(end.timers.get(Timer::Pacing).is_some(), "nothing says when the rest goes");
+    end.pass(millis(200));
+    for _ in 0..4 {
+        log.add("server/rest", &end.send());
+        end.pass(millis(200));
+    }
+    check(end.path.data.total_sent == 3600, "the limit isn't used up");
+    // It owes a probe, for which there are no bytes. A few more make room for a PING.
+    if let Some(both) = end.path.spaces.handshake.as_deref_mut() {
+        both.initial.loss_probes = 1;
+    }
+    log.want("server/no bytes for a probe", &end.send(), "-");
+    end.path.data.total_recvd += 30;
+    log.add("server/a short probe", &end.send());
+    end.path.data.total_recvd += 40;
+    end.pass(millis(200));
+    if let Some(both) = end.path.spaces.handshake.as_deref_mut() {
+        both.handshake.loss_probes = 1;
+    }
+    log.add("server/a short Handshake probe in place of the Initial's", &end.send());
+    end.finish();
+}
+
+fn segments(log: &mut Log) {
+    let mut end = client();
+    write(&mut end, 5000);
+    let got = end.send();
+    log.add("segments/one call", &got);
+    check(got.sizes.len() == 5, "5,000 bytes take 5 datagrams");
+    write(&mut end, 50_000);
+    let got = end.send();
+    log.add("segments/the most", &got);
+    check(got.sizes.len() == 10, "it may send 10");
+    end.path.data.congestion.burst = Some(3000);
+    log.add("segments/a burst of 3,000", &end.send());
+    end.path.data.congestion.burst = Some(1);
+    log.add("segments/a burst below a datagram", &end.send());
+    end.path.data.congestion.burst = None;
+    end.config.segmentation_offload = false;
+    log.add("segments/no offload", &end.send());
+    end.finish();
+}
+
+fn window(log: &mut Log) {
+    let mut end = client();
+    end.path.data.congestion.window = 3000;
+    write(&mut end, 10_000);
+    log.add("window/two of it", &end.send());
+    check(matches!(end.path.congestion_wait, Some((_, CongestionLimit::Window))) && end.path.data.congestion.full == 1, "nobody heard that it's full");
+    log.want("window/full", &end.send(), "-");
+    end.hears(SpaceId::Data, 0);
+    let got = end.send();
+    log.add("window/only the ACK", &got);
+    check(got.has('a') && !got.has('s') && end.in_flight() < 3000, "a full window lets only ACKs through");
+    // A loss probe goes all the same, by name.
+    end.pass(millis(2000));
+    end.timeout();
+    let got = end.send();
+    log.add("window/loss probes", &got);
+    check(got.outcome.beyond.loss_probe > 0 && !got.packets.is_empty(), "a loss probe waits for the window");
+    let before = end.in_flight();
+    end.acked(SpaceId::Data, 0, 1);
+    check(end.in_flight() < before, "the ACK frees nothing");
+    log.add("window/after an ACK", &end.send());
+    end.finish();
+
+    // What the window holds back in one space doesn't stop a later one that owes a loss probe.
+    let mut end = End::new(Side::Client, Config::default(), 0, 1);
+    end.install(SpaceId::Handshake);
+    end.crypto(SpaceId::Initial, 300);
+    end.crypto(SpaceId::Handshake, 40);
+    log.want("window/none for the handshake", &end.send(), "-");
+    if let Some(both) = end.path.spaces.handshake.as_deref_mut() {
+        both.handshake.loss_probes = 1;
+    }
+    let got = end.send();
+    log.add("window/a probe of the later space", &got);
+    check(got.packets.iter().any(|it| it.space == SpaceId::Handshake), "a loss probe waits for an earlier space");
+    end.finish();
+}
+
+fn pacing(log: &mut Log) {
+    let mut end = client();
+    let until = Instant::from_nanos(START + 5_000_000);
+    end.path.data.congestion.paced = Some(until);
+    write(&mut end, 100);
+    log.want("pacing/waits", &end.send(), "-");
+    check(end.timers.get(Timer::Pacing) == Some(until), "the timer is wrong");
+    check(matches!(end.path.congestion_wait, Some((_, CongestionLimit::Pacing { .. }))), "nobody says that it's the pacer");
+    end.hears(SpaceId::Data, 3);
+    end.path.timers.set(PathTimer::MaxAckDelay, end.now.saturating_add(millis(25)));
+    let got = end.send();
+    check(end.path.timers.get(PathTimer::MaxAckDelay).is_none(), "the timer for the next ACK still runs");
+    log.add("pacing/an ACK goes", &got);
+    check(got.has('a') && !got.has('s'), "only the ACK may go");
+    end.path.data.challenge = Some(Challenge::new(77));
+    log.add("pacing/a PATH_CHALLENGE goes", &end.send());
+    end.path.data.challenge = None;
+    end.pass(millis(5));
+    write(&mut end, 100);
+    log.add("pacing/time is up", &end.send());
+    check(end.timers.get(Timer::Pacing).is_none(), "the timer still runs");
+    if let Some(rate) = NonZeroU64::new(12_000) {
+        end.rate = Some(Bucket::new(rate));
+    }
+    for _ in 0..3 {
+        write(&mut end, 20_000);
+        log.add("rate/a second later", &end.send());
+        end.pass(millis(1000));
+    }
+    end.finish();
+}
+
+fn challenges(log: &mut Log) {
+    let mut end = server();
+    end.path.data.validated = false;
+    end.path.data.total_recvd = 1000;
+    end.path.data.challenge = Some(Challenge::new(1));
+    write(&mut end, 10_000);
+    let got = end.send();
+    log.add("challenge/padded, as far as 3 times go", &got);
+    // Each may be lost, so all have it until the answer comes.
+    end.path.data.total_recvd = 100_000;
+    log.add("challenge/in the rest too", &end.send());
+    log.want("challenge/not alone again", &end.send(), "-");
+    end.path.data.challenge = None;
+    write(&mut end, 100);
+    log.add("challenge/answered", &end.send());
+    end.finish();
+
+    let mut end = server();
+    end.path.data.validated = false;
+    end.path.data.total_recvd = 100;
+    end.path.data.challenge = Some(Challenge::new(1));
+    log.add("challenge/short", &end.send());
+    check(end.path.data.challenge.is_some_and(|it| it.short), "nobody hears that it was short");
+    end.finish();
+
+    // An answer that goes to another address goes alone, and first.
+    let mut end = server();
+    write(&mut end, 5000);
+    end.path.responses.push(1, 99, address(2), None, 400, (address(1), None));
+    let got = end.send();
+    log.add("answer/elsewhere", &got);
+    check(got.outcome.transmit.is_some_and(|it| it.remote == address(2) && !it.ecn), "it goes to the wrong address");
+    check(end.path.data.total_sent == 0, "it counts for the path's own address");
+    end.path.responses.push(2, 98, address(2), None, 9, (address(1), None));
+    log.add("answer/its limit has no room for one", &end.send());
+    end.path.responses.push(3, 97, address(1), None, 1200, (address(1), None));
+    log.add("answer/to the path's own", &end.send());
+    end.finish();
+
+    // The address that the path left gets one last question.
+    let mut end = server();
+    end.path.data.challenge = Some(Challenge::new(5));
+    end.path.data.total_recvd = 100_000;
+    let congestion = end.path.data.congestion;
+    let mut data = PathData::new(address(3), millis(100), 3, MtuDiscovery::disabled(1200, 1200), congestion);
+    data.challenge = Some(Challenge::new(6));
+    data.total_recvd = 50;
+    let now = end.now;
+    end.path.migrate(now, data, None, Some(kuic_fields::ConnectionId::new(&[7; 8])));
+    let got = end.send();
+    log.add("previous/challenged", &got);
+    check(got.outcome.transmit.is_some_and(|it| it.remote == address(1)), "it goes to the wrong address");
+    log.add("previous/then the new one, as far as 3 times go", &end.send());
+    end.finish();
+}
+
+fn keep_alive(log: &mut Log) {
+    let mut end = client();
+    end.path.data.congestion.window = 0;
+    log.want("keep-alive/none is due", &end.send(), "-");
+    end.path.keep_alive_probe = true;
+    let got = end.send();
+    log.add("keep-alive/goes past the window", &got);
+    check(got.outcome.beyond.keep_alive == end.in_flight() && end.in_flight() > 0, "it isn't named");
+    log.want("keep-alive/only once", &end.send(), "-");
+    // An end that only acknowledges asks at times whether that arrives.
+    end.path.data.congestion.window = WIDE;
+    end.ping = Some(millis(1000));
+    end.pass(millis(3000));
+    end.hears(SpaceId::Data, 9);
+    log.add("keep-alive/a PING with an ACK", &end.send());
+    end.finish();
+}
+
+fn mtu(log: &mut Log) {
+    let mut end = client();
+    let settings = kuic_settings::transport::MtuDiscovery::default();
+    end.path.data.mtud = MtuDiscovery::new(1200, 1200, settings);
+    end.path.data.mtud.on_peer_max(1500);
+    write(&mut end, 100);
+    log.add("mtu/data first", &end.send());
+    let got = end.send();
+    log.add("mtu/then a probe", &got);
+    check(got.outcome.transmit.is_some_and(|it| it.probes_mtu && it.size > 1200 && it.size <= 1500), "a probe has the wrong size");
+    log.want("mtu/one at a time", &end.send(), "-");
+    end.finish();
+}
+
+fn bandwidth(log: &mut Log) {
+    let mut end = client();
+    write(&mut end, 3000);
+    log.add("bandwidth/data", &end.send());
+    end.probe.set_target(100_000_000);
+    end.path.data.congestion.probe = Some(20_000);
+    end.pass(millis(100));
+    let got = end.send();
+    log.add("bandwidth/repeats what is in flight", &got);
+    end.finish();
+}
+
+fn closes(log: &mut Log) {
+    let mut end = client();
+    write(&mut end, 5000);
+    end.closed = true;
+    let close = goodbye();
+    let got = end.send_with(Some(&close));
+    log.want("close/1-RTT", &got, "32 D0[x]");
+    check(got.outcome.closed && end.in_flight() == 0, "a close counts as in flight");
+    end.finish();
+
+    // Each level that the peer may have gets one.
+    let mut end = End::new(Side::Server, Config::default(), WIDE, 1);
+    end.path.data.total_recvd = 1200;
+    end.install(SpaceId::Handshake);
+    end.install(SpaceId::Data);
+    end.closed = true;
+    log.add("close/all levels", &end.send_with(Some(&close)));
+    end.finish();
+
+    // A client whose last flight the server may lack repeats that first.
+    let mut end = End::new(Side::Client, Config::default(), WIDE, 1);
+    end.install(SpaceId::Handshake);
+    end.install(SpaceId::Data);
+    end.established = true;
+    end.crypto(SpaceId::Handshake, 40);
+    log.add("close/the last flight", &end.send());
+    end.closed = true;
+    let got = end.send_with(Some(&close));
+    log.add("close/the last flight again", &got);
+    check(got.has('c') && got.has('x') && got.outcome.closed, "the server can't read the close");
+    end.finish();
+}
+
+fn faults(log: &mut Log) {
+    let mut end = End::new(Side::Client, Config::default(), WIDE, 1);
+    end.session.seals = 3;
+    end.install(SpaceId::Data);
+    end.establish();
+    for _ in 0..3 {
+        write(&mut end, 100);
+        log.add("faults/three seals", &end.send());
+    }
+    let got = end.send();
+    check(got.outcome.fault == Some(Fault::LastSeal), "nobody hears that the key is used up");
+    end.closed = true;
+    log.add("faults/the last is for the close", &end.send_with(Some(&goodbye())));
+    log.add("faults/none is left", &end.send_with(Some(&goodbye())));
+    log.add("faults/none is left", &end.send_with(Some(&goodbye())));
+    end.finish();
+
+    let mut end = End::new(Side::Client, Config::default(), WIDE, 1);
+    end.token.resize(1100, 1);
+    end.crypto(SpaceId::Initial, 300);
+    log.add("faults/a long token", &end.send());
+    end.token.resize(1190, 1);
+    end.pass(millis(200));
+    end.crypto(SpaceId::Initial, 300);
+    log.add("faults/a token that leaves no room", &end.send());
+    end.finish();
+}
+
+pub fn all(log: &mut Log) {
+    handshake_of_client(log);
+    handshake_of_server(log);
+    segments(log);
+    window(log);
+    pacing(log);
+    challenges(log);
+    keep_alive(log);
+    mtu(log);
+    bandwidth(log);
+    closes(log);
+    faults(log);
+}

@@ -1,0 +1,21 @@
+-- The names that the crate's clauses use.
+mod specs {𝓁} where
+
+pub mod Address
+pub mod Batch
+pub mod Gate
+pub mod Lemmas
+pub mod Packet
+pub mod Span
+pub mod Step
+pub mod Target
+pub mod Number
+pub from Address use Pays
+pub from Batch use Holds, Leaves, Sized, Starts, rest, stops
+pub from Gate use Covered, Spends, total
+pub from Packet use Opened, opened
+pub from Span {𝓁} use Spans
+pub from Step {𝓁} use Good, Idles, Joins, Moves, SameAddress, State, Steps, state
+pub from Number use Took, owed, taken
+pub from Target {𝓁} use Goes
+pub from Rattle.kuic_frame.specs.Rooms use Stays

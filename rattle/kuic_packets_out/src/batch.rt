@@ -1,0 +1,823 @@
+//! Packs packets into datagrams of one size, which one system call can send.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_frame::Close;
+use kuic_frames_out::{Carried, Farewell, Plan, Tokens, acks_fit, due, fill, write_close};
+use kuic_keys::{Keyring, NextKeys, OpenKey, Sizes};
+use kuic_loss::discard;
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_paths::Path;
+use kuic_probe::bandwidth;
+use kuic_probe::bandwidth::Ready;
+use kuic_spaces::numbers::{Probe, SendableFrames};
+use kuic_timing::{PathTimer, TIMER_GRANULARITY, Timer};
+use std::time::Duration;
+
+use crate::gate::Allowance;
+use crate::open::{Held, Open, Place, begin};
+use crate::room::{ACKS_SPACE, JOIN_SPACE, handshake_probe, in_1rtt, least};
+use crate::sender::{Ask, Fault, Sender};
+use crate::single::Block;
+
+ghost { use Rattle.kuic_packet.types as packet_types };
+
+/// Later datagrams of a batch are padded to the size of the first, but by no more than this. Else the batch ends.
+const MOST_PADDING: usize = 16;
+
+/// The datagrams that are being made.
+#[derive(Copy, Clone)]
+pub struct Batch {
+    pub allowance: Allowance,
+    /// How many datagrams there may be.
+    pub most: usize,
+    /// How long a datagram may be, and once there is a second one, how long all but the last are.
+    pub segment: usize,
+    /// The size that each path is known to carry, or less if the peer takes less.
+    pub min_mtu: usize,
+    /// The bytes that the address may get.
+    pub budget: u64,
+    pub datagrams: usize,
+    /// Where the last datagram starts.
+    pub start: usize,
+    /// Where it ends at most.
+    pub capacity: usize,
+    /// Another packet may follow in the last datagram. None can after a short header.
+    pub joins: bool,
+    /// The last datagram is to be padded.
+    pub pads: bool,
+    /// Each one is.
+    pub pads_all: bool,
+    /// The last one has the PATH_CHALLENGE for where the path is at.
+    pub challenges: bool,
+    /// The last one's room was allowed, all of it.
+    pub cleared: bool,
+    /// The window or the pacer held something back.
+    pub blocked: bool,
+    /// The window did.
+    pub window_blocked: bool,
+    /// The send rate did.
+    pub rate_blocked: bool,
+    /// The controller probes for bandwidth, and that sent or held back a packet.
+    pub probes: bool,
+    /// When the pacer lets out what it held back.
+    pub paced: Option<Instant>,
+    /// The space of the first packet that the peer is to acknowledge.
+    pub asked: Option<SpaceId>,
+    pub closed: bool,
+    pub fault: Option<Fault>,
+}
+
+/// What the loop does next, with the packet that isn't sealed yet.
+pub enum Step {
+    /// This space is done.
+    Next(Option<Held>),
+    Again(Held),
+    Stop(Option<Held>),
+}
+
+/// Why a space sends nothing.
+#[derive(Copy, Clone)]
+enum Skip {
+    /// Another may.
+    Next,
+    Stop,
+}
+
+impl Skip {
+    fn with(self, held: Option<Held>) -> Step
+        ensures { (result ≡ types.batch-Step.Next held) ⊎ (result ≡ types.batch-Step.Stop held) }
+    {
+        match self {
+            Skip::Next => Step::Next(held),
+            Skip::Stop => Step::Stop(held),
+        }
+    }
+}
+
+/// How a call ends the connection.
+#[derive(Copy, Clone)]
+pub struct Closing<'a> {
+    /// `None` if the peer closed first.
+    pub reason: Option<&'a Close<'a>>,
+    /// The Handshake packet has the rest of the handshake, in place of the close.
+    pub finish_first: bool,
+}
+
+/// What the next packet is to be.
+#[derive(Copy, Clone)]
+struct Want {
+    space: SpaceId,
+    sizes: Sizes,
+    asks: bool,
+    /// If a limit holds the rest back, its ACKs still go.
+    alone: bool,
+    /// A limit did.
+    held_back: bool,
+    bandwidth_probe: bool,
+    closing: bool,
+    /// The bytes of the packet before, which isn't counted yet, at most.
+    untracked: u64,
+    ghost only_1rtt: { alone ≡ true → space ≡ packet_types.SpaceId.Data },
+    ghost small: { untracked ≤ 65535 },
+}
+
+/// Whether to repeat data in flight, as nothing else is due, to find how much bandwidth there is.
+fn probes_bandwidth<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(path: &Path<C>, ring: &Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, batch: &mut Batch, untracked: u64) -> bool
+    ensures { batch.new ≡ record batch.old { blocked = batch.new.blocked; probes = batch.new.probes } }
+{
+    let Some(tracked) = path.tracked().packets(SpaceId::Data) else { return false };
+    let metrics = path.data.congestion.metrics();
+    let view = bandwidth::Path {
+        usable: ask.established && ring.has(SpaceId::Data) && path.data.challenge.is_none(),
+        probe_inflight: metrics.probe_inflight,
+        bandwidth_estimate: metrics.bandwidth_estimate,
+        paces_probe: path.data.congestion.paces_probe(),
+        acked: path.spaces.data.largest_acked,
+        next: path.spaces.data.sent.next(),
+        in_flight: path.tracked().current().bytes(),
+        mtu: path.data.current_mtu(),
+    };
+    match sender.sources.probe.ready(ask.context.now, &view, tracked, sender.sources.streams, untracked, batch.segment as u64) {
+        Ready::Idle => false,
+        Ready::Blocked(until) => {
+            if let Some(until) = until {
+                sender.timers.set(Timer::Pacing, until);
+            }
+            batch.blocked = true;
+            batch.probes = true;
+            false
+        }
+        Ready::Send => {
+            batch.probes = true;
+            true
+        }
+    }
+}
+
+/// Gives a space that owes a loss probe something to send.
+pub fn queue_probe<C: Controller, N, R, T>(path: &mut Path<C>, sender: &mut Sender<'_, N, R, T>, space: SpaceId, probe: Probe)
+    ensures { specs.Idles path.old path.new }
+{
+    if let Some(packets) = sender.sources.packets.get_mut(space) {
+        path.maybe_queue_probe(space, &mut packets.pending, probe, sender.sources.streams);
+    }
+}
+
+fn owe<C>(path: &mut Path<C>, space: SpaceId, probes: u32)
+    ensures { specs.Idles path.old path.new }
+{
+    if let Some(numbers) = path.spaces.get_mut(space) {
+        numbers.loss_probes = probes;
+    }
+}
+
+/// Moves a loss probe that the Initial space owes to the Handshake space, if the address may not get the padded datagram that an Initial
+/// needs. Else a server that lost the client's last flight could wait for good for a client that has nothing to send.
+#[cold]
+fn defer_initial_probe<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(path: &mut Path<C>, ring: &Keyring<H, S, O>, sender: &mut Sender<'_, N, R, T>)
+    ensures { specs.Idles path.old path.new }
+{
+    let probes = loss_probes(path, SpaceId::Initial);
+    if !ring.has(SpaceId::Handshake) || probes == 0 || loss_probes(path, SpaceId::Handshake) > 0 {
+        return;
+    }
+    owe(path, SpaceId::Initial, probes - 1);
+    owe(path, SpaceId::Handshake, 1);
+    queue_probe(path, sender, SpaceId::Handshake, Probe { immediate_ack: false, has_datagram: false, data: true });
+}
+
+fn loss_probes<C>(path: &Path<C>, space: SpaceId) -> u32
+    ensures { result ≡ specs.owed path.now.spaces space }
+{
+    match path.spaces.get(space) {
+        Some(numbers) => numbers.loss_probes,
+        None => 0,
+    }
+}
+
+fn is_padded(client: bool, want: &Want) -> bool
+    ensures { result ≡ true → want.now.space ≡ packet_types.SpaceId.Initial }
+{
+    want.space == SpaceId::Initial && (client || want.asks)
+}
+
+/// A client is done with Initial once it sends a Handshake packet (RFC 9001, section 4.9.1).
+fn leave_initial<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N, R, T>(path: &mut Path<C>, ring: &mut Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>)
+    requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+    ensures { specs.Steps ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new None) }
+    ensures less { path.new.tracked.current.bytes ≤ path.old.tracked.current.bytes }
+{
+    ring.discard_initial();
+    if let Some(both) = sender.sources.packets.handshake.as_deref_mut() {
+        both.initial.discard(0);
+    }
+    discard(path, ask.context, SpaceId::Initial, sender.sources.frequency);
+}
+
+impl Batch {
+    pub fn new(segment: usize, most: usize, min_mtu: usize, budget: u64) -> Batch
+        ensures { (result.segment ≡ segment) × (result.most ≡ most) × (result.min_mtu ≡ min_mtu) × (result.budget ≡ budget) }
+        ensures empty { (result.datagrams ≡ 0) × (result.capacity ≡ 0) }
+        ensures allowance { (result.allowance.window ≡ 0) × (result.allowance.beyond ≡ record { loss_probe = 0; keep_alive = 0; acks = 0 }) × (result.allowance.left ≡ 0) }
+    {
+        Batch {
+            allowance: Allowance::new(),
+            most,
+            segment,
+            min_mtu,
+            budget,
+            datagrams: 0,
+            start: 0,
+            capacity: 0,
+            joins: true,
+            pads: false,
+            pads_all: false,
+            challenges: false,
+            cleared: false,
+            blocked: false,
+            window_blocked: false,
+            rate_blocked: false,
+            probes: false,
+            paced: None,
+            asked: None,
+            closed: false,
+            fault: None,
+        }
+    }
+
+    /// Notes what held a datagram back that goes alone.
+    pub fn held(&mut self, block: Block)
+        ensures { self.new ≡ record self.old { blocked = self.new.blocked; window_blocked = self.new.window_blocked; rate_blocked = self.new.rate_blocked; paced = self.new.paced } }
+    {
+        match block {
+            Block::Window => {
+                self.blocked = true;
+                self.window_blocked = true;
+            }
+            Block::Pacer(at) => {
+                self.blocked = true;
+                self.paced = Some(at);
+            }
+            Block::Rate => self.rate_blocked = true,
+        }
+    }
+
+    /// Whether the address may not get this many bytes.
+    fn beyond_budget(&self, bytes: u64) -> bool
+        ensures { result ≡ ltb self.now.budget bytes }
+    {
+        bytes > self.budget
+    }
+
+    /// Seals a packet, and counts it.
+    fn finish<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(&mut self, path: &mut Path<C>, ring: &mut Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, held: Held, out: &mut Vec<u8>)
+        requires { specs.Good ask.now.context (specs.state path.old ring.old (specs.opened (Some held))) }
+        requires fits { specs.Opened ring.old (length out.old) held.packet }
+        requires paid { held.packet.asks ≡ true → max (length out.old) held.packet.least + held.packet.tag ≤ self.old.allowance.left + held.packet.header.start }
+        ensures { specs.Steps ask.now.context (specs.state path.old ring.old (specs.opened (Some held))) (specs.state path.new ring.new None) }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old.allowance self.new.allowance }
+        ensures left { self.old.allowance.left + held.packet.header.start ≤ self.new.allowance.left + length out.new }
+        ensures len { length out.new ≡ max (length out.old) held.packet.least + held.packet.tag }
+        ensures rest { self.new ≡ record self.old { allowance = self.new.allowance; asked = self.new.asked } }
+    {
+        if self.asked.is_none() && held.carried.is_some() && held.packet.asks() {
+            self.asked = Some(held.packet.space());
+        }
+        held.send(path, ring, ask, sender, &mut self.allowance, false, out);
+    }
+
+    /// Pads the last datagram to what each path carries, or as far as the address may get that much (RFC 9000, section 8.2.1).
+    fn pad<C>(&self, path: &mut Path<C>, packet: &mut Open)
+        ensures { specs.Idles path.old path.new }
+        ensures packet { packet.new ≡ record packet.old { least = packet.new.least } }
+        ensures least { packet.old.least ≤ packet.new.least }
+    {
+        let room = self.capacity.saturating_sub(self.start);
+        if room < self.min_mtu && self.challenges && let Some(challenge) = &mut path.data.challenge {
+            challenge.short = true;
+        }
+        packet.pad_to(self.start, self.min_mtu.min(room));
+    }
+
+    /// Finishes the last datagram of all.
+    fn finish_last<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(&mut self, path: &mut Path<C>, ring: &mut Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, held: Held, out: &mut Vec<u8>)
+        requires { specs.Good ask.now.context (specs.state path.old ring.old (specs.opened (Some held))) }
+        requires sized { specs.Sized self.old (length out.old) }
+        requires held { specs.Holds ring.old self.old (length out.old) (Some held) }
+        ensures { specs.Steps ask.now.context (specs.state path.old ring.old (specs.opened (Some held))) (specs.state path.new ring.new None) }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old.allowance self.new.allowance }
+        ensures sized { specs.Sized self.new (length out.new) }
+        ensures rest { self.new ≡ record self.old { allowance = self.new.allowance; asked = self.new.asked } }
+    {
+        let mut held = held;
+        if self.pads {
+            self.pad(path, &mut held.packet);
+        }
+        // One of a loss probe may be shorter, to get through if the path carries less than it did.
+        if self.pads_all && self.capacity.saturating_sub(self.start) >= self.segment {
+            held.packet.pad_to(self.start, self.segment);
+        }
+        self.finish(path, ring, ask, sender, held, out);
+    }
+
+    /// Asks the limits for another datagram, or for what is left of one. The answer is `None` if the packet may go. `owes` is whether its
+    /// space owes a loss probe.
+    fn hold<C: Controller, N, R, T>(&mut self, path: &mut Path<C>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, want: &mut Want, padded: bool, owes: bool) -> Option<Skip>
+        requires { padded ≡ true → want.old.space ≡ packet_types.SpaceId.Initial }
+        requires small { self.old.segment ≤ 65535 }
+        ensures { result ≡ None → want.new.closing ≡ false → owes ≡ false → (want.new.asks ≡ true) ⊎ (padded ≡ true) → self.new.segment + want.new.untracked ≤ self.new.allowance.left }
+        ensures left { (self.new.segment + want.new.untracked ≤ self.new.allowance.left) ⊎ (self.new.allowance.left ≡ self.old.allowance.left) }
+        ensures idles { specs.Idles path.old path.new }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old.allowance self.new.allowance }
+        ensures rest {
+            self.new ≡ record self.old {
+                allowance = self.new.allowance; blocked = self.new.blocked; window_blocked = self.new.window_blocked; rate_blocked = self.new.rate_blocked;
+                paced = self.new.paced
+            }
+        }
+        ensures want { want.new ≡ record want.old { asks = want.new.asks; held_back = want.new.held_back } }
+        ensures asks { want.new.asks ≡ true → want.old.asks ≡ true }
+        ensures back { result ≡ None → want.old.held_back ≡ false → want.new.held_back ≡ true → (want.new.asks ≡ false) × (padded ≡ false) }
+    {
+        if want.closing {
+            return None;
+        }
+        let now = ask.context.now;
+        let bytes = self.segment as u64 + want.untracked;
+        if (want.asks || padded) && !owes {
+            let paces_itself = path.data.congestion.paces_probe();
+            let paced = if want.bandwidth_probe && !paces_itself { want.untracked + 1 } else { bytes };
+            let challenge = want.space == SpaceId::Data && path.data.challenge.is_some_and(|it| it.pending);
+            if !self.allowance.by_window(path, bytes) {
+                return self.window_held(want);
+            }
+            if want.asks && !challenge && let Some(at) = path.data.congestion.pace(now, paced) {
+                sender.timers.set(Timer::Pacing, at);
+                self.blocked = true;
+                if !want.bandwidth_probe {
+                    self.paced = Some(at);
+                }
+                if !want.alone {
+                    return Some(Skip::Stop);
+                }
+                want.held_back = true;
+                want.asks = false;
+                return None;
+            }
+        }
+        // It holds back loss probes too. In time it lets them go, unlike the window, and a peer that fakes losses can't get around it.
+        if want.asks && let Some(rate) = sender.rate.as_deref_mut() && let Some(at) = rate.delay(now, bytes) {
+            sender.timers.set(Timer::Pacing, at);
+            self.rate_blocked = true;
+            if !want.alone {
+                return Some(Skip::Stop);
+            }
+            want.held_back = true;
+            want.asks = false;
+        }
+        None
+    }
+
+    /// The window has no room. Loss probes of later spaces may still go.
+    fn window_held(&mut self, want: &mut Want) -> Option<Skip>
+        ensures { self.new ≡ record self.old { blocked = self.new.blocked; window_blocked = self.new.window_blocked } }
+        ensures alone { elim result [ Some _ ↦ want.new ≡ want.old | None ↦ (want.old.alone ≡ true) × (want.new ≡ record want.old { asks = false; held_back = true }) ] }
+    {
+        self.blocked = true;
+        self.window_blocked |= !want.bandwidth_probe;
+        if !want.alone {
+            return Some(Skip::Next);
+        }
+        want.held_back = true;
+        want.asks = false;
+        None
+    }
+
+    /// Whether the address may get the first bytes of another datagram, and it's time for that.
+    fn may_start<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(&mut self, path: &mut Path<C>, ring: &Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, want: &Want, padded: bool) -> Option<Skip>
+        requires sized { specs.Sized self.old 0 }
+        requires { (want.now.sizes.sample ≤ 255) × (want.now.sizes.tag ≤ 255) }
+        ensures { result ≡ None → (self.old.datagrams < self.old.most) × (self.old.segment * self.old.datagrams + self.old.segment ≤ min self.old.budget 65535) }
+        ensures idles { specs.Idles path.old path.new }
+        ensures rest { self.new ≡ record self.old { blocked = self.new.blocked; paced = self.new.paced } }
+    {
+        if self.datagrams >= self.most {
+            return Some(Skip::Stop);
+        }
+        let built = self.segment * self.datagrams;
+        let datagram = self.segment.max(least(want.space) + want.sizes.tag);
+        if padded && self.beyond_budget((built + datagram.max(self.min_mtu)) as u64) {
+            defer_initial_probe(path, ring, sender);
+            return Some(Skip::Next);
+        }
+        if self.beyond_budget((built + datagram) as u64) {
+            // What is left may still be enough for a probe as short as it can be.
+            let owes = self.datagrams == 0 && want.space == SpaceId::Handshake && loss_probes(path, SpaceId::Handshake) > 0;
+            if !owes || self.beyond_budget((handshake_probe(path, &want.sizes, &ask.envelope.dst_cid, &ask.envelope.src_cid) + want.sizes.tag) as u64) {
+                return Some(Skip::Stop);
+            }
+        }
+        self.spread(path, ask, sender, want)
+    }
+
+    /// The handshake's first datagrams go one by one over the time of the first window. A burst could lose its end again and again.
+    fn spread<C, N, R, T>(&mut self, path: &Path<C>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, want: &Want) -> Option<Skip>
+        ensures { self.new ≡ record self.old { blocked = self.new.blocked; paced = self.new.paced } }
+    {
+        if want.space == SpaceId::Data || want.closing {
+            return None;
+        }
+        let packets = sender.sources.packets.get(want.space)?;
+        if packets.pending.crypto().is_empty() {
+            return None;
+        }
+        if self.datagrams != 0 {
+            return Some(Skip::Stop);
+        }
+        let both = path.spaces.handshake.as_deref()?;
+        let last = match (both.initial.time_of_last_ack_eliciting, both.handshake.time_of_last_ack_eliciting) {
+            (Some(a), Some(b)) => if a < b { b } else { a },
+            (Some(it), None) | (None, Some(it)) => it,
+            (None, None) => return None,
+        };
+        let until = last.saturating_add(Duration::from_nanos(u64::try_from(path.data.rtt.get().as_nanos() / 10).unwrap_or(u64::MAX)));
+        if ask.context.now >= until {
+            return None;
+        }
+        sender.timers.set(Timer::Pacing, until);
+        self.blocked = true;
+        self.paced = Some(until);
+        Some(Skip::Stop)
+    }
+
+    /// Finishes the last datagram, and starts another. Gives the packet back if the batch ends with it.
+    fn start_datagram<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(&mut self, path: &mut Path<C>, ring: &mut Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, want: &mut Want, held: Option<Held>, out: &mut Vec<u8>) -> Result<(), Step>
+        requires { specs.Good ask.now.context (specs.state path.old ring.old (specs.opened held)) }
+        requires sized { specs.Sized self.old (length out.old) }
+        requires held { specs.Holds ring.old self.old (length out.old) held }
+        requires want { (want.old.sizes.sample ≤ 255) × (want.old.sizes.tag ≤ 255) × (want.old.held_back ≡ false) }
+        requires untracked { elim held [ Some it ↦ self.old.capacity ≤ want.old.untracked + it.packet.header.start | None ↦ ⊤ ] }
+        ensures {
+            specs.Steps ask.now.context (specs.state path.old ring.old (specs.opened held))
+              (specs.state path.new ring.new (elim result [ Ok _ ↦ None | Err step ↦ specs.opened (specs.rest step) ]))
+        }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old.allowance self.new.allowance }
+        ensures sized { specs.Sized self.new (length out.new) }
+        ensures starts { elim result [ Ok _ ↦ specs.Starts self.new (length out.new) | Err step ↦ specs.Leaves ring.new self.new (length out.new) step ] }
+        ensures same { (self.new.segment ≤ self.old.segment) × (self.new.budget ≡ self.old.budget) × (length out.old ≤ length out.new) }
+        ensures want { want.new ≡ record want.old { asks = want.new.asks; held_back = want.new.held_back } }
+        ensures cleared { elim result [ Ok _ ↦ want.new.asks ≡ true → want.new.closing ≡ false → self.new.cleared ≡ true | Err step ↦ specs.stops step ] }
+    {
+        let padded = is_padded(ask.is_client(), want);
+        if let Some(skip) = self.may_start(path, ring, ask, sender, want, padded) {
+            return Err(skip.with(held));
+        }
+        let owes = loss_probes(path, want.space) > 0;
+        if let Some(skip) = self.hold(path, ask, sender, want, padded, owes) {
+            return Err(skip.with(held));
+        }
+        let now = ask.context.now;
+        let only_acks = want.space == SpaceId::Data && !want.asks && !want.closing;
+        if only_acks && self.segment < ACKS_SPACE && !acks_fit(path, now, in_1rtt(path, ring, &ask.envelope.dst_cid, self.segment)) {
+            return Err(Step::Stop(held));
+        }
+        if let Some(held) = held && let Err(rest) = self.end_datagram(path, ring, ask, sender, want, held, out) {
+            return Err(Step::Stop(rest));
+        }
+        if !self.open_datagram(path, want, padded, owes, out.len()) {
+            return Err(Step::Stop(None));
+        }
+        Ok(())
+    }
+
+    /// Finishes the last datagram, for another to follow. The error is the packet if it's the last of the batch, or `None` if the batch ends
+    /// after it.
+    fn end_datagram<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(&mut self, path: &mut Path<C>, ring: &mut Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, want: &Want, held: Held, out: &mut Vec<u8>) -> Result<(), Option<Held>>
+        requires { specs.Good ask.now.context (specs.state path.old ring.old (specs.opened (Some held))) }
+        requires sized { specs.Sized self.old (length out.old) }
+        requires held { specs.Holds ring.old self.old (length out.old) (Some held) }
+        ensures {
+            specs.Steps ask.now.context (specs.state path.old ring.old (specs.opened (Some held)))
+              (specs.state path.new ring.new (elim result [ Ok _ ↦ None | Err rest ↦ specs.opened rest ]))
+        }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old.allowance self.new.allowance }
+        ensures left { result ≡ Ok tt → (self.old.allowance.left + held.packet.header.start ≤ self.new.allowance.left + length out.new) × (length out.new ≤ self.old.capacity) }
+        ensures sized { specs.Sized self.new (length out.new) }
+        ensures full { elim result [ Ok _ ↦ length out.new ≡ self.new.segment * self.new.datagrams | Err rest ↦ specs.Leaves ring.new self.new (length out.new) (types.batch-Step.Stop rest) ] }
+        ensures same {
+            self.new ≡ record self.old { segment = self.new.segment; capacity = self.new.capacity; allowance = self.new.allowance; asked = self.new.asked }
+        }
+        ensures less { (self.new.segment ≤ self.old.segment) × (length out.old ≤ length out.new) × ((self.old.datagrams ≡ 1) ⊎ (self.new.segment ≡ self.old.segment)) }
+    {
+        let mut held = held;
+        if self.pads {
+            self.pad(path, &mut held.packet);
+        }
+        if self.datagrams > 1 || self.pads_all {
+            let bare = held.packet.reach(out.len()).saturating_sub(self.start);
+            if bare + MOST_PADDING < self.segment && !self.pads_all || self.capacity.saturating_sub(self.start) < self.segment {
+                return Err(Some(held));
+            }
+            held.packet.pad_to(self.start, self.segment);
+        }
+        self.finish(path, ring, ask, sender, held, out);
+        if self.datagrams == 1 {
+            // The first one's size is that of all. What was planned for the next has to fit that, or it waits for the next call.
+            self.segment = out.len();
+            self.capacity = out.len();
+            if self.segment < JOIN_SPACE || !self.still_fits(path, ring, ask, sender, want) {
+                return Err(None);
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts a datagram at this byte, if a loss probe that is to be in it is still owed.
+    fn open_datagram<C: Controller>(&mut self, path: &mut Path<C>, want: &Want, padded: bool, owes: bool, start: usize) -> bool
+        requires sized { specs.Sized self.old start }
+        requires full { (start ≡ self.old.segment * self.old.datagrams) × (self.old.datagrams < self.old.most) }
+        requires room { self.old.segment * self.old.datagrams + self.old.segment ≤ min self.old.budget 65535 }
+        requires allowed { want.now.closing ≡ false → (want.now.asks ≡ true) ⊎ (padded ≡ true) → owes ≡ false → self.old.segment ≤ self.old.allowance.left }
+        requires back { want.now.held_back ≡ true → (want.now.asks ≡ false) × (padded ≡ false) }
+        ensures idles { specs.Idles path.old path.new }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old.allowance self.new.allowance }
+        ensures sized { specs.Sized self.new start }
+        ensures starts { result ≡ true → specs.Starts self.new start }
+        ensures cleared { result ≡ true → want.now.asks ≡ true → want.now.closing ≡ false → self.new.cleared ≡ true }
+        ensures same { (self.new.segment ≡ self.old.segment) × (self.new.budget ≡ self.old.budget) }
+    {
+        let probe = owes && !want.held_back;
+        let mut limit = self.segment;
+        if probe {
+            limit = limit.min(self.min_mtu);
+            if !self.allowance.by_loss_probe(path, want.space, limit as u64, true) {
+                return false;
+            }
+        }
+        self.cleared = !want.closing && (probe || want.asks || padded);
+        self.start = start;
+        self.capacity = start + limit;
+        self.datagrams += 1;
+        self.joins = true;
+        self.pads = false;
+        self.challenges = false;
+        true
+    }
+
+    /// Whether what was planned for 1-RTT fits a datagram of the first one's size.
+    fn still_fits<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(&self, path: &Path<C>, ring: &Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, want: &Want) -> bool {
+        // What repeats data takes any size.
+        if want.space != SpaceId::Data || want.bandwidth_probe {
+            return true;
+        }
+        let room = in_1rtt(path, ring, &ask.envelope.dst_cid, self.segment);
+        let due = if ring.has(SpaceId::Data) { due(path, &mut sender.sources, ask.envelope.local, SpaceId::Data, room) } else { SendableFrames::NONE };
+        !want.held_back && due.other || !want.asks && due.acks && acks_fit(path, ask.context.now, room)
+    }
+
+    /// Finishes the last packet, for another to follow in its datagram.
+    fn join_datagram<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(&mut self, path: &mut Path<C>, ring: &mut Keyring<H, S, O>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, want: &mut Want, held: Held, room: usize, out: &mut Vec<u8>) -> Result<(), Step>
+        requires { specs.Good ask.now.context (specs.state path.old ring.old (specs.opened (Some held))) }
+        requires sized { specs.Sized self.old (length out.old) }
+        requires held { specs.Holds ring.old self.old (length out.old) (Some held) }
+        requires untracked { self.old.capacity ≤ want.old.untracked + held.packet.header.start }
+        ensures {
+            specs.Steps ask.now.context (specs.state path.old ring.old (specs.opened (Some held)))
+              (specs.state path.new ring.new (elim result [ Ok _ ↦ None | Err step ↦ specs.opened (specs.rest step) ]))
+        }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old.allowance self.new.allowance }
+        ensures sized { specs.Sized self.new (length out.new) }
+        ensures starts { elim result [ Ok _ ↦ specs.Starts self.new (length out.new) | Err step ↦ specs.Leaves ring.new self.new (length out.new) step ] }
+        ensures same { (self.new.segment ≤ self.old.segment) × (self.new.budget ≡ self.old.budget) × (length out.old ≤ length out.new) }
+        ensures want { want.new ≡ record want.old { asks = want.new.asks; held_back = want.new.held_back } }
+        ensures cleared { elim result [ Ok _ ↦ want.new.asks ≡ true → want.new.closing ≡ false → self.new.cleared ≡ true | Err step ↦ specs.stops step ] }
+    {
+        // Behind ACKs alone no limit was asked for it yet.
+        if want.asks && !want.closing && !self.cleared {
+            if self.allowance.by_loss_probe(path, want.space, want.untracked, false) || self.allowance.by_window(path, want.untracked) {
+                self.cleared = true;
+            } else if let Some(skip) = self.window_held(want) {
+                return Err(skip.with(Some(held)));
+            }
+        }
+        let only_acks = want.space == SpaceId::Data && !want.asks && !want.closing;
+        if only_acks && room < ACKS_SPACE && !acks_fit(path, ask.context.now, in_1rtt(path, ring, &ask.envelope.dst_cid, room)) {
+            return Err(Step::Stop(Some(held)));
+        }
+        self.finish(path, ring, ask, sender, held, out);
+        Ok(())
+    }
+
+    /// Writes packets until nothing is left to send, or something holds back the rest. The answer is whether nothing is left.
+    pub fn run<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T: Tokens>(
+        &mut self,
+        path: &mut Path<C>,
+        ring: &mut Keyring<H, S, O>,
+        ask: &Ask<'_>,
+        sender: &mut Sender<'_, N, R, T>,
+        closing: Option<Closing<'_>>,
+        out: &mut Vec<u8>,
+    ) -> bool
+        requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+        requires sized { specs.Sized self.old (length out.old) }
+        requires empty { specs.Holds ring.old self.old (length out.old) None }
+        ensures { specs.Steps ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new None) }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old.allowance self.new.allowance }
+        ensures sized { specs.Sized self.new (length out.new) }
+        ensures same { (self.new.segment ≤ self.old.segment) × (self.new.budget ≡ self.old.budget) }
+    {
+        let mut held: Option<Held> = None;
+        let mut at: usize = if path.spaces.has(SpaceId::Initial) { 0 } else { 2 };
+        'packets: while at < 3 {
+            let space = if at == 0 { SpaceId::Initial } else if at == 1 { SpaceId::Handshake } else { SpaceId::Data };
+            match self.step(path, ring, ask, sender, space, closing, held, out) {
+                Step::Next(rest) => {
+                    held = rest;
+                    at += 1;
+                }
+                Step::Again(last) => held = Some(last),
+                Step::Stop(rest) => {
+                    if let Some(held) = rest {
+                        self.finish_last(path, ring, ask, sender, held, out);
+                    }
+                    return false;
+                }
+            }
+        }
+        if let Some(held) = held {
+            self.finish_last(path, ring, ask, sender, held, out);
+        }
+        true
+    }
+
+    /// Writes the next packet of a space, if there is something to send in it.
+    fn step<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T: Tokens>(
+        &mut self,
+        path: &mut Path<C>,
+        ring: &mut Keyring<H, S, O>,
+        ask: &Ask<'_>,
+        sender: &mut Sender<'_, N, R, T>,
+        space: SpaceId,
+        closing: Option<Closing<'_>>,
+        held: Option<Held>,
+        out: &mut Vec<u8>,
+    ) -> Step
+        requires { specs.Good ask.now.context (specs.state path.old ring.old (specs.opened held)) }
+        requires sized { specs.Sized self.old (length out.old) }
+        requires held { specs.Holds ring.old self.old (length out.old) held }
+        ensures { specs.Steps ask.now.context (specs.state path.old ring.old (specs.opened held)) (specs.state path.new ring.new (specs.opened (specs.rest result))) }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes self.old.allowance self.new.allowance }
+        ensures sized { specs.Sized self.new (length out.new) }
+        ensures leaves { specs.Leaves ring.new self.new (length out.new) result }
+        ensures same { (self.new.segment ≤ self.old.segment) × (self.new.budget ≡ self.old.budget) }
+        ensures grows { (length out.old ≤ length out.new) × (elim result [ types.batch-Step.Again _ ↦ length out.old < length out.new | _ ↦ ⊤ ]) }
+    {
+        let Some(sizes) = ring.sizes(space) else { return Step::Next(held) };
+        let finish_first = closing.is_some_and(|it| it.finish_first);
+        if finish_first && space == SpaceId::Initial {
+            return Step::Next(held);
+        }
+        let now = ask.context.now;
+        let room = in_1rtt(path, ring, &ask.envelope.dst_cid, self.segment);
+        let mut due = due(path, &mut sender.sources, ask.envelope.local, space, room);
+        // An end that only acknowledges needs to hear at times that its ACKs arrive (RFC 9000, section 13.2.4).
+        if space == SpaceId::Data && due.acks && !due.other && closing.is_none() && ask.ping.is_some_and(|it| sender.liveness.wants_proof(now, it)) {
+            path.spaces.data.ping_pending = true;
+            due.other = true;
+        }
+        let untracked = match &held {
+            Some(it) => self.capacity.saturating_sub(it.packet.start()) as u64,
+            None => 0,
+        };
+        let bandwidth_probe = space == SpaceId::Data && due.is_empty() && closing.is_none() && probes_bandwidth(path, ring, ask, sender, self, untracked);
+        if due.is_empty() && !bandwidth_probe && closing.is_none() {
+            return Step::Next(held);
+        }
+        // Those of an address that isn't validated don't go alone while its PATH_CHALLENGE waits, which needs the bytes that it may get.
+        let waits = !path.data.validated && path.data.challenge.is_some_and(|it| it.pending);
+        let mut want = Want {
+            space,
+            sizes,
+            asks: due.other || bandwidth_probe,
+            alone: space == SpaceId::Data && due.acks && !waits,
+            held_back: false,
+            bandwidth_probe,
+            closing: closing.is_some(),
+            untracked,
+        };
+        self.pads_all |= space == SpaceId::Data && sender.sources.config.pad_to_mtu;
+        let done = match held {
+            Some(held) => {
+                let room = self.capacity.saturating_sub(held.packet.reach(out.len()));
+                if self.joins && room >= JOIN_SPACE + sizes.tag {
+                    self.join_datagram(path, ring, ask, sender, &mut want, held, room, out)
+                } else {
+                    self.start_datagram(path, ring, ask, sender, &mut want, Some(held), out)
+                }
+            }
+            None => self.start_datagram(path, ring, ask, sender, &mut want, None, out),
+        };
+        match done {
+            Ok(()) => self.write_packet(path, ring, ask, sender, want, closing, out),
+            Err(step) => step,
+        }
+    }
+
+    /// Writes a packet where the last datagram has room.
+    fn write_packet<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T: Tokens>(
+        &mut self,
+        path: &mut Path<C>,
+        ring: &mut Keyring<H, S, O>,
+        ask: &Ask<'_>,
+        sender: &mut Sender<'_, N, R, T>,
+        want: Want,
+        closing: Option<Closing<'_>>,
+        out: &mut Vec<u8>,
+    ) -> Step
+        requires { specs.Good ask.now.context (specs.state path.old ring.old None) }
+        requires sized { specs.Sized self.old (length out.old) }
+        requires starts { specs.Starts self.old (length out.old) }
+        requires cleared { want.asks ≡ true → closing ≡ None → self.old.cleared ≡ true }
+        requires tag { want.sizes.tag ≤ 255 }
+        ensures { specs.Steps ask.now.context (specs.state path.old ring.old None) (specs.state path.new ring.new (specs.opened (specs.rest result))) }
+        ensures less { path.new.tracked.current.bytes ≤ path.old.tracked.current.bytes }
+        ensures leaves { specs.Leaves ring.new self.new (length out.new) result }
+        ensures len { length out.new ≤ self.new.segment * self.new.datagrams }
+        ensures rest {
+            self.new ≡ record self.old {
+                joins = self.new.joins; pads = self.new.pads; challenges = self.new.challenges; closed = self.new.closed; fault = self.new.fault
+            }
+        }
+        ensures grows { (length out.old ≤ length out.new) × (elim result [ types.batch-Step.Again _ ↦ length out.old < length out.new | _ ↦ ⊤ ]) }
+    {
+        let space = want.space;
+        let is_client = ask.is_client();
+        if is_client && space == SpaceId::Handshake && ring.has(SpaceId::Initial) {
+            leave_initial(path, ring, ask, sender);
+        }
+        let place = Place { space, dst_cid: ask.envelope.dst_cid, capacity: self.capacity };
+        let mut packet = match begin(path, ring, ask, sender, place, out) {
+            Ok(packet) => packet,
+            Err(fault) => {
+                self.fault = Some(fault);
+                return Step::Stop(None);
+            }
+        };
+        self.joins &= space != SpaceId::Data;
+        self.pads |= space == SpaceId::Initial && (is_client || want.asks);
+        if let Some(closing) = closing {
+            let finish_first = if closing.finish_first && space == SpaceId::Handshake { Some(JOIN_SPACE + want.sizes.tag) } else { None };
+            let farewell = Farewell { reason: closing.reason, finish_first };
+            write_close(path, sender.sources.packets, space, farewell, ask.context.now, sender.sources.stats, packet.end(), out);
+            self.closed = space == ask.context.highest;
+            let held = Some(Held { packet, carried: None });
+            return if self.closed { Step::Stop(held) } else { Step::Next(held) };
+        }
+        let carried = write_frames(path, ask, sender, &want, &mut packet, out);
+        self.pads |= carried.requires_padding;
+        self.challenges |= carried.path_challenge;
+        let held = Held { packet, carried: Some(carried) };
+        if want.held_back { Step::Stop(Some(held)) } else { Step::Again(held) }
+    }
+}
+
+/// Writes the frames of a packet that isn't a close.
+fn write_frames<C: Controller, N, R, T: Tokens>(path: &mut Path<C>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, want: &Want, packet: &mut Open, out: &mut Vec<u8>) -> Carried
+    ensures { specs.Stays packet.old.end out.old out.new }
+    ensures idles { specs.Idles path.old path.new }
+    ensures packet { packet.new ≡ record packet.old { asks = packet.new.asks } }
+    ensures asks { packet.new.asks ≡ true → want.now.asks ≡ true }
+{
+    let plan = Plan {
+        now: ask.context.now,
+        path: ask.context.path,
+        space: want.space,
+        number: packet.number(),
+        end: packet.end(),
+        asks: want.asks,
+        bandwidth_probe: want.bandwidth_probe,
+        local: ask.envelope.local,
+    };
+    let carried = fill(path, &mut sender.sources, plan, out);
+    packet.set_asks(carried.asks);
+    if carried.largest_acked.is_some() {
+        note_acks(path, ask, sender, want.space);
+    }
+    carried
+}
+
+/// An ACK is in a packet. In 1-RTT the next one that isn't due waits until the peer could have acknowledged this packet.
+fn note_acks<C: Controller, N, R, T>(path: &mut Path<C>, ask: &Ask<'_>, sender: &Sender<'_, N, R, T>, space: SpaceId)
+    ensures { specs.Idles path.old path.new }
+{
+    if let Some(numbers) = path.spaces.get_mut(space) {
+        numbers.acks.sent();
+    }
+    if space == SpaceId::Data {
+        path.timers.stop(PathTimer::MaxAckDelay);
+        let delay = path.data.rtt.get().saturating_add(sender.sources.frequency.peer_max_ack_delay()).saturating_add(Duration::from_nanos(TIMER_GRANULARITY));
+        path.next_bundled_ack_time = Some(ask.context.now.saturating_add(delay));
+    }
+}

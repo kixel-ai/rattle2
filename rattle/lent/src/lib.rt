@@ -1,0 +1,6 @@
+//! What borrows in ways that no other crate does yet, for tests of the C, C++ and Go that `snek ffi` writes.
+
+#![never_panics]
+
+pub mod cases;
+pub use cases::{Mark, Page, Scale, Tally, marked, sum_after, taken};

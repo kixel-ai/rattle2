@@ -331,7 +331,7 @@ impl Element {
         let (given, nan, own_nan) = match self.leaf {
             Some(Leaf::Float(_)) => (
                 "rs.withoutNan(array)",
-                " It throws for a NaN, which no float of Rattle's is.",
+                " It throws for a NaN, whose bits JavaScript may change.",
                 ", and nothing there looks for a NaN",
             ),
             _ => ("array", "", ""),

@@ -120,6 +120,62 @@ impl Api {
         true
     }
 
+    /// What differs for a library whose code is Rattle's and not its Rust: nothing writes the text of a float, and each process has the
+    /// same hashes.
+    pub fn of_rattle(&mut self) {
+        let types = (self.records.iter_mut().map(|it| &mut it.methods))
+            .chain(self.enums.iter_mut().map(|it| &mut it.methods))
+            .chain(self.objects.iter_mut().map(|it| &mut it.methods));
+        for it in types.flatten().filter(|it| it.access == Access::Hash) {
+            it.docs = "A hash, the same for any two that are equal. It has no secret, so whoever picks the values can have them collide.".into();
+        }
+
+        let types = (0..self.records.len()).map(Type::Record);
+        let types = types.chain((0..self.enums.len()).map(Type::Enum));
+        let types = types.chain((0..self.objects.len()).map(Type::Object));
+        let found: Vec<Type> = types.filter(|it| self.has_float(it)).collect();
+        for ty in found {
+            let methods = match ty {
+                Type::Record(i) => &mut self.records[i].methods,
+                Type::Enum(i) => &mut self.enums[i].methods,
+                Type::Object(i) => &mut self.objects[i].methods,
+                _ => continue,
+            };
+            methods.retain(|it| it.access != Access::Debug);
+        }
+    }
+
+    /// Whether some part of a value of this type is a float.
+    fn has_float(&self, ty: &Type) -> bool {
+        let mut seen = vec![ty.clone()];
+        let mut next = 0;
+        while let Some(it) = seen.get(next).cloned() {
+            next += 1;
+            let of = |all: &[Field]| all.iter().map(|it| it.ty.clone()).collect::<Vec<_>>();
+            let variants = |all: &[Variant]| all.iter().flat_map(|it| of(&it.fields)).collect();
+            let parts = match &it {
+                Type::Record(i) => of(&self.records[*i].fields),
+                Type::Enum(i) => variants(&self.enums[*i].variants),
+                Type::Object(i) | Type::Slice(i) => match &self.objects[*i].form {
+                    Form::Struct(all) => of(all),
+                    Form::Enum(all) => variants(all),
+                    Form::Tuple(all) => all.clone(),
+                    Form::Array(_, it) | Form::List(it) => vec![it.clone()],
+                    Form::Hidden | Form::String => Vec::new(),
+                },
+                Type::F32 | Type::F64 => return true,
+                _ => Vec::new(),
+            };
+            let mut add = |it: &Type| {
+                if !seen.contains(it) {
+                    seen.push(it.clone());
+                }
+            };
+            parts.iter().chain([&it]).for_each(|it| each(it, &mut add));
+        }
+        false
+    }
+
     /// What a call copies, allocates or moves, and how long what it gives borrows, for its documentation. Of what the crate's own
     /// code does, this says nothing.
     pub fn notes(&self, function: &Function, name: &dyn Fn(&str) -> String) -> Vec<String> {
@@ -345,7 +401,7 @@ pub struct Function {
     pub access: Access,
 }
 
-/// What an exported function does in Rust. All but the first are of the glue's making, and only `From` and `Into` of the
+/// What an exported function does. All but the first are of the glue's making, and only `From` and `Into` of the
 /// crate's.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Access {
@@ -453,7 +509,7 @@ pub struct Param {
     pub ty: Type,
 }
 
-/// A type as the API uses it, in the exact form that the Rust side takes or returns.
+/// A type as the API uses it, in the exact form that the crate's function takes or returns.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Type {
     Unit,

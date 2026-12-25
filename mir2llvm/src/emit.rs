@@ -43,7 +43,7 @@ pub struct Emitter<'t> {
 /// Lowers the program from the exports on, without the types that only C knows.
 fn lowered<'t>(mut types: Types<'t>, request: &Request<'t>) -> Result<LoweredUnit<'t>> {
     if let Some(it) = request.binding {
-        it.check_types(types.program)?;
+        it.check_types(types.program, request.interface)?;
         it.opaque.iter().for_each(|it| types.hide(it));
     }
     let modules = request.interface.iter().map(|interface| Module {

@@ -22,7 +22,7 @@ use crate::token_id::TokenId;
 use crate::{claims, path, tier, wire};
 
 /// Which rule refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Code {
     /// The token grants neither publish nor subscribe.
     UselessToken,
@@ -69,7 +69,7 @@ pub enum Code {
 }
 
 /// Why something was refused.
-#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Drop, PartialEq, Eq, Hash)]
 pub struct Refused {
     /// Which rule it broke.
     pub code: Code,
@@ -112,7 +112,7 @@ fn because(error: Error) -> Refused {
 /// What a key may sign: a root, and the prefixes beneath it that a token may name.
 ///
 /// A prefix is `foo`, never the pattern `foo/**` that a key's document may have. [`Fields::read`] gives the prefixes of those.
-#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq, Hash)]
 pub struct Scope {
     /// The path that the prefixes are relative to.
     pub root: String,
@@ -123,7 +123,7 @@ pub struct Scope {
 }
 
 /// What a token claims: a root, and the prefixes beneath it that its holder may use.
-#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq, Hash)]
 pub struct Claims {
     /// The path that the prefixes are relative to.
     pub root: String,
@@ -134,7 +134,7 @@ pub struct Claims {
 }
 
 /// What a session may do at a path. Its prefixes are relative to that path, and the empty one is all of it.
-#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq, Hash)]
 pub struct Permissions {
     /// What it may publish.
     pub publish: Vec<String>,
@@ -274,7 +274,7 @@ impl Claims {
 /// What an auth server grants a session.
 ///
 /// A prefix is `foo`, never the pattern `foo/**` that the server's document may have. [`read_pattern`] gives the prefix of one.
-#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq, Hash)]
 pub struct Grant {
     /// The prefixes that the session may publish.
     pub publish: Vec<String>,
@@ -395,7 +395,7 @@ pub fn write_pattern(prefix: &str) -> Result<String, Refused> {
 }
 
 /// The fields of a token or a scope that say what it grants.
-#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq, Hash)]
 pub struct Fields {
     /// What a release before 0.22 wrote for `publish`.
     pub put: Option<Vec<String>>,
@@ -483,7 +483,7 @@ pub fn cadence_seconds(cadence: u64) -> u64 {
 }
 
 /// How a lease ended.
-#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Drop, PartialEq, Eq, Hash)]
 pub struct Closed {
     /// Why, as the wire spells it.
     pub reason: String,

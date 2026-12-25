@@ -20,7 +20,6 @@ Implementation:
   - Put `after = ["snek"]` on `[tests.prove]` (NOT `mir`, preserving x86-64 proof runs without fetching unuploaded MIR) and `after = ["snek", "mir"]` only on the tasks that actually execute `SNEK_BIN` or `SNEK_FFI_*` (`uploaded`, `emit`, `crates`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`). Keep `[setup.mir]` independent of `after = ["snek"]` (having `[setup.mir]` build `--bin snek` into `.tmp/targets/setup` directly before running `snek fetch`, which completes before the main phase starts without adding `snek/**` to `mir2js`/`mir2wasmgc`/`mir2llvm`/`clippy`'s `after` cache digests).
   - In [`rattle/snek.sh`](/rattle/snek.sh), if `SNEK_BIN` is set (non-empty), verify `[ -x "$SNEK_BIN" ]` and `exec "$SNEK_BIN" "$@"` — **failing loudly** if `SNEK_BIN` is missing or not executable rather than silently falling back to `cargo run -q -p snek` (keep `cargo run` fallback only when `SNEK_BIN` is unset for interactive runs).
   - In [`snek-ffi/example.sh`](/snek-ffi/example.sh), fast-path `SNEK_FFI_REPLAY` / `SNEK_FFI_BIND` when set (copying or symlinking to `$out` without acquiring `.tmp/snek-ffi.lock` or invoking `cargo build`, and failing loudly if set to a non-executable path).
-  - In [`snek-ffi/test.sh`](/snek-ffi/test.sh), if [`ffi-glue-c`](/quest/m13/ffi-glue-c.md) has not yet landed and `ffi-replay` / `.tmp/snek-ffi.lock` is still present, pass `--target-dir "$PWD/.tmp/targets/snek-ffi-c"` (or set `CARGO_TARGET_DIR`) to `rattle/snek.sh test --target asan -- build ...` and drop `.tmp/snek-ffi.lock` around `ffi-replay` so `snek-ffi-c`, `snek-ffi-libraries`, and `snek-ffi-python` never block one another (skip if `ffi-glue-c` has already deleted `ffi-replay` and `.tmp/snek-ffi.lock`).
 - **Per-task persistent `CARGO_TARGET_DIR` and `[repo] ci = false` ([`quest.toml`](/quest.toml)):**
   - Set `ci = false` under `[repo]` in [`quest.toml`](/quest.toml).
   - Give each independent Cargo gate task (`clippy`, `tools`, `plans`, `mir2llvm`, `mir2llvm-tv`, `snek-ffi`, `emit`, `mir2js`, `mir2wasmgc`, `native`) its own persistent `CARGO_TARGET_DIR="$PWD/.tmp/targets/<task>"` inside `run` (keeping `run` static so `quest` cache keys stay checkout-independent, while `mbx` shares 100% of compiled units content-addressed across target dirs via `share_workspace_root = true`). Pass `SNEK_BIN`, `SNEK_FFI_REPLAY`, and `SNEK_FFI_BIND` to all gate tasks that run `snek.sh` or `snek-ffi/example.sh`.
@@ -35,7 +34,6 @@ Implementation:
 ## Related
 
 - [Split rattle-ir into core, rattle-typed, and rattle-lower crates](/quest/m9/dag-and-conflicts/split-rattle-ir-layers.md) - adds `rattle-lower/**` and `rattle-typed/**` to `[setup.snek]` `inputs` if landed first
-- [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - deletes `ffi-replay` and `.tmp/snek-ffi.lock` from `snek-ffi/test.sh`
 
 ## Hosts
 

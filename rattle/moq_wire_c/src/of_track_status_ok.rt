@@ -1,0 +1,169 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_TrackStatusOk_free(c_self: Option<moq_wire_TrackStatusOk>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_TrackStatusOk { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn moq_wire_TrackStatusOk_debug(c_self: &mut moq_wire_TrackStatusOk_ref, c_status: Option<&mut i32>) -> Option<moq_wire_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(moq_wire_String { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_TrackStatusOk_from_fields(c_largest: moq_wire_option_Location, c_properties: Option<&moq_wire_DraftProperties>, c_status: Option<&mut i32>) -> Option<moq_wire_TrackStatusOk>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_properties ≡ None) }
+{
+    let a1 = match c_properties { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a1 = a1.into_value();
+    let given = moq_wire::drafts::TrackStatusOk { largest: lift_moq_wire_option_Location(c_largest), properties: a1 };
+    Some(moq_wire_TrackStatusOk { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_TrackStatusOk_get_largest(c_self: &mut moq_wire_TrackStatusOk_ref, c_status: Option<&mut i32>) -> moq_wire_option_Location
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_Location::None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().largest.clone();
+    own.end();
+    lower_moq_wire_option_Location(given)
+}
+
+pub unsafe fn moq_wire_TrackStatusOk_get_properties(c_self: &mut moq_wire_TrackStatusOk_ref, c_status: Option<&mut i32>) -> moq_wire_DraftProperties_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_DraftProperties_ref { lent: Near::none() };
+        }
+        Ok(it) => it,
+    };
+    let (own, lent) = own.lend(move |it| from_ref(&it.properties));
+    own.end();
+    moq_wire_DraftProperties_ref { lent: lent.near() }
+}
+
+pub unsafe fn moq_wire_TrackStatusOk_into_fields(c_self: Option<&moq_wire_TrackStatusOk>, c_out0: &mut Slot<moq_wire_option_Location>, c_out1: &mut Slot<Option<moq_wire_DraftProperties>>, c_status: Option<&mut i32>)
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return;
+        }
+        Ok(it) => it,
+    } };
+    let own = own.into_value();
+    let given = { let moq_wire::drafts::TrackStatusOk { largest: f0, properties: f1 } = own; (f0, f1,) };
+    let (r0, r1,) = given;
+            c_out0.put(lower_moq_wire_option_Location(r0));
+            c_out1.put(Some(moq_wire_DraftProperties { handle: call::handle(r1) }));
+}
+
+pub unsafe fn moq_wire_TrackStatusOk_clone(c_self: &mut moq_wire_TrackStatusOk_ref, c_status: Option<&mut i32>) -> Option<moq_wire_TrackStatusOk>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(moq_wire_TrackStatusOk { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_TrackStatusOk_eq(c_self: &mut moq_wire_TrackStatusOk_ref, c_other: &mut moq_wire_TrackStatusOk_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_TrackStatusOk_hash(c_self: &mut moq_wire_TrackStatusOk_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

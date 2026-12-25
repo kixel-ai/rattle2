@@ -2,7 +2,7 @@
 
 use crate::interface::Interface;
 use crate::syntax::Program;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, String>;
@@ -13,7 +13,8 @@ pub struct Binding {
     /// The functions that C can call.
     pub exports: BTreeMap<String, String>,
     /// The functions of an `unsafe extern "Rattle"`, each with the C function that is one. The program that was proven has a body for
-    /// each, which is a model: it shows that the contract can be kept, and Rattle's interpreter runs it. C's takes its place here.
+    /// each, which is a model: it shows that the contract can be kept, and Rattle's interpreter runs it. C's takes its place here. One
+    /// with the name [`CALLED`] calls the function that its first argument leads to, with the others.
     pub imports: BTreeMap<String, String>,
     /// The types that only C knows what is in. What a crate has there is for the models, and code that needs the layout of one is refused:
     /// it can hold its address, and nothing more.
@@ -24,7 +25,17 @@ pub struct Binding {
     /// The types of ours that are one address, and that C has as this address. It gives the value back with that, and also lends it so:
     /// for a `&` of one, C passes the address itself. Only we know what is there.
     pub pointers: BTreeSet<String>,
+    /// The types of ours that C keeps as a struct of two addresses, each with a number after it: a borrow, and what lent it. C copies
+    /// one as it likes and passes it by value, also for a `&` or `&mut` of one, which then leads to C's copy for the call.
+    pub borrows: BTreeSet<String>,
+    /// The types of ours that C copies as so many numbers, and never looks into, each with an array of such numbers as `[u64; 2]`. Only
+    /// we know what is there. Its size has to be the array's.
+    pub values: BTreeMap<String, String>,
 }
+
+/// In the place of a name: the function that an import's first argument leads to, as C passes a callback. Its type is on the list of
+/// what only C knows.
+pub const CALLED: &str = "*";
 
 /// The file in a crate's folder with the contracts that its imports are trusted to keep.
 pub const AXIOMS: &str = "imports.axioms";
@@ -34,11 +45,24 @@ const HEAD: &str = "the proof holds only if C keeps these contracts and none of 
 /// What a line starts with that says why, which nothing compares.
 const WHY: &str = "    // Why: ";
 
+/// The bits of each number in the array that C has a value as, and how many there are.
+pub fn numbers(text: &str) -> Result<(u32, u64)> {
+    let inner = text.strip_prefix("[u").and_then(|it| it.strip_suffix(']'));
+    let (bits, count) = inner.and_then(|it| it.split_once("; ")).unwrap_or_default();
+    match (bits, count.parse()) {
+        ("8" | "16" | "32" | "64", Ok(count @ 1..)) => Ok((bits.parse().unwrap_or(8), count)),
+        _ => Err(format!(
+            "`{text}` is no array of numbers, such as `[u64; 2]`"
+        )),
+    }
+}
+
 impl Binding {
     /// Refuses a name that C can't have, or has already, and a path of the wrong kind.
     pub fn check(&self, interface: Option<&Interface>) -> Result<()> {
         let mut names = BTreeSet::new();
-        for (path, name) in self.exports.iter().chain(&self.imports) {
+        let imports = self.imports.iter().filter(|it| it.1 != CALLED);
+        for (path, name) in self.exports.iter().chain(imports) {
             let mut bytes = name.bytes();
             let is_letter = |it: u8| it == b'_' || it.is_ascii_alphabetic();
             let starts = bytes.next().is_some_and(is_letter);
@@ -69,37 +93,32 @@ impl Binding {
         Ok(())
     }
 
-    /// Refuses a type that the program doesn't have, and one that two lists here say something of.
-    pub fn check_types(&self, program: &Program) -> Result<()> {
-        let has = |it: &String| program.definitions.contains_key(it);
-        for it in &self.opaque {
-            if !has(it) {
-                return Err(format!(
-                    "{it} can't be opaque: this program has no such type"
-                ));
+    /// Refuses a type that the program and its crates don't have, and one that C is said to have in two ways. MIR has no type that
+    /// nothing makes or looks into, as that of a callback.
+    pub fn check_types(&self, program: &Program, interface: Option<&Interface>) -> Result<()> {
+        let kinds: [(&str, Vec<&String>); 5] = [
+            ("opaque", self.opaque.iter().collect()),
+            ("a handle", self.handles.iter().collect()),
+            ("a pointer", self.pointers.iter().collect()),
+            ("a borrow", self.borrows.iter().collect()),
+            ("a value", self.values.keys().collect()),
+        ];
+        let mut seen: HashMap<&str, &str> = HashMap::new();
+        for (kind, paths) in kinds {
+            for it in paths {
+                let is_public = interface.is_some_and(|all| all.types.contains_key(it));
+                if !is_public && !program.definitions.contains_key(it) {
+                    return Err(format!(
+                        "{it} can't be {kind}: this program has no such type"
+                    ));
+                }
+                if let Some(other) = seen.insert(it, kind) {
+                    return Err(format!("{it} is {other}, so it can't be {kind} too"));
+                }
             }
         }
-        for it in &self.handles {
-            if !has(it) {
-                return Err(format!(
-                    "{it} can't be a handle: this program has no such type"
-                ));
-            }
-            if self.opaque.contains(it) {
-                return Err(format!("{it} is opaque, so it can't be a handle of ours"));
-            }
-        }
-        for it in &self.pointers {
-            if !has(it) {
-                return Err(format!(
-                    "{it} can't be a pointer: this program has no such type"
-                ));
-            }
-            if self.opaque.contains(it) || self.handles.contains(it) {
-                return Err(format!(
-                    "{it} is a pointer, so it can't be opaque or a handle too"
-                ));
-            }
+        for (it, text) in &self.values {
+            numbers(text).map_err(|error| format!("{it} can't be a value: {error}"))?;
         }
         Ok(())
     }
@@ -111,7 +130,13 @@ impl Binding {
         let mut text = HEAD.to_string();
         for (path, name) in &self.imports {
             let import = &interface.imports[path];
-            let _ = write!(text, "\naxiom {path}, of the symbol `{name}`\n");
+            let _ = match name == CALLED {
+                true => write!(
+                    text,
+                    "\naxiom {path}, of the function that its first argument leads to\n"
+                ),
+                false => write!(text, "\naxiom {path}, of the symbol `{name}`\n"),
+            };
             if import.is_total {
                 text += "    // Each call of it ends.\n";
             }

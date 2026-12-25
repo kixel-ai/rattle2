@@ -1,0 +1,16 @@
+//! What moq-auth decides, as a library for other crates of Rattle. The program beside it also has what runs a text.
+
+#![total]
+
+pub mod access;
+pub mod claims;
+pub mod decide;
+pub mod error;
+pub mod grant;
+pub mod lease;
+pub mod path;
+pub mod rate;
+pub mod refusal;
+pub mod tier;
+pub mod token_id;
+pub mod wire;

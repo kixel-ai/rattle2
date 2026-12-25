@@ -1,34 +1,6 @@
-//! Compares the translation with the answers of moq-msf and moq-mux, which `just record moq_msf` wrote, and has the rules that
-//! those answers don't show.
+//! What the answers are that `interpreter.rs` compares, and the rules that they don't show.
 
 use moq_msf::{Entry, Packaging, Reason, Refused, Wired};
-
-const RECORDED: &str = include_str!("../../../rattle/moq_msf/moq.txt");
-
-#[test]
-fn the_real_crates_agree() {
-    for (index, line) in RECORDED.lines().enumerate() {
-        // Miri would take hours for all.
-        if cfg!(miri) && (index % 14 != 0 || line.len() > 150) {
-            continue;
-        }
-        let parts: Vec<_> = line.split(' ').collect();
-        let [target, hex, answer] = parts[..] else {
-            panic!("{line} hasn't three parts");
-        };
-        // A block of its own, so that a sanitizer sees a read past the end.
-        let bytes: Box<[u8]> = (0..hex.len() / 2)
-            .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        let function = match target {
-            "tracks" => moq_msf::tracks_cases,
-            "inits" => moq_msf::inits_cases,
-            "values" => moq_msf::values_cases,
-            other => panic!("{other} is new"),
-        };
-        assert_eq!(function(&bytes).to_string(), answer, "{line}");
-    }
-}
 
 /// What the recorded hashes are of.
 #[test]

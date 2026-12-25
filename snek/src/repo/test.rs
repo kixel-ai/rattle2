@@ -10,6 +10,7 @@ fn checkout() -> (TempDir, Repo, Store) {
         ("src/lib.rt", "fn f() {}"),
         ("proofs/lib/f.antt", "module f"),
         ("README.md", "no part"),
+        ("src/generated/lib.rs", "no part"),
     ] {
         let path = root.join("rattle/a").join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -143,6 +144,12 @@ fn program() -> (TempDir, Repo) {
         ),
         ("rattle/p/src/main.rt", "fn main() {}"),
         ("rattle/p/mir/cases.txt", "00"),
+        // The package of its Rust.
+        ("rattle/p/Cargo.toml", ""),
+        ("rattle/p/build.rs", ""),
+        ("rattle/p/src/generated/lib.rs", ""),
+        // What `cargo package` leaves, whose name no crate can have.
+        ("rattle/a/target/package/a-0.1.0/snek.toml", ""),
         ("rattle/other/snek.toml", ""),
         ("rattle/other/src/lib.rt", ""),
         ("rattle/cases.py", ""),
@@ -187,18 +194,9 @@ fn the_sources_are_all_that_the_mir_comes_from() {
         "snek.toml",
         "rattle/a/proofs/lib/f.antt",
         "rattle/a/src/lib.rt",
-        "rattle/cases.py",
     ];
     expected.extend(common);
     assert_eq!(names(&before), expected);
-
-    fs::write(repo.root.join("rattle/p/cases.py"), "").unwrap();
-    let own = names(&sources_of_p(&repo));
-    assert!(
-        own.contains(&"rattle/p/cases.py".to_owned())
-            && !own.contains(&"rattle/cases.py".to_owned())
-    );
-    fs::remove_file(repo.root.join("rattle/p/cases.py")).unwrap();
 
     // What the MIR and the answers depend on, and what they don't.
     for (file, text, is_same) in [

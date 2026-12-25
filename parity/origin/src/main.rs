@@ -160,7 +160,11 @@ fn main() {
                 let mut random = Random(1500);
                 for _ in 0..1500 {
                     let script = script(&mut |end| random.below(end));
-                    println!("{} {}", hexadecimal(&script), hash(&real(&script, false)));
+                    println!(
+                        "script_cases {} {}",
+                        hexadecimal(&script),
+                        hash(&real(&script, false))
+                    );
                 }
             }
         }

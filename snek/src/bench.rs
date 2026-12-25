@@ -35,10 +35,8 @@ pub struct Programs {
     pub crate_name: String,
     /// The executables.
     pub programs: Vec<Digest>,
-    /// The file of recorded inputs.
-    pub cases: Digest,
-    /// How many entries the first program has.
-    pub entries: usize,
+    /// The file of recorded inputs of each entry that the first program has.
+    pub cases: Vec<Digest>,
     /// Those that the second lacks.
     pub lacks: Vec<usize>,
 }

@@ -8,7 +8,6 @@ generated/comb/tests/kodecs/comb.rs linguist-vendored
 generated/h264_transform/tests/kodecs/mod.rs linguist-vendored
 # Written by the recipes that end in `-record`.
 rattle/**/moq.txt linguist-generated -diff
-rattle/**/kodecs.txt linguist-generated -diff
 # Written by `just route-algebra`.
 rattle/kixel_route/proofs/Vectors.antt linguist-generated
 # Written by `just mir2wasm`.

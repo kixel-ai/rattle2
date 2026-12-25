@@ -306,6 +306,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         self.core.side() == Side::Client
     }
 
+    /// Whether our settings allow several paths. The peer may still not.
+    pub fn allows_paths(&self) -> bool {
+        self.parts.config.max_paths.is_some()
+    }
+
     pub fn core(&self) -> &Core<C, H, S, O> {
         &self.core
     }

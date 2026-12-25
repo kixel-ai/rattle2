@@ -2,27 +2,9 @@
 
 use wait::{Notifier, Numbers, Scheduler, Snapshot, WaitKey};
 
-fn agrees(function: fn(&[u8]) -> u64) {
-    let cases = include_str!("../../../rattle/wait/mir/cases.txt");
-    let answers = include_str!("../../../rattle/wait/mir/wait_cases.txt");
-    assert_eq!(cases.lines().count(), 203);
-    assert_eq!(answers.lines().count(), 203);
-    for (case, answer) in cases.lines().zip(answers.lines()) {
-        // Miri would take hours for the long ones.
-        if cfg!(miri) && case.len() > 2 * 24 {
-            continue;
-        }
-        let bytes: Vec<u8> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        assert_eq!(function(&bytes).to_string(), answer, "{case}");
-    }
-}
+const CASES: &str = include_str!("../../../rattle/wait/mir/cases.txt");
 
-#[test]
-fn wait_cases() {
-    agrees(wait::wait_cases);
-}
+record::agree! { CASES, wait: wait_cases }
 
 fn fold(hash: u64, word: u64) -> u64 {
     (hash ^ word).wrapping_mul(0x100000001b3)
@@ -111,5 +93,5 @@ fn from_safe_rust(bytes: &[u8]) -> u64 {
 
 #[test]
 fn wait_cases_from_safe_rust() {
-    agrees(from_safe_rust);
+    record::replay(CASES, "wait_cases", from_safe_rust);
 }

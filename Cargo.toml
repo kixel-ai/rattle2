@@ -4,7 +4,6 @@ members = [
   "generated/*",
   "json",
   "kuic_buffer",
-  "migrate",
   "mir2js",
   "mir2llvm",
   "mir2llvm-tv",
@@ -18,12 +17,10 @@ members = [
   "rattle-ir",
   "rattle-ir/fixtures",
   "record",
-  "record/chosen",
   "record/marks",
   "slab",
   "snek",
   "snek-ffi",
-  "snek-ffi/replay",
   "snek-ffi/waits",
   "snek-python",
   "snek-std",
@@ -32,8 +29,8 @@ members = [
   "wait",
   "worker",
 ]
-# Checkouts there have workspaces of their own, which Cargo looks for only after it tried one that it already knows.
-exclude = [".tmp"]
+# Both have workspaces of their own. Cargo looks for those of the checkouts in `.tmp` only after it tried one that it already knows.
+exclude = [".tmp", "migrate"]
 resolver = "3"
 
 [workspace.package]
@@ -41,14 +38,16 @@ edition = "2024"
 publish = false
 
 [workspace.lints.rust]
-# Translations use no vector registers with it, which the benchmarks compare.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }
+# Translations use no vector registers with `mir2rs_scalar`, which the benchmarks compare. `record/choose.py` sets the other.
+unexpected_cfgs = { level = "warn", check-cfg = [
+  "cfg(mir2rs_choosing)",
+  "cfg(mir2rs_scalar)",
+] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
-chosen = { path = "record/chosen" }
 getrandom = "0.4"
 kio = "0.7.3"
 mir2js = { path = "mir2js" }

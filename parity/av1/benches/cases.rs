@@ -9,8 +9,8 @@ use port::SequenceHeader;
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let recorded = include_str!("../../../rattle/av1_sequence/moq.txt");
-    let inputs = cases::of_kind(recorded, "header");
+    let recorded = include_str!("../../../rattle/av1_sequence/mir/cases.txt");
+    let inputs = cases::of(recorded, "header");
     // The port also says how many bits the sizes have, which moq-mux reads apart.
     let original = |unit: &[u8]| (sequence::parse(unit), sequence::size_bits(unit));
     cases::pair(

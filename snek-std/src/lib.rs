@@ -1,6 +1,8 @@
-//! The runtime that the glue of every crate shares: handles, borrows of what they have, and lent functions. It is rust2's
-//! runtime, without its futures, for values that any thread may use and borrows of one handle. A library has one borrow table,
-//! whatever crates it is made of, and shares nothing with another library in the process.
+//! The runtime of the Python that `snek ffi` writes: handles, and borrows of what they have. It is rust2's runtime, without its
+//! futures, for values that any thread may use and borrows of one handle. A library has one borrow table, whatever crates it is made
+//! of, and shares nothing with another library in the process. What C calls has `rattle/ffi_runtime` instead, which is proven.
+//!
+//! `include/` has the headers that C and C++ share.
 //!
 //! It isn't an API for code of your own: only the glue calls it. A function whose soundness rests on what the other side gave
 //! it, such as a handle or a callback, is `unsafe`, and its `# Safety` section states the contract, which the glue passes on
@@ -42,7 +44,6 @@ use lend::Node;
 #[cfg(test)]
 pub use lend::{jam as jam_nodes, pooled};
 pub use refs::{Lent, LentMut, Ref, hold, release};
-// A lock in a static apart, since loom makes one anew each run.
 use std::sync::Mutex as StaticMutex;
 
 /// Abort with a message naming the C function whose contract was broken.
@@ -72,29 +73,16 @@ pub enum Status {
 }
 
 impl Status {
-    const ALL: [Self; 4] = [Self::Moved, Self::Exclusive, Self::Borrowed, Self::Outlived];
-
     /// What broke, as a binding's error says it after the function's name.
     pub fn message(self) -> &'static str {
-        self.c_message().to_str().expect("ASCII")
-    }
-
-    fn c_message(self) -> &'static std::ffi::CStr {
         match self {
-			Self::Moved => c"a handle's value was moved out",
-			Self::Exclusive => c"a handle is borrowed exclusively",
-			Self::Borrowed => c"a handle is already borrowed",
-			Self::Outlived => {
-				c"a borrow is invalid, as what lent it was borrowed exclusively, moved out, or freed since: get it again"
-			}
-		}
-    }
-
-    /// The message of the status numbered `n`, for `<prefix>_status_message`.
-    pub fn text(n: i32) -> &'static CStr {
-        let mut all = Self::ALL.into_iter();
-        all.find(|it| *it as i32 == n)
-            .map_or(c"an unknown status", Self::c_message)
+            Self::Moved => "a handle's value was moved out",
+            Self::Exclusive => "a handle is borrowed exclusively",
+            Self::Borrowed => "a handle is already borrowed",
+            Self::Outlived => {
+                "a borrow is invalid, as what lent it was borrowed exclusively, moved out, or freed since: get it again"
+            }
+        }
     }
 
     /// The holder of the borrow this met, as a check on this thread just failed with it: none
@@ -117,11 +105,6 @@ impl Status {
     }
 }
 
-/// The value of a check, or an abort naming `what` where no caller can take its status.
-pub fn check<T>(checked: Result<T, Status>, what: &str) -> T {
-    checked.unwrap_or_else(|status| status.fail(what))
-}
-
 thread_local! {
     /// The C function whose call or returned value held the borrow this thread's
     /// last failed status met, as a guard's `held_by` named it: null if none did, or none is
@@ -129,40 +112,13 @@ thread_local! {
     static HOLDER: Cell<*const c_char> = const { Cell::new(std::ptr::null()) };
 }
 
-/// What `<prefix>_status_holder` returns: the C function whose call, future, or returned
+/// The function whose call, future, or returned
 /// value held the borrow this thread's last failed status met, if one is known, as only a
 /// [`Status::Exclusive`] or [`Status::Borrowed`] may.
-pub fn status_holder() -> Option<&'static CStr> {
+fn status_holder() -> Option<&'static CStr> {
     let holder = HOLDER.get();
     // SAFETY: only `held_by` names a holder, with a C string that is `'static`.
     (!holder.is_null()).then(|| unsafe { CStr::from_ptr(holder) })
-}
-
-/// [`status_holder`] as C takes it: null for none.
-pub fn status_holder_ptr() -> *const c_char {
-    HOLDER.get()
-}
-
-/// Fail a C function with `status`: write it through the function's `out`, returning a
-/// zeroed value the caller ignores, or abort naming `what` if `out` is null, as a C caller
-/// that takes no status passes.
-///
-/// # Safety
-/// `out` is null or points where an `int32_t` goes, and a zeroed `R` is a valid value.
-#[cold]
-pub unsafe fn failed<R>(out: *mut i32, status: Status, what: &str) -> R {
-    // Only a check meeting another's borrow names its holder, which it just did.
-    if !matches!(status, Status::Exclusive | Status::Borrowed) {
-        HOLDER.set(std::ptr::null());
-    }
-    if out.is_null() {
-        status.fail(what);
-    }
-    // SAFETY: the caller's contract.
-    unsafe {
-        out.write(status as i32);
-        std::mem::zeroed()
-    }
 }
 
 /// Where an empty text or list that Rust lends points: a real address, never the
@@ -178,27 +134,6 @@ fn address<T>(items: *const [T]) -> *const T {
     match items.len() {
         0 => (&raw const EMPTY).cast(),
         _ => items.cast(),
-    }
-}
-
-/// `u128`, as its two halves.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct U128 {
-    pub lo: u64,
-    pub hi: u64,
-}
-
-impl U128 {
-    pub fn lift(self) -> u128 {
-        u128::from(self.hi) << 64 | u128::from(self.lo)
-    }
-
-    pub fn lower(v: u128) -> Self {
-        Self {
-            lo: v as u64,
-            hi: (v >> 64) as u64,
-        }
     }
 }
 
@@ -585,22 +520,6 @@ impl<T> Object<T> {
         unsafe { (*object.value.get()).assume_init_read() }
     }
 
-    /// Move out the value of a handle that a callback gave, and free the handle.
-    ///
-    /// # Safety
-    /// As [`Self::borrow`], and `handle` isn't used again.
-    pub unsafe fn into_value(handle: *const c_void, what: &str) -> T {
-        let mut takes = Takes::<1>::default();
-        // SAFETY: the caller's contract.
-        check(unsafe { Self::reserve(handle, &mut takes, what) }, what);
-        takes.commit();
-        // SAFETY: it did so, and this is the one read.
-        let value = unsafe { Self::taken(handle) };
-        // SAFETY: the caller's contract.
-        unsafe { Self::free(handle) };
-        value
-    }
-
     /// Borrow a slice or text of the value for as long as no use of the value ends the borrow.
     ///
     /// # Safety
@@ -925,25 +844,5 @@ impl<T> Drop for SharedArc<T> {
             );
         }
         self.object.node.release(self.ticket);
-    }
-}
-
-/// The data of a function C lends for a call, which Rust only passes back to it.
-#[derive(Clone, Copy)]
-pub struct Data(*mut c_void);
-
-// SAFETY: the lent function's contract: it may be called from any thread.
-unsafe impl Send for Data {}
-// SAFETY: as above.
-unsafe impl Sync for Data {}
-
-impl Data {
-    pub fn new(data: *mut c_void) -> Self {
-        Self(data)
-    }
-
-    /// The pointer, through a method so a closure captures `Data` whole, not its field.
-    pub fn get(self) -> *mut c_void {
-        self.0
     }
 }

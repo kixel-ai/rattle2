@@ -133,7 +133,7 @@ impl<'a> Message<'a> for Datagrams<'a> {
 /// Sent by the subscriber on a Datagrams Stream to change its priority.
 ///
 /// Lite07+ only.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct DatagramsUpdate {
     pub priority: i8,
 }

@@ -14,6 +14,16 @@ exec 8>"$targets.lock"
 flock 8
 host=$(rustc -vV | sed -n 's/^host: //p')
 rust2-ffi --out "$out/ffi" --manifest-path ffi/Cargo.toml --target wasm32-wasip1 --target "$host"
+# rust2-ffi starts from our lockfile, and Cargo adds the newest version of what that lacks. `quest test` keeps a pass for these files,
+# so nothing else may choose what is built.
+python3 -I - Cargo.lock "$out/ffi/Cargo.lock" <<'EOF'
+import sys, tomllib
+
+ours, theirs = ({(it["name"], it["version"], it.get("checksum")) for it in tomllib.load(open(path, "rb"))["package"]} for path in sys.argv[1:])
+loose = sorted(name for name, _, _ in theirs - ours if name != "rattle2-moq-ffi")
+if loose:
+    sys.exit(f"Cargo.lock has no version for the bindings of {', '.join(loose)}, so add these to ffi/Cargo.toml")
+EOF
 mkdir -p "$out/node_modules/@rust2"
 rust2-ffi --std "$out/std"
 mv "$out/std/web" "$out/node_modules/@rust2/std"
@@ -21,7 +31,7 @@ mv "$out/std/web" "$out/node_modules/@rust2/std"
 # build NAME INTO CARGO_ARGUMENTS...: each has its own features, and so shares nothing with the others.
 build() {
 	local library
-	library=$(ffi/library.sh --release --manifest-path "$out/ffi/Cargo.toml" --target-dir "$targets/$1" "${@:3}")
+	library=$(ffi/library.sh --locked --release --manifest-path "$out/ffi/Cargo.toml" --target-dir "$targets/$1" "${@:3}")
 	cp "$library" "$2"
 }
 mv "$out/ffi/web" "$out/web"

@@ -27,7 +27,7 @@
 
 namespace snek {
 
-/** Rust refused a borrow or a move, before any of the crate's code ran. What the call takes as `T &&` is still the caller's. */
+/** The library refused a borrow or a move, before any of the crate's code ran. What the call takes as `T &&` is still the caller's. */
 class error : public ::std::logic_error {
 	::snek_status status_;
 
@@ -38,7 +38,7 @@ public:
 	::snek_status status() const noexcept { return status_; }
 };
 
-/** Owns the handle of a value that stays Rust's, and frees it once. It moves and never copies. */
+/** Owns the handle of a value that stays the library's, and frees it once. It moves and never copies. */
 template <class Raw, void (*Free)(Raw *)>
 class handle {
 	Raw *raw_;
@@ -62,7 +62,7 @@ public:
 	Raw *c_release() noexcept { return ::std::exchange(raw_, nullptr); }
 };
 
-/** What owns a value that Rust compares. It compares as a borrow of it does. */
+/** What owns a value that the library compares. It compares as a borrow of it does. */
 template <class T>
 concept comparable = requires(const T &it) {
 	it.c_raw();
@@ -77,7 +77,7 @@ bool operator==(const T &one, const T &other) {
 template <class Signature>
 class callback;
 
-/** A function that Rust calls during one call only. If it throws, the program ends. */
+/** A function that the library calls during one call only. If it throws, the program ends. */
 template <class R, class... A>
 class callback<R(A...)> {
 	const void *function_;

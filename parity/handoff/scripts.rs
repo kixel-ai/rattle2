@@ -58,7 +58,7 @@ pub(crate) fn check(
                 "{target} {script:?}\nmoq:\n{answer}\nours:\n{ours}"
             );
         }
-        write!(lines, "{target} ").expect("a string");
+        write!(lines, "{target}_cases ").expect("a string");
         script
             .iter()
             .for_each(|it| write!(lines, "{it:02x}").expect("a string"));

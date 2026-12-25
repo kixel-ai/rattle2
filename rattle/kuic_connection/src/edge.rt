@@ -386,6 +386,14 @@ impl Connection {
         }
     }
 
+    /// Whether its settings allow several paths. An endpoint that gives IDs to one path alone refuses it then.
+    pub fn allows_paths(&self) -> bool {
+        match self.it() {
+            Some(it) => it.allows_paths(),
+            None => false,
+        }
+    }
+
     /// Whether the connection is over, though it may still answer.
     pub fn is_closed(&self) -> bool {
         match self.it() {

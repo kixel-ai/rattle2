@@ -1,0 +1,55 @@
+-- The goals of `flows.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Pinning ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_demux.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.kuic_demux.specs.Flows use at, fewer, has_pin, if_any, name_of, released, same_bytes
+from Rattle.kuic_demux.types use flows-Holder as Holder, flows-Pins as Pins
+from Rattle.moq_dial.specs.Lemmas use itself
+from std.Bool use cond, false, true
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub flows-impl-Flows-pin-returns-clause-others {𝓁} : needs.flows-impl-Flows-pin-returns-clause-others-goal {𝓁}
+flows-impl-Flows-pin-returns-clause-others known other apart =
+    let name : known.to_vec.result ≡ name_of known.args.from = grind only (equal_clones, known.to_vec.ensures.value, known.name-name.ensures.value) in
+    ap (λ it. at it.pins other) known.end-self ∙ known.put.ensures.is other
+      ∙ ap (λ b. cond b (some known.match-holder.next) (at known.args.self.old.pins other)) (ap (λ n. same_bytes n other) name ∙ apart)
+
+pub flows-impl-Flows-release-returns-clause-others {𝓁} : needs.flows-impl-Flows-release-returns-clause-others-goal {𝓁}
+flows-impl-Flows-release-returns-clause-others known other apart =
+    let was = at known.args.self.old.pins other in
+    let name = known.name-name.ensures.value in
+    ap (λ it. at it.pins other) known.end-self ∙ elim known.after-if-webrtc-eq0.branch [
+      | inl way ↦ ap (λ n. at n other) way.self-pins-is ∙ way.take.ensures.is other
+          ∙ ap (λ b. cond b none was) (ap (λ n. same_bytes n other) name ∙ apart)
+      | inr way ↦
+        let copied : way.to_vec.result ≡ name_of known.args.from = grind only (equal_clones, way.to_vec.ensures.value, name) in
+        ap (λ n. at n other) way.self-pins-is ∙ way.put.ensures.is other
+          ∙ ap (λ b. cond b (some (record { webrtc = known.match-holder.next-webrtc; owner = known.in-Some.field-0.now.owner; srt = known.match-holder.next-srt })) was) (ap (λ n. same_bytes n other) copied ∙ apart)
+    ]
+
+pub flows-impl-Flows-release-returns-clause-released {𝓁} : needs.flows-impl-Flows-release-returns-clause-released-goal {𝓁}
+flows-impl-Flows-release-returns-clause-released known =
+    let own = name_of known.args.from in
+    let old = known.args.self.old.pins in
+    let it = known.in-Some.field-0.now in
+    let name = known.name-name.ensures.value in
+    let was : at old own ≡ some it = grind only (ap (at old) (sym name), known.get.ensures.value, known.in-Some.is) in
+    let next : Pins = record { webrtc = known.match-holder.next-webrtc; owner = it.owner; srt = known.match-holder.next-srt } in
+    let left : next ≡ fewer known.args.holder it = grind in
+    let done : at known.after-if-webrtc-eq0.self-pins own ≡ if_any next = elim known.after-if-webrtc-eq0.branch [
+      | inl way ↦ ap (λ n. at n own) way.self-pins-is ∙ way.take.ensures.is own
+          ∙ ap (λ b. cond b none (at old own)) (ap (λ n. same_bytes n own) name ∙ itself own)
+          ∙ grind only (way.if-webrtc-eq0.is, way.if-srt-eq0.is)
+      | inr way ↦
+        let copied : way.to_vec.result ≡ own = grind only (equal_clones, way.to_vec.ensures.value, name) in
+        ap (λ n. at n own) way.self-pins-is ∙ way.put.ensures.is own
+          ∙ ap (λ b. cond b (some next) (at old own)) (ap (λ n. same_bytes n own) copied ∙ itself own)
+          ∙ grind only way.not-then-webrtc-eq0.branch
+    ] in
+    ap (λ f. at f.pins own) known.end-self ∙ done ∙ ap if_any left ∙ ap (released known.args.holder) (sym was)

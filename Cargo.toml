@@ -22,7 +22,6 @@ members = [
   "slab",
   "snek",
   "snek-ffi",
-  "snek-ffi/replay",
   "snek-ffi/waits",
   "snek-python",
   "snek-std",

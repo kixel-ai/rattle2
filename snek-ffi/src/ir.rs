@@ -120,8 +120,16 @@ impl Api {
         true
     }
 
-    /// Leaves out what writes the text of a float, for a library whose code is Rattle's, which has no way to.
-    pub fn without_float_texts(&mut self) {
+    /// What differs for a library whose code is Rattle's and not its Rust: nothing writes the text of a float, and each process has the
+    /// same hashes.
+    pub fn of_rattle(&mut self) {
+        let types = (self.records.iter_mut().map(|it| &mut it.methods))
+            .chain(self.enums.iter_mut().map(|it| &mut it.methods))
+            .chain(self.objects.iter_mut().map(|it| &mut it.methods));
+        for it in types.flatten().filter(|it| it.access == Access::Hash) {
+            it.docs = "A hash, the same for any two that are equal. It has no secret, so whoever picks the values can have them collide.".into();
+        }
+
         let types = (0..self.records.len()).map(Type::Record);
         let types = types.chain((0..self.enums.len()).map(Type::Enum));
         let types = types.chain((0..self.objects.len()).map(Type::Object));

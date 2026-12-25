@@ -20,7 +20,7 @@ use std::boxed::Box;
 pub unsafe fn moq_wire_contract() -> u64
     requires { ⊤ }
 {
-    0x5853d9ca8a5536b2
+    0x17892a26d318c5f9
 }
 
 pub unsafe fn moq_wire_status_message(status: i32) -> *const u8

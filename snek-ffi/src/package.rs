@@ -90,7 +90,7 @@ pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Resul
         }
         let (mut api, sources) = collect(&source)?;
         if caller == Caller::C {
-            api.without_float_texts();
+            api.of_rattle();
         }
         Ok(Library {
             name: source.name.clone(),

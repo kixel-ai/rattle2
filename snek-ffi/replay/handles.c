@@ -226,7 +226,7 @@ static void borrows(void) {
 	boundary_Journal_push(journal, 8, &status);
 	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
 
-	// C writes through this one, and Rust reads it, until something else uses the journal.
+	// C writes through this one, and the library reads it, until something else uses the journal.
 	boundary_Bytes_mut place = boundary_Journal_bytes_mut(journal, &status);
 	CHECK(status == 0 && place.len == 2);
 	place.ptr[1] = 9;
@@ -373,6 +373,12 @@ static void lists(void) {
 	lent_Vec_Mark_push(marks, lent_Mark_new(4), &status);
 	const lent_Vec_Mark_ref all = lent_Vec_Mark_as_ref(marks, &status);
 	CHECK(status == 0 && all.len == 2 && lent_marked(all, &status) == 7);
+	lent_Vec_Mark *others = lent_Vec_Mark_clone(all, &status);
+	CHECK(status == 0 && lent_Vec_Mark_pop(others, &status).some && lent_Vec_Mark_pop(others, &status).some);
+	CHECK(!lent_Vec_Mark_pop(others, &status).some && status == 0);
+	lent_Vec_Mark_push(others, lent_Vec_Mark_get(all, 1, &status), &status);
+	CHECK(lent_marked(lent_Vec_Mark_as_ref(others, &status), &status) == 4 && status == 0);
+	lent_Vec_Mark_free(others);
 	CHECK(lent_taken(marks, &status) == 7 && status == 0);
 	FAILS(lent_marked(all, &status), SNEK_STATUS_OUTLIVED);
 	lent_Vec_Mark_free(marks);
@@ -380,6 +386,11 @@ static void lists(void) {
 	lent_Bytes_mut place = lent_Bytes_as_mut(bytes, &status);
 	place.ptr[0] = 1;
 	CHECK(status == 0 && SAYS(lent_Bytes_as_ref(bytes, &status), "\1\0"));
+	const lent_Bytes_ref whole = lent_Bytes_as_ref(bytes, &status);
+	lent_Bytes *same = lent_Bytes_clone(whole, &status);
+	CHECK(lent_Bytes_eq(whole, lent_Bytes_as_ref(same, &status), &status) && !lent_Bytes_eq(whole, BYTES(lent, "\1"), &status));
+	CHECK(lent_Bytes_hash(whole, &status) == lent_Bytes_hash(lent_Bytes_as_ref(same, &status), &status) && status == 0);
+	lent_Bytes_free(same);
 	lent_Bytes_free(bytes);
 }
 

@@ -165,11 +165,16 @@ static void lends() {
 	marks.push(lent::Mark_new(3)), marks.push(lent::Mark_new(4));
 	const lent::Vec_Mark_ref all = marks.as_ref();
 	CHECK(lent::marked(all) == 7 && all.len == 2);
+	lent::Vec_Mark others = all.clone();
+	CHECK(others.pop().some && others.pop().some && !others.pop().some);
+	others.push(all.get(1));
+	CHECK(lent::marked(others.as_ref()) == 4);
 	CHECK(lent::taken(std::move(marks)) == 7);
 	THROWS(lent::marked(all), SNEK_STATUS_OUTLIVED);
 	lent::Bytes bytes = lent::Bytes::zeroed(2);
 	bytes.as_mut().ptr[0] = 1;
 	CHECK(SAYS(bytes.as_ref(), "\1\0"));
+	CHECK(bytes.as_ref().clone() == bytes && !(bytes.as_ref() == BYTES(lent, "\1")));
 	uint8_t own[2] = {1, 2};
 	CHECK(lent::Bytes::view_mut(own).ptr == own);
 }
@@ -181,7 +186,7 @@ static void borrows() {
 	journal->push(8);
 	THROWS(boundary::hash(bytes), SNEK_STATUS_OUTLIVED);
 
-	// C++ writes through this one, and Rust reads it, until something else uses the journal.
+	// C++ writes through this one, and the library reads it, until something else uses the journal.
 	boundary::Bytes_mut place = journal->bytes_mut();
 	place.ptr[1] = 9;
 	boundary::reverse(place);
@@ -238,7 +243,7 @@ static void values() {
 	const boundary_Code code = boundary::Code_try_from_array_u8_2({{2, 9}}).value();
 	CHECK(boundary::Code_into_tuple_u8_u8(code)._1 == 7);
 
-	// Equal values are one in a set, of what Rust owns as of plain ones.
+	// Equal values are one in a set, of what the library owns as of plain ones.
 	std::unordered_set<boundary_Stamp> stamps = {{true, 4}, {true, 4}, {true, 5}};
 	CHECK(stamps.size() == 2 && stamps.contains({true, 5}) && !stamps.contains({false, 5}));
 	std::unordered_set<String> names;

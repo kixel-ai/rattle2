@@ -4,7 +4,6 @@
 mod attempt;
 mod checkout;
 mod miri;
-mod mistakes;
 mod passes;
 mod process;
 mod scratch;
@@ -24,7 +23,7 @@ use snek::testing::targets::{Host, INTERPRETER, TOOLS, Target, Tool, choose, nam
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread;
@@ -40,9 +39,6 @@ pub struct Words {
     /// Take no earlier pass, and record none
     #[arg(long, env = "RATTLE2_NO_CACHE", value_parser = clap::builder::FalseyValueParser::new())]
     pub no_cache: bool,
-    /// Answer the mistakes that mir2rs/tests/planted.py writes to stdin
-    #[arg(long, hide = true, conflicts_with_all = ["crates", "targets", "cargo"])]
-    mistakes: bool,
     /// Run Cargo with these arguments in this folder instead, as the one target does. No pass counts
     #[arg(last = true, value_name = "CARGO_ARGUMENT", conflicts_with = "crates")]
     pub cargo: Vec<OsString>,
@@ -156,6 +152,8 @@ fn packages(checkout: &Checkout, words: &[String]) -> Result<BTreeSet<String>> {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
     Crate(String),
+    /// A crate that only has to build where the tests of others run.
+    Build(String),
     Runtime,
     Refusal(&'static str),
 }
@@ -164,13 +162,14 @@ impl std::fmt::Display for Part {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Part::Crate(it) => f.write_str(it),
+            Part::Build(it) => write!(f, "{it} (only built)"),
             Part::Runtime => f.write_str(TRANSLATOR),
             Part::Refusal(it) => write!(f, "no {it}"),
         }
     }
 }
 
-/// All that a target tests, of these packages, or of all if there are none.
+/// All that a target tests, of these packages, or of all if there are none. The tests of a package that someone names always run.
 fn parts(
     checkout: &Checkout,
     target: &Target,
@@ -178,10 +177,17 @@ fn parts(
 ) -> Result<BTreeSet<Part>> {
     let is_chosen = |it: &str| packages.is_empty() || packages.contains(it);
     let crates = target.crates(&checkout.manifest, &checkout.workspace.members())?;
+    let only_built = target.only_built(&crates)?;
     let mut parts: BTreeSet<_> = crates
         .into_iter()
         .filter(|it| is_chosen(it))
-        .map(Part::Crate)
+        .map(|it| {
+            if packages.is_empty() && only_built.contains(&it) {
+                Part::Build(it)
+            } else {
+                Part::Crate(it)
+            }
+        })
         .collect();
     if target.runtime.is_some() && is_chosen(TRANSLATOR) {
         parts.insert(Part::Runtime);
@@ -206,6 +212,7 @@ fn gate(
     for part in parts {
         let key = match &part {
             Part::Crate(it) => passes.of_crate(checkout, it, own, &how, &[])?,
+            Part::Build(it) => passes.of_crate(checkout, it, own, &how, &["built"])?,
             Part::Runtime => passes.of_runtime(checkout, &how)?,
             Part::Refusal(it) => passes.of_crate(checkout, it, own, &how, &["refused"])?,
         };
@@ -224,6 +231,9 @@ fn gate(
             Part::Crate(it) => {
                 tried.crates.insert(it.clone());
             }
+            Part::Build(it) => {
+                tried.only_built.insert(it.clone());
+            }
             Part::Runtime => tried.has_runtime = true,
             Part::Refusal(it) => tried.refused = Some(it),
         }
@@ -240,6 +250,7 @@ fn gate(
             }
         })
         .collect();
+    passed.extend(outcome.built.into_iter().map(Part::Build));
     let refused = tried.refused.filter(|_| outcome.has_refused);
     passed.extend(refused.map(Part::Refusal));
     if checkout.is_unchanged() {
@@ -307,16 +318,6 @@ pub fn run(words: &Words, caches: &Path) -> Result<ExitCode> {
         is_arm_linux: host.arch == "aarch64" && host.os == "linux",
         lanes: cpus.div_euclid(8).max(2),
     };
-    if words.mistakes {
-        let mut asked = String::new();
-        std::io::stdin().read_to_string(&mut asked)?;
-        let asked = serde_json::from_str(&asked).context("these aren't planted.py's mistakes")?;
-        let answer = mistakes::answer(&tester, &passes, &host, &asked, translators)?;
-        passes.forget();
-        serde_json::to_writer(std::io::stdout().lock(), &answer)?;
-        return Ok(ExitCode::SUCCESS);
-    }
-
     if !chosen.skipped.is_empty() {
         let skipped = chosen
             .skipped

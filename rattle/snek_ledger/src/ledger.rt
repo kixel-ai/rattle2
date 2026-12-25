@@ -1,5 +1,6 @@
 //! What a plan's steps are, and what came of each.
 
+use crate::command::proves;
 use snek_key::request::{Digest, Entry, Keys, Request, keys};
 
 /// All that every step uses.
@@ -66,6 +67,9 @@ pub struct Ledger {
     pub toolchain: Toolchain,
     pub steps: Vec<Step>,
     pub states: Vec<State>,
+    /// Of each step, whether its command is that of a proof without axioms. Many claims rest on one step, so each is read once.
+    are_proofs: Vec<bool>,
+    ghost read: { specs.AreRead steps are_proofs },
 }
 
 impl Ledger {
@@ -75,12 +79,24 @@ impl Ledger {
         ensures plan { (result.toolchain ≡ toolchain) × (result.steps ≡ steps) }
     {
         let mut states = Vec::new();
+        let mut are_proofs = Vec::new();
         let mut i = 0;
         'steps: while i < steps.len() {
             states.push(State::Open);
+            are_proofs.push(proves(&steps[i].command, false));
             i += 1;
         }
-        Ledger { toolchain, steps, states }
+        Ledger { toolchain, steps, states, are_proofs }
+    }
+
+    /// Whether this step's command is that of a proof. If it `assumes`, the proof may take axioms.
+    pub fn is_proof(&self, id: usize, assumes: bool) -> bool
+        ensures { (step : _) → specs.at self.now.steps id ≡ Some step → result ≡ specs.proves assumes step.command }
+    {
+        if id >= self.steps.len() {
+            return false;
+        }
+        self.are_proofs[id] || assumes && proves(&self.steps[id].command, true)
     }
 
     /// All that a step will read, once every step that it waits for is done.
@@ -102,6 +118,13 @@ impl Ledger {
             outputs: copies(&step.outputs),
             files,
         })
+    }
+
+    /// Whether `asked` has an answer, with no copy of it.
+    pub fn has_asked(&self, id: usize) -> bool
+        ensures { result ≡ true → (r : specs.Request) × (specs.asked self.now id ≡ Some r) }
+    {
+        id < self.steps.len() && are_there(&self.states, &self.steps[id].inputs)
     }
 
     /// What a step's result is kept by.
@@ -185,10 +208,7 @@ impl Ledger {
             return false;
         }
         match self.states[id] {
-            State::Open => match self.asked(id) {
-                Some(_) => true,
-                None => false,
-            },
+            State::Open => self.has_asked(id),
             _ => false,
         }
     }
@@ -259,6 +279,20 @@ fn read_all(states: &[State], inputs: &[Input]) -> Option<Vec<Entry>>
     Some(files)
 }
 
+/// Whether all of these files are there.
+fn are_there(states: &[State], inputs: &[Input]) -> bool
+    ensures { result ≡ true → (files : _) × (specs.read_all states.now inputs.now ≡ Some files) }
+{
+    let mut i = 0;
+    'inputs: while i < inputs.len() {
+        if read(states, &inputs[i]).is_none() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// A copy of these bytes.
 pub fn copy(bytes: &[u8]) -> Vec<u8>
     ensures { result ≡ bytes.now }
@@ -268,7 +302,8 @@ pub fn copy(bytes: &[u8]) -> Vec<u8>
     it
 }
 
-fn copies(words: &[Vec<u8>]) -> Vec<Vec<u8>>
+/// A copy of these words.
+pub fn copies(words: &[Vec<u8>]) -> Vec<Vec<u8>>
     ensures { result ≡ words.now }
 {
     let mut all = Vec::new();

@@ -1,0 +1,233 @@
+//! The libraries that a plan was found to prove, so that many claims about one plan check each of them once.
+
+use crate::covers::{are_same, is_library};
+use crate::crates::{Crate, File, Logic, is_one_of, is_same};
+use crate::steps::Planned;
+use snek_ledger::ledger::{Ledger, copies, copy};
+use snek_ledger::settle::has;
+
+/// A library whose steps the plan has, with those of the libraries that it uses.
+#[derive(Drop)]
+pub struct Known {
+    one: Crate,
+    own: Planned,
+    uses: Vec<Planned>,
+}
+
+/// A ledger, whose plan can't change while this is there, and what was found of that plan. All claims about one plan can share it.
+#[derive(Drop)]
+pub struct Checked<'a> {
+    pub it: &'a Ledger,
+    /// What the libraries were checked with. Claims with other logic are checked without what is known.
+    pub logic: Logic,
+    known: Vec<Known>,
+    /// For each step, where the library may be whose interface it makes. Nothing relies on this.
+    places: Vec<usize>,
+    ghost each: { specs.AreKnown it.now.steps logic known },
+}
+
+impl<'a> Checked<'a> {
+    /// Nothing is known of the plan yet. It copies the logic's names.
+    pub fn new(it: &'a Ledger, logic: &Logic) -> Self
+        ensures { result.it ≡ it }
+    {
+        let mut places = Vec::new();
+        places.resize_with_copies(it.steps.len(), 0);
+        Checked { it, logic: Logic { crates: copies(&logic.crates), linux: copies(&logic.linux) }, known: Vec::new(), places }
+    }
+
+    /// Whether the plan has the steps of this library, which the claim needs, at this place among the libraries. This finds out if
+    /// that isn't known, and `shares` says whether the claim has the logic of what is.
+    pub fn has_library(&mut self, needs: &[usize], logic: &Logic, shares: bool, one: &Crate, made: &[Planned], place: usize) -> bool
+        requires { shares ≡ true → logic.now ≡ self.old.logic }
+        ensures same { (self.new.it ≡ self.old.it) × (self.new.logic ≡ self.old.logic) }
+        ensures has {
+            result ≡ true
+            → (own : _) × (specs.at made.now place ≡ Some own)
+            × specs.IsLibrary self.old.it.now.steps needs.now logic.now made.now one.now own
+        }
+    {
+        if place >= made.len() {
+            return false;
+        }
+        let own = &made[place];
+        if shares && self.knows(needs, one, made, own, place) {
+            return true;
+        }
+        if !is_library(self.it, needs, logic, one, made, own) {
+            return false;
+        }
+        if shares {
+            self.keep(one, made, own);
+        }
+        true
+    }
+
+    /// Whether this library is known, and the claim needs its steps.
+    fn knows(&self, needs: &[usize], one: &Crate, made: &[Planned], own: &Planned, place: usize) -> bool
+        ensures { result ≡ true → specs.IsLibrary self.now.it.now.steps needs.now self.now.logic made.now one.now own.now }
+    {
+        if own.interface >= self.places.len() {
+            return false;
+        }
+        let at = self.places[own.interface];
+        if at >= self.known.len() {
+            return false;
+        }
+        let it = &self.known[at];
+        is_planned(&it.own, own) && is_crate(&it.one, one) && are_used(&one.below, made, &it.uses) && are_needed(needs, own, place)
+    }
+
+    fn keep(&mut self, one: &Crate, made: &[Planned], own: &Planned)
+        requires {
+            specs.IsLibrary self.old.it.now.steps (specs.steps_of own.now) self.old.logic (specs.used one.now.below made.now) one.now own.now
+        }
+        ensures { (self.new.it ≡ self.old.it) × (self.new.logic ≡ self.old.logic) }
+    {
+        if own.interface < self.places.len() {
+            self.places[own.interface] = self.known.len();
+        }
+        self.known.push(Known { one: crate_like(one), own: planned_like(own), uses: used(&one.below, made) });
+    }
+}
+
+/// Whether the claim needs the steps of this library, which should be the five at this place.
+fn are_needed(needs: &[usize], own: &Planned, place: usize) -> bool
+    ensures { result ≡ true → specs.AreNeeded needs.now own.now }
+{
+    if place < needs.len() / 5 {
+        let at = place * 5;
+        if needs[at] == own.interface
+            && needs[at + 1] == own.bodies
+            && needs[at + 2] == own.contracts
+            && needs[at + 3] == own.theorem
+            && needs[at + 4] == own.typing
+        {
+            return true;
+        }
+    }
+    has(needs, own.interface) && has(needs, own.bodies) && has(needs, own.contracts) && has(needs, own.theorem) && has(needs, own.typing)
+}
+
+/// Whether these are the same names.
+pub fn is_logic(one: &Logic, other: &Logic) -> bool
+    ensures { result ≡ true → one.now ≡ other.now }
+{
+    are_same(&one.crates, &other.crates) && are_same(&one.linux, &other.linux)
+}
+
+fn is_planned(one: &Planned, other: &Planned) -> bool
+    ensures { result ≡ true → one.now ≡ other.now }
+{
+    one.interface == other.interface
+        && one.bodies == other.bodies
+        && one.contracts == other.contracts
+        && one.theorem == other.theorem
+        && one.typing == other.typing
+        && is_same(&one.name, &other.name)
+        && is_same(&one.stem, &other.stem)
+}
+
+fn is_crate(one: &Crate, other: &Crate) -> bool
+    ensures { result ≡ true → one.now ≡ other.now }
+{
+    one.is_foreign == other.is_foreign
+        && one.is_tested == other.is_tested
+        && is_same(&one.name, &other.name)
+        && are_same(&one.below, &other.below)
+        && are_files(&one.files, &other.files)
+}
+
+fn is_file(one: &File, other: &File) -> bool
+    ensures { result ≡ true → one.now ≡ other.now }
+{
+    one.is_of_program == other.is_of_program && is_same(&one.digest, &other.digest) && is_same(&one.path, &other.path)
+}
+
+fn are_files(some: &[File], others: &[File]) -> bool
+    ensures { result ≡ true → some.now ≡ others.now }
+{
+    if some.len() != others.len() {
+        return false;
+    }
+    let mut i = 0;
+    'files: while i < some.len() {
+        if !is_file(&some[i], &others[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether a crate that uses these names uses just these libraries of those made.
+fn are_used(below: &[Vec<u8>], made: &[Planned], uses: &[Planned]) -> bool
+    ensures { result ≡ true → specs.used below.now made.now ≡ uses.now }
+{
+    let mut at = 0;
+    let mut i = 0;
+    'made: while i < made.len() {
+        if is_one_of(below, &made[i].name) {
+            if at >= uses.len() || !is_planned(&made[i], &uses[at]) {
+                return false;
+            }
+            at += 1;
+        }
+        i += 1;
+    }
+    at == uses.len()
+}
+
+/// A copy of those of these that a crate with these names below it uses.
+fn used(below: &[Vec<u8>], made: &[Planned]) -> Vec<Planned>
+    ensures { result ≡ specs.used below.now made.now }
+{
+    let mut uses = Vec::new();
+    let mut i = 0;
+    'made: while i < made.len() {
+        if is_one_of(below, &made[i].name) {
+            uses.push(planned_like(&made[i]));
+        }
+        i += 1;
+    }
+    uses
+}
+
+fn planned_like(it: &Planned) -> Planned
+    ensures { result ≡ it.now }
+{
+    Planned {
+        name: copy(&it.name),
+        stem: copy(&it.stem),
+        interface: it.interface,
+        bodies: it.bodies,
+        contracts: it.contracts,
+        theorem: it.theorem,
+        typing: it.typing,
+    }
+}
+
+fn crate_like(it: &Crate) -> Crate
+    ensures { result ≡ it.now }
+{
+    Crate {
+        name: copy(&it.name),
+        files: files_like(&it.files),
+        below: copies(&it.below),
+        is_foreign: it.is_foreign,
+        is_tested: it.is_tested,
+    }
+}
+
+fn files_like(files: &[File]) -> Vec<File>
+    ensures { result ≡ files.now }
+{
+    let mut all = Vec::new();
+    let mut i = 0;
+    'files: while i < files.len() {
+        let it = &files[i];
+        all.push(File { path: copy(&it.path), digest: it.digest, is_of_program: it.is_of_program });
+        i += 1;
+    }
+    all
+}

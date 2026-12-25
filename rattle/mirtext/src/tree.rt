@@ -1,0 +1,221 @@
+//! A type as the compiler resolved it, with no alias left in it. `rattle-ir` says which of them Rust, C or JavaScript can have.
+
+use crate::checked::Crates;
+use crate::json::{list, string, tagged};
+use base::ItemId;
+use limits::TUPLE_WIDTH;
+use types::{Access, FloatTy, Head, IntTy, Item, Lifetime, Parameter, Scalar, Ty};
+
+/// The library's items that `rattle-ir` knows. A crate's interface has only those that the crate itself names.
+const KNOWN: [&str; 25] = [
+    "alloc::alloc::Global",
+    "alloc::boxed::Box",
+    "alloc::vec::Vec",
+    "core::cmp::Eq",
+    "core::cmp::PartialEq",
+    "core::convert::From",
+    "core::convert::fallible::TryFrom",
+    "core::marker::Copy",
+    "core::marker::PhantomData",
+    "core::marker::Send",
+    "core::marker::Sync",
+    "core::marker::Unconditional",
+    "core::object::MutDyn",
+    "core::object::RefDyn",
+    "core::ops::Drop",
+    "core::ops::Fn",
+    "core::ops::FnMut",
+    "core::ops::FnOnce",
+    "core::option::Option",
+    "core::ptr::NonNull",
+    "core::result::Result",
+    "core::slice::MutSlice",
+    "core::slice::RefSlice",
+    "core::str::RefStr",
+    "std::string::String",
+];
+
+/// The id of the item at this path.
+pub fn id_of(path: &str) -> ItemId {
+    let mut names = path.split("::");
+    let mut id = ItemId::root(names.next().unwrap_or(""));
+    for name in names {
+        id = id.child(name);
+    }
+    id
+}
+
+/// The path of an item, or its number if nothing here knows that.
+pub fn path_of(crates: &Crates, id: ItemId) -> String {
+    for path in KNOWN {
+        if id == id_of(path) {
+            return String::from(path);
+        }
+    }
+    match crates.all().iter().filter_map(|it| it.by_id(id)).next() {
+        Some(item) => String::from(item.path().as_str()),
+        None => crates.names.get(id),
+    }
+}
+
+/// The JSON of a type in this item's table.
+pub fn tree(crates: &Crates, item: &Item, ty: Ty) -> String {
+    let table = item.table();
+    let children = table.children_at(ty);
+    let lifetimes: Vec<String> = table.lifetimes_at(ty).iter().map(|it| string(&lifetime(item, *it))).collect();
+    let first = |index: usize| match children.get(index) {
+        Some(it) => tree(crates, item, *it),
+        None => other("nothing"),
+    };
+    match table.head_at(ty) {
+        Head::Scalar(it) => scalar(it),
+        Head::Never => string("never"),
+        Head::Reference(access) => {
+            let access = match access {
+                Access::Shared => "shared",
+                Access::Unique => "unique",
+                Access::Pinned => "pinned",
+                Access::Owning => "owning",
+                Access::OwningPinned => "owning_pinned",
+            };
+            let lifetime = lifetimes.first().cloned().unwrap_or(string("'_"));
+            tagged("reference", &format!("{{\"access\":\"{access}\",\"lifetime\":{lifetime},\"target\":{}}}", first(0)))
+        }
+        Head::Pointer { is_mutable } => tagged("pointer", &format!("{{\"is_mutable\":{is_mutable},\"target\":{}}}", first(0))),
+        Head::Array => tagged("array", &list(&[first(0), first(1)])),
+        Head::MaybeUninit => tagged("maybe_uninit", &first(0)),
+        Head::Tuple => tagged("tuple", &trees(crates, item, &fields_of(item, ty))),
+        Head::Number(it) => tagged("number", &format!("{it}")),
+        Head::Named(id) => {
+            let arguments = trees(crates, item, &types_in(item, children));
+            let path = string(&path_of(crates, id));
+            tagged("named", &format!("{{\"arguments\":{arguments},\"lifetimes\":{},\"path\":{path}}}", list(&lifetimes)))
+        }
+        Head::Dyn => {
+            let mut bounds = Vec::new();
+            for it in children {
+                bounds.push(bound(crates, item, *it));
+            }
+            tagged("dyn", &list(&bounds))
+        }
+        Head::Parameter(index) => match item.generics().parameters().get(index as usize) {
+            Some(Parameter::Type(it) | Parameter::Const(it)) => tagged("parameter", &string(it.as_str())),
+            _ => other("a parameter without a name"),
+        },
+        Head::Function { .. } => other("a function pointer"),
+        Head::Part(_) => other("an associated type"),
+        _ => other("a type that only the compiler has"),
+    }
+}
+
+fn trees(crates: &Crates, item: &Item, all: &[Ty]) -> String {
+    let mut texts = Vec::new();
+    for it in all {
+        texts.push(tree(crates, item, *it));
+    }
+    list(&texts)
+}
+
+/// Something that no translator has a rule for, in words.
+pub fn other(words: &str) -> String {
+    tagged("other", &string(words))
+}
+
+/// A trait with its arguments, and the types that it is given, by the number of each.
+fn bound(crates: &Crates, item: &Item, ty: Ty) -> String {
+    let table = item.table();
+    let children = table.children_at(ty);
+    let Head::Bound { trait_id, .. } = table.head_at(ty) else {
+        return format!("{{\"arguments\":[],\"bindings\":[],\"trait\":{}}}", string("a bound that isn't a trait"));
+    };
+    let mut bindings = Vec::new();
+    for it in children {
+        if let Head::Binding(index) = table.head_at(*it) {
+            let value = match table.children_at(*it) {
+                [value] => tree(crates, item, *value),
+                _ => other("an associated type with arguments"),
+            };
+            bindings.push(list(&[format!("{index}"), value]));
+        }
+    }
+    let arguments = trees(crates, item, &types_in(item, children));
+    let path = string(&path_of(crates, trait_id));
+    format!("{{\"arguments\":{arguments},\"bindings\":{},\"trait\":{path}}}", list(&bindings))
+}
+
+/// The arguments of a trait that an impl is for, but for the type itself.
+pub fn arguments_of(crates: &Crates, item: &Item, bound: Ty) -> String {
+    let own = types_in(item, item.table().children_at(bound));
+    trees(crates, item, own.get(1..).unwrap_or(&[]))
+}
+
+/// Without the witnesses of their bounds, which no source names.
+fn types_in(item: &Item, all: &[Ty]) -> Vec<Ty> {
+    let is_type = |it: &&Ty| match item.table().head_at(**it) {
+        Head::Impl(_) | Head::DynTable | Head::BuiltIn(_) | Head::Apply(_) | Head::Binding(_) => false,
+        Head::Parameter(index) => !matches!(item.generics().parameters().get(index as usize), Some(Parameter::Witness(_))),
+        _ => true,
+    };
+    all.iter().filter(is_type).copied().collect()
+}
+
+/// The compiler keeps the later fields of a long tuple in another tuple.
+fn fields_of(item: &Item, tuple: Ty) -> Vec<Ty> {
+    let table = item.table();
+    let mut fields = Vec::new();
+    let mut rest = Some(tuple);
+    while let Some(it) = rest {
+        rest = None;
+        for (index, field) in table.children_at(it).iter().enumerate() {
+            if index == TUPLE_WIDTH {
+                rest = Some(*field);
+            } else {
+                fields.push(*field);
+            }
+        }
+    }
+    fields
+}
+
+/// One without a name has the number of what declares it, or of the `dyn` that binds it, since only that says which are the same.
+fn lifetime(item: &Item, it: Lifetime) -> String {
+    match it {
+        Lifetime::Static => String::from("'static"),
+        Lifetime::Declared(index) => match item.generics().lifetimes().get(index as usize) {
+            Some(name) if name.as_str() == "_" => format!("'_{index}"),
+            Some(name) => format!("'{}", name.as_str()),
+            None => String::from("'?"),
+        },
+        Lifetime::HigherRanked { depth, index } => format!("'^{depth}.{index}"),
+        Lifetime::Inferred | Lifetime::InferredTogether(_) => String::from("'?"),
+    }
+}
+
+fn scalar(it: Scalar) -> String {
+    let format = |it: FloatTy| match it {
+        FloatTy::Binary32 => "\"f32\"",
+        FloatTy::Binary64 => "\"f64\"",
+    };
+    let name = match it {
+        Scalar::Float(it) => return tagged("float", format(it)),
+        Scalar::MaybeNan(it) => return tagged("maybe_nan", format(it)),
+        Scalar::Unit => return string("unit"),
+        Scalar::Bool => "bool",
+        Scalar::Char => "char",
+        Scalar::Int(it) => match it {
+            IntTy::U8 => "u8",
+            IntTy::U16 => "u16",
+            IntTy::U32 => "u32",
+            IntTy::U64 => "u64",
+            IntTy::U128 => "u128",
+            IntTy::Usize => "usize",
+            IntTy::I8 => "i8",
+            IntTy::I16 => "i16",
+            IntTy::I32 => "i32",
+            IntTy::I64 => "i64",
+            IntTy::I128 => "i128",
+            IntTy::Isize => "isize",
+        },
+    };
+    tagged("scalar", &string(name))
+}

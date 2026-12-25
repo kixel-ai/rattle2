@@ -1,5 +1,7 @@
 //! The names and the docs of a safe function, and the types and functions of other crates.
 
+use std::path::Path;
+
 /// Writes a crate that exports `c::f`, whose interface and MIR are these.
 fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
     export_all(&["c::f"], interface, mir, extra)
@@ -10,13 +12,12 @@ fn export_all(exports: &[&str], interface: &str, mir: &str, extra: &str) -> Resu
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
-    std::fs::create_dir(folder.path().join("mir")).expect("a folder");
     write(
         "snek.toml",
         &format!("[rs]\nexports = {exports:?}\n{extra}"),
     );
-    write("mir/interface.txt", interface);
-    let files = mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed, None)?;
+    let package = rattle_fixtures::package("c", interface, mir)?;
+    let files = mir2rs::generate(folder.path(), package, mir2rs::Goal::Speed, None)?;
     let api = files.into_iter().find(|(name, _)| *name == "api.rs");
     Ok(api.expect("the safe functions").1)
 }
@@ -119,7 +120,6 @@ public_type c::E {
             "    /// The first.\n    A,\n    /// The second.\n    B {\n        /// Its number.\n        n: u8,\n    },\n    C(u8),\n",
         ],
     );
-    refuses("doc Lost.\n", mir, "", "this doc is in no item");
 }
 
 /// `c::f` takes a type of the crate `d` in a module, by a name that starts at the module.
@@ -149,14 +149,6 @@ fn a_type_of_another_crate() {
 
 #[test]
 fn types_of_other_crates_without_a_rule() {
-    // An alias isn't the name that the type has.
-    let (interface, mir) = other("m::Alias", "d::m::T", "");
-    refuses(
-        &interface,
-        &mir,
-        "",
-        "`Alias` isn't the name of a public type",
-    );
     // The compiler has another type of this name.
     let (interface, mir) = other("m::T", "d::T", "");
     refuses(&interface, &mir, "", "`T` in the source is d::m::T");
@@ -173,61 +165,61 @@ fn types_of_other_crates_without_a_rule() {
     );
 }
 
-/// The interface of `rattle/boundary`, up to the end of this function.
-fn boundary(path: &str) -> &'static str {
-    let interface = include_str!("../../rattle/boundary/mir/interface.txt");
-    let start = format!("public_fn {path} {{\n");
-    let quoted = format!("public_fn \"{path}\" {{\n");
-    let found = [start, quoted].into_iter().find_map(|it| {
-        let (_, rest) = interface.split_once(&it)?;
-        Some(rest.split_once("\n}")?.0)
-    });
-    found.expect(path)
+fn boundary() -> (&'static Path, rattle_ir::pkg::Package) {
+    let folder = Path::new("../rattle/boundary");
+    let package = rattle_ir::proof::package(folder).expect("its package");
+    (folder, package)
 }
 
-/// `mirtext` writes what an alias stands for, or else names it.
+/// The safe functions of `rattle/boundary` that this exports.
+fn api_of_boundary(export: &str) -> Result<String, String> {
+    let (folder, package) = boundary();
+    // The other one has a use for AVX2, which the crate asks for.
+    let exports = [export, "boundary::vectors"].map(str::to_owned);
+    let files = mir2rs::generate(folder, package, mir2rs::Goal::Speed, Some(&exports))?;
+    let api = files.into_iter().find(|(name, _)| *name == "api.rs");
+    Ok(api.expect("the safe functions").1)
+}
+
+/// The compiler says what an alias stands for, wherever it is.
 #[test]
 fn type_aliases() {
-    let opened = boundary("boundary::aliases::opened");
-    has(
-        opened,
-        &["result \"Result<Route, (u16, bool)>\" \"boundary::aliases::Route\""],
-    );
-    has(
-        boundary("boundary::aliases::longest"),
-        &["parameter first \"&'a [u8]\"", "result \"&'a [u8]\""],
-    );
-    let raw = boundary("boundary::aliases::raw");
-    has(raw, &["alias \"Raw\""]);
-    let interface = format!("public_fn c::f {{\n{raw}\n}}\n");
-    let message =
-        "can't export c::f: `Raw` is a type alias, and `mirtext` can't write what it stands for";
-    refuses(
-        &interface,
+    for (name, signature) in [
+        (
+            "opened",
+            "pub fn opened(route: Route, least: u16) -> Result<Route, (u16, bool)> {",
+        ),
+        (
+            "longest",
+            "pub fn longest<'a>(first: &'a [u8], second: &'a [u8]) -> &'a [u8] {",
+        ),
+        // The type of a callback has it.
+        (
+            "asked",
+            "ask: &mut dyn FnMut((u16, bool)) -> bool) -> (bool, bool) {",
+        ),
+    ] {
+        let api = api_of_boundary(&format!("boundary::aliases::{name}")).expect(name);
+        has(&api, &[signature]);
+    }
+    // No export takes a pointer, so its MIR isn't there.
+    let raw = &boundary().1.interface.functions["boundary::aliases::raw"];
+    assert_eq!(raw.parameters[0].ty.to_string(), "*const u8");
+    let error = export(
+        "public_fn c::f {\nparameter it \"*const u8\"\nresult \"bool\"\n}\n",
         "fn c::f(_0: raw_pointer) -> bool { return 0:bool }",
         "",
-        message,
     );
-    let interface = "\
-public_fn c::f {
-    parameter it \"T\" \"c::T\"
-}
-public_type c::T {
-    derive \"Copy\"
-    enum
-    variant \"A\" tuple
-    field \"0\" \"Raw\" private
-    alias \"Raw\"
-}
-";
-    let mir = "fn c::f(_0: t0) -> unit { term t0 = c::T return 0:unit } type c::T { variant(raw_pointer) }";
-    refuses(interface, mir, "", "`Raw` is a type alias");
+    let error = error.expect_err("a pointer");
+    let message = "can't export c::f: no safe Rust type for `*const u8`";
+    assert!(error.contains(message), "{error}");
 }
 
 /// Rattle proved of each whether it ends, and only an unconditional proof counts.
 #[test]
 fn functions_that_end() {
-    let is_total = |path: &str| boundary(path).lines().any(|it| it.trim() == "total");
+    let (_, package) = boundary();
+    let is_total = |path: &str| package.interface.functions[path].is_total;
     // By a mark of its own, and by the crate's.
     assert!(is_total("boundary::aliases::opened"));
     assert!(is_total("boundary::first_digit"));
@@ -246,10 +238,6 @@ fn functions_that_end() {
     has(&with("\ntotal").expect("a total one"), &[ends]);
     let partial = with("").expect("a partial one");
     assert!(!partial.contains("ends"), "{partial}");
-    for line in ["\ntotal \"now\"", "\ntotal\ntotal", "\npartial"] {
-        let error = with(line).expect_err(line);
-        assert!(error.contains("no rule for `"), "{error}");
-    }
 }
 
 #[test]

@@ -3,6 +3,7 @@
 //! The source only has names for types, and says nothing of `Send` and `Sync`. For those, the compiler goes by a type's
 //! fields, and the crate's theorem has to prove each `unsafe impl`.
 
+use crate::names::Names;
 use base::ItemId;
 use file_header::Header;
 use resolve::Interface;
@@ -17,6 +18,8 @@ pub struct Checked {
 pub struct Crates {
     pub own: Checked,
     pub libraries: Vec<Checked>,
+    /// What the program's MIR calls each item.
+    pub names: Names,
 }
 
 impl Crates {
@@ -30,26 +33,17 @@ impl Crates {
         self.libraries.iter().any(|it| it.type_at(path).is_some())
     }
 
-    /// The paths of these crates' types, and of each `Vec` and `String` that is the library's, in the result of a function
-    /// and in each of its parameters, in the order in which the source names them.
-    pub fn types_of(&self, function: &Item) -> Result<Vec<Vec<String>>, String> {
-        let ItemKind::Function(signature) = function.kind() else {
-            return Err(format!("{} isn't a function", function.path().as_str()));
-        };
-        let table = function.table();
-        let mut all = Vec::new();
-        for ty in table.children_at(signature.ty()) {
-            let mut names = Vec::new();
-            self.add_names(table, *ty, &mut names);
-            all.push(names);
+    /// The paths of the libraries' types in the result of a function and in its parameters.
+    pub fn named_by(&self, function: &Item) -> Vec<String> {
+        let mut names = Vec::new();
+        for ty in Crates::signature_of(function) {
+            self.add_names(function.table(), ty, &mut names);
         }
-        if all.is_empty() {
-            return Err(format!("{} has no result", function.path().as_str()));
-        }
-        Ok(all)
+        names.retain(|it| self.is_library_type(it));
+        names
     }
 
-    /// The types of the same, which are in the function's own table.
+    /// The types of the result and then of each parameter, which are in the function's own table.
     pub fn signature_of(function: &Item) -> Vec<Ty> {
         match function.kind() {
             ItemKind::Function(signature) => function.table().children_at(signature.ty()).to_vec(),
@@ -57,10 +51,13 @@ impl Crates {
         }
     }
 
-    /// The types of the fields of each variant, which are in the type's own table.
-    pub fn variants_of(ty: &Item) -> Vec<Vec<Ty>> {
+    /// The name and the type of each field of a variant, in the order that MIR has. The type is in the item's own table.
+    ///
+    /// The compiler has the public ones first, and leaves out the private ones after them.
+    pub fn shown_of(ty: &Item, variant: usize) -> Vec<(String, Ty)> {
         let ItemKind::Type(it) = ty.kind() else { return Vec::new() };
-        it.variants().iter().map(|variant| variant.fields().iter().map(|it| it.ty()).collect()).collect()
+        let Some(variant) = it.variants().get(variant) else { return Vec::new() };
+        variant.fields().iter().map(|it| (String::from(it.name()), it.ty())).collect()
     }
 
     /// The paths of the libraries' types that a type's fields name.
@@ -80,12 +77,7 @@ impl Crates {
 
     fn add_names(&self, table: &Table, ty: Ty, names: &mut Vec<String>) {
         if let Head::Named(id) = table.head_at(ty) {
-            // MIR doesn't say where a `&mut Vec<u8>` leads, and another crate could have a `Vec` too.
-            if id == ItemId::root("alloc").child("vec").child("Vec") {
-                names.push(String::from("alloc::vec::Vec"));
-            } else if id == ItemId::root("std").child("string").child("String") {
-                names.push(String::from("std::string::String"));
-            } else if let Some(item) = self.all().iter().filter_map(|it| it.own_by_id(id)).next() {
+            if let Some(item) = self.all().iter().filter_map(|it| it.own_by_id(id)).next() {
                 names.push(String::from(item.path().as_str()));
             }
         }
@@ -121,9 +113,9 @@ impl Checked {
         self.interface.items().iter().find(|it| it.id() == id)
     }
 
-    /// The method with this name in an impl of this module, for the type whose name ends like that, which it also gives.
-    /// It is `None` if there isn't one, or more than one.
-    pub fn method(&self, module: &str, type_name: &str, name: &str) -> Option<(&Item, &Item)> {
+    /// The method with this name in an impl of this module, for the type whose name ends like that. It also gives the impl, and
+    /// that type in its table. It is `None` if there isn't one, or more than one.
+    pub fn method(&self, module: &str, type_name: &str, name: &str) -> Option<(&Item, &Item, Ty)> {
         let mut found = None;
         for item in self.interface.items() {
             let ItemKind::Function(signature) = item.kind() else { continue };
@@ -141,7 +133,22 @@ impl Checked {
             if found.is_some() {
                 return None;
             }
-            found = Some((item, ty));
+            found = Some((item, parent, it.self_ty()));
+        }
+        found
+    }
+
+    /// Each impl of this crate for one of these traits, with the module that it is in.
+    pub fn impls_of(&self, traits: &[ItemId]) -> Vec<(&str, &Item, &Impl, Ty)> {
+        let mut found = Vec::new();
+        for item in self.interface.items().iter().filter(|it| it.krate() == self.interface.krate()) {
+            let ItemKind::Impl(it) = item.kind() else { continue };
+            let Some(bound) = it.implements() else { continue };
+            if let Head::Bound { trait_id, .. } = item.table().head_at(bound)
+                && traits.contains(&trait_id)
+            {
+                found.push((before_last(item.path().as_str()), item, it, bound));
+            }
         }
         found
     }
@@ -154,18 +161,6 @@ impl Checked {
     /// An item of this crate, and not of one that it uses.
     pub fn own_by_id(&self, id: ItemId) -> Option<&Item> {
         self.by_id(id).filter(|it| it.krate() == self.interface.krate())
-    }
-
-    pub fn has_own_alias(&self, name: &str) -> bool {
-        self.has_own(name, |it| matches!(it, ItemKind::Alias(_)))
-    }
-
-    pub fn has_own_type(&self, name: &str) -> bool {
-        self.has_own(name, |it| matches!(it, ItemKind::Type(_)))
-    }
-
-    fn has_own(&self, name: &str, is_wanted: fn(&ItemKind) -> bool) -> bool {
-        self.interface.items().iter().any(|it| it.krate() == self.interface.krate() && it.name() == name && is_wanted(it.kind()))
     }
 
     /// Whether some value of the type has this trait, by a derive or by any other impl.

@@ -52,7 +52,7 @@ def plan(count):
 def case():
     count = random.choice([1, 2, 3, 4, 5])
     bytes_, wrote = plan(count)
-    kinds = b"".join(number(random.randrange(3)) + bytes([some(0.85)]) for _ in range(count))
+    kinds = b"".join(number(random.randrange(3)) + number(random.choice([0, 1, 1, 2, 3, 7])) + bytes([some(0.85)]) for _ in range(count))
     policy = random.choice([REUSE, REUSE, AFRESH, ONLY_LOOK])
     events = b""
     for _ in range(random.choice([2, 2 * count, 3 * count])):
@@ -65,8 +65,8 @@ def case():
                 events += b"\1" + number(id) + files(paths) if some(0.4) else b"\2" + number(id)
             if some(0.3):
                 events += b"\3" + number(id) + files(paths) if some(0.8) else bytes([random.choice([4, 5])]) + number(id)
-    jobs = 0 if some(0.03) else random.choice([1, 2, 5])
-    return bytes_ + kinds + bytes([policy]) + number(jobs) + events + b"\0\6"
+    budget = 0 if some(0.03) else random.choice([1, 2, 5])
+    return bytes_ + kinds + bytes([policy]) + number(budget) + events + b"\0\6"
 
 
 print()

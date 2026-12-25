@@ -8,15 +8,17 @@ publish.workspace = true
 # It has none, and rustdoc reads what was built after cargo let go of its lock, while another task may write it again.
 doctest = false
 
-[features]
-# The mistakes of mir2rs/tests/planted.py, which the environment picks from. Only that test turns it on.
-planted = []
-
 [dependencies]
+# In Rust, as each generated crate builds this, and `mir2rs` is tested on hosts that no C compiler here is for.
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+serde = { workspace = true }
+serde_json = { version = "1", features = ["unbounded_depth"] }
 sha2 = { workspace = true }
 
 [dev-dependencies]
+rattle-fixtures = { workspace = true }
 tempfile = { workspace = true }
+zstd = "0.14"
 
 [lints]
 workspace = true

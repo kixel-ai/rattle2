@@ -1,6 +1,6 @@
 //! Writes one crate's module to standard output, to look at it and to measure:
 //! `cargo run -p mir2llvm --example emit -- rattle/spike [--facts wraps,casts,values] [--target linux-arm64] [--cpu x86-64-v3]
-//! [--checked] [--asan] [--debug] [--mistake no-alias] [--export PATH]...`
+//! [--checked] [--asan] [--debug] [--export PATH]...`
 //!
 //! For `bench/bench.py`, `--mir FILE` is the MIR instead, `--rust FOLDER` writes `mir2rs`'s files in place of ours, and
 //! `--package FOLDER` writes `bench.rs` and the Rust that calls our object, and prints what that has to export.
@@ -9,7 +9,7 @@
 #[allow(dead_code, reason = "the tests use the rest")]
 mod kit;
 
-use mir2llvm::{Facts, Mistake, Options, Target};
+use mir2llvm::{Facts, Options, Target};
 use std::path::{Path, PathBuf};
 
 fn main() -> Result<(), String> {
@@ -39,12 +39,6 @@ fn main() -> Result<(), String> {
             "--checked" => options.is_checked = true,
             "--debug" => options.has_debug = true,
             "--asan" => options.is_sanitized = true,
-            "--mistake" => {
-                options.mistake = Some(match value()?.as_str() {
-                    "no-alias" => Mistake::NoAlias,
-                    it => return Err(format!("only the tests plant `{it}`")),
-                })
-            }
             "--export" => exports.push(value()?),
             "--mir" => mir = Some(value()?),
             "--rust" => rust = Some(PathBuf::from(value()?)),
@@ -55,7 +49,8 @@ fn main() -> Result<(), String> {
     let folder = folder.ok_or("which crate's folder?")?;
     let mut own = kit::Crate::read(Path::new(&folder))?;
     if let Some(path) = mir {
-        own.mir = std::fs::read_to_string(&path).map_err(|it| format!("{path}: {it}"))?;
+        let text = std::fs::read_to_string(&path).map_err(|it| format!("{path}: {it}"))?;
+        own.package.program = rattle_ir::parse::parse(&text)?;
     }
     if let Some(out) = rust {
         return kit::replay::write_rust(&own, &out);

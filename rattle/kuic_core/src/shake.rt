@@ -28,17 +28,15 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     /// Queues what TLS says next, and installs the keys that it gives.
-    pub fn write_crypto<N: Session<H, S, O>>(&mut self, now: Instant, session: &mut N, packets: &mut PacketSpaces, frequency: &AckFrequencyState) -> Result<(), TransportError>
+    pub fn write_crypto<N: Session<H, S, O>>(&mut self, session: &mut N, packets: &mut PacketSpaces) -> Result<(), TransportError>
         ensures lasts { specs.Continues self.old self.new }
     {
         let hello = match self.life.handshake_mut() {
             Some(handshake) if self.side == Side::Client => Some(&mut handshake.client_hello),
             _ => None,
         };
-        let done = kuic_handshake::write(&mut self.ring, packets, session, &mut self.highest, hello);
-        // Another level may probe now.
-        self.arm(now, frequency);
-        done
+        // Another level may probe now, but the timer waits for what goes out in it.
+        kuic_handshake::write(&mut self.ring, packets, session, &mut self.highest, hello)
     }
 
     /// The peer chose its ID, in the first packet of its that a key opened.
@@ -93,6 +91,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             None => None,
         };
         self.discard_initial(now, packets, window, frequency);
+        if let Some(numbers) = self.route.path.spaces.get_mut(SpaceId::Initial) {
+            // The first message asks too.
+            numbers.ping_pending = false;
+        }
         self.route.ids.name(cid);
         self.start(&cid, session);
         if let (Some(hello), Some(initial)) = (hello, packets.get_mut(SpaceId::Initial)) {

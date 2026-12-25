@@ -50,7 +50,7 @@ pub fn challenge_previous<C: Controller, H: HeaderKey + Drop, S: PacketKey + Dro
     if !previous.data.challenge.is_some_and(|it| it.pending) {
         return None;
     }
-    let budget = usize::try_from(previous.data.anti_amplification_budget().unwrap_or(u64::MAX)).unwrap_or(usize::MAX);
+    let budget = usize::try_from(previous.data.anti_amplification_budget().unwrap_or(u64::MAX)).unwrap_or(u32::MAX as usize);
     let capacity = budget.min(SMALLEST_MTU as usize);
     let sizes = ring.sizes(SpaceId::Data)?;
     if capacity < least(SpaceId::Data) + sizes.tag {

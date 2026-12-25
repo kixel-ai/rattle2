@@ -3,6 +3,8 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
+pub mod Counts
+pub from Counts use *
 pub mod Turns
 pub from Turns use *
 pub mod Runs

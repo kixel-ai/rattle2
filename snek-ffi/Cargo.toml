@@ -9,16 +9,15 @@ publish.workspace = true
 # It has none, and rustdoc reads what was built after cargo let go of its lock, while another task may write it again.
 doctest = false
 
-[features]
-# The mistakes of planted.sh, which the environment picks from. Only that test turns it on.
-planted = ["mir2rs/planted", "rattle-ir/planted"]
-
 [dependencies]
 mir2rs = { workspace = true }
 rattle-ir = { workspace = true }
 serde = { workspace = true }
 serde_json = "1"
 toml = { workspace = true }
+
+[dev-dependencies]
+rattle-fixtures = { workspace = true }
 
 [lints]
 workspace = true

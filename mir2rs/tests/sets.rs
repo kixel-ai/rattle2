@@ -6,13 +6,12 @@ fn crate_of(interface: &str, mir: &str, avx2: bool) -> Result<[(&'static str, St
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
-    std::fs::create_dir(folder.path().join("mir")).expect("a folder");
     write(
         "snek.toml",
         &format!("[rs]\nexports = [\"c::f\"]\navx2 = {avx2}\n"),
     );
-    write("mir/interface.txt", interface);
-    mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed, None)
+    let package = rattle_fixtures::package("c", interface, mir)?;
+    mir2rs::generate(folder.path(), package, mir2rs::Goal::Speed, None)
 }
 
 fn file<'a>(files: &'a [(&'static str, String); 6], name: &str) -> &'a str {

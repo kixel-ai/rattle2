@@ -195,19 +195,7 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
         let mut numbers = HashMap::new();
         let mut next = Vec::new();
         for (text, names) in &shapes {
-            let names: Vec<usize> = names
-                .iter()
-                .map(|&it| {
-                    plant!(
-                        classes[it],
-                        "fold-names" => 0,
-                        "fold-callees" => match items[it].text.starts_with("pub unsafe fn") {
-                            true => 0,
-                            false => classes[it],
-                        },
-                    )
-                })
-                .collect();
+            let names: Vec<usize> = names.iter().map(|&it| classes[it]).collect();
             let number = numbers.len();
             next.push(*numbers.entry((*text, names)).or_insert(number));
         }
@@ -340,12 +328,11 @@ impl Folded {
             let Function { text, of, docs, .. } = &self.functions[name];
             // rustc takes no `inline(always)` beside a `target_feature`. A function with it is compiled as a part of its
             // callers, which have the features. Only what the library calls is compiled by itself.
-            let features = plant!(AVX2, "set-feature" => "#[target_feature(enable = \"sse2\")]\n");
             let plain = text.strip_prefix(INLINE_ALWAYS);
             let (attributes, text) = match plain {
-                Some(it) if entries.contains(name) => (features, it),
+                Some(it) if entries.contains(name) => (AVX2, it),
                 Some(it) => (INLINE_ALWAYS, it),
-                None => (features, text.as_str()),
+                None => (AVX2, text.as_str()),
             };
             // How many lines are before the function's own, as `statements` counts them.
             let start = docs.lines().count() + 1 - usize::from(plain.is_some());

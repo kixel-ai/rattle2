@@ -9,6 +9,9 @@ mod session_endpoints;
 
 use session_endpoints::{Pair, Read, put, read};
 
+/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
+const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+
 /// What an endpoint calls the first of its streams with one direction that has a group.
 const FIRST_GROUP: u64 = 1;
 
@@ -693,8 +696,8 @@ fn a_publisher_hears_updates() {
 /// A track may leave out any number of groups, and a subscriber may pause as often as it likes.
 #[test]
 fn gaps_end_no_subscription() {
-    // More than a subscription tells apart, but for Miri, which only looks for undefined behavior.
-    let count = if cfg!(miri) { 5 } else { 100 };
+    // More than a subscription tells apart, but for a smoke test.
+    let count = if IS_SMOKE { 5 } else { 100 };
     let (mut pair, source, _, stream) = subscribed(1, Start::Oldest);
     pair.settle();
     for key in 1..count {

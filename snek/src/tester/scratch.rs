@@ -58,7 +58,7 @@ impl Scratch {
         jobs.push(self.folder.join("jobs"));
         environment.insert("MAKEFLAGS".into(), jobs);
         environment.insert("TMPDIR".into(), self.folder.join("tmp").into());
-        // mbx would stop looking for a crate in its cache that keeps changing, as with each planted mistake.
+        // mbx would stop looking for a crate in its cache that keeps changing.
         environment.insert("MBX_LEARNED_INCREMENTAL".into(), "false".into());
     }
 }

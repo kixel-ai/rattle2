@@ -2,13 +2,13 @@
 
 ## Goal
 
-On the web backend picked after [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md), expose the caller-facing TypeScript `Api` / `.d.ts` surface (shared with [Node and React Native](/quest/m13/ffi-node-and-react-native.md)) and finish differential parity and benchmarking for `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab`, `moq_track`, and `qmux` against Rattle's interpreter and `moq/js/{net,auth,qmux,hang}`, unblocking `moq_auth` graduation and `rust2` removal.
+On the web backend picked after [the WasmGC spike](/README.md#straight-to-webassembly-gc), expose the caller-facing TypeScript `Api` / `.d.ts` surface (shared with [Node and React Native](/quest/m13/ffi-node-and-react-native.md)) and finish differential parity and benchmarking for `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab`, `moq_track`, and `qmux` against Rattle's interpreter and `moq/js/{net,auth,qmux,hang}`, unblocking `moq_auth` graduation and `rust2` removal.
 
 Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`, or running speculative `mir2js`-only rewrites before the web-backend pick settles.
 
 ## Plan
 
-[The README](/README.md#moqs-cores-and-their-maps) covers what already landed in PRs #257 and #272 (`snek js` compiles every export of all seven crates with Rattle's `Vec`, `String`, `Arc`, and `BTreeMap`). Once [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports and the maintainer picks the web backend below, finish the caller-facing API, parity, and report card:
+[The README](/README.md#moqs-cores-and-their-maps) covers what already landed in PRs #257 and #272 (`snek js` compiles every export of all seven crates with Rattle's `Vec`, `String`, `Arc`, and `BTreeMap`). Once the maintainer picks the web backend below, finish the caller-facing API, parity, and report card:
 
 - **Caller-facing TypeScript `Api` & `.d.ts`:** emit a typed caller-facing wrapper and `.d.ts` for the picked web backend (`mir2wasmgc` or `mir2js`) over a shared `.d.ts` generator in `snek-ffi` (whichever of this quest or [Node and React Native](/quest/m13/ffi-node-and-react-native.md) lands first builds the shared generator and the other consumes it): zero-cost `[Symbol.dispose]()` on owned handles, branded `U53` (proven `<= 2^53 - 1` via `Repr::valid`) vs `U64`/`I64`/`U128`/`I128`, explicit zero-copy `Uint8Array` views for `&[u8]`, and typed handle/struct/enum wrappers in a caller's terms (replacing raw array/start/length and positional-list exports).
 - **Record `qmux` single calls:** [`qmux`](/README.md#qmux) has whole scripts recorded but no single calls; record them first with `rattle/on.sh fedora`.
@@ -18,17 +18,13 @@ Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`, or r
 
 **Decisions**
 
-- Decided 2026-12-25: ✅ pause web-wrapper/parity completion behind [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) and the maintainer web-backend pick, drop the pre-planned contingent `mir2js/` fallback epic (re-planning only measured optimizations if `mir2js` is picked), keep [#173](https://github.com/kixel-ai/rattle2/issues/173) open until measured on the chosen backend, and rescope this quest from `[L]` to `[M]` covering the picked backend's caller-facing `Api`/`.d.ts` wrapper plus remaining parity/reporting (rejected: keeping 5 contingent `mir2js/` quests open before the spike reports; closing `#173` before measuring; blocking web graduation on the native addon chain).
+- Decided 2026-12-25: ✅ pause web-wrapper/parity completion behind [the `mir2wasmgc` spike](/README.md#straight-to-webassembly-gc) and the maintainer web-backend pick, drop the pre-planned contingent `mir2js/` fallback epic (re-planning only measured optimizations if `mir2js` is picked), keep [#173](https://github.com/kixel-ai/rattle2/issues/173) open until measured on the chosen backend, and rescope this quest from `[L]` to `[M]` covering the picked backend's caller-facing `Api`/`.d.ts` wrapper plus remaining parity/reporting (rejected: keeping 5 contingent `mir2js/` quests open before the spike reports; closing `#173` before measuring; blocking web graduation on the native addon chain).
 
 ## Waiting
 
-- Maintainer: after [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports gzipped size, V8/JSC speed, and `Uint8Array` copy cost for `varint`, `comb`, `moq_auth`, and `moq_wire` beside `mir2js`, pick the web backend before finishing `moq/js` parity, `moq_auth` JS graduation, and evaluating [#173](https://github.com/kixel-ai/rattle2/issues/173)
-  - Switch web packaging to `mir2wasmgc` (Recommended) - if the spike materially cuts `moq_wire`/`moq_auth` bundle size and matches or beats `mir2js` across Node, Bun, and Chromium without prohibitive `Uint8Array` copy overhead
-  - Keep `mir2js` for the web - if WasmGC regresses on JSC/Safari speed or `Uint8Array` copy overhead, then finish parity here and scope only the measured `mir2js` optimizations needed
-
-## Required
-
-- [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - supplies the measured WasmGC size, speed, and copy-cost comparison for the web-backend pick
+- Maintainer: pick the web backend, now that [the prototype of WebAssembly GC](/README.md#straight-to-webassembly-gc) is measured beside `mir2js`. For `moq_wire` it takes 251 kB gzipped in place of 540, and for `moq_auth` 51 in place of 107. Their recorded cases take 10 to 18 times less time in Node, Bun and Chromium, and a `BTreeMap` 10 to 30 times less. A `Uint8Array` costs a copy of 45 to 94 ns up to 3.8 kB, and 0.7 µs for 64 kB, so only a call as small as reading one varint is slower, 75 to 112 ns in place of 41 to 51. `mir2rs`'s WebAssembly is smaller yet at 157 kB and up to four times as fast, but brings an allocator and a `free` for each object. The numbers are of enums as a tag and shared slots. A subtype for each variant, a null for `None`, and payloads that stay in JavaScript were planned but [not built](/README.md#straight-to-webassembly-gc), and might change them
+  - Switch web packaging to `mir2wasmgc` (Recommended) - half of the bytes and a tenth of the time, with no regression in JavaScriptCore. The prototype then needs a `snek` command, bindings for objects, `CompareExchange` on one thread, and `wasm-opt` in the build
+  - Keep `mir2js` for the web - no WebAssembly to load and no copies, at twice the size and ten times the time. Then finish parity here and scope only the measured `mir2js` optimizations needed
 
 ## Related
 

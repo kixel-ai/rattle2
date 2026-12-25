@@ -309,9 +309,7 @@ impl Emitter<'_, '_> {
         let program = self.types.program;
         let function = &program.functions[path];
         let environment = self.types.instantiate(&function.generics, arguments, 0)?;
-        if let Some(operation) =
-            path.strip_prefix(plant!(HEAP, "own-allocator" => "global::extern-"))
-        {
+        if let Some(operation) = path.strip_prefix(HEAP) {
             return self.allocator_text(name, path, operation);
         }
         if path == HAS_KEPT {
@@ -790,7 +788,7 @@ impl Emitter<'_, '_> {
             Type::Named(path, arguments) => {
                 let mut any = false;
                 for ty in self.types.variants(&path, &arguments)?.concat() {
-                    if plant!(self.has_pointer(ty)?, "pointer-units" => false) {
+                    if self.has_pointer(ty)? {
                         any = true;
                     }
                 }
@@ -805,7 +803,7 @@ impl Emitter<'_, '_> {
     /// Whether Rust may align the type to less than Rattle does, as ARM's `u128` is.
     pub fn is_wide(&self, id: Id) -> bool {
         match *self.types.get(id) {
-            Type::Int(int) => int.bits() == plant!(128, "wide" => 256),
+            Type::Int(int) => int.bits() == 128,
             Type::Array(element, _) => self.is_wide(element),
             _ => false,
         }
@@ -976,24 +974,20 @@ fn blob(layouts: &[Rc<Layout>; 2], has_pointer: bool) -> String {
     if layouts.iter().all(|it| it.align == 1 && it.size == 2) {
         return "rt::TwoBytes".to_owned();
     }
-    plant!(
-        format!("rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>"),
-        "field-alignment" => format!("[u8; {align} * {count}]"),
-    )
+    format!("rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>")
 }
 
 /// Whether an aligned value has its tag at an address that suits an integer of the tag's size. One that is made of a
 /// struct's valid numbers may not.
 fn tag_is_aligned(layout: &Layout) -> bool {
     let (start, size) = layout.tag;
-    size == 0 || (start % size == 0 && plant!(layout.align >= size, "tag-alignment" => true))
+    size == 0 || (start % size == 0 && layout.align >= size)
 }
 
 /// Stores a variant's fields and its tag.
 fn writes(layout: &Layout, variant: usize) -> String {
     let mut text = String::new();
     for (index, offset) in layout.offsets[variant].iter().enumerate() {
-        let offset = plant!(offset.to_string(), "field-offset" => format!("{offset} + 1"));
         let _ = write!(text, "rt::put(start, {offset}, f{index}); ");
     }
     let (start, size) = layout.tag;

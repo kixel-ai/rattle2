@@ -52,6 +52,8 @@ interpreted = ["moq_json::frames_cases", "moq_json::window_cases"]
 [rs.wrappers]
 rattle-json = ["host", "asan", "wasm32", "armv7"]
 
+[js]
+
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/json"

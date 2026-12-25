@@ -2,10 +2,12 @@
 
 use crate::crates::{Crate, Logic, is_one_of, is_same, stem};
 use crate::draft::Draft;
+use crate::memo::{Checked, is_logic};
 use crate::steps::{
     ACCESS, ALLOC, CORE, GLOBAL, HEAP, Making, OS, Planned, STD, bodies, contracts, interface, made_by, theorem, theorem_of_program, typing,
     verdict,
 };
+use core::cmp::Ordering;
 use snek_ledger::ledger::{Input, Ledger, Source, copy};
 use snek_ledger::settle::{Aim, Claim, Standing, has};
 
@@ -20,20 +22,21 @@ pub struct Subject {
 
 /// What a plan shows of its last crate, as the ledger's own `settle` says it, but `Proven` only if the plan is that of a proof.
 /// What is `Conditional` still trusts the plan.
-pub fn settle(it: &Ledger, aim: &Aim, of: &Subject) -> Standing
+pub fn settle(plan: &mut Checked<'_>, aim: &Aim, of: &Subject) -> Standing
+    ensures same { plan.new.it ≡ plan.old.it }
     ensures proven {
         (mir : _) → result ≡ specs.Proven mir
-        → specs.Covers it.now.steps aim.now of.now
-        × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsProven h it.now aim.now mir)
+        → specs.Covers plan.old.it.now.steps aim.now of.now
+        × ((h : List specs.Run) → specs.Grounded h plan.old.it.now → specs.IsProven h plan.old.it.now aim.now mir)
     }
     ensures conditional {
         (list : _) → result ≡ specs.Conditional list
-        → (h : List specs.Run) → specs.Grounded h it.now → specs.IsConditional h it.now aim.now list
+        → (h : List specs.Run) → specs.Grounded h plan.old.it.now → specs.IsConditional h plan.old.it.now aim.now list
     }
 {
-    match snek_ledger::settle::settle(it, aim) {
+    match snek_ledger::settle::settle(plan.it, aim) {
         Standing::Proven(mir) => {
-            if covers(it, aim, of) {
+            if covers(plan, aim, of) {
                 Standing::Proven(mir)
             } else {
                 Standing::Failed { steps: Vec::new(), blocked: Vec::new() }
@@ -50,14 +53,16 @@ pub fn settle(it: &Ledger, aim: &Aim, of: &Subject) -> Standing
 }
 
 /// Whether the plan has all steps of a proof of these crates, and the claim names just those.
-pub fn covers(it: &Ledger, aim: &Aim, of: &Subject) -> bool
-    ensures { result ≡ true → specs.Covers it.now.steps aim.now of.now }
+pub fn covers(plan: &mut Checked<'_>, aim: &Aim, of: &Subject) -> bool
+    ensures same { plan.new.it ≡ plan.old.it }
+    ensures whole { result ≡ true → specs.Covers plan.old.it.now.steps aim.now of.now }
 {
     if !is_chain(&of.chain) {
         return false;
     }
     let made = split(&of.chain, &aim.needs, of.as_program);
-    if !are_libraries(it, &aim.needs, of, &made) {
+    let it = plan.it;
+    if !are_libraries(plan, &aim.needs, of, &made) {
         return false;
     }
     if of.as_program {
@@ -94,12 +99,14 @@ pub fn split(chain: &[Crate], needs: &[usize], has_program: bool) -> Vec<Planned
 }
 
 /// Whether these are the steps of the first crates, each as a library.
-pub fn are_libraries(it: &Ledger, needs: &[usize], of: &Subject, made: &[Planned]) -> bool
-    ensures { result ≡ true → specs.AreLibraries it.now.steps needs.now of.now.logic of.now.chain made.now }
+pub fn are_libraries(plan: &mut Checked<'_>, needs: &[usize], of: &Subject, made: &[Planned]) -> bool
+    ensures same { plan.new.it ≡ plan.old.it }
+    ensures all { result ≡ true → specs.AreLibraries plan.old.it.now.steps needs.now of.now.logic of.now.chain made.now }
 {
+    let shares = is_logic(&of.logic, &plan.logic);
     let mut i = 0;
     'crates: while i < made.len() {
-        if i >= of.chain.len() || !is_library(it, needs, of, &of.chain[i], made, &made[i]) {
+        if i >= of.chain.len() || !plan.has_library(needs, &of.logic, shares, &of.chain[i], made, i) {
             return false;
         }
         i += 1;
@@ -107,8 +114,8 @@ pub fn are_libraries(it: &Ledger, needs: &[usize], of: &Subject, made: &[Planned
     true
 }
 
-fn is_library(it: &Ledger, needs: &[usize], of: &Subject, one: &Crate, made: &[Planned], own: &Planned) -> bool
-    ensures { result ≡ true → specs.IsLibrary it.now.steps needs.now of.now.logic made.now one.now own.now }
+pub fn is_library(it: &Ledger, needs: &[usize], logic: &Logic, one: &Crate, made: &[Planned], own: &Planned) -> bool
+    ensures { result ≡ true → specs.IsLibrary it.now.steps needs.now logic.now made.now one.now own.now }
 {
     let is_named = is_same(&own.name, &one.name);
     if !is_named {
@@ -126,15 +133,15 @@ fn is_library(it: &Ledger, needs: &[usize], of: &Subject, one: &Crate, made: &[P
     if !has_bodies {
         return false;
     }
-    let has_contracts = is(it, needs, own.contracts, &contracts(one, &of.logic, made));
+    let has_contracts = is(it, needs, own.contracts, &contracts(one, logic, made));
     if !has_contracts {
         return false;
     }
-    let has_theorem = is(it, needs, own.theorem, &theorem(one, &of.logic, made, own.contracts));
+    let has_theorem = is(it, needs, own.theorem, &theorem(one, logic, made, own.contracts));
     if !has_theorem {
         return false;
     }
-    is(it, needs, own.typing, &typing(one, &of.logic, made, own.theorem))
+    is(it, needs, own.typing, &typing(one, logic, made, own.theorem))
 }
 
 /// Whether the steps after those of the libraries are this program's, the last or the last but one of which writes the MIR that the
@@ -192,9 +199,80 @@ pub fn is(it: &Ledger, needs: &[usize], id: usize, wanted: &Draft) -> bool
     !step.has_checkout
         && are_same(&step.command, &wanted.command)
         && are_same(&step.outputs, &wanted.outputs)
-        && are_in(&step.inputs, &wanted.inputs)
-        && are_in(&wanted.inputs, &step.inputs)
-        && are_apart(&step.inputs)
+        && reads(&step.inputs, &wanted.inputs)
+}
+
+/// Whether a step reads all that is wanted and nothing more, and each path once. A plan has the inputs of each step in the order of
+/// their paths, which takes one look at each. In any other order they are all compared.
+fn reads(inputs: &[Input], wanted: &[Input]) -> bool
+    ensures { result ≡ true → specs.AreIn inputs.now wanted.now × specs.AreIn wanted.now inputs.now × specs.AreApart inputs.now }
+{
+    if !are_in_order(inputs) {
+        return are_in(inputs, wanted) && are_in(wanted, inputs) && are_apart(inputs);
+    }
+    let mut found = Vec::new();
+    found.resize_with_copies(inputs.len(), false);
+    let mut i = 0;
+    'wanted: while i < wanted.len() {
+        let place = place_of(inputs, &wanted[i].path);
+        if place >= inputs.len() || !is_input(&wanted[i], &inputs[place]) {
+            return false;
+        }
+        found[place] = true;
+        i += 1;
+    }
+    are_all(&found)
+}
+
+fn are_all(them: &[bool]) -> bool
+    ensures { result ≡ true → (i : _) → i < length them.now → specs.at them.now i ≡ Some true }
+{
+    let mut i = 0;
+    'them: while i < them.len() {
+        if !them[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Whether each path comes before the next, so that no two are the same.
+fn are_in_order(inputs: &[Input]) -> bool
+    ensures { result ≡ true → specs.AreApart inputs.now }
+{
+    let mut i = 0;
+    'inputs: while i < inputs.len() {
+        if i > 0 && !is_less(&inputs[i - 1].path, &inputs[i].path) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn is_less(one: &[u8], other: &[u8]) -> bool
+    ensures { result ≡ true → specs.IsLess one.now other.now }
+{
+    match one.cmp(other) {
+        Ordering::Less => true,
+        _ => false,
+    }
+}
+
+/// Where this path is among these, which are in order, if it is there. Nothing relies on this.
+fn place_of(inputs: &[Input], path: &[u8]) -> usize {
+    let mut first = 0;
+    let mut end = inputs.len();
+    'halves: while first < end {
+        let middle = first + (end - first) / 2;
+        if is_less(&inputs[middle].path, path) {
+            first = middle + 1;
+        } else {
+            end = middle;
+        }
+    }
+    first
 }
 
 /// Whether these are the same words.
@@ -233,12 +311,18 @@ fn is_in(one: &Input, others: &[Input]) -> bool
 {
     let mut i = 0;
     'inputs: while i < others.len() {
-        if is_same(&one.path, &others[i].path) && is_from(one.source, others[i].source) {
+        if is_input(one, &others[i]) {
             return true;
         }
         i += 1;
     }
     false
+}
+
+fn is_input(one: &Input, other: &Input) -> bool
+    ensures { result ≡ true → one.now ≡ other.now }
+{
+    is_same(&one.path, &other.path) && is_from(one.source, other.source)
 }
 
 fn is_from(one: Source, other: Source) -> bool

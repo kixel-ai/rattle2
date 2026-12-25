@@ -4,6 +4,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Caching
 pub mod Charging
+pub mod Joining
 pub mod Kept
 pub mod Routing
 

@@ -123,7 +123,7 @@ pub fn demux_cases(bytes: &[u8]) -> u64 {
             }
             13 | 14 => {
                 items = items.wrapping_add(1);
-                hash.flag(queue.push(from, (a % 12) as u64, items));
+                hash.flag(queue.push(from, 1 + (a % 12) as u64, items));
             }
             _ => {
                 if a == 0 {

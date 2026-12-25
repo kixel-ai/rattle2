@@ -29,7 +29,13 @@ mod _ {T : Type 0} where
   abbrev pub Popped : T → (old new : List (Queued T)) → Type 0
   Popped item old new = (first : Queued T) × (first.item ≡ item) × (old ≡ first ∷ new)
 
+  -- Each item costs something.
+  abbrev pub Paid : List (Queued T) → Type 0
+  Paid [] = Unit {0}
+  Paid (first ∷ rest) = (1 ≤ first.cost) × Paid rest
+
   pub record Shared (items : List (Queued T)) (sources : Names ℕ) (cost capacity : ℕ) : Type 0 where
+    pub paid : Paid items
     pub all : cost ≡ cost_of items
     pub total : cost ≤ capacity
     pub each : (name : List ℕ) → held (at sources name) ≡ share name items

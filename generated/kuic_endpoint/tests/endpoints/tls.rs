@@ -113,8 +113,7 @@ fn host(
             Some(issue(keeper, random, ip, WALL + now))
         });
         let session = session(&of, peers, says);
-        let conn = Connection::new(begun.start, config, session, source(&of), tokens);
-        conn.unwrap_or_else(|_| panic!("valid settings"))
+        Connection::new(begun.start, config, session, source(&of), tokens)
     };
     let at = if is_server { SERVER } else { CLIENT };
     Host::new(at, endpoint, Box::new(make))

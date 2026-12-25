@@ -1,6 +1,6 @@
 //! What one stack has yet to read, the oldest first.
 //!
-//! All of it costs at most the queue's capacity, and what one source has at most an eighth of that. So whoever floods it is
+//! Each item costs something, so there are at most as many as the queue's capacity. All of it costs at most that, and what one source has at most an eighth of that. So whoever floods it is
 //! refused while others still get in, and it takes eight sources at once to fill it.
 //!
 //! A push and a pop each cost two SipHash-2-4 of 18 bytes and a copy of those.
@@ -50,6 +50,7 @@ impl<T: Drop> Queue<T> {
     /// How many sources it knows of, which is at most the number of its items.
     pub fn sources(&self) -> usize
         ensures { result ≤ length self.now.items }
+        ensures bound { length self.now.items ≤ self.now.capacity }
     {
         self.sources.len()
     }
@@ -63,14 +64,15 @@ impl<T: Drop> Queue<T> {
         }
     }
 
-    /// Adds an item, or drops it and gives false if there is no room, or the source has its share.
+    /// Adds an item, or drops it and gives false if there is no room, the source has its share, or it costs nothing.
     pub fn push(&mut self, source: Addr, cost: u64, item: T) -> bool
         ensures capacity { self.new.capacity ≡ self.old.capacity }
         ensures refused { result ≡ false → self.new ≡ self.old }
+        ensures free { cost ≡ 0 → result ≡ false }
         ensures pushed { result ≡ true → self.new.items ≡ self.old.items ++ [ record { source = source; cost = cost; item = item } ] }
     {
         let held = self.held(source);
-        if cost > self.capacity - self.cost || cost > self.capacity / 8 - held {
+        if cost == 0 || cost > self.capacity - self.cost || cost > self.capacity / 8 - held {
             return false;
         }
         self.cost += cost;

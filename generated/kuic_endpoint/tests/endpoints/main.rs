@@ -9,24 +9,20 @@ mod session;
 mod tls;
 
 use kuic_endpoint::{
-    Begun, Config, Connection, Endpoint, Ids, Lost, NoAccept, NoDial, Settings, Shard, Toys,
-    VarInt, issue_insecure, parameters,
+    Begun, Config, Connection, Endpoint, Ids, Invalid, Lost, NoAccept, NoDial, Settings, Shard,
+    Toys, VarInt, issue_insecure, parameters,
 };
 use net::{CLIENT, Datagram, Host, Net, Policy, SECOND, SERVER, WALL, client, is_empty, keyed};
 use net::{place, server};
 
-fn toys(begun: Begun, config: &Config) -> Connection {
-    let Ok(says) = parameters(config, &begun.says) else {
-        panic!("valid settings");
-    };
+fn toys(begun: Begun, config: &Config) -> Result<Connection, Invalid> {
     let toys = Toys {
-        says,
+        says: parameters(config, &begun.says)?,
         seed: begun.id,
         seals: 1 << 20,
         failures: 1000,
     };
-    let conn = Connection::insecure(begun.start, config, toys);
-    conn.unwrap_or_else(|_| panic!("valid settings"))
+    Connection::insecure(begun.start, config, toys)
 }
 
 fn host(at: kuic_endpoint::Address, settings: &Settings, seed: u64) -> Host {
@@ -191,6 +187,52 @@ fn a_refused_client_hears_so() {
     assert!(is_empty(&net.hosts[1].endpoint));
     // CONNECTION_REFUSED
     assert!(matches!(lost(&mut net, id), Some(Lost::PeerFault(code, ..)) if code.get() == 2));
+}
+
+/// An attempt that can't become a connection is over, and its client hears why.
+#[test]
+fn a_failed_attempt_is_over() {
+    // The server's own settings are wrong. The client's hello takes two datagrams, each of which is an attempt.
+    let mut net = pair(keyed(), keyed());
+    net.hosts[1].config.limits.send_window = Some(0);
+    let refused = dial(&mut net, vec![]);
+    net.run(SECOND);
+    assert!(net.hosts[1].failed > 0);
+    assert!(is_empty(&net.hosts[1].endpoint));
+    // CONNECTION_REFUSED
+    assert!(matches!(lost(&mut net, refused), Some(Lost::PeerFault(code, ..)) if code.get() == 2));
+
+    // The client says that it has another ID.
+    let client = Endpoint::insecure(&client(keyed()), 1);
+    let client = client.unwrap_or_else(|_| panic!("valid settings"));
+    let liar = |mut begun: Begun, config: &Config| {
+        begun.says.ours = vec![1; 8];
+        toys(begun, config)
+    };
+    let client = Host::new(CLIENT, client, Box::new(liar));
+    // All of its hello is in the first datagram.
+    let mut settings = server(keyed());
+    settings.max_udp_payload = 1600;
+    let mut net = Net::new([client, host(SERVER, &settings, 2)]);
+    net.hosts[0].config.initial_mtu = 1600;
+    let failed = dial(&mut net, vec![]);
+    net.run(SECOND);
+    assert!(net.hosts[1].failed > 0);
+    assert!(is_empty(&net.hosts[1].endpoint));
+    // TRANSPORT_PARAMETER_ERROR
+    assert!(matches!(lost(&mut net, failed), Some(Lost::PeerFault(code, ..)) if code.get() == 8));
+}
+
+/// A dial whose connection can't start leaves nothing behind.
+#[test]
+fn a_failed_dial_is_over() {
+    let host = &mut pair(keyed(), keyed()).hosts[0];
+    host.config.limits.send_window = Some(0);
+    let begun = host.endpoint.dial(SERVER, 0).expect("a connection");
+    let id = begun.id;
+    let made = toys(begun, &host.config);
+    assert!(host.endpoint.dialed(id, made).is_err());
+    assert!(is_empty(&host.endpoint));
 }
 
 /// A server that restarts with the same keys tells the clients of the one before that it knows nothing of them.

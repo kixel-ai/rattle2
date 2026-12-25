@@ -5,11 +5,8 @@ public_type kuic_endpoint::endpoint::Endpoint {
     field "ids" "Generator" private
     field "config" "Settings" private
     field "resets" "Resets" private
-    field "routes" "Routes" private
-    doc All that leads to a connection or an attempt.
-    field "attempts" "Attempts<Item>" private
-    field "connections" "HashMap<u64, u64>" private
-    doc How many IDs of ours each connection got. The keys are ours, so they need no seed.
+    field "members" "Members<Item>" private
+    doc The attempts, the connections, and all that leads to them. Of a connection, it keeps how many IDs of ours that got.
     field "held" "u64" private
     doc How many of our IDs lead somewhere.
     send
@@ -69,6 +66,7 @@ public_fn "kuic_endpoint::endpoint::impl-Endpoint::sizes" {
     result "Sizes" "kuic_endpoint::types::Sizes"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "kuic_endpoint::endpoint::impl-Endpoint::handle" {
     doc Says what a datagram is for, which doesn't change it. A connection decrypts it in place.
@@ -105,8 +103,10 @@ public_fn "kuic_endpoint::endpoint::impl-Endpoint::attempt" {
 public_fn "kuic_endpoint::endpoint::impl-Endpoint::accept" {
     doc Issues what a connection needs that this attempt becomes, and gives the client's first datagram.
     doc
-    doc Make the TLS session and the connection, and have that receive the datagram. If it's lost by then, [`fail`](Self::fail) the attempt, or
-    doc else [`confirm`](Self::confirm) it. Until then, the endpoint keeps what comes for it, so it may do other things meanwhile.
+    doc Make the TLS session and the connection, and give that to [`join`](Self::join), or [`refuse`](Self::refuse) the attempt if there is no
+    doc session. Until then, the endpoint keeps what comes for it, so it may do other things meanwhile.
+    doc
+    doc If it gives an error, what is in `out` is for the address, if anything is.
     on "Endpoint" "kuic_endpoint::endpoint::Endpoint"
     total
     receiver "&mut self" "kuic_endpoint::endpoint::Endpoint"
@@ -115,8 +115,23 @@ public_fn "kuic_endpoint::endpoint::impl-Endpoint::accept" {
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     result "Result<(Begun, Datagram), NoAccept>" "kuic_endpoint::types::Begun" "kuic_endpoint::types::Datagram" "kuic_endpoint::types::NoAccept"
 }
+public_fn "kuic_endpoint::endpoint::impl-Endpoint::join" {
+    doc Makes an attempt a connection, by what `Connection::new` made of what [`accept`](Self::accept) began. The connection takes the client's
+    doc datagrams so far, of which `first` is the one that `accept` gave.
+    doc
+    doc Else, the attempt is over, and what is in `out` is for its address, if anything is.
+    on "Endpoint" "kuic_endpoint::endpoint::Endpoint"
+    total
+    receiver "&mut self" "kuic_endpoint::endpoint::Endpoint"
+    parameter id "u64"
+    parameter made "Result<Connection, Invalid>" "kuic_connection::edge::Connection" "kuic_connection::types::Invalid"
+    parameter first "Datagram" "kuic_endpoint::types::Datagram"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+    result "Result<Connection, Unmade>" "kuic_connection::edge::Connection" "kuic_endpoint::types::Unmade"
+}
 public_fn "kuic_endpoint::endpoint::impl-Endpoint::confirm" {
-    doc Makes an attempt that was accepted a connection, and gives what came for it since, the oldest first. None, if there is no such attempt.
+    doc The part of [`join`](Self::join) that is the endpoint's, once the connection took its first datagram: makes an attempt that was accepted
+    doc a connection, and gives what came for it since, the oldest first. None, if there is no such attempt.
     on "Endpoint" "kuic_endpoint::endpoint::Endpoint"
     total
     receiver "&mut self" "kuic_endpoint::endpoint::Endpoint"
@@ -162,6 +177,26 @@ public_fn "kuic_endpoint::endpoint::impl-Endpoint::ignore" {
     receiver "&mut self" "kuic_endpoint::endpoint::Endpoint"
     parameter id "u64"
     result "bool"
+}
+public_fn "kuic_endpoint::endpoint::impl-Endpoint::dialed" {
+    doc Passes on what `Connection::new` made of what [`dial`](Self::dial) began. If that failed, nothing leads there any more.
+    on "Endpoint" "kuic_endpoint::endpoint::Endpoint"
+    total
+    receiver "&mut self" "kuic_endpoint::endpoint::Endpoint"
+    parameter id "u64"
+    parameter made "Result<Connection, Invalid>" "kuic_connection::edge::Connection" "kuic_connection::types::Invalid"
+    result "Result<Connection, Invalid>" "kuic_connection::edge::Connection" "kuic_connection::types::Invalid"
+}
+public_fn "kuic_endpoint::endpoint::impl-Endpoint::next_event" {
+    doc The next thing that happened to a connection, with the endpoint's part of it done: it gives the IDs that are asked for, and forgets
+    doc what was retired. After `Drained`, it knows the connection no more.
+    on "Endpoint" "kuic_endpoint::endpoint::Endpoint"
+    total
+    receiver "&mut self" "kuic_endpoint::endpoint::Endpoint"
+    parameter id "u64"
+    parameter of "&mut Connection" "kuic_connection::edge::Connection"
+    parameter now "u64"
+    result "Option<Event>" "kuic_connection::types::Event"
 }
 public_fn "kuic_endpoint::endpoint::impl-Endpoint::dial" {
     doc Starts a connection to an address. A token for that server goes in the `token` of its `start`.
@@ -245,7 +280,7 @@ public_fn "kuic_endpoint::queue::impl-Waiting::sources" {
     result "usize"
 }
 public_fn "kuic_endpoint::queue::impl-Waiting::push" {
-    doc Adds an item. False if there is no room, or the source has its share.
+    doc Adds an item. False if there is no room, the source has its share, or it costs nothing.
     on "Waiting" "kuic_endpoint::queue::Waiting"
     total
     receiver "&mut self" "kuic_endpoint::queue::Waiting"
@@ -352,7 +387,8 @@ public_type kuic_endpoint::types::Settings {
     field "grease" "bool" public
     doc Peers may leave out the fixed bit (RFC 9287).
     field "reset_interval" "u64" public
-    doc How long an address waits for its next stateless reset.
+    doc How long an address waits for its next stateless reset. `kuic` takes 1 ms if the key of those outlasts the process, so that clients
+    doc soon hear of a restart.
     field "server" "Option<Server>" public
     doc None only dials.
     send
@@ -379,7 +415,8 @@ public_type kuic_endpoint::types::Server {
     doc How long one lasts that is for a later connection, and how many a client gets.
     field "tokens" "u32" public
     field "handshake_timeout" "u64" public
-    doc Accepting an attempt that is this old fails.
+    doc Accepting an attempt that is this old fails. `kuic` has one setting for this and the connection's own `handshake_timeout`, so give
+    doc both the same.
     field "max_attempts" "usize" public
     doc The most attempts at once, and what the datagrams of one and of all may cost. A datagram costs [`OVERHEAD`] beside its bytes.
     field "attempt_buffer" "u64" public
@@ -507,6 +544,30 @@ public_type kuic_endpoint::types::NoAccept {
     implements "PartialEq"
     implements "Eq"
 }
+public_type kuic_endpoint::types::Unmade {
+    doc Why an attempt became no connection.
+    derive "Clone"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Drop"
+    enum
+    variant "Invalid" tuple
+    doc Its settings aren't valid. The client was refused.
+    field "0" "Invalid" private
+    variant "Fault" tuple
+    doc The client's first datagram broke the protocol, which it's told.
+    field "0" "Fault" private
+    variant "Unknown" unit
+    doc No such attempt was accepted.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kuic_endpoint::types::Unmade::impl-Drop::drop"
+}
 public_type kuic_endpoint::types::NoDial {
     doc Why a connection can't be dialed.
     derive "Copy"
@@ -576,6 +637,7 @@ public_impl kuic_endpoint "crate::fmt::Debug" for "Attempt < >"
 public_impl kuic_endpoint "crate::fmt::Debug" for "Begun < >"
 public_impl kuic_endpoint "crate::fmt::Debug" for "Datagram < >"
 public_impl kuic_endpoint "crate::fmt::Debug" for "NoAccept < >"
+public_impl kuic_endpoint "crate::fmt::Debug" for "Unmade < >"
 public_impl kuic_endpoint "crate::fmt::Debug" for "NoDial < >"
 public_impl kuic_endpoint "crate::fmt::Debug" for "Fault < >"
 public_impl kuic_endpoint "crate::fmt::Debug" for "Sizes < >"

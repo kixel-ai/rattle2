@@ -16,12 +16,18 @@ fn agrees(function: fn(&[u8]) -> u64, answers: &str, column: usize) {
     assert!(CASES.lines().count() > 100);
     assert_eq!(CASES.lines().count(), answers.lines().count());
     assert_eq!(CASES.lines().count(), RECORDED.lines().count());
-    let lines = CASES.lines().zip(answers.lines()).zip(RECORDED.lines());
-    for (index, ((case, answer), recorded)) in lines.enumerate() {
-        // Miri would take hours for all.
-        if cfg!(miri) && (index % 64 != 0 || case.len() > 2 * 60) {
-            continue;
-        }
+    let mut lines: Vec<_> = CASES
+        .lines()
+        .zip(answers.lines())
+        .zip(RECORDED.lines())
+        .collect();
+    if cfg!(miri) {
+        // All would take hours. The first is empty.
+        lines.retain(|((case, _), _)| (4..=2 * 60).contains(&case.len()));
+        lines = lines.into_iter().step_by(8).take(3).collect();
+        assert_eq!(lines.len(), 3);
+    }
+    for ((case, answer), recorded) in lines {
         let columns: Vec<&str> = recorded.split(' ').collect();
         assert_eq!(
             columns[0], case,

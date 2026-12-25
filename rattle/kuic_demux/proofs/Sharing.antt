@@ -7,7 +7,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.kuic_demux.specs.Flows use at, name_of, same_bytes
-from Rattle.kuic_demux.specs.Queues use Shared, cost_of, held, sent, share
+from Rattle.kuic_demux.specs.Queues use Paid, Shared, cost_of, held, sent, share
 from Rattle.kuic_demux.types use queue-Queued as Queued
 from Rattle.moq_dial.specs.Lemmas use equal, itself
 from Rattle.moq_dial.specs.Names use among
@@ -73,6 +73,14 @@ mod _ {T : Type 0} where
       (λ here. absurd (grind only (here, e)))
       λ here. grind only (here, sent_some rest name (grind only (here, e)))
 
+  pub few : (items : List (Queued T)) → Paid items → length items ≤ cost_of items
+  few [] _ = omega
+  few (first ∷ rest) (own, more) = omega only (own, few rest more)
+
+  paid_more : (items : List (Queued T)) (last : Queued T) → Paid items → 1 ≤ last.cost → Paid (items ++ [ last ])
+  paid_more [] last _ own = (own, tt)
+  paid_more (first ∷ rest) last (paid, more) own = (paid, paid_more rest last more own)
+
   part_of : (name : List ℕ) (items : List (Queued T)) → share name items ≤ cost_of items
   part_of _ [] = omega
   part_of name (first ∷ rest) = by_bool (same_bytes (name_of first.source) name)
@@ -80,11 +88,12 @@ mod _ {T : Type 0} where
       λ here. grind only (here, part_of name rest)
 
   pushed : {items : List (Queued T)} {sources more : Names ℕ} {cost capacity : ℕ} → Shared items sources cost capacity
-      → (last : Queued T) (name : List ℕ) → name_of last.source ≡ name
+      → (last : Queued T) (name : List ℕ) → name_of last.source ≡ name → 1 ≤ last.cost
       → last.cost ≤ capacity - cost → last.cost ≤ capacity / 8 - share name items
       → ((other : List ℕ) → at more other ≡ cond (same_bytes name other) (some (share name items + last.cost)) (at sources other))
       → Shared (items ++ [ last ]) more (cost + last.cost) capacity
-  pushed {items} {sources} {more} {cost} {capacity} it last name is fits fair each = record {
+  pushed {items} {sources} {more} {cost} {capacity} it last name is costs fits fair each = record {
+      paid = paid_more items last it.paid costs;
       all = omega only (cost_more items last, it.all);
       total = omega only (fits, it.total);
       each = λ other. by_bool (same_bytes name other)
@@ -119,6 +128,7 @@ mod _ {T : Type 0} where
       → ((other : List ℕ) → at left other ≡ cond (same_bytes (name_of first.source) other) value (at sources other))
       → Shared rest left (cost - first.cost) capacity
   popped {first} {rest} {sources} {left} {cost} {capacity} value it has some_left each = record {
+      paid = it.paid.1;
       all = omega only it.all;
       total = omega only it.total;
       each = λ other. by_bool (same_bytes name other)
@@ -150,6 +160,12 @@ mod _ {𝓁} ⦃the-deque : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄
       let few = known.len.ensures.covered (names items) λ name there. sent_among items name ∙ known.ranges.self-invariant.valid.known name there in
       omega only (few, names_length items)
 
+  pub queue-impl-Queue-T-sources-returns-clause-bound : needs.queue-impl-Queue-T-sources-returns-clause-bound-goal {𝓁}
+  queue-impl-Queue-T-sources-returns-clause-bound _ known =
+      let items = known.args.self.now.items in
+      let it = known.ranges.self-invariant.valid in
+      omega only (few items it.paid, it.all, it.total)
+
   pub queue-impl-Queue-T-push-invariant_of-self : needs.queue-impl-Queue-T-push-invariant_of-self-goal {𝓁}
   queue-impl-Queue-T-push-invariant_of-self _ known =
       let old = known.args.self.old in
@@ -157,7 +173,7 @@ mod _ {𝓁} ⦃the-deque : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄
       let put : known.to_vec.result ≡ name = grind only (equal_clones, known.to_vec.ensures.value, known.name.ensures.value) in
       let last : Queued _ = record { source = known.args.source; cost = known.args.cost; item = known.args.item } in
       let has : known.held-held.result ≡ share name old.items = known.held-held.ensures.value in
-      let after = pushed known.ranges.self-invariant.valid last name refl known.if-cost-capacity.is
+      let after = pushed known.ranges.self-invariant.valid last name refl (omega only known.if-cost-eq0.is) known.if-cost-capacity.is
         (omega only (known.if-cost-capacity-else-cost-capacity.is, has))
         λ other. known.put.ensures.is other ∙ ap (λ n. cond (same_bytes n other) (some (known.held-held.result + known.args.cost)) (at old.sources other)) put
           ∙ ap (λ n. cond (same_bytes name other) (some (n + known.args.cost)) (at old.sources other)) has in

@@ -1344,13 +1344,17 @@ match endpoint.handle(&datagram, &arrived, wall, &mut out) {
     Taken::Connection(id) => links[id].receive(&mut datagram, arrived),
     Taken::Attempt(id) => {
         // Or `retry`, `refuse` or `ignore` it. `accept` says what the TLS session has to say, too.
-        let (begun, mut first) = endpoint.accept(id, now, &mut out)?;
-        let mut it = Connection::new(begun.start, &config, session(&begun.says), random, tokens)?;
-        it.receive(&mut first.bytes, first.arrived);
-        for mut later in endpoint.confirm(id)? { it.receive(&mut later.bytes, later.arrived) }
-        links.insert(id, it);
+        if let Ok((begun, first)) = endpoint.accept(id, now, &mut out) {
+            let made = Connection::new(begun.start, &config, session(&begun.says), random, tokens);
+            // It receives what the client sent so far. If it can't start or fails at once, the attempt is over.
+            if let Ok(it) = endpoint.join(id, made, first, &mut out) { links.insert(id, it); }
+        }
+        // For a client that was refused.
+        if !out.is_empty() { socket.send(arrived.remote, &out) }
     }
 }
+// Then, and after each call to a connection. It gives and forgets the connection's IDs itself.
+while let Some(event) = endpoint.next_event(id, &mut links[id], now) { … }
 ```
 
 | Crate | |
@@ -1364,9 +1368,9 @@ match endpoint.handle(&datagram, &arrived, wall, &mut out) {
 | **No panic, overflow or index out of bounds** on any datagram or call, and each call ends, for a 32-bit and a 64-bit `usize` | **Proven,** up to `mir2rs` and [the table in Rust](stand-ins/src/provider.rs) |
 | **A connection ID leads to at most one connection,** and so does each other name: where a client's first packets went, the addresses of a peer without IDs, and a reset token ([`Valid`](rattle/kuic_tables/specs/Routes.antt)). `handle` gives a datagram to a connection only by a name that leads there | **Proven** |
 | **An ID that was retired leads to nobody,** unless the endpoint gives it out again, and nothing leads to a connection that ended. No number of a connection is used twice, so what comes late for an old one does nothing | **Proven** for `retire` and `end` |
-| **Strangers can't fill a table:** the attempts, and what each and all of them keep, stay within the settings' limits ([`Bounded`](rattle/kuic_tables/specs/Attempts.antt)). An owner has 32 names at most, the token cache as many servers as it may, and the addresses that got a reset 256 slots | **Proven** |
-| **A source has at most an eighth of a queue,** so it takes eight to fill it ([`Shared`](rattle/kuic_demux/specs/Queues.antt)) | **Proven** |
-| **No peer can pick keys that collide:** each table by a peer's key hashes with SipHash-2-4 and a random key. The keys of the unseeded tables are our own numbers | **Proven** that an owner's number is below the count of those that we gave out. That the attempts' and connections' keys are such numbers, and that the endpoint draws the seeds, only the code says |
+| **Strangers can't fill a table:** the attempts, and what each and all of them keep, stay within the settings' limits ([`Bounded`](rattle/kuic_tables/specs/Attempts.antt)). An owner has 32 names at most, the token cache as many servers as it may, and the addresses that got a reset 256 slots. There are exactly as many owners as attempts and connections, so only the attempts that the caller accepts and the connections that it dials can add more ([`Split`](rattle/kuic_tables/specs/Members.antt)) | **Proven** |
+| **A source has at most an eighth of a queue,** so it takes eight to fill it, and a queue has at most as many items and sources as its capacity, since each item costs something ([`Shared`](rattle/kuic_demux/specs/Queues.antt)) | **Proven** |
+| **No peer can pick keys that collide:** each table by a peer's key hashes with SipHash-2-4 and a random key. The keys of the unseeded tables are our own numbers, each below the count of those that we gave out | **Proven,** but for that the endpoint draws the seeds, which only the code says |
 | It does what `kuic` and `kuic-sock` do: whom each datagram goes to, each byte that the endpoint sends, what a connection starts with, and what is kept | **Tested** by `just parity kuic_endpoint` on 300,000 random scripts each of the endpoint, the token cache, the demux and the listener's end. They have Retries and tokens that are old, forged, damaged or used twice, resets, IDs that run out, and limits that are reached |
 | The Rust answers as Rattle's interpreter and those two | **Tested** on [201 recorded scripts](rattle/kuic_endpoint/moq.txt) of each in debug, release and AddressSanitizer, for wasm32 and armv7, and on some of them in Miri |
 | Several connections of two endpoints get their streams across, with every kind of ID, a Retry and tokens, over a network with noise in it. A server that restarts resets its old connections | **Tested** [with toys](generated/kuic_endpoint/tests/endpoints/main.rs), in Miri too, and [with `rustls`](generated/kuic_endpoint/tests/endpoints/tls.rs) on 64-bit hosts |
@@ -1378,7 +1382,9 @@ match endpoint.handle(&datagram, &arrived, wall, &mut out) {
 - **A connection without IDs that ends leaves the next one of its address alone.** In `kuic`, [the next one is never reached again](https://github.com/moq-dev/moq/issues/13967). [A test](generated/kuic_endpoint/tests/endpoints/main.rs) shows ours, and the comparison patches `kuic`.
 - **`handle` costs a copy** of each datagram that starts an attempt or waits for one, since the caller's buffer isn't taken. A datagram for a connection isn't copied. A client's first packet is decrypted twice, once in a copy to see whether it is real, and once by its connection.
 - **A connection has 32 names at most,** and `new_ids` gives fewer at that limit. `kuic` counts on what the peer may ask for.
-- **The caller accepts in two steps,** `accept` and `confirm`, or `fail`, so the endpoint is free while TLS starts.
+- **The caller accepts in two steps,** `accept` and `join`, so the endpoint is free while TLS starts.
+- **No ID of ours is one that another client's first packets go to.** `kuic` may give out such an ID if its IDs are short, since after a Retry a client's packets go to an ID that it made up, and those would then reach the wrong connection. The comparison patches it.
+- **A queue refuses an item that costs nothing,** since it could hold any number of them. `kuic-sock` takes it.
 
 It has one path, as the connection does, no `qlog`, and no benchmark yet. The sockets, timers and tasks are the caller's.
 

@@ -1,9 +1,11 @@
 -- The names that the crate's clauses use.
 pub mod Attempts
 pub mod Lists
+pub mod Members
 pub mod Routes
 pub mod Sums
 pub mod Tokens
 unfoldable pub from Attempts use *
+unfoldable pub from Members use *
 unfoldable pub from Routes use *
 unfoldable pub from Tokens use *

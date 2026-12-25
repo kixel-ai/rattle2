@@ -41,6 +41,7 @@ pub struct Attempts<T> {
 impl<T: Drop> Attempts<T> {
     pub fn new(limits: Limits) -> Attempts<T>
         ensures { (result.limits ≡ limits) × ((id : ℕ) → specs.items_of result.attempts id ≡ None) }
+        ensures nobody { length result.attempts ≡ 0 }
     {
         Attempts { limits, cost: 0, attempts: HashMap::new() }
     }
@@ -67,6 +68,7 @@ impl<T: Drop> Attempts<T> {
             result ≡ true → (specs.items_of self.old.attempts id ≡ None)
             × ((other : ℕ) → specs.items_of self.new.attempts other ≡ cond (specs.same_id id other) (Some []) (specs.items_of self.old.attempts other))
         }
+        ensures counts { result ≡ true → specs.Counts id 1 self.old.attempts self.new.attempts }
     {
         if self.attempts.len() >= self.limits.attempts || self.attempts.contains_key(&id) {
             return false;
@@ -84,6 +86,7 @@ impl<T: Drop> Attempts<T> {
             result ≡ true → (other : ℕ) → specs.items_of self.new.attempts other
             ≡ specs.pushed (specs.same_id id other) (record { cost = cost; item = item }) (specs.items_of self.old.attempts other)
         }
+        ensures counts { specs.SameKeys self.old.attempts self.new.attempts }
     {
         let Some(attempt) = self.attempts.get(&id) else { return false };
         if cost > self.limits.total - self.cost || cost > self.limits.each - attempt.cost {
@@ -109,6 +112,7 @@ impl<T: Drop> Attempts<T> {
     /// The oldest item of an attempt. It costs the same, whatever becomes of it, until the attempt ends.
     pub fn first_mut(&mut self, id: u64) -> Option<&mut T>
         ensures limits { self.new.limits ≡ self.old.limits }
+        ensures counts { specs.SameKeys self.old.attempts self.new.attempts }
     {
         let attempt = self.attempts.get_mut(&id)?;
         let it = attempt.items.first_mut()?;
@@ -120,6 +124,7 @@ impl<T: Drop> Attempts<T> {
         ensures limits { self.new.limits ≡ self.old.limits }
         ensures { result ≡ specs.items_of self.old.attempts id }
         ensures taken { (other : ℕ) → specs.items_of self.new.attempts other ≡ cond (specs.same_id id other) None (specs.items_of self.old.attempts other) }
+        ensures counts { specs.Counts id 0 self.old.attempts self.new.attempts }
     {
         let Attempt { cost, items } = self.attempts.remove(&id)?;
         self.cost -= cost;

@@ -29,7 +29,7 @@ impl Waiting {
         self.it.sources()
     }
 
-    /// Adds an item. False if there is no room, or the source has its share.
+    /// Adds an item. False if there is no room, the source has its share, or it costs nothing.
     pub fn push(&mut self, source: Addr, cost: u64, item: u64) -> bool {
         self.it.push(source, cost, item)
     }

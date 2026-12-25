@@ -4,7 +4,7 @@
 //! Lengths of time are in nanoseconds. A `now` counts from any moment, the same one for the whole endpoint, and a `wall` from 1970.
 
 use kuic_connection::edge::VarInt;
-use kuic_connection::types::{Address, Arrived, Ip, Says, Start};
+use kuic_connection::types::{Address, Arrived, Invalid, Ip, Says, Start};
 
 /// How the endpoint makes its connection IDs.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -35,7 +35,8 @@ pub struct Settings {
     pub max_udp_payload: u16,
     /// Peers may leave out the fixed bit (RFC 9287).
     pub grease: bool,
-    /// How long an address waits for its next stateless reset.
+    /// How long an address waits for its next stateless reset. `kuic` takes 1 ms if the key of those outlasts the process, so that clients
+    /// soon hear of a restart.
     pub reset_interval: u64,
     /// None only dials.
     pub server: Option<Server>,
@@ -53,7 +54,8 @@ pub struct Server {
     /// How long one lasts that is for a later connection, and how many a client gets.
     pub token_lifetime: u64,
     pub tokens: u32,
-    /// Accepting an attempt that is this old fails.
+    /// Accepting an attempt that is this old fails. `kuic` has one setting for this and the connection's own `handshake_timeout`, so give
+    /// both the same.
     pub handshake_timeout: u64,
     /// The most attempts at once, and what the datagrams of one and of all may cost. A datagram costs [`OVERHEAD`] beside its bytes.
     pub max_attempts: usize,
@@ -127,6 +129,18 @@ pub enum NoAccept {
     TimedOut,
     /// Too many connection IDs are in use, so it's gone. Send what is in `out` to its address.
     NoIds,
+}
+
+/// Why an attempt became no connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Drop)]
+pub enum Unmade {
+    /// Its settings aren't valid. The client was refused.
+    Invalid(Invalid),
+    /// The client's first datagram broke the protocol, which it's told.
+    Fault(Fault),
+    /// No such attempt was accepted.
+    Unknown,
 }
 
 /// Why a connection can't be dialed.

@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use kuic_endpoint::{
-    Address, Arrived, Begun, Config, Connection, Endpoint, Event, Fault, Ids, Ip, Lost, NoDial,
-    Settings, Taken, VarInt, defaults, server_settings, settings,
+    Address, Arrived, Begun, Config, Connection, Endpoint, Event, Ids, Invalid, Ip, NoDial,
+    Settings, Taken, Unmade, VarInt, defaults, server_settings, settings,
 };
 
 pub const MILLI: u64 = 1_000_000;
@@ -64,7 +64,7 @@ pub enum Policy {
 }
 
 /// Makes a connection of what an endpoint gives, with keys.
-pub type Make = Box<dyn FnMut(Begun, &Config) -> Connection>;
+pub type Make = Box<dyn FnMut(Begun, &Config) -> Result<Connection, Invalid>>;
 
 /// A connection and its application.
 pub struct Link {
@@ -158,8 +158,9 @@ impl Host {
         let mut begun = self.endpoint.dial(to, now)?;
         begun.start.token = token;
         let id = begun.id;
-        let conn = (self.make)(begun, &self.config);
-        self.link(now, id, conn, false);
+        let made = (self.make)(begun, &self.config);
+        let conn = self.endpoint.dialed(id, made);
+        self.link(now, id, conn.expect("valid settings"), false);
         Ok(id)
     }
 
@@ -227,46 +228,29 @@ impl Host {
         let begun = self.endpoint.accept(id, now, &mut out);
         let (begun, first) = begun.unwrap_or_else(|why| panic!("not accepted: {why:?}"));
         let (remote, is_validated) = (begun.start.remote, begun.start.is_validated);
-        let mut conn = (self.make)(begun, &self.config);
-        conn.receive(&mut { first.bytes }, first.arrived);
-        if let Some(Lost::Fault(code, frame, reason)) = conn.lost() {
-            let fault = Fault {
-                code,
-                frame,
-                reason,
-            };
-            assert!(self.endpoint.fail(id, &fault, &mut out));
-            self.failed += 1;
-            return self.answer(remote, out);
+        let made = (self.make)(begun, &self.config);
+        match self.endpoint.join(id, made, first, &mut out) {
+            Ok(conn) => self.link(now, id, conn, is_validated),
+            Err(Unmade::Unknown) => panic!("it was just accepted"),
+            Err(Unmade::Invalid(_) | Unmade::Fault(_)) => {
+                self.failed += 1;
+                self.answer(remote, out);
+            }
         }
-        let later = self.endpoint.confirm(id).expect("an accepted attempt");
-        for it in later {
-            conn.receive(&mut { it.bytes }, it.arrived);
-        }
-        self.link(now, id, conn, is_validated);
     }
 
     /// Does what a connection asks of its endpoint and its application.
     pub fn follow(&mut self, now: u64, id: u64) {
         let link = self.links.get_mut(&id).expect("a connection");
-        while let Some(event) = link.conn.next_event() {
+        while let Some(event) = self.endpoint.next_event(id, &mut link.conn, now) {
             match event {
-                Event::NeedIds(count) => {
-                    let ids = self.endpoint.new_ids(id, count);
-                    assert!(link.conn.add_ids(count, ids, now).is_ok());
-                }
-                Event::Retired(number) => _ = self.endpoint.retire(id, number),
-                Event::ResetToken(at, token) => self.endpoint.set_reset_token(id, at, token),
                 Event::Token(token) => self.tokens.push(token),
                 Event::Drained => link.is_drained = true,
-                Event::Draining | Event::Report(_) => {}
+                _ => {}
             }
         }
         while link.conn.next_wake().is_some() {}
         link.work();
-        if link.is_drained {
-            assert!(self.endpoint.end(id));
-        }
     }
 
     fn send(&mut self, now: u64) -> Vec<Datagram> {

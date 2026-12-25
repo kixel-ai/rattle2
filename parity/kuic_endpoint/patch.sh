@@ -73,6 +73,8 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 		map=${side%:*}_connection_remotes key='&conn.'${side#*:}
 		replace endpoint.rs $'\t\tself.'"$map.remove($key);" $'\t\tif self.'"$map.get($key)"$' == Some(&ch) {\n\t\t\tself.'"$map.remove($key);"$'\n\t\t}'
 	done
+	# No ID of ours is one that a client's first packets go to, which find our IDs first. With IDs of a byte, that happens after a Retry.
+	replace endpoint.rs $'\t\tif self.path_cids.contains_key(&cid) {' $'\t\tif self.path_cids.contains_key(&cid) || self.connection_ids_initial.contains_key(&cid) {'
 	# Only for its own tests.
 	replace cid_generator.rs $'\tfn from_sip_key(' $'\tpub(crate) fn from_sip_key('
 

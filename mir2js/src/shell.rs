@@ -235,8 +235,7 @@ fn lead(emitter: &mut Emitter, vars: &[Var], ty: Id) -> Result<()> {
     let Some(unit) = emitter.unit(ty)? else {
         return Ok(());
     };
-    let count = emitter.form(ty)?.pointers;
-    let vars = (0..count).map(|_| emitter.vars.fresh()).collect();
+    let vars = emitter.fresh_of(ty)?;
     emitter.vars.leads_to(*var, Target { unit, vars })
 }
 

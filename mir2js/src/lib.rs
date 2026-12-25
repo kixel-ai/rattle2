@@ -24,6 +24,7 @@ mod emit;
 mod facts;
 mod flow;
 mod form;
+mod instead;
 mod library;
 mod lines;
 mod module;

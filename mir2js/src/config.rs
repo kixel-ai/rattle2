@@ -3,6 +3,7 @@
 
 use crate::describe::Description;
 use crate::emit::Emitter;
+use crate::instead;
 use crate::library::{self, Element};
 use crate::module::Module;
 use crate::runtime;
@@ -83,11 +84,12 @@ impl Source {
 
     /// Its MIR, whose heap has to be Rattle's own.
     fn program(&self) -> Result<Program> {
-        let program = parse::parse(&self.mir)?;
-        match Types::new(&program).has_own_heap() {
-            true => Ok(program),
-            false => Err("no translation for a program with an allocator of its own".into()),
+        let mut program = parse::parse(&self.mir)?;
+        if !Types::new(&program).has_own_heap() {
+            return Err("no translation for a program with an allocator of its own".into());
         }
+        instead::put(&mut program)?;
+        Ok(program)
     }
 }
 

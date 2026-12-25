@@ -149,6 +149,12 @@ fn one(ty: Id, text: String) -> Value {
     Value::new(ty, vec![text], Vec::new())
 }
 
+/// Whether a pointer's address is 0, or isn't.
+fn is_null(op: Binary, pointer: &[String]) -> String {
+    let not = if op == Binary::Ne { "!" } else { "" };
+    format!("{not}rs.isNull({})", pointer.join(", "))
+}
+
 /// What the runtime gives for an integer of this type.
 fn one_of(ty: Id, leaf: Leaf, text: String) -> Value {
     Value {
@@ -175,6 +181,8 @@ pub struct Body<'e, 't, 'p> {
     pub labels: usize,
     pub lines: Lines,
     pub facts: Facts,
+    /// Within a loop over lanes, how many there are. A vector then stands for its lane `i`.
+    pub lanes: Option<u64>,
 }
 
 pub fn ends(statements: &[Statement]) -> bool {
@@ -281,10 +289,6 @@ impl Body<'_, '_, '_> {
         Ok(())
     }
 
-    fn fresh(&mut self, count: usize) -> Vec<Var> {
-        (0..count).map(|_| self.emitter.vars.fresh()).collect()
-    }
-
     pub fn kind(&self, var: Var) -> Kind {
         self.emitter.kind(var)
     }
@@ -354,6 +358,11 @@ impl Body<'_, '_, '_> {
         let clashes =
             (1..names.len()).any(|it| crate::lines::mentions(&value.parts[it], &names[..it]));
         self.facts.sets(&names, &value.parts, value.sum.clone());
+        if let ([name], [text]) = (&names[..], &value.parts[..])
+            && self.flow.is_set_once(variable)
+        {
+            self.facts.fix(name, value.sum.clone(), text);
+        }
         let fitting = wide.iter().enumerate();
         let mut values: Vec<String> = fitting.map(|(at, wide)| value.fit(at, !wide)).collect();
         if clashes {
@@ -400,12 +409,10 @@ impl Body<'_, '_, '_> {
                 self.store(&at, &value)?;
             }
             Statement::Bulk(local, bulk, operands) => {
-                self.bulk(*bulk, operands)?;
-                let unit = self.intern(Type::Unit);
-                let value = self.zero(unit)?;
+                let value = self.bulk(*bulk, operands)?;
                 self.set(statement, *local, value)?;
             }
-            Statement::Vector(..) => return Err("no translation for a vector".into()),
+            Statement::Vector(local, vector) => self.vector(statement, *local, vector)?,
             Statement::Call(local, callee, operands) => {
                 self.call(statement, *local, callee, operands)?;
             }
@@ -421,7 +428,7 @@ impl Body<'_, '_, '_> {
             Statement::Storage(local, ty, body) => {
                 let ty = self.resolve(*ty)?;
                 let form = self.form(ty)?;
-                let own = self.fresh(form.pointers);
+                let own = self.emitter.fresh_of(ty)?;
                 if self.flow.is_plain(*local, &form) {
                     let (mut names, mut wide) = (Vec::new(), Vec::new());
                     for (number, &part) in form.parts.iter().enumerate() {
@@ -442,7 +449,10 @@ impl Body<'_, '_, '_> {
                 let var = self.emitter.vars.fresh();
                 self.leads_to(var, ty, &own)?;
                 let pointer = self.intern(Type::RawPointer);
-                let block = self.emitter.zeros(&form)?;
+                let block = match form.slots {
+                    0 => "rs.NOTHING".into(),
+                    _ => self.emitter.zeros(&form)?,
+                };
                 let value = Value::new(pointer, vec![block, "0".into()], vec![var]);
                 self.set(statement, *local, value)?;
                 self.statements(body)?;
@@ -761,7 +771,7 @@ impl Body<'_, '_, '_> {
             });
         }
         let form = self.form(ty)?;
-        let vars = self.fresh(form.pointers);
+        let vars = self.emitter.fresh_of(ty)?;
         self.leads_to(var, ty, &vars)?;
         let mut at = Address {
             block: block.clone(),
@@ -971,8 +981,7 @@ impl Body<'_, '_, '_> {
         if let Some(ty) = sum.of
             && self.emitter.vars.target(var).is_none()
         {
-            let vars = self.form(ty)?.pointers;
-            let vars = self.fresh(vars);
+            let vars = self.emitter.fresh_of(ty)?;
             self.leads_to(var, ty, &vars)?;
         }
         self.emitter.vars.count(var);
@@ -980,7 +989,7 @@ impl Body<'_, '_, '_> {
             .slots(var, sum, &self.lines, self.known.is_some())
     }
 
-    fn bulk(&mut self, bulk: Bulk, operands: &[Operand]) -> Result<()> {
+    fn bulk(&mut self, bulk: Bulk, operands: &[Operand]) -> Result<Value> {
         let [first, second, size] = operands else {
             return Err("a bulk operation doesn't have three operands".into());
         };
@@ -1003,9 +1012,116 @@ impl Body<'_, '_, '_> {
                 let (to, value) = (to.parts.join(", "), &second.parts[0]);
                 self.line(format!("rs.fill({to}, {value}, {count});"));
             }
-            Bulk::Compare => return Err("no translation for a comparison of memory".into()),
+            Bulk::Compare => {
+                let byte = self.intern(Type::Int(Int::U8));
+                for it in [&to, &second] {
+                    self.leads_to(it.vars[0], byte, &[])
+                        .and_then(|()| self.count_by(it.vars[0], byte))
+                        .map_err(|it| {
+                            format!("no translation for a comparison but of bytes: {it}")
+                        })?;
+                }
+                let count = self.slots(to.vars[0], &size.parts[0])?;
+                let [a, b] = [to, second].map(|it| it.parts.join(", "));
+                let order = self.intern(Type::Int(Int::I8));
+                return Ok(one(order, format!("rs.compareBytes({a}, {b}, {count})")));
+            }
+        }
+        let unit = self.intern(Type::Unit);
+        self.zero(unit)
+    }
+
+    // ---- Vectors
+
+    /// A vector is an array of its lanes, which nothing changes.
+    fn vector(&mut self, statement: &Statement, local: usize, vector: &Vector) -> Result<()> {
+        let own = self.local(local)?;
+        let own_type = self.emitter.types.get(own).clone();
+        let (count, each) = match (vector, own_type) {
+            (Vector::FromArray(operand), Type::Simd(lane, count)) => {
+                let array = self.intern(Type::Array(lane, count));
+                return self.retyped(statement, local, operand, array);
+            }
+            (Vector::ToArray(operand), Type::Array(lane, count)) => {
+                let simd = self.intern(Type::Simd(lane, count));
+                return self.retyped(statement, local, operand, simd);
+            }
+            (Vector::ToBitmask(operand), Type::Int(Int::U64)) => {
+                let mask = self.operand(operand)?;
+                let bits = match *self.emitter.types.get(mask.ty) {
+                    Type::Simd(lane, ..=32) => match self.leaf(lane)? {
+                        Leaf::Small(int) => int.bits(),
+                        _ => return Err("no translation for a mask of such lanes".into()),
+                    },
+                    _ => return Err("no translation for a mask of more than 32 lanes".into()),
+                };
+                let value = one(own, format!("rs.topBits({}, {bits})", mask.parts[0]));
+                return self.set(statement, local, value);
+            }
+            (Vector::EachLane(rvalue), Type::Simd(lane, count)) => {
+                let value = self.lane(rvalue, lane, count)?;
+                self.same(value.ty, lane)?;
+                (count, value.parts[0].clone())
+            }
+            (Vector::AllOnesIf(rvalue), Type::Simd(lane, count)) => {
+                let bool = self.intern(Type::Bool);
+                let test = self.lane(rvalue, bool, count)?;
+                self.same(test.ty, bool)?;
+                let bits = match self.leaf(lane)? {
+                    Leaf::Small(int) | Leaf::Wide(int) => u128::MAX >> (128 - int.bits()),
+                    _ => return Err("a mask's lanes aren't integers".into()),
+                };
+                let ones = self.emitter.scalar(bits, lane)?;
+                let test = atom(&test.parts[0]);
+                (count, format!("{test} ? {} : 0", ones.parts[0]))
+            }
+            (it, _) => {
+                let name = format!("{it:?}");
+                let name = name.split('(').next().unwrap_or_default();
+                return Err(format!("no translation for a vector's `{name}`"));
+            }
+        };
+        let form = self.form(own)?;
+        let new = self.emitter.zeros(&form)?;
+        let variable = self.flow.write(statement)?;
+        let (names, _) = self.variables(variable, &form, &[])?;
+        let [name] = &names[..] else {
+            return Err("a vector has no lanes".into());
+        };
+        self.facts.sets(&names, &[], None);
+        let count = plant!(count, "js-lane" => count - 1);
+        // What it had before may be an operand.
+        if crate::lines::mentions(&each, &names) {
+            let next = self.lines.temporary();
+            self.declare(&next, form.parts[0], &[], false)?;
+            self.lines.push(Line::Lanes(next.clone(), new, count, each));
+            self.lines.push(Line::Set(name.clone(), next));
+        } else {
+            self.lines.push(Line::Lanes(name.clone(), new, count, each));
         }
         Ok(())
+    }
+
+    /// The same lanes as another type. Neither changes, so both can be one array.
+    fn retyped(
+        &mut self,
+        statement: &Statement,
+        local: usize,
+        operand: &Operand,
+        from: Id,
+    ) -> Result<()> {
+        let value = self.operand(operand)?;
+        self.same(value.ty, from)?;
+        let ty = self.local(local)?;
+        self.set(statement, local, Value { ty, ..value })
+    }
+
+    /// An operator on the lanes `i` of its operands.
+    fn lane(&mut self, rvalue: &Rvalue, hint: Id, count: u64) -> Result<Value> {
+        self.lanes = Some(count);
+        let value = self.rvalue(rvalue, hint);
+        self.lanes = None;
+        value
     }
 
     // ---- Values
@@ -1026,6 +1142,27 @@ impl Body<'_, '_, '_> {
                     Some(it) => (0..parts.len()).map(|at| it.read(operand, at)).collect(),
                     None => Vec::new(),
                 };
+                if let (Some(count), &Type::Simd(lane, own)) =
+                    (self.lanes, self.emitter.types.get(ty))
+                {
+                    if own != count {
+                        return Err("two vectors have other numbers of lanes".into());
+                    }
+                    let kind = self.emitter.array_kind(lane)?;
+                    return self.load(&Address {
+                        block: parts.concat(),
+                        kind,
+                        index: Index {
+                            text: Some("i".into()),
+                            more: 0,
+                        },
+                        ty: lane,
+                        vars,
+                        whole: None,
+                        is_bytes: false,
+                        lengths: vec![false],
+                    });
+                }
                 Ok(Value {
                     wide,
                     ranges,
@@ -1098,6 +1235,9 @@ impl Body<'_, '_, '_> {
                 let b = self.operand(right)?;
                 if self.is_pointer(a.ty) && self.is_pointer(b.ty) {
                     return self.compare(*op, &a, &b);
+                }
+                if let Some(it) = self.address_test(*op, &a, &b)? {
+                    return Ok(one(bool, it));
                 }
                 let (left, right) = (self.leaf(a.ty)?, self.leaf(b.ty)?);
                 let plain = match left {
@@ -1266,6 +1406,7 @@ impl Body<'_, '_, '_> {
 
     fn compare(&mut self, op: Binary, a: &Value, b: &Value) -> Result<Value> {
         let bool = self.intern(Type::Bool);
+        self.same_memory(a.vars[0], b.vars[0])?;
         let ([a, i], [b, j]) = (&a.parts[..], &b.parts[..]) else {
             return Err("a pointer isn't a block and an index".into());
         };
@@ -1279,6 +1420,36 @@ impl Body<'_, '_, '_> {
             }
         };
         Ok(one(bool, text))
+    }
+
+    /// Whether an address is 0, or that of another pointer. No other address is a number here.
+    fn address_test(&mut self, op: Binary, a: &Value, b: &Value) -> Result<Option<String>> {
+        if !matches!(op, Binary::Eq | Binary::Ne) {
+            return Ok(None);
+        }
+        let [a, b] = [a, b].map(|it| self.facts.sum(&it.parts[0]));
+        let zero = Sum::default();
+        Ok(match (a.pointer(), b.pointer()) {
+            (Some((a, x)), Some((b, y))) => {
+                let pointer = self.intern(Type::RawPointer);
+                let [a, b] = [(a, x), (b, y)]
+                    .map(|(parts, var)| Value::new(pointer, parts.to_vec(), vec![var]));
+                Some(self.compare(op, &a, &b)?.parts.concat())
+            }
+            (Some((it, _)), None) if b == zero => Some(is_null(op, it)),
+            (None, Some((it, _))) if a == zero => Some(is_null(op, it)),
+            _ => None,
+        })
+    }
+
+    /// Refuses two pointers that don't lead to one type. The first field here needn't be where Rattle has a struct's start, so
+    /// whether those two are at one address isn't known.
+    fn same_memory(&self, a: Var, b: Var) -> Result<()> {
+        let [a, b] = [a, b].map(|it| self.emitter.vars.target(it).map(|it| &it.unit));
+        match !self.is_final() || (a.is_some() && a == b) {
+            true => Ok(()),
+            false => Err("no translation for a comparison of pointers to two types".into()),
+        }
     }
 
     /// The type of an operator's result. A float's may be of the other kind, whose NaN has bits.
@@ -1347,7 +1518,7 @@ impl Body<'_, '_, '_> {
     /// An array of these, whose pointers at one place in each all lead to one type.
     fn array(&mut self, ty: Id, element: Id, values: Vec<Value>) -> Result<Value> {
         let inner = self.form(element)?;
-        let vars = self.fresh(inner.pointers);
+        let vars = self.emitter.fresh_of(element)?;
         for value in &values {
             self.unify(&vars, &value.vars)?;
         }
@@ -1571,7 +1742,7 @@ impl Body<'_, '_, '_> {
                 one(isize, text)
             }
             (Intrinsic::Addr, [at]) if self.is_pointer(at.ty) => Value {
-                sum: Some(Sum::address(self.facts.same(&at.parts))),
+                sum: Some(Sum::address(self.facts.same(&at.parts), at.vars[0])),
                 ..one(self.intern(Type::Usize), ADDRESS.into())
             },
             (Intrinsic::WithAddr, [at, address]) if self.is_pointer(at.ty) => {
@@ -1648,7 +1819,7 @@ impl Body<'_, '_, '_> {
     /// The place that a pointer leads to.
     fn at(&mut self, pointer: &Value, ty: Id) -> Result<Address> {
         let form = self.form(ty)?;
-        let vars = self.fresh(form.pointers);
+        let vars = self.emitter.fresh_of(ty)?;
         self.leads_to(pointer.vars[0], ty, &vars)?;
         Ok(Address {
             block: pointer.parts[0].clone(),
@@ -1687,10 +1858,15 @@ impl Body<'_, '_, '_> {
                 };
                 format!("rs.{name}({count}, {})", value.parts[0])
             }
+            // An array of one has the slots of those in it, too.
             (parts, _) if parts.iter().any(|it| matches!(it, Part::Array(..))) => {
-                return Err(
-                    "no translation for an array of the same value with an array in it".into(),
-                );
+                let one = self.intern(Type::Array(element, 1));
+                let slots = self.array(one, element, vec![value.clone()])?;
+                let name = match is_numbers {
+                    true => "repeatNumbers",
+                    false => "repeat",
+                };
+                format!("rs.{name}({count}, {})", slots.parts[0])
             }
             (_, _) if form.slots <= crate::emit::LITERAL => {
                 let one = value.parts.join(", ");

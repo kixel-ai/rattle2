@@ -113,7 +113,31 @@ pub struct Form {
     pub has_tag: bool,
     /// Which parts are the length of a block, or of a part of one.
     pub lengths: Vec<bool>,
+    /// What each pointer leads to, where the type says so.
+    pub holds: Vec<Option<Id>>,
 }
+
+/// The library's types that own or lend memory, and how many of their arguments their pointers lead to, in order. MIR's pointers
+/// have no type, so a program can fill such memory and never say in the same export what is there.
+const HOLDERS: [(&str, usize); 6] = [
+    ("core::slice::RefSlice", 1),
+    ("core::slice::MutSlice", 1),
+    ("alloc::vec::Header", 1),
+    ("alloc::vec::block::Slots", 1),
+    ("alloc::boxed::Box", 1),
+    // The keys, and the values.
+    ("std::collections::btree_map::block::Block", 2),
+];
+
+/// Those that lead to an [`INNER`] of their argument.
+const COUNTED: [&str; 3] = [
+    "std::sync::arc::Arc",
+    "std::sync::arc::counts::Counts",
+    "std::sync::arc::counts::Observer",
+];
+
+/// What an `Arc` leads to: its counts, and then its value.
+const INNER: &str = "std::sync::arc::ArcInner";
 
 /// The library's types that say how long a block of their first argument is, and the fields that do. A block has a slot or more
 /// for each element, so none is longer than `range::LENGTH`, unless an element takes no slot or no byte. Of those, there can be
@@ -146,7 +170,9 @@ fn has_slots(types: &mut Types, id: Id) -> Result<bool> {
     Ok(match types.get(id).clone() {
         Type::Unit => false,
         Type::MaybeUninit(inner) => has_slots(types, inner)?,
-        Type::Array(element, count) => count > 0 && has_slots(types, element)?,
+        Type::Array(element, count) | Type::Simd(element, count) => {
+            count > 0 && has_slots(types, element)?
+        }
         Type::Named(path, arguments) => {
             let variants = types.variants(&path, &arguments)?;
             if variants.len() != 1 {
@@ -189,6 +215,7 @@ impl Forms {
             fields: Vec::new(),
             has_tag: false,
             lengths: Vec::new(),
+            holds: Vec::new(),
         };
         if let Some(leaf) = Leaf::of(&own) {
             form.parts.push(Part::Leaf(leaf));
@@ -207,6 +234,7 @@ impl Forms {
                 form.slots = 2;
                 form.pointers = 1;
                 form.lengths = vec![false; 2];
+                form.holds = vec![None];
             }
             Type::MaybeUninit(inner) => {
                 let inner = self.of(types, inner)?;
@@ -219,11 +247,14 @@ impl Forms {
                     fields: Vec::new(),
                     has_tag: false,
                     lengths: inner.lengths.clone(),
+                    holds: inner.holds.clone(),
                 };
             }
-            Type::Array(element, count) => {
+            // A vector is an array of its lanes, in memory too.
+            Type::Array(element, count) | Type::Simd(element, count) => {
                 let inner = self.of(types, element)?;
                 form.pointers = inner.pointers;
+                form.holds = inner.holds.clone();
                 form.slots = inner
                     .slots
                     .checked_mul(count)
@@ -276,12 +307,19 @@ impl Forms {
                         form.items.extend(inner.items.iter().cloned());
                         form.slots += inner.slots;
                         form.pointers += inner.pointers;
+                        form.holds.extend(&inner.holds);
                     }
                     form.fields.push(fields);
                 }
-            }
-            Type::Simd(..) => {
-                return Err(format!("no translation for a vector, {}", types.name(id)));
+                if let Some((_, count)) = HOLDERS.iter().find(|it| it.0 == path) {
+                    for (held, &ty) in form.holds.iter_mut().zip(&arguments).take(*count) {
+                        *held = Some(ty);
+                    }
+                }
+                if COUNTED.contains(&&*path) && types.program.definitions.contains_key(INNER) {
+                    let inner = Type::Named(INNER.into(), arguments.clone());
+                    form.holds[0] = Some(types.intern(inner));
+                }
             }
             Type::Const(_) | Type::Witness(..) => {
                 return Err(format!("{} isn't a type", types.name(id)));
@@ -293,7 +331,7 @@ impl Forms {
 }
 
 /// What a block has over and over from where a pointer leads.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Unit {
     pub items: Rc<[Item]>,
     /// How many bytes Rattle takes one for.

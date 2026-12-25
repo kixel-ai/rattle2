@@ -1,0 +1,175 @@
+type std::collections::btree_map::block::Block<t0, t1> {
+    variant(non_null, non_null)
+}
+
+fn "std::collections::btree_map::block::impl-Block-K-V::empty"<t0, t1>() -> t2 {
+    hint inline
+    term t2 = std::collections::btree_map::block::Block<t0, t1>
+    let _0: t2
+    let _1: raw_pointer
+    let _2: raw_pointer
+    let _3: non_null
+    let _4: non_null
+    _1 = intrinsic with_addr(0:raw_pointer, 1073741824:usize)
+    _3 = _1
+    _2 = intrinsic with_addr(0:raw_pointer, 1073741824:usize)
+    _4 = _2
+    _0 = construct t2.0(_3, _4)
+    return _0
+}
+
+fn "std::collections::btree_map::block::impl-Block-K-V::try_new"<t0, t1>(_0: usize) -> t4 {
+    hint inline
+    term t2 = std::collections::btree_map::block::Block<t0, t1>
+    term t3 = bool
+    term t4 = generated_5515cc7a453fbe40<t2, t3>
+    let _1: usize
+    let _2: usize
+    let _3: usize
+    let _4: usize
+    let _5: bool
+    let _6: t2
+    let _7: t4
+    let _8: usize
+    let _9: raw_pointer
+    let _10: usize
+    let _11: non_null
+    let _12: raw_pointer
+    let _13: non_null
+    _1 = size_of t0
+    _2 = size_of t1
+    _3 = align_of t0
+    _4 = align_of t1
+    _5 = call std::collections::btree_map::block::is_possible(_0, _1, _2, _4)
+    cond _5 {
+    } else {
+        _6 = call "std::collections::btree_map::block::impl-Block-K-V::empty"<t0, t1>()
+        _7 = construct t4.0(_6, 0:bool)
+        return _7
+    }
+    _8 = mul.strict usize _0, _1
+    _9 = call alloc::alloc::try_allocate_bytes(_8, _3)
+    _10 = intrinsic addr(_9)
+    _5 = eq usize _10, 0:usize
+    cond _5 {
+        _6 = call "std::collections::btree_map::block::impl-Block-K-V::empty"<t0, t1>()
+        _7 = construct t4.0(_6, 0:bool)
+        return _7
+    }
+    _11 = _9
+    _8 = mul.strict usize _0, _2
+    _12 = call alloc::alloc::try_allocate_bytes(_8, _4)
+    _10 = intrinsic addr(_12)
+    _5 = eq usize _10, 0:usize
+    cond _5 {
+        _6 = call "std::collections::btree_map::block::impl-Block-K-V::empty"<t0, t1>()
+        _7 = construct t4.0(_6, 0:bool)
+        return _7
+    }
+    _13 = _12
+    _6 = construct t2.0(_11, _13)
+    _7 = construct t4.0(_6, 1:bool)
+    return _7
+}
+
+fn "std::collections::btree_map::block::impl-Block-K-V::free"<t0, t1>(_0: t2, _1: usize, _2: usize) -> unit {
+    hint inline
+    term t2 = std::collections::btree_map::block::Block<t0, t1>
+    return 0:unit
+}
+
+fn "std::collections::btree_map::block::impl-Block-K-V::move_start"<t0, t1>(_0: non_null, _1: usize, _2: usize) -> unit {
+    hint inline_always
+    return 0:unit
+}
+
+fn "std::collections::btree_map::block::impl-Block-K-V::shortcut"<t0, t1>(_0: non_null, _1: usize, _2: usize) -> usize {
+    hint inline_always
+    return 0:usize
+}
+
+fn "std::collections::btree_map::block::impl-Block-K-V::slots_mut_by"<t0, t1>(_0: non_null, _1: usize, _2: usize, _3: usize) -> t6 {
+    hint inline_always
+    term t2 = core::slot::Slot<t0>
+    term t3 = core::slice::MutSlice<t2>
+    term t4 = core::slot::Slot<t1>
+    term t5 = core::slice::MutSlice<t4>
+    term t6 = generated_5515cc7a453fbe40<t3, t5>
+    term t7 = std::collections::btree_map::block::Block<t0, t1>
+    let _4: non_null
+    let _5: raw_pointer
+    let _6: usize
+    let _7: usize
+    let _8: raw_pointer
+    let _9: usize
+    let _10: t3
+    let _11: t5
+    let _12: t6
+    _9 = sub.strict usize _2, _1
+    _4 = load *(_0: t7).0.0
+    _5 = _4
+    _6 = size_of t0
+    _6 = mul.strict usize _1, _6
+    _7 = intrinsic addr(_5)
+    _7 = add.strict usize _7, _6
+    _8 = intrinsic with_addr(_5, _7)
+    _10 = call core::slice::from_raw_parts_mut<t2>(_8, _9)
+    _4 = load *(_0: t7).0.1
+    _5 = _4
+    _6 = size_of t1
+    _6 = mul.strict usize _1, _6
+    _7 = intrinsic addr(_5)
+    _7 = add.strict usize _7, _6
+    _8 = intrinsic with_addr(_5, _7)
+    _11 = call core::slice::from_raw_parts_mut<t4>(_8, _9)
+    _12 = construct t6.0(_10, _11)
+    return _12
+}
+
+fn "std::collections::btree_map::block::impl-Block-K-V-2::slots"<t0, t1>(_0: non_null, _1: usize, _2: usize, _3: usize) -> t6 {
+    hint inline_always
+    term t2 = core::slot::Slot<t0>
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = core::slot::Slot<t1>
+    term t5 = core::slice::RefSlice<t4>
+    term t6 = generated_5515cc7a453fbe40<t3, t5>
+    term t7 = std::collections::btree_map::block::Block<t0, t1>
+    let _4: non_null
+    let _5: raw_pointer
+    let _6: usize
+    let _7: usize
+    let _8: raw_pointer
+    let _9: usize
+    let _10: t3
+    let _11: t5
+    let _12: t6
+    _9 = sub.strict usize _2, _1
+    _4 = load *(_0: t7).0.0
+    _5 = _4
+    _6 = size_of t0
+    _6 = mul.strict usize _1, _6
+    _7 = intrinsic addr(_5)
+    _7 = add.strict usize _7, _6
+    _8 = intrinsic with_addr(_5, _7)
+    _10 = call core::slice::from_raw_parts<t2>(_8, _9)
+    _4 = load *(_0: t7).0.1
+    _5 = _4
+    _6 = size_of t1
+    _6 = mul.strict usize _1, _6
+    _7 = intrinsic addr(_5)
+    _7 = add.strict usize _7, _6
+    _8 = intrinsic with_addr(_5, _7)
+    _11 = call core::slice::from_raw_parts<t4>(_8, _9)
+    _12 = construct t6.0(_10, _11)
+    return _12
+}
+
+fn core::mem::swap<t0>(_0: non_null, _1: non_null) -> unit {
+    let _2: raw_pointer
+    let _3: raw_pointer
+    let _4: unit
+    _2 = address_of *(_0: t0)
+    _3 = address_of *(_1: t0)
+    _4 = call core::mem::swapping::swap_values<t0>(_2, _3)
+    return 0:unit
+}

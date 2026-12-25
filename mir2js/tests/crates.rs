@@ -272,7 +272,7 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
         "no package has the functions of a `Vec<(u16, bool)>`",
         &["boundary::aliases::logged"],
     ),
-    ("boundary", "a vector", &["boundary::vectors"]),
+    ("boundary", "a vector's `Select`", &["boundary::vectors"]),
     (
         "boundary",
         "a `dyn`",
@@ -288,19 +288,14 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
         &["boundary::owned::impl-Address::is_none"],
     ),
     (
-        "kuic_base",
-        "a pointer with another one's address",
-        &[
-            "kuic_base::plain::impl-Offsets::new",
-            "kuic_base::plain::impl-Offsets::len",
-            "kuic_base::plain::impl-Offsets::contains",
-            "kuic_base::plain::impl-Offsets::insert",
-            "kuic_base::plain::impl-Offsets::remove",
-            "kuic_base::plain::impl-Offsets::min",
-            "kuic_base::plain::impl-Offsets::pop_min",
-            "kuic_base::plain::impl-Offsets::overlapping",
-            "kuic_base::script::sets_cases",
-        ],
+        "moq_route",
+        "the package of `kixel_node` can have the functions of a `Vec<kixel_node::node::Report>`",
+        &["moq_route::node::impl-Node::reports"],
+    ),
+    (
+        "moq_track",
+        "the package of `track_demand` can have the functions of a `Vec<track_demand::demand::Range>`",
+        &["moq_track::edge::impl-Engine::demand"],
     ),
 ];
 

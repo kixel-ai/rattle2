@@ -1,6 +1,7 @@
 //! What is known of variables until something sets them again. Rattle's library does some arithmetic on addresses, and takes
 //! the sizes of memory in bytes. Here a pointer is a block and an index, so this has to know which sums those numbers are.
 
+use crate::vars::Var;
 use rattle_ir::syntax::{Binary, Mode};
 use rattle_ir::types::Id;
 use std::collections::HashMap;
@@ -10,6 +11,8 @@ use std::collections::HashMap;
 pub struct Sum {
     /// The parts of a pointer whose address is in the sum.
     pub base: Option<Vec<String>>,
+    /// What that pointer leads to.
+    pub var: Option<Var>,
     pub terms: Vec<(String, i64)>,
     pub more: i64,
     /// The type whose size is in it. A number of bytes that comes of that is one of such values.
@@ -20,9 +23,10 @@ pub struct Sum {
 const MAX_TERMS: usize = 4;
 
 impl Sum {
-    pub fn address(pointer: Vec<String>) -> Sum {
+    pub fn address(pointer: Vec<String>, var: Var) -> Sum {
         Sum {
             base: Some(pointer),
+            var: Some(var),
             ..Sum::default()
         }
     }
@@ -33,7 +37,7 @@ impl Sum {
             if self.base.is_some() || sign < 0 {
                 return None;
             }
-            self.base = other.base;
+            (self.base, self.var) = (other.base, other.var);
         }
         self.of = self.of.or(other.of);
         self.more = self.more.checked_add(other.more.checked_mul(sign)?)?;
@@ -64,6 +68,14 @@ impl Sum {
         self.base.is_none() && self.terms.is_empty()
     }
 
+    /// The pointer whose address this is, and no other number.
+    pub fn pointer(&self) -> Option<(&[String], Var)> {
+        match self.terms.is_empty() && self.more == 0 {
+            true => Some((self.base.as_ref()?, self.var?)),
+            false => None,
+        }
+    }
+
     fn mentions(&self, name: &str) -> bool {
         let base = self.base.iter().flatten();
         base.chain(self.terms.iter().map(|it| &it.0))
@@ -76,9 +88,23 @@ pub struct Facts {
     /// Variables that are copies of others, or constants.
     copies: HashMap<String, String>,
     sums: HashMap<String, Sum>,
+    /// Those of variables that are only ever set to one constant.
+    fixed: HashMap<String, Sum>,
 }
 
 impl Facts {
+    /// Notes that a variable never has another value than this number.
+    pub fn fix(&mut self, name: &str, sum: Option<Sum>, value: &str) {
+        let more = value.parse().ok();
+        let sum = sum.or(more.map(|more| Sum {
+            more,
+            ..Sum::default()
+        }));
+        if let Some(sum) = sum.filter(Sum::is_number) {
+            self.fixed.insert(name.to_string(), sum);
+        }
+    }
+
     pub fn clear(&mut self) {
         self.copies.clear();
         self.sums.clear();
@@ -104,7 +130,7 @@ impl Facts {
                 ..Sum::default()
             };
         }
-        match self.sums.get(&text) {
+        match self.sums.get(&text).or(self.fixed.get(&text)) {
             Some(it) => it.clone(),
             None => Sum {
                 terms: vec![(text, 1)],

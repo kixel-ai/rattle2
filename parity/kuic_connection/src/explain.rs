@@ -57,9 +57,7 @@ impl Both {
             .iter()
             .map(|it| it.1)
             .collect();
-        let at = marks[..last]
-            .last()
-            .map_or(0, |&(at, _)| self.same() - at);
+        let at = marks[..last].last().map_or(0, |&(at, _)| self.same() - at);
         format!("{} at {at}", names.join(", "))
     }
 }
@@ -71,13 +69,7 @@ fn differ(input: &Input) -> Option<String> {
 }
 
 /// A word that is no hash is as good as a number in a signed one.
-fn show(
-    name: &str,
-    before: usize,
-    marks: &[(usize, &'static str)],
-    words: &[u64],
-    same: usize,
-) {
+fn show(name: &str, before: usize, marks: &[(usize, &'static str)], words: &[u64], same: usize) {
     println!("{name}:");
     let all = std::env::var_os("ALL").is_some();
     let last = marks.partition_point(|&(at, _)| at <= same);
@@ -87,7 +79,9 @@ fn show(
         let shown: Vec<String> = words[from..to]
             .iter()
             .enumerate()
-            .filter(|(at, _)| all || *at < 70 || (from + at).abs_diff(same) < 20 || from + at + 40 >= to)
+            .filter(|(at, _)| {
+                all || *at < 70 || (from + at).abs_diff(same) < 20 || from + at + 40 >= to
+            })
             .map(|(at, word)| match from + at == same {
                 true => format!("[{at}:]>>{word}<<"),
                 false => word.to_string(),
@@ -142,7 +136,13 @@ pub(crate) fn explain(input: &str) {
     println!("{}", with(&bytes));
     let both = Both::run(&with(&bytes));
     let same = both.same();
-    show("kuic", count("BEFORE", 12), &both.kuic.marks, &both.kuic.words, same);
+    show(
+        "kuic",
+        count("BEFORE", 12),
+        &both.kuic.marks,
+        &both.kuic.words,
+        same,
+    );
     show("port", 1, &both.port.marks, &both.port.words, same);
 }
 

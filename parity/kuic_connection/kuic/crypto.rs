@@ -86,7 +86,9 @@ impl Key {
 
 impl crypto::PacketKey for Key {
     fn encrypt(&self, path: path::Id, number: u64, packet: &mut [u8], _: usize) {
-        let (bytes, end) = packet.split_last_chunk_mut::<TAG>().expect("room for a tag");
+        let (bytes, end) = packet
+            .split_last_chunk_mut::<TAG>()
+            .expect("room for a tag");
         *end = self.tag(path, number, &[bytes]);
     }
 
@@ -97,7 +99,9 @@ impl crypto::PacketKey for Key {
         header: &[u8],
         payload: &mut BytesMut,
     ) -> Result<(), crypto::CryptoError> {
-        let (bytes, end) = payload.split_last_chunk::<TAG>().ok_or(crypto::CryptoError)?;
+        let (bytes, end) = payload
+            .split_last_chunk::<TAG>()
+            .ok_or(crypto::CryptoError)?;
         if self.tag(path, number, &[header, bytes]) != *end {
             return Err(crypto::CryptoError);
         }

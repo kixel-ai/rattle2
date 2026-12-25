@@ -43,13 +43,7 @@ pub trait PacketKey: Send + Sync {
     /// Encrypts what is between the header and the tag, and writes the tag at the end.
     fn seal(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize);
     /// Decrypts what is after the header, and says how many bytes that are without the tag.
-    fn open(
-        &self,
-        path: u32,
-        number: u64,
-        packet: &mut [u8],
-        header_len: usize,
-    ) -> Option<usize>;
+    fn open(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize>;
 }
 
 /// The keys of one key phase.
@@ -259,19 +253,16 @@ pub fn is_same(a: [u8; 16], b: [u8; 16]) -> bool {
 
 pub fn random(source: u64, high: u64) -> u64 {
     match get(source) {
-        Some(Entry::Random(it)) => it
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)(high)
-        .min(high),
+        Some(Entry::Random(it)) => {
+            it.lock().unwrap_or_else(PoisonError::into_inner)(high).min(high)
+        }
         _ => panic!("the source of random numbers {source} is gone"),
     }
 }
 
 pub fn token(source: u64, ip: &[u8], port: u16) -> Option<Vec<u8>> {
     match get(source) {
-        Some(Entry::Tokens(it)) => {
-            it.lock().unwrap_or_else(PoisonError::into_inner)(ip, port)
-        }
+        Some(Entry::Tokens(it)) => it.lock().unwrap_or_else(PoisonError::into_inner)(ip, port),
         _ => None,
     }
 }

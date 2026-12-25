@@ -9,7 +9,10 @@ publish = false
 
 [dependencies]
 # Before the port in this order, which is Cargo's too: once it has seen our workspace, it takes moq's crates for ours.
-kuic = { path = "../../.tmp/kuic_connection/moq/rs/kuic", features = ["_quiesce", "sim"] }
+kuic = { path = "../../.tmp/kuic_connection/moq/rs/kuic", features = [
+  "_quiesce",
+  "sim",
+] }
 port = { package = "kuic_connection", path = "../../generated/kuic_connection" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"

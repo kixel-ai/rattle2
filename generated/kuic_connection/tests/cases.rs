@@ -23,7 +23,10 @@ fn agrees(function: fn(&[u8]) -> u64, answers: &str, column: usize) {
             continue;
         }
         let columns: Vec<&str> = recorded.split(' ').collect();
-        assert_eq!(columns[0], case, "`just mir kuic_connection` has to run again");
+        assert_eq!(
+            columns[0], case,
+            "`just mir kuic_connection` has to run again"
+        );
         let ours = function(&bytes(case)).to_string();
         assert_eq!(ours, answer, "Rattle's interpreter: {case}");
         assert_eq!(ours, columns[column], "kuic: {case}");

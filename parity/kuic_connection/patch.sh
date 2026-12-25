@@ -130,6 +130,15 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/mod.rs 'was_anti_amplification_blocked && credited)' 'credited && (is_blocked || (was_anti_amplification_blocked && self.paths[path].timers.get(PathTimer::LossDetection).is_none())))'
 	# The answer that validates the address sets the timer.
 	replace connection/mod.rs $'\t\t\t\tself.finish_validation(now, path);\n\t\t\t}\n\t\t} else if' $'\t\t\t\tself.finish_validation(now, path);\n\t\t\t}\n\t\t\tself.set_loss_detection_timer(now, path);\n\t\t} else if'
+	# A probe of the handshake has room for what was lost in Initial, which nothing else sends while Handshake packets fill the window.
+	replace connection/mod.rs $'\t\t\tself.requeue_crypto(SpaceId::Handshake);\n\t\t}\n' $'\t\t\tself.requeue_crypto(SpaceId::Handshake);
+			if space == SpaceId::Handshake && self.spaces.get_mut(SpaceId::Initial).is_some_and(|it| !it.pending.crypto.is_empty()) {
+				let numbers = &mut self.paths[path].spaces;
+				numbers[SpaceId::Initial].loss_probes = numbers[SpaceId::Initial].loss_probes.saturating_add(1);
+				numbers[SpaceId::Handshake].loss_probes = numbers[SpaceId::Handshake].loss_probes.saturating_sub(count - 1);
+			}
+		}
+'
 	# A stateless reset has the connection drain, as RFC 9000, section 10.3.1, says, and not end at once.
 	replace connection/mod.rs $'\t\t\t\tError::Reset\n\t\t\t\t| Error::TransportError(TransportError {' $'\t\t\t\tError::TransportError(TransportError {'
 	replace connection/mod.rs 'Error::VersionMismatch => self.state.start_draining(false)' 'Error::VersionMismatch | Error::Reset => self.state.start_draining(false)'

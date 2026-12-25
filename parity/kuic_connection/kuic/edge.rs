@@ -88,9 +88,9 @@ pub(super) fn is_last_seal<R: super::route::Route>(conn: &Conn<R>, space: SpaceI
 /// Whether the port has no seal left even for a close. `kuic` has no such limit in 1-RTT, once it may not change its keys any more.
 pub(super) fn is_used_up<R: super::route::Route>(conn: &Conn<R>, space: SpaceId) -> bool {
     let of = &conn.spaces[space];
-    of.crypto.as_ref().is_some_and(|keys| {
-        of.sent_with_keys + 1 > keys.packet.local.confidentiality_limit()
-    })
+    of.crypto
+        .as_ref()
+        .is_some_and(|keys| of.sent_with_keys + 1 > keys.packet.local.confidentiality_limit())
 }
 
 /// The send window counts the port's slabs, without which the two write different amounts once it is full.
@@ -424,7 +424,9 @@ pub fn parameters(config: &Config, says: &Says) -> Result<Vec<u8>, Invalid> {
 fn preferred(from: &Preferred) -> Result<Option<PreferredAddress>, Invalid> {
     let id = cid(&from.id)?;
     let v4 = from.v4.map(|(ip, port)| SocketAddrV4::new(ip.into(), port));
-    let v6 = from.v6.map(|(ip, port)| SocketAddrV6::new(ip.into(), port, 0, 0));
+    let v6 = from
+        .v6
+        .map(|(ip, port)| SocketAddrV6::new(ip.into(), port, 0, 0));
     let some = v4.is_some() || v6.is_some();
     Ok(some.then(|| PreferredAddress {
         address_v4: v4,
@@ -655,7 +657,8 @@ impl Connection {
         }
         let was_blocked = path.data.anti_amplification_blocked(1);
         path.data.total_recvd += size as u64;
-        self.conn.end_datagram(now, <One as Route>::ZERO, was_blocked);
+        self.conn
+            .end_datagram(now, <One as Route>::ZERO, was_blocked);
     }
 
     /// As `Endpoint::handle_first_packet`.
@@ -754,7 +757,8 @@ impl Connection {
                     }
                     EndpointEventInner::ResetToken(_, from, token) => {
                         let token = <[u8; 16]>::try_from(&token[..]).unwrap();
-                        self.events.push_back(Event::ResetToken(address(from), token));
+                        self.events
+                            .push_back(Event::ResetToken(address(from), token));
                     }
                     EndpointEventInner::Draining => later.push(Event::Draining),
                     EndpointEventInner::Drained => later.push(Event::Drained),
@@ -815,11 +819,9 @@ impl Connection {
         let frame = |ty: Option<crate::frame::FrameType>| ty.map(|ty| VarInt(ty.number()));
         Some(match ready(self.conn.poll_closed(&waiter))? {
             Error::LocallyClosed { code, reason } => Lost::Closed(outer(code), reason.into_bytes()),
-            Error::TransportError(error) => Lost::Fault(
-                VarInt(error.code.into()),
-                frame(error.frame),
-                error.reason,
-            ),
+            Error::TransportError(error) => {
+                Lost::Fault(VarInt(error.code.into()), frame(error.frame), error.reason)
+            }
             Error::ApplicationClosed(close) => {
                 Lost::PeerClosed(outer(close.error_code), close.reason.into_bytes())
             }

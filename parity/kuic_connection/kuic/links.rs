@@ -45,10 +45,7 @@ fn link(bytes: &[u8; 8]) -> Link {
         ],
         late,
     );
-    link.set_mtu(pick(
-        &[None, None, Some(1200), Some(1300), Some(1400)],
-        mtu,
-    ));
+    link.set_mtu(pick(&[None, None, Some(1200), Some(1300), Some(1400)], mtu));
     link.grant = pick(&[None, None, None, Some(Duration::from_millis(10))], grant);
     link
 }

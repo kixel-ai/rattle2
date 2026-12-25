@@ -355,3 +355,20 @@ pub fn render(snapshot: &Snapshot, init: &Token, query: Option<&[u8]>) -> Vec<u8
     tail(snapshot, init, known, query, &mut out);
     out
 }
+
+/// Where another rendition is, for a player that switches to it: `EXT-X-RENDITION-REPORT`, which ends a playlist that hasn't ended. That
+/// one has this `uri` in the multivariant playlist, and this newest part. The playlist is of an included broadcast if `is_included`.
+pub fn report(is_included: bool, uri: &[u8], segment: u64, part: u64, out: &mut Vec<u8>)
+    ensures { specs.Tags out.old out.new }
+{
+    write(b"#EXT-X-RENDITION-REPORT:URI=\"../../../", out);
+    if is_included {
+        write(b"../../../", out);
+    }
+    quote(uri, out);
+    write(b"\",LAST-MSN=", out);
+    decimal(segment as u128, out);
+    write(b",LAST-PART=", out);
+    decimal(part as u128, out);
+    out.push(b'\n');
+}

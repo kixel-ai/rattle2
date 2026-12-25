@@ -5,11 +5,53 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_export.crate.given as given
 from Rattle.hls_export.specs use AreSegments, AreSpans, Has, Lives, Shows, held_in
+from Rattle.hls_export.specs.Request use Unescapes, AreUnescaped, are_digits, directive, fields, fields_of, kept, text_of, value, value_after
+from Rattle.hls_export.crate.proofs.Texts use Joins, Skips, left
 from Rattle.hls_rendition.specs use all_shown
 from Rattle.hls_window.specs use length
-from RattleGenerated.Prelude use None, Some, ⊤, ◌++◌, ◌≡◌
-from Prim.Native.Nat use ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use List, None, Option, Some, false, max, not, ⊤, ◌&&◌, ◌++◌, ◌||◌, ◌≡◌
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from native.List use take
+
+abbrev pub query-cut {𝓁} : given.query-cut-given {𝓁, _}
+query-cut = record {
+  cut = λ now. (now.at ≤ length now.text.now) × Skips now.byte (take now.at now.text.now);
+  cut-measure = λ now. length now.text - now.at;
+}
+
+abbrev pub query-value {𝓁} : given.query-value-given {𝓁, _}
+query-value = record {
+  fields = λ now. directive now.name.now now.query.now ≡ value now.name.now (fields_of 38 (text_of now.rest));
+  fields-measure = λ now. left (text_of now.rest);
+}
+
+abbrev pub query-child_query {𝓁} : given.query-child_query-given {𝓁, _}
+query-child_query = record {
+  fields = λ now. (done : List (List ℕ)) × (kept (fields 38 now.query.now) ≡ done ++ kept (fields_of 38 (text_of now.rest)))
+      × Joins now.is_some done now.out;
+  fields-measure = λ now. left (text_of now.rest);
+}
+
+abbrev pub query-number {𝓁} : given.query-number-given {𝓁, _}
+query-number = record {
+  loop-byte = λ now. (are_digits now.text.now ≡ are_digits now.byte-iterator) × (value_after 0 now.text.now ≡ value_after now.value now.byte-iterator);
+}
+
+-- What is still to come makes the rest of it, whatever that is.
+abbrev pub route-unescape {𝓁} : given.route-unescape-given {𝓁, _}
+route-unescape = record {
+  bytes = λ now. (more : List ℕ) → Unescapes now.rest.now more → Unescapes now.part.now (now.out ++ more);
+  bytes-measure = λ now. length now.rest;
+}
+
+abbrev pub route-parts {𝓁} : given.route-parts-given {𝓁, _}
+route-parts = record {
+  parts = λ now. (more : List (List ℕ)) → AreUnescaped (fields_of 47 (text_of now.rest)) more → AreUnescaped (fields 47 now.path.now) (now.out ++ more);
+  parts-measure = λ now. left (text_of now.rest);
+}
+
+abbrev pub cases-put_digits {𝓁} : given.cases-put_digits-given {𝓁, _}
+cases-put_digits = record { digits = λ now. ⊤; digits-measure = λ now. now.rest; loop-digit = λ now. ⊤; }
 
 abbrev pub cases-put {𝓁} : given.cases-put-given {𝓁, _}
 cases-put = record { bytes = λ now. ⊤; bytes-measure = λ now. now.rest; }

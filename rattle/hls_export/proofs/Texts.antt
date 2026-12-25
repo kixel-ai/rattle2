@@ -1,0 +1,131 @@
+-- Texts that are cut at a byte, and the numbers that digits are.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.hls_export.specs.Request use
+    after, are_digits, before, fields, fields_of, is_directive, kept, number, onto, or_empty, value, value_after
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, ltb, refl, true, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use length
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub same-text : (one other : List ℕ) → list_eq eqb one other ≡ true → one ≡ other
+same-text one other same = same_if_list_eq _ one other same (λ x y same. grind (same))
+
+-- The byte isn't in `front`.
+abbrev pub Skips : (byte : ℕ) (front : List ℕ) → Type 0
+Skips byte front = (rest : List ℕ) → (before byte (front ++ rest) ≡ front ++ before byte rest) × (after byte (front ++ rest) ≡ after byte rest)
+
+pub skips-next : (byte : ℕ) (front : List ℕ) (x : ℕ) → eqb x byte ≡ false → Skips byte front → Skips byte (front ++ [ x ])
+skips-next byte front x other skips rest =
+    let (one, two) = skips (x ∷ rest) in
+    (ap (before byte) (append_assoc front [ x ] rest) ∙ one ∙ ap (λ on. front ++ cond on [] (x ∷ before byte rest)) other
+        ∙ sym (append_assoc front [ x ] (before byte rest)),
+      ap (after byte) (append_assoc front [ x ] rest) ∙ two ∙ ap (λ on. cond on (Some rest) (after byte rest)) other)
+
+pub cut-here : (byte : ℕ) (text front rest : List ℕ) (x : ℕ) → text ≡ front ++ x ∷ rest → eqb x byte ≡ true → Skips byte front
+    → (front ≡ before byte text) × (Some rest ≡ after byte text)
+cut-here byte text front rest x is here skips =
+    let (one, two) = skips (x ∷ rest) in
+    (sym (ap (before byte) is ∙ one ∙ ap (λ on. front ++ cond on [] (x ∷ before byte rest)) here ∙ append-nil front),
+      sym (ap (after byte) is ∙ two ∙ ap (λ on. cond on (Some rest) (after byte rest)) here))
+
+pub cut-nowhere : (byte : ℕ) (text front : List ℕ) → text ≡ front → Skips byte front → (text ≡ before byte text) × (None ≡ after byte text)
+cut-nowhere byte text front is skips =
+    let (one, two) = skips [] in
+    let all = is ∙ sym (append-nil front) in
+    (is ∙ sym (append-nil front) ∙ sym one ∙ ap (before byte) (sym all), sym two ∙ ap (after byte) (sym all))
+
+pub fields-cut : (byte : ℕ) (text : List ℕ) → fields byte text ≡ before byte text ∷ fields_of byte (after byte text)
+fields-cut byte [] = refl
+fields-cut byte (x ∷ rest) = split (fields-cut byte rest) (eqb x byte)
+  where
+    split : fields byte rest ≡ before byte rest ∷ fields_of byte (after byte rest) → (on : Bool) → cond on ([] ∷ fields byte rest) (onto x (fields byte rest))
+        ≡ cond on [] (x ∷ before byte rest) ∷ fields_of byte (cond on (Some rest) (after byte rest))
+    split _ true = refl
+    split is false = ap (onto x) is
+
+pub after-shorter : (byte : ℕ) (text : List ℕ) {rest : List ℕ} → after byte text ≡ Some rest → length rest < length text
+after-shorter byte [] is = absurd (cc is)
+after-shorter byte (x ∷ text) {rest} is = split (λ is. after-shorter byte text is) (eqb x byte) is
+  where
+    split : (after byte text ≡ Some rest → length rest < length text) → (on : Bool) → cond on (Some text) (after byte text) ≡ Some rest → length rest < length (x ∷ text)
+    split _ true is = grind (is)
+    split shorter false is = let less = shorter is in omega (less)
+
+onto-append : (x : ℕ) (one : List ℕ) (more other : List (List ℕ)) → onto x ((one ∷ more) ++ other) ≡ onto x (one ∷ more) ++ other
+onto-append x one more other = refl
+
+pub fields-join : (byte : ℕ) (one other : List ℕ) → fields byte (one ++ byte ∷ other) ≡ fields byte one ++ fields byte other
+fields-join byte [] other =
+    let is : eqb byte byte ≡ true = grind in
+    ap (λ on. cond on ([] ∷ fields byte other) (onto byte (fields byte other))) is
+fields-join byte (x ∷ one) other = split (fields-join byte one other) (eqb x byte)
+  where
+    split : fields byte (one ++ byte ∷ other) ≡ fields byte one ++ fields byte other → (on : Bool) → cond on ([] ∷ fields byte (one ++ byte ∷ other)) (onto x (fields byte (one ++ byte ∷ other)))
+        ≡ cond on ([] ∷ fields byte one) (onto x (fields byte one)) ++ fields byte other
+    split is true = ap (λ rest. [] ∷ rest) is
+    split is false = ap (onto x) is
+        ∙ ap (λ all. onto x (all ++ fields byte other)) (fields-cut byte one)
+        ∙ ap (λ all. onto x all ++ fields byte other) (sym (fields-cut byte one))
+
+pub fields-one : (byte : ℕ) (text : List ℕ) → fields byte (before byte text) ≡ [ before byte text ]
+fields-one byte [] = refl
+fields-one byte (x ∷ rest) = split (fields-one byte rest) (eqb x byte) refl
+  where
+    split : fields byte (before byte rest) ≡ [ before byte rest ] → (on : Bool) → eqb x byte ≡ on → fields byte (cond on [] (x ∷ before byte rest)) ≡ [ cond on [] (x ∷ before byte rest) ]
+    split _ true _ = refl
+    split one false is = ap (λ on. cond on ([] ∷ fields byte (before byte rest)) (onto x (fields byte (before byte rest)))) is
+        ∙ ap (onto x) one
+
+-- The text that is left gets shorter.
+abbrev pub left : Option (List ℕ) → ℕ
+left None = 0
+left (Some text) = suc (length text)
+
+pub left-less : (byte : ℕ) (text : List ℕ) → left (after byte text) < left (Some text)
+left-less byte text = split (after byte text) refl
+  where
+    split : (rest : Option (List ℕ)) → after byte text ≡ rest → left rest < left (Some text)
+    split None _ = omega
+    split (Some rest) is = let less = after-shorter byte text is in omega (less)
+
+-- ---- The query
+
+pub value-cut : (name text : List ℕ) → value name (fields 38 text)
+    ≡ cond (list_eq eqb (before 61 (before 38 text)) name) (Some (or_empty (after 61 (before 38 text)))) (value name (fields_of 38 (after 38 text)))
+value-cut name text = ap (value name) (fields-cut 38 text)
+
+pub kept-none : (text : List ℕ) → is_directive (before 38 text) ≡ true → kept (fields 38 text) ≡ kept (fields_of 38 (after 38 text))
+kept-none text is = ap kept (fields-cut 38 text)
+    ∙ ap (λ on. cond on (kept (fields_of 38 (after 38 text))) (before 38 text ∷ kept (fields_of 38 (after 38 text)))) is
+
+pub kept-one : (text : List ℕ) → is_directive (before 38 text) ≡ false
+    → kept (fields 38 text) ≡ before 38 text ∷ kept (fields_of 38 (after 38 text))
+kept-one text is = ap kept (fields-cut 38 text)
+    ∙ ap (λ on. cond on (kept (fields_of 38 (after 38 text))) (before 38 text ∷ kept (fields_of 38 (after 38 text)))) is
+
+pub joins-more : (text out : List ℕ) (done : List (List ℕ)) → fields 38 out ≡ done
+    → fields 38 ((out ++ [ 38 ]) ++ before 38 text) ≡ done ++ [ before 38 text ]
+joins-more text out done is = ap (fields 38) (append_assoc out [ 38 ] (before 38 text)) ∙ fields-join 38 out (before 38 text)
+    ∙ ap (λ one. one ++ fields 38 (before 38 text)) is ∙ ap (λ other. done ++ other) (fields-one 38 text)
+
+-- What `child_query` has so far.
+abbrev pub Joins : (is_some : Bool) → (done : List (List ℕ)) → (out : List ℕ) → Type 0
+Joins true done out = fields 38 out ≡ done
+Joins false done out = (done ≡ []) × (out ≡ [])
+
+pub value-grows : (value : ℕ) (text : List ℕ) → value ≤ value_after value text
+value-grows value [] = omega
+value-grows value (x ∷ rest) = let more = value-grows (value * 10 + (x - 48)) rest in omega (more)
+
+pub too-large : (text : List ℕ) → 2 ^ 64 ≤ value_after 0 text → number text ≡ None
+too-large text large =
+    let is : ltb (value_after 0 text) (2 ^ 64) ≡ false = grind (large) in
+    ap (λ on. cond (ltb 0 (length text) && (are_digits text && on)) (Some (value_after 0 text)) None) is ∙ none (ltb 0 (length text)) (are_digits text)
+  where
+    none : (one other : Bool) → cond (one && (other && false)) (Some (value_after 0 text)) None ≡ None
+    none false _ = refl
+    none true false = refl
+    none true true = refl

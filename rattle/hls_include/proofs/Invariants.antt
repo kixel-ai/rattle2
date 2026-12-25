@@ -1,0 +1,18 @@
+-- What the loop over a catalog's includes keeps true, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hls_include.crate.given as given
+from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
+from Rattle.hls_include.crate.proofs.Synced use Syncs
+from Rattle.hls_include.specs use recount
+from Rattle.std.specs.Collections.BTree use Ascends, entries
+from RattleGenerated.Prelude use length, ◌≡◌
+
+abbrev pub impl-Includes-sync {𝓁} : given.impl-Includes-sync-given {𝓁, _}
+impl-Includes-sync = record {
+  listed = λ now. (now.self.old.counts ≡ recount now.self.old.all) × Ascends (list_cmp nat_cmp) (entries now.listed)
+      × ((name : _) → Syncs now.args.self.old.all now.args.listing.field-0 now.old now.self.old.all now.listed name);
+  listed-measure = λ now. length (entries now.listed);
+}

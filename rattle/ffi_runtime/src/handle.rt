@@ -1,0 +1,327 @@
+//! What C has the address of, and values that keep a handle's value after C freed the handle.
+//!
+//! One block holds the value and all that says who may use it. A handle is the block's address, so it crosses as one pointer.
+
+ghost { from Rattle.ffi_runtime.specs.Handles use IsHandle, names_of };
+ghost { from Rattle.ffi_runtime.specs.Nodes use names };
+
+use crate::block::{Both, Hull, Shelf, Spot};
+use crate::gate::{Fill, Gate, Status, Take, Turn};
+use crate::lend::Use;
+use crate::life::{Idle, Piece};
+use crate::node::{Free, Node, full, pooled};
+use crate::object::{Inner, Object, Place, Says, Shared, emptied, relink};
+use history::Seen;
+use std::algebra::Half;
+use std::boxed::Box;
+use std::slot::{Slot, empty_array};
+
+/// It is linear, so C frees it once. Whatever C does with it meanwhile is a use of `object`.
+pub struct Handle<T> {
+    shelf: Shelf<Slot<Object<T>>, Slot<T>>,
+    piece: Piece,
+    ghost fits: { IsHandle shelf piece },
+}
+
+/// A use that shares the value and doesn't end with its call: a value has it that borrows from this one, and gives it up when it
+/// goes itself.
+pub struct Keep<T> {
+    shelf: Shelf<Slot<Object<T>>, Slot<T>>,
+    piece: Piece,
+    of: Shared<T>,
+    ghost fits: { IsHandle shelf piece × (of.of.lend.node.now ≡ names_of shelf.value) },
+}
+
+/// What becomes of a block whose last owner gives it up.
+pub enum End<T> {
+    /// It is gone. This is its value, unless that had moved out before.
+    Gone(Option<T>),
+    /// A use of the value goes on, so nothing happened, and this handle still owns the block.
+    Busy(Handle<T>, Status),
+}
+
+/// A block that nobody owns any more, and whose room has this in it.
+struct Rest<T, X> {
+    node: &'static Node,
+    hull: Hull<Slot<Object<T>>, Slot<T>>,
+    head: Spot<Slot<Object<T>>>,
+    room: Spot<X>,
+    link: Half,
+    ghost fits: { specs.handles.IsRest node.now hull head room link },
+}
+
+/// What the last owner takes along from the node's lock.
+enum Out<T> {
+    /// The value is still in its room.
+    Full(Rest<T, T>),
+    Empty(Rest<T, Slot<T>>),
+    Busy(Handle<T>, Status),
+}
+
+/// A value that has a node.
+struct Settled<T> {
+    node: &'static Node,
+    inner: Inner<T>,
+    piece: Piece,
+    seen: Seen,
+    ghost fits: { specs.handles.IsSettled node.now inner piece seen },
+}
+
+#[inline]
+#[total]
+fn vacant<T>() -> Slot<T>
+    ensures { result ≡ None }
+{
+    let [slot] = empty_array();
+    slot
+}
+
+/// Lends the value through a node that lent another before. The proof doesn't say that such a node is empty, so this checks it. It
+/// would be lost.
+#[inline]
+#[partial]
+fn reuse<T: Send>(free: Free, spot: Spot<T>) -> Result<Settled<T>, Spot<T>>
+    ensures { specs.handles.Reuses spot result }
+{
+    let Free { node, link } = free;
+    let settled = node.step(move |gate|
+        requires { link.name ≡ (names gate).link }
+        ensures { (names result.0 ≡ names gate) × specs.handles.Settles (names gate) spot result.1 }
+    {
+        match gate.fill(Idle::new(), Idle::new()) {
+            Fill::Full(gate, _fresh, _block) => (gate, Err(spot)),
+            Fill::Goes(rest, turn, fresh, piece) => {
+                let (mut gate, inner) = Object::settle(rest, turn, fresh, link, spot);
+                let seen = gate.witness();
+                (gate, Ok((inner, piece, seen)))
+            }
+        }
+    });
+    match settled {
+        Ok((inner, piece, seen)) => Ok(Settled { node, inner, piece, seen }),
+        Err(spot) => Err(spot),
+    }
+}
+
+#[inline]
+#[total]
+fn settle<T: Send>(spot: Spot<T>) -> Settled<T>
+    ensures { specs.objects.place_of result.inner.at ≡ spot.at }
+{
+    let (gate, link) = Gate::new();
+    match gate.fill(Idle::new(), Idle::new()) {
+        Fill::Full(_gate, _fresh, _block) => unreachable!(),
+        Fill::Goes(rest, turn, fresh, piece) => {
+            let (mut gate, inner) = Object::settle(rest, turn, fresh, link, spot);
+            let seen = gate.witness();
+            Settled { node: Node::new(gate), inner, piece, seen }
+        }
+    }
+}
+
+/// Any thread may use it, and drop the value.
+impl<T: Send> Handle<T> {
+    /// The value moves in.
+    #[inline]
+    #[partial]
+    pub fn new(value: T) -> (Handle<T>, Seen)
+        ensures { specs.nodes.Filled (names_of result.0.shelf.value) result.1 }
+    {
+        let (hull, head, room) = Hull::open(Box::new(Both { head: vacant(), room: full(value) }));
+        let spot = room.filled();
+        let settled = match pooled() {
+            None => settle(spot),
+            Some(free) => match reuse(free, spot) {
+                Ok(settled) => settled,
+                Err(spot) => settle(spot),
+            },
+        };
+        let Settled { node, inner, piece, seen } = settled;
+        let mut head = head;
+        head.as_mut().put(Object::of(node, inner));
+        (Handle { shelf: hull.shelve(head, &piece), piece }, seen)
+    }
+}
+
+impl<T: Sync> Handle<T> {
+    /// A use begins that shares the value for as long as whoever gets this likes.
+    #[inline]
+    #[partial]
+    pub fn keep(&self, since: Seen) -> (Result<Keep<T>, Status>, Seen)
+        ensures { specs.handles.Keeps (names_of self.now.shelf.value) since result.0 result.1 }
+    {
+        let object = self.object();
+        let (of, seen) = object.node.step(move |gate|
+            requires { (names gate ≡ object.now.node.now) × (self.now.piece.name ≡ (names gate).block) }
+            ensures {
+                (names result.0 ≡ names gate)
+                × specs.handles.Begins (names gate) since self.now.piece result.1.0 result.1.1
+            }
+        {
+            let (gate, (of, seen)) = object.begin(gate, since);
+            match of {
+                Err(status) => (gate, (Err(status), seen)),
+                Ok(of) => {
+                    let (gate, piece) = gate.more(&self.piece);
+                    (gate, (Ok((of, piece)), seen))
+                }
+            }
+        });
+        match of {
+            Err(status) => (Err(status), seen),
+            Ok((of, piece)) => (Ok(Keep { shelf: self.shelf, piece, of }), seen),
+        }
+    }
+}
+
+impl<T> Handle<T> {
+    #[inline]
+    #[total]
+    pub fn object(&self) -> &Object<T>
+        ensures { self.now.shelf.value ≡ Some result.now }
+    {
+        self.shelf.get(&self.piece).get()
+    }
+
+    /// C gives it up. All that the value lent ends now. The value comes out, unless a `Keep` has it, whose end gives it back.
+    #[inline]
+    #[partial]
+    pub fn free(self, since: Seen) -> (Option<End<T>>, Seen)
+        ensures { specs.handles.EndsAfter (names_of self.shelf.value) since specs.gate.retires result.0 result.1 }
+    {
+        let node = self.object().node;
+        let Handle { shelf, piece } = self;
+        let (out, seen) = node.step(move |gate|
+            requires { (names gate ≡ names_of shelf.value) × IsHandle shelf piece }
+            ensures {
+                (names result.0 ≡ names gate)
+                × specs.handles.OutsAfter (names gate) since specs.gate.retires result.1.0 result.1.1
+            }
+        {
+            let mut gate = gate.follows(since).retire();
+            let then = gate.witness();
+            last(gate, shelf, piece, then)
+        });
+        (finish(out), seen)
+    }
+
+    /// Never frees it, for whoever can't wait until a use ends that still reads the value.
+    #[inline]
+    #[total]
+    pub fn leak(self) {
+        full(self);
+    }
+}
+
+/// Gives up one of the owners, while the thread has the node's lock. The last one takes the block, unless a use goes on.
+#[inline]
+#[partial]
+fn last<T>(
+    gate: Gate,
+    shelf: Shelf<Slot<Object<T>>, Slot<T>>,
+    piece: Piece,
+    since: Seen,
+) -> (Gate, (Option<Out<T>>, Seen))
+    requires { (names gate ≡ names_of shelf.value) × IsHandle shelf piece }
+    ensures { (names result.0 ≡ names gate) × specs.handles.OutsLast (names gate) since result.1.0 result.1.1 }
+{
+    let (gate, idle) = gate.less(piece);
+    let Some(idle) = idle else { return (gate, (None, since)) };
+    let (head, hull) = shelf.end(idle);
+    let mut head = head;
+    let (node, inner) = head.as_mut().take().take_apart();
+    let Inner { place, link, at } = inner;
+    match gate.follows(since).take() {
+        Take::Refused(gate, status) => {
+            let (mut gate, link) = gate.agree(link);
+            let seen = gate.witness();
+            match status {
+                Status::Moved => match place {
+                    Place::Empty(room) => (gate, (Some(Out::Empty(Rest { node, hull, head, room, link })), seen)),
+                    Place::Away => unreachable!(),
+                    Place::Shared(_kept, _) => unreachable!(),
+                    Place::Loan(_kept) => unreachable!(),
+                },
+                status => {
+                    let (gate, piece) = gate.again(Idle::new());
+                    head.as_mut().put(Object::of(node, Inner { place, link, at }));
+                    let shelf = hull.shelve(head, &piece);
+                    (gate, (Some(Out::Busy(Handle { shelf, piece }, status)), seen))
+                }
+            }
+        }
+        Take::Goes(gate, turn, idle, _) => {
+            let Turn { mine, link: lends, view: _ } = turn;
+            let (lends, link) = relink(lends, link, Says::Gone);
+            let room = place.end(idle);
+            let mut gate = gate.empty(Turn { mine, link: lends, view: None });
+            let seen = gate.witness();
+            (gate, (Some(Out::Full(Rest { node, hull, head, room, link })), seen))
+        }
+    }
+}
+
+impl<T> Rest<T, Slot<T>> {
+    #[inline]
+    #[partial]
+    fn free(self) {
+        let Rest { node, hull, head, room, link } = self;
+        let Both { head: _head, room: _room } = *hull.join(head, room);
+        Free { node, link }.give_back();
+    }
+}
+
+#[inline]
+#[partial]
+fn finish<T>(out: Option<Out<T>>) -> Option<End<T>>
+    ensures { specs.handles.Finishes out result }
+{
+    match out {
+        None => None,
+        Some(Out::Empty(rest)) => {
+            rest.free();
+            Some(End::Gone(None))
+        }
+        Some(Out::Full(rest)) => {
+            let Rest { node, hull, head, room, link } = rest;
+            let (value, room) = emptied(room);
+            Rest { node, hull, head, room, link }.free();
+            Some(End::Gone(Some(value)))
+        }
+        Some(Out::Busy(handle, status)) => Some(End::Busy(handle, status)),
+    }
+}
+
+impl<T> Keep<T> {
+    #[inline]
+    #[total]
+    pub fn get(&self) -> &T
+        ensures { result.now ≡ self.now.of.lent.value }
+    {
+        self.of.get()
+    }
+
+    /// It ends, on any thread. The value comes out if nothing else has it.
+    #[inline]
+    #[partial]
+    pub fn end(self, since: Seen) -> (Option<End<T>>, Seen)
+        ensures { specs.handles.EndsAfter (names_of self.shelf.value) since specs.gate.leaves result.0 result.1 }
+    {
+        let Keep { shelf, piece, of } = self;
+        let Use { lend, piece: used } = of.into_use();
+        let (out, seen) = lend.node.step(move |gate|
+            requires {
+                (names gate ≡ names_of shelf.value) × IsHandle shelf piece × (used.name ≡ (names gate).life)
+            }
+            ensures {
+                (names result.0 ≡ names gate)
+                × specs.handles.OutsAfter (names gate) since specs.gate.leaves result.1.0 result.1.1
+            }
+        {
+            let mut gate = gate.follows(since).leave(used);
+            let then = gate.witness();
+            last(gate, shelf, piece, then)
+        });
+        (finish(out), seen)
+    }
+}

@@ -1,0 +1,92 @@
+-- What is known of a log that goes on: what was seen of it stays how it starts.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.ffi_runtime.specs.Gate use Event, State, empties, encode, holds, is_outlived, next, refuses, replay, takes
+from Rattle.ffi_runtime.specs.Lemmas.Machine use outlasts, replay_next
+from Rattle.ffi_runtime.specs.Nodes use Counts, Extends, Happened, Names, Reserved, Took
+from Rattle.ffi_runtime.specs.Handles use End, Last
+from Rattle.ffi_runtime.types use gate-Status as Status, handle-End
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Result, min, ◌<◌
+from RattleOwnership.Model use Model
+from native.List use length, length-append, length-take, take, take-append_of_le, take-length, take-take
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.Bool use Bool
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+starts_on : (before past now : List Model) (event : Model)
+    → before ≡ take (length before) past
+    → past ++ [ event ] ≡ take (length (past ++ [ event ])) now
+    → before ≡ take (length before) now
+starts_on before past now event one other =
+    let n = length before in
+    let m = length (past ++ [ event ]) in
+    let is_m : m ≡ length past + 1 = length-append past [ event ] in
+    let is_n : n ≡ min n (length past) = ap length one ∙ length-take n past in
+    let short : n ≤ length past = omega is_n in
+    let least : min n m ≡ n = omega (short, is_m) in
+    one ∙ sym (take-append_of_le n past [ event ] short) ∙ ap (take n) other ∙ take-take n m now ∙ ap (λ k. take k now) least
+
+-- Whatever comes after something comes after what came before that.
+pub after_both : {of : Names} {since first : Log} {event : Event} {now : List Model}
+    → Happened of since event first
+    → Extends first (record { name = of.log; items = now })
+    → Extends since (record { name = of.log; items = now })
+after_both {of} {since} {first} {event} {now} (past, is, before) then named =
+    let goes : past ++ [ encode event ] ≡ take (length (past ++ [ encode event ])) now =
+        subst (λ (it : Log). it.name ≡ of.log → it.items ≡ take (length it.items) now) is then refl in
+    starts_on since.items past now (encode event) (before named) goes
+
+pub happened_later : {of : Names} {since first last : Log} {one other : Event}
+    → Happened of since one first
+    → Happened of first other last
+    → Happened of since other last
+happened_later {of} {one} before (past, is, then) = (past, is, after_both {of = of} {event = one} before then)
+
+-- Whatever it was answered.
+pub took : {of : Names} {since seen : Log} {answer : Result Reserved Status} → Took of since answer seen → Happened of since takes seen
+took ((past, is, before, _), _) = (past, is, before)
+
+-- ---- Borrows that are over
+
+-- It ends every borrow that was lent before.
+abbrev pub EndsBorrows : Event → Type 0
+EndsBorrows event = (now : State) → (next now event).epoch ≡ now.epoch + 1
+
+over : {at : ℕ} {lent now : State} (exclusive : Bool) → Counts at lent → lent.epoch < now.epoch
+    → refuses now (holds at exclusive) ≡ some is_outlived
+over _ counts later = grind (auto, counts, later)
+
+-- After such an event, a use through a borrow from before is refused, and it says why.
+pub outlived : {of : Names} {at : ℕ} {lent last : Log} {event : Event} {now : List Model} (exclusive : Bool)
+    → lent.name ≡ of.log
+    → Counts at (replay lent.items)
+    → EndsBorrows event
+    → Happened of lent event last
+    → Extends last (record { name = of.log; items = now })
+    → refuses (replay now) (holds at exclusive) ≡ some is_outlived
+outlived {of} {at} {lent} {last} {event} {now} exclusive named counts ends (past, is, before) goes_on =
+    let then : past ++ [ encode event ] ≡ take (length (past ++ [ encode event ])) now =
+        subst (λ (it : Log). it.name ≡ of.log → it.items ≡ take (length it.items) now) is goes_on refl in
+    let one : (replay lent.items).epoch ≤ (replay past).epoch = (outlasts (before named)).0 in
+    let two : (replay (past ++ [ encode event ])).epoch ≡ (replay past).epoch + 1 =
+        ap (λ (it : State). it.epoch) (replay_next past event) ∙ ends (replay past) in
+    let three : (replay (past ++ [ encode event ])).epoch ≤ (replay now).epoch = (outlasts then).0 in
+    over {at = at} {lent = replay lent.items} {now = replay now} exclusive counts (omega (one, two, three))
+
+-- What the last owner of an object did comes after what it had seen.
+pub last_goes_on : {T : Type 0} {of : Names} {then seen : Log} {now : List Model} (end : Option (End T))
+    → Last of then end seen
+    → Extends seen (record { name = of.log; items = now })
+    → Extends then (record { name = of.log; items = now })
+last_goes_on {of} {now = now} none is goes_on named = subst (λ (it : Log). Extends it (record { name = of.log; items = now })) is goes_on named
+last_goes_on {of} {then} {seen} {now} (some (handle-End.Gone (some _))) (past, is, before, _) goes_on named =
+    let taken = past ++ [ encode takes ] in
+    let both : taken ++ [ encode empties ] ≡ take (length (taken ++ [ encode empties ])) now =
+        subst (λ (it : Log). it.name ≡ of.log → it.items ≡ take (length it.items) now) is goes_on refl in
+    starts_on then.items past now (encode takes) (before named)
+      (starts_on taken taken now (encode empties) (sym (take-length taken)) both)
+last_goes_on {of} (some (handle-End.Gone none)) (past, is, before, _) goes_on named = after_both {of = of} {event = takes} (past, is, before) goes_on named
+last_goes_on {of} (some (handle-End.Busy _ _)) ((past, is, before, _, _), _) goes_on named =
+    after_both {of = of} {event = takes} (past, is, before) goes_on named

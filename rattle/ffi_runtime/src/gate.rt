@@ -203,7 +203,7 @@ impl Gate {
     #[total]
     pub fn agree(self, half: Half) -> (Gate, Half)
         requires { half.name ≡ (names self).link }
-        ensures same { (names result.0 ≡ names self) × (result.0.log ≡ self.log) }
+        ensures same { (names result.0 ≡ names self) × (result.0.log ≡ self.log) × (result.0.block ≡ self.block) }
         ensures half { IsLink (names self) result.1 (specs.nodes.count half) }
         ensures tells { specs.nodes.Tells (now self) (specs.nodes.count half) }
     {

@@ -148,12 +148,12 @@ impl<A, B> Hull<A, B> {
         (Hull(block), Spot(unsafe { &raw mut (*block).head }), Spot(unsafe { &raw mut (*block).room }))
     }
 
-    /// Lends the first part for a lifetime.
+    /// Lends the first part for the lifetime of this piece.
     #[inline]
     #[total]
-    pub fn shelve(self, head: Spot<A>, idle: &Idle) -> Shelf<A, B>
+    pub fn shelve(self, head: Spot<A>, piece: &Piece) -> Shelf<A, B>
         requires { head.at ≡ self.head }
-        ensures { result ≡ record { atom = idle.now; room = self.room; value = head.value } }
+        ensures { result ≡ record { atom = piece.now.atom; room = self.room; value = head.value } }
     {
         let Spot(_) = head;
         let Hull(block) = self;

@@ -1,0 +1,110 @@
+-- What a handle promises.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from Rattle.ffi_runtime.specs.Block use Hull, Shelf, Spot
+from Rattle.ffi_runtime.specs.Gate use Event, is_moved
+from Rattle.ffi_runtime.specs.Kept use Stays, Term
+from Rattle.ffi_runtime.specs.Life use Piece
+from Rattle.ffi_runtime.specs.Nodes use Filled, Happened, Names
+from Rattle.ffi_runtime.specs.Objects use Began, FindsGone, Inner, IsBusy, Loans, Object, Shared, TakesOut, place_of
+from Rattle.ffi_runtime.types use gate-Status as Status, handle-End, handle-Handle, handle-Keep, handle-Out, handle-Settled
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleLanguage.Value use Pointer
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub Shelves : (A B : Type 0) → Type 0
+Shelves A _ = Shelf A
+
+abbrev pub Hulls : (A B : Type 0) → Type 0
+Hulls _ _ = Hull
+
+mod _ (T : Type 0) where
+  abbrev pub Handle : Type 0
+  Handle = handle-Handle T Shelves Spot Stays Term ℕ ℕ Piece Loans Names
+
+  abbrev pub Keep : Type 0
+  Keep = handle-Keep T Shelves Spot Stays Term ℕ ℕ Piece Loans Names
+
+  abbrev pub End : Type 0
+  End = handle-End T Shelves Spot Stays Term ℕ ℕ Piece Loans Names
+
+  abbrev pub Out : Type 0
+  Out = handle-Out T Hulls Shelves Spot Stays Term ℕ ℕ Piece Loans Names
+
+  abbrev pub Settled : Type 0
+  Settled = handle-Settled T Spot Stays Term Piece Loans Names
+
+  abbrev pub Head : Type 0
+  Head = Option (Object T)
+
+mod _ {T : Type 0} where
+  -- The node that says who uses the value.
+  abbrev pub names_of : Head T → Names
+  names_of none = record { log = 0; life = 0; turn = 0; link = 0; block = 0 }
+  names_of (some object) = object.node.now
+
+  abbrev pub IsHead : Head T → (block : ℕ) → (room : Pointer) → Type 0
+  IsHead none _ _ = ⊥
+  IsHead (some object) block room = (object.node.now.block ≡ block) × (place_of object.at ≡ room)
+
+  -- The object in the block is of the value in it, and its node counts this owner.
+  abbrev pub IsHandle : Shelf (Head T) → Piece → Type 0
+  IsHandle shelf piece = (piece.atom ≡ shelf.atom) × IsHead shelf.value piece.name shelf.room
+
+  abbrev pub IsRest : {X : Type 0} → Names → Hull → Spot (Head T) → Spot X → (link : Owned) → Type 0
+  IsRest of hull head room link = (head.at ≡ hull.head) × (room.at ≡ hull.room) × (link.name ≡ of.link)
+
+  abbrev pub IsSettled : Names → Inner T → Piece → Log → Type 0
+  IsSettled of inner piece seen = (inner.link.name ≡ of.link) × (piece.name ≡ of.block) × Filled of seen
+
+  abbrev pub Settles : Names → Spot T → Result (Inner T × Piece × Log) (Spot T) → Type 0
+  Settles _ spot (Err again) = again ≡ spot
+  Settles of spot (Ok (inner, piece, seen)) = IsSettled of inner piece seen × (place_of inner.at ≡ spot.at)
+
+  abbrev pub Reuses : Spot T → Result (Settled T) (Spot T) → Type 0
+  Reuses spot (Err again) = again ≡ spot
+  Reuses spot (Ok it) = place_of it.inner.at ≡ spot.at
+
+  -- It is a direct use that shares the value.
+  abbrev pub Keeps : Names → (since : Log) → Result (Keep T) Status → Log → Type 0
+  Keeps of since (Err status) seen = Began {T = T} of since (Err status) seen
+  Keeps of since (Ok it) seen = Began of since (Ok it.of) seen
+
+  abbrev pub Begins : Names → (since : Log) → Piece → Result (Shared T × Piece) Status → Log → Type 0
+  Begins of since _ (Err status) seen = Began {T = T} of since (Err status) seen
+  Begins of since own (Ok (it, piece)) seen = Began of since (Ok it) seen × (piece ≡ own)
+
+  -- A value comes out if one was there. The handle stays if some use goes on.
+  abbrev pub Ends : Names → (since : Log) → End T → Log → Type 0
+  Ends of since (handle-End.Gone (some _)) seen = TakesOut of since seen
+  Ends of since (handle-End.Gone none) seen = FindsGone of since seen
+  Ends of since (handle-End.Busy it status) seen = IsBusy of since status seen × (names_of it.shelf.value ≡ of)
+
+  -- One of the block's owners gave it up. If others are left, nothing happened. No contract says that they are.
+  abbrev pub Last : Names → (since : Log) → Option (End T) → Log → Type 0
+  Last _ since none seen = seen ≡ since
+  Last of since (some end) seen = Ends of since end seen
+
+  -- This happened first, and then the last owner ended the block.
+  abbrev pub EndsAfter : Names → (since : Log) → Event → Option (End T) → Log → Type 0
+  EndsAfter of since event end seen = (then : Log) × Happened of since event then × Last of then end seen
+
+  -- The same, before the block is freed.
+  abbrev pub OutsLast : Names → (since : Log) → Option (Out T) → Log → Type 0
+  OutsLast _ since none seen = seen ≡ since
+  OutsLast of since (some (handle-Out.Full _)) seen = TakesOut of since seen
+  OutsLast of since (some (handle-Out.Empty _)) seen = FindsGone of since seen
+  OutsLast of since (some (handle-Out.Busy it status)) seen = IsBusy of since status seen × (names_of it.shelf.value ≡ of)
+
+  abbrev pub OutsAfter : Names → (since : Log) → Event → Option (Out T) → Log → Type 0
+  OutsAfter of since event out seen = (then : Log) × Happened of since event then × OutsLast of then out seen
+
+  -- Freeing the block changes nothing that others see.
+  abbrev pub Finishes : Option (Out T) → Option (End T) → Type 0
+  Finishes none none = Unit {0}
+  Finishes (some (handle-Out.Full _)) (some (handle-End.Gone (some _))) = Unit {0}
+  Finishes (some (handle-Out.Empty _)) (some (handle-End.Gone none)) = Unit {0}
+  Finishes (some (handle-Out.Busy it status)) (some (handle-End.Busy too same)) = (too ≡ it) × (same ≡ status)
+  Finishes _ _ = ⊥

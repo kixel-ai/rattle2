@@ -1,0 +1,151 @@
+-- What a handle leads to, and what its operations promise.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from Rattle.ffi_runtime.specs.Block use Spot
+from Rattle.ffi_runtime.specs.Kept use Stays, Term
+from Rattle.ffi_runtime.specs.Loans use Keeps
+from Rattle.ffi_runtime.specs.Life use Piece
+from Rattle.ffi_runtime.specs.Gate use
+    Event, empties, encode, is_loan, is_moved, lent, moved, refuses, replay, shares, takes
+from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, IsTurn, Names, Refuses, Rest, Turn, away, link_code
+from Rattle.ffi_runtime.types use
+    Empty, Loan, object-Content, object-Inner, object-Object, object-Place, object-Says, object-Shared
+from Rattle.ffi_runtime.types use gate-Status, gate-Status as Status
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleLanguage.Value use Pointer
+from RattleOwnership.Model use Model
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub record Keys : Type 0 where
+  pub link : ℕ
+  pub life : ℕ
+  pub at : Pointer
+
+-- What names a value's place: the link to its node, and where it is.
+pub record Places : Type 0 where
+  pub link : ℕ
+  pub at : Pointer
+
+-- What a contract sees of a loan doesn't name the value's type.
+abbrev pub Loans : Type 0 → Type 0
+Loans _ = Keeps
+
+abbrev pub Says : Type 0
+Says = object-Says ℕ
+
+abbrev pub code_by : Says → ℕ
+code_by object-Says.Away = away
+code_by object-Says.Gone = 0
+code_by (object-Says.Lent atom loan) = link_code atom.1 loan
+
+mod _ (T : Type 0) where
+  abbrev pub Place : Type 0
+  Place = object-Place T Spot Stays Term Loans
+
+  abbrev pub Inner : Type 0
+  Inner = object-Inner T Spot Stays Term Loans
+
+  abbrev pub Content : Type 0
+  Content = object-Content T Spot Stays Term ℕ ℕ Loans
+
+  abbrev pub Object : Type 0
+  Object = object-Object T Spot Stays Term ℕ ℕ Loans Names
+
+  abbrev pub Shared : Type 0
+  Shared = object-Shared T Term Piece Names
+
+  abbrev pub Spots : Type 0
+  Spots = Model × Spot T
+
+-- What a value needs to move into a node that was empty.
+abbrev pub Settles : Rest → Turn → (fresh : ℕ) → (link : Owned) → Type 0
+Settles rest turn fresh link =
+    IsTurn turn rest.own.name rest.link.1.name 0 × (link.name ≡ rest.link.1.name)
+      × ((replay rest.log.items).phase ≡ lent false 0) × ((replay rest.log.items).atom ≡ fresh)
+
+-- After all that was before, its owner took the value and moved it out, at once.
+abbrev pub TakesOut : Names → (since : Log) → Log → Type 0
+TakesOut of since seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = (past ++ [ encode takes ]) ++ [ encode empties ] })
+      × Extends since (record { name = of.log; items = past }) × (refuses (replay past) takes ≡ none)
+
+-- The same, before it moved it out.
+abbrev pub TakesTurn : Names → (since : Log) → Log → Type 0
+TakesTurn of since seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+      × Extends since (record { name = of.log; items = past }) × (refuses (replay past) takes ≡ none)
+
+-- None was there.
+abbrev pub FindsGone : Names → (since : Log) → Log → Type 0
+FindsGone of since seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+      × Extends since (record { name = of.log; items = past }) × ((replay past).phase ≡ moved)
+
+abbrev pub IsBusy : Names → (since : Log) → Status → Log → Type 0
+IsBusy of since status seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+      × Extends since (record { name = of.log; items = past })
+      × Refuses (refuses (replay past) takes) (some status) × (status ≡ gate-Status.Moved → ⊥)
+
+mod _ {T : Type 0} where
+  -- What the turn's half counts says what is here.
+  abbrev pub code_of : Place T → ℕ
+  code_of object-Place.Away = away
+  code_of (Empty _) = 0
+  code_of (object-Place.Shared kept _) = link_code kept.atom false
+  code_of (Loan kept) = link_code kept.atom true
+
+  -- All that comes and goes is one place.
+  abbrev pub At : Place T → Pointer → Type 0
+  At object-Place.Away _ = Unit {0}
+  At (Empty room) at = (room.at ≡ at) × (room.value ≡ none)
+  At (object-Place.Shared kept lends_it) at = (kept.at ≡ at) × (lends_it.atom ≡ kept.atom)
+  At (Loan kept) at = kept.at ≡ at
+
+  abbrev pub place_of : Spots T → Pointer
+  place_of it = it.1.at
+
+  abbrev pub places : Inner T → Places
+  places it = record { link = it.link.name; at = place_of it.at }
+
+  abbrev pub places_in : Content T → Places
+  places_in it = record { link = it.link.1.name; at = place_of it.at }
+
+  abbrev pub keys : Content T → Keys
+  keys it = record { link = it.link.1.name; life = it.life.1; at = place_of it.at }
+
+  abbrev pub places_if : Option (Inner T) → Option Places
+  places_if none = none
+  places_if (some it) = some (places it)
+
+  -- It is empty only once its lifetime is over.
+  abbrev pub IsContent : Option (Inner T) → Option ℕ → (Model × Owned) → (Model × ℕ) → Spots T → Type 0
+  IsContent inner none link _ at = places_if inner ≡ some (record { link = link.1.name; at = place_of at })
+  IsContent _ (some ended) _ life _ = ended ≡ life.1
+
+  abbrev pub IsObject : Names → Content T → (life : ℕ) → Spots T → Type 0
+  IsObject node first life at = keys first ≡ record { link = node.link; life = life; at = place_of at }
+
+  abbrev pub IsIn : Object T → Inner T → Type 0
+  IsIn object inner = places inner ≡ record { link = object.node.now.link; at = place_of object.at }
+
+  -- A direct use that shares the value began, or was refused for what the machine says. It reads what the value is lent as now.
+  abbrev pub Began : Names → (since : Log) → Result (Shared T) Status → Log → Type 0
+  Began of since answer seen =
+      (past : List Model) × (fresh : ℕ) × (seen ≡ record { name = of.log; items = past ++ [ encode (shares fresh) ] })
+        × Extends since (record { name = of.log; items = past }) × by past fresh answer
+    where
+      by : List Model → ℕ → Result (Shared T) Status → Type 0
+      by past fresh (Err status) = Refuses (refuses (replay past) (shares fresh)) (some status)
+      by past fresh (Ok it) =
+          (refuses (replay past) (shares fresh) ≡ none) × (it.of.lend.node.now ≡ of) × (it.of.lend.seen ≡ seen)
+
+  -- A value came out, which nobody else used then, or none was there, or it was refused for what the machine says.
+  abbrev pub Closes : Names → (since : Log) → Result (Option T) Status → Log → Type 0
+  Closes of since (Ok (some _)) seen = (between : Log) × TakesTurn of since between × Happened of between empties seen
+  Closes of since (Ok none) seen = FindsGone of since seen
+  Closes of since (Err status) seen = IsBusy of since status seen

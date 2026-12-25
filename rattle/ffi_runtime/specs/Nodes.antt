@@ -245,17 +245,12 @@ Held-Value = node-Held ℕ Piece Loaned
 abbrev pub IsTaken : Names → Turn → (idle : ℕ) (loan : Bool) → Type 0
 IsTaken of turn idle loan = Whose of turn idle (taken loan) (link_code idle loan)
 
--- What the value was lent as is no loan any more, and only the epoch doesn't say so yet.
-abbrev pub IsLooked : Names → Turn → (idle : ℕ) (loan : Bool) → Type 0
-IsLooked of turn idle loan = Whose of turn idle (taken loan) (link_code idle false)
-
--- How a use ends that had the value alone but only looked at it: a loan is over, as after a use that shares the value.
-abbrev pub looked : (idle : ℕ) (loan : Bool) → Event
-looked _ false = returns
-looked idle true = renews false idle
-
 abbrev pub IsRenewed : Names → Turn → (loan : Bool) (fresh : ℕ) → Type 0
 IsRenewed of turn loan fresh = (atom : _) × (was : _) × Whose of turn atom (taken was) (link_code fresh loan)
+
+-- A use has the value's place.
+abbrev pub IsAway : Names → Turn → Type 0
+IsAway of turn = (atom : _) × (was : _) × Whose of turn atom (taken was) away
 
 abbrev pub IsEmptied : Names → Turn → Type 0
 IsEmptied of turn = (atom : _) × (was : _) × Whose of turn atom (taken was) 0

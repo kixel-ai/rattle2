@@ -530,7 +530,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           let Self = types.block-Shelf-name A C
           let m = left_of g.models
           let one = left_of (right_of g.models)
-          let atom = left_of (right_of (right_of g.models))
+          let atom = atom_in (now_in (left_of (right_of (right_of g.models))))
           let a = right_of one
           facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
           have [ "pre" ] [ "hull", "head" ] (
@@ -553,15 +553,15 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               place_move A a u.0 h
                 (same_spot p u.0 0 variants z.1.0.has_layout z.1.1 refl
                   (ap pointer_from (sym is_one) ∙ facts.1.0 ∙ ap pointer_from is_head)))
-          update [ "head" ] [ "shared", "lender" ] (lend_shared emp a h (lasting (number_of atom)) A)
+          update [ "head" ] [ "shared", "lender" ] (lend_shared emp a h (lasting atom) A)
           have [ "lender", "hull" ] [ "returns" ] (on_left _)
-          update [ "returns" ] [ "returns" ] (invariant_new emp (returns A C (number_of atom) a p))
+          update [ "returns" ] [ "returns" ] (invariant_new emp (returns A C atom a p))
           rewriting 0 refl (sym z.2)
           past_copies refl
           assigning refl
           assigning refl
           returning refl
-          let made = pair atom (pair (right_of m) a)
+          let made = pair (number atom) (pair (right_of m) a)
           leaving [ "shared", "returns" ] refl (
               choosing _ made (
                 add_emp ⨾ mono (give is_room) itself ⨾ choosing _ (p, z.1, refl) itself

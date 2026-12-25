@@ -10,6 +10,7 @@ pub mod Lends
 pub mod Life
 pub mod Loans
 pub mod Parts
+pub mod Visits
 pub from Rattle.ffi_runtime.crate.proofs.Beside {𝓁} use life-impl-Life-agrees-by_hand, life-impl-Vacant-beside-by_hand
 pub from Rattle.ffi_runtime.crate.proofs.Exclusives {𝓁} use
     exclusive-Exclusive-agrees-by_hand, exclusive-Exclusive-threads-by_hand, exclusive-impl-Exclusive-T-get_mut-by_hand,

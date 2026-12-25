@@ -6,14 +6,16 @@
 use crate::form::Form;
 use crate::layout::{Layouts, Shape};
 use crate::llvm::{self, Function, Initial, Instruction, Operand as Llvm, Ty as Type_};
-use crate::lockstep::{self, Checked};
+use crate::lockstep;
 use crate::rope::Rope;
 use crate::source::Address;
 use crate::term::{Float, Node, Space, T, Terms};
 use crate::walk::{
-    Notes, Object, Obligation, Owner, Private, Reg, State, Step, Stop, Value, Walk, failed,
+    Here, Notes, Object, Obligation, Owner, Place, Private, Reg, State, Step, Stop, Value, Walk,
+    failed,
 };
 use rattle_ir::arms;
+use rattle_ir::lines::Lines;
 use rattle_ir::syntax::{Constant, Opened, Ty};
 use rattle_ir::types::{Environment, HEAP, Id, Result, Type, Types, lookup, pick};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -55,15 +57,17 @@ pub enum Way<'p> {
     Dispatch(Purpose),
 }
 
-/// What came of a function.
+/// How far the walk through a function came.
 #[derive(Clone, Debug)]
 pub enum Outcome {
-    /// Every goal is trivial, or left to a solver.
-    Checked(Vec<Obligation>),
+    /// To its end, so every goal is trivial, or left to a solver.
+    Checked,
     /// All that calls or names it was checked, and never does so where MIR lets it get to.
     Unreached,
-    Refused(String),
-    Failed(String),
+    /// There is no rule for something, and where that is.
+    Refused(String, Option<Place>),
+    /// The two differ, and where they do.
+    Failed(String, Option<Place>),
 }
 
 #[derive(Clone, Debug)]
@@ -73,6 +77,27 @@ pub struct Report {
     /// What it is in MIR.
     pub path: String,
     pub outcome: Outcome,
+    /// What a solver has to prove. If the last pass stopped, it has the goals before that. The passes that learn come first and leave no
+    /// goals, so what stops one of them stands alone.
+    pub obligations: Vec<Obligation>,
+}
+
+impl Report {
+    /// Says where each statement is written, if these lines have it.
+    pub fn add_lines(&mut self, lines: &Lines) {
+        let own = match &mut self.outcome {
+            Outcome::Refused(_, place) | Outcome::Failed(_, place) => place.as_mut(),
+            Outcome::Checked | Outcome::Unreached => None,
+        };
+        let goals = self.obligations.iter_mut();
+        for it in goals.filter_map(|it| it.place.as_mut()).chain(own) {
+            it.written = (|| {
+                let written = lines.0.get(it.function.as_ref()?)?;
+                let line = (*written.statements.get(it.statement?)?)?;
+                Some(format!("{}:{line}", written.file))
+            })();
+        }
+    }
 }
 
 /// The function whose answer is only a hint, and which has no translation of its own.
@@ -96,6 +121,9 @@ pub struct Module<'p> {
     pub tables: BTreeMap<u128, Id>,
     opened: Vec<Table<'p>>,
     pub compares_tables: bool,
+    /// Where the walk through this item is, and the goals that it left so far.
+    pub here: Here<'p>,
+    pub obligations: Vec<Obligation>,
     tables_space: Space,
 }
 
@@ -117,6 +145,8 @@ impl<'p> Module<'p> {
             tables: BTreeMap::new(),
             opened: Vec::new(),
             compares_tables: false,
+            here: Here::default(),
+            obligations: Vec::new(),
             tables_space,
             values: HashMap::new(),
         }
@@ -320,6 +350,9 @@ impl<'p> Module<'p> {
             while let Some((symbol, name)) = self.queue.pop_front() {
                 let outcome = self.item(&symbol, &name);
                 if let Err(Stop::Later(_)) = outcome {
+                    // All of it runs again.
+                    self.here = Here::default();
+                    self.obligations.clear();
                     later.push((symbol, name));
                     continue;
                 }
@@ -353,7 +386,7 @@ impl<'p> Module<'p> {
         // Whatever was checked calls and names only what was checked too, wherever MIR lets it get to.
         let is_all = reports
             .iter()
-            .all(|it| matches!(it.outcome, Outcome::Checked(_)));
+            .all(|it| matches!(it.outcome, Outcome::Checked));
         let functions = self.llvm.functions.iter();
         let functions = functions.map(|it| (&it.name, it.path.clone(), it.is_internal));
         // The parser takes no global that is seen outside.
@@ -364,32 +397,40 @@ impl<'p> Module<'p> {
                 continue;
             }
             let outcome = match (is_internal, is_all) {
-                (false, _) => Outcome::Failed("anyone can call it, and it isn't an export".into()),
+                (false, _) => {
+                    Outcome::Failed("anyone can call it, and it isn't an export".into(), None)
+                }
                 (true, true) => Outcome::Unreached,
-                (true, false) => Outcome::Refused("only what wasn't checked leads to it".into()),
+                (true, false) => {
+                    Outcome::Refused("only what wasn't checked leads to it".into(), None)
+                }
             };
             reports.push(Report {
                 name: name.clone(),
                 // A global has no path, but its name ends like it.
                 path: path.unwrap_or_else(|| name.split('.').skip(1).collect()),
                 outcome,
+                obligations: Vec::new(),
             });
         }
         reports.sort_by(|a, b| a.name.cmp(&b.name));
         reports
     }
 
-    fn reports(&self, all: &mut Vec<Report>, name: String, path: String, outcome: Step<Checked>) {
+    fn reports(&mut self, all: &mut Vec<Report>, name: String, path: String, outcome: Step<()>) {
+        let here = std::mem::take(&mut self.here);
+        let place = here.place(here.at);
         let outcome = match outcome {
-            Ok(it) => Outcome::Checked(it.obligations),
-            Err(Stop::Refused(why) | Stop::Later(why)) => Outcome::Refused(why),
-            Err(Stop::Failed(why)) => Outcome::Failed(why),
-            Err(Stop::Dead) => Outcome::Failed("MIR never gets to its start".into()),
+            Ok(()) => Outcome::Checked,
+            Err(Stop::Refused(why) | Stop::Later(why)) => Outcome::Refused(why, place),
+            Err(Stop::Failed(why)) => Outcome::Failed(why, place),
+            Err(Stop::Dead) => Outcome::Failed("MIR never gets to its start".into(), place),
         };
         all.push(Report {
             name,
             path,
             outcome,
+            obligations: std::mem::take(&mut self.obligations),
         });
     }
 
@@ -416,7 +457,7 @@ impl<'p> Module<'p> {
         }
     }
 
-    fn item(&mut self, symbol: &Symbol, name: &str) -> Step<Checked> {
+    fn item(&mut self, symbol: &Symbol, name: &str) -> Step<()> {
         match symbol {
             Symbol::Function(path, arguments) => {
                 let code = self.internal(name)?;
@@ -447,7 +488,7 @@ impl<'p> Module<'p> {
         it.ok_or_else(|| Stop::Failed(format!("LLVM's module has no global {name}")))
     }
 
-    fn table(&mut self, witness: Id, name: &str) -> Step<Checked> {
+    fn table(&mut self, witness: Id, name: &str) -> Step<()> {
         let global = self.global(name)?;
         let ty = self.types.part(witness, 0, 0)?;
         let shape = self.shape(ty)?;
@@ -467,13 +508,13 @@ impl<'p> Module<'p> {
             && global.is_constant
             && !global.is_thread_local
         {
-            true => Ok(nothing()),
+            true => Ok(()),
             false => failed(format!("{name} isn't what its type needs")),
         }
     }
 
     /// Whether each place that opens a table has a case for all that can be there.
-    fn all_tables(&mut self) -> Step<Checked> {
+    fn all_tables(&mut self) -> Step<()> {
         let tables: Vec<(u128, Id)> = self.tables.iter().map(|it| (*it.0, *it.1)).collect();
         if self.compares_tables {
             // `is_same` compares their numbers, and Rattle takes some types for one.
@@ -527,7 +568,7 @@ impl<'p> Module<'p> {
                 ));
             }
         }
-        Ok(nothing())
+        Ok(())
     }
 
     /// A function that picks another by its first argument, a table.
@@ -537,14 +578,13 @@ impl<'p> Module<'p> {
         trait_name: &str,
         part: Option<usize>,
         purpose: &Purpose,
-    ) -> Step<Checked> {
+    ) -> Step<()> {
         let (types, result) = match purpose {
             Purpose::Call(_, _, types, result) => (types.clone(), *result),
             Purpose::Pointer(..) => (Vec::new(), self.types.intern(Type::RawPointer)),
             Purpose::Constant(_, ty) => (Vec::new(), *ty),
         };
         let mut numbers = Vec::new();
-        let mut obligations = Vec::new();
         for is_learning in [true, false] {
             numbers.clear();
             let mut walk = Walk::new(
@@ -601,7 +641,6 @@ impl<'p> Module<'p> {
                 };
                 walk.returns(&mut state, &bytes, result)?;
             }
-            obligations = walk.obligations;
         }
         self.opens(Table {
             trait_name: trait_name.into(),
@@ -609,7 +648,7 @@ impl<'p> Module<'p> {
             numbers,
             way: Way::Dispatch(purpose.clone()),
         });
-        Ok(Checked { obligations })
+        Ok(())
     }
 
     fn types_of(&mut self, path: &str, arguments: &[Id]) -> Result<(Vec<Id>, Id)> {
@@ -625,7 +664,7 @@ impl<'p> Module<'p> {
 
     // ---- Statics
 
-    fn statics(&mut self, path: &str, name: &str) -> Step<Checked> {
+    fn statics(&mut self, path: &str, name: &str) -> Step<()> {
         let global = self.global(name)?;
         let item = &self.types.program.statics[path];
         let mut environment = Vec::new();
@@ -674,12 +713,12 @@ impl<'p> Module<'p> {
             at += bytes.len();
         }
         match at == shape.size as usize && image.symbols.is_empty() {
-            true => Ok(nothing()),
+            true => Ok(()),
             false => failed(format!("{path} has another size or more addresses")),
         }
     }
 
-    fn thread_local(&mut self, path: &str, name: &str) -> Step<Checked> {
+    fn thread_local(&mut self, path: &str, name: &str) -> Step<()> {
         let global = self.global(name)?;
         let item = &self.types.program.thread_locals[path];
         let mut environment = Vec::new();
@@ -692,7 +731,7 @@ impl<'p> Module<'p> {
             && global.initial == [Initial::Zeros(shape.size)]
             && global.align % shape.align == 0;
         match is_same {
-            true => Ok(nothing()),
+            true => Ok(()),
             false => failed(format!("{name} is another thread local")),
         }
     }
@@ -773,13 +812,12 @@ impl<'p> Module<'p> {
     // ---- What C calls
 
     /// Checks that a function with C's convention passes its arguments to the one that it is for, and gives its result.
-    fn export(&mut self, path: &str, name: &str) -> Step<Checked> {
+    fn export(&mut self, path: &str, name: &str) -> Step<()> {
         let code = self.code(name)?;
         if code.is_fast || code.is_internal {
             return failed("an export has another calling convention");
         }
         let (types, result) = self.types_of(path, &[])?;
-        let mut obligations = Vec::new();
         for is_learning in [true, false] {
             let mut walk = Walk::new(
                 self,
@@ -866,9 +904,8 @@ impl<'p> Module<'p> {
                 }
                 _ => return failed("an export returns in another way"),
             }
-            obligations = walk.obligations;
         }
-        Ok(Checked { obligations })
+        Ok(())
     }
 
     /// The register for a type that C passes by value, and how its caller extends it.
@@ -895,7 +932,7 @@ impl<'p> Module<'p> {
         operation: &str,
         path: &str,
         arguments: &[Id],
-    ) -> Step<Checked> {
+    ) -> Step<()> {
         let (types, result) = self.types_of(path, arguments)?;
         let call = match (operation, types.len()) {
             ("allocate", 3) => "mir2llvm_allocate",
@@ -980,8 +1017,7 @@ impl<'p> Module<'p> {
             let bytes = gives(&mut walk, state, (!is_known).then_some(block))?;
             walk.returns(state, &bytes, result)?;
         }
-        let obligations = walk.obligations;
-        Ok(Checked { obligations })
+        Ok(())
     }
 }
 
@@ -1097,20 +1133,14 @@ impl Walk<'_, '_> {
     }
 }
 
-fn nothing() -> Checked {
-    Checked {
-        obligations: Vec::new(),
-    }
-}
-
 /// Its contract allows any answer.
-fn is_no(code: &Function) -> Step<Checked> {
+fn is_no(code: &Function) -> Step<()> {
     let [block] = &code.blocks[..] else {
         return failed("a hint that does something");
     };
     match &block[..] {
         [only] if only.does == Instruction::Return(Some((Type_::Int(1), Llvm::Number(0)))) => {
-            Ok(nothing())
+            Ok(())
         }
         _ => failed("a hint that does something"),
     }

@@ -4,8 +4,10 @@
 use mir2llvm::{Facts, Options, Request, Target};
 use mir2llvm_tv::module::Report;
 use mir2llvm_tv::subject;
-use mir2llvm_tv::verdict::{Kind, Verdict, settle};
+use mir2llvm_tv::verdict::{Finding, Kind, Verdict, dump, settle};
+use rattle_ir::lines::{Lines, Written};
 use rattle_ir::parse::parse;
+use std::process::Command;
 
 fn walk(mir: &str, module: &str) -> Result<Vec<Report>, String> {
     subject::walk(&parse(mir)?, module, &["t::f".to_string()])
@@ -50,14 +52,143 @@ fn catches(mir: &str, from: &str, to: &str, goal: &str) {
         (Kind::Failed, "t::f"),
         "{it:?}"
     );
-    assert!(it.why.contains(goal), "{}", it.why);
+    let found = it.findings.iter().find(|it| it.why.contains(goal));
+    let Finding { why, place, .. } = found.unwrap_or_else(|| panic!("{it:?}"));
+    let place = place.as_ref().expect("it is in a function");
+    assert_eq!(place.function.as_deref(), Some("t::f"));
+    let at = place.instruction.as_ref().expect("LLVM is somewhere");
+    assert!(wrong.contains(&at.text), "{place}");
     // A counterexample, with a number for each unknown that the goal has.
-    if it.why.ends_with(", whatever it is given") {
+    if why.ends_with(", whatever it is given") {
         return;
     }
-    let (_, model) = it.why.split_once(", if ").expect("a counterexample");
+    let (_, model) = why.split_once(", if ").expect("a counterexample");
     for own in model.split(", ") {
-        assert!(own.contains(" is #"), "{}", it.why);
+        assert!(own.contains(" is #"), "{why}");
+    }
+}
+
+/// Two goals in one function that are wrong, and a value that LLVM never wrote, which the walk can't go past.
+const SEVERAL: &str = "fn t::f(_0: non_null, _1: u32, _2: u32) -> u32 {
+   let _3: u32 let _4: u32
+   _3 = add.wrapping u32 _1, _2
+   store *(_0: u32) = _3
+   _4 = sub.wrapping u32 _1, _2
+   store *(_0: u32) = _4
+   store *(_0: u32) = 7:u32
+   return _3
+ }";
+
+fn several() -> String {
+    let module = translate(SEVERAL);
+    let mut wrong = module.clone();
+    for (from, to) in [
+        ("add i32", "add nsw i32"),
+        ("sub i32", "xor i32"),
+        ("store i32 7,", "store i32 undef,"),
+    ] {
+        assert_eq!(wrong.matches(from).count(), 1, "{from}\n{module}");
+        wrong = wrong.replace(from, to);
+    }
+    wrong
+}
+
+#[test]
+fn each_mistake_has_its_place() {
+    let mut reports = walk(SEVERAL, &several()).expect("both have rules");
+    let written = Written {
+        file: "t/src/f.rt".into(),
+        // The fourth statement has no line that anybody knows.
+        statements: vec![Some(3), Some(4), Some(5), None, Some(7), Some(8)],
+        ..Written::default()
+    };
+    let lines = Lines([("t::f".to_string(), written)].into());
+    reports.iter_mut().for_each(|it| it.add_lines(&lines));
+    let (all, _) = settle(&[reports], 20).expect("the solvers answer");
+    let own = all[0].iter().find(|it| it.path == "t::f");
+    let own = own.expect("it is there");
+    assert_eq!(own.kind, Kind::Failed);
+    let found: Vec<_> = own
+        .findings
+        .iter()
+        .map(|it| {
+            let place = it.place.as_ref().expect("it is in a function");
+            let at = place.instruction.as_ref().expect("LLVM is somewhere");
+            let line = place.written.as_deref();
+            assert_eq!(at.block, "entry");
+            (it.goal.is_some(), place.statement, line, at.text.as_str())
+        })
+        .collect();
+    let [add, sub, stop] = &found[..] else {
+        panic!("{found:?}");
+    };
+    // An `add` runs before the next thing that MIR does, which is the store.
+    assert_eq!((add.0, add.1, add.2), (true, Some(1), Some("t/src/f.rt:4")));
+    assert!(add.3.contains("add nsw i32"), "{add:?}");
+    assert_eq!((sub.0, sub.1, sub.2), (true, Some(3), None));
+    assert!(sub.3.starts_with("store i32"), "{sub:?}");
+    assert_eq!(
+        (stop.0, stop.1, stop.2),
+        (false, Some(4), Some("t/src/f.rt:7"))
+    );
+    assert!(stop.3.starts_with("store i32 undef"), "{stop:?}");
+}
+
+#[test]
+fn a_solver_answers_a_dumped_goal_again() {
+    let folder = std::env::temp_dir().join(format!("mir2llvm-tv-{}", std::process::id()));
+    let all = verdicts(SEVERAL, &several());
+    let count = dump(&folder, &[all.clone()]).expect("it writes them");
+    let goals: Vec<_> = all.iter().flat_map(|it| &it.findings).collect();
+    let goals: Vec<_> = goals.iter().filter_map(|it| it.goal.as_ref()).collect();
+    assert_eq!((count, goals.len()), (2, 2));
+    for goal in goals {
+        let path = folder.join(goal.file());
+        let text = std::fs::read_to_string(&path).expect("it is there");
+        assert!(text.contains("t::f"), "{text}");
+        assert!(text.contains("; x0 is bytes 0..4 of _"), "{text}");
+        for (solver, flags) in [("z3", &[][..]), ("bitwuzla", &["--lang", "smt2", "-m"][..])] {
+            let output = Command::new(solver).args(flags).arg(&path).output();
+            let output = output.expect("the shell has it");
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{solver}: {said}");
+            let said: String = said.split_whitespace().collect();
+            assert!(said.starts_with("sat((x0#"), "{solver}: {said}");
+        }
+    }
+    std::fs::remove_dir_all(&folder).expect("it is ours");
+}
+
+/// `mir2llvm` says what the runtime does, and this has a list of its own, so a change there has to be made here too.
+#[test]
+fn a_declaration_that_says_more() {
+    let mir = "fn t::f() -> u32 { abort oops }";
+    let module = translate(mir);
+    let from = "declare void @mir2llvm_abort() noreturn nounwind cold";
+    assert_eq!(module.matches(from).count(), 1, "{module}");
+    walk(mir, &module).expect("it is on the list");
+    for to in [
+        "declare void @mir2llvm_abort() noreturn nounwind cold memory(none)",
+        "declare void @mir2llvm_abort() noreturn nounwind",
+    ] {
+        let why = walk(mir, &module.replace(from, to)).expect_err(to);
+        assert!(why.contains(to), "{why}");
+    }
+}
+
+/// The reader knows each operator, so none gets to the rules as text.
+#[test]
+fn an_operator_without_a_rule() {
+    let mir = "fn t::f(_0: u32, _1: u32) -> bool { let _2: bool _2 = lt u32 _0, _1 return _2 }";
+    let module = translate(mir);
+    for (to, part) in [
+        ("icmp oeq", "`icmp oeq`"),
+        ("icmp samesign ult", "`icmp samesign`"),
+        ("fcmp ord", "`fcmp ord`"),
+        ("fcmp oeq", "`fcmp` of Int(32)"),
+    ] {
+        let why = walk(mir, &module.replace("icmp ult", to)).expect_err(to);
+        assert!(why.contains(part), "{why}");
     }
 }
 
@@ -354,13 +485,13 @@ fn what_has_no_rule() {
     let all = verdicts(branch, &odd);
     let found = all.iter().find(|it| it.kind == Kind::Refused);
     let found = found.expect("the other way lacks it");
-    assert!(found.why.contains("`alloca`"), "{found:?}");
+    assert!(found.findings[0].why.contains("`alloca`"), "{found:?}");
     // Two pointers may be apart in each round, and not in two of them.
     let odd = translate(LOOP).replace("@f0.f(ptr %a0) #0 {", "@f0.f(ptr noalias %a0) #0 {");
     let all = verdicts(LOOP, &odd);
     let found = all.iter().find(|it| it.kind == Kind::Refused);
     let found = found.expect("a round isn't compared with another");
-    assert!(found.why.contains("`noalias`"), "{found:?}");
+    assert!(found.findings[0].why.contains("`noalias`"), "{found:?}");
     let odd = module.replace(
         "; t::f",
         "@stray = internal global [4 x i8] zeroinitializer, align 4\n; t::f",

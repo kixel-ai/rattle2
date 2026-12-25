@@ -6,10 +6,13 @@
 use crate::term::{Arithmetic, Count, Float, Node, Op, T, Terms};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Write as _};
-use std::process::{Command, Stdio};
+use std::io::{BufRead, BufReader, Read, Write as _};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, mpsc};
+
+#[cfg(test)]
+mod test;
 
 /// Whether the facts and the opposite of a goal have a solution.
 #[derive(Clone, Debug)]
@@ -20,12 +23,37 @@ pub struct Question {
     pub unknowns: Vec<T>,
 }
 
+impl Question {
+    /// All that a solver has to read. If there is a solution, it can also ask for the numbers in one.
+    pub fn script(&self, asks_numbers: bool) -> String {
+        let mut text = String::new();
+        let asks_numbers = asks_numbers && !self.unknowns.is_empty();
+        if asks_numbers {
+            text.push_str("(set-option :produce-models true)\n");
+        }
+        let _ = write!(text, "(set-logic ALL)\n{}(check-sat)\n", self.text);
+        if asks_numbers {
+            let _ = writeln!(text, "(get-value ({}))", self.names().join(" "));
+        }
+        text
+    }
+
+    /// What its text calls the unknowns.
+    fn names(&self) -> Vec<String> {
+        let all = 0..self.unknowns.len();
+        all.map(|it| format!("x{it}")).collect()
+    }
+}
+
+/// A number for each unknown, or why the solver gave none.
+pub type Model = Result<Vec<String>, String>;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
     /// Who proved it.
     Proved(Solver),
     /// Who found numbers for which it is wrong, and those.
-    Refuted(Solver, Vec<String>),
+    Refuted(Solver, Model),
     /// Neither gave an answer in time.
     Unknown,
 }
@@ -424,14 +452,35 @@ fn command(solver: Solver, seconds: u64) -> Command {
     command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     command
+}
+
+/// The most that a message has of what a solver writes to its stderr.
+const COMPLAINT: usize = 4096;
+
+/// What a solver writes to its stderr. It reads all, so that the solver never waits for that, and keeps the start.
+fn complaint(from: Option<impl Read>) -> String {
+    let mut kept = Vec::new();
+    if let Some(mut from) = from {
+        let _ = from.by_ref().take(COMPLAINT as u64).read_to_end(&mut kept);
+        let _ = std::io::copy(&mut from, &mut std::io::sink());
+    }
+    String::from_utf8_lossy(&kept).trim().to_string()
+}
+
+/// An error of a solver's with what it wrote to its stderr.
+fn complains(why: &str, solver: Solver, complaint: &str) -> String {
+    match complaint {
+        "" => why.to_string(),
+        _ => format!("{why}\n{solver:?} wrote to its stderr: {complaint}"),
+    }
 }
 
 /// What one of them says of each, in the order in which it is asked.
 enum Said {
     Line(Solver, String),
-    Ended,
+    Ended(Solver),
 }
 
 /// Both solvers at once on some questions. Bitwuzla starts with the last, so that they meet in the middle.
@@ -439,6 +488,7 @@ fn race(texts: &[&str], seconds: u64) -> Result<Vec<Option<(Solver, bool)>>, Str
     let mut found = vec![None; texts.len()];
     let mut children = Vec::new();
     let mut threads = Vec::new();
+    let mut complaints = Vec::new();
     let (sender, said) = mpsc::channel();
     let mut orders: HashMap<Solver, Vec<usize>> = HashMap::new();
     for solver in SOLVERS {
@@ -456,7 +506,9 @@ fn race(texts: &[&str], seconds: u64) -> Result<Vec<Option<(Solver, bool)>>, Str
             format!("can't run {solver:?}: {it}. `nix develop .#tv` has both solvers")
         })?;
         let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
-        children.push(child);
+        let stderr = child.stderr.take();
+        children.push((solver, child));
+        complaints.push((solver, std::thread::spawn(move || complaint(stderr))));
         threads.push(std::thread::spawn(move || {
             // It fails if the solver is stopped, as the other has all answers.
             if let Some(mut it) = stdin {
@@ -471,14 +523,14 @@ fn race(texts: &[&str], seconds: u64) -> Result<Vec<Option<(Solver, bool)>>, Str
                     break;
                 }
             }
-            let _ = sender.send(Said::Ended);
+            let _ = sender.send(Said::Ended(solver));
         }));
     }
     drop(sender);
     let mut next: HashMap<Solver, usize> = HashMap::new();
     let mut error = None;
-    let mut ended = 0;
-    while found.iter().any(Option::is_none) && ended < SOLVERS.len() {
+    let mut ended = HashSet::new();
+    while found.iter().any(Option::is_none) && ended.len() < SOLVERS.len() {
         match said.recv() {
             Ok(Said::Line(solver, line)) => {
                 let at = next.entry(solver).or_default();
@@ -504,55 +556,157 @@ fn race(texts: &[&str], seconds: u64) -> Result<Vec<Option<(Solver, bool)>>, Str
                     _ => {}
                 }
             }
-            Ok(Said::Ended) => ended += 1,
+            Ok(Said::Ended(solver)) => _ = ended.insert(solver),
             Err(_) => break,
         }
     }
-    for child in &mut children {
-        let _ = child.kill();
-        let _ = child.wait();
+    let is_open = found.iter().any(Option::is_none);
+    for (solver, child) in &mut children {
+        // One that has closed its stdout ends by itself, and how it does so says why.
+        if !ended.contains(solver) {
+            let _ = child.kill();
+        }
+        let status = child.wait();
+        let count = next.get(solver).copied().unwrap_or_default();
+        // The other has no answer either, and this one never tried. That isn't a goal that is too hard.
+        if error.is_none() && is_open && ended.contains(solver) && count < texts.len() {
+            let how = how_it_ended(status);
+            let all = texts.len();
+            error = Some(format!(
+                "{solver:?} ended after {count} of {all} answers, {how}"
+            ));
+        }
     }
     for it in threads {
         let _ = it.join();
     }
+    let complaints = complaints
+        .into_iter()
+        .map(|(solver, it)| (solver, it.join().unwrap_or_default()));
+    let complaints: Vec<(Solver, String)> = complaints.collect();
     match error {
-        Some(it) => Err(it),
+        Some(why) => Err(complaints
+            .iter()
+            .fold(why, |why, (solver, it)| complains(&why, *solver, it))),
         None => Ok(found),
     }
 }
 
+fn how_it_ended(status: std::io::Result<ExitStatus>) -> String {
+    status.map_or_else(|it| it.to_string(), |it| it.to_string())
+}
+
 /// Numbers for which a goal is wrong.
-fn model(question: &Question, solver: Solver, seconds: u64) -> Vec<String> {
-    let names: Vec<String> = (0..question.unknowns.len())
-        .map(|it| format!("x{it}"))
-        .collect();
+fn model(question: &Question, solver: Solver, seconds: u64) -> Model {
+    let names = question.names();
     if names.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let input = format!(
-        "(set-option :produce-models true)\n(set-logic ALL)\n{}(check-sat)\n(get-value ({}))\n",
-        question.text,
-        names.join(" ")
-    );
-    let Ok(mut child) = command(solver, seconds).spawn() else {
-        return Vec::new();
-    };
+    let child = command(solver, seconds).spawn();
+    let mut child = child.map_err(|it| format!("can't run {solver:?}: {it}"))?;
     if let Some(mut it) = child.stdin.take() {
-        let _ = it.write_all(input.as_bytes());
+        // If it fails, then the solver has ended, and says why below.
+        let _ = it.write_all(question.script(true).as_bytes());
     }
-    let Ok(output) = child.wait_with_output() else {
-        return Vec::new();
+    let output = child.wait_with_output().map_err(|it| it.to_string())?;
+    values(&String::from_utf8_lossy(&output.stdout), &names).map_err(|why| {
+        let how = how_it_ended(Ok(output.status));
+        let why = format!("{solver:?} gave no numbers, {how}: {why}");
+        complains(&why, solver, &complaint(Some(&output.stderr[..])))
+    })
+}
+
+/// What a solver writes: a word or a list.
+#[derive(Clone, Debug, PartialEq)]
+enum Expression {
+    Word(String),
+    List(Vec<Expression>),
+}
+
+impl std::fmt::Display for Expression {
+    fn fmt(&self, to: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Expression::Word(it) => to.write_str(it),
+            Expression::List(all) => {
+                let all: Vec<String> = all.iter().map(ToString::to_string).collect();
+                write!(to, "({})", all.join(" "))
+            }
+        }
+    }
+}
+
+/// Reads all of SMT-LIB's expressions in a text.
+fn expressions(text: &str) -> Result<Vec<Expression>, String> {
+    // The lists that have no end yet, after what is in none.
+    let mut open = vec![Vec::new()];
+    let mut left = text.chars().peekable();
+    while let Some(first) = left.next() {
+        let next = match first {
+            it if it.is_whitespace() => continue,
+            ';' => {
+                left.by_ref().find(|it| *it == '\n');
+                continue;
+            }
+            '(' => {
+                open.push(Vec::new());
+                continue;
+            }
+            ')' => match open.pop() {
+                Some(it) if !open.is_empty() => Expression::List(it),
+                _ => return Err("a list ends that has no start".into()),
+            },
+            // Text has `""` for a quote. As two words it still ends in the right place.
+            '"' | '|' => {
+                let mut word = String::from(first);
+                loop {
+                    let it = left.next().ok_or("a quoted word has no end")?;
+                    word.push(it);
+                    if it == first {
+                        break;
+                    }
+                }
+                Expression::Word(word)
+            }
+            _ => {
+                let mut word = String::from(first);
+                let is_in = |it: &char| !it.is_whitespace() && !"();\"|".contains(*it);
+                while let Some(it) = left.next_if(is_in) {
+                    word.push(it);
+                }
+                Expression::Word(word)
+            }
+        };
+        let list = open.last_mut();
+        list.ok_or("a list ends that has no start")?.push(next);
+    }
+    match open.pop() {
+        Some(all) if open.is_empty() => Ok(all),
+        _ => Err("a list has no end".into()),
+    }
+}
+
+/// The numbers for these names in what a solver answers to `(check-sat)` and `(get-value ...)`.
+fn values(text: &str, names: &[String]) -> Model {
+    let all = expressions(text).map_err(|it| format!("{it}: {text}"))?;
+    let [Expression::Word(answer), Expression::List(pairs)] = &all[..] else {
+        return Err(format!("it said: {}", text.trim()));
     };
-    let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    let mut values = Vec::new();
-    for name in &names {
-        let value = text
-            .split(&format!("({name} "))
-            .nth(1)
-            .and_then(|it| it.split(')').next());
-        values.push(value.unwrap_or("?").to_string());
+    if answer != "sat" {
+        return Err(format!("it said: {}", text.trim()));
     }
-    values
+    let mut found = HashMap::new();
+    for it in pairs {
+        if let Expression::List(pair) = it
+            && let [Expression::Word(name), value] = &pair[..]
+        {
+            found.insert(name.as_str(), value.to_string());
+        }
+    }
+    let value = |name: &String| {
+        let it = found.remove(name.as_str());
+        it.ok_or_else(|| format!("it has no {name}: {}", text.trim()))
+    };
+    names.iter().map(value).collect()
 }
 
 /// The most questions that one pair of processes gets.

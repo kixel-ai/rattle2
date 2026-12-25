@@ -16,7 +16,8 @@ use moq_net::{
     Client, Error, Prefix, Prefixes, Server, Session, SessionError, StreamError, Version,
 };
 use moq_session::{
-    Config, Endpoint, Estimate, Event, Info, Limits, Origin, Probing, RangeLimits, Rights, Start, Stream, Token,
+    Config, Endpoint, Estimate, Event, Info, Limits, Origin, Probing, RangeLimits, Rights, Start,
+    Stream, Token,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -48,6 +48,7 @@ pub fn foreign(folder: &Path) -> Result<Foreign, String> {
             handles: list("handles").into_iter().collect(),
             pointers: list("pointers").into_iter().collect(),
             borrows: list("borrows").into_iter().collect(),
+            values: names("values"),
         },
         sources: list("sources").iter().map(|it| folder.join(it)).collect(),
         host: list("host").into_iter().collect(),

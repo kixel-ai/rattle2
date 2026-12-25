@@ -10,6 +10,7 @@ fn renamed(at: &str, name: &str) -> String {
     let library = Library {
         name: "waits".into(),
         api: serde_json::from_value(api).unwrap(),
+        sources: Default::default(),
     };
     let paths = Paths {
         runtime: String::new(),

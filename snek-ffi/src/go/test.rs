@@ -9,7 +9,13 @@ fn text(change: impl FnOnce(&mut Api)) -> Result<String> {
         serde_json::from_str(include_str!("../../replay/lent.json")).expect("an API");
     change(&mut api);
     let name = "lent".into();
-    Ok(files(&crate::Library { name, api })?.swap_remove(0).1)
+    Ok(files(&crate::Library {
+        name,
+        api,
+        sources: Default::default(),
+    })?
+    .swap_remove(0)
+    .1)
 }
 
 fn method<'a>(api: &'a mut Api, name: &str) -> &'a mut Function {

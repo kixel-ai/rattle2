@@ -3,6 +3,7 @@
 //! It starts with the exports and goes on to what they use, with every generic argument filled in. The whole program is known,
 //! so a call through a `dyn` picks one of the functions that its tables can lead to.
 
+use crate::binding::numbers;
 use crate::body;
 use crate::code::{Code, Scalar, literal};
 use crate::debug::{Debug, Scope, quoted};
@@ -181,6 +182,23 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
                 "{it} is a borrow, so it can't be opaque, a handle or a pointer too"
             ));
         }
+    }
+    for (it, text) in request.binding.iter().flat_map(|it| &it.values) {
+        if !emitter.types.program.definitions.contains_key(it) {
+            return Err(format!(
+                "{it} can't be a value: this program has no such type"
+            ));
+        }
+        let has_other = |all: &Binding| {
+            let has = [&all.opaque, &all.handles, &all.pointers, &all.borrows];
+            has.iter().any(|all| all.contains(it))
+        };
+        if request.binding.is_some_and(has_other) {
+            return Err(format!(
+                "{it} is a value, so it can't be opaque, a handle, a pointer or a borrow too"
+            ));
+        }
+        numbers(text).map_err(|error| format!("{it} can't be a value: {error}"))?;
     }
     let mut exports = String::new();
     for path in request.exports {

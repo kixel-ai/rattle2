@@ -29,14 +29,18 @@ pub struct Packed<U: 'static> {
 impl<U: 'static> Packed<U> {
     #[inline]
     #[total]
-    fn new(lent: Ref<U>) -> Packed<U> {
+    fn new(lent: Ref<U>) -> Packed<U>
+        ensures { result.part ≡ Some lent.part }
+    {
         let Ref { lend, part } = lent;
         Packed { part: MaybeUninit::new(part), lend }
     }
 
     #[inline]
     #[total]
-    fn open(self) -> Ref<U> {
+    fn open(self) -> Ref<U>
+        ensures { self.part ≡ Some result.part }
+    {
         let Packed { part, lend } = self;
         Ref { lend, part: unsafe { part.assume_init() } }
     }
@@ -67,20 +71,35 @@ pub enum Reading<U: 'static> {
 impl<U: 'static> Borrow<U> {
     #[inline]
     #[total]
-    pub fn new(lent: Ref<U>) -> Borrow<U> {
+    pub fn new(lent: Ref<U>) -> Borrow<U>
+        ensures { specs.cross.leads_to result ≡ Some lent.part.value }
+    {
         Borrow::Lent(Packed::new(lent))
+    }
+
+    /// The same for what lent one value. C has no such value of its own.
+    #[inline]
+    #[total]
+    pub fn near(self) -> Near<U> {
+        match self {
+            Borrow::View(_) => Near::none(),
+            Borrow::Lent(lent) => Near::Lent(lent),
+        }
     }
 
     #[inline]
     #[total]
-    pub fn none() -> Borrow<U> {
+    pub fn none() -> Borrow<U>
+        ensures { specs.cross.leads_to result ≡ None }
+    {
         Borrow::View(None)
     }
 
     #[inline]
     #[total]
     pub fn is_none(&self) -> bool
-        ensures { result ≡ false → specs.cross.IsSome self.now }
+        ensures some { result ≡ false → specs.cross.IsSome self.now }
+        ensures none { result ≡ true → ¬ (specs.cross.IsSome self.now) }
     {
         match self {
             Borrow::View(None) => true,
@@ -93,6 +112,7 @@ impl<U: 'static> Borrow<U> {
     #[partial]
     pub fn begin(self) -> Result<Reading<U>, Status>
         requires { specs.cross.IsSome self }
+        ensures { specs.cross.Reads self result }
     {
         match self {
             Borrow::View(None) => unreachable!(),
@@ -111,7 +131,9 @@ impl<U: 'static> Borrow<U> {
 impl<U: 'static> Reading<U> {
     #[inline]
     #[total]
-    pub fn get(&self) -> &[U] {
+    pub fn get(&self) -> &[U]
+        ensures { result.now ≡ specs.cross.read_by self.now }
+    {
         match self {
             Reading::View(items) => items,
             Reading::Lent(held) => held.get(),
@@ -152,7 +174,7 @@ pub enum Near<T: 'static> {
 
 /// A use of a list that has one item.
 pub struct Single<T: 'static> {
-    held: Using<T>,
+    pub(crate) held: Using<T>,
     ghost one: { length held.part.value ≡ 1 },
 }
 
@@ -178,7 +200,8 @@ impl<T: 'static> Near<T> {
     #[inline]
     #[total]
     pub fn is_none(&self) -> bool
-        ensures { result ≡ false → specs.cross.IsThere self.now }
+        ensures some { result ≡ false → specs.cross.IsThere self.now }
+        ensures none { result ≡ true → ¬ (specs.cross.IsThere self.now) }
     {
         match self {
             Near::Whole(None) => true,
@@ -186,15 +209,15 @@ impl<T: 'static> Near<T> {
         }
     }
 
-    /// The handle, for a value that each use has to have alone. No part of one is lent as such, so anything else is C's mistake.
+    /// The handle, for a value that each use has to have alone. No part of one is lent as such.
     #[inline]
     #[total]
-    pub fn object(&self) -> &Object<T>
-        requires { specs.cross.IsWhole self.now }
+    pub fn whole(&self) -> Option<&Handle<T>>
+        ensures { result ≡ None → ¬ (specs.cross.IsWhole self.now) }
     {
         match self {
-            Near::Whole(Some(handle)) => handle.object(),
-            _ => unreachable!(),
+            Near::Whole(Some(handle)) => Some(handle),
+            _ => None,
         }
     }
 }
@@ -258,18 +281,18 @@ impl<T: Sync + 'static> Nearby<T> {
     /// Lends a part of it, for as long as what lent this one stays as it is.
     #[inline]
     #[partial]
-    pub fn lend<V: Sync + 'static, F: FnOnce(&T) -> &[V] + Unconditional + Drop>(self, part: F) -> (Nearby<T>, Ref<V>) {
+    pub fn lend<V: Sync + 'static, F: FnOnce(&T) -> &[V] + Unconditional + Drop>(self, part: F) -> (Nearby<T>, Borrow<V>) {
         match self {
             Nearby::Whole(shared) => {
                 let (shared, lent) = shared.lend(part);
-                (Nearby::Whole(shared), lent)
+                (Nearby::Whole(shared), Borrow::new(lent))
             }
             Nearby::Lent(Single { held }) => {
                 let (held, lent) = held.lend(move |items| match items {
                     [it] => part(it),
                     _ => &[],
                 });
-                (Nearby::Lent(Single { held }), lent)
+                (Nearby::Lent(Single { held }), Borrow::new(lent))
             }
         }
     }
@@ -327,7 +350,8 @@ impl Loan {
     #[inline]
     #[total]
     pub fn is_none(&self) -> bool
-        ensures { result ≡ false → specs.cross.IsLoan self.now }
+        ensures some { result ≡ false → specs.cross.IsLoan self.now }
+        ensures none { result ≡ true → ¬ (specs.cross.IsLoan self.now) }
     {
         match self {
             Loan::View(None) => true,

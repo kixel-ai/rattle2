@@ -4,6 +4,7 @@
 //! through memory, which LLVM then removes.
 
 use crate::abi::{self, Convention, Part, Value, Way};
+use crate::binding::numbers;
 use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
 use crate::form::{Form, Valid};
@@ -28,6 +29,8 @@ struct Crossing {
 enum Lent {
     /// A type that is one address. C passes the address itself, and ours gets a `&` of a copy that lasts for the call.
     Pointer,
+    /// The same, or null for none.
+    Maybe,
     /// A borrow, whose struct C passes in memory that is the callee's.
     Borrow,
 }
@@ -198,10 +201,16 @@ impl<'t> Emitter<'t, '_> {
         let [path] = &written.paths[..] else {
             return Ok(None);
         };
-        let Some(text) = written.text.trim().strip_prefix('&') else {
+        let text = written.text.trim();
+        let inner = text
+            .strip_prefix("Option<")
+            .and_then(|it| it.strip_suffix('>'));
+        let is_maybe = inner.is_some();
+        let Some(text) = inner.unwrap_or(text).trim().strip_prefix('&') else {
             return Ok(None);
         };
-        let is_borrow = self.is_borrow_path(path);
+        // A borrow has its own way to be missing.
+        let is_borrow = self.is_borrow_path(path) && !is_maybe;
         if !is_borrow && !self.is_pointer_path(path) {
             return Ok(None);
         }
@@ -228,7 +237,7 @@ impl<'t> Emitter<'t, '_> {
             return Ok(Some(Lent::Borrow));
         }
         self.check_pointer(ty, path)?;
-        Ok(Some(Lent::Pointer))
+        Ok(Some(if is_maybe { Lent::Maybe } else { Lent::Pointer }))
     }
 
     fn is_borrow_path(&self, path: &str) -> bool {
@@ -265,6 +274,36 @@ impl<'t> Emitter<'t, '_> {
             true => Err(self.no_type(ty, "it may change where a `&` leads to it")),
             false => Ok(()),
         }
+    }
+
+    /// The numbers that C has for a value that it never looks into.
+    fn numbers_of(&self, path: &str) -> Option<&str> {
+        let binding = self.request.binding?;
+        binding.values.get(path).map(String::as_str)
+    }
+
+    /// Refuses a type that C is said to copy as numbers, if a copy may be wrong or has other bytes.
+    fn check_numbers(&mut self, ty: Id, path: &str, text: &str) -> Result<()> {
+        let shape = self.request.interface.and_then(|it| it.types.get(path));
+        let Some(shape) = shape else {
+            return Err(self.no_type(ty, "it isn't a public type of our crates"));
+        };
+        if !shape.generics.is_empty() || !shape.lifetimes.is_empty() {
+            return Err(self.no_type(ty, "C has no generic types"));
+        }
+        let (bits, count) = numbers(text)?;
+        let bytes = u64::from(bits / 8);
+        let layout = self.layout(ty)?;
+        if (layout.size, layout.align) != (bytes * count, bytes) {
+            let own = format!("it has {} bytes, aligned to {}", layout.size, layout.align);
+            return Err(self.no_type(ty, &format!("{own}, and not those of `{text}`")));
+        }
+        let mut scalars = Vec::new();
+        self.scalars_within(ty, 0, &mut scalars)?;
+        if scalars.iter().any(|it| it.1 == POINTER) {
+            return Err(self.no_type(ty, "an address in it is more than a number"));
+        }
+        Ok(())
     }
 
     /// Refuses a result that may have the lifetime of a copy. A parameter without a name for its lifetime leaves it nowhere else.
@@ -431,6 +470,10 @@ impl<'t> Emitter<'t, '_> {
                 false => self.check_pointer(ty, &path),
             },
             Type::Named(path, _) if self.is_borrow_path(&path) => self.check_borrow(ty, &path),
+            Type::Named(path, _) if self.numbers_of(&path).is_some() => {
+                let text = self.numbers_of(&path).unwrap_or_default().to_string();
+                self.check_numbers(ty, &path, &text)
+            }
             // C has no such field, and its struct is the same.
             Type::Named(path, _) if path == PHANTOM && is_inside => Ok(()),
             Type::Named(path, arguments) => {
@@ -450,6 +493,10 @@ impl<'t> Emitter<'t, '_> {
                         matches!(self.types.get(*ty), Type::Named(it, _) if it == PHANTOM);
                     self.check_c(*ty, is_inside || is_phantom)?;
                     let text = field.ty.clone();
+                    // Nothing says whose type a field names, and only Rattle's own is room.
+                    if text.contains("Slot<") {
+                        return Err(self.no_type(*ty, "a `Slot` is no field there"));
+                    }
                     let paths = Vec::new();
                     self.check_address(*ty, &Written { text, paths })?;
                 }
@@ -521,7 +568,7 @@ impl<'t> Emitter<'t, '_> {
                     return Err("only an address can be missing".into());
                 }
                 it
-            } else if let Some(it) = inner("MaybeUninit<", ">") {
+            } else if let Some(it) = inner("MaybeUninit<", ">").or_else(|| inner("Slot<", ">")) {
                 it
             } else if let Some((it, _)) = inner("[", "]").and_then(|it| it.rsplit_once(';')) {
                 is_indexed = true;
@@ -531,7 +578,8 @@ impl<'t> Emitter<'t, '_> {
             };
             text = next.trim();
         }
-        if NUMBERS.contains(&text) {
+        // A path would be that of a type of ours around it.
+        if NUMBERS.contains(&text) && written.paths.is_empty() {
             return Ok(());
         }
         match &written.paths[..] {
@@ -580,15 +628,24 @@ impl<'t> Emitter<'t, '_> {
             into.extend(borrow().scalars.iter().map(|it| (offset + it.0, it.1)));
             return Ok(());
         }
+        if let Type::Named(path, _) = self.types.get(ty)
+            && let Some(text) = self.numbers_of(path)
+        {
+            let (bits, count) = numbers(text)?;
+            let all = 0..count.min(33);
+            let all = all.map(|it| {
+                (
+                    offset + it * u64::from(bits / 8),
+                    Scalar::integer(bits, false),
+                )
+            });
+            into.extend(all);
+            return Ok(());
+        }
         self.scalars_within(ty, offset, into)
     }
 
-    fn scalars_within(
-        &mut self,
-        ty: Id,
-        offset: u64,
-        into: &mut Vec<(u64, Scalar)>,
-    ) -> Result<()> {
+    fn scalars_within(&mut self, ty: Id, offset: u64, into: &mut Vec<(u64, Scalar)>) -> Result<()> {
         if let Some(it) = Scalar::of(self.types, ty) {
             into.push((offset, it));
             return Ok(());
@@ -717,6 +774,14 @@ impl<'t> Emitter<'t, '_> {
                         registers[0]
                     ));
                     arguments.push(format!("ptr {room}"));
+                } else if it.lent == Some(Lent::Maybe) {
+                    let room = code.value(format_args!("alloca ptr, align 8"));
+                    let own = &registers[0];
+                    code.line(format_args!("store ptr {own}, ptr {room}, align 8"));
+                    let is_none = code.value(format_args!("icmp eq ptr {own}, null"));
+                    let lent =
+                        code.value(format_args!("select i1 {is_none}, ptr null, ptr {room}"));
+                    arguments.push(format!("ptr {lent}"));
                 } else if it.lent == Some(Lent::Borrow) {
                     arguments.push(format!("ptr {}", registers[0]));
                 } else {
@@ -916,7 +981,11 @@ fn room_for(text: &str) -> Option<&str> {
         true => it.split_once(' ')?.1,
         false => it,
     };
-    it.strip_prefix("mut MaybeUninit<")?.strip_suffix('>')
+    let it = it.strip_prefix("mut ")?;
+    let it = it
+        .strip_prefix("MaybeUninit<")
+        .or_else(|| it.strip_prefix("Slot<"));
+    it?.strip_suffix('>')
 }
 
 /// Whether C has the same registers for a value as our own calls.

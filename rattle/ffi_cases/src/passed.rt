@@ -39,7 +39,7 @@ pub unsafe fn journal_bytes(journal: &mut JournalRef, status: &mut u32) -> Bytes
         Ok(held) => {
             let (held, lent) = held.lend(all);
             held.end();
-            Bytes { lent: Borrow::new(lent) }
+            Bytes { lent }
         }
     }
 }

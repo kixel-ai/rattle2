@@ -156,7 +156,7 @@ func (r ref_) enter_() error {
 }
 
 // The node of a borrow of memory that no value of Rust's lent.
-const own_ = 1
+const own_ = 0
 
 // span_ is a borrow of items that Go can read in place. What `own` points at stays: it is Go's memory, or the library's own. `at`
 // is no pointer, as the memory of a value of Rust's may have become Go's meanwhile.

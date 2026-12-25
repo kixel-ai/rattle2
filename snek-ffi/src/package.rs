@@ -1,10 +1,10 @@
 //! What `snek ffi` writes for a library.
 
 use crate::abi::Abi;
-use crate::collect::collect;
+use crate::collect::{Sources, collect};
 use crate::ir::Api;
 use crate::lock::Lock;
-use crate::{glue, header};
+use crate::{glue, header, rattle};
 use mir2rs::Goal;
 use std::path::Path;
 
@@ -14,6 +14,7 @@ type Result<T> = std::result::Result<T, String>;
 pub struct Library {
     pub name: String,
     pub api: Api,
+    pub sources: Sources,
 }
 
 /// The API of the library in this folder: a proven crate of `rattle/`, or several that a `library.toml` lists.
@@ -33,9 +34,11 @@ pub fn read_without(folder: &Path, left_out: &[&str]) -> Result<Library> {
             });
             found.ok_or(format!("it doesn't export {path}, which is to be left out"))?;
         }
+        let (api, sources) = collect(&source)?;
         Ok(Library {
             name: source.name.clone(),
-            api: collect(&source)?,
+            api,
+            sources,
         })
     };
     own().map_err(|error: String| format!("{}: {error}", folder.display()))
@@ -65,6 +68,12 @@ pub fn files(library: &Library) -> Result<Files> {
         ("include/snek/std.h".into(), header::STD.into()),
         ("glue.rs".into(), glue::glue(&abi, made.contract)),
     ])
+}
+
+/// The crate of Rattle with the C functions that the header of [`files`] declares, for a folder [`crate_of`](crate::rattle::crate_of) it.
+pub fn crossing(library: &Library) -> Result<Files> {
+    let abi = Abi::new(&library.api, &library.name)?;
+    rattle::files(&abi, &library.sources, header::header(&abi).contract)
 }
 
 /// The Cargo package of a library of several crates, beside its [`files`]: the Rust that `mir2rs` makes of all of them, which no

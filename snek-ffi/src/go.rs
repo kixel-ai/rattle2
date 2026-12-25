@@ -134,7 +134,7 @@ func lift_i128_(c C.snek_u128) I128 {{
 }}
 
 {out}"#,
-        own = "(uintptr_t)(it).node == 1 ? (const uint8_t *)(it).ptr : NULL",
+        own = "(it).node ? NULL : (const uint8_t *)(it).ptr",
     );
     let runtime = include_str!("go/runtime.go").replace("PACKAGE", &package);
     Ok(vec![

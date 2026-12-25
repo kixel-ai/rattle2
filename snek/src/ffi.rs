@@ -77,7 +77,14 @@ pub fn run(task: Task) -> Result<()> {
     }
     for lang in task.lang {
         match lang {
-            Language::C => write(&out, snek_ffi::files(&library))?,
+            Language::C => {
+                write(&out, snek_ffi::files(&library))?;
+                let glue = snek_ffi::rattle::crate_of(&library.name);
+                write(
+                    &repo.root.join("rattle").join(glue),
+                    snek_ffi::crossing(&library),
+                )?;
+            }
             Language::Cpp => {
                 write(&out, snek_ffi::files(&library))?;
                 write(&out, snek_ffi::cpp::files(&library))?;

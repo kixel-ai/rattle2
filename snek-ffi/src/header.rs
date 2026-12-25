@@ -332,11 +332,11 @@ void {library}_release(const void *node, uint64_t epoch, bool is_mut, uintptr_t 
                     "A borrow of the caller's own, which nothing checks: it has to stay as it is for as long as anything borrows from it. Copies \
                      and allocates nothing. {name}_clone makes one that Rust owns."
                 ),
-                Some(format!("{{ ptr ? ptr : (const {item} *)(const void *)\"\", len, (const void *)1, 0 }}")),
+                Some(format!("{{ ptr ? ptr : (const {item} *)(const void *)\"\", len, NULL, 0 }}")),
             ),
             Own::ViewMut => (
                 format!("As {name}_view, for a function to change. Nothing else may use the bytes meanwhile."),
-                Some(format!("{{ ptr ? ptr : ({item} *)(void *)\"\", len, (const void *)1, 0 }}")),
+                Some(format!("{{ ptr ? ptr : ({item} *)(void *)\"\", len, NULL, 0 }}")),
             ),
             Own::ViewText => (
                 format!(

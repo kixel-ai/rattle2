@@ -23,8 +23,8 @@ static snek_status status;
 	do { \
 		CHECK(lib##_contract() == contract && strlen(lib##_status_message(SNEK_STATUS_MOVED)) > 0 && !lib##_status_holder()); \
 		/* Nothing ends what no value lent. */ \
-		const uintptr_t held = lib##_hold((const void *)1, 0, false, &status); \
-		lib##_release((const void *)1, 0, false, held); \
+		const uintptr_t held = lib##_hold(NULL, 0, false, &status); \
+		lib##_release(NULL, 0, false, held); \
 		CHECK(status == 0); \
 	} while (0)
 

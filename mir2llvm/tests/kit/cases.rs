@@ -422,6 +422,7 @@ impl Cases {
             handles: BTreeSet::new(),
             pointers: BTreeSet::new(),
             borrows: BTreeSet::new(),
+            values: BTreeMap::new(),
             imports: names("g", "g"),
         }
     }

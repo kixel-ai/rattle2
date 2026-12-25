@@ -26,6 +26,9 @@ pub struct Binding {
     /// The types of ours that C keeps as a struct of two addresses, each with a number after it: a borrow, and what lent it. C copies
     /// one as it likes and passes it by value, also for a `&` or `&mut` of one, which then leads to C's copy for the call.
     pub borrows: BTreeSet<String>,
+    /// The types of ours that C copies as so many numbers, and never looks into, each with an array of such numbers as `[u64; 2]`. Only
+    /// we know what is there. Its size has to be the array's.
+    pub values: BTreeMap<String, String>,
 }
 
 /// The file in a crate's folder with the contracts that its imports are trusted to keep.
@@ -35,6 +38,18 @@ pub const AXIOMS: &str = "imports.axioms";
 const HEAD: &str = "the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C\n";
 /// What a line starts with that says why, which nothing compares.
 const WHY: &str = "    // Why: ";
+
+/// The bits of each number in the array that C has a value as, and how many there are.
+pub(crate) fn numbers(text: &str) -> Result<(u32, u64)> {
+    let inner = text.strip_prefix("[u").and_then(|it| it.strip_suffix(']'));
+    let (bits, count) = inner.and_then(|it| it.split_once("; ")).unwrap_or_default();
+    match (bits, count.parse()) {
+        ("8" | "16" | "32" | "64", Ok(count @ 1..)) => Ok((bits.parse().unwrap_or(8), count)),
+        _ => Err(format!(
+            "`{text}` is no array of numbers, such as `[u64; 2]`"
+        )),
+    }
+}
 
 impl Binding {
     /// Refuses a name that C can't have, or has already, and a path of the wrong kind.

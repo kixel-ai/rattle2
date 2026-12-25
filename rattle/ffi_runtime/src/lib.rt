@@ -3,6 +3,7 @@
 #![never_panics]
 
 pub mod block;
+pub mod call;
 pub mod cross;
 pub mod exclusive;
 pub mod gate;

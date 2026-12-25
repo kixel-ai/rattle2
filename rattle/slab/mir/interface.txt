@@ -4,6 +4,7 @@ public_type slab::arena::GroupId {
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "slot" "u32" private
     field "serial" "u64" private
     send
@@ -18,6 +19,7 @@ public_type slab::cache::TrackId {
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "slot" "u32" private
     field "serial" "u64" private
     send
@@ -32,6 +34,7 @@ public_type slab::cache::Frame {
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "first" "u32" private
     field "end" "u32" private
     field "finished" "bool" private

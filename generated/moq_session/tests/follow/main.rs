@@ -253,8 +253,10 @@ impl Run {
     /// The application follows the track by another subscription.
     fn switch(&mut self) {
         self.tell(Input::Unfollow);
-        let live = self.follower.readers.iter().filter(|it| !it.has_left).filter_map(|it| it.next).min();
-        let resume = if self.random.one_in(2) { live } else { None };
+        // Where the first of the readers of the newest groups is.
+        let is_live = |it: &&world::Reading| !it.has_left && it.want.is_some_and(|it| matches!(it.from, From::Live(Some(_), _)));
+        let live = self.follower.readers.iter().filter(is_live).filter_map(|it| it.next).min();
+        let resume = live.filter(|_| self.random.one_in(2)).map(|it| it.min(self.next_key()));
         self.tell(Input::Follow(resume));
     }
 

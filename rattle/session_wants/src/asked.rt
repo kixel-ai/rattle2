@@ -141,6 +141,8 @@ pub enum Said {
         from: u64,
         /// It was asked for from the oldest on.
         is_oldest: bool,
+        /// It was for the newest groups, and those that start at most this long before them.
+        back: Option<Duration>,
     },
     /// Nothing that matters any more.
     Nothing,
@@ -367,11 +369,15 @@ impl Asked {
                     span.from = Some(from);
                     span.found = it.start;
                     let is_oldest = it.start.is_some() && asks_oldest;
-                    return Ok(Said::Start { low: span.low.min(learned.unwrap_or(from)), from, is_oldest });
+                    let back = match span.wish.start {
+                        Some(Anchor::Live { min, max: _ }) => min,
+                        _ => None,
+                    };
+                    return Ok(Said::Start { low: span.low.min(learned.unwrap_or(from)), from, is_oldest, back });
                 }
                 // We took it back meanwhile. It still says that there is such a group.
                 Ok(match (learned, it.start) {
-                    (Some(low), Some(from)) => Said::Start { low, from, is_oldest: false },
+                    (Some(low), Some(from)) => Said::Start { low, from, is_oldest: false, back: None },
                     _ => Said::Nothing,
                 })
             }
@@ -412,6 +418,23 @@ impl Asked {
         'spans: for span in self.spans.iter() {
             if span.wish.start == start && span.from.is_some() {
                 return if span.base < span.low { Some(span.base) } else { span.from };
+            }
+        }
+        None
+    }
+
+    /// Whether the peer was asked for this range already, but for how urgent it is and how long it waits. If so, it is also said
+    /// from where on, if that is known.
+    pub fn has(&self, range: &Range) -> Option<Option<u64>> {
+        let wish = bare(range);
+        'spans: for span in self.spans.iter() {
+            if span.wish == wish {
+                return Some(match span.from {
+                    _ if span.base < span.low => Some(span.base),
+                    // It is placed at a group.
+                    None if span.low > 0 && !matches!(span.wish.start, Some(Anchor::Time(_))) => Some(span.low),
+                    from => from,
+                });
             }
         }
         None

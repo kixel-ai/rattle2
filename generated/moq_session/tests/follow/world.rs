@@ -299,7 +299,13 @@ impl World {
                 Event::Stop(stream, _) => {
                     let lane = match self.names.iter().position(|it| *it == stream.serial()) {
                         Some(at) => &mut self.publisher.sent[at],
-                        None => self.publisher.answers.get_mut(&stream.serial()).expect("it is open"),
+                        None => {
+                            // It hears no answer any more, so the subscription is over.
+                            for sub in self.publisher.subs.iter_mut().filter(|it| it.stream == stream.serial()) {
+                                sub.is_over = true;
+                            }
+                            self.publisher.answers.get_mut(&stream.serial()).expect("it is open")
+                        }
                     };
                     lane.is_over = true;
                     lane.bytes.clear();

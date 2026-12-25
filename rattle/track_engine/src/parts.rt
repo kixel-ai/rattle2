@@ -60,6 +60,12 @@ impl Cached {
         self.pins > 0 || (self.floor && self.bounded)
     }
 
+    /// Whether nobody answered yet what its source was asked for last.
+    #[total]
+    pub fn awaits(&self) -> bool {
+        self.asked && self.group.is_open() && (!self.answered || self.again)
+    }
+
     /// Whether readers are here for the answer to what they asked.
     #[inline]
     #[total]
@@ -243,6 +249,8 @@ pub(crate) struct Reader {
     /// If it asks for the newest groups, it wants all from this one on, whatever others ask for meanwhile. `None` as long as
     /// that isn't known.
     pub since: Option<u64>,
+    /// It read a group, or its source said where that is. Before that, it may want older ones too.
+    pub is_sure: bool,
     /// What it has on record elsewhere.
     pub record: Bill,
 }

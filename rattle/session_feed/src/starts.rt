@@ -1,0 +1,134 @@
+//! Where to ask from, for what the readers of a track want together.
+//!
+//! A wider range takes the place of those that it has. But it may start later than they did, and once it leaves, they would
+//! start later than before. The peer cuts off whatever is on its way then. So each is asked for from where its readers are.
+
+use crate::ask::Ask;
+use moq_lite::{Anchor, Range};
+use session_wants::asked::Want;
+use session_wants::range::{bare, high, longer, max_age, wired};
+use track_engine::answers::Since;
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+
+/// What is known of a feed besides.
+#[derive(Clone, Copy)]
+pub struct Known {
+    /// Where the track starts.
+    pub oldest: Option<u64>,
+    /// Where readers of its newest groups go on that had it elsewhere before.
+    pub resume: Option<u64>,
+    /// No group comes after those that are here.
+    pub is_ended: bool,
+}
+
+/// What to ask for if readers want these `ranges` together.
+pub fn starts(engine: &Engine, track: Id, ranges: &[Range], main: &Option<Ask>, fills: &[Ask], known: Known) -> Vec<Want> {
+    let since = engine.since(track);
+    let mut wants = Vec::new();
+    'ranges: for range in ranges {
+        let base = match range.start {
+            Some(Anchor::Time(time)) => engine.whole_at(track, time),
+            // Within a subscription nothing comes twice, so the peer may as well say so again: older ones may have come since.
+            None | Some(Anchor::Live { min: None, .. }) => if main.is_none() { known.oldest } else { None },
+            Some(Anchor::Live { .. }) => match (begun(since.as_slice(), range), known.resume) {
+                (Some(from), Some(resume)) => Some(from.min(resume)),
+                (Some(from), None) => Some(rest(engine, track, fills, from)),
+                (None, None) if known.is_ended && is_newest(range) => match engine.newest(track, u64::MAX) {
+                    Some(it) => Some(it.key),
+                    None => None,
+                },
+                (None, resume) => resume,
+            },
+            Some(_) => None,
+        };
+        wants.push(Want { range: *range, base });
+    }
+    'since: for it in since.iter() {
+        let range = wired(&it.range);
+        let from = rest(engine, track, fills, it.from);
+        let mut is_known = !it.is_sure && !asks(main, &range);
+        'wants: for want in wants.iter() {
+            is_known = is_known || covers(want, main, &range, from, it.is_sure);
+        }
+        if !is_known {
+            wants.push(Want { range, base: Some(from) });
+        }
+    }
+    wants
+}
+
+fn is_newest(range: &Range) -> bool {
+    matches!(range.start, Some(Anchor::Live { min: Some(min), .. }) if min.is_zero())
+}
+
+fn asks(main: &Option<Ask>, range: &Range) -> bool {
+    main.as_ref().is_some_and(|it| it.asked.has(range).is_some())
+}
+
+/// The first group that readers of this live range still want. `None` if only the peer knows, for some of them.
+fn begun(since: &[Since], range: &Range) -> Option<u64> {
+    let start = bare(range).start;
+    let mut first: Option<u64> = None;
+    'since: for it in since {
+        if bare(&wired(&it.range)).start == start {
+            if !it.is_sure {
+                return None;
+            }
+            first = Some(it.from.min(first.unwrap_or(it.from)));
+        }
+    }
+    first
+}
+
+/// The first group from this one on that isn't here, and that no other subscription is about to bring.
+fn rest(engine: &Engine, track: Id, fills: &[Ask], from: u64) -> u64 {
+    let mut from = from;
+    'here: while from < u64::MAX {
+        if let Some((start, end)) = engine.whole_from(track, from) {
+            if start == from {
+                from = end;
+                continue;
+            }
+        }
+        let until = coming(fills, from);
+        if until <= from {
+            return from;
+        }
+        from = until;
+    }
+    from
+}
+
+/// The first group from this one on that isn't on its way by some of these.
+fn coming(fills: &[Ask], from: u64) -> u64 {
+    let mut until = from;
+    'fills: for fill in fills {
+        let (is_owed, next) = fill.look(from);
+        if is_owed {
+            until = until.max(next);
+        }
+    }
+    until
+}
+
+/// Whether readers of this range who want all `from` one group on get that by what others want.
+fn covers(want: &Want, main: &Option<Ask>, range: &Range, from: u64, is_sure: bool) -> bool {
+    let other = &want.range;
+    let is_enough = high(other) >= high(range) && other.policy().covers(&range.policy())
+        && longer(max_age(other), max_age(range)) == max_age(other);
+    if !is_enough {
+        return false;
+    }
+    let is_same = bare(other).start == bare(range).start;
+    let asked = match main {
+        Some(main) => main.asked.has(other),
+        None => None,
+    };
+    match (asked, want.base) {
+        (Some(_), _) if is_same => true,
+        (Some(start), _) => start.is_some_and(|start| start <= from),
+        (None, Some(base)) => base <= from,
+        (None, None) => is_same && !is_sure,
+    }
+}

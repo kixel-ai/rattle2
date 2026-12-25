@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.session_feed.crate.given use
     feed-impl-Feed-forgo-given, feed-impl-Feed-give_up-given, feed-impl-Feed-known-given, feed-impl-Feed-owed-given,
-    feed-impl-Feed-sift-given, judge-judge-given, judge-wanted-given
+    feed-impl-Feed-sift-given, judge-judge-given, judge-wanted-given, starts-rest-given
 from Rattle.session_feed.specs use by_any, by_one
 from RattleGenerated.Prelude use ◌||◌, ◌≡◌
 
@@ -41,3 +41,6 @@ feed-impl-Feed-known = record {
   whole = λ _. 0 ≤ 0;
   whole-measure = λ now. 2 ^ 64 - now.from;
 }
+
+abbrev pub starts-rest {𝓁} : starts-rest-given {𝓁, _}
+starts-rest = record { here = λ _. 0 ≤ 0; here-measure = λ now. 2 ^ 64 - now.from; }

@@ -23,10 +23,14 @@ pub fn budget(max: Option<u64>) -> u64 {
     }
 }
 
+/// The ticks of such a [`lag`].
+pub fn ticks(lag: Duration) -> u64 {
+    lag.as_secs().saturating_mul(1000).saturating_add((lag.subsec_nanos() / 1_000_000) as u64) / TICK
+}
+
 /// Up to which budget readers go on without a group that was too old for `max_age`.
 pub fn settled(max_age: Duration) -> u64 {
-    let millis = max_age.as_secs().saturating_mul(1000).saturating_add((max_age.subsec_nanos() / 1_000_000) as u64);
-    (millis / TICK).saturating_add(1)
+    ticks(max_age).saturating_add(1)
 }
 
 /// How the wire has what a track's readers want.

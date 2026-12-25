@@ -2,6 +2,7 @@
 
 use crate::ask::Ask;
 use crate::judge::{Fate, judge, wanted};
+use crate::starts::{Known, starts};
 use kio::clock::Instant;
 use moq_coding::coding::DecodeError;
 use moq_coding::{Identity, Order, Path, StreamError};
@@ -10,7 +11,7 @@ use session_parts::cover::{Cover, RUNS_MAX};
 use session_tracks::subscribe::Outcome;
 use session_tracks::wire::VERSION;
 use session_wants::asked::{Asked, Edit, Loss, Said, Want, Wanted, Wish};
-use session_wants::range::{high, late, position, settled, wired};
+use session_wants::range::{high, late, position, settled, ticks, wired};
 use std::collections::BTreeSet;
 use std::time::Duration;
 use track_engine::engine::Engine;
@@ -280,25 +281,14 @@ impl Feed {
         self.fetches.insert(key);
     }
 
-    /// Where each range starts, if that is known here.
     fn based(&self, engine: &Engine) -> Vec<Want> {
+        if self.is_followed {
+            let known = Known { oldest: self.oldest, resume: self.resume, is_ended: self.end.is_some() };
+            return starts(engine, self.track, self.wants.as_slice(), &self.main, self.fills.as_slice(), known);
+        }
         let mut wants = Vec::new();
         'wants: for range in self.wants.iter() {
-            let base = match range.start {
-                _ if !self.is_followed => None,
-                Some(Anchor::Time(time)) => engine.whole_at(self.track, time),
-                // Within a subscription nothing comes twice, so the peer may as well say so again: older ones may have come since.
-                None | Some(Anchor::Live { min: None, .. }) => if self.main.is_none() { self.oldest } else { None },
-                Some(Anchor::Live { min: Some(min), .. }) if min.is_zero() && self.end.is_some() => {
-                    match engine.newest(self.track, u64::MAX) {
-                        Some(it) => Some(it.key),
-                        None => None,
-                    }
-                }
-                Some(Anchor::Live { .. }) => self.resume,
-                Some(_) => None,
-            };
-            wants.push(Want { range: *range, base });
+            wants.push(Want { range: *range, base: None });
         }
         wants
     }
@@ -598,9 +588,23 @@ impl Feed {
         engine.skip(self.track, if self.is_followed { key.saturating_add(1) } else { key }, end);
         // It may have gone meanwhile, and a reader may wait for it.
         let _ = self.look.insert(key, key.saturating_add(1));
-        let Some(at) = self.find(stream) else { return };
+        if let Some(at) = self.find(stream) {
+            self.account(engine, at, key, end);
+        }
+        // Nothing starts within it, whichever subscription may have been asked for that.
+        self.account(engine, At::Main, key.saturating_add(1), end);
+        'fills: for at in 0..self.fills.len() {
+            self.account(engine, At::Fill(at), key.saturating_add(1), end);
+        }
+    }
+
+    /// These don't come by a subscription any more.
+    fn account(&mut self, engine: &mut Engine, at: At, from: u64, to: u64) {
+        if from >= to {
+            return;
+        }
         let Some(ask) = self.at(at) else { return };
-        let lost = ask.asked.account(key, end);
+        let lost = ask.asked.account(from, to);
         self.drop_run(engine, at, lost);
     }
 
@@ -627,8 +631,11 @@ impl Feed {
         }
         match said {
             Said::Nothing => {}
-            Said::Start { low, from, is_oldest } => match at {
+            Said::Start { low, from, is_oldest, back } => match at {
                 At::Main => {
+                    if let Some(back) = back {
+                        engine.start_live(self.track, ticks(back), from);
+                    }
                     if is_oldest {
                         self.oldest = Some(from);
                     }

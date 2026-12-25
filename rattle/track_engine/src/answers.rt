@@ -16,6 +16,8 @@ use track_parts::timeline::{Hole, Spot};
 pub struct Since {
     /// They want all from this group on.
     pub from: u64,
+    /// They want none before it. Otherwise nobody knows yet.
+    pub is_sure: bool,
     pub range: Range,
 }
 
@@ -98,26 +100,44 @@ impl Engine {
     #[total]
     pub fn since(&self, track: Id) -> Vec<Since> {
         let mut found: Vec<Since> = Vec::new();
+        let first = self.group_in(track, 0, u64::MAX, Order::Ascending);
         'readers: for slot in 0..self.readers.slots() {
             let Some(reader) = self.readers.at(slot) else { continue };
             let Some(it) = self.readers.get(reader) else { continue };
-            let (Some(range), Some(since)) = (it.asks, it.since) else { continue };
+            // One that came before all groups wants whatever came since.
+            let (Some(range), Some(since)) = (it.asks, it.since.or(first)) else { continue };
+            let is_sure = it.is_sure || it.since.is_none();
             if it.track != track || !matches!(range.start, Start::Live { .. }) {
                 continue;
             }
             let from = since.max(it.next);
             let mut is_known = false;
             'found: for other in found.iter_mut() {
-                if other.range == range {
+                if other.range == range && other.is_sure == is_sure {
                     other.from = other.from.min(from);
                     is_known = true;
                 }
             }
             if !is_known {
-                found.push(Since { from, range });
+                found.push(Since { from, is_sure, range });
             }
         }
         found
+    }
+
+    /// The source starts here for readers of the newest groups that go back for so many ticks.
+    #[total]
+    pub fn start_live(&mut self, track: Id, back: u64, from: u64) {
+        let first = self.group_in(track, 0, u64::MAX, Order::Ascending).unwrap_or(from);
+        'readers: for slot in 0..self.readers.slots() {
+            let Some(reader) = self.readers.at(slot) else { continue };
+            let Some(it) = self.readers.get_mut(reader) else { continue };
+            let Some(Range { start: Start::Live { min: Some(min), max: _ }, .. }) = it.asks else { continue };
+            if it.track == track && min == back && !it.is_sure {
+                it.since = Some(it.since.unwrap_or(first.max(it.next)).min(from));
+                it.is_sure = true;
+            }
+        }
     }
 
     /// For how many ticks some reader waits for a late group. `None` if one always does.

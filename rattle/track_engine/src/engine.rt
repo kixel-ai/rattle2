@@ -394,7 +394,7 @@ impl Engine {
         let it = self.tracks.get(track)?;
         if let Some(id) = it.line.get(key) {
             let cached = self.groups.get_mut(id)?;
-            let is_answer = cached.asked && cached.group.is_open() && (cached.group.end() == 0 || cached.again);
+            let is_answer = cached.awaits();
             cached.again = false;
             cached.answered = cached.answered || is_answer;
             return if is_answer { Some(id) } else { None };
@@ -827,7 +827,7 @@ impl Engine {
         let Some(it) = self.tracks.get(track) else { return };
         let Some(id) = it.line.get(key) else { return };
         if let Some(cached) = self.groups.get(id) {
-            if cached.asked && cached.group.is_open() && (cached.group.end() == 0 || cached.again) {
+            if cached.awaits() {
                 self.give_up(id);
             }
         }

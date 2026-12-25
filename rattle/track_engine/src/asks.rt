@@ -43,6 +43,7 @@ impl Engine {
         };
         if let Some(it) = self.readers.get_mut(reader) {
             it.since = since;
+            it.is_sure = false;
         }
         let Some(it) = self.tracks.get_mut(track) else { return };
         let had_moved = it.demand.has_moved();

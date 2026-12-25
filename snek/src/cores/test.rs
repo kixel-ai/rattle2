@@ -35,7 +35,7 @@ fn interpret(count: usize, function: &str) -> [(bool, String); 2] {
         fs::write(own.join("interpret.sh"), INTERPRET).unwrap();
         let cases: String = (0..64).map(|it| format!("{it:02x}\n")).collect();
         fs::write(own.join("cases"), &cases).unwrap();
-        let mut command = cores.bash().unwrap();
+        let mut command = cores.lend("bash").unwrap();
         command
             .args(["-c", &script, "interpret.sh", "slice", function, "cases"])
             .current_dir(&own)

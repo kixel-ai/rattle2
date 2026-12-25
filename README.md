@@ -4966,7 +4966,7 @@ If a count rises and `memset` or `memcpy` is why, look at `--wall` too.
 
 ### MIR for hosts without Rattle
 
-Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it. [The lines of a crate for a debugger](#lines-for-a-debugger) go the same way.
+Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, for a named crate also those of each program that uses it and has the MIR of other sources, and `just upload` or `just mir --upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it. [The lines of a crate for a debugger](#lines-for-a-debugger) go the same way.
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
@@ -5029,7 +5029,7 @@ just worker-measure heap 2048   # print what an engine per worker and moq's shar
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just flate-native               # count the DEFLATE codec's instructions and cycles through mir2rs and as Rattle compiles it at -O3
 just drift                      # list what changed in moq and kodecs since we ported it, or since we ported some crates
-just mir                        # prove what we ship as Rust again, keep its MIR, and rewrite the MIR's hashes and the answers (or name some: just mir moq_wire)
+just mir                        # prove what we ship as Rust again, keep its MIR, and rewrite the MIR's hashes and the answers (or name a crate, to do that for it and for each program on it whose MIR is older: just mir kio. `--upload` uploads it too)
 just upload                     # upload the MIR that this host proved, for hosts without Rattle
 just fetch                      # get the MIR that this host lacks
 just parity moq_wire            # compare a port with what it was ported from, on random inputs, or all of them without a name
@@ -5073,6 +5073,7 @@ just miri-cases kongest kongest_cases  # choose again which recorded cases Miri 
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just stdlib                     # prove the standard library from source instead, which takes minutes
 just stdlib32                   # see what fails of it for pointers of 32 bits
+just stdlib32-programs spike    # print which functions of a program are proved only for 64 bits
 just bootstrap                  # build the compiler from source instead, which takes hours
 just on azure-x64 bootstrap     # run one on a copy on another host, where its results stay
 ```

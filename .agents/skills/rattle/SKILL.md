@@ -34,7 +34,7 @@ Rattle runs only on x86-64 Linux, and only in the sandbox that these recipes ent
 | A trial in seconds, which prints open goals and proves nothing | `just check CRATE`, with `--only PREFIX` for some functions, but not what they call |
 | The verdict | `just prove CRATE`, and `just prove --tests CRATE` with a library's `#[test]`s |
 | A run or timing before any proof | `just prove --unproved CRATE`, then `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. It checks no index or overflow. |
-| A crate with `[rs]` or `[c]`, once proven | `just mir NAME` writes what git has of its MIR, then `just upload NAME` |
+| A crate with `[rs]` or `[c]`, once proven | `just mir --upload NAME` writes what git has of its MIR and uploads that, also for each program that uses it and went stale |
 | What is proven, and why a step ran again | `just status`, `just explain CRATE` |
 
 1. Write the spec, the code and its contracts. Put the default tactic's line in `proofs/Lib.antt`.

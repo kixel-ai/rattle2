@@ -1,7 +1,7 @@
 //! What each feed of a track still owes.
 
 use crate::command::Command;
-use crate::sets::{both, meet, take};
+use crate::sets::{add, both, meet, take};
 use rangemap::set::RangeSet;
 
 /// A subscription to one source, or an ask for some groups of it.
@@ -32,6 +32,19 @@ pub(crate) fn source_of(feeds: &Vec<Feed>, id: u64) -> Option<u64> {
         }
     }
     None
+}
+
+/// What the feed still owes.
+pub(crate) fn owed(feeds: &Vec<Feed>, id: u64) -> RangeSet
+    ensures { (key : ℕ) → specs.covers result key ≡ specs.is_written id key feeds.now }
+{
+    let mut found = RangeSet::new();
+    'feeds: for feed in feeds.iter() {
+        if feed.id == id {
+            add(&mut found, &feed.owes);
+        }
+    }
+    found
 }
 
 /// What is wanted, and neither settled nor owed by a feed, or by one of this source if there is `of` one.

@@ -3524,13 +3524,14 @@ A new route takes over at the newest group that has begun, the **boundary**. It 
 | **Nothing from the boundary on comes from a route that was replaced**, however many there were | **Proven** (`Well.under`, and `allowed` of `begin`) |
 | **A switch leaves no gap open.** Each group that readers want and that isn't settled is owed by the new route, which was asked for it now or before. After every step, some source owes each such group, unless there is no route and the front has yet to name the next one | **Proven** (`asked` of `splice`, and `Well.asked`) |
 | **What is given up is reported**, in the same step, but for groups that the caller itself says are whole or won't come | **Proven** (`told`), for each step |
+| **The track isn't over early.** It says so only once every group that readers want is settled, also while there is no route | **Proven** (`ends`), for each step |
 | **No waiting reader is forgotten.** Each group that has begun is a linear [`Owed`](rattle/track_resume/src/command.rt), which only its last frame or a `Drop` settles. While it is there, a source writes it, or its rest is wanted and owed as above | **Proven** (`Well.awaited`, and by its type) |
 | **It decides as moq**, but for [what differs](#where-the-resume-differs) | **Tested** by `just parity moq_origin`, on 200,000 random scripts of three sources and eight groups: which frames a reader has after each step, what is lost, what the route is asked for, and when the track is over |
 | The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 of the recorded scripts](rattle/moq_origin/moq.txt) and 1,801 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
 
 moq checks the same with [`resume_model`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/resume_model.rs), on random switches of its own code. The proof holds for any number of routes and groups.
 
-**Only tested:** that a route is asked twice for the rest of a group and no more, that a route which was replaced stays the writer until the new one has more, and when the track is over.
+**Only tested:** that a route is asked twice for the rest of a group and no more, that a route which was replaced stays the writer until the new one has more, and that the track is over as soon as it can be. **Not run by any script:** `park`, `end`, `start` and `reopen`. Only the proof covers these.
 
 **This holds only if its caller does its part:** it obeys the commands in their order, writes only what `begin` allows, says when a feed ended a group, a stream or itself, and gives each `Owed` back or drops its group. It decides by the clock what comes too late, as with `skip`.
 

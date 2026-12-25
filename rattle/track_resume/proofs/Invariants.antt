@@ -4,7 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_resume.crate.given use
-    feeds-cap-given, feeds-forgo-given, feeds-leave-given, feeds-needs-given, feeds-retire-given, feeds-writes-given,
+    feeds-cap-given, feeds-forgo-given, feeds-leave-given, feeds-needs-given, feeds-owed-given, feeds-retire-given, feeds-writes-given,
     resume-impl-Resume-close-given, resume-impl-Resume-find-given, resume-impl-Resume-lose-given, resume-impl-Resume-reap-given,
     sets-add-given, sets-hull-given, sets-meet-given, sets-take-given
 from Rattle.track_resume.specs use AreKept, AreUnder, Grows, among, covers, is_open, is_owed, is_owed_of, is_told, is_written
@@ -41,6 +41,11 @@ sets-hull = record {
 abbrev pub feeds-writes {𝓁} : feeds-writes-given {𝓁, _}
 feeds-writes = record {
   feeds = λ now. is_written now.args.id now.args.key now.feeds-iterator ≡ is_written now.args.id now.args.key now.args.feeds.now;
+}
+
+abbrev pub feeds-owed {𝓁} : feeds-owed-given {𝓁, _}
+feeds-owed = record {
+  feeds = λ now. (key : ℕ) → (is_written now.args.id key now.feeds-iterator || covers now.found key) ≡ is_written now.args.id key now.args.feeds.now;
 }
 
 abbrev pub feeds-needs {𝓁} : feeds-needs-given {𝓁, _}

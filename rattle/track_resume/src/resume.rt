@@ -3,7 +3,7 @@
 ghost { from native.List use get_elem? as item_at };
 
 use crate::command::{Command, Owed};
-use crate::feeds::{Feed, cap, forgo, leave, needs, retire, source_of, writes};
+use crate::feeds::{Feed, cap, forgo, leave, needs, owed, retire, source_of, writes};
 use crate::sets::{add, both, hull, take};
 use rangemap::set::RangeSet;
 use std::ops::Range;
@@ -119,6 +119,7 @@ impl Resume {
         }
         ensures told { specs.Tells self.old self.new out.new }
         ensures grows { specs.Grows out.old out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         let from = self.top.unwrap_or(0);
         self.feeds = cap(std::mem::replace(&mut self.feeds, Vec::new()), from, out);
@@ -144,6 +145,7 @@ impl Resume {
         requires { specs.Well self.old }
         ensures well { specs.Well self.new }
         ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         'feeds: for feed in std::mem::replace(&mut self.feeds, Vec::new()) {
             out.push(Command::Stop { feed: feed.id });
@@ -157,6 +159,7 @@ impl Resume {
         requires { specs.Well self.old }
         ensures well { specs.Well self.new }
         ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         self.is_last = true;
         self.settle(out);
@@ -170,6 +173,7 @@ impl Resume {
             (key : ℕ) → key < end → specs.covers self.old.settled key ≡ false → specs.covers self.new.settled key ≡ true
             → specs.is_told key out.new ≡ true
         }
+        ensures ends { specs.Ends self.old self.new }
     {
         self.settled.insert(&(end..u64::MAX));
         self.is_ended = true;
@@ -184,6 +188,7 @@ impl Resume {
         ensures well { specs.Well self.new }
         ensures wants { self.new.wanted ≡ wanted }
         ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         self.wanted = wanted;
         self.settle(out);
@@ -194,6 +199,7 @@ impl Resume {
         requires { specs.Well self.old }
         ensures well { specs.Well self.new }
         ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         self.settled.remove(groups);
         self.settle(out);
@@ -207,6 +213,7 @@ impl Resume {
         ensures well { specs.Well self.new }
         ensures route { self.new.route ≢ Some source }
         ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         self.feeds = leave(std::mem::replace(&mut self.feeds, Vec::new()), source);
         if self.route == Some(source) {
@@ -345,6 +352,7 @@ impl Resume {
             → specs.is_told other out.new ≡ true
         }
         ensures done { result ≡ true → key < 2 ^ 64 - 1 → specs.covers self.new.settled key ≡ true }
+        ensures ends { specs.Ends self.old self.new }
     {
         let Some(index) = self.written(feed, key) else { return false };
         let Open { feed: _, source: _, asks: _, owed } = self.open.remove(index);
@@ -360,6 +368,7 @@ impl Resume {
         ensures well { specs.Well self.new }
         ensures writes { result ≡ true → specs.is_written feed key self.old.feeds ≡ true }
         ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         let Some(index) = self.written(feed, key) else { return false };
         let it = &mut self.open[index];
@@ -384,6 +393,7 @@ impl Resume {
             (key : ℕ) → specs.among groups.now key ≡ false → specs.covers self.old.settled key ≡ false → specs.covers self.new.settled key ≡ true
             → specs.is_told key out.new ≡ true
         }
+        ensures ends { specs.Ends self.old self.new }
     {
         self.settled.insert(groups);
         self.settle(out);
@@ -394,6 +404,7 @@ impl Resume {
         requires { specs.Well self.old }
         ensures well { specs.Well self.new }
         ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         if self.live == Some(feed) {
             self.forgo(feed, &(0..first));
@@ -406,6 +417,7 @@ impl Resume {
         requires { specs.Well self.old }
         ensures well { specs.Well self.new }
         ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         let source = source_of(&self.feeds, feed);
         if source.is_some() && source == self.route {
@@ -415,18 +427,30 @@ impl Resume {
         self.settle(out);
     }
 
-    /// The feed ended, and brings nothing more. After the feed of what is to come, that is up to another source.
+    /// The feed ended, and brings nothing more. After the feed of what is to come, that is up to another source. After any other one, its
+    /// source isn't asked again for what the feed still owed.
     pub fn end(&mut self, feed: u64, out: &mut Vec<Command>)
         requires { specs.Well self.old }
         ensures well { specs.Well self.new }
         ensures told { specs.Tells self.old self.new out.new }
+        ensures ends { specs.Ends self.old self.new }
+        ensures refuses {
+            (key : ℕ) → specs.covers self.new.refused key ≡ true
+            → (specs.covers self.old.refused key ≡ true) ⊎ (specs.is_written feed key self.old.feeds ≡ true)
+        }
     {
         if self.live == Some(feed) {
             self.forgo(feed, &(0..u64::MAX));
             self.unroute();
             self.settle(out);
         } else {
-            self.drop(feed, &(0..u64::MAX), out);
+            // Its source may still be asked for all that this feed wasn't.
+            if source_of(&self.feeds, feed) == self.route {
+                let owes = owed(&self.feeds, feed);
+                add(&mut self.refused, &owes);
+            }
+            self.forgo(feed, &(0..u64::MAX));
+            self.settle(out);
         }
     }
 
@@ -518,6 +542,8 @@ impl Resume {
         ensures rest { specs.SameRoute self.old self.new }
         ensures keeps { specs.Settles self.old self.new }
         ensures grows { specs.Grows out.old out.new }
+        ensures ends { specs.Ends self.old self.new }
+        ensures fewer { (key : ℕ) → specs.covers self.new.refused key ≡ true → specs.covers self.old.refused key ≡ true }
     {
         self.trim(out);
         match self.route {
@@ -575,13 +601,14 @@ impl Resume {
         }
         ensures rest { self.new ≡ record self.old { feeds = self.new.feeds; «open» = self.new.«open»; is_over = self.new.is_over } }
         ensures grows { specs.Grows out.old out.new }
+        ensures ends { specs.Ends self.old self.new }
     {
         let mut missing = self.wanted.clone();
         take(&mut missing, &self.settled);
         let live = if self.is_ended { None } else { self.live };
         self.feeds = retire(std::mem::replace(&mut self.feeds, Vec::new()), live, &missing, out);
         self.reap(&missing, out);
-        if self.is_ended && !self.is_over && self.feeds.is_empty() && self.open.is_empty() {
+        if self.is_ended && !self.is_over && missing.is_empty() && self.feeds.is_empty() && self.open.is_empty() {
             self.is_over = true;
             out.push(Command::End);
         }

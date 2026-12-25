@@ -120,6 +120,11 @@ Tells old new out = (key : ℕ) → covers old.settled key ≡ false → covers 
 abbrev pub Settles : (old new : Resume) → Type 0
 Settles old new = (key : ℕ) → covers old.settled key ≡ true → covers new.settled key ≡ true
 
+-- The track is only over once nothing that is wanted is missing.
+abbrev pub Ends : (old new : Resume) → Type 0
+Ends old new = new.is_over ≡ true → (old.is_over ≡ true)
+    ⊎ ((key : ℕ) → covers new.wanted key ≡ true → covers new.settled key ≡ true)
+
 -- The route owes each group that is wanted and not settled, but for what it lacks. It was asked now, if not before.
 abbrev pub Serves : (old new : Resume) → List Command → Type 0
 Serves old new out = (source key : ℕ) → new.route ≡ Some source

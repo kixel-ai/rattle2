@@ -1,0 +1,150 @@
+//! What the frames of a packet do.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_frame::{Ack, AckFrequency, Code, Frame, ObservedAddress, TransportError};
+use kuic_frames_out::Tokens;
+use kuic_handshake::Session;
+use kuic_keys::OpenKey;
+use kuic_loss::Received;
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_packets_in::DataPacket;
+use kuic_route::Answer;
+use kuic_route::moves::Controllers;
+use qmux_order::Wake;
+
+use crate::conn::{Connection, Event};
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+
+/// The exponent of a peer that didn't say one yet (RFC 9000, section 18.2).
+const ACK_DELAY_EXPONENT: u8 = 3;
+
+/// The most streams that a peer may be told of (RFC 9000, section 4.6).
+const MOST_STREAMS: u64 = 1 << 60;
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Session<H, S, O> + Drop, R: Random + Drop, T: Tokens + Drop, F: Controllers<C> + Drop>
+    Connection<C, H, S, O, N, R, T, F>
+{
+    /// An ACK came in a datagram that arrived `at` that time.
+    pub(crate) fn on_ack(&mut self, now: Instant, at: Instant, space: SpaceId, ack: &Ack<'_>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let exponent = match &self.names.peer {
+            Some(peer) => peer.ack_delay_exponent,
+            None => ACK_DELAY_EXPONENT,
+        };
+        let limits = self.names.limits();
+        let received = Received { ack, space, at, exponent };
+        let (heard, is_live) = self.core.on_ack(now, &received, &mut self.parts.shared(), limits.as_ref())?;
+        if is_live {
+            self.parts.streams.waits.wake_for(Wake::Stale);
+        }
+        if heard.black_hole {
+            self.drop_oversized();
+        }
+        'reports: for report in heard.reports {
+            self.events.push_back(Event::Report(report));
+        }
+        Ok(())
+    }
+
+    /// Does what a frame of a 1-RTT packet says. [`Rules`](kuic_packets_in::Rules) let it through.
+    pub(crate) fn frame(&mut self, now: Instant, frame: Frame<'_>, packet: &mut DataPacket<'_>) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures packet { (packet.new.contents.frames ≡ packet.old.contents.frames) × (packet.new.contents.is_refused ≡ packet.old.contents.is_refused) }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let (streams, pending) = (&mut self.parts.streams, &mut self.parts.packets.data.pending);
+        match frame {
+            Frame::Padding | Frame::Ping | Frame::DataBlocked { .. } => {}
+            Frame::Stream(it) => streams.on_stream(it.id, it.offset.into_inner(), it.bytes, it.fin, pending)?,
+            Frame::Ack(ack) => self.on_ack(now, packet.arrived().at, SpaceId::Data, &ack)?,
+            Frame::Crypto(it) => self.read_crypto(SpaceId::Data, &it)?,
+            Frame::Datagram(it) => {
+                if let Some(budget) = self.parts.config.datagram.receive_buffer {
+                    streams.on_datagram(it.bytes, budget);
+                }
+            }
+
+            Frame::MaxData(most) => streams.on_max_data(most.into_inner()),
+            Frame::MaxStreamData { id, offset } => streams.on_max_stream_data(id, offset.into_inner(), pending)?,
+            Frame::MaxStreams { dir, count } => streams.on_max_streams(dir, count.into_inner())?,
+            Frame::ResetStream(it) => streams.on_reset(it, pending)?,
+            Frame::StopSending(it) => streams.on_stop_sending(it.id, it.error_code, pending)?,
+            Frame::StreamDataBlocked { id, .. } => {
+                if streams.is_send_only(id) {
+                    return Err(TransportError::new(Code::STREAM_STATE_ERROR, "STREAM_DATA_BLOCKED on send-only stream"));
+                }
+            }
+            Frame::StreamsBlocked { limit, .. } => {
+                if limit.into_inner() > MOST_STREAMS {
+                    return Err(TransportError::new(Code::FRAME_ENCODING_ERROR, "unrepresentable stream limit"));
+                }
+            }
+
+            Frame::NewConnectionId(it) => {
+                let side = self.core.side();
+                self.core.ids_mut().on_new_id(&it, side, pending, 1)?;
+            }
+            Frame::RetireConnectionId(it) => self.core.ids_mut().on_retired_id(it.sequence.into_inner(), &mut self.timers)?,
+            Frame::PathChallenge(token) => {
+                let (number, arrived, size) = (packet.number(), packet.arrived(), packet.take_size());
+                let knows_frequency = self.names.limits().is_some();
+                self.core.on_challenge(token, number, &arrived, size as u64, knows_frequency);
+            }
+            Frame::PathResponse(token) => {
+                let answer = self.core.on_response(now, token, &packet.arrived(), &mut self.parts.shared(), &mut self.random);
+                if answer == Answer::Validated {
+                    self.report_address();
+                }
+            }
+
+            Frame::AckFrequency(it) => self.on_ack_frequency(&it)?,
+            Frame::ImmediateAck => self.core.on_immediate_ack(now, &self.parts.frequency, self.names.limits().is_some()),
+            Frame::ObservedAddress(it) => self.on_observed(it),
+            Frame::NewToken(it) => self.events.push_back(Event::Token(it.token.to_vec())),
+            Frame::HandshakeDone => self.confirm(now),
+            // The caller keeps a close until the packet's end, and the rules refuse those of several paths.
+            Frame::Close(_)
+            | Frame::PathAck(_)
+            | Frame::PathAbandon(_)
+            | Frame::PathStatus { .. }
+            | Frame::MaxPathId(_)
+            | Frame::PathsBlocked(_)
+            | Frame::PathCidsBlocked { .. } => {}
+        }
+        Ok(())
+    }
+
+    /// The peer asks for ACKs less or more often.
+    fn on_ack_frequency(&mut self, frame: &AckFrequency) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let is_newer = match self.parts.frequency.received(frame) {
+            Ok(it) => it,
+            Err(error) => return Err(TransportError::new(Code::PROTOCOL_VIOLATION, error.reason())),
+        };
+        if is_newer {
+            self.core.on_ack_frequency(frame, self.parts.frequency.max_ack_delay());
+        }
+        Ok(())
+    }
+
+    /// The peer says where our packets come from.
+    fn on_observed(&mut self, report: ObservedAddress)
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let is_newer = match &self.names.observed {
+            Some(it) => report.sequence.into_inner() > it.sequence.into_inner(),
+            None => true,
+        };
+        if is_newer {
+            self.names.observed = Some(report);
+        }
+    }
+}

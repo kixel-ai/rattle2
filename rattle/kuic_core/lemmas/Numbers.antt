@@ -1,0 +1,268 @@
+-- What is known of the numbers that the path sent.
+mod Numbers {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_core.specs.Calls use Fresh, context
+from Rattle.kuic_core.specs.State {𝓁} use Counted, Empty, Watched, upcoming
+from Rattle.kuic_core.specs.Lemmas.Dated {𝓁} use dated_same
+from Rattle.kuic_core.specs.Lemmas.Watched {𝓁} use arms_watches, watches_arms
+from Rattle.kuic_fields.types use id-PathId, stream-Side
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_keys.specs use Keys, NoneNew, sent as sealed
+from Rattle.kuic_loss.specs {𝓁} use Armed, Timed
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs.Lemmas.Still {𝓁} use comes_rests
+from Rattle.kuic_packets_in.specs.Open {𝓁} use Comes, State as Opened
+from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, open-Reading, open-Step
+from Rattle.kuic_packets_out.specs.Span {𝓁} use Spans
+from Rattle.kuic_packets_out.specs.Step {𝓁} use Good, Moves, state
+from Rattle.kuic_packets_out.specs.Lemmas.Span {𝓁} use spans_leaves, spans_then, spans_under
+from Rattle.kuic_paths.specs.Moves {𝓁} use Left, Stays
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_sent.specs {𝓁} use EndsBefore, OnlyData, Value, loads, sent
+from Rattle.kuic_sent.specs.Flight {𝓁} use Drains, SameFlight, Under
+from Rattle.kuic_sent.specs.Leaving use Leaves
+from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use drains_refl, same_drains, under_ends, under_leaves, under_less
+from Rattle.kuic_sent.specs.Lemmas.Leaving use leaves_refl
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_refl
+from Rattle.kuic_spaces.specs.Spaces use SameNumbers, SameSent, came, next_of, numbers_at
+from Rattle.kuic_spaces.types use numbers-NumberSpace, spaces-Spaces
+from Rattle.kuic_timing.specs use rank
+from Rattle.kuic_timing.types use state-Phase
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], inl, inr, leb, refl, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- What the keys sealed
+
+or_zero : Option ℕ → ℕ
+or_zero it = elim it [ Some next ↦ next | None ↦ 0 ]
+
+next_upcoming : (it : spaces-Spaces) (space : SpaceId) → next_of it space ≡ or_zero (upcoming it space)
+unfolding or_zero
+next_upcoming it space = by (numbers_at it space)
+  where
+    by : (at : Option numbers-NumberSpace) → elim at [ Some it ↦ it.sent.next | None ↦ 0 ]
+        ≡ or_zero (elim at [ Some it ↦ Some it.sent.next | None ↦ None ])
+    by (Some _) = refl
+    by None = refl
+
+-- Which spaces there are, and what each sends next.
+numbers_upcoming : (old new : spaces-Spaces) → SameNumbers old new → (space : SpaceId) → upcoming new space ≡ upcoming old space
+unfolding SameNumbers
+numbers_upcoming old new same space = by (numbers_at old space) (numbers_at new space) (same.0 space) (same.1 space)
+  where
+    by : (a b : Option numbers-NumberSpace)
+        → elim b [ Some it ↦ it.sent.next | None ↦ 0 ] ≡ elim a [ Some it ↦ it.sent.next | None ↦ 0 ]
+        → elim b [ Some it ↦ Some it.dedup | None ↦ None ] ≡ elim a [ Some it ↦ Some it.dedup | None ↦ None ]
+        → elim b [ Some it ↦ Some it.sent.next | None ↦ None ] ≡ elim a [ Some it ↦ Some it.sent.next | None ↦ None ]
+    by (Some a) (Some b) next _ = ap Some next
+    by None None _ _ = refl
+    by (Some a) None _ heard = absurd (grind only (heard))
+    by None (Some b) _ heard = absurd (grind only (heard))
+
+sent_upcoming : (old new : spaces-Spaces) → SameSent old new → (space : SpaceId) → upcoming new space ≡ upcoming old space
+unfolding SameSent
+sent_upcoming old new same space = by (numbers_at old space) (numbers_at new space) (same space)
+  where
+    by : (a b : Option numbers-NumberSpace)
+        → elim b [ Some it ↦ Some it.sent | None ↦ None ] ≡ elim a [ Some it ↦ Some it.sent | None ↦ None ]
+        → elim b [ Some it ↦ Some it.sent.next | None ↦ None ] ≡ elim a [ Some it ↦ Some it.sent.next | None ↦ None ]
+    by (Some a) (Some b) same = grind only (same)
+    by None None _ = refl
+    by (Some a) None same = absurd (grind only (same))
+    by None (Some b) same = absurd (grind only (same))
+
+mod _ {O : Type 0} (path : ℕ) where
+  pub fresh_new : (keys : Keys O) (spaces : spaces-Spaces) → ((space : SpaceId) → sealed keys space ≡ []) → Fresh path keys spaces
+  unfolding Fresh
+  fresh_new keys spaces none space = subst (λ all. next all path ≤ next_of spaces space) (sym (none space)) omega
+
+  -- Keys come and go, and seal nothing.
+  pub fresh_keys : (keys keys_ : Keys O) (spaces : spaces-Spaces) → Fresh path keys spaces → NoneNew keys keys_ → Fresh path keys_ spaces
+  unfolding Fresh
+  fresh_keys keys keys_ spaces fresh none space = omega (fresh space, none space path)
+
+  pub fresh_numbers : (keys : Keys O) (old new : spaces-Spaces) → Fresh path keys old → SameNumbers old new → Fresh path keys new
+  unfolding Fresh SameNumbers
+  fresh_numbers keys old new fresh same space = omega (fresh space, same.0 space)
+
+  pub fresh_sent : (keys : Keys O) (old new : spaces-Spaces) → Fresh path keys old → SameSent old new → Fresh path keys new
+  unfolding Fresh
+  fresh_sent keys old new fresh same space = omega (fresh space, next_upcoming new space, next_upcoming old space, ap or_zero (sent_upcoming old new same space))
+
+  -- The keys of the handshake are gone, and its numbers.
+  pub fresh_only : (keys keys_ : Keys O) (old new : spaces-Spaces) → Fresh path keys old → NoneNew keys keys_ → keys_.initial ≡ None → keys_.handshake ≡ None
+      → new.data ≡ old.data → Fresh path keys_ new
+  unfolding Fresh
+  fresh_only keys keys_ old new fresh none initial handshake data_ = elim [
+      SpaceId.Data ↦ omega (fresh SpaceId.Data, none SpaceId.Data path, ap (λ it. it.sent.next) data_)
+      | SpaceId.Initial ↦ grind (initial)
+      | SpaceId.Handshake ↦ grind (handshake)
+    ]
+
+-- ---- What the path sent
+
+nothing : (all : List (ℕ × Value)) → EndsBefore all 0 → all ≡ []
+nothing [] ends = refl
+nothing (it ∷ rest) (here, _) = absurd (omega here)
+
+under_nothing : (tracked : flight-Outstanding) (space : SpaceId) → Under tracked space 0 → sent tracked space ≡ []
+under_nothing tracked space under = nothing (sent tracked space) (under_ends tracked space 0 under)
+
+nothing_under : (tracked : flight-Outstanding) (space : SpaceId) (number : ℕ) → sent tracked space ≡ [] → Under tracked space number
+unfolding Under
+nothing_under tracked space number none = subst (λ all. EndsBefore (loads all) number) (sym none) tt
+
+nothing_left : (old new : flight-Outstanding) (space : SpaceId) → Leaves (loads (sent old space)) (loads (sent new space)) → sent old space ≡ [] → sent new space ≡ []
+nothing_left old new space leaves none = under_nothing new space (under_leaves old new space 0 leaves (nothing_under old space 0 none))
+
+-- All that is in flight has a lower number than what comes next.
+pub counted_under : (tracked : flight-Outstanding) (spaces : spaces-Spaces) → Counted tracked spaces → (space : SpaceId) → Under tracked space (next_of spaces space)
+unfolding Counted Empty or_zero
+counted_under tracked spaces (start, empty, each) space =
+    let (after, spans, most) = each space in
+    subst (Under tracked space) (sym (next_upcoming spaces space)) (by (upcoming spaces space) after spans most)
+  where
+    by : (at : Option ℕ) (after : ℕ) → Spans space 0 start tracked after → elim at [ Some next ↦ after ≤ next | None ↦ sent tracked space ≡ [] ]
+        → Under tracked space (or_zero at)
+    by (Some next) after spans most = under_less tracked space after next most (spans_under space 0 after start tracked spans (nothing_under start space 0 (empty space)))
+    by None after spans none = nothing_under tracked space 0 none
+
+pub counted_new : (tracked : flight-Outstanding) (spaces : spaces-Spaces) → Empty tracked → Counted tracked spaces
+unfolding Counted Empty
+counted_new tracked spaces empty =
+    (tracked, empty, λ space. (0, spans_leaves space 0 0 tracked tracked omega (leaves_refl (loads (sent tracked space))), by space (upcoming spaces space)))
+  where
+    by : (space : SpaceId) (at : Option ℕ) → elim at [ Some next ↦ 0 ≤ next | None ↦ sent tracked space ≡ [] ]
+    by space (Some next) = omega
+    by space None = empty space
+
+leaves_counted : (old new : flight-Outstanding) (before after : spaces-Spaces) → Counted old before → Left old new → ((space : SpaceId) → upcoming after space ≡ upcoming before space)
+    → Counted new after
+unfolding Counted Left
+leaves_counted old new before after (start, empty, each) left same = (start, empty, λ space.
+    let (last, spans, most) = each space in
+    (last, spans_then space 0 last last start old new spans (spans_leaves space last last old new omega (left space)),
+     subst (λ at. elim at [ Some next ↦ last ≤ next | None ↦ sent new space ≡ [] ]) (sym (same space)) (by space last (upcoming before space) most)))
+  where
+    by : (space : SpaceId) (last : ℕ) (at : Option ℕ) → elim at [ Some next ↦ last ≤ next | None ↦ sent old space ≡ [] ]
+        → elim at [ Some next ↦ last ≤ next | None ↦ sent new space ≡ [] ]
+    by space last (Some next) most = most
+    by space last None none = nothing_left old new space (left space) none
+
+-- Packets left, and none was sent.
+pub counted_keeps : (old new : flight-Outstanding) (before after : spaces-Spaces) → Counted old before → Stays old new before after → Counted new after
+unfolding Stays
+counted_keeps old new before after counted (left, _, same) = leaves_counted old new before after counted left (numbers_upcoming before after same)
+
+pub counted_drains : (old new : flight-Outstanding) (before after : spaces-Spaces) → Counted old before → Drains old new → SameNumbers before after → Counted new after
+unfolding Drains Left
+counted_drains old new before after counted drains same = leaves_counted old new before after counted drains.1 (numbers_upcoming before after same)
+
+pub counted_flight : (old new : flight-Outstanding) (spaces : spaces-Spaces) → Counted old spaces → SameFlight old new → Counted new spaces
+counted_flight old new spaces counted same = counted_drains old new spaces spaces counted (same_drains old new same) (same_numbers_refl spaces)
+
+pub counted_numbers : (tracked : flight-Outstanding) (before after : spaces-Spaces) → Counted tracked before → SameNumbers before after → Counted tracked after
+counted_numbers tracked before after counted same = counted_drains tracked tracked before after counted (drains_refl tracked) same
+
+pub counted_sent : (tracked : flight-Outstanding) (before after : spaces-Spaces) → Counted tracked before → SameSent before after → Counted tracked after
+unfolding Left
+counted_sent tracked before after counted same =
+    leaves_counted tracked tracked before after counted (λ space. leaves_refl (loads (sent tracked space))) (sent_upcoming before after same)
+
+-- The handshake is confirmed, and both its spaces are gone.
+pub counted_only : (old new : flight-Outstanding) (before after : spaces-Spaces) → Counted old before → Drains old new → OnlyData old new → after.data ≡ before.data
+    → after.handshake ≡ None → Counted new after
+unfolding Counted Drains
+counted_only old new before after (start, empty, each) drains (initial, handshake, _) data_ gone = (start, empty, elim [
+    SpaceId.Data ↦ (last SpaceId.Data, on SpaceId.Data, subst (λ numbers. last SpaceId.Data ≤ numbers.sent.next) (sym data_) (each SpaceId.Data).2)
+    | SpaceId.Initial ↦ (last SpaceId.Initial, on SpaceId.Initial, none SpaceId.Initial (upcoming after SpaceId.Initial) (grind (gone)) initial)
+    | SpaceId.Handshake ↦ (last SpaceId.Handshake, on SpaceId.Handshake, none SpaceId.Handshake (upcoming after SpaceId.Handshake) (grind (gone)) handshake)
+  ])
+  where
+    last : SpaceId → ℕ
+    last space = (each space).0
+    on : (space : SpaceId) → Spans space 0 start new (last space)
+    on space = spans_then space 0 (last space) (last space) start old new (each space).1 (spans_leaves space (last space) (last space) old new omega (drains.1 space))
+    none : (space : SpaceId) (at : Option ℕ) → at ≡ None → sent new space ≡ [] → elim at [ Some next ↦ last space ≤ next | None ↦ sent new space ≡ [] ]
+    none space at is empty = subst (λ at. elim at [ Some next ↦ last space ≤ next | None ↦ sent new space ≡ [] ]) (sym is) empty
+
+came_upcoming : (old new : spaces-Spaces) (space : SpaceId) → came new space ≡ came old space
+    → ((upcoming old space ≡ None) × (upcoming new space ≡ None)) ⊎ ((upcoming old space ≡ Some (next_of old space)) × (upcoming new space ≡ Some (next_of new space)))
+came_upcoming old new space same = by (numbers_at old space) (numbers_at new space) same
+  where
+    by : (a b : Option numbers-NumberSpace) → elim b [ Some it ↦ Some it.dedup | None ↦ None ] ≡ elim a [ Some it ↦ Some it.dedup | None ↦ None ]
+        → ((elim a [ Some it ↦ Some it.sent.next | None ↦ None ] ≡ None) × (elim b [ Some it ↦ Some it.sent.next | None ↦ None ] ≡ None))
+          ⊎ ((elim a [ Some it ↦ Some it.sent.next | None ↦ None ] ≡ Some (elim a [ Some it ↦ it.sent.next | None ↦ 0 ]))
+            × (elim b [ Some it ↦ Some it.sent.next | None ↦ None ] ≡ Some (elim b [ Some it ↦ it.sent.next | None ↦ 0 ])))
+    by (Some a) (Some b) same = inr (refl, refl)
+    by None None _ = inl (refl, refl)
+    by (Some a) None same = absurd (grind only (same))
+    by None (Some b) same = absurd (grind only (same))
+
+mod _ {C O : Type 0} where
+  -- Packets were sent.
+  pub counted_moves : (context : timer-Context) (old new : path-Path C) (keys keys_ : Keys O) → Counted old.tracked old.spaces
+      → Moves context (state old keys None) (state new keys_ None) → Counted new.tracked new.spaces
+  unfolding Counted Moves or_zero
+  counted_moves context old new keys keys_ (start, empty, each) (_, moves, _, heard) = (start, empty, λ space.
+      let (last, spans, most) = each space in
+      elim (came_upcoming old.spaces new.spaces space (heard space)) [
+        inl (was, is) ↦
+          let before : sent old.tracked space ≡ [] = subst (λ at. elim at [ Some next ↦ last ≤ next | None ↦ sent old.tracked space ≡ [] ]) was most in
+          let zero : next_of old.spaces space ≡ 0 = next_upcoming old.spaces space ∙ ap or_zero was in
+          let still : next_of new.spaces space ≡ 0 = next_upcoming new.spaces space ∙ ap or_zero is in
+          let under : Under new.tracked space (next_of new.spaces space) =
+            spans_under space (next_of old.spaces space) (next_of new.spaces space) old.tracked new.tracked (moves space) (nothing_under old.tracked space (next_of old.spaces space) before) in
+          let after : sent new.tracked space ≡ [] = under_nothing new.tracked space (subst (Under new.tracked space) still under) in
+          let leaves : Leaves (loads (sent old.tracked space)) (loads (sent new.tracked space)) =
+            subst (λ all. Leaves (loads all) (loads (sent new.tracked space))) (sym before) (subst (λ all. Leaves (loads []) (loads all)) (sym after) (leaves_refl (loads []))) in
+          (last, spans_then space 0 last last start old.tracked new.tracked spans (spans_leaves space last last old.tracked new.tracked omega leaves),
+           subst (λ at. elim at [ Some next ↦ last ≤ next | None ↦ sent new.tracked space ≡ [] ]) (sym is) after)
+        | inr (was, is) ↦
+          let less : last ≤ next_of old.spaces space = subst (λ at. elim at [ Some next ↦ last ≤ next | None ↦ sent old.tracked space ≡ [] ]) was most in
+          let longer : Spans space 0 start old.tracked (next_of old.spaces space) =
+            spans_then space 0 last (next_of old.spaces space) start old.tracked old.tracked spans
+              (spans_leaves space last (next_of old.spaces space) old.tracked old.tracked less (leaves_refl (loads (sent old.tracked space)))) in
+          (next_of new.spaces space,
+           spans_then space 0 (next_of old.spaces space) (next_of new.spaces space) start old.tracked new.tracked longer (moves space),
+           subst (λ at. elim at [ Some next ↦ next_of new.spaces space ≤ next | None ↦ sent new.tracked space ≡ [] ]) (sym is) omega)
+      ])
+
+  -- ---- All that `transmit` asks for
+
+  pub good : (now : clock-Instant) (id : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) (path : path-Path C) (keys : Keys O)
+      → Timed path → Watched phase confirmed path → Fresh id.field-0 keys path.spaces → Counted path.tracked path.spaces
+      → Good (context now id side phase confirmed highest) (state path keys None)
+  unfolding Good Fresh
+  good now id side phase confirmed highest path keys timed watched fresh counted =
+      (timed, watches_arms (leb 2 (rank phase)) confirmed _ _ _ _ path.tracked (context now id side phase confirmed highest) watched refl refl, fresh, tt,
+       counted_under path.tracked path.spaces counted)
+
+  -- What it leaves is so again.
+  pub good_left : (now : clock-Instant) (id : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) (old new : path-Path C) (keys keys_ : Keys O)
+      → Timed old → Watched phase confirmed old → Fresh id.field-0 keys old.spaces → Counted old.tracked old.spaces
+      → Moves (context now id side phase confirmed highest) (state old keys None) (state new keys_ None)
+      → Timed new × Watched phase confirmed new × Fresh id.field-0 keys_ new.spaces × Counted new.tracked new.spaces
+  unfolding Good Fresh Moves
+  good_left now id side phase confirmed highest old new keys keys_ timed watched fresh counted moves =
+      let (timed_, armed, fresh_, _, _) = moves.0 (good now id side phase confirmed highest old keys timed watched fresh counted) in
+      (timed_, arms_watches (leb 2 (rank phase)) confirmed _ _ _ _ new.tracked (context now id side phase confirmed highest) armed refl refl, fresh_,
+       counted_moves (context now id side phase confirmed highest) old new keys keys_ counted moves)
+
+-- A packet of the peer's came, whatever became of it.
+pub comes_left : {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived)
+    (id : ℕ) (phase : state-Phase Unit) (confirmed : Bool) (old new : Opened C O) (datagram : datagram-Sealed) (step : open-Step)
+    → Comes opens reading arrived old new datagram step → NoneNew old.keys new.keys
+    → Timed old.path → Watched phase confirmed old.path → Fresh id old.keys old.path.spaces → Counted old.path.tracked old.path.spaces
+    → Timed new.path × Watched phase confirmed new.path × Fresh id new.keys new.path.spaces × Counted new.path.tracked new.path.spaces
+comes_left opens reading arrived id phase confirmed old new datagram step comes none timed watched fresh counted =
+    let (rest, dates, sends) = comes_rests opens reading arrived old new datagram step comes in
+    let fresh_ = fresh_sent id new.keys old.path.spaces new.path.spaces (fresh_keys id old.keys new.keys old.path.spaces fresh none) sends in
+    let counted_ = counted_sent old.path.tracked old.path.spaces new.path.spaces counted sends in
+    let timed_ = dated_same old.path.tracked old.path.spaces new.path.spaces timed dates in
+    (subst Timed (sym rest) timed_, subst (Watched phase confirmed) (sym rest) watched, fresh_,
+     subst (λ path. Counted path.tracked new.path.spaces) (sym rest) counted_)

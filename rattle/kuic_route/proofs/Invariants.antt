@@ -1,0 +1,28 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_route.crate.given use ids-impl-Ids-on_new_ids-given, moves-impl-Route-C-give_up-given
+from Rattle.kuic_route.specs use Keeps
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs use sent
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use length, ⊤, ◌≡◌, ◌≤◌
+
+abbrev pub ids-impl-Ids-on_new_ids {𝓁} : ids-impl-Ids-on_new_ids-given {𝓁, _}
+ids-impl-Ids-on_new_ids = record {
+  ids = λ now. now.left ≤ length now.args.ids.now;
+  ids-measure = λ now. now.left;
+}
+
+-- Each step takes a packet out.
+abbrev pub moves-impl-Route-C-give_up {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ →
+    (generics : _) → moves-impl-Route-C-give_up-given {𝓁, _} generics
+moves-impl-Route-C-give_up generics = record {
+  packets = λ now. Keeps now.args.self.old.path now.self.old.path × (now.self.old ≡ record now.args.self.old { path = now.self.old.path });
+  packets-measure = λ now. length (sent now.self.path.tracked SpaceId.Data);
+  frames = λ now. ⊤;
+}

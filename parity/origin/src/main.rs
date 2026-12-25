@@ -1,6 +1,6 @@
-//! Compares moq-net's front, by which a broadcast is served, with our translation of the port, on random scripts and in moq's own tests,
-//! or records what moq's does. `parity/words.rs` has what it is told, `moq-net/real.rs` makes up scripts and does their steps with moq's
-//! own front, and `moq-net/lockstep.rs` runs the port beside that.
+//! Compares moq-net's origin, and its front by which a broadcast is served, with our translation of the port, on random scripts and in
+//! moq's own tests, or records what moq's do. `parity/words.rs` has what it is told. `moq-net/real.rs` and `origin.rs` make up scripts and
+//! do their steps with moq's own code, and the other files there run the port beside that.
 
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};

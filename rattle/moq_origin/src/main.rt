@@ -1,7 +1,8 @@
-//! moq-net's origin, for Rust to call: which route serves a broadcast, and where each of its tracks is read from.
+//! moq-net's origin, for Rust to call: which routes there are, which one serves a broadcast, where each of its tracks is read from, and what
+//! a listing tells of them.
 //!
-//! The decisions are in `front_track` and `moq_front`. This program holds a front for Rust, and runs one on scripts, which `parity/origin`
-//! runs with moq-net too. Only a program has the MIR that `mir2rs` translates to `generated/moq_origin`.
+//! The decisions are in `front_track`, `moq_front` and `origin_route`, `_table`, `_list`, `_fronts` and `_judge`. This program holds a front
+//! or a whole origin for Rust, and runs either on scripts, which `parity/origin` runs with moq-net too. Only a program has the MIR that `mir2rs` translates to `generated/moq_origin`.
 
 #![total]
 

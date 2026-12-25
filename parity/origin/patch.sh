@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Adds our `moq-net` folder to the crate of that name of the moq that `rattle/front_track` and `moq_front` port, since its front is
-# private, and has each event of a front go to the port too. `snek` gets that moq into `.tmp/origin`.
+# Adds our `moq-net` folder to the crate of that name of the moq that `rattle/moq_origin` and what it stands on port, since its origin is
+# private, and has each event of a front, and each change and question of an origin, go to the port too. `snek` gets that moq into `.tmp/origin`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

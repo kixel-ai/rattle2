@@ -1,6 +1,6 @@
 //! The table of moq-net's origin: which routes there are, and which of them serve a path.
 //!
-//! It says what is so now. `origin_fronts` and `origin_lists` tell others of what changes.
+//! It says what is so now. `origin_fronts` and `origin_list` tell others of what changes.
 
 #![total]
 #![never_panics]

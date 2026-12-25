@@ -8,3 +8,7 @@ deps = [
   "origin_route",
   "origin_table",
 ]
+
+# What it is a port of.
+[oracle.files."moq.origin"]
+"rs/moq-net/src/model/origin.rs" = "24d971ab80b10e53c43cae4406398848420895e3"

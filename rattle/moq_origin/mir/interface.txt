@@ -1063,6 +1063,7 @@ public_fn "origin_judge::lag::impl-Lag::owes" {
     total
     receiver "&self" "origin_judge::lag::Lag"
     result "bool"
+    clause "ensures"
 }
 public_fn "origin_judge::lag::impl-Lag::ask" {
     doc The readers put up with this now.

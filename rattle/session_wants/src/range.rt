@@ -70,7 +70,9 @@ pub fn max_age(range: &Range) -> Option<Duration> {
 }
 
 /// The same start, but a live one waits for so long.
-fn waiting(start: Option<Anchor>, max: Option<Duration>) -> Option<Anchor> {
+fn waiting(start: Option<Anchor>, max: Option<Duration>) -> Option<Anchor>
+    ensures { result ≡ specs.waiting start max }
+{
     match start {
         Some(Anchor::Live { min, max: _ }) => Some(Anchor::Live { min, max }),
         Some(Anchor::Joined { at, max: _ }) => Some(Anchor::Joined { at, max }),
@@ -79,7 +81,9 @@ fn waiting(start: Option<Anchor>, max: Option<Duration>) -> Option<Anchor> {
 }
 
 /// The range without what an update changes in place: how urgent it is, and how long it waits.
-pub fn bare(range: &Range) -> Range {
+pub fn bare(range: &Range) -> Range
+    ensures { result ≡ specs.bare range.now }
+{
     Range { start: waiting(range.start, None), end: range.end, priority: 0, order: Order::Descending }
 }
 

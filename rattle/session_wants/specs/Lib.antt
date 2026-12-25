@@ -1,11 +1,13 @@
 -- What ranges ask for, and what is still to come.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.types use time-Duration
+from Rattle.moq_coding.types use Descending
 from Rattle.moq_lite.types use Absolute, Joined, Live, Time, ranges-Anchor, ranges-Range
-from Rattle.session_parts.specs use HasAll, has
-from Rattle.session_wants.types use asked-Asked, asked-Span
+pub from Rattle.session_parts.specs use HasAll, has
+from Rattle.session_wants.types use asked-Asked, asked-Span, asked-Want, asked-Wanted
 from Rattle.session_parts.types use cover-Cover
-from RattleGenerated.Prelude use Bool, None, Option, Some, false, leb, ltb, min, not, true, ⊤, ◌&&◌, ◌||◌, ◌⊎◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, leb, pos, ltb, max, min, not, true, ⊤, ◌&&◌, ◌||◌, ◌⊎◌, ◌≡◌
 from std.List use List, [], ◌∷◌
 
 -- ---- A range by itself
@@ -40,7 +42,7 @@ Trims range base cover (Some rest) =
 -- ---- What the peer owes
 
 abbrev pub opens : asked-Span → ℕ
-opens span = elim span.from [ Some from ↦ from | None ↦ span.low ]
+opens span = elim span.from [ Some from ↦ from | None ↦ max span.low span.floor ]
 
 -- Its readers want what comes by it, and what it was asked for without.
 abbrev pub in_span : asked-Span → ℕ → Bool
@@ -61,3 +63,84 @@ owes it key = ltb key (ends_at it.end) && not (has it.cover key) && in_any it.sp
 -- The same, for crates that say it of more than one.
 abbrev pub asked_owes : asked-Asked → ℕ → Bool
 asked_owes = owes
+
+-- ---- What the peer was asked for, wherever it said since that it starts
+
+abbrev pub asks : asked-Span → ℕ → Bool
+asks span key = leb span.base key && ltb key span.high
+
+abbrev pub asks_any : List asked-Span → ℕ → Bool
+asks_any [] _ = false
+asks_any (span ∷ rest) key = asks span key || asks_any rest key
+
+-- The same of a range before it goes out.
+abbrev pub takes : asked-Wanted → ℕ → Bool
+takes it key = leb it.base key && ltb key it.high
+
+abbrev pub takes_any : List asked-Wanted → ℕ → Bool
+takes_any [] _ = false
+takes_any (it ∷ rest) key = takes it key || takes_any rest key
+
+-- And of those that may have a Range ID already.
+abbrev pub places_any : List (Option ℕ × asked-Wanted) → ℕ → Bool
+places_any [] _ = false
+places_any (it ∷ rest) key = takes it.1 key || places_any rest key
+
+-- ---- What readers want
+
+-- A start that waits for so long, if it is one that waits.
+abbrev pub waiting : Option ranges-Anchor → Option time-Duration → Option ranges-Anchor
+waiting start max = elim start [
+    | Some (Live lag _) ↦ Some (Live lag max)
+    | Some (Joined at _) ↦ Some (Joined at max)
+    | Some (Absolute at) ↦ Some (Absolute at)
+    | Some (Time at) ↦ Some (Time at)
+    | None ↦ None
+    ]
+
+-- A range without what an update changes in place.
+abbrev pub bare : ranges-Range → ranges-Range
+bare range = record { start = waiting range.start None; end = range.end; priority = pos 0; order = Descending }
+
+abbrev pub or_zero : Option ℕ → ℕ
+or_zero (Some it) = it
+or_zero None = 0
+
+-- Where a range starts: at the group that it names, or where that is known to be, or with all that there is.
+abbrev pub begins : ranges-Range → Option ℕ → ℕ
+begins range base = elim range.start [
+    | Some (Absolute at) ↦ at.group
+    | Some (Joined at _) ↦ at.group
+    | Some (Time _) ↦ or_zero base
+    | Some (Live _ _) ↦ or_zero base
+    | None ↦ or_zero base
+    ]
+
+abbrev pub wants : asked-Want → ℕ → Bool
+wants it key = leb (begins it.range it.base) key && ltb key (high it.range)
+
+abbrev pub wants_any : List asked-Want → ℕ → Bool
+wants_any [] _ = false
+wants_any (it ∷ rest) key = wants it key || wants_any rest key
+
+abbrev pub In : {A : Type 0} → A → List A → Type 0
+In _ [] = ⊥
+In it (first ∷ rest) = (it ≡ first) ⊎ In it rest
+
+-- The peer has this very range.
+abbrev pub IsHeld : List asked-Span → ranges-Range → asked-Span → Type 0
+IsHeld spans range span = (span.wish ≡ bare range) × In span spans
+
+-- A range with this start began there: the peer said so, or that was known.
+abbrev pub Began : List asked-Span → List asked-Want → ranges-Range → ℕ → Type 0
+Began spans met range base =
+    ((it : asked-Want) × In it met × ((bare it.range).start ≡ (bare range).start) × (it.base ≡ Some base))
+    ⊎ ((span : asked-Span) × In span spans
+        × (span.wish.start ≡ (bare range).start) × ((span.base ≡ base) ⊎ (span.from ≡ Some base)))
+
+-- All groups of a want are `Good`. They are those of the range that the peer has for it, or else those from where it starts.
+abbrev pub Met : asked-Asked → List asked-Want → asked-Want → (ℕ → Type 0) → Type 0
+Met it met want Good =
+    ((span : asked-Span) × IsHeld it.spans want.range span × ((key : ℕ) → span.base ≤ key → key < span.high → Good key))
+    ⊎ ((base : Option ℕ) × ((base ≡ want.base) ⊎ ((want.base ≡ None) × elim base [ Some at ↦ Began it.spans met want.range at | None ↦ ⊤ ]))
+        × ((key : ℕ) → begins want.range base ≤ key → key < high want.range → Good key))

@@ -2,10 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.session_wants.crate.given use
-    asked-impl-Asked-look-given, asked-impl-Asked-owed-given, asked-impl-Asked-wish-given, fit-fit-given, fit-put-given
-from Rattle.session_parts.specs use has
-from Rattle.session_wants.specs use ends_at, in_any, owes
-from RattleGenerated.Prelude use None, false, length, ℕ, ◌-◌, ◌||◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌
+    asked-impl-Asked-began-given, asked-impl-Asked-change-given, asked-impl-Asked-edit-given, asked-impl-Asked-look-given, asked-impl-Asked-new-given,
+    asked-impl-Asked-open-given, asked-impl-Asked-squeeze-given, asked-impl-Asked-owed-given, asked-impl-Asked-taught-given, asked-impl-Asked-wish-given, fit-fit-given, fit-gather-given, fit-put-given
+from Rattle.session_wants.specs use In, Met, asks_any, ends_at, has, in_any, owes, places_any, takes, takes_any, wants_any
+from Rattle.session_wants.types use asked-Span, asked-Want
+from RattleGenerated.Prelude use None, false, length, true, ℕ, ◌-◌, ◌||◌, ◌^◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
 
 -- Up to `until`, all are in the ranges that were looked at or in none of them, and a later range decides for all alike.
 abbrev pub asked-impl-Asked-look {𝓁} : asked-impl-Asked-look-given {𝓁, _}
@@ -29,12 +30,72 @@ asked-impl-Asked-owed = record {
   keys-measure = λ now. 2 ^ 64 - now.key;
 }
 
+-- Whatever a range has that was looked at, some range that is kept has.
 abbrev pub fit-fit {𝓁} : fit-fit-given {𝓁, _}
 fit-fit = record {
-  ranges = λ _. 0 ≤ 0;
-  gaps = λ _. 0 ≤ 0;
+  ranges = λ now. (key : ℕ) → takes_any now.args.ranges key ≡ true
+      → (takes_any now.ranges-iterator key ≡ true) ⊎ ((takes_any now.placed key || takes_any now.others key) ≡ true);
+  gaps = λ now. (key : ℕ) → takes_any now.args.ranges key ≡ true
+      → (takes_any now.placed key || takes_any now.others key) ≡ true;
   gaps-measure = λ now. length now.placed;
 }
 
 abbrev pub fit-put {𝓁} : fit-put-given {𝓁, _}
-fit-put = record { place = λ _. 0 ≤ 0; place-measure = λ now. now.at; }
+fit-put = record { place = λ now. now.at ≤ length now.all.old; place-measure = λ now. now.at; }
+
+abbrev pub fit-gather {𝓁} : fit-gather-given {𝓁, _}
+fit-gather = record {
+  all = λ now. (key : ℕ) → takes_any now.args.all key ≡ true
+      → (takes_any now.all-iterator key ≡ true) ⊎ (takes_any now.kinds key ≡ true);
+  kinds = λ now. (now.is_in ≡ false) × ((key : ℕ) → takes_any now.args.all key ≡ true
+      → (takes_any now.all-iterator key ≡ true) ⊎ ((takes now.it key || takes_any now.kinds key) ≡ true));
+}
+
+-- What was placed so far is in some span, and the rest comes.
+abbrev pub asked-impl-Asked-change {𝓁} : asked-impl-Asked-change-given {𝓁, _}
+asked-impl-Asked-change = record {
+  placed = λ _. 0 ≤ 0;
+  added = λ _. 0 ≤ 0;
+  spans = λ now. (key : ℕ) → places_any now.placed.now key ≡ true
+      → (places_any now.spans-iterator key ≡ true) ⊎ (asks_any now.spans key ≡ true);
+}
+
+abbrev pub asked-impl-Asked-taught {𝓁} : asked-impl-Asked-taught-given {𝓁, _}
+asked-impl-Asked-taught = record { known = λ now. (now.span.base ≡ now.args.span.base) × (now.span.high ≡ now.args.span.high); }
+
+abbrev pub asked-impl-Asked-new {𝓁} : asked-impl-Asked-new-given {𝓁, _}
+asked-impl-Asked-new = record {
+  wanted = λ now. (key : ℕ) → takes_any now.args.wanted.now key ≡ true
+      → (takes_any now.wanted-iterator key ≡ true) ⊎ (in_any now.spans key ≡ true);
+}
+
+abbrev pub asked-impl-Asked-open {𝓁} : asked-impl-Asked-open-given {𝓁, _}
+asked-impl-Asked-open = record {
+  wants = λ now. ((key : ℕ) → wants_any now.args.wants.now key ≡ true
+      → (wants_any now.wants-iterator key ≡ true) ⊎ ((has now.args.cover key || takes_any now.placed key) ≡ true))
+      × ((key : ℕ) → takes_any now.placed key ≡ true → key < 2 ^ 64 - 1);
+}
+
+abbrev pub asked-impl-Asked-squeeze {𝓁} : asked-impl-Asked-squeeze-given {𝓁, _}
+asked-impl-Asked-squeeze = record {
+  placed = λ now. (key : ℕ) → places_any now.args.placed key ≡ true
+      → (places_any now.placed-iterator key ≡ true) ⊎ (takes_any now.all key ≡ true);
+  spans = λ _. 0 ≤ 0;
+  joined = λ now. (key : ℕ) → places_any now.args.placed key ≡ true
+      → (takes_any now.joined-iterator key ≡ true) ⊎ (places_any now.joined key ≡ true);
+  live = λ _. 0 ≤ 0;
+}
+
+abbrev pub asked-impl-Asked-edit {𝓁} : asked-impl-Asked-edit-given {𝓁, _}
+asked-impl-Asked-edit = record {
+  spans = λ _. 0 ≤ 0;
+  same = λ _. 0 ≤ 0;
+  wants = λ now. (want : asked-Want) → In want now.args.wants.now → In want now.wants-iterator
+      ⊎ Met now.args.self.old now.args.met.old want (λ key. (has now.args.self.old.cover key || places_any now.placed key) ≡ true);
+}
+
+abbrev pub asked-impl-Asked-began {𝓁} : asked-impl-Asked-began-given {𝓁, _}
+asked-impl-Asked-began = record {
+  met = λ now. (it : asked-Want) → In it now.met-iterator → In it now.args.met.now;
+  spans = λ now. (it : asked-Span) → In it now.spans-iterator → In it now.args.self.now.spans;
+}

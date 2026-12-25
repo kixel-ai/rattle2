@@ -36,7 +36,10 @@ fn first(range: &Range) -> u64 {
 }
 
 /// One range that has all that these two of one kind have, at the more urgent policy.
-fn join(one: &Wanted, other: &Wanted) -> Wanted {
+fn join(one: &Wanted, other: &Wanted) -> Wanted
+    ensures one { (result.base ≤ one.now.base) × (one.now.high ≤ result.high) }
+    ensures other { (result.base ≤ other.now.base) × (other.now.high ≤ result.high) }
+{
     let base = one.base.min(other.base);
     let ends = one.high.max(other.high);
     let (one, other) = (&one.range, &other.range);
@@ -63,7 +66,9 @@ fn join(one: &Wanted, other: &Wanted) -> Wanted {
 
 /// Joins ranges until there are `most` or fewer: first those with the narrowest gap between them, and then all of one kind.
 /// There are 4 kinds.
-pub fn fit(ranges: Vec<Wanted>, most: usize) -> Vec<Wanted> {
+pub fn fit(ranges: Vec<Wanted>, most: usize) -> Vec<Wanted>
+    ensures { (key : ℕ) → specs.takes_any ranges key ≡ true → specs.takes_any result key ≡ true }
+{
     let mut placed: Vec<Wanted> = Vec::new();
     let mut others: Vec<Wanted> = Vec::new();
     'ranges: for it in ranges {
@@ -75,7 +80,8 @@ pub fn fit(ranges: Vec<Wanted>, most: usize) -> Vec<Wanted> {
             break;
         }
         let other = placed.remove(next);
-        placed[next - 1] = join(&placed[next - 1], &other);
+        let joined = join(&placed[next - 1], &other);
+        placed[next - 1] = joined;
     }
     if placed.len().saturating_add(others.len()) > most {
         others = gather(others);
@@ -85,13 +91,14 @@ pub fn fit(ranges: Vec<Wanted>, most: usize) -> Vec<Wanted> {
 }
 
 /// Puts one among others, in the order of their starts.
-fn put(all: &mut Vec<Wanted>, it: Wanted) {
+fn put(all: &mut Vec<Wanted>, it: Wanted)
+    ensures { (key : ℕ) → (specs.takes_any all.old key ≡ true) ⊎ (specs.takes it key ≡ true) → specs.takes_any all.new key ≡ true }
+{
     let mut at = all.len();
-    all.push(it);
-    'place: while at > 0 && at < all.len() && first(&all[at - 1].range) > first(&all[at].range) {
-        all.swap(at - 1, at);
+    'place: while at > 0 && first(&all[at - 1].range) > first(&it.range) {
         at -= 1;
     }
+    all.insert(at, it);
 }
 
 /// The one with the narrowest gap to the one before.
@@ -111,13 +118,16 @@ fn narrowest(all: &[Wanted]) -> usize {
 }
 
 /// One for each kind.
-fn gather(all: Vec<Wanted>) -> Vec<Wanted> {
+fn gather(all: Vec<Wanted>) -> Vec<Wanted>
+    ensures { (key : ℕ) → specs.takes_any all key ≡ true → specs.takes_any result key ≡ true }
+{
     let mut kinds: Vec<Wanted> = Vec::new();
     'all: for it in all {
         let mut is_in = false;
         'kinds: for at in 0..kinds.len() {
             if kind(&kinds[at].range) == kind(&it.range) {
-                kinds[at] = join(&kinds[at], &it);
+                let joined = join(&kinds[at], &it);
+                kinds[at] = joined;
                 is_in = true;
                 break;
             }

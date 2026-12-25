@@ -1,0 +1,112 @@
+-- What a list of ranges asks for, as the list changes.
+
+from Prim.Native.Nat use suc, zero, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.session_wants.specs use Began, In, Met, has, asks, asks_any, in_any, places_any, takes, takes_any
+from Rattle.moq_lite.types use ranges-Range
+from Rattle.session_wants.types use asked-Asked, asked-Span, asked-Want, asked-Wanted
+from RattleGenerated.Prelude use Bool, None, Option, ⊤, Some, false, inl, inr, true, ℕ, ◌||◌, ◌⊎◌, ◌≡◌
+from native.List use get_elem?, set, take, drop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, subst, sym
+
+pub asks_any-append : (all more : List asked-Span) (key : ℕ) → asks_any (all ++ more) key ≡ (asks_any all key || asks_any more key)
+asks_any-append [] more key = refl
+asks_any-append (it ∷ rest) more key = grind (asks_any-append rest more key)
+
+pub takes_any-append : (all more : List asked-Wanted) (key : ℕ) → takes_any (all ++ more) key ≡ (takes_any all key || takes_any more key)
+takes_any-append [] more key = refl
+takes_any-append (it ∷ rest) more key = grind (takes_any-append rest more key)
+
+-- One that is in the list has no more than the list.
+pub takes_any-at : (all : List asked-Wanted) (at : ℕ) (it : asked-Wanted) (key : ℕ)
+    → get_elem? all at ≡ Some it → takes it key ≡ true → takes_any all key ≡ true
+takes_any-at [] zero _ _ is _ = absurd grind
+takes_any-at [] (suc _) _ _ is _ = absurd grind
+takes_any-at (_ ∷ _) zero _ _ is has = grind
+takes_any-at (_ ∷ rest) (suc at) it key is has = grind (takes_any-at rest at it key is has)
+
+-- Whatever a list has is before a place, or from there on.
+pub takes_any-parts : (all : List asked-Wanted) (at : ℕ) (key : ℕ)
+    → takes_any all key ≡ (takes_any (take at all) key || takes_any (drop at all) key)
+takes_any-parts all zero key = grind
+takes_any-parts [] (suc _) key = grind
+takes_any-parts (it ∷ rest) (suc at) key = grind (takes_any-parts rest at key)
+
+-- One that takes the place of another, and has all that this has.
+pub takes_any-set : (all : List asked-Wanted) (at : ℕ) (old new : asked-Wanted) (key : ℕ)
+    → get_elem? all at ≡ Some old → (takes old key ≡ true → takes new key ≡ true)
+    → takes_any all key ≡ true → takes_any (set all at new) key ≡ true
+takes_any-set [] _ _ _ _ _ _ has = absurd grind
+takes_any-set (_ ∷ _) zero _ _ _ is wider has = grind
+takes_any-set (_ ∷ rest) (suc at) old new key is wider has = grind (takes_any-set rest at old new key is wider)
+
+pub takes_any-new : (all : List asked-Wanted) (at : ℕ) (old new : asked-Wanted) (key : ℕ)
+    → get_elem? all at ≡ Some old → takes new key ≡ true → takes_any (set all at new) key ≡ true
+takes_any-new [] _ _ _ _ is _ = absurd grind
+takes_any-new (_ ∷ _) zero _ _ _ is has = grind
+takes_any-new (_ ∷ rest) (suc at) old new key is has = grind (takes_any-new rest at old new key is has)
+
+-- What is left without one, or that one has it.
+pub takes_any-without : (all : List asked-Wanted) (at : ℕ) (it : asked-Wanted) (key : ℕ)
+    → get_elem? all at ≡ Some it → takes_any all key ≡ true
+    → (takes_any (take at all ++ drop (at + 1) all) key ≡ true) ⊎ (takes it key ≡ true)
+takes_any-without [] _ _ _ _ has = absurd grind
+takes_any-without (_ ∷ _) zero _ _ is has = grind
+takes_any-without (_ ∷ rest) (suc at) it key is has = grind (takes_any-without rest at it key is)
+
+-- A list with one more in it, at any place.
+pub takes_any-insert : (all : List asked-Wanted) (at : ℕ) (it : asked-Wanted) (key : ℕ)
+    → (takes_any all key ≡ true) ⊎ (takes it key ≡ true) → takes_any (take at all ++ it ∷ drop at all) key ≡ true
+takes_any-insert all at it key has = grind (takes_any-parts all at key, takes_any-append (take at all) (it ∷ drop at all) key, has)
+
+-- The one at a place leaves the list, and one that has all that it had takes the place of another.
+pub takes_any-join : (all left joined : List asked-Wanted) (from to : ℕ) (old gone new : asked-Wanted) (key : ℕ)
+    → get_elem? all from ≡ Some gone → left ≡ take from all ++ drop (from + 1) all → get_elem? left to ≡ Some old
+    → joined ≡ set left to new → (takes old key ≡ true → takes new key ≡ true) → (takes gone key ≡ true → takes new key ≡ true)
+    → takes_any all key ≡ true → takes_any joined key ≡ true
+takes_any-join all left joined from to old gone new key is leaves was sets wide wider has =
+    elim (takes_any-without all from gone key is has) [
+      | inl stays ↦ grind (stays, leaves, sets, takes_any-set left to old new key was wide)
+      | inr goes ↦ grind (sets, wider goes, takes_any-new left to old new key was)
+      ]
+
+pub in_any-append : (all more : List asked-Span) (key : ℕ) → in_any (all ++ more) key ≡ (in_any all key || in_any more key)
+in_any-append [] more key = refl
+in_any-append (it ∷ rest) more key = grind (in_any-append rest more key)
+
+pub places_any-append : (all more : List (Option ℕ × asked-Wanted)) (key : ℕ)
+    → places_any (all ++ more) key ≡ (places_any all key || places_any more key)
+places_any-append [] more key = refl
+places_any-append (it ∷ rest) more key = grind (places_any-append rest more key)
+
+pub In-at : {A : Type 0} (all : List A) (at : ℕ) (it : A) → get_elem? all at ≡ Some it → In it all
+In-at [] _ _ is = absurd grind
+In-at (_ ∷ _) zero _ is = inl grind
+In-at (_ ∷ rest) (suc at) it is = inr (In-at rest at it grind)
+
+-- What is good may be more.
+pub Met-more : (it : asked-Asked) (met : List asked-Want) (want : asked-Want) (Good More : ℕ → Type 0)
+    → ((key : ℕ) → Good key → More key) → Met it met want Good → Met it met want More
+Met-more _ _ _ _ _ more (inl (span, held, good)) = inl (span, held, λ key from to. more key (good key from to))
+Met-more _ _ _ _ _ more (inr (base, known, good)) = inr (base, known, λ key from to. more key (good key from to))
+
+-- Where a range starts: where its reader says, or else where it began.
+pub Met-base : (it : asked-Asked) (met : List asked-Want) (range : ranges-Range) (own other base : Option ℕ)
+    → base ≡ elim own [ Some at ↦ Some at | None ↦ other ]
+    → elim other [ Some at ↦ Began it.spans met range at | None ↦ ⊤ ]
+    → (base ≡ own) ⊎ ((own ≡ None) × elim base [ Some at ↦ Began it.spans met range at | None ↦ ⊤ ])
+Met-base _ _ _ (Some _) _ _ is _ = inl is
+Met-base it met range None _ _ is began =
+    inr (refl, subst (λ base. elim base [ Some at ↦ Began it.spans met range at | None ↦ ⊤ ]) (sym is) began)
+
+-- The first of those that are left is met, and the others wait or were met.
+pub Met-next : (it : asked-Asked) (met : List asked-Want) (want first : asked-Want) (all rest : List asked-Want)
+    (Good More : ℕ → Type 0) → all ≡ first ∷ rest → ((key : ℕ) → Good key → More key) → Met it met first More
+    → In want all ⊎ Met it met want Good → In want rest ⊎ Met it met want More
+Met-next it met want first all rest Good More is more now (inr was) = inr (Met-more it met want Good More more was)
+Met-next it met want first all rest Good More is more now (inl waits) = go (subst (In want) is waits)
+  where
+    go : (want ≡ first) ⊎ In want rest → In want rest ⊎ Met it met want More
+    go (inl same) = inr (subst (λ want. Met it met want More) (sym same) now)
+    go (inr later) = inl later

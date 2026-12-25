@@ -1,6 +1,101 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use
+    None, Option, Some, ThisTarget, false, inl, inr, refl, true, ℕ, ⊤, [], ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+from Rattle.session_wants.crate.proofs.Covers use
+    In-at, Met-base, Met-more, Met-next, asks_any-append, in_any-append, places_any-append, takes_any-append, takes_any-insert, takes_any-join, takes_any-new, takes_any-set
+from Rattle.session_wants.crate.needs use
+    asked-impl-Asked-edit-returns-then-is_empty-goal, asked-impl-Asked-edit-wants-preserved-2-goal,
+    asked-impl-Asked-edit-wants-preserved-goal, asked-impl-Asked-open-returns-goal, fit-fit-gaps-preserved-goal, fit-gather-all-preserved-goal, fit-put-returns-goal
+from Rattle.moq_lite.types use ranges-Range
+from Rattle.session_wants.specs use Began, Met, asks_any, has, owes, places_any, takes, takes_any, wants_any
+from Rattle.session_wants.types use asked-Want
 from Rattle.std.specs.Lemmas.Lookups use with_maps
+from std.Path use subst
 
-pub ruleset default_tactic = with_maps
+pub mod Covers
+
+pub ruleset default_tactic = (with_maps, In-at, asks_any-append, in_any-append, places_any-append, takes_any-append)
+
+pub fit-put-returns {𝓁} : fit-put-returns-goal {𝓁}
+fit-put-returns known key has =
+    rw (known.insert.ensures.value) (takes_any-insert known.args.all.old known.place.at known.args.it key has)
+
+pub fit-fit-gaps-preserved {𝓁} : fit-fit-gaps-preserved-goal {𝓁}
+fit-fit-gaps-preserved known key has =
+    let joined = takes_any-join known.gaps.placed known.borrow-remove.new known.borrow-deref_mut.new
+      known.narrowest-next.result (known.narrowest-next.result - 1)
+      known.element-value.value known.remove-other.result known.join-joined.result key
+      known.remove-other.ensures.value known.remove-other.ensures.rest grind grind grind grind
+    in grind (known.gaps.invariant key has, joined)
+
+pub fit-gather-all-preserved {𝓁} : fit-gather-all-preserved-goal {𝓁}
+fit-gather-all-preserved known key has = elim known.after-kinds.branch [
+    | inl way ↦
+      let set = takes_any-set known.all.kinds known.kinds.at way.element-value-2.value way.join-joined.result key in
+      let new = takes_any-new known.all.kinds known.kinds.at way.element-value-2.value way.join-joined.result key in
+      grind (known.all.invariant key has, set, new)
+    | inr way ↦ elim known.if-not-is_in.branch [
+        | inl pushed ↦ grind (known.all.invariant key has, takes_any-append known.all.kinds [ known.in-Some.field-0 ] key)
+        | inr other ↦ grind
+        ]
+    ]
+
+pub asked-impl-Asked-open-returns {𝓁} : asked-impl-Asked-open-returns-goal {𝓁}
+asked-impl-Asked-open-returns known key wanted =
+    let found : (has known.args.cover key || takes_any known.wants.placed key) ≡ true = grind (known.wants.invariant.0 key wanted) in
+    let bound = known.wants.invariant.1 key in
+    let fits : takes_any known.wants.placed key ≡ true → takes_any known.if-len-gt64.placed key ≡ true =
+      λ is. elim known.if-len-gt64.branch [
+        | inl way ↦ grind (way.fit-placed.ensures.value key is, way.placed-is)
+        | inr way ↦ grind (is, way.placed-is)
+        ]
+    in elim known.if-is_empty.branch [
+      | inl way ↦ grind (found, fits, way.if-is_empty.is, way.value-is, known.is_empty.ensures.value)
+      | inr way ↦ grind (found, bound, fits, way.value-is, way.as_slice.ensures.value, way.new.ensures.is, way.new.ensures.asks key)
+      ]
+
+pub asked-impl-Asked-edit-wants-preserved {𝓁} : asked-impl-Asked-edit-wants-preserved-goal {𝓁}
+asked-impl-Asked-edit-wants-preserved known want is_in =
+    Met-next known.args.self.old known.args.met.old want known.in-Some-next-2.field-0.now _ _ _ _
+      grind (λ key good. grind (good, places_any-append known.wants.placed _ key))
+      (inl (known.in-Some-held.field-0,
+        elim known.match-at-2.branch [
+          | inl way ↦ grind (way.held-held.ensures.value, way.held-is)
+          | inr way ↦ grind (way.held-is)
+          ],
+        λ key from to. grind (known.push-in-Some.ensures.value, known.of.ensures.value, from, to, places_any-append known.wants.placed)))
+      (known.wants.invariant want is_in)
+
+pub asked-impl-Asked-edit-wants-preserved-2 {𝓁} : asked-impl-Asked-edit-wants-preserved-2-goal {𝓁}
+asked-impl-Asked-edit-wants-preserved-2 known want is_in =
+    let first = known.in-Some-next-2.field-0.now in
+    let slice : known.as_slice.result.now ≡ known.args.met.old = grind in
+    Met-next known.args.self.old known.args.met.old want first _ _ _ _
+      grind
+      (λ key good. elim known.match-place.branch [
+        | inl way ↦ grind (good, way.placed-is, way.push-in-Some-2.ensures.value, places_any-append known.wants.placed)
+        | inr way ↦ grind (good, way.placed-is)
+        ])
+      (inr (known.or-base.result,
+        Met-base known.args.self.old known.args.met.old first.range first.base known.began.result known.or-base.result
+          known.or-base.ensures.value
+          (subst (λ met. elim known.began.result [ Some at ↦ Began known.args.self.old.spans met first.range at | None ↦ ⊤ ])
+            slice known.began.ensures.value),
+        λ key from to. elim known.match-place.branch [
+          | inl way ↦ grind (from, to, known.place.ensures.all, way.in-Some-place.is, way.placed-is, way.push-in-Some-2.ensures.value,
+            places_any-append known.wants.placed)
+          | inr way ↦ grind (from, to, known.place.ensures.all, way.in-None-place.is)
+          ]))
+      (known.wants.invariant want is_in)
+
+pub asked-impl-Asked-edit-returns-then-is_empty {𝓁} : asked-impl-Asked-edit-returns-then-is_empty-goal {𝓁}
+asked-impl-Asked-edit-returns-then-is_empty known want is_in =
+    let none : (key : ℕ) → places_any known.wants.placed key ≡ false = λ key. elim known.if-len-gt64.branch [
+      | inl way ↦ grind (way.squeeze-placed.ensures.value key, way.placed-is, known.is_empty.ensures.value, known.if-is_empty.is)
+      | inr way ↦ grind (way.placed-is, known.is_empty.ensures.value, known.if-is_empty.is)
+      ]
+    in elim (known.wants.invariant want is_in) [
+      | inl waits ↦ grind
+      | inr met ↦ Met-more known.args.self.old known.args.met.old want _ _ (λ key good. grind (good, none key)) met
+      ]

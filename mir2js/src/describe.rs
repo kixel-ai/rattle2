@@ -246,7 +246,7 @@ impl<'i> Describer<'i> {
         for it in fields {
             let is_number = it.name.bytes().all(|it| it.is_ascii_digit());
             let name = (!is_number).then(|| it.name.clone());
-            all.push((name, Surface::parse(&it.ty)?));
+            all.push((name, Surface::read(&it.ty, None)?));
         }
         self.members(emitter, id, variant, all)
     }
@@ -305,9 +305,7 @@ pub fn id_of(emitter: &mut Emitter, surface: &Surface) -> Result<Id> {
         },
         Surface::Float(format) => Type::Float(*format),
         Surface::MaybeNan(format) => Type::MaybeNan(*format),
-        Surface::Named {
-            path: Some(path), ..
-        } => named(path, Vec::new()),
+        Surface::Named { path, .. } => named(path, Vec::new()),
         Surface::String => named(STRING, Vec::new()),
         Surface::Vec(element) => {
             let element = id_of(emitter, element)?;

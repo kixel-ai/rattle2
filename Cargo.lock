@@ -1266,8 +1266,11 @@ checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
 name = "rattle-ir"
 version = "0.0.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
+ "zstd",
 ]
 
 [[package]]

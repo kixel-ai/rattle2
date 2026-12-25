@@ -13,7 +13,10 @@ doctest = false
 planted = []
 
 [dependencies]
+serde = { workspace = true }
+serde_json = { version = "1", features = ["unbounded_depth"] }
 sha2 = { workspace = true }
+zstd = "0.14"
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -8,8 +8,8 @@ use crate::instead;
 use crate::library;
 use crate::module::Module;
 use crate::runtime;
-use rattle_ir::interface::{self, Interface};
-use rattle_ir::parse;
+use rattle_ir::interface::Interface;
+use rattle_ir::pkg;
 use rattle_ir::proof::{self, read};
 use rattle_ir::syntax::Program;
 use rattle_ir::types::{Result, Types};
@@ -66,8 +66,7 @@ pub struct Exports {
 #[derive(Debug)]
 pub struct Source {
     pub name: String,
-    pub mir: String,
-    pub interface: String,
+    pub package: pkg::Package,
     pub exports: Exports,
 }
 
@@ -78,24 +77,26 @@ impl Source {
         Ok(Source {
             name: name.ok_or("a crate's folder has no name")?.into(),
             exports: Exports::read(folder)?,
-            mir: proof::mir(folder)?,
-            interface: proof::interface(folder)?,
+            package: package(folder)?,
         })
     }
 
     /// Its MIR, whose heap has to be Rattle's own.
     fn program(&self) -> Result<Program> {
-        #[cfg(not(feature = "planted"))]
-        let mir = &self.mir;
-        #[cfg(feature = "planted")]
-        let mir = &crate::planted::mir(&self.mir);
-        let mut program = parse::parse(mir)?;
+        let mut program = self.package.program.clone();
         if !Types::new(&program).has_own_heap() {
             return Err("no translation for a program with an allocator of its own".into());
         }
         instead::put(&mut program)?;
         Ok(program)
     }
+}
+
+fn package(folder: &Path) -> Result<pkg::Package> {
+    #[cfg(not(feature = "planted"))]
+    return proof::package(folder);
+    #[cfg(feature = "planted")]
+    return crate::planted::package(&proof::json(folder)?);
 }
 
 impl Exports {
@@ -185,7 +186,7 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
     if let Some(own) = own {
         program.join(own.program()?)?;
     }
-    let shared = interface::parse(&library.name, &library.interface)?;
+    let shared = &library.package.interface;
     let mut types = Types::new(&program);
     let mut emitter = Emitter::new(&mut types, is_debug);
 
@@ -197,15 +198,15 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
             elements.push(Element::read(&mut emitter, text, is_copy)?);
         }
     }
-    let mut module = Module::new(&shared, &elements);
+    let mut module = Module::new(shared, &elements);
     for path in &library.exports.plain {
-        module.export(&mut emitter, &shared, path, None, None)?;
+        module.export(&mut emitter, shared, path, None, None)?;
     }
     for (path, name) in &library.exports.named {
-        module.export(&mut emitter, &shared, path, Some(name), None)?;
+        module.export(&mut emitter, shared, path, Some(name), None)?;
     }
     for it in &elements {
-        module.export_vec(&mut emitter, &shared, of_vec, it)?;
+        module.export_vec(&mut emitter, shared, of_vec, it)?;
     }
     let (shells, mut description) = module.finish(&mut emitter)?;
     emitter.share();
@@ -217,15 +218,9 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
     }];
 
     if let Some(own) = own {
-        let interface = interface::parse(&own.name, &own.interface)?;
-        let mut module = Module::new(&interface, &elements);
-        exports_of(
-            &mut module,
-            &mut emitter,
-            own,
-            &interface,
-            (&shared, of_vec),
-        )?;
+        let interface = &own.package.interface;
+        let mut module = Module::new(interface, &elements);
+        exports_of(&mut module, &mut emitter, own, interface, (shared, of_vec))?;
         let (shells, found) = module.finish(&mut emitter)?;
         description = found;
         let imports = shared_text.imports(&library.name, &emitter.taken);
@@ -278,13 +273,20 @@ pub fn manifest(name: &str) -> String {
 
 /// Translates the functions at these paths, whose pointers have to say themselves what they lead to. Tests want this, for MIR
 /// of their own. The exports have the functions' paths as names, with a `_` for all that a name can't have.
-pub fn translate(mir: &str, entries: &[&str], is_debug: bool) -> Result<Vec<(String, String)>> {
-    on_a_deep_stack(|| module_of(mir, entries, is_debug))
+pub fn translate(
+    program: &Program,
+    entries: &[&str],
+    is_debug: bool,
+) -> Result<Vec<(String, String)>> {
+    on_a_deep_stack(|| module_of(program, entries, is_debug))
 }
 
-fn module_of(mir: &str, entries: &[&str], is_debug: bool) -> Result<Vec<(String, String)>> {
-    let program = parse::parse(mir)?;
-    let mut types = Types::new(&program);
+fn module_of(
+    program: &Program,
+    entries: &[&str],
+    is_debug: bool,
+) -> Result<Vec<(String, String)>> {
+    let mut types = Types::new(program);
     let mut emitter = Emitter::new(&mut types, is_debug);
     for path in entries {
         let name = path

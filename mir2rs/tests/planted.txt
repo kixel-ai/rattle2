@@ -191,7 +191,6 @@ crate-alias | crate-alias | mir2rs | names | debug | types_of_other_crates_witho
 crate-names | crate-names | mir2rs | names | debug | two_types_of_one_name
 crate-derives | crate-derives | mir2rs | refuse | debug | what_a_type_derives
 library-twice | library-twice | mir2rs | library | debug | a_type_that_two_crates_each_define
-library-impl | library-impl | mir2rs | library | debug | a_conversion_of_another_type_of_the_same_name
 library-allocator | library-allocator | mir2rs | library | debug | crates_that_no_library_can_have
 library-names | crate-names | mir2rs | library | debug | a_name_that_two_items_of_one_module_share
 equal-part | equal-part | mir2rs | refuse | debug | what_an_opaque_type_compares

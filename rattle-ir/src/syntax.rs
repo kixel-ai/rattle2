@@ -1,4 +1,4 @@
-//! MIR as `mirtext` prints it. `logic/semantics/language/src/Syntax.antt` in Rattle says what each part means.
+//! MIR as the translators have it, from a [package](crate::pkg) or a [text](crate::parse). `logic/semantics/language/src/Syntax.antt` in Rattle says what each part means.
 
 use std::collections::BTreeMap;
 
@@ -47,10 +47,20 @@ impl Int {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Format {
     F32,
     F64,
+}
+
+impl Format {
+    pub fn rust(self) -> &'static str {
+        match self {
+            Format::F32 => "f32",
+            Format::F64 => "f64",
+        }
+    }
 }
 
 /// A type as one item writes it, where `Term` is a parameter or a term of that item.
@@ -70,7 +80,7 @@ pub enum Ty {
 }
 
 /// A type, a number, or a witness that a type implements a trait.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Term {
     Type(Ty),
     Named(String, Vec<usize>),
@@ -87,13 +97,13 @@ pub enum Term {
     Apply(usize, Vec<usize>),
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Generics {
     pub parameters: usize,
     pub terms: Vec<Term>,
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Repr {
     /// Each variant's field numbers as they lie in memory. One that is missing or empty is in order.
     pub orders: Vec<Vec<usize>>,
@@ -106,7 +116,7 @@ pub struct Repr {
 }
 
 /// An enum, or a struct, which has one variant.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Definition {
     pub generics: Generics,
     pub variants: Vec<Vec<Ty>>,
@@ -119,7 +129,7 @@ pub enum Operand {
     Constant(u128, Ty),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Projection {
     Field(usize, usize),
     /// The place of the same type that is this many further on.
@@ -128,7 +138,7 @@ pub enum Projection {
     Unaligned,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Place {
     pub pointer: Operand,
     pub ty: Ty,
@@ -143,7 +153,7 @@ pub enum Generic {
     TablePart(Operand, usize),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Callee {
     Function(String, Vec<Generic>),
     /// A witness, its trait, the method's index there, and the method's own arguments.
@@ -229,7 +239,7 @@ pub enum Order {
     SeqCst,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intrinsic {
     OverflowingAdd,
     OverflowingSub,
@@ -260,7 +270,7 @@ pub enum Intrinsic {
     SystemCall(String),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Rvalue {
     Operand(Operand),
     Unary(Unary, Ty, Operand),
@@ -296,7 +306,7 @@ pub enum Bulk {
 }
 
 /// A scalar operand stands for itself in every lane.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Vector {
     EachLane(Rvalue),
     /// A test in each lane, as an integer of all ones or zero.
@@ -323,7 +333,7 @@ pub enum Mask {
     SetBits,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Statement {
     Assign(usize, Rvalue),
     Store(Place, Operand),
@@ -347,7 +357,7 @@ pub enum Statement {
     Unreachable,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Opened {
     pub table: Operand,
     pub trait_name: String,
@@ -358,7 +368,7 @@ pub struct Opened {
     pub body: Vec<Statement>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Function {
     pub hint: Hint,
     pub generics: Generics,
@@ -384,7 +394,7 @@ pub enum Inline {
     Never,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ImplConstant {
     Static(String),
     /// A constant of a witness parameter, by its trait and its index there.
@@ -392,7 +402,7 @@ pub enum ImplConstant {
     Parameter(usize),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Impl {
     pub trait_name: String,
     pub generics: Generics,
@@ -401,7 +411,7 @@ pub struct Impl {
     pub methods: Vec<(String, Vec<usize>)>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Constant {
     Scalar(u128, Ty),
     Aggregate(Ty, usize, Vec<Constant>),
@@ -412,20 +422,20 @@ pub enum Constant {
     Static(String, u64),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Static {
     pub terms: Vec<Term>,
     pub ty: Ty,
     pub initial: Constant,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ThreadLocal {
     pub terms: Vec<Term>,
     pub ty: Ty,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Program {
     pub functions: BTreeMap<String, Function>,
     pub definitions: BTreeMap<String, Definition>,

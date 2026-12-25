@@ -7,7 +7,7 @@ use crate::system::{Part, linker, stand_ins};
 use crate::tools::{self, run_within, save};
 use crate::{AXIOMS, Binding, Options, RUNTIME, Request, Target, WIDE, WINDOWS};
 use crate::{planted, translate};
-use rattle_ir::interface::{self, Interface};
+use rattle_ir::interface::Interface;
 use rattle_ir::lines::Lines;
 use rattle_ir::proof;
 use std::collections::BTreeSet;
@@ -39,20 +39,19 @@ pub struct Library<'t> {
     pub limit: Duration,
 }
 
-/// The module of a proven crate, by the texts that came of its proof. It is refused if [`AXIOMS`] in its folder isn't what the proof
+/// The module of a proven crate, by the package that came of its proof. It is refused if [`AXIOMS`] in its folder isn't what the proof
 /// takes as given of C.
 pub fn module(folder: &Path, binding: &Binding, options: &Options) -> Result<String> {
-    let name = folder.file_name().and_then(|it| it.to_str());
-    let interface = interface::parse(name.unwrap_or_default(), &proof::interface(folder)?)?;
-    check_axioms(folder, binding, &interface)?;
+    let package = proof::package(folder)?;
+    check_axioms(folder, binding, &package.interface)?;
     let lines = options.has_debug.then(|| Lines::read(folder)).transpose()?;
     let request = Request {
         binding: Some(binding),
-        interface: Some(&interface),
+        interface: Some(&package.interface),
         lines: lines.as_ref(),
         ..Request::default()
     };
-    translate(&proof::mir(folder)?, &request, options)
+    translate(&package.program, &request, options)
 }
 
 /// Compares [`AXIOMS`] in this folder with this interface. A crate that calls nothing in C has no such file.

@@ -38,6 +38,7 @@ use clap::{Args, Parser, Subcommand};
 use mir::{Mirs, Named, Releases};
 use older::Older;
 use repo::Repo;
+use rattle_ir::pkg::{self, Package};
 use report::{Failure, Line, Note, Outcome};
 use sandbox::Sandbox;
 use serde::Serialize;
@@ -208,11 +209,9 @@ enum Task {
         #[arg(value_name = "CRATE", required = true)]
         crates: Vec<String>,
     },
-    /// Print the MIR of a program that we translate, which has the hash that Git has
-    Mir {
-        #[arg(value_name = "CRATE")]
-        program: String,
-    },
+    /// Look into the package of a program that we translate, which has the hash that Git has
+    #[command(subcommand)]
+    Inspect(Inspect),
     /// List the programs that we translate, or the folders of the crates that this one is proved with, its own last
     List {
         #[arg(value_name = "CRATE")]
@@ -283,6 +282,19 @@ enum Task {
     /// Tidy the cache that all checkouts of this host share
     #[command(subcommand)]
     Cache(Cache),
+}
+
+#[derive(Subcommand)]
+enum Inspect {
+    /// Print its MIR as text, which the package only has as JSON
+    ///
+    /// That is all of it, or these functions and the types that they name.
+    Mir {
+        #[arg(value_name = "CRATE")]
+        program: String,
+        #[arg(value_name = "FUNCTION")]
+        functions: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -848,28 +860,22 @@ impl Host {
             let digest = outputs.with_context(|| format!("{path} is gone"))?;
             Ok(fs::read_to_string(self.store.file(*digest)?)?)
         };
-        let text = read(printed)?;
+        let json = read(printed)?.into_bytes();
         let wanted = repo::wanted(&self.manifest, &before.folder)?;
-        let files = answers::split(&text, &wanted.files())
-            .map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
+        let package = Package::read(&json).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
         ensure!(
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"
         );
         let mut beside = vec![("cases.txt".to_owned(), before.cases.clone())];
-        let mut program = None;
-        for (name, text) in files {
-            if let Some(c) = self.manifest.c(&before.folder)
-                && name == "interface.txt"
-            {
-                c::check(&self.repo.root.join(&folder), c, text)?;
-            }
-            if name == "program.mir" {
-                program = Some(self.mirs.add(text.as_bytes())?);
-            } else {
-                beside.push((name, text.to_owned()));
-            }
+        if let Some(c) = self.manifest.c(&before.folder) {
+            c::check(&self.repo.root.join(&folder), c, &package.interface)?;
         }
+        if !wanted.shown.is_empty() {
+            let text = pkg::text(&json, &wanted.shown).map_err(|it| anyhow::anyhow!(it))?;
+            beside.push(("shown.mir".to_owned(), text));
+        }
+        let program = self.mirs.add(&json)?;
         for ((_, name), ran) in wanted.ran().zip(ran) {
             let text = read(ran)?;
             if name == "calls.txt" {
@@ -882,7 +888,7 @@ impl Host {
         let hashes = beside
             .iter()
             .map(|(name, text)| (name.clone(), snek::Digest::of(text.as_bytes())));
-        let hashes = mir::hash_file(program.context("print.sh gave no MIR")?, &hashes.collect());
+        let hashes = mir::hash_file(program, &hashes.collect());
         beside.push((mir::HASH_FILE.to_owned(), hashes));
         let place = self.repo.root.join(&folder).join("mir");
         let mut differs = Vec::new();
@@ -1365,7 +1371,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Fetch { crates } => fetch(&crates).map(|()| ExitCode::SUCCESS),
         Task::Upload { crates, check } => upload(&crates, check),
         Task::Lines { crates } => lines::write(&crates).map(|()| ExitCode::SUCCESS),
-        Task::Mir { program } => {
+        Task::Inspect(Inspect::Mir { program, functions }) => {
             let repo = Repo::find()?;
             let manifest = repo.manifest()?;
             let digest =
@@ -1374,7 +1380,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let bytes = bytes.with_context(|| {
                 format!("this host lacks the MIR of {program}, which `just fetch {program}` gets")
             })?;
-            std::io::stdout().write_all(&bytes)?;
+            let text = pkg::text(&bytes, &functions).map_err(|it| anyhow::anyhow!(it))?;
+            std::io::stdout().write_all(text.as_bytes())?;
             Ok(ExitCode::SUCCESS)
         }
         Task::List { program } => {

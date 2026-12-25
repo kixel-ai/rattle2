@@ -78,7 +78,6 @@ pub fn of(host: &Host, folder: &str) -> Result<Lines> {
     let proven = crate::mir::committed(&host.repo.root.join("rattle").join(folder))?;
     let proven = host.mirs.read(proven);
     let proven = proven.with_context(|| format!("the MIR of rattle/{folder} isn't here"))?;
-    let proven = String::from_utf8(proven)?;
     let crates = host.read(&host.chain(folder)?, &mut BTreeMap::new())?;
     let functions = marks::functions(&proven).map_err(|it| anyhow!(it))?;
     let functions = host
@@ -98,13 +97,14 @@ pub fn of(host: &Host, folder: &str) -> Result<Lines> {
     let read = |extension: &str| {
         let path = format!("/proofs/{}.{extension}", name_of(folder));
         let digest: Digest = *outputs.get(&path).context("it wrote both")?;
-        anyhow::Ok(fs::read_to_string(host.store.file(digest)?)?)
+        anyhow::Ok(fs::read(host.store.file(digest)?)?)
     };
     // What a step sees of each crate, and what that is here.
     let ours = names.iter();
     let ours = ours.map(|(name, folder)| (format!("/crates/{name}/"), folder.clone()));
     let library = ("/rattle/rattle/library/".to_owned(), "library".to_owned());
     let folders: Vec<_> = ours.chain([library]).collect();
-    let marks = marks::marks(&read("marked.mir")?, &proven).map_err(|it| anyhow!(it))?;
-    Lines::joined(marks, &read("lines")?, &folders).map_err(|it| anyhow!(it))
+    let marks = marks::marks(&read("marked.json")?, &proven).map_err(|it| anyhow!(it))?;
+    let written = String::from_utf8(read("lines")?)?;
+    Lines::joined(marks, &written, &folders).map_err(|it| anyhow!(it))
 }

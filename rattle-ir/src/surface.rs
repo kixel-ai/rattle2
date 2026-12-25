@@ -1,14 +1,16 @@
-//! The types in a signature, as `interface.txt` writes them. Whether MIR has the same type there is for its user to check.
+//! The types of an [interface](crate::interface) that can cross to another language. Whether MIR has the same type there is for
+//! its user to check.
 
-use crate::interface::Written;
+pub use crate::interface::{STRING, VEC};
+use crate::interface::{
+    Access, Bound, DYN, MUT_DYN, MUT_SLICE, OPTION, RESULT, SLICE, STR, Type, is_elided,
+};
 use crate::syntax::Format;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// The library's `Vec`, as MIR names it.
-pub const VEC: &str = "alloc::vec::Vec";
-/// A `Vec<u8>` that Rattle proved is UTF-8.
-pub const STRING: &str = "std::string::String";
+const FN: &str = "core::ops::Fn";
+const FN_MUT: &str = "core::ops::FnMut";
 
 /// A type in a signature, which reads the same in Rattle and in Rust apart from `MaybeNan`.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,10 +44,10 @@ pub enum Surface {
     Named {
         name: String,
         lifetimes: Vec<String>,
-        /// The source says `Self`.
+        /// It is the type of the `impl` that this is in, with the same lifetimes.
         is_self: bool,
-        /// Where Rattle's compiler found it. MIR also has that, but not behind a reference.
-        path: Option<String>,
+        /// As MIR names it.
+        path: String,
     },
     /// A reference to a public type of the crate, or a `&mut` to a `Vec` or a `String`. If Rust lays that out in its own
     /// way, MIR gets a value of its own for the call.
@@ -60,7 +62,6 @@ pub enum Surface {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Callback {
-    pub lifetime: Option<String>,
     pub is_mut: bool,
     pub parameters: Vec<Surface>,
     pub result: Box<Surface>,
@@ -86,17 +87,16 @@ impl Callback {
             ("", "Fn")
         };
         format!(
-            "&{}{access}dyn {name}({}){result}",
-            lifetime(&self.lifetime),
+            "&{access}dyn {name}({}){result}",
             parameters.join(", ")
         )
     }
 }
 
 /// What Rust calls one of the crate's types, by its name and its path in MIR.
-pub type Naming<'a> = &'a dyn Fn(&str, Option<&str>) -> String;
+pub type Naming<'a> = &'a dyn Fn(&str, &str) -> String;
 
-fn bare(name: &str, _: Option<&str>) -> String {
+fn bare(name: &str, _: &str) -> String {
     name.to_string()
 }
 
@@ -104,83 +104,11 @@ fn lifetime(it: &Option<String>) -> String {
     it.as_ref().map_or(String::new(), |it| format!("{it} "))
 }
 
-fn rust_float(format: Format) -> &'static str {
-    match format {
-        Format::F32 => "f32",
-        Format::F64 => "f64",
-    }
-}
-
 impl Surface {
-    /// Reads a type in a signature. `Self` is the owner of the `impl` that it is in.
-    pub fn read(written: &Written, owner: Option<&Surface>) -> Result<Surface> {
-        let mut surface = Surface::parse_in(&written.text, owner)?;
-        let mut paths = written.paths.iter();
-        surface.find(&mut paths)?;
-        if let Some(it) = paths.next() {
-            return Err(format!("`{}` doesn't name {it}", written.text));
-        }
-        Ok(surface)
-    }
-
-    fn find<'a>(&mut self, paths: &mut impl Iterator<Item = &'a String>) -> Result<()> {
-        match self {
-            Surface::Option(inner)
-            | Surface::Reference { target: inner, .. }
-            | Surface::Array { element: inner, .. }
-            | Surface::Slice { element: inner, .. } => inner.find(paths),
-            Surface::Tuple(fields) => fields.iter_mut().try_for_each(|it| it.find(paths)),
-            Surface::Callback(it) => {
-                it.parameters.iter_mut().try_for_each(|it| it.find(paths))?;
-                it.result.find(paths)
-            }
-            Surface::Result(ok, err) => {
-                ok.find(paths)?;
-                err.find(paths)
-            }
-            Surface::Vec(element) => match paths.next() {
-                Some(it) if it == VEC => element.find(paths),
-                _ => Err("its `Vec` isn't the library's".into()),
-            },
-            Surface::String => match paths.next() {
-                Some(it) if it == STRING => Ok(()),
-                _ => Err("its `String` isn't the library's".into()),
-            },
-            Surface::Named { name, path, .. } => {
-                let found = paths.next();
-                if found.is_none_or(|it| {
-                    let last = it.rsplit("::").next();
-                    plant!(last != Some(name), "crate-alias" => last.is_none())
-                }) {
-                    return Err(format!(
-                        "`{name}` isn't the name of a public type of the crate"
-                    ));
-                }
-                *path = found.cloned();
-                Ok(())
-            }
-            _ => Ok(()),
-        }
-    }
-
-    pub fn parse(text: &str) -> Result<Surface> {
-        Surface::parse_in(text, None)
-    }
-
-    fn parse_in(text: &str, owner: Option<&Surface>) -> Result<Surface> {
-        let refused = |error| format!("no safe Rust type for `{text}`: {error}");
-        let tokens = lex(text).map_err(refused)?;
-        let mut parser = Parser {
-            tokens,
-            at: 0,
-            depth: 0,
-            owner,
-        };
-        let surface = parser.surface().map_err(refused)?;
-        match parser.peek() {
-            None => Ok(surface),
-            Some(it) => Err(refused(format!("`{it}` is left over"))),
-        }
+    /// Reads a type of a signature or a field. `owner` is that of the `impl` that it is in, which it can call `Self`.
+    pub fn read(ty: &Type, owner: Option<&Type>) -> Result<Surface> {
+        let read = callback(ty).unwrap_or_else(|| surface(ty, owner));
+        read.map_err(|error| format!("no safe Rust type for `{ty}`: {error}"))
     }
 
     /// The types that it is made of.
@@ -209,28 +137,6 @@ impl Surface {
         matches!(self, Surface::Named { .. }) || self.parts().into_iter().any(Surface::has_named)
     }
 
-    /// The same type outside of the `impl` that it is in.
-    fn without_self(mut self) -> Surface {
-        match &mut self {
-            Surface::Named { is_self, .. } => *is_self = false,
-            Surface::Slice { element: it, .. }
-            | Surface::Array { element: it, .. }
-            | Surface::Vec(it)
-            | Surface::Option(it) => **it = it.clone().without_self(),
-            Surface::Result(ok, err) => {
-                **ok = ok.clone().without_self();
-                **err = err.clone().without_self();
-            }
-            Surface::Tuple(fields) => {
-                for it in fields {
-                    *it = it.clone().without_self();
-                }
-            }
-            _ => {}
-        }
-        self
-    }
-
     pub fn rust(&self) -> String {
         self.rust_with(&bare)
     }
@@ -240,7 +146,7 @@ impl Surface {
         match self {
             Surface::Unit => "()".into(),
             Surface::Scalar(name) => name.clone(),
-            Surface::Float(format) | Surface::MaybeNan(format) => rust_float(*format).into(),
+            Surface::Float(format) | Surface::MaybeNan(format) => format.rust().into(),
             Surface::Slice {
                 lifetime: it,
                 is_mut,
@@ -268,7 +174,7 @@ impl Surface {
                 path,
                 ..
             } => {
-                let name = named(name, path.as_deref());
+                let name = named(name, path);
                 match lifetimes[..] {
                     [] => name,
                     _ => format!("{name}<{}>", lifetimes.join(", ")),
@@ -289,258 +195,190 @@ impl Surface {
 
 // ---- Reading one
 
-struct Parser<'a> {
-    /// What `Self` is.
-    owner: Option<&'a Surface>,
-    tokens: Vec<String>,
-    at: usize,
-    /// How many types this one is in.
-    depth: usize,
+/// The crates of Rattle's library, of whose types only the ones with a rule here can cross.
+const LIBRARY: [&str; 7] = ["access", "alloc", "core", "global", "heap", "os", "std"];
+
+/// A lifetime by its name, if the source has one. What a closure takes any of needs none.
+fn named(lifetime: &str) -> Result<Option<String>> {
+    match lifetime {
+        _ if is_elided(lifetime) || lifetime.starts_with("'^") => Ok(None),
+        // `mirtext` has no more of it.
+        "'?" => Err("a lifetime in it has no name".into()),
+        _ => Ok(Some(lifetime.to_owned())),
+    }
 }
 
-fn lex(text: &str) -> Result<Vec<String>> {
-    let mut tokens = Vec::new();
-    let mut rest = text.trim_start();
-    while let Some(first) = rest.chars().next() {
-        let is_word = |it: char| it.is_ascii_alphanumeric() || it == '_';
-        let len = if first == '\'' {
-            1 + rest[1..].find(|it| !is_word(it)).unwrap_or(rest.len() - 1)
-        } else if is_word(first) {
-            rest.find(|it| !is_word(it)).unwrap_or(rest.len())
-        } else if rest.starts_with("->") || rest.starts_with("::") {
-            2
-        } else if "&<>()[],;+".contains(first) {
-            1
-        } else {
-            return Err(format!("no rule for its `{first}`"));
-        };
-        tokens.push(rest[..len].to_string());
-        rest = rest[len..].trim_start();
-    }
-    Ok(tokens)
-}
-
-impl Parser<'_> {
-    fn peek(&self) -> Option<&str> {
-        self.tokens.get(self.at).map(String::as_str)
-    }
-
-    fn take(&mut self, token: &str) -> bool {
-        let is_there = self.peek() == Some(token);
-        self.at += usize::from(is_there);
-        is_there
-    }
-
-    fn expect(&mut self, token: &str) -> Result<()> {
-        if self.take(token) {
-            return Ok(());
-        }
-        let found = self.peek().unwrap_or("its end");
-        Err(format!("expected `{token}` and not `{found}`"))
-    }
-
-    fn next(&mut self) -> Result<String> {
-        let token = self.peek().ok_or("it ends too early")?.to_string();
-        self.at += 1;
-        Ok(token)
-    }
-
-    fn lifetime(&mut self) -> Option<String> {
-        let it = self.peek().filter(|it| it.starts_with('\''))?.to_string();
-        self.at += 1;
-        Some(it)
-    }
-
-    fn surface(&mut self) -> Result<Surface> {
-        self.depth += 1;
-        let surface = self.outer()?;
-        self.depth -= 1;
-        Ok(surface)
-    }
-
-    fn outer(&mut self) -> Result<Surface> {
-        let word = self.next()?;
-        Ok(match word.as_str() {
-            "(" => {
-                let mut fields = Vec::new();
-                while !self.take(")") {
-                    fields.push(self.surface()?);
-                    if !self.take(",") {
-                        self.expect(")")?;
-                        break;
-                    }
-                }
-                match fields.len() {
-                    0 => Surface::Unit,
-                    1 => return Err("it has parentheses, or a tuple of one".into()),
-                    _ => Surface::Tuple(fields),
-                }
-            }
-            "[" => {
-                let element = Box::new(self.surface()?);
-                self.expect(";")?;
-                let len = self.next()?;
-                let len = len
-                    .replace('_', "")
-                    .parse()
-                    .map_err(|_| format!("the length `{len}` isn't written as a decimal number"))?;
-                self.expect("]")?;
-                Surface::Array { element, len }
-            }
-            "String" => Surface::String,
-            "&" => self.reference()?,
-            "f32" => Surface::Float(Format::F32),
-            "f64" => Surface::Float(Format::F64),
-            "bool" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32"
-            | "i64" | "i128" | "isize" => Surface::Scalar(word),
-            "MaybeNan" => {
-                self.expect("<")?;
-                let Surface::Float(format) = self.surface()? else {
-                    return Err("`MaybeNan` is only for floats".into());
-                };
-                self.expect(">")?;
-                Surface::MaybeNan(format)
-            }
-            "Vec" => {
-                self.expect("<")?;
-                let element = self.surface()?;
-                self.expect(">")?;
-                Surface::Vec(Box::new(element))
-            }
-            "Option" => {
-                self.expect("<")?;
-                let inner = self.surface()?;
-                self.expect(">")?;
-                Surface::Option(Box::new(inner))
-            }
-            "Result" => {
-                self.expect("<")?;
-                let ok = self.surface()?;
-                self.expect(",")?;
-                let err = self.surface()?;
-                self.expect(">")?;
-                Surface::Result(Box::new(ok), Box::new(err))
-            }
-            "Self" => match self.owner {
-                Some(Surface::Named {
-                    name, lifetimes, ..
-                }) => Surface::Named {
-                    name: name.clone(),
-                    lifetimes: lifetimes.clone(),
-                    is_self: true,
-                    path: None,
-                },
-                _ => return Err("there is no type for its `Self`".into()),
+fn surface(ty: &Type, owner: Option<&Type>) -> Result<Surface> {
+    let inner = |it: &Type| -> Result<_> { Ok(Box::new(surface(it, owner)?)) };
+    Ok(match ty {
+        Type::Unit => Surface::Unit,
+        Type::Scalar(name) if name != "char" => Surface::Scalar(name.clone()),
+        Type::Float(format) => Surface::Float(*format),
+        Type::MaybeNan(format) => Surface::MaybeNan(*format),
+        Type::Array(element, len) => match **len {
+            Type::Number(len) => Surface::Array {
+                element: inner(element)?,
+                len,
             },
-            _ if word.starts_with(|it: char| it.is_ascii_alphabetic()) => {
-                // The compiler found where the whole path leads, so its last name is enough.
-                let mut word = word;
-                while self.take("::") {
-                    word = self.next()?;
+            _ => return Err(format!("no rule for the length `{len}`")),
+        },
+        Type::Tuple(all) if all.len() > 1 => {
+            let fields = all.iter().map(|it| surface(it, owner));
+            Surface::Tuple(fields.collect::<Result<_>>()?)
+        }
+        Type::Tuple(_) => return Err("it has a tuple of one".into()),
+        Type::Reference {
+            access: access @ (Access::Shared | Access::Unique),
+            lifetime,
+            target,
+        } => {
+            let is_mut = *access == Access::Unique;
+            match (&**target, surface(target, owner)) {
+                (Type::Array(..), _) => {
+                    return Err("a reference to an array should be to a slice".into());
                 }
-                let mut lifetimes = Vec::new();
-                if self.take("<") {
-                    loop {
-                        lifetimes.push(self.lifetime().ok_or("it has generic arguments")?);
-                        if !self.take(",") {
-                            break;
-                        }
+                (_, Ok(Surface::Vec(it))) if !is_mut => {
+                    let it = it.rust();
+                    return Err(format!("a `&Vec<{it}>` should be a `&[{it}]`"));
+                }
+                (_, Ok(Surface::String)) if !is_mut => {
+                    return Err("a `&String` should be a `&str`".into());
+                }
+                (_, Ok(to @ (Surface::Named { .. } | Surface::Vec(_) | Surface::String))) => {
+                    Surface::Reference {
+                        lifetime: named(lifetime)?,
+                        is_mut,
+                        target: Box::new(to),
                     }
-                    self.expect(">")?;
                 }
-                Surface::Named {
-                    name: word,
-                    lifetimes,
-                    is_self: false,
-                    path: None,
-                }
+                (Type::Named { .. }, Err(error)) => return Err(error),
+                _ => return Err("no rule for what its reference leads to".into()),
             }
-            _ => return Err(format!("no rule for its `{word}`")),
-        })
-    }
-
-    fn reference(&mut self) -> Result<Surface> {
-        let lifetime = self.lifetime();
-        let is_mut = self.take("mut");
-        if self.take("[") {
-            let element = self.surface()?;
-            if self.take(";") {
-                return Err("a reference to an array should be to a slice".into());
-            }
-            self.expect("]")?;
-            // Others would need a copy. `check` looks at a type of the crate.
-            let (Surface::Scalar(_)
-            | Surface::Float(_)
-            | Surface::MaybeNan(_)
-            | Surface::Array { .. }
-            | Surface::Named { .. }) = element
-            else {
-                return Err(
-                    "a slice's elements have to be numbers, `bool`, arrays or a `Copy` struct"
-                        .into(),
-                );
+        }
+        Type::Named {
+            arguments,
+            lifetimes,
+            path,
+        } => {
+            let arguments = Type::own_arguments(arguments);
+            let first = || match &lifetimes[..] {
+                [it] => named(it),
+                // A private field's, whose type is MIR's.
+                [] => Ok(None),
+                _ => Err(format!("`{ty}` has no lifetime of its own")),
             };
-            return Ok(Surface::Slice {
-                lifetime,
-                is_mut,
-                element: Box::new(element),
-            });
-        }
-        if !is_mut && self.take("str") {
-            return Ok(Surface::Str { lifetime });
-        }
-        if self.take("(") {
-            let callback = self.callback(lifetime, is_mut)?;
-            self.expect(")")?;
-            return Ok(callback);
-        }
-        match self.surface() {
-            Ok(Surface::Vec(it)) if !is_mut => {
-                let it = it.rust();
-                Err(format!("a `&Vec<{it}>` should be a `&[{it}]`"))
+            match (path.as_str(), arguments) {
+                (VEC, [element]) => Surface::Vec(inner(element)?),
+                (STRING, []) => Surface::String,
+                (OPTION, [it]) => Surface::Option(inner(it)?),
+                (RESULT, [ok, err]) => Surface::Result(inner(ok)?, inner(err)?),
+                (STR, []) => Surface::Str { lifetime: first()? },
+                (SLICE | MUT_SLICE, [element]) => {
+                    let element = surface(element, owner)?;
+                    // Others would need a copy. `check` looks at a type of the crate.
+                    let (Surface::Scalar(_)
+                    | Surface::Float(_)
+                    | Surface::MaybeNan(_)
+                    | Surface::Array { .. }
+                    | Surface::Named { .. }) = element
+                    else {
+                        return Err(
+                            "a slice's elements have to be numbers, `bool`, arrays or a `Copy` struct"
+                                .into(),
+                        );
+                    };
+                    Surface::Slice {
+                        lifetime: first()?,
+                        is_mut: path == MUT_SLICE,
+                        element: Box::new(element),
+                    }
+                }
+                (DYN | MUT_DYN, _) => return Err("a callback is inside another type".into()),
+                _ => {
+                    let of = path.split("::").next().unwrap_or_default();
+                    if LIBRARY.contains(&of) || path.starts_with('#') {
+                        return Err(format!(
+                            "`{path}` isn't the name of a public type of the crate"
+                        ));
+                    }
+                    if !arguments.is_empty() {
+                        return Err("it has generic arguments".into());
+                    }
+                    let own = lifetimes.iter().map(|it| {
+                        let own = named(it)?;
+                        Ok(own.unwrap_or_else(|| "'_".to_owned()))
+                    });
+                    Surface::Named {
+                        name: path.rsplit("::").next().unwrap_or_default().to_owned(),
+                        lifetimes: own.collect::<Result<_>>()?,
+                        is_self: owner == Some(ty),
+                        path: path.clone(),
+                    }
+                }
             }
-            Ok(Surface::String) if !is_mut => Err("a `&String` should be a `&str`".into()),
-            Ok(target @ (Surface::Named { .. } | Surface::Vec(_) | Surface::String)) => {
-                Ok(Surface::Reference {
-                    lifetime,
-                    is_mut,
-                    target: Box::new(target),
-                })
-            }
-            _ => Err("no rule for what its reference leads to".into()),
         }
-    }
+        Type::Reference { .. }
+        | Type::Never
+        | Type::Scalar(_)
+        | Type::Pointer { .. }
+        | Type::MaybeUninit(_)
+        | Type::Number(_)
+        | Type::Dyn(_)
+        | Type::Parameter(_)
+        | Type::Other(_) => return Err(format!("no rule for its `{ty}`")),
+    })
+}
 
-    fn callback(&mut self, lifetime: Option<String>, is_mut: bool) -> Result<Surface> {
-        self.expect("dyn")?;
-        if self.depth > 1 {
-            return Err("a callback is inside another type".into());
-        }
+/// A `&dyn` or a `&mut dyn`, or `None` for anything else.
+fn callback(ty: &Type) -> Option<Result<Surface>> {
+    let Type::Named {
+        arguments,
+        lifetimes,
+        path,
+    } = ty
+    else {
+        return None;
+    };
+    let is_mut = match path.as_str() {
+        DYN => false,
+        MUT_DYN => true,
+        _ => return None,
+    };
+    let ([Type::Dyn(bounds)], [lifetime]) = (&arguments[..], &lifetimes[..]) else {
+        return Some(Err("it isn't one closure".into()));
+    };
+    let read = || {
         // Rust gives its closure for one call only, by the address of a local.
-        if lifetime.as_ref().is_some_and(|it| it != "'_") {
+        if named(lifetime)?.is_some() {
             return Err("a callback with a named lifetime could be kept after the call".into());
         }
-        self.expect(if is_mut { "FnMut" } else { "Fn" })?;
-        self.expect("(")?;
-        let mut parameters = Vec::new();
-        while !self.take(")") {
-            parameters.push(self.surface()?);
-            if !self.take(",") {
-                self.expect(")")?;
-                break;
+        let expected = if is_mut { FN_MUT } else { FN };
+        let of = |it: &&Bound| it.path == expected;
+        let (Some(closure), None) = (
+            bounds.iter().find(of),
+            bounds.iter().filter(of).nth(1),
+        ) else {
+            let name = expected.rsplit("::").next().unwrap_or_default();
+            return Err(format!("it isn't an `{name}`"));
+        };
+        for it in bounds {
+            match it.path.as_str() {
+                "core::marker::Unconditional" | "core::ops::Drop" => {}
+                path if path == expected => {}
+                _ => return Err(format!("Rust's closure may not be `{it}`")),
             }
         }
-        let result = match self.take("->") {
-            true => self.surface()?,
-            false => Surface::Unit,
-        };
-        if self.tokens[..self.at]
-            .iter()
-            .skip(2)
-            .any(|it| it.starts_with('\'') && *it != "'_")
-        {
-            return Err("a callback's own types have a named lifetime".into());
+        if !bounds.iter().any(|it| it.path == "core::marker::Unconditional") {
+            return Err("the closure may have a `requires`, as it isn't `Unconditional`".into());
         }
+        let (Some(takes), [(_, gives)]) = (closure.closure(), &closure.bindings[..]) else {
+            return Err(format!("no rule for the closure `{closure}`"));
+        };
+        // Each has its own, as Rust gives it if none is written.
+        check_closure_lifetimes(takes, gives)?;
+        let plain = |it: &Type| surface(it, None);
+        let parameters = takes.iter().map(plain).collect::<Result<Vec<_>>>()?;
+        let result = plain(gives)?;
         if parameters
             .iter()
             .chain([&result])
@@ -551,38 +389,36 @@ impl Parser<'_> {
                     .into(),
             );
         }
-        let mut is_unconditional = false;
-        while self.take("+") {
-            match self.next()?.as_str() {
-                "Unconditional" => is_unconditional = true,
-                "Drop" => {}
-                other => return Err(format!("Rust's closure may not be `{other}`")),
-            }
-        }
-        if !is_unconditional {
-            return Err("the closure may have a `requires`, as it isn't `Unconditional`".into());
-        }
         Ok(Surface::Callback(Callback {
-            lifetime,
             is_mut,
             parameters,
             result: Box::new(result),
         }))
+    };
+    Some(read())
+}
+
+/// Rust's closure is for any lifetimes, and says nothing of which are the same but what Rust takes for granted: that the only
+/// one that it takes is the one that it gives.
+fn check_closure_lifetimes(takes: &[Type], gives: &Type) -> Result<()> {
+    let own = |it: &Type| -> Vec<String> {
+        let own = it.lifetimes().into_iter().map(str::to_owned);
+        own.collect()
+    };
+    let taken: Vec<String> = takes.iter().flat_map(own).collect();
+    let given = own(gives);
+    if !taken.iter().chain(&given).all(|it| it.starts_with("'^")) {
+        return Err("a callback's own types have a named lifetime".into());
     }
+    let is_once = |it: &String| taken.iter().filter(|other| *other == it).count() == 1;
+    let is_only = |it: &String| taken == [it.clone()];
+    if !taken.iter().all(is_once) || !given.iter().all(is_only) {
+        return Err("two of a callback's own types have one lifetime".into());
+    }
+    Ok(())
 }
 
 impl Callback {
-    /// The same one, for code that is in no `impl` and gives it no lifetime.
-    pub fn alone(&self) -> Callback {
-        let parameters = self.parameters.iter().cloned();
-        Callback {
-            lifetime: None,
-            is_mut: self.is_mut,
-            parameters: parameters.map(Surface::without_self).collect(),
-            result: Box::new(self.result.as_ref().clone().without_self()),
-        }
-    }
-
     /// The types of the crate that it takes and gives.
     pub fn named(&self) -> Vec<&Surface> {
         let mut left: Vec<&Surface> = self.parameters.iter().chain([&*self.result]).collect();

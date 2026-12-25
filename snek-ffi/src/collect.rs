@@ -1158,7 +1158,7 @@ fn last(path: &[String]) -> &str {
 /// Where MIR has this type of the crate, or nothing for any other type.
 fn path_of(surface: &Surface) -> &str {
     match surface {
-        Surface::Named { path, .. } => path.as_deref().unwrap_or_default(),
+        Surface::Named { path, .. } => path,
         _ => "",
     }
 }

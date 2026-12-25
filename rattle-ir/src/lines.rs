@@ -14,7 +14,7 @@ type Result<T> = std::result::Result<T, String>;
 pub const LINES: &str = "lines.sha256";
 
 /// What a program and the names in it were made of. Another proof or an edit of a comment changes them.
-const MADE_OF: [&str; 2] = ["program.mir", "sources.sha256"];
+const MADE_OF: [&str; 2] = [crate::proof::PACKAGE, "sources.sha256"];
 
 /// Where one function is written.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

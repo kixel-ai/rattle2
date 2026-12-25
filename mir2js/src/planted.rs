@@ -1,5 +1,6 @@
 //! The mistakes that `mir2js/tests/planted.py` plants in the runtime and in MIR. `plant!` has those in the translator.
 
+use rattle_ir::pkg::{self, Package};
 pub use rattle_ir::planted::picked;
 
 /// Mistakes in the runtime: the file, what is there once, and what takes its place.
@@ -117,12 +118,19 @@ const MIR: [(&str, &str, &str, &str); 4] = [
     ),
 ];
 
+/// A package with a mistake in the text of its MIR.
+pub fn package(json: &[u8]) -> Result<Package, String> {
+    let mut package = Package::read(json)?;
+    package.program = rattle_ir::parse::parse(&mir(&pkg::text(json, &[])?))?;
+    Ok(package)
+}
+
 /// The MIR of a program, which only has these functions if it has a map.
 #[expect(
     clippy::panic,
     reason = "a mistake that can't be made has to stop the test"
 )]
-pub fn mir(text: &str) -> String {
+fn mir(text: &str) -> String {
     for (name, path, right, wrong) in MIR {
         if picked() == Some(name)
             && let Some(start) = text.find(&format!("\nfn {path}"))

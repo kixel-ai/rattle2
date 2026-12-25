@@ -3,7 +3,8 @@
 //! `rattle/lines` has Rattle's compiler write a mark before each statement. Here each mark becomes that of the statements after it, if
 //! the rest of the function is exactly what was proven.
 
-use crate::parse;
+use crate::pkg::wire::{self, Item};
+use crate::pkg::{self, items};
 use crate::syntax::{Operand, Rvalue, Statement, Ty};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -58,24 +59,64 @@ fn bodies(statement: &Statement) -> Vec<&[Statement]> {
 /// What `rattle/lines` has the compiler assign before each statement that somebody wrote: 2^63, where that is, and how long.
 const MARKS: Range<u128> = 1 << 63..(1 << 63) + (1 << 60);
 
-/// For each function, the mark that each of its statements comes after. `marked` is the MIR of a compiler that adds marks,
-/// and `proven` is what we translate. A function isn't there if the two differ in more than that, or if one of its own numbers could
-/// be a mark.
-pub fn marks(marked: &str, proven: &str) -> Result<BTreeMap<String, Vec<Option<u64>>>> {
-    let program = parse::parse(marked)?;
-    let proven = texts(proven)?;
+/// For each function, the mark that each of its statements comes after. `marked` is the MIR of a compiler that adds marks, as
+/// `mirtext program` writes it, and `proven` is the package that we translate. A function isn't there if the two differ in more
+/// than that and the hints for an optimizer, or if one of its own numbers could be a mark.
+pub fn marks(marked: &[u8], proven: &[u8]) -> Result<BTreeMap<String, Vec<Option<u64>>>> {
+    let program = pkg::program(marked)?;
+    let proven = items(proven)?;
+    let proven: HashMap<_, _> = proven.into_iter().filter_map(function).collect();
     let mut found = BTreeMap::new();
-    for (path, (text, _)) in texts(marked)? {
-        if proven.get(&path) == Some(&(text, false))
-            && let Some(function) = program.functions.get(&path)
+    for (name, own) in items(marked)?.into_iter().filter_map(function) {
+        if proven.get(name) == Some(&(own.0, false))
+            && let Some(function) = program.functions.get(name)
             && let Ok(body) = &function.body
         {
             let mut marks = Vec::new();
             add_marks(body, None, &mut marks);
-            found.insert(path, marks);
+            found.insert(name.to_owned(), marks);
         }
     }
     Ok(found)
+}
+
+/// A function by its name, without its marks and hints, and whether it has any mark.
+fn function(item: Item<'_>) -> Option<(&str, (wire::Function<'_>, bool))> {
+    let Item::Function(mut own) = item else {
+        return None;
+    };
+    own.hint.clear();
+    let has_mark = unmark(&mut own.body);
+    Some((own.name, (own, has_mark)))
+}
+
+/// Takes the marks out of a body, and says whether there was any.
+fn unmark(body: &mut Vec<wire::Statement>) -> bool {
+    let count = body.len();
+    body.retain(|it| {
+        !matches!(it, wire::Statement::Assign(_, wire::Rvalue::Operand(wire::Operand::Constant("usize", bits)))
+            if MARKS.contains(&bits.0))
+    });
+    let mut found = body.len() < count;
+    for it in body {
+        match it {
+            wire::Statement::WithStorage(_, _, it)
+            | wire::Statement::Block(it)
+            | wire::Statement::Loop(it) => found |= unmark(it),
+            wire::Statement::WithWitness(it) => found |= unmark(&mut it.body),
+            wire::Statement::Cond(_, on_true, on_false) => {
+                found |= unmark(on_true) | unmark(on_false);
+            }
+            wire::Statement::Switch(_, arms, otherwise) => {
+                for (_, it) in arms {
+                    found |= unmark(it);
+                }
+                found |= unmark(otherwise);
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 fn add_marks(body: &[Statement], mut mark: Option<u64>, marks: &mut Vec<Option<u64>>) {
@@ -93,41 +134,8 @@ fn add_marks(body: &[Statement], mut mark: Option<u64>, marks: &mut Vec<Option<u
     }
 }
 
-/// The paths of the functions in a program's MIR.
-pub fn functions(text: &str) -> Result<Vec<String>> {
-    Ok(texts(text)?.into_keys().collect())
-}
-
-/// The text of each function, without its marks and what its attributes ask of an optimizer, and whether it has any mark.
-fn texts(text: &str) -> Result<BTreeMap<String, (String, bool)>> {
-    let is_mark = |line: &str| {
-        let bits = line
-            .split_once(" = ")
-            .and_then(|it| it.1.strip_suffix(":usize"));
-        bits.and_then(|it| it.parse().ok())
-            .is_some_and(|it| MARKS.contains(&it))
-    };
-    let mut found = BTreeMap::new();
-    let mut open: Option<(String, (String, bool))> = None;
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("fn ") {
-            open = Some((parse::name(rest)?, (String::new(), false)));
-        }
-        let Some((_, (own, has_mark))) = &mut open else {
-            continue;
-        };
-        if is_mark(line) {
-            *has_mark = true;
-        } else if !line.starts_with("    hint ") {
-            *own += line;
-            own.push('\n');
-        }
-        if line == "}"
-            && let Some((path, own)) = open.take()
-            && found.insert(path, own).is_some()
-        {
-            return Err("a function is there twice".to_owned());
-        }
-    }
-    Ok(found)
+/// The paths of the functions in a package.
+pub fn functions(json: &[u8]) -> Result<Vec<String>> {
+    let names = items(json)?.into_iter().filter_map(function);
+    Ok(names.map(|it| it.0.to_owned()).collect())
 }

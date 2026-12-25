@@ -101,4 +101,4 @@ kuic_provider = "stand_ins::provider"
 harness = "parity/kuic_connection"
 checkout = "moq.quic-recovery"
 answers = "moq.txt"
-count = 100000
+count = 300000

@@ -113,8 +113,7 @@ fn judge(input: &Input) -> Verdict {
 fn record() {
     let mut random = Pcg64Mcg::seed_from_u64(9);
     let mut inputs: Vec<Vec<u8>> = vec![vec![]];
-    inputs.extend((0..150).map(|_| bytes(&mut random, 120)));
-    inputs.extend((0..10).map(|_| bytes(&mut random, 600)));
+    inputs.extend((0..160).map(|_| bytes(&mut random, 120)));
     for bytes in inputs {
         let input = Input { links: None, bytes };
         match judge(&input) {

@@ -160,6 +160,13 @@ fn a_damaged_file_here_is_as_good_as_none() {
     }
     first.add(b"the MIR of p").unwrap();
     assert!(first.read(named["p"]).is_some());
+
+    let folder = TempDir::new().unwrap();
+    let lines = Mirs::new(folder.path(), Kind::Lines);
+    let digest = lines.add(b"the lines of p").unwrap();
+    assert!(lines.read(digest).is_some());
+    fs::write(lines.path(digest), b"the lines of q").unwrap();
+    assert!(lines.read(digest).is_none());
 }
 
 #[test]

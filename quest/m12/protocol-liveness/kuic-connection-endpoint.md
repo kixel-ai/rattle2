@@ -9,6 +9,7 @@ Verify full sans-IO QUIC multi-endpoint progress, handshake completion, congesti
 Decided 2026-12-24: ✅ build full `kuic_connection` + `kuic_endpoint` multi-endpoint verification on `mir2rs` snapshots + the shared `sim/` dual-engine harness using `klaw 0.6` now (rejected: leaving `quest/m10/README.md` with ad-hoc per-crate `klaw` scripts).
 
 - **Exhaustive `klaw` model in `sim/`:**
+  - Build on [`kuic_connection`](/README.md#a-connection-for-rust) and [its first model](/generated/kuic_connection/tests/endpoints/model.rs), which picks what is lost and runs each schedule from the start.
   - Wire real `kuic_endpoint` (managing server admission, Retry tokens, and CID demux) + 2 `kuic_connection` endpoints (plus a 2-client scenario for CID collision/retirement/migration) over `sim/`'s `PacketFabric` (loss, reorder, duplicate, `MtuBlackHole`) and `RelativeClock` (PTO, idle, pacing, key-phase timers, bounded peer clock skew).
   - Configure minimal finite bounds (tiny CWND = 1–2 MSS, tiny stream/connection windows, small bounded loss/dup/key-update budgets, mock/deterministic crypto provider) and verify `.audit().exact()` on a small instance plus `.cover()` witnesses for tail loss, PTO fire, zero-window block, MTU black hole, and simultaneous key update.
   - **Safety invariants:**
@@ -30,5 +31,4 @@ Decided 2026-12-24: ✅ build full `kuic_connection` + `kuic_endpoint` multi-end
 
 - [Opt-in structural Clone, Eq, and Hash snapshots in mir2rs](/quest/m12/protocol-liveness/mir2rs-snapshots.md) - enables direct snapshotting of `kuic_connection` and `kuic_endpoint` state
 - [Reusable dual-engine sim/ harness (klaw + seeded adversarial sim)](/quest/m12/protocol-liveness/sim-harness.md) - supplies packet fabric, relative clock, OOM injector, and dual engines
-- [Port and prove kuic's connection](/quest/m10/kuic-connection.md) - provides the translated `kuic_connection` crate
 - [Port and prove kuic's endpoint](/quest/m10/kuic-endpoint.md) - provides the translated `kuic_endpoint` crate

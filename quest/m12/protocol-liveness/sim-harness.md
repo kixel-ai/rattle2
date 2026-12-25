@@ -28,4 +28,4 @@ Decided 2026-12-24:
 ## Related
 
 - [Opt-in structural Clone, Eq, and Hash snapshots in mir2rs](/quest/m12/protocol-liveness/mir2rs-snapshots.md) - enables $O(1)$ state cloning and merging for owned Rattle cores inside `sim/`
-- [Port and prove kuic's connection](/quest/m10/kuic-connection.md) - downstream consumer of `sim/`'s packet fabric and relative clock
+- [Multi-endpoint kuic_connection and kuic_endpoint liveness](/quest/m12/protocol-liveness/kuic-connection-endpoint.md) - downstream consumer of `sim/`'s packet fabric and relative clock

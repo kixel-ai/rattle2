@@ -8,7 +8,7 @@ Non-goals: raw encrypted production UDP pcap replay (requires TLS keylogs and ap
 
 ## Plan
 
-Decided 2026-12-25: ✅ gate directly on `quest/m10/kuic-connection.md` so the simulator builds once on the real QUIC loss-recovery/congestion/PTO path rather than maintaining a throwaway `kuic_streams`-only adapter (rejected: starting immediately on `kuic_streams` without loss recovery or CWND).
+Decided 2026-12-25: ✅ build directly on [`kuic_connection`](/README.md#a-connection-for-rust) so the simulator builds once on the real QUIC loss-recovery/congestion/PTO path rather than maintaining a throwaway `kuic_streams`-only adapter (rejected: starting immediately on `kuic_streams` without loss recovery or CWND).
 
 - **Three-layer sans-IO composition inside `sim/`:**
   - Wire two peers, each owning:
@@ -31,7 +31,6 @@ Decided 2026-12-25: ✅ gate directly on `quest/m10/kuic-connection.md` so the s
 
 ## Required
 
-- [Port and prove kuic's connection](/quest/m10/kuic-connection.md) - provides the translated `kuic_connection` crate for the transport layer
 - [Reusable dual-engine sim/ harness (klaw + seeded adversarial sim)](/quest/m12/protocol-liveness/sim-harness.md) - supplies `PacketFabric`, `RelativeClock`, `FaultAlloc`, and trace shrinking
 
 ## Related

@@ -32,3 +32,35 @@ fn two_items_of_one_name_are_refused() {
         assert_eq!(error, format!("Python: two items would both be `{both}`"));
     }
 }
+
+/// Letting go of the GIL costs more than freeing a small message does. A value of a type that hides its fields may wait for another
+/// thread as it drops, and so may one that has such a value.
+#[test]
+fn a_drop_keeps_the_gil_if_it_only_frees() {
+    let own = |name: &str| json!({"path": ["a", name], "form": "Hidden", "sync": true, "lifetimes": 0, "methods": []});
+    let with = |name: &str, form: Value| {
+        let mut it = own(name);
+        it["form"] = form;
+        it
+    };
+    let mut borrows = with("Borrows", json!("String"));
+    borrows["lifetimes"] = json!(1);
+    let field = |ty: Value| json!({"name": "it", "ty": ty});
+    let variant =
+        |ty: Value| json!({"name": "It", "discriminant": 0, "fields": [field(ty)], "tuple": false});
+    let api: crate::ir::Api = serde_json::from_value(json!({
+        "crates": ["a"], "records": [], "enums": [], "functions": [],
+        "objects": [
+            with("Text", json!("String")),
+            with("Texts", json!({"List": {"Object": 0}})),
+            with("Tree", json!({"Enum": [variant(json!({"Option": {"Object": 4}})), variant(json!({"Object": 1}))]})),
+            own("Lock"),
+            with("Trees", json!({"List": {"Object": 2}})),
+            with("Locks", json!({"Struct": [field(json!({"Option": {"Tuple": [{"Object": 0}, {"Object": 3}]}}))]})),
+            borrows,
+        ],
+    }))
+    .unwrap();
+    let all: Vec<bool> = (0..api.objects.len()).map(|i| api.only_frees(i)).collect();
+    assert_eq!(all, [true, true, true, false, true, false, false]);
+}

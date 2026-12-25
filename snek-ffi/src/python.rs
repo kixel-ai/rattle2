@@ -312,7 +312,7 @@ impl Writer<'_> {
                 plain(Type::Enum(i), &it.docs);
             }
         }
-        for (i, it) in api.objects.iter().enumerate() {
+        for i in 0..api.objects.len() {
             let name = self.python.class(&Type::Object(i));
             let of = self.object(i, |name| {
                 let methods = functions
@@ -327,7 +327,7 @@ impl Writer<'_> {
                 Some(it) => format!("Some(&{it})"),
                 None => "None".into(),
             };
-            let is_leaf = it.form == Form::String || it.form.block().is_some();
+            let is_leaf = api.only_frees(i);
             let _ = writeln!(
                 code.items,
                 "static C{i}: rt::Classes = rt::Classes::new();\nstruct O{i};\nimpl rt::Handle for O{i} {{\n\t\

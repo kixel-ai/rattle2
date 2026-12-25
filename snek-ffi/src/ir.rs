@@ -90,6 +90,36 @@ impl Api {
         }
     }
 
+    /// Whether dropping this object only frees memory. A type that hides its fields may have a drop of the crate's own, and one
+    /// that borrows ends that borrow.
+    pub fn only_frees(&self, object: usize) -> bool {
+        let mut seen = vec![object];
+        let mut next = 0;
+        while let Some(&i) = seen.get(next) {
+            next += 1;
+            let it = &self.objects[i];
+            let parts: Vec<&Type> = match &it.form {
+                _ if it.lifetimes > 0 => return false,
+                Form::Hidden => return false,
+                Form::Struct(fields) => fields.iter().map(|it| &it.ty).collect(),
+                Form::Enum(all) => {
+                    let fields = all.iter().flat_map(|it| &it.fields);
+                    fields.map(|it| &it.ty).collect()
+                }
+                Form::Tuple(all) => all.iter().collect(),
+                Form::Array(_, it) | Form::List(it) => vec![it],
+                Form::String => Vec::new(),
+            };
+            for it in parts {
+                each(it, &mut |it| match it {
+                    Type::Object(i) if !seen.contains(i) => seen.push(*i),
+                    _ => {}
+                });
+            }
+        }
+        true
+    }
+
     /// What a call copies, allocates or moves, and how long what it gives borrows, for its documentation. Of what the crate's own
     /// code does, this says nothing.
     pub fn notes(&self, function: &Function, name: &dyn Fn(&str) -> String) -> Vec<String> {

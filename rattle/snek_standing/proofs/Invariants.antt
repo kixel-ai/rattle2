@@ -1,12 +1,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Some, drop, length, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
-from Rattle.snek_standing.crate.given use assumes-written-given, names-before-given, names-names_in-given, records-changes-given,
-    records-recorded_run-given, records-recorded-given, records-with_record-given
+from Prim.Native.Nat use ℕ, ◌<◌
+from RattleGenerated.Prelude use Some, cond, drop, false, length, ltb, ◌++◌, ◌-◌, ◌≡◌, ◌≢◌, ◌≤◌
+from Rattle.snek_standing.crate.given use
+    assumes-written-given, foreign-declares_foreign-given, modules-code-given, modules-find-given, modules-follow-given, modules-lefts-given,
+    modules-mentions-given, modules-none-given, modules-of_program-given, modules-open-given, modules-start-given, names-before-given,
+    names-names_in-given, records-changes-given, records-recorded_run-given, records-recorded-given, records-with_record-given,
+    words-from_word-given, words-name_of-given, words-trimmed-given
 from Rattle.snek_standing.specs.Earlier use IsStale, edited, recorded, removed, steps_of
+from Rattle.snek_standing.specs.Foreign use declares_foreign
 from Rattle.snek_standing.specs.Given use AreWritten
+from Rattle.snek_standing.specs.Lemmas.Modules use IsSearch, pending
+from Rattle.snek_standing.specs.Modules use code, code_from, find, find_from, first_mark, followed, lefts, mentions, mentions_from, nones
 from Rattle.snek_standing.specs.Names use before, names_after, names_in
+from Rattle.snek_standing.specs.Words use from_word, has_slash, trimmed
+from Rattle.snek_standing.types use Open, modules-Mark as Mark, modules-Read as Read
+from native.List use get_elem?
 
 abbrev pub assumes-written {𝓁} : assumes-written-given {𝓁, _}
 assumes-written = record {
@@ -51,4 +61,87 @@ records-recorded_run = record {
   needs = λ now.
     steps_of now.args.it.now now.args.run now.args.last.now now.args.aim.now.needs
     ≡ now.steps ++ steps_of now.args.it.now now.args.run now.args.last.now now.needs-iterator
+}
+
+abbrev pub foreign-declares_foreign {𝓁} : foreign-declares_foreign-given {𝓁, _}
+foreign-declares_foreign = record {
+  bytes = λ now. (declares_foreign now.args.text.now ≡ declares_foreign (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+  bytes-measure = λ now. length now.args.text - now.i;
+}
+
+abbrev pub modules-of_program {𝓁} : modules-of_program-given {𝓁, _}
+modules-of_program = record {
+  search = λ now. IsSearch now.args.files.now now.library now.marks;
+  search-measure = λ now. pending now.marks;
+}
+
+abbrev pub modules-find {𝓁} : modules-find-given {𝓁, _}
+modules-find = record {
+  files = λ now.
+    (find now.args.files.now now.args.path.now ≡ find_from now.i (drop now.i now.args.files.now) now.args.path.now)
+    × (now.i ≤ length now.args.files.now);
+  files-measure = λ now. length now.args.files - now.i;
+}
+
+abbrev pub modules-none {𝓁} : modules-none-given {𝓁, _}
+modules-none = record { files = λ now. nones now.args.files.now ≡ now.out ++ nones now.files-iterator }
+
+abbrev pub modules-start {𝓁} : modules-start-given {𝓁, _}
+modules-start = record {
+  files = λ now.
+    (length now.out ≡ now.i) × (now.i ≤ length now.args.files.now)
+    × ((at : ℕ) (it : Read) → at < now.i → get_elem? now.args.files.now at ≡ Some it
+        → get_elem? now.out at ≡ Some (first_mark now.args.library at it));
+  files-measure = λ now. length now.args.files - now.i;
+}
+
+abbrev pub modules-open {𝓁} : modules-open-given {𝓁, _}
+modules-open = record {
+  marks = λ now. ((at : ℕ) → at < now.i → get_elem? now.args.marks.now at ≢ Some Open) × (now.i ≤ length now.args.marks.now);
+  marks-measure = λ now. length now.args.marks - now.i;
+}
+
+abbrev pub modules-lefts {𝓁} : modules-lefts-given {𝓁, _}
+modules-lefts = record { marks = λ now. lefts now.args.marks.now ≡ now.out ++ lefts now.marks-iterator }
+
+abbrev pub modules-follow {𝓁} : modules-follow-given {𝓁, _}
+modules-follow = record {
+  files = λ now.
+    (length now.marks.old ≡ length now.args.marks.old) × (now.i ≤ length now.args.marks.old)
+    × ((at : ℕ) (it : Read) (mark : Mark) → get_elem? now.args.files.now at ≡ Some it → get_elem? now.args.marks.old at ≡ Some mark
+        → get_elem? now.marks.old at ≡ Some (cond (ltb at now.i) (followed now.args.code.now it mark) mark));
+  files-measure = λ now. length now.args.files - now.i;
+}
+
+abbrev pub modules-code {𝓁} : modules-code-given {𝓁, _}
+modules-code = record {
+  bytes = λ now.
+    (code now.args.text.now ≡ now.out ++ code_from now.is_comment (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+  bytes-measure = λ now. length now.args.text - now.i;
+}
+
+abbrev pub modules-mentions {𝓁} : modules-mentions-given {𝓁, _}
+modules-mentions = record {
+  bytes = λ now.
+    (mentions now.args.code.now now.args.path.now ≡ mentions_from now.is_inside (drop now.i now.args.code.now) now.args.path.now)
+    × (now.i ≤ length now.args.code.now);
+  bytes-measure = λ now. length now.args.code - now.i;
+}
+
+abbrev pub words-from_word {𝓁} : words-from_word-given {𝓁, _}
+words-from_word = record {
+  letters = λ now. (from_word now.args.text.now ≡ from_word (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+  letters-measure = λ now. length now.args.text - now.i;
+}
+
+abbrev pub words-trimmed {𝓁} : words-trimmed-given {𝓁, _}
+words-trimmed = record {
+  spaces = λ now. (trimmed now.args.text.now ≡ trimmed (drop now.i now.args.text.now)) × (now.i ≤ length now.args.text.now);
+  spaces-measure = λ now. length now.args.text - now.i;
+}
+
+abbrev pub words-name_of {𝓁} : words-name_of-given {𝓁, _}
+words-name_of = record {
+  letters = λ now. (has_slash (drop now.at now.args.path.now) ≡ false) × (now.at ≤ length now.args.path.now);
+  letters-measure = λ now. now.at;
 }

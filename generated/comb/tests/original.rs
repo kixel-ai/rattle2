@@ -5,6 +5,9 @@
 use comb::{Tapset, Window};
 use std::f64::consts::FRAC_PI_2;
 
+/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
+const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+
 /// What that file finds in its own crate.
 #[path = "kodecs"]
 mod celt {
@@ -102,7 +105,7 @@ fn compare(seed: u64, mut sample: impl FnMut(&mut Random, usize) -> f32) {
         (FRAC_PI_2 * sine * sine).sin() as f32
     });
     let mut random = Random(seed);
-    for _ in 0..if cfg!(miri) { 6 } else { 3000 } {
+    for _ in 0..if IS_SMOKE { 6 } else { 3000 } {
         let old = random.filter();
         // Half the time some of it is the same, and then there may be nothing to fade.
         let mut new = random.filter();

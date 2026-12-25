@@ -1,9 +1,0 @@
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
-
-pub from Rattle.core.specs.Lemmas.Auto use with_elements as default_tactic
-
-pub mod Crates
-pub from Crates use *
-pub mod Sources
-pub from Sources use *

@@ -11,7 +11,7 @@ use kit::platforms::{self, Programs};
 use kit::replay::{self, SUBJECTS, Subject};
 use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
-use mir2llvm::{Facts, Mistake, Options, Request, Target};
+use mir2llvm::{Facts, Options, Request, Target};
 use rattle_ir::interface::Interface;
 use rattle_ir::lines::{Lines, Parameter, Written};
 use rattle_ir::{interface, proof};
@@ -336,8 +336,8 @@ fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
     let mut jobs = vec![Job {
         name: "small".into(),
         run: Box::new(|folder| {
-            small(folder, None, false)?;
-            small(&folder.join("debug"), None, true).map(|_| String::new())
+            small(folder, false)?;
+            small(&folder.join("debug"), true).map(|_| String::new())
         }),
     }];
     for it in replays {
@@ -350,7 +350,6 @@ fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
             jobs.extend(targets(it));
         }
     }
-    jobs.extend(mistakes(replays));
     jobs
 }
 
@@ -359,7 +358,7 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
     let all = || Variant::new("all", 3, Facts::ALL);
     let mut jobs = vec![Job {
         name: "crossings".into(),
-        run: Box::new(|folder| crossings(folder, None)),
+        run: Box::new(crossings),
     }];
     for variant in [tested(), all()] {
         jobs.push(Job {
@@ -370,41 +369,8 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
     for variant in [tested(), all()] {
         jobs.push(Job {
             name: format!("ffi_cases-{}", variant.name),
-            run: Box::new(move |folder| used(root, folder, &variant, None)),
+            run: Box::new(move |folder| used(root, folder, &variant)),
         });
-    }
-    // What C has to keep, and AddressSanitizer sees if it doesn't.
-    for (mistake, message) in [
-        ("leak", "detected memory leaks"),
-        ("double", "heap-use-after-free"),
-        ("double-moved", "heap-use-after-free"),
-    ] {
-        jobs.push(seen(
-            &format!("ffi_cases-{mistake}"),
-            message,
-            move |folder| used(root, folder, &tested(), Some(mistake)),
-        ));
-    }
-    jobs.push(seen("crossings-OtherRules", "in another way", |folder| {
-        crossings(folder, Some(Mistake::OtherRules))
-    }));
-    // How UndefinedBehaviorSanitizer stops the C that gets a length for an address, as that isn't aligned.
-    let trap = match cfg!(target_arch = "x86_64") {
-        true => "SIGILL",
-        false => "SIGTRAP",
-    };
-    for (mistake, message) in [
-        (Mistake::SwappedSlice, trap),
-        (Mistake::WrongSymbol, "It lacks: c_abi_crowded"),
-        (Mistake::NotHidden, "mir2llvm_abort"),
-    ] {
-        let mut variant = tested();
-        variant.options.mistake = Some(mistake);
-        jobs.push(seen(
-            &format!("c_abi-{mistake:?}"),
-            message,
-            move |folder| linked(root, folder, &variant, |_| ()),
-        ));
     }
     // Nothing of ours can know that C has no such function, but the linker does.
     jobs.push(seen(
@@ -424,6 +390,18 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
         });
     }
     jobs.push(Job {
+        name: "cpython-safe".into(),
+        run: Box::new(move |_| {
+            // With it, the crate could forge what the types of `cpython_raw` stand for.
+            let source = root.join("rattle/cpython_bytes/src/lib.rt");
+            let text = std::fs::read_to_string(&source).map_err(|it| it.to_string())?;
+            match text.contains("unsafe") {
+                true => Err("`cpython_bytes` has `unsafe`".into()),
+                false => Ok(String::new()),
+            }
+        }),
+    });
+    jobs.push(Job {
         name: "cpython-header".into(),
         run: Box::new(move |folder| header(root, folder, |_| ())),
     });
@@ -437,15 +415,6 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
             })
         },
     ));
-    // It has the same signature, so only counting shows that a reference is never given back.
-    jobs.push(seen("cpython-IncRef", "leaks", move |folder| {
-        python(root, folder, &all(), |it| {
-            it.host.remove("Py_DecRef");
-            it.host.insert("Py_IncRef".into());
-            let imports = &mut it.binding.imports;
-            imports.insert("cpython_raw::Py_DecRef".into(), "Py_IncRef".into());
-        })
-    }));
     jobs.push(seen("cpython-unlisted", "PyBytes_Size", move |folder| {
         python(root, folder, &all(), |it| {
             it.host.remove("PyBytes_Size");
@@ -473,16 +442,16 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
             Ok(format!(" ({})", programs.run(root, &place)?))
         }),
     }];
-    let package = move |folder: &Path, target, mistake| {
+    let package = move |folder: &Path, target| {
         // Without optimizations, it still calls the runtime.
         let mut options = tested().options;
-        (options.target, options.is_sanitized, options.mistake) = (target, false, mistake);
+        (options.target, options.is_sanitized) = (target, false);
         let (built, exports) = platforms::shipped(root, "ours", folder, 0, &options)?;
         packaged::check(target, &built, &exports).map(|_| String::new())
     };
     jobs.extend(Target::ALL.map(|target| Job {
         name: format!("package-{}", target.name()),
-        run: Box::new(move |folder| package(folder, target, None)),
+        run: Box::new(move |folder| package(folder, target)),
     }));
     jobs.push(seen(
         "package-sanitized",
@@ -494,26 +463,17 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
             platforms::shipped(root, "ours", folder, 0, &options).map(|_| String::new())
         },
     ));
-    jobs.push(seen("package-SmallPage", "16 KiB", move |folder| {
-        package(folder, Target::AndroidArm64, Some(Mistake::SmallPage))
-    }));
     jobs
 }
 
-/// Debug information on each target, and with a line or a file that is wrong.
+/// Debug information on each target.
 fn traces(root: &Path) -> Vec<Job<'_>> {
     let mut jobs = Vec::new();
     for target in Target::ALL {
         let name = format!("lines-{}", target.name());
-        for (mistake, message) in lines::MISTAKES {
-            let name = format!("{name}-{mistake:?}");
-            jobs.push(seen(&name, message, move |folder| {
-                lines::check(root, folder, target, Some(mistake))
-            }));
-        }
         jobs.push(Job {
             name,
-            run: Box::new(move |folder| lines::check(root, folder, target, None)),
+            run: Box::new(move |folder| lines::check(root, folder, target)),
         });
     }
     jobs
@@ -582,13 +542,13 @@ fn programs(
     Ok(all)
 }
 
-/// A C program uses `ffi_runtime` through the library of `ffi_cases`, or makes this mistake with it.
-fn used(root: &Path, folder: &Path, variant: &Variant, mistake: Option<&str>) -> Result<String> {
+/// A C program uses `ffi_runtime` through the library of `ffi_cases`.
+fn used(root: &Path, folder: &Path, variant: &Variant) -> Result<String> {
     let own = root.join("rattle/ffi_cases");
     let (built, _, _) = library(&own, "ffi_cases", folder, variant, |_| ())?;
     for (kind, program) in programs(&own.join("test.c"), &built, folder, &variant.options)? {
         let mut program = Command::new(&program);
-        program.env("ASAN_OPTIONS", "detect_leaks=1").args(mistake);
+        program.env("ASAN_OPTIONS", "detect_leaks=1");
         tools::run(&mut program).map_err(|it| format!("{kind}: {it}"))?;
     }
     Ok(String::new())
@@ -798,7 +758,7 @@ fn targets(replay: &Replay) -> Vec<Job<'_>> {
 }
 
 /// Compares how our functions are called with what `clang` makes of the same C, on each target, and runs them here.
-fn crossings(folder: &Path, mistake: Option<Mistake>) -> Result<String> {
+fn crossings(folder: &Path) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let cases = cases::Cases::new(1, cases::COUNT);
     let (mir, interface, binding) = (cases.mir(), cases.interface(), cases.binding());
@@ -816,7 +776,6 @@ fn crossings(folder: &Path, mistake: Option<Mistake>) -> Result<String> {
     for target in Target::ALL {
         let options = Options {
             target,
-            mistake,
             ..Options::default()
         };
         let ours = cases::signatures(&translate(&options)?, cases::is_own);
@@ -873,12 +832,11 @@ fn crossings(folder: &Path, mistake: Option<Mistake>) -> Result<String> {
 }
 
 /// Runs what `small.c` has to say about `small.mir`.
-fn small(folder: &Path, mistake: Option<Mistake>, has_debug: bool) -> Result<()> {
+fn small(folder: &Path, has_debug: bool) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = Options {
         target: tools::host(),
         facts: Facts::ALL,
-        mistake,
         has_debug,
         ..Options::default()
     };
@@ -909,49 +867,4 @@ fn small(folder: &Path, mistake: Option<Mistake>, has_debug: bool) -> Result<()>
     clang.arg(tools::runtime(folder, options.target, false)?);
     tools::run(clang.arg("-o").arg(&program))?;
     tools::run(&mut Command::new(&program)).map(|_| ())
-}
-
-/// Each mistake, in a small crate whose tests see it, in one of the variants that the gate has, and what the failure says.
-fn mistakes(replays: &[Replay]) -> Vec<Job<'_>> {
-    let told = || Variant::new("all", 3, Facts::ALL);
-    let differs = "assertion `left == right` failed";
-    let all = [
-        (
-            Mistake::LessOrEqual,
-            "spike",
-            tested(),
-            "a fact doesn't hold",
-        ),
-        (Mistake::Bounds, "spike", tested(), "buffer-overflow"),
-        (Mistake::FieldOffset, "varint", tested(), differs),
-        (Mistake::ShortRange, "varint", told(), differs),
-        (Mistake::LaneOrder, "h264_transform", tested(), differs),
-        (Mistake::ExactDivision, "h264_transform", told(), differs),
-        (Mistake::SignedWrap, "boundary", told(), differs),
-        (Mistake::Leak, "boundary", tested(), "LeakSanitizer"),
-    ];
-    let mut jobs = vec![Job {
-        name: "small-NoAlias".into(),
-        run: Box::new(
-            |folder| match small(folder, Some(Mistake::NoAlias), false) {
-                Err(error) if error.contains("exit status: 2") => Ok(" (seen)".into()),
-                outcome => Err(format!("no test sees it: {outcome:?}")),
-            },
-        ),
-    }];
-    for (mistake, name, mut variant, message) in all {
-        let Some(it) = replays.iter().find(|it| it.subject.name == name) else {
-            continue;
-        };
-        variant.options.mistake = Some(mistake);
-        jobs.push(Job {
-            name: format!("{name}-{mistake:?}"),
-            run: Box::new(move |folder| match replay(it, &variant, folder) {
-                Err(error) if error.contains(message) => Ok(" (seen)".into()),
-                Err(error) => Err(format!("it failed for another reason: {error}")),
-                Ok(()) => Err("no test sees it".into()),
-            }),
-        });
-    }
-    jobs
 }

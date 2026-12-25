@@ -79,8 +79,9 @@ fn agrees_with_the_interpreter(name: &str) {
         left.lost.is_empty() || !refused.is_empty(),
         "{name}: {left:?}"
     );
-    // The interpreter only ran the functions of qmux that call all others.
-    let has_calls = source(name).join("mir/calls.txt").exists();
+    // The interpreter only ran the functions of qmux and moq_json that call all others, but for those that `json.mjs` calls.
+    // `msf.mjs` calls each export of moq_msf.
+    let has_calls = name == "moq_msf" || source(name).join("mir/calls.txt").exists();
     for it in left.uncalled.iter().filter(|_| has_calls) {
         // The interpreter has no calls of the functions for a `Vec` that only this package has. `packages.ts` calls boundary's.
         assert!(it.ends_with('>'), "nothing calls `{it}` of {name}");
@@ -125,7 +126,7 @@ macro_rules! interpreted {
     };
 }
 interpreted! {
-    boundary collections comb kuic_base moq_auth moq_mux_core moq_route moq_track moq_wire qmux slab spike varint
+    boundary collections comb kuic_base moq_auth moq_json moq_msf moq_mux_core moq_route moq_track moq_wire qmux slab spike varint
 }
 
 mod random {
@@ -292,16 +293,34 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
         "an address as a number",
         &["boundary::owned::impl-Address::is_none"],
     ),
+    (
+        "moq_msf",
+        "a float from bits",
+        &[
+            "moq_msf::run_tracks",
+            "moq_msf::run_values",
+            "moq_msf::tracks_cases",
+            "moq_msf::values_cases",
+        ],
+    ),
 ];
 
-/// Each export that a `[js]` refuses is refused, for the reason above.
+/// The exports that would translate, but that nothing the interpreter ran calls. So nothing would check them.
+const UNTRIED: &[(&str, &[&str])] = &[("moq_msf", &["moq_msf::tracks::fits"])];
+
+/// Each export that a `[js]` refuses is refused for the reason above, or untried.
 #[test]
 fn what_is_refused() {
     let library = run::library_without_exports();
     let names: BTreeSet<&str> = REFUSED.iter().map(|it| it.0).collect();
     for name in names {
         let mut own = Source::read(&source(name)).expect("its proof");
-        let refused: BTreeSet<String> = own.exports.refused.drain(..).collect();
+        let mut refused: BTreeSet<String> = own.exports.refused.drain(..).collect();
+        for (_, paths) in UNTRIED.iter().filter(|it| it.0 == name) {
+            for path in *paths {
+                assert!(refused.remove(*path), "{path} isn't refused");
+            }
+        }
         let mut reasons = BTreeMap::new();
         for (_, why, paths) in REFUSED.iter().filter(|it| it.0 == name) {
             reasons.extend(paths.iter().map(|path| (path.to_string(), *why)));

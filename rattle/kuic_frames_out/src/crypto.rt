@@ -10,7 +10,7 @@ use kuic_spaces::PacketSpaces;
 use kuic_timing::stats::FrameStats;
 
 /// CRYPTO has at most so many bytes besides its data, and only starts in a packet with more room than that.
-pub const CRYPTO_ROOM: usize = 25;
+pub const CRYPTO_ROOM: usize = 17;
 
 /// The most bytes that a length of two bytes gives.
 const MOST: usize = (1 << 14) - 1;

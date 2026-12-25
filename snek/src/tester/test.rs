@@ -2,6 +2,7 @@ use super::passes::{DECIDING, cargo_configs, settings};
 use super::*;
 use snek::testing::cargo::{Built, Message};
 use std::fs;
+use std::io::Read;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
@@ -334,10 +335,9 @@ fn the_text_of_what_decides_is_in_each_key() {
     }
     files.sort();
     let mut known: Vec<_> = DECIDING.iter().map(|it| it.0).collect();
-    // `mistakes.rs` is in the keys of the mistakes, the targets' settings are in all, and the others only keep passes or choose crates.
+    // The targets' settings are in all keys, and the others only keep passes or choose crates.
     known.extend([
         "tester.rs",
-        "tester/mistakes.rs",
         "tester/passes.rs",
         "tester/test.rs",
         "testing/targets.rs",

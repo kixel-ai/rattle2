@@ -1,10 +1,6 @@
-//! Writes functions that do the same only once.
-//!
-//! The MIR has a copy of a generic function for each type, and many of those are one function once a value is its slots. Two are
-//! the same if they have the same text up to the names of functions that are the same. So these names are all that can differ, and
-//! it starts with all of one text in one class, and splits a class while two in there call functions of two classes.
+//! Writes functions that do the same only once, as [`rattle_ir::typed::fold`] finds them.
 
-use rattle_ir::plant;
+use rattle_ir::typed::fold as same;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::ops::Range;
@@ -58,10 +54,7 @@ pub fn fold(functions: &[Written]) -> (String, HashMap<String, String>) {
         .map(|it| calls(&it.text, &numbers))
         .collect();
 
-    // The class of each, by its text without those names.
-    let mut texts = HashMap::new();
-    let mut classes: Vec<usize> = Vec::new();
-    for (it, calls) in functions.iter().zip(&calls) {
+    let texts = functions.iter().zip(&calls).map(|(it, calls)| {
         let mut rest = String::with_capacity(it.text.len());
         let mut end = 0;
         for (range, _) in calls {
@@ -70,26 +63,13 @@ pub fn fold(functions: &[Written]) -> (String, HashMap<String, String>) {
             end = range.end;
         }
         rest += &it.text[end..];
-        let next = texts.len();
-        classes.push(*texts.entry(rest).or_insert(next));
-    }
-    let mut count = texts.len();
-    drop(texts);
-    loop {
-        let mut split = HashMap::new();
-        let mut next = Vec::with_capacity(classes.len());
-        for (own, calls) in classes.iter().zip(&calls) {
-            let calls: Vec<usize> = calls.iter().map(|(_, it)| classes[*it]).collect();
-            let number = split.len();
-            next.push(*split.entry((*own, calls)).or_insert(number));
-        }
-        let is_done = plant!(split.len() == count, "js-fold" => true);
-        if is_done {
-            break;
-        }
-        count = split.len();
-        classes = next;
-    }
+        rest
+    });
+    let called: Vec<Vec<usize>> = calls
+        .iter()
+        .map(|it| it.iter().map(|it| it.1).collect())
+        .collect();
+    let (classes, count) = same::classes(texts, &called);
 
     // The function of each class: an export if there is one, as that is written anyway.
     let mut own: Vec<Option<usize>> = vec![None; count];

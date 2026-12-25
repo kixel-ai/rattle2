@@ -16,6 +16,8 @@ use std::process::Command;
 #[derive(Debug, Default)]
 pub struct Tried {
     pub crates: BTreeSet<String>,
+    /// The crates that only have to build.
+    pub only_built: BTreeSet<String>,
     /// The runtime's own tests, whose crate is `mir2rs`.
     pub has_runtime: bool,
     /// The crate that the target has to refuse.
@@ -27,6 +29,8 @@ pub struct Tried {
 pub struct Outcome {
     /// The crates that passed, with `mir2rs` for the runtime.
     pub passed: Vec<String>,
+    /// The crates that built, of those that only have to.
+    pub built: BTreeSet<String>,
     /// Whether the target refused what it has to.
     pub has_refused: bool,
     /// How many tests ran.
@@ -50,12 +54,8 @@ pub struct Tester<'a> {
 #[derive(Default)]
 pub struct Building<'a> {
     pub select: &'a [&'a str],
-    pub more: &'a [&'a str],
-    pub environment: BTreeMap<String, String>,
     /// Without any test.
     pub is_only_crates: bool,
-    /// An error in one stops no other, which `cargo test` can't do, and `cargo build` can't build the tests of a library.
-    pub keeps_going: bool,
 }
 
 /// The end of a long text.
@@ -83,18 +83,15 @@ impl Tester<'_> {
         how: &Building,
     ) -> Result<Built> {
         let mut command = self.cargo(target)?;
-        match (target.is_only_built || how.is_only_crates, how.keeps_going) {
-            (true, _) => command.arg("build"),
-            (_, true) => command.args(["build", "--keep-going"]).args(how.select),
-            _ => command.args(["test", "--no-run"]).args(how.select),
+        match target.is_only_built || how.is_only_crates {
+            true => command.arg("build"),
+            false => command.args(["test", "--no-run"]).args(how.select),
         };
         command
             .args(&target.arguments)
             .arg("--message-format=json")
             .arg("--target-dir")
-            .arg(into)
-            .args(how.more)
-            .envs(&how.environment);
+            .arg(into);
         self.choose(&mut command, target, names)?;
         let done = self.processes.run(command, true)?;
         let mut built = Built::default();
@@ -135,7 +132,6 @@ impl Tester<'_> {
         name: &str,
         program: &str,
         arguments: &[&str],
-        more: &[(&str, &str)],
     ) -> Result<Done> {
         let folder = self
             .checkout
@@ -154,7 +150,6 @@ impl Tester<'_> {
             .args(arguments)
             .env("CARGO_MANIFEST_DIR", &folder)
             .env("CARGO", cargo)
-            .envs(more.iter().copied())
             .current_dir(folder);
         let mut done = self.processes.run(command, false)?;
         if done.status < 0 {
@@ -227,6 +222,9 @@ impl Tester<'_> {
         outcome.passed = passed;
         outcome.problems.extend(problems);
         outcome.count = ended.counts.values().sum();
+        if !tried.only_built.is_empty() {
+            self.only_build(target, &into, &tried.only_built, written, &mut outcome)?;
+        }
         if let Some(name) = tried.refused {
             self.refuse(target, &into, name, written, &mut outcome)?;
         }
@@ -266,7 +264,7 @@ impl Tester<'_> {
     ) -> Result<()> {
         let all = each(jobs, self.lanes, |it| {
             let only: Vec<_> = it.only.into_iter().filter(|it| !it.is_empty()).collect();
-            self.run_test(target, &it.name, &it.program, &only, &[])
+            self.run_test(target, &it.name, &it.program, &only)
         })?;
         for (job, done) in jobs.iter().zip(all) {
             let count = ended.counts.entry(job.name.clone()).or_default();
@@ -318,6 +316,32 @@ impl Tester<'_> {
             outcome.problems.push(tail(&done.output).to_owned());
             ended.failed.extend(documented);
         }
+        Ok(())
+    }
+
+    /// Builds these crates without their tests.
+    fn only_build(
+        &self,
+        target: &Target,
+        into: &Path,
+        names: &BTreeSet<String>,
+        written: &Written,
+        outcome: &mut Outcome,
+    ) -> Result<()> {
+        let how = Building {
+            is_only_crates: true,
+            ..Building::default()
+        };
+        let built = self.build(target, into, names, &how)?;
+        if !built.is_whole {
+            outcome.problems.push(said(&built));
+            return Ok(());
+        }
+        for name in names {
+            let own = self.checkout.workspace.below(name)?;
+            self.checkout.check_written(&own, &built, written)?;
+        }
+        outcome.built.clone_from(names);
         Ok(())
     }
 

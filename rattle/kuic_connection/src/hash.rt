@@ -176,6 +176,25 @@ impl Hash {
         }
     }
 
+    /// The settings that a connection has by itself, but for the limits, of which it has none.
+    pub fn defaults(&mut self, it: &Config) {
+        self.mark("defaults");
+        self.some(it.idle_timeout);
+        for word in [it.handshake_timeout, it.packet_threshold as u64, it.initial_rtt, it.persistent_congestion_threshold as u64, it.initial_mtu as u64] {
+            self.word(word);
+        }
+        for word in [it.min_mtu as u64, it.max_ack_delay, it.receive_timestamps as u64, it.datagram_send_buffer as u64, it.crypto_buffer as u64] {
+            self.word(word);
+        }
+        self.word(match it.datagram_receive_buffer {
+            Some(bytes) => bytes as u64,
+            None => 0,
+        });
+        for flag in [it.send_fairness, it.pad_to_mtu, it.mtu_discovery, it.allow_spin, it.segmentation_offload, it.reset_stream_at] {
+            self.flag(flag);
+        }
+    }
+
     pub fn stats(&mut self, it: &Stats) {
         self.mark("stats");
         self.udp(&it.udp_sent);

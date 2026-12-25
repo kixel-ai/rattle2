@@ -3,6 +3,7 @@
 //! `parity/kuic_connection` compiles the same files as Rust, with `kuic`'s own connection behind `edge`. So the two take the same steps, and all
 //! that they send and answer has to be the same.
 
+use crate::edge::defaults;
 use crate::hash::{Hash, pick};
 use crate::net::{MILLI, Pair, setup, weather};
 
@@ -70,6 +71,7 @@ pub fn run(bytes: &[u8]) -> Hash {
     let mut hash = Hash::new();
     let Some((head, mut rest)) = bytes.split_first_chunk::<8>() else { return hash };
     let Some(mut pair) = start(*head) else { return hash };
+    hash.defaults(&defaults());
     pair.settle(&mut hash);
     'steps: while let Some(([operation, a, b], more)) = rest.split_first_chunk::<3>() {
         rest = more;

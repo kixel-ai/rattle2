@@ -488,7 +488,8 @@ impl End {
     }
 
     pub fn close(&mut self, now: u64, code: u8, hash: &mut Hash) {
-        self.conn.close(now, varint(code as u64), payload(code as u64, code as usize % 40));
+        // `kuic` only takes a reason in UTF-8.
+        self.conn.close(now, varint(code as u64), [b'a' + code % 26; 8].to_vec());
         self.follow(now, hash);
     }
 

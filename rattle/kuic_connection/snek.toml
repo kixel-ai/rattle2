@@ -86,6 +86,7 @@ exports = [
   "kuic_connection::edge::impl-VarInt::get",
   "kuic_connection::edge::impl-VarInt::new",
   "kuic_connection::edge::parameters",
+  "kuic_connection::edge::retry_tag",
   "kuic_connection::script::pair_cases",
 ]
 
@@ -94,3 +95,10 @@ interpreted = ["kuic_connection::script::pair_cases"]
 
 [rs.stand-ins]
 kuic_provider = "stand_ins::provider"
+
+# What it is compared with, and what compares the two.
+[oracle]
+harness = "parity/kuic_connection"
+checkout = "moq.quic-recovery"
+answers = "moq.txt"
+count = 100000

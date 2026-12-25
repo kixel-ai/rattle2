@@ -225,10 +225,10 @@ impl Session {
             // The engine says when there is room.
             return bytes.len();
         }
-        let (at, key) = (group.subscription, group.key);
+        let (its, at, key) = (group.track, group.subscription, group.key);
         // One that began is of a subscription that goes on, as the end of that ends its groups too.
         if !group.is_begun() {
-            if let Some(left) = self.wait_to_begin(engine, id, at, bytes) {
+            if let Some(left) = self.wait_to_begin(engine, id, its, at, bytes) {
                 return left;
             }
         }
@@ -251,9 +251,9 @@ impl Session {
                 self.tear_group(engine, at, key);
             }
             Err(Broken::Track) => {
-                if let Some((key, feed, _)) = self.feed_of(at) {
+                if let Some((feed, _)) = self.feed_in(its, at) {
                     let number = feed.number;
-                    self.conclude_malformed(engine, key, number);
+                    self.conclude_malformed(engine, its, number);
                 }
             }
         }
@@ -261,9 +261,9 @@ impl Session {
     }
 
     /// Starts a group once its subscription is ready for it. Until then, or if it can't, gives how many bytes are left.
-    fn wait_to_begin(&mut self, engine: &mut Engine, id: Id, at: Id, bytes: &[u8]) -> Option<usize> {
-        let (track, kind) = match self.feed_of(at) {
-            Some((_, it, _)) => (it.track, it.ready(at)),
+    fn wait_to_begin(&mut self, engine: &mut Engine, id: Id, its: u64, at: Id, bytes: &[u8]) -> Option<usize> {
+        let (track, kind) = match self.feed_in(its, at) {
+            Some((it, _)) => (it.track, it.ready(at)),
             None => return Some(0),
         };
         let Some(kind) = kind else {
@@ -294,7 +294,7 @@ impl Session {
         if group.is_begun() {
             return true;
         }
-        let (at, key) = (group.subscription, group.key);
+        let (its, at, key) = (group.track, group.subscription, group.key);
         let from = engine.next_key(track).unwrap_or(0);
         if !group.begin(engine, track, kind) {
             if self.adopt(engine, id) {
@@ -306,7 +306,7 @@ impl Session {
             self.refuse_twin(engine, id);
             return false;
         }
-        if let Some((its, feed, rest)) = self.feed_of(at) {
+        if let Some((feed, rest)) = self.feed_in(its, at) {
             if feed.landed(engine, rest, from, key) {
                 self.go_on(its);
             }
@@ -595,8 +595,8 @@ impl Session {
     fn end_group(&mut self, engine: &mut Engine, id: Id) {
         let Some(stream) = self.streams.get(id) else { return };
         let Role::GroupIn(group) = &stream.role else { return };
-        let at = group.subscription;
-        let Some((its, it, _)) = self.feed_of(at) else { return };
+        let (its, at) = (group.track, group.subscription);
+        let Some((it, _)) = self.feed_in(its, at) else { return };
         let Some(kind) = it.ready(at) else { return };
         let (track, number) = (it.track, it.number);
         if !self.begin(engine, id, track, kind) {
@@ -617,7 +617,7 @@ impl Session {
             self.tear_group(engine, at, key);
             return;
         }
-        if let Some((_, feed, rest)) = self.feed_of(at) {
+        if let Some((feed, rest)) = self.feed_in(its, at) {
             // One that is held may have waited for this very stream, whose own group was evicted.
             if feed.ended(engine, rest, at, key, end) || !self.held.is_empty() {
                 self.turns.insert(its);

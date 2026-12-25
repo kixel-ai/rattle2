@@ -56,7 +56,9 @@ pub struct GroupIn {
     at: At,
     /// It has a whole frame.
     has_frames: bool,
-    /// What the engine has of it from another stream, which broke off: so many whole frames, and so many bytes of the next one.
+    /// It goes on for another stream, which broke off, and the engine still has more of it than came by this one: so many whole
+    /// frames, and so many bytes of the next one.
+    is_behind: bool,
     had: Came,
     is_finished: bool,
     ghost small: { length owed ≤ sizes.pack-SIZE_MAX },
@@ -122,6 +124,7 @@ impl GroupIn {
             owed: Vec::new(),
             at: At::Frame,
             has_frames: false,
+            is_behind: false,
             had: NONE,
             is_finished: false,
         }
@@ -172,29 +175,28 @@ impl GroupIn {
         self.group = Some(it.group);
         self.kind = it.kind;
         self.had = engine.came(it.group).unwrap_or(NONE);
+        self.is_behind = self.had.frames > 0 || self.had.bytes > 0;
     }
 
-    /// Whether the engine has this piece of a frame already, of which so many bytes follow. Otherwise it is so many of its first ones.
-    #[inline]
-    fn passes(&mut self, count: usize, left: u64) -> Option<usize> {
-        if self.had.frames == 0 && self.had.bytes == 0 {
-            return Some(0);
-        }
-        self.pass(count, left)
-    }
-
+    /// Goes past what the engine has already, as it `is_behind`. Gives how many of these bytes that is, of whose frame so many more
+    /// follow. `None` if nothing is left to write.
     #[cold]
-    fn pass(&mut self, count: usize, left: u64) -> Option<usize> {
+    fn pass(&mut self, len: usize, left: u64) -> Option<usize> {
+        let mut found = None;
         if self.had.frames > 0 {
             if left == 0 {
                 self.had.frames -= 1;
             }
-            return None;
+        } else {
+            let count = len.min(usize::try_from(self.had.bytes).unwrap_or(usize::MAX));
+            // The engine says if this frame is shorter than what it has.
+            self.had.bytes = self.had.bytes.saturating_sub(count as u64);
+            if count < len || left == 0 {
+                found = Some(count);
+            }
         }
-        let count = count.min(usize::try_from(self.had.bytes).unwrap_or(usize::MAX));
-        self.had.bytes = self.had.bytes.saturating_sub(count as u64);
-        // The engine says if this frame is shorter than what it has.
-        Some(count)
+        self.is_behind = self.had.frames > 0 || self.had.bytes > 0;
+        found
     }
 
     /// Writes what came into the engine. Gives how many bytes are left once that has no room, and then [`GroupIn::waits`] says
@@ -346,15 +348,14 @@ impl GroupIn {
     fn pay(&mut self, engine: &mut Engine, left: u64) -> Result<bool, Broken> {
         self.at = At::Owed(left);
         let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
-        match self.passes(self.owed.len(), left) {
-            Some(0) => {}
-            Some(count) if count < self.owed.len() || left == 0 => self.owed = self.owed.as_slice().split_at(count.min(self.owed.len())).1.to_vec(),
-            _ => {
+        if self.is_behind {
+            let Some(count) = self.pass(self.owed.len(), left) else {
                 self.owed = Vec::new();
                 self.has_frames = self.has_frames || left == 0;
                 self.at = if left == 0 { At::Frame } else { At::Body(left) };
                 return Ok(true);
-            }
+            };
+            self.owed = self.owed.as_slice().split_at(count.min(self.owed.len())).1.to_vec();
         }
         match engine.write_frame(group, Frame { bytes: self.owed.as_slice(), left, time: self.time }) {
             Some(Taken::All) => {
@@ -396,23 +397,27 @@ impl GroupIn {
 
     /// Gives how many bytes the engine took.
     fn write(&mut self, engine: &mut Engine, bytes: &[u8], left: u64) -> Result<usize, Broken> {
+        if self.is_behind { self.write_rest(engine, bytes, left) } else { self.write_all(engine, bytes, left) }
+    }
+
+    /// The same if the engine has some of it.
+    #[cold]
+    fn write_rest(&mut self, engine: &mut Engine, bytes: &[u8], left: u64) -> Result<usize, Broken> {
+        let Some(count) = self.pass(bytes.len(), left) else { return Ok(bytes.len()) };
+        let count = count.min(bytes.len());
+        let (_, rest) = bytes.split_at(count);
+        Ok(self.write_all(engine, rest, left)?.saturating_add(count))
+    }
+
+    fn write_all(&mut self, engine: &mut Engine, bytes: &[u8], left: u64) -> Result<usize, Broken> {
         let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
-        let mut bytes = bytes;
-        let count = match self.passes(bytes.len(), left) {
-            Some(0) => 0,
-            Some(count) if count < bytes.len() || left == 0 => {
-                bytes = bytes.split_at(count.min(bytes.len())).1;
-                count
-            }
-            _ => return Ok(bytes.len()),
-        };
         let taken = match self.time {
             None => engine.write(group, bytes, left),
             time => engine.write_frame(group, Frame { bytes, left, time }),
         };
         match taken {
-            Some(Taken::All) => Ok(count.saturating_add(bytes.len())),
-            Some(Taken::Part(taken)) => Ok(count.saturating_add(taken)),
+            Some(Taken::All) => Ok(bytes.len()),
+            Some(Taken::Part(count)) => Ok(count),
             None => Err(self.refused(engine, group)),
         }
     }
@@ -436,7 +441,7 @@ impl GroupIn {
     pub fn finish(&mut self, engine: &mut Engine) -> bool {
         self.is_finished = true;
         let Some(group) = self.group else { return true };
-        if self.had.frames > 0 || self.had.bytes > 0 {
+        if self.is_behind {
             // The other stream had more of it.
             engine.cut(group);
             return true;

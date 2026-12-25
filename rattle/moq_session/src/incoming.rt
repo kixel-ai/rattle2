@@ -222,6 +222,12 @@ impl Session {
         Some((key, feed, rest))
     }
 
+    /// The same for a subscription of this track.
+    #[inline]
+    pub(crate) fn feed_in(&mut self, track: u64, stream: Id) -> Option<(&mut Feed, Rest<'_>)> {
+        self.incoming.get_mut(&track)?.of(stream)
+    }
+
     /// Has `next` look at a feed.
     pub(crate) fn go_on(&mut self, key: u64)
         ensures keeps { specs.Keeps self.old self.new }
@@ -601,9 +607,12 @@ impl Session {
             let Some(id) = self.streams.at(slot) else { continue };
             let Some(stream) = self.streams.get(id) else { continue };
             let Role::GroupIn(group) = &stream.role else { continue };
+            if group.track != key {
+                continue;
+            }
             let at = group.subscription;
-            let is_ready = match self.feed_of(at) {
-                Some((its, feed, _)) => its == key && feed.ready(at).is_some(),
+            let is_ready = match self.feed_in(key, at) {
+                Some((feed, _)) => feed.ready(at).is_some(),
                 None => false,
             };
             if !is_ready {

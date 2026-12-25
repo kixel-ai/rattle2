@@ -151,8 +151,10 @@ impl TrackFeeds {
     /// The one that has this Subscribe Stream.
     #[inline]
     pub fn of(&mut self, stream: Id) -> Option<(&mut Feed, Rest<'_>)> {
-        let at = self.feeds.iter().position(|it| it.has(stream))?;
-        self.at(at)
+        // Most tracks have one.
+        let at = if self.feeds.len() == 1 { 0 } else { self.feeds.iter().position(|it| it.has(stream))? };
+        let (feed, rest) = self.at(at)?;
+        if feed.has(stream) { Some((feed, rest)) } else { None }
     }
 
     pub fn numbered(&mut self, number: u64) -> Option<(&mut Feed, Rest<'_>)> {

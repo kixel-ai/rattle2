@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Sends with rattle/kuic_packets_out, and reads each datagram as the peer does: rattle/kuic_packets_script. An unproved build and Rattle's
-# interpreter, which also stops at a wrong index or overflow, both have to print expected.txt. Then the build runs more random connections.
+# Runs rattle/kuic_packets_script: what rattle/kuic_packets_out sends, a reader of the script's own checks, and rattle/kuic_packets_in reads
+# through a network that loses, repeats, reorders and damages it. An unproved build and Rattle's interpreter, which also stops at a wrong
+# index or overflow, both have to print expected.txt. The build also runs more random connections.
 #
-# kuic_packets.sh [COUNT]: with this many of those.
+# kuic_packets.sh [COUNT]: with this many of those, of each kind.
 # kuic_packets.sh record: writes expected.txt, for you to read what changed.
 # kuic_packets.sh bulk: times packets of one stream.
 set -euo pipefail
@@ -25,7 +26,9 @@ esac
 
 run >"$work/native"
 diff "$script/expected.txt" "$work/native"
-rattle/sandbox.sh --offline --read-proofs python3 -B /ours/kuic_packets_script/interpret.py "${crates[@]}" kuic_packets_script >"$work/interpreted"
-diff "$script/expected.txt" "$work/interpreted"
+rattle/sandbox.sh --offline --read-proofs python3 -B /ours/kuic_packets_script/interpret.py "${crates[@]}" kuic_packets_script >"$work/interpreted" &
+interpreter=$!
 count=${1:-6000}
-[[ $count == record ]] || run "$count" | grep '^chance/'
+[[ $count == record ]] || run "$count" | grep '^\(chance\|pair\)/'
+wait "$interpreter"
+diff "$script/expected.txt" "$work/interpreted"

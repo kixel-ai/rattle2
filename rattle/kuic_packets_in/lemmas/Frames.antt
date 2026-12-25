@@ -1,0 +1,27 @@
+-- Table 3 of RFC 9000 as the frames have it.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_base.specs.Varints use ReadsVarint, varint
+from Rattle.kuic_frame.specs use Reads
+from Rattle.kuic_frame.types use Application, Connection, frame-Frame as Frame
+from Rattle.kuic_packets_in.specs.Frames use in_handshake, says
+from Rattle.kuic_packets_in.types use frames-HandshakeFrame as HandshakeFrame
+from RattleGenerated.Prelude use List, Some, false, true, ◌<◌, ◌^◌, ◌≡◌
+
+-- Whatever such a packet says was read by a type that it may have.
+pub says_table : (ty : ℕ) (frame : Frame) (it : HandshakeFrame) → says ty frame ≡ Some it → in_handshake ty ≡ true
+says_table ty frame it is = grind_qf only (is)
+
+-- Each frame that it may have is given.
+pub table_says : (ty : ℕ) (frame : Frame) (body rest : List ℕ) → Reads ty frame body rest → in_handshake ty ≡ true
+    → (it : HandshakeFrame) × (says ty frame ≡ Some it)
+table_says ty (Frame.Ack it) body rest reads may = (HandshakeFrame.Ack it, grind_qf only (reads.1, reads.2))
+table_says ty (Frame.Crypto it) body rest reads may = (HandshakeFrame.Crypto it, grind_qf only (reads.0))
+table_says ty (Frame.Stream it) body rest reads may = absurd (grind_qf only (reads.2, may))
+table_says ty (Frame.MaxData it) body rest reads may = absurd (grind_qf only (reads.0, may))
+table_says ty (Frame.MaxStreamData id it) body rest reads may = absurd (grind_qf only (reads.0, may))
+table_says ty (Frame.Close (Connection it)) body rest reads may = (HandshakeFrame.Close it, grind_qf only (reads.0))
+table_says ty (Frame.Close (Application it)) body rest reads may = absurd (grind_qf only (reads.0, may))
+table_says ty _ body rest reads may = elim reads [ ]
+
+pub written_reads : (ty : ℕ) → ty < 2 ^ 62 → ReadsVarint (varint ty) ty
+written_reads ty small = grind_qf only (small)

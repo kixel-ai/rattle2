@@ -168,12 +168,13 @@ impl Engine {
         let mut looks = LOOKS;
         'looks: while looks > 0 {
             looks -= 1;
-            let Some((below, at)) = it.came.at_or_below(key) else { break };
-            key = below;
-            if at.saturating_add(age) <= self.now || below == 0 {
-                break;
+            // None is at or below it, so the next one above it is the first.
+            let Some((below, at)) = it.came.at_or_below(key) else { return it.came.above(key).or(it.line.first()) };
+            if at.saturating_add(age) <= self.now || looks == 0 {
+                return Some(below);
             }
-            key = below - 1;
+            let Some(before) = below.checked_sub(1) else { return Some(below) };
+            key = before;
         }
         Some(key)
     }

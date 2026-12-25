@@ -12,7 +12,7 @@ from Rattle.session_serve.crate.given use
     sweep-impl-Publication-heed-given, sweep-impl-Publication-name_holes-given, sweep-impl-Publication-name_stale-given,
     sweep-impl-Publication-next_hole-given
 from Rattle.session_serve.specs use AllTold, Few, Goes, SameBooks
-from RattleGenerated.Prelude use length, true, ◌≡◌
+from RattleGenerated.Prelude use None, Some, length, true, ◌≡◌
 
 abbrev pub end-impl-Publication-is_served {𝓁} : end-impl-Publication-is_served-given {𝓁, _}
 end-impl-Publication-is_served = record {
@@ -81,7 +81,7 @@ sweep-impl-Publication-name_holes = record {
 abbrev pub sweep-impl-Publication-name_stale {𝓁} : sweep-impl-Publication-name_stale-given {𝓁, _}
 sweep-impl-Publication-name_stale = record {
   runs = λ now. Goes now.args.self.old now.self.old;
-  runs-measure = λ now. now.last + 1 - now.at;
+  runs-measure = λ now. elim now.left [ Some at ↦ now.last + 1 - at | None ↦ 0 ];
 }
 
 abbrev pub sweep-impl-Publication-next_hole {𝓁} : sweep-impl-Publication-next_hole-given {𝓁, _}

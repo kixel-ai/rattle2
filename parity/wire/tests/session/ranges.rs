@@ -257,8 +257,8 @@ impl Said {
         Some(*first).filter(|it| *it < end)
     }
 
-    /// Takes our word for what the two judge differently: with `joins`, whether a group that was too old where a `Joined` range
-    /// starts is lost for good, and what comes of the `late` groups, which weren't there after an update, when there was a newer one.
+    /// Takes our word for what the two judge differently: with `joins`, whether a group that was too old where a live range starts
+    /// before the newest group is lost for good, and what comes of the `late` groups, which weren't there after an update, when there was a newer one.
     /// With `changes`, there were updates of several ranges, and whether that makes a group too old that is under way.
     fn agree(
         &mut self,
@@ -309,8 +309,16 @@ impl Said {
             }
         }
         for key in late {
+            // If the group that made this one too old was aborted later, theirs may still send it.
+            if let Some(why @ Why::Old(_)) = ours.lost.get(key)
+                && self.streams.remove(key).is_some()
+            {
+                self.lost.insert(*key, *why);
+            }
             // After a mere retune they say nothing of one, unless an update or the end has them look again.
-            if ours.streams.contains_key(key) && self.lost.get(key) == Some(&Why::Drop) {
+            if ours.streams.contains_key(key)
+                && matches!(self.lost.get(key), Some(Why::Drop | Why::Old(_)))
+            {
                 self.lost.remove(key);
             }
             if !self.streams.contains_key(key) && !self.lost.contains_key(key) {
@@ -321,9 +329,10 @@ impl Said {
         }
         let has_ended = self.end.is_some() && ours.end.is_some();
         let is_cut = |it: &Said| matches!(it.over, Some(Over::Reset(_)));
-        if (joins || !late.is_empty()) && !has_ended && !is_cut(self) && !is_cut(ours) {
-            // They don't wait for those, and we do. But they wait on once one asks again for a group that they sent, and once one that
-            // joins has no group.
+        let is_empty = self.starts.values().any(|(start, _)| start.is_none());
+        if (joins || is_empty || !late.is_empty()) && !has_ended && !is_cut(self) && !is_cut(ours) {
+            // They don't wait for those, and we do. But they wait on once one asks again for a group that they sent, and once a
+            // range has no group.
             (self.end, self.over) = (ours.end, ours.over);
         }
     }
@@ -820,6 +829,18 @@ impl Case {
             });
             ranges.iter().chain(added.flatten())
         };
+        let made = before.iter().chain(after).filter_map(|it| match it {
+            Step::Put(key) | Step::Begin(key) => Some(*key),
+            _ => None,
+        });
+        let first = made.min();
+        let is_lost = |it: &Step| matches!(it, Step::Abort(key) if Some(*key) == first);
+        let is_back = |it: &Asked| matches!(it.start, Anchor::Live(min, _) if min != Some(0));
+        if before.iter().chain(after).any(is_lost) && asked().any(is_back) {
+            // If the first group was aborted, a join that goes back to it may start there, after it or with the next one. The draft
+            // doesn't say.
+            return None;
+        }
         let [mut theirs, ours] = both(before, ranges, after);
         // moq-net may name a group again or send it again once an update adds a range that has it. The draft has neither.
         if let Some(it) = ours.iter().find_map(|it| it.repeats.as_ref()) {
@@ -832,7 +853,7 @@ impl Case {
                 }
             }
         }
-        let joins = asked().any(|it| matches!(it.start, Anchor::Joined(..)));
+        let joins = asked().any(|it| is_back(it) || matches!(it.start, Anchor::Joined(..)));
         let (mut next, mut has_update) = (0, false);
         let (mut known, mut late) = (BTreeSet::new(), BTreeSet::new());
         for it in before.iter().chain(after) {
@@ -1240,6 +1261,7 @@ impl Dice {
                 0 => Anchor::None,
                 1..=3 => Anchor::At(key, frame),
                 4 => Anchor::Joined(self.below(newest + 1), frame, age),
+                5 => Anchor::Live(self.pick(&[Some(1350), Some(10_850), None]), age),
                 _ => Anchor::Live(Some(0), age),
             },
             end,

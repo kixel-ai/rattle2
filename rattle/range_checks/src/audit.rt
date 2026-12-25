@@ -1,6 +1,6 @@
 //! What was said to a peer of each group.
 
-use crate::asked::{Asked, rank};
+use crate::asked::{Asked, is_past, rank};
 pub use crate::asked::Rank;
 use moq_lite::{Anchor, Edge, Groups, Largest, Policy, Position, Range, SubscribeResponse, SubscribeStart};
 use std::collections::{BTreeMap, BTreeSet};
@@ -294,8 +294,14 @@ impl Audit {
                 Some((key, _)) => *key,
                 None => 0,
             },
-            // How far back that is, others test.
-            Some(Anchor::Live { min: Some(_), max: _ }) => msg.start.unwrap_or(end),
+            // The newest one that was here by then, or else the first.
+            Some(Anchor::Live { min: Some(min), max: _ }) => {
+                let was_here = |it: &Shown| !it.is_lost && is_past(it.came, min, self.now);
+                match self.shown.iter().rev().find(|(_, it)| was_here(it)).or(self.shown.iter().find(|(_, it)| !it.is_lost)) {
+                    Some((key, _)) => *key,
+                    None => 0,
+                }
+            }
             _ => 0,
         };
         let to = match msg.start {

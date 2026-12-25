@@ -47,6 +47,8 @@ struct Peer {
     others: Vec<Event>,
     /// It doesn't read the groups' streams.
     is_stuck: bool,
+    /// Nor what it is told of its subscriptions.
+    is_deaf: bool,
 }
 
 fn config(limits: Limits, ranges: RangeLimits) -> Config {
@@ -77,6 +79,7 @@ impl Peer {
             given: Vec::new(),
             others: Vec::new(),
             is_stuck: false,
+            is_deaf: false,
         };
         peer.drive();
         peer
@@ -169,6 +172,9 @@ impl Peer {
                         .iter_mut()
                         .find(|it| it.stream.serial() == serial);
                     if let Some(it) = talk {
+                        if self.is_deaf {
+                            continue;
+                        }
                         Peer::take(&mut self.end, stream, &mut it.bytes);
                         continue;
                     }
@@ -482,6 +488,50 @@ fn a_subscription_forgets_no_gap() {
     assert_eq!(peer.over_of(at), Some(Over::Reset(TOO_FAR_BEHIND)));
     let at = peer.ask("w", &[Asked::groups(20_000, 20_001)]);
     assert_eq!(peer.keys(at), [20_000]);
+}
+
+/// A group gets too old for its live join while the peer doesn't read, just as what was said before took the last room. The peer
+/// hears of it once there is room again.
+#[test]
+#[cfg_attr(miri, ignore = "it fills a stream many times")]
+fn a_late_group_is_named_once_there_is_room() {
+    let limits = Limits { groups: 1, ..MANY };
+    // One of these takes the last room for a word of 64 bytes, and nothing after it does.
+    for more in 0..12 {
+        let mut peer = Peer::new(config(limits, RangeLimits::new()));
+        // The first group has the only stream, and never gets too old.
+        let track = peer.track("v", Info::new(), 0..1);
+        peer.is_stuck = true;
+        let first = Asked::groups(0, 1);
+        let at = peer.ask("v", &[live(Some(1000)), first]);
+        peer.put(track, 1);
+        peer.put(track, 2);
+        peer.is_deaf = true;
+        // An answer to each update fills the stream. It holds 8,192 bytes, and nothing starts without room for two words.
+        let stream = peer.talks[at].stream;
+        let mut newest = 1;
+        while peer.end.bytes(stream).len() < 8192 - 128 - 13 {
+            let edit = Edit {
+                remove: vec![newest],
+                add: vec![first],
+                ..Edit::default()
+            };
+            peer.change(at, &edit);
+            newest += 1;
+        }
+        // Large keys make long words, so that a few fill what is left.
+        for key in 0..more {
+            let key = (1 << 40) + 2 * key;
+            peer.end.declare_gap(track, key, key + 1);
+        }
+        peer.end.advance(1500);
+        peer.drive();
+        peer.is_deaf = false;
+        Peer::take(&mut peer.end, stream, &mut peer.talks[at].bytes);
+        peer.drive();
+        let is_named = |it: &Answer| matches!(it, Answer::Lost(Why::Old(_), 1, 2));
+        assert!(peer.answers(at).iter().any(is_named), "{more}");
+    }
 }
 
 /// The peer reads no group's stream, and the open ones are all that there may be. A range that an update adds gets its answer all the

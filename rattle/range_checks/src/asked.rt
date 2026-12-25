@@ -88,9 +88,14 @@ impl Asked {
     /// Whether a group is too late for it, whose next one came at `passed`.
     pub fn is_late(&self, passed: Option<u64>, now: u64) -> bool {
         let (Some(max), Some(passed)) = (self.max_age(), passed) else { return false };
-        let millis = max.as_secs().saturating_mul(1000).saturating_add((max.subsec_nanos() / 1_000_000) as u64);
-        // It may have come at the end of its tick.
-        let ticks = if millis == 0 { 0 } else { millis.div_ceil(TICK).saturating_add(1) };
-        passed.saturating_add(ticks) <= now
+        is_past(passed, max, now)
     }
+}
+
+/// Whether what came in the tick `at` surely was here for so long.
+pub fn is_past(at: u64, age: Duration, now: u64) -> bool {
+    let millis = age.as_secs().saturating_mul(1000).saturating_add((age.subsec_nanos() / 1_000_000) as u64);
+    // It may have come at the end of its tick.
+    let ticks = if millis == 0 { 0 } else { millis.div_ceil(TICK).saturating_add(1) };
+    at.saturating_add(ticks) <= now
 }

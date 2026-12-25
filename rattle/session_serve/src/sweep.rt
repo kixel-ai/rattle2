@@ -140,43 +140,30 @@ impl Publication {
     {
         let Some((from, last)) = self.stale else { return Ok(true) };
         let stale = self.ranges.stale(from, last);
-        let mut at = from;
-        'runs: while at <= last && self.has_room() {
-            let Some(run) = stale.overlapping(&(at..=last)).next() else {
-                self.stale = None;
-                return Ok(true);
-            };
+        let mut left = Some(from);
+        'runs: while let Some(at) = left {
+            if at > last {
+                break;
+            }
+            if !self.has_room() {
+                self.stale = Some((at, last));
+                return Ok(false);
+            }
+            let Some(run) = stale.overlapping(&(at..=last)).next() else { break };
             let to = (*run.end()).max(at).min(last);
-            let Some((first, to)) = self.account.missing((*run.start()).max(at).min(to), to) else {
-                if to >= last {
-                    break;
-                }
-                at = to + 1;
-                continue;
-            };
+            left = to.checked_add(1);
+            let Some((first, to)) = self.account.missing((*run.start()).max(at).min(to), to) else { continue };
+            left = to.checked_add(1);
             // What its group's stream says of these keys isn't known before it ended.
-            let (first, to) = match self.under_way(engine, first) {
-                Some(key) if key > to => {
-                    if to >= last {
-                        break;
-                    }
-                    at = to + 1;
-                    continue;
-                }
-                Some(key) => (key, to),
-                None => (first, to),
+            let first = match self.under_way(engine, first) {
+                Some(key) if key > to => continue,
+                Some(key) => key,
+                None => first,
             };
             let (max_age, until) = self.ranges.patience(first);
             let to = to.min(until);
+            left = to.checked_add(1);
             self.name(first, to, self.why_late(engine, max_age))?;
-            if to >= last {
-                break;
-            }
-            at = to + 1;
-        }
-        if at < last && !self.has_room() {
-            self.stale = Some((at, last));
-            return Ok(false);
         }
         self.stale = None;
         Ok(true)

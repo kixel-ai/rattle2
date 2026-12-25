@@ -1,0 +1,250 @@
+//! The keys of packets and of their headers.
+
+use kuic_fields::PathId;
+use kuic_keys::OpenKey;
+use kuic_packet::{HeaderKey, PacketKey, Sent};
+
+/// How many bytes the toy keys look at, and how many their tag has: what AES-GCM needs too.
+const SAMPLE: usize = 16;
+const TAG: usize = 16;
+
+/// An entry in Rust's table, which ends with this.
+pub struct Handle {
+    id: u64,
+}
+
+impl Handle {
+    pub fn new(id: u64) -> Handle
+        ensures { result.id ≡ id }
+    {
+        Handle { id }
+    }
+
+    #[inline]
+    pub fn id(&self) -> u64
+        ensures { result ≡ self.now.id }
+    {
+        self.id
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        kuic_provider::end(self.id);
+    }
+}
+
+/// Hides headers.
+#[derive(Drop)]
+pub enum Mask {
+    Toy,
+    Foreign { key: Handle, sample: u8 },
+}
+
+impl Mask {
+    pub fn foreign(id: u64) -> Mask {
+        Mask::Foreign { sample: kuic_provider::sample_len(id), key: Handle::new(id) }
+    }
+}
+
+/// Covers what a header key has to with a mask of the first and last byte that it looks at.
+fn cover(number_at: usize, packet: &mut [u8], hides: bool)
+    requires { number_at + 20 ≤ length packet.old }
+    ensures { length packet.new ≡ length packet.old }
+{
+    let mask = packet[number_at + 4] ^ packet[number_at + 19].rotate_left(3);
+    let first = packet[0];
+    let shown = first ^ (mask & if first & 0x80 == 0 { 0x1f } else { 0x0f });
+    packet[0] = shown;
+    // The bits that say how long the number is are among those.
+    let len = if hides { first } else { shown } as usize % 4 + 1;
+    'number: for at in 0..len {
+        packet[number_at + at] = packet[number_at + at] ^ mask.rotate_left(at as u32 + 1);
+    }
+}
+
+impl HeaderKey for Mask {
+    ghost sample = { λ key. specs.sample key };
+
+    #[inline]
+    fn sample_size(&self) -> usize {
+        match self {
+            Mask::Toy => SAMPLE,
+            Mask::Foreign { sample, .. } => *sample as usize,
+        }
+    }
+
+    #[inline]
+    fn decrypt(&self, number_at: usize, packet: &mut [u8]) {
+        match self {
+            Mask::Toy => cover(number_at, packet, false),
+            Mask::Foreign { key, .. } => kuic_provider::mask(key.id, number_at, packet, false),
+        }
+    }
+
+    #[inline]
+    fn encrypt(&self, number_at: usize, packet: &mut [u8]) {
+        match self {
+            Mask::Toy => cover(number_at, packet, true),
+            Mask::Foreign { key, .. } => kuic_provider::mask(key.id, number_at, packet, true),
+        }
+    }
+}
+
+/// What seals.
+#[derive(Drop)]
+pub enum Cipher {
+    /// Both ends know the number.
+    Toy(u64),
+    Foreign { key: Handle, tag: u8 },
+}
+
+/// Seals packets. It notes each number that it was used with, for proofs only.
+#[derive(Drop)]
+pub struct Seal {
+    cipher: Cipher,
+    sent: Sent,
+}
+
+impl Seal {
+    pub fn toy(secret: u64) -> Seal
+        ensures { result.sent ≡ [] }
+    {
+        Seal { cipher: Cipher::Toy(secret), sent: Sent::new() }
+    }
+
+    pub fn foreign(id: u64) -> Seal
+        ensures { result.sent ≡ [] }
+    {
+        Seal { cipher: Cipher::Foreign { tag: kuic_provider::tag_len(id), key: Handle::new(id) }, sent: Sent::new() }
+    }
+}
+
+/// One step of the sum over a packet.
+#[inline]
+fn step(sum: u64, word: u64) -> u64
+    ensures { result ≡ specs.step sum word }
+{
+    (sum ^ word).wrapping_mul(0x100_0000_01b3)
+}
+
+/// The sum of a packet's bytes, by its key, its path and its number.
+fn sum(secret: u64, path: PathId, number: u64, bytes: &[u8]) -> u64
+    ensures { result ≡ specs.sum (specs.nonce secret path.field-0 number) bytes.now }
+{
+    let mut sum = step(step(step(0xcbf2_9ce4_8422_2325, secret), path.0 as u64), number);
+    'bytes: for &byte in bytes {
+        sum = step(sum, byte as u64);
+    }
+    sum
+}
+
+/// The tag of a toy's Retry, of the ID that the client's first Initial went to and all before it.
+pub fn retry_tag(dst_cid: &[u8], packet: &[u8]) -> [u8; 16] {
+    let mut sum = 0;
+    'cid: for &byte in dst_cid {
+        sum = step(sum, byte as u64);
+    }
+    'bytes: for &byte in packet {
+        sum = step(sum, byte as u64);
+    }
+    (sum as u128).to_le_bytes()
+}
+
+/// Whether a toy's Retry ends with its tag.
+pub fn is_retry(dst_cid: &[u8], packet: &[u8]) -> bool
+    ensures { result ≡ specs.is_retry dst_cid.now packet.now }
+{
+    let Some(end) = packet.len().checked_sub(TAG) else { return false };
+    let mut sum = 0;
+    'cid: for &byte in dst_cid {
+        sum = step(sum, byte as u64);
+    }
+    'bytes: for &byte in &packet[..end] {
+        sum = step(sum, byte as u64);
+    }
+    is_sum(sum, &packet[end..])
+}
+
+/// Whether these bytes are the sum, the lowest first, and 0 after that.
+fn is_sum(sum: u64, tag: &[u8]) -> bool
+    ensures { result ≡ specs.is_sum sum tag.now }
+{
+    let mut left = sum;
+    'tag: for &byte in tag {
+        if byte as u64 != left % 0x100 {
+            return false;
+        }
+        left /= 0x100;
+    }
+    true
+}
+
+impl PacketKey for Seal {
+    ghost sent = { λ key. key.sent };
+    ghost tag = { λ key. specs.tag key.cipher };
+
+    #[inline]
+    fn tag_len(&self) -> usize {
+        match &self.cipher {
+            Cipher::Toy(_) => TAG,
+            Cipher::Foreign { tag, .. } => *tag as usize,
+        }
+    }
+
+    #[inline]
+    fn encrypt(&mut self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+        self.sent.add(path, number);
+        match &self.cipher {
+            Cipher::Toy(secret) => {
+                let end = packet.len() - TAG;
+                let mut left = sum(*secret, path, number, &packet[..end]);
+                'tag: for at in end..packet.len() {
+                    packet[at] = (left % 0x100) as u8;
+                    left /= 0x100;
+                }
+            }
+            Cipher::Foreign { key, .. } => kuic_provider::seal(key.id, path.0, number, packet, header_len),
+        }
+    }
+}
+
+/// Opens packets.
+#[derive(Drop)]
+pub enum Opener {
+    /// What [`Cipher::Toy`] with the same number sealed.
+    Toy(u64),
+    Foreign(Handle),
+}
+
+/// What a toy key makes of a packet.
+fn reveal(secret: u64, path: PathId, number: u64, packet: &[u8], header_len: usize) -> Option<usize>
+    requires { header_len ≤ length packet.now }
+    ensures { result ≡ specs.reveals secret path.field-0 number header_len packet.now }
+    ensures inside { elim result [ Some it ↦ header_len + it ≤ length packet.now | None ↦ ⊤ ] }
+{
+    if packet.len() - header_len < TAG {
+        return None;
+    }
+    let end = packet.len() - TAG;
+    if is_sum(sum(secret, path, number, &packet[..end]), &packet[end..]) { Some(end - header_len) } else { None }
+}
+
+impl OpenKey for Opener {
+    ghost opens = { λ key path number header_len packet. specs.opens key path number header_len packet };
+
+    #[inline]
+    fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
+        match self {
+            Opener::Toy(secret) => reveal(*secret, path, number, packet, header_len),
+            Opener::Foreign(key) => kuic_provider::open(key.id, path.0, number, packet, header_len),
+        }
+    }
+
+    fn ends_with(packet: &[u8], token: &[u8; 16]) -> bool {
+        match packet.last_chunk::<16>() {
+            Some(last) => kuic_provider::is_same(*last, *token),
+            None => false,
+        }
+    }
+}

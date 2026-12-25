@@ -35,7 +35,7 @@ hear-impl-Connection-C-H-S-O-N-R-T-F-data_packet generics = record {
 abbrev pub hear-impl-Connection-C-H-S-O-N-R-T-F-handshake_packet {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-runs-Runs-read : runs-Runs-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
     (generics : _) → hear-impl-Connection-C-H-S-O-N-R-T-F-handshake_packet-given {𝓁, _} generics
 hear-impl-Connection-C-H-S-O-N-R-T-F-handshake_packet generics = record {
-  frames = λ now. Lasts now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces × (now.packet.contents.is_refused ≡ false) × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry);
+  frames = λ now. Lasts now.args.self.old.core.life now.self.old.core.life now.args.self.old.core.route.path.spaces now.self.old.core.route.path.spaces × (now.packet.contents.is_refused ≡ false) × IdleFits now.self.old.parts.config × (now.self.old.names.ids.retry ≡ now.args.self.old.names.ids.retry) × Tells now.close;
   frames-measure = λ now. length now.packet.contents.frames.rest.now;
 }
 

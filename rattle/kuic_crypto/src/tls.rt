@@ -1,0 +1,138 @@
+//! The TLS session.
+
+use kuic_base::varint::VarInt;
+use kuic_fields::{ConnectionId, Side};
+use kuic_frame::{Code, TransportError};
+use kuic_handshake::Session;
+use kuic_keys::{LevelKeys, Limits, NextKeys, PacketKeys};
+use kuic_packet::SpaceId;
+use kuic_params::TransportParameters;
+
+use crate::keys::{self, Handle, Mask, Opener, Seal};
+use crate::toy::Toy;
+
+#[derive(Drop)]
+pub enum Tls {
+    Toy(Toy),
+    Foreign { session: Handle, side: Side },
+}
+
+fn toy_keys(both: (u64, u64), toy: &Toy) -> PacketKeys<Seal, Opener>
+    ensures { result.seal.sent ≡ [] }
+{
+    PacketKeys { seal: Seal::toy(both.0), open: Opener::Toy(both.1), limits: Limits { seals: toy.seals, failures: toy.failures } }
+}
+
+fn toy_level(both: (u64, u64), toy: &Toy) -> LevelKeys<Mask, Seal, Opener>
+    ensures { result.packet.seal.sent ≡ [] }
+{
+    LevelKeys { hide: Mask::Toy, show: Mask::Toy, packet: toy_keys(both, toy) }
+}
+
+fn foreign_keys(it: [u64; 4]) -> PacketKeys<Seal, Opener>
+    ensures { result.seal.sent ≡ [] }
+{
+    let [seal, open, seals, failures] = it;
+    PacketKeys { seal: Seal::foreign(seal), open: Opener::Foreign(Handle::new(open)), limits: Limits { seals, failures } }
+}
+
+fn foreign_level(it: kuic_provider::Level) -> LevelKeys<Mask, Seal, Opener>
+    ensures { result.packet.seal.sent ≡ [] }
+{
+    let [hide, show, seal, open, seals, failures] = it;
+    LevelKeys { hide: Mask::foreign(hide), show: Mask::foreign(show), packet: foreign_keys([seal, open, seals, failures]) }
+}
+
+fn level(space: SpaceId) -> u8 {
+    match space {
+        SpaceId::Initial => 0,
+        SpaceId::Handshake => 1,
+        SpaceId::Data => 2,
+    }
+}
+
+impl NextKeys<Seal, Opener> for Tls {
+    fn next_keys(&mut self) -> PacketKeys<Seal, Opener> {
+        match self {
+            Tls::Toy(toy) => toy_keys(toy.next(), toy),
+            Tls::Foreign { session, .. } => foreign_keys(kuic_provider::next_keys(session.id())),
+        }
+    }
+}
+
+impl Session<Mask, Seal, Opener> for Tls {
+    ghost is_right = { λ tls dst_cid packet. specs.is_right tls dst_cid packet };
+
+    fn initial_keys(&mut self, dst_cid: &ConnectionId, side: Side) -> LevelKeys<Mask, Seal, Opener> {
+        match self {
+            Tls::Toy(toy) => toy_level(toy.initial(dst_cid.as_slice()), toy),
+            Tls::Foreign { session, .. } => foreign_level(kuic_provider::initial_keys(session.id(), dst_cid.as_slice(), side == Side::Server)),
+        }
+    }
+
+    fn read(&mut self, space: SpaceId, bytes: &[u8]) -> Result<bool, TransportError> {
+        match self {
+            Tls::Toy(toy) => match toy.read(level(space), bytes) {
+                Some(is_known) => Ok(is_known),
+                None => Err(TransportError::new(Code::crypto(10), "unexpected message")),
+            },
+            Tls::Foreign { session, .. } => match kuic_provider::read(session.id(), level(space), bytes) {
+                Ok(is_known) => Ok(is_known),
+                Err((code, reason)) => {
+                    let code = match VarInt::from_u64(code) {
+                        Ok(code) => Code::from(code),
+                        Err(_) => Code::INTERNAL_ERROR,
+                    };
+                    Err(TransportError { code, frame: None, reason })
+                }
+            },
+        }
+    }
+
+    fn write(&mut self, out: &mut Vec<u8>) -> Option<LevelKeys<Mask, Seal, Opener>> {
+        match self {
+            Tls::Toy(toy) => {
+                let (bytes, keys) = toy.write();
+                out.extend_from_slice(&bytes);
+                Some(toy_level(keys?, toy))
+            }
+            Tls::Foreign { session, .. } => {
+                let (bytes, keys) = kuic_provider::write(session.id());
+                out.extend_from_slice(&bytes);
+                Some(foreign_level(keys?))
+            }
+        }
+    }
+
+    fn is_handshaking(&self) -> bool {
+        match self {
+            Tls::Toy(toy) => toy.is_handshaking(),
+            Tls::Foreign { session, .. } => kuic_provider::is_handshaking(session.id()),
+        }
+    }
+
+    fn params(&self) -> Result<Option<TransportParameters>, TransportError> {
+        let (bytes, side) = match self {
+            Tls::Toy(toy) => (toy.params(), if toy.is_client() { Side::Client } else { Side::Server }),
+            Tls::Foreign { session, side } => (kuic_provider::params(session.id()), *side),
+        };
+        let Some(bytes) = bytes else { return Ok(None) };
+        match TransportParameters::read(side, &bytes) {
+            Ok(params) => Ok(Some(params)),
+            Err(error) => Err(error.error()),
+        }
+    }
+
+    fn is_retry(&self, dst_cid: &ConnectionId, packet: &[u8]) -> bool {
+        match self {
+            Tls::Toy(_) => keys::is_retry(dst_cid.as_slice(), packet),
+            Tls::Foreign { session, .. } => kuic_provider::is_retry(session.id(), dst_cid.as_slice(), packet),
+        }
+    }
+
+    fn confirmed(&mut self) {
+        if let Tls::Foreign { session, .. } = self {
+            kuic_provider::confirmed(session.id());
+        }
+    }
+}

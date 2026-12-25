@@ -1,0 +1,473 @@
+//! The data that goes in and out of a [`Connection`](crate::edge::Connection). It has no contract, so that `kuic`'s side of the comparison runs
+//! the same file.
+//!
+//! Times are in nanoseconds since any moment, the same one for the whole connection.
+
+use crate::edge::VarInt;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Ip {
+    V4([u8; 4]),
+    V6([u8; 16]),
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Address {
+    pub ip: Ip,
+    pub port: u16,
+    /// The interface of an IPv6 address that only has a meaning there, or 0.
+    pub scope: u32,
+}
+
+/// If this side tells the peer its address, or asks for its own.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum AddressDiscovery {
+    /// A server tells, and a client asks.
+    Auto,
+    Off,
+    Send,
+    Receive,
+    Both,
+}
+
+/// Each with `kongest`'s own settings.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Congestion {
+    Bbr3,
+    /// BBR3 that drains its queue when the RTT grows.
+    Kbr,
+    Cubic,
+    /// Always the same window, in bytes, and no pace, for tests.
+    Fixed(u64),
+}
+
+/// What an endpoint asks a peer for, instead of what fits its window.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct AckFrequency {
+    /// How many packets it may leave without an ACK.
+    pub threshold: VarInt,
+    /// The longest that it may wait. None is what it asked for itself.
+    pub max_ack_delay: Option<u64>,
+    /// How far packets may be out of order without an ACK at once.
+    pub reordering: VarInt,
+}
+
+/// Limits when a connection starts or later on. None is the default, or what it was. A window, a count or an interval of 0 is refused.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// Of each direction, how many streams each side may have open.
+    pub max_streams: Option<u64>,
+    /// Bytes that the peer may send ahead on the connection.
+    pub receive_window: Option<u64>,
+    /// Bytes that the peer may send ahead on a stream.
+    pub stream_receive_window: Option<u64>,
+    /// Bytes that are kept until the peer acknowledges them.
+    pub send_window: Option<u64>,
+    /// Bytes a second that the peer gets credit for. 0 is no limit.
+    pub receive_rate: Option<u64>,
+    /// Bytes a second that go out. 0 is no limit.
+    pub send_rate: Option<u64>,
+    /// How long the peer may say nothing before it is asked.
+    pub ping_interval: Option<u64>,
+}
+
+/// What `kuic::transport::Config` has, but for the paths, the log, and the time threshold of loss, which is 9/8 of the RTT.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub limits: Limits,
+    /// How long a connection lives without a packet. None is forever.
+    pub idle_timeout: Option<u64>,
+    /// How long a handshake may take.
+    pub handshake_timeout: u64,
+    /// Streams of a priority take turns.
+    pub send_fairness: bool,
+    /// How many packets later one counts as lost.
+    pub packet_threshold: u32,
+    /// The RTT before one is measured.
+    pub initial_rtt: u64,
+    /// How many probe timeouts of loss are persistent congestion.
+    pub persistent_congestion_threshold: u32,
+    /// The size of the first packets.
+    pub initial_mtu: u16,
+    /// A size that each path is known to carry.
+    pub min_mtu: u16,
+    pub pad_to_mtu: bool,
+    pub mtu_discovery: bool,
+    /// How long an ACK may wait.
+    pub max_ack_delay: u64,
+    pub ack_frequency: Option<AckFrequency>,
+    /// The most receive times in an ACK, or 0 for none.
+    pub receive_timestamps: u32,
+    pub congestion: Congestion,
+    pub address_discovery: AddressDiscovery,
+    /// The bytes of datagrams that are kept until they are read. None refuses datagrams.
+    pub datagram_receive_buffer: Option<usize>,
+    /// Until they are sent.
+    pub datagram_send_buffer: usize,
+    /// The bytes of a handshake that are kept out of order.
+    pub crypto_buffer: usize,
+    pub allow_spin: bool,
+    /// Whether one call may give several datagrams of a size.
+    pub segmentation_offload: bool,
+    pub reset_stream_at: bool,
+}
+
+/// Why a connection can't start, or a limit can't change.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Invalid {
+    /// None at all, or more than 2^60 streams.
+    MaxStreams,
+    /// 0, or 2^62 or more.
+    ReceiveWindow,
+    StreamReceiveWindow,
+    /// 0.
+    SendWindow,
+    PingInterval,
+    /// Less than a millisecond.
+    IdleTimeout,
+    /// Less than a millisecond, or 2^14 of them.
+    MaxAckDelay,
+    /// An ID of more than 20 bytes.
+    ConnectionId,
+    /// No number that QUIC writes.
+    Number,
+}
+
+/// How a connection starts.
+#[derive(Clone, Debug)]
+#[derive(Drop)]
+pub struct Start {
+    pub now: u64,
+    pub is_server: bool,
+    pub version: u32,
+    /// Where the client's Initials go at first, by which their keys are made. After a Retry it's the ID that the server chose there.
+    pub initial: Vec<u8>,
+    /// Our ID in the handshake.
+    pub ours: Vec<u8>,
+    /// A preferred address went out with a second ID of ours.
+    pub prefers: bool,
+    /// How long our IDs are used, if not for as long as the connection.
+    pub lifetime: Option<u64>,
+    /// The ID to send to: `initial` for a client, and what the client chose for a server.
+    pub theirs: Vec<u8>,
+    pub remote: Address,
+    /// The address of ours that the peer knows, if that is known.
+    pub local: Option<Ip>,
+    /// What a client's Initials return to the server, or what a server's Retry asked for.
+    pub token: Vec<u8>,
+    /// Such a token showed that the client's address is its own.
+    pub is_validated: bool,
+    /// The client may move to another address.
+    pub may_move: bool,
+    /// We said that the peer may leave out the fixed bit (RFC 9287).
+    pub grease: bool,
+    /// How many tokens a validated client gets, for later connections.
+    pub tokens: u32,
+}
+
+/// What an endpoint says of itself in the handshake, beside its [`Config`].
+#[derive(Clone, Debug)]
+#[derive(Drop)]
+pub struct Says {
+    pub is_server: bool,
+    /// Our ID in the handshake.
+    pub ours: Vec<u8>,
+    /// The longest datagram that we take. Drop longer ones before the connection sees them.
+    pub max_udp_payload: u16,
+    pub grease: bool,
+    /// The peer may move to another address. Only a server can say no.
+    pub may_move: bool,
+    /// Where the client's first Initial went, of a server.
+    pub first: Option<Vec<u8>>,
+    /// What the server's Retry chose.
+    pub retry: Option<Vec<u8>>,
+    /// What ends the connection if the server lost its state.
+    pub reset_token: Option<[u8; 16]>,
+    /// Where a server would rather be, with an ID of its own.
+    pub prefers: Option<Preferred>,
+}
+
+/// An address that a server prefers. One family may be missing.
+#[derive(Clone, Debug)]
+#[derive(Drop)]
+pub struct Preferred {
+    pub v4: Option<([u8; 4], u16)>,
+    pub v6: Option<([u8; 16], u16)>,
+    pub id: Vec<u8>,
+    pub reset_token: [u8; 16],
+}
+
+/// Keys that hide nothing, for tests.
+#[derive(Clone, Debug)]
+#[derive(Drop)]
+pub struct Toys {
+    /// What it says of itself, from [`parameters`](crate::edge::parameters).
+    pub says: Vec<u8>,
+    /// Makes the random numbers, each time the same.
+    pub seed: u64,
+    /// How many packets a key may seal, and all fail to open.
+    pub seals: u64,
+    pub failures: u64,
+}
+
+/// What the network marked a datagram with.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Ect0,
+    Ect1,
+    /// It met congestion.
+    Ce,
+}
+
+/// Where and when a datagram came.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Arrived {
+    pub remote: Address,
+    /// The address of ours that it came to, if that is known.
+    pub local: Option<Ip>,
+    pub mark: Option<Mark>,
+    /// When the connection got it.
+    pub at: u64,
+    /// When the socket did, if that is known.
+    pub stamp: Option<u64>,
+}
+
+/// Datagrams to send, one behind the other.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Transmit {
+    pub remote: Address,
+    pub local: Option<Ip>,
+    /// How many bytes there are.
+    pub size: usize,
+    /// Each datagram has so many, but for a shorter last one.
+    pub segment: usize,
+    /// To be marked ECT(0).
+    pub ecn: bool,
+    /// It's longer than the path is known to carry, so nobody may fragment it.
+    pub probes_mtu: bool,
+}
+
+/// What the endpoint has to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Drop)]
+pub enum Event {
+    /// Give so many of our IDs, with [`Connection::add_ids`](crate::edge::Connection::add_ids).
+    NeedIds(u32),
+    /// The peer retired this one, so route no more to it.
+    Retired(u64),
+    /// End the connection if this token comes from this address.
+    ResetToken(Address, [u8; 16]),
+    /// A client keeps this for a later connection.
+    Token(Vec<u8>),
+    /// What became of a stream that someone observes.
+    Report(Report),
+    /// The connection ended, and only answers for a while.
+    Draining,
+    /// It's over, and may go.
+    Drained,
+}
+
+/// One of our IDs, with its number and what ends the connection if we lost its state.
+#[derive(Clone, Debug)]
+#[derive(Drop)]
+pub struct Id {
+    pub number: u64,
+    pub id: Vec<u8>,
+    pub reset_token: [u8; 16],
+}
+
+/// Who to call again. Each number is a stream's ID, and each flag says whether it is about streams that go one way.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Wake {
+    Read(u64),
+    Write(u64),
+    End(u64),
+    Acked(u64),
+    Accept(bool),
+    Open(bool),
+    Datagram,
+    Transmit,
+    /// [`Connection::quiesce`](crate::edge::Connection::quiesce) may say something else.
+    Ended,
+    /// The peer turned stale, or live again.
+    Stale,
+    Connected,
+    Closed,
+}
+
+/// Why a call does nothing.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Fail {
+    ConnectionLost,
+    /// The stream was finished, reset, stopped or released, or never opened.
+    Closed,
+    /// The peer stopped the stream, with its code, or the session ended it with ours.
+    Stopped(VarInt),
+    /// The peer reset it, with its code, and all before that was read.
+    Reset(VarInt),
+    /// The peer reset it with fewer bytes left than wanted.
+    Truncated(VarInt),
+    /// Its bytes were dropped as the window was stuck. It has to be stopped.
+    Evicted,
+    /// The window or a packet can never hold that much.
+    TooLarge,
+    /// One side takes no datagrams, or the peer didn't say yet.
+    Unsupported,
+    /// The group was closed, or never opened.
+    NoGroup,
+}
+
+/// How a stream that we sent on ended.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum End {
+    Finished,
+    Stopped(VarInt),
+    Reset(VarInt),
+}
+
+/// Why the connection is over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Drop)]
+pub enum Lost {
+    /// We closed it.
+    Closed(VarInt, Vec<u8>),
+    /// The peer broke the protocol, or our keys are used up: the code, the type of the frame that did it, and why.
+    Fault(VarInt, Option<VarInt>, String),
+    /// The peer's application closed it.
+    PeerClosed(VarInt, Vec<u8>),
+    /// The peer's transport did.
+    PeerFault(VarInt, Option<VarInt>, Vec<u8>),
+    /// The peer lost its state.
+    Reset,
+    VersionMismatch,
+    HandshakeTimeout,
+    TimedOut,
+    /// Nothing reaches the peer.
+    Unreachable,
+}
+
+/// What a reader has at hand.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Lease {
+    pub len: usize,
+    /// Whether the stream ends after them.
+    pub fin: bool,
+}
+
+/// Where a stream that we send on stands.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Progress {
+    /// Where the next write starts.
+    pub offset: u64,
+    /// Up to where the peer has it.
+    pub acked: u64,
+    /// Up to where it was sent.
+    pub sent: u64,
+}
+
+/// What the peer didn't get yet of a stream before some offset.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Report {
+    pub id: u64,
+    pub offset: u64,
+    /// How many bytes were not even sent.
+    pub unsent: u64,
+    /// How many were not acknowledged, with those after a gap.
+    pub unacked: u64,
+}
+
+/// Datagrams in one direction.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Udp {
+    pub datagrams: u64,
+    pub bytes: u64,
+    /// How many calls it took.
+    pub ios: u64,
+}
+
+/// Frames in one direction.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Frames {
+    pub acks: u64,
+    pub ack_frequency: u64,
+    pub crypto: u64,
+    pub connection_close: u64,
+    pub data_blocked: u64,
+    pub datagram: u64,
+    pub handshake_done: u8,
+    pub immediate_ack: u64,
+    pub max_data: u64,
+    pub max_stream_data: u64,
+    pub max_streams_bidi: u64,
+    pub max_streams_uni: u64,
+    pub new_connection_id: u64,
+    pub new_token: u64,
+    pub observed_address: u64,
+    pub path_challenge: u64,
+    pub path_response: u64,
+    pub ping: u64,
+    pub reset_stream: u64,
+    pub retire_connection_id: u64,
+    pub stream_data_blocked: u64,
+    pub streams_blocked_bidi: u64,
+    pub streams_blocked_uni: u64,
+    pub stop_sending: u64,
+    pub stream: u64,
+}
+
+/// The path that the connection is on.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Path {
+    pub remote: Address,
+    pub rtt: u64,
+    pub min_rtt: u64,
+    /// The congestion window.
+    pub window: u64,
+    /// In bytes a second.
+    pub bandwidth: Option<u64>,
+    pub mtu: u16,
+    pub congestion_events: u64,
+    pub spurious_congestion_events: u64,
+    pub lost_packets: u64,
+    pub lost_bytes: u64,
+    pub sent_packets: u64,
+    pub sent_mtu_probes: u64,
+    pub lost_mtu_probes: u64,
+    pub sent_bandwidth_probes: u64,
+    pub sent_bandwidth_probe_bytes: u64,
+    pub black_holes: u64,
+    /// How long the window and the pacer held data back.
+    pub window_blocked: u64,
+    pub pacing_blocked: u64,
+}
+
+/// The credit that both sides gave.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Credit {
+    pub receive_window: u64,
+    pub stream_receive_window: u64,
+    /// What the peer may still send.
+    pub available: u64,
+    /// The most of the window that it ever used.
+    pub peak: u64,
+    /// What readers took and didn't give back.
+    pub held: u64,
+    /// How many streams lost what they had, as the window was stuck.
+    pub evicted: u64,
+    /// How long readers held the whole window.
+    pub held_by_readers: u64,
+    pub held_by_evicted: u64,
+    /// How often writers waited for the peer's credit, and how long.
+    pub stalls: u64,
+    pub stalled: u64,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Stats {
+    pub udp_sent: Udp,
+    pub udp_received: Udp,
+    pub frames_sent: Frames,
+    pub frames_received: Frames,
+    pub path: Path,
+    pub credit: Credit,
+}

@@ -10,11 +10,11 @@ use moq_net::Timestamp;
 
 use super::super::driver::Spawner;
 use super::super::playlist::LowLatency;
-use super::super::{nanos, renditions, span};
 use super::super::renditions::open::{register, set_baseline};
 use super::super::segments::Id;
 use super::super::segments::evicts;
 use super::super::segments::open::{Found, Reader, media};
+use super::super::{nanos, renditions, span};
 use super::parts::open::Cuts;
 use super::{At, Follow, Init, Plan, Rendition, grid, part_target, segments};
 use crate::export::api::Part;
@@ -459,7 +459,10 @@ impl Replaced {
             let is_retired = claim.retired && !claim.pending;
             drop(claim);
             let is_over = is_retired
-                && it.rendition.unlisted().is_none_or(|previous| previous.live.window().closed);
+                && it
+                    .rendition
+                    .unlisted()
+                    .is_none_or(|previous| previous.live.window().closed);
             if is_over {
                 it.rendition.end();
                 it.rendition.close();
@@ -495,7 +498,8 @@ impl Replaced {
         // The timeline went back, so numbers would be those of other segments. A place in the port is a number, so it is lost.
         if start.is_some_and(|start| start < self.end) {
             let listed = self.listed();
-            self.kept.retain(|one| listed.iter().any(|it| Arc::ptr_eq(it, one)));
+            self.kept
+                .retain(|one| listed.iter().any(|it| Arc::ptr_eq(it, one)));
             self.lose();
         }
         // Once another starts, no playlist lists what the one before it still reads. That is so after another run began.
@@ -580,7 +584,11 @@ impl Replaced {
             .kept
             .iter()
             .filter(|it| media(&it.live).0 > 0)
-            .chain(lineage.iter().filter(|it| !it.live.window().segments.is_empty()))
+            .chain(
+                lineage
+                    .iter()
+                    .filter(|it| !it.live.window().segments.is_empty()),
+            )
             .chain(self.watched.iter().map(|it| &it.rendition))
             .chain([&self.newest])
             .map(id)

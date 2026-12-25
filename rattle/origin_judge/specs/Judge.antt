@@ -2,20 +2,20 @@
 
 from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.kixel_net.types use identity-Identity as Identity
-from Rattle.origin_judge.types use rival-Judge as Judge, rival-Rival as Rival, rival-Turn as Turn, sweep-Sweep as Sweep
+from Rattle.origin_judge.types use rival-Asked as Asked, rival-Judge as Judge, rival-Rival as Rival, rival-Turn as Turn, sweep-Sweep as Sweep
 from Rattle.origin_route.specs.Pick use first, is_same_identity, of, only
 from Rattle.origin_route.specs.Route use admits, authorizes, depth, is_probeable, serves, stands, tier
 from Rattle.origin_route.types use
     Broadcast, Handler, Nobody, Session, route-Horizon as Horizon, route-Route as Route, route-Server as Server
 from Rattle.core.specs.Traits.Cmp use nat_cmp
-from Rattle.origin_table.specs.Table use Nodes, at
+from Rattle.origin_table.specs.Table use Nodes, at, filed_as, route_of
 from Rattle.origin_table.types use table-Table as Table
 from Rattle.std.specs.Collections.BTree use BTreeMap, has
 from RattleGenerated.Prelude use None, Option, Some, ◌≡◌, ◌⊎◌
 from RattleOwnership.References use RefValue
 from native.Bool use eqb, ltb
 from native.List use length
-from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 
 -- ---- The routes that it may watch
@@ -52,6 +52,29 @@ as_rival horizons (Some it) = Some (record { route = it.now.id; identity = it.no
 -- The best route of this stream, among those.
 abbrev pub rival_of : Nodes → (text : List ℕ) → List Horizon → (serving identity : Identity) → Option Rival
 rival_of nodes text horizons serving identity = as_rival horizons (first text (of (watchable nodes text horizons serving) identity))
+
+-- ---- Its rival
+
+-- The stream that is watched now, and how far asking its route is.
+abbrev pub turn_seen : Option (RefValue Rival × Asked) → Option (Rival × Asked)
+turn_seen None = None
+turn_seen (Some (rival, asked)) = Some (rival.now, asked)
+
+abbrev pub turn_of : Option Turn → Option (Rival × Asked)
+turn_of None = None
+turn_of (Some turn) = Some (turn.rival, turn.asked)
+
+abbrev pub is_kept : Option Route → Identity → Bool
+is_kept None _ = false
+is_kept (Some it) asked = is_same_identity it.says.identity asked
+
+abbrev pub is_watched : Option Turn → Identity → Bool
+is_watched None _ = false
+is_watched (Some turn) asked = is_same_identity turn.rival.identity asked
+
+-- An answer counts if the route still has the stream that it was asked for, and that is still the rival's.
+abbrev pub is_late_for : Table → Judge → (route : ℕ) → Identity → Bool
+is_late_for table judge route asked = not (is_kept (route_of (filed_as table route)) asked) || not (is_watched judge.turn asked)
 
 -- ---- What it keeps
 

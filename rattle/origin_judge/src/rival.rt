@@ -211,7 +211,9 @@ impl Judge {
     }
 
     /// The stream that is watched now, and how far asking its route is.
-    pub fn rival(&self) -> Option<(&Rival, Asked)> {
+    pub fn rival(&self) -> Option<(&Rival, Asked)>
+        ensures { specs.turn_seen result ≡ specs.turn_of self.now.turn }
+    {
         match &self.turn {
             Some(turn) => Some((&turn.rival, turn.asked)),
             None => None,
@@ -275,7 +277,9 @@ impl Judge {
     }
 
     /// Whether an answer of this route, which had that stream when it was asked, is still the rival's.
-    pub fn is_late(&self, table: &Table, route: u64, asked: &Identity) -> bool {
+    pub fn is_late(&self, table: &Table, route: u64, asked: &Identity) -> bool
+        ensures { result ≡ specs.is_late_for table.now self.now route asked.now }
+    {
         let is_kept = match table.find(route) {
             Some(route) => route.says.identity == *asked,
             None => false,

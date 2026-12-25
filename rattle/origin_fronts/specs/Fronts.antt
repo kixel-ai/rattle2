@@ -4,20 +4,22 @@ from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp, text_eq
 from Rattle.front_track.types use command-Candidate as Candidate
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.kixel_net.specs.Path use within
 from Rattle.kixel_route.specs.Prefix use scan_below
 from Rattle.origin_fronts.types use
-    Absent, Full, New, Nobody, Refused, Shared, Unroutable, fronts-Entry as Entry, fronts-Found as Found, fronts-Fronts as Fronts,
+    Absent, Broadcast as AsBroadcast, Full, Gone, New, Nobody, Refused, Server as AsServer, Shared, Unroutable, fronts-Ask as Ask, fronts-Entry as Entry, fronts-Found as Found, fronts-Fronts as Fronts,
     fronts-Key as Key, fronts-Miss as Miss, fronts-Requester as Requester, fronts-Run as Run, fronts-Seat as Seat
 from Rattle.origin_route.specs.Pick use is_same_identity
 from Rattle.origin_route.specs.Rank use is_claim
-from Rattle.origin_route.types use Any, Handler, Local, Peer, Upstream, route-Horizon as Horizon, route-Link as Link, route-Route as Route
-from Rattle.origin_table.specs.Table use best_at, best_of_at, covers, is_hidden_from, path_cmp
+from Rattle.origin_route.specs.Route use stands, tier
+from Rattle.origin_route.types use Any, Broadcast, Handler, Local, Nobody as NoServer, Peer, Session, Upstream, route-Horizon as Horizon, route-Link as Link, route-Route as Route
+from Rattle.origin_table.specs.Table use best_at, best_of_at, covers, filed_as, is_hidden_from, path_cmp, route_of
 from Rattle.origin_table.types use table-Table as Table
 from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, has, keys, lookup
 from RattleGenerated.Prelude use None, Option, Some, length
 from RattleOwnership.References use RefValue
-from native.Bool use eqb
-from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -159,15 +161,6 @@ HadNone fronts id = lookup (nat_cmp id) fronts.entries ≡ None
 abbrev pub OnlyFront : (id : ℕ) (old new : Entries) → Type 0
 OnlyFront id old new = (other : ℕ) → is_eq (nat_cmp other id) ≡ false → lookup (nat_cmp other) new ≡ lookup (nat_cmp other) old
 
--- What starting one comes to.
-abbrev pub Starts : (old new : Fronts) → Key → Run → Seat → Type 0
-Starts old new key run (New id) = HadNone old id × (Serves new id key.path.text key.horizon run × OnlyFront id old.entries new.entries)
-Starts _ _ _ _ (Shared _) = ⊥
-Starts old new _ _ (Nobody miss) = (new ≡ old) × (miss ≡ Full) × (old.next ≡ 18446744073709551615)
-
-abbrev pub IsNowhere : Miss → Type 0
-IsNowhere miss = (miss ≡ Unroutable) ⊎ (miss ≡ Absent)
-
 abbrev pub everyone : Horizon
 everyone = record { exclude = None; is_local = false; is_upstream = false; max_hops = None; nodes = Any }
 
@@ -177,6 +170,76 @@ is_published table text identity = elim (best_at table text everyone []) [
     | None ↦ false
     | Some best ↦ best.now.is_local && not (is_same_identity best.now.says.identity identity)
   ]
+
+-- ---- Answers
+
+abbrev pub entry_of : Fronts → (id : ℕ) → Option Entry
+entry_of fronts id = lookup (nat_cmp id) fronts.entries
+
+abbrev pub there_at : Table → (route : ℕ) → Option Route
+there_at table route = route_of (filed_as table route)
+
+-- What asking this route for the path comes to. It has left, or doesn't stand there. Nobody answers for it, or a handler that a
+-- broadcast which is published here keeps silent. Or whoever answers is asked, and has this run.
+abbrev pub ask_of : Table → (text : List ℕ) → Option Route → Ask
+ask_of _ _ None = Gone
+ask_of table text (Some it) = cond (stands it && within it.prefix.text text)
+    (elim it.server [
+      | NoServer ↦ Refused
+      | Broadcast ↦ AsBroadcast (run_of it)
+      | Session ↦ AsServer (run_of it)
+      | Handler ↦ cond (is_published table text it.says.identity) Refused (AsServer (run_of it))
+    ]) Gone
+
+abbrev pub is_pick : Option (RefValue Route) → (route : ℕ) → Bool
+is_pick None _ = false
+is_pick (Some it) route = eqb it.now.id route
+
+abbrev pub is_other_stream : Option Identity → Identity → Bool
+is_other_stream None _ = false
+is_other_stream (Some it) asked = not (is_same_identity it asked)
+
+-- The route that answers has another stream now, or the front does.
+abbrev pub has_turned : Option Route → (resolved : Option Identity) → Identity → Bool
+has_turned None _ _ = false
+has_turned (Some it) resolved asked = not (is_same_identity it.says.identity asked) || is_other_stream resolved asked
+
+-- The front would take another stream now, or a later run than the route has, or had when it was asked if it has gone since.
+abbrev pub is_overtaken : (best : Option (RefValue Route)) → Option Route → Run → Bool
+is_overtaken None _ _ = false
+is_overtaken (Some best) there asked = not (is_same_identity best.now.says.identity asked.identity) || elim there [
+    | Some it ↦ eqb (tier best.now) (tier it) && ltb it.says.epoch best.now.says.epoch
+    | None ↦ ltb asked.epoch best.now.says.epoch
+  ]
+
+abbrev pub is_late_for : Table → Option Entry → (route : ℕ) → Run → Set → Bool
+is_late_for _ None _ _ _ = true
+is_late_for table (Some entry) route asked excluded =
+    has_turned (there_at table route) entry.resolved asked.identity || is_overtaken (pick_for table entry excluded) (there_at table route) asked
+
+abbrev pub is_other_late_for : Table → Option Entry → (route : ℕ) → Identity → Bool
+is_other_late_for _ None _ _ = true
+is_other_late_for table (Some entry) route asked = elim (there_at table route) [
+    | None ↦ true
+    | Some it ↦ not (is_same_identity it.says.identity asked) || is_other_stream entry.resolved asked
+  ]
+
+abbrev pub asks_for : Table → Option Entry → (route : ℕ) → Option Ask
+asks_for _ None _ = None
+asks_for table (Some entry) route = Some (ask_of table entry.key.path.text (there_at table route))
+
+abbrev pub is_best_for : Table → Option Entry → (route : ℕ) → Set → Bool
+is_best_for _ None _ _ = false
+is_best_for table (Some entry) route excluded = is_pick (pick_for table entry excluded) route
+
+-- What starting one comes to.
+abbrev pub Starts : (old new : Fronts) → Key → Run → Seat → Type 0
+Starts old new key run (New id) = HadNone old id × (Serves new id key.path.text key.horizon run × OnlyFront id old.entries new.entries)
+Starts _ _ _ _ (Shared _) = ⊥
+Starts old new _ _ (Nobody miss) = (new ≡ old) × (miss ≡ Full) × (old.next ≡ 18446744073709551615)
+
+abbrev pub IsNowhere : Miss → Type 0
+IsNowhere miss = (miss ≡ Unroutable) ⊎ (miss ≡ Absent)
 
 abbrev pub Gets : Table → (text : List ℕ) → Requester → Fronts → (id : ℕ) → Type 0
 Gets table text by fronts id = elim (route_for table text by) [

@@ -380,7 +380,9 @@ impl Fronts {
     }
 
     /// What a front has to do to ask this route, as `Request` and `RequestAlternate` say.
-    pub fn ask(&self, table: &Table, id: u64, route: u64) -> Option<Ask> {
+    pub fn ask(&self, table: &Table, id: u64, route: u64) -> Option<Ask>
+        ensures { result ≡ specs.asks_for table.now (specs.entry_of self.now id) route }
+    {
         let path = &self.entries.get(&id)?.key.path;
         let route = match table.find(route) {
             Some(route) if route.stands() && path.has_prefix(&route.prefix) => route,
@@ -395,7 +397,9 @@ impl Fronts {
     }
 
     /// Whether this route's refusal is the answer for the front: only the best one's is.
-    pub fn is_best(&self, table: &Table, id: u64, route: u64, excluded: &BTreeSet<u64>) -> bool {
+    pub fn is_best(&self, table: &Table, id: u64, route: u64, excluded: &BTreeSet<u64>) -> bool
+        ensures { result ≡ specs.is_best_for table.now (specs.entry_of self.now id) route excluded.now }
+    {
         let Some(entry) = self.entries.get(&id) else { return false; };
         match pick(table, entry, excluded) {
             Some(best) => best.id == route,
@@ -405,7 +409,9 @@ impl Fronts {
 
     /// Whether an answer comes too late: the route was asked when it had this run, and now it has another stream, or the front does, or
     /// a later run has the path.
-    pub fn is_late(&self, table: &Table, id: u64, route: u64, asked: &Run, excluded: &BTreeSet<u64>) -> bool {
+    pub fn is_late(&self, table: &Table, id: u64, route: u64, asked: &Run, excluded: &BTreeSet<u64>) -> bool
+        ensures { result ≡ specs.is_late_for table.now (specs.entry_of self.now id) route asked.now excluded.now }
+    {
         let Some(entry) = self.entries.get(&id) else { return true; };
         let there = table.find(route);
         if let Some(there) = there {
@@ -429,7 +435,9 @@ impl Fronts {
     }
 
     /// The same for one of the other routes, which only has to keep to the front's stream.
-    pub fn is_other_late(&self, table: &Table, id: u64, route: u64, asked: &Run) -> bool {
+    pub fn is_other_late(&self, table: &Table, id: u64, route: u64, asked: &Run) -> bool
+        ensures { result ≡ specs.is_other_late_for table.now (specs.entry_of self.now id) route asked.now.identity }
+    {
         let Some(entry) = self.entries.get(&id) else { return true; };
         let is_kept = match table.find(route) {
             Some(route) => route.says.identity == asked.identity,

@@ -4261,7 +4261,8 @@ Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`17f1035`](https:
 
 A few things differ from kodecs:
 
-- An H.264 or H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits.
+- An H.264 or H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits. Only an H.265 slice may be longer.
+- An H.265 slice has its first 256 bytes unescaped, and twice as many each time that its header goes on. So a header's length, and not its slice's, bounds what is allocated. Finding slice data after the header reads on in place, up to the first byte that isn't zero.
 - An SPS that comes again always has its PPSs read again, where kodecs compares it first. The result is the same.
 - RTMP's decoder waits for a whole chunk header, so an unfinished one counts towards the 64 MiB that can wait to be read.
 - A caller passes in the handshake's random numbers, and a message copies its data.

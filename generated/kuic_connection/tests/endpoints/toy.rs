@@ -80,7 +80,12 @@ impl Packet {
     }
 
     fn tag(&self, first: &[u8], bytes: &[u8]) -> [u8; TAG] {
-        let start = [self.secret(first), 0, self.number]
+        // The path is in the ID that `net` gave for it. All but 1-RTT goes on the first.
+        let path = match (self.level, &self.to[..]) {
+            (DATA, [side, .., path, _]) => u64::from(side ^ path),
+            _ => 0,
+        };
+        let start = [self.secret(first), path, self.number]
             .into_iter()
             .fold(0xcbf2_9ce4_8422_2325, step);
         let sum = bytes
@@ -129,11 +134,16 @@ impl Packet {
         self.frames().iter().any(|it| it.0 == kind)
     }
 
-    /// The numbers that its ACK has.
+    /// The numbers that its ACK has, of the first path.
     pub fn acked(&self) -> Vec<u64> {
         let mut all = Vec::new();
-        for (_, body) in self.frames().iter().filter(|it| matches!(it.0, 2 | 3)) {
+        for (kind, body) in self.frames() {
             let mut body = &body[..];
+            match kind {
+                0x02 | 0x03 => {}
+                0x3e | 0x3f if take(&mut body) == 0 => {}
+                _ => continue,
+            }
             let mut largest = take(&mut body);
             let _delay = take(&mut body);
             let more = take(&mut body);
@@ -210,18 +220,19 @@ pub fn frames(mut bytes: &[u8]) -> Vec<Frame> {
         match kind {
             0 => continue,
             0x01 | 0x1e | 0x1f => {}
-            0x02 | 0x03 => {
-                numbers(2);
+            0x02 | 0x03 | 0x3e | 0x3f => {
+                // Those of several paths name theirs first.
+                numbers(2 + u64::from(kind >= 0x3e));
                 let more = take(&mut rest);
                 (0..=2 * more).for_each(|_| _ = take(&mut rest));
-                if kind == 3 {
+                if kind & 1 == 1 {
                     (0..3).for_each(|_| _ = take(&mut rest));
                 }
             }
             0x04 => numbers(3),
             0x24 | 0xaf => numbers(4),
-            0x05 | 0x11 | 0x15 => numbers(2),
-            0x10 | 0x12 | 0x13 | 0x14 | 0x16 | 0x17 | 0x19 => numbers(1),
+            0x05 | 0x11 | 0x15 | 0x3e75..=0x3e77 | 0x3e79 | 0x3e7c => numbers(2),
+            0x10 | 0x12 | 0x13 | 0x14 | 0x16 | 0x17 | 0x19 | 0x3e7a | 0x3e7b => numbers(1),
             0x06 => {
                 numbers(1);
                 take_prefixed(&mut rest);
@@ -235,8 +246,8 @@ pub fn frames(mut bytes: &[u8]) -> Vec<Frame> {
                     take_prefixed(&mut rest);
                 }
             }
-            0x18 => {
-                numbers(2);
+            0x18 | 0x3e78 => {
+                numbers(2 + u64::from(kind != 0x18));
                 let len = take_bytes(&mut rest, 1)[0];
                 take_bytes(&mut rest, usize::from(len) + 16);
             }

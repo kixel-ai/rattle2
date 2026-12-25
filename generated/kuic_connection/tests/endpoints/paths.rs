@@ -1,0 +1,107 @@
+//! Two connections with several paths (RFC 10069).
+
+use kuic_connection::{Change, Open, PathFail, PathState, Reason};
+
+use crate::net::{CLIENT_AT, MILLI, Pair, SERVER_AT, Setup, socket_at};
+
+fn connected(client: u8, server: u8) -> Pair {
+    Pair::connected(&Setup::several(client), &Setup::several(server))
+}
+
+fn open(socket: u32) -> Open {
+    Open {
+        socket: Some(socket),
+        remote: SERVER_AT,
+        is_backup: false,
+    }
+}
+
+/// Both say something, which has to arrive.
+fn talk(pair: &mut Pair) {
+    let read = [&pair.client, &pair.server].map(|it| it.reads.len());
+    pair.client.say(vec![1; 50_000]);
+    pair.server.say(vec![2; 50_000]);
+    pair.settle(pair.now + 10_000 * MILLI);
+    for (end, read) in [&pair.client, &pair.server].into_iter().zip(read) {
+        assert!(end.reads.len() == read + 1 && end.reads[read].2);
+        assert_eq!(end.reads[read].1.len(), 50_000);
+    }
+}
+
+#[test]
+fn a_client_opens_a_path() {
+    let mut pair = connected(2, 3);
+    assert_eq!(pair.open_path(1), 1);
+    for end in [&pair.client, &pair.server] {
+        assert_eq!(end.conn.paths(), [0, 1]);
+        assert!(end.conn.path_state(1) == Some(PathState::Live));
+        let live = Change {
+            path: 1,
+            state: PathState::Live,
+        };
+        assert!(end.changes.last() == Some(&live));
+    }
+    let seen = pair.server.conn.path_stats(1).expect("a path").remote;
+    assert_eq!(seen, socket_at(1));
+    // The client takes no third.
+    let refused = pair.client.conn.open_path(pair.now, open(2));
+    assert_eq!(refused, Err(PathFail::Limit));
+    let refused = pair.server.conn.open_path(pair.now, open(2));
+    assert_eq!(refused, Err(PathFail::NotClient));
+    talk(&mut pair);
+}
+
+#[test]
+fn both_ends_have_to_allow_it() {
+    for (client, server) in [
+        (Setup::new(), Setup::several(2)),
+        (Setup::several(2), Setup::new()),
+    ] {
+        let mut pair = Pair::connected(&client, &server);
+        let refused = pair.client.conn.open_path(pair.now, open(1));
+        assert_eq!(refused, Err(PathFail::NotNegotiated));
+        talk(&mut pair);
+        assert!(pair.client.conn.path_frames().is_none());
+    }
+}
+
+#[test]
+fn an_abandoned_path_is_gone_and_another_may_come() {
+    let mut pair = connected(2, 2);
+    pair.open_path(1);
+    let now = pair.now;
+    assert!(pair.client.conn.abandon_path(now, 0).is_ok());
+    pair.client.follow(now);
+    let last = pair.client.conn.abandon_path(now, 1);
+    assert_eq!(last, Err(PathFail::Last));
+    talk(&mut pair);
+    for (end, reason) in [&pair.client, &pair.server].into_iter().zip([
+        |it| it == Reason::Local,
+        |it| matches!(it, Reason::Remote(_)),
+    ]
+        as [fn(Reason) -> bool; 2])
+    {
+        assert_eq!(end.conn.paths(), [1]);
+        let mut changes = end.changes.iter().filter(|it| it.path == 0);
+        assert!(changes.any(|it| matches!(it.state, PathState::Abandoned(why) if reason(why))));
+    }
+    // A number isn't used again.
+    assert_eq!(pair.open_path(2), 2);
+    talk(&mut pair);
+}
+
+#[test]
+fn a_forged_packet_opens_no_path() {
+    let mut pair = connected(2, 2);
+    assert!(pair.client.conn.open_path(pair.now, open(1)).is_ok());
+    pair.client.follow(pair.now);
+    let all = pair.send(true);
+    let first = all.iter().find(|it| it.from == socket_at(1)).expect("one");
+    let mut forged = first.clone();
+    *forged.bytes.last_mut().expect("bytes") ^= 1;
+    pair.server.receive(pair.now, &forged);
+    assert_eq!(pair.server.conn.paths(), [0]);
+    assert!(pair.send(false).iter().all(|it| it.to == CLIENT_AT));
+    pair.server.receive(pair.now, first);
+    assert_eq!(pair.server.conn.paths(), [0, 1]);
+}

@@ -461,8 +461,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         self.life.on_close_sent();
     }
 
-    /// Ends the connection, and says whether it was open until now. Only the first reason counts.
-    pub fn end(&mut self, lost: Lost, now: Instant, frequency: &AckFrequencyState) -> bool
+    /// Ends the connection, and says whether it was open until now. Only the first reason counts. `is_here` is as `Life::end` has it.
+    pub fn end(&mut self, lost: Lost, is_here: bool, now: Instant, frequency: &AckFrequencyState) -> bool
         ensures lasts { specs.Continues self.old self.new }
         ensures waits { Waits self.old.life self.new.life }
         ensures closes { (2 ≤ rank self.new.life.state.phase) × (is_silence lost ≡ true → rank self.new.life.state.phase ≡ 4) }
@@ -471,7 +471,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures others { result ≡ true → (i : ℕ) (it : _) → get_elem? self.new.others i ≡ Some it → (timer : _) → at it.path.timers.table.deadlines (path_timer timer) ≡ None }
     {
         let pto = self.slowest(self.highest, frequency);
-        let was_open = self.life.end(lost, now, pto);
+        let was_open = self.life.end(lost, is_here, now, pto);
         if was_open {
             self.silence();
         }

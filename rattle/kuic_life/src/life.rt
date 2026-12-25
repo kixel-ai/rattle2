@@ -330,8 +330,9 @@ impl Life {
     /// Ends the connection, and says whether it was open until now. Only the first reason counts. `pto` is the probe timeout of the highest
     /// level.
     ///
-    /// The peer is told if we closed. If it did, all that we may still send is one packet that says that we heard.
-    pub fn end(&mut self, lost: Lost, now: Instant, pto: Duration) -> bool
+    /// The peer is told if we closed. If it did, all that we may still send is one packet that says that we heard. A fault is told only
+    /// once more comes if its packet came from elsewhere than where our packets go, so not `is_here`.
+    pub fn end(&mut self, lost: Lost, is_here: bool, now: Instant, pto: Duration) -> bool
         ensures { specs.Stays self.old self.new }
         ensures waits { specs.Waits self.old self.new }
         ensures closes { (2 ≤ specs.rank self.new.state.phase) × (specs.is_silence lost ≡ true → specs.rank self.new.state.phase ≡ 4) }
@@ -345,7 +346,8 @@ impl Life {
             self.close = Some(now.saturating_add(self.farewell(pto)));
         }
         match &lost {
-            Lost::Closed { .. } | Lost::Fault(_) => self.state.close((), true),
+            Lost::Closed { .. } => self.state.close((), true),
+            Lost::Fault(_) => self.state.close((), is_here),
             Lost::ApplicationClosed { .. } | Lost::ConnectionClosed { .. } => {
                 // In the handshake the peer knows that its close may be lost, and sends it at each level.
                 let is_told = was_open && self.state.is_established() || self.state.owes_close();
@@ -401,7 +403,7 @@ impl Life {
         };
         if is_due(self.idle) {
             let lost = if self.state.is_handshake() { Lost::HandshakeTimeout } else { Lost::TimedOut };
-            self.end(lost, now, pto);
+            self.end(lost, true, now, pto);
             return Some(Due::Ended);
         }
         if is_due(self.close) {

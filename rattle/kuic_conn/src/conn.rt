@@ -296,7 +296,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         if side == Side::Client {
             if let Err(error) = it.write_crypto() {
-                it.end(now, Lost::Fault(error));
+                it.end(now, Lost::Fault(error), true);
             }
         }
         it
@@ -422,15 +422,15 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
 
     // ---- Its end
 
-    /// Ends the connection, if it's open. Only the first reason counts.
-    pub(crate) fn end(&mut self, now: Instant, lost: Lost)
+    /// Ends the connection, if it's open. Only the first reason counts. `is_here` is as `Life::end` has it.
+    pub(crate) fn end(&mut self, now: Instant, lost: Lost, is_here: bool)
         ensures lasts { core_specs.Continues self.old.core self.new.core }
         ensures closes { (2 ≤ rank self.new.core.life.state.phase) × (is_silence lost ≡ true → rank self.new.core.life.state.phase ≡ 4) }
         ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
         ensures waits { specs.Waits self.old.core.life self.new.core.life }
         ensures first { rank self.old.core.life.state.phase < 2 → self.new.core.life.lost ≡ Some lost }
     {
-        if self.core.end(lost, now, &self.parts.frequency) {
+        if self.core.end(lost, is_here, now, &self.parts.frequency) {
             self.silence(now);
         }
         self.tell_end();

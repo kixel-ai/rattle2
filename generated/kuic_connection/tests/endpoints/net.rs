@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use kuic_connection::{
-    Address, Arrived, Config, Congestion, Connection, Event, Id, Ip, Lost, Mark, Says, Start, Toys,
-    VarInt, defaults, parameters, retry_tag,
+    Address, Arrived, Change, Config, Congestion, Connection, Event, Id, Ip, Lost, Mark, Open,
+    Says, Start, Toys, VarInt, Wake, defaults, parameters, retry_tag,
 };
 
 use crate::toy::{self, Packet};
@@ -22,6 +22,11 @@ pub const SERVER: [u8; 8] = [8; 8];
 /// Where the server is, and the client at first.
 pub const SERVER_AT: Address = place(1);
 pub const CLIENT_AT: Address = place(2);
+
+/// Where the client's datagrams come from that leave by this socket. The first path has none.
+pub const fn socket_at(socket: u32) -> Address {
+    place(10 + socket as u8)
+}
 
 pub const fn place(at: u8) -> Address {
     Address {
@@ -64,6 +69,13 @@ impl Setup {
             seals: u64::MAX,
             retried: None,
         }
+    }
+
+    /// The same for an end that takes so many paths.
+    pub fn several(paths: u8) -> Setup {
+        let mut it = Setup::new();
+        it.config.max_paths = Some(paths);
+        it
     }
 }
 
@@ -115,14 +127,19 @@ pub fn start(now: u64, is_server: bool, setup: &Setup) -> (Start, Vec<u8>) {
 pub struct End {
     pub conn: Connection,
     is_server: bool,
-    ids: BTreeMap<u64, Vec<u8>>,
-    issued: u64,
+    /// By path and number.
+    ids: BTreeMap<(u32, u64), Vec<u8>>,
+    /// The next number of each path but the first, which starts with one.
+    issued: BTreeMap<u32, u64>,
     /// What it still writes to each stream.
     writes: Vec<(VarInt, Vec<u8>)>,
     /// What it read of each stream, and whether that ended.
     pub reads: Vec<(VarInt, Vec<u8>, bool)>,
     pub is_draining: bool,
     pub is_drained: bool,
+    /// Whom the connection named, and which paths changed.
+    pub wakes: Vec<Wake>,
+    pub changes: Vec<Change>,
 }
 
 impl End {
@@ -131,12 +148,14 @@ impl End {
         let mut it = End {
             conn,
             is_server,
-            ids: BTreeMap::from([(0, ours.to_vec())]),
-            issued: 1,
+            ids: BTreeMap::from([((0, 0), ours.to_vec())]),
+            issued: BTreeMap::from([(0, 1)]),
             writes: Vec::new(),
             reads: Vec::new(),
             is_draining: false,
             is_drained: false,
+            wakes: Vec::new(),
+            changes: Vec::new(),
         };
         it.follow(START);
         it
@@ -162,28 +181,46 @@ impl End {
     pub fn follow(&mut self, now: u64) {
         while let Some(event) = self.conn.next_event() {
             match event {
-                Event::NeedIds(count) => {
+                Event::NeedIds(path, count) => {
                     let mut ids = Vec::new();
-                    for _ in 0..count {
-                        let mut id = vec![if self.is_server { 0x80 } else { 0x70 }; 7];
-                        id.push(self.issued as u8);
-                        self.ids.insert(self.issued, id.clone());
+                    let issued = self.issued.entry(path).or_default();
+                    for number in *issued..*issued + u64::from(count) {
+                        // Which path it is for shows in it, for `toy`.
+                        let side = if self.is_server { 0x80 } else { 0x70 };
+                        let id = vec![
+                            side,
+                            side,
+                            side,
+                            side,
+                            side,
+                            side,
+                            side ^ path as u8,
+                            number as u8,
+                        ];
+                        self.ids.insert((path, number), id.clone());
                         ids.push(Id {
-                            number: self.issued,
+                            number,
                             reset_token: reset_token(&id),
                             id,
                         });
-                        self.issued += 1;
                     }
-                    assert!(self.conn.add_ids(count, ids, now).is_ok());
+                    *issued += u64::from(count);
+                    assert!(self.conn.add_ids(path, count, ids, now).is_ok());
                 }
-                Event::Retired(number) => _ = self.ids.remove(&number),
+                Event::Retired(path, number) => _ = self.ids.remove(&(path, number)),
+                Event::PathGone(path) => self.ids.retain(|it, _| it.0 != path),
                 Event::Draining => self.is_draining = true,
                 Event::Drained => self.is_drained = true,
-                Event::ResetToken(..) | Event::Token(_) | Event::Report(_) => {}
+                Event::ResetToken(..)
+                | Event::ForgetToken(_)
+                | Event::Token(_)
+                | Event::Report(_) => {}
             }
         }
-        while self.conn.next_wake().is_some() {}
+        self.changes
+            .extend(std::iter::from_fn(|| self.conn.next_change()));
+        self.wakes
+            .extend(std::iter::from_fn(|| self.conn.next_wake()));
         self.work();
     }
 
@@ -230,7 +267,11 @@ impl End {
         let mut out = Vec::new();
         while let Some(it) = self.conn.transmit(now, 10, &mut out) {
             all.extend(out.chunks(it.segment).map(|bytes| Datagram {
-                from: if self.is_server { SERVER_AT } else { CLIENT_AT },
+                from: match it.socket {
+                    Some(socket) => socket_at(socket),
+                    None if self.is_server => SERVER_AT,
+                    None => CLIENT_AT,
+                },
                 to: it.remote,
                 mark: it.ecn.then_some(Mark::Ect0),
                 bytes: bytes.to_vec(),
@@ -240,8 +281,21 @@ impl End {
         all
     }
 
+    /// The path whose ID a datagram goes to. One that isn't ours is for the first, as the client's first one is.
+    fn path_of(&self, bytes: &[u8]) -> u32 {
+        let to = if bytes[0] & 0x80 == 0 {
+            bytes.get(1..9)
+        } else {
+            bytes.get(6..14)
+        };
+        let mut ids = self.ids.iter();
+        ids.find(|(_, id)| Some(&id[..]) == to)
+            .map_or(0, |(key, _)| key.0)
+    }
+
     pub fn receive(&mut self, now: u64, datagram: &Datagram) {
         let arrived = Arrived {
+            path: self.path_of(&datagram.bytes),
             remote: datagram.from,
             local: None,
             mark: datagram.mark,
@@ -279,8 +333,12 @@ pub struct Pair {
     pub now: u64,
     pub client: End,
     pub server: End,
-    /// Where the client's datagrams come from.
+    /// Where the client's datagrams come from, but for those that leave by another socket.
     pub client_at: Address,
+    /// Nothing gets there.
+    pub deaf: Option<Address>,
+    /// What comes from there met congestion.
+    pub marked: Option<Address>,
 }
 
 /// How long each datagram takes in [`Pair::settle`].
@@ -294,6 +352,8 @@ impl Pair {
             client: End::toy(START, false, client),
             server: End::toy(START, true, server),
             client_at: CLIENT_AT,
+            deaf: None,
+            marked: None,
         }
     }
 
@@ -305,6 +365,26 @@ impl Pair {
         it
     }
 
+    /// Has the client's datagrams come from where it is.
+    fn leave(&self, all: &mut [Datagram]) {
+        let first = all.iter_mut().filter(|it| it.from == CLIENT_AT);
+        first.for_each(|it| it.from = self.client_at);
+    }
+
+    /// Opens another path by a socket of this number, and lets both ends talk until it's live.
+    pub fn open_path(&mut self, socket: u32) -> u32 {
+        let open = Open {
+            socket: Some(socket),
+            remote: SERVER_AT,
+            is_backup: false,
+        };
+        let opened = self.client.conn.open_path(self.now, open);
+        let path = opened.unwrap_or_else(|error| panic!("{error:?}"));
+        self.client.follow(self.now);
+        self.settle(self.now + 1000 * MILLI);
+        path
+    }
+
     pub fn send(&mut self, from_client: bool) -> Vec<Datagram> {
         let end = if from_client {
             &mut self.client
@@ -313,7 +393,7 @@ impl Pair {
         };
         let mut all = end.send(self.now);
         if from_client {
-            all.iter_mut().for_each(|it| it.from = self.client_at);
+            self.leave(&mut all);
         }
         all
     }
@@ -328,7 +408,7 @@ impl Pair {
         let until = self.now + 50 * MILLI;
         let mut all = end.alone(&mut self.now, until);
         if from_client {
-            all.iter_mut().for_each(|it| it.from = self.client_at);
+            self.leave(&mut all);
         }
         all
     }
@@ -356,10 +436,16 @@ impl Pair {
                 return;
             };
             self.now = due.max(self.now);
-            for (_, to_server, datagram) in flights.extract_if(.., |it| it.0 <= due) {
+            for (_, to_server, mut datagram) in flights.extract_if(.., |it| it.0 <= due) {
+                if self.deaf == Some(datagram.to) {
+                    continue;
+                }
+                if self.marked == Some(datagram.from) {
+                    datagram.mark = Some(Mark::Ce);
+                }
                 if to_server {
                     self.server.receive(self.now, &datagram);
-                } else if datagram.to == self.client_at {
+                } else if datagram.to == self.client_at || datagram.to != CLIENT_AT {
                     self.client.receive(self.now, &datagram);
                 }
             }

@@ -117,7 +117,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         match many.accept(&mut self.core, &mut env!(self, arrived.at), path, &sealed, arrived) {
             Ok(is_open) => is_open,
             Err(error) => {
-                self.end(arrived.at, Lost::Fault(error));
+                self.end(arrived.at, Lost::Fault(error), true);
                 false
             }
         }
@@ -179,7 +179,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         let was_handshake = self.core.life().state().is_handshake();
         let step = self.open(now, arrived, sealed);
         if let Some(lost) = self.act(now, arrived, step) {
-            self.end(now, lost);
+            let is_here = arrived.remote == self.core.route().path.data.remote;
+            self.end(now, lost, is_here);
         } else if was_handshake && self.core.life().state().is_established() {
             self.start_paths(now);
             self.read_early(now);
@@ -261,7 +262,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
                 Err(error) => Err(Lost::Fault(error)),
             };
             if let Err(lost) = read {
-                self.end(now, lost);
+                self.end(now, lost, true);
                 return;
             }
         }

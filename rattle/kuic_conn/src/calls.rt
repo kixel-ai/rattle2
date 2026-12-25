@@ -135,7 +135,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             return;
         };
         if let Err(error) = many.on_timeout(&mut self.core, &mut env!(self, now)) {
-            self.end(now, Lost::Fault(error));
+            self.end(now, Lost::Fault(error), true);
         }
     }
 
@@ -310,7 +310,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         }
         let Some(fault) = outcome.fault else { return (sent, false) };
         let (code, reason) = fault.reason();
-        self.end(now, Lost::Fault(TransportError::new(code, reason)));
+        self.end(now, Lost::Fault(TransportError::new(code, reason)), true);
         if fault.is_fatal() {
             // No key may seal a close either.
             self.core.give_up_close();
@@ -353,7 +353,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures stays { 1 ≤ rank self.old.core.life.state.phase → self.new ≡ self.old }
     {
         if self.core.life().state().is_handshake() {
-            self.end(now, Lost::Unreachable);
+            self.end(now, Lost::Unreachable, true);
         }
     }
 
@@ -370,7 +370,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             Some(it) => !it.rem_cid_set,
             None => false,
         };
-        self.end(now, Lost::Closed { code, reason });
+        self.end(now, Lost::Closed { code, reason }, true);
         if is_unanswered && !self.told.0 {
             self.told.0 = true;
             self.events.push_back(Event::Draining);

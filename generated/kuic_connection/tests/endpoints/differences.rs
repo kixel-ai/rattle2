@@ -1,7 +1,7 @@
 //! What ours does where `kuic` does something else, or did before `parity/kuic_connection/patch.sh` changed its copy: one test for each entry
 //! of the README's lists.
 
-use kuic_connection::{Lost, Mark, VarInt};
+use kuic_connection::{Congestion, Lost, Mark, VarInt, Wake};
 
 use crate::net::{
     CLIENT, CLIENT_AT, Datagram, End, FIRST, LATENCY, MILLI, Pair, SERVER, SERVER_AT, START, Setup,
@@ -622,4 +622,111 @@ fn an_answer_to_a_challenge_lets_it_go_on() {
         .filter(is_there)
         .collect();
     assert!(size(&all) > 50_000);
+}
+
+// ---- Several paths
+
+/// Two that take two paths, and have opened both.
+fn on_two_paths(setup: &Setup) -> Pair {
+    let mut pair = Pair::connected(setup, setup);
+    assert_eq!(pair.open_path(1), 1);
+    pair
+}
+
+/// Whether what the client says goes on the first path.
+fn is_on_first(pair: &mut Pair) -> bool {
+    pair.client.say(vec![4; 100]);
+    let all = pair.send(true);
+    let on_first = all.iter().any(|it| it.from == CLIENT_AT);
+    pair.settle(pair.now + 1000 * MILLI);
+    on_first
+}
+
+#[test]
+fn several_paths_wake_nobody_who_waits_for_the_end() {
+    let mut pair = Pair::new(&Setup::several(2), &Setup::several(2));
+    assert!(pair.client.lost().is_none());
+    pair.settle(START + 1000 * MILLI);
+    assert_eq!(pair.open_path(1), 1);
+    assert!(!pair.client.wakes.contains(&Wake::Closed));
+    pair.client
+        .conn
+        .close(pair.now, VarInt::from_u32(1), Vec::new());
+    pair.send(true);
+    assert!(pair.client.wakes.contains(&Wake::Closed));
+}
+
+#[test]
+fn a_repeated_handshake_done_wakes_nobody() {
+    let mut pair = on_two_paths(&Setup::several(2));
+    // It has nothing to send, and waits for that.
+    assert!(pair.send(true).is_empty());
+    pair.client.wakes.clear();
+    pair.forge(false, DATA, LATER, &[0x1e]);
+    assert!(!pair.client.wakes.contains(&Wake::Transmit));
+}
+
+#[test]
+fn an_ack_of_any_path_lets_the_keys_change() {
+    let mut pair = on_two_paths(&Setup::several(2));
+    assert!(pair.client.conn.update_keys());
+    assert!(!pair.client.conn.update_keys());
+    // The client hears nothing on the first path, so the other has the first packet of this phase that is acknowledged.
+    pair.deaf = Some(CLIENT_AT);
+    pair.client.conn.ping();
+    pair.settle(pair.now + 3000 * MILLI);
+    assert!(pair.client.conn.update_keys());
+}
+
+#[test]
+fn marks_count_before_a_path_takes_the_data_back() {
+    let asked = |pair: &Pair| {
+        let stats = pair.client.conn.stats().expect("open");
+        stats.frames_sent.ack_frequency
+    };
+    let window = |pair: &Pair, path| {
+        let it = pair.client.conn.path_stats(path).expect("a path");
+        it.window / u64::from(it.mtu)
+    };
+    // How often the client asks for other ACKs as the first path takes the data back.
+    let asks = |is_marked: bool| {
+        let mut setup = Setup::several(2);
+        setup.config.congestion = Congestion::Cubic;
+        let mut pair = on_two_paths(&setup);
+        for _ in 0..20 {
+            if window(&pair, 0) < 24 {
+                pair.client.say(vec![4; 30_000]);
+                pair.settle(pair.now + 1000 * MILLI);
+            }
+        }
+        // It asks for none before its first path leaves slow start.
+        pair.marked = Some(CLIENT_AT);
+        pair.client.say(vec![4; 3000]);
+        pair.settle(pair.now + 1000 * MILLI);
+        pair.marked = None;
+        // An ACK for a quarter of the window is 4 packets here, and at least 2 less on the other path, or after another mark.
+        let windows = [0, 1].map(|path| window(&pair, path));
+        assert!(
+            (16..22).contains(&windows[0]) && windows[1] < 12,
+            "{windows:?}"
+        );
+        let first = asked(&pair);
+        // Its packets arrive, but it hears nothing of that, and moves the data.
+        pair.deaf = Some(CLIENT_AT);
+        pair.client.conn.ping();
+        pair.settle(pair.now + 1000 * MILLI);
+        assert!(!is_on_first(&mut pair));
+        // It takes the data back only from a path that is worse.
+        assert!(pair.client.conn.set_backup(pair.now, 1, true).is_ok());
+        pair.settle(pair.now + 100 * MILLI);
+        let moved = asked(&pair);
+        assert_eq!(moved, first + 1);
+        pair.deaf = None;
+        pair.marked = is_marked.then_some(CLIENT_AT);
+        pair.settle(pair.now + 10_000 * MILLI);
+        assert!(is_on_first(&mut pair));
+        asked(&pair) - moved
+    };
+    assert!(asks(false) > 0);
+    assert_eq!(asks(true), 0);
 }

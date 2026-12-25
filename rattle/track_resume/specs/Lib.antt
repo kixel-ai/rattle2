@@ -1,0 +1,142 @@
+-- What a track's resume keeps true, by the keys of its groups.
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌
+from Rattle.core.types use ops-range-Range as Range
+from Rattle.track_resume.types use command-Command as Command, feeds-Feed as Feed, resume-Open as Open, resume-Resume as Resume
+from Rattle.track_resume.types.command-Command use Drop, End, Cap, Fill, Lose, Stop, Subscribe
+from RattleGenerated.Prelude use [], List, None, Option, Some, cond, eqb, false, leb, length, ltb, not, true, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, Bool, ⊤
+
+pub from Rattle.rangemap.specs.Ranges use covers
+from Rattle.rangemap.specs.Ranges use Runs
+
+abbrev pub among : Range ℕ → ℕ → Bool
+among run key = not (ltb key run.start) && ltb key run.end
+
+mod _ {A : Type 0} where
+  abbrev pub any : (A → Bool) → List A → Bool
+  any _ [] = false
+  any is (one ∷ rest) = is one || any is rest
+
+  abbrev pub All : (A → Type 0) → List A → Type 0
+  All _ [] = ⊤
+  All Is (one ∷ rest) = Is one × All Is rest
+
+-- ---- The feeds
+
+abbrev pub may_write : (id key : ℕ) → Feed → Bool
+may_write id key feed = eqb feed.id id && covers feed.owes key
+
+-- The feed of this number may write the group.
+abbrev pub is_written : (id key : ℕ) → List Feed → Bool
+is_written id key = any (may_write id key)
+
+abbrev pub owes_of : Option ℕ → ℕ → Feed → Bool
+owes_of of key feed = elim of [ Some source ↦ eqb feed.source source | None ↦ true ] && covers feed.owes key
+
+-- Some feed may bring the group, or one of this source if there is one.
+abbrev pub is_owed_of : Option ℕ → ℕ → List Feed → Bool
+is_owed_of of key = any (owes_of of key)
+
+abbrev pub is_owed : (key : ℕ) → List Feed → Bool
+is_owed = is_owed_of None
+
+abbrev pub is_owed_by : (source key : ℕ) → List Feed → Bool
+is_owed_by source = is_owed_of (Some source)
+
+-- Once there is a route, a feed of any other source brings no group from this one on.
+abbrev pub IsBelow : Option ℕ → ℕ → Feed → Type 0
+IsBelow None _ _ = ⊤
+IsBelow (Some source) from feed = feed.source ≢ source → (key : ℕ) → covers feed.owes key ≡ true → key < from
+
+abbrev pub AreUnder : Option ℕ → ℕ → List Feed → Type 0
+AreUnder route from = All (IsBelow route from)
+
+abbrev pub IsUnder : Resume → Type 0
+IsUnder it = AreUnder it.route it.from it.feeds
+
+-- ---- The groups that have begun
+
+-- It has begun, and it isn't whole.
+abbrev pub is_open : (key : ℕ) → List Open → Bool
+is_open key = any λ (it : Open). eqb it.owed.group key
+
+-- This feed wrote it last.
+abbrev pub is_writer : (feed key : ℕ) → List Open → Bool
+is_writer feed key = any λ (it : Open). eqb it.owed.group key && eqb it.feed feed
+
+-- Each of them is being written, or it is among the `missing`.
+abbrev pub AreKept : (missing : Runs ⊤) → List Feed → List Open → Type 0
+AreKept missing feeds =
+    All λ (it : Open). (is_written it.feed it.owed.group feeds ≡ true) ⊎ (covers missing it.owed.group ≡ true)
+
+-- It has begun, and a feed that may write it does.
+abbrev pub brings : (key : ℕ) → List Feed → Open → Bool
+brings key feeds it = eqb it.owed.group key && is_written it.feed key feeds
+
+abbrev pub is_brought : (key : ℕ) → List Feed → List Open → Bool
+is_brought key feeds = any (brings key feeds)
+
+-- ---- What always holds
+
+-- Nobody was asked for what is wanted, and the front owes the next route.
+abbrev pub Waits : Resume → Type 0
+Waits it = (it.route ≡ None) × (it.is_last ≡ false)
+
+pub record Well (it : Resume) : Type 0 where
+  -- No route that was replaced brings a group from the boundary on.
+  pub under : IsUnder it
+  -- What is wanted is there, or was given up and reported, or some feed was asked for it.
+  pub asked : (key : ℕ) → covers it.wanted key ≡ true → covers it.settled key ≡ false → Waits it ⊎ (is_owed key it.feeds ≡ true)
+  -- Each group that began and isn't whole is being written, or it is wanted, so that the same goes for its rest.
+  pub awaited : (key : ℕ) → is_open key it.open ≡ true
+      → (is_brought key it.feeds it.open || (covers it.wanted key && not (covers it.settled key))) ≡ true
+
+-- ---- What is said
+
+abbrev pub tells : ℕ → Command → Bool
+tells key (Lose first end) = among (record { start = first; end = end }) key
+tells _ _ = false
+
+abbrev pub asks : (source key : ℕ) → Command → Bool
+asks source key (Subscribe _ of from) = eqb of source && not (ltb key from)
+asks source key (Fill _ of first end) = eqb of source && among (record { start = first; end = end }) key
+asks _ _ _ = false
+
+abbrev pub is_told : ℕ → List Command → Bool
+is_told key = any (tells key)
+
+abbrev pub is_asked : (source key : ℕ) → List Command → Bool
+is_asked source key = any (asks source key)
+
+-- Nothing that was said is lost.
+abbrev pub Grows : (old new : List Command) → Type 0
+Grows old new = ((key : ℕ) → is_told key old ≡ true → is_told key new ≡ true)
+    × ((source key : ℕ) → is_asked source key old ≡ true → is_asked source key new ≡ true)
+
+-- Each group that was given up is reported.
+abbrev pub Tells : (old new : Resume) → List Command → Type 0
+Tells old new out = (key : ℕ) → covers old.settled key ≡ false → covers new.settled key ≡ true → is_told key out ≡ true
+
+-- What was settled stays so.
+abbrev pub Settles : (old new : Resume) → Type 0
+Settles old new = (key : ℕ) → covers old.settled key ≡ true → covers new.settled key ≡ true
+
+-- The track is only over once nothing that is wanted is missing.
+abbrev pub Ends : (old new : Resume) → Type 0
+Ends old new = new.is_over ≡ true → (old.is_over ≡ true)
+    ⊎ ((key : ℕ) → covers new.wanted key ≡ true → covers new.settled key ≡ true)
+
+-- The route owes each group that is wanted and not settled, but for what it lacks. It was asked now, if not before.
+abbrev pub Serves : (old new : Resume) → List Command → Type 0
+Serves old new out = (source key : ℕ) → new.route ≡ Some source
+    → covers new.wanted key ≡ true → covers new.settled key ≡ false → covers old.refused key ≡ false
+    → (is_owed_by source key new.feeds ≡ true) × ((is_asked source key out ≡ true) ⊎ (is_owed_by source key old.feeds ≡ true))
+
+-- ---- What stays
+
+abbrev pub SameRoute : (old new : Resume) → Type 0
+SameRoute old new = (new.wanted ≡ old.wanted) × (new.route ≡ old.route) × (new.from ≡ old.from) × (new.is_last ≡ old.is_last)
+
+-- Some feed brings less now, and nothing else is different.
+abbrev pub Forgoes : (old new : Resume) → Type 0
+Forgoes old new = (new ≡ record old { feeds = new.feeds })
+    × ((route : Option ℕ) (from : ℕ) → AreUnder route from old.feeds → AreUnder route from new.feeds)

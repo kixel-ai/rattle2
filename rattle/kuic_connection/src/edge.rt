@@ -183,7 +183,12 @@ struct Brings {
 /// Starts a connection, if its settings are valid.
 fn start(from: Start, config: &Config, brings: Brings) -> Result<Connection, Invalid> {
     let controls = convert::controls(config.congestion);
+    let has_paths = config.max_paths.is_some();
     let config = convert::settings_of(config, &from.ours, from.is_server)?;
+    // Two paths have packets of the same number, so keys that ignore the path would use a nonce twice.
+    if has_paths && !brings.session.multipath() {
+        return Err(Invalid::Paths);
+    }
     if from.token.len() as u64 >= 1 << 62 {
         return Err(Invalid::Number);
     }

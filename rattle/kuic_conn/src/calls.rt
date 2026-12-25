@@ -324,10 +324,13 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
     pub fn on_new_ids(&mut self, path: PathId, asked: u32, ids: &[IssuedCid], now: Instant)
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
+        if self.core.is_closed() {
+            return;
+        }
         match self.many.as_deref_mut() {
             Some(many) => many.on_new_ids(&mut self.core, &mut env!(self, now), path, asked, ids),
             None => {
-                if !self.core.is_closed() && path.0 == 0 {
+                if path.0 == 0 {
                     self.core.ids_mut().on_new_ids(asked, ids, now, &mut self.parts.packets.data.pending, &mut self.timers);
                 }
             }

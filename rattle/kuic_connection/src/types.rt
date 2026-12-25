@@ -97,7 +97,7 @@ pub struct Config {
     pub max_ack_delay: u64,
     pub ack_frequency: Option<AckFrequency>,
     /// How many paths there may be at once, if the peer allows several too (RFC 10069). None is always one. Several need IDs of ours that
-    /// aren't empty, and a client that asks for no receive times.
+    /// aren't empty, a client that asks for no receive times, and TLS keys that take the path into the nonce.
     pub max_paths: Option<u8>,
     /// The most receive times in an ACK, or 0 for none. With several paths there are none.
     pub receive_timestamps: u32,

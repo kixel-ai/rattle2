@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kuic_connection::{Connection, Lost, VarInt, defaults};
+use kuic_connection::{Connection, Invalid, Lost, Open, VarInt, defaults};
 use rcgen::{CertificateParams, PKCS_ECDSA_P256_SHA256};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
@@ -10,7 +10,7 @@ use rustls::quic::{self, KeyChange, Space, Suite, Version};
 use rustls::{ClientConfig, RootCertStore, ServerConfig, Side};
 use stand_ins::provider::{self, HeaderKey, Level, PacketKey, Packets, Session};
 
-use crate::net::{Datagram, End, LATENCY, MILLI, START, Setup, start};
+use crate::net::{Datagram, End, LATENCY, MILLI, SERVER_AT, START, Setup, start};
 
 struct Header(Box<dyn quic::HeaderProtectionKey>);
 
@@ -41,16 +41,21 @@ impl PacketKey for Key {
         self.0.tag_len() as u8
     }
 
-    fn seal(&self, _path: u32, number: u64, packet: &mut [u8], header_len: usize) {
+    fn seal(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize) {
         let (header, rest) = packet.split_at_mut(header_len);
         let (payload, end) = rest.split_at_mut(rest.len() - self.0.tag_len());
-        let tag = self.0.encrypt_in_place(number, header, payload);
+        let tag = self
+            .0
+            .encrypt_in_place_for_path(path, number, header, payload);
         end.copy_from_slice(tag.expect("a packet is never too long").as_ref());
     }
 
-    fn open(&self, _path: u32, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
+    fn open(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize> {
         let (header, payload) = packet.split_at_mut(header_len);
-        let opened = self.0.decrypt_in_place(number, header, payload).ok()?;
+        let opened = self
+            .0
+            .decrypt_in_place_for_path(path, number, header, payload)
+            .ok()?;
         Some(opened.len())
     }
 }
@@ -77,6 +82,8 @@ struct Tls {
     /// For the Initial packets.
     suite: Suite,
     next: Option<quic::Secrets>,
+    /// Whether it says that several paths may share its keys.
+    multipath: bool,
 }
 
 impl Session for Tls {
@@ -126,6 +133,10 @@ impl Session for Tls {
         self.tls.quic_transport_parameters().map(<[u8]>::to_vec)
     }
 
+    fn multipath(&self) -> bool {
+        self.multipath
+    }
+
     /// No server here asks for one.
     fn is_retry(&self, _dst_cid: &[u8], _packet: &[u8]) -> bool {
         false
@@ -160,6 +171,10 @@ fn configs(provider: &Arc<CryptoProvider>, trusts: bool) -> (Arc<ClientConfig>, 
 
 /// Both ends of a connection.
 fn ends(trusts: bool) -> [End; 2] {
+    try_ends(trusts, None, false).map(|it| it.unwrap_or_else(|_| panic!("valid settings")))
+}
+
+fn try_ends(trusts: bool, max_paths: Option<u8>, multipath: bool) -> [Result<End, Invalid>; 2] {
     let provider = Arc::new(rind_rustls::default_provider());
     let (client, server) = configs(&provider, trusts);
     let suites = provider.cipher_suites.iter().filter_map(|it| it.tls13());
@@ -169,6 +184,7 @@ fn ends(trusts: bool) -> [End; 2] {
         .expect("the suite of Initial packets");
     let mut setup = Setup::new();
     setup.config = defaults();
+    setup.config.max_paths = max_paths;
     [false, true].map(|is_server| {
         let (from, says) = start(START, is_server, &setup);
         let tls = if is_server {
@@ -181,6 +197,7 @@ fn ends(trusts: bool) -> [End; 2] {
             tls: tls.expect("a session"),
             suite,
             next: None,
+            multipath,
         }));
         let source = provider.secure_random;
         let random = provider::add_random(move |high| {
@@ -194,7 +211,7 @@ fn ends(trusts: bool) -> [End; 2] {
         });
         let tokens = provider::add_tokens(|_, _| None);
         let conn = Connection::new(from, &setup.config, session, random, tokens);
-        End::new(conn.unwrap_or_else(|_| panic!("valid settings")), is_server)
+        conn.map(|it| End::new(it, is_server))
     })
 }
 
@@ -261,6 +278,36 @@ fn a_real_tls_works() {
     );
     // Nothing is left of the keys, the sessions and the sources of random numbers.
     drop(pair);
+    assert_eq!(provider::entries(), 0);
+
+    // With keys that take the path into the nonce, there may be another, which then has all alone.
+    let mut pair = try_ends(true, Some(2), true).map(|it| it.unwrap_or_else(|_| panic!("valid")));
+    let mut now = START;
+    talk(&mut pair, &mut now, START + 1000 * MILLI);
+    let open = Open {
+        socket: Some(1),
+        remote: SERVER_AT,
+        is_backup: false,
+    };
+    assert_eq!(pair[0].conn.open_path(now, open), Ok(1));
+    pair[0].follow(now);
+    let until = now + 1000 * MILLI;
+    talk(&mut pair, &mut now, until);
+    assert!(pair[0].conn.abandon_path(now, 0).is_ok());
+    for (side, end) in pair.iter_mut().enumerate() {
+        end.say(vec![side as u8; 100_000]);
+    }
+    let until = now + 5000 * MILLI;
+    talk(&mut pair, &mut now, until);
+    for (side, end) in pair.iter().enumerate() {
+        assert_eq!(end.conn.paths(), [1]);
+        assert!(end.reads[0].2 && end.reads[0].1 == vec![1 - side as u8; 100_000]);
+    }
+    drop(pair);
+    // With others both ends refuse, as packets of two paths would have the same nonces.
+    for end in try_ends(true, Some(2), false) {
+        assert!(matches!(end, Err(Invalid::Paths)));
+    }
     assert_eq!(provider::entries(), 0);
 
     // A client that doesn't trust the server says why it ends.

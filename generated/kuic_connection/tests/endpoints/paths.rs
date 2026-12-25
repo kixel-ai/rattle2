@@ -1,6 +1,6 @@
 //! Two connections with several paths (RFC 10069).
 
-use kuic_connection::{Change, Open, PathFail, PathState, Reason};
+use kuic_connection::{Change, Open, PathFail, PathState, Reason, VarInt};
 
 use crate::net::{CLIENT_AT, MILLI, Pair, SERVER_AT, Setup, socket_at};
 
@@ -104,4 +104,21 @@ fn a_forged_packet_opens_no_path() {
     assert!(pair.send(false).iter().all(|it| it.to == CLIENT_AT));
     pair.server.receive(pair.now, first);
     assert_eq!(pair.server.conn.paths(), [0, 1]);
+}
+
+#[test]
+fn a_closed_connection_takes_no_ids() {
+    let mut client = Setup::several(2);
+    client.lifetime = Some(60_000 * MILLI);
+    let mut pair = Pair::connected(&client, &Setup::several(2));
+    let conn = &mut pair.client.conn;
+    // It asks for IDs for the path after this one, which only come once it's closed.
+    assert!(conn.open_path(pair.now, open(1)).is_ok());
+    conn.close(pair.now, VarInt::from_u32(1), Vec::new());
+    let end = conn.next_timeout().expect("a time");
+    pair.client.follow(pair.now);
+    assert_eq!(pair.client.conn.next_timeout(), Some(end));
+    pair.client.handle_timeout(end);
+    assert!(pair.client.is_drained);
+    assert_eq!(pair.client.conn.next_timeout(), None);
 }

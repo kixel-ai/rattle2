@@ -57,6 +57,8 @@ pub struct Setup {
     pub seals: u64,
     /// The ID that a server's Retry chose, and its token.
     pub retried: Option<([u8; 8], Vec<u8>)>,
+    /// How long an ID of its own is good for.
+    pub lifetime: Option<u64>,
 }
 
 impl Setup {
@@ -68,6 +70,7 @@ impl Setup {
             config,
             seals: u64::MAX,
             retried: None,
+            lifetime: None,
         }
     }
 
@@ -106,7 +109,7 @@ pub fn start(now: u64, is_server: bool, setup: &Setup) -> (Start, Vec<u8>) {
         initial: first.clone(),
         ours: ours.to_vec(),
         prefers: false,
-        lifetime: None,
+        lifetime: setup.lifetime,
         theirs: if is_server { CLIENT.to_vec() } else { first },
         remote: if is_server { CLIENT_AT } else { SERVER_AT },
         local: None,

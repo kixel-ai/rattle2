@@ -1,0 +1,122 @@
+-- The steps around a program's foreign code. Each function adds to a step what one in `src/foreign.rt` does.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌
+from Rattle.snek_builds.types use
+    foreign-A_SCRIPT as A_SCRIPT, foreign-AXIOMS as AXIOMS, foreign-BASH as BASH, foreign-COMPARE as COMPARE, foreign-DOT_AXIOMS as DOT_AXIOMS,
+    foreign-DOT_O as DOT_O, foreign-DOT_RS as DOT_RS, foreign-Foreign as Foreign, foreign-IMPORTS as IMPORTS, foreign-Joining as Joining,
+    foreign-LIST_IMPORTS as LIST_IMPORTS, foreign-OBJECT as OBJECT, foreign-PIPEFAIL as PIPEFAIL, foreign-SHIMS as SHIMS,
+    foreign-STRICT as STRICT, foreign-Written as Written, words-IMAGE as IMAGE
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.types use
+    File, command-AN_AXIOM as AN_AXIOM, command-AN_CRATE_NAME as AN_CRATE_NAME, command-AN_FOREIGN_STACK as AN_FOREIGN_STACK,
+    command-AN_IMAGE as AN_IMAGE, command-AN_LIBRARY_CRATES as AN_LIBRARY_CRATES, command-AN_O3 as AN_O3,
+    command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_plan.specs.Steps use
+    in_library, in_proofs, links, named, nothing, option, read, root, say, sources, start, starts_verdict, write
+from Rattle.snek_plan.types use
+    crates-Crate as Crate, crates-File as CrateFile, crates-Logic as Logic, draft-Draft as Draft, steps-ACCESS as ACCESS,
+    steps-ALLOC as ALLOC, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, steps-CORE as CORE, steps-GLOBAL as GLOBAL, steps-HEAP as HEAP,
+    steps-IN_CRATES as IN_CRATES, steps-OS as OS, steps-Planned as Planned, steps-RTB as RTB, steps-SLASH as SLASH, steps-STD as STD
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, ltb, ◌%◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- A number
+
+-- The last digit of a number, and up to so many before it.
+abbrev pub digits : ℕ → ℕ → Text
+digits zero n = [ 48 + n % 10 ]
+digits (suc more) n = cond (ltb n 10) [] (digits more (n / 10)) ++ [ 48 + n % 10 ]
+
+abbrev pub decimal : ℕ → Text
+decimal n = digits 19 n
+
+-- ---- What is linked
+
+abbrev pub object_of : Crate → Text
+object_of it = in_proofs it.name DOT_O
+
+abbrev pub shims_of : Crate → Text
+shims_of it = in_proofs it.name DOT_RS
+
+abbrev pub axioms_of : Crate → Text
+axioms_of it = in_proofs it.name DOT_AXIOMS
+
+abbrev pub body : Text → ℕ → Draft → Draft
+body stem compiled it = let path = in_proofs stem RTB in read path (ledger.Step compiled) (say path it)
+
+abbrev pub each_body : List Planned → Draft → Draft
+each_body [] it = it
+each_body (first ∷ rest) it = each_body rest (body first.stem first.bodies it)
+
+abbrev pub library_bodies : Draft → Draft
+library_bodies it =
+    let a = say (in_library CORE RTB) it in
+    let b = say (in_library OS RTB) a in
+    let c = say (in_library ACCESS RTB) b in
+    let d = say (in_library GLOBAL RTB) c in
+    let e = say (in_library ALLOC RTB) d in
+    let f = say (in_library HEAP RTB) e in
+    say (in_library STD RTB) f
+
+abbrev pub opens_object : Crate → Draft
+opens_object one =
+    let a = option AN_CRATE_NAME one.name (start OBJECT (object_of one)) in
+    say AN_WHOLE_PROGRAM (say AN_O3 (option AN_LIBRARY_CRATES ALL_OF_LIBRARY a))
+
+abbrev pub object : Crate → List Planned → ℕ → Draft
+object one below compiled = library_bodies (each_body below (body one.name compiled (opens_object one)))
+
+abbrev pub imports : Crate → ℕ → Draft
+imports one compiled =
+    let a = option AN_CRATE_NAME one.name (start LIST_IMPORTS IMPORTS) in
+    read (object_of one) (ledger.Step compiled) (say (object_of one) a)
+
+abbrev pub shims : Crate → Bool → List Planned → Draft
+shims one as_program made = root one as_program (sources one.below made (named one (start SHIMS (shims_of one))))
+
+abbrev pub read_files : List CrateFile → Draft → Draft
+read_files [] it = it
+read_files (first ∷ rest) it = read_files rest (read first.path (File first.digest) it)
+
+abbrev pub read_written : List Written → Draft → Draft
+read_written [] it = it
+read_written (first ∷ rest) it = read_written rest (read first.path (ledger.Step first.step) it)
+
+abbrev pub image : Foreign → List Written → Draft
+image foreign written = write IMAGE (read_written written (read_files foreign.sources (say foreign.image nothing)))
+
+-- ---- What is assumed of it
+
+abbrev pub each_axiom : List Text → Draft → Draft
+each_axiom [] it = it
+each_axiom (first ∷ rest) it = each_axiom rest (option AN_AXIOM first it)
+
+abbrev pub opens_join : Crate → Logic → Joining → Draft
+opens_join one logics joining =
+    let a = say AN_O3 (starts_verdict one logics (in_proofs one.name [])) in
+    let b = option AN_FOREIGN_STACK (decimal joining.stack) (option AN_IMAGE IMAGE a) in
+    each_axiom joining.axioms b
+
+-- The verdict of a program, in an image, given just these axioms. It lists those that it took.
+abbrev pub join : Crate → Logic → List Planned → ℕ → ℕ → Joining → Draft
+join one logics made compiled checked joining =
+    write (axioms_of one) (read IMAGE joining.image (links one made compiled checked (opens_join one logics joining)))
+
+abbrev pub committed_of : Crate → Foreign → Text
+committed_of one foreign = IN_CRATES ++ one.name ++ SLASH ++ foreign.axioms
+
+abbrev pub read_if : Text → Option Text → Draft → Draft
+read_if _ None it = it
+read_if path (Some digest) it = read path (File digest) it
+
+-- Fails unless this list, but for why each holds, is the committed one.
+abbrev pub axioms : Crate → Foreign → ℕ → Text → Draft
+axioms one foreign joined list =
+    let committed = committed_of one foreign in
+    let a = say AXIOMS (say COMPARE (say A_SCRIPT (say PIPEFAIL (say STRICT (say BASH nothing))))) in
+    read list (ledger.Step joined) (read_if committed foreign.list (say list (say committed a)))
+
+-- The names of those that may declare foreign functions.
+abbrev pub foreign_of : List Crate → List Text
+foreign_of [] = []
+foreign_of (first ∷ rest) = cond first.is_foreign [ first.name ] [] ++ foreign_of rest

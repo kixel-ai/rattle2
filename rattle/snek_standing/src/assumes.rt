@@ -1,0 +1,178 @@
+//! Whether the steps of a plan are those of a proof that takes the contracts of foreign functions as given.
+
+use snek_builds::foreign::{Foreign, IMPORTS, Joining, Written, axioms, axioms_of, foreign_of, image, imports, join, object, shims, shims_of};
+use snek_ledger::ledger::{Ledger, Source, copy};
+use snek_ledger::settle::{Aim, Claim};
+use snek_plan::covers::{Subject, are_libraries, is, is_chain, split};
+use snek_plan::crates::{Crate, is_same};
+use snek_plan::steps::{Planned, bodies, interface, theorem_of_program};
+
+/// What a conditional proof is of. It is what was asked for, and no part of the plan.
+#[derive(Clone, Copy)]
+pub enum Role<'a> {
+    /// A library, whose own foreign functions or those of one below it are given.
+    Library,
+    /// A program that is linked with this foreign code of its own.
+    Linked(&'a Foreign),
+    /// A program that is added to an image which someone else linked.
+    Joined(&'a Joining),
+}
+
+/// The steps of a program that its verdict reads, by their numbers in the plan, with that itself.
+#[derive(Clone, Copy)]
+struct Own {
+    front: usize,
+    compiled: usize,
+    checked: usize,
+    joined: usize,
+}
+
+/// Whether the plan has all steps of such a proof of these crates, and the claim names just those.
+pub fn assumes(it: &Ledger, aim: &Aim, of: &Subject, role: &Role<'_>) -> bool
+    ensures { result ≡ true → specs.Assumes it.now.steps aim.now of.now role.now }
+{
+    if !is_chain(&of.chain) {
+        return false;
+    }
+    let made = split(&of.chain, &aim.needs, of.as_program);
+    if !are_libraries(it, &aim.needs, of, &made) || made.len() > aim.needs.len() / 5 {
+        return false;
+    }
+    match role {
+        Role::Library => is_library(aim, of, &made),
+        Role::Joined(joining) => is_added(it, aim, of, &made, joining),
+        Role::Linked(foreign) => is_whole(it, aim, of, &made, foreign),
+    }
+}
+
+/// Whether the claim is that of a library, and needs nothing but the steps of these.
+fn is_library(aim: &Aim, of: &Subject, made: &[Planned]) -> bool
+    ensures { result ≡ true → specs.IsLibrary aim.now of.now made.now }
+{
+    if of.as_program || made.len() != of.chain.len() || aim.needs.len() % 5 != 0 || aim.needs.len() / 5 != made.len() {
+        return false;
+    }
+    let has_none = foreign_of(&of.chain).is_empty();
+    !has_none && match &aim.claim {
+        Claim::Conditional(None) => true,
+        _ => false,
+    }
+}
+
+/// Whether the claim is that of a program in an image that someone else linked.
+fn is_added(it: &Ledger, aim: &Aim, of: &Subject, made: &[Planned], joining: &Joining) -> bool
+    requires { length made.now ≤ length aim.now.needs / 5 }
+    ensures { result ≡ true → specs.IsAdded it.now.steps aim.now of.now made.now joining.now }
+{
+    let needs = aim.needs.as_slice();
+    let at = made.len() * 5;
+    if !of.as_program || made.len() + 1 != of.chain.len() || needs.len() - at != 4 {
+        return false;
+    }
+    let own = Own { front: needs[at], compiled: needs[at + 1], checked: needs[at + 2], joined: needs[at + 3] };
+    is_joined(it, aim, of, &of.chain[made.len()], made, own, joining)
+}
+
+/// Whether the claim is that of a program with its own foreign code, which one step for each foreign crate and five others link.
+fn is_whole(it: &Ledger, aim: &Aim, of: &Subject, made: &[Planned], foreign: &Foreign) -> bool
+    requires { length made.now ≤ length aim.now.needs / 5 }
+    ensures { result ≡ true → specs.IsWhole it.now.steps aim.now of.now made.now foreign.now }
+{
+    let needs = aim.needs.as_slice();
+    let at = made.len() * 5;
+    let names = foreign_of(&of.chain);
+    let left = needs.len() - at;
+    if !of.as_program || made.len() + 1 != of.chain.len() || left < 8 || left - 8 != names.len() {
+        return false;
+    }
+    let one = &of.chain[made.len()];
+    let linked = needs[needs.len() - 3];
+    let own = Own { front: needs[at], compiled: needs[at + 1], checked: needs[at + 2], joined: needs[needs.len() - 2] };
+    let joining = Joining { image: Source::Step(linked), stack: foreign.stack, axioms: names };
+    let has_program = is_joined(it, aim, of, one, made, own, &joining);
+    has_program && is_linked(it, aim, of, one, made, own, foreign, linked, at + 3)
+}
+
+/// Whether these are the steps of this program and of its verdict, which takes no other axioms than it may and lists those that the
+/// claim names.
+fn is_joined(it: &Ledger, aim: &Aim, of: &Subject, one: &Crate, made: &[Planned], own: Own, joining: &Joining) -> bool
+    ensures { result ≡ true → specs.IsJoined it.now.steps aim.now of.now.logic made.now one.now own joining.now }
+{
+    let needs = aim.needs.as_slice();
+    let Claim::Conditional(Some(place)) = &aim.claim else {
+        return false;
+    };
+    let is_named = is_same(&place.path, &axioms_of(one));
+    if place.step != own.joined || !is_named {
+        return false;
+    }
+    let has_interface = is(it, needs, own.front, &interface(one, true, made));
+    if !has_interface {
+        return false;
+    }
+    let has_bodies = is(it, needs, own.compiled, &bodies(one, true, made));
+    if !has_bodies {
+        return false;
+    }
+    let has_theorem = is(it, needs, own.checked, &theorem_of_program(one, &of.logic, made));
+    if !has_theorem {
+        return false;
+    }
+    is(it, needs, own.joined, &join(one, &of.logic, made, (own.compiled, own.checked), joining))
+}
+
+/// Whether the steps from this place on link the program's foreign code, of its files as they are now, and compare the axioms with
+/// the committed ones.
+fn is_linked(it: &Ledger, aim: &Aim, of: &Subject, one: &Crate, made: &[Planned], own: Own, foreign: &Foreign, linked: usize, at: usize) -> bool
+    ensures { result ≡ true → specs.IsLinked it.now.steps aim.now of.now.chain made.now one.now own foreign.now linked }
+{
+    let needs = aim.needs.as_slice();
+    if needs.len() < 3 || at > needs.len() - 3 {
+        return false;
+    }
+    let (whole, listed, compared) = (needs[at], needs[at + 1], needs[needs.len() - 1]);
+    let has_object = is(it, needs, whole, &object(one, made, own.compiled));
+    if !has_object {
+        return false;
+    }
+    let has_imports = is(it, needs, listed, &imports(one, whole));
+    if !has_imports {
+        return false;
+    }
+    let Some(written) = written(it, needs, of, made, listed, at + 2) else {
+        return false;
+    };
+    let has_image = is(it, needs, linked, &image(foreign, &written));
+    if !has_image {
+        return false;
+    }
+    is(it, needs, compared, &axioms(one, foreign, own.joined, &axioms_of(one)))
+}
+
+/// What the foreign code is linked with: the names that the program lacks, from this step, and the Rust that each crate calls Rust
+/// through, from those at this place and after it.
+fn written(it: &Ledger, needs: &[usize], of: &Subject, made: &[Planned], listed: usize, first: usize) -> Option<Vec<Written>>
+    ensures { (files : _) → result ≡ Some files → specs.AreWritten it.now.steps needs.now of.now.chain made.now listed (length of.now.chain) files }
+{
+    let mut files = Vec::new();
+    files.push(Written { name: Vec::new(), step: listed, path: copy(&IMPORTS) });
+    let mut at = first;
+    let mut i = 0;
+    'crates: while i < of.chain.len() {
+        let one = &of.chain[i];
+        if one.is_foreign {
+            if at >= needs.len() {
+                return None;
+            }
+            let step = needs[at];
+            let has_shims = is(it, needs, step, &shims(one, i + 1 == of.chain.len(), made));
+            if !has_shims {
+                return None;
+            }
+            files.push(Written { name: Vec::new(), step, path: shims_of(one) });
+            at += 1;
+        }
+        i += 1;
+    }
+    Some(files)
+}

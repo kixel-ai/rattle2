@@ -1,0 +1,115 @@
+-- What a record of an earlier run can do, and what is in one.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.snek_key.types use request-Entry as Entry, request-Keys as Keys
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from Rattle.snek_ledger.specs.Steps use Has, at, find
+from Rattle.snek_ledger.types use ledger-Ledger as Ledger, settle-Aim as Aim
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+from Rattle.snek_schedule.types use schedule-Schedule as Schedule
+from Rattle.snek_standing.specs.Earlier use IsAgain, changes, edited, is_that, is_there, removed, step_of, steps_of, with_step
+from Rattle.snek_standing.types use
+    Conditional, Proven, Unknown, records-Called as Called, records-Record as Record, records-Run as Run, records-StepRecord as StepRecord,
+    records-THE_COMMAND as THE_COMMAND, records-THE_TOOLCHAIN as THE_TOOLCHAIN, standing-Assumed as Assumed, standing-Standing as Standing
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- What `with_record` may show, given what this run did. If that is a proof, then it is this run's, whatever the record says.
+abbrev pub MayShow : Ledger → Aim → List Called → Option Record → Standing → Standing → Type 0
+MayShow it aim called earlier now shown = (shown ≡ now) ⊎ (shown ≡ Unknown) ⊎ IsAgain it aim called earlier shown
+
+pub never_makes_proven : (it : Ledger) (aim : Aim) (called : List Called) (earlier : Option Record) (now : Standing) (mir : Option Text)
+    → MayShow it aim called earlier now (Proven mir) → now ≡ Proven mir
+never_makes_proven it aim called earlier now mir (inl is) = sym is
+never_makes_proven it aim called earlier now mir (inr (inl is)) = absurd (grind_qf only is)
+never_makes_proven it aim called earlier now mir (inr (inr again)) = elim again.4.4 [
+    | inl trial ↦ absurd (grind_qf only trial.0)
+    | inr failed ↦ absurd (grind_qf only failed.0)
+  ]
+
+pub never_makes_conditional : (it : Ledger) (aim : Aim) (called : List Called) (earlier : Option Record) (now : Standing) (given : Assumed)
+    → MayShow it aim called earlier now (Conditional given) → now ≡ Conditional given
+never_makes_conditional it aim called earlier now given (inl is) = sym is
+never_makes_conditional it aim called earlier now given (inr (inl is)) = absurd (grind_qf only is)
+never_makes_conditional it aim called earlier now given (inr (inr again)) = elim again.4.4 [
+    | inl trial ↦ absurd (grind_qf only trial.0)
+    | inr failed ↦ absurd (grind_qf only failed.0)
+  ]
+
+-- ---- What is said to have changed
+
+nothing_of : {A : Type 0} (a b : List A) → a ++ b ≡ [] → (a ≡ []) × (b ≡ [])
+nothing_of [] b is = (refl, is)
+nothing_of (first ∷ rest) b is = absurd (grind_qf only is)
+
+not_said : {A : Type 0} (is : Bool) (it : A) → cond is [] [ it ] ≡ [] → is ≡ true
+not_said true it _ = refl
+not_said false it is = absurd (grind_qf only is)
+
+each_edited : (old files : List Entry) → edited old files ≡ [] → (file : Entry) → Has files file → find old file.path ≡ Some file.digest
+each_edited old [] _ file there = absurd (grind_qf only there.1)
+each_edited old (first ∷ rest) none file (zero, is) =
+    let same = same_some is in
+    let that = not_said _ _ (nothing_of _ _ none).0 in
+    subst (λ it. find old it.path ≡ Some it.digest) same (go (find old first.path) refl that)
+  where
+    go : (found : Option Text) → find old first.path ≡ found → is_that (find old first.path) first.digest ≡ true
+        → find old first.path ≡ Some first.digest
+    go None is that = absurd (grind_qf only (sym that ∙ ap (λ it. is_that it first.digest) is))
+    go (Some it) is that = is ∙ ap Some (same_text it first.digest (sym (ap (λ it. is_that it first.digest) is) ∙ that))
+each_edited old (first ∷ rest) none file (suc i, is) = each_edited old rest (nothing_of _ _ none).1 file (i, is)
+
+each_removed : (old files : List Entry) → removed old files ≡ [] → (file : Entry) → Has old file → is_there (find files file.path) ≡ true
+each_removed [] files _ file there = absurd (grind_qf only there.1)
+each_removed (first ∷ rest) files none file (zero, is) =
+    subst (λ it. is_there (find files it.path) ≡ true) (same_some is) (not_said _ _ (nothing_of _ _ none).0)
+each_removed (first ∷ rest) files none file (suc i, is) = each_removed rest files (nothing_of _ _ none).1 file (i, is)
+
+-- If nothing is said to have changed, then nothing has: the same toolchain and command, and just the files that were there then.
+pub nothing_changed : (one : StepRecord) (own : Keys) (files : List Entry) → changes one own files ≡ []
+    → (one.keys.toolchain ≡ own.toolchain) × (one.keys.command ≡ own.command)
+      × ((file : Entry) → Has files file → find one.files file.path ≡ Some file.digest)
+      × ((file : Entry) → Has one.files file → is_there (find files file.path) ≡ true)
+nothing_changed one own files none =
+    let is_toolchain = is_same one.keys.toolchain own.toolchain in
+    let is_command = is_same one.keys.command own.command in
+    let some = cond is_toolchain [] [ THE_TOOLCHAIN ] in
+    let more = cond is_command [] [ THE_COMMAND ] in
+    let inputs = nothing_of (some ++ more ++ edited one.files files) (removed one.files files) none in
+    let front = nothing_of (some ++ more) (edited one.files files) inputs.0 in
+    let texts = nothing_of some more front.0 in
+    (same_text _ _ (not_said is_toolchain THE_TOOLCHAIN texts.0), same_text _ _ (not_said is_command THE_COMMAND texts.1),
+      each_edited one.files files front.1, each_removed one.files files inputs.1)
+
+-- ---- What a run leaves behind
+
+still : (one : Option StepRecord) (rest : List StepRecord) {it : StepRecord} → Has rest it → Has (with_step one rest) it
+still None rest there = there
+still (Some _) rest there = (suc there.0, there.1)
+
+-- Each step that the claim needs, and all of whose inputs were there, is in the record.
+pub none_is_left_out : (it : Schedule) (run : Run) (last : Option Record) (needs : List ℕ) (id : ℕ) (one : StepRecord)
+    → Has needs id → step_of it run last id ≡ Some one → Has (steps_of it run last needs) one
+none_is_left_out it run last [] id one there _ = absurd (grind_qf only there.1)
+none_is_left_out it run last (first ∷ rest) id one (zero, is) made =
+    let same : step_of it run last first ≡ Some one = ap (step_of it run last) (same_some is) ∙ made in
+    subst (λ step. Has (with_step step (steps_of it run last rest)) one) (sym same) (0, refl)
+none_is_left_out it run last (first ∷ rest) id one (suc i, is) made =
+    still (step_of it run last first) (steps_of it run last rest) (none_is_left_out it run last rest id one (i, is) made)
+
+-- And nothing else is.
+pub each_is_one : (it : Schedule) (run : Run) (last : Option Record) (needs : List ℕ) (one : StepRecord)
+    → Has (steps_of it run last needs) one → (id : ℕ) × Has needs id × (step_of it run last id ≡ Some one)
+each_is_one it run last [] one there = absurd (grind_qf only there.1)
+each_is_one it run last (first ∷ rest) one there = go (step_of it run last first) refl (each_is_one it run last rest one) there
+  where
+    go : (step : Option StepRecord) → step_of it run last first ≡ step
+        → (Has (steps_of it run last rest) one → (id : ℕ) × Has rest id × (step_of it run last id ≡ Some one))
+        → Has (with_step step (steps_of it run last rest)) one
+        → (id : ℕ) × Has (first ∷ rest) id × (step_of it run last id ≡ Some one)
+    go None is below there = let found = below there in (found.0, (suc found.1.0, found.1.1), found.2)
+    go (Some step) is _ (zero, same) = (first, (0, refl), is ∙ same)
+    go (Some step) is below (suc i, there) =
+        let found = below (i, there) in (found.0, (suc found.1.0, found.1.1), found.2)

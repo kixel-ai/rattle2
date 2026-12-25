@@ -1,0 +1,173 @@
+-- What a record of an earlier run says, and what goes into one.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_key.specs.Requests use keys
+from Rattle.snek_key.types use request-Entry as Entry, request-Keys as Keys, request-Request as Request
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_ledger.specs.Steps use Has, asked, at, find
+from Rattle.snek_ledger.types use Missing, ledger-Ledger as Ledger, settle-Aim as Aim
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_schedule.types use Refused, schedule-Mark as Mark, schedule-Schedule as Schedule
+use Rattle.snek_schedule.types as schedule
+from Rattle.snek_standing.types use
+    Absent, Always, Answered, Asked, Changed, Conditional, Damaged, Failed, New, OnceConditional, OnceFailed, OnceProven, OnceTested, OnceTried,
+    Proven, Reused, Tested, Trial, Unknown, Unproved, Wrong,
+    records-Called as Called, records-Record as Record, records-Run as Run, records-Stale as Stale, records-StepRecord as StepRecord,
+    records-THE_COMMAND as THE_COMMAND, records-THE_TOOLCHAIN as THE_TOOLCHAIN, records-Was as Was, records-Why as Why,
+    standing-Standing as Standing
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, not, true
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- What is known now
+
+-- What was asked for holds, or the plan is wrong.
+abbrev pub is_settled : Standing → Bool
+is_settled (Failed _ _) = false
+is_settled Unknown = false
+is_settled _ = true
+
+-- What a record says of it.
+abbrev pub was : Standing → Option Was
+was (Proven _) = Some OnceProven
+was (Conditional _) = Some OnceConditional
+was (Tested _) = Some OnceTested
+was Trial = Some OnceTried
+was (Failed _ _) = Some OnceFailed
+was _ = None
+
+-- ---- What a record has
+
+abbrev pub now_of : Option (RefValue StepRecord) → Option StepRecord
+now_of None = None
+now_of (Some it) = Some it.now
+
+abbrev pub recorded : List StepRecord → Text → Option StepRecord
+recorded [] _ = None
+recorded (first ∷ rest) name = cond (is_same first.name name) (Some first) (recorded rest name)
+
+abbrev pub before_in : Option Record → Text → Option StepRecord
+before_in None _ = None
+before_in (Some last) name = recorded last.steps name
+
+-- ---- What changed
+
+abbrev pub is_that : Option Text → Text → Bool
+is_that None _ = false
+is_that (Some it) digest = is_same it digest
+
+abbrev pub is_there : Option Text → Bool
+is_there None = false
+is_there (Some _) = true
+
+-- Those that weren't there before, or were something else.
+abbrev pub edited : List Entry → List Entry → List Text
+edited _ [] = []
+edited old (first ∷ rest) = cond (is_that (find old first.path) first.digest) [] [ first.path ] ++ edited old rest
+
+-- Those that aren't there any more.
+abbrev pub removed : List Entry → List Entry → List Text
+removed [] _ = []
+removed (first ∷ rest) files = cond (is_there (find files first.path)) [] [ first.path ] ++ removed rest files
+
+abbrev pub changes : StepRecord → Keys → List Entry → List Text
+changes one own files =
+    (cond (is_same one.keys.toolchain own.toolchain) [] [ THE_TOOLCHAIN ] ++ cond (is_same one.keys.command own.command) [] [ THE_COMMAND ])
+    ++ edited one.files files ++ removed one.files files
+
+-- ---- What a record says now
+
+abbrev pub changed_from : Option StepRecord → Request → List Text
+changed_from None _ = []
+changed_from (Some one) request = changes one (keys request) request.files
+
+-- This step has no result and won't run, and `request` is all that it would read.
+pub record Open (it : Ledger) (id : ℕ) (called : List Called) : Type 0 where
+  pub own : Called
+  pub request : Request
+  pub is_called : at called id ≡ Some own
+  pub is_missing : at it.states id ≡ Some Missing
+  pub is_asked : asked it id ≡ Some request
+
+-- What a record may say again: that a trial found nothing or that a step failed, each of a step that had this key. Neither is that
+-- something is proven.
+abbrev pub IsWord : Record → StepRecord → ℕ → Standing → Type 0
+IsWord last one id shown =
+    ((shown ≡ Trial) × (last.was ≡ OnceTried)) ⊎ ((shown ≡ Failed [ id ] []) × (last.was ≡ OnceFailed) × (one.has_failed ≡ true))
+
+abbrev pub IsSeenAgain : Ledger → ℕ → List Called → Record → Bool → Standing → Type 0
+IsSeenAgain it id called last is_tried shown =
+    (step : Open it id called) × (one : StepRecord) × (recorded last.steps step.own.name ≡ Some one)
+    × (one.keys.key ≡ (keys step.request).key) × IsWord last one id shown × (shown ≡ Trial → is_tried ≡ true)
+
+abbrev pub IsSeenChanged : Ledger → ℕ → List Called → Record → Stale → Type 0
+IsSeenChanged it id called last stale =
+    (step : Open it id called) × (stale.was ≡ last.was) × (stale.step ≡ step.own.name)
+    × (stale.changed ≡ changed_from (recorded last.steps step.own.name) step.request)
+
+abbrev pub IsAgain : Ledger → Aim → List Called → Option Record → Standing → Type 0
+IsAgain it aim called earlier shown =
+    (last : Record) × (id : ℕ) × (earlier ≡ Some last) × Has aim.needs id
+    × IsSeenAgain it id called last true shown × (shown ≡ Trial → aim.claim ≡ ledger.Trial)
+
+abbrev pub IsStale : Ledger → Aim → List Called → Option Record → Stale → Type 0
+IsStale it aim called earlier stale =
+    (last : Record) × (id : ℕ) × (earlier ≡ Some last) × Has aim.needs id × IsSeenChanged it id called last stale
+
+-- ---- What a run leaves behind
+
+abbrev pub is_reused : Mark → Bool
+is_reused schedule.Reused = true
+is_reused _ = false
+
+abbrev pub is_refused : Mark → Bool
+is_refused Refused = true
+is_refused _ = false
+
+abbrev pub if_same : List Text → Why → Why
+if_same [] same = same
+if_same (first ∷ rest) _ = Changed (first ∷ rest)
+
+abbrev pub why : Option StepRecord → Keys → List Entry → Bool → Bool → Why
+why None _ _ _ _ = New
+why (Some one) own files is_trial is_afresh = if_same (changes one own files) (cond is_trial Always (cond is_afresh Asked Absent))
+
+abbrev pub if_whole : Option Text → Why → Why
+if_whole None it = it
+if_whole (Some reason) _ = Damaged reason
+
+abbrev pub flat : Option (Option Text) → Option Text
+flat None = None
+flat (Some it) = it
+
+-- None too where the list ends before it.
+abbrev pub damage_of : List (Option Text) → ℕ → Option Text
+damage_of damage id = flat (at damage id)
+
+abbrev pub whole_why : Mark → Option Text → Option StepRecord → Keys → List Entry → Bool → Bool → Why
+whole_why mark damage earlier own files is_trial is_afresh = cond (is_reused mark) Reused (if_whole damage (why earlier own files is_trial is_afresh))
+
+abbrev pub record_of : Mark → Called → Option Text → Option StepRecord → Bool → Request → StepRecord
+record_of mark own damage earlier is_afresh request = record {
+  name = own.name; keys = keys request; files = request.files; has_failed = is_refused mark;
+  why = whole_why mark damage earlier (keys request) request.files own.is_trial is_afresh
+}
+
+abbrev pub if_all : Option Mark → Option Called → Option Request → (Mark → Called → Request → StepRecord) → Option StepRecord
+if_all (Some mark) (Some own) (Some request) make = Some (make mark own request)
+if_all _ _ _ _ = None
+
+abbrev pub step_of : Schedule → Run → Option Record → ℕ → Option StepRecord
+step_of it run last id =
+    if_all (at it.marks id) (at run.called.now id) (asked it.ledger id)
+      (λ mark own request.
+        record_of mark own (damage_of run.damage.now id) (before_in last own.name) run.is_afresh request)
+
+abbrev pub with_step : Option StepRecord → List StepRecord → List StepRecord
+with_step None rest = rest
+with_step (Some it) rest = it ∷ rest
+
+abbrev pub steps_of : Schedule → Run → Option Record → List ℕ → List StepRecord
+steps_of _ _ _ [] = []
+steps_of it run last (first ∷ rest) = with_step (step_of it run last first) (steps_of it run last rest)

@@ -1,0 +1,393 @@
+//! What earlier runs left behind: records, which say what came of a crate then and why its steps ran. They are only words. Nothing
+//! that is read of one can make a crate proven.
+
+use crate::assumes::Role;
+use crate::standing::{Standing, settle};
+use snek_key::request::{Digest, Entry, Keys, keys};
+use snek_ledger::ledger::{Ledger, State, copy, find};
+use snek_ledger::settle::{Aim, Claim};
+use snek_plan::covers::Subject;
+use snek_plan::crates::is_same;
+use snek_schedule::schedule::{Mark, Schedule};
+
+/// What a crate was at the end of an earlier run.
+#[derive(Clone, Copy)]
+pub enum Was {
+    OnceProven,
+    OnceConditional,
+    OnceTested,
+    OnceTried,
+    OnceFailed,
+}
+
+/// The last run of one crate for one target in this checkout.
+#[derive(Drop)]
+pub struct Record {
+    /// What came of it.
+    pub was: Was,
+    /// The prefixes of the functions that a trial was about, or none for all.
+    pub only: Vec<Vec<u8>>,
+    /// Its steps, in order.
+    pub steps: Vec<StepRecord>,
+}
+
+/// One step of that run.
+#[derive(Drop)]
+pub struct StepRecord {
+    /// What people call it.
+    pub name: Vec<u8>,
+    /// The hash of all that it could read, and the two behind it.
+    pub keys: Keys,
+    /// What it read.
+    pub files: Vec<Entry>,
+    /// Whether its command failed.
+    pub has_failed: bool,
+    pub why: Why,
+}
+
+/// Why a step ran, or didn't.
+#[derive(Drop)]
+pub enum Why {
+    /// It didn't: a run with the same inputs, here or in another checkout, had passed.
+    Reused,
+    /// It hadn't run here before.
+    New,
+    /// These changed since the last run here: inputs by their paths in the sandbox, [`THE_TOOLCHAIN`] or [`THE_COMMAND`].
+    Changed(Vec<Vec<u8>>),
+    /// Its inputs are the same, but its entry in the cache was damaged in this way.
+    Damaged(Vec<u8>),
+    /// Its inputs are the same, and the cache has no entry for them: it failed, or the entry was deleted.
+    Absent,
+    /// Its inputs are the same, but it was to run all the same.
+    Asked,
+    /// A trial always runs.
+    Always,
+}
+
+/// What people call a step, and whether it is a trial, which its command says too.
+#[derive(Drop)]
+pub struct Called {
+    pub name: Vec<u8>,
+    pub is_trial: bool,
+}
+
+/// What is known of a crate, by this run or by a record.
+#[derive(Drop)]
+pub enum Status {
+    Now(Standing),
+    /// It was something for other inputs than those that are there now.
+    Stale(Stale),
+}
+
+#[derive(Drop)]
+pub struct Stale {
+    /// What it was.
+    pub was: Was,
+    /// The first step that would have to run again.
+    pub step: Vec<u8>,
+    /// What changed of it.
+    pub changed: Vec<Vec<u8>>,
+}
+
+pub const THE_TOOLCHAIN: [u8; 13] = *b"the toolchain";
+pub const THE_COMMAND: [u8; 11] = *b"the command";
+
+/// What this run shows of a crate, or else what the last one did. The record can't make it `Proven`, nor hide that it is.
+pub fn status(it: &Ledger, aim: &Aim, of: &Subject, role: &Role<'_>, called: &[Called], earlier: &Option<Record>) -> Status
+    ensures proven {
+        (mir : _) → result ≡ types.Now (types.Proven mir)
+        → specs.Covers it.now.steps aim.now of.now
+        × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsProven h it.now aim.now mir)
+    }
+    ensures conditional {
+        (given : _) → result ≡ types.Now (types.Conditional given)
+        → specs.Assumes it.now.steps aim.now of.now role.now × (given.foreign ≡ specs.foreign_of of.now.chain)
+        × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsConditional h it.now aim.now given.list)
+    }
+{
+    with_record(settle(it, aim, of, role), it, aim, called, earlier)
+}
+
+/// The same, once this run is settled. Only what isn't known yet is looked for in the record.
+pub fn with_record(now: Standing, it: &Ledger, aim: &Aim, called: &[Called], earlier: &Option<Record>) -> Status
+    ensures good { specs.is_settled now ≡ true → result ≡ types.Now now }
+    ensures now {
+        (shown : _) → result ≡ types.Now shown
+        → (shown ≡ now) ⊎ (shown ≡ types.Unknown) ⊎ specs.IsAgain it.now aim.now called.now earlier.now shown
+    }
+    ensures stale { (stale : _) → result ≡ types.Stale stale → specs.IsStale it.now aim.now called.now earlier.now stale }
+{
+    if is_settled(&now) {
+        return Status::Now(now);
+    }
+    let Some(last) = earlier else {
+        // Without a record, a crate below that isn't proven yet says nothing of this one.
+        return Status::Now(Standing::Unknown);
+    };
+    let is_tried = match &aim.claim {
+        Claim::Trial => true,
+        _ => false,
+    };
+    // The first step whose inputs are known, and that has no outputs.
+    let mut first: Option<Stale> = None;
+    let mut i = 0;
+    'needs: while i < aim.needs.len() {
+        match look(it, aim.needs[i], called, last, is_tried) {
+            Seen::Nothing => {}
+            Seen::Again(shown) => return Status::Now(shown),
+            Seen::Moved(stale) => {
+                if first.is_none() {
+                    first = Some(stale);
+                }
+            }
+        }
+        i += 1;
+    }
+    match first {
+        Some(stale) => Status::Stale(stale),
+        None => Status::Now(Standing::Unknown),
+    }
+}
+
+/// Whether no record adds to this: what was asked for holds, or the plan is wrong, which is a bug to show.
+fn is_settled(it: &Standing) -> bool
+    ensures { result ≡ specs.is_settled it.now }
+{
+    match it {
+        Standing::Failed { steps: _, blocked: _ } | Standing::Unknown => false,
+        _ => true,
+    }
+}
+
+/// What a record says of one step.
+#[derive(Drop)]
+enum Seen {
+    /// It isn't missing, or waits for one that is.
+    Nothing,
+    /// It ran with just what it would read now, and this came of it.
+    Again(Standing),
+    /// It would have to run again.
+    Moved(Stale),
+}
+
+fn look(it: &Ledger, id: usize, called: &[Called], last: &Record, is_tried: bool) -> Seen
+    ensures again { (shown : _) → result ≡ types.Again shown → specs.IsSeenAgain it.now id called.now last.now is_tried shown }
+    ensures changed { (stale : _) → result ≡ types.Moved stale → specs.IsSeenChanged it.now id called.now last.now stale }
+{
+    if id >= it.states.len() || id >= called.len() {
+        return Seen::Nothing;
+    }
+    let is_missing = match it.states[id] {
+        State::Missing => true,
+        _ => false,
+    };
+    if !is_missing {
+        return Seen::Nothing;
+    }
+    let Some(request) = it.asked(id) else {
+        return Seen::Nothing;
+    };
+    let own = keys(&request);
+    let mut changed = Vec::new();
+    if let Some(one) = recorded(&last.steps, &called[id].name) {
+        if is_same(&one.keys.key, &own.key) {
+            match last.was {
+                Was::OnceTried => {
+                    if is_tried && called[id].is_trial {
+                        return Seen::Again(Standing::Trial);
+                    }
+                }
+                Was::OnceFailed => {
+                    if one.has_failed {
+                        return Seen::Again(Standing::Failed { steps: vec![id], blocked: Vec::new() });
+                    }
+                }
+                _ => {}
+            }
+        }
+        changed = changes(one, &own, &request.files);
+    }
+    Seen::Moved(Stale { was: last.was, step: copy(&called[id].name), changed })
+}
+
+/// The first of these that people call so.
+fn recorded<'a>(steps: &'a [StepRecord], name: &[u8]) -> Option<&'a StepRecord>
+    ensures { specs.now_of result ≡ specs.recorded steps.now name.now }
+{
+    for it in steps {
+        if is_same(&it.name, name) {
+            return Some(it);
+        }
+    }
+    None
+}
+
+/// What of a step is different now.
+pub fn changes(one: &StepRecord, own: &Keys, files: &[Entry]) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.changes one.now own.now files.now }
+{
+    let mut out = Vec::new();
+    if !is_same(&one.keys.toolchain, &own.toolchain) {
+        out.push(copy(&THE_TOOLCHAIN));
+    }
+    if !is_same(&one.keys.command, &own.command) {
+        out.push(copy(&THE_COMMAND));
+    }
+    'files: for it in files {
+        if !is_that(find(&one.files, &it.path), &it.digest) {
+            out.push(copy(&it.path));
+        }
+    }
+    'before: for it in &one.files {
+        if find(files, &it.path).is_none() {
+            out.push(copy(&it.path));
+        }
+    }
+    out
+}
+
+fn is_that(found: Option<Digest>, digest: &Digest) -> bool
+    ensures { result ≡ specs.is_that found digest.now }
+{
+    match found {
+        Some(it) => is_same(&it, digest),
+        None => false,
+    }
+}
+
+/// What a record says of a crate that is this, if it says anything.
+pub fn was(it: &Standing) -> Option<Was>
+    ensures { result ≡ specs.was it.now }
+{
+    match it {
+        Standing::Proven(_) => Some(Was::OnceProven),
+        Standing::Conditional(_) => Some(Was::OnceConditional),
+        Standing::Tested(_) => Some(Was::OnceTested),
+        Standing::Trial => Some(Was::OnceTried),
+        Standing::Failed { steps: _, blocked: _ } => Some(Was::OnceFailed),
+        _ => None,
+    }
+}
+
+/// How a run went, beyond what its schedule has.
+#[derive(Clone, Copy)]
+pub struct Run<'a> {
+    /// For each step of the plan.
+    pub called: &'a [Called],
+    /// How its entry in the cache was damaged, if it was.
+    pub damage: &'a [Option<Vec<u8>>],
+    /// Whether no step was to reuse what an earlier run made.
+    pub is_afresh: bool,
+}
+
+/// Records what a run did for a claim, after this one. Steps whose inputs never were there aren't in it.
+pub fn recorded_run(it: &Schedule, aim: &Aim, run: Run<'_>, was: Was, only: Vec<Vec<u8>>, last: &Option<Record>) -> Record
+    ensures says { (result.was ≡ was) × (result.only ≡ only) }
+    ensures { result.steps ≡ specs.steps_of it.now run last.now aim.now.needs }
+{
+    let mut steps = Vec::new();
+    'needs: for &id in &aim.needs {
+        if let Some(one) = step_of(it, id, run, last) {
+            steps.push(one);
+        }
+    }
+    Record { was, only, steps }
+}
+
+fn step_of(it: &Schedule, id: usize, run: Run<'_>, last: &Option<Record>) -> Option<StepRecord>
+    ensures { result ≡ specs.step_of it.now run last.now id }
+{
+    if id >= it.marks.len() || id >= run.called.len() {
+        return None;
+    }
+    let request = it.ledger.asked(id)?;
+    let own = keys(&request);
+    let called = &run.called[id];
+    let mark = it.marks[id];
+    let earlier = before(last, &called.name);
+    let why = whole_why(mark, damage_of(run.damage, id), earlier, &own, &request.files, called.is_trial, run.is_afresh);
+    Some(StepRecord { name: copy(&called.name), keys: own, files: request.files, has_failed: is_refused(mark), why })
+}
+
+fn damage_of(damage: &[Option<Vec<u8>>], id: usize) -> Option<Vec<u8>>
+    ensures { result ≡ specs.damage_of damage.now id }
+{
+    if id < damage.len() { copied(&damage[id]) } else { None }
+}
+
+fn whole_why(
+    mark: Mark,
+    damage: Option<Vec<u8>>,
+    before: Option<&StepRecord>,
+    own: &Keys,
+    files: &[Entry],
+    is_trial: bool,
+    is_afresh: bool,
+) -> Why
+    ensures { result ≡ specs.whole_why mark damage (specs.now_of before) own.now files.now is_trial is_afresh }
+{
+    if is_reused(mark) {
+        return Why::Reused;
+    }
+    match damage {
+        Some(reason) => Why::Damaged(reason),
+        None => why(before, own, files, is_trial, is_afresh),
+    }
+}
+
+/// Why a step ran whose entry wasn't damaged.
+fn why(before: Option<&StepRecord>, own: &Keys, files: &[Entry], is_trial: bool, is_afresh: bool) -> Why
+    ensures { result ≡ specs.why (specs.now_of before) own.now files.now is_trial is_afresh }
+{
+    let Some(one) = before else {
+        return Why::New;
+    };
+    let changed = changes(one, own, files);
+    if changed.len() > 0 {
+        return Why::Changed(changed);
+    }
+    if is_trial {
+        Why::Always
+    } else if is_afresh {
+        Why::Asked
+    } else {
+        Why::Absent
+    }
+}
+
+/// What the last record has of the step that people call so.
+fn before<'a>(last: &'a Option<Record>, name: &[u8]) -> Option<&'a StepRecord>
+    ensures { specs.now_of result ≡ specs.before_in last.now name.now }
+{
+    match last {
+        Some(it) => recorded(&it.steps, name),
+        None => None,
+    }
+}
+
+fn copied(it: &Option<Vec<u8>>) -> Option<Vec<u8>>
+    ensures { result ≡ it.now }
+{
+    match it {
+        Some(it) => Some(copy(it)),
+        None => None,
+    }
+}
+
+fn is_reused(mark: Mark) -> bool
+    ensures { result ≡ specs.is_reused mark }
+{
+    match mark {
+        Mark::Reused => true,
+        _ => false,
+    }
+}
+
+fn is_refused(mark: Mark) -> bool
+    ensures { result ≡ specs.is_refused mark }
+{
+    match mark {
+        Mark::Refused => true,
+        _ => false,
+    }
+}

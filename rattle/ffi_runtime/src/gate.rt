@@ -169,7 +169,7 @@ impl Gate {
         self.epoch
     }
 
-    /// While the value is lent, the other half of the link tells as what.
+    /// While nobody has the value alone, the other half of the link tells what it is lent as, or that it is gone.
     #[inline]
     #[total]
     pub fn agree(self, half: Half) -> (Gate, Half)
@@ -186,7 +186,11 @@ impl Gate {
                 lends.update(&mut half);
                 Phase::Lent { loan, uses, life, turn: Turn { mine, link: lends } }
             }
-            Phase::Moved { name, turn } => Phase::Moved { name, turn },
+            Phase::Moved { name, turn } => {
+                let Turn { mine, link: mut lends } = turn;
+                lends.update(&mut half);
+                Phase::Moved { name, turn: Turn { mine, link: lends } }
+            }
             Phase::Alone { name } => Phase::Alone { name },
             Phase::Taken { loan, name } => Phase::Taken { loan, name },
         };

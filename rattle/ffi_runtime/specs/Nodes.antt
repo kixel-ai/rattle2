@@ -115,7 +115,9 @@ IsLink of half lends = (half.name ≡ of.link) × (count half ≡ lends)
 
 -- Whoever has the link's other half can tell what the value is lent as, unless someone has it alone.
 abbrev pub Tells : State → (lends : ℕ) → Type 0
-Tells now lends = (loan : _) (uses : _) → now.phase ≡ lent loan uses → lends ≡ link_code now.atom loan
+Tells now lends =
+    ((loan : _) (uses : _) → now.phase ≡ lent loan uses → lends ≡ link_code now.atom loan)
+      × (now.phase ≡ moved → lends ≡ 0)
 
 -- This happened to it, and nothing else.
 abbrev pub Leads : Gate → Event → Gate → Type 0
@@ -191,14 +193,14 @@ abbrev pub Happened : Names → Event → Log → Type 0
 Happened of event seen = (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode event ] })
 
 abbrev pub Reserved : Type 0
-Reserved = node-Reserved ℕ
+Reserved = node-Reserved ℕ Names
 
 abbrev pub Held-Value : Type 0
 Held-Value = node-Held ℕ Piece
 
 -- What a use that has the value alone gives back, if it left the value as it was, lent it anew, or moved it out.
-abbrev pub IsTaken : Names → Reserved → Type 0
-IsTaken of it = (loan : _) × Whose of it.turn it.idle (taken loan) (link_code it.idle loan)
+abbrev pub IsTaken : Names → Turn → (idle : ℕ) → Type 0
+IsTaken of turn idle = (loan : _) × Whose of turn idle (taken loan) (link_code idle loan)
 
 abbrev pub IsRenewed : Names → Turn → (loan : Bool) (fresh : ℕ) → Type 0
 IsRenewed of turn loan fresh = (atom : _) × (was : _) × Whose of turn atom (taken was) (link_code fresh loan)
@@ -215,15 +217,28 @@ release_of (node-Held.Shares _) = leaves
 release_of (node-Held.Alone _ _) = releases
 
 -- The answer is the machine's, after all that happened before. If it is no refusal, the use gets what it needs.
-abbrev pub Took : Names → Result Reserved Status → Log → Type 0
-Took of answer seen = (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] }) × by past answer
+abbrev pub TookTurn : Names → Result (Turn × ℕ) Status → Log → Type 0
+TookTurn of answer seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] }) × by past answer
   where
-    by : List Model → Result Reserved Status → Type 0
+    by : List Model → Result (Turn × ℕ) Status → Type 0
     by past (Err status) = Refuses (refuses (replay past) takes) (some status)
-    by past (Ok it) =
+    by past (Ok (turn, idle)) =
         let loan = is_loan (replay past).phase in
-        (refuses (replay past) takes ≡ none) × (it.idle ≡ (replay past).atom)
-          × Whose of it.turn it.idle (taken loan) (link_code it.idle loan)
+        (refuses (replay past) takes ≡ none) × (idle ≡ (replay past).atom)
+          × Whose of turn idle (taken loan) (link_code idle loan)
+
+abbrev pub as_turn : Result Reserved Status → Result (Turn × ℕ) Status
+as_turn (Ok it) = Ok (it.turn, it.idle)
+as_turn (Err status) = Err status
+
+-- The reservation is this node's.
+abbrev pub IsBy : Names → Result Reserved Status → Type 0
+IsBy of (Ok it) = it.node.now ≡ of
+IsBy _ (Err _) = Unit {0}
+
+abbrev pub Took : Names → Result Reserved Status → Log → Type 0
+Took of answer seen = TookTurn of (as_turn answer) seen × IsBy of answer
 
 abbrev pub Held : Names → (at : ℕ) (exclusive : Bool) → Result Held-Value Status → Log → Type 0
 Held of at exclusive answer seen =

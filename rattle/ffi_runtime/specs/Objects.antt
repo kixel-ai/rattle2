@@ -3,11 +3,16 @@ from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Kept use Term
 from Rattle.ffi_runtime.specs.Life use Piece
-from Rattle.ffi_runtime.specs.Nodes use Names, link_code
+from Rattle.ffi_runtime.specs.Gate use encode, refuses, replay, shares
+from Rattle.ffi_runtime.specs.Nodes use Names, Refuses, link_code
 from Rattle.ffi_runtime.types use
-    Empty, object-Content, object-Inner, object-Object, object-Place, object-Shared
+    Empty, object-Content, object-Inner, object-Object, object-Owned, object-Place, object-Shared
+from Rattle.ffi_runtime.types use gate-Status as Status
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Err, Ok, Result
 from RattleOwnership.Model use Model
 from std.Bool use false
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -29,7 +34,10 @@ mod _ (T : Type 0) where
   Object = object-Object T Term Term ℕ ℕ Names
 
   abbrev pub Shared : Type 0
-  Shared = object-Shared T Term Piece
+  Shared = object-Shared T Term Piece Names
+
+  abbrev pub Owned-Value : Type 0
+  Owned-Value = object-Owned T Names
 
 mod _ {T : Type 0} where
   -- What the turn's half counts says what is here.
@@ -51,3 +59,14 @@ mod _ {T : Type 0} where
 
   abbrev pub IsObject : Names → Content T → (life : ℕ) → Type 0
   IsObject node first life = keys first ≡ record { link = node.link; life = life }
+
+  -- A direct use that shares the value began, or was refused for what the machine says. It reads what the value is lent as now.
+  abbrev pub Began : Names → Result (Shared T) Status → Log → Type 0
+  Began of answer seen =
+      (past : List Model) × (fresh : ℕ) × (seen ≡ record { name = of.log; items = past ++ [ encode (shares fresh) ] })
+        × by past fresh answer
+    where
+      by : List Model → ℕ → Result (Shared T) Status → Type 0
+      by past fresh (Err status) = Refuses (refuses (replay past) (shares fresh)) (some status)
+      by past fresh (Ok it) =
+          (refuses (replay past) (shares fresh) ≡ none) × (it.node.now ≡ of) × (it.lent.atom ≡ (replay seen.items).atom)

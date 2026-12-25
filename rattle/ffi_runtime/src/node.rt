@@ -36,14 +36,37 @@ impl Model for Node {
 
 /// A use that has the value alone, and hasn't touched it yet. So a call that takes many values may give them all back.
 pub struct Reserved {
+    pub(crate) node: &'static Node,
     pub(crate) turn: Turn,
     pub(crate) idle: Idle,
+    ghost fits: { specs.nodes.IsTaken node.now turn idle },
 }
 
 /// A use through a borrow, which keeps what lent it from ending the borrow.
 pub enum Held {
     Shares(Piece),
     Alone(Turn, Idle),
+}
+
+impl Reserved {
+    /// The use ends, and left the value as it was, so what the value lent stands.
+    #[inline]
+    #[partial]
+    pub fn give_back(self) -> Seen
+        ensures { Happened self.node.now specs.gate.returns result }
+    {
+        let Reserved { node, turn, idle } = self;
+        node.step(move |gate|
+            requires {
+                (loan : _) × Whose (names gate) turn idle (specs.gate.taken loan) (specs.nodes.link_code idle loan)
+            }
+            ensures { (names result.0 ≡ names gate) × Happened (names gate) specs.gate.returns result.1 }
+        {
+            let mut gate = gate.give_back(turn, idle);
+            let seen = gate.witness();
+            (gate, seen)
+        })
+    }
 }
 
 impl Node {
@@ -90,11 +113,11 @@ impl Node {
     /// A use of the lender itself begins that has the value alone.
     #[inline]
     #[partial]
-    pub fn take(&self) -> (Result<Reserved, Status>, Seen)
+    pub fn take(&'static self) -> (Result<Reserved, Status>, Seen)
         ensures { Took self.now result.0 result.1 }
     {
-        self.step(move |gate|
-            ensures { (names result.0 ≡ names gate) × Took (names gate) result.1.0 result.1.1 }
+        let (taken, seen) = self.step(move |gate|
+            ensures { (names result.0 ≡ names gate) × specs.nodes.TookTurn (names gate) result.1.0 result.1.1 }
         {
             match gate.take() {
                 Take::Refused(gate, status) => {
@@ -105,30 +128,14 @@ impl Node {
                 Take::Goes(gate, turn, idle) => {
                     let mut gate = gate;
                     let seen = gate.witness();
-                    (gate, (Ok(Reserved { turn, idle }), seen))
+                    (gate, (Ok((turn, idle)), seen))
                 }
             }
-        })
-    }
-
-    /// It ends, and left the value as it was, so what the value lent stands.
-    #[inline]
-    #[partial]
-    pub fn give_back(&self, taken: Reserved) -> Seen
-        requires { specs.nodes.IsTaken self.now taken }
-        ensures { Happened self.now specs.gate.returns result }
-    {
-        let Reserved { turn, idle } = taken;
-        self.step(move |gate|
-            requires {
-                (loan : _) × Whose (names gate) turn idle (specs.gate.taken loan) (specs.nodes.link_code idle loan)
-            }
-            ensures { (names result.0 ≡ names gate) × Happened (names gate) specs.gate.returns result.1 }
-        {
-            let mut gate = gate.give_back(turn, idle);
-            let seen = gate.witness();
-            (gate, seen)
-        })
+        });
+        match taken {
+            Ok((turn, idle)) => (Ok(Reserved { node: self, turn, idle }), seen),
+            Err(status) => (Err(status), seen),
+        }
     }
 
     /// It ends, and has put a value that is lent for this lifetime.

@@ -15,6 +15,15 @@ replace() {
 	fi
 	perl -0pi -e 'BEGIN { ($from, $to) = splice @ARGV, 0, 2 } s/\Q$from\E/$to/' -- "$2" "$3" "$hls/$1"
 }
+# Has a line see what a function returns, as `result`. It takes the file, the signature up to the name, the name, the rest up to the
+# brace, the arguments and the line.
+watch() {
+	local await='' async=''
+	if [[ $2 == *async* ]]; then
+		await=.await async='async '
+	fi
+	replace "$1" "$2$3$4" "$2$3$4"$'\n\t\tlet result = self.'"$3_alone($5)$await"$';\n\t\t#[cfg(test)]\n\t\t'"$6"$'\n\t\tresult\n\t}\n\n\t'"${async}fn $3_alone$4"
+}
 # What moq-hls gets wrong, and the port doesn't: it hides the open segment if the one before covers it, but only compares the two
 # times if they have the same scale, and with the segment's line instead of its first group. The README says so.
 #
@@ -70,10 +79,16 @@ lockstep() {
 	replace $rendition $'\t\t*rendition.parts.write_any() = Arc::default();\n' $'\t\t*rendition.parts.write_any() = Arc::default();\n\t\t#[cfg(test)]\n\t\trendition.port_clear();\n'
 	local parts=src/export/rendition/parts.rs
 	replace $parts $'\t\t\t\t*published = Arc::new(next);\n\t\t\t}\n' $'\t\t\t\t*published = Arc::new(next);\n\t\t\t}\n\t\t\tdrop(published);\n\t\t\t#[cfg(test)]\n\t\t\trendition.port_parts();\n'
-	local reload='(&self, waiter: &kio::Waiter, reload: Option<(u64, Option<usize>, u64)>) -> Poll<bool> {'
-	replace $parts "	pub(crate) fn poll_reload$reload" "	pub(crate) fn poll_reload$reload"$'\n\t\tlet result = self.reload_alone(waiter, reload);\n\t\t#[cfg(test)]\n\t\tself.same_reload(reload, &result);\n\t\tresult\n\t}\n\n\tfn reload_alone'"$reload"
+	watch $parts $'\tpub(crate) fn ' poll_reload '(&self, waiter: &kio::Waiter, reload: Option<(u64, Option<usize>, u64)>) -> Poll<bool> {' 'waiter, reload' 'self.same_reload(reload, &result);'
 	replace $rendition $'\t\tlet (framerate, sample_rate, channel_count) = match &self.config {\n' $'\t\t#[cfg(test)]\n\t\tself.same_timeline(&segments, depth);\n\t\tlet (framerate, sample_rate, channel_count) = match &self.config {\n'
-	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/twin.rs"]\npub(super) mod twin;\n#[cfg(test)]\n#[path = "../%s/lockstep/parts.rs"]\nmod beside;\n' "$up" "$up" >>"$hls/$rendition"
+	watch $rendition $'\tpub(crate) fn ' poll_indexed '(&self, waiter: &kio::Waiter, id: &segments::Id) -> Poll<()> {' 'waiter, id' 'self.same_wait(id, &result);'
+	watch $rendition $'\tpub(crate) fn ' share $'(\n\t\tself: &Arc<Self>,\n\t\tid: &segments::Id,\n\t\tlisted: bool,\n\t\tshared: bool,\n\t) -> Result<Option<segments::Parts>> {' 'id, listed, shared' 'self.same_fetch(id, listed, &result);'
+	watch $rendition $'\tpub(crate) async fn ' init_with_sources '(&self, hash: &str) -> Result<Option<(Bytes, Sources)>> {' hash 'self.same_init(hash, &result);'
+	replace $rendition $'\t\tself.served.fetch_max(rate, Ordering::Relaxed);\n' $'\t\t#[cfg(test)]\n\t\toffers::same_rate(bytes, duration, self.segment, rate);\n\t\tself.served.fetch_max(rate, Ordering::Relaxed);\n'
+	for it in 'twin twin' 'parts beside' 'offers offers'; do
+		read -r file name <<<"$it"
+		printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/%s.rs"]\npub(super) mod %s;\n' "$up" "$file" "$name" >>"$hls/$rendition"
+	done
 	local renditions=src/export/renditions.rs
 	local same=$'\t\t#[cfg(test)]\n\t\tfor rendition in &live {\n\t\t\trendition.port_same();\n\t\t}\n'
 	replace $renditions $'pub(crate) struct Fanout {\n' $'pub(crate) struct Fanout {\n\t#[cfg(test)]\n\tpub(super) names: Arc<std::sync::Mutex<super::rendition::twin::Names>>,\n'
@@ -83,13 +98,27 @@ lockstep() {
 	replace $renditions $'\t\t\trendition.cut();\n\t\t}\n\t\tdrop(feed);\n' $'\t\t\trendition.cut();\n\t\t}\n\t\tdrop(feed);\n'"$same"
 	replace $renditions $'\t\t\trendition.close();\n\t\t}\n\t\tdrop(feed);\n' $'\t\t\trendition.close();\n\t\t}\n\t\tdrop(feed);\n'"$same"
 	replace $renditions $'\t\tif !failed && !self.fanout.lazy {\n' $'\t\t#[cfg(test)]\n\t\t{\n\t\t\tadded.iter().for_each(Rendition::port_joined);\n\t\t\tself.fanout.names.lock().expect("names lock poisoned").forget();\n\t\t}\n\t\tif !failed && !self.fanout.lazy {\n'
-	for it in 'master render_live' 'master rendition_uri' 'mpd render_manifest'; do
+	watch $renditions $'\tpub fn ' poll_ready '(&self, waiter: &kio::Waiter) -> Poll<()> {' waiter 'self.same_ready(&result);'
+	watch $renditions $'\tpub(crate) fn ' poll_advertised '(&self, waiter: &kio::Waiter) -> Poll<()> {' waiter 'self.same_settled(&result);'
+	watch $renditions $'\tpub fn ' listable '(&self, waiter: &kio::Waiter) -> bool {' waiter 'self.same_listable(result);'
+	watch $renditions $'\tpub(crate) fn ' poll_video_init '(&self, waiter: &kio::Waiter) -> Poll<()> {' waiter 'self.same_video(&result);'
+	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/lists.rs"]\nmod lists;\n' "$up" >>"$hls/$renditions"
+	local export=src/export/mod.rs
+	replace $export $'\t\t\t|waiter| match renditions.iter().find(|rendition| rendition.poll_servable(waiter)) {\n\t\t\t\tSome(rendition) => rendition.poll_represented(waiter),\n\t\t\t\tNone => Poll::Ready(()),\n\t\t\t},\n' $'\t\t\t|waiter| {\n\t\t\t\tlet result = match renditions.iter().find(|rendition| rendition.poll_servable(waiter)) {\n\t\t\t\t\tSome(rendition) => rendition.poll_represented(waiter),\n\t\t\t\t\tNone => Poll::Ready(()),\n\t\t\t\t};\n\t\t\t\t#[cfg(test)]\n\t\t\t\tself.renditions.same_started(&renditions, &result);\n\t\t\t\tresult\n\t\t\t},\n'
+	watch $export $'\tpub(crate) fn ' manifest_with_sources '(&self, query: Option<&str>) -> crate::Result<Option<(String, Sources)>> {' query $'match &result {\n\t\t\tErr(_) => self.renditions.same_presentation(port::Presentation::Refused),\n\t\t\tOk(None) => self.renditions.same_presentation(port::Presentation::Nothing),\n\t\t\tOk(Some(_)) => {}\n\t\t}'
+	replace $export $'\t\tlet body = mpd::render_manifest(\n' $'\t\t#[cfg(test)]\n\t\tself.renditions.same_presentation(port::Presentation::Of {\n\t\t\twindow: window.as_nanos(),\n\t\t\tis_finished: finished,\n\t\t});\n\t\tlet body = mpd::render_manifest(\n'
+	replace src/export/segments.rs $'\trules.and_then(|rules| rules.parse::<u32>().ok()) == Some(super::grid::RULES)\n' $'\tlet result = rules.and_then(|rules| rules.parse::<u32>().ok()) == Some(super::grid::RULES);\n\t#[cfg(test)]\n\tsuper::text::same_rules(tag, result);\n\tresult\n'
+	local routes=src/server/routes.rs
+	replace $routes $'\t\tlet low_latency = hold_back.map(' $'\t\t#[cfg(test)]\n\t\t{\n\t\t\tlet all = siblings.iter().map(|it| &*it.0).chain([&*rendition]);\n\t\t\tcrate::export::text::same_hold_back(all.filter_map(|it| it.known_playlist_target()), hold_back);\n\t\t}\n\t\tlet low_latency = hold_back.map('
+	replace $routes $'\t\t\t\t\t\tuse std::fmt::Write;\n' $'\t\t\t\t\t\tuse std::fmt::Write;\n\t\t\t\t\t\t#[cfg(test)]\n\t\t\t\t\t\tlet before = body.len();\n'
+	replace $routes $',LAST-PART={part}"\n\t\t\t\t\t\t);\n' $',LAST-PART={part}"\n\t\t\t\t\t\t);\n\t\t\t\t\t\t#[cfg(test)]\n\t\t\t\t\t\tcrate::export::text::same_report(at.route.include.is_some(), &uri, (msn, part), &body[before..]);\n'
+	for it in 'master render_live' 'master rendition_uri' 'master include_uri' 'mpd render_manifest'; do
 		read -r file name <<<"$it"
 		replace "src/export/$file.rs" "pub(crate) fn $name(" "pub(crate) fn ${name}_alone("
 		printf '\n#[cfg(test)]\npub(crate) use super::text::%s;\n#[cfg(not(test))]\npub(crate) use %s_alone as %s;\n' "$name" "$name" "$name" >>"$hls/src/export/$file.rs"
 	done
 	for it in log text; do
-		printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/%s.rs"]\nmod %s;\n' "$up" "$it" "$it" >>"$hls/src/export/mod.rs"
+		printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/%s.rs"]\npub(crate) mod %s;\n' "$up" "$it" "$it" >>"$hls/src/export/mod.rs"
 	done
 	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/streams.rs"]\nmod streams;\n' "$up" >>"$hls/src/export/fuzz.rs"
 }

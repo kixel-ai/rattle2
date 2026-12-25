@@ -37,6 +37,15 @@ pub(super) struct Parts {
     pub(super) has_target: bool,
 }
 
+/// Which parts of a segment a URL has, as moq-hls's side of the scripts says it.
+pub(super) fn served(it: port::Served) -> Served {
+    match it {
+        port::Served::Whole => Served::Whole,
+        port::Served::SoFar => Served::SoFar,
+        port::Served::ButLast => Served::ButLast,
+    }
+}
+
 impl Follow {
     /// Groups may be missing, or that is settled. The segment that isn't complete isn't listed until then.
     pub(super) fn beside_doubt(&self, rendition: &std::sync::Weak<Rendition>) {
@@ -69,7 +78,7 @@ impl Rendition {
     }
 
     /// The port as something reads this playlist, unless that is another's by now, is refused or no longer goes along.
-    fn port_to_read(&self) -> Option<MutexGuard<'_, Chain>> {
+    pub(super) fn port_to_read(&self) -> Option<MutexGuard<'_, Chain>> {
         if self.media.refusal().is_some() || self.media.is_minted() || self.is_cleared() {
             return None;
         }
@@ -228,14 +237,7 @@ impl Rendition {
         let it = &mut *guard;
         for ((tag, segment), real) in asked.iter().zip(&real) {
             let port = port::part_groups(&it.port, tag.as_bytes(), *segment);
-            let port = port.map(|(turn, groups, served)| {
-                let served = match served {
-                    port::Served::Whole => Served::Whole,
-                    port::Served::SoFar => Served::SoFar,
-                    port::Served::ButLast => Served::ButLast,
-                };
-                (turn, groups.to_vec(), served)
-            });
+            let port = port.map(|(turn, groups, it)| (turn, groups.to_vec(), served(it)));
             same("the groups for the URL of a part", real, &port);
             it.marks.insert(match real {
                 Some((_, _, Served::Whole)) => "parts of a segment that is listed",

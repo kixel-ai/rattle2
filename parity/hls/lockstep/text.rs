@@ -1,12 +1,22 @@
-//! Has the port write each multivariant playlist and each manifest too. A module of moq-hls's `export`.
+//! Has the port write each multivariant playlist, each manifest and what a server adds to a playlist too. A module of moq-hls's
+//! `export`.
+
+use std::time::Duration;
 
 use kio::clock::Wall;
 use port::Token;
 
-use super::Kind;
-use super::log::{note, same_text};
+use super::log::{count, note, same, same_text};
 use super::master::{self, LiveAudio, VideoVariant};
 use super::mpd::{self, Manifest, Representation};
+use super::{Kind, Rendition};
+
+pub(super) fn port_kind(kind: Kind) -> port::Kind {
+    match kind {
+        Kind::Video => port::Kind::Video,
+        Kind::Audio => port::Kind::Audio,
+    }
+}
 
 pub(super) fn token(text: &str) -> Token {
     port::token(text.as_bytes()).expect("moq-hls makes tags of letters, digits, - and _")
@@ -39,19 +49,74 @@ pub(crate) fn render_live(video: &[VideoVariant], audio: &[LiveAudio]) -> String
 
 pub(crate) fn rendition_uri(identity: &str, kind: Kind, name: &str, query: Option<&str>) -> String {
     let real = master::rendition_uri_alone(identity, kind, name, query);
-    let kind = match kind {
-        Kind::Video => port::Kind::Video,
-        Kind::Audio => port::Kind::Audio,
-    };
     let port = port::rendition_uri(
         identity.as_bytes(),
-        kind,
+        port_kind(kind),
         name.as_bytes(),
         query.map(str::as_bytes),
     );
     same_text("uri", &real, &port);
     note("uri", 1, "the same");
     real
+}
+
+pub(crate) fn include_uri(
+    parent: &str,
+    id: &str,
+    identity: &str,
+    rendition: &Rendition,
+    query: Option<&str>,
+) -> String {
+    let real = master::include_uri_alone(parent, id, identity, rendition, query);
+    let port = port::include_uri(
+        parent.as_bytes(),
+        id.as_bytes(),
+        identity.as_bytes(),
+        port_kind(rendition.kind),
+        rendition.name.as_bytes(),
+        query.map(str::as_bytes),
+    );
+    same_text("uri of an include", &real, &port);
+    count("uri of an include", "the same");
+    real
+}
+
+/// How long a playlist with parts holds back, of the part targets of all renditions that a player may switch to.
+pub(crate) fn same_hold_back(targets: impl Iterator<Item = Duration>, real: Option<Duration>) {
+    let targets: Vec<_> = targets.map(|it| it.as_nanos()).collect();
+    let real = real.map_or(0, |it| it.as_nanos());
+    same("a hold-back", &real, &port::hold_back(&targets));
+    count("a hold-back", "the same");
+}
+
+/// The line that a playlist has of another rendition.
+pub(crate) fn same_report(is_included: bool, uri: &str, last: (u64, usize), real: &str) {
+    // moq-hls has the way up from the playlist with it.
+    let up = "../".repeat(if is_included { 6 } else { 3 });
+    let uri = uri
+        .strip_prefix(&up)
+        .expect("it is under the multivariant playlist");
+    let mut port = Vec::new();
+    port::report(
+        is_included,
+        uri.as_bytes(),
+        last.0,
+        last.1 as u64,
+        &mut port,
+    );
+    same_text("a report", real, &port);
+    let end = if is_included {
+        "in an included playlist"
+    } else {
+        "the same"
+    };
+    count("a report", end);
+}
+
+/// Whether the tag of a segment's URL has our rules.
+pub(crate) fn same_rules(tag: &str, real: bool) {
+    same("our rules", &real, &port::has_our_rules(tag.as_bytes()));
+    count("our rules", if real { "yes" } else { "no" });
 }
 
 fn nanos(at: Wall) -> u64 {

@@ -1,0 +1,263 @@
+//! What of a program is lowered, and what each call, constant and table there leads to.
+
+use super::*;
+use crate::parse::parse;
+use crate::syntax::Rvalue;
+use crate::types::{Type, Types};
+
+/// Lowers the program from `c::f` on, and gives that function's unit to `test`.
+fn lowered(mir: &str, request: Request, test: impl FnOnce(&LoweredUnit, MonoFuncId)) {
+    let program = parse(mir).unwrap_or_else(|error| panic!("{mir}: {error}"));
+    let entries = [("c::f".to_string(), Vec::new())];
+    let request = Request {
+        entries: &entries,
+        ..request
+    };
+    let unit = lower(Types::new(&program), ExportSchema::default(), &request);
+    let id = unit.program.function("c::f", &[]).expect("c::f");
+    assert_eq!(id.index(), 0);
+    test(&unit, id);
+}
+
+/// What each call in a function's own statements leads to.
+fn calls(unit: &LoweredUnit, id: MonoFuncId) -> Vec<Result<CallTarget>> {
+    let own = &unit.program[id];
+    let mut all = Vec::new();
+    crate::marks::walk(own.source.body.as_ref().expect("a body"), &mut |it| {
+        if let Statement::Call(_, callee, _)
+        | Statement::Assign(_, Rvalue::FunctionPointer(callee)) = it
+        {
+            all.push(own.scope.call(callee));
+        }
+    });
+    all
+}
+
+fn direct(target: &Result<CallTarget>) -> MonoFuncId {
+    match target {
+        Ok(CallTarget::Direct(it)) => *it,
+        it => panic!("{it:?} isn't a function"),
+    }
+}
+
+/// A generic function is there once for each of its arguments, whoever asks for it, and one that nothing asks for isn't.
+#[test]
+fn a_function_for_each_type() {
+    let mir = "
+        fn c::f(_0: u32) -> u32 { term t0 = u32 term t1 = bool let _1: u32
+            _1 = call c::size<t0>() _1 = call c::size<t1>() _1 = call c::size<t0>() return _1 }
+        fn c::size<t0>() -> u32 { let _0: usize _0 = size_of t0 return 0:u32 }
+        fn c::unused() -> u32 { return 0:u32 }";
+    lowered(mir, Request::default(), |unit, id| {
+        let calls: Vec<usize> = calls(unit, id)
+            .iter()
+            .map(|it| direct(it).index())
+            .collect();
+        assert_eq!(calls, [1, 2, 1]);
+        assert_eq!(unit.program.functions().count(), 3);
+        let types = &unit.program.types;
+        let arguments = |at| types.names(&unit.program[MonoFuncId(at)].arguments);
+        assert_eq!([arguments(1), arguments(2)], ["<u32>", "<bool>"]);
+        let error = unit.program.function("c::unused", &[]).expect_err("unused");
+        assert_eq!(error, "nothing that was lowered asks for c::unused");
+        let error = unit.program.function("c::gone", &[]).expect_err("gone");
+        assert_eq!(error, "the function c::gone isn't in the input");
+    });
+}
+
+const TABLES: &str = r#"
+    impl "c::First" { trait c::Step term t0 = u32 part t0 method c::first }
+    impl "c::Second" { trait c::Step term t0 = u8 part t0 method c::second }
+    fn c::second() -> u32 { return 2:u32 }"#;
+
+/// `c::first` is only in a table, and has the first look at the second one. So the dispatch is read again after that.
+#[test]
+fn a_table_that_only_a_method_makes() {
+    let mir = format!(
+        r#"fn c::f() -> u32 {{ term t0 = impl "c::First" let _0: raw_pointer let _1: u32
+               _0 = table_pointer t0 _1 = call method table(_0).c::Step.0() return _1 }}
+           fn c::first() -> u32 {{ term t0 = impl "c::Second" let _0: raw_pointer _0 = table_pointer t0 return 1:u32 }}
+           {TABLES}"#
+    );
+    lowered(&mir, Request::default(), |unit, id| {
+        let [Ok(CallTarget::Dispatch(dispatch))] = calls(unit, id)[..] else {
+            panic!("{:?}", calls(unit, id));
+        };
+        let arms = unit.program[dispatch].arms.as_ref().expect("its arms");
+        let arms: Vec<_> = arms
+            .iter()
+            .map(|(table, arm)| match arm {
+                DispatchArm::Function(it) => (table.index(), unit.program[*it].path),
+                it => panic!("{it:?}"),
+            })
+            .collect();
+        assert_eq!(arms, [(0, "c::first"), (1, "c::second")]);
+        // Each item is there once, however often it was read.
+        let mut items = unit.program.items.clone();
+        items.dedup();
+        assert_eq!(items.len(), 4);
+        assert_eq!(items, unit.program.items);
+    });
+}
+
+/// An opened body has a scope for each table, with that table's types.
+#[test]
+fn a_witness_that_is_opened() {
+    let mir = format!(
+        r#"fn c::f() -> u32 {{ term t0 = impl "c::First" term t1 = impl "c::Second" let _0: raw_pointer let _1: u32
+               _0 = table_pointer t0 _0 = table_pointer t1
+               with_witness _0: c::Step as t2 {{ term t3 = part t2.0 let _2: t3 _1 = call method t2.c::Step.0() }}
+               return _1 }}
+           fn c::first() -> u32 {{ return 1:u32 }}
+           {TABLES}"#
+    );
+    lowered(&mir, Request::default(), |unit, id| {
+        let own = &unit.program[id];
+        let body = own.source.body.as_ref().expect("a body");
+        let opened = body.iter().find_map(|it| match it {
+            Statement::WithWitness(it) => Some(it),
+            _ => None,
+        });
+        let opened = opened.expect("a `with_witness`");
+        let arms = own.scope.arms(opened).expect("its arms");
+        let Some(Statement::Call(_, callee, _)) = opened.body.first() else {
+            panic!("{:?}", opened.body);
+        };
+        let types = &unit.program.types;
+        let found = arms.iter().map(|arm| {
+            let ty = arm.scope.locals[2].clone().expect("a type");
+            let called = direct(&arm.scope.call(callee));
+            (types.name(ty), unit.program[called].path)
+        });
+        let found: Vec<_> = found.collect();
+        assert_eq!(
+            found,
+            [("u32".into(), "c::first"), ("u8".into(), "c::second")]
+        );
+        // Around it, nothing says which table it is.
+        assert!(own.scope.call(callee).is_err());
+    });
+}
+
+/// Where a function comes from is said once, whatever its MIR is.
+#[test]
+fn kinds() {
+    let heap = "heap::alloc::impl-Allocator-for-Heap::";
+    let paths = [
+        "c::g".to_string(),
+        format!("{heap}allocate"),
+        format!("{heap}shrink"),
+        "heap::alloc::kept::has".into(),
+        "c::extern-now".into(),
+        "global::extern-heap".into(),
+    ];
+    let mut mir = String::from("fn c::f() -> u32 { let _0: u32 ");
+    for it in &paths {
+        mir += &format!("_0 = call \"{it}\"() ");
+    }
+    mir += "return _0 }\n";
+    for it in &paths {
+        mir += &format!("fn \"{it}\"() -> u32 {{ return 0:u32 }}\n");
+    }
+    let kinds = |request: Request| {
+        let mut kinds = Vec::new();
+        lowered(&mir, request, |unit, _| {
+            let kind = |it: &String| {
+                unit.program
+                    .function(it, &[])
+                    .map(|it| unit.program[it].kind.clone())
+            };
+            kinds = paths.iter().map(|it| kind(it).expect(it)).collect();
+        });
+        kinds
+    };
+    let refused = FuncKind::Refused("no translation for the allocator's `shrink`".into());
+    let own = kinds(Request {
+        hooks: &[RuntimeHook::HasKept],
+        ..Request::default()
+    });
+    assert_eq!(
+        own,
+        [
+            FuncKind::Body,
+            FuncKind::Heap(HeapOp::Allocate),
+            refused.clone(),
+            FuncKind::Hook(RuntimeHook::HasKept),
+            FuncKind::Declared,
+            FuncKind::Body,
+        ]
+    );
+    // An interpreter runs the model, and a backend without a runtime translates what it has.
+    let own = kinds(Request {
+        runs_models: true,
+        ..Request::default()
+    });
+    assert_eq!(own[3..5], [FuncKind::Body, FuncKind::Body]);
+}
+
+/// What can't be followed is an error where it is, and nowhere else. Code that nothing leads to asks for nothing.
+#[test]
+fn errors_stay_where_they_are() {
+    let mir = "
+        fn c::f(_0: u32) -> u32 { let _1: u32 let _2: bool
+            _1 = call c::gone(_0) _1 = call c::g(_0, _0) _1 = call c::g(_0)
+            block { exit 0 _1 = call c::dead(_0) }
+            return _1 }
+        fn c::g(_0: u32) -> u32 { return _0 }
+        fn c::dead(_0: u32) -> u32 { return _0 }";
+    lowered(mir, Request::default(), |unit, id| {
+        let [gone, other, own, dead] = &calls(unit, id)[..] else {
+            panic!("{:?}", calls(unit, id));
+        };
+        let error = |it: &Result<CallTarget>| it.clone().expect_err("an error");
+        assert_eq!(error(gone), "the function c::gone isn't in the input");
+        assert_eq!(error(other), "a call of c::g has other arguments");
+        assert_eq!(unit.program[direct(own)].path, "c::g");
+        assert_eq!(error(dead), "a call that nothing gets to");
+        assert!(unit.program.function("c::dead", &[]).is_err());
+    });
+}
+
+/// Rattle shares one body between all types, and a copy for each would never end.
+#[test]
+fn endless_types() {
+    let mir = "
+        fn c::f() -> u32 { term t0 = u8 let _0: u32 _0 = call c::g<t0>() return _0 }
+        fn c::g<t0>() -> u32 { term t1 = c::One<t0> let _0: u32 _0 = call c::g<t1>() return _0 }
+        type c::One<t0> { variant(t0) }";
+    lowered(mir, Request::default(), |unit, _| {
+        let last = unit.program.functions().last().expect("a function").0;
+        let error = calls(unit, last)[0].clone().expect_err("it has an end");
+        assert_eq!(
+            error,
+            "no translation for c::g, which needs a copy for each of endless types"
+        );
+    });
+}
+
+/// No backend can add a type, so each that one asks for has to be there.
+#[test]
+fn types_that_backends_ask_for() {
+    let mir = "
+        fn c::f() -> u32 { term t0 = simd [u32; 4] term t1 = c::Pair let _0: t0 let _1: t1 return 0:u32 }
+        type c::Pair { variant(u8, u32) }";
+    lowered(mir, Request::default(), |unit, id| {
+        let types = &unit.program.types;
+        let find = |ty: Type| types.find(&ty);
+        assert_eq!(find(Type::Bool), Ok(types.known.bool));
+        let array = find(Type::Array(types.known.u32, 4)).expect("the array of a vector's lanes");
+        let pair = unit.program[id].scope.locals[1].clone().expect("a type");
+        let fields = types.variants(pair).expect("its fields");
+        assert_eq!(fields, [[types.known.u8, types.known.u32]]);
+        for (ty, size) in [(array, 16), (pair, 8), (types.known.usize, 8)] {
+            let layout = unit.layouts.get(ty, crate::layout::Width::Bits64);
+            assert_eq!(layout.expect("a layout").size, size);
+        }
+        let narrow = unit
+            .layouts
+            .get(types.known.usize, crate::layout::Width::Bits32);
+        assert_eq!(narrow.expect("a layout").size, 4);
+        let error = find(Type::Array(types.known.bool, 3)).expect_err("nothing has it");
+        assert_eq!(error, "the program has no type [bool; 3]");
+    });
+}

@@ -7,7 +7,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-# reach.py reads it at the end.
+# `snek inspect wide` reads it at the end.
 rattle/snek.sh fetch >&2
 pins=$(rattle/snek.sh pins)
 eval "$pins"
@@ -112,5 +112,5 @@ grep -E '^(any|left-out|word|atomic|static|async)[a-z+]* ' "$work/64-bit.txt" >"
 	results "$work/controls-32.txt"
 } >"$work/catalog.txt"
 # It fails if it finds other functions of the library in our programs than the new catalog has.
-python3 -I rattle/stdlib32/reach.py --catalog "$work/catalog.txt" >&2
+rattle/snek.sh inspect wide --catalog "$work/catalog.txt" >&2
 cp "$work/catalog.txt" "$ours/catalog.txt"

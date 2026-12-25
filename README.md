@@ -4431,7 +4431,7 @@ From the manifest, the hashes of the crates' files and a mode, [`snek_maker`](ra
 
 **What is only tested** is that the steps, commands, keys, claims and exports are those of the Rust, and that both refuse the same crates. [A test](parity/tests/maker/main.rs) has both plan every crate here in every mode, and all in one plan. It changes each input that a key depends on, one at a time, and sees that both change the same keys, and that no two steps share one. It also takes random and damaged sets of crates. We planted 24 mistakes: 16 in the Rattle, two in it and its specification alike, and 6 in the Rust. The proof refused 5 of them, and the comparison saw the other 19.
 
-**What it costs,** as Rust at `-O3`: 1.07 billion instructions, or 68 ms of CPU time, for one plan of all 197 crates, with its 1,291 steps and their keys. The Rust takes 0.72 billion, or 58 ms, without the keys. Each step is looked for among all before it, so the time grows with the square of their number.
+**What it costs,** as Rust at `-O3`: 1.07 billion instructions, or 68 ms of CPU time, for one plan of 197 crates, with its 1,291 steps and their keys. The Rust takes 0.72 billion, or 58 ms, without the keys. Each step is looked for among all before it, so the time grows with the square of their number.
 
 ### How fast a crate is
 

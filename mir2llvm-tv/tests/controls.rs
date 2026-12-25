@@ -138,7 +138,7 @@ fn each_mistake_has_its_place() {
 fn a_solver_answers_a_dumped_goal_again() {
     let folder = std::env::temp_dir().join(format!("mir2llvm-tv-{}", std::process::id()));
     let all = verdicts(SEVERAL, &several());
-    let count = dump(&folder, &[all.clone()]).expect("it writes them");
+    let count = dump(&folder, std::slice::from_ref(&all)).expect("it writes them");
     let goals: Vec<_> = all.iter().flat_map(|it| &it.findings).collect();
     let goals: Vec<_> = goals.iter().filter_map(|it| it.goal.as_ref()).collect();
     assert_eq!((count, goals.len()), (2, 2));

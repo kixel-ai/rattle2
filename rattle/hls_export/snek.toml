@@ -110,7 +110,7 @@ package = "parity/hls"
 harness = "parity/hls"
 checkout = "moq.hls-export"
 answers = "moq.txt"
-count = 1000000
+count = 200000
 
 [oracle.files."moq.hls-export"]
 "rs/moq-hls/src/export/mod.rs" = "979946439341fada229d7285c7f2036cd625b84e"

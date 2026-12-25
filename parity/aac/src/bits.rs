@@ -162,7 +162,7 @@ fn program(rng: &mut StdRng, bits: &mut Bits) {
     for _ in 0..4 * lfe + 4 * data + 5 * coupling {
         bits.put(rng.random_range(0..2), 1);
     }
-    while bits.0.len() % 8 != 0 {
+    while !bits.0.len().is_multiple_of(8) {
         bits.put(0, 1);
     }
     let comment = rng.random_range(0..4);
@@ -263,8 +263,8 @@ fn configs(inputs: u64) -> Seen {
         let theirs = AudioSpecificConfig::parse(&data);
         let Ok((theirs, end)) = &theirs else {
             // Theirs fails on an extension that it doesn't know, which ours passes over, as the standard has it.
-            let is_known = matches!(ours, Err(_))
-                || !matches!(theirs, Err(oxideav_aac::Error::UnsupportedAot(_)));
+            let is_known =
+                ours.is_err() || !matches!(theirs, Err(oxideav_aac::Error::UnsupportedAot(_)));
             assert!(is_known, "{data:02x?}: {ours:?}, and theirs {theirs:?}");
             count(
                 &mut seen,

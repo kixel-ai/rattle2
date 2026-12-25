@@ -62,8 +62,10 @@ pub fn compare(folder: &Path) {
         assert!(errors.rms() < RMS && errors.largest < LARGEST, "{name}");
         if let Ok(theirs) = fs::read(path.with_extension("f32")) {
             let theirs: Vec<_> = theirs
-                .chunks_exact(4)
-                .map(|it| f64::from(f32::from_le_bytes(it.try_into().unwrap())))
+                .as_chunks()
+                .0
+                .iter()
+                .map(|it| f64::from(f32::from_le_bytes(*it)))
                 .collect();
             let mut errors = Errors::default();
             theirs

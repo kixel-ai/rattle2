@@ -329,8 +329,8 @@ fn the_qmf_banks_give_back_a_signal() {
     // The delay of both filters together, in samples of the doubled rate.
     let error = |delay: f64| {
         let mut errors = Errors::default();
-        for at in 2048..all.len() {
-            errors.add(all[at], signal((at as f64 - delay) / 2.0));
+        for (at, it) in all.iter().enumerate().skip(2048) {
+            errors.add(*it, signal((at as f64 - delay) / 2.0));
         }
         errors
     };

@@ -1,5 +1,6 @@
 -- What others may cite.
 
+pub mod Queues
 pub mod Runs
 pub mod Scans
 pub mod Stories

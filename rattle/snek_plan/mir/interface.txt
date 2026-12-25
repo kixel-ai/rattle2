@@ -13,20 +13,22 @@ public_fn snek_plan::covers::settle {
     doc What a plan shows of its last crate, as the ledger's own `settle` says it, but `Proven` only if the plan is that of a proof.
     doc What is `Conditional` still trusts the plan.
     total
-    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter plan "&mut Checked<'_>" "snek_plan::memo::Checked"
     parameter aim "&Aim" "snek_ledger::settle::Aim"
     parameter of "&Subject" "snek_plan::covers::Subject"
     result "Standing" "snek_ledger::settle::Standing"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
 public_fn snek_plan::covers::covers {
     doc Whether the plan has all steps of a proof of these crates, and the claim names just those.
     total
-    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter plan "&mut Checked<'_>" "snek_plan::memo::Checked"
     parameter aim "&Aim" "snek_ledger::settle::Aim"
     parameter of "&Subject" "snek_plan::covers::Subject"
     result "bool"
+    clause "ensures"
     clause "ensures"
 }
 public_fn snek_plan::covers::split {
@@ -41,10 +43,22 @@ public_fn snek_plan::covers::split {
 public_fn snek_plan::covers::are_libraries {
     doc Whether these are the steps of the first crates, each as a library.
     total
-    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter plan "&mut Checked<'_>" "snek_plan::memo::Checked"
     parameter needs "&[usize]"
     parameter of "&Subject" "snek_plan::covers::Subject"
     parameter made "&[Planned]" "snek_plan::steps::Planned"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn snek_plan::covers::is_library {
+    total
+    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter needs "&[usize]"
+    parameter logic "&Logic" "snek_plan::crates::Logic"
+    parameter one "&Crate" "snek_plan::crates::Crate"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    parameter own "&Planned" "snek_plan::steps::Planned"
     result "bool"
     clause "ensures"
 }
@@ -222,6 +236,67 @@ public_fn snek_plan::draft::joined {
     parameter c "&[u8]"
     parameter d "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_type snek_plan::memo::Known {
+    doc A library whose steps the plan has, with those of the libraries that it uses.
+    derive "Drop"
+    field "one" "Crate" private
+    field "own" "Planned" private
+    field "uses" "Vec<Planned>" private
+    send
+    sync
+    drop "snek_plan::memo::Known::impl-Drop::drop"
+}
+public_type snek_plan::memo::Checked {
+    doc A ledger, whose plan can't change while this is there, and what was found of that plan. All claims about one plan can share it.
+    lifetime "'a"
+    derive "Drop"
+    field "it" "&'a Ledger" public
+    field "logic" "Logic" public invariant
+    doc What the libraries were checked with. Claims with other logic are checked without what is known.
+    field "known" "Vec<Known>" private invariant
+    field "places" "Vec<usize>" private
+    doc For each step, where the library may be whose interface it makes. Nothing relies on this.
+    ghost "each"
+    send
+    sync
+    drop "snek_plan::memo::Checked::impl-Drop::drop"
+}
+public_fn "snek_plan::memo::impl-Checked-a::new" {
+    doc Nothing is known of the plan yet. It copies the logic's names.
+    on "Checked<'a>" "snek_plan::memo::Checked"
+    on_lifetime "'a"
+    total
+    parameter it "&'a Ledger" "snek_ledger::ledger::Ledger"
+    parameter logic "&Logic" "snek_plan::crates::Logic"
+    result "Self" "snek_plan::memo::Checked"
+    clause "ensures"
+}
+public_fn "snek_plan::memo::impl-Checked-a::has_library" {
+    doc Whether the plan has the steps of this library, which the claim needs, at this place among the libraries. This finds out if
+    doc that isn't known, and `shares` says whether the claim has the logic of what is.
+    on "Checked<'a>" "snek_plan::memo::Checked"
+    on_lifetime "'a"
+    total
+    receiver "&mut self" "snek_plan::memo::Checked"
+    parameter needs "&[usize]"
+    parameter logic "&Logic" "snek_plan::crates::Logic"
+    parameter shares "bool"
+    parameter one "&Crate" "snek_plan::crates::Crate"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    parameter place "usize"
+    result "bool"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn snek_plan::memo::is_logic {
+    doc Whether these are the same names.
+    total
+    parameter one "&Logic" "snek_plan::crates::Logic"
+    parameter other "&Logic" "snek_plan::crates::Logic"
+    result "bool"
     clause "ensures"
 }
 public_fn snek_plan::replay::files {
@@ -593,8 +668,11 @@ public_type snek_ledger::ledger::State {
 public_type snek_ledger::ledger::Ledger {
     derive "Drop"
     field "toolchain" "Toolchain" public
-    field "steps" "Vec<Step>" public
+    field "steps" "Vec<Step>" public invariant
     field "states" "Vec<State>" public
+    field "are_proofs" "Vec<bool>" private invariant
+    doc Of each step, whether its command is that of a proof without axioms. Many claims rest on one step, so each is read once.
+    ghost "read"
     send
     sync
     drop "snek_ledger::ledger::Ledger::impl-Drop::drop"

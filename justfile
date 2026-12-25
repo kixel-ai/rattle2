@@ -351,6 +351,11 @@ ffi-bench:
 thread-costs: toolchain
     nix develop .#bench --command quest gate rattle/thread_costs/run.sh
 
+# Time what the schedule, the ledger and the plan in Rattle decide of 500 crates, as Rust and as Rattle's own executable.
+[group('bench')]
+snek-bench: toolchain
+    quest gate rattle/snek_bench/run.sh
+
 # Print how old each message is when a reader has it (`latency MESSAGES_PER_SECOND SECONDS READERS`), or what all of it holds (`heap READERS`), with an engine per worker, moq-net's shared track and the least of a shared ring.
 [group('bench')]
 worker-measure *args:

@@ -1,0 +1,192 @@
+-- The goals of `src/memo.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Memo ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, take_next
+use Rattle.snek_plan.crate.needs as needs
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.types use ledger-Step as Step
+from Rattle.snek_plan.specs.Crates use is_one_of
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+from Rattle.snek_plan.specs.Lemmas.Uses use from_kept, to_keep
+from Rattle.snek_plan.specs.Plans use IsLibrary, steps_of, used
+from Rattle.snek_plan.types use crates-Crate as Crate, crates-File as File, crates-Logic as Logic, memo-Known as Known, steps-Planned as Planned
+from RattleGenerated.Prelude use Bool, List, Some, [], cond, drop, false, inl, inr, length, take, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌
+from native.List use drop_of_length-le, take_of_length-le
+from std.Bool use beq
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub memo-impl-Checked-a-has_library-keep-requires {𝓁} : needs.memo-impl-Checked-a-has_library-keep-requires-goal {𝓁}
+memo-impl-Checked-a-has_library-keep-requires known =
+    to_keep (subst (λ logics. IsLibrary known.args.self.old.it.now.steps known.args.needs.now logics known.args.made.now known.args.one.now known.element-made.value)
+      (known.requires known.if-shares-2.is) (known.is_library.ensures.value known.if-not-is_library.is))
+
+pub memo-impl-Checked-a-knows-returns {𝓁} : needs.memo-impl-Checked-a-knows-returns-goal {𝓁}
+memo-impl-Checked-a-knows-returns known yes_it_is =
+    let it = known.element-value-2.value in let self = known.args.self.now in
+    elim known.after-if-is_planned.branch [
+    | inr way ↦ absurd (grind_qf only (yes_it_is, way.value-is))
+    | inl way ↦
+      let kept = known.ranges.self-invariant.each known.element-value.value it
+        (ap (λ list. at list known.element-value.value) (sym known.deref-it.ensures.value) ∙ known.element-value-2.is) in
+      let own : it.own ≡ known.args.own.now = known.is_planned.ensures.value way.if-is_planned.is in
+      let one : it.one ≡ known.args.one.now = way.is_crate.ensures.value way.if-is_crate.is in
+      let uses : it.uses ≡ used known.args.one.now.below known.args.made.now =
+        sym way.deref-then-is_crate.ensures.value ∙ sym (way.are_used.ensures.value way.if-are_used.is)
+        ∙ ap (λ it. used it known.args.made.now) way.deref.ensures.value in
+      from_kept (way.are_needed.ensures.value way.if-are_needed.is)
+        (subst (λ uses. IsLibrary self.it.now.steps (steps_of known.args.own.now) self.logic uses known.args.one.now known.args.own.now) uses
+          (subst (λ one. IsLibrary self.it.now.steps (steps_of known.args.own.now) self.logic it.uses one known.args.own.now) one
+            (subst (λ own. IsLibrary self.it.now.steps (steps_of own) self.logic it.uses it.one own) own kept)))
+    ]
+
+pub memo-impl-Checked-a-keep-invariant_of-self {𝓁} : needs.memo-impl-Checked-a-keep-invariant_of-self-goal {𝓁}
+memo-impl-Checked-a-keep-invariant_of-self known =
+    let old = known.args.self.old in
+    let pushed : Known = record { one = known.crate_like.result; own = known.planned_like.result; uses = known.used.result } in
+    let now : pushed ≡ record { one = known.args.one.now; own = known.args.own.now; uses = used known.args.one.now.below known.args.made.now } =
+      λ i. record {
+        one = known.crate_like.ensures.value i; own = known.planned_like.ensures.value i;
+        uses = (known.used.ensures.value ∙ ap (λ it. used it known.args.made.now) known.deref.ensures.value) i
+      } in
+    record {
+      each = λ k it is. elim (at_pushed old.known pushed k (sym (ap (λ it. at it k) known.push.ensures.value) ∙ is)) [
+        | inl before ↦ known.ranges.self-invariant.each k it before
+        | inr same ↦
+          subst (λ it. IsLibrary old.it.now.steps (steps_of it.own) old.logic it.uses it.one it.own) (sym now ∙ same) known.requires
+      ]
+    }
+
+-- ---- Comparing
+
+same_flag : (a b : Bool) → beq a b ≡ true → a ≡ b
+same_flag true true _ = refl
+same_flag false false _ = refl
+same_flag true false is = absurd (grind_qf only is)
+same_flag false true is = absurd (grind_qf only is)
+
+pub memo-is_planned-returns {𝓁} : needs.memo-is_planned-returns-goal {𝓁}
+memo-is_planned-returns known yes_it_is = elim known.after-if-interface-interface.branch [
+  | inr way ↦ absurd (grind_qf only (yes_it_is, way.value-is))
+  | inl way ↦
+    let name = sym way.deref.ensures.value ∙ same_text _ _ (sym way.is_same.ensures.value ∙ way.if-is_same.is)
+      ∙ way.deref-then-typing-typing.ensures.value in
+    let stem = sym way.deref-then-is_same.ensures.value
+      ∙ same_text _ _ (sym way.is_same-then-is_same.ensures.value ∙ way.if-is_same-then-is_same.is) ∙ way.deref-then-is_same-2.ensures.value in
+    λ i. record {
+      name = name i; stem = stem i; interface = way.if-interface-interface.is i; bodies = way.if-bodies-bodies.is i;
+      contracts = way.if-contracts-contracts.is i; theorem = way.if-theorem-theorem.is i; typing = way.if-typing-typing.is i
+    }
+]
+
+pub memo-is_crate-returns {𝓁} : needs.memo-is_crate-returns-goal {𝓁}
+memo-is_crate-returns known yes_it_is = elim known.after-if-is_foreign-is_foreign.branch [
+  | inr way ↦ absurd (grind_qf only (yes_it_is, way.value-is))
+  | inl way ↦
+    let name = sym way.deref.ensures.value ∙ same_text _ _ (sym way.is_same.ensures.value ∙ way.if-is_same.is)
+      ∙ way.deref-then-is_tested-is_tested.ensures.value in
+    let below = sym way.deref-then-is_same.ensures.value ∙ way.are_same.ensures.value way.if-are_same.is ∙ way.deref-then-is_same-2.ensures.value in
+    let files = sym way.deref-then-are_same.ensures.value ∙ way.are_files.ensures.value way.if-are_files.is ∙ way.deref-then-are_same-2.ensures.value in
+    let foreign = same_flag _ _ way.if-is_foreign-is_foreign.is in let tested = same_flag _ _ way.if-is_tested-is_tested.is in
+    λ i. record { name = name i; files = files i; below = below i; is_foreign = foreign i; is_tested = tested i }
+]
+
+pub memo-is_file-returns {𝓁} : needs.memo-is_file-returns-goal {𝓁}
+memo-is_file-returns known yes_it_is = elim known.after-if-is_of_program-is_of_program.branch [
+  | inr way ↦ absurd (grind_qf only (yes_it_is, way.value-is))
+  | inl way ↦
+    let digest = same_text _ _ (sym way.is_same.ensures.value ∙ way.if-is_same.is) in
+    let path = sym way.deref.ensures.value ∙ same_text _ _ (sym way.is_same-then-is_same.ensures.value ∙ way.if-is_same-then-is_same.is)
+      ∙ way.deref-then-is_same.ensures.value in
+    let flag = same_flag _ _ way.if-is_of_program-is_of_program.is in
+    λ i. record { path = path i; digest = digest i; is_of_program = flag i }
+]
+
+pub memo-are_files-files-preserved {𝓁} : needs.memo-are_files-files-preserved-goal {𝓁}
+memo-are_files-files-preserved known =
+    let i = known.files.i in let some = known.args.some.now in let others = known.args.others.now in
+    let same = known.is_file.ensures.value known.if-not-is_file.is in
+    (ap (λ n. take n some) known.i.is ∙ take_next some i known.element-some.is
+      ∙ (λ j. known.files.invariant.0 j ++ [ same j ])
+      ∙ sym (ap (λ n. take n others) known.i.is ∙ take_next others i known.element-others.is),
+      omega)
+
+pub memo-are_files-returns {𝓁} : needs.memo-are_files-returns-goal {𝓁}
+memo-are_files-returns known _ =
+    sym (take_of_length-le known.args.some.now {i = known.files.i} omega) ∙ known.files.invariant.0
+    ∙ take_of_length-le known.args.others.now {i = known.files.i} omega
+
+pub memo-files_like-files-preserved {𝓁} : needs.memo-files_like-files-preserved-goal {𝓁}
+memo-files_like-files-preserved known =
+    let i = known.files.i in let files = known.args.files.now in let one = known.element-files.value in
+    let same : record { path = known.copy.result; digest = one.digest; is_of_program = one.is_of_program } ≡ one =
+      ap (λ path. record { path = path; digest = one.digest; is_of_program = one.is_of_program }) (known.copy.ensures.value ∙ known.deref.ensures.value) in
+    (known.push.ensures.value ∙ (λ j. known.files.invariant.0 j ++ [ same j ])
+      ∙ sym (ap (λ n. take n files) known.i.is ∙ take_next files i known.element-files.is),
+      omega)
+
+pub memo-files_like-returns {𝓁} : needs.memo-files_like-returns-goal {𝓁}
+memo-files_like-returns known = known.files.invariant.0 ∙ take_of_length-le known.args.files.now {i = known.files.i} omega
+
+-- ---- Those that a crate uses
+
+-- What is left of these, once the next is looked at.
+one_more : (below : List Text) (made : List Planned) (i : ℕ) {one : Planned} {next : ℕ} (uses : Bool) → at made i ≡ Some one → next ≡ i + 1
+    → is_one_of below one.name ≡ uses
+    → used below (drop i made) ≡ cond uses (one ∷ used below (drop next made)) (used below (drop next made))
+one_more below made i {one} {next} uses there step is =
+    ap (used below) (drop_next made i there)
+    ∙ ap (λ n. cond (is_one_of below one.name) (one ∷ used below (drop n made)) (used below (drop n made))) (sym step)
+    ∙ ap (λ it. cond it (one ∷ used below (drop next made)) (used below (drop next made))) is
+
+pub memo-used-made-preserved {𝓁} : needs.memo-used-made-preserved-goal {𝓁}
+memo-used-made-preserved known =
+    let below = known.args.below.now in let made = known.args.made.now in let i = known.made.i in let one = known.element-made.value in
+    let named : known.is_one_of.result ≡ is_one_of below one.name = known.is_one_of.ensures.value ∙ ap (is_one_of below) known.deref.ensures.value in
+    (elim known.if-is_one_of.branch [
+      | inl way ↦
+        known.made.invariant.0
+        ∙ ap (known.made.uses ++◌) (one_more below made i true known.element-made.is known.i.is (sym named ∙ way.if-is_one_of.is))
+        ∙ sym (append_assoc known.made.uses [ one ] (used below (drop known.i.result made)))
+        ∙ ap (◌++ used below (drop known.i.result made))
+          (ap (λ it. known.made.uses ++ [ it ]) (sym way.planned_like.ensures.value) ∙ sym way.push.ensures.value ∙ sym way.uses-is)
+      | inr way ↦
+        known.made.invariant.0
+        ∙ ap (known.made.uses ++◌) (one_more below made i false known.element-made.is known.i.is (sym named ∙ way.if-is_one_of.is))
+        ∙ ap (◌++ used below (drop known.i.result made)) (sym way.uses-is)
+    ], omega)
+
+pub memo-are_used-made-preserved {𝓁} : needs.memo-are_used-made-preserved-goal {𝓁}
+memo-are_used-made-preserved known =
+    let below = known.args.below.now in let made = known.args.made.now in let i = known.made.i in let one = known.element-made.value in
+    let uses = known.args.uses.now in let left = used below (drop known.i.result made) in
+    let named : known.is_one_of.result ≡ is_one_of below one.name = known.is_one_of.ensures.value ∙ ap (is_one_of below) known.deref.ensures.value in
+    elim known.if-is_one_of.branch [
+    | inl way ↦
+      let same = way.is_planned.ensures.value way.if-not-is_planned.is in
+      (known.made.invariant.0
+        ∙ ap (take known.made.at uses ++◌) (one_more below made i true known.element-made.is known.i.is (sym named ∙ way.if-is_one_of.is))
+        ∙ sym (append_assoc (take known.made.at uses) [ one ] left)
+        ∙ ap (◌++ left)
+          (ap (λ it. take known.made.at uses ++ [ it ]) same
+            ∙ sym (ap (λ n. take n uses) (way.at-is ∙ way.at.is) ∙ take_next uses known.made.at way.element-uses.is)),
+        omega, omega)
+    | inr way ↦
+      (known.made.invariant.0
+        ∙ ap (take known.made.at uses ++◌) (one_more below made i false known.element-made.is known.i.is (sym named ∙ way.if-is_one_of.is))
+        ∙ ap (λ n. take n uses ++ left) (sym way.at-is),
+        omega, omega)
+    ]
+
+pub memo-are_used-returns {𝓁} : needs.memo-are_used-returns-goal {𝓁}
+memo-are_used-returns known is =
+    let uses = known.args.uses.now in
+    let whole : length uses ≤ known.made.at = grind only (is, known.len-2.ensures.value) in
+    known.made.invariant.0
+    ∙ (λ j. take_of_length-le uses {i = known.made.at} whole j
+        ++ used known.args.below.now (drop_of_length-le known.args.made.now {i = known.made.i} omega j))
+    ∙ append-nil uses

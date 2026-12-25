@@ -122,7 +122,7 @@ def case():
         steps.append(Step(id, inputs))
     head = parts[0] + text("sha256-") + text("commit") + parts[3] + number(count) + b"".join(it.bytes() for it in steps)
     policy = random.choice([0, 1, ONLY_LOOK, ONLY_LOOK])
-    head += b"".join(number(0) + bytes([not it.is_trial]) for it in steps) + bytes([policy]) + number(4)
+    head += b"".join(number(0) + number(random.choice([0, 1, 1, 2, 9])) + bytes([not it.is_trial]) for it in steps) + bytes([policy]) + number(4)
     damage = [text("cut") if some(0.2) else None for _ in steps]
     head += b"".join(text(it.name) + bytes([it.is_trial]) + maybe(how) for it, how in zip(steps, damage))
     events = b""

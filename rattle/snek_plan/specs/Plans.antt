@@ -1,5 +1,6 @@
 -- When a plan is that of a proof.
 from Prim.Native.Nat use ℕ, suc, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use Less, text_cmp
 from Rattle.snek_ledger.specs.Commands use Text, is_same
 from Rattle.snek_ledger.specs.Steps use Has, at
 from Rattle.snek_ledger.types use Proven, ledger-Input as Input, ledger-Step as Step, settle-Aim as Aim, settle-Place as Place
@@ -7,10 +8,10 @@ use Rattle.snek_ledger.types as ledger
 from Rattle.snek_plan.specs.Crates use is_one_of, stem
 from Rattle.snek_plan.specs.Steps use bodies, contracts, interface, made_by, theorem, theorem_of_program, typing, verdict
 from Rattle.snek_plan.types use
-    Executable, Fast, Mir, covers-Subject as Subject, crates-Crate as Crate, crates-Logic as Logic, draft-Draft as Draft,
+    Executable, Fast, Mir, covers-Subject as Subject, memo-Known as Known, crates-Crate as Crate, crates-Logic as Logic, draft-Draft as Draft,
     steps-Making as Making, steps-Planned as Planned, steps-CORE as CORE, steps-OS as OS, steps-ACCESS as ACCESS,
     steps-GLOBAL as GLOBAL, steps-ALLOC as ALLOC, steps-HEAP as HEAP, steps-STD as STD
-from RattleGenerated.Prelude use Bool, None, Option, Some, false, leb, eqb, true, ◌&&◌, ◌||◌
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, leb, eqb, true, ◌&&◌, ◌||◌
 from native.List use length
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌
@@ -23,6 +24,10 @@ AreIn some others = (it : Input) → Has some it → Has others it
 
 abbrev pub IsNew : List Input → ℕ → Type 0
 IsNew inputs k = (i : ℕ) (a b : Input) → i < k → at inputs i ≡ Some a → at inputs k ≡ Some b → a.path ≡ b.path → ⊥
+
+-- A path comes before another.
+abbrev pub IsLess : Text → Text → Type 0
+IsLess a b = text_cmp a b ≡ Less
 
 -- No two have one path.
 abbrev pub AreApart : List Input → Type 0
@@ -51,6 +56,27 @@ pub record IsLibrary (steps : List Step) (needs : List ℕ) (logics : Logic) (ma
   pub has_contracts : Is steps needs own.contracts (contracts one logics made)
   pub has_theorem : Is steps needs own.theorem (theorem one logics made own.contracts)
   pub has_typing : Is steps needs own.typing (typing one logics made own.theorem)
+
+-- The steps of this library.
+abbrev pub steps_of : Planned → List ℕ
+steps_of own = [ own.interface, own.bodies, own.contracts, own.theorem, own.typing ]
+
+-- The claim needs them.
+pub record AreNeeded (needs : List ℕ) (own : Planned) : Type 0 where
+  pub interface : Has needs own.interface
+  pub bodies : Has needs own.bodies
+  pub contracts : Has needs own.contracts
+  pub theorem : Has needs own.theorem
+  pub typing : Has needs own.typing
+
+-- Of these libraries, those that a crate with these names below it uses. Its own steps say nothing of the others.
+abbrev pub used : List Text → List Planned → List Planned
+used _ [] = []
+used below (first ∷ rest) = cond (is_one_of below first.name) (first ∷ used below rest) (used below rest)
+
+-- What is kept of the libraries that were checked, each with those that it uses.
+abbrev pub AreKnown : List Step → Logic → List Known → Type 0
+AreKnown steps logics known = (i : ℕ) (it : Known) → at known i ≡ Some it → IsLibrary steps (steps_of it.own) logics it.uses it.one it.own
 
 -- The claim names the MIR that the verdict writes.
 pub record IsProgram (steps : List Step) (aim : Aim) (logics : Logic) (made : List Planned) (one : Crate) : Type 0 where

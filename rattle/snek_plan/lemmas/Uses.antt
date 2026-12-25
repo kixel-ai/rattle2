@@ -1,0 +1,134 @@
+-- The steps of a library depend only on those of the libraries that it uses, whatever else was made before it.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Steps use Has
+from Rattle.snek_ledger.types use ledger-Step as Step, command-AN_ANTT as AN_ANTT, command-AN_CODEGEN_INTERFACE as AN_CODEGEN_INTERFACE, command-AN_CONTRACTS as AN_CONTRACTS, command-AN_INTERFACE as AN_INTERFACE, command-AN_UNTRACKED as AN_UNTRACKED
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_plan.specs.Crates use is_one_of, stem
+from Rattle.snek_plan.specs.Plans use AreNeeded, Is, IsLibrary, steps_of, used
+from Rattle.snek_plan.specs.Steps use
+    bodies, common, contracts, contracts_below, each_contracts, each_interface, in_library, in_proofs, interface, interfaces, library, logic, name, name_specs,
+    opens_bodies, opens_contracts, opens_interface, opens_theorem, opens_typing, option, own_contracts, read, root, say, see, see_specs, sources, theorem, typing
+from Rattle.snek_plan.types use
+    Proofs, crates-Crate as Crate, crates-Logic as Logic, draft-Draft as Draft, steps-Planned as Planned, steps-CORE as CORE, steps-STD as STD,
+    steps-CRATES_HASHES as CRATES_HASHES, steps-CRATES_LOGIC as CRATES_LOGIC, steps-DOT_BELOW as DOT_BELOW,
+    steps-DOT_CONTRACTS as DOT_CONTRACTS, steps-DOT_LAYOUTS as DOT_LAYOUTS, steps-DOT_THEOREM as DOT_THEOREM, steps-RTC as RTC,
+    steps-RTI as RTI
+from RattleGenerated.Prelude use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev one_interface : Text → Text → Planned → Draft → Draft
+one_interface before end first it =
+    let path = in_proofs first.stem end in read path (ledger.Step first.interface) (option before path it)
+
+each_interface_used : (below : List Text) (before end : Text) (made : List Planned) (it : Draft)
+    → each_interface below before end (used below made) it ≡ each_interface below before end made it
+each_interface_used below before end [] it = refl
+each_interface_used below before end (first ∷ rest) it = go (each_interface_used below before end rest) (is_one_of below first.name) refl
+  where
+    go : ((it : Draft) → each_interface below before end (used below rest) it ≡ each_interface below before end rest it) → (uses : Bool) → is_one_of below first.name ≡ uses
+        → each_interface below before end (cond uses (first ∷ used below rest) (used below rest)) it
+          ≡ each_interface below before end rest (cond (is_one_of below first.name) (one_interface before end first it) it)
+    go others true _ = others (cond (is_one_of below first.name) (one_interface before end first it) it)
+    go others false is =
+        others it
+        ∙ ap (λ uses. each_interface below before end rest (cond uses (one_interface before end first it) it)) (sym is)
+
+abbrev one_contracts : Text → Planned → Draft → Draft
+one_contracts beside first it =
+    let path = in_proofs first.stem DOT_CONTRACTS in
+    read (in_proofs first.stem beside) (ledger.Step first.contracts) (read path (ledger.Step first.contracts) (option AN_CONTRACTS path it))
+
+each_contracts_used : (below : List Text) (beside : Text) (made : List Planned) (it : Draft)
+    → each_contracts below beside (used below made) it ≡ each_contracts below beside made it
+each_contracts_used below beside [] it = refl
+each_contracts_used below beside (first ∷ rest) it = go (each_contracts_used below beside rest) (is_one_of below first.name) refl
+  where
+    go : ((it : Draft) → each_contracts below beside (used below rest) it ≡ each_contracts below beside rest it) → (uses : Bool) → is_one_of below first.name ≡ uses
+        → each_contracts below beside (cond uses (first ∷ used below rest) (used below rest)) it
+          ≡ each_contracts below beside rest (cond (is_one_of below first.name) (one_contracts beside first it) it)
+    go others true _ = others (cond (is_one_of below first.name) (one_contracts beside first it) it)
+    go others false is =
+        others it
+        ∙ ap (λ uses. each_contracts below beside rest (cond uses (one_contracts beside first it) it)) (sym is)
+
+interfaces_used : (below : List Text) (before end : Text) (made : List Planned) (it : Draft)
+    → interfaces below before end (used below made) it ≡ interfaces below before end made it
+interfaces_used below before end made it =
+    each_interface_used below before end made (option before (in_library STD end) (option before (in_library CORE end) it))
+
+sources_used : (below : List Text) (made : List Planned) (it : Draft) → sources below (used below made) it ≡ sources below made it
+sources_used below made it =
+    ap (interfaces below AN_CODEGEN_INTERFACE RTC (used below made)) (interfaces_used below AN_INTERFACE RTI made it)
+    ∙ interfaces_used below AN_CODEGEN_INTERFACE RTC made (interfaces below AN_INTERFACE RTI made it)
+
+contracts_below_used : (below : List Text) (beside : Text) (made : List Planned) (it : Draft)
+    → contracts_below below beside (used below made) it ≡ contracts_below below beside made it
+contracts_below_used below beside made it = each_contracts_used below beside made (library AN_CONTRACTS DOT_CONTRACTS it)
+
+common_used : (below : List Text) (logics : Logic) (made : List Planned) (it : Draft)
+    → common below logics (used below made) it ≡ common below logics made it
+common_used below logics made it =
+    let start = logic CRATES_LOGIC CRATES_HASHES logics.crates it in
+    ap (say AN_UNTRACKED)
+      (ap (contracts_below below DOT_BELOW (used below made)) (sources_used below made start)
+        ∙ contracts_below_used below DOT_BELOW made (sources below made start))
+
+-- The steps of a library are the same with these libraries before it as with those.
+pub record AreAlike (one : Crate) (logics : Logic) (these those : List Planned) : Type 0 where
+  pub interface : interface one false these ≡ interface one false those
+  pub bodies : bodies one false these ≡ bodies one false those
+  pub contracts : contracts one logics these ≡ contracts one logics those
+  pub theorem : (checked : ℕ) → theorem one logics these checked ≡ theorem one logics those checked
+  pub typing : (checked : ℕ) → typing one logics these checked ≡ typing one logics those checked
+
+pub only_used : (one : Crate) (logics : Logic) (made : List Planned) → AreAlike one logics (used one.below made) made
+only_used one logics made = record {
+  interface = ap (root one false) (sources_used one.below made (opens_interface one));
+  bodies = ap (root one false) (sources_used one.below made (opens_bodies one));
+  contracts = ap (λ it. see_specs one false (root one false (name_specs one false AN_ANTT it))) (common_used one.below logics made (opens_contracts one));
+  theorem = λ checked.
+    ap (λ it. see one false Proofs one.files (root one false (name one false Proofs AN_ANTT one.files (own_contracts one checked it))))
+      (common_used one.below logics made (opens_theorem one));
+  typing = λ checked.
+    let proved = in_proofs (stem one) DOT_THEOREM in
+    ap (λ it. read proved (ledger.Step checked) (say proved it))
+      (contracts_below_used one.below DOT_LAYOUTS made (logic CRATES_LOGIC CRATES_HASHES logics.crates (opens_typing one)))
+}
+
+flipped : {one : Crate} {logics : Logic} {these those : List Planned} → AreAlike one logics these those → AreAlike one logics those these
+flipped alike = record {
+  interface = sym alike.interface; bodies = sym alike.bodies; contracts = sym alike.contracts;
+  theorem = λ checked. sym (alike.theorem checked); typing = λ checked. sym (alike.typing checked)
+}
+
+mod _ {steps : List Step} {from to : List ℕ} where
+  also : {id : ℕ} {this that : Draft} → Has to id → this ≡ that → Is steps from id this → Is steps to id that
+  also {id} needed same is = subst (Is steps to id) same (record {
+    step = is.step; needed = needed; is_step = is.is_step; sealed = is.sealed; command = is.command; outputs = is.outputs;
+    no_more = is.no_more; no_less = is.no_less; apart = is.apart
+  })
+
+  moved : {one : Crate} {logics : Logic} {these those : List Planned} {own : Planned}
+      → AreAlike one logics these those → AreNeeded to own → IsLibrary steps from logics these one own → IsLibrary steps to logics those one own
+  moved {own = own} alike needed it = record {
+    named = it.named; stemmed = it.stemmed;
+    has_interface = also needed.interface alike.interface it.has_interface;
+    has_bodies = also needed.bodies alike.bodies it.has_bodies;
+    has_contracts = also needed.contracts alike.contracts it.has_contracts;
+    has_theorem = also needed.theorem (alike.theorem own.contracts) it.has_theorem;
+    has_typing = also needed.typing (alike.typing own.theorem) it.has_typing
+  }
+
+of_itself : (own : Planned) → AreNeeded (steps_of own) own
+of_itself own = record { interface = (0, refl); bodies = (1, refl); contracts = (2, refl); theorem = (3, refl); typing = (4, refl) }
+
+-- What is kept of a library that was checked, and what that says of it for another claim.
+pub to_keep : {steps : List Step} {needs : List ℕ} {logics : Logic} {made : List Planned} {one : Crate} {own : Planned}
+    → IsLibrary steps needs logics made one own → IsLibrary steps (steps_of own) logics (used one.below made) one own
+to_keep {logics = logics} {made = made} {one = one} {own = own} it = moved (flipped (only_used one logics made)) (of_itself own) it
+
+pub from_kept : {steps : List Step} {needs : List ℕ} {logics : Logic} {made : List Planned} {one : Crate} {own : Planned}
+    → AreNeeded needs own → IsLibrary steps (steps_of own) logics (used one.below made) one own → IsLibrary steps needs logics made one own
+from_kept {logics = logics} {made = made} {one = one} needed it = moved (only_used one logics made) needed it

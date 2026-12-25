@@ -22,6 +22,7 @@ pub(crate) fn stop<C: Controller>(route: &mut Route<C>)
     }
     if let Some(more) = route.more.as_deref_mut() {
         more.idle = Idle::Off;
+        more.pacing = None;
     }
 }
 

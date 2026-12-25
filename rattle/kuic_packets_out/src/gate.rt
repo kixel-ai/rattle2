@@ -186,9 +186,12 @@ pub fn track<C: Controller, N, R, T>(path: &mut Path<C>, ask: &Ask<'_>, sender: 
     };
     let _ = on_sent(path, ask.context, sealed.space, sealed.number, packet, sender.sources.frequency);
     if size != 0 {
-        sender.sources.probe.on_transmit(size);
-        if sealed.asks && sealed.space == SpaceId::Data {
-            sender.liveness.on_sent(now);
+        // The probe fills what the path with the data has room for, and only there does the peer have to show that it hears us.
+        if sender.sources.carries {
+            sender.sources.probe.on_transmit(size);
+            if sealed.asks && sealed.space == SpaceId::Data {
+                sender.liveness.on_sent(now);
+            }
         }
         if carried.bandwidth_probe {
             path.counters.sent_bandwidth_probes = path.counters.sent_bandwidth_probes.saturating_add(1);

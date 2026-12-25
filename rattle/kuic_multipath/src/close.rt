@@ -22,7 +22,6 @@ impl Many {
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
     {
-        let at = core.route().id;
         if !self.go(core, path) {
             return Err(OpenError::Unknown);
         }
@@ -35,7 +34,7 @@ impl Many {
             env.wake();
             Ok(())
         };
-        self.go(core, at);
+        self.home(core);
         done
     }
 
@@ -44,12 +43,11 @@ impl Many {
         ensures lasts { core_specs.Continues core.old core.new }
         ensures waits { Waits core.old.life core.new.life }
     {
-        let at = core.route().id;
         if !self.go(core, path) {
             return Err(OpenError::Unknown);
         }
         if core.route().is_abandoned() {
-            self.go(core, at);
+            self.home(core);
             return Err(OpenError::Unknown);
         }
         let mut sequence = None;
@@ -63,7 +61,7 @@ impl Many {
             self.rank(core, env);
             env.wake();
         }
-        self.go(core, at);
+        self.home(core);
         Ok(())
     }
 

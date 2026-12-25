@@ -98,6 +98,7 @@ impl Many {
         if waits {
             self.due.cids_blocked(path);
         }
+        self.home(core);
         env.wake();
         Ok(path)
     }

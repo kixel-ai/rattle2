@@ -17,7 +17,7 @@ fn ordering(order: Order, weakest: &'static str) -> &'static str {
     }
 }
 
-impl Body<'_, '_, '_> {
+impl Body<'_, '_> {
     pub fn intrinsic(
         &mut self,
         intrinsic: &Intrinsic,
@@ -71,9 +71,9 @@ impl Body<'_, '_, '_> {
             scalars.push(self.scalar(ty)?);
         }
         let unit = self.unit();
-        let usize = self.emitter.types.intern(Type::Usize);
-        let isize = self.emitter.types.intern(Type::Isize);
-        let pointer = self.emitter.types.intern(Type::RawPointer);
+        let usize = self.emitter.types.known.usize;
+        let isize = self.emitter.types.known.isize;
+        let pointer = self.emitter.types.known.pointer;
         let is_integer = |it: &Scalar| matches!(it.kind, Kind::Int { .. });
         let nothing = Ok((Value::unit(), unit));
         let value = match (intrinsic, &registers[..], &scalars[..]) {

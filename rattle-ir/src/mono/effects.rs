@@ -1,0 +1,401 @@
+//! What each function may do, found once from the whole program. A binding may hold what other threads wait for, such as Python's
+//! GIL, across a call that never waits itself.
+//!
+//! A flag that is missing is a promise, and a wrong one can be a deadlock. So whatever nothing here can follow has every flag.
+//!
+//! Rattle proves the MIR, and not this, which only tests check.
+
+use super::{
+    CallTarget, DispatchArm, DispatchId, FuncKind, MonoFuncId, MonoProgram, RuntimeHook, Scope,
+};
+use crate::syntax::{Function, Int, Intrinsic, Operand, Rvalue, Statement, Ty, Vector};
+use crate::typed::flow::operands;
+use crate::types::{Result, Type};
+use std::fmt::{self, Debug, Formatter};
+use std::ops::{BitOr, BitOrAssign, Index};
+
+/// A set of things that a function may do, itself or through what it calls.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct EffectFlags(u8);
+
+impl EffectFlags {
+    pub const NONE: EffectFlags = EffectFlags(0);
+    /// It waits on a futex, wakes a thread or calls the system.
+    pub const MAY_BLOCK: EffectFlags = EffectFlags(1);
+    /// It allocates or frees, and an allocator may take a lock.
+    pub const MAY_ALLOC: EffectFlags = EffectFlags(1 << 1);
+    /// It runs code that isn't the program's: a closure of the caller's, a function of C's, or what stands in for a crate.
+    pub const MAY_CALLBACK: EffectFlags = EffectFlags(1 << 2);
+    pub const USES_SIMD: EffectFlags = EffectFlags(1 << 3);
+    /// Rattle proves it only for pointers of 64 bits. See [`needs_64_bits`].
+    pub const NEEDS_64BIT: EffectFlags = EffectFlags(1 << 4);
+    /// Nothing here bounds its steps.
+    pub const LOOPS_OR_RECURSES: EffectFlags = EffectFlags(1 << 5);
+    /// It can get back to a function that is still running. Each that has this has `LOOPS_OR_RECURSES` too.
+    pub const RECURSES: EffectFlags = EffectFlags(1 << 6);
+    pub const ALL: EffectFlags = EffectFlags((1 << 7) - 1);
+
+    /// All that code which isn't the program's can do. What is in that code isn't in the program.
+    const FOREIGN: EffectFlags = EffectFlags(
+        Self::MAY_BLOCK.0
+            | Self::MAY_ALLOC.0
+            | Self::MAY_CALLBACK.0
+            | Self::LOOPS_OR_RECURSES.0
+            | Self::RECURSES.0,
+    );
+
+    const NAMES: [(EffectFlags, &str); 7] = [
+        (Self::MAY_BLOCK, "MAY_BLOCK"),
+        (Self::MAY_ALLOC, "MAY_ALLOC"),
+        (Self::MAY_CALLBACK, "MAY_CALLBACK"),
+        (Self::USES_SIMD, "USES_SIMD"),
+        (Self::NEEDS_64BIT, "NEEDS_64BIT"),
+        (Self::LOOPS_OR_RECURSES, "LOOPS_OR_RECURSES"),
+        (Self::RECURSES, "RECURSES"),
+    ];
+
+    pub fn contains(self, all: EffectFlags) -> bool {
+        self.0 & all.0 == all.0
+    }
+
+    pub fn intersects(self, some: EffectFlags) -> bool {
+        self.0 & some.0 != 0
+    }
+
+    /// Whether it ends in a bounded number of steps, whatever other threads do, and runs only code of the program: no loop, no call
+    /// of itself again, no wait, no system call, no allocation and no callback.
+    pub fn is_leaf(self) -> bool {
+        !self.intersects(Self::FOREIGN)
+    }
+}
+
+impl BitOr for EffectFlags {
+    type Output = EffectFlags;
+
+    fn bitor(self, other: EffectFlags) -> EffectFlags {
+        EffectFlags(self.0 | other.0)
+    }
+}
+
+impl BitOrAssign for EffectFlags {
+    fn bitor_assign(&mut self, other: EffectFlags) {
+        *self = *self | other;
+    }
+}
+
+impl Debug for EffectFlags {
+    fn fmt(&self, to: &mut Formatter<'_>) -> fmt::Result {
+        let own = Self::NAMES.iter().filter(|it| self.contains(it.0));
+        let own: Vec<&str> = own.map(|it| it.1).collect();
+        match own[..] {
+            [] => to.write_str("NONE"),
+            _ => to.write_str(&own.join(" | ")),
+        }
+    }
+}
+
+/// The [`EffectFlags`] of each function of a program.
+#[derive(Debug)]
+pub struct EffectTable {
+    functions: Vec<EffectFlags>,
+}
+
+impl Index<MonoFuncId> for EffectTable {
+    type Output = EffectFlags;
+
+    fn index(&self, id: MonoFuncId) -> &EffectFlags {
+        &self.functions[id.0]
+    }
+}
+
+/// What a function or a dispatch does itself, and what it calls. A dispatch has a number after those of all functions.
+#[derive(Default)]
+struct Node {
+    flags: EffectFlags,
+    calls: Vec<usize>,
+}
+
+impl EffectTable {
+    /// Goes once through the program, each function after all that it calls. Those that call each other share what they do.
+    pub(super) fn new(program: &MonoProgram) -> EffectTable {
+        let mut nodes = Vec::new();
+        for it in &program.functions {
+            let mut seeds = Seeds {
+                program,
+                own: Node::default(),
+            };
+            match &it.kind {
+                FuncKind::Body => seeds.function(it.source, &it.scope),
+                // An allocator may take a lock, but it calls nothing of ours.
+                FuncKind::Heap(_) => seeds.own.flags = EffectFlags::MAY_ALLOC,
+                // A constant is all that a backend gives for one.
+                FuncKind::Hook(RuntimeHook::HasKept | RuntimeHook::SkipValid) => {}
+                FuncKind::StandIn(_)
+                | FuncKind::ForeignImport { .. }
+                | FuncKind::Declared
+                | FuncKind::Refused(_) => seeds.own.flags = EffectFlags::ALL,
+            }
+            nodes.push(seeds.own);
+        }
+        for it in &program.dispatches {
+            // The table may be one of the caller's.
+            let mut own = Node {
+                flags: EffectFlags::FOREIGN,
+                calls: Vec::new(),
+            };
+            match &it.arms {
+                Ok(arms) => own.calls.extend(arms.iter().filter_map(|it| match it.1 {
+                    DispatchArm::Function(it) => Some(it.0),
+                    DispatchArm::Constant(_) => None,
+                })),
+                Err(_) => own.flags = EffectFlags::ALL,
+            }
+            nodes.push(own);
+        }
+        let mut functions = settle(&nodes);
+        functions.truncate(program.functions.len());
+        EffectTable { functions }
+    }
+}
+
+/// The flags of each node with those of all that it reaches, by Tarjan's algorithm. It has a stack of its own, as a chain of calls
+/// can be longer than ours.
+fn settle(nodes: &[Node]) -> Vec<EffectFlags> {
+    let mut flags: Vec<EffectFlags> = nodes.iter().map(|it| it.flags).collect();
+    // When each was first seen, from 1 on, and the first that it gets back to. One that is done is in no later cycle.
+    let mut order = vec![0; nodes.len()];
+    let mut lowest = vec![0; nodes.len()];
+    let mut is_done = vec![false; nodes.len()];
+    let mut seen = 0;
+    let mut cycle = Vec::new();
+    for start in 0..nodes.len() {
+        if order[start] != 0 {
+            continue;
+        }
+        let mut open = vec![(start, 0)];
+        while let Some(&(node, next)) = open.last() {
+            if next == 0 {
+                seen += 1;
+                (order[node], lowest[node]) = (seen, seen);
+                cycle.push(node);
+            }
+            if let Some(&called) = nodes[node].calls.get(next) {
+                if let Some(it) = open.last_mut() {
+                    it.1 += 1;
+                }
+                if order[called] == 0 {
+                    open.push((called, 0));
+                } else if !is_done[called] {
+                    lowest[node] = lowest[node].min(order[called]);
+                }
+                continue;
+            }
+            open.pop();
+            if let Some(&(caller, _)) = open.last() {
+                lowest[caller] = lowest[caller].min(lowest[node]);
+            }
+            if lowest[node] != order[node] {
+                continue;
+            }
+            let at = cycle.iter().rposition(|it| *it == node).unwrap_or(0);
+            let own = cycle.split_off(at);
+            let mut all = EffectFlags::NONE;
+            for &it in &own {
+                is_done[it] = true;
+                all |= flags[it];
+                for &called in &nodes[it].calls {
+                    all |= flags[called];
+                }
+            }
+            if own.len() > 1 || nodes[node].calls.contains(&node) {
+                all |= EffectFlags::LOOPS_OR_RECURSES | EffectFlags::RECURSES;
+            }
+            for it in own {
+                flags[it] = all;
+            }
+        }
+    }
+    flags
+}
+
+struct Seeds<'t, 'p> {
+    program: &'t MonoProgram<'p>,
+    own: Node,
+}
+
+impl Seeds<'_, '_> {
+    fn function(&mut self, source: &Function, scope: &Scope) {
+        let Ok(body) = &source.body else {
+            self.own.flags = EffectFlags::ALL;
+            return;
+        };
+        if scope.check_terms().is_err() {
+            self.own.flags = EffectFlags::ALL;
+            return;
+        }
+        let types = &self.program.types;
+        let is_vector = |it: &Result<_>| match it {
+            Ok(it) => matches!(types.get(*it), Type::Simd(..)),
+            Err(_) => false,
+        };
+        if scope.locals.iter().any(is_vector) {
+            self.own.flags |= EffectFlags::USES_SIMD;
+        }
+        let kind = |ty: Ty| {
+            let own = types.resolve(ty, &scope.environment);
+            own.ok().map(|it| types.get(it).clone())
+        };
+        if has_wide(source, kind) {
+            self.own.flags |= EffectFlags::NEEDS_64BIT;
+        }
+        self.statements(body, Some(scope));
+    }
+
+    fn call(&mut self, target: Result<CallTarget>) {
+        match target {
+            Ok(CallTarget::Direct(it)) => self.own.calls.push(it.0),
+            Ok(CallTarget::Dispatch(DispatchId(it))) => {
+                self.own.calls.push(self.program.functions.len() + it);
+            }
+            Ok(CallTarget::Indirect) | Err(_) => self.own.flags = EffectFlags::ALL,
+        }
+    }
+
+    /// Without a scope, no table in the program gets there, and one of the caller's may.
+    fn statements(&mut self, statements: &[Statement], scope: Option<&Scope>) {
+        for it in statements {
+            self.statement(it, scope);
+        }
+    }
+
+    fn statement(&mut self, statement: &Statement, scope: Option<&Scope>) {
+        match statement {
+            Statement::Assign(_, rvalue) => self.rvalue(rvalue),
+            Statement::Vector(_, vector) => {
+                self.own.flags |= EffectFlags::USES_SIMD;
+                if let Vector::EachLane(it) | Vector::AllOnesIf(it) = vector {
+                    self.rvalue(it);
+                }
+            }
+            // Nothing runs a call that nothing leads to.
+            Statement::Call(_, callee, _) => match scope {
+                Some(it) if !it.has_call(callee) => {}
+                Some(it) => self.call(it.call(callee)),
+                None => self.own.flags = EffectFlags::ALL,
+            },
+            Statement::Loop(body) => {
+                self.own.flags |= EffectFlags::LOOPS_OR_RECURSES;
+                self.statements(body, scope);
+            }
+            Statement::Storage(_, _, body) | Statement::Block(body) => {
+                self.statements(body, scope);
+            }
+            Statement::WithWitness(opened) => {
+                // For a table of the caller's.
+                self.statements(&opened.body, None);
+                match scope.map(|it| it.arms(opened)) {
+                    Some(Ok(arms)) => {
+                        for it in arms {
+                            self.statements(&opened.body, Some(&it.scope));
+                        }
+                    }
+                    Some(Err(_)) => self.own.flags = EffectFlags::ALL,
+                    None => {}
+                }
+            }
+            Statement::Cond(_, on_true, on_false) => {
+                self.statements(on_true, scope);
+                self.statements(on_false, scope);
+            }
+            Statement::Switch(_, arms, otherwise) => {
+                arms.iter().for_each(|it| self.statements(&it.1, scope));
+                self.statements(otherwise, scope);
+            }
+            // Each copies no more than a value or a slice that the caller has.
+            Statement::Store(..)
+            | Statement::Bulk(..)
+            | Statement::ReadConstant(..)
+            | Statement::Exit(_)
+            | Statement::Return(_)
+            | Statement::Abort
+            | Statement::Unreachable => {}
+        }
+    }
+
+    /// It names all that there is, so that a new one doesn't compile until someone says here what it does.
+    fn rvalue(&mut self, rvalue: &Rvalue) {
+        let Rvalue::Intrinsic(intrinsic, ..) = rvalue else {
+            return;
+        };
+        self.own.flags |= match intrinsic {
+            Intrinsic::Wait | Intrinsic::Wake | Intrinsic::SystemCall(_) => EffectFlags::MAY_BLOCK,
+            Intrinsic::OverflowingAdd
+            | Intrinsic::OverflowingSub
+            | Intrinsic::OverflowingMul
+            | Intrinsic::WideningMul
+            | Intrinsic::FunnelShl
+            | Intrinsic::FunnelShr
+            | Intrinsic::Select
+            | Intrinsic::Repeat
+            | Intrinsic::BlackBox
+            | Intrinsic::Transmute
+            | Intrinsic::Prefetch
+            | Intrinsic::SpinLoop
+            | Intrinsic::Offset
+            | Intrinsic::Distance
+            | Intrinsic::Addr
+            | Intrinsic::WithAddr
+            | Intrinsic::ExposeProvenance
+            | Intrinsic::WithExposedProvenance
+            | Intrinsic::AtomicLoad(_)
+            | Intrinsic::AtomicStore(_)
+            | Intrinsic::Swap(_)
+            | Intrinsic::CompareExchange(_)
+            | Intrinsic::Fetch(..)
+            | Intrinsic::Fence => EffectFlags::NONE,
+        };
+    }
+}
+
+/// Whether Rattle proves this function only for pointers of 64 bits: it has a `usize` or `isize` constant that a word of 32 bits
+/// can't hold as it stands, or an atomic of 64 bits. It takes the MIR as it is written, with no generic argument filled in, as
+/// Rattle's own compiler does.
+pub fn needs_64_bits(function: &Function) -> bool {
+    has_wide(function, |ty| ty.known().ok())
+}
+
+/// [`needs_64_bits`], where `kind` says what a type is, or `None` if nobody knows.
+fn has_wide(function: &Function, kind: impl Fn(Ty) -> Option<Type>) -> bool {
+    let Ok(body) = &function.body else {
+        return false;
+    };
+    let mut is_wide = false;
+    crate::marks::walk(body, &mut |statement| {
+        for it in operands(statement) {
+            if let Operand::Constant(bits, ty) = *it {
+                is_wide |= match kind(ty) {
+                    Some(Type::Usize) => bits >= 1 << 32,
+                    // A negative one is stored as a word, so its upper half isn't zero.
+                    Some(Type::Isize) => bits >= 1 << 31,
+                    _ => false,
+                };
+            }
+        }
+        if let Statement::Assign(_, Rvalue::Intrinsic(it, types, _)) = statement {
+            let is_atomic = matches!(
+                it,
+                Intrinsic::AtomicLoad(_)
+                    | Intrinsic::AtomicStore(_)
+                    | Intrinsic::Swap(_)
+                    | Intrinsic::CompareExchange(_)
+                    | Intrinsic::Fetch(..)
+            );
+            let is_long = |it: &Ty| matches!(kind(*it), Some(Type::Int(Int::U64 | Int::I64)));
+            is_wide |= is_atomic && types.iter().any(is_long);
+        }
+    });
+    is_wide
+}
+
+#[cfg(test)]
+mod test;

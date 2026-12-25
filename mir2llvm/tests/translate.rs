@@ -5,9 +5,12 @@ mod kit;
 
 use mir2llvm::library::check_axioms;
 use mir2llvm::{AXIOMS, Binding, Facts, Options, Request, Target};
+use rattle_ir::export::{ExportSchema, Module};
 use rattle_ir::interface::Interface;
+use rattle_ir::parse::parse;
 use rattle_ir::pkg::Package;
 use rattle_ir::proof;
+use rattle_ir::types::Types;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -131,6 +134,53 @@ fn facts_are_off_unless_asked_for() {
         for flag in [" nuw ", " nsw ", " exact ", "noalias %", "inbounds"] {
             assert!(!text.contains(flag), "{statement} has{flag}: {text}");
         }
+    }
+}
+
+/// C's callers can prove a `requires`, and give back what they have to. So this exports what a surface for callers that prove nothing
+/// refuses.
+#[test]
+fn what_only_a_safe_surface_refuses() {
+    let mir = "fn t::f(_0: non_null) -> u32 { return 0:u32 } type t::T { variant(u32) }";
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        ..Binding::default()
+    };
+    let linear = "public_type t::T {\nrepr \"C\"\nfield \"a\" \"u32\" public\n}\n";
+    let of = |clause: &str, derive: &str| {
+        let own = linear.replace("repr", &format!("{derive}repr"));
+        let text = format!(
+            "public_fn t::f {{\nparameter it \"&T\" \"t::T\"\nresult \"u32\"\n{clause}}}\n{own}"
+        );
+        rattle_fixtures::interface("t", &text).expect("an interface")
+    };
+    for (clause, derive, message) in [
+        (
+            "clause \"requires\"\n",
+            "derive \"Copy\"\n",
+            "it has a `requires`",
+        ),
+        ("", "", "no translation for its `T`: it is linear"),
+    ] {
+        let interface = of(clause, derive);
+        let program = parse(mir).expect("MIR");
+        let mut types = Types::new(&program);
+        let module = Module {
+            name: None,
+            interface: &interface,
+        };
+        let mut schema = ExportSchema::new(vec![module], Some(&binding), &[]);
+        let id = schema.add(&mut types, "t::f", &[], None).expect("t::f");
+        let error = schema.check_safe(id).expect_err(message);
+        assert!(error.contains(message), "{error}");
+
+        let request = Request {
+            binding: Some(&binding),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        let made = kit::translate(mir, &request, &Options::default()).expect(message);
+        assert!(made.contains("@f("), "{made}");
     }
 }
 

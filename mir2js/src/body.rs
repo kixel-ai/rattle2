@@ -4,16 +4,17 @@
 //! second time knows that from the start, and only its text goes out.
 
 use crate::bounds::Known;
-use crate::emit::Emitter;
+use crate::emit::{Emitter, Scheme};
 use crate::form::{Form, Leaf, Part, Unit};
 use crate::lines::{Line, Lines, atom};
 use crate::ops::{self, Literal, Number};
 use crate::range::Range;
+use rattle_ir::mono::{MonoSignature, Scope};
 use rattle_ir::syntax::*;
 use rattle_ir::typed::facts::{ADDRESS, Facts, Sum};
 use rattle_ir::typed::flow::Flow;
 use rattle_ir::typed::vars::{Target, Var};
-use rattle_ir::types::{Environment, Id, Result, Type, lookup};
+use rattle_ir::types::{Id, Result, Type, lookup};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -159,10 +160,10 @@ fn one_of(ty: Id, leaf: Leaf, text: String) -> Value {
     }
 }
 
-pub struct Body<'e, 't, 'p> {
-    pub emitter: &'e mut Emitter<'t, 'p>,
-    pub path: &'e str,
-    pub environment: Environment,
+pub struct Body<'e, 't> {
+    pub emitter: &'e mut Emitter<'t>,
+    pub path: &'t str,
+    pub scope: &'t Scope,
     pub locals: Vec<Id>,
     pub flow: Rc<Flow>,
     /// What each storage has that is variables and not memory, by the local with its address.
@@ -188,7 +189,7 @@ pub fn ends(statements: &[Statement]) -> bool {
     )
 }
 
-impl Body<'_, '_, '_> {
+impl Body<'_, '_> {
     pub fn run(&mut self, statements: &[Statement]) -> Result<()> {
         self.lines = Lines::default();
         self.scopes.clear();
@@ -232,12 +233,8 @@ impl Body<'_, '_, '_> {
             .ok_or(format!("there is no local _{index}"))
     }
 
-    fn resolve(&mut self, ty: Ty) -> Result<Id> {
-        self.emitter.types.resolve(ty, &self.environment)
-    }
-
-    fn intern(&mut self, ty: Type) -> Id {
-        self.emitter.types.intern(ty)
+    fn resolve(&self, ty: Ty) -> Result<Id> {
+        self.emitter.types.resolve(ty, &self.scope.environment)
     }
 
     fn form(&mut self, ty: Id) -> Result<Rc<Form>> {
@@ -412,13 +409,9 @@ impl Body<'_, '_, '_> {
             Statement::Call(local, callee, operands) => {
                 self.call(statement, *local, callee, operands)?;
             }
-            Statement::ReadConstant(local, witness, trait_name, index) => {
-                let Generic::Known(term) = witness else {
-                    return Err("no translation for a constant of a `dyn`".into());
-                };
+            Statement::ReadConstant(local, ..) => {
                 let ty = self.local(*local)?;
-                let witness = lookup(&self.environment, *term)?;
-                let value = self.emitter.constant_of(witness, trait_name, *index, ty)?;
+                let value = self.emitter.constant_of(statement, self.scope, ty)?;
                 self.set(statement, *local, value)?;
             }
             Statement::Storage(local, ty, body) => {
@@ -444,7 +437,7 @@ impl Body<'_, '_, '_> {
                 }
                 let var = self.emitter.vars.fresh();
                 self.leads_to(var, ty, &own)?;
-                let pointer = self.intern(Type::RawPointer);
+                let pointer = self.emitter.types.known.pointer;
                 let block = match form.slots {
                     0 => "rs.NOTHING".into(),
                     _ => self.emitter.zeros(&form)?,
@@ -613,13 +606,13 @@ impl Body<'_, '_, '_> {
         for operand in operands {
             values.push(self.operand(operand)?);
         }
-        let (path, arguments) = self.emitter.callee(callee, &self.environment)?;
-        let (parameters, result, vars) = self.emitter.scheme(&path, &arguments)?;
-        if parameters.len() != values.len() {
-            return Err(format!("a call of {path} has another number of arguments"));
-        }
+        let instance = self.emitter.callee(callee, self.scope)?;
+        let path = self.emitter.path(instance);
+        let Scheme { signature, vars } = self.emitter.scheme(instance)?;
+        let MonoSignature { parameters, result } = signature;
+        let result = *result;
         let mut given = Vec::new();
-        for (value, &ty) in values.iter().zip(&parameters) {
+        for (value, &ty) in values.iter().zip(parameters) {
             self.same(value.ty, ty)
                 .map_err(|it| format!("in a call of {path}: {it}"))?;
             given.extend(value.vars.iter().copied());
@@ -642,13 +635,12 @@ impl Body<'_, '_, '_> {
         let Some(known) = self.known.clone() else {
             return Ok(());
         };
-        let instance = (path, arguments);
-        if self.emitter.known(&instance).is_err() {
+        if self.emitter.known(instance).is_err() {
             // Nothing gets here, so nothing is known of what this would call.
             self.unreachable();
             return Ok(());
         }
-        let (name, callee) = self.emitter.function(&instance, &vars)?;
+        let (name, callee) = self.emitter.function(instance, &vars)?;
         let mut texts = Vec::new();
         for value in &values {
             for part in 0..value.parts.len() {
@@ -747,7 +739,7 @@ impl Body<'_, '_, '_> {
             if place.projections.len() != 1 {
                 return Err("no translation for a part of an unaligned place".into());
             }
-            let byte = self.intern(Type::Int(Int::U8));
+            let byte = self.emitter.types.known.u8;
             self.leads_to(var, byte, &[])?;
             self.count_by(var, byte)?;
             return Ok(Address {
@@ -867,7 +859,7 @@ impl Body<'_, '_, '_> {
             (Kind::Slots, Kind::Numbers) => format!("rs.numbers({})", at.block),
             _ => at.block.clone(),
         };
-        let pointer = self.intern(Type::RawPointer);
+        let pointer = self.emitter.types.known.pointer;
         let index = at.index.at(0);
         Ok(Value::new(pointer, vec![block, index], vec![var]))
     }
@@ -986,7 +978,7 @@ impl Body<'_, '_, '_> {
                 self.line(format!("rs.copy({to}, {from}, {count});"));
             }
             Bulk::Fill => {
-                let byte = self.intern(Type::Int(Int::U8));
+                let byte = self.emitter.types.known.u8;
                 self.leads_to(to.vars[0], byte, &[])
                     .and_then(|()| self.count_by(to.vars[0], byte))
                     .map_err(|it| format!("no translation for a fill but of bytes: {it}"))?;
@@ -995,7 +987,7 @@ impl Body<'_, '_, '_> {
                 self.line(format!("rs.fill({to}, {value}, {count});"));
             }
             Bulk::Compare => {
-                let byte = self.intern(Type::Int(Int::U8));
+                let byte = self.emitter.types.known.u8;
                 for it in [&to, &second] {
                     self.leads_to(it.vars[0], byte, &[])
                         .and_then(|()| self.count_by(it.vars[0], byte))
@@ -1005,11 +997,11 @@ impl Body<'_, '_, '_> {
                 }
                 let count = self.slots(to.vars[0], &size.parts[0])?;
                 let [a, b] = [to, second].map(|it| it.parts.join(", "));
-                let order = self.intern(Type::Int(Int::I8));
+                let order = self.emitter.types.known.i8;
                 return Ok(one(order, format!("rs.compareBytes({a}, {b}, {count})")));
             }
         }
-        let unit = self.intern(Type::Unit);
+        let unit = self.emitter.types.known.unit;
         self.zero(unit)
     }
 
@@ -1021,11 +1013,11 @@ impl Body<'_, '_, '_> {
         let own_type = self.emitter.types.get(own).clone();
         let (count, each) = match (vector, own_type) {
             (Vector::FromArray(operand), Type::Simd(lane, count)) => {
-                let array = self.intern(Type::Array(lane, count));
+                let array = self.emitter.types.find(&Type::Array(lane, count))?;
                 return self.retyped(statement, local, operand, array);
             }
             (Vector::ToArray(operand), Type::Array(lane, count)) => {
-                let simd = self.intern(Type::Simd(lane, count));
+                let simd = self.emitter.types.find(&Type::Simd(lane, count))?;
                 return self.retyped(statement, local, operand, simd);
             }
             (Vector::ToBitmask(operand), Type::Int(Int::U64)) => {
@@ -1046,7 +1038,7 @@ impl Body<'_, '_, '_> {
                 (count, value.parts[0].clone())
             }
             (Vector::AllOnesIf(rvalue), Type::Simd(lane, count)) => {
-                let bool = self.intern(Type::Bool);
+                let bool = self.emitter.types.known.bool;
                 let test = self.lane(rvalue, bool, count)?;
                 self.same(test.ty, bool)?;
                 let bits = match self.leaf(lane)? {
@@ -1178,9 +1170,9 @@ impl Body<'_, '_, '_> {
     /// `hint` is the type of the local that it goes to, which the operators with one possible result don't need.
     fn rvalue(&mut self, rvalue: &Rvalue, hint: Id) -> Result<Value> {
         let is_debug = self.emitter.is_debug;
-        let usize = self.intern(Type::Usize);
-        let u32 = self.intern(Type::Int(Int::U32));
-        let bool = self.intern(Type::Bool);
+        let usize = self.emitter.types.known.usize;
+        let u32 = self.emitter.types.known.u32;
+        let bool = self.emitter.types.known.bool;
         Ok(match rvalue {
             Rvalue::Operand(operand) => self.operand(operand)?,
             Rvalue::Unary(op, ty, operand) => {
@@ -1227,7 +1219,7 @@ impl Body<'_, '_, '_> {
                     Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
                         bool
                     }
-                    Binary::ThreeWay => self.intern(Type::Int(Int::I8)),
+                    Binary::ThreeWay => self.emitter.types.known.i8,
                     _ => self.float_or(*ty, hint)?,
                 };
                 Value {
@@ -1328,21 +1320,22 @@ impl Body<'_, '_, '_> {
                 one(usize, self.emitter.layout(ty)?.align.to_string())
             }
             Rvalue::SizeFrom(Generic::Known(term)) => {
-                let ty = lookup(&self.environment, *term)?;
+                let ty = lookup(&self.scope.environment, *term)?;
                 self.size_of(ty)?
             }
             Rvalue::AlignFrom(Generic::Known(term)) => {
-                let ty = lookup(&self.environment, *term)?;
+                let ty = lookup(&self.scope.environment, *term)?;
                 one(usize, self.emitter.layout(ty)?.align.to_string())
             }
             Rvalue::ConstValue(term) => {
-                let number = lookup(&self.environment, *term)?;
+                let number = lookup(&self.scope.environment, *term)?;
                 let number = self.emitter.types.number(number)?;
                 self.emitter.scalar(number.into(), usize)?
             }
             Rvalue::StaticPointer(path) => {
-                let (name, var) = self.emitter.static_of(path)?;
-                let pointer = self.intern(Type::RawPointer);
+                let own = self.emitter.unit.program.static_id(path)?;
+                let (name, var) = self.emitter.static_of(own)?;
+                let pointer = self.emitter.types.known.pointer;
                 Value::new(pointer, vec![name, "0".into()], vec![var])
             }
             Rvalue::Intrinsic(intrinsic, types, operands) => {
@@ -1372,12 +1365,12 @@ impl Body<'_, '_, '_> {
         };
         Ok(Value {
             sum: Some(sum),
-            ..one(self.intern(Type::Usize), size.to_string())
+            ..one(self.emitter.types.known.usize, size.to_string())
         })
     }
 
     fn compare(&mut self, op: Binary, a: &Value, b: &Value) -> Result<Value> {
-        let bool = self.intern(Type::Bool);
+        let bool = self.emitter.types.known.bool;
         self.same_memory(a.vars[0], b.vars[0])?;
         let ([a, i], [b, j]) = (&a.parts[..], &b.parts[..]) else {
             return Err("a pointer isn't a block and an index".into());
@@ -1403,7 +1396,7 @@ impl Body<'_, '_, '_> {
         let zero = Sum::default();
         Ok(match (a.pointer(), b.pointer()) {
             (Some((a, x)), Some((b, y))) => {
-                let pointer = self.intern(Type::RawPointer);
+                let pointer = self.emitter.types.known.pointer;
                 let [a, b] = [(a, x), (b, y)]
                     .map(|(parts, var)| Value::new(pointer, parts.to_vec(), vec![var]));
                 Some(self.compare(op, &a, &b)?.parts.concat())
@@ -1454,7 +1447,8 @@ impl Body<'_, '_, '_> {
             for value in &values {
                 self.same(value.ty, element)?;
             }
-            return self.array(ty, element, values);
+            let (parts, vars) = self.array(&form, element, values)?;
+            return Ok(Value::new(ty, parts, vars));
         }
         let fields = form
             .fields
@@ -1487,14 +1481,19 @@ impl Body<'_, '_, '_> {
     }
 
     /// An array of these, whose pointers at one place in each all lead to one type.
-    fn array(&mut self, ty: Id, element: Id, values: Vec<Value>) -> Result<Value> {
+    fn array(
+        &mut self,
+        form: &Form,
+        element: Id,
+        values: Vec<Value>,
+    ) -> Result<(Vec<String>, Vec<Var>)> {
         let inner = self.form(element)?;
         let vars = self.emitter.fresh_of(element)?;
         for value in &values {
             self.unify(&vars, &value.vars)?;
         }
-        if self.form(ty)?.parts.is_empty() {
-            return Ok(Value::new(ty, Vec::new(), vars));
+        if form.parts.is_empty() {
+            return Ok((Vec::new(), vars));
         }
         let has_arrays = inner.parts.iter().any(|it| matches!(it, Part::Array(..)));
         let text = if !has_arrays {
@@ -1502,9 +1501,8 @@ impl Body<'_, '_, '_> {
             format!("[{}]", slots.join(", "))
         } else {
             let name = self.lines.temporary();
-            let form = self.form(ty)?;
             self.declare(&name, form.parts[0], &vars, false)?;
-            let zeros = self.emitter.zeros(&form)?;
+            let zeros = self.emitter.zeros(form)?;
             self.line(format!("{name} = {zeros};"));
             for (number, value) in values.iter().enumerate() {
                 let at = Address {
@@ -1524,7 +1522,7 @@ impl Body<'_, '_, '_> {
             }
             name
         };
-        Ok(Value::new(ty, vec![text], vars))
+        Ok((vec![text], vars))
     }
 
     fn extract(&mut self, value: &Value, variant: usize, index: usize) -> Result<Value> {
@@ -1582,9 +1580,9 @@ impl Body<'_, '_, '_> {
         for &ty in types {
             named.push(self.resolve(ty)?);
         }
-        let unit = self.intern(Type::Unit);
-        let isize = self.intern(Type::Isize);
-        let pointer = self.intern(Type::RawPointer);
+        let unit = self.emitter.types.known.unit;
+        let isize = self.emitter.types.known.isize;
+        let pointer = self.emitter.types.known.pointer;
         let wrong = || format!("the intrinsic {intrinsic:?} has other operands");
         let int = |body: &Self, value: &Value| match body.leaf(value.ty)? {
             Leaf::Small(int) | Leaf::Wide(int) => Ok(int),
@@ -1710,7 +1708,7 @@ impl Body<'_, '_, '_> {
             }
             (Intrinsic::Addr, [at]) if self.is_pointer(at.ty) => Value {
                 sum: Some(Sum::address(self.facts.same(&at.parts), at.vars[0])),
-                ..one(self.intern(Type::Usize), ADDRESS.into())
+                ..one(self.emitter.types.known.usize, ADDRESS.into())
             },
             (Intrinsic::WithAddr, [at, address]) if self.is_pointer(at.ty) => {
                 self.with_address(at, address)?
@@ -1759,7 +1757,7 @@ impl Body<'_, '_, '_> {
             }
             // The message of a panic.
             (Intrinsic::SystemCall(name), [bytes, size]) if name == "report" => {
-                let byte = self.intern(Type::Int(Int::U8));
+                let byte = self.emitter.types.known.u8;
                 self.leads_to(bytes.vars[0], byte, &[])?;
                 self.count_by(bytes.vars[0], byte)?;
                 let bytes = bytes.parts.join(", ");
@@ -1775,7 +1773,7 @@ impl Body<'_, '_, '_> {
 
     /// The pointer into the same memory that has this address.
     fn with_address(&mut self, at: &Value, address: &Value) -> Result<Value> {
-        let pointer = self.intern(Type::RawPointer);
+        let pointer = self.emitter.types.known.pointer;
         let own = self.facts.same(&at.parts);
         let mut sum = self.facts.sum(&address.parts[0]);
         let base = sum.base.take();
@@ -1837,13 +1835,13 @@ impl Body<'_, '_, '_> {
             }
             // An array of one has the slots of those in it, too.
             (parts, _) if parts.iter().any(|it| matches!(it, Part::Array(..))) => {
-                let one = self.intern(Type::Array(element, 1));
-                let slots = self.array(one, element, vec![value.clone()])?;
+                let one = self.emitter.array_form(element, 1)?;
+                let (slots, _) = self.array(&one, element, vec![value.clone()])?;
                 let name = match is_numbers {
                     true => "repeatNumbers",
                     false => "repeat",
                 };
-                format!("rs.{name}({count}, {})", slots.parts[0])
+                format!("rs.{name}({count}, {})", slots[0])
             }
             (_, _) if form.slots <= crate::emit::LITERAL => {
                 let one = value.parts.join(", ");

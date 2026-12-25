@@ -4,7 +4,7 @@ from Rattle.snek_maker.types use crates-Given as Given
 from Rattle.snek_manifest.specs.Crates use name_of
 from Rattle.snek_plan.types use crates-File as File, steps-MAIN_ROOT as MAIN
 from Rattle.snek_ledger.specs.Commands use is_same
-from Rattle.snek_reads.specs.Listing use is_at, is_in
+from Rattle.snek_reads.specs.Listing use chosen, is_at, is_in
 from Rattle.snek_reads.specs.Words use goes_on, starts, trimmed
 from Rattle.snek_reads.types use foreign-EXTERN as EXTERN, foreign-LACKS_IMAGE as LACKS_IMAGE, foreign-Note as Note, foreign-OURS as OURS
 from Rattle.snek_tables.specs.Keys use Bytes
@@ -12,7 +12,7 @@ from RattleGenerated.Prelude use None, Option, Some
 from RattleOwnership.References use RefValue
 from native.List use drop, get_elem?, length
 from std.Bool use Bool, cond, false, not, ◌&&◌, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌∷◌
 
 -- Whether what comes after `extern` can make it that of another language.
 abbrev pub is_foreign : Bytes → Bool
@@ -47,14 +47,14 @@ if_lacks (Some last) crates has_image = cond (lacks_image last crates has_image)
 abbrev pub left_out : List Given → Bool → Option Note
 left_out crates has_image = if_lacks (get_elem? crates (length crates - 1)) crates has_image
 
+-- The files that are at one of these paths or below it.
 abbrev pub of_image : List (RefValue Bytes) → List (RefValue Bytes) → List (RefValue Bytes)
-of_image [] _ = []
-of_image (first ∷ rest) paths = cond (is_in first.now paths) [ first ] [] ++ of_image rest paths
+of_image files paths = chosen (λ it. is_in it.now paths) files
 
 abbrev pub has_any : List (RefValue Bytes) → Bytes → Bool
 has_any [] _ = false
 has_any (first ∷ rest) path = is_at first.now path || has_any rest path
 
+-- The paths that no file is at or below.
 abbrev pub missing : List (RefValue Bytes) → List (RefValue Bytes) → List (RefValue Bytes)
-missing _ [] = []
-missing files (first ∷ rest) = cond (has_any files first.now) [] [ first ] ++ missing files rest
+missing files paths = chosen (λ it. not (has_any files it.now)) paths

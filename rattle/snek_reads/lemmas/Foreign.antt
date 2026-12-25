@@ -1,0 +1,232 @@
+-- What a text without foreign code looks like, and when a program is left out, written without the functions that look for it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_maker.types use crates-Given as Given
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+from Rattle.snek_plan.types use crates-File as File, steps-MAIN_ROOT as MAIN
+from Rattle.snek_reads.specs.Foreign use
+    calls_foreign, declares_foreign, has_any, has_file, if_lacks, is_foreign, is_here, lacks_image, left_out, missing, note, of_image
+from Rattle.snek_reads.specs.Lemmas.Listing use Below, BelowOne, chosen_is, is_below, is_below_one
+from Rattle.snek_reads.specs.Lemmas.Words use same_itself, starts_is, starts_itself
+from Rattle.snek_reads.specs.Listing use Has, Ref, is_at, is_in
+from Rattle.snek_reads.specs.Words use goes_on, is_space, starts, trimmed
+from Rattle.snek_reads.types use foreign-EXTERN as EXTERN, foreign-OURS as OURS
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Some, ⊤
+from native.Bool use eqb
+from native.List use drop, drop_left, get_elem?, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub AllSpace : Bytes → Type 0
+AllSpace [] = ⊤
+AllSpace (first ∷ rest) = (is_space first ≡ true) × AllSpace rest
+
+-- What may stand after an `extern` that isn't foreign: the rest of a longer word, or only spaces before `"Rattle"`.
+abbrev pub IsOurs : Bytes → Type 0
+IsOurs after = (goes_on after ≡ true) ⊎ ((spaces rest : Bytes) × (after ≡ spaces ++ (OURS ++ rest)) × AllSpace spaces)
+
+split : (is : Bool) → (is ≡ true) ⊎ (is ≡ false)
+split true = inl refl
+split false = inr refl
+
+parts : (one other : Bool) → one && other ≡ true → (one ≡ true) × (other ≡ true)
+parts true _ is = (refl, is)
+parts false _ never = absurd (grind only never)
+
+neither : (one other : Bool) → one || other ≡ false → (one ≡ false) × (other ≡ false)
+neither true _ never = absurd (grind only never)
+neither false _ is = (refl, is)
+
+-- ---- After an `extern`
+
+before_word : (text : Bytes) → (spaces : Bytes) × (text ≡ spaces ++ trimmed text) × AllSpace spaces
+before_word [] = ([], refl, tt)
+before_word (first ∷ rest) = by (split (is_space first)) (before_word rest)
+  where
+    by : (is_space first ≡ true) ⊎ (is_space first ≡ false) → (spaces : Bytes) × (rest ≡ spaces ++ trimmed rest) × AllSpace spaces
+        → (spaces : Bytes) × (first ∷ rest ≡ spaces ++ trimmed (first ∷ rest)) × AllSpace spaces
+    by (inl is) (spaces, more, all) =
+        (first ∷ spaces, ap (λ it. first ∷ it) more ∙ ap (λ it. first ∷ (spaces ++ cond it (trimmed rest) (first ∷ rest))) (sym is), (is, all))
+    by (inr isnt) _ = ([], ap (λ it. cond it (trimmed rest) (first ∷ rest)) (sym isnt), tt)
+
+skips : (spaces rest : Bytes) → AllSpace spaces → trimmed (spaces ++ rest) ≡ trimmed rest
+skips [] _ _ = refl
+skips (first ∷ spaces) rest (is, all) = ap (λ it. cond it (trimmed (spaces ++ rest)) (first ∷ (spaces ++ rest))) is ∙ skips spaces rest all
+
+pub not_foreign : (after : Bytes) → is_foreign after ≡ false ↔ IsOurs after
+not_foreign after = (λ isnt. elim (split (goes_on after)) [
+  | inl goes ↦ inl goes
+  | inr stops ↦
+    let is : starts (trimmed after) OURS ≡ true =
+      grind only (sym isnt ∙ ap (λ it. not it && not (starts (trimmed after) OURS)) stops) in
+    let (spaces, whole, all) = before_word after in
+    inr (spaces, drop (length OURS) (trimmed after), whole ∙ ap (λ it. spaces ++ it) (starts_is (trimmed after) OURS is), all)
+], λ ours. elim ours [
+  | inl goes ↦ ap (λ it. not it && not (starts (trimmed after) OURS)) goes
+  | inr there ↦
+    let (spaces, rest, is, all) = there in
+    let begins : starts (trimmed after) OURS ≡ true =
+      ap (λ it. starts (trimmed it) OURS) is ∙ ap (λ it. starts it OURS) (skips spaces (OURS ++ rest) all) ∙ starts_itself OURS rest in
+    ap (λ it. not (goes_on after) && not it) begins ∙ and-false (not (goes_on after))
+])
+  where
+    and-false : (it : Bool) → it && false ≡ false
+    and-false true = refl
+    and-false false = refl
+
+here_is : (after : Bytes) → is_here (EXTERN ++ after) ≡ is_foreign after
+here_is after =
+    ap (λ it. it && is_foreign (drop (length EXTERN) (EXTERN ++ after))) (starts_itself EXTERN after) ∙ ap is_foreign (drop_left EXTERN after)
+
+each_ours : (text before after : Bytes) → declares_foreign text ≡ false → text ≡ before ++ (EXTERN ++ after) → is_foreign after ≡ false
+each_ours [] [] _ _ never = absurd (grind only (ap length never))
+each_ours [] (_ ∷ _) _ _ never = absurd (grind only (ap length never))
+each_ours (first ∷ rest) [] after none is =
+    sym (here_is after) ∙ ap is_here (sym is) ∙ (neither (is_here (first ∷ rest)) (declares_foreign rest) none).0
+each_ours (first ∷ rest) (_ ∷ before) after none is =
+    each_ours rest before after (neither (is_here (first ∷ rest)) (declares_foreign rest) none).1 (ap (drop 1) is)
+
+all_ours : (text : Bytes) → ((before after : Bytes) → text ≡ before ++ (EXTERN ++ after) → is_foreign after ≡ false)
+    → declares_foreign text ≡ false
+all_ours [] _ = refl
+all_ours (first ∷ rest) each =
+    ap (λ it. is_here (first ∷ rest) || it) (all_ours rest λ before after is. each (first ∷ before) after (ap (λ it. first ∷ it) is))
+      ∙ by (split (is_here (first ∷ rest)))
+  where
+    by : (is_here (first ∷ rest) ≡ true) ⊎ (is_here (first ∷ rest) ≡ false) → is_here (first ∷ rest) || false ≡ false
+    by (inl is) =
+        let after = drop (length EXTERN) (first ∷ rest) in
+        let (starts_so, foreign) = parts (starts (first ∷ rest) EXTERN) (is_foreign after) is in
+        absurd (grind only (foreign, each [] after (starts_is (first ∷ rest) EXTERN starts_so)))
+    by (inr isnt) = ap (λ it. it || false) isnt
+
+-- A text declares no foreign code exactly if every `extern` in it, wherever it stands, is ours.
+pub none_declared : (text : Bytes)
+    → declares_foreign text ≡ false ↔ ((before after : Bytes) → text ≡ before ++ (EXTERN ++ after) → IsOurs after)
+none_declared text =
+    (λ none before after is. (not_foreign after).0 (each_ours text before after none is),
+      λ each. all_ours text λ before after is. (not_foreign after).1 (each before after is))
+
+-- ---- Who is left out
+
+abbrev pub HasMain : Given → Type 0
+HasMain it = (at : ℕ) × (file : File) × (get_elem? it.files at ≡ Some file) × (file.path ≡ MAIN)
+
+abbrev pub HasForeign : List Given → Type 0
+HasForeign crates = (at : ℕ) × (it : Given) × (get_elem? crates at ≡ Some it) × (it.is_foreign ≡ true)
+
+has_there : (files : List File) → has_file files MAIN ≡ true ↔ ((at : ℕ) × (file : File) × (get_elem? files at ≡ Some file) × (file.path ≡ MAIN))
+has_there [] = (λ never. absurd (grind only never), λ (_, _, never, _). absurd (grind only never))
+has_there (first ∷ rest) = (λ is. to (split (is_same first.path MAIN)) (has_there rest).0 is, λ there. from (has_there rest).1 there)
+  where
+    There : List File → Type 0
+    There files = (at : ℕ) × (file : File) × (get_elem? files at ≡ Some file) × (file.path ≡ MAIN)
+    to : (is_same first.path MAIN ≡ true) ⊎ (is_same first.path MAIN ≡ false) → (has_file rest MAIN ≡ true → There rest)
+        → is_same first.path MAIN || has_file rest MAIN ≡ true → There (first ∷ rest)
+    to (inl same) _ _ = (0, first, refl, same_text first.path MAIN same)
+    to (inr other) more is =
+        let (at, file, there, path) = more (sym (ap (λ it. it || has_file rest MAIN) other) ∙ is) in (suc at, file, there, path)
+    or-true : (it : Bool) → it || true ≡ true
+    or-true true = refl
+    or-true false = refl
+    from : (There rest → has_file rest MAIN ≡ true) → There (first ∷ rest) → is_same first.path MAIN || has_file rest MAIN ≡ true
+    from _ (zero, file, here, path) =
+        let same : first ≡ file = grind only here in
+        ap (λ it. it || has_file rest MAIN) (ap (λ it. is_same it MAIN) (ap (λ it. it.path) same ∙ path) ∙ same_itself MAIN)
+    from more (suc at, file, there, path) =
+        ap (λ it. is_same first.path MAIN || it) (more (at, file, there, path)) ∙ or-true (is_same first.path MAIN)
+
+foreign_there : (crates : List Given) → calls_foreign crates ≡ true ↔ HasForeign crates
+foreign_there [] = (λ never. absurd (grind only never), λ (_, _, never, _). absurd (grind only never))
+foreign_there (first ∷ rest) = (to (split first.is_foreign) (foreign_there rest).0, from (foreign_there rest).1)
+  where
+    to : (first.is_foreign ≡ true) ⊎ (first.is_foreign ≡ false) → (calls_foreign rest ≡ true → HasForeign rest)
+        → first.is_foreign || calls_foreign rest ≡ true → HasForeign (first ∷ rest)
+    to (inl is) _ _ = (0, first, refl, is)
+    to (inr isnt) more is =
+        let (at, it, there, calls) = more (sym (ap (λ it. it || calls_foreign rest) isnt) ∙ is) in (suc at, it, there, calls)
+    or-true : (it : Bool) → it || true ≡ true
+    or-true true = refl
+    or-true false = refl
+    from : (HasForeign rest → calls_foreign rest ≡ true) → HasForeign (first ∷ rest) → first.is_foreign || calls_foreign rest ≡ true
+    from _ (zero, it, here, calls) =
+        let same : first ≡ it = grind only here in ap (λ it. it || calls_foreign rest) (ap (λ it. it.is_foreign) same ∙ calls)
+    from more (suc at, it, there, calls) =
+        ap (λ it. first.is_foreign || it) (more (at, it, there, calls)) ∙ or-true first.is_foreign
+
+-- The last crate is a program, one of all calls foreign code, and there is no image that says which.
+abbrev pub Lacks : List Given → Bool → Given → Type 0
+Lacks crates has_image last =
+    (get_elem? crates (length crates - 1) ≡ Some last) × (has_image ≡ false) × HasMain last × HasForeign crates
+
+-- The crates are proved or left out, with a note on the last, and which it is only depends on that.
+pub left_out_is : (crates : List Given) (has_image : Bool)
+    → (left_out crates has_image ≡ None × ((last : Given) → ¬ Lacks crates has_image last))
+      ⊎ ((last : Given) × (left_out crates has_image ≡ Some (note last)) × Lacks crates has_image last)
+left_out_is crates has_image = by (get_elem? crates (length crates - 1)) refl
+  where
+    by : (found : _) → get_elem? crates (length crates - 1) ≡ found
+        → (left_out crates has_image ≡ None × ((last : Given) → ¬ Lacks crates has_image last))
+          ⊎ ((last : Given) × (left_out crates has_image ≡ Some (note last)) × Lacks crates has_image last)
+    by None none = inl (ap (λ it. if_lacks it crates has_image) none, λ last lacks. grind_qf only (none, lacks.0))
+    by (Some last) is = elim (split (lacks_image last crates has_image)) [
+      | inl lacks ↦
+        let (more, calls) = parts (not has_image && has_file last.files MAIN) (calls_foreign crates) lacks in
+        let (no_image, has) = parts (not has_image) (has_file last.files MAIN) more in
+        inr (last, ap (λ it. if_lacks it crates has_image) is ∙ ap (λ it. cond it (Some (note last)) None) lacks,
+          (is, grind only no_image, (has_there last.files).0 has, (foreign_there crates).0 calls))
+      | inr fine ↦
+        inl (ap (λ it. if_lacks it crates has_image) is ∙ ap (λ it. cond it (Some (note last)) None) fine,
+          λ other (other_is, no_image, has, calls).
+            let same : other ≡ last = grind_qf only (is, other_is) in
+            let lacks : lacks_image last crates has_image ≡ true =
+              ap (λ it. (not it && has_file last.files MAIN) && calls_foreign crates) no_image
+                ∙ ap (λ it. it && calls_foreign crates) (ap (λ it. has_file it.files MAIN) (sym same) ∙ (has_there other.files).1 has)
+                ∙ (foreign_there crates).1 calls in
+            grind only (fine, lacks))
+    ]
+
+-- ---- The files of an image
+
+pub of_image_is : (files paths : List Ref) (it : Ref) → Has it (of_image files paths) ↔ (Has it files × BelowOne it.now paths)
+of_image_is files paths it =
+    let (to, from) = chosen_is (λ (it : Ref). is_in it.now paths) files it in let (says, said) = is_below_one it.now paths in
+    (λ has. let (there, is) = to has in (there, says is), λ (there, below). from (there, said below))
+
+is_any : (files : List Ref) (path : Bytes) → (has_any files path ≡ true) ↔ ((file : Ref) × Has file files × Below file.now path)
+is_any [] _ = (λ never. absurd (grind only never), λ any. let (_, never) = any.1 in absurd (grind only never))
+is_any (first ∷ rest) path = (to (split (is_at first.now path)) (is_any rest path).0, λ (file, has, below). from (is_any rest path).1 file has below)
+  where
+    Any : List Ref → Type 0
+    Any files = (file : Ref) × Has file files × Below file.now path
+    to : (is_at first.now path ≡ true) ⊎ (is_at first.now path ≡ false) → (has_any rest path ≡ true → Any rest)
+        → is_at first.now path || has_any rest path ≡ true → Any (first ∷ rest)
+    to (inl here) _ _ = (first, (0, refl), (is_below first.now path).0 here)
+    to (inr other) more is =
+        let (file, has, below) = more (sym (ap (λ it. it || has_any rest path) other) ∙ is) in (file, (suc has.0, has.1), below)
+    or-true : (it : Bool) → it || true ≡ true
+    or-true true = refl
+    or-true false = refl
+    from : (Any rest → has_any rest path ≡ true) → (file : Ref) → Has file (first ∷ rest) → Below file.now path
+        → is_at first.now path || has_any rest path ≡ true
+    from _ file (zero, here) below =
+        let same : first ≡ file = grind only here in
+        ap (λ it. it || has_any rest path) (ap (λ it. is_at it.now path) same ∙ (is_below file.now path).1 below)
+    from more file (suc i, there) below = ap (λ it. is_at first.now path || it) (more (file, (i, there), below)) ∙ or-true (is_at first.now path)
+
+-- A path is missing exactly if no file is at it or below it.
+pub missing_is : (files paths : List Ref) (it : Ref)
+    → Has it (missing files paths) ↔ (Has it paths × ((file : Ref) → Has file files → ¬ Below file.now it.now))
+missing_is files paths it =
+    let (to, from) = chosen_is (λ (it : Ref). not (has_any files it.now)) paths it in let (says, said) = is_any files it.now in
+    (λ has. let (there, is) = to has in (there, λ file is_file below. grind only (is, said (file, is_file, below))),
+      λ (there, none). from (there, none_is says none (split (has_any files it.now))))
+  where
+    none_is : (has_any files it.now ≡ true → (file : Ref) × Has file files × Below file.now it.now)
+        → ((file : Ref) → Has file files → ¬ Below file.now it.now)
+        → (has_any files it.now ≡ true) ⊎ (has_any files it.now ≡ false) → not (has_any files it.now) ≡ true
+    none_is says none (inl is) = let (file, has, below) = says is in absurd (none file has below)
+    none_is _ _ (inr is) = ap not is

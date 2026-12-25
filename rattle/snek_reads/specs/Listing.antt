@@ -17,6 +17,11 @@ from std.Path use ◌≡◌
 abbrev pub Ref : Type 0
 Ref = RefValue Bytes
 
+-- Those that pass a test, in their order.
+abbrev pub chosen : {A : Type 0} → (A → Bool) → List A → List A
+chosen _ [] = []
+chosen test (first ∷ rest) = cond (test first) [ first ] [] ++ chosen test rest
+
 abbrev pub ref : Bytes → Ref
 ref text = record { now = text }
 
@@ -46,7 +51,7 @@ once_after last (first ∷ rest) = cond (is_last last first) (once_after last re
 abbrev pub once : List Ref → List Ref
 once all = once_after None all
 
-abbrev pub Has : Ref → List Ref → Type 0
+abbrev pub Has : {A : Type 0} → A → List A → Type 0
 Has it list = (i : ℕ) × (get_elem? list i ≡ Some it)
 
 -- Each is before the next in the order of their bytes, so none is there twice.

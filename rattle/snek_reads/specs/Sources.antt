@@ -5,7 +5,7 @@ from Rattle.snek_key.specs.Requests use frame
 from Rattle.snek_ledger.specs.Commands use is_same
 from Rattle.snek_maker.types use front-Kept as Kept
 from Rattle.snek_manifest.types use crates-Crate as Crate, crates-Manifest as Manifest
-from Rattle.snek_reads.specs.Listing use Ref, is_in, ref
+from Rattle.snek_reads.specs.Listing use Ref, chosen, is_in, ref
 from Rattle.snek_reads.specs.Modules use ends
 from Rattle.snek_reads.types use
     listing-Listed as Listed, listing-Part as Part, sources-C as C, sources-Hashed as Hashed, sources-MD as MD, sources-Only as Only
@@ -79,13 +79,8 @@ abbrev pub counts : List ℕ → ℕ → Bool → Listed → Bool
 counts chain own has_cases it =
     cond (is_same it.path.now CASES) (not has_cases) (is_in it.path.now PRINTING || counts_in chain own it.of)
 
-abbrev pub counted : List ℕ → ℕ → Bool → List Listed → List Listed
-counted _ _ _ [] = []
-counted chain own has_cases (first ∷ rest) =
-    cond (counts chain own has_cases first) [ first ] [] ++ counted chain own has_cases rest
-
 abbrev pub comes_from : List Listed → List ℕ → ℕ → List Listed
-comes_from files chain own = counted chain own (has_own_cases files own) files
+comes_from files chain own = chosen (counts chain own (has_own_cases files own)) files
 
 -- ---- What of the manifests counts
 
@@ -151,7 +146,7 @@ hexed [] = []
 hexed (first ∷ rest) = digit (first / 16) ∷ digit (first % 16) ∷ hexed rest
 
 abbrev pub line : Bytes → Bytes → Bytes
-line digest path = hexed digest ++ (32 ∷ 32 ∷ path) ++ [ 10 ]
+line digest path = hexed digest ++ ((32 ∷ 32 ∷ path) ++ [ 10 ])
 
 abbrev pub lines : List Hashed → Bytes
 lines [] = []

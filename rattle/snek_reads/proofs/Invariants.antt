@@ -11,11 +11,11 @@ from Rattle.snek_reads.crate.given use
     sources-parts-given, sources-text-given, words-from_word-given, words-trimmed-given
 from Rattle.snek_reads.specs.Foreign use calls_foreign, declares_foreign, has_any, has_file, missing, of_image
 from Rattle.snek_reads.specs.Lemmas.Listing use IsBest
-from Rattle.snek_reads.specs.Listing use AreListed, Ref, is_in, once, once_after, printed_after, printed_paths
+from Rattle.snek_reads.specs.Listing use AreListed, Ref, chosen, is_in, once, once_after, printed_after, printed_paths
 from Rattle.snek_reads.specs.Lemmas.Modules use IsSearch, pending
 from Rattle.snek_reads.specs.Modules use calls, code, code_from, find, find_from, first_mark, followed, lefts, marked, names, names_from, nones
 from Rattle.snek_reads.specs.Sources use
-    chain_of, chain_parts, counted, folders, folders_of, has_own_cases, hexed, is_one, is_only, joined, lines, sources_text, spaced, with_marks
+    chain_of, chain_parts, counts, folders, folders_of, has_own_cases, hexed, is_one, is_only, joined, lines, sources_text, spaced, with_marks
 from Rattle.snek_reads.specs.Words use from_word, trimmed
 from Rattle.snek_reads.types use Open, modules-Mark as Mark, modules-Read as Read
 from native.List use drop, get_elem?, length, take
@@ -166,8 +166,8 @@ sources-is_only = record {
 abbrev pub sources-comes_from {𝓁} : sources-comes_from-given {𝓁, _}
 sources-comes_from = record {
   files = λ now.
-    counted now.args.chain.now now.args.own now.has_cases now.args.files.now
-      ≡ now.out ++ counted now.args.chain.now now.args.own now.has_cases now.files-iterator
+    let test = counts now.args.chain.now now.args.own now.has_cases in
+    chosen test now.args.files.now ≡ now.out ++ chosen test now.files-iterator
 }
 
 abbrev pub sources-has_own_cases {𝓁} : sources-has_own_cases-given {𝓁, _}

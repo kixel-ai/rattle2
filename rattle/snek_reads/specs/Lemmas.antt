@@ -3,3 +3,6 @@
 pub mod Words
 pub mod Listing
 pub mod Modules
+pub mod Named
+pub mod Foreign
+pub mod Sources

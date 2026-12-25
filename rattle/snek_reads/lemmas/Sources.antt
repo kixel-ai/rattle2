@@ -1,0 +1,344 @@
+-- Which files a program comes from, written without the functions that look for them, and what it is worth that two of its texts are the
+-- same.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from Rattle.sha256.specs use sha256
+from Rattle.snek_key.specs.Lemmas.Keys use one_frame, one_text
+from Rattle.snek_key.specs.Requests use AllFit, Collide, frame
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_maker.types use front-Kept as Kept
+from Rattle.snek_manifest.types use crates-Manifest as Manifest
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+from Rattle.snek_reads.specs.Lemmas.Listing use BelowOne, chosen_is, is_below_one
+from Rattle.snek_reads.specs.Lemmas.Words use same_itself, starts_is, starts_itself
+from Rattle.snek_reads.specs.Listing use Has, Ref, is_at, is_end, is_in
+from Rattle.snek_reads.specs.Modules use ends
+from Rattle.snek_reads.specs.Sources use
+    CASES, OTHERS, OWN_CASES, PARTS, PRINTING, comes_from, counts, counts_in, digit, has_own_cases, hexed, is_one, is_own_cases,
+    line, lines, setting_parts, settings, sources_text
+from Rattle.snek_reads.specs.Words use starts
+from Rattle.snek_reads.types use
+    listing-Listed as Listed, listing-Part as Part, listing-SLASH as SLASH, sources-C as C, sources-Hashed as Hashed, sources-MD as MD
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from native.Bool use eqb
+from native.List use drop, drop_left, get_elem?, length, length-append, take, take-append-drop, take_left
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- Tests
+
+-- A test that is true exactly if this holds.
+abbrev Says : Bool → Type 0 → Type 0
+Says is Holds = (is ≡ true) ↔ Holds
+
+split : (is : Bool) → (is ≡ true) ⊎ (is ≡ false)
+split true = inl refl
+split false = inr refl
+
+parts : (one other : Bool) → one && other ≡ true → (one ≡ true) × (other ≡ true)
+parts true _ is = (refl, is)
+parts false _ never = absurd (grind only never)
+
+both : {one other : Bool} → one ≡ true → other ≡ true → one && other ≡ true
+both {other} one_is other_is = ap (λ it. it && other) one_is ∙ other_is
+
+either : (one other : Bool) → one || other ≡ true → (one ≡ true) ⊎ (other ≡ true)
+either true _ _ = inl refl
+either false _ is = inr is
+
+or-true : (it : Bool) → it || true ≡ true
+or-true true = refl
+or-true false = refl
+
+is_not : {it : Bool} {Holds : Type 0} → Says it Holds → (not it ≡ true) ↔ (¬ Holds)
+is_not {it} {Holds} (to, from) = (λ isnt holds. grind only (isnt, from holds), by (split it))
+  where
+    by : (it ≡ true) ⊎ (it ≡ false) → ¬ Holds → not it ≡ true
+    by (inl is) isnt = absurd (isnt (to is))
+    by (inr is) _ = ap not is
+
+-- ---- Where a path is
+
+abbrev pub EndsIn : Bytes → Bytes → Type 0
+EndsIn text word = (front : Bytes) × (text ≡ front ++ word)
+
+pub is_ending : (text word : Bytes) → (ends text word ≡ true) ↔ EndsIn text word
+is_ending text word =
+    (λ is.
+      let count = length text - length word in
+      (take count text, sym (take-append-drop count text) ∙ ap (λ it. take count text ++ it) (sym (same_text word (drop count text) is))),
+      λ (front, is).
+        let long : length text - length word ≡ length front = omega (ap length is, length-append front word) in
+        ap (is_same word) (ap (λ count. drop count text) long ∙ ap (drop (length front)) is ∙ drop_left front word) ∙ same_itself word)
+
+-- ---- Which files count
+
+-- The crate has a script for its own inputs.
+abbrev pub HasOwnCases : List Listed → ℕ → Type 0
+HasOwnCases files own =
+    (i : ℕ) × (it : Listed) × (part : Part) × (get_elem? files i ≡ Some it) × (it.of ≡ Some part) × (part.at ≡ own)
+      × (part.path.now ≡ OWN_CASES)
+
+abbrev pub IsInChain : List ℕ → ℕ → Type 0
+IsInChain chain at = (i : ℕ) × (get_elem? chain i ≡ Some at)
+
+-- Of the program's own crate all but what is known not to matter.
+abbrev pub IsOwn : ℕ → Part → Type 0
+IsOwn own part = (part.at ≡ own) × (¬ BelowOne part.path.now OTHERS) × (¬ EndsIn part.path.now MD) × (¬ EndsIn part.path.now C)
+
+-- Of a crate below it only what a step sees of a library.
+abbrev pub IsOfLibrary : List ℕ → ℕ → Part → Type 0
+IsOfLibrary chain own part =
+    (part.at ≢ own) × IsInChain chain part.at × BelowOne part.path.now PARTS × (part.is_of_program ≡ false)
+
+abbrev pub Counts : List Listed → List ℕ → ℕ → Listed → Type 0
+Counts files chain own it =
+    ((it.path.now ≡ CASES) × ¬ HasOwnCases files own)
+      ⊎ ((it.path.now ≢ CASES)
+        × (BelowOne it.path.now PRINTING ⊎ ((part : Part) × (it.of ≡ Some part) × (IsOwn own part ⊎ IsOfLibrary chain own part))))
+
+has_own : (files : List Listed) (own : ℕ) → (has_own_cases files own ≡ true) ↔ HasOwnCases files own
+has_own [] _ = (λ never. absurd (grind only never), λ (_, _, _, never, _, _, _). absurd (grind only never))
+has_own (first ∷ rest) own = (to first.of refl (has_own rest own).0, from (has_own rest own).1)
+  where
+    to : (of : Option Part) → first.of ≡ of → (has_own_cases rest own ≡ true → HasOwnCases rest own)
+        → is_own_cases own first.of || has_own_cases rest own ≡ true → HasOwnCases (first ∷ rest) own
+    to None none more is =
+        let (i, it, part, there, of, at, path) = more (sym (ap (λ it. is_own_cases own it || has_own_cases rest own) none) ∙ is) in
+        (suc i, it, part, there, of, at, path)
+    to (Some part) some more is =
+        elim (either (is_own_cases own (Some part)) (has_own_cases rest own)
+          (sym (ap (λ it. is_own_cases own it || has_own_cases rest own) some) ∙ is)) [
+          | inl here ↦
+            let (at, path) = parts (eqb part.at own) (is_same part.path.now OWN_CASES) here in
+            (0, first, part, refl, some, grind only at, same_text part.path.now OWN_CASES path)
+          | inr there ↦ let (i, it, other, at_i, of, at, path) = more there in (suc i, it, other, at_i, of, at, path)
+        ]
+    from : (HasOwnCases rest own → has_own_cases rest own ≡ true) → HasOwnCases (first ∷ rest) own
+        → is_own_cases own first.of || has_own_cases rest own ≡ true
+    from _ (zero, it, part, here, of, at, path) =
+        let same : first ≡ it = grind only here in
+        let is : is_own_cases own first.of ≡ true =
+          ap (λ it. is_own_cases own it.of) same ∙ ap (is_own_cases own) of
+            ∙ both (grind only at) (ap (λ it. is_same it OWN_CASES) path ∙ same_itself OWN_CASES) in
+        ap (λ it. it || has_own_cases rest own) is
+    from more (suc i, it, part, there, of, at, path) =
+        ap (λ it. is_own_cases own first.of || it) (more (i, it, part, there, of, at, path)) ∙ or-true (is_own_cases own first.of)
+
+in_chain : (chain : List ℕ) (at : ℕ) → (is_one chain at ≡ true) ↔ IsInChain chain at
+in_chain [] _ = (λ never. absurd (grind only never), λ (_, never). absurd (grind only never))
+in_chain (first ∷ rest) at = (to (in_chain rest at).0, from (in_chain rest at).1)
+  where
+    to : (is_one rest at ≡ true → IsInChain rest at) → eqb first at || is_one rest at ≡ true → IsInChain (first ∷ rest) at
+    to more is = elim (either (eqb first at) (is_one rest at) is) [
+      | inl here ↦ let same : first ≡ at = grind only here in (0, ap Some same)
+      | inr there ↦ let (i, at_i) = more there in (suc i, at_i)
+    ]
+    from : (IsInChain rest at → is_one rest at ≡ true) → IsInChain (first ∷ rest) at → eqb first at || is_one rest at ≡ true
+    from _ (zero, here) =
+        let same : first ≡ at = grind only here in
+        let is : eqb first at ≡ true = grind only same in ap (λ it. it || is_one rest at) is
+    from more (suc i, there) = ap (λ it. eqb first at || it) (more (i, there)) ∙ or-true (eqb first at)
+
+abbrev OfPart : List ℕ → ℕ → Option Part → Type 0
+OfPart chain own of = (part : Part) × (of ≡ Some part) × (IsOwn own part ⊎ IsOfLibrary chain own part)
+
+mod _ (chain : List ℕ) (own : ℕ) (part : Part) where
+  of_own : Bool
+  of_own = not (is_in part.path.now OTHERS) && (not (ends part.path.now MD) && not (ends part.path.now C))
+
+  of_other : Bool
+  of_other = is_one chain part.at && (is_in part.path.now PARTS && not part.is_of_program)
+
+  own_is : of_own ≡ true ↔ ((¬ BelowOne part.path.now OTHERS) × (¬ EndsIn part.path.now MD) × (¬ EndsIn part.path.now C))
+  unfolding of_own
+  own_is =
+      let others = is_not (is_below_one part.path.now OTHERS) in let md = is_not (is_ending part.path.now MD) in
+      let c = is_not (is_ending part.path.now C) in
+      (λ is.
+        let (one, more) = parts (not (is_in part.path.now OTHERS)) (not (ends part.path.now MD) && not (ends part.path.now C)) is in
+        let (two, three) = parts (not (ends part.path.now MD)) (not (ends part.path.now C)) more in
+        (others.0 one, md.0 two, c.0 three),
+        λ (one, two, three). both (others.1 one) (both (md.1 two) (c.1 three)))
+
+  other_is : of_other ≡ true ↔ (IsInChain chain part.at × BelowOne part.path.now PARTS × (part.is_of_program ≡ false))
+  unfolding of_other
+  other_is =
+      (λ is.
+        let (one, more) = parts (is_one chain part.at) (is_in part.path.now PARTS && not part.is_of_program) is in
+        let (two, three) = parts (is_in part.path.now PARTS) (not part.is_of_program) more in
+        ((in_chain chain part.at).0 one, (is_below_one part.path.now PARTS).0 two, grind only three),
+        λ (one, two, three). both ((in_chain chain part.at).1 one) (both ((is_below_one part.path.now PARTS).1 two) (ap not three)))
+
+  part_counts : counts_in chain own (Some part) ≡ true ↔ (IsOwn own part ⊎ IsOfLibrary chain own part)
+  unfolding of_own of_other
+  part_counts = by (split (eqb part.at own))
+    where
+      by : (eqb part.at own ≡ true) ⊎ (eqb part.at own ≡ false)
+          → counts_in chain own (Some part) ≡ true ↔ (IsOwn own part ⊎ IsOfLibrary chain own part)
+      by (inl here) =
+          let same : part.at ≡ own = grind only here in
+          let now : counts_in chain own (Some part) ≡ of_own = ap (λ it. cond it of_own of_other) here in
+          (λ is. let (one, two, three) = own_is.0 (sym now ∙ is) in inl (same, one, two, three), λ it. elim it [
+            | inl (_, one, two, three) ↦ now ∙ own_is.1 (one, two, three)
+            | inr (isnt, _, _, _) ↦ absurd (isnt same)
+          ])
+      by (inr there) =
+          let isnt : part.at ≢ own = λ same. grind only (same, there) in
+          let now : counts_in chain own (Some part) ≡ of_other = ap (λ it. cond it of_own of_other) there in
+          (λ is. let (one, two, three) = other_is.0 (sym now ∙ is) in inr (isnt, one, two, three), λ it. elim it [
+            | inl (same, _, _, _) ↦ absurd (isnt same)
+            | inr (_, one, two, three) ↦ now ∙ other_is.1 (one, two, three)
+          ])
+
+of_counts : (chain : List ℕ) (own : ℕ) (of : Option Part) → counts_in chain own of ≡ true ↔ OfPart chain own of
+of_counts _ _ None = (λ never. absurd (grind only never), λ (_, never, _). absurd (grind only never))
+of_counts chain own (Some part) =
+    (λ is. (part, refl, (part_counts chain own part).0 is), λ (other, is, holds).
+      let same : part ≡ other = grind only is in ap (λ it. counts_in chain own (Some it)) same ∙ (part_counts chain own other).1 holds)
+
+-- A file counts exactly if it is one of these.
+pub counts_is : (files : List Listed) (chain : List ℕ) (own : ℕ) (it : Listed)
+    → counts chain own (has_own_cases files own) it ≡ true ↔ Counts files chain own it
+counts_is files chain own it = by (split (is_same it.path.now CASES))
+  where
+    by : (is_same it.path.now CASES ≡ true) ⊎ (is_same it.path.now CASES ≡ false)
+        → counts chain own (has_own_cases files own) it ≡ true ↔ Counts files chain own it
+    by (inl cases) =
+        let same = same_text it.path.now CASES cases in
+        let now : counts chain own (has_own_cases files own) it ≡ not (has_own_cases files own) =
+          ap (λ is. cond is (not (has_own_cases files own)) (is_in it.path.now PRINTING || counts_in chain own it.of)) cases in
+        (λ is. inl (same, (is_not (has_own files own)).0 (sym now ∙ is)), λ counts. elim counts [
+          | inl (_, none) ↦ now ∙ (is_not (has_own files own)).1 none
+          | inr (isnt, _) ↦ absurd (isnt same)
+        ])
+    by (inr other) =
+        let isnt : it.path.now ≢ CASES = λ same. grind only (other, ap (λ path. is_same path CASES) same ∙ same_itself CASES) in
+        let now : counts chain own (has_own_cases files own) it ≡ is_in it.path.now PRINTING || counts_in chain own it.of =
+          ap (λ is. cond is (not (has_own_cases files own)) (is_in it.path.now PRINTING || counts_in chain own it.of)) other in
+        (λ is. inr (isnt, elim (either (is_in it.path.now PRINTING) (counts_in chain own it.of) (sym now ∙ is)) [
+          | inl one ↦ inl ((is_below_one it.path.now PRINTING).0 one)
+          | inr one ↦ inr ((of_counts chain own it.of).0 one)
+        ]), λ counts. elim counts [
+          | inl (same, _) ↦ absurd (isnt same)
+          | inr (_, inl one) ↦
+            now ∙ ap (λ is. is || counts_in chain own it.of) ((is_below_one it.path.now PRINTING).1 one)
+          | inr (_, inr one) ↦
+            now ∙ ap (λ is. is_in it.path.now PRINTING || is) ((of_counts chain own it.of).1 one) ∙ or-true (is_in it.path.now PRINTING)
+        ])
+
+-- A program comes from exactly those of the files that count.
+pub comes_from_is : (files : List Listed) (chain : List ℕ) (own : ℕ) (it : Listed)
+    → Has it (comes_from files chain own) ↔ (Has it files × Counts files chain own it)
+comes_from_is files chain own it =
+    let (to, from) = chosen_is (counts chain own (has_own_cases files own)) files it in
+    let (says, said) = counts_is files chain own it in
+    (λ has. let (there, is) = to has in (there, says is), λ (there, holds). from (there, said holds))
+
+-- ---- What of the manifests counts
+
+-- If the hash of what the manifests say is the same, so is all of that, or two texts are known that break SHA-256.
+pub one_setting : (a b : Manifest) (own_a own_b : ℕ) (kept_a kept_b : Option Kept) → AllFit (setting_parts a own_a kept_a)
+    → AllFit (setting_parts b own_b kept_b) → settings a own_a kept_a ≡ settings b own_b kept_b
+    → (setting_parts a own_a kept_a ≡ setting_parts b own_b kept_b)
+      ⊎ Collide (frame (setting_parts a own_a kept_a)) (frame (setting_parts b own_b kept_b))
+one_setting a b own_a own_b kept_a kept_b fits_a fits_b is =
+    let one = setting_parts a own_a kept_a in let other = setting_parts b own_b kept_b in
+    elim (one_text (frame one) (frame other) is) [
+      | inl same ↦ inl (one_frame one other fits_a fits_b same)
+      | inr collide ↦ inr collide
+    ]
+
+-- ---- The text
+
+abbrev pub AreBytes : Bytes → Type 0
+AreBytes [] = ⊤
+AreBytes (first ∷ rest) = (first < 256) × AreBytes rest
+
+abbrev pub IsDigest : Bytes → Type 0
+IsDigest it = (length it ≡ 32) × AreBytes it
+
+-- It is on one line.
+abbrev pub IsOneLine : Bytes → Type 0
+IsOneLine [] = ⊤
+IsOneLine (first ∷ rest) = (first ≢ 10) × IsOneLine rest
+
+abbrev pub AreLines : List Hashed → Type 0
+AreLines [] = ⊤
+AreLines (first ∷ rest) = IsDigest first.digest × IsOneLine first.path.now × AreLines rest
+
+one_digit : (a b : ℕ) → a < 16 → b < 16 → digit a ≡ digit b → a ≡ b
+one_digit a b small also is = grind only (small, also, is)
+
+one_hexed : (a b : Bytes) → AreBytes a → AreBytes b → hexed a ≡ hexed b → a ≡ b
+one_hexed [] [] _ _ _ = refl
+one_hexed [] (_ ∷ _) _ _ never = absurd (grind only (ap length never))
+one_hexed (_ ∷ _) [] _ _ never = absurd (grind only (ap length never))
+one_hexed (a ∷ rest_a) (b ∷ rest_b) (small_a, more_a) (small_b, more_b) is =
+    let or_none : List ℕ → ℕ = λ list. elim list [ [] ↦ 0 | first ∷ _ ↦ first ] in
+    let high : a / 16 ≡ b / 16 = one_digit (a / 16) (b / 16) omega omega (ap or_none is) in
+    let low : a % 16 ≡ b % 16 = one_digit (a % 16) (b % 16) omega omega (ap (λ it. or_none (drop 1 it)) is) in
+    let same : a ≡ b = omega (high, low) in
+    λ i. same i ∷ one_hexed rest_a rest_b more_a more_b (ap (drop 2) is) i
+
+twice_long : (digest : Bytes) → length (hexed digest) ≡ 2 * length digest
+twice_long [] = refl
+twice_long (_ ∷ rest) = omega (twice_long rest)
+
+cut : (a b rest_a rest_b : Bytes) → length a ≡ length b → a ++ rest_a ≡ b ++ rest_b → (a ≡ b) × (rest_a ≡ rest_b)
+cut a b rest_a rest_b long is =
+    (sym (take_left a rest_a) ∙ (λ i. take (long i) (is i)) ∙ take_left b rest_b,
+      sym (drop_left a rest_a) ∙ (λ i. drop (long i) (is i)) ∙ drop_left b rest_b)
+
+one_path : (a b rest_a rest_b : Bytes) → IsOneLine a → IsOneLine b → a ++ (10 ∷ rest_a) ≡ b ++ (10 ∷ rest_b) → (a ≡ b) × (rest_a ≡ rest_b)
+one_path [] [] _ _ _ _ is = (refl, ap (drop 1) is)
+one_path [] (_ ∷ _) _ _ _ (isnt, _) is = absurd (isnt (grind only is))
+one_path (_ ∷ _) [] _ _ (isnt, _) _ is = absurd (isnt (grind only is))
+one_path (a ∷ more_a) (b ∷ more_b) rest_a rest_b (_, line_a) (_, line_b) is =
+    let first : a ≡ b = grind only is in
+    let (more, rest) = one_path more_a more_b rest_a rest_b line_a line_b (ap (drop 1) is) in ((λ i. first i ∷ more i), rest)
+
+one_line : (digest_a digest_b path_a path_b rest_a rest_b : Bytes) → IsDigest digest_a → IsDigest digest_b → IsOneLine path_a
+    → IsOneLine path_b → line digest_a path_a ++ rest_a ≡ line digest_b path_b ++ rest_b
+    → (digest_a ≡ digest_b) × (path_a ≡ path_b) × (rest_a ≡ rest_b)
+one_line digest_a digest_b path_a path_b rest_a rest_b (long_a, bytes_a) (long_b, bytes_b) line_a line_b is =
+    let long : length (hexed digest_a) ≡ length (hexed digest_b) =
+      omega (twice_long digest_a, twice_long digest_b, long_a, long_b) in
+    let (digests, more) =
+      cut (hexed digest_a) (hexed digest_b) (32 ∷ 32 ∷ (path_a ++ (10 ∷ rest_a))) (32 ∷ 32 ∷ (path_b ++ (10 ∷ rest_b))) long
+        (sym (shape digest_a path_a rest_a) ∙ is ∙ shape digest_b path_b rest_b) in
+    let (paths, rest) = one_path path_a path_b rest_a rest_b line_a line_b (ap (drop 2) more) in
+    (one_hexed digest_a digest_b bytes_a bytes_b digests, paths, rest)
+  where
+    shape : (digest path rest : Bytes) → line digest path ++ rest ≡ hexed digest ++ (32 ∷ 32 ∷ (path ++ (10 ∷ rest)))
+    shape digest path rest =
+        append_assoc (hexed digest) ((32 ∷ 32 ∷ path) ++ [ 10 ]) rest
+          ∙ ap (λ it. hexed digest ++ (32 ∷ 32 ∷ it)) (append_assoc path [ 10 ] rest)
+
+some_text : (digest path rest : Bytes) → 0 < length (line digest path ++ rest)
+some_text digest path rest =
+    let whole : length (line digest path ++ rest) ≡ length (line digest path) + length rest = length-append (line digest path) rest in
+    let own : length (line digest path) ≡ length (hexed digest) + suc (suc (length (path ++ [ 10 ]))) =
+      length-append (hexed digest) ((32 ∷ 32 ∷ path) ++ [ 10 ]) in
+    omega only (whole, own)
+
+one_files : (a b : List Hashed) → AreLines a → AreLines b → lines a ≡ lines b → a ≡ b
+one_files [] [] _ _ _ = refl
+one_files [] (first ∷ rest) _ _ is = absurd (omega (some_text first.digest first.path.now (lines rest), ap length is))
+one_files (first ∷ rest) [] _ _ is = absurd (omega (some_text first.digest first.path.now (lines rest), ap length is))
+one_files (a ∷ rest_a) (b ∷ rest_b) (digest_a, line_a, more_a) (digest_b, line_b, more_b) is =
+    let (digests, paths, rest) =
+      one_line a.digest b.digest a.path.now b.path.now (lines rest_a) (lines rest_b) digest_a digest_b line_a line_b is in
+    λ i. record { path = record { now = paths i }; digest = digests i } ∷ one_files rest_a rest_b more_a more_b rest i
+
+-- Two such texts are the same only if the manifests' hash is, and each file's path and hash in their order.
+pub one_sources : (settings_a settings_b : Bytes) (a b : List Hashed) → IsDigest settings_a → IsDigest settings_b → AreLines a → AreLines b
+    → sources_text settings_a a ≡ sources_text settings_b b → (settings_a ≡ settings_b) × (a ≡ b)
+one_sources settings_a settings_b a b digest_a digest_b lines_a lines_b is =
+    let named : IsOneLine (bytes "snek.toml") = (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, tt))))))))) in
+    let (same, _, rest) =
+      one_line settings_a settings_b (bytes "snek.toml") (bytes "snek.toml") (lines a) (lines b) digest_a digest_b named named is in
+    (same, one_files a b lines_a lines_b rest)

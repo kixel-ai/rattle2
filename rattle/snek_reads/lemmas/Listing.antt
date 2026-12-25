@@ -1,4 +1,4 @@
--- What the paths that Git prints become, and that each file has one crate.
+-- What the paths that Git prints become, where a path is, and that each file has one crate.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use text_total, total_on
 from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_cmp
@@ -6,16 +6,18 @@ from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsSorted, IsTota
 from Rattle.snek_ledger.specs.Commands use is_same
 from Rattle.snek_manifest.types use crates-Crate as Crate
 from Rattle.snek_plan.specs.Lemmas.Texts use same_text
-from Rattle.snek_reads.specs.Lemmas.Words use same_itself
-from Rattle.snek_reads.specs.Listing use AreListed, Has, IsPartOf, IsRising, Ref, is_last, once, once_after, ref
+from Rattle.snek_reads.specs.Lemmas.Words use same_itself, starts_is, starts_itself
+from Rattle.snek_reads.specs.Words use starts
+from Rattle.snek_reads.specs.Listing use
+    AreListed, Has, IsPartOf, IsRising, Ref, chosen, is_at, is_end, is_in, is_last, once, once_after, ref
 from Rattle.snek_reads.types use listing-Listed as Listed, listing-Part as Part, listing-SLASH as SLASH
 from Rattle.snek_tables.specs.Keys use Bytes
 from RattleGenerated.Prelude use None, Option, Some, ⊤
-from native.List use get_elem?, length
-from std.Bool use Bool, cond, false, true
+from native.List use drop, drop_left, get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 use std.List.Permᴰ as Permᴰ
 from std.List use List, Permᴰ, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- The longest folder among the first so many that this path in rattle/ is in.
@@ -27,6 +29,97 @@ IsBest crates count inside (Some part) longest =
       × (longest ≡ length it.folder.now)
       × ((at : ℕ) (other : Crate) (rest : Bytes) → at < count → get_elem? crates at ≡ Some other → inside ≡ other.folder.now ++ SLASH ∷ rest
           → length other.folder.now ≤ length it.folder.now)
+
+-- ---- Those that pass a test
+
+split : (is : Bool) → (is ≡ true) ⊎ (is ≡ false)
+split true = inl refl
+split false = inr refl
+
+pub chosen_is : {A : Type 0} (test : A → Bool) (list : List A) (it : A) → Has it (chosen test list) ↔ (Has it list × (test it ≡ true))
+chosen_is _ [] _ = (λ (_, never). absurd (grind only never), λ has. let (_, never) = has.0 in absurd (grind only never))
+chosen_is {A} test (first ∷ rest) it = by (split (test first)) (chosen_is test rest it)
+  where
+    by : (test first ≡ true) ⊎ (test first ≡ false) → Has it (chosen test rest) ↔ (Has it rest × (test it ≡ true))
+        → Has it (chosen test (first ∷ rest)) ↔ (Has it (first ∷ rest) × (test it ≡ true))
+    by (inl is) more =
+        let now : chosen test (first ∷ rest) ≡ first ∷ chosen test rest = ap (λ is. cond is [ first ] [] ++ chosen test rest) is in
+        (λ has. there (subst (Has it) now has), λ has. subst (Has it) (sym now) (back has.0 has.1))
+      where
+        there : Has it (first ∷ chosen test rest) → Has it (first ∷ rest) × (test it ≡ true)
+        there (zero, here) = let same : first ≡ it = grind only here in ((0, here), ap test (sym same) ∙ is)
+        there (suc i, at) = let has = more.0 (i, at) in ((suc has.0.0, has.0.1), has.1)
+        back : Has it (first ∷ rest) → test it ≡ true → Has it (first ∷ chosen test rest)
+        back (zero, here) _ = (0, here)
+        back (suc i, at) passes = let (j, found) = more.1 ((i, at), passes) in (suc j, found)
+    by (inr isnt) more =
+        let now : chosen test (first ∷ rest) ≡ chosen test rest = ap (λ is. cond is [ first ] [] ++ chosen test rest) isnt in
+        (λ has. let kept = more.0 (subst (Has it) now has) in ((suc kept.0.0, kept.0.1), kept.1),
+          λ has. subst (Has it) (sym now) (back has.0 has.1))
+      where
+        back : Has it (first ∷ rest) → test it ≡ true → Has it (chosen test rest)
+        back (zero, here) passes = let same : first ≡ it = grind only here in absurd (grind only (isnt, ap test same ∙ passes))
+        back (suc i, at) passes = more.1 ((i, at), passes)
+
+-- ---- Where a path is
+
+parts : (one other : Bool) → one && other ≡ true → (one ≡ true) × (other ≡ true)
+parts true _ is = (refl, is)
+parts false _ never = absurd (grind only never)
+
+both : {one other : Bool} → one ≡ true → other ≡ true → one && other ≡ true
+both {other} one_is other_is = ap (λ it. it && other) one_is ∙ other_is
+
+either : (one other : Bool) → one || other ≡ true → (one ≡ true) ⊎ (other ≡ true)
+either true _ _ = inl refl
+either false _ is = inr is
+
+or-true : (it : Bool) → it || true ≡ true
+or-true true = refl
+or-true false = refl
+
+-- A path is this one or below it.
+abbrev pub Below : Bytes → Bytes → Type 0
+Below path place = (path ≡ place) ⊎ ((rest : Bytes) × (path ≡ place ++ (SLASH ∷ rest)))
+
+pub is_below : (path place : Bytes) → (is_at path place ≡ true) ↔ Below path place
+is_below path place =
+    (λ is.
+      let (begins, ends_so) = parts (starts path place) (is_end (drop (length place) path)) is in
+      by (drop (length place) path) (starts_is path place begins) ends_so,
+      λ below. elim below [
+        | inl same ↦ ap (λ it. is_at it place) (same ∙ sym (append-nil place)) ∙ there [] refl
+        | inr (rest, is) ↦ ap (λ it. is_at it place) is ∙ there (SLASH ∷ rest) refl
+      ])
+  where
+    append-nil : (list : Bytes) → list ++ [] ≡ list
+    append-nil [] = refl
+    append-nil (first ∷ rest) = ap (λ it. first ∷ it) (append-nil rest)
+    by : (rest : Bytes) → path ≡ place ++ rest → is_end rest ≡ true → Below path place
+    by [] is _ = inl (is ∙ append-nil place)
+    by (first ∷ rest) is ends_so =
+        let slash : first ≡ SLASH = grind only ends_so in inr (rest, is ∙ ap (λ it. place ++ (it ∷ rest)) slash)
+    there : (rest : Bytes) → is_end rest ≡ true → is_at (place ++ rest) place ≡ true
+    there rest is = both (starts_itself place rest) (ap is_end (drop_left place rest) ∙ is)
+
+abbrev pub BelowOne : Bytes → List Ref → Type 0
+BelowOne path places = (i : ℕ) × (place : Ref) × (get_elem? places i ≡ Some place) × Below path place.now
+
+pub is_below_one : (path : Bytes) (places : List Ref) → (is_in path places ≡ true) ↔ BelowOne path places
+is_below_one _ [] = (λ never. absurd (grind only never), λ (_, _, never, _). absurd (grind only never))
+is_below_one path (first ∷ rest) = (to (is_below_one path rest).0, from (is_below_one path rest).1)
+  where
+    to : (is_in path rest ≡ true → BelowOne path rest) → is_at path first.now || is_in path rest ≡ true → BelowOne path (first ∷ rest)
+    to more is = elim (either (is_at path first.now) (is_in path rest) is) [
+      | inl here ↦ (0, first, refl, (is_below path first.now).0 here)
+      | inr there ↦ let (i, place, at, below) = more there in (suc i, place, at, below)
+    ]
+    from : (BelowOne path rest → is_in path rest ≡ true) → BelowOne path (first ∷ rest) → is_at path first.now || is_in path rest ≡ true
+    from _ (zero, place, here, below) =
+        let same : first ≡ place = grind only here in
+        ap (λ it. it || is_in path rest) (ap (λ it. is_at path it.now) same ∙ (is_below path place.now).1 below)
+    from more (suc i, place, there, below) =
+        ap (λ it. is_at path first.now || it) (more (i, place, there, below)) ∙ or-true (is_at path first.now)
 
 -- ---- Paths, each once and in order
 

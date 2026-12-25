@@ -11,7 +11,6 @@
 use crate::emit::Emitter;
 use crate::ir::{self, Expr, Function, Statement, memory, reference};
 use crate::shape::{Class, Leaf, Part, Shape, ShapeId, Unit};
-use rattle_ir::plant;
 use rattle_ir::syntax::{Format, Int};
 use rattle_ir::typed::vars::Var;
 use rattle_ir::types::Result;
@@ -846,10 +845,7 @@ impl Emitter<'_, '_> {
                 return Err("a copy takes five values".into());
             };
             // Upwards it would read what it wrote, if it goes to a later place in the same array.
-            let is_later = plant!(
-                Expr::op(I::I32GtS, [at.clone(), start.clone()]),
-                "gc-overlap" => Expr::I32(0)
-            );
+            let is_later = Expr::op(I::I32GtS, [at.clone(), start.clone()]);
             code.each(count.clone(), is_later, |code, round| {
                 let index = |it: &Expr| Expr::op(I::I32Add, [it.clone(), round.clone()]);
                 let object = reference(own.struct_type(element, vars)?);
@@ -1056,8 +1052,7 @@ impl Emitter<'_, '_> {
             }
             (Place::Elements { block, index, .. }, Shape::Array(..)) => {
                 let (block, index) = (block.clone(), index.clone());
-                let new =
-                    plant!(self.copied((element, vars), count, block, index)?, "gc-alias" => block);
+                let new = self.copied((element, vars), count, block, index)?;
                 Ok(vec![vec![new]])
             }
             (

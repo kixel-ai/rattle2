@@ -864,9 +864,11 @@ dependencies = [
 name = "mir2wasmgc"
 version = "0.0.0"
 dependencies = [
+ "mir2rs",
  "rattle-ir",
  "serde",
  "serde_json",
+ "tempfile",
  "toml",
  "wasm-encoder",
 ]

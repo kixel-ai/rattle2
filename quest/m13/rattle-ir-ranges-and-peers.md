@@ -11,7 +11,7 @@ Non-goals: duplicating MIR→MIR DCE, dead-drop folding, copy/constant folding, 
 Decided 2026-12-25: ✅ narrow `rattle-ir`'s shared analysis quest to strictly what `quest/m14/miropt/` leaves out of scope (shared interprocedural range analysis + `mir/peers.txt` proven scalar-peer selection) feeding `mir2llvm` and `mir2js`, keeping `mir2rs` untouched during `crates.io` graduation and bypassing it on `mir2wasm --covered` (rejected: duplicating `m14/miropt`'s five MIR passes in Rust; dropping range/peer sharing and `llvm-wasm32.md`; migrating `mir2rs` now).
 
 - **Shared interprocedural integer range and non-null analysis (`rattle_ir::range` / `rattle_ir::bounds`):**
-  - Lift [`mir2js/src/bounds.rs`](/mir2js/src/bounds.rs) and [`mir2js/src/range.rs`](/mir2js/src/range.rs) into `rattle-ir` behind a `--no-range-facts` toggle so every backend shares one range/interval/non-null fixpoint over monomorphized MIR. Because `bounds.rs` depends on `mir2js`'s `flow.rs` and `form.rs` (plus signature/type queries from `Emitter`), extract those shared `flow`/`form` structures into `rattle-ir` in coordination with [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md): whichever quest lands first extracts `flow`/`form` into `rattle-ir` and the other builds on it.
+  - Lift [`mir2js/src/bounds.rs`](/mir2js/src/bounds.rs) and [`mir2js/src/range.rs`](/mir2js/src/range.rs) into `rattle-ir` behind a `--no-range-facts` toggle so every backend shares one range/interval/non-null fixpoint over monomorphized MIR. Because `bounds.rs` depends on `mir2js`'s `flow.rs` and `form.rs` (plus signature/type queries from `Emitter`), extract those shared `flow`/`form` structures into `rattle-ir`. `flow` is in [`rattle-ir/src/typed/`](/rattle-ir/src/typed/flow.rs) already, which `mir2wasmgc` shares.
   - Have `mir2js` delete its local copies and consume `rattle-ir`'s ranges to keep integers `< 2^53` as plain JavaScript numbers (with zero regression in `mir2js` tests or benchmarks).
   - Have `mir2llvm` consume `rattle-ir`'s ranges to emit tighter `!range` metadata, prune provably-dead `cond`/`switch` arms before LLVM, and elide provably-safe 32-bit overflow traps in [the `wasm32` backend](/quest/m13/llvm-wasm32.md).
 - **Proof-verified scalar-peer selection (stored in `.rpkg.zst` under `mir/rpkg.sha256`, or `mir/peers.txt` prior to `.rpkg.zst`):**
@@ -31,7 +31,6 @@ Decided 2026-12-25: ✅ narrow `rattle-ir`'s shared analysis quest to strictly w
 - [Per-crate CGU splitting, stable symbols, and ThinLTO caching in mir2llvm](/quest/m13/llvm-cgu-thinlto.md) - orthogonal build-time multiplier for `mir2llvm`
 - [WebAssembly (wasm32) codec backend in mir2llvm](/quest/m13/llvm-wasm32.md) - consumes shared range facts and verified scalar-peer selection
 - [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - consumes `rattle-ir`'s lifted range analysis
-- [Spike mir2wasmgc: Rattle MIR straight to WebAssembly GC](/quest/m14/mir2wasmgc-spike.md) - coordinates extracting `mir2js`'s `flow.rs`/`form.rs` into `rattle-ir` so whichever lands first owns the extraction
 
 ## Hosts
 

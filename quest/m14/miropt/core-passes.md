@@ -28,9 +28,6 @@
 
 - Decided 2026-12-25: ✅ build `rattle/miropt` as a full MIR→MIR pipeline (`mirtext` in → verified passes with opaque-op barriers → `mirtext` out) shared across all backends (rejected: keeping optimization internal to `rattle/mir2wasm` only; relying solely on unverified Binaryen `wasm-opt`).
 
-## Related
-
-- [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - consumes `miropt` output
 
 ## Hosts
 

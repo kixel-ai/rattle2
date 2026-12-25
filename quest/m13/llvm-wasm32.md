@@ -38,7 +38,6 @@ Decided 2026-12-25: ✅ implement native `Width::Bits32` in `mir2llvm` with bare
 ## Related
 
 - [Self-hosting verified MIR→MIR optimizer (`rattle/miropt`)](/quest/m14/miropt/README.md) - verified MIR→MIR passes can run before `mir2llvm --target wasm32`
-- [Spike mir2wasmgc: Rattle MIR straight to WebAssembly GC](/quest/m14/mir2wasmgc-spike.md) - companion WasmGC web-backend spike (while `mir2llvm --target wasm32` delivers LLVM `-O3` SIMD linear-memory codecs)
 - [Zero-patch 32-bit (wasm32/armv7) overflow proofs](/quest/m12/verdict32/README.md) - once a crate has a verified `verdict32` certificate, `mir2llvm --target wasm32` can also elide remaining 32-bit overflow traps for that crate
 - [Call a proven loop in place of lanes where a target has no vector registers](https://github.com/kixel-ai/rattle2/issues/239) - solved for `mir2llvm --target wasm32` here; stays open for `mir2rs` while `mir2rs` remains untouched during `crates.io` graduation
 - [Per-crate CGU splitting, stable symbols, and ThinLTO caching in mir2llvm](/quest/m13/llvm-cgu-thinlto.md) - shares CGU/symbol infrastructure in `mir2llvm`

@@ -22,9 +22,6 @@ Extend `rattle/miropt` with two high-impact verified passes — small/single-cal
 
 - [Core MIR→MIR passes](/quest/m14/miropt/core-passes.md) - provides the `rattle/miropt` crate, `Refines` harness, and post-inline cleanup passes
 
-## Related
-
-- [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - benefits from verified inlining and SROA
 
 ## Hosts
 

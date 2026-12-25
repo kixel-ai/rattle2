@@ -57,6 +57,9 @@ pub fn key(surface: &Surface) -> String {
     }
 }
 
+/// The fields of a variant, of which some have a name.
+type Named = Vec<(Option<String>, Surface)>;
+
 /// The parts of a value as a signature has them.
 pub fn children(
     emitter: &mut Emitter,
@@ -65,7 +68,7 @@ pub fn children(
     ty: Id,
 ) -> Result<Children> {
     let one = |it: &Surface| vec![(None, it.clone())];
-    let variants: Vec<(String, Vec<(Option<String>, Surface)>)> = match surface {
+    let variants: Vec<(String, Named)> = match surface {
         Surface::Tuple(all) => {
             let all = all.iter().map(|it| (None, it.clone())).collect();
             return Ok(Children::Struct(matched(emitter, ty, 0, all)?));

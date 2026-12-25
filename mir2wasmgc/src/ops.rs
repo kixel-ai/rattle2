@@ -7,7 +7,6 @@ use crate::emit::Emitter;
 use crate::ir::{Expr, Statement};
 use crate::memory::Code;
 use crate::shape::Leaf;
-use rattle_ir::plant;
 use rattle_ir::syntax::{Binary, Cast, Format, Int, Mode, Rounding, Unary};
 use rattle_ir::types::Result;
 use wasm_encoder::{Instruction as I, ValType};
@@ -80,6 +79,13 @@ pub fn integer(int: Int, bits: u128) -> Result<(Expr, String)> {
 }
 
 pub fn float_literal(format: Format, bits: u128) -> Result<Expr> {
+    let (is_nan, own) = match format {
+        Format::F32 => (f32::from_bits(bits as u32).is_nan(), CANONICAL.0 as u128),
+        Format::F64 => (f64::from_bits(bits as u64).is_nan(), CANONICAL.1 as u128),
+    };
+    if is_nan && bits != own {
+        return Err("no translation for a NaN with bits of its own".into());
+    }
     match format {
         Format::F32 if bits >> 32 == 0 => Ok(Expr::F32(bits as u32)),
         Format::F64 if bits >> 64 == 0 => Ok(Expr::F64(bits as u64)),
@@ -252,11 +258,14 @@ fn swapped(e: &mut Emitter, name: &str, widths: &[u32], a: Expr) -> Result<Expr>
     )
 }
 
+/// The bits that Rattle's own operators give a NaN of each format.
+const CANONICAL: (u32, u64) = (0x7fc0_0000, 0x7ff8 << 48);
+
 /// A NaN has the bits that Rattle's own operators give one, whatever this engine's do.
 pub fn canonical(code: &mut Code, format: Format, a: Expr) -> Expr {
     let (ty, ne, nan) = match format {
-        Format::F32 => (ValType::F32, I::F32Ne, Expr::F32(0x7fc0_0000)),
-        Format::F64 => (ValType::F64, I::F64Ne, Expr::F64(0x7ff8 << 48)),
+        Format::F32 => (ValType::F32, I::F32Ne, Expr::F32(CANONICAL.0)),
+        Format::F64 => (ValType::F64, I::F64Ne, Expr::F64(CANONICAL.1)),
     };
     let a = code.hold(ty, a);
     select(op2(ne, a.clone(), a.clone()), nan, a)
@@ -391,7 +400,7 @@ fn comparison(code: &mut Code, op: Binary, leaf: Leaf, a: &Expr, b: &Expr) -> Op
     let at = match op {
         Binary::Eq => 0,
         Binary::Ne => 1,
-        Binary::Lt => plant!(2, "gc-less" => 3),
+        Binary::Lt => 2,
         Binary::Le => 3,
         Binary::Gt => 4,
         Binary::Ge => 5,
@@ -475,13 +484,10 @@ fn integer_binary(
             let [wide, small] = own;
             match mode {
                 // Rattle proved that it fits, so there is nothing to drop.
-                Mode::Strict => {
-                    let exact = op2(pick(is_wide, wide, small), a, b);
-                    plant!(exact, "gc-strict" => op2(pick(is_wide, I::I64Add, I::I32Add), exact, num(1)))
-                }
+                Mode::Strict => op2(pick(is_wide, wide, small), a, b),
                 Mode::Wrapping => {
                     let all = op2(pick(is_wide, wide, small), a, b);
-                    plant!(wrap(int, all), "gc-wrap" => all)
+                    wrap(int, all)
                 }
                 Mode::Saturating if is_wide => {
                     let key = format!("{op:?} {}", int.rust());
@@ -607,7 +613,7 @@ fn float_binary(code: &mut Code, op: Binary, format: Format, a: Expr, b: Expr) -
     Ok(match op {
         Binary::Add(mode) if has_rule(mode) => own(I::F64Add, I::F32Add, a, b),
         Binary::Sub(mode) if has_rule(mode) => {
-            let (a, b) = plant!((a, b), "gc-float" => (b, a));
+            let (a, b) = (a, b);
             own(I::F64Sub, I::F32Sub, a, b)
         }
         Binary::Mul(mode) if has_rule(mode) => own(I::F64Mul, I::F32Mul, a, b),
@@ -930,6 +936,10 @@ pub fn double(
         Binary::Gt => vec![less((&b, &y), (&a, &x))],
         Binary::Ge => vec![op1(I::I32Eqz, less((&a, &x), (&b, &y)))],
         Binary::Le => vec![op1(I::I32Eqz, less((&b, &y), (&a, &x)))],
+        Binary::ThreeWay => {
+            let (is_more, is_less) = (less((&b, &y), (&a, &x)), less((&a, &x), (&b, &y)));
+            vec![op2(I::I32Sub, is_more, is_less)]
+        }
         Binary::Add(Mode::Strict | Mode::Wrapping) => {
             let low = code.hold(ty, plus(a.clone(), b));
             let carry = op1(I::I64ExtendI32U, op2(I::I64LtU, low.clone(), a));

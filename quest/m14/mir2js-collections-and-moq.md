@@ -8,7 +8,7 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 ## Plan
 
-[The README](/README.md#moqs-cores-and-their-maps) says what is there: `snek js` takes every export of all seven crates, with Rattle's own `Vec`, `String`, `Arc` and `BTreeMap`. What is left — once [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports and the maintainer keeps `mir2js` in [the `mir2js` optimization epic](/quest/m14/mir2js/README.md) — is running `moq/js` parity checks, recording `qmux` single calls, exercising whole scripts, and publishing the final crate-by-crate size and speed report card.
+[The README](/README.md#moqs-cores-and-their-maps) says what is there: `snek js` takes every export of all seven crates, with Rattle's own `Vec`, `String`, `Arc` and `BTreeMap`. What is left — once the maintainer keeps `mir2js` in [the `mir2js` optimization epic](/quest/m14/mir2js/README.md) — is running `moq/js` parity checks, recording `qmux` single calls, exercising whole scripts, and publishing the final crate-by-crate size and speed report card.
 
 **An API for callers**
 
@@ -19,7 +19,7 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 None of the seven uses these, so they stay refused by name. Counted on their MIR, those use `BTreeMap` and `BTreeSet`, `VecDeque`, `Arc`, and vectors of 16 and 32 bytes.
 
-- **`HashMap`:** its table fills 64-bit words that it reads as bytes, which a block of slots can't hold. Rattle's functions for that table would need ones of ours, as [`instead.mir`](/mir2js/src/instead.mir) does. JavaScript's `Map` iterates in another order than Rattle's.
+- **`HashMap`:** its table fills 64-bit words that it reads as bytes, which a block of slots can't hold. Rattle's functions for that table would need ones of ours, as [`instead.mir`](/rattle-ir/src/typed/instead.mir) does. JavaScript's `Map` iterates in another order than Rattle's.
 - **`dyn`:** the whole program is known, so a table becomes a switch over the types that reach it. Refuse one that isn't closed, and test dispatch across every concrete variant.
 
 **Size and speed of the code**
@@ -49,11 +49,10 @@ The compiler, collection, byte-scan, export-split, and unified-`Api` work is fac
 
 **Decisions**
 
-- Decided 2026-12-25: ✅ pause remaining `mir2js` wrapper work and JS-only optimizations (including the five quests in [`/quest/m14/mir2js/`](/quest/m14/mir2js/README.md) and splitting `moq_wire::read` for `#173`) behind [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) and the maintainer web-backend pick — intentionally holding [`retire-moq-auth.md`](/quest/m14/retire-moq-auth.md) and [`delete-rust2.md`](/quest/m14/delete-rust2.md) briefly so `moq_auth` does not graduate on `mir2js` right before a potential web-backend switch (rejected: graduating `moq_auth` JS on `mir2js` first; running `mir2js` optimizations immediately in parallel with the spike; halting PR #272).
+- Decided 2026-12-25: ✅ pause remaining `mir2js` wrapper work and JS-only optimizations (including the five quests in [`/quest/m14/mir2js/`](/quest/m14/mir2js/README.md) and splitting `moq_wire::read` for `#173`) behind [the `mir2wasmgc` spike](/README.md#straight-to-webassembly-gc) and the maintainer web-backend pick — intentionally holding [`retire-moq-auth.md`](/quest/m14/retire-moq-auth.md) and [`delete-rust2.md`](/quest/m14/delete-rust2.md) briefly so `moq_auth` does not graduate on `mir2js` right before a potential web-backend switch (rejected: graduating `moq_auth` JS on `mir2js` first; running `mir2js` optimizations immediately in parallel with the spike; halting PR #272).
 
 ## Required
 
-- [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - supplies the measured WasmGC size, speed, and copy-cost comparison for the web-backend pick
 - [Optimize and wrap mir2js for MoQ's cores](/quest/m14/mir2js/README.md) - holds the web-backend pick and completes the five `mir2js` optimization, `RawMap` B-tree, `#173` export-split, and unified-`Api` quests before final `moq/js` parity and reporting
 
 ## Related

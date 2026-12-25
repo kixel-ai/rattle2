@@ -10,7 +10,6 @@ use crate::memory::{self, Code, Lead, Place, Rep};
 use crate::ops;
 use crate::shape::{At, Class, Form, Info, Leaf, Shape, ShapeId, Shapes, Unit};
 use rattle_ir::layout::{Layout, Width};
-use rattle_ir::plant;
 use rattle_ir::syntax::{self, Callee, Constant, Generic, Int, Term};
 use rattle_ir::typed::facts::{Facts, Sum};
 use rattle_ir::typed::flow::{self, Flow};
@@ -732,10 +731,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let size = if is_new { &given[1][0] } else { &given[3][0] };
         let count_of_new = code.hold(ValType::I64, count(size));
         // Rattle has no allocation that long, but a program may ask for one.
-        let is_long = plant!(
-            Expr::op(I::I64GtU, [count_of_new.clone(), Expr::I64(LONGEST)]),
-            "gc-length" => Expr::I32(0)
-        );
+        let is_long = Expr::op(I::I64GtU, [count_of_new.clone(), Expr::I64(LONGEST)]);
         let mut failed = vec![Expr::I32(1)];
         failed.extend(results[1..].iter().map(|it| ir::zero(*it)));
         code.push(Statement::If(
@@ -1144,9 +1140,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             return Ok(Value::new(ty, vars, parts));
         };
         if let Shape::Leaf(Leaf::Tag(_)) = info.shape {
-            let code = vec![Expr::I32(
-                plant!(variant, "gc-enum-tag" => variant ^ 1) as i32
-            )];
+            let code = vec![Expr::I32(variant as i32)];
             return Ok(Value {
                 ty,
                 vars,
@@ -1156,7 +1150,6 @@ impl<'t, 'p> Emitter<'t, 'p> {
         }
         let mut parts = vec![Val::code(vec![Expr::Dangling(0)]); info.parts.len()];
         if form.is_enum {
-            let variant = plant!(variant, "gc-enum-tag" => variant ^ 1);
             parts[0] = Val::code(vec![Expr::I32(variant as i32)]);
         }
         for (field, value) in fields.iter().zip(values) {

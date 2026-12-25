@@ -8,7 +8,6 @@ use crate::ir::{Expr, Statement as To, Val};
 use crate::memory::{self, Code, Lead, Place as At};
 use crate::ops;
 use crate::shape::{Class, Form, Leaf, Shape, ShapeId, Unit};
-use rattle_ir::plant;
 use rattle_ir::syntax::*;
 use rattle_ir::typed::facts::{ADDRESS, Facts, Sum};
 use rattle_ir::typed::flow::Flow;
@@ -102,17 +101,6 @@ pub fn ends(statements: &[Statement]) -> bool {
         statements.last(),
         Some(Statement::Return(_) | Statement::Abort | Statement::Unreachable | Statement::Exit(_))
     )
-}
-
-/// The last field before one that is of the same type, if there is one.
-#[cfg(feature = "planted")]
-fn other_field(shape: &Shape, variant: usize, member: usize) -> usize {
-    let Shape::Fields { variants, .. } = shape else {
-        return member;
-    };
-    let own = &variants[variant];
-    let mut before = own.iter().take(member);
-    before.rposition(|it| *it == own[member]).unwrap_or(member)
 }
 
 fn wrapped(it: Expr) -> Expr {
@@ -740,9 +728,6 @@ impl Body<'_, '_, '_> {
             }
             crate::shape::At::Member(member) => {
                 let shape = form.shape.ok_or("a field of nothing")?;
-                let member = plant!(member, "gc-field" => {
-                    other_field(&self.emitter.shapes.info(shape).shape, variant, member)
-                });
                 if self.is_final {
                     let old = std::mem::replace(&mut at.at, At::Nothing);
                     let own = (shape, &at.vars[..]);
@@ -1469,12 +1454,15 @@ impl Body<'_, '_, '_> {
         };
         if self.is_double(a.ty) {
             let (left, right) = (a.codes().concat(), b.codes().concat());
-            let count = if result == bool { 1 } else { 2 };
+            let count = if self.is_double(result) { 2 } else { 1 };
             let mut all = vec![Vec::new(); count];
             let by = match op {
                 Binary::Shl(_) | Binary::Shr(_) => Some(self.integer(b.ty)?),
                 _ if b.ty == a.ty => None,
-                _ => return Err("an operator is on two types".into()),
+                _ => {
+                    let error = format!("no translation for the operator `{op:?}` on `u128`");
+                    return Err(error);
+                }
             };
             if self.is_final {
                 let own = match by {

@@ -133,7 +133,7 @@ impl Engine {
 
     /// The source starts here for readers of the newest groups that go back for so many ticks. It said so of a range that has none
     /// from `high` on, which says nothing of the others if that is where it starts. If it said so `before` they came, they start at
-    /// the newest group that was here then, but not before that.
+    /// the newest group that was here then, but not before that, unless nothing can come between the two.
     #[total]
     pub fn start_live(&mut self, track: Id, back: u64, high: u64, from: u64, before: bool) {
         'readers: for slot in 0..self.readers.slots() {
@@ -142,13 +142,27 @@ impl Engine {
             let Some(Range { start: Start::Live { min: Some(min), max: _ }, end, .. }) = it.asks else { continue };
             let ends = end.map_or(u64::MAX, |last| last.saturating_add(1));
             if it.track == track && min == back && (ends == high || from < high) && !it.is_sure {
-                it.since = Some(if before { it.since.unwrap_or(from).max(from) } else { from });
+                let newest = it.since;
+                let since = match newest {
+                    Some(newest) if before => if self.is_next(track, newest, from) { newest } else { newest.max(from) },
+                    _ => from,
+                };
+                let Some(it) = self.readers.get_mut(reader) else { continue };
+                it.since = Some(since);
                 it.is_sure = true;
                 // It may wait for an older one.
                 let (end, budget) = (it.end, it.budget);
                 retune(it, end, budget, &mut self.woken);
             }
         }
+    }
+
+    /// Whether all of this group is here, and nothing is missing between it and `to`.
+    #[total]
+    fn is_next(&self, track: Id, key: u64, to: u64) -> bool {
+        let Some(end) = self.whole_to(track, key) else { return false };
+        let Some(it) = self.tracks.get(track) else { return false };
+        end >= to || matches!(it.line.find(end), Spot::Gone(next) if next >= to)
     }
 
     /// For how many ticks some reader waits for a late group. `None` if one always does.

@@ -143,6 +143,7 @@ exports = [
   "moq_session::frames::impl-Endpoint::poll_headers",
   "moq_session::frames::impl-Endpoint::subscribe_headers",
   "moq_session::frames::impl-Endpoint::time",
+  "moq_session::frames::impl-Endpoint::track_info",
   "moq_session::frames::impl-Endpoint::write_at",
   "moq_session::frames::impl-Inflater::held",
   "moq_session::frames::impl-Inflater::new",

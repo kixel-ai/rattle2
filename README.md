@@ -3099,13 +3099,13 @@ These don't do the same work. `moq-net` also has statistics, and works across th
 
 - **One subscription** has all that the readers want, and changes with them. A range whose groups all came isn't asked for, and one that starts or ends with some that came is trimmed. It is never split, so groups in its middle may come again after a new subscription.
 - **What was lost is asked for once more,** by a SUBSCRIBE of its own that ends with a FIN at once, as an update can't bring a group back. That goes for a DROP, for an OLD that was too hasty for some reader, for a group that broke off, and for one that was evicted here. After that its readers hear that it won't come. A SKIP is for good, and asked for by nobody.
-- **A live reader starts where the peer says,** even beside a range that has those groups, since only the peer knows its newest one.
+- **A live reader starts where the peer says,** even beside a range that has those groups, since only the peer knows its newest one. Until it says so, a reader of the newest group starts at the newest one that is here. Another priority or end leaves its start alone.
 - **An OLD** settles only readers that would wait no longer than it says, and END those that wait past it.
 - **After a FIN** the peer has a second to open the streams of what it still owes. A group whose stream is open may take longer.
 - **Our Track Stream** stays open until the peer has answered the SUBSCRIBE, so the demand never lapses between the two.
 - **Too many ranges** for one message are joined across the narrowest gap. If the peer refuses them, the track is over for its readers.
 
-[Random readers](generated/moq_session/tests/follow/main.rs) come, change and leave against a publisher written from the draft, which loses groups, answers late, refuses and breaks off, 2,000 times in each of six tests in release and 200 in debug. 200,000 of each passed once. [The same readers](parity/wire/tests/session/follow.rs) go to ours and to `moq-net`'s subscriber, 300 times: without live readers a publisher owes both the same groups at the same priorities, and with them it never owes ours less. [Three more tests](generated/moq_session/tests/follow/both.rs) have our own publisher at the other end, also one that loses groups or has few streams. Of the last 80,000 runs of each, one failed, by [a fault of that publisher](https://github.com/kixel-ai/rattle2/issues/340) that is still open: it says nothing of the first keys of a group that ends before a range starts in it, until the track ends. The two differ in what is said to get there, as ours trims and `moq-net` doesn't. Four mistakes that we planted pass the proof, and these tests find each: an OLD that settles every reader, a DROP that is kept for good, a group that is asked for again in vain, and a change that is never sent.
+[Random readers](generated/moq_session/tests/follow/main.rs) come, change and leave against a publisher written from the draft, which loses groups, answers late, refuses and breaks off, 2,000 times in each of six tests in release and 200 in debug. 200,000 of each passed once. [The same readers](parity/wire/tests/session/follow.rs) go to ours and to `moq-net`'s subscriber, 300 times: without live readers a publisher owes both the same groups at the same priorities, and with them it owes ours less only of what no reader of ours can still get, as they never go back. [Three more tests](generated/moq_session/tests/follow/both.rs) have our own publisher at the other end, also one that loses groups or has few streams. Of the last 80,000 runs of each, one failed, by [a fault of that publisher](https://github.com/kixel-ai/rattle2/issues/340) that is still open: it says nothing of the first keys of a group that ends before a range starts in it, until the track ends. The two differ in what is said to get there, as ours trims and `moq-net` doesn't. Four mistakes that we planted pass the proof, and these tests find each: an OLD that settles every reader, a DROP that is kept for good, a group that is asked for again in vain, and a change that is never sent.
 
 They found these, which the proof allowed, and [each has a test](generated/moq_session/tests/follow/direct.rs):
 
@@ -3124,6 +3124,16 @@ Both of our sides together found seven more. Each rule that fixes one was taken 
 - A live reader lost its place if a wider range took over before the peer said where that starts.
 - Groups before the oldest one were asked for.
 - A reader that started within a group waited for the rest of its keys.
+
+A review found six more, and its fixes the last. They have such tests too:
+
+- **Whoever changed only its priority went on at the newest group**, past those that it hadn't read yet.
+- A new reader of the newest group got all that was here before it.
+- With as many tracks as streams, a lost group was never asked for again. Now a new subscription leaves one stream for that.
+- A track that was followed no more could use up the wake-up of the next one that waited for room.
+- If the connection ended right after the peer had refused a track, nobody heard of the refusal.
+- An old refusal ended a track that was followed again.
+- Who joined a reader of the newest groups started after those that had come, and so missed the newest one.
 
 **More ranges cost more, for each of them.** In instructions, for a session that publishes to a scripted peer, with its transport. In the first two rows all ranges are live joins, and each group goes to all of them at once. In the last they are of older groups:
 

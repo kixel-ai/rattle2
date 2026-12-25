@@ -95,6 +95,33 @@ impl Want {
     }
 }
 
+/// A reader of ours, and the same of `moq-net`'s.
+struct Pair {
+    ours: Reader,
+    theirs: track::Subscriber,
+    want: Want,
+    /// Ours is past all groups before this one, and never goes back.
+    past: u64,
+}
+
+impl Pair {
+    /// Whether ours may still want a group.
+    fn waits(&self, key: u64) -> bool {
+        let is_after = !matches!(self.want.from, From::Time(at) if key < at);
+        self.past <= key && is_after && self.want.end.is_none_or(|end| key <= end)
+    }
+
+    /// Whether ours has no use for a group, or gets it as urgently as it wants and for as long.
+    fn is_met(&self, key: u64, owed: Option<Wanted>) -> bool {
+        let policy = (self.want.priority as u8 ^ 128, !self.want.is_ascending);
+        let max = match self.want.from {
+            From::Live(_, Some(max)) => max,
+            _ => u64::MAX,
+        };
+        !self.waits(key) || owed.is_some_and(|it| it.policy >= policy && it.max >= max)
+    }
+}
+
 /// Moves what a publisher says to `moq-net`, and back.
 struct Wire {
     session: memory::Session,
@@ -262,6 +289,21 @@ impl End {
             .map(|it| &it.range)
     }
 
+    /// Where a reader who wants this goes on after it left some out. Each time has a group.
+    fn starts(&self, want: Want) -> u64 {
+        let (min, max) = match want.from {
+            From::Live(Some(min), max) => (min, max),
+            From::Time(at) => return at,
+            _ => return 0,
+        };
+        let subs = self.publisher.subs.iter().filter(|it| !it.is_over);
+        subs.flat_map(|it| it.ranges.iter())
+            .filter(|it| it.range.start == Anchor::Live(Some(min), max))
+            .filter_map(|it| it.from)
+            .min()
+            .unwrap_or(0)
+    }
+
     fn is_live(&self, key: u64) -> bool {
         self.having(key).any(Range::is_live)
     }
@@ -348,7 +390,7 @@ struct Both {
     /// Keeps the session.
     _session: moq_net::Session,
     remote: broadcast::Consumer,
-    readers: Vec<(Reader, Option<track::Subscriber>)>,
+    readers: Vec<Pair>,
 }
 
 /// The SETUP of an endpoint of ours, which is on its first stream.
@@ -432,20 +474,26 @@ impl Both {
                 () = settled => {}
             }
         };
-        self.readers.push((reader, Some(theirs)));
+        self.readers.push(Pair {
+            ours: reader,
+            theirs,
+            want,
+            past: 0,
+        });
         self.settle().await;
     }
 
     async fn change(&mut self, at: usize, want: Want) {
-        let (reader, theirs) = &mut self.readers[at];
-        self.driver.endpoint.ask(*reader, Some(want.ours()));
-        theirs.as_mut().unwrap().update(want.theirs()).unwrap();
+        let it = &mut self.readers[at];
+        it.want = want;
+        self.driver.endpoint.ask(it.ours, Some(want.ours()));
+        it.theirs.update(want.theirs()).unwrap();
         self.settle().await;
     }
 
     async fn leave(&mut self, at: usize) {
-        let (reader, _) = self.readers.remove(at);
-        self.driver.endpoint.close_reader(reader);
+        let it = self.readers.remove(at);
+        self.driver.endpoint.close_reader(it.ours);
         self.settle().await;
     }
 }
@@ -482,24 +530,30 @@ impl Both {
             self.theirs.answer(0);
         }
         self.settle().await;
-        for (reader, theirs) in &mut self.readers {
-            while !matches!(
-                self.driver.endpoint.poll(*reader, 0),
-                Step::Wait | Step::End
-            ) {}
-            let theirs = theirs.as_mut().unwrap();
-            while let Poll::Ready(Ok(Some(_))) = theirs.poll_recv_group(&kio::Waiter::noop()) {}
+        for it in &mut self.readers {
+            loop {
+                match self.driver.endpoint.poll(it.ours, 0) {
+                    Step::Wait | Step::End => break,
+                    Step::Group(key) => it.past = it.past.max(key),
+                    Step::Finished(key) | Step::Cut(key) => it.past = it.past.max(key + 1),
+                    Step::Lost => it.past = it.past.max(self.ours.starts(it.want)),
+                    Step::Chunk { .. } => {}
+                }
+            }
+            while let Poll::Ready(Ok(Some(_))) = it.theirs.poll_recv_group(&kio::Waiter::noop()) {}
         }
         self.settle().await;
     }
 
     /// Both are owed the same. With readers of the newest groups we may be owed more: each has all since it came, for we ask where that
-    /// is even if others want those groups too. `moq-net` only asks once they don't any more.
+    /// is even if others want those groups too. `moq-net` only asks once they don't any more. We may also be owed less, if each of
+    /// our readers still gets what it wants: they never go back, but those of `moq-net` have no order, and a new range may have them
+    /// do so.
     fn check(&self, are_live: bool) {
         for key in 0..self.next_key() {
             let ours = self.ours.owes(key).map(|it| it.1);
             let theirs = self.theirs.owes(key).map(|it| it.1);
-            let is_fine = match (ours, theirs) {
+            let is_as_much = match (ours, theirs) {
                 (Some(ours), Some(theirs)) if are_live => {
                     // It asks for one that it lost sight of without an age.
                     ours.policy >= theirs.policy
@@ -511,6 +565,10 @@ impl Both {
                 }
                 (ours, theirs) => ours == theirs,
             };
+            let is_fine = is_as_much
+                || are_live
+                    && theirs.is_some()
+                    && self.readers.iter().all(|it| it.is_met(key, ours));
             assert!(
                 is_fine,
                 "group {key} is wanted as {ours:?} by us and as {theirs:?} by them:\n{}{}",
@@ -606,7 +664,7 @@ fn both_ask_for_the_same() {
     compare_all(false);
 }
 
-/// The same with readers of the newest groups. We never ask for less.
+/// The same with readers of the newest groups. We never ask for less that they may still read.
 #[test]
 fn we_ask_for_all_that_they_do() {
     compare_all(true);

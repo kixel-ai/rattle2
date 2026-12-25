@@ -3,7 +3,7 @@
 use super::publisher::{Anchor, Group};
 use super::world::{At, Follower, From, Input, Want, World};
 use super::{DROP, LARGE, OLD, SKIP};
-use moq_session::Limits;
+use moq_session::{Endpoint, Event, Limits, Since, Stream, Track, Wish};
 
 const LIMITS: Limits = Limits {
     streams: 256,
@@ -581,6 +581,7 @@ fn too_many_ranges_are_joined() {
 }
 
 /// A lost group waits for room, and is asked for once there is some.
+/// What was lost needs one stream, and only a new subscription may need two. So one is always left for that.
 #[test]
 fn asking_again_waits_for_room() {
     // Three streams of ours at once, of which the track has one.
@@ -589,23 +590,196 @@ fn asking_again_waits_for_room() {
         groups: 32,
     };
     let mut talk = Talk::with(LARGE, limits);
-    talk.has(&[0, 1, 2, 3, 4]);
+    talk.has(&[0, 1, 2, 3, 4, 5, 6]);
     let reader = talk.come(0, Want::ALL);
     talk.start(0, 0, 0);
-    talk.send(0, &[0, 2, 4]);
-    talk.lose(0, DROP, 1, 2, 0);
-    assert_eq!(talk.subs(), 2);
-    talk.lose(0, DROP, 3, 4, 0);
-    assert_eq!(talk.subs(), 2, "another one may need two streams");
-    talk.start(1, 0, 1);
-    talk.send(1, &[1]);
-    talk.world.publisher.finish(1);
-    talk.settle();
-    assert_eq!(talk.subs(), 3);
-    assert_eq!(talk.asks(2), [(from(3), from(4))]);
-    talk.start(2, 0, 3);
-    talk.send(2, &[3]);
+    talk.send(0, &[0, 2, 4, 6]);
+    for (lost, subs) in [(1, 2), (3, 3), (5, 3)] {
+        talk.lose(0, DROP, lost, lost + 1, 0);
+        assert_eq!(talk.subs(), subs);
+    }
+    for sub in 1..4 {
+        let lost = 2 * sub as u64 - 1;
+        assert_eq!(talk.asks(sub), [(from(lost), from(lost + 1))]);
+        talk.start(sub, 0, lost);
+        talk.send(sub, &[lost]);
+        talk.world.publisher.finish(sub);
+        talk.settle();
+    }
+    assert_eq!(talk.read(reader), [0, 1, 2, 3, 4, 5, 6]);
+}
+
+/// All that an endpoint does, without a peer that takes it. Every stream it opens gets here.
+fn events(end: &mut Endpoint) -> Vec<Event> {
+    let mut events = Vec::new();
+    loop {
+        match end.next() {
+            Event::Busy => {}
+            Event::Idle => return events,
+            Event::Write(stream) => {
+                let count = end.bytes(stream).len();
+                end.wrote(stream, count);
+            }
+            event => events.push(event),
+        }
+    }
+}
+
+/// The streams of ours for this, the first with TRACK and the second with SUBSCRIBE.
+fn opened(events: &[Event]) -> Vec<Stream> {
+    let is_ours = |it: &Event| match it {
+        Event::Open {
+            stream,
+            is_bidi: true,
+            ..
+        } => Some(*stream),
+        _ => None,
+    };
+    events.iter().filter_map(is_ours).collect()
+}
+
+fn follow(end: &mut Endpoint, name: &str) -> Track {
+    let track = end.open_track().expect("room");
+    assert!(end.follow("a", None, name, track, None));
+    let reader = end.open_reader(track, Some(0)).expect("room");
+    let wish = Wish {
+        start: Since::Oldest,
+        end: None,
+        priority: 0,
+        is_ascending: true,
+    };
+    end.ask(reader, Some(wish));
+    track
+}
+
+/// An endpoint that said all that it says without a track.
+fn quiet(streams: u32) -> Endpoint {
+    let limits = Limits {
+        streams,
+        groups: 32,
+    };
+    let mut end = Endpoint::with_limits(LARGE, 64, 4096, limits);
+    events(&mut end);
+    end
+}
+
+/// The next track gets the room, even if others that waited for it before aren't followed any more.
+#[test]
+fn a_track_that_left_takes_no_room() {
+    // Three streams of ours at once, and each track needs two at first.
+    let mut end = quiet(12);
+    let first = follow(&mut end, "v");
+    assert_eq!(opened(&events(&mut end)).len(), 2);
+    let others = ["w", "x", "y"].map(|name| follow(&mut end, name));
+    follow(&mut end, "z");
+    assert!(opened(&events(&mut end)).is_empty());
+    for track in others {
+        end.unfollow(track);
+    }
+    end.unfollow(first);
+    assert_eq!(opened(&events(&mut end)).len(), 2);
+}
+
+/// Whether the application heard that a track is over, and that the connection is.
+fn ends(events: &[Event]) -> (usize, usize) {
+    let count = |is: fn(&Event) -> bool| events.iter().filter(|it| is(it)).count();
+    (
+        count(|it| matches!(it, Event::Over(_, 0x36))),
+        count(|it| matches!(it, Event::Close(_))),
+    )
+}
+
+/// The peer refuses a track, and breaks the protocol before the application heard of it.
+#[test]
+fn a_refusal_is_told_before_the_connection_ends() {
+    let mut end = quiet(256);
+    follow(&mut end, "v");
+    let refused = opened(&events(&mut end))[0];
+    follow(&mut end, "w");
+    let broken = opened(&events(&mut end))[0];
+    end.reset(refused, 0x36);
+    end.recv(broken, &[0xff; 9]);
+    assert_eq!(ends(&events(&mut end)), (1, 1));
+}
+
+/// A refusal says nothing of what is asked for after it, whether or not the application heard of it.
+#[test]
+fn a_refused_track_can_be_followed_again() {
+    for leaves in [false, true] {
+        let mut end = quiet(256);
+        let track = follow(&mut end, "v");
+        let streams = opened(&events(&mut end));
+        end.reset(streams[0], 0x36);
+        if leaves {
+            end.unfollow(track);
+        }
+        assert!(end.follow("a", None, "v", track, None));
+        let events = events(&mut end);
+        assert_eq!(ends(&events), (0, 0), "{leaves}");
+        assert_eq!(opened(&events).len(), 2, "{leaves}");
+    }
+}
+
+/// Another priority isn't another start.
+#[test]
+fn a_live_reader_keeps_its_place_if_it_wants_no_other() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2, 3, 4]);
+    let reader = talk.come(0, NEWEST);
+    talk.start(0, 0, 0);
+    talk.send(0, &[0, 1, 2, 3, 4]);
+    let urgent = Want {
+        priority: 9,
+        ..NEWEST
+    };
+    talk.change(reader, Some(urgent));
     assert_eq!(talk.read(reader), [0, 1, 2, 3, 4]);
+}
+
+/// It needn't wait until the peer says where it starts, but takes none from before the newest group that is here.
+#[test]
+fn a_live_reader_gets_no_older_group_at_first() {
+    let mut talk = Talk::new();
+    talk.has(&[0, 1, 2]);
+    talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    talk.send(0, &[0, 1, 2]);
+    let reader = talk.come(0, NEWEST);
+    assert_eq!(talk.read(reader), [2]);
+}
+
+/// What came isn't asked for again, so the range that is left starts after it. That isn't where the newest groups start.
+#[test]
+fn who_joins_a_live_range_gets_the_newest_group_that_came() {
+    for back in [0, 300] {
+        let mut talk = Talk::new();
+        talk.has(&[5]);
+        let live = Want {
+            from: From::Live(Some(back), None),
+            ..Want::ALL
+        };
+        let first = talk.come(5, live);
+        talk.start(0, 0, 5);
+        talk.send(0, &[5]);
+        assert_eq!(talk.read(first), [5]);
+        let end = Some(12);
+        // Another end takes another range.
+        talk.change(first, Some(Want { end, ..live }));
+        assert_eq!(talk.asks(0)[0].0, Anchor::Joined(6, 0, None), "{back}");
+        let second = talk.come(0, Want { end, ..live });
+        assert_eq!(talk.read(second), [5], "{back}");
+    }
+}
+
+#[test]
+fn a_followed_track_says_what_it_is() {
+    let mut talk = Talk::new();
+    talk.has(&[0]);
+    let track = talk.follower.track;
+    assert!(talk.follower.end.track_info(track).is_none());
+    talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    assert!(talk.follower.end.track_info(track).is_some());
 }
 
 /// Groups that come before TRACK_INFO and before the START wait in their streams.

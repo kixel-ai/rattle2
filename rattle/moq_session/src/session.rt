@@ -124,9 +124,11 @@ pub struct Session {
     pub(crate) subscribe: u64,
     /// The tracks of groups that come from the peer, by the serial number of the engine's.
     pub(crate) incoming: BTreeMap<u64, Feed>,
-    /// Those that may have something to do, those that wait for room for a stream, and those that waited for the time.
+    /// Those that may have something to do, those that wait for room for a new subscription and for one that asks again, and
+    /// those that waited for the time.
     pub(crate) turns: BTreeSet<u64>,
     pub(crate) waiting: VecDeque<u64>,
+    pub(crate) lacking: VecDeque<u64>,
     pub(crate) late: BTreeSet<u64>,
     /// The ones that we followed until the peer refused them, and its code.
     pub(crate) refused: VecDeque<(Id, u32)>,
@@ -190,6 +192,7 @@ impl Session {
             incoming: BTreeMap::new(),
             turns: BTreeSet::new(),
             waiting: VecDeque::new(),
+            lacking: VecDeque::new(),
             late: BTreeSet::new(),
             refused: VecDeque::new(),
             heard_setup: false,
@@ -383,6 +386,10 @@ impl Session {
                 // Nobody waits for more of our subscriptions.
                 let code = StreamError::Session(error.clone()).to_code();
                 let outcome = Outcome::Refused(code);
+                if let Some((track, code)) = self.refused.pop_front() {
+                    self.closing = Some(error);
+                    return Next::Do(Action::Over(track, code));
+                }
                 if let Some((_, feed)) = self.incoming.pop_first() {
                     self.closing = Some(error);
                     self.end_feed(engine, &feed, outcome);
@@ -468,6 +475,7 @@ impl Session {
             incoming: _,
             turns: _,
             waiting: _,
+            lacking: _,
             late: _,
             refused: _,
             heard_setup: _,

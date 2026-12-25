@@ -32,8 +32,8 @@ const GRACE: Duration = Duration::from_secs(1);
 pub enum Turn {
     /// Nothing, until something comes.
     Idle,
-    /// Nothing, until there is room for another stream.
-    Wait,
+    /// Nothing, until there is room for another stream, or for as many as one that `is_new` may need.
+    Wait { is_new: bool },
     /// SUBSCRIBE with this, and then call [`Feed::opened`]. The second kind asks for nothing more after that.
     Open(Asked),
     Again(Asked),
@@ -352,9 +352,9 @@ impl Feed {
 
     // ---- What to say
 
-    /// The next thing to do. `name` is for another subscription, if there is room for its streams, and the stream of the main
-    /// one `is_clear` once it has nothing left to write.
-    pub fn turn(&mut self, engine: &mut Engine, name: Option<u64>, is_clear: bool) -> Turn {
+    /// The next thing to do. `name` is for another subscription, if there is room for its stream. If there `is_room` for more, it
+    /// may be the main one, whose stream `is_clear` once it has nothing left to write.
+    pub fn turn(&mut self, engine: &mut Engine, name: Option<u64>, is_room: bool, is_clear: bool) -> Turn {
         if let Some(outcome) = self.outcome {
             return Turn::Over(outcome);
         }
@@ -369,7 +369,7 @@ impl Feed {
             }
         }
         if self.is_behind {
-            if let Some(turn) = self.catch_up(engine, name, is_clear) {
+            if let Some(turn) = self.catch_up(engine, if is_room { name } else { None }, is_clear) {
                 return turn;
             }
         }
@@ -448,7 +448,7 @@ impl Feed {
                 };
                 if let Some(mut asked) = asked {
                     if name.is_none() {
-                        return Some(Turn::Wait);
+                        return Some(Turn::Wait { is_new: true });
                     }
                     self.resume = None;
                     teach(engine, self.track, wants.as_slice(), &mut asked);
@@ -572,7 +572,7 @@ impl Feed {
         if self.fills.len() >= FILLS_MAX || self.lack.runs() == 0 && self.fetches.is_empty() {
             return None;
         }
-        let Some(name) = name else { return Some(Turn::Wait) };
+        let Some(name) = name else { return Some(Turn::Wait { is_new: false }) };
         let mut ranges = Vec::new();
         self.gather_fetches(&mut ranges);
         let lack = std::mem::replace(&mut self.lack, Cover::new());

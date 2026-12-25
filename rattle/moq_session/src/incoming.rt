@@ -13,10 +13,23 @@ use session_tracks::subscribe::Outcome;
 use session_tracks::wire::{VERSION, place};
 use session_wants::asked::Asked;
 use track_engine::engine::Engine;
+use std::collections::{BTreeMap, VecDeque};
 use track_ledger::table::Id;
 
-/// A new subscription may need its Subscribe Stream and its track's Track Stream.
+/// A new subscription may need its Subscribe Stream and its track's Track Stream. One that asks again needs one, so there is
+/// always room for that once the others like it end, however many tracks come.
 const ROOM: u32 = 2;
+
+/// Takes out the first feed that is still there, and those before it, which aren't.
+fn first_of(waiting: &mut VecDeque<u64>, feeds: &BTreeMap<u64, Feed>) -> Option<u64> {
+    'waiting: for _ in 0..waiting.len() {
+        let key = waiting.pop_front()?;
+        if feeds.contains_key(&key) {
+            return Some(key);
+        }
+    }
+    None
+}
 
 impl Session {
     // ---- What the application says
@@ -36,7 +49,7 @@ impl Session {
         }
         let mut feed = Feed::new(track, broadcast, identity, String::from(name), range);
         feed.is_meta = is_meta;
-        let Turn::Open(asked) = feed.turn(engine, Some(self.subscribe), true) else { return None };
+        let Turn::Open(asked) = feed.turn(engine, Some(self.subscribe), true, true) else { return None };
         self.incoming.insert(key, feed);
         let stream = self.ask(engine, key, asked, false);
         if stream.is_none() {
@@ -61,6 +74,7 @@ impl Session {
         }
         engine.expect(track, 0);
         engine.set_answers(track, true);
+        self.forget_refusal(track);
         self.incoming.insert(key, Feed::follow(track, broadcast, identity, String::from(name), resume));
         self.turns.insert(key);
         true
@@ -69,8 +83,19 @@ impl Session {
     /// Asks for no more of it. What came stays in the engine.
     pub fn unfollow(&mut self, engine: &mut Engine, track: Id) {
         let key = track.serial();
+        self.forget_refusal(track);
         if self.incoming.get(&key).is_some_and(|it| it.is_followed) {
             self.conclude(engine, key, Outcome::Unsubscribed);
+        }
+    }
+
+    /// The application doesn't hear any more that the peer refused a track, as it left it or asks again.
+    fn forget_refusal(&mut self, track: Id) {
+        let refused = std::mem::replace(&mut self.refused, VecDeque::new());
+        'refused: for (other, code) in refused {
+            if other != track {
+                self.refused.push_back((other, code));
+            }
         }
     }
 
@@ -151,7 +176,8 @@ impl Session {
     /// Does the next thing for a feed.
     pub(crate) fn turn(&mut self, engine: &mut Engine, key: u64) {
         self.mend(engine, key);
-        let name = if self.streams.room(false, true) >= ROOM { Some(self.subscribe) } else { None };
+        let room = self.streams.room(false, true);
+        let name = if room > 0 { Some(self.subscribe) } else { None };
         let is_clear = match self.incoming.get(&key) {
             Some(feed) => match feed.stream() {
                 Some(stream) => self.is_clear(stream),
@@ -160,7 +186,7 @@ impl Session {
             None => return,
         };
         let Some(feed) = self.incoming.get_mut(&key) else { return };
-        match feed.turn(engine, name, is_clear) {
+        match feed.turn(engine, name, room >= ROOM, is_clear) {
             Turn::Idle => return self.idle(key),
             Turn::Settled(stream) => {
                 if !self.open_groups(stream).is_empty() {
@@ -171,11 +197,12 @@ impl Session {
                 }
                 self.end_asker(engine, stream, false);
             }
-            Turn::Wait => {
-                if !self.waiting.contains(&key) {
-                    self.waiting.push_back(key);
+            Turn::Wait { is_new } => {
+                let waiting = if is_new { &mut self.waiting } else { &mut self.lacking };
+                if !waiting.contains(&key) {
+                    waiting.push_back(key);
                 }
-                return;
+                return self.idle(key);
             }
             Turn::Open(asked) => self.ask_or_end(engine, key, asked, false),
             Turn::Again(asked) => self.ask_or_end(engine, key, asked, true),
@@ -241,12 +268,20 @@ impl Session {
         open
     }
 
-    /// The first feed that waits for room looks again, if there is some.
+    /// The first feed that waits for room looks again, if there is some: one that asks again, and else a new one.
     pub(crate) fn wake_feed(&mut self) {
-        if self.waiting.len() > 0 && self.streams.room(false, true) >= ROOM {
-            if let Some(key) = self.waiting.pop_front() {
-                self.go_on(key);
-            }
+        let room = self.streams.room(false, true);
+        if room == 0 {
+            return;
+        }
+        if let Some(key) = first_of(&mut self.lacking, &self.incoming) {
+            return self.go_on(key);
+        }
+        if room < ROOM {
+            return;
+        }
+        if let Some(key) = first_of(&mut self.waiting, &self.incoming) {
+            self.go_on(key);
         }
     }
 

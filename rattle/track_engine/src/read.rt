@@ -3,6 +3,7 @@
 use crate::engine::{Engine, Event};
 use crate::parts::{Parked, Place, Reader};
 use rangemap::one_sided::at_or_after;
+use track_demand::demand::{Range, Start};
 use track_parts::group::Found;
 use track_ledger::ledger::{Entry, RECORDED};
 use track_parts::owed::{Moment, Ticket};
@@ -360,8 +361,11 @@ impl Engine {
         if from >= end {
             return Step::End(Ended::Range);
         }
-        if let (Some(since), true) = (it.since, it.is_sure) {
-            if from < since {
+        if let Some(since) = it.since {
+            // As long as the source hasn't said where the newest groups start, the newest one that was here is as good.
+            let is_newest = matches!(it.asks, Some(Range { start: Start::Live { min: Some(0), .. }, .. }));
+            let answers = || self.tracks.get(track).is_some_and(|it| it.answers);
+            if from < since && (it.is_sure || is_newest && answers()) {
                 // What others still wait for before that isn't for this one.
                 return self.skip_to(reader, since);
             }

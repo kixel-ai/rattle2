@@ -36,14 +36,17 @@ impl Engine {
         if before == range {
             return;
         }
-        let (track, next) = (it.track, it.next);
-        let since = match self.group_in(track, 0, u64::MAX, Order::Descending) {
-            Some(newest) => Some(newest.max(next)),
-            None => None,
-        };
-        if let Some(it) = self.readers.get_mut(reader) {
-            it.since = since;
-            it.is_sure = false;
+        let (track, next, mut since) = (it.track, it.next, it.since);
+        // If it goes back as far as it did, it starts where it did.
+        if !is_same_start(before, range) {
+            since = match self.group_in(track, 0, u64::MAX, Order::Descending) {
+                Some(newest) => Some(newest.max(next)),
+                None => None,
+            };
+            if let Some(it) = self.readers.get_mut(reader) {
+                it.since = since;
+                it.is_sure = false;
+            }
         }
         let Some(it) = self.tracks.get_mut(track) else { return };
         let had_moved = it.demand.has_moved();
@@ -104,6 +107,16 @@ impl Engine {
             it.due.wall = 0;
             self.due = self.due.min(self.wake_late(track, 0));
         }
+    }
+}
+
+/// Whether both are for the newest groups and go back as far.
+#[total]
+fn is_same_start(one: Option<Range>, other: Option<Range>) -> bool {
+    match (one, other) {
+        (Some(Range { start: Start::Live { min: Some(one), .. }, .. }), Some(Range { start: Start::Live { min: Some(other), .. }, .. })) =>
+            one == other,
+        _ => false,
     }
 }
 

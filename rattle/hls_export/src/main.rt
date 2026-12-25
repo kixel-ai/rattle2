@@ -19,7 +19,7 @@ pub use export::{
     Recorded, bit_rate, cut_groups, emit, groups, groups_at, has_our_rules, hold_back, include_uri, manifest, multivariant, part_groups,
     recorded, rendition_uri, report, request, size, skip, source, timestamp, token,
 };
-pub use offer::{Binding, Offer, Outline, Presentation, has_video, is_listable, is_ready, is_settled, is_started};
+pub use offer::{Binding, Offer, Offers, Outline, Presentation};
 pub use query::{Reload, child_query, reload, takes_delta};
 pub use range::Range;
 pub use rendition::{Found, LowLatency, Rendition, Served};
@@ -63,7 +63,7 @@ pub fn mpd_cases(bytes: &[u8]) -> u64 {
 }
 
 pub fn request_cases(bytes: &[u8]) -> u64 {
-    mix(cases::request(bytes).as_slice())
+    mix(cases::requests(bytes).as_slice())
 }
 
 fn main() -> u8 {

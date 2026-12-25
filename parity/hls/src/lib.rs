@@ -80,8 +80,8 @@ pub const TARGETS: [Target; 8] = [
     },
     Target {
         name: "request",
-        real: moq_hls::open::request,
-        port: port::request,
+        real: moq_hls::open::requests,
+        port: port::requests,
         input: inputs::text,
         marks: &["waits", " delta", "bytes ", "media", "init", "segment", " of "],
     },

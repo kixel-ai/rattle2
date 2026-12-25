@@ -57,7 +57,7 @@ public_fn hls_export::cases::mpd {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
-public_fn hls_export::cases::request {
+public_fn hls_export::cases::requests {
     doc What requests say.
     total
     parameter bytes "&[u8]"
@@ -446,44 +446,82 @@ public_fn "hls_export::offer::impl-Offer::is_listed" {
     result "bool"
     clause "ensures"
 }
-public_fn hls_export::offer::is_ready {
-    doc Whether some rendition has a media playlist, or none ever will. The manifest waits for this first.
+public_type hls_export::offer::Offers {
+    doc What is asked of all renditions of a broadcast together, as they are added in the order that the manifest has them.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "catalog" "Phase" private
+    field "has_playable" "bool" private
+    field "is_lacking" "bool" private
+    doc Whether the multivariant playlist waits for any that it doesn't have yet, and for any at all.
+    field "has_waited" "bool" private
+    field "has_listed" "bool" private
+    field "has_listable" "bool" private
+    field "is_started" "Option<bool>" private
+    doc Whether the first that the manifest can wait for has a segment.
+    field "waits_for_video" "bool" private
+    field "has_video" "bool" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "hls_export::offer::Offers::impl-Drop::drop"
+}
+public_fn "hls_export::offer::impl-Offers::new" {
+    on "Offers" "hls_export::offer::Offers"
     total
-    parameter offers "&[Offer]" "hls_export::offer::Offer"
     parameter catalog "Phase" "hls_window::window::Phase"
+    result "Offers" "hls_export::offer::Offers"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offers::add" {
+    on "Offers" "hls_export::offer::Offers"
+    total
+    receiver "&mut self" "hls_export::offer::Offers"
+    parameter offer "Offer" "hls_export::offer::Offer"
+    clause "ensures"
+}
+public_fn "hls_export::offer::impl-Offers::is_ready" {
+    doc Whether some rendition has a media playlist, or none ever will. The manifest waits for this first.
+    on "Offers" "hls_export::offer::Offers"
+    total
+    receiver "self" "hls_export::offer::Offers"
     result "bool"
     clause "ensures"
 }
-public_fn hls_export::offer::is_settled {
+public_fn "hls_export::offer::impl-Offers::is_settled" {
     doc Whether the multivariant playlist waits for none of these renditions: it has each that it would wait for. If there is none, it
     doc waits until it has any, or until the catalog ends.
+    on "Offers" "hls_export::offer::Offers"
     total
-    parameter offers "&[Offer]" "hls_export::offer::Offer"
-    parameter catalog "Phase" "hls_window::window::Phase"
+    receiver "self" "hls_export::offer::Offers"
     result "bool"
     clause "ensures"
 }
-public_fn hls_export::offer::is_listable {
+public_fn "hls_export::offer::impl-Offers::is_listable" {
     doc Whether any of these may be listed, so that the multivariant playlist doesn't wait for a broadcast that nothing serves.
+    on "Offers" "hls_export::offer::Offers"
     total
-    parameter offers "&[Offer]" "hls_export::offer::Offer"
-    parameter catalog "Phase" "hls_window::window::Phase"
+    receiver "self" "hls_export::offer::Offers"
     result "bool"
     clause "ensures"
 }
-public_fn hls_export::offer::is_started {
-    doc Whether the manifest waits for no segment. All renditions start theirs together, so it waits for the first that it can, in the
-    doc order that it has them.
+public_fn "hls_export::offer::impl-Offers::is_started" {
+    doc Whether the manifest waits for no segment. All renditions start theirs together, so it waits for the first that it can.
+    on "Offers" "hls_export::offer::Offers"
     total
-    parameter offers "&[Offer]" "hls_export::offer::Offer"
+    receiver "self" "hls_export::offer::Offers"
     result "bool"
     clause "ensures"
 }
-public_fn hls_export::offer::has_video {
-    doc Whether the manifest waits for no video: it has one, or there is none to wait for. A player that finds none in its first manifest
-    doc plays none.
+public_fn "hls_export::offer::impl-Offers::has_video" {
+    doc Whether the manifest waits for no video: it has one, or there is none to wait for. A player that finds none in its first
+    doc manifest plays none.
+    on "Offers" "hls_export::offer::Offers"
     total
-    parameter offers "&[Offer]" "hls_export::offer::Offer"
+    receiver "self" "hls_export::offer::Offers"
     result "bool"
     clause "ensures"
 }
@@ -1026,21 +1064,25 @@ public_fn "hls_export::rendition::impl-Rendition::part_groups" {
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::fetch" {
-    doc The source and the groups of the segment that a URL names, and which of its parts that URL has. `None` if there is none, or for
-    doc a URL of another run.
+    doc The source and the groups of the segment that a URL names, and which of its parts that URL has: what `SegmentName` has of it.
+    doc `None` if there is none, or for a URL of another run.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
-    parameter name "&SegmentName" "hls_export::route::SegmentName"
+    parameter generation "Option<&[u8]>"
+    parameter tag "&[u8]"
+    parameter by "By" "hls_rendition::tracks::By"
     result "Option<(u64, &[u64], Served)>" "hls_export::rendition::Served"
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::awaits" {
-    doc Whether the segment that a URL names may still come, so that a request for it waits. A URL of another run never does.
+    doc Whether that segment may still come, so that a request for it waits. A URL of another run never does.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
-    parameter name "&SegmentName" "hls_export::route::SegmentName"
+    parameter generation "Option<&[u8]>"
+    parameter tag "&[u8]"
+    parameter by "By" "hls_rendition::tracks::By"
     result "bool"
     clause "ensures"
 }
@@ -1301,6 +1343,7 @@ public_fn hls_export::request_cases {
 public_impl hls_export "crate::fmt::Debug" for "Clock < >"
 public_impl hls_export "crate::fmt::Debug" for "Binding < >"
 public_impl hls_export "crate::fmt::Debug" for "Offer < >"
+public_impl hls_export "crate::fmt::Debug" for "Offers < >"
 public_impl hls_export "crate::fmt::Debug" for "Outline < >"
 public_impl hls_export "crate::fmt::Debug" for "Presentation < >"
 public_impl hls_export "crate::fmt::Debug" for "Reload < >"

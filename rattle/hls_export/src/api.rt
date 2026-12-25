@@ -16,7 +16,7 @@ use crate::offer::{Binding, Offer};
 use crate::query::{self, Reload};
 use crate::range::Range;
 use crate::rendition::{Found, LowLatency, Rendition, Served};
-use crate::route::{File, Place, SegmentName, route};
+use crate::route::{File, Place, route};
 
 pub use hls_grid::Timestamp;
 pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
@@ -573,12 +573,11 @@ impl Replaced {
             Some(it) => u64::try_from(it.row.media / 1_000_000).unwrap_or(0),
             None => segment,
         };
-        let run = if (self.runs > 0) == is_other { None } else { Some(self.run().bytes().to_vec()) };
-        let mut name = SegmentName { generation: run, tag: tag.to_vec(), by: By::Number(segment) };
+        let own = self.run();
+        let run = if (self.runs > 0) == is_other { None } else { Some(own.bytes()) };
         for by in [By::Number(segment), By::Number(segment.saturating_add(1)), By::Millis(media), By::Millis(media.saturating_add(1))] {
-            name.by = by;
-            out.push(self.rendition.awaits(&name) as u8);
-            put_fetched(self.rendition.fetch(&name), out);
+            out.push(self.rendition.awaits(run, tag, by) as u8);
+            put_fetched(self.rendition.fetch(run, tag, by), out);
         }
         for init in 0..8 {
             put_option(

@@ -13,6 +13,7 @@ mod Lists
 mod Names
 mod Texts
 pub mod Asked
+pub mod Gathered
 pub mod Paths
 
 from Rattle.core.specs.Lemmas.Auto use auto
@@ -45,6 +46,7 @@ from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub from Rattle.hls_export.crate.proofs.Asked use *
+pub from Rattle.hls_export.crate.proofs.Gathered use *
 pub from Rattle.hls_export.crate.proofs.Paths use *
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)

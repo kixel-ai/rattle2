@@ -8,8 +8,8 @@ from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
 from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named, rendition-LowLatency as LowLatency, rendition-Rendition as Rendition, rendition-Served as Served, ButLast, SoFar, Whole
 pub from Rattle.hls_export.specs.Offers use
-    Added, Outlines, any, has_video, is_awaited, is_in_manifest, is_listable, is_listed, is_over, is_over_or, is_playable, is_refused,
-    is_represented, is_settled, is_started, longest, presentation
+    Added, Gathers, Outlines, any, has_video, is_awaited, is_in_manifest, is_listable, is_listed, is_over, is_over_or, is_playable, is_refused,
+    is_represented, is_settled, is_shown_video, is_started, is_there, is_waited, is_waited_video, longest, presentation
 pub from Rattle.hls_export.specs.Request use
     AreUnescaped, EndsInFile, Gives, GivesSoFar, IsOrdered, IsSegmentName, KeepsOthers, Names, Unescapes, after, before, directive, escaped, fields, hex_value,
     is_directive, kind_name, number, place_parts, reload, signed, takes_delta, text_of
@@ -28,8 +28,7 @@ pub from Rattle.hls_rendition.specs use OnlyGaps, all_shown
 pub from Rattle.hls_window.specs use raised
 pub from Rattle.hls_rendition.specs use IsStanding, counted, epoch_of, inits, named as named_init
 from Rattle.hls_rendition.specs use IsGoing, IsMissing
-from Rattle.hls_rendition.types use Millis, Number
-from Rattle.hls_export.types use route-SegmentName as SegmentName
+from Rattle.hls_rendition.types use tracks-By as By, Millis, Number
 from Rattle.std.specs.Collections.BTree use BTreeMap, entries as entries_of, lookup
 from Rattle.hls_rendition.types use listed-Playlist as Playlist, track-Open as Unlisted, track-Track as Track, tracks-Tracks as Tracks
 from Rattle.hls_window.specs use get_elem?, starts_at
@@ -122,16 +121,16 @@ abbrev pub run_of : Tracks → Option (List ℕ)
 run_of it = run_of_token it.generation
 
 -- What is to be fetched for a URL of either kind. `None` says that it is of another run, or that there is no such row.
-abbrev pub FetchesNamed : Rendition → SegmentName → Option (ℕ × RefValue (List ℕ) × Served) → Type 0
-FetchesNamed it name None = (name.generation ≢ run_of it.tracks) ⊎ IsMissing name.tag name.by (entries it.tracks)
-FetchesNamed it name (Some (source, groups, served)) = (name.generation ≡ run_of it.tracks) × elim name.by [
-  | Number segment ↦ FetchesPart it name.tag segment (Some (source, groups, served))
-  | Millis millis ↦ FetchesAt name.tag millis (entries it.tracks) (Some (source, groups))
+abbrev pub FetchesNamed : Rendition → (generation : Option (List ℕ)) (tag : List ℕ) → By → Option (ℕ × RefValue (List ℕ) × Served) → Type 0
+FetchesNamed it generation tag by None = (generation ≢ run_of it.tracks) ⊎ IsMissing tag by (entries it.tracks)
+FetchesNamed it generation tag by (Some (source, groups, served)) = (generation ≡ run_of it.tracks) × elim by [
+  | Number segment ↦ FetchesPart it tag segment (Some (source, groups, served))
+  | Millis millis ↦ FetchesAt tag millis (entries it.tracks) (Some (source, groups))
 ]
 
 -- More rows arrive, and none has this URL.
-abbrev pub Awaits : Tracks → SegmentName → Type 0
-Awaits it name = (name.generation ≡ run_of it) × IsGoing it × IsMissing name.tag name.by (entries it)
+abbrev pub Awaits : Tracks → (generation : Option (List ℕ)) (tag : List ℕ) → By → Type 0
+Awaits it generation tag by = (generation ≡ run_of it) × IsGoing it × IsMissing tag by (entries it)
 
 -- ---- The discontinuities by name
 

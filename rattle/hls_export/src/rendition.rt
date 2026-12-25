@@ -9,7 +9,6 @@ use hls_rendition::{By, Epoch, Listed, Next, Recording, Size, Source, Standing, 
 use hls_window::{Phase, Window};
 
 use crate::clock::Clock;
-use crate::route::SegmentName;
 
 /// What a request for a playlist with parts says.
 #[derive(Clone, Copy, Drop)]
@@ -433,39 +432,39 @@ impl Rendition {
     }
 
     /// Whether a URL is of the run that is under way. One of another run would get other media, as each starts its numbers anew.
-    fn is_current(&self, name: &SegmentName) -> bool
-        ensures { result ≡ true → name.now.generation ≡ specs.run_of self.now.tracks }
-        ensures not { result ≡ false → name.now.generation ≢ specs.run_of self.now.tracks }
+    fn is_current(&self, generation: Option<&[u8]>) -> bool
+        ensures { result ≡ true → specs.text_of generation ≡ specs.run_of self.now.tracks }
+        ensures not { result ≡ false → specs.text_of generation ≢ specs.run_of self.now.tracks }
     {
-        match (self.tracks.generation(), &name.generation) {
+        match (self.tracks.generation(), generation) {
             (Some(own), Some(other)) => own.bytes() == other,
             (None, None) => true,
             _ => false,
         }
     }
 
-    /// The source and the groups of the segment that a URL names, and which of its parts that URL has. `None` if there is none, or for
-    /// a URL of another run.
-    pub fn fetch(&self, name: &SegmentName) -> Option<(u64, &[u64], Served)>
-        ensures { specs.FetchesNamed self.now name.now result }
+    /// The source and the groups of the segment that a URL names, and which of its parts that URL has: what `SegmentName` has of it.
+    /// `None` if there is none, or for a URL of another run.
+    pub fn fetch(&self, generation: Option<&[u8]>, tag: &[u8], by: By) -> Option<(u64, &[u64], Served)>
+        ensures { specs.FetchesNamed self.now (specs.text_of generation) tag.now by result }
     {
-        if !self.is_current(name) {
+        if !self.is_current(generation) {
             return None;
         }
-        match name.by {
-            By::Number(segment) => self.part_groups(&name.tag, segment),
+        match by {
+            By::Number(segment) => self.part_groups(tag, segment),
             By::Millis(millis) => {
-                let it = self.tracks.find_at(&name.tag, millis)?;
+                let it = self.tracks.find_at(tag, millis)?;
                 Some((it.source().id, it.row.groups.starts(), Served::Whole))
             }
         }
     }
 
-    /// Whether the segment that a URL names may still come, so that a request for it waits. A URL of another run never does.
-    pub fn awaits(&self, name: &SegmentName) -> bool
-        ensures { result ≡ true → specs.Awaits self.now.tracks name.now }
+    /// Whether that segment may still come, so that a request for it waits. A URL of another run never does.
+    pub fn awaits(&self, generation: Option<&[u8]>, tag: &[u8], by: By) -> bool
+        ensures { result ≡ true → specs.Awaits self.now.tracks (specs.text_of generation) tag.now by }
     {
-        self.is_current(name) && self.tracks.awaits(&name.tag, name.by)
+        self.is_current(generation) && self.tracks.awaits(tag, by)
     }
 
     /// The `id` of the source whose init segment has this name, for its URL. `None` if there is none, or the newest's isn't built yet.

@@ -1031,7 +1031,7 @@ fn path(script: &mut Script<'_>) -> Vec<u8> {
 }
 
 /// What requests say.
-pub fn request(bytes: &[u8]) -> Vec<u8> {
+pub fn requests(bytes: &[u8]) -> Vec<u8> {
     let mut script = Script { rest: bytes };
     let mut out = Vec::new();
     for _ in 0..20 {

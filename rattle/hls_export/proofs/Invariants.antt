@@ -5,7 +5,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_export.crate.given as given
 from Rattle.hls_export.specs use AreSegments, AreSpans, Has, Lives, Shows, held_in
-from Rattle.hls_export.specs.Offers use any, each, has_video, is_listable, is_listed, is_over_or, is_playable, is_settled, is_shown_video, is_started, is_there, is_waited, is_waited_video, longest
+from Rattle.hls_export.specs.Offers use longest
 from Rattle.hls_export.specs.Request use Unescapes, AreUnescaped, are_digits, directive, fields, fields_of, kept, text_of, value, value_after
 from Rattle.hls_export.crate.proofs.Texts use Joins, Skips, left
 from Rattle.hls_rendition.specs use all_shown
@@ -88,23 +88,3 @@ rendition-impl-Rendition-timeline = record {
 abbrev pub export-hold_back {𝓁} : given.export-hold_back-given {𝓁, _}
 export-hold_back = record { targets = λ now. longest now.args.targets.now ≡ max now.longest (longest now.targets-iterator); }
 
-abbrev pub offer-is_ready {𝓁} : given.offer-is_ready-given {𝓁, _}
-offer-is_ready = record { offers = λ now. any is_playable now.args.offers.now ≡ any is_playable now.offers-iterator; }
-
-abbrev pub offer-is_settled {𝓁} : given.offer-is_settled-given {𝓁, _}
-offer-is_settled = record {
-  offers = λ now. is_settled now.catalog now.args.offers.now ≡ each (is_there now.catalog) now.offers-iterator
-      && ((now.waits || any is_waited now.offers-iterator) || (now.has_any || any (is_listed now.catalog) now.offers-iterator));
-}
-
-abbrev pub offer-is_listable {𝓁} : given.offer-is_listable-given {𝓁, _}
-offer-is_listable = record { offers = λ now. any (is_listable now.catalog) now.args.offers.now ≡ any (is_listable now.catalog) now.offers-iterator; }
-
-abbrev pub offer-is_started {𝓁} : given.offer-is_started-given {𝓁, _}
-offer-is_started = record { offers = λ now. is_started now.args.offers.now ≡ is_started now.offers-iterator; }
-
-abbrev pub offer-has_video {𝓁} : given.offer-has_video-given {𝓁, _}
-offer-has_video = record {
-  offers = λ now. has_video now.args.offers.now
-      ≡ any is_shown_video now.offers-iterator || not (now.waits || any is_waited_video now.offers-iterator);
-}

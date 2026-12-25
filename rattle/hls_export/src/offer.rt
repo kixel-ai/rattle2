@@ -81,87 +81,131 @@ impl Offer {
         self.is_enabled && self.is_playable() && (catalog == Phase::Failed || !self.is_refused())
             && (self.binding != Binding::Unserved || self.standing.has_older)
     }
-}
 
-/// Whether some rendition has a media playlist, or none ever will. The manifest waits for this first.
-pub fn is_ready(offers: &[Offer], catalog: Phase) -> bool
-    ensures { result ≡ specs.is_over_or catalog (specs.any specs.is_playable offers.now) }
-{
-    if catalog != Phase::Live {
-        return true;
+    /// Whether the multivariant playlist waits for it.
+    fn is_waited(self) -> bool
+        ensures { result ≡ specs.is_waited self }
+    {
+        self.is_enabled && self.is_awaited()
     }
-    'offers: for offer in offers {
-        if offer.is_playable() {
-            return true;
-        }
-    }
-    false
-}
 
-/// Whether the multivariant playlist waits for none of these renditions: it has each that it would wait for. If there is none, it
-/// waits until it has any, or until the catalog ends.
-pub fn is_settled(offers: &[Offer], catalog: Phase) -> bool
-    ensures { result ≡ specs.is_settled catalog offers.now }
-{
-    let mut waits = catalog != Phase::Live;
-    let mut has_any = false;
-    'offers: for offer in offers {
-        let is_listed = offer.is_listed(catalog);
-        if offer.is_enabled && offer.is_awaited() {
-            if !is_listed {
-                return false;
-            }
-            waits = true;
-        }
-        has_any = has_any || is_listed;
+    fn is_there(self, catalog: Phase) -> bool
+        ensures { result ≡ specs.is_there catalog self }
+    {
+        !self.is_waited() || self.is_listed(catalog)
     }
-    waits || has_any
-}
 
-/// Whether any of these may be listed, so that the multivariant playlist doesn't wait for a broadcast that nothing serves.
-pub fn is_listable(offers: &[Offer], catalog: Phase) -> bool
-    ensures { result ≡ specs.any (specs.is_listable catalog) offers.now }
-{
-    'offers: for offer in offers {
-        let is_served = match offer.binding {
+    /// Whether it may be listed once it has a segment.
+    fn is_listable(self, catalog: Phase) -> bool
+        ensures { result ≡ specs.is_listable catalog self }
+    {
+        let is_served = match self.binding {
             Binding::Unannounced | Binding::Unserved => false,
             _ => true,
         };
-        if offer.is_enabled && is_served && (catalog == Phase::Failed || !offer.is_refused()) {
-            return true;
-        }
+        self.is_enabled && is_served && (catalog == Phase::Failed || !self.is_refused())
     }
-    false
+
+    fn is_waited_video(self) -> bool
+        ensures { result ≡ specs.is_waited_video self }
+    {
+        self.kind == Kind::Video && self.is_waited()
+    }
+
+    fn is_shown_video(self) -> bool
+        ensures { result ≡ specs.is_shown_video self }
+    {
+        self.is_waited_video() && self.standing.has_init && self.is_represented()
+    }
 }
 
-/// Whether the manifest waits for no segment. All renditions start theirs together, so it waits for the first that it can, in the
-/// order that it has them.
-pub fn is_started(offers: &[Offer]) -> bool
-    ensures { result ≡ specs.is_started offers.now }
-{
-    'offers: for offer in offers {
-        if offer.is_awaited() {
-            return offer.is_represented();
-        }
-    }
-    true
+/// What is asked of all renditions of a broadcast together, as they are added in the order that the manifest has them.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Offers {
+    catalog: Phase,
+    has_playable: bool,
+    /// Whether the multivariant playlist waits for any that it doesn't have yet, and for any at all.
+    is_lacking: bool,
+    has_waited: bool,
+    has_listed: bool,
+    has_listable: bool,
+    /// Whether the first that the manifest can wait for has a segment.
+    is_started: Option<bool>,
+    waits_for_video: bool,
+    has_video: bool,
 }
 
-/// Whether the manifest waits for no video: it has one, or there is none to wait for. A player that finds none in its first manifest
-/// plays none.
-pub fn has_video(offers: &[Offer]) -> bool
-    ensures { result ≡ specs.has_video offers.now }
-{
-    let mut waits = false;
-    'offers: for offer in offers {
-        if offer.kind == Kind::Video && offer.is_enabled && offer.is_awaited() {
-            if offer.standing.has_init && offer.is_represented() {
-                return true;
-            }
-            waits = true;
+impl Offers {
+    pub fn new(catalog: Phase) -> Offers
+        ensures { specs.Gathers catalog [] result }
+    {
+        Offers {
+            catalog,
+            has_playable: false,
+            is_lacking: false,
+            has_waited: false,
+            has_listed: false,
+            has_listable: false,
+            is_started: None,
+            waits_for_video: false,
+            has_video: false,
         }
     }
-    !waits
+
+    pub fn add(&mut self, offer: Offer)
+        ensures { (catalog all : _) → specs.Gathers catalog all self.old → specs.Gathers catalog (all ++ [ offer ]) self.new }
+    {
+        self.has_playable |= offer.is_playable();
+        self.is_lacking |= !offer.is_there(self.catalog);
+        self.has_waited |= offer.is_waited();
+        self.has_listed |= offer.is_listed(self.catalog);
+        self.has_listable |= offer.is_listable(self.catalog);
+        if self.is_started.is_none() && offer.is_awaited() {
+            self.is_started = Some(offer.is_represented());
+        }
+        self.waits_for_video |= offer.is_waited_video();
+        self.has_video |= offer.is_shown_video();
+    }
+
+    /// Whether some rendition has a media playlist, or none ever will. The manifest waits for this first.
+    pub fn is_ready(self) -> bool
+        ensures { (catalog all : _) → specs.Gathers catalog all self → result ≡ specs.is_over_or catalog (specs.any specs.is_playable all) }
+    {
+        self.catalog != Phase::Live || self.has_playable
+    }
+
+    /// Whether the multivariant playlist waits for none of these renditions: it has each that it would wait for. If there is none, it
+    /// waits until it has any, or until the catalog ends.
+    pub fn is_settled(self) -> bool
+        ensures { (catalog all : _) → specs.Gathers catalog all self → result ≡ specs.is_settled catalog all }
+    {
+        !self.is_lacking && (self.catalog != Phase::Live || self.has_waited || self.has_listed)
+    }
+
+    /// Whether any of these may be listed, so that the multivariant playlist doesn't wait for a broadcast that nothing serves.
+    pub fn is_listable(self) -> bool
+        ensures { (catalog all : _) → specs.Gathers catalog all self → result ≡ specs.any (specs.is_listable catalog) all }
+    {
+        self.has_listable
+    }
+
+    /// Whether the manifest waits for no segment. All renditions start theirs together, so it waits for the first that it can.
+    pub fn is_started(self) -> bool
+        ensures { (catalog all : _) → specs.Gathers catalog all self → result ≡ specs.is_started all }
+    {
+        match self.is_started {
+            Some(is_started) => is_started,
+            None => true,
+        }
+    }
+
+    /// Whether the manifest waits for no video: it has one, or there is none to wait for. A player that finds none in its first
+    /// manifest plays none.
+    pub fn has_video(self) -> bool
+        ensures { (catalog all : _) → specs.Gathers catalog all self → result ≡ specs.has_video all }
+    {
+        self.has_video || !self.waits_for_video
+    }
 }
 
 /// What the manifest says of all its renditions together, as they are added.

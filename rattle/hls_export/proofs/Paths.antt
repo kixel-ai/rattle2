@@ -320,10 +320,10 @@ rendition-impl-Rendition-is_current-returns known current =
     let run = known.generation.ensures.value in
     elim known.after-match.branch [
       | inl way ↦
-          agree (way.in-Some-2.is ∙ ap Some (sym way.deref.ensures.value))
+          agree (ap text_of way.in-Some-2.is)
             (ap run_of_token (sym run ∙ way.in-Some.is) ∙ ap Some (sym way.bytes.ensures.value))
             (grind_qf only (way.eq.ensures.value, way.value-is, current))
-      | inr (inl way) ↦ way.in-None-3.is ∙ sym (ap run_of_token (sym run ∙ way.in-None-2.is))
+      | inr (inl way) ↦ ap text_of way.in-None-3.is ∙ sym (ap run_of_token (sym run ∙ way.in-None-2.is))
       | inr (inr way) ↦ absurd (cc (way.value-is, current))
     ]
 
@@ -332,12 +332,12 @@ rendition-impl-Rendition-is_current-returns-clause-not known current =
     let run = known.generation.ensures.value in
     elim known.after-match.branch [
       | inl way ↦
-          differ (way.in-Some-2.is ∙ ap Some (sym way.deref.ensures.value))
+          differ (ap text_of way.in-Some-2.is)
             (ap run_of_token (sym run ∙ way.in-Some.is) ∙ ap Some (sym way.bytes.ensures.value))
             (grind_qf only (way.eq.ensures.value, way.value-is, current))
       | inr (inl way) ↦ absurd (cc (way.value-is, current))
       | inr (inr way) ↦ elim way.match.branch [
-        | inl one ↦ λ same. absurd (cc (ap run_of_token (sym run ∙ one.in-Some.is), sym one.in-None.is ∙ same))
-        | inr one ↦ λ same. absurd (cc (ap run_of_token (sym run ∙ one.in-None-2.is), sym one.in-Some-3.is ∙ same))
+        | inl one ↦ λ same. absurd (cc (ap run_of_token (sym run ∙ one.in-Some.is), sym (ap text_of one.in-None.is) ∙ same))
+        | inr one ↦ λ same. absurd (cc (ap run_of_token (sym run ∙ one.in-None-2.is), sym (ap text_of one.in-Some-3.is) ∙ same))
       ]
     ]

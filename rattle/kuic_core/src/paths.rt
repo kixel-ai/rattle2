@@ -6,9 +6,11 @@
 use kio::clock::Instant;
 use kongest::Controller;
 use kuic_fields::PathId;
+use kuic_frame::TransportError;
 use kuic_keys::OpenKey;
 use kuic_loss::Shared;
 use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_packets_in::{Sealed, admits};
 use kuic_paths::Several;
 use kuic_resend::PathFrames;
 use kuic_route::moves::patience;
@@ -18,6 +20,7 @@ use kuic_timing::{AckFrequencyState, PathTimer};
 use crate::core::Core;
 use crate::ledger::Ledger;
 
+ghost { from Rattle.kuic_life.specs use Waits };
 ghost { from native.List use get_elem? };
 
 /// Where the path with this number is.
@@ -148,6 +151,14 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         true
     }
 
+    /// Whether a packet is the peer's first on a path that isn't open yet. If too many weren't of the peer, the connection has to end.
+    pub fn admits(&mut self, path: PathId, at: Instant, sealed: &Sealed<'_>) -> Result<bool, TransportError>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+    {
+        admits(&mut self.ring, path, at, sealed)
+    }
+
     /// Spends the number of a path that nobody opened.
     pub fn give_up(&mut self, path: PathId) -> bool
         ensures lasts { specs.Continues self.old self.new }
@@ -243,6 +254,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// The path in use gets to show its address from now on, if it can send.
     pub fn start_path(&mut self, now: Instant, frequency: &AckFrequencyState)
         ensures lasts { specs.Continues self.old self.new }
+        ensures waits { Waits self.old.life self.new.life }
     {
         if !self.sends() {
             return;

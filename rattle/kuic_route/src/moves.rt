@@ -71,6 +71,14 @@ pub fn first_mtu(config: &Config) -> MtuDiscovery {
     if config.mtu_discovery { MtuDiscovery::new(mtu, config.min_mtu, transport::MtuDiscovery::default()) } else { MtuDiscovery::disabled(mtu, config.min_mtu) }
 }
 
+/// An address that nothing is known of yet, once the peer said how long a datagram it takes.
+pub fn first_address<C: Controller, R: Random, F: Controllers<C>>(remote: SocketAddr, now: Instant, config: &Config, around: &mut Around<'_, R, F>) -> PathData<C> {
+    let mut mtud = first_mtu(config);
+    mtud.on_peer_max(around.max_udp_payload);
+    let init = Init { now, mtu: mtud.current_mtu(), rtt: config.initial_rtt, seed: around.random.random_to(u64::MAX) };
+    PathData::new(remote, config.initial_rtt, config.packet_threshold, mtud, around.controllers.start(init))
+}
+
 fn token<R: Random>(random: &mut R) -> u64 {
     random.random_to(u64::MAX)
 }
@@ -265,10 +273,7 @@ impl<C: Controller> Route<C> {
             let congestion = around.controllers.copy(&data.congestion);
             return PathData::from_previous(remote, data, congestion);
         }
-        let mut mtud = first_mtu(config);
-        mtud.on_peer_max(around.max_udp_payload);
-        let init = Init { now, mtu: mtud.current_mtu(), rtt: config.initial_rtt, seed: around.random.random_to(u64::MAX) };
-        PathData::new(remote, config.initial_rtt, config.packet_threshold, mtud, around.controllers.start(init))
+        first_address(remote, now, config, around)
     }
 
     /// The path is at another address, which has another controller.

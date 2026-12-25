@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use crate::core::Core;
 
+ghost { from Rattle.kuic_life.specs use Waits };
 ghost { from Rattle.kuic_timing.specs use rank };
 
 /// What opening a packet takes besides the core.
@@ -157,6 +158,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     pub fn on_ack(&mut self, now: Instant, received: &Received<'_>, shared: &mut Shared<'_>) -> Result<Heard, TransportError>
         requires { received.now.exponent ≤ 20 }
         ensures lasts { specs.Continues self.old self.new }
+        ensures waits { Waits self.old.life self.new.life }
     {
         let context = self.context(now);
         let heard = match on_ack(&mut self.route.path, context, received, shared) {
@@ -181,6 +183,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// The peer heard us on the path at `heard_us` or later. Says whether it counts as stale no longer.
     pub fn on_progress(&mut self, now: Instant, heard_us: Instant, frequency: &AckFrequencyState) -> bool
         ensures lasts { specs.Continues self.old self.new }
+        ensures waits { Waits self.old.life self.new.life }
     {
         let pto = self.slowest(SpaceId::Data, frequency);
         let remaining = match self.path(self.carrier) {

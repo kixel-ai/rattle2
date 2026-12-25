@@ -20,5 +20,5 @@ pub mod packet;
 pub use datagram::{Arrived, Credit, Datagram, Mark, Sealed};
 pub use frames::{HandshakeFrame, Rules};
 pub use kept::{Early, Kept, Locked};
-pub use open::{Plain, Reader, Reading, Step, Why, open};
+pub use open::{Plain, Reader, Reading, Step, Why, admits, open};
 pub use packet::{DataPacket, HandshakePacket, Read};

@@ -58,6 +58,8 @@ pub struct Core<C, H: HeaderKey, S: PacketKey, O> {
 /// What a timer of the path did.
 #[derive(Copy, Clone)]
 pub struct Fired {
+    /// It was due.
+    pub is_due: bool,
     /// The path carries less than it did, so datagrams that wait may be too large.
     pub shrank: bool,
     /// The path went silent, so another is to take over.
@@ -192,6 +194,17 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         most
     }
 
+    /// When the oldest of our IDs expire, on any open path.
+    pub fn ids_timeout(&self) -> Option<Instant> {
+        let mut first = if self.route.is_abandoned() { None } else { self.route.ids.ours().next_timeout() };
+        'others: for it in &self.others {
+            if !it.is_abandoned() {
+                first = earlier(first, it.ids.ours().next_timeout());
+            }
+        }
+        first
+    }
+
     /// How many bytes come around the frames of a 1-RTT packet, at most.
     pub fn overhead(&self) -> usize {
         let len = match self.route.ids.active() {
@@ -226,11 +239,12 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures lasts { specs.Continues self.old self.new }
         ensures life { self.new.life ≡ self.old.life }
     {
-        let mut fired = Fired { shrank: false, silent: false, validation: None };
+        let mut fired = Fired { is_due: false, shrank: false, silent: false, validation: None };
         let context = self.context(now);
         if !takes(&mut self.route.path.timers, timer, now) {
             return fired;
         }
+        fired.is_due = true;
         match timer {
             PathTimer::LossDetection => {
                 let expiry = on_timeout(&mut self.route.path, context, shared);
@@ -295,7 +309,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Sets when to ask the peer whether it's there, and when it counts as stale.
     pub fn arm_keep_alive(&mut self, frequency: &AckFrequencyState)
         ensures lasts { specs.Continues self.old self.new }
-        ensures {
+        ensures rest {
             self.new ≡ record self.old {
               life = record self.old.life { stale = self.new.life.stale };
               route = record self.old.route { path = record self.old.route.path { timers = self.new.route.path.timers } }

@@ -105,6 +105,7 @@ impl Life {
     pub fn handshake_mut(&mut self) -> Option<&mut Handshake>
         ensures { specs.rank self.new.state.phase ≡ specs.rank self.old.state.phase }
         ensures rest { self.new ≡ record self.old { state = self.new.state } }
+        ensures over { 1 ≤ specs.rank self.old.state.phase → self.new ≡ self.old }
     {
         self.state.handshake_mut()
     }

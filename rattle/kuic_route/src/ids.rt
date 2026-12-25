@@ -116,6 +116,13 @@ impl Ids {
         self.events.push_back(event);
     }
 
+    /// All that the endpoint has to do, as when another path is in use next.
+    pub fn take_events(&mut self) -> VecDeque<Event>
+        ensures { self.new ≡ record self.old { events = self.new.events } }
+    {
+        std::mem::replace(&mut self.events, VecDeque::new())
+    }
+
     /// What the endpoint has to do next.
     pub fn next_event(&mut self) -> Option<Event> {
         self.events.pop_front()
@@ -259,14 +266,14 @@ impl Ids {
         }
     }
 
-    /// The peer retired an ID of ours, and gets another in its place.
-    pub fn on_retired_id(&mut self, sequence: u64, timers: &mut TimerTable) -> Result<(), TransportError> {
+    /// The peer retired an ID of ours, and gets another in its place, unless the path `is_abandoned`.
+    pub fn on_retired_id(&mut self, sequence: u64, is_abandoned: bool, timers: &mut TimerTable) -> Result<(), TransportError> {
         match self.ours.on_cid_retirement(sequence) {
             Err(_) => return Err(violation("RETIRE_CONNECTION_ID for unissued sequence number")),
             Ok(Retirement::Repeat) => return Ok(()),
             Ok(Retirement::Retired { replace }) => {
                 self.tell(Event::Retired { path: self.path, sequence });
-                if replace {
+                if replace && !is_abandoned {
                     self.tell(Event::NeedIds { path: self.path, count: 1 });
                 }
             }

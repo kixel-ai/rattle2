@@ -1,7 +1,8 @@
 //! Opens a packet, or says why not.
 
+use kio::clock::Instant;
 use kongest::Controller;
-use kuic_fields::Side;
+use kuic_fields::{PathId, Side};
 use kuic_frame::{Code, Frames, TransportError};
 use kuic_keys::{Arrival, Keyring, NextKeys, OpenKey, Refused};
 use kuic_loss::Context;
@@ -132,6 +133,25 @@ pub fn open<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: Open
     // One that doesn't decode is a stateless reset.
     let Some(read) = shown.packet else { return Step::Reset };
     judge(path, ring, reading, reader, arrived, read, bytes)
+}
+
+/// Whether a packet is the peer's first on a path that isn't open yet (RFC 10069, section 3.1). Anyone may have sent it. It's copied to find
+/// that out, and [`open`] takes it once the path is open.
+#[cold]
+pub fn admits<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(ring: &mut Keyring<H, S, O>, path: PathId, at: Instant, sealed: &Sealed<'_>) -> Result<bool, TransportError>
+    ensures { ring.new ≡ record ring.old { failures = ring.new.failures } }
+    ensures behind { key_specs.NoneNew ring.old ring.new }
+{
+    if sealed.partial.header().space() != Some(SpaceId::Data) {
+        return Ok(false);
+    }
+    let mut copy = sealed.bytes.to_vec();
+    let Some(shown) = ring.show(sealed.partial, &mut copy, None) else { return Ok(false) };
+    let Some(read) = shown.packet else { return Ok(false) };
+    match ring.admits(&read, &mut copy, path, at) {
+        Ok(it) => Ok(it),
+        Err(_) => Err(TransportError::new(Code::AEAD_LIMIT_REACHED, "integrity limit violated")),
+    }
 }
 
 /// Opens a packet whose header is shown.

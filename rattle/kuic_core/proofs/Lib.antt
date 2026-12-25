@@ -4,6 +4,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Open
 pub mod Paths
 pub mod Send
+pub mod Waits
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_core.specs.Lemmas.Books use
@@ -18,7 +19,7 @@ from Rattle.kuic_core.specs.Lemmas.Numbers use
     fresh_only, fresh_sent, good, good_left
 from Rattle.kuic_core.specs.Lemmas.Watched use
     arms_watches, watches_arms, watches_closed, watches_drains, watches_flight, watches_left, watches_new, watches_set, watches_stays
-from Rattle.kuic_life.specs.Lemmas.Life use stays as life_stays, stays_refl as life_refl, stays_then as life_then
+from Rattle.kuic_life.specs.Lemmas.Life use stays as life_stays, stays_refl as life_refl, stays_then as life_then, waits_refl, waits_stale, waits_then
 from Rattle.kuic_loss.specs.Lemmas.Timer use dated_only_data
 from Rattle.kuic_packets_in.specs.Lemmas.Still use acks_later, hears_still
 from Rattle.kuic_route.specs.Lemmas.Moves use stays_dated

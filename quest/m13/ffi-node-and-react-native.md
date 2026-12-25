@@ -17,7 +17,7 @@
 - Compare each exported function of `moq_wire` and `slab` with the interpreter's answers, in Node, Bun and Deno, and in Hermes through the JSI host.
 - Build a React Native app for Android and one for iOS, and run the same cases in each once.
 - Check with `tsc --strict` that one program compiles against both.
-- Plant a value that is read on the wrong thread, a number above 2^53 that is rounded, and a handle that is freed twice. See each caught.
+- Test wrong-thread handle access, values above 2^53 (exact object representation with no rounding), and double-close / use-after-close directly in the Node/Hermes test suites.
 - Measure calls and copies against rust2's Node binding, and the size of each addon.
 
 **Decisions**

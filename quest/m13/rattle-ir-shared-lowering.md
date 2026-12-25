@@ -17,7 +17,7 @@ Decided 2026-12-25: ✅ extract only genuinely duplicated pre-codegen machinery 
   - Keep `mir2llvm` free of `requires` and linear-type refusals, because `rattle/c_abi/src/lib.rt` and [`quest/m13/ffi-glue-c.md`](/quest/m13/ffi-glue-c.md) intentionally export `pub unsafe fn` with `requires` and C-owned linear structs.
 - **Migration & verification:**
   - Coordinate with open PRs touching `rattle-ir`, `mir2llvm`, and `mir2js` ([`#264`](https://github.com/kixel-ai/rattle2/pull/264), [`#272`](https://github.com/kixel-ai/rattle2/pull/272)) before migrating those backends.
-  - Delete the duplicated copies in `mir2rs` and `mir2llvm` and verify `just ci`, `mir2rs/tests/refuse.rs`, `just c c_abi_models`, and all planted-mistake suites (`mir2rs`, `mir2js`, `mir2llvm`) pass.
+  - Delete the duplicated copies in `mir2rs` and `mir2llvm` and verify `just ci`, `mir2rs/tests/refuse.rs`, `just c c_abi_models`, and differential parity across `mir2rs`, `mir2js`, and `mir2llvm` pass.
 
 ## Related
 

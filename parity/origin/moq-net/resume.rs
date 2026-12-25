@@ -24,6 +24,8 @@ struct Source {
     dropped: BTreeSet<u64>,
     /// It served at some time.
     is_known: bool,
+    /// Where the route after it began, if it was replaced.
+    below: Option<u64>,
 }
 
 struct Part {
@@ -33,7 +35,8 @@ struct Part {
 
 /// What the reader got of a group.
 struct Got {
-    group: group::Consumer,
+    /// Until it is over.
+    group: Option<group::Consumer>,
     frames: u64,
     end: &'static str,
 }
@@ -95,6 +98,7 @@ fn blank() -> Source {
         groups: BTreeMap::new(),
         dropped: BTreeSet::new(),
         is_known: false,
+        below: None,
     }
 }
 
@@ -236,10 +240,12 @@ impl Runner {
             // moq cuts a reader off that is in a group from another source than the one that serves, if that one doesn't have it. The port
             // has it read on. So no script leads there.
             0 | 1 => !(0..GROUPS).any(|key| self.is_begun(key) && self.lacks(at, key)),
+            // Once the route says that it lacks a group that came whole from a copy before it, moq lets that copy go, with all it still owed.
             10 | 11 => {
+                let is_whole = self.got.get(&key).is_some_and(|it| !it.end.is_empty());
                 let mut others =
                     (self.sources.iter().enumerate()).filter(|(other, _)| *other != at);
-                !self.is_begun(key)
+                !self.is_begun(key) && !(is_whole && self.route == Some(at))
                     || !others.any(|(_, it)| it.as_ref().is_some_and(|it| it.is_known))
             }
             2..=8 => {
@@ -315,6 +321,7 @@ impl Runner {
                 if self.route != Some(at) && !self.is_ended {
                     let source = self.sources[at].get_or_insert_with(blank);
                     source.is_known = true;
+                    source.below = None;
                     self.routes.serve_from(source.copy.consume(), None);
                     self.writers
                         .retain(|key, _| !source.groups.contains_key(key));
@@ -323,6 +330,11 @@ impl Runner {
                     self.charged.clear();
                     self.rejoined.extend(source.groups.keys());
                     self.from = self.got.last_key_value().map_or(0, |(key, _)| *key);
+                    for (_, source) in self.sources.iter_mut().enumerate().filter(|it| it.0 != at) {
+                        if let Some(source) = source {
+                            source.below = Some(source.below.unwrap_or(u64::MAX).min(self.from));
+                        }
+                    }
                 }
             }
             2..=8 => {
@@ -411,46 +423,68 @@ impl Runner {
         let skipped = std::mem::take(&mut self.line);
         let mut end = "";
         let mut is_through = false;
-        for _ in 0..64 {
-            match self.reader.poll_recv_group(&fresh()) {
-                Poll::Ready(Ok(Some(group))) => {
-                    let start = group.start;
-                    let got = Got {
-                        group,
-                        frames: 0,
-                        end: "",
-                    };
-                    let had = self.got.insert(start, got);
-                    assert!(had.is_none(), "{start} twice");
-                }
-                Poll::Ready(Ok(None)) => {
-                    is_through = true;
-                    break;
-                }
-                Poll::Ready(Err(_)) => {
-                    end = "fails ";
-                    break;
-                }
-                Poll::Pending => break,
-            }
-        }
-        for (key, got) in &mut self.got {
-            let before = got.frames;
-            if !got.end.is_empty() {
-                continue;
-            }
-            while got.end.is_empty() {
-                match got.group.poll_read_frame(&fresh()) {
-                    Poll::Ready(Ok(Some(frame))) => {
-                        assert_eq!(frame.payload[..], [*key as u8, got.frames as u8]);
-                        got.frames += 1;
+        let before: BTreeMap<_, _> = (self.got.iter())
+            .map(|(key, got)| (*key, (got.frames, got.end)))
+            .collect();
+        // The end may show only once the last group was read.
+        for _ in 0..3 {
+            for _ in 0..64 {
+                match self.reader.poll_recv_group(&fresh()) {
+                    Poll::Ready(Ok(Some(group))) => {
+                        let start = group.start;
+                        let got = Got {
+                            group: Some(group),
+                            frames: 0,
+                            end: "",
+                        };
+                        let had = self.got.insert(start, got);
+                        assert!(had.is_none(), "{start} twice");
                     }
-                    Poll::Ready(Ok(None)) => got.end = "whole ",
-                    Poll::Ready(Err(_)) => got.end = "cut ",
+                    Poll::Ready(Ok(None)) => {
+                        is_through = true;
+                        break;
+                    }
+                    Poll::Ready(Err(_)) => {
+                        end = "fails ";
+                        break;
+                    }
                     Poll::Pending => break,
                 }
             }
-            if before != got.frames || !got.end.is_empty() {
+            for (key, got) in &mut self.got {
+                while let Some(group) = &mut got.group {
+                    match group.poll_read_frame(&fresh()) {
+                        Poll::Ready(Ok(Some(frame))) => {
+                            assert_eq!(frame.payload[..], [*key as u8, got.frames as u8]);
+                            got.frames += 1;
+                            continue;
+                        }
+                        Poll::Ready(Ok(None)) => got.end = "whole ",
+                        Poll::Ready(Err(_)) => got.end = "cut ",
+                        Poll::Pending => break,
+                    }
+                    // moq keeps a copy that was replaced for as long as someone has a group of it.
+                    got.group = None;
+                }
+            }
+            // Its sessions end once nothing is left to bring. moq waits for that of the route, and the port only for the groups.
+            let is_settled = |key: u64| {
+                let is_read = self.got.get(&key).is_some_and(|it| !it.end.is_empty());
+                // The route doesn't have it, and neither does one that may still bring it.
+                let is_lost = (self.sources.iter().flatten()).all(|it| {
+                    !it.is_known
+                        || it.dropped.contains(&key)
+                        || it.below.is_some_and(|below| key >= below)
+                });
+                is_read || self.never.contains(&key) || is_lost
+            };
+            if self.is_ended && self.route.is_some() && (0..GROUPS).all(is_settled) {
+                self.sources = std::array::from_fn(|_| None);
+                self.route = None;
+            }
+        }
+        for (key, got) in &self.got {
+            if before.get(key) != Some(&(got.frames, got.end)) && (got.frames, got.end) != (0, "") {
                 self.text
                     .push_str(&format!("group {key} has {} {}", got.frames, got.end));
             }
@@ -520,9 +554,22 @@ pub fn script(below: &mut dyn FnMut(u64) -> u64) -> Vec<u8> {
     let mut runner = Runner::new();
     // Most scripts are about one group, as few of random ones cut it twice, or have it go on from one source to the next.
     let (one, most) = (below(GROUPS), below(4));
-    for _ in 0..4 + below(60) {
-        let op = (ops[below(ops.len() as u64) as usize] + 16 * below(SOURCES as u64)) as u8;
-        let key = if below(4) < most { one } else { below(GROUPS) };
+    // Every fourth one goes on to the end of the track, which a random one of any length hardly gets to.
+    let is_through = below(4) == 0;
+    let most = if is_through { 0 } else { most };
+    for _ in 0..4 + below(if is_through { 160 } else { 60 }) {
+        let mut op = (ops[below(ops.len() as u64) as usize] + 16 * below(SOURCES as u64)) as u8;
+        let mut key = if below(4) < most { one } else { below(GROUPS) };
+        if is_through
+            && below(8) != 0
+            && let Some(at) = runner.route
+        {
+            (op, key) = match below(24) {
+                0 => (15, 0),
+                1 => (12 + 16 * at as u8, key),
+                _ => (2 + 16 * at as u8, key),
+            };
+        }
         if runner.is_over {
             break;
         }

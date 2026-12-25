@@ -3,7 +3,7 @@
 
 mod net;
 #[cfg(all(not(miri), target_pointer_width = "64"))]
-#[path = "../../../kuic_connection/tests/endpoints/session.rs"]
+#[path = "../../../kuic_tls.rs"]
 mod session;
 #[cfg(all(not(miri), target_pointer_width = "64"))]
 mod tls;
@@ -213,6 +213,9 @@ fn a_token_validates_once() {
     assert!(is_validated(&mut net, &token));
     // Again, one for another address, one that is too old, and one that nobody made.
     assert!(!is_validated(&mut net, &token));
+    if cfg!(miri) {
+        return;
+    }
     assert!(!is_validated(&mut net, &issue_insecure(SERVER.ip, wall, 2)));
     let old = wall - 15 * 86_400 * SECOND;
     assert!(!is_validated(&mut net, &issue_insecure(CLIENT.ip, old, 3)));
@@ -232,9 +235,11 @@ fn an_attempt_keeps_what_comes() {
         host(SERVER, &settings, 2),
     ]);
     net.hosts[1].policy = Policy::Hold;
-    let ids: Vec<u64> = (0..10).map(|_| dial(&mut net, vec![])).collect();
+    // Miri would take minutes for more.
+    let count = if cfg!(miri) { 5 } else { 10 };
+    let ids: Vec<u64> = (0..count).map(|_| dial(&mut net, vec![])).collect();
     net.run(5 * SECOND);
-    // Seven found no room, however often they asked.
+    // The others found no room, however often they asked.
     let sizes = net.hosts[1].endpoint.sizes();
     assert_eq!((sizes.attempts, sizes.connections), (3, 0));
     assert!(sizes.buffered > 3 * 2 * 1200 && sizes.buffered <= 3 * 5000);

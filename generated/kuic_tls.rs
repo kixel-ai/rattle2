@@ -1,4 +1,4 @@
-//! What `stand_ins::provider` needs of a TLS, by `rustls` on `rind`. The tests of `kuic_endpoint` use it too.
+//! What `stand_ins::provider` needs of a TLS, by `rustls` on `rind`. The tests of `kuic_connection` and `kuic_endpoint` share it.
 
 use std::sync::Arc;
 

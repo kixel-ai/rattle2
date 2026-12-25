@@ -278,6 +278,9 @@ impl Workspace {
                 if has("said/mod") {
                     shared.push("generated/sorted.rs".to_owned());
                 }
+                if has("endpoints/tls") {
+                    shared.push("generated/kuic_tls.rs".to_owned());
+                }
                 let of_sessions = ["endpoints", "model"].into_iter();
                 let of_sessions = of_sessions.filter(|file| it.ends_with("_session") && has(file));
                 shared.extend(of_sessions.map(|file| format!("generated/session_{file}.rs")));

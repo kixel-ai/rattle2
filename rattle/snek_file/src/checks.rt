@@ -57,7 +57,7 @@ fn fits_js(it: &Entry<'_>) -> bool
     ensures { result ≡ specs.fits_js it.now it.now.js }
 {
     match &it.js {
-        Some(js) => if js.exports.is_empty() {
+        Some(js) => if js.exports.is_empty() && js.of_vec.is_empty() {
             it.rs.is_some() && js.calls.is_none()
         } else {
             it.rs.is_none() && it.c.is_none() && it.foreign.is_none()

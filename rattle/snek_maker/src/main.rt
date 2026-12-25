@@ -1,0 +1,20 @@
+//! The maker as a program, since Rattle gives only a program the MIR that `mir2rs` translates to `generated/snek_maker`. `lib.rt` is
+//! the same crate for others. Nothing ships it: [`replay`] is how it is compared with `snek`.
+
+#![never_panics]
+#![total]
+
+pub mod crates;
+pub mod front;
+pub mod library;
+pub mod linked;
+pub mod maker;
+pub mod plan;
+pub mod printed;
+pub mod replay;
+pub mod same;
+
+/// Reaches all of it, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    if replay::replay(&[]).is_empty() && replay::replayed(&[1, 2, 3]) != 0 { 0 } else { 1 }
+}

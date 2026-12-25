@@ -33,6 +33,7 @@ struct Wanted {
 #[derive(Debug, PartialEq)]
 struct Js {
     exports: Vec<String>,
+    of_vec: Vec<String>,
     calls: Option<String>,
 }
 
@@ -155,6 +156,7 @@ fn whole(files: &Files, answer: &mut Answer) -> Whole {
         c: (it.byte() == 1).then(|| wanted(it)),
         js: (it.byte() == 1).then(|| Js {
             exports: it.list(Answer::text),
+            of_vec: it.list(Answer::text),
             calls: maybe(it),
         }),
         foreign: (it.byte() == 1).then(|| Foreign {
@@ -309,10 +311,14 @@ fn rust(files: &Files, known: &mut Known) -> Result<Whole, Wrong> {
             calls: it.calls.clone(),
         });
         let js = manifest.js(folder).map(|it| {
-            let mut exports = it.functions();
-            exports.sort();
+            let exports: Vec<_> = it.exports.keys().cloned().collect();
+            let of_vec = it.functions().split_off(exports.len());
             let calls = it.calls.clone();
-            Js { exports, calls }
+            Js {
+                exports,
+                of_vec,
+                calls,
+            }
         });
         let foreign = manifest.foreign(folder).map(|it| Foreign {
             image: it.image.clone(),

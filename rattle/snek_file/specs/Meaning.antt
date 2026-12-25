@@ -65,11 +65,10 @@ abbrev pub InVec : List Line → Bytes → Ref → Type 0
 InVec lines key it =
     (list : List Ref) × Sets lines (named [ bytes "js", bytes "vec" ]) (ref key) (Texts list) × Has it list
 
--- `[js.exports]` has it as a key, or `[js.vec]` in one of its lists of functions.
-abbrev pub JsCalls : List Line → Ref → Type 0
-JsCalls lines it =
-    ((value : Value) × Sets lines (named [ bytes "js", bytes "exports" ]) it value)
-      ⊎ InVec lines (bytes "any") it ⊎ InVec lines (bytes "copy") it ⊎ InVec lines (bytes "other") it
+-- One of the lists of functions in `[js.vec]` has it.
+abbrev pub JsOfVec : List Line → Ref → Type 0
+JsOfVec lines it =
+    InVec lines (bytes "any") it ⊎ InVec lines (bytes "copy") it ⊎ InVec lines (bytes "other") it
 
 abbrev pub JsIs : List Line → Option Js → Type 0
 JsIs lines None =
@@ -77,14 +76,15 @@ JsIs lines None =
       × (¬ Heads lines (named [ bytes "js", bytes "vec" ]))
 JsIs lines (Some it) =
     (Heads lines (named [ bytes "js" ]) ⊎ Heads lines (named [ bytes "js", bytes "exports" ]) ⊎ Heads lines (named [ bytes "js", bytes "vec" ]))
-      × ((key : Ref) → Has key it.exports ↔ JsCalls lines key) × TextAt lines [ bytes "js" ] (bytes "calls") it.calls
+      × KeysAt lines [ bytes "js", bytes "exports" ] it.exports × ((key : Ref) → Has key it.of_vec ↔ JsOfVec lines key)
+      × TextAt lines [ bytes "js" ] (bytes "calls") it.calls
 
 -- JavaScript has just what Rust has, or something of its own where nothing else is made of the crate.
 abbrev pub JsFits : Entry → Option Js → Type 0
 JsFits _ None = ⊤
 JsFits it (Some js) =
-    ((js.exports ≡ []) × (js.calls ≡ None) × (it.rs ≢ None))
-      ⊎ ((js.exports ≢ []) × (it.rs ≡ None) × (it.c ≡ None) × (it.foreign ≡ None))
+    ((js.exports ≡ []) × (js.of_vec ≡ []) × (js.calls ≡ None) × (it.rs ≢ None))
+      ⊎ (((js.exports ≢ []) ⊎ (js.of_vec ≢ [])) × (it.rs ≡ None) × (it.c ≡ None) × (it.foreign ≡ None))
 
 -- A file with `[foreign]` can't come to anything that doesn't say so, nor to another list of axioms.
 abbrev pub ForeignIs : List Line → Option Foreign → Type 0

@@ -1,0 +1,120 @@
+//! What the manifest says of a crate that is asked for: what the shell has to read, and what each crate then sees of the others.
+
+use crate::crates::Given;
+use snek_file::entry::{Foreign, Js, Wanted as Listed};
+use snek_ledger::ledger::copy;
+use snek_manifest::crates::{Manifest, name_of, place};
+
+/// What to read to prove the crate at a place of the manifest.
+#[derive(Drop)]
+pub struct Asked<'a> {
+    /// The folders in rattle/ of the crates, each after those that it uses. The last is its own.
+    pub folders: Vec<&'a [u8]>,
+    /// What of a program is kept, if anything is.
+    pub kept: Option<Kept<'a>>,
+}
+
+/// What to print of a program, and to run in the interpreter.
+#[derive(Drop)]
+pub struct Kept<'a> {
+    pub shown: Vec<&'a [u8]>,
+    /// The names in `[c.exports]` or `[js.exports]` are sorted, whatever the file's order is, as `snek` in Rust has them.
+    pub exports: Vec<&'a [u8]>,
+    pub interpreted: Vec<&'a [u8]>,
+    pub calls: Option<&'a [u8]>,
+}
+
+/// What to read for the crate at this place, or nothing if there is none.
+pub fn asked<'a>(manifest: &Manifest<'a>, at: usize) -> Option<Asked<'a>> {
+    if at >= manifest.crates.len() || at >= manifest.chains.len() {
+        return None;
+    }
+    let mut folders = Vec::new();
+    'chain: for &it in &manifest.chains[at] {
+        if it < manifest.crates.len() {
+            folders.push(manifest.crates[it].folder);
+        }
+    }
+    let entry = &manifest.crates[at].file.entry;
+    let kept = match (&entry.c, &entry.rs, &entry.js) {
+        (Some(it), _, _) => Some(kept(it, true)),
+        (None, Some(it), _) => Some(kept(&it.wanted, false)),
+        (None, None, Some(it)) => Some(of_js(it)),
+        (None, None, None) => None,
+    };
+    Some(Asked { folders, kept })
+}
+
+fn kept<'a>(of: &Listed<'a>, is_c: bool) -> Kept<'a> {
+    let mut exports = same(&of.exports);
+    if is_c {
+        exports.sort_unstable();
+    }
+    Kept { shown: same(&of.shown), exports, interpreted: same(&of.interpreted), calls: of.calls }
+}
+
+/// What is printed for JavaScript alone.
+fn of_js<'a>(of: &Js<'a>) -> Kept<'a> {
+    let mut exports = same(&of.exports);
+    exports.sort_unstable();
+    exports.extend_from_copies(&of.of_vec);
+    Kept { shown: Vec::new(), exports, interpreted: Vec::new(), calls: of.calls }
+}
+
+fn same<'a>(list: &[&'a [u8]]) -> Vec<&'a [u8]> {
+    let mut out = Vec::new();
+    out.extend_from_copies(list);
+    out
+}
+
+/// What the crate in this folder of the checkout says of its foreign code, if it has any. Then it is linked with that to be proved.
+pub fn foreign<'b, 'a>(manifest: &'b Manifest<'a>, folder: &[u8]) -> Option<&'b Foreign<'a>> {
+    let at = known(manifest, folder)?;
+    if at < manifest.crates.len() { manifest.crates[at].file.entry.foreign.as_ref() } else { None }
+}
+
+/// Fills in what each of these crates can use. One sees just those that it names and that those use, so that an edit to another makes
+/// no proof of it stale. A list of folders can lack one of them, and may have more for the last, which then sees all before it.
+pub fn fill(manifest: &Manifest<'_>, crates: &mut [Given]) {
+    let mut before: Vec<Vec<u8>> = Vec::new();
+    'crates: for i in 0..crates.len() {
+        let folder = &crates[i].folder;
+        let own = if i + 1 < crates.len() { below(manifest, folder, &before) } else { None };
+        let name = copy(name_of(folder));
+        crates[i].below = match own {
+            Some(it) => it,
+            None => copies(&before),
+        };
+        before.push(name);
+    }
+}
+
+/// The names of those that the crate in this folder uses, if the manifest has it and all of them are among these.
+fn below(manifest: &Manifest<'_>, folder: &[u8], before: &[Vec<u8>]) -> Option<Vec<Vec<u8>>> {
+    let own = known(manifest, folder)?;
+    if own >= manifest.chains.len() {
+        return None;
+    }
+    let mut out = Vec::new();
+    'chain: for &at in &manifest.chains[own] {
+        if at != own && at < manifest.crates.len() {
+            let name = copy(name_of(manifest.crates[at].folder));
+            if !snek_plan::crates::is_one_of(before, &name) {
+                return None;
+            }
+            out.push(name);
+        }
+    }
+    Some(out)
+}
+
+/// The place of the crate in this folder of the checkout.
+fn known(manifest: &Manifest<'_>, folder: &[u8]) -> Option<usize> {
+    if folder.starts_with(b"rattle/") { place(&manifest.crates, &folder[7..]) } else { None }
+}
+
+fn copies(words: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    crate::library::add_all(&mut out, words);
+    out
+}

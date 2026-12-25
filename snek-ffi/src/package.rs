@@ -7,6 +7,7 @@ use crate::lock::Lock;
 use crate::rattle::names::Names;
 use crate::{glue, header, rattle};
 use mir2rs::Goal;
+use serde::Deserialize;
 use std::path::Path;
 
 type Result<T> = std::result::Result<T, String>;
@@ -18,15 +19,43 @@ pub struct Library {
     pub sources: Sources,
 }
 
-/// The API of the library in this folder: a proven crate of `rattle/`, or several that a `library.toml` lists.
-pub fn read(folder: &Path) -> Result<Library> {
-    read_without(folder, &[])
+/// What a crate's `snek.toml` says of its bindings. `snek` has the rest of it, and refuses a key that it doesn't know.
+#[derive(Default, Deserialize)]
+struct Manifest {
+    #[serde(default)]
+    ffi: Ffi,
 }
 
-/// As [`read`], without these of its exports, as a crate of examples has some that no language gets.
-pub fn read_without(folder: &Path, left_out: &[&str]) -> Result<Library> {
+#[derive(Default, Deserialize)]
+struct Ffi {
+    #[serde(default)]
+    refused: Vec<String>,
+}
+
+/// The API of the library in this folder: a proven crate of `rattle/`, or several that a `library.toml` lists. A crate of examples has
+/// exports that no language gets, which its `snek.toml` lists.
+pub fn read(folder: &Path) -> Result<Library> {
+    read_with(folder, None)
+}
+
+/// The exports that this crate's `snek.toml` says no language gets.
+pub fn refused(folder: &Path) -> Result<Vec<String>> {
+    let path = folder.join("snek.toml");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
+    let text = std::fs::read_to_string(&path).map_err(|error| failed(&error))?;
+    let manifest: Manifest = toml::from_str(&text).map_err(|error| failed(&error))?;
+    Ok(manifest.ffi.refused)
+}
+
+/// As [`read`], but with this one of what no language gets, for a test of why.
+pub fn read_with(folder: &Path, put_back: Option<&str>) -> Result<Library> {
+    let left_out = refused(folder)?;
+    let left_out = left_out.iter().filter(|it| Some(it.as_str()) != put_back);
     let mut source = mir2rs::Library::read(folder)?;
-    let mut own = || {
+    let own = || {
         for path in left_out {
             let mut modules = source.modules.iter_mut();
             let found = modules.find_map(|it| {

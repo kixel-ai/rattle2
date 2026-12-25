@@ -13,8 +13,6 @@ mod c;
 mod cpp;
 mod go;
 mod python;
-#[path = "../../replay/refused.rs"]
-mod refused;
 mod walk;
 
 use serde_json::{Value, json};
@@ -108,16 +106,12 @@ fn of_library(folder: &Path, api: &Api) -> Result<Vec<Recorded>, Error> {
 }
 
 /// The calls of one crate, but for those of what a language doesn't get.
-fn of_crate(
-    folder: &Path,
-    language: &str,
-    refused: &[&'static str],
-) -> Result<Vec<Recorded>, Error> {
+fn of_crate(folder: &Path, language: &str, refused: &[&str]) -> Result<Vec<Recorded>, Error> {
     let mut one = recorded(folder, None)?;
     if folder.ends_with("boundary") {
-        let mut paths = refused.to_vec();
-        paths.extend(refused::left_out());
-        let names = paths.iter().map(|it| {
+        let left_out = snek_ffi::refused(folder)?;
+        let left_out = left_out.iter().map(String::as_str);
+        let names = refused.iter().copied().chain(left_out).map(|it| {
             let mut parts = it.rsplit("::");
             let name = parts.next().unwrap_or_default();
             let owner = parts.next().map(|it| it.trim_start_matches("impl-"));
@@ -146,10 +140,7 @@ fn write() -> Result<(), Error> {
     let language = words.next().ok_or(usage)?;
     let folder = PathBuf::from(words.next().ok_or(usage)?);
     let is_boundary = folder.ends_with("boundary");
-    let library = match is_boundary {
-        true => refused::boundary(&folder, None)?,
-        false => snek_ffi::read(&folder)?,
-    };
+    let library = snek_ffi::read(&folder)?;
     if is_outline {
         let outline = match language.as_str() {
             "c" => library.outline()?,

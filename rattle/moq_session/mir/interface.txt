@@ -2194,6 +2194,7 @@ public_type moq_lite::setup::ProbeLevel {
     derive "Eq"
     derive "PartialOrd"
     derive "Ord"
+    derive "Hash"
     enum
     variant "None" unit
     doc No probing. Equivalent to omitting the parameter.
@@ -2240,6 +2241,7 @@ public_type moq_lite::track::Compression {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "None" unit
     doc Frames travel as written.

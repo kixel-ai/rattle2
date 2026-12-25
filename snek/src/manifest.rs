@@ -106,6 +106,8 @@ pub struct Entry {
     pub c: Option<C>,
     /// What TypeScript is made of its MIR, if any is.
     pub js: Option<Js>,
+    /// What `snek ffi` leaves out of its bindings, if they lack any export.
+    pub ffi: Option<Ffi>,
     /// The foreign code of a program, if it calls any.
     pub foreign: Option<Foreign>,
     /// What it is a port of, if it is one.
@@ -306,6 +308,15 @@ pub struct Ported<'a> {
     pub path: &'a str,
     /// The hash that Git had for it.
     pub blob: &'a str,
+}
+
+/// The bindings of a program, which have the exports of its `[rs]`. The `snek-ffi` library reads this too.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ffi {
+    /// The exports that `snek-ffi` has no binding for, in any language. Its tests say why.
+    #[serde(default)]
+    pub refused: Vec<String>,
 }
 
 /// The TypeScript of a program, which has the exports of its `[rs]`, or its own if there is no Rust of it. The `mir2js`

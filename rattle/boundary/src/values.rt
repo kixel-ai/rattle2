@@ -391,7 +391,7 @@ pub fn values_cases(bytes: &[u8]) -> u64 {
                 message.number()
             }
             2 => {
-                add_sample(&mut samples, Sample::new(crate::number(more, 0), byte as i16));
+                add_sample(&mut samples, Sample::new(crate::cases::number(more, 0), byte as i16));
                 samples_number(&samples)
             }
             3 => {
@@ -402,7 +402,7 @@ pub fn values_cases(bytes: &[u8]) -> u64 {
             }
             4 => {
                 wide.grow();
-                let other = Wide { small: byte, number: crate::number(more, 0) as u128 };
+                let other = Wide { small: byte, number: crate::cases::number(more, 0) as u128 };
                 let mut all = Vec::new();
                 all.push(wide);
                 all.push(other);
@@ -422,7 +422,7 @@ pub fn values_cases(bytes: &[u8]) -> u64 {
                 hash(sentence(words).as_bytes()).wrapping_add(count)
             }
             7 => code_number(Code::try_from(more)),
-            8 => code_number(Code::try_from([byte, (crate::number(more, 0) % 256) as u8])),
+            8 => code_number(Code::try_from([byte, (crate::cases::number(more, 0) % 256) as u8])),
             9 => {
                 let mut seen: u64 = 0;
                 let old = std::mem::replace(&mut samples, Vec::new());

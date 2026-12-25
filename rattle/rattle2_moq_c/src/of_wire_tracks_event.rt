@@ -1,0 +1,395 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_free(c_self: Option<rattle2_moq_wire_TracksEvent>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let rattle2_moq_wire_TracksEvent { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_debug(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(rattle2_moq_String { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_which(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> rattle2_moq_wire_TracksEvent_Kind
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_wire_TracksEvent_Kind::Added;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::TracksEvent::Added { .. } => rattle2_moq_wire_TracksEvent_Kind::Added, moq_wire::messages::TracksEvent::Removed { .. } => rattle2_moq_wire_TracksEvent_Kind::Removed, moq_wire::messages::TracksEvent::Finished { .. } => rattle2_moq_wire_TracksEvent_Kind::Finished, moq_wire::messages::TracksEvent::Synced => rattle2_moq_wire_TracksEvent_Kind::Synced, moq_wire::messages::TracksEvent::Incomplete => rattle2_moq_wire_TracksEvent_Kind::Incomplete, };
+    own.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_new_added(c_name: Option<&rattle2_moq_String>, c_info: rattle2_moq_wire_Listed, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_TracksEvent>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_name ≡ None) }
+{
+    let a0 = match c_name { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = moq_wire::messages::TracksEvent::Added { name: a0, info: lift_rattle2_moq_wire_Listed(c_info) };
+    Some(rattle2_moq_wire_TracksEvent { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_get_added_name(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> rattle2_moq_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_String_ref { lent: Text::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend_text(move |it| match match it { moq_wire::messages::TracksEvent::Added { name: it, .. } => Some(it.as_str()), _ => None } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
+    if !is_some { return rattle2_moq_String_ref { lent: Text::none() }; }
+    rattle2_moq_String_ref { lent: lent }
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_get_added_info(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> rattle2_moq_option_wire_Listed
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_wire_Listed::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::TracksEvent::Added { info: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_rattle2_moq_option_wire_Listed(given)
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_into_added(c_self: Option<&rattle2_moq_wire_TracksEvent>, c_out0: &mut Slot<Option<rattle2_moq_String>>, c_out1: &mut Slot<rattle2_moq_wire_Listed>, c_status: Option<&mut i32>) -> bool
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::TracksEvent::Added { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return false;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::TracksEvent::Added { name: f0, info: f1 } => Some((f0, f1,)), _other => unreachable!() };
+    match given {
+        Some((r0, r1,)) => {
+            c_out0.put(Some(rattle2_moq_String { handle: call::handle(r0) }));
+            c_out1.put(lower_rattle2_moq_wire_Listed(r1));
+            true
+        }
+        None => false,
+    }
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_new_removed(c_kind: rattle2_moq_wire_TrackKind, c_name: Option<&rattle2_moq_String>, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_TracksEvent>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_name ≡ None) }
+{
+    let a1 = match c_name { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a1 = a1.into_value();
+    let given = moq_wire::messages::TracksEvent::Removed { kind: lift_rattle2_moq_wire_TrackKind(c_kind), name: a1 };
+    Some(rattle2_moq_wire_TracksEvent { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_get_removed_kind(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> rattle2_moq_option_wire_TrackKind
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_wire_TrackKind::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::TracksEvent::Removed { kind: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_rattle2_moq_option_wire_TrackKind(given)
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_get_removed_name(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> rattle2_moq_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_String_ref { lent: Text::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend_text(move |it| match match it { moq_wire::messages::TracksEvent::Removed { name: it, .. } => Some(it.as_str()), _ => None } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
+    if !is_some { return rattle2_moq_String_ref { lent: Text::none() }; }
+    rattle2_moq_String_ref { lent: lent }
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_into_removed(c_self: Option<&rattle2_moq_wire_TracksEvent>, c_out0: &mut Slot<rattle2_moq_wire_TrackKind>, c_out1: &mut Slot<Option<rattle2_moq_String>>, c_status: Option<&mut i32>) -> bool
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::TracksEvent::Removed { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return false;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::TracksEvent::Removed { kind: f0, name: f1 } => Some((f0, f1,)), _other => unreachable!() };
+    match given {
+        Some((r0, r1,)) => {
+            c_out0.put(lower_rattle2_moq_wire_TrackKind(r0));
+            c_out1.put(Some(rattle2_moq_String { handle: call::handle(r1) }));
+            true
+        }
+        None => false,
+    }
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_new_finished(c_kind: rattle2_moq_wire_TrackKind, c_name: Option<&rattle2_moq_String>, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_TracksEvent>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_name ≡ None) }
+{
+    let a1 = match c_name { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a1 = a1.into_value();
+    let given = moq_wire::messages::TracksEvent::Finished { kind: lift_rattle2_moq_wire_TrackKind(c_kind), name: a1 };
+    Some(rattle2_moq_wire_TracksEvent { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_get_finished_kind(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> rattle2_moq_option_wire_TrackKind
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_option_wire_TrackKind::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::TracksEvent::Finished { kind: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_rattle2_moq_option_wire_TrackKind(given)
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_get_finished_name(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> rattle2_moq_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return rattle2_moq_String_ref { lent: Text::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend_text(move |it| match match it { moq_wire::messages::TracksEvent::Finished { name: it, .. } => Some(it.as_str()), _ => None } {
+        None => "",
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
+    if !is_some { return rattle2_moq_String_ref { lent: Text::none() }; }
+    rattle2_moq_String_ref { lent: lent }
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_into_finished(c_self: Option<&rattle2_moq_wire_TracksEvent>, c_out0: &mut Slot<rattle2_moq_wire_TrackKind>, c_out1: &mut Slot<Option<rattle2_moq_String>>, c_status: Option<&mut i32>) -> bool
+    requires { c_out1.old ≡ None }
+    requires { c_out0.old ≡ None }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::TracksEvent::Finished { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return false;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::TracksEvent::Finished { kind: f0, name: f1 } => Some((f0, f1,)), _other => unreachable!() };
+    match given {
+        Some((r0, r1,)) => {
+            c_out0.put(lower_rattle2_moq_wire_TrackKind(r0));
+            c_out1.put(Some(rattle2_moq_String { handle: call::handle(r1) }));
+            true
+        }
+        None => false,
+    }
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_new_synced() -> Option<rattle2_moq_wire_TracksEvent>
+    requires { ⊤ }
+{
+    let given = moq_wire::messages::TracksEvent::Synced;
+    Some(rattle2_moq_wire_TracksEvent { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_new_incomplete() -> Option<rattle2_moq_wire_TracksEvent>
+    requires { ⊤ }
+{
+    let given = moq_wire::messages::TracksEvent::Incomplete;
+    Some(rattle2_moq_wire_TracksEvent { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_clone(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> Option<rattle2_moq_wire_TracksEvent>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(rattle2_moq_wire_TracksEvent { handle: call::handle(given) })
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_eq(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_other: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn rattle2_moq_wire_TracksEvent_hash(c_self: &mut rattle2_moq_wire_TracksEvent_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

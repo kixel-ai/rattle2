@@ -46,7 +46,7 @@ fn locks() {
 }
 
 fn boundary(put_back: Option<&str>) -> Result<Library, String> {
-    refused::boundary(Path::new("../rattle/boundary"), put_back)
+    snek_ffi::read_with(Path::new("../rattle/boundary"), put_back)
 }
 
 /// Each shape that no crate of ours needs is refused by its name, with the MIR of a function that has it.

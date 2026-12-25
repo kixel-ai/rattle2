@@ -230,11 +230,11 @@ fn functions_that_end() {
     let is_total = |path: &str| boundary(path).lines().any(|it| it.trim() == "total");
     // By a mark of its own, and by the crate's.
     assert!(is_total("boundary::aliases::opened"));
-    assert!(is_total("boundary::first_digit"));
+    assert!(is_total("boundary::cases::first_digit"));
     assert!(is_total("boundary::owned::impl-Journal::push"));
     // Under a condition, and by a `#[partial]`.
     assert!(!is_total("boundary::aliases::halvings"));
-    assert!(!is_total("boundary::deposit"));
+    assert!(!is_total("boundary::cases::deposit"));
     assert!(!is_total("boundary::owned::impl-Vault::deposit"));
 
     let mir = "fn c::f() -> u32 { return 0:u32 }";

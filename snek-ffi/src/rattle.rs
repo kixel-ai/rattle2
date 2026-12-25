@@ -42,15 +42,21 @@ pub fn files(abi: &Abi, sources: &Sources, names: &Names, contract: u64) -> Resu
     };
     writer.library(contract);
     writer.plain()?;
+    let mut refused = Vec::new();
     for i in 0..abi.api.objects.len() {
-        writer.object(i)?;
+        if let Err(error) = writer.object(i) {
+            refused.push(format!("no glue for {}: {error}", abi.object(i)));
+        }
     }
     for (owner, function) in abi.api.all() {
-        writer
-            .function(function, owner.as_ref())
-            .map_err(|error| format!("no glue for {}: {error}", function.path.join("::")))?;
+        if let Err(error) = writer.function(function, owner.as_ref()) {
+            refused.push(format!("no glue for {}: {error}", function.path.join("::")));
+        }
     }
-    Ok(writer.finish())
+    match refused.is_empty() {
+        true => Ok(writer.finish()),
+        false => Err(refused.join("\n")),
+    }
 }
 
 const HEAD: &str = "// Written by `snek ffi`. Do not edit.\n";

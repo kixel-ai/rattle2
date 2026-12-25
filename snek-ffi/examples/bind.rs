@@ -3,8 +3,6 @@
 
 #[path = "../replay/by_language.rs"]
 mod by_language;
-#[path = "../replay/refused.rs"]
-mod refused;
 
 use snek_ffi::{Library, python, read};
 use std::fs;
@@ -14,9 +12,6 @@ use std::process::ExitCode;
 type Error = Box<dyn std::error::Error>;
 
 fn library(folder: &Path) -> Result<(Library, &'static str), Error> {
-    if folder.ends_with("boundary") {
-        return Ok((refused::boundary(folder, None)?, "generated"));
-    }
     if folder.starts_with("rattle") {
         return Ok((read(folder)?, "generated"));
     }

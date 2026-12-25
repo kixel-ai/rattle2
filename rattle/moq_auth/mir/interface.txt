@@ -1779,6 +1779,7 @@ public_type kixel_net::path::Error {
     derive "Clone"
     derive "Eq"
     derive "PartialEq"
+    derive "Hash"
     enum
     variant "TooLong" unit
     doc Longer than [`MAX_BYTES`].

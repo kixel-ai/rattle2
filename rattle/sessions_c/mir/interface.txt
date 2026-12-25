@@ -1,0 +1,350 @@
+crate sessions_c "x86_64-linux"
+public_fn sessions_c::library::sessions_contract {
+    unsafe
+    result "u64"
+    clause "requires"
+}
+public_fn sessions_c::library::sessions_status_message {
+    unsafe
+    parameter status "i32"
+    result "*const u8"
+    clause "requires"
+}
+public_fn sessions_c::library::sessions_status_holder {
+    unsafe
+    result "*const u8"
+    clause "requires"
+}
+public_fn sessions_c::library::sessions_hold {
+    doc C has the node and the epoch of a borrow that this library lent, or of its own bytes, which have no node.
+    unsafe
+    parameter node "Option<&'static Node>" "ffi_runtime::node::Node"
+    parameter epoch "u64"
+    parameter seen "Seen" "history::Seen"
+    parameter is_mut "bool"
+    parameter status "Option<&mut i32>"
+    result "Option<Box<Held>>" "ffi_runtime::call::Held"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::library::sessions_release {
+    doc The rest says again what was held, which the block knows.
+    unsafe
+    parameter _node "Option<&'static Node>" "ffi_runtime::node::Node"
+    parameter _epoch "u64"
+    parameter _is_mut "bool"
+    parameter held "Option<Box<Held>>" "ffi_runtime::call::Held"
+    clause "requires"
+}
+public_fn sessions_c::of_bytes::sessions_Bytes_free {
+    unsafe
+    parameter c_self "Option<sessions_Bytes>" "sessions_c::types::sessions_Bytes"
+    clause "requires"
+}
+public_fn sessions_c::of_bytes::sessions_Bytes_as_ref {
+    unsafe
+    parameter c_self "Option<&sessions_Bytes>" "sessions_c::types::sessions_Bytes"
+    parameter c_status "Option<&mut i32>"
+    result "sessions_Bytes_ref" "sessions_c::types::sessions_Bytes_ref"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_bytes::sessions_Bytes_as_mut {
+    unsafe
+    parameter c_self "Option<&sessions_Bytes>" "sessions_c::types::sessions_Bytes"
+    parameter c_status "Option<&mut i32>"
+    result "sessions_Bytes_mut" "sessions_c::types::sessions_Bytes_mut"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_bytes::sessions_Bytes_zeroed {
+    unsafe
+    parameter c_len "usize"
+    result "Option<sessions_Bytes>" "sessions_c::types::sessions_Bytes"
+    clause "requires"
+}
+public_fn sessions_c::of_bytes::sessions_Bytes_clone {
+    unsafe
+    parameter c_self "sessions_Bytes_ref" "sessions_c::types::sessions_Bytes_ref"
+    parameter c_status "Option<&mut i32>"
+    result "Option<sessions_Bytes>" "sessions_c::types::sessions_Bytes"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_bytes::sessions_Bytes_eq {
+    unsafe
+    parameter c_self "sessions_Bytes_ref" "sessions_c::types::sessions_Bytes_ref"
+    parameter c_other "sessions_Bytes_ref" "sessions_c::types::sessions_Bytes_ref"
+    parameter c_status "Option<&mut i32>"
+    result "bool"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_bytes::sessions_Bytes_hash {
+    unsafe
+    parameter c_self "sessions_Bytes_ref" "sessions_c::types::sessions_Bytes_ref"
+    parameter c_status "Option<&mut i32>"
+    result "u64"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_edge_stream::sessions_edge_Stream_serial {
+    unsafe
+    parameter c_self "session_edge::Stream" "session_edge::Stream"
+    result "u64"
+    clause "requires"
+}
+public_fn sessions_c::of_edge_stream::sessions_edge_Stream_eq {
+    unsafe
+    parameter c_self "session_edge::Stream" "session_edge::Stream"
+    parameter c_other "session_edge::Stream" "session_edge::Stream"
+    result "bool"
+    clause "requires"
+}
+public_fn sessions_c::of_edge_stream::sessions_edge_Stream_hash {
+    unsafe
+    parameter c_self "session_edge::Stream" "session_edge::Stream"
+    result "u64"
+    clause "requires"
+}
+public_fn sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_free {
+    unsafe
+    parameter c_self "Option<sessions_ietf_Endpoint>" "sessions_c::types::sessions_ietf_Endpoint"
+    clause "requires"
+}
+public_fn sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_accept {
+    unsafe
+    parameter c_self "Option<&sessions_ietf_Endpoint>" "sessions_c::types::sessions_ietf_Endpoint"
+    parameter c_is_bidi "bool"
+    parameter c_status "Option<&mut i32>"
+    result "sessions_option_edge_Stream" "sessions_c::types::sessions_option_edge_Stream"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_bytes {
+    unsafe
+    parameter c_self "&mut sessions_ietf_Endpoint_ref" "sessions_c::types::sessions_ietf_Endpoint_ref"
+    parameter c_stream "session_edge::Stream" "session_edge::Stream"
+    parameter c_status "Option<&mut i32>"
+    result "sessions_Bytes_ref" "sessions_c::types::sessions_Bytes_ref"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_new {
+    unsafe
+    parameter c_capacity "u64"
+    parameter c_slab "u32"
+    parameter c_slabs "u32"
+    parameter c_is_client "bool"
+    result "Option<sessions_ietf_Endpoint>" "sessions_c::types::sessions_ietf_Endpoint"
+    clause "requires"
+}
+public_fn sessions_c::of_ietf_endpoint::sessions_ietf_Endpoint_recv {
+    unsafe
+    parameter c_self "Option<&sessions_ietf_Endpoint>" "sessions_c::types::sessions_ietf_Endpoint"
+    parameter c_stream "session_edge::Stream" "session_edge::Stream"
+    parameter c_bytes "sessions_Bytes_ref" "sessions_c::types::sessions_Bytes_ref"
+    parameter c_status "Option<&mut i32>"
+    result "usize"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_lite_endpoint::sessions_lite_Endpoint_free {
+    unsafe
+    parameter c_self "Option<sessions_lite_Endpoint>" "sessions_c::types::sessions_lite_Endpoint"
+    clause "requires"
+}
+public_fn sessions_c::of_lite_endpoint::sessions_lite_Endpoint_accept {
+    unsafe
+    parameter c_self "Option<&sessions_lite_Endpoint>" "sessions_c::types::sessions_lite_Endpoint"
+    parameter c_is_bidi "bool"
+    parameter c_status "Option<&mut i32>"
+    result "sessions_option_edge_Stream" "sessions_c::types::sessions_option_edge_Stream"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_lite_endpoint::sessions_lite_Endpoint_bytes {
+    unsafe
+    parameter c_self "&mut sessions_lite_Endpoint_ref" "sessions_c::types::sessions_lite_Endpoint_ref"
+    parameter c_stream "session_edge::Stream" "session_edge::Stream"
+    parameter c_status "Option<&mut i32>"
+    result "sessions_Bytes_ref" "sessions_c::types::sessions_Bytes_ref"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_fn sessions_c::of_lite_endpoint::sessions_lite_Endpoint_new {
+    unsafe
+    parameter c_capacity "u64"
+    parameter c_slab "u32"
+    parameter c_slabs "u32"
+    result "Option<sessions_lite_Endpoint>" "sessions_c::types::sessions_lite_Endpoint"
+    clause "requires"
+}
+public_fn sessions_c::of_lite_endpoint::sessions_lite_Endpoint_recv {
+    unsafe
+    parameter c_self "Option<&sessions_lite_Endpoint>" "sessions_c::types::sessions_lite_Endpoint"
+    parameter c_stream "session_edge::Stream" "session_edge::Stream"
+    parameter c_bytes "sessions_Bytes_ref" "sessions_c::types::sessions_Bytes_ref"
+    parameter c_status "Option<&mut i32>"
+    result "usize"
+    clause "requires"
+    clause "panics_only_if"
+}
+public_type sessions_c::types::snek_u128 {
+    doc C has no number of 128 bits.
+    repr "C"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "lo" "u64" public
+    field "hi" "u64" public
+    send
+    sync
+    implements "Clone"
+    drop "sessions_c::types::snek_u128::impl-Drop::drop"
+}
+public_type sessions_c::types::sessions_option_edge_Stream {
+    derive "Drop"
+    repr "u8"
+    enum
+    variant "None" unit
+    variant "Some" tuple
+    field "0" "session_edge::Stream" private
+    send
+    sync
+    drop "sessions_c::types::sessions_option_edge_Stream::impl-Drop::drop"
+}
+public_type sessions_c::types::sessions_edge_Stream_given {
+    repr "C"
+    derive "Drop"
+    field "value" "MaybeUninit<session_edge::Stream>" private
+    send
+    sync
+    drop "sessions_c::types::sessions_edge_Stream_given::impl-Drop::drop"
+}
+public_type sessions_c::types::sessions_lite_Endpoint {
+    field "handle" "Handle<moq_session::edge::Endpoint>" private
+}
+public_type sessions_c::types::sessions_lite_Endpoint_ref {
+    field "lent" "Near<moq_session::edge::Endpoint>" private
+}
+public_type sessions_c::types::sessions_ietf_Endpoint {
+    field "handle" "Handle<moq_ietf_session::edge::Endpoint>" private
+}
+public_type sessions_c::types::sessions_ietf_Endpoint_ref {
+    field "lent" "Near<moq_ietf_session::edge::Endpoint>" private
+}
+public_type sessions_c::types::sessions_Bytes {
+    field "handle" "Handle<std::vec::Vec<u8>>" private
+}
+public_type sessions_c::types::sessions_Bytes_ref {
+    derive "Drop"
+    field "lent" "Borrow<u8>" private
+    drop "sessions_c::types::sessions_Bytes_ref::impl-Drop::drop"
+}
+public_type sessions_c::types::sessions_Bytes_mut {
+    derive "Drop"
+    field "lent" "Loan" private
+    drop "sessions_c::types::sessions_Bytes_mut::impl-Drop::drop"
+}
+crate history
+public_type history::Seen {
+    doc The log as it was at some time.
+    derive "Drop"
+    field "prefix" "Element<Appends>" private
+    ghost "keeps"
+    send
+    sync
+    drop "history::Seen::impl-Drop::drop"
+}
+crate ffi_runtime
+public_type ffi_runtime::call::Held {
+    doc What C has while it reads or writes borrowed bytes in place, in a block of its own.
+    enum
+    variant "Shared" tuple
+    field "0" "Use" private
+    variant "Alone" tuple
+    field "0" "Entered" private
+}
+public_type ffi_runtime::lend::Use {
+    doc It keeps the value, and all that was lent for the same lifetime. It is linear, so whoever began it ends it.
+    field "lend" "Lend" private
+    field "piece" "Piece" private invariant
+    ghost "fits"
+}
+public_type ffi_runtime::lend::Entered {
+    doc A use through a loan. Nobody else has the value until it ends, and nothing ends the loan.
+    field "node" "&'static Node" private
+    field "turn" "Turn" private invariant
+    field "idle" "Idle" private invariant
+    ghost "fits"
+}
+public_type ffi_runtime::node::Node {
+    doc A contract sees the names that whatever goes with it has.
+    derive "Drop"
+    field "locked" "KeyedMutex<Locked>" private
+    drop "ffi_runtime::node::Node::impl-Drop::drop"
+}
+crate kio
+crate paths
+crate kixel_net
+crate moq_coding
+crate moq_ietf
+crate moq_framing
+crate track_ledger
+crate rangemap
+crate record
+crate slab
+crate track_demand
+crate track_late
+crate track_parts
+crate track_engine
+crate session_parts
+crate session_edge
+public_type session_edge::Stream {
+    doc A stream of the session, until `next` said how both of its halves ended.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+crate session_checks
+crate session_streams
+crate moq_lite
+crate format
+crate lemmas
+crate flate_flush
+crate bytes
+crate common
+crate flate_blocks
+crate flate_deflate
+crate moq_data
+crate inflate
+crate flate_inflate
+crate session_frames
+crate lite_parts
+crate session_tracks
+crate ietf_tracks
+crate moq_ietf_session
+crate range_checks
+crate session_control
+crate session_ranges
+crate session_serve
+crate kixel_route
+crate kixel_relay
+crate kixel_node
+crate moq_net
+crate session_answer
+crate session_asks
+crate session_routes
+crate session_lists
+crate track_datagrams
+crate session_datagrams
+crate moq_session

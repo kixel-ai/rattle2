@@ -46,6 +46,103 @@ public_fn boundary::aliases::halvings {
 }
 public_impl boundary::calls "Show<Here>" for "Column"
 public_impl boundary::calls "Show<Here>" for "Scale"
+public_type boundary::cases::Column {
+    doc An integer below 8. Its invariant is proved, so a function that takes one needs no `requires`, and safe Rust can call it.
+    derive "Clone"
+    derive "Copy"
+    field "value" "u32" private invariant
+    ghost "below"
+    send
+    sync
+    implements "Clone"
+}
+public_impl boundary::cases "TryFrom<u32>" for "Column"
+public_impl boundary::cases "From<Column>" for "u32"
+public_fn boundary::cases::mask {
+    doc The shift needs the column's invariant.
+    total
+    parameter column "Column" "boundary::cases::Column"
+    result "u8"
+}
+public_fn boundary::cases::remaining {
+    doc How long until a timeout, by the clock that `clock` stands in for.
+    total
+    parameter now "u64"
+    parameter start "u64"
+    parameter timeout "u64"
+    result "u64"
+}
+public_fn boundary::cases::count_if {
+    doc `Unconditional` says that the closure has no `requires`, so safe Rust can pass any.
+    parameter bytes "&[u8]"
+    parameter test "&mut (dyn FnMut(u8) -> bool + Unconditional + Drop)"
+    result "usize"
+}
+public_fn boundary::cases::deposit {
+    doc Adds an amount to what every thread has deposited, and gives the total.
+    parameter amount "u64"
+    result "u64"
+}
+public_fn boundary::cases::first_digit {
+    total
+    parameter text "&str"
+    result "Option<u32>"
+}
+public_fn boundary::cases::reverse {
+    total
+    parameter bytes "&mut [u8]"
+}
+public_impl boundary::cases "Shape" for "Square"
+public_impl boundary::cases "Shape" for "Boxes"
+public_fn boundary::cases::zoo {
+    doc Only tests the translator: it has `Vec`, `Box`, `dyn`, closures, enums, and signed and floating-point numbers.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::cases::levels {
+    doc Holds one lock while it takes another. Their levels let Rattle prove that this can't deadlock, and aren't in the MIR.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::cases::operators {
+    doc The operators, each on random numbers.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::cases::vectors {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::cases::remaining_cases {
+    doc Each takes its numbers from bytes, for the interpreter to run too.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::cases::mask_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::cases::count_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::cases::deposit_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::cases::digit_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::cases::reverse_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_type boundary::crossing::Acked {
     doc A packet that arrived. `unused` needs its invariant.
     derive "Clone"
@@ -841,7 +938,7 @@ public_fn boundary::values::piped {
 public_fn boundary::values::sent {
     doc The callback has the message for itself.
     parameter message "Message" "boundary::values::Message"
-    parameter send "&(dyn Fn(Message, Column) -> Result<Message, String> + Unconditional + Drop)" "boundary::values::Message" "boundary::Column" "boundary::values::Message" "std::string::String"
+    parameter send "&(dyn Fn(Message, Column) -> Result<Message, String> + Unconditional + Drop)" "boundary::values::Message" "boundary::cases::Column" "boundary::values::Message" "std::string::String"
     result "Message" "boundary::values::Message"
 }
 public_fn boundary::values::coded {
@@ -856,102 +953,6 @@ public_fn boundary::values::values_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
-public_fn boundary::mask {
-    doc The shift needs the column's invariant.
-    total
-    parameter column "Column" "boundary::Column"
-    result "u8"
-}
-public_fn boundary::remaining {
-    doc How long until a timeout, by the clock that `clock` stands in for.
-    total
-    parameter now "u64"
-    parameter start "u64"
-    parameter timeout "u64"
-    result "u64"
-}
-public_fn boundary::count_if {
-    doc `Unconditional` says that the closure has no `requires`, so safe Rust can pass any.
-    parameter bytes "&[u8]"
-    parameter test "&mut (dyn FnMut(u8) -> bool + Unconditional + Drop)"
-    result "usize"
-}
-public_fn boundary::deposit {
-    doc Adds an amount to what every thread has deposited, and gives the total.
-    parameter amount "u64"
-    result "u64"
-}
-public_fn boundary::first_digit {
-    total
-    parameter text "&str"
-    result "Option<u32>"
-}
-public_fn boundary::reverse {
-    total
-    parameter bytes "&mut [u8]"
-}
-public_impl boundary "Shape" for "Square"
-public_impl boundary "Shape" for "Boxes"
-public_fn boundary::zoo {
-    doc Only tests the translator: it has `Vec`, `Box`, `dyn`, closures, enums, and signed and floating-point numbers.
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn boundary::levels {
-    doc Holds one lock while it takes another. Their levels let Rattle prove that this can't deadlock, and aren't in the MIR.
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn boundary::operators {
-    doc The operators, each on random numbers.
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn boundary::vectors {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn boundary::remaining_cases {
-    doc Each takes its numbers from bytes, for the interpreter to run too.
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn boundary::mask_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn boundary::count_cases {
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn boundary::deposit_cases {
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn boundary::digit_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_fn boundary::reverse_cases {
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
-public_type boundary::Column {
-    derive "Clone"
-    derive "Copy"
-    field "value" "u32" private invariant
-    ghost "below"
-    send
-    sync
-    implements "Clone"
-}
-public_impl boundary "TryFrom < u32 >" for "Column"
-public_impl boundary "From < Column >" for "u32"
 public_impl boundary "Show < Here >" for "Journal"
 public_impl boundary "Show < Here >" for "Reader < 'a >"
 public_impl boundary "Show < Here >" for "Counter"

@@ -234,6 +234,52 @@ public_fn hls_export::export::groups_at {
     parameter tag "&[u8]"
     parameter millis "u64"
     result "Option<(u64, &'a [u64])>"
+    clause "ensures"
+}
+public_type hls_export::export::Recorded {
+    doc A segment that a recording found.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "segment" "u64" public
+    field "source" "u64" public
+    doc The `id` of the source to fetch from, and of the init segment that it needs.
+    field "groups" "&'a [u64]" public
+    doc What to fetch, as `groups` gives it. None for a gap, of which there is no media.
+    field "start" "u128" public
+    doc Where the segment starts and ends, and where its media starts, in nanoseconds.
+    field "end" "u128" public
+    field "media" "u128" public
+    field "discontinuity" "u64" public
+    doc How many discontinuities came before it or start with it.
+    field "date" "Option<u64>" public
+    doc When it was, if there is a clock, in nanoseconds since 1970.
+    send
+    sync
+    implements "Clone"
+    drop "hls_export::export::Recorded::impl-Drop::drop"
+}
+public_fn hls_export::export::recorded {
+    doc The segment that `Rendition::next` found.
+    total
+    lifetime "'a"
+    parameter rendition "&'a Rendition" "hls_export::rendition::Rendition"
+    parameter recording "&Recording" "hls_rendition::recording::Recording"
+    parameter clock "Option<Clock>" "hls_export::clock::Clock"
+    result "Option<Recorded<'a>>" "hls_export::export::Recorded"
+}
+public_fn hls_export::export::emit {
+    doc The recording has the segment that it found, so it goes on after that.
+    total
+    parameter recording "&mut Recording" "hls_rendition::recording::Recording"
+}
+public_fn hls_export::export::skip {
+    doc The track no longer serves the segment that the recording found, so it goes on after that. False if it can't, as it began before
+    doc the segment, and would omit it.
+    total
+    parameter recording "&mut Recording" "hls_rendition::recording::Recording"
+    result "bool"
 }
 public_fn hls_export::export::multivariant {
     doc The multivariant playlist. Its URLs are each video's, once for each group of audio, or without video each audio's.
@@ -296,6 +342,34 @@ public_type hls_export::rendition::Served {
     implements "PartialEq"
     implements "Eq"
     drop "hls_export::rendition::Served::impl-Drop::drop"
+}
+public_type hls_export::rendition::Found {
+    doc What a recording finds.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Ready" unit
+    doc A segment, which `recorded` gives. It stays the next one until `emit` or `skip`.
+    variant "Pending" unit
+    doc There is no later one yet.
+    variant "Done" unit
+    doc The recording has all, as the last track ended. If the catalog still has the rendition, it may name another track, and then
+    doc this recording goes on with that. So it is only complete after `retire` or `cut`, or once the catalog ended.
+    variant "Failed" unit
+    doc The same, but the last track failed.
+    variant "Lost" unit
+    doc Media that it didn't read is gone, or the publisher restarted.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_export::rendition::Found::impl-Drop::drop"
 }
 public_type hls_export::rendition::Rendition {
     doc One rendition. Each time is one of its track.
@@ -672,13 +746,14 @@ public_fn "hls_export::rendition::impl-Rendition::timeline" {
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::segment_at" {
-    doc The segment that starts at `millis` milliseconds, as the manifest names it.
+    doc The segment whose media starts at `millis` milliseconds, as the manifest names it. Also one of a track that was replaced since,
+    doc as a player has an older manifest for a while.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
     parameter tag "&[u8]"
     parameter millis "u64"
-    result "Option<u64>"
+    result "Option<Listed<'_>>" "hls_rendition::listed::Listed"
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::depth" {
@@ -696,21 +771,35 @@ public_fn "hls_export::rendition::impl-Rendition::is_finished" {
     receiver "&self" "hls_export::rendition::Rendition"
     result "bool"
 }
-public_fn "hls_export::rendition::impl-Rendition::cursor" {
-    doc Where a recording starts: at the oldest segment that there is.
+public_fn "hls_export::rendition::impl-Rendition::record" {
+    doc Starts a recording, with the oldest segment that there is. It goes on through each track that replaces that one's.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
-    result "Cursor" "hls_window::cursor::Cursor"
+    result "Recording" "hls_rendition::recording::Recording"
 }
 public_fn "hls_export::rendition::impl-Rendition::next" {
-    doc What a recording finds next.
+    doc What the recording finds next.
     on "Rendition" "hls_export::rendition::Rendition"
     total
-    lifetime "'a"
-    receiver "&'a self" "hls_export::rendition::Rendition"
-    parameter cursor "&mut Cursor" "hls_window::cursor::Cursor"
-    result "Result<Next<'a>, Lost>" "hls_window::cursor::Next" "hls_window::cursor::Lost"
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter recording "&mut Recording" "hls_rendition::recording::Recording"
+    result "Found" "hls_export::rendition::Found"
+}
+public_fn "hls_export::rendition::impl-Rendition::recorded" {
+    doc The segment that `next` found.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter recording "&Recording" "hls_rendition::recording::Recording"
+    result "Option<Listed<'_>>" "hls_rendition::listed::Listed"
+}
+public_fn "hls_export::rendition::impl-Rendition::sources" {
+    doc The `id` of each source that is still needed, oldest first: what there is to fetch is of one of these. Any other may go.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Vec<u64>" "alloc::vec::Vec"
 }
 public_fn hls_export::grid_cases {
     total
@@ -749,6 +838,7 @@ public_fn hls_export::mpd_cases {
 }
 public_impl hls_export "crate::fmt::Debug" for "Clock < >"
 public_impl hls_export "crate::fmt::Debug" for "Served < >"
+public_impl hls_export "crate::fmt::Debug" for "Found < >"
 crate hls_escape
 public_type hls_escape::text::Token {
     doc Text that needs no escaping anywhere: a tag, a hash or a generation. It has no dot, which separates those in a URL.
@@ -914,69 +1004,6 @@ public_type hls_mpd::mpd::Manifest {
     drop "hls_mpd::mpd::Manifest::impl-Drop::drop"
 }
 crate hls_window
-public_type hls_window::cursor::Cursor {
-    doc A place among all the rows that a window ever had.
-    derive "Debug"
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    field "resets" "u64" private
-    doc The reset that it reads after.
-    field "next" "u64" private
-    doc The next row.
-    field "listed" "Option<u64>" private
-    doc How many rows there were as it opened, until it reads one. Those may be older than what their track serves, so a cursor
-    doc may skip them, and still omits nothing after what it began with.
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "hls_window::cursor::Cursor::impl-Drop::drop"
-}
-public_type hls_window::cursor::Next {
-    doc What a cursor finds.
-    lifetime "'a"
-    derive "Debug"
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    enum
-    variant "Ready" tuple
-    field "0" "&'a Row" private
-    variant "Pending" unit
-    doc There is no later row yet.
-    variant "Done" unit
-    doc There will be none.
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "hls_window::cursor::Next::impl-Drop::drop"
-}
-public_type hls_window::cursor::Lost {
-    doc The window dropped media that the cursor didn't read.
-    derive "Debug"
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "hls_window::cursor::Lost::impl-Drop::drop"
-}
 public_type hls_window::listing::Row {
     doc One segment of a playlist. Times are in nanoseconds.
     derive "Debug"
@@ -1026,6 +1053,32 @@ public_type hls_rendition::listed::Listed {
     sync
     implements "Clone"
     drop "hls_rendition::listed::Listed::impl-Drop::drop"
+}
+public_type hls_rendition::recording::Recording {
+    doc A place among the segments of a rendition.
+    doc
+    doc A rendition keeps the same media whether or not something records it. So a recording that reads slowly, or stopped, costs
+    doc nothing. It hears that it lost some.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "resets" "u64" private
+    doc How often all segments had been dropped as it started. Numbers may start anew after that.
+    field "next" "u64" private
+    doc The first segment that it still wants.
+    field "listed" "u64" private
+    doc It may skip those before this one, which were listed as it started, until it reads one. They may be older than what their
+    doc track serves, and a recording that begins after them omits nothing.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_rendition::recording::Recording::impl-Drop::drop"
 }
 public_type hls_rendition::track::Size {
     doc A picture's size in pixels.

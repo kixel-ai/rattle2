@@ -183,10 +183,9 @@ fits-push count old row new more stays moves fits = go old.phase refl
             (subst (λ phase. Fits phase count old.rows more) (sym is)
                 (stayed phase never is (subst (λ phase. Fits phase count old.rows (row ∷ more)) is fits)))
     go : (phase : Phase) → old.phase ≡ phase → Fits new.phase count new.rows more
-    go Live is = elim (moves is) [
-      | inl (failed, none) ↦ subst (λ phase. Fits phase count new.rows more) (sym failed) (subst Consecutive (sym none) (0, _))
-      | inr (still, dropped, few, same, _, _) ↦ live is (still, dropped, few, same)
-    ]
+    go Live is =
+        let (still, dropped, few, same, _, _, _) = moves is in
+        live is (still, dropped, few, same)
     go Ended is = gone Ended (λ is. absurd (cc (is))) is
     go Failed is = gone Failed (λ is. absurd (cc (is))) is
 

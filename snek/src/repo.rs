@@ -480,29 +480,9 @@ pub const TRANSLATED: &str = "[rs], [c] or [js]";
 
 /// What is printed of a program, and run in the interpreter.
 pub fn wanted(manifest: &Manifest, folder: &str) -> Result<Wanted> {
-    if let Some(it) = manifest.c(folder) {
-        return Ok(Wanted {
-            shown: it.shown.clone(),
-            exports: it.exports.keys().cloned().collect(),
-            interpreted: it.interpreted.clone(),
-            calls: it.calls.clone(),
-        });
-    }
-    let Some(rs) = manifest.rs(folder) else {
-        let js = manifest.js(folder);
-        let js = js.with_context(|| format!("rattle/{folder} has no {TRANSLATED}"))?;
-        return Ok(Wanted {
-            exports: js.functions(),
-            calls: js.calls.clone(),
-            ..Wanted::default()
-        });
-    };
-    Ok(Wanted {
-        shown: rs.shown.clone(),
-        exports: rs.exports.clone(),
-        interpreted: rs.interpreted.clone(),
-        calls: rs.calls.clone(),
-    })
+    manifest
+        .wanted(folder)
+        .with_context(|| format!("rattle/{folder} has no {TRANSLATED}"))
 }
 
 fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {

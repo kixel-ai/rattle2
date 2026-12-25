@@ -9,4 +9,4 @@ pub mod control;
 pub mod listing;
 pub mod read;
 pub mod talk;
-mod write;
+pub mod write;

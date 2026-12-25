@@ -3,7 +3,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
 from Rattle.snek_file.specs.Checks use
     IsCrate, are_below, checked, fits_js, is_name_if, is_path_at, is_path_if, is_path_ref, package_of, names_if, oracle_if, others, one_pin, package_and_paths, pins, pins_as, pins_in, roles
 from Rattle.snek_file.specs.Entry use
-    and_then, c_in, c_of, entry, find, foreign_in, foreign_of, has, has_bench, is_bench, is_there, js_exports, js_of, lacks, listed, names, need, rows_of, rs_in, rs_of, said, said_in, size, text,
+    and_then, c_in, c_of, entry, find, foreign_in, foreign_of, has, has_bench, is_bench, is_there, js_exports, js_of, js_of_vec, lacks, listed, names, need, rows_of, rs_in, rs_of, said, said_in, size, text,
     texts, texts_of, unless, value, wanted
 from Rattle.snek_file.specs.Lemmas.Finds use Each, HeadsAll, HeadsRest, InAll, InRows, NotBench, OfFile, Ours, holds, one_table, ours
 from Rattle.snek_file.specs.Lemmas.Means use
@@ -12,7 +12,7 @@ from Rattle.snek_file.specs.Lemmas.Means use
 from Rattle.snek_file.specs.Lemmas.NamedPins use in_both, pins_are
 from Rattle.snek_file.specs.Lemmas.Once use one_value
 from Rattle.snek_file.specs.Meaning use
-    AreBelow, CIs, CrateIs, ForeignIs, Has, IfBelow, InVec, JsCalls, JsFits, JsIs, KeysAt, LeadsBelow, NamesPin, Neither, RsIs, WantedAt, named
+    AreBelow, CIs, CrateIs, ForeignIs, Has, IfBelow, InVec, JsOfVec, JsFits, JsIs, KeysAt, LeadsBelow, NamesPin, Neither, RsIs, WantedAt, named
 from Rattle.snek_file.types use checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as AForeign, entry-Js as AJs, entry-Rs as ARs, entry-Wanted as Wanted
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, all as all_of, fits, is, is_none, kind_of, table_of
 from Rattle.snek_tables.specs.Lemmas.Paths use is_plain
@@ -300,30 +300,23 @@ js_names lines all key known = by (find all JsExports) (at_section Crate lines a
     by None none = (λ never. absurd never, λ (value, set). absurd (none key value set))
     by (Some section) at = names_here Crate lines JsExports section at key
 
-js_called : (lines : List Line) (all : List Section) (key : Ref) → Known Crate lines all → Has key (js_exports all) ↔ JsCalls lines key
-js_called lines all key known =
-    let first = names (rows_of (find all JsExports)) in
+js_vec_is : (lines : List Line) (all : List Section) (key : Ref) → Known Crate lines all → Has key (js_of_vec all) ↔ JsOfVec lines key
+js_vec_is lines all key known =
     let any = listed all JsVec (bytes "any") in
     let copy = listed all JsVec (bytes "copy") in
     let other = listed all JsVec (bytes "other") in
-    let (split_other, join_other) = in_both key ((first ++ any) ++ copy) other in
-    let (split_copy, join_copy) = in_both key (first ++ any) copy in
-    let (split_any, join_any) = in_both key first any in
-    let (to_first, from_first) = js_names lines all key known in
+    let (split_other, join_other) = in_both key (any ++ copy) other in
+    let (split_copy, join_copy) = in_both key any copy in
     let (to_any, from_any) = in_vec lines all (bytes "any") key known js_any in
     let (to_copy, from_copy) = in_vec lines all (bytes "copy") key known js_copy in
     let (to_other, from_other) = in_vec lines all (bytes "other") key known js_other in
     (λ has. elim (split_other has) [
-        | inl more ↦ elim (split_copy more) [
-          | inl most ↦ elim (split_any most) [ inl it ↦ inl (to_first it) | inr it ↦ inr (inl (to_any it)) ]
-          | inr it ↦ inr (inr (inl (to_copy it)))
-        ]
-        | inr it ↦ inr (inr (inr (to_other it)))
+        | inl more ↦ elim (split_copy more) [ inl it ↦ inl (to_any it) | inr it ↦ inr (inl (to_copy it)) ]
+        | inr it ↦ inr (inr (to_other it))
       ], λ called. elim called [
-        | inl it ↦ join_other (inl (join_copy (inl (join_any (inl (from_first it))))))
-        | inr (inl it) ↦ join_other (inl (join_copy (inl (join_any (inr (from_any it))))))
-        | inr (inr (inl it)) ↦ join_other (inl (join_copy (inr (from_copy it))))
-        | inr (inr (inr it)) ↦ join_other (inr (from_other it))
+        | inl it ↦ join_other (inl (join_copy (inl (from_any it))))
+        | inr (inl it) ↦ join_other (inl (join_copy (inr (from_copy it))))
+        | inr (inr it) ↦ join_other (inr (from_other it))
       ])
 
 js_says : (lines : List Line) (all : List Section) → Known Crate lines all → JsIs lines (js_of all)
@@ -338,10 +331,11 @@ js_says lines all known =
         go None _ never = absurd (grind_qf only never)
         go (Some _) head _ = head
     it : AJs
-    it = record { exports = js_exports all; calls = said all Js (bytes "calls") }
+    it = record { exports = js_exports all; of_vec = js_of_vec all; calls = said all Js (bytes "calls") }
     says : Heads lines (named [ bytes "js" ]) ⊎ Heads lines (named [ bytes "js", bytes "exports" ]) ⊎ Heads lines (named [ bytes "js", bytes "vec" ])
         → JsIs lines (Some it)
-    says head = (head, λ key. js_called lines all key known, said_is Crate lines all Js (bytes "calls") known (tt, inr headed_js) js_calls)
+    says head = (head, λ key. js_names lines all key known, λ key. js_vec_is lines all key known,
+        said_is Crate lines all Js (bytes "calls") known (tt, inr headed_js) js_calls)
     by : (js exports vec : Bool) → has all Js ≡ js → has all JsExports ≡ exports → has all JsVec ≡ vec
         → JsIs lines (cond (js || (exports || vec)) (Some it) None)
     by true _ _ is _ _ = says (inl (there Js _ _ (tt, inr headed_js) refl is))
@@ -353,18 +347,24 @@ js_says lines all known =
 
 js_fits : (it : Entry) (js : Option AJs) → fits_js it js ≡ true → JsFits it js
 js_fits it None _ = tt
-js_fits it (Some js) fine = by js.exports js.calls it.rs it.c it.foreign fine
+js_fits it (Some js) fine = by js.exports js.of_vec js.calls it.rs it.c it.foreign fine
   where
-    by : (exports : List Ref) (calls : Option Ref) (rs : Option ARs) (c : Option Wanted) (foreign : Option AForeign)
-        → cond (is_none exports) (is_there rs && not (is_there calls)) (not (is_there rs) && (not (is_there c) && not (is_there foreign))) ≡ true
-        → ((exports ≡ []) × (calls ≡ None) × (rs ≢ None)) ⊎ ((exports ≢ []) × (rs ≡ None) × (c ≡ None) × (foreign ≡ None))
-    by [] None (Some _) _ _ _ = inl (refl, refl, λ never. grind_qf only never)
-    by [] (Some _) (Some _) _ _ never = absurd (grind_qf only never)
-    by [] _ None _ _ never = absurd (grind_qf only never)
-    by (_ ∷ _) _ None None None _ = inr (λ never. grind_qf only never, refl, refl, refl)
-    by (_ ∷ _) _ (Some _) _ _ never = absurd (grind_qf only never)
-    by (_ ∷ _) _ None (Some _) _ never = absurd (grind_qf only never)
-    by (_ ∷ _) _ None None (Some _) never = absurd (grind_qf only never)
+    by : (exports of_vec : List Ref) (calls : Option Ref) (rs : Option ARs) (c : Option Wanted) (foreign : Option AForeign)
+        → cond (is_none exports && is_none of_vec) (is_there rs && not (is_there calls))
+            (not (is_there rs) && (not (is_there c) && not (is_there foreign))) ≡ true
+        → ((exports ≡ []) × (of_vec ≡ []) × (calls ≡ None) × (rs ≢ None))
+          ⊎ (((exports ≢ []) ⊎ (of_vec ≢ [])) × (rs ≡ None) × (c ≡ None) × (foreign ≡ None))
+    by [] [] None (Some _) _ _ _ = inl (refl, refl, refl, λ never. grind_qf only never)
+    by [] [] (Some _) (Some _) _ _ never = absurd (grind_qf only never)
+    by [] [] _ None _ _ never = absurd (grind_qf only never)
+    by [] (_ ∷ _) _ None None None _ = inr (inr (λ never. grind_qf only never), refl, refl, refl)
+    by [] (_ ∷ _) _ (Some _) _ _ never = absurd (grind_qf only never)
+    by [] (_ ∷ _) _ None (Some _) _ never = absurd (grind_qf only never)
+    by [] (_ ∷ _) _ None None (Some _) never = absurd (grind_qf only never)
+    by (_ ∷ _) _ _ None None None _ = inr (inl (λ never. grind_qf only never), refl, refl, refl)
+    by (_ ∷ _) _ _ (Some _) _ _ never = absurd (grind_qf only never)
+    by (_ ∷ _) _ _ None (Some _) _ never = absurd (grind_qf only never)
+    by (_ ∷ _) _ _ None None (Some _) never = absurd (grind_qf only never)
 
 -- ---- The file of a crate
 

@@ -11,8 +11,11 @@ pub mod rendition;
 
 pub use clock::Clock;
 pub use counts::Counts;
-pub use export::{cut_groups, groups, groups_at, manifest, multivariant, part_groups, rendition_uri, request, size, source, timestamp, token};
-pub use rendition::{LowLatency, Rendition, Served};
+pub use export::{
+    Recorded, cut_groups, emit, groups, groups_at, manifest, multivariant, part_groups, recorded, rendition_uri, request, size, skip,
+    source, timestamp, token,
+};
+pub use rendition::{Found, LowLatency, Rendition, Served};
 
 /// Folds bytes into a hash.
 fn mix(bytes: &[u8]) -> u64 {

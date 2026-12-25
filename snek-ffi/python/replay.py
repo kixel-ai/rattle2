@@ -1,147 +1,99 @@
-"""Makes the calls that Rattle's interpreter recorded of a crate, and compares each answer. `../examples/replay` writes what calls this,
-with the crate's calls as Python's values. The arguments are the crate's folder of answers, `positions` or `names`, and the functions
-that another test calls."""
+"""What each program that `../examples/replay` writes needs of Python. Its arguments are the crate's folder of answers, and the
+functions that another test calls."""
 
 import itertools
-import keyword
 import pathlib
+import struct
 import sys
-from dataclasses import dataclass
-from typing import Any
+import traceback
+from types import ModuleType
+from typing import Any, Callable, TypeVar
+
+T = TypeVar("T")
+E = TypeVar("E", bound=Exception)
+
+FORMATS: Any = dict(u8="B", u16="H", u32="I", u64="Q", usize="Q", i8="b", i16="h", i32="i", i64="q", isize="q", f32="f", f64="d")
 
 
-@dataclass
-class Name:
-    """An object that later calls name."""
-
-    name: str
+def some(it: T | None) -> T:
+    assert it is not None
+    return it
 
 
-@dataclass
-class Shown:
-    """An object that the interpreter showed: its class, and what each of these methods tells of it."""
-
-    kind: type
-    tells: dict[str, object]
-
-
-@dataclass
-class Ok:
-    value: object
-
-
-@dataclass
-class Err:
-    exception: Any
-    error: object
-
-
-class Different(Exception):
-    pass
-
-
-CALLED: set[str] = set()
-
-
-def same(got, expected, named):
-    """Compares the classes too, as `True == 1` and an `IntEnum` is equal to its number."""
-
-    def expect(is_right):
-        if not is_right:
-            raise Different(f"{got!r} and not {expected!r}")
-
-    match expected:
-        case Name(name):
-            expect(got is not None and not isinstance(got, (int, str, tuple, list, memoryview)))
-            named[name] = got
-        case Shown(kind, tells):
-            expect(type(got) is kind)
-            for method, answer in tells.items():
-                CALLED.add(f"{kind.__name__}.{method}")
-                same(getattr(got, method)(), answer, named)
-        case bytes():
-            expect(type(got) is memoryview and got == expected and bytes(got) == expected)
-        case list() | tuple():
-            expect(type(got) is type(expected) and len(got) == len(expected))
-            for one, other in zip(got, expected):
-                same(one, other, named)
-            # But for buffers, whose classes differ, each has to be the very value that Python makes itself.
-            if not named and isinstance(expected, tuple):
-                expect(got == expected and hash(got) == hash(expected) if hashable(expected) else got == expected)
-        case _:
-            expect(type(got) is type(expected) and got == expected)
-
-
-def hashable(value):
+def raises(kind: type[E], call: Callable[[], object]) -> E:
     try:
-        hash(value)
-    except TypeError:
-        return False
-    return True
+        got = call()
+    except kind as error:
+        assert type(error) is kind
+        return error
+    raise AssertionError(f"{got!r} and no {kind.__name__}")
 
 
-def given(value, named):
-    match value:
-        case Name(name):
-            return named[name]
-        case list():
-            return [given(it, named) for it in value]
-        case tuple() if type(value) is tuple:
-            return tuple(given(it, named) for it in value)
-        case _:
-            return value
+def is_number(it: int, number: int) -> bool:
+    """`True` is equal to 1, and an `IntEnum` to its number."""
+    return type(it) is int and it == number
 
 
-def attribute(module, path):
-    for name in path.split("."):
-        module = getattr(module, name)
-    return module
+def float32_of(bits: int) -> float:
+    return float(struct.unpack("f", struct.pack("I", bits))[0])
 
 
-def replay(module, calls, cases, everything):
-    folder, mode, *elsewhere = pathlib.Path(sys.argv[1]), *sys.argv[2:]
-    named: dict[str, object] = {}
-    for line, path, *call in calls:
+def float64_of(bits: int) -> float:
+    return float(struct.unpack("d", struct.pack("Q", bits))[0])
+
+
+def bits_of_float32(it: float) -> int:
+    assert type(it) is float
+    return int(struct.unpack("I", struct.pack("f", it))[0])
+
+
+def bits_of_float64(it: float) -> int:
+    assert type(it) is float
+    return int(struct.unpack("Q", struct.pack("d", it))[0])
+
+
+def numbers(ty: str, items: list[Any]) -> memoryview:
+    """Memory of Python's that never changes. None of it has no format."""
+    form = FORMATS[ty]
+    return memoryview(struct.pack(f"{len(items)}{form}", *items)).cast(form) if items else memoryview(b"")
+
+
+def number(it: Any, at: int) -> Any:
+    with it.read() as view:
+        return view[at]
+
+
+def is_bytes(it: Any, want: bytes) -> bool:
+    if type(it).__name__.endswith("Mut"):
+        with it.write() as view:
+            return not view.readonly and bytes(view) == want
+    with it.read() as view:
+        got = it.copy()
+        return view.readonly and view == want and type(got) is bytes and got == want
+
+
+def replay(
+    module: ModuleType,
+    steps: list[tuple[str, Callable[[], None]]],
+    cases: list[tuple[str, Callable[[Any], int]]],
+    uncalled: list[str],
+) -> None:
+    folder, elsewhere = pathlib.Path(sys.argv[1]), sys.argv[2:]
+    for at, step in steps:
         try:
-            if path == "drop":
-                named.pop(*call)
-                continue
-            args, names, expected = call
-            CALLED.add(path)
-            function, args = attribute(module, path), given(args, named)
-            names = [f"{it}_" if keyword.iskeyword(it) else it for it in names]
-            before = len(args) - len(names)
-            if mode == "names":
-                made = lambda: function(*args[:before], **dict(zip(names, args[before:])))
-            else:
-                made = lambda: function(*args)
-            match expected:
-                case Ok(value):
-                    same(made(), value, named)
-                case Err(exception, error):
-                    try:
-                        got = made()
-                    except exception as raised:
-                        same(raised.error, error, named)
-                    else:
-                        raise Different(f"{got!r} and no {exception.__name__}")
-            # No name of a value may keep it alive, nor a view that borrows it.
-            del args, made
+            step()
         except Exception as error:
-            sys.exit(f"line {line} of {module.__name__}'s calls.txt, by {mode}: {type(error).__name__}: {error}")
-    inputs = [bytes.fromhex(it) for it in (folder / "cases.txt").read_text().splitlines()]
-    count = 0
-    for name in cases:
-        CALLED.add(name)
-        function = getattr(module, name)
+            line = traceback.extract_tb(error.__traceback__)[1].line
+            sys.exit(f"{at}: this isn't so: {line}: {type(error).__name__}: {error}")
+    inputs = [bytes.fromhex(it) for it in (folder / "cases.txt").read_text().splitlines()] if cases else []
+    for name, function in cases:
         answers = (folder / f"{name}.txt").read_text().splitlines()
-        for at, (case, answer) in enumerate(itertools.zip_longest(inputs, answers)):
-            # The same bytes in place, copied from a buffer that may change, and as a part of another.
-            for it in (case, memoryview(b"." + case)[1:]) if at % 16 == 0 else (case,):
+        for number, (case, answer) in enumerate(itertools.zip_longest(inputs, answers), 1):
+            # The same bytes where they lie, and as a part of others.
+            for it in (case, memoryview(b"." + case)[1:]):
                 got = function(it)
                 if type(got) is not int or got != int(answer):
-                    sys.exit(f"line {at + 1} of {module.__name__}'s cases.txt: {name} gives {got} and not {answer}")
-            count += 1
-    if missing := set(everything) - CALLED - set(elsewhere):
-        sys.exit(f"no test calls {', '.join(sorted(missing))} of {module.__name__}")
-    print(f"{module.__name__} agrees, by {mode}: {len(calls)} calls and {count} cases")
+                    sys.exit(f"line {number} of {module.__name__}'s cases.txt: {name} gives {got} and not {answer}")
+    if set(uncalled) != set(elsewhere):
+        sys.exit(f"no recorded call has {uncalled} of {module.__name__}, and not {elsewhere}")
+    print(f"{module.__name__} agrees: {len(steps)} steps and {len(cases) * len(inputs)} cases")

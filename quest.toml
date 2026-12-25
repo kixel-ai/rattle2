@@ -137,6 +137,7 @@ paths = [
   "rattle/slab/mir/**",
   "rattle/snek_goals/mir/**",
   "rattle/snek_ledger/mir/**",
+  "rattle/snek_maker/mir/**",
   "rattle/snek_manifest/mir/**",
   "rattle/snek_plan/mir/**",
   "rattle/snek_schedule/mir/**",
@@ -147,7 +148,44 @@ paths = [
   "snek/**",
 ]
 after = ["mir"]
-run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
+# `plans` has those that it skips.
+run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek -- --skip ours::both_"
+
+# That what makes the plan in Rattle plans each crate here as `snek` does, in every mode. It hashes their files, so it runs after an edit
+# of any.
+[tests.plans]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "mir2rs/**",
+  "parity/*",
+  "parity/*/Cargo.toml",
+  "parity/src/**",
+  "parity/tests/**",
+  "rattle-ir/**",
+  "rattle/**/lemmas/**",
+  "rattle/**/proofs/**",
+  "rattle/**/snek.toml",
+  "rattle/**/specs/**",
+  "rattle/**/src/**",
+  "rattle/snek_goals/mir/**",
+  "rattle/snek_ledger/mir/**",
+  "rattle/snek_maker/mir/**",
+  "rattle/snek_manifest/mir/**",
+  "rattle/snek_plan/mir/**",
+  "rattle/snek_schedule/mir/**",
+  "rattle/snek_toml/mir/**",
+  "rust-toolchain.toml",
+  "snek-ffi/*/Cargo.toml",
+  "snek.toml",
+  "snek/**",
+]
+after = ["mir"]
+run = "cargo test -p parity --test maker ours::both_"
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
 # calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that the runtime works here, that each target's library
@@ -264,7 +302,7 @@ paths = [
 after = ["mir"]
 run = "cargo test -p snek-ffi -p snek-std"
 
-# Every exported function of three crates, called from C, and of two from Go, with AddressSanitizer.
+# Every exported function of three crates, called from C, C++ and Go, with AddressSanitizer.
 [tests.snek-ffi-c]
 tier = "gate"
 paths = [
@@ -507,7 +545,7 @@ paths = [
 after = ["mir"]
 run = "mir2rs/tests/planted.py"
 
-# What five proven crates export, called from three versions of CPython with AddressSanitizer.
+# What three proven crates export, called from three versions of CPython with AddressSanitizer.
 [tests.snek-ffi-python]
 tier = "gate"
 paths = [
@@ -517,18 +555,14 @@ paths = [
   "generated/*/Cargo.toml",
   "generated/build.rs",
   "generated/lib.rs",
-  "generated/moq_auth/**",
-  "generated/moq_mux_core/**",
-  "generated/moq_track/**",
+  "generated/boundary/**",
   "generated/moq_wire/**",
   "generated/slab/**",
   "generated/spike/**",
   "mir2rs/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
-  "rattle/moq_auth/mir/**",
-  "rattle/moq_mux_core/mir/**",
-  "rattle/moq_track/mir/**",
+  "rattle/boundary/mir/**",
   "rattle/moq_wire/mir/**",
   "rattle/slab/mir/**",
   "rattle/snek.sh",
@@ -554,18 +588,14 @@ paths = [
   "generated/*/Cargo.toml",
   "generated/build.rs",
   "generated/lib.rs",
-  "generated/moq_auth/**",
-  "generated/moq_mux_core/**",
-  "generated/moq_track/**",
+  "generated/boundary/**",
   "generated/moq_wire/**",
   "generated/slab/**",
   "generated/spike/**",
   "mir2rs/**",
   "rattle-ir/**",
   "rattle/**/snek.toml",
-  "rattle/moq_auth/mir/**",
-  "rattle/moq_mux_core/mir/**",
-  "rattle/moq_track/mir/**",
+  "rattle/boundary/mir/**",
   "rattle/moq_wire/mir/**",
   "rattle/slab/mir/**",
   "rattle/snek.sh",

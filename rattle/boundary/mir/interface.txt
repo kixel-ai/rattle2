@@ -50,12 +50,16 @@ public_type boundary::crossing::Acked {
     doc A packet that arrived. `unused` needs its invariant.
     derive "Clone"
     derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
     field "packet" "u64" private
     field "size" "u16" private invariant
     ghost "fits"
     send
     sync
     implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_fn "boundary::crossing::impl-Acked::new" {
     on "Acked" "boundary::crossing::Acked"

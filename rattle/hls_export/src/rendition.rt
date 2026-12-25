@@ -5,8 +5,8 @@ use hls_grid::Timestamp;
 use hls_mpd::Span;
 use hls_parts::{Answer, Index, Request, Shown};
 use hls_playlist::{Part, Segment, Snapshot, media};
-use hls_rendition::{Epoch, Listed, Size, Source, Tracks};
-use hls_window::{Cursor, Lost, Next, Phase, Window};
+use hls_rendition::{Epoch, Listed, Next, Recording, Size, Source, Tracks};
+use hls_window::{Phase, Window};
 
 use crate::clock::Clock;
 
@@ -28,6 +28,22 @@ pub enum Served {
     SoFar,
     /// All but the last. Another track took over and cut that one short, so the segment has another URL, whose parts are all there.
     ButLast,
+}
+
+/// What a recording finds.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Found {
+    /// A segment, which `recorded` gives. It stays the next one until `emit` or `skip`.
+    Ready,
+    /// There is no later one yet.
+    Pending,
+    /// The recording has all, as the last track ended. If the catalog still has the rendition, it may name another track, and then
+    /// this recording goes on with that. So it is only complete after `retire` or `cut`, or once the catalog ended.
+    Done,
+    /// The same, but the last track failed.
+    Failed,
+    /// Media that it didn't read is gone, or the publisher restarted.
+    Lost,
 }
 
 /// One rendition. Each time is one of its track.
@@ -487,13 +503,12 @@ impl Rendition {
         all
     }
 
-    /// The segment that starts at `millis` milliseconds, as the manifest names it.
-    pub fn segment_at(&self, tag: &[u8], millis: u64) -> Option<u64>
-        ensures { specs.ServesNewest tag.now millis self.now.tracks result }
+    /// The segment whose media starts at `millis` milliseconds, as the manifest names it. Also one of a track that was replaced since,
+    /// as a player has an older manifest for a while.
+    pub fn segment_at(&self, tag: &[u8], millis: u64) -> Option<Listed<'_>>
+        ensures { specs.FindsAt tag.now millis (specs.entries self.now.tracks) result }
     {
-        let track = self.tracks.newest()?;
-        let listed = Listed { row: track.window().find_at(millis)?, track, is_inherited: false };
-        if listed.tag().bytes() == tag { Some(listed.row.segment) } else { None }
+        self.tracks.find_at(tag, millis)
     }
 
     /// How far back the DASH manifest lets a player seek, in nanoseconds: the depth of the window, or what it has if the track
@@ -525,13 +540,29 @@ impl Rendition {
         self.tracks.phase() != Phase::Live
     }
 
-    /// Where a recording starts: at the oldest segment that there is.
-    pub fn cursor(&self) -> Cursor {
-        self.tracks.cursor()
+    /// Starts a recording, with the oldest segment that there is. It goes on through each track that replaces that one's.
+    pub fn record(&self) -> Recording {
+        self.tracks.record()
     }
 
-    /// What a recording finds next.
-    pub fn next<'a>(&'a self, cursor: &mut Cursor) -> Result<Next<'a>, Lost> {
-        self.tracks.next(cursor)
+    /// What the recording finds next.
+    pub fn next(&self, recording: &mut Recording) -> Found {
+        match self.tracks.next(recording) {
+            Ok(Next::Ready(_)) => Found::Ready,
+            Ok(Next::Pending) => Found::Pending,
+            Ok(Next::Done) => Found::Done,
+            Ok(Next::Failed) => Found::Failed,
+            Err(_) => Found::Lost,
+        }
+    }
+
+    /// The segment that `next` found.
+    pub fn recorded(&self, recording: &Recording) -> Option<Listed<'_>> {
+        self.tracks.from(recording.next())
+    }
+
+    /// The `id` of each source that is still needed, oldest first: what there is to fetch is of one of these. Any other may go.
+    pub fn sources(&self) -> Vec<u64> {
+        self.tracks.sources()
     }
 }

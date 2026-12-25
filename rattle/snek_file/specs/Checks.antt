@@ -23,7 +23,7 @@ Fine = Result (Unit {0}) Fault
 abbrev pub fits_js : Entry → Option Js → Bool
 fits_js _ None = true
 fits_js it (Some js) =
-    cond (is_none js.exports) (is_there it.rs && not (is_there js.calls))
+    cond (is_none js.exports && is_none js.of_vec) (is_there it.rs && not (is_there js.calls))
       (not (is_there it.rs) && (not (is_there it.c) && not (is_there it.foreign)))
 
 abbrev pub roles : Entry → Fine

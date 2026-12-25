@@ -2,9 +2,9 @@
 
 ## Goal
 
-Fewer things to trust between a contract and what runs. The proof core of `snek` becomes a native Rattle binary. Lean proofs for four compiled WebAssembly leaves (`varint`, `packet`, `auth`, `lite`) are done; `mir2wasm` soundness is done for functions without floats, in [`m17`](/quest/m17/README.md).
+Fewer things to trust between a contract and what runs: move `snek`'s proof core to a native Rattle binary, retire the unshipped `wasm2lean` leaf proofs (#255) in favor of automated translation validation on the shipping `mir2llvm` backend, recover zero-patch AnTT-checked 32-bit (`wasm32`/`armv7`) overflow proofs for `mir2rs`, and verify multi-endpoint protocol liveness across `kuic` and `moq` sans-IO cores with `klaw` and adversarial simulation. `mir2wasm` soundness is done for functions without floats, in [`m17`](/quest/m17/README.md).
 
 ## Plan
 
-- **Keep the proofs apart.** Rattle's proof covers its MIR, and a Lean proof covers one module's compiled bytes. Say which one a claim rests on, and never add them up.
+- **Keep proven, SMT-validated, and tested claims strictly apart.** Rattle/AnTT proves MIR (and `verdict32` proves 32-bit MIR conditional on Rust's allocator axiom); `mir2llvm` translation validation SMT-validates `MIR → -O0 LLVM IR → opt -O3`; `klaw` exhaustively tests multi-endpoint liveness within finite model bounds, and seeded simulation tests larger realistic scales. Never add them up into a single claim.
 - `mir2rs` stays the one backend that ships for native code until [`mir2llvm`](/README.md#what-it-lacks-for-a-binding) can carry the bindings.

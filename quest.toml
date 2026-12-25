@@ -693,10 +693,9 @@ paths = [
   "rattle/slab/mir/**",
   "record/**",
   "rust-toolchain.toml",
+  "snek-ffi/*/Cargo.toml",
 ]
 after = ["mir"]
-# As above.
-cache = false
 run = "ffi/test.sh"
 
 # Reads every quest and root file it links.

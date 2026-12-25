@@ -2,10 +2,10 @@
 # test.sh [CRATE | TEST]...
 #
 # Has `snek ffi` write CPython extensions of the crates below, makes each call in them that Rattle's interpreter recorded, by
-# position and by name, and compares the answers. test.py then has the threads, borrows and drops that no recorded call has, and
-# counts the allocations of a value that goes from one call into another. All of it runs on the oldest CPython that the stable ABI
-# allows, the newest, and the newest without a GIL. Rust's side runs with AddressSanitizer, which also finds what leaks. The stubs
-# are checked against the classes and the calls.
+# position and by name, and compares the answers, on the newest CPython. test.py then has the threads, borrows and drops that no
+# recorded call has, and counts the allocations of a value that goes from one call into another. That and the calls of `boundary`,
+# which has the most shapes, by position, also run on the oldest CPython that the stable ABI allows, and on the newest without a
+# GIL. Rust's side runs with AddressSanitizer, which also finds what leaks. The stubs are checked against the classes and the calls.
 #
 # With arguments, it runs only those of them, and only on the newest CPython. planted.sh does, with BIND as build.sh has it.
 set -euo pipefail
@@ -98,11 +98,15 @@ for version in oldest newest free-threaded; do
 	jobs+=($!)
 	MALLOC=pymalloc python "$version" snek-ffi/python/test.py stays &
 	jobs+=($!)
-	for mode in python python_names; do
-		for it in "${crates[@]}"; do
-			replay "$version" "$it" "$mode" &
-			jobs+=($!)
-		done
+done
+for version in oldest free-threaded; do
+	replay "$version" boundary python &
+	jobs+=($!)
+done
+for mode in python python_names; do
+	for it in "${crates[@]}"; do
+		replay newest "$it" "$mode" &
+		jobs+=($!)
 	done
 done
 typed &

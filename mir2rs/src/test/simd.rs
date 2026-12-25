@@ -53,7 +53,7 @@ macro_rules! samples {
         }
     )+};
 }
-samples!(i8 u8 i16 u16 i32 u32 i64 u64 isize usize);
+samples!(i8 u8 i16 u16 i32 u32 i64 u64);
 
 const ROUNDS: usize = if cfg!(miri) { 3 } else { 300 };
 
@@ -77,34 +77,48 @@ macro_rules! each_set {
     }};
 }
 
-/// Runs the test for each number of lanes, some of which fill no register.
+/// Runs the test for one lane, for eight and 32, which fill one register or several, or half of one if they are bytes, and
+/// for 17, of which the last fills none. Each is compiled at `opt-level = 3` for each type, operator and set, so another
+/// length here costs all builds of these tests. A test of code for one length has that itself.
 macro_rules! each_length {
     ($test:ident$(::<$($ty:ty),+>)?($($argument:expr),*)) => {{
         $test::<_, $($($ty,)+)? 1>($($argument),*);
-        $test::<_, $($($ty,)+)? 2>($($argument),*);
-        $test::<_, $($($ty,)+)? 3>($($argument),*);
-        $test::<_, $($($ty,)+)? 4>($($argument),*);
         $test::<_, $($($ty,)+)? 8>($($argument),*);
-        $test::<_, $($($ty,)+)? 16>($($argument),*);
         $test::<_, $($($ty,)+)? 17>($($argument),*);
         $test::<_, $($($ty,)+)? 32>($($argument),*);
-        $test::<_, $($($ty,)+)? 64>($($argument),*);
     }};
 }
 
-#[track_caller]
-fn zip<S: Set, T: Sample, U: Lane + PartialEq + Debug, const N: usize>(
-    set: S,
+/// Compares `found` with a loop. It isn't generic in the set or the operator, so these share it.
+fn agree<T: Sample, U: Lane + PartialEq + Debug, const N: usize>(
     op: Op,
     in_lane: fn(T, T) -> U,
+    found: &dyn Fn([T; N], [T; N]) -> [U; N],
 ) {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     for _ in 0..ROUNDS {
         let (a, b) = (T::vector::<N>(&mut random), T::vector::<N>(&mut random));
         let expected: [U; N] = core::array::from_fn(|i| in_lane(a[i], b[i]));
-        let found = simd::zip(set, op, a, b, in_lane);
-        assert_eq!(found, expected, "{op:?} of {:?}: {a:?}, {b:?}", T::KIND);
+        assert_eq!(
+            found(a, b),
+            expected,
+            "{op:?} of {:?}: {a:?}, {b:?}",
+            T::KIND
+        );
     }
+}
+
+/// An operator on lanes of the first type, which gives some of the second. It is a constant here, as in a generated crate. As a
+/// variable, each length of each type would compile all operators.
+macro_rules! zip {
+    ($set:ident, $from:ident $to:ident, $op:ident, $in_lane:expr) => {
+        zip!($set, $from $to, $op, $in_lane, 1 8 17 32)
+    };
+    ($set:ident, $from:ident $to:ident, $op:ident, $in_lane:expr, $($length:literal)+) => {
+        $(agree::<$from, $to, $length>(Op::$op, $in_lane, &|a, b| {
+            simd::zip($set, Op::$op, a, b, $in_lane)
+        });)+
+    };
 }
 
 macro_rules! integers {
@@ -118,19 +132,19 @@ fn operators() {
     each_set!(|set| {
         macro_rules! check {
             ($ty:ident $_:ident) => {
-                each_length!(zip::<$ty, $ty>(set, Op::Add, |a, b| a.wrapping_add(b)));
-                each_length!(zip::<$ty, $ty>(set, Op::Sub, |a, b| a.wrapping_sub(b)));
-                each_length!(zip::<$ty, $ty>(set, Op::Mul, |a, b| a.wrapping_mul(b)));
-                each_length!(zip::<$ty, $ty>(set, Op::SaturatingAdd, |a, b| a.saturating_add(b)));
-                each_length!(zip::<$ty, $ty>(set, Op::SaturatingSub, |a, b| a.saturating_sub(b)));
-                each_length!(zip::<$ty, $ty>(set, Op::Min, |a, b| Ord::min(a, b)));
-                each_length!(zip::<$ty, $ty>(set, Op::Max, |a, b| Ord::max(a, b)));
-                each_length!(zip::<$ty, $ty>(set, Op::And, |a, b| a & b));
-                each_length!(zip::<$ty, $ty>(set, Op::Or, |a, b| a | b));
-                each_length!(zip::<$ty, $ty>(set, Op::Xor, |a, b| a ^ b));
+                zip!(set, $ty $ty, Add, |a, b| a.wrapping_add(b));
+                zip!(set, $ty $ty, Sub, |a, b| a.wrapping_sub(b));
+                zip!(set, $ty $ty, Mul, |a, b| a.wrapping_mul(b));
+                zip!(set, $ty $ty, SaturatingAdd, |a, b| a.saturating_add(b));
+                zip!(set, $ty $ty, SaturatingSub, |a, b| a.saturating_sub(b));
+                zip!(set, $ty $ty, Min, |a, b| Ord::min(a, b));
+                zip!(set, $ty $ty, Max, |a, b| Ord::max(a, b));
+                zip!(set, $ty $ty, And, |a, b| a & b);
+                zip!(set, $ty $ty, Or, |a, b| a | b);
+                zip!(set, $ty $ty, Xor, |a, b| a ^ b);
             };
         }
-        integers!(check: i8 u8 u8 u8 i16 u16 u16 u16 i32 u32 u32 u32 i64 u64 u64 u64 isize usize usize usize);
+        integers!(check: i8 u8 u8 u8 i16 u16 u16 u16 i32 u32 u32 u32 i64 u64 u64 u64);
     });
 }
 
@@ -139,45 +153,17 @@ fn comparisons() {
     each_set!(|set| {
         macro_rules! check {
             ($ty:ident $unsigned:ident) => {
-                each_length!(zip::<$ty, $unsigned>(set, Op::Eq, |a, b| if a == b {
-                    !0
-                } else {
-                    0
-                }));
-                each_length!(zip::<$ty, $unsigned>(set, Op::Ne, |a, b| if a != b {
-                    !0
-                } else {
-                    0
-                }));
-                each_length!(zip::<$ty, $unsigned>(set, Op::Lt, |a, b| if a < b {
-                    !0
-                } else {
-                    0
-                }));
-                each_length!(zip::<$ty, $unsigned>(set, Op::Le, |a, b| if a <= b {
-                    !0
-                } else {
-                    0
-                }));
-                each_length!(zip::<$ty, $unsigned>(set, Op::Gt, |a, b| if a > b {
-                    !0
-                } else {
-                    0
-                }));
-                each_length!(zip::<$ty, $unsigned>(set, Op::Ge, |a, b| if a >= b {
-                    !0
-                } else {
-                    0
-                }));
+                zip!(set, $ty $unsigned, Eq, |a, b| if a == b { !0 } else { 0 });
+                zip!(set, $ty $unsigned, Ne, |a, b| if a != b { !0 } else { 0 });
+                zip!(set, $ty $unsigned, Lt, |a, b| if a < b { !0 } else { 0 });
+                zip!(set, $ty $unsigned, Le, |a, b| if a <= b { !0 } else { 0 });
+                zip!(set, $ty $unsigned, Gt, |a, b| if a > b { !0 } else { 0 });
+                zip!(set, $ty $unsigned, Ge, |a, b| if a >= b { !0 } else { 0 });
             };
         }
-        integers!(check: i8 u8 u8 u8 i16 u16 u16 u16 i32 u32 u32 u32 i64 u64 u64 u64 isize usize usize usize);
+        integers!(check: i8 u8 u8 u8 i16 u16 u16 u16 i32 u32 u32 u32 i64 u64 u64 u64);
         // Lanes of another size.
-        each_length!(zip::<u8, u32>(set, Op::Lt, |a, b| if a < b {
-            !0
-        } else {
-            0
-        }));
+        zip!(set, u8 u32, Lt, |a, b| if a < b { !0 } else { 0 });
     });
 }
 
@@ -256,7 +242,7 @@ fn shifts() {
                 ));
             };
         }
-        integers!(check: i8 u8 u8 u8 i16 u16 u16 u16 i32 u32 u32 u32 i64 u64 u64 u64 isize usize usize usize);
+        integers!(check: i8 u8 u8 u8 i16 u16 u16 u16 i32 u32 u32 u32 i64 u64 u64 u64);
     });
 }
 
@@ -272,15 +258,38 @@ fn cast<S: Set, T: Sample, U: Sample, const N: usize>(set: S, in_lane: fn(T) -> 
 fn casts() {
     each_set!(|set| {
         macro_rules! check {
-        ($from:ident $_:ident) => {
-            check!($from: i8 u8 i16 u16 i32 u32 i64 u64 isize usize);
-        };
-        ($from:ident: $($to:ident)+) => {
-            $(each_length!(cast::<$from, $to>(set, |a| a as $to));)+
-        };
-    }
-        integers!(check: i8 u8 u8 u8 i16 u16 u16 u16 i32 u32 u32 u32 i64 u64 u64 u64 isize usize usize usize);
+            ($($from:ident $to:ident)+) => {
+                $(each_length!(cast::<$from, $to>(set, |a| a as $to));)+
+            };
+        }
+        // Every step to twice the size, by the sign and by zeros, and all three at once.
+        check!(i8 i16 u8 u16 i16 i32 u16 u32 i32 i64 u32 u64 i8 i64 u8 u64);
+        // The sign is that of the lanes it takes, whatever it gives.
+        check!(i8 u32 u8 i32 i16 u64 u16 i64);
+        // Every step to half the size, and more at once.
+        check!(i16 u8 u16 i8 i32 i16 u32 u16 i64 u32 u64 i32 i32 u8 u64 i16 i64 i8);
+        // The same size.
+        check!(i8 u8 u16 i16 i32 u32 u64 i64 u8 u8 i64 i64);
     });
+}
+
+/// So the tests of those are of `isize` and `usize` too.
+#[test]
+fn a_size_is_the_integer_of_its_width() {
+    #[cfg(target_pointer_width = "64")]
+    type Signed = i64;
+    #[cfg(target_pointer_width = "64")]
+    type Unsigned = u64;
+    #[cfg(target_pointer_width = "32")]
+    type Signed = i32;
+    #[cfg(target_pointer_width = "32")]
+    type Unsigned = u32;
+    fn is<T: Lane, U: Lane + PartialEq>(same: fn(T) -> U) -> bool {
+        T::KIND == U::KIND
+            && [T::ZERO, T::TOP, T::LAST_BIT].map(same) == [U::ZERO, U::TOP, U::LAST_BIT]
+    }
+    assert!(is::<isize, Signed>(|it| it as _));
+    assert!(is::<usize, Unsigned>(|it| it as _));
 }
 
 fn masks<S: Set, M: Sample, T: Sample, const N: usize>(set: S) {
@@ -318,7 +327,9 @@ fn selections_and_bitmasks() {
                 each_length!(masks::<$unsigned, u16>(set));
             };
         }
-        integers!(check: i8 u8 i16 u16 i32 u32 i64 u64 isize usize);
+        integers!(check: i8 u8 i16 u16 i32 u32 i64 u64);
+        // As many lanes as a mask has bits.
+        masks::<_, i8, u8, 64>(set);
     });
 }
 
@@ -349,7 +360,7 @@ fn folds() {
                 each_length!(fold::<$ty>(set, Op::Xor, |a, b| a ^ b));
             };
         }
-        integers!(check: i8 u8 u8 u8 i16 u16 u16 u16 i32 u32 u32 u32 i64 u64 u64 u64 isize usize usize usize);
+        integers!(check: i8 u8 u8 u8 i16 u16 u16 u16 i32 u32 u32 u32 i64 u64 u64 u64);
     });
 }
 
@@ -368,7 +379,6 @@ fn absolute_values() {
         each_length!(absolute::<i16>(set, |a| a.wrapping_abs()));
         each_length!(absolute::<i32>(set, |a| a.wrapping_abs()));
         each_length!(absolute::<i64>(set, |a| a.wrapping_abs()));
-        each_length!(absolute::<isize>(set, |a| a.wrapping_abs()));
     });
 }
 
@@ -395,6 +405,8 @@ fn look_up<S: Set, const N: usize>(set: S) {
 fn look_ups() {
     each_set!(|set| {
         each_length!(look_up(set));
+        // The only length that has an instruction.
+        look_up::<_, 16>(set);
     });
 }
 

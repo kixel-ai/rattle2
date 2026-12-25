@@ -2,8 +2,6 @@
 --
 -- https://webassembly.github.io/spec/core/exec/instructions.html
 -- https://webassembly.github.io/spec/core/exec/numerics.html
---
--- `tests/random_modules.py` compares this with wasmtime and V8.
 
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.wasm.specs.Instr use find

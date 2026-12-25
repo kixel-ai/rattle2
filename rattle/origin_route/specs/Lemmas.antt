@@ -3,3 +3,4 @@
 pub mod Sets
 pub mod Best
 pub mod Heard
+pub mod Streams

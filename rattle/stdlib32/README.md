@@ -4,7 +4,7 @@
 
 `just stdlib32` measures all of this again and rewrites [`catalog.txt`](catalog.txt), which has every name and error. It takes 20 to 30 minutes, and only a new Rattle needs it.
 
-The catalog also has each program that we translate, and `just ci` fails if one is missing. `just stdlib32-programs NAME` adds it in a second, as that only reads the program's MIR and what the catalog says of the library.
+`just stdlib32-programs NAME` prints which functions of a program that we translate need 64 bits, or of all without a name. It takes seconds for them all, as it only reads each program's MIR and what the catalog says of the library. No file has its answer.
 
 ## What is proven, and what is only tested
 
@@ -12,7 +12,7 @@ The catalog also has each program that we translate, and `just ci` fails if one 
 | --- | --- |
 | At 64 bits, the functions that the theorems of the pinned `core`, `alloc` and `std` have meet their contracts | **Proven** by Rattle, about their MIR, if what they use of other crates does too. Only a program's verdict checks that, down to its allocator |
 | At 32 bits, `alloc`'s do too, with the same condition | **Proven**, as `alloc`'s theorem takes any valid target. `core`'s and `std`'s need 64 bits, for the sake of the functions below, so they say nothing about 32 |
-| Those are all the functions in the theorems that need 64 bits | **Tested**: Rattle's own compiler prints them, with [a patch](census.patch). [A script of ours](reach.py) finds the same ones in the MIR of our programs |
+| Those are all the functions in the theorems that need 64 bits | **Tested**: Rattle's own compiler prints them, with [a patch](census.patch). [`rattle-ir`](../../rattle-ir/src/mono/effects.rs) finds the same ones in the MIR of our programs, for `snek inspect wide` |
 | Just what is listed below fails at 32 bits | **Tested**, with [a compiler that we patched](narrow.patch). Its proofs justify no code |
 | A program does at 32 bits what Rattle's interpreter does at 64 | **Tested**, on the inputs that `just ci` runs. Arithmetic that overflows there aborts |
 
@@ -29,7 +29,7 @@ Rattle proves a crate for every valid target, unless it lists some, and the stan
 
 A theorem leaves out some functions, such as those of a module that its crate lists as unproved. The catalog counts them, and they aren't in this table. No program of ours has one, as [it would get no verdict](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/REFERENCE.md#L72).
 
-Most of our programs have none of these in their MIR. The catalog names what the others have: mainly `usize`'s `Step::greatest` and atomics of 64 bits, and in `boundary` and `spike` functions of their own.
+Most of our programs have none of these in their MIR. `just stdlib32-programs` names what the others have: mainly `usize`'s `Step::greatest` and atomics of 64 bits, and in `boundary` and `spike` functions of their own.
 
 ## What fails at 32 bits
 

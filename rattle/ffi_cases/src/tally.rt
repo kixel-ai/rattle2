@@ -1,67 +1,104 @@
 //! A value that isn't `Sync`: one call at a time uses it, on any thread.
 
-use crate::bytes::BytesMut;
+use crate::bytes::{BytesMut, BytesRef};
 use crate::code;
+use ffi_runtime::exclusive::Exclusive;
 use ffi_runtime::gate::unseen;
-use ffi_runtime::lone::Lone;
-use ffi_runtime::object::{End, Object};
-use std::boxed::Box;
+use ffi_runtime::handle::{End, Handle};
 use std::cell::Cell;
 use std::mem::MaybeUninit;
 
-pub struct Tally {
-    object: Object<Lone<Cell<u64>>>,
+#[derive(Drop)]
+struct Counts {
+    sum: Cell<u64>,
+    /// The last byte of each number that was added.
+    last: Vec<u8>,
 }
 
-pub unsafe fn new() -> Box<Tally>
+pub struct Tally {
+    handle: Handle<Exclusive<Counts>>,
+}
+
+pub unsafe fn new() -> Tally
     requires { ⊤ }
 {
-    let (object, _) = Object::new(Box::new(Lone::new(Cell::new(0))));
-    Box::new(Tally { object })
+    let (handle, _) = Handle::new(Exclusive::new(Counts { sum: Cell::new(0), last: Vec::new() }));
+    Tally { handle }
 }
 
-/// It only needs a `&` of the value, and still has it alone. So it lends nothing, and ends no borrow but a `&mut` one.
+/// It would only need a `&` of the count, and still has it alone. So it ends what the tally lent.
 pub unsafe fn add(tally: &Tally, by: u64, out: &mut u64) -> u32
     requires { ⊤ }
 {
-    let (looks, seen) = tally.object.alone(unseen());
-    match looks {
-        Err(status) => code(status),
-        Ok(looks) => {
-            *out = looks.get().with(|value: &mut Cell<u64>| -> u64 {
-                value.set(value.get().wrapping_add(by));
-                value.get()
-            });
-            looks.give_back(seen);
-            0
-        }
-    }
-}
-
-/// Lends the count as a `&mut`, and C gets no address of it. The next use of the tally ends that.
-pub unsafe fn as_mut(tally: &Tally, out: &mut MaybeUninit<BytesMut>) -> u32
-    requires { ⊤ }
-{
-    let (taken, seen) = tally.object.take(unseen());
+    let object = tally.handle.object();
+    let (taken, seen) = object.take(unseen());
     match taken {
         Err(status) => code(status),
         Ok(taken) => {
-            let owned = tally.object.own(taken);
-            out.write(BytesMut { lend: tally.object.put_back(owned, true, seen) });
+            let mut owned = object.own(taken);
+            let counts = owned.get_mut().get_mut();
+            let sum = counts.sum.get().wrapping_add(by);
+            counts.sum.set(sum);
+            counts.last.push((by & 0xff) as u8);
+            *out = sum;
+            let _ = owned.put_back(seen);
             0
         }
     }
 }
 
-pub unsafe fn free(tally: Box<Tally>) -> u32
+fn last(counts: &mut Exclusive<Counts>) -> &[u8] {
+    &counts.get_mut().last
+}
+
+fn last_mut(counts: &mut Exclusive<Counts>) -> &mut [u8] {
+    &mut counts.get_mut().last
+}
+
+/// Lends a part that is `Sync` of the value that isn't, to any thread.
+pub unsafe fn as_ref(tally: &Tally, out: &mut MaybeUninit<BytesRef>) -> u32
     requires { ⊤ }
 {
-    let Tally { object } = *tally;
-    let (end, _) = object.end(unseen());
+    let object = tally.handle.object();
+    let (taken, seen) = object.take(unseen());
+    match taken {
+        Err(status) => code(status),
+        Ok(taken) => {
+            out.write(BytesRef { lent: object.own(taken).lend(last, seen) });
+            0
+        }
+    }
+}
+
+/// The same as a `&mut`.
+pub unsafe fn as_mut(tally: &Tally, out: &mut MaybeUninit<BytesMut>) -> u32
+    requires { ⊤ }
+{
+    let object = tally.handle.object();
+    let (taken, seen) = object.take(unseen());
+    match taken {
+        Err(status) => code(status),
+        Ok(taken) => {
+            out.write(BytesMut { lend: object.own(taken).lend_mut(last_mut, seen) });
+            0
+        }
+    }
+}
+
+pub unsafe fn free(tally: Tally) -> u32
+    requires { ⊤ }
+{
+    let Tally { handle } = tally;
+    let (end, _) = handle.free(unseen());
     match end {
-        End::Gone(_value) => 0,
-        End::Busy(object, status) => {
-            object.leak();
+        None => 0,
+        Some(End::Gone(None)) => 0,
+        Some(End::Gone(Some(counts))) => {
+            let _ = counts.into_inner();
+            0
+        }
+        Some(End::Busy(handle, status)) => {
+            handle.leak();
             code(status)
         }
     }

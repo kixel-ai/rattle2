@@ -5,9 +5,10 @@
 //! `clang` says how it calls both on each target, and this host runs them.
 
 use mir2llvm::{Binding, Target};
+use rattle_ir::interface::Interface;
 use rattle_ir::layout::Width;
+use rattle_ir::parse;
 use rattle_ir::types::{Type, Types};
-use rattle_ir::{interface, parse};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
@@ -369,7 +370,7 @@ impl Cases {
         format!("field \"{at}\" \"{text}\" public\n")
     }
 
-    pub fn interface(&self) -> interface::Interface {
+    pub fn interface(&self) -> Interface {
         let mut text = "public_type t::Object {\nfield \"a\" \"u64\" private\n}\n\
              public_type t::Owned {\nrepr \"transparent\"\nfield \"object\" \"Box<Object>\" private\n}\n\
              public_type t::Token {\nfield \"set\" \"()\" private\n}\n"
@@ -407,7 +408,7 @@ impl Cases {
             }
             let _ = write!(text, "public_type t::T{index} {{\n{repr}\n{own}}}\n");
         }
-        interface::parse("t", &text).expect("an interface")
+        rattle_fixtures::interface("t", &text).expect("an interface")
     }
 
     pub fn binding(&self) -> Binding {
@@ -420,6 +421,7 @@ impl Cases {
             exports: names("f", "f"),
             opaque: ["t::Object".to_string()].into(),
             handles: BTreeSet::new(),
+            pointers: BTreeSet::new(),
             imports: names("g", "g"),
         }
     }

@@ -53,7 +53,22 @@ const PRINTING: [&str; 5] = [
 const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
 
 /// The folders of a crate that Rattle sees.
-const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
+pub const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
+
+/// The crate in this folder with these files that Rattle sees, and what is in those of `src/`.
+pub fn crate_of(
+    folder: &str,
+    files: BTreeMap<String, Digest>,
+    sources: &BTreeMap<String, Vec<u8>>,
+) -> Crate {
+    Crate {
+        folder: folder.to_owned(),
+        files,
+        below: Vec::new(),
+        is_foreign: sources.values().any(|it| declares_foreign(it)),
+        of_program: of_program(sources),
+    }
+}
 
 /// What a crate is read for.
 #[derive(Clone, Copy)]
@@ -66,7 +81,7 @@ pub enum Reader<'a> {
 
 impl Reader<'_> {
     /// The hash of these bytes, which it just read.
-    fn add(self, bytes: &[u8]) -> Result<Digest> {
+    pub fn add(self, bytes: &[u8]) -> Result<Digest> {
         match self {
             Reader::Run(store) => store.add_bytes(bytes),
             Reader::Look(_) => Ok(Digest::of(bytes)),
@@ -156,7 +171,8 @@ impl Repo {
         })
     }
 
-    /// Reads and checks every `snek.toml`.
+    /// Reads and checks every `snek.toml` of this checkout. It gets nothing of the crates of other repositories, which
+    /// `external::resolve` does.
     pub fn manifest(&self) -> Result<Manifest> {
         let mut entries = Vec::new();
         find(&self.root.join("rattle"), "", &mut entries)?;
@@ -184,6 +200,9 @@ impl Repo {
                 continue;
             }
             walk(folder, part, &mut |path, whole| {
+                if is_of_cargo(path) {
+                    return Ok(());
+                }
                 let digest = if part == "src" {
                     let text = fs::read(whole)?;
                     let digest = reader.add(&text)?;
@@ -196,13 +215,7 @@ impl Repo {
                 Ok(())
             })?;
         }
-        Ok(Crate {
-            folder: shown.to_owned(),
-            files,
-            below: Vec::new(),
-            is_foreign: sources.values().any(|it| declares_foreign(it)),
-            of_program: of_program(&sources),
-        })
+        Ok(crate_of(shown, files, &sources))
     }
 
     /// Reads what the crate in this folder of rattle/ says of its foreign code. Also returns what it names that isn't there, which
@@ -406,15 +419,16 @@ pub struct Sources<'a> {
 }
 
 impl Sources<'_> {
-    /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`.
+    /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`. Last come
+    /// the files of other repositories, if `manifest` has them.
     pub fn of(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
-        let chain = manifest.chain(folder).context("it has no snek.toml")?;
+        let chain = manifest.declared(folder).context("it has no snek.toml")?;
         // A crate inside of another one's folder is no part of it.
         let owner = |file: &str| {
             let owners = manifest.crates().filter(|it| is_below(file, it));
             owners.max_by_key(|it| it.len())
         };
-        for it in &chain {
+        for it in chain.iter().filter(|it| manifest.outside(it).is_none()) {
             if !self.of_programs.contains_key(it) {
                 let found = self.of_program(it)?;
                 self.of_programs.insert(it.clone(), found);
@@ -440,6 +454,9 @@ impl Sources<'_> {
                 .strip_prefix(own)
                 .unwrap_or(inside)
                 .trim_start_matches('/');
+            if is_of_cargo(part) {
+                return false;
+            }
             // Of a crate below, only what a step sees of a library.
             if own != folder {
                 let of_program = self.of_programs.get(own);
@@ -476,6 +493,13 @@ impl Sources<'_> {
             };
             text.push_str(&format!("{digest}  {file}\n"));
         }
+        // Git's names for them start with a commit and a colon, as no path in rattle/ does.
+        let all = manifest.chain(folder).unwrap_or_default();
+        let outside = all.iter().filter_map(|it| manifest.outside(it));
+        let outside: BTreeMap<_, _> = outside.flat_map(|it| &it.files).collect();
+        for (file, digest) in outside {
+            text.push_str(&format!("{digest}  {file}\n"));
+        }
         Ok(text)
     }
 
@@ -497,6 +521,12 @@ fn is_below(file: &str, folder: &str) -> bool {
         .is_some_and(|it| it.starts_with('/'))
 }
 
+/// Whether this file of a crate is only of the package of Rust in the same folder, which Rattle sees nothing of. So neither a new
+/// version of that nor `snek rs materialize` makes the MIR stale.
+pub fn is_of_cargo(part: &str) -> bool {
+    part.ends_with(".rs") || ["Cargo.toml", "Cargo.lock"].contains(&part)
+}
+
 /// What the manifests say that decides a program's MIR and answers, and nothing of the rest.
 fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
     let rattle = &manifest.root().rattle;
@@ -507,7 +537,8 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
     ];
     for it in chain {
         parts.push(it.clone());
-        parts.push(manifest.chain(it).unwrap_or_default().join(" "));
+        parts.push(manifest.declared(it).unwrap_or_default().join(" "));
+        parts.extend(manifest.outside(it).map(|it| it.from.place()));
     }
     if let Ok(it) = wanted(manifest, folder) {
         parts.extend([&it.exports, &it.interpreted, &it.shown].map(|it| it.join(" ")));
@@ -546,11 +577,12 @@ fn find(folder: &Path, name: &str, found: &mut Vec<(String, Entry)>) -> Result<(
     let failed = || format!("can't read {}", folder.display());
     for entry in fs::read_dir(folder).with_context(failed)? {
         let entry = entry.with_context(failed)?;
-        // No crate is in a part of another, and a link could lead anywhere.
+        // No crate is in a part of another, nor in what Cargo built there, which can have a copy of it. A link could lead anywhere.
         if !entry.file_type().with_context(failed)?.is_dir() {
             continue;
         }
-        let is_other = |it: &&str| (file.is_file() && PARTS.contains(it)) || OTHERS.contains(it);
+        let is_inside = |it: &str| PARTS.contains(&it) || it == "target";
+        let is_other = |it: &&str| (file.is_file() && is_inside(it)) || OTHERS.contains(it);
         if let Some(it) = entry.file_name().to_str().filter(|it| !is_other(it)) {
             find(
                 &entry.path(),

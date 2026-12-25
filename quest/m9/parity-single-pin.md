@@ -24,10 +24,6 @@ Decided 2026-12-25: ✅ catch up drifted `[oracle]` `moq` and `kodecs` ports fir
 
 - [Catch up with moq](/quest/m9/moq-drift-and-cleanup.md) - resolves remaining `moq` upstream drift so all `[oracle]` `moq` ports share one commit SHA before workspace collapse
 
-## Related
-
-- [Stop mir2rs::build() from recursively scanning 201 snek.toml files](/quest/m9/workspace-cleanup.md) - companion workspace simplification
-
 ## Hosts
 
 - linux - re-proving any updated `kodecs` ports requires x86-64 Linux

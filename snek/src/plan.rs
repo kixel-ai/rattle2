@@ -134,6 +134,8 @@ pub enum Mode {
         /// The crates or functions whose contracts a verdict may take as axioms. Without a list, nothing is proved.
         axioms: Option<Vec<String>>,
     },
+    /// Only compile the MIR of the last one, which has the names of all its functions. This proves nothing.
+    Bodies,
     /// Try the proofs of the last one.
     Trial {
         /// Only of the functions whose names start with one of these, if there are any, and not of what those call.
@@ -791,6 +793,10 @@ impl Plan {
                 self.foreign(&crates, last);
                 return Ok(());
             }
+            Mode::Bodies => {
+                self.names(libraries, last);
+                return Ok(());
+            }
             Mode::Joined {
                 image,
                 axioms: None,
@@ -1188,7 +1194,7 @@ impl Plan {
         let planned = self.compiled(crates, last);
         let join = self.join_tool(tools);
         let mirtext = self.tool("mirtext", tools);
-        let printed = format!("/proofs/{}.entry.mir", last.name());
+        let printed = format!("/proofs/{}.entry.json", last.name());
         let script = format!(
             "/proofs/join /tmp/whole \"$1\" \"${{@:3}}\" && /proofs/mirtext program /tmp/whole \"$2\" >{printed}"
         );
@@ -1219,7 +1225,7 @@ impl Plan {
         let lines = self.tool_from("lines", script, tools.marking.iter());
         let mirtext = self.tool("mirtext", tools);
         let [marked, places] =
-            ["marked.mir", "lines"].map(|it| format!("/proofs/{}.{it}", last.name()));
+            ["marked.json", "lines"].map(|it| format!("/proofs/{}.{it}", last.name()));
         let script = format!(
             "/proofs/lines /tmp/marked {places} \"$@\" && mapfile -t functions </functions \
              && /proofs/mirtext program /tmp/marked \"${{functions[@]}}\" >{marked}"
@@ -1426,7 +1432,7 @@ impl Plan {
         command.push(folders.last().map_or(String::new(), ToString::to_string));
         command.push(libraries);
         command
-            .extend([&wanted.shown, &wanted.exports, &wanted.interpreted].map(|it| it.join(" ")));
+            .extend([&wanted.exports, &wanted.shown, &wanted.interpreted].map(|it| it.join(" ")));
         command.push(wanted.calls.clone().unwrap_or_default());
         let mut draft = Draft {
             kind: Kind::Print,
@@ -1669,6 +1675,27 @@ impl Plan {
                 only: only.to_vec(),
             },
             needs,
+        );
+    }
+
+    /// Compiles just the MIR of a crate.
+    fn names(&mut self, libraries: &[Crate], last: &Crate) {
+        let mut planned = Vec::new();
+        for it in libraries {
+            let own = self.start(it, Role::Library, &below(it, &planned));
+            planned.push(own);
+        }
+        let role = if last.has("src/main.rt") {
+            Role::Program
+        } else {
+            Role::Library
+        };
+        let mut own = self.start(last, role, &planned);
+        self.bodies(last, &mut own, &planned);
+        self.aim(
+            &last.folder,
+            Claim::Unproved,
+            own.bodies.into_iter().collect(),
         );
     }
 

@@ -18,6 +18,9 @@ mod question;
 #[path = "../schedule/run.rs"]
 #[allow(dead_code, reason = "the schedule's test uses the rest")]
 mod run;
+#[path = "../schedule/scan.rs"]
+#[allow(dead_code, reason = "the schedule's test uses the rest")]
+mod scan;
 #[path = "../../../snek/src/simulate.rs"]
 #[allow(dead_code, reason = "`snek`'s own tests use the rest")]
 mod simulate;

@@ -7,3 +7,4 @@
 
 pub mod table;
 pub mod verdicts;
+mod walk;

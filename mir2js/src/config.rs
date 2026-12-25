@@ -5,10 +5,12 @@ use crate::describe::Description;
 use crate::element::Element;
 use crate::emit::Emitter;
 use crate::library;
-use crate::module::Module;
+use crate::module::{Module, Plan, Planner};
 use crate::runtime;
-use rattle_ir::interface::{self, Interface};
-use rattle_ir::parse;
+use rattle_ir::arms::Instance;
+use rattle_ir::export::{self, ExportSchema};
+use rattle_ir::mono::{Request, RuntimeHook, lower};
+use rattle_ir::pkg;
 use rattle_ir::proof::{self, read};
 use rattle_ir::syntax::Program;
 use rattle_ir::typed::instead;
@@ -66,8 +68,7 @@ pub struct Exports {
 #[derive(Debug)]
 pub struct Source {
     pub name: String,
-    pub mir: String,
-    pub interface: String,
+    pub package: pkg::Package,
     pub exports: Exports,
 }
 
@@ -78,14 +79,13 @@ impl Source {
         Ok(Source {
             name: name.ok_or("a crate's folder has no name")?.into(),
             exports: Exports::read(folder)?,
-            mir: proof::mir(folder)?,
-            interface: proof::interface(folder)?,
+            package: proof::package(folder)?,
         })
     }
 
     /// Its MIR, whose heap has to be Rattle's own.
     fn program(&self) -> Result<Program> {
-        let mut program = parse::parse(&self.mir)?;
+        let mut program = self.package.program.clone();
         if !Types::new(&program).has_own_heap() {
             return Err("no translation for a program with an allocator of its own".into());
         }
@@ -181,29 +181,45 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
     if let Some(own) = own {
         program.join(own.program()?)?;
     }
-    let shared = interface::parse(&library.name, &library.interface)?;
-    let mut types = Types::new(&program);
-    let mut emitter = Emitter::new(&mut types, is_debug);
-
-    emitter.is_library = true;
+    let shared = &library.package.interface;
     let of_vec = &library.exports.vec;
+    let mut modules = vec![crate_of(library)];
+    modules.extend(own.map(crate_of));
+    let mut types = Types::new(&program);
     let mut elements = Vec::new();
     for (texts, is_copy) in [(&of_vec.copied, true), (&of_vec.moved, false)] {
         for text in texts {
-            elements.push(Element::read(&mut emitter, text, is_copy)?);
+            elements.push(Element::read(&mut types, text, is_copy)?);
         }
     }
-    let mut module = Module::new(&shared, &elements);
-    for path in &library.exports.plain {
-        module.export(&mut emitter, &shared, path, None, None)?;
-    }
-    for (path, name) in &library.exports.named {
-        module.export(&mut emitter, &shared, path, Some(name), None)?;
-    }
+
+    // What both packages export, before anything is translated.
+    let mut planner = Planner {
+        types: &mut types,
+        schema: ExportSchema::new(modules, None, &[]),
+    };
+    let mut library_plan = Plan::new(&elements);
+    planner.exports(&mut library_plan, shared, &library.exports)?;
     for it in &elements {
-        module.export_vec(&mut emitter, &shared, of_vec, it)?;
+        planner.export_vec(&mut library_plan, shared, of_vec, it)?;
     }
-    let (shells, mut description) = module.finish(&mut emitter)?;
+    let mut own_plan = Plan::new(&elements);
+    if let Some(own) = own {
+        if own.exports.plain.is_empty() && own.exports.named.is_empty() {
+            return Err("there is nothing to export".into());
+        }
+        let interface = &own.package.interface;
+        planner.exports(&mut own_plan, interface, &own.exports)?;
+        planner.export_vecs(&mut own_plan, interface, (shared, of_vec))?;
+    }
+    let schema = planner.schema;
+    let destructors = schema.destructors().into_iter();
+    let entries: Vec<_> = destructors.map(|it| (it.to_string(), Vec::new())).collect();
+    let unit = lower(types, schema, &request(&entries));
+
+    let mut emitter = Emitter::new(&unit, is_debug);
+    emitter.is_library = true;
+    let (shells, mut description) = Module::write(&mut emitter, &library_plan)?;
     emitter.share();
     let shared_text = library::Text::new(&emitter, is_debug)?;
     let index = shared_text.index(&shells, &elements);
@@ -213,16 +229,7 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
     }];
 
     if let Some(own) = own {
-        let interface = interface::parse(&own.name, &own.interface)?;
-        let mut module = Module::new(&interface, &elements);
-        exports_of(
-            &mut module,
-            &mut emitter,
-            own,
-            &interface,
-            (&shared, of_vec),
-        )?;
-        let (shells, found) = module.finish(&mut emitter)?;
+        let (shells, found) = Module::write(&mut emitter, &own_plan)?;
         description = found;
         let imports = shared_text.imports(&library.name, &emitter.taken);
         let index = format!(
@@ -244,23 +251,22 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
     })
 }
 
-fn exports_of(
-    module: &mut Module,
-    emitter: &mut Emitter,
-    own: &Source,
-    interface: &Interface,
-    of_vec: (&Interface, &OfVec),
-) -> Result<()> {
-    if own.exports.plain.is_empty() && own.exports.named.is_empty() {
-        return Err("there is nothing to export".into());
+fn crate_of(source: &Source) -> export::Module<'_> {
+    export::Module {
+        name: Some(&source.name),
+        of: &source.package.interface.name,
+        interface: &source.package.interface,
     }
-    for path in &own.exports.plain {
-        module.export(emitter, interface, path, None, None)?;
+}
+
+/// What to lower beside the exports. A function that a crate only declares is refused, as the program's own definition of it may
+/// be a model.
+fn request(entries: &[Instance]) -> Request<'_> {
+    Request {
+        entries,
+        hooks: &[RuntimeHook::HasKept, RuntimeHook::SkipValid],
+        runs_models: false,
     }
-    for (path, name) in &own.exports.named {
-        module.export(emitter, interface, path, Some(name), None)?;
-    }
-    module.export_vecs(emitter, of_vec)
 }
 
 pub const HEAD: &str = "// Written by mir2js. Don't edit it.\n\n\
@@ -274,19 +280,25 @@ pub fn manifest(name: &str) -> String {
 
 /// Translates the functions at these paths, whose pointers have to say themselves what they lead to. Tests want this, for MIR
 /// of their own. The exports have the functions' paths as names, with a `_` for all that a name can't have.
-pub fn translate(mir: &str, entries: &[&str], is_debug: bool) -> Result<Vec<(String, String)>> {
-    on_a_deep_stack(|| module_of(mir, entries, is_debug))
+pub fn translate(
+    program: &Program,
+    entries: &[&str],
+    is_debug: bool,
+) -> Result<Vec<(String, String)>> {
+    on_a_deep_stack(|| module_of(program, entries, is_debug))
 }
 
-fn module_of(mir: &str, entries: &[&str], is_debug: bool) -> Result<Vec<(String, String)>> {
-    let program = parse::parse(mir)?;
-    let mut types = Types::new(&program);
-    let mut emitter = Emitter::new(&mut types, is_debug);
+fn module_of(program: &Program, entries: &[&str], is_debug: bool) -> Result<Vec<(String, String)>> {
+    let own = entries.iter().map(|it| (it.to_string(), Vec::new()));
+    let own: Vec<Instance> = own.collect();
+    let types = Types::new(program);
+    let unit = lower(types, ExportSchema::default(), &request(&own));
+    let mut emitter = Emitter::new(&unit, is_debug);
     for path in entries {
         let name = path
             .replace("::", "_")
             .replace(|it: char| !it.is_ascii_alphanumeric(), "_");
-        emitter.export(path, &[], &name)?;
+        emitter.export(unit.program.function(path, &[])?, &name)?;
     }
     emitter.finish()?;
     let index = format!(

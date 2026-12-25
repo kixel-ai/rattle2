@@ -14,7 +14,7 @@ pub struct BytesRef {
     pub(crate) lent: Ref<u8>,
 }
 
-/// A loan. C has the bytes' address beside it, and may write there until something else uses what lent it.
+/// A loan. C may write to its bytes until something else uses what lent it.
 #[derive(Drop)]
 pub struct BytesMut {
     pub(crate) lend: Lend,
@@ -141,6 +141,17 @@ pub unsafe fn enter(loan: &mut BytesMut, out: &mut Hold) -> u32
             0
         }
     }
+}
+
+/// Where the bytes are of the loan that C holds here, unless the hold is of none. C may write there until it releases the hold.
+pub unsafe fn bytes(hold: &mut Hold, place: &mut *mut u8, len: &mut usize) -> bool
+    requires { slot.IsFull hold.old.held }
+{
+    let Held::Alone(held) = hold.held.get_mut() else { return false };
+    let Some(bytes) = held.get_mut() else { return false };
+    *len = bytes.len();
+    *place = bytes.as_mut_ptr();
+    true
 }
 
 /// On any thread. There is a hold in the room, which C didn't release before.

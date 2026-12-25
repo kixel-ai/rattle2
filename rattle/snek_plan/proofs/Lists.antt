@@ -3,25 +3,28 @@ from RattleGenerated.Prelude use ThisTarget
 mod Lists ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
-from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, same_or_not, take_next
+from Rattle.core.specs.Lemmas.Traits.Cmp use list_total, nat_total
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_cmp_itself, list_eq_itself
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, same_or_not, take_next
+from Rattle.core.specs.Traits.Cmp use IsTotalOrder, nat_cmp, text_cmp
 use Rattle.snek_plan.crate.needs as needs
 from Rattle.snek_ledger.specs.Commands use Text, is_same
-from RattleGenerated.Prelude use List, None, Some, [], drop, false, eqb, inl, inr, length, take, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌++◌, ◌∷◌
-from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from RattleGenerated.Prelude use List, None, Some, [], drop, false, eqb, inl, inr, length, take, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌++◌, ◌∷◌
+from Rattle.snek_ledger.specs.Lemmas.Trees use at_copies, none_taken, same_some
 from Rattle.snek_ledger.specs.Steps use at
 from Rattle.snek_plan.specs.Lemmas.Texts use same_text
 from Rattle.snek_ledger.types use File
 use Rattle.snek_ledger.types as ledger
-from native.List use take_of_length-le
+from native.List use lengths, replicate, set, take_of_length-le
+from Rattle.snek_plan.specs.Plans use IsLess
 from std.Path use ap, refl, subst, sym, ◌∙◌
 
 pub differ : (a b : Text) → is_same a b ≡ false → a ≡ b → ⊥
 differ a b is same =
     absurd (grind_qf only (sym is ∙ ap (is_same a) (sym same) ∙ list_eq_itself eqb a (λ x. grind)))
 
-pub covers-are_libraries-returns {𝓁} : needs.covers-are_libraries-returns-goal {𝓁}
-covers-are_libraries-returns known _ i own there =
+pub covers-are_libraries-returns-clause-all {𝓁} : needs.covers-are_libraries-returns-clause-all-goal {𝓁}
+covers-are_libraries-returns-clause-all known _ i own there =
     let below = at_bound known.args.made.now i there in
     known.crates.invariant.0 i own omega there
 
@@ -97,9 +100,98 @@ covers-is_from-returns known yes_it_is =
       ]
     ]
 
-pub covers-is_in-returns-then-is_from {𝓁} : needs.covers-is_in-returns-then-is_from-goal {𝓁}
-covers-is_in-returns-then-is_from known _ =
-    let path = sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same.ensures.value ∙ known.if-is_same.is) ∙ known.deref-2.ensures.value in
-    let source = known.is_from.ensures.value known.if-is_from.is in
-    let one : known.args.one.now ≡ known.element-others.value = λ i. record { path = path i; source = source i } in
-    (known.inputs.i, known.element-others.is ∙ ap Some (sym one))
+pub covers-is_input-returns {𝓁} : needs.covers-is_input-returns-goal {𝓁}
+covers-is_input-returns known yes_it_is = elim known.after-if-is_same.branch [
+  | inr way ↦ absurd (grind_qf only (yes_it_is, way.value-is))
+  | inl way ↦
+    let path = sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same.ensures.value ∙ way.if-is_same.is) ∙ known.deref-2.ensures.value in
+    let source = way.is_from.ensures.value way.if-is_from.is in
+    λ i. record { path = path i; source = source i }
+]
+
+pub covers-is_in-returns-then-is_input {𝓁} : needs.covers-is_in-returns-then-is_input-goal {𝓁}
+covers-is_in-returns-then-is_input known _ =
+    (known.inputs.i, known.element-others.is ∙ ap Some (sym (known.is_input.ensures.value known.if-is_input.is)))
+
+-- ---- Inputs in the order of their paths
+
+order : IsTotalOrder text_cmp
+order = list_total nat_total
+
+not_itself : (a b : Text) → IsLess a b → a ≡ b → ⊥
+not_itself a b less same =
+    absurd (grind_qf only (sym (list_cmp_itself nat_cmp a (λ x. grind)) ∙ ap (text_cmp a) same ∙ less))
+
+pub covers-are_in_order-inputs-preserved {𝓁} : needs.covers-are_in_order-inputs-preserved-goal {𝓁}
+covers-are_in_order-inputs-preserved known =
+    let inputs = known.args.inputs.now in let i = known.inputs.i in
+    (λ j k a b before below at_j at_k. elim (same_or_not k i) [
+        | inr other ↦ known.inputs.invariant.0 j k a b before omega at_j at_k
+        | inl same ↦ elim known.not-then-i-gt0.branch [
+          | inl way ↦ let none = way.if-i-gt0.is in absurd omega
+          | inr way ↦
+            let next : IsLess way.element-inputs.value.path way.element-inputs-2.value.path =
+              so_less way.deref.ensures.value way.deref-then-i-gt0.ensures.value (way.is_less.ensures.value way.if-not-is_less.is) in
+            let last : way.element-inputs-2.value ≡ b = same_some (sym way.element-inputs-2.is ∙ ap (at inputs) (sym same) ∙ at_k) in
+            elim (same_or_not j (i - 1)) [
+            | inl here ↦
+              let first : way.element-inputs.value ≡ a = same_some (sym way.element-inputs.is ∙ ap (at inputs) (sym here) ∙ at_j) in
+              so_less (ap (λ it. it.path) first) (ap (λ it. it.path) last) next
+            | inr there ↦
+              so_less refl (ap (λ it. it.path) last)
+                (order.trans a.path way.element-inputs.value.path way.element-inputs-2.value.path
+                  (known.inputs.invariant.0 j (i - 1) a way.element-inputs.value omega omega at_j way.element-inputs.is) next)
+            ]
+          ]
+      ],
+      omega)
+  where
+    so_less : {a b c d : Text} → a ≡ c → b ≡ d → IsLess a b → IsLess c d
+    so_less one two less = sym (λ j. text_cmp (one j) (two j)) ∙ less
+
+pub covers-are_in_order-returns {𝓁} : needs.covers-are_in_order-returns-goal {𝓁}
+covers-are_in_order-returns known _ k below i a b before at_i at_k =
+    not_itself a.path b.path (known.inputs.invariant.0 i k a b before omega at_i at_k)
+
+pub covers-reads-wanted-init {𝓁} : needs.covers-reads-wanted-init-goal {𝓁}
+covers-reads-wanted-init known =
+    let count = known.len.result in let old = known.new-found.result in
+    let copies : known.borrow-resize_with_copies.new ≡ replicate (count - length old) false =
+      known.resize_with_copies.ensures.value
+      ∙ ap (λ it. it ++ replicate (count - length old) false) (ap (take count) known.new-found.ensures.value ∙ none_taken count) in
+    (λ k one below. absurd omega,
+      λ k is. absurd (at_copies (count - length old) k (sym (ap (λ it. at it k) copies) ∙ is)),
+      ap length copies ∙ grind only (lengths, ap length known.new-found.ensures.value, known.len.ensures.value),
+      omega)
+
+pub covers-reads-wanted-preserved {𝓁} : needs.covers-reads-wanted-preserved-goal {𝓁}
+covers-reads-wanted-preserved known =
+    let place = known.place_of-place.result in let found = known.wanted.found in let wanted = known.args.wanted.now in
+    let now : known.borrow-deref_mut.new ≡ set found place true =
+      sym known.deref_mut.ensures.after ∙ known.end-value ∙ ap (λ it. set it place true) known.deref_mut.ensures.before in
+    let same = known.is_input.ensures.value known.if-not-is_input.is in
+    (λ k one below is. elim (same_or_not k known.wanted.i) [
+        | inl here ↦
+          (place, known.element-inputs.is ∙ ap Some (sym same) ∙ sym known.element-wanted.is ∙ ap (at wanted) (sym here) ∙ is)
+        | inr other ↦ known.wanted.invariant.0 k one omega is
+      ],
+      λ k is. elim (same_or_not k place) [
+        | inl here ↦
+          (known.element-inputs.value, ap (at known.args.inputs.now) here ∙ known.element-inputs.is,
+            (known.wanted.i, known.element-wanted.is ∙ ap Some same))
+        | inr other ↦ known.wanted.invariant.1 k (sym (at_set_other found place k true other) ∙ sym (ap (λ it. at it k) now) ∙ is)
+      ],
+      ap length now ∙ grind only (lengths, known.wanted.invariant.2),
+      omega)
+
+pub covers-reads-returns {𝓁} : needs.covers-reads-returns-goal {𝓁}
+covers-reads-returns known yes_it_is =
+    let inputs = known.args.inputs.now in
+    (λ one there.
+        let below = at_bound inputs there.0 there.1 in
+        let long : length known.deref-2.result.now ≡ length inputs = ap length known.deref-2.ensures.value ∙ known.wanted.invariant.2 in
+        let marked = sym (ap (λ it. at it there.0) known.deref-2.ensures.value) ∙ known.are_all.ensures.value yes_it_is there.0 omega in
+        let it = known.wanted.invariant.1 there.0 marked in
+        (it.2.0, it.2.1 ∙ ap Some (same_some (sym it.1 ∙ there.1))),
+      λ one there. let below = at_bound known.args.wanted.now there.0 there.1 in known.wanted.invariant.0 there.0 one omega there.1,
+      known.are_in_order.ensures.value known.if-not-are_in_order.is)

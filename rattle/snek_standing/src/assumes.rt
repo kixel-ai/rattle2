@@ -5,6 +5,7 @@ use snek_ledger::ledger::{Ledger, Source, copy};
 use snek_ledger::settle::{Aim, Claim};
 use snek_plan::covers::{Subject, are_libraries, is, is_chain, split};
 use snek_plan::crates::{Crate, is_same};
+use snek_plan::memo::Checked;
 use snek_plan::steps::{Planned, bodies, interface, theorem_of_program};
 
 /// What a conditional proof is of. It is what was asked for, and no part of the plan.
@@ -28,14 +29,16 @@ struct Own {
 }
 
 /// Whether the plan has all steps of such a proof of these crates, and the claim names just those.
-pub fn assumes(it: &Ledger, aim: &Aim, of: &Subject, role: &Role<'_>) -> bool
-    ensures { result ≡ true → specs.Assumes it.now.steps aim.now of.now role.now }
+pub fn assumes(plan: &mut Checked<'_>, aim: &Aim, of: &Subject, role: &Role<'_>) -> bool
+    ensures same { plan.new.it ≡ plan.old.it }
+    ensures whole { result ≡ true → specs.Assumes plan.old.it.now.steps aim.now of.now role.now }
 {
     if !is_chain(&of.chain) {
         return false;
     }
     let made = split(&of.chain, &aim.needs, of.as_program);
-    if !are_libraries(it, &aim.needs, of, &made) || made.len() > aim.needs.len() / 5 {
+    let it = plan.it;
+    if !are_libraries(plan, &aim.needs, of, &made) || made.len() > aim.needs.len() / 5 {
         return false;
     }
     match role {

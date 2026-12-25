@@ -384,7 +384,7 @@ fn at_once<T: Sync, U: Send>(all: &[T], act: impl Fn(&T) -> Result<U> + Sync) ->
 /// Compiles the Rust that `snek rs` makes of this function.
 fn compile(store: &Store, rustc: &str, mir: Digest, entry: &str) -> Result<Digest> {
     const PROGRAM: &str = "program";
-    let mir = fs::read_to_string(store.file(mir)?)?;
+    let mir = fs::read(store.file(mir)?)?;
     let files = rs::program(&mir, entry).with_context(|| format!("can't translate {entry}"))?;
     let parts = files.iter().flat_map(|(name, text)| [*name, text.as_str()]);
     let key = parts.chain(FLAGS).chain(["snek rs bench", rustc]);

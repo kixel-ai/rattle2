@@ -5,6 +5,10 @@ edition = "2024"
 publish = false
 build = "../../../generated/build.rs"
 
+[package.metadata]
+# The folder in rattle/ whose Rust this is.
+rattle = "native_relay/shard"
+
 [lib]
 path = "../../../generated/lib.rs"
 

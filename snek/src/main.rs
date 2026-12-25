@@ -11,16 +11,20 @@
     )
 )]
 
+mod affected;
 mod c;
 mod chains;
 mod cores;
 mod drive;
+mod external;
 mod ffi;
 mod image;
 mod js;
 mod lines;
+mod lookup;
 mod measure;
 mod mir;
+mod misses;
 mod older;
 mod oracle;
 mod repo;
@@ -34,12 +38,16 @@ mod test;
 #[cfg(unix)]
 mod tester;
 mod upstream;
+mod wide;
 
 use anyhow::{Context, Result, bail, ensure};
 use chains::{Chain, Crates, Folders};
+use clap::builder::NonEmptyStringValueParser;
 use clap::{Args, Parser, Subcommand};
+use external::Externals;
 use mir::{Mirs, Named, Releases};
 use older::Older;
+use rattle_ir::pkg::{self, Package};
 use repo::{Reader, Repo};
 use report::{Failure, Line, Note, Outcome};
 use sandbox::Sandbox;
@@ -116,9 +124,9 @@ enum Task {
     Check {
         #[command(flatten)]
         chosen: Chosen,
-        /// Only try the functions whose names start with this, such as `coding-decode`, and not what they call. Give it
-        /// again for more
-        #[arg(long, value_name = "PREFIX")]
+        /// Only try the functions whose names start with this, such as `coding-decode`, and not what they call. Takes more
+        /// than one with commas between, or again
+        #[arg(long, value_name = "PREFIX", value_delimiter = ',', value_parser = NonEmptyStringValueParser::new())]
         only: Vec<String>,
         /// Print just what Rattle prints
         #[arg(long, conflicts_with = "json")]
@@ -136,6 +144,13 @@ enum Task {
         /// Also keep the MIR of each program that we translate, and write its hash and the interpreter's answers to its folder
         #[arg(long, group = "mode")]
         write: bool,
+        /// Take any crate, and also each program that we translate which uses one of these and whose folder has the MIR of
+        /// other sources
+        #[arg(long, requires = "write")]
+        affected: bool,
+        /// Then upload the MIR of those programs, as `upload` does
+        #[arg(long, requires = "write", conflicts_with_all = ["json", "raw"])]
+        upload: bool,
         /// The same, but write nothing there, and fail if that isn't what the folder has
         #[arg(long, group = "mode")]
         check: bool,
@@ -172,6 +187,10 @@ enum Task {
         #[arg(long, conflicts_with = "json")]
         raw: bool,
     },
+    /// Find lemmas, specs and contracts of the pinned Rattle's libraries by name, each with the line that imports it
+    ///
+    /// Reads only that checkout, and proves nothing. Exits with 1 if it finds none.
+    Lookup(lookup::Lookup),
     /// Say what each crate is proven, tested or tried as, without running anything
     Status {
         #[command(flatten)]
@@ -213,11 +232,9 @@ enum Task {
         #[arg(value_name = "CRATE", required = true)]
         crates: Vec<String>,
     },
-    /// Print the MIR of a program that we translate, which has the hash that Git has
-    Mir {
-        #[arg(value_name = "CRATE")]
-        program: String,
-    },
+    /// Look into the package of a program that we translate, which has the hash that Git has
+    #[command(subcommand)]
+    Inspect(Inspect),
     /// List the programs that we translate, or the folders of the crates that this one is proved with, its own last
     List {
         #[arg(value_name = "CRATE")]
@@ -291,6 +308,31 @@ enum Task {
 }
 
 #[derive(Subcommand)]
+enum Inspect {
+    /// Print its MIR as text, which the package only has as JSON
+    ///
+    /// That is all of it, or these functions and the types that they name.
+    Mir {
+        #[arg(value_name = "CRATE")]
+        program: String,
+        #[arg(value_name = "FUNCTION")]
+        functions: Vec<String>,
+    },
+    /// List the functions in the MIR of these crates, or of all, that Rattle has proved only for pointers of 64 bits
+    ///
+    /// Those are the ones with a `usize` or `isize` constant that a word of 32 bits can't hold as it stands, or with an atomic of
+    /// 64 bits. It fails if those of the standard library aren't the ones that the catalog lists for it, which only a new Rattle
+    /// changes. It writes no file.
+    Wide {
+        /// What `just stdlib32` found of the library
+        #[arg(long, value_name = "FILE")]
+        catalog: Option<PathBuf>,
+        #[arg(value_name = "CRATE")]
+        programs: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cache {
     /// Delete what is older than --cache-days or over --cache-gb, but nothing that a run uses right now
     ///
@@ -346,6 +388,7 @@ struct Host {
     /// Where programs and MIR go.
     out: PathBuf,
     manifest: Manifest,
+    externals: Externals,
     mirs: Mirs,
     lines: Mirs,
     store: Store,
@@ -380,6 +423,7 @@ impl Host {
             pins.stdlib.exists() && pins.checkout.exists(),
             "the pinned Rattle isn't here; run `just toolchain`"
         );
+        let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         let store = Store::open(&caches.join("snek"), SystemTime::now())?;
         let sandbox = Sandbox::new(&repo.root, &caches, &pins, &store)?;
         let (seen, compiler) = (repo.seen(), pins.stdlib.join("rattle"));
@@ -400,6 +444,7 @@ impl Host {
         };
         Ok(Host {
             manifest,
+            externals,
             mirs: Mirs::new(&caches.join("snek"), mir::Kind::Mir),
             lines: Mirs::new(&caches.join("snek"), mir::Kind::Lines),
             logic: repo::logic(&pins)?,
@@ -417,6 +462,7 @@ impl Host {
         Crates {
             repo: &self.repo,
             manifest: &self.manifest,
+            externals: &self.externals,
         }
     }
 
@@ -639,6 +685,7 @@ impl Host {
         );
         let mut outcome = Outcome {
             ok: true,
+            is_narrow: matches!(mode, Mode::Trial { only } if !only.is_empty()),
             ran: Vec::new(),
             reused: 0,
             crates: Vec::new(),
@@ -840,28 +887,22 @@ impl Host {
             let digest = outputs.with_context(|| format!("{path} is gone"))?;
             Ok(fs::read_to_string(self.store.file(*digest)?)?)
         };
-        let text = read(printed)?;
+        let json = read(printed)?.into_bytes();
         let wanted = repo::wanted(&self.manifest, &before.folder)?;
-        let files = answers::split(&text, &wanted.files())
-            .map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
+        let package = Package::read(&json).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
         ensure!(
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"
         );
         let mut beside = vec![("cases.txt".to_owned(), before.cases.clone())];
-        let mut program = None;
-        for (name, text) in files {
-            if let Some(c) = self.manifest.c(&before.folder)
-                && name == "interface.txt"
-            {
-                c::check(&self.repo.root.join(&folder), c, text)?;
-            }
-            if name == "program.mir" {
-                program = Some(self.mirs.add(text.as_bytes())?);
-            } else {
-                beside.push((name, text.to_owned()));
-            }
+        if let Some(c) = self.manifest.c(&before.folder) {
+            c::check(&self.repo.root.join(&folder), c, &package.interface)?;
         }
+        if !wanted.shown.is_empty() {
+            let text = pkg::text(&json, &wanted.shown).map_err(|it| anyhow::anyhow!(it))?;
+            beside.push(("shown.mir".to_owned(), text));
+        }
+        let program = self.mirs.add(&json)?;
         for ((_, name), ran) in wanted.ran().zip(ran) {
             let text = read(ran)?;
             if name == "calls.txt" {
@@ -874,7 +915,7 @@ impl Host {
         let hashes = beside
             .iter()
             .map(|(name, text)| (name.clone(), snek::Digest::of(text.as_bytes())));
-        let hashes = mir::hash_file(program.context("print.sh gave no MIR")?, &hashes.collect());
+        let hashes = mir::hash_file(program, &hashes.collect());
         beside.push((mir::HASH_FILE.to_owned(), hashes));
         let place = self.repo.root.join(&folder).join("mir");
         let mut differs = Vec::new();
@@ -989,14 +1030,7 @@ fn fetch(words: &[String]) -> Result<()> {
         }
     }
     for folder in &folders {
-        let path = repo
-            .root
-            .join("rattle")
-            .join(folder)
-            .join("mir")
-            .join(repo::SOURCES_FILE);
-        let was = fs::read_to_string(&path).unwrap_or_default();
-        if was != sources.of(&manifest, folder)? {
+        if affected::is_stale(&repo, &manifest, &mut sources, folder)? {
             stale.extend(manifest.kept_in(folder));
         }
     }
@@ -1046,12 +1080,18 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
     if !ran.0.ok {
         return finish(ran, false, false);
     }
+    release(&host, &folders)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Uploads what Git has the hashes of for these programs, which a run here just proved.
+fn release(host: &Host, folders: &[String]) -> Result<()> {
     let releases = Releases::of(&host.manifest.root().repository);
     for (kind, mirs) in [
         (mir::Kind::Mir, &host.mirs),
         (mir::Kind::Lines, &host.lines),
     ] {
-        let named = committed(&host.repo, &host.manifest, &folders, kind)?;
+        let named = committed(&host.repo, &host.manifest, folders, kind)?;
         let uploaded = releases.upload(&named, mirs)?;
         let shown = kind.shown();
         if !uploaded.is_empty() {
@@ -1060,7 +1100,7 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
             println!("the releases have the {shown} of all {}", named.len());
         }
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(())
 }
 
 /// The folder of `snek` in it.
@@ -1196,7 +1236,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 host.crates().chains(&chosen.crates, Folders::Each)?
             };
-            let ran = host.run(&chains, &Mode::Trial { only }, Policy::Reuse, Answers::Skip);
+            let mut ran = host.run(&chains, &Mode::Trial { only }, Policy::Reuse, Answers::Skip);
+            if let Ok((outcome, _)) = &mut ran {
+                misses::explain(&host, &chains, outcome);
+            }
             tidy(&host.store, limits);
             finish(ran?, chosen.json, raw)
         }
@@ -1204,6 +1247,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             chosen,
             no_cache,
             write,
+            affected,
+            upload,
             check,
             executable,
             o3,
@@ -1248,6 +1293,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 let (chains, foreign) = host.without_images(host.all()?)?;
                 left_out = foreign;
                 chains
+            } else if affected {
+                let folders = affected::folders(&host.repo, &host.manifest, &chosen.crates)?;
+                let chains = folders.iter().map(|it| host.chain(it));
+                chains.collect::<Result<_>>()?
             } else {
                 // Every other mode is about the last crate alone.
                 let folders = match mode {
@@ -1272,8 +1321,14 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if let Ok((outcome, _)) = &mut ran {
                 outcome.notes.extend(left_out);
             }
-            finish(ran?, chosen.json, raw)
+            let done = finish(ran?, chosen.json, raw)?;
+            if upload && done == ExitCode::SUCCESS {
+                let programs: Vec<_> = chains.into_iter().filter_map(|it| it.program).collect();
+                release(&host, &programs)?;
+            }
+            Ok(done)
         }
+        Task::Lookup(it) => lookup::run(&it),
         Task::Status { chosen, target } => {
             let host = Host::with(Repo::find()?, Policy::OnlyLook)?;
             let (lines, folders) = host.standings(&chosen.crates, target)?;
@@ -1289,7 +1344,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             dry_run,
             json: is_json,
         }) => {
-            let done = store::collect(&cache()?, limits, SystemTime::now(), dry_run)?;
+            let now = SystemTime::now();
+            let mut done = store::collect(&cache()?, limits, now, dry_run)?;
+            let rust = rs::cache::Cache::new(&cache()?).collect(limits, now, dry_run)?;
+            done.copies = done.copies.saturating_add(rust.files);
+            done.freed = done.freed.saturating_add(rust.freed);
+            done.left = done.left.saturating_add(rust.left);
             if is_json {
                 println!("{}", json(&done)?);
             } else {
@@ -1375,16 +1435,34 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Fetch { crates } => fetch(&crates).map(|()| ExitCode::SUCCESS),
         Task::Upload { crates, check } => upload(&crates, check),
         Task::Lines { crates } => lines::write(&crates).map(|()| ExitCode::SUCCESS),
-        Task::Mir { program } => {
+        Task::Inspect(Inspect::Mir { program, functions }) => {
             let repo = Repo::find()?;
             let manifest = repo.manifest()?;
-            let digest =
-                mir::committed(&repo.root.join("rattle").join(manifest.folder(&program)?))?;
-            let bytes = Mirs::new(&cache()?, mir::Kind::Mir).read(digest);
-            let bytes = bytes.with_context(|| {
-                format!("this host lacks the MIR of {program}, which `just fetch {program}` gets")
-            })?;
-            std::io::stdout().write_all(&bytes)?;
+            let bytes = mir_of(&repo, &manifest, &program)?;
+            let text = pkg::text(&bytes, &functions).map_err(|it| anyhow::anyhow!(it))?;
+            std::io::stdout().write_all(text.as_bytes())?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::Inspect(Inspect::Wide { catalog, programs }) => {
+            let repo = Repo::find()?;
+            let manifest = repo.manifest()?;
+            let catalog = catalog.unwrap_or_else(|| repo.root.join(wide::CATALOG));
+            let text = fs::read_to_string(&catalog)
+                .with_context(|| format!("can't read {}", catalog.display()))?;
+            let catalog = wide::Catalog::read(&text)?;
+            let programs = match programs.is_empty() {
+                true => manifest.programs().map(|it| it.0.to_owned()).collect(),
+                false => programs,
+            };
+            for name in programs {
+                let bytes = mir_of(&repo, &manifest, &name)?;
+                let program = pkg::program(&bytes).map_err(|it| anyhow::anyhow!(it))?;
+                let found = catalog.check(&program);
+                print!(
+                    "{}",
+                    found.with_context(|| format!("in {name}"))?.text(&name)
+                );
+            }
             Ok(ExitCode::SUCCESS)
         }
         Task::List { program } => {
@@ -1451,11 +1529,20 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Task::Rs { task } => rs::run(task).map(|()| ExitCode::SUCCESS),
+        Task::Rs { task } => rs::run(task, limits).map(|()| ExitCode::SUCCESS),
         Task::C(task) => c::run(task).map(|()| ExitCode::SUCCESS),
         Task::Js(it) => js::run(it).map(|()| ExitCode::SUCCESS),
         Task::Ffi(task) => ffi::run(task).map(|()| ExitCode::SUCCESS),
     }
+}
+
+/// The JSON of a crate's MIR, which this host has to have.
+fn mir_of(repo: &Repo, manifest: &Manifest, name: &str) -> Result<Vec<u8>> {
+    let folder = repo.root.join("rattle").join(manifest.folder(name)?);
+    let bytes = Mirs::new(&cache()?, mir::Kind::Mir).read(mir::committed(&folder)?);
+    bytes.with_context(|| {
+        format!("this host lacks the MIR of {name}, which `just fetch {name}` gets")
+    })
 }
 
 fn main() -> ExitCode {

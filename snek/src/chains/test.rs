@@ -21,6 +21,7 @@ struct Checkout {
     _folder: TempDir,
     repo: Repo,
     manifest: Manifest,
+    externals: Externals,
     store: Store,
 }
 
@@ -55,6 +56,7 @@ fn checkout() -> Checkout {
         _folder: folder,
         repo,
         manifest,
+        externals: Externals::default(),
         store,
     }
 }
@@ -64,6 +66,7 @@ impl Checkout {
         Crates {
             repo: &self.repo,
             manifest: &self.manifest,
+            externals: &self.externals,
         }
     }
 

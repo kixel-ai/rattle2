@@ -21,10 +21,16 @@ fix:
 toolchain:
     rattle/toolchain.sh
 
-# Try the proofs of a crate in seconds, or with `--only NAME` those of a function. It proves nothing.
+# Try the proofs of a crate in seconds, or with `--only NAME,NAME` those of some functions. It proves nothing.
 [group('core')]
 check *arguments: toolchain
     quest gate rattle/snek.sh check {{ arguments }}
+
+# Find lemmas, specs and contracts of the pinned Rattle's libraries whose names have all these words, each with the line that imports it.
+[group('core')]
+[positional-arguments]
+lookup +words: toolchain
+    rattle/snek.sh lookup "$@"
 
 # Prove crates of Rattle, by name or folder. A program's MIR goes to .tmp/proofs/NAME.mir.
 [group('core')]
@@ -86,6 +92,11 @@ rs-inspect *args:
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Test `snek` with Rattle on a crate that uses those of other repositories, which stand on this host.
+[group('test')]
+test-external: toolchain
+    quest gate rattle/test_external.sh
+
 # Test `just migrate` on small crates of Rust, and rattle/thiserror.
 [group('test')]
 test-migrate: toolchain
@@ -96,10 +107,10 @@ test-migrate: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove the programs we translate with the pinned Rattle, or only these, keep their MIR, and rewrite its hash and the interpreter's answers.
+# Prove the programs we translate with the pinned Rattle, keep their MIR, and rewrite its hash and the interpreter's answers. With crates, do so for these and each program that uses one and has the MIR of other sources. `--upload` then uploads that MIR.
 [group('core')]
-mir *programs: toolchain
-    quest gate rattle/snek.sh prove --write {{ programs }}
+mir *arguments: toolchain
+    quest gate rattle/snek.sh prove --write --affected {{ arguments }}
 
 # Find where each statement of these programs is written, which `just c --debug` needs on any host, and write the hash of that to their lines.sha256. Rattle compiles them again for that, so it needs x86-64 Linux. `just mir` does it again for those that have one, and `just upload` uploads the lines too.
 [group('core')]
@@ -197,7 +208,7 @@ test *args:
 [group('test')]
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude mir2wasmgc --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude mir2llvm-tv --exclude mir2wasmgc --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
 [group('test')]
@@ -246,11 +257,11 @@ stdlib:
 stdlib32: toolchain
     quest gate --timeout 2h rattle/stdlib32/run.sh
 
-# Rewrite just what the catalog says of these programs, or of all that we translate, from their MIR. Takes a second for each.
+# Print which functions of these programs, or of all that we translate, are proved only for pointers of 64 bits.
 [group('spikes')]
 stdlib32-programs *programs:
-    rattle/snek.sh fetch {{ programs }}
-    quest gate python3 -I rattle/stdlib32/reach.py {{ programs }}
+    rattle/snek.sh fetch {{ programs }} >&2
+    quest gate rattle/snek.sh inspect wide {{ programs }}
 
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 [group('core')]
@@ -350,6 +361,11 @@ ffi-bench:
 [group('bench')]
 thread-costs: toolchain
     nix develop .#bench --command quest gate rattle/thread_costs/run.sh
+
+# Time what the schedule, the ledger and the plan in Rattle decide of 500 crates, as Rust and as Rattle's own executable.
+[group('bench')]
+snek-bench: toolchain
+    quest gate rattle/snek_bench/run.sh
 
 # Print how old each message is when a reader has it (`latency MESSAGES_PER_SECOND SECONDS READERS`), or what all of it holds (`heap READERS`), with an engine per worker, moq-net's shared track and the least of a shared ring.
 [group('bench')]

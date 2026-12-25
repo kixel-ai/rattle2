@@ -36,6 +36,16 @@ impl<U: 'static> Ref<U> {
         Ref { lend: self.lend.again(), part: self.part }
     }
 
+    /// All that had happened to its lender by then.
+    #[inline]
+    #[total]
+    pub fn seen(self) -> Seen
+        ensures { result ≡ self.lend.seen }
+    {
+        let Ref { lend, part: _ } = self;
+        lend.seen()
+    }
+
     /// A use begins, unless the borrow is over or something else has the value alone.
     #[inline]
     #[partial]

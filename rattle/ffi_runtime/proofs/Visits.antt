@@ -1,0 +1,55 @@
+-- What `object.rt` does under the content's lock keeps to one place.
+from RattleGenerated.Prelude use ThisTarget
+mod Visits ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from Rattle.history.contracts use Ledger-read-Hidden
+from Rattle.std.contracts use sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
+from Rattle.ffi_runtime.crate.needs use
+    handle-vacant-returns-goal,
+    object-impl-Object-T-2-visit-closure-1-FnOnce-call_once-returns-goal, object-impl-Object-T-2-visit-returns-clause-ran-goal
+from Rattle.ffi_runtime.specs.Objects use Content, Inner, IsContent, Keys, Places, Spots, keys, place_of, places, places_if
+from RattleOwnership.Model use Model
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev or_else : {A : Type 0} → A → Option A → A
+or_else it none = it
+or_else _ (some it) = it
+
+-- While its lifetime lasts, what is here is of the object.
+opened : {T : Type 0} {inner : Option (Inner T)} {over : Option ℕ} {link : Model × Owned} {life : Model × ℕ} {at : Spots T} {it : Inner T}
+    → IsContent inner over link life at
+    → over ≡ none
+    → inner ≡ some it
+    → places it ≡ record { link = link.1.name; at = place_of at }
+opened {inner} {over} {link} {life} {at} {it} says going is =
+    let now : places_if inner ≡ some (record { link = link.1.name; at = place_of at }) =
+        subst (λ o. IsContent inner o link life at) going says in
+    ap (or_else (places it)) (sym (ap places_if is) ∙ now)
+
+abbrev place_in : Keys → Places
+place_in it = record { link = it.link; at = it.at }
+
+pub object-impl-Object-T-2-visit-closure-1-FnOnce-call_once-returns {𝓁} : object-impl-Object-T-2-visit-closure-1-FnOnce-call_once-returns-goal {𝓁}
+object-impl-Object-T-2-visit-closure-1-FnOnce-call_once-returns generics known =
+    let is = opened {it = known.take-2.result} known.ranges.parameter-1-field-0-invariant.says
+        (sym known.take.ensures.value ∙ known.in-None.is) known.take-2.ensures.value in
+    record { lower = record { same = ap keys known.end-content; ran = (known.take-2.result, known.work-inner.result.0, is, known.work-inner.ensures.value) } }
+
+pub object-impl-Object-T-2-visit-returns-clause-ran {𝓁} :
+    ⦃the-sync-keyed_mutex-KeyedMutex-read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
+    ⦃the-sync-keyed_mutex-KeyedMutex-kept_invariants : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄
+    ⦃the-Ledger-read : Ledger-read-Hidden {𝓁}⦄
+    → object-impl-Object-T-2-visit-returns-clause-ran-goal {𝓁}
+object-impl-Object-T-2-visit-returns-clause-ran generics known =
+    let (content, same, done) = known.with.ensures.ran in
+    let (inner, new, is, post) = done.lower.ran in
+    (inner, new, is ∙ ap place_in (same ∙ known.ranges.self-invariant.linked), post)
+
+pub handle-vacant-returns {𝓁} : handle-vacant-returns-goal {𝓁}
+unfolding native.List.replicate
+handle-vacant-returns generics known =
+    grind (auto, known.take-slot.ensures.value, known.open.ensures.value, known.empty_array-slot.ensures.value)

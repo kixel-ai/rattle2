@@ -324,7 +324,9 @@ fn what_rustc_read_has_to_be_in_the_key() {
 #[test]
 fn the_text_of_what_decides_is_in_each_key() {
     let source = Repo::find().unwrap().root.join("snek/src");
-    let mut files = vec!["testing.rs".to_owned(), "tester.rs".to_owned()];
+    let mut files = ["digest.rs", "testing.rs", "tester.rs"]
+        .map(str::to_owned)
+        .to_vec();
     for folder in ["testing", "tester"] {
         for it in fs::read_dir(source.join(folder)).unwrap() {
             let name = it.unwrap().file_name().into_string().unwrap();
@@ -335,13 +337,8 @@ fn the_text_of_what_decides_is_in_each_key() {
     }
     files.sort();
     let mut known: Vec<_> = DECIDING.iter().map(|it| it.0).collect();
-    // The targets' settings are in all keys, and the others only keep passes or choose crates.
-    known.extend([
-        "tester.rs",
-        "tester/passes.rs",
-        "tester/test.rs",
-        "testing/targets.rs",
-    ]);
+    // The targets' settings are in all keys.
+    known.extend(["tester/test.rs", "testing/targets.rs"]);
     known.sort_unstable();
     assert_eq!(files, known);
     for (name, text) in DECIDING {
@@ -351,6 +348,33 @@ fn the_text_of_what_decides_is_in_each_key() {
             "{name}"
         );
     }
+}
+
+/// `quest test` keeps passes too, by the files that `quest.toml` names. One of `snek test` has to end with an edit of what makes
+/// the keys, and one of a test of a few crates must not end with the MIR of another.
+#[test]
+fn the_passes_of_quest_toml_name_what_they_depend_on() {
+    let text = fs::read_to_string(Repo::find().unwrap().root.join("quest.toml")).unwrap();
+    let text: toml::Table = toml::from_str(&text).unwrap();
+    let (mut run_snek, mut read_all_mir) = (Vec::new(), Vec::new());
+    for (name, test) in text["tests"].as_table().unwrap() {
+        if test.get("cache").and_then(toml::Value::as_bool) == Some(false) {
+            continue;
+        }
+        let paths = test["paths"].as_array().unwrap();
+        let has = |path: &str| paths.iter().any(|it| it.as_str() == Some(path));
+        if test["run"].as_str().unwrap().contains("snek.sh test") {
+            assert!(has("snek/**"), "{name} lacks snek/**");
+            run_snek.push(name.as_str());
+        }
+        if ["rattle/**", "rattle/**/mir/**"].into_iter().any(has) {
+            read_all_mir.push(name.as_str());
+        }
+    }
+    assert_eq!(run_snek, ["crates"]);
+    // These build or translate all programs.
+    read_all_mir.sort_unstable();
+    assert_eq!(read_all_mir, ["clippy", "crates", "emit"]);
 }
 
 #[test]

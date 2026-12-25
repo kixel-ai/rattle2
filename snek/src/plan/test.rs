@@ -526,3 +526,20 @@ fn what_was_planned_before_is_planned_the_same() {
         .unwrap();
     assert!(kept.steps.len() > before);
 }
+
+/// So the names for a missed `--only` cost nothing where a proof was, and wait for none where there was none.
+#[test]
+fn bodies_alone_are_those_of_a_proof() {
+    let crates = [library("a"), program("b")];
+    let (alone, proof) = (plan(&crates, &Mode::Bodies), plan(&crates, &PROVE));
+    let names: Vec<_> = alone.steps().map(|it| it.1.name()).collect();
+    assert_eq!(names, ["a.interface", "b.interface", "b.bodies"]);
+    for name in ["a.interface", "b.interface", "b.bodies"] {
+        let (alone, proof) = (step(&alone, name), step(&proof, name));
+        assert_eq!(
+            (&alone.command, &alone.inputs),
+            (&proof.command, &proof.inputs)
+        );
+    }
+    assert_eq!(alone.aims()[0].claim, Claim::Unproved);
+}

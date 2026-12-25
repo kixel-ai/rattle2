@@ -5,8 +5,9 @@
 
 use crate::debug::Node;
 use crate::{Facts, Options};
+use rattle_ir::mono::TypeTable;
 use rattle_ir::syntax::{Binary, Cast, Format, Int, Mode, Rounding, Unary};
-use rattle_ir::types::{Id, Result, Type, Types};
+use rattle_ir::types::{Id, Result, Type};
 use std::fmt::{Arguments, Write};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +41,7 @@ impl Scalar {
         Scalar::one(Kind::Int { bits, is_signed })
     }
 
-    pub fn of(types: &Types, id: Id) -> Option<Scalar> {
+    pub fn of(types: &TypeTable, id: Id) -> Option<Scalar> {
         let int = |it: Int| Scalar::integer(it.bits(), it.is_signed());
         Some(match types.get(id) {
             Type::Bool => BOOL,

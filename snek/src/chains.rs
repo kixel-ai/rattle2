@@ -1,5 +1,6 @@
 //! Which crates are proved together, from the words of a command and each `snek.toml`.
 
+use crate::external::Externals;
 use crate::repo::{Reader, Repo};
 use anyhow::{Context, Result, ensure};
 use snek::manifest::Manifest;
@@ -51,6 +52,8 @@ pub enum Folders {
 pub struct Crates<'a> {
     pub repo: &'a Repo,
     pub manifest: &'a Manifest,
+    /// Those of other repositories that these use.
+    pub externals: &'a Externals,
 }
 
 impl<'a> Crates<'a> {
@@ -59,9 +62,13 @@ impl<'a> Crates<'a> {
         let chain = self.manifest.chain(folder);
         let chain = chain.with_context(|| format!("rattle/{folder} has no snek.toml"))?;
         let ours = self.repo.root.join("rattle");
+        let place = |it: &String| match self.externals.place(it) {
+            Some(place) => place.to_owned(),
+            None => ours.join(it),
+        };
         Ok(Chain {
             program: self.manifest.kept_in(folder).map(|_| folder.to_owned()),
-            folders: chain.iter().map(|it| ours.join(it)).collect(),
+            folders: chain.iter().map(place).collect(),
         })
     }
 
@@ -92,10 +99,23 @@ impl<'a> Crates<'a> {
         .into())
     }
 
-    /// The folder in rattle/ of a crate that has a manifest.
-    pub fn ours<'f>(&self, folder: &'f Path) -> Option<&'f str> {
+    /// The folder in rattle/ of a crate that has a manifest, or what stands for that.
+    pub fn ours<'f>(&self, folder: &'f Path) -> Option<&'f str>
+    where
+        'a: 'f,
+    {
+        if let Some(it) = self.externals.at(folder) {
+            return Some(it);
+        }
         let inside = folder.strip_prefix(self.repo.root.join("rattle")).ok()?;
         inside.to_str().filter(|it| self.manifest.has(it))
+    }
+
+    fn read_one(&self, folder: &Path, reader: Reader<'_>) -> Result<Crate> {
+        match self.externals.at(folder) {
+            Some(it) => self.externals.read(it, reader),
+            None => self.repo.read(folder, reader),
+        }
     }
 
     /// Reads all crates of these chains at once, for a look at many.
@@ -113,7 +133,7 @@ impl<'a> Crates<'a> {
                     .unwrap_or_else(PoisonError::into_inner)
                     .next();
                 let Some(folder) = next else { return Ok(()) };
-                let read = self.repo.read(folder, reader)?;
+                let read = self.read_one(folder, reader)?;
                 let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
                 BTreeMap::insert(&mut known, folder.clone(), read);
             }
@@ -132,7 +152,7 @@ impl<'a> Crates<'a> {
         let mut read: Vec<Crate> = Vec::new();
         for (index, folder) in chain.folders.iter().enumerate() {
             if !known.contains_key(folder) {
-                known.insert(folder.clone(), self.repo.read(folder, reader)?);
+                known.insert(folder.clone(), self.read_one(folder, reader)?);
             }
             let mut it = known.get(folder).cloned().context("it was just read")?;
             let before: Vec<_> = read.iter().map(|it| it.name().to_owned()).collect();

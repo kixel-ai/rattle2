@@ -3,6 +3,7 @@
 mod run;
 
 use mir2js::{Exports, Source};
+use rattle_ir::parse::parse;
 
 /// Puts a statement in a function with a few locals, and translates it.
 fn translate(statement: &str) -> Result<(), String> {
@@ -16,11 +17,12 @@ fn translate(statement: &str) -> Result<(), String> {
              {statement} return _0
          }}
          fn g(_0: usize) -> usize {{ return _0 }}
+         fn \"A::extern-now\"(_0: usize) -> usize {{ return _0 }}
          type A::Pair {{ variant(u8, u32) }}
          type A::Choice {{ variant() variant(u32) }}
          thread_local A::KEPT: usize {{ }}"
     );
-    mir2js::translate(&mir, &["f"], false).map(|_| ())
+    mir2js::translate(&parse(&mir)?, &["f"], false).map(|_| ())
 }
 
 #[track_caller]
@@ -105,6 +107,11 @@ fn constructs_without_a_rule() {
         ("_7 = intrinsic wait(_1, _2)", "the intrinsic `Wait`"),
         ("_7 = intrinsic wake(_1)", "the intrinsic `Wake`"),
         ("_7 = intrinsic spin_loop()", "the intrinsic `SpinLoop`"),
+        // The program's own definition may be a model.
+        (
+            "_0 = call \"A::extern-now\"(_0)",
+            "A::extern-now, which its crate only declares",
+        ),
         // Foreign code has only a number from `mirtext`.
         ("_0 = call #7d1(_0)", "a call of foreign code"),
         ("_7 = intrinsic made_up.u32(_2)", "`intrinsic made_up"),
@@ -215,12 +222,12 @@ fn text_that_no_compiler_would_print() {
         ("_2 = extract _4.0.7", "no field"),
         ("_2 = load *(_1: u32)[_0]", "isn't an array"),
         ("_0 = call h(_0)", "the function h isn't in the input"),
-        ("_0 = call g(_0, _0)", "another number of arguments"),
+        ("_0 = call g(_0, _0)", "a call of g has other arguments"),
         ("exit 0", "leaves the function"),
         ("_4 = construct t0.0(_10)", "another number of fields"),
         ("cond _2 { }", "a condition isn't a `bool`"),
     ]);
-    let error = mir2js::translate("fn f(_0: usize", &[], false).expect_err("half a function");
+    let error = parse("fn f(_0: usize").expect_err("half a function");
     assert!(error.contains("the text ends early"), "{error}");
 }
 
@@ -231,7 +238,8 @@ fn a_function_that_calls_itself_with_ever_larger_types() {
         fn f(_0: usize) -> usize { term t0 = u8 let _1: usize _1 = call g<t0>(_0) return _1 }
         fn g<t0>(_0: usize) -> usize { term t1 = A::One<t0> let _1: usize _1 = call g<t1>(_0) return _1 }
         type A::One<t0> { variant(t0) }";
-    let error = mir2js::translate(mir, &["f"], false).expect_err("it has no end");
+    let error =
+        mir2js::translate(&parse(mir).expect("MIR"), &["f"], false).expect_err("it has no end");
     let message = "no translation for g, which needs a copy for each of endless types";
     assert!(error.contains(message), "{error}");
 }
@@ -240,8 +248,7 @@ fn a_function_that_calls_itself_with_ever_larger_types() {
 fn export(mir: &str, interface: &str) -> Result<(), String> {
     let own = Source {
         name: "c".into(),
-        mir: mir.into(),
-        interface: interface.into(),
+        package: rattle_fixtures::package("c", interface, mir)?,
         exports: Exports {
             plain: vec!["c::f".into()],
             ..Exports::default()
@@ -301,4 +308,18 @@ fn what_a_function_asks_of_a_caller() {
         let error = export(&interface).expect_err(message);
         assert!(error.contains(message), "{interface}: {error}");
     }
+
+    // It could forget a value that something has to use up.
+    let mir = "fn c::f(_0: non_null) -> u32 { return 0:u32 } type c::T { variant(u32) }";
+    let of = |line: &str| {
+        let interface = format!(
+            "public_fn c::f {{\nparameter x \"&T\" \"c::T\"\nresult \"u32\"\n}}\n\
+             public_type c::T {{\n{line}field \"a\" \"u32\" public\n}}\n"
+        );
+        self::export(mir, &interface)
+    };
+    assert_eq!(of("derive \"Drop\"\n"), Ok(()));
+    let error = of("").expect_err("a linear type");
+    let message = "in c::f: no translation for its `T`: it is linear";
+    assert!(error.contains(message), "{error}");
 }

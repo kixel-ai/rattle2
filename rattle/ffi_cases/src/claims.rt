@@ -1,7 +1,7 @@
 //! What a caller of the runtime may rely on, in its own words. No contract here names a rule of the runtime's machine, so a mistake
 //! that its code and its specification share breaks one of these proofs.
 
-use crate::journal::all;
+use crate::journal::{all, all_mut};
 use ffi_runtime::gate::Status;
 use ffi_runtime::handle::Handle;
 use ffi_runtime::object::Object;
@@ -59,8 +59,8 @@ pub fn take_both(
     };
     let (mut bytes, seen_from) = from.own(moved).move_out(seen_from);
     let mut owned = object.own(taken);
-    owned.value.append(&mut bytes);
-    let lend = object.put_back(owned, false, seen);
+    owned.get_mut().append(&mut bytes);
+    let lend = owned.put_back(seen);
     (Ok(()), lend.seen(), seen_from)
 }
 
@@ -69,6 +69,8 @@ pub fn take_both(
 pub enum Change {
     Writes(u8),
     LendsAsMut,
+    /// Adds a byte, and lends them all.
+    WritesAndLends(u8),
     MovesOut,
     Closes,
 }
@@ -89,10 +91,20 @@ fn change(object: &Object<Vec<u8>>, how: Change, since: Seen) -> Option<Seen>
     let mut owned = object.own(taken);
     match how {
         Change::Writes(byte) => {
-            owned.value.push(byte);
-            Some(object.put_back(owned, false, seen).seen())
+            owned.get_mut().push(byte);
+            Some(owned.put_back(seen).seen())
         }
-        Change::LendsAsMut => Some(object.put_back(owned, true, seen).seen()),
+        Change::LendsAsMut => Some(owned.lend_mut(all_mut, seen).seen()),
+        Change::WritesAndLends(byte) => {
+            let lent = owned.lend(
+                move |bytes| {
+                    bytes.push(byte);
+                    bytes
+                },
+                seen,
+            );
+            Some(lent.seen())
+        }
         Change::MovesOut | Change::Closes => {
             let (_bytes, seen) = owned.move_out(seen);
             Some(seen)

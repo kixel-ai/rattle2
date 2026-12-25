@@ -1,0 +1,98 @@
+-- What each walk over the feeds keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Feeds ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_resume.crate.needs use feeds-cap-feeds-preserved-goal, feeds-forgo-feeds-preserved-goal, feeds-leave-feeds-preserved-goal,
+    feeds-retire-feeds-preserved-goal
+from Rattle.track_resume.crate.proofs.Lists use all-app, any-app, grows-app
+from Rattle.track_resume.specs use AreUnder, Grows, IsBelow, covers, is_owed_of, is_written, may_write, owes_of
+from Rattle.track_resume.types use feeds-Feed as Feed
+from RattleGenerated.Prelude use None, Option, Some, [], Bool, eqb, false, inl, inr, ltb, not, true, ℕ, ◌&&◌, ◌≡◌, ◌≢◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub feeds-cap-feeds-preserved {𝓁} : feeds-cap-feeds-preserved-goal {𝓁}
+feeds-cap-feeds-preserved known =
+    let feed = known.in-Some.field-0 in
+    let from = known.args.from in
+    let kept = known.feeds.kept in
+    let one = record feed { owes = known.both.result } in
+    let walks : known.feeds.feeds-iterator ≡ feed ∷ known.borrow-next.new = grind_qf in
+    let (owed, less, under, grows) = known.feeds.invariant in
+    let owes : (key : ℕ) → covers one.owes key ≡ (ltb key from && covers feed.owes key) =
+      λ key. grind (known.both.ensures.value key, known.insert.ensures.value key, known.new-below.ensures.value) in
+    ( λ id key. grind only (known.push-2.ensures.value, any-app (may_write id key) kept [ one ], owed id key, owes key, walks)
+    , λ of key. grind only (known.push-2.ensures.value, any-app (owes_of of key) kept [ one ], less of key, owes key, walks)
+    , λ source. subst (AreUnder (Some source) from) (sym known.push-2.ensures.value)
+        (all-app (IsBelow (Some source) from) kept [ one ] (under source) (λ _ key is. grind (owes key, is), _))
+    , subst (Grows known.args.out.old) (sym known.push.ensures.value) (grows-app known.args.out.old known.feeds.out _ grows)
+    )
+
+-- A feed that brings no more than another one of the same source.
+fewer : (route : Option ℕ) (from : ℕ) (old new : Feed) → new.source ≡ old.source
+    → ((key : ℕ) → covers new.owes key ≡ true → covers old.owes key ≡ true)
+    → IsBelow route from old → IsBelow route from new
+fewer None _ _ _ _ _ _ = _
+fewer (Some _) _ _ _ same less below = λ other key is. below (λ it. other (same ∙ it)) key (less key is)
+
+pub feeds-forgo-feeds-preserved {𝓁} : feeds-forgo-feeds-preserved-goal {𝓁}
+feeds-forgo-feeds-preserved known =
+    let feed = known.in-Some.field-0 in
+    let args = known.args in
+    let kept = known.feeds.kept in
+    let one = record feed { owes = known.if-own-id.owes } in
+    let walks : known.feeds.feeds-iterator ≡ feed ∷ known.borrow-next.new = grind_qf in
+    let (owed, others, under) = known.feeds.invariant in
+    let owes : (key : ℕ) → covers one.owes key ≡ (not (eqb feed.id args.id && covers args.less.now key) && covers feed.owes key) =
+      λ key. elim known.if-own-id.branch [
+        | inl way ↦ grind (way.owes-is, way.if-own-id.is, way.take.ensures.value key)
+        | inr way ↦ grind (way.owes-is, way.if-own-id.is) ] in
+    ( λ other key. grind only (known.push.ensures.value, any-app (may_write other key) kept [ one ], owed other key, owes key, walks)
+    , λ key isn't. grind only (known.push.ensures.value, any-app (owes_of None key) kept [ one ], others key isn't, owes key, isn't, walks)
+    , λ route from was.
+        let (before, after) = under route from was in
+        let (this, rest) = subst (AreUnder route from) walks after in
+        ( subst (AreUnder route from) (sym known.push.ensures.value)
+            (all-app (IsBelow route from) kept [ one ] before (fewer route from feed one refl (λ key is. grind only (owes key, is)) this, _))
+        , rest )
+    )
+
+pub feeds-leave-feeds-preserved {𝓁} : feeds-leave-feeds-preserved-goal {𝓁}
+feeds-leave-feeds-preserved known =
+    let feed = known.in-Some.field-0 in
+    let kept = known.feeds.kept in
+    let walks : known.feeds.feeds-iterator ≡ feed ∷ known.borrow-next.new = grind_qf in
+    λ route from was.
+      let (before, after) = known.feeds.invariant route from was in
+      let (this, rest) = subst (AreUnder route from) walks after in
+      ( elim known.if-source-gone.branch [
+          | inl way ↦ subst (AreUnder route from) (sym (way.kept-is ∙ way.push.ensures.value))
+              (all-app (IsBelow route from) kept [ feed ] before (this, _))
+          | inr way ↦ subst (AreUnder route from) (sym way.kept-is) before ]
+      , rest )
+
+pub feeds-retire-feeds-preserved {𝓁} : feeds-retire-feeds-preserved-goal {𝓁}
+feeds-retire-feeds-preserved known =
+    let feed = known.in-Some.field-0 in
+    let args = known.args in
+    let kept = known.feeds.kept in
+    let walks : known.feeds.feeds-iterator ≡ feed ∷ known.borrow-next.new = grind_qf in
+    let (owed, under, grows) = known.feeds.invariant in
+    ( λ of key needed is.
+        let was = owed of key needed is in
+        elim known.after-if-eq.branch [
+          | inl way ↦ grind only (way.kept-is, way.push.ensures.value, any-app (owes_of of key) kept [ feed ], was, walks)
+          | inr way ↦ grind only (way.kept-is, way.meet.ensures.value way.if-meet.is key, needed, was, walks) ]
+    , λ route from was.
+        let (before, after) = under route from was in
+        let (this, rest) = subst (AreUnder route from) walks after in
+        ( elim known.after-if-eq.branch [
+            | inl way ↦ subst (AreUnder route from) (sym (way.kept-is ∙ way.push.ensures.value))
+                (all-app (IsBelow route from) kept [ feed ] before (this, _))
+            | inr way ↦ subst (AreUnder route from) (sym way.kept-is) before ]
+        , rest )
+    , elim known.after-if-eq.branch [
+        | inl way ↦ subst (Grows args.out.old) (sym way.out-is) grows
+        | inr way ↦ subst (Grows args.out.old) (sym (way.out-is ∙ way.push-else-meet.ensures.value))
+            (grows-app args.out.old known.feeds.out _ grows) ]
+    )

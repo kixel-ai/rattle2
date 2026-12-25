@@ -1,0 +1,50 @@
+//! Whom a route is picked for.
+
+ghost { from Rattle.origin_route.types use route-Route as Route };
+
+use std::collections::BTreeSet;
+
+use kixel_net::Path;
+
+use crate::pick::{Verdict, is_open, is_silent};
+use crate::route::{Horizon, Route};
+
+/// Which routes a pick is among.
+pub trait Sees {
+    ghost admits: { Self → Route → Bool };
+
+    fn sees(&self, route: &Route) -> bool
+        ensures { result ≡ admits self.now route.now };
+}
+
+/// A request for a path.
+#[derive(Clone, Copy, Drop)]
+pub struct Request<'a> {
+    pub path: &'a Path,
+    pub horizon: &'a Horizon,
+    /// The routes that failed it.
+    pub excluded: &'a BTreeSet<u64>,
+}
+
+impl Sees for Request<'_> {
+    ghost admits = { λ it route. specs.is_open it.path.now.text it.horizon.now it.excluded.now route };
+
+    fn sees(&self, route: &Route) -> bool {
+        is_open(route, self.path, self.horizon, self.excluded)
+    }
+}
+
+/// Another reader, once it passes over the streams that judges found silent.
+#[derive_where(Drop)]
+pub struct Hearing<'a, S> {
+    pub reader: &'a S,
+    pub verdicts: &'a [Verdict],
+}
+
+impl<S: Sees> Sees for Hearing<'_, S> {
+    ghost admits = { λ it route. S-Sees.admits it.reader.now route && specs.is_heard it.verdicts.now route };
+
+    fn sees(&self, route: &Route) -> bool {
+        self.reader.sees(route) && !is_silent(self.verdicts, &route.says.identity)
+    }
+}

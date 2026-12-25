@@ -1,42 +1,99 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use List, None, Option, Some, length, true, false, ℕ, ◌*◌, ◌-◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
+from RattleGenerated.Prelude use [], List, None, Option, Some, length, true, false, ℕ, ◌*◌, ◌-◌, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
 from Rattle.snek_schedule.crate.given use
-    schedule-impl-Schedule-need-given, schedule-impl-Schedule-new-given, schedule-impl-Schedule-next-given, schedule-is_after-given,
-    schedule-is_ordered-given
+    schedule-declares-given, schedule-count-given, schedule-enlist-given, schedule-enter-given, schedule-impl-Schedule-new-given, schedule-impl-Schedule-next-given,
+    schedule-is_after-given, schedule-is_ordered-given, schedule-is_stray-given, schedule-need-given, schedule-take-given, schedule-tell-given
+from Rattle.snek_ledger.specs.Runs use Grounded, Run
 from Rattle.snek_ledger.specs.Steps use at
 from Rattle.snek_ledger.types use ledger-Input as Input, ledger-Step as Step
 use Rattle.snek_ledger.types as ledger
-from Rattle.snek_schedule.specs.Lemmas.Scans use Scanned
-from Rattle.snek_schedule.specs.Marks use HasInput, IsAfter, how_many_run, sum, to_come
-from Rattle.snek_schedule.types use Later, Waiting, Whole, schedule-Mark as Mark
+from Rattle.snek_schedule.specs.Marks use
+    AreTold, Entered, HasInput, IsAfter, IsSame, Marked, count, in_turn, is_among, is_open, reads_from, sum, to_come, to_turn, told
+from Rattle.snek_schedule.specs.Story use Event, Held
+from Rattle.snek_schedule.types use Later, Waiting, Whole, schedule-Mark as Mark, schedule-Schedule as Schedule
+from native.List use drop, take
 
 -- A new schedule's marks.
 pub record AllWait (marks : List Mark) : Type 0 where
   pub all : (id : ℕ) (mark : Mark) → at marks id ≡ Some mark → mark ≡ Waiting
   pub left : sum to_come marks ≡ 4 * length marks
-  pub none : how_many_run marks ≡ 0
+
+-- What the turns so far did.
+pub record Went (old new : Schedule) : Type 0 where
+  pub kept : IsSame old new
+  pub grounded : (h : List Run) → Grounded h old.ledger → Grounded h new.ledger
+  pub held : (h : List Event) → Held h old → Held h new
 
 abbrev pub schedule-impl-Schedule-new {𝓁} : schedule-impl-Schedule-new-given {𝓁, _}
 schedule-impl-Schedule-new = record {
-  steps = λ now. AllWait now.marks × (length now.marks ≤ length now.steps);
+  steps = λ now. AllWait now.marks × (length now.marks ≤ length now.steps) × (length now.remaining ≡ length now.marks)
+    × ((id : ℕ) (step : Step) → id < length now.marks → at now.steps id ≡ Some step
+        → (at now.remaining id ≡ Some (count step.inputs)) × (count step.inputs ≡ 0 → in_turn id now.turns ≡ true));
   steps-measure = λ now. length now.steps - length now.marks;
 }
 
 abbrev pub schedule-impl-Schedule-next {𝓁} : schedule-impl-Schedule-next-given {𝓁, _}
 schedule-impl-Schedule-next = record {
-  steps = λ now. Scanned now.args.self.old now.self.old now.best now.id;
-  steps-measure = λ now. length now.self.marks - now.id;
+  turns = λ now. Went now.args.self.old now.self.old;
+  turns-measure = λ now. to_turn now.self;
 }
 
-abbrev pub schedule-impl-Schedule-need {𝓁} : schedule-impl-Schedule-need-given {𝓁, _}
-schedule-impl-Schedule-need = record {
+abbrev pub schedule-enlist {𝓁} : schedule-enlist-given {𝓁, _}
+schedule-enlist = record {
+  empty = λ now. (length now.waiters ≤ length now.steps.now) × ((from : ℕ) (them : List ℕ) → at now.waiters from ≡ Some them → them ≡ []);
+  empty-measure = λ now. length now.steps - length now.waiters;
+  steps = λ now. (length now.waiters ≡ length now.steps.now) × (now.id ≤ length now.steps.now)
+    × ((from id : ℕ) (them : List ℕ) → at now.waiters from ≡ Some them → told id them ≡ reads_from (take now.id now.steps.now) from id);
+  steps-measure = λ now. length now.steps - now.id;
+}
+
+abbrev pub schedule-enter {𝓁} : schedule-enter-given {𝓁, _}
+schedule-enter = record {
+  inputs = λ now. Entered (take now.i now.inputs.now) now.args.id now.args.waiters.old now.waiters.old × (now.i ≤ length now.inputs.now);
+  inputs-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub schedule-count {𝓁} : schedule-count-given {𝓁, _}
+schedule-count = record {
+  inputs = λ now. (now.count + count (drop now.i now.inputs.now) ≡ count now.inputs.now) × (now.i ≤ length now.inputs.now) × (now.count ≤ now.i);
+  inputs-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub schedule-is_stray {𝓁} : schedule-is_stray-given {𝓁, _}
+schedule-is_stray = record {
+  inputs = λ now. now.i ≤ length now.inputs.now;
+  inputs-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub schedule-declares {𝓁} : schedule-declares-given {𝓁, _}
+schedule-declares = record {
+  outputs = λ now. now.i ≤ length now.outputs.now;
+  outputs-measure = λ now. length now.outputs - now.i;
+}
+
+abbrev pub schedule-tell {𝓁} : schedule-tell-given {𝓁, _}
+schedule-tell = record {
+  waiters = λ now. AreTold (take now.i now.waiters.now) now.args.remaining.old now.remaining.old now.args.turns.old now.turns.old
+    × (now.i ≤ length now.waiters.now);
+  waiters-measure = λ now. length now.waiters - now.i;
+}
+
+abbrev pub schedule-take {𝓁} : schedule-take-given {𝓁, _}
+schedule-take = record {
+  ready = λ now. ((id : ℕ) → is_among id now.ready.old ≡ true → is_among id now.args.ready.old ≡ true)
+    × ((id : ℕ) → Marked now.marks.now id is_open true → is_among id now.args.ready.old ≡ true → is_among id now.ready.old ≡ true);
+  ready-measure = λ now. length now.ready;
+}
+
+abbrev pub schedule-need {𝓁} : schedule-need-given {𝓁, _}
+schedule-need = record {
   inputs = λ now.
     (now.is_whole ≡ true → (k : ℕ) (input : Input) → k < now.i → at now.step.now.inputs k ≡ Some input
-        → HasInput now.args.self.now.ledger.states now.args.self.now.marks input Whole)
+        → HasInput now.ledger.now.states now.marks.now input Whole)
     × (now.is_whole ≡ false → (k : ℕ) × (input : Input) × (at now.step.now.inputs k ≡ Some input)
-        × HasInput now.args.self.now.ledger.states now.args.self.now.marks input Later)
+        × HasInput now.ledger.now.states now.marks.now input Later)
     × (now.i ≤ length now.step.now.inputs);
   inputs-measure = λ now. length now.step.inputs - now.i;
 }

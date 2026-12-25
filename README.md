@@ -2760,7 +2760,7 @@ What differs from `moq-net`, which the scripts leave out:
 - **A group that comes again.** `moq-net`'s reader in order still knows that it was dropped, if that was after the reader took the group before it. If the new one is too late when the reader comes to it, it isn't given any more. [Ours gives it](https://github.com/kixel-ai/rattle2/issues/221) if the group that made it late is dropped. `moq-net` also still counts the times that the group had before, and ours starts over.
 - **Groups from a session.** `moq-cli` 0.22.0 to 0.22.4 ends each group with a frame at the time of the next one, so `moq-net` allows that in what a session receives, until 0.23. Ours does for a track that its session called [`receive`](rattle/track_engine/src/engine.rt) for, as [`moq_session`](#sessions) does for each with times.
 - **Who is told when.** The most patient reader says how long all of them wait for a missing group. If that one's budget shrinks, `moq-net` wakes the others when the old time is up, and ours at once.
-- **Too many gaps.** A publisher that leaves more than 4,096 gaps between its groups, and doesn't say that nothing comes there, ends each of its subscriptions in `moq-net`, with an error after which it may subscribe again. Ours goes on: the engine closes the gap that is there for the longest, and `track_subscriber` its lowest, so a group that comes there later isn't given, and nobody is told. [`moq_record`](rattle/moq_record) does as `moq-net`, and whoever serves a session's ranges [has to choose](quest/m11/moq-lite-session/ranges-served.md).
+- **Too many gaps.** A publisher that leaves more than 4,096 gaps between its groups, and doesn't say that nothing comes there, ends each of its subscriptions in `moq-net`, with an error after which it may subscribe again. Ours goes on: the engine closes the gap that is there for the longest, and `track_subscriber` its lowest, so a group that comes there later isn't given, and nobody is told. [`moq_record`](rattle/moq_record) and [a session](#sessions) do as `moq-net`.
 - **Skips.** `moq-net` drops the unfinished groups in a range that a publisher skips, and refuses those that come later. Ours leaves them alone, and the publisher aborts them.
 - **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller.
 - **Asking again.** Ours remembers, and bills, which groups can be asked for again, and in `moq-net` that is any key. An answer stays in ours while its reader is in it, and in `moq-net` until the reader took it.
@@ -2800,14 +2800,14 @@ These don't do the same work. `moq-net` locks, since its readers may be on other
 
 **A subscription costs a third of `moq-net`'s,** for each group that it is given: one reader takes 1,024 groups of one frame with `poll_recv_group` or `track_subscriber`, without reading the frame. Instructions beyond those of the same track with no reader:
 
-| The groups are read | `moq-net` | `track_subscriber` | The engine's reader, as `session_tracks` uses it |
+| The groups are read | `moq-net` | `track_subscriber` | The engine's reader |
 |---|---:|---:|---:|
 | as they come | 17,610 | 5,507 | 1,576 |
 | in the end | 14,494 | 5,343 | 2,192 |
 
 This is for groups with nothing missing between them. Where one may still come between any two, each is a run of its own until the engine gives those up. Each group that is given then takes about 1,200 instructions more for every such run whose groups are still in the cache.
 
-So [`session_tracks`](#sessions) keeps its own search, which costs less, until it serves more than one range. It wouldn't get shorter by itself: it tells the peer each run of groups that it left out, which `track_subscriber` doesn't say.
+So a session [has its own search](rattle/session_serve/src/find.rt), which asks the engine for the next group of each range. It wouldn't get shorter by `track_subscriber`: it tells the peer each run of groups that it left out, which that one doesn't say.
 
 ### What each lever is worth
 
@@ -2843,18 +2843,19 @@ What we tried and left out:
 
 ## Sessions
 
-One path of a `moq-lite` session, version 07, as steps for one owner, from both sides: SUBSCRIBE and its answers, groups with their frames, the times and the compression of these, their headers alone, an update, an unsubscribe, the end of a track, tracks of datagrams, announcements, and which tracks a broadcast has. So are the session's own streams: SETUP, tokens and their grants, probes, and GOAWAY. Bytes, what happened to a stream, and the time go in. `next` gives what to open, write, finish, reset or stop, and `due` when to come back. There is no IO, future, lock or clock. [The plan](rattle/PORTING.md#6-session-drivers) has what is left of `moq-net`'s session drivers.
+One path of a `moq-lite` session, version 07, as steps for one owner, from both sides: SUBSCRIBE and its answers, groups with their frames, the times and the compression of these, their headers alone, updates, an unsubscribe, the end of a track, tracks of datagrams, announcements, and which tracks a broadcast has. So are the session's own streams: SETUP, tokens and their grants, probes, and GOAWAY. Bytes, what happened to a stream, and the time go in. `next` gives what to open, write, finish, reset or stop, and `due` when to come back. There is no IO, future, lock or clock. [The plan](rattle/PORTING.md#6-session-drivers) has what is left of `moq-net`'s session drivers.
 
 - [`session_parts`](rattle/session_parts) has the send halves, the buffers and the timers, and [`session_streams`](rattle/session_streams) the table of streams with the queue of those that have work. Neither knows a protocol, and the session of [`moq-transport`](#one-path-of-moq-transport) runs on them too.
 - [`lite_parts`](rattle/lite_parts) has the messages.
-- [`session_tracks`](rattle/session_tracks) publishes a track to a peer or takes one from it, on the [track engine](#tracks), and [codes its messages](#wire-codecs) with `moq_lite`.
+- [`session_ranges`](rattle/session_ranges) has the ranges that a peer asks for, what each makes of a group, and the account of what became of each group. [`session_serve`](rattle/session_serve) answers for them from the [track engine](#tracks): it places each range, finds the next group, and names those that won't come.
+- [`session_tracks`](rattle/session_tracks) sends one group, and takes a track from a peer. It [codes its messages](#wire-codecs) with `moq_lite`.
 - [`session_frames`](rattle/session_frames) has what a frame says of itself: its time, and its size and bytes once inflated, by [`flate`](#deflate).
 - [`session_control`](rattle/session_control) decides who may do what until when, how long a session goes on, and when a probe is due.
 - [`session_answer`](rattle/session_answer) tells a peer what it asked to hear of, [`session_asks`](rattle/session_asks) asks a peer and files what it says, and [`session_routes`](rattle/session_routes) runs both as one neighbour of the [route layer's node](#routes).
 - [`session_lists`](rattle/session_lists) keeps the tracks that this side offers, tells a peer of them, and hears of the peer's.
 - [`session_datagrams`](rattle/session_datagrams) serves a [track of datagrams](#tracks) to a peer or takes one from it.
 - [`moq_session`](rattle/moq_session) gives each stream its role.
-- [`session_checks`](rattle/session_checks) is not part of a session. It connects two endpoints of either protocol, for random scripts.
+- [`session_checks`](rattle/session_checks) is not part of a session. It connects two endpoints of either protocol, for random scripts. Nor is [`range_checks`](rattle/range_checks), a model of all that a peer was told about its ranges.
 
 | Claim | How we know |
 |---|---|
@@ -2867,7 +2868,10 @@ One path of a `moq-lite` session, version 07, as steps for one owner, from both 
 | **A datagram leaves only for a subscription that is live**, which had its DATAGRAMS_INFO and hasn't ended, with its ID and a permit of the rights as they are now. It has at most 1,200 bytes, and no more than the transport takes | **Proven** ([`Leaves`](rattle/moq_session/specs/Lib.antt), [`next`](rattle/session_datagrams/src/serve.rt)). That a permit is for its own path, and which datagram goes first, is **tested** |
 | A datagram that comes reaches a track only if it has at most 1,200 bytes, and its subscription is live and had its DATAGRAMS_INFO | **Proven** ([`aim`](rattle/moq_session/src/datagrams.rt)). That the others are dropped without a word is **tested** |
 | What waits for a slow driver or reader has a limit: 212,992 bytes for each track, with 64 more for each datagram, or a single one. All tracks together have at most 256 slabs of 64 KiB | **Proven** ([`Held`](rattle/track_datagrams/src/held.rt), [`slab`](rattle/slab/src/store.rt)). That nothing older than 20 ms leaves is **tested** |
-| When a subscription's groups wait for a stream, its newest range has its answer. The subscriber reads no group before that, so the groups that have the streams would never end | **Proven** ([`pump`](rattle/session_tracks/src/publish.rt)) |
+| **A peer gets each group of its ranges at most once**, whatever the ranges are and however they change: a group that gets a stream had none, wasn't named and isn't covered by the end of another one, and nothing is said of it later | **Proven** ([`Opens`](rattle/session_serve/specs/Lib.antt), [`Account`](rattle/session_ranges/src/account.rt)) of the subscription's own record. That each group in it reaches the wire is **tested** |
+| A subscription is only taken for done once each range has its answer, and each of its groups got a stream, is covered or was named: those before the end of the track, or all if it goes on | **Proven** of [`is_served`](rattle/session_serve/src/end.rt) and the subscription's record. That it ends when that says so, and that a group is named with the right cause, is **tested** |
+| No range waits for a stream to get its answer. The subscriber reads no group before that, so the groups that have the streams would never end | **Tested** with `klaw` and random scripts. It was proven while there was one range |
+| All subscriptions of a session have at most 256 ranges beyond the first of each, and 16 KiB of them, or what `Config.ranges` says. One tells at most 4,096 runs of groups apart, and ends with TOO_FAR_BEHIND once there is another | **Proven** ([`Budget`](rattle/session_ranges/src/budget.rt), [`Account`](rattle/session_ranges/src/account.rt)). That one range or run more ends that subscription alone, and the subscriber may ask again, is **tested** |
 | A message is only written where the protocol allows it: no grant after a refusal, one message on a stream with a token or a GOAWAY, no PROBE before the stream has its type, SUBSCRIBE before its updates, at most one START for each range, no DROP before the first one, at most one END, no frame within another or after GROUP_END, and nothing after the end of a stream | **Proven** ([`talk`](rattle/lite_parts/src/talk.rt), [`control`](rattle/lite_parts/src/control.rt)) |
 | A send half is finished or reset once, or the connection closes, and the driver is told of that once. It isn't finished while bytes wait | **Proven**: [`Half` and `Ending`](rattle/session_parts/src/half.rt) are linear |
 | What a peer announces stays within what the application allows: claims and routes together, the places that the claims are filed at, and the bytes of their paths. By default that is 100,000 and 16 MiB | **Proven** ([`Claims`](rattle/session_asks/src/held.rt), [`Routed`](rattle/session_asks/src/routed.rt)). What else is kept for each of them, that a peer can ask for no more than one ANNOUNCE_REQUEST holds, and that what waits for a peer that doesn't read grows with what there is and not with each change, is **tested** |
@@ -2895,9 +2899,9 @@ Nine more, of 84 to 220,515 states, have a track of datagrams that get lost, com
 
 All this says nothing of longer tracks, of two tracks at once, or of a delivery that takes a part of what waits.
 
-[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes.
+[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes. [A seventh](rattle/moq_session/src/serving.rt), 5,000 more, is a peer that asks for ranges and changes them, while groups come late, out of order, or not at all, get old, and are aborted or evicted, and few of them can have a stream. [A model](rattle/range_checks/src/audit.rt) has all that the peer was told, and knows what it may expect: one answer for each range, one stream or one word for each group, for the right reason and not too late, the most urgent group first, and the end of each group that a range cuts short. The same scripts run once more on a track with times, where a group also says until when it goes, and gets too old by the media. Besides, [every script of four steps](generated/moq_session/tests/ranges.rs) out of eleven runs, in three settings.
 
-**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. Datagrams go both ways, of up to the largest size, until the track ends, the subscriber leaves or the rights do. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
+**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. `moq-net`'s subscriber asks ours for several ranges, and gets each group once. [One scripted peer](parity/wire/tests/session/ranges.rs) asks both publishers for the same ranges of the same track, by hand and at random, and changes them. They say the same, but for differences that the test names. On a track with times, only eleven cases by hand compare them. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. Datagrams go both ways, of up to the largest size, until the track ends, the subscriber leaves or the rights do. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
 
 [Random tracks](parity/wire/tests/session/frames.rs) go between the two in each direction: with any timescale or none, compressed or not, with payloads or headers alone, in slabs of several sizes, and with holes between the groups. Each frame, time, size and end has to arrive, without anybody waiting for a timer. A run has 150 in each direction, and 200,000 passed once.
 
@@ -2953,7 +2957,32 @@ Reviews found eight more in them. All but the last have a test that fails withou
 
 A planted mistake went unseen at first: a frame's time stayed for a later one that has none. [A test](generated/moq_session/tests/endpoints/frames.rs) now sees it.
 
-So the proof kept out panics, endless loops and buffers without a bound, and none of these 40, which are about what a session should say and when.
+With many ranges, the model, the talks with `moq-net` and tests of the draft's rules found five more that the proof allowed:
+
+- A slice that ended just where its group did said no GROUP_END, so the subscriber couldn't tell that no more frames come.
+- A stream stayed open if an update moved its end before what it still had to say.
+- An update left the end of a group that was under way where it was.
+- A closed session still had something due.
+- A second SUBSCRIBE with an ID that is in use was served. That is a violation.
+
+Reviews found four more:
+
+- **A subscription with 4,096 runs gave up its lowest gap, also if a group waited in it** or one before it was still going to say what is there. Now it ends.
+- **Where 64 gaps or more were before a subscription, it didn't hear of new ones.** One step of the search looked at so many, and then took it for done.
+- A group that got too old just as the peer's stream had no room left was never named.
+- A live join that goes further back than the first group started with a group that never was, and no test had looked at that. Now the model and the random talks with `moq-net` do.
+
+Ranges on a track with times brought seven more. The [random scripts](rattle/moq_session/src/serving.rt) found the first five, and a look at the draft the sixth:
+
+- **A subscription never ended.** The keys that a group on its way could still account for weren't looked at again once that group was lost.
+- The same happened to keys past the newest group once a group before them ended without a word on where it ends.
+- Keys in the time of a group that had no stream yet were named, and then the group went out and accounted for them again.
+- A stream that ended could still get a new priority.
+- A group that was evicted while it was the newest never got too old, so its stream kept a priority that no range asked for.
+- A gap that the publisher declared was named as dropped, not as skipped.
+- **All gaps were named at once, before the groups between them went out.** Our subscriber tells 64 runs of keys apart, so it gave up a group that was still to come. A test of slow groups found that one.
+
+So the proof kept out panics, endless loops and buffers without a bound, and none of these 56, which are about what a session should say and when.
 
 Announcements had twelve mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
 
@@ -2988,18 +3017,30 @@ Datagrams had one that the proof allowed, and the random scripts found it: **no 
 
 **Which broadcast a request gets that names no identity:** the newest of those that are announced at its path, as with `moq-net`, even if that has no track yet. So publish the tracks of a new one before announcing it. `moq-net` has nothing for the peer if none is announced, and ours then gives the newest that has a track. A [talk](parity/wire/tests/session/tracks.rs) takes both through the same nine steps.
 
-**One that names an identity gets that broadcast or is refused,** by `subscribe` as by `list`. If that one is announced no more, a subscription goes on as long as its track does. Once the track is closed, the subscription fails, and no other broadcast of the path takes over. `moq-net` does the same, but for the code: ours is `EVICTED`, and its own depends on what else was closed. All this is tested, not proven.
+**One that names an identity gets that broadcast or is refused,** by `subscribe` as by `list`. If that one is announced no more, a subscription goes on as long as its track does. Once the track is closed, the subscription fails, and no other broadcast of the path takes over. So does `moq-net`. Both say UNROUTABLE if the broadcast is gone, so that the subscriber asks elsewhere, and INTERNAL_ERROR if only its track is. All this is tested, not proven.
 
 **It takes fewer instructions than `moq-net`.** `just rs-bench moq_session` compares the first two, and `swole` counts all three. It sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 140,116 | 34,301 | −76% | 21,250 |
-| 30 of 64 B | 472,995 | 85,181 | −82% | 70,913 |
-| 30 of 1200 B | 476,435 | 267,274 | −44% | 141,370 |
-| 30 of 1200 B, each as it comes | 1,276,170 | 442,390 | −65% | 184,210 |
+| 1 of 64 B | 140,116 | 36,843 | −74% | 23,641 |
+| 30 of 64 B | 472,995 | 87,446 | −82% | 73,032 |
+| 30 of 1200 B | 476,435 | 272,013 | −43% | 144,880 |
+| 30 of 1200 B, each as it comes | 1,276,170 | 452,963 | −65% | 189,262 |
 
 These don't do the same work. `moq-net` also has statistics, and works across threads. Times and compression aren't in use here. That a session knows of them costs a group of small frames 1% to 2%, most of it once for each group, and one of large frames nothing. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
+
+**More ranges cost more, for each of them.** In instructions, for a session that publishes to a scripted peer, with its transport. In the first two rows all ranges are live joins, and each group goes to all of them at once. In the last they are of older groups:
+
+| Ranges | 1 | 16 | 200 |
+|---|---:|---:|---:|
+| A group | 37,000 | 66,000 | 419,000 |
+| An update that retunes one | 18,000 | 37,000 | 449,000 |
+| One that removes one and adds another | 28,000 | 49,000 | 430,000 |
+
+So a session [has a limit](rattle/session_ranges/src/budget.rt), `Config.ranges`, by default 256 beyond the first of each subscription. A SUBSCRIBE or an update that goes past it ends that subscription with NOT_SUPPORTED.
+
+**Ranges.** A group goes out for the most urgent range that still wants it, by that one's priority and order, also after an update: `Event::Priority` then says how urgent its stream is now. Only what live joins alone want gets too old, by the largest max age among them. A gap that nobody declared isn't named while the track goes on, since a group may still come there. A gap is named only once the group before it went out or has a name, so a subscriber has few runs of keys to tell apart. On a track with times a live join goes back by the media, a group is named with all of its time, and keys that a group before them may still account for wait for that. `Event::Wanted` says that a subscriber wants a new group, if the track's [`Info`](rattle/moq_session/src/edge.rt) offers a refresh.
 
 **A subscriber without room** leaves a group's bytes to its stream, whose flow control then holds the publisher back. Only a group that gets nowhere for a second is lost, as `EVICTED`.
 
@@ -3011,7 +3052,7 @@ These don't do the same work. `moq-net` also has statistics, and works across th
 
 **Datagrams** need a transport that has them, so the driver says how large one may be, and 0 over QMux. Then nobody can subscribe to such a track, which gets NOT_SUPPORTED, where `moq-net` answers and sends nothing. After `Event::Datagrams`, `next_datagram` and `datagram` lend the next one, the most urgent first. A driver without room for it drops it. The bytes are copied into a slab when they are written, and once more into the one that leaves. On both sides a track drops a time of 2^61 or more if its times have units, as `moq-net` does. The draft doesn't say what becomes of a subscription whose subscriber finishes its half: ours ends with a FIN if it had its answer, and else with a reset, as with `moq-net`.
 
-**What it can't do:** more than one range. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It mounts nothing elsewhere, and speaks no version before 07, though `moq-net` does for clients that are deployed. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. Nor does the node know which peer is a client, as [`session_routes`](rattle/session_routes/src/routes.rt) always passes `local: false`. With several sessions on one node, a client could name another relay as its claim's announcer, and by ending the claim hold back that relay's own. An update of the priority reaches the groups that start after it, but not those under way.
+**What it can't do:** asking for more than one range itself. It mounts nothing elsewhere, and speaks no version before 07, though `moq-net` does for clients that are deployed. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. Nor does the node know which peer is a client, as [`session_routes`](rattle/session_routes/src/routes.rt) always passes `local: false`. With several sessions on one node, a client could name another relay as its claim's announcer, and by ending the claim hold back that relay's own.
 
 The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 

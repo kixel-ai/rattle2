@@ -1,0 +1,44 @@
+-- What becomes of each group of a subscription.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.rangemap.specs use covers, within
+from Rattle.session_ranges.types use account-Account, span-Span
+from RattleGenerated.Prelude use [], Bool, List, false, leb, ltb, true, ⊤, ◌&&◌, ◌∷◌, ◌||◌, ◌≡◌
+from native.Bool use eqb
+
+-- Something was said of this group.
+abbrev pub has : account-Account → ℕ → Bool
+has it key = it.is_closed || covers it.keys key
+
+-- These came in, and nothing else changed.
+abbrev pub Adds : (first last : ℕ) → (old new : account-Account) → Type 0
+Adds first last old new = (key : ℕ) → has new key ≡ (within first last key || has old key)
+
+-- Something was said of all from `from` to before `end`.
+abbrev pub All : (from end : ℕ) → account-Account → Type 0
+All from end it = (key : ℕ) → from ≤ key → key < end → has it key ≡ true
+
+abbrev pub None : (from end : ℕ) → account-Account → Type 0
+None from end it = (key : ℕ) → from ≤ key → key < end → has it key ≡ false
+
+-- Nothing gets out.
+abbrev pub Grows : (old new : account-Account) → Type 0
+Grows old new = (key : ℕ) → has old key ≡ true → has new key ≡ true
+
+-- This group is one of the range's.
+abbrev pub in_span : span-Span → ℕ → Bool
+in_span it key = it.is_answered && leb it.low key && ltb key it.placed.end
+
+-- Both are the same range with the same answer.
+abbrev pub same_answer : (one other : span-Span) → Bool
+same_answer one other = one.is_answered && eqb one.id other.id && eqb one.low other.low && eqb one.placed.end other.placed.end
+
+-- One of these is the same range, and had the same answer.
+unfoldable pub had : List span-Span → span-Span → Bool
+had [] _ = false
+had (was ∷ more) it = same_answer was it || had more it
+
+-- Each of these ranges that has an answer had the same one before.
+unfoldable pub AllHad : (old new : List span-Span) → Type 0
+AllHad _ [] = ⊤
+AllHad old (it ∷ more) = (it.is_answered ≡ true → had old it ≡ true) × AllHad old more

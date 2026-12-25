@@ -1,6 +1,6 @@
 //! What Rattle's interpreter and the translation both run of announcements, to compare them.
 
-use crate::edge::{Announced, Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, Rights, Start, Stream, Token};
+use crate::edge::{Announced, Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, RangeLimits, Rights, Start, Stream, Token};
 use session_checks::pair::Pair;
 use crate::cases::FIRST_GROUP;
 use session_checks::script::{Script, fold};
@@ -383,7 +383,7 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
     let how = script.byte();
     // Two that forward trade routes.
     let is_routing = how % 4 == 0;
-    let config = Config { limits, is_client: false, takes_tokens: true, probing: Probing::None, origin: Origin::new(7) };
+    let config = Config { limits, ranges: RangeLimits::new(), is_client: false, takes_tokens: true, probing: Probing::None, origin: Origin::new(7) };
     let first = Config { origin: Origin { forwards: is_routing || how % 4 == 1, ..Origin::new(7) }, ..config };
     let second = Config { origin: Origin { forwards: is_routing, cost: Some(3), ..Origin::new(9) }, is_client: true, ..config };
     // Those that give the other nothing yet.

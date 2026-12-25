@@ -1,0 +1,56 @@
+//! Where a search for groups has nothing left to find.
+
+use rangemap::set::RangeInclusiveSet;
+
+/// How many runs it has at most. With more, a search goes over some of them again.
+pub const RUNS_MAX: usize = 4096;
+
+/// Keys whose groups all were dealt with, and those between them that have no group so far. So a search that starts over takes
+/// one step for all of them, however many keys without a group there are.
+#[derive(Drop)]
+pub struct Seen {
+    keys: RangeInclusiveSet,
+    ghost bounded: { length keys ≤ types.seen-RUNS_MAX },
+}
+
+impl Seen {
+    pub fn new() -> Seen
+        ensures { result.keys ≡ [] }
+    {
+        Seen { keys: RangeInclusiveSet::new() }
+    }
+
+    /// Nothing is left to find from `from` to `last`.
+    pub fn insert(&mut self, from: u64, last: u64) {
+        if from > last || self.keys.len() >= RUNS_MAX {
+            return;
+        }
+        let mut keys = std::mem::replace(&mut self.keys, RangeInclusiveSet::new());
+        keys.insert(&(from..=last));
+        if keys.len() <= RUNS_MAX {
+            self.keys = keys;
+        }
+    }
+
+    /// A group came there after all.
+    pub fn remove(&mut self, key: u64) {
+        let mut keys = std::mem::replace(&mut self.keys, RangeInclusiveSet::new());
+        keys.remove(&(key..=key));
+        if keys.len() <= RUNS_MAX {
+            self.keys = keys;
+        }
+    }
+
+    /// The keys around this one that it has, if it has this one.
+    pub fn run(&self, key: u64) -> Option<(u64, u64)>
+        ensures { elim result [ Some it ↦ (it.0 ≤ key) × (key ≤ it.1) | None ↦ ⊤ ] }
+    {
+        let run = self.keys.get(key)?;
+        Some((*run.start(), *run.end()))
+    }
+
+    /// It forgets all of them.
+    pub fn clear(&mut self) {
+        self.keys.clear();
+    }
+}

@@ -4,7 +4,7 @@
 
 Drop `EffectFlags::RECURSES` from `unsure` in [`snek-ffi/src/collect.rs`](/snek-ffi/src/collect.rs) (and remove the unused `RECURSES` bit from [`rattle-ir/src/mono/effects.rs`](/rattle-ir/src/mono/effects.rs) — or `rattle-lower` if [`split-rattle-ir-layers`](/quest/m9/dag-and-conflicts/split-rattle-ir-layers.md) has already landed — if nothing else reads it) so `EffectTable`'s exact cycle-aware effect summary marks callback-free recursive functions `no_foreign_callback: true`, audit every newly promoted function across `moq_wire`, `slab`, `ffi`, and the replay crates, and refresh the committed `api.json` locks.
 
-Non-goals: changing `no_block` classification (recursive functions still carry `LOOPS_OR_RECURSES`), gating Go's `#cgo nocallback` directives (owned by [`ffi-go-nocallback-and-python-abi3t`](/quest/m13/ffi-go-nocallback-and-python-abi3t.md)), or migrating `mir2rs` onto `rattle-ir` (owned by [`mir2rs-on-rattle-ir`](/quest/m13/mir2rs-on-rattle-ir.md)).
+Non-goals: changing `no_block` classification (recursive functions still carry `LOOPS_OR_RECURSES`) or migrating `mir2rs` onto `rattle-ir` (owned by [`mir2rs-on-rattle-ir`](/quest/m13/mir2rs-on-rattle-ir.md)).
 
 ## Plan
 
@@ -32,7 +32,6 @@ Implementation:
 
 ## Related
 
-- [Gate Go #cgo nocallback and fix snek-python abi3t type-data UB and init race](/quest/m13/ffi-go-nocallback-and-python-abi3t.md) - gates Go `#cgo nocallback` on `no_foreign_callback`
 - [Split rattle-ir into core, rattle-typed, and rattle-lower crates](/quest/m9/dag-and-conflicts/split-rattle-ir-layers.md) - moves `mono/effects.rs` into `rattle-lower` if landed first
 
 ## Hosts

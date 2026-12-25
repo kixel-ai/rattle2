@@ -3730,7 +3730,7 @@ So the question of whether a compiler in Rattle can be proven right is answered:
 
 ## Straight to TypeScript
 
-`just js varint` has [`mir2js`](mir2js/src/lib.rs) translate a crate's MIR to strict TypeScript, with no WebAssembly. It takes [MoQ's proven cores](#moqs-cores-and-their-maps), `spike`, `varint`, `comb`, `kuic_base` and most of `boundary`. **Nothing ships it.**
+`just js varint` has [`mir2js`](mir2js/src/lib.rs) translate a crate's MIR to strict TypeScript, with no WebAssembly. It takes [MoQ's proven cores](#moqs-cores-and-their-maps), [`moq_json`](#json-tracks), [`moq_msf`](#msf-catalogs), `spike`, `varint`, `comb`, `kuic_base` and most of `boundary`. **Nothing ships it.**
 
 It writes two packages side by side: the crate's, and `js_std`, which every crate's package imports. That one has the runtime and what [`rattle/js_std`](rattle/js_std/src/main.rt) exports of Rattle's `Vec` and `String`.
 
@@ -3776,7 +3776,9 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
   - An array that Rattle takes or gives by value is shared and not copied, so whoever changes it later changes the other's too.
   - Any typed array is accepted as a slice, and one of a narrower type cuts what is stored there.
 - **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
-- **It refuses** `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons and fills of anything but bytes, floats made of their bits, addresses as numbers, and what no crate of ours does with a vector. So there is no `HashMap`, whose table fills words that it reads as bytes. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why.
+- **It refuses** `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons and fills of anything but bytes, floats made of their bits, addresses as numbers, and what no crate of ours does with a vector. So there is no `HashMap`, whose table fills words that it reads as bytes. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why. `moq_msf` also refuses `fits`, which would translate, but which the interpreter never ran.
+- **Some exports are called by a script.** `moq_msf`'s own cases make floats of their bits, and `moq_json`'s never call four functions that only a caller needs. So [`msf.mjs`](mir2js/tests/msf.mjs) and [`json.mjs`](mir2js/tests/json.mjs) take the same steps by the exports, and have to give what the interpreter gave.
+- **Text has one `TextEncoder` and one `TextDecoder`** for all calls, as `workerd` keeps the memory of each one: 75 MB over 200,000 calls. [A test](mir2js/tests/text.mjs) counts them.
 
 ### Rattle's values in JavaScript
 

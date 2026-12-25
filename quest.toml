@@ -469,6 +469,8 @@ paths = [
   "rattle/js_std/mir/**",
   "rattle/kuic_base/mir/**",
   "rattle/moq_auth/mir/**",
+  "rattle/moq_json/mir/**",
+  "rattle/moq_msf/mir/**",
   "rattle/moq_mux_core/mir/**",
   "rattle/moq_route/mir/**",
   "rattle/moq_track/mir/**",

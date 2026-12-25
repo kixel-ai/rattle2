@@ -4,8 +4,9 @@
 //
 // MODULE has the output and its `types.json`, and the package that it imports is beside it. CRATE has `mir/calls.txt`, a line for
 // each call, and `mir/cases.txt`, whose answers of a function are in `mir/NAME.txt`. It prints how many of each it compared, which
-// calls it had no export for, which had an object that one of those made or took, and which exports neither called. A page of
-// `browser.mjs` calls `replay` with the same files.
+// calls it had no export for, which had an object that one of those made or took, and which exports neither called. An EXPORT such
+// as `msf.mjs` is a script beside this, which has a function of that NAME to call the exports. A page of `browser.mjs` calls
+// `replay` with the same files.
 
 import { Values, big, bytesOf, isHidden } from "./values.mjs";
 
@@ -61,8 +62,19 @@ export async function replay(own, rs, { functions, types, drops }, read, cases) 
 		}
 	}
 
+	// Calls an export with what a line would have, and gives that too. An object is `{ object: NAME }` in both.
+	const calling = (wanted, name, ...json) => {
+		const it = functions.find((it) => it.call === name);
+		if (it === undefined) throw new Error(`no export for ${name}`);
+		called.add(it.export);
+		const given = json.flatMap((json, i) => values.given(it.takes[i], values.take(it.parameters[i], json)));
+		return values.show(it.result, values.received(it.result, it.gives, own[it.export](...given)), wanted);
+	};
+	const call = (...it) => calling(undefined, ...it);
+	call.object = calling;
 	for (const pair of cases) {
 		const [name, export_] = pair.split("=");
+		const script = export_.endsWith(".mjs") ? (await import(`./${export_}`)).scripts[name] : undefined;
 		const [answers, inputs] = [await lines(`${name}.txt`), await lines("cases.txt")];
 		if (inputs.length !== answers.length) throw new Error(`${name} has ${answers.length} answers for ${inputs.length} cases`);
 		inputs.forEach((line, i) => {
@@ -70,7 +82,7 @@ export async function replay(own, rs, { functions, types, drops }, read, cases) 
 			const bytes = bytesOf(line);
 			let got;
 			try {
-				got = String(big(own[export_](bytes, 0, bytes.length)));
+				got = String(script === undefined ? big(own[export_](bytes, 0, bytes.length)) : script(call, bytes));
 			} catch (error) {
 				got = error.stack.split("\n").slice(0, 8).join("\n");
 			}

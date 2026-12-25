@@ -1,0 +1,18 @@
+-- Whether the peer's parameters are of this connection.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_fields.types use stream-Side as Side
+from Rattle.kuic_handshake.types use params-Ids as Ids
+from Rattle.kuic_params.specs use at, cid_of
+from Rattle.kuic_params.types use params-TransportParameters as Parameters
+from RattleGenerated.Prelude use None, Option, Some, cond, eqb, min, ⊤, ◌≡◌
+
+-- The IDs that TLS protects are those that the packets had (RFC 9000, section 7.3). Only a server says where the first Initial went, and
+-- whether it asked for another with a Retry.
+abbrev pub Fits : Ids → Parameters → Side → Type 0
+Fits ids it side =
+    (cid_of (at it.values 17) ≡ Some ids.source)
+    × elim side [ Side.Server ↦ ⊤ | Side.Client ↦ (cid_of (at it.values 16) ≡ Some ids.initial) × (cid_of (at it.values 18) ≡ ids.retry) ]
+
+-- In milliseconds, where 0 is no limit.
+abbrev pub idle : (ours theirs : ℕ) → Option ℕ
+idle ours theirs = cond (eqb ours 0) (cond (eqb theirs 0) None (Some theirs)) (Some (cond (eqb theirs 0) ours (min ours theirs)))

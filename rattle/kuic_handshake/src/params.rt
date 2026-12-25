@@ -55,7 +55,9 @@ fn is_same(a: Option<ConnectionId>, b: Option<ConnectionId>) -> bool
 
 impl Ids {
     /// Whether the parameters are those of this connection. A client also checks what only a server says.
-    pub fn check(&self, params: &TransportParameters, side: Side) -> Result<(), TransportError> {
+    pub fn check(&self, params: &TransportParameters, side: Side) -> Result<(), TransportError>
+        ensures { elim result [ Ok _ ↦ specs.Fits self.now params.now side | Err _ ↦ specs.Fits self.now params.now side → ⊥ ] }
+    {
         let is_source = is_same(params.initial_source_connection_id(), Some(self.source));
         let is_rest = match side {
             Side::Server => true,
@@ -90,7 +92,14 @@ impl Peer {
     }
 
     /// How long the connection may be idle: the shorter of what both ends say, in milliseconds. A 0 is no limit (RFC 9000, section 10.1).
-    pub fn idle_timeout(&self, ours: u64) -> Option<Duration> {
+    pub fn idle_timeout(&self, ours: u64) -> Option<Duration>
+        ensures {
+            elim (specs.idle ours self.now.max_idle_timeout) [
+              | Some millis ↦ elim result [ Some it ↦ specs.nanos it ≡ millis * 10 ^ 6 | None ↦ ⊥ ]
+              | None ↦ result ≡ None
+            ]
+        }
+    {
         let millis = match (ours, self.max_idle_timeout) {
             (0, 0) => return None,
             (0, it) | (it, 0) => it,

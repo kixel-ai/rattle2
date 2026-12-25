@@ -61,7 +61,11 @@ pub fn write<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Ses
     session: &mut N,
     highest: &mut SpaceId,
     mut hello: Option<&mut Option<Vec<u8>>>,
-) -> Result<(), TransportError> {
+) -> Result<(), TransportError>
+    ensures { specs.NoneNew ring.old ring.new }
+    ensures same { ring.new.confirmed ≡ ring.old.confirmed }
+    ensures rises { specs.place highest.old ≤ specs.place highest.new }
+{
     'levels: loop {
         let space = *highest;
         let mut bytes = Vec::new();

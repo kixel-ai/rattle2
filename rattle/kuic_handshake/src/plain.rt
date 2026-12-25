@@ -34,6 +34,7 @@ fn is_same(a: &ConnectionId, b: &ConnectionId) -> bool
 
 /// Whether a list of versions has this one.
 fn lists(versions: &[u8], version: u32) -> bool
+    ensures { result ≡ specs.lists versions.now version }
 {
     let mut rest = versions;
     'versions: while let [a, b, c, d, after @ ..] = rest {
@@ -49,7 +50,9 @@ fn lists(versions: &[u8], version: u32) -> bool
 ///
 /// It has to answer our Initial, so both IDs come back (RFC 9000, section 17.2.1). A client that got any other answer ignores it, and so it
 /// does if the list has the version that it chose (section 6.2), if it's empty, or if its last version isn't whole.
-pub fn refuses_version(asked: &Asked, header: &Header, versions: &[u8]) -> bool {
+pub fn refuses_version(asked: &Asked, header: &Header, versions: &[u8]) -> bool
+    ensures { result ≡ true ↔ specs.Refuses asked.now header.now versions.now }
+{
     let Header::VersionNegotiate { dst_cid, src_cid, .. } = header else { return false };
     if asked.is_answered || !is_same(dst_cid, &asked.src_cid) || !is_same(src_cid, &asked.dst_cid) {
         return false;
@@ -59,7 +62,10 @@ pub fn refuses_version(asked: &Asked, header: &Header, versions: &[u8]) -> bool 
 
 /// Takes a Retry, if the client has to (RFC 9000, section 17.2.5): it's the first answer, it answers our Initial, it has a token and an
 /// ID that is new, and its tag is right. `packet` is all of it, and `header_len` where its token starts.
-pub fn retry<H, S: PacketKey, O, N: Session<H, S, O>>(asked: &Asked, header: &Header, packet: &[u8], header_len: usize, session: &N) -> Option<Retry> {
+pub fn retry<H, S: PacketKey, O, N: Session<H, S, O>>(asked: &Asked, header: &Header, packet: &[u8], header_len: usize, session: &N) -> Option<Retry>
+    ensures { result ≢ None ↔ specs.Retries asked.now header.now packet.now header_len (N-Session.is_right session.now) }
+    ensures says { elim result [ Some it ↦ specs.Says header.now packet.now header_len it | None ↦ ⊤ ] }
+{
     let Header::Retry { dst_cid, src_cid, .. } = header else { return None };
     if asked.is_answered || !is_same(dst_cid, &asked.src_cid) || is_same(src_cid, &asked.dst_cid) {
         return None;

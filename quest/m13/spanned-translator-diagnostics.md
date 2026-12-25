@@ -38,6 +38,3 @@ Implementation:
 
 - [Harden crates.io materialization, translator cache keys, and rpkg metadata envelope](/quest/m9/consumer-seams/packaging-and-rpkg-compat.md) - introduces the non-safety-critical `Whole.metadata` envelope in `rattle-ir` before `mirtext` emits `metadata.spans`
 - [Replace string errors with structured compiler diagnostics and multi-error sinks](/quest/m13/compiler-structured-diagnostics.md) - introduces `rattle_ir::diagnostic::Diagnostic` and `Location` (and already requires `mir2rs-on-rattle-ir.md`)
-
-## Related
-

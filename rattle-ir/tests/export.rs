@@ -9,7 +9,9 @@ use rattle_ir::mono::{LoweredUnit, Request, lower};
 use rattle_ir::parse::parse;
 use rattle_ir::pkg::Package;
 use rattle_ir::proof;
-use rattle_ir::types::Types;
+use rattle_ir::surface::Surface;
+use rattle_ir::syntax::Int;
+use rattle_ir::types::{Type, Types};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -45,6 +47,7 @@ field "1" "u64" public
 const MIR: &str = r#"
 type c::Level { variant() variant(u8) variant() discriminants [-3, 7, 8] tag i8 }
 type c::Guard { variant(u32) }
+type c::Secret { variant(u32) }
 type c::Buffer { term t0 = u8 term t1 = alloc::alloc::Global
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }
 type c::Pair { term t0 = c::Guard variant(t0, u64) }
@@ -77,6 +80,7 @@ fn unit<T>(
     let mut types = Types::new(&program);
     let modules = vec![Module {
         name: Some("c"),
+        of: "c",
         interface: &interface,
     }];
     let mut schema = ExportSchema::new(modules, None, &[]);
@@ -97,9 +101,19 @@ const LEVEL: (&str, &str) = ("c::Level", r#""Level" "c::Level""#);
 const GUARD: (&str, &str) = ("c::Guard", r#""Guard" "c::Guard""#);
 const BUFFER: (&str, &str) = ("c::Buffer", r#""Buffer" "c::Buffer""#);
 
-fn described<'t>(unit: &'t LoweredUnit, id: ExportId, at: usize) -> &'t ExportedType<'t> {
+fn number(unit: &LoweredUnit, id: ExportId, at: usize) -> ExportedTypeId {
     let own = unit.exports.function(id).parameters[at].described.clone();
-    unit.exports.ty(own.expect("a description"))
+    own.expect("a description")
+}
+
+fn described<'t>(unit: &'t LoweredUnit, id: ExportId, at: usize) -> &'t ExportedType<'t> {
+    unit.exports.ty(number(unit, id, at))
+}
+
+/// Whether it is `Sync`, and whether it is `Send`.
+fn marks(unit: &LoweredUnit, id: ExportId, at: usize) -> (bool, bool) {
+    let own = number(unit, id, at);
+    (unit.exports.is_sync(own), unit.exports.is_send(own))
 }
 
 /// The number of a variant in MIR isn't its discriminant, which C has.
@@ -132,8 +146,8 @@ fn an_enum() {
 fn what_threads_and_callers_can_do() {
     unit(&[LEVEL, GUARD, BUFFER], "", |unit, id| {
         let facts = [0, 1, 2].map(|at| {
-            let own = described(unit, id, at);
-            (own.is_sync(), own.is_send(), own.is_linear())
+            let (is_sync, is_send) = marks(unit, id, at);
+            (is_sync, is_send, described(unit, id, at).is_linear())
         });
         assert_eq!(
             facts,
@@ -145,10 +159,10 @@ fn what_threads_and_callers_can_do() {
         );
         let own = unit.exports.function(id);
         let crossings: Vec<_> = own.parameters.iter().map(|it| it.crossing).collect();
-        // Nothing drops a `Guard`, so nobody has to give one back.
+        // Nothing drops a `Guard`, so whoever has one has to give it back.
         assert_eq!(
             crossings,
-            [Crossing::Plain, Crossing::Plain, Crossing::Handle]
+            [Crossing::Plain, Crossing::Handle, Crossing::Handle]
         );
         assert_eq!(
             unit.program[own.function.expect("it is lowered")].path,
@@ -160,6 +174,93 @@ fn what_threads_and_callers_can_do() {
         let own = unit.exports.destructors().into_iter().collect::<Vec<_>>();
         assert_eq!(own, ["c::impl-Drop-for-Buffer::drop"]);
     });
+}
+
+/// `Guard` and `Buffer` are `Send` and not `Sync`, so another thread can't have a `&` of one.
+#[test]
+fn what_threads_can_do_with_a_part() {
+    let all = [
+        (GUARD, (false, true)),
+        (
+            ("core::option::Option<t0>", r#""Option<Guard>" "c::Guard""#),
+            (false, true),
+        ),
+        (("non_null", r#""&Guard" "c::Guard""#), (false, false)),
+        (
+            ("core::option::Option<t2>", r#""Option<&Guard>" "c::Guard""#),
+            (false, false),
+        ),
+        (("non_null", r#""&mut Guard" "c::Guard""#), (false, true)),
+        (("non_null", r#""&Level" "c::Level""#), (true, true)),
+        // The crate says nothing of `Secret`.
+        (("c::Secret", r#""Secret" "c::Secret""#), (false, false)),
+    ];
+    unit(&all.map(|it| it.0), "", |unit, id| {
+        for (at, (it, own)) in all.into_iter().enumerate() {
+            assert_eq!(marks(unit, id, at), own, "{it:?}");
+        }
+    });
+}
+
+/// The interfaces of two crates that use a third's type both have that. It is in the third's module, wherever that is listed.
+#[test]
+fn which_module_has_an_item() {
+    let read = |name: &str, text: &str| rattle_fixtures::interface(name, text).expect("one");
+    let shared = "public_type edge::Stream {\nsend\n}\npublic_type other::Late {\nsend\n}\n";
+    let [lite, ietf, edge] = ["lite", "ietf", "edge"].map(|it| {
+        let own = format!("public_fn {it}::f {{\nresult \"u32\"\n}}\n{shared}");
+        read(it, &own)
+    });
+    let modules = [("one", &lite), ("two", &ietf), ("three", &edge)];
+    let modules = modules.map(|(name, interface)| Module {
+        name: Some(name),
+        of: &interface.name,
+        interface,
+    });
+    let schema = ExportSchema::new(modules.to_vec(), None, &[]);
+    let homes = |path: &str| {
+        let own = schema.homes(path).into_iter();
+        own.filter_map(|it| it.name).collect::<Vec<_>>()
+    };
+    assert_eq!(homes("edge::Stream"), ["three"]);
+    assert_eq!(homes("ietf::f"), ["two"]);
+    // Nothing lists its crate, so a library has to say.
+    assert_eq!(homes("other::Late"), ["one", "two", "three"]);
+    assert!(homes("other::Early").is_empty());
+}
+
+/// The signature of a function of a `Vec` has only a `T`, and what that is says who has to drop it.
+#[test]
+fn an_element_that_somebody_drops() {
+    let mir = r#"fn c::push<t0>(_0: non_null, _1: t0) -> unit { return 0:unit }
+        type alloc::string::String { variant(raw_pointer, usize) }"#;
+    let text = "public_fn c::push {\ngeneric \"T\"\nparameter all \"&mut Vec<T>\"\nparameter it \"T\"\nresult \"()\"\n}\n";
+    let program = parse(mir).expect("MIR");
+    let interface = rattle_fixtures::interface("c", text).expect("an interface");
+    let modules = vec![Module {
+        name: None,
+        of: "c",
+        interface: &interface,
+    }];
+    let mut types = Types::new(&program);
+    let mut schema = ExportSchema::new(modules, None, &[]);
+    let string = Type::Named("alloc::string::String".into(), Vec::new());
+    for (element, ty, own) in [
+        (Surface::String, string, Crossing::Handle),
+        (
+            Surface::Scalar("u32".into()),
+            Type::Int(Int::U32),
+            Crossing::Plain,
+        ),
+    ] {
+        let ty = types.intern(ty);
+        let id = schema
+            .add(&mut types, "c::push", &[ty], Some(&element))
+            .expect("c::push");
+        let found = schema.function(id).parameters.iter().map(|it| it.crossing);
+        let found: Vec<_> = found.collect();
+        assert_eq!(found, [Crossing::Borrow { is_mut: true }, own]);
+    }
 }
 
 fn checked(parameters: &[(&str, &str)], lines: &str) -> Result<(), String> {
@@ -245,6 +346,7 @@ fn a_proven_crate() {
     let mut types = Types::new(&program);
     let modules = vec![Module {
         name: Some("slab"),
+        of: "slab",
         interface: &interface,
     }];
     let mut schema = ExportSchema::new(modules, None, &[]);

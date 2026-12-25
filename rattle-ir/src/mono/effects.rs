@@ -6,11 +6,16 @@
 //! Rattle proves the MIR, and not this, which only tests check.
 
 use super::{
-    CallTarget, DispatchArm, DispatchId, FuncKind, MonoFuncId, MonoProgram, RuntimeHook, Scope,
+    CallTarget, ConstantTarget, DispatchArm, DispatchId, FuncKind, MonoFuncId, MonoProgram,
+    RuntimeHook, Scope,
 };
-use crate::syntax::{Function, Int, Intrinsic, Operand, Rvalue, Statement, Ty, Vector};
+use crate::syntax::{
+    Constant, Function, ImplConstant, Int, Intrinsic, Operand, Program, Rvalue, Statement, Term,
+    Ty, Vector,
+};
 use crate::typed::flow::operands;
 use crate::types::{Result, Type};
+use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Formatter};
 use std::ops::{BitOr, BitOrAssign, Index};
 
@@ -27,7 +32,7 @@ impl EffectFlags {
     /// It runs code that isn't the program's: a closure of the caller's, a function of C's, or what stands in for a crate.
     pub const MAY_CALLBACK: EffectFlags = EffectFlags(1 << 2);
     pub const USES_SIMD: EffectFlags = EffectFlags(1 << 3);
-    /// Rattle proves it only for pointers of 64 bits. See [`needs_64_bits`].
+    /// Rattle proves it only for pointers of 64 bits. See [`Wide`].
     pub const NEEDS_64BIT: EffectFlags = EffectFlags(1 << 4);
     /// Nothing here bounds its steps.
     pub const LOOPS_OR_RECURSES: EffectFlags = EffectFlags(1 << 5);
@@ -119,9 +124,11 @@ impl EffectTable {
     /// Goes once through the program, each function after all that it calls. Those that call each other share what they do.
     pub(super) fn new(program: &MonoProgram) -> EffectTable {
         let mut nodes = Vec::new();
+        let wide = Wide::new(program.source);
         for it in &program.functions {
             let mut seeds = Seeds {
                 program,
+                wide: &wide,
                 own: Node::default(),
             };
             match &it.kind {
@@ -220,6 +227,7 @@ fn settle(nodes: &[Node]) -> Vec<EffectFlags> {
 
 struct Seeds<'t, 'p> {
     program: &'t MonoProgram<'p>,
+    wide: &'t Wide<'p>,
     own: Node,
 }
 
@@ -245,7 +253,7 @@ impl Seeds<'_, '_> {
             let own = types.resolve(ty, &scope.environment);
             own.ok().map(|it| types.get(it).clone())
         };
-        if has_wide(source, kind) {
+        if has_wide(source, kind) || self.wide.reaches(mentions(source)) {
             self.own.flags |= EffectFlags::NEEDS_64BIT;
         }
         self.statements(body, Some(scope));
@@ -258,6 +266,25 @@ impl Seeds<'_, '_> {
                 self.own.calls.push(self.program.functions.len() + it);
             }
             Ok(CallTarget::Indirect) | Err(_) => self.own.flags = EffectFlags::ALL,
+        }
+    }
+
+    fn constant(&mut self, target: ConstantTarget) {
+        match target {
+            ConstantTarget::Number(_) => {}
+            ConstantTarget::Static(id) => {
+                let own = Named::Static(self.program[id].path);
+                if self.wide.reaches(vec![own]) {
+                    self.own.flags |= EffectFlags::NEEDS_64BIT;
+                }
+            }
+            ConstantTarget::Dispatch(id) => {
+                for (_, it) in self.program[id].arms.iter().flatten() {
+                    if let DispatchArm::Constant(it) = *it {
+                        self.constant(it);
+                    }
+                }
+            }
         }
     }
 
@@ -311,10 +338,15 @@ impl Seeds<'_, '_> {
                 arms.iter().for_each(|it| self.statements(&it.1, scope));
                 self.statements(otherwise, scope);
             }
+            // The source may name only a parameter, and here it is known. Whoever makes a table of its own names that one's.
+            Statement::ReadConstant(..) => {
+                if let Some(Ok(it)) = scope.map(|it| it.constant(statement)) {
+                    self.constant(it);
+                }
+            }
             // Each copies no more than a value or a slice that the caller has.
             Statement::Store(..)
             | Statement::Bulk(..)
-            | Statement::ReadConstant(..)
             | Statement::Exit(_)
             | Statement::Return(_)
             | Statement::Abort
@@ -357,19 +389,143 @@ impl Seeds<'_, '_> {
     }
 }
 
-/// Whether Rattle proves this function only for pointers of 64 bits: it has a `usize` or `isize` constant that a word of 32 bits
-/// can't hold as it stands, or an atomic of 64 bits. It takes the MIR as it is written, with no generic argument filled in, as
-/// Rattle's own compiler does.
-pub fn needs_64_bits(function: &Function) -> bool {
-    has_wide(function, |ty| ty.known().ok())
+/// Which functions Rattle proves only for pointers of 64 bits. Each has one of these:
+///
+/// - a `usize` or `isize` constant, an `isize` that a `switch` looks for or a const argument that a word of 32 bits can't hold as
+///   it stands
+/// - an atomic of 64 bits
+/// - a static with a negative `isize`, also through a type, an `impl` or another static that its MIR names
+///
+/// It takes the MIR as it is written, with no generic argument filled in, as Rattle's own compiler does.
+#[derive(Debug)]
+pub struct Wide<'p> {
+    program: &'p Program,
+    /// The statics that have a negative `isize` themselves.
+    negative: BTreeSet<&'p str>,
 }
 
-/// [`needs_64_bits`], where `kind` says what a type is, or `None` if nobody knows.
+/// Something that MIR names and that can lead to a static.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Named<'p> {
+    Type(&'p str),
+    Impl(&'p str),
+    Static(&'p str),
+}
+
+impl<'p> Wide<'p> {
+    pub fn new(program: &'p Program) -> Wide<'p> {
+        let statics = program.statics.iter();
+        let negative = statics.filter(|it| has_negative(&it.1.initial));
+        Wide {
+            program,
+            negative: negative.map(|it| it.0.as_str()).collect(),
+        }
+    }
+
+    pub fn needs_64_bits(&self, function: &Function) -> bool {
+        has_wide(function, |ty| ty.known().ok()) || self.reaches(mentions(function))
+    }
+
+    /// Whether one of these leads to a static with a negative `isize`.
+    fn reaches<'t>(&'t self, mut open: Vec<Named<'t>>) -> bool {
+        if self.negative.is_empty() {
+            return false;
+        }
+        let mut seen = BTreeSet::new();
+        while let Some(it) = open.pop() {
+            if !seen.insert(it) {
+                continue;
+            }
+            match it {
+                Named::Type(path) => {
+                    if let Some(it) = self.program.definitions.get(path) {
+                        open.extend(in_terms(&it.generics.terms));
+                    }
+                }
+                Named::Impl(path) => {
+                    if let Some(it) = self.program.impls.get(path) {
+                        open.extend(in_terms(&it.generics.terms));
+                        open.extend(it.constants.iter().filter_map(|it| match it {
+                            ImplConstant::Static(it) => Some(Named::Static(it)),
+                            ImplConstant::Forwarded(..) | ImplConstant::Parameter(_) => None,
+                        }));
+                    }
+                }
+                Named::Static(path) => {
+                    if self.negative.contains(path) {
+                        return true;
+                    }
+                    if let Some(it) = self.program.statics.get(path) {
+                        open.extend(in_terms(&it.terms));
+                        in_constant(&it.initial, &mut open);
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+fn in_terms(terms: &[Term]) -> impl Iterator<Item = Named<'_>> {
+    terms.iter().filter_map(|it| match it {
+        Term::Named(it, _) => Some(Named::Type(it)),
+        Term::Impl(it, _) => Some(Named::Impl(it)),
+        _ => None,
+    })
+}
+
+fn in_constant<'t>(constant: &'t Constant, found: &mut Vec<Named<'t>>) {
+    match constant {
+        Constant::Static(it, _) => found.push(Named::Static(it)),
+        Constant::Aggregate(_, _, fields) => fields.iter().for_each(|it| in_constant(it, found)),
+        Constant::Repeat(_, _, it) => in_constant(it, found),
+        Constant::Scalar(..)
+        | Constant::Bytes(..)
+        | Constant::Function(..)
+        | Constant::Table(_) => {}
+    }
+}
+
+fn has_negative(constant: &Constant) -> bool {
+    match constant {
+        Constant::Scalar(bits, ty) => matches!(ty.known(), Ok(Type::Isize)) && *bits >= 1 << 63,
+        Constant::Aggregate(_, _, fields) => fields.iter().any(has_negative),
+        Constant::Repeat(_, _, it) => has_negative(it),
+        // Its elements are bytes.
+        Constant::Bytes(..)
+        | Constant::Function(..)
+        | Constant::Table(_)
+        | Constant::Static(..) => false,
+    }
+}
+
+/// What a function's own MIR names.
+fn mentions(function: &Function) -> Vec<Named<'_>> {
+    let mut found: Vec<Named> = in_terms(&function.generics.terms).collect();
+    let Ok(body) = &function.body else {
+        return found;
+    };
+    let mut open: Vec<&[Statement]> = vec![body];
+    while let Some(body) = open.pop() {
+        for statement in body {
+            open.extend(crate::marks::bodies(statement));
+            match statement {
+                Statement::Assign(_, Rvalue::StaticPointer(it)) => found.push(Named::Static(it)),
+                Statement::WithWitness(it) => found.extend(in_terms(&it.terms)),
+                _ => {}
+            }
+        }
+    }
+    found
+}
+
+/// Whether its own MIR has something that is too wide, where `kind` says what a type is, or `None` if nobody knows.
 fn has_wide(function: &Function, kind: impl Fn(Ty) -> Option<Type>) -> bool {
     let Ok(body) = &function.body else {
         return false;
     };
-    let mut is_wide = false;
+    let mut terms = function.generics.terms.iter();
+    let mut is_wide = terms.any(|it| matches!(it, Term::Const(it) if *it >= 1 << 32));
     crate::marks::walk(body, &mut |statement| {
         for it in operands(statement) {
             if let Operand::Constant(bits, ty) = *it {
@@ -380,6 +536,11 @@ fn has_wide(function: &Function, kind: impl Fn(Ty) -> Option<Type>) -> bool {
                     _ => false,
                 };
             }
+        }
+        if let Statement::Switch(Operand::Copy(local), arms, _) = statement
+            && let Some(Type::Isize) = function.locals.get(*local).and_then(|it| kind(*it))
+        {
+            is_wide |= arms.iter().flat_map(|it| &it.0).any(|it| *it >= 1 << 31);
         }
         if let Statement::Assign(_, Rvalue::Intrinsic(it, types, _)) = statement {
             let is_atomic = matches!(

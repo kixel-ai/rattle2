@@ -1,7 +1,7 @@
 //! `snek inspect wide`: which functions Rattle has proved only for pointers of 64 bits.
 
 use anyhow::{Context, Result, ensure};
-use rattle_ir::mono::effects::needs_64_bits;
+use rattle_ir::mono::effects::Wide;
 use rattle_ir::syntax::Program;
 use std::collections::BTreeSet;
 
@@ -56,7 +56,8 @@ impl Catalog {
     /// Fails if the program's own MIR says something else of the library.
     pub fn check(&self, program: &Program) -> Result<Found> {
         let functions = program.functions.iter();
-        let wide = functions.filter(|it| needs_64_bits(it.1));
+        let own = Wide::new(program);
+        let wide = functions.filter(|it| own.needs_64_bits(it.1));
         let wide: BTreeSet<String> = wide.map(|it| it.0.clone()).collect();
         let is_library = |path: &&String| {
             let own = path.split("::").next();

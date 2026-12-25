@@ -27,6 +27,8 @@ const LINEAR: &str = "it is linear, and a caller can forget a value. Give it `Co
 #[derive(Clone, Copy, Debug)]
 pub struct Module<'p> {
     pub name: Option<&'p str>,
+    /// The crate whose items it has, which is the first part of their paths.
+    pub of: &'p str,
     pub interface: &'p Interface,
 }
 
@@ -70,8 +72,6 @@ pub struct ExportedFunction<'p> {
     pub arguments: Vec<MonoTypeId>,
     /// `None` until the program is [lowered](crate::mono::lower).
     pub function: Option<MonoFuncId>,
-    /// The name of the crate, in a library of several.
-    pub module: Option<&'p str>,
     /// Its name in C, if it has one.
     pub symbol: Option<&'p str>,
     /// What the source says of it. There is none for a program without an interface.
@@ -116,7 +116,6 @@ pub struct ExportedType<'p> {
     pub written: Surface,
     /// What the crate says of its own type.
     pub shape: Option<&'p Shape>,
-    pub module: Option<&'p str>,
     pub structure: Result<Structure>,
     /// Whether dropping one waits for nothing and calls nothing that isn't the program's. `None` if the program that was lowered
     /// drops none, or if there is nothing to drop.
@@ -124,22 +123,9 @@ pub struct ExportedType<'p> {
 }
 
 impl ExportedType<'_> {
-    /// Whether several threads can have a reference to one. A type of the library's is as its arguments are.
-    pub fn is_sync(&self) -> bool {
-        self.shape.is_none_or(|it| it.is_sync)
-    }
-
-    pub fn is_send(&self) -> bool {
-        self.shape.is_none_or(|it| it.is_send)
-    }
-
     /// Whether nothing would drop a value that a caller forgets.
     pub fn is_linear(&self) -> bool {
-        let own = |it: &Shape| {
-            let mut derives = it.derives.iter();
-            it.drop.is_none() && !derives.any(|it| it == "Copy" || it == "Drop")
-        };
-        self.shape.is_some_and(own)
+        self.shape.is_some_and(Shape::is_linear)
     }
 }
 
@@ -240,26 +226,35 @@ impl<'p> ExportSchema<'p> {
 
     // ---- What the crates say of their items
 
-    /// The first of the crates that has this item, with the item.
-    fn first<T>(
-        &self,
-        find: impl Fn(&'p Interface) -> Option<&'p T>,
-    ) -> Option<(Option<&'p str>, &'p T)> {
-        let mut found = self.modules.iter();
-        found.find_map(|it| Some((it.name, find(it.interface)?)))
+    /// The module that has the function or the type at this path: that of the crate which declares it. If no module is of that
+    /// crate, these are all whose interfaces have the item, and only a manifest can say which of several it is.
+    pub fn homes(&self, path: &str) -> Vec<&Module<'p>> {
+        let of = path.split("::").next().unwrap_or_default();
+        if let Some(it) = self.modules.iter().find(|it| it.of == of) {
+            return vec![it];
+        }
+        let has = |it: &&Module| {
+            it.interface.functions.contains_key(path) || it.interface.types.contains_key(path)
+        };
+        self.modules.iter().filter(has).collect()
+    }
+
+    /// What the interfaces say of an item. Each that has it says the same.
+    fn first<T>(&self, find: impl Fn(&'p Interface) -> Option<&'p T>) -> Option<&'p T> {
+        self.modules.iter().find_map(|it| find(it.interface))
     }
 
     pub fn signature(&self, path: &str) -> Option<&'p Signature> {
-        Some(self.first(|it| it.functions.get(path))?.1)
+        self.first(|it| it.functions.get(path))
     }
 
     /// What the contract is of a function that a crate only declares.
     pub fn import(&self, path: &str) -> Option<&'p Signature> {
-        Some(self.first(|it| it.imports.get(path))?.1)
+        self.first(|it| it.imports.get(path))
     }
 
     pub fn shape(&self, path: &str) -> Option<&'p Shape> {
-        Some(self.first(|it| it.types.get(path))?.1)
+        self.first(|it| it.types.get(path))
     }
 
     pub fn exposure(&self, path: &str) -> Exposure {
@@ -283,8 +278,7 @@ impl<'p> ExportSchema<'p> {
         element: Option<&Surface>,
     ) -> Result<ExportId> {
         let (ids, result) = types.signature(path, arguments)?;
-        let found = self.first(|it| it.functions.get(path));
-        let signature = found.map(|it| it.1);
+        let signature = self.signature(path);
         let nothing = "nothing says what the source has here";
         let mut values = Vec::new();
         if let Some(it) = signature {
@@ -311,7 +305,11 @@ impl<'p> ExportSchema<'p> {
             own.push(ExportedValue {
                 name,
                 ty: id,
-                crossing: ty.map_or(Crossing::Plain, |it| self.crossing(it)),
+                crossing: match (&written, ty) {
+                    (Ok(it), _) => self.crossing(it),
+                    (Err(_), Some(it)) => self.crossing_unread(it),
+                    (Err(_), None) => Crossing::Plain,
+                },
                 described: match &written {
                     Ok(it) => self.describe(types, it, id),
                     Err(error) => Err(error.clone()),
@@ -325,7 +323,6 @@ impl<'p> ExportSchema<'p> {
             path: path.into(),
             arguments: arguments.into(),
             function: None,
-            module: found.and_then(|it| it.0),
             symbol: symbol.map(String::as_str),
             signature,
             parameters: own,
@@ -334,7 +331,37 @@ impl<'p> ExportSchema<'p> {
         Ok(ExportId(self.functions.len() - 1))
     }
 
-    fn crossing(&self, ty: &interface::Type) -> Crossing {
+    fn crossing(&self, surface: &Surface) -> Crossing {
+        match *surface {
+            Surface::Reference { is_mut, .. } => Crossing::Borrow { is_mut },
+            Surface::Slice { is_mut, .. } => Crossing::Slice { is_mut },
+            Surface::Str { .. } => Crossing::Slice { is_mut: false },
+            Surface::Callback(_) => Crossing::Callback,
+            _ if self.is_owned(surface) => Crossing::Handle,
+            _ => Crossing::Plain,
+        }
+    }
+
+    /// Whether a value has something that somebody has to drop or to give back.
+    fn is_owned(&self, surface: &Surface) -> bool {
+        match surface {
+            Surface::Reference { .. }
+            | Surface::Slice { .. }
+            | Surface::Str { .. }
+            | Surface::Callback(_) => false,
+            Surface::Vec(_) | Surface::String => true,
+            Surface::Named { path, .. } => self.is_owned_at(path),
+            _ => surface.parts().into_iter().any(|it| self.is_owned(it)),
+        }
+    }
+
+    fn is_owned_at(&self, path: &str) -> bool {
+        let own = |it: &Shape| it.drop.is_some() || it.is_linear();
+        self.exposure(path) != Exposure::Shared || self.shape(path).is_some_and(own)
+    }
+
+    /// [`Self::crossing`] of a type that only C may have.
+    fn crossing_unread(&self, ty: &interface::Type) -> Crossing {
         use interface::Type as Of;
         match ty {
             Of::Reference { access, .. } => Crossing::Borrow {
@@ -344,29 +371,27 @@ impl<'p> ExportSchema<'p> {
                 SLICE | STR => Crossing::Slice { is_mut: false },
                 MUT_SLICE => Crossing::Slice { is_mut: true },
                 DYN | MUT_DYN => Crossing::Callback,
-                _ if self.is_owned(ty) => Crossing::Handle,
+                _ if self.is_owned_unread(ty) => Crossing::Handle,
                 _ => Crossing::Plain,
             },
-            _ if self.is_owned(ty) => Crossing::Handle,
+            _ if self.is_owned_unread(ty) => Crossing::Handle,
             _ => Crossing::Plain,
         }
     }
 
-    /// Whether a value has something that somebody has to drop.
-    fn is_owned(&self, ty: &interface::Type) -> bool {
+    fn is_owned_unread(&self, ty: &interface::Type) -> bool {
         use interface::Type as Of;
         let has_own = match ty {
             Of::Reference { .. } | Of::Pointer { .. } => return false,
             Of::Named { path, .. } => match path.as_str() {
                 VEC | STRING | BOX => true,
-                path => {
-                    self.exposure(path) != Exposure::Shared
-                        || self.shape(path).is_some_and(|it| it.drop.is_some())
-                }
+                path => self.is_owned_at(path),
             },
+            // Whatever that is, it may have to be dropped.
+            Of::Parameter(_) => true,
             _ => false,
         };
-        has_own || ty.parts().into_iter().any(|it| self.is_owned(it))
+        has_own || ty.parts().into_iter().any(|it| self.is_owned_unread(it))
     }
 
     /// The number of a type, which it describes if nothing did.
@@ -380,15 +405,14 @@ impl<'p> ExportSchema<'p> {
         }
         let number = ExportedTypeId(self.types.len());
         self.known.insert(key, number);
-        let found = match types.get(id) {
-            Type::Named(path, _) => self.first(|it| it.types.get(path)),
+        let shape = match types.get(id) {
+            Type::Named(path, _) => self.shape(path),
             _ => None,
         };
         self.types.push(ExportedType {
             ty: id,
             written: surface.clone(),
-            shape: found.map(|it| it.1),
-            module: found.and_then(|it| it.0),
+            shape,
             structure: Ok(Structure::Hidden),
             only_frees: None,
         });
@@ -549,6 +573,51 @@ impl<'p> ExportSchema<'p> {
             });
         }
         Ok(all)
+    }
+
+    // ---- What other threads can do with a value
+
+    /// Whether several threads can have a reference to one. It is as Rust has it, and `false` if nothing here says.
+    pub fn is_sync(&self, id: ExportedTypeId) -> bool {
+        self.is_marked(id, true)
+    }
+
+    /// Whether another thread can have one.
+    pub fn is_send(&self, id: ExportedTypeId) -> bool {
+        self.is_marked(id, false)
+    }
+
+    /// It ends, as only a type of a crate can have itself as a part, and its crate says how that is.
+    fn is_marked(&self, id: ExportedTypeId, is_sync: bool) -> bool {
+        let own = self.ty(id);
+        if let Some(it) = own.shape {
+            return if is_sync { it.is_sync } else { it.is_send };
+        }
+        let all = |fields: &[ExportedField]| fields.iter().all(|it| self.is_marked(it.of, is_sync));
+        match &own.structure {
+            Ok(Structure::Slice(it) | Structure::Reference(it)) => {
+                let is_mut = matches!(
+                    own.written,
+                    Surface::Slice { is_mut: true, .. } | Surface::Reference { is_mut: true, .. }
+                );
+                // Another thread that has a `&` shares what it leads to.
+                self.is_marked(*it, is_sync || !is_mut)
+            }
+            Ok(Structure::Vec(it) | Structure::Array(it, _)) => self.is_marked(*it, is_sync),
+            Ok(Structure::Struct(fields)) => all(fields),
+            Ok(Structure::Enum(variants)) => variants.iter().all(|it| all(&it.fields)),
+            Ok(
+                Structure::Unit
+                | Structure::Boolean
+                | Structure::Character
+                | Structure::Integer { .. }
+                | Structure::Float(_)
+                | Structure::MaybeNan(_)
+                | Structure::Text
+                | Structure::String,
+            ) => true,
+            Ok(Structure::Hidden) | Err(_) => false,
+        }
     }
 
     /// The destructor of each type here that has one.

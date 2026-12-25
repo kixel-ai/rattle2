@@ -254,6 +254,7 @@ fn packages(library: &Source, own: Option<&Source>, is_debug: bool) -> Result<Ou
 fn crate_of(source: &Source) -> export::Module<'_> {
     export::Module {
         name: Some(&source.name),
+        of: &source.package.interface.name,
         interface: &source.package.interface,
     }
 }

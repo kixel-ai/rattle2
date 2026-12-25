@@ -239,3 +239,61 @@ fn what_needs_64_bits() {
     let through = other("c::g", "_1 = cast usize -> u32 4294967296:usize");
     assert_eq!(effects(CALL, &through), wide);
 }
+
+/// Rattle's own compiler takes a static for what it holds, and for each static that its MIR leads to. `core` has one such function.
+#[test]
+fn a_static_that_needs_64_bits() {
+    let wide = EffectFlags::NEEDS_64BIT;
+    let (least, most) = (1u64 << 63, (1u64 << 63) - 1);
+    for (word, own) in [(least, wide), (most, NONE)] {
+        let statics = format!(
+            r#"static c::LEAST: isize {{ initial {word}:isize }}
+               static c::INNER: t0 {{ term t0 = c::Pair initial construct t0.0(1:u32, {word}:isize) }}
+               static c::LINK: non_null {{ initial static c::INNER 0 }}
+               type c::Pair {{ variant(u32, isize) }}
+               type c::Marked<t0> {{ variant() }}
+               impl "c::one" {{ trait c::Has term t0 = u32 part t0 constant static c::LEAST }}"#
+        );
+        for (terms, statement) in [
+            ("", "_1 = static_pointer c::LEAST"),
+            ("", "_1 = static_pointer c::INNER"),
+            ("", "_1 = static_pointer c::LINK"),
+            ("", "block { block { _1 = static_pointer c::LEAST } }"),
+            (r#"term t0 = impl "c::one""#, ""),
+            (
+                r#"term t0 = impl "c::one""#,
+                "_2 = read_constant t0.c::Has.0",
+            ),
+        ] {
+            let f = format!(
+                "fn c::f(_0: u32) -> u32 {{ {terms} let _1: non_null let _2: isize {statement} return _0 }}"
+            );
+            assert_eq!(effects_at("c::f", &format!("{f}{statics}")), own, "{f}");
+        }
+    }
+}
+
+/// What else of a function Rattle looks at: the numbers in its types, and what it compares an `isize` with.
+#[test]
+fn a_number_that_needs_64_bits() {
+    let wide = EffectFlags::NEEDS_64BIT;
+    for (body, own) in [
+        ("term t0 = const 4294967295", NONE),
+        ("term t0 = const 4294967296", wide),
+        (
+            "let _1: isize switch _1 { 2147483647 => { } otherwise => { } }",
+            NONE,
+        ),
+        (
+            "let _1: isize switch _1 { 2147483648 => { } otherwise => { } }",
+            wide,
+        ),
+        (
+            "let _1: u64 switch _1 { 2147483648 => { } otherwise => { } }",
+            NONE,
+        ),
+    ] {
+        let f = format!("fn c::f(_0: u32) -> u32 {{ {body} return _0 }}");
+        assert_eq!(effects_at("c::f", &f), own, "{body}");
+    }
+}

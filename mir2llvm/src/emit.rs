@@ -48,6 +48,7 @@ fn lowered<'t>(mut types: Types<'t>, request: &Request<'t>) -> Result<LoweredUni
     }
     let modules = request.interface.iter().map(|interface| Module {
         name: None,
+        of: &interface.name,
         interface,
     });
     let mut exports = ExportSchema::new(modules.collect(), request.binding, request.stand_ins);

@@ -167,6 +167,7 @@ fn what_only_a_safe_surface_refuses() {
         let mut types = Types::new(&program);
         let module = Module {
             name: None,
+            of: "t",
             interface: &interface,
         };
         let mut schema = ExportSchema::new(vec![module], Some(&binding), &[]);

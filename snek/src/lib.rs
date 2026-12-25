@@ -32,6 +32,7 @@ pub mod plan;
 pub mod session;
 #[cfg(test)]
 mod simulate;
+pub mod sources;
 pub mod testing;
 
 pub use digest::Digest;

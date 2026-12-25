@@ -166,7 +166,7 @@ fn program() -> (TempDir, Repo) {
 
 fn sources_of_p(repo: &Repo) -> String {
     let manifest = repo.manifest().unwrap();
-    repo.sources().unwrap().of(&manifest, "p").unwrap()
+    repo.sources(&manifest).unwrap().of("p").unwrap()
 }
 
 #[test]
@@ -316,22 +316,6 @@ fn a_new_use_below_a_program_makes_its_mir_stale() {
     let before = sources_of_p(&repo);
     write("rattle/a/snek.toml", "deps = [\"other\"]");
     assert_ne!(sources_of_p(&repo), before);
-}
-
-#[test]
-fn a_foreign_declaration_is_seen() {
-    for it in [
-        "unsafe extern \"C\" {",
-        "extern\n\"Rust\" {}",
-        "extern {",
-        "extern /* a comment */ \"C\" {",
-        "extern \"Rattle\" {} extern \"C\" fn f() {}",
-    ] {
-        assert!(declares_foreign(it.as_bytes()), "{it}");
-    }
-    for it in ["unsafe extern \"Rattle\" {", "external \"C\"", "fn f() {}"] {
-        assert!(!declares_foreign(it.as_bytes()), "{it}");
-    }
 }
 
 #[test]

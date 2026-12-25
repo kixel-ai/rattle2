@@ -45,6 +45,7 @@ use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
 use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
+use snek::sources::{LACKS_IMAGE, lacks_image};
 use snek::{answers, goals};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -433,20 +434,12 @@ impl Host {
         let (mut known, mut kept, mut notes) = (BTreeMap::new(), Vec::new(), Vec::new());
         for chain in chains {
             let crates = self.read(&chain, &mut known)?;
-            let is_program = crates
-                .last()
-                .is_some_and(|it| it.files.contains_key("src/main.rt"));
+            let lacks = lacks_image(&crates, self.declared(&chain).is_some());
             match crates.last() {
-                Some(last)
-                    if is_program
-                        && crates.iter().any(|it| it.is_foreign)
-                        && self.declared(&chain).is_none() =>
-                {
-                    notes.push(Note {
-                        step: last.name().to_owned(),
-                        text: "not proved: it calls foreign code, and its snek.toml has no [foreign]\n".to_owned(),
-                    });
-                }
+                Some(last) if lacks => notes.push(Note {
+                    step: last.name().to_owned(),
+                    text: LACKS_IMAGE.to_owned(),
+                }),
                 _ => kept.push(chain),
             }
         }
@@ -575,7 +568,7 @@ impl Host {
         answers: Answers,
     ) -> Result<(Outcome, BTreeMap<String, String>)> {
         let (mut known, mut plan, mut folders) = (BTreeMap::new(), Plan::new(), BTreeMap::new());
-        let (mut sources, mut befores) = (self.repo.sources()?, Vec::new());
+        let (mut sources, mut befores) = (self.repo.sources(&self.manifest)?, Vec::new());
         for chain in chains {
             // Before the crates are read, so that an edit after this shows below.
             let printing = match &chain.program {
@@ -587,7 +580,7 @@ impl Host {
                     };
                     befores.push(Before {
                         folder: folder.clone(),
-                        sources: sources.of(&self.manifest, folder)?,
+                        sources: sources.of(folder)?,
                         cases,
                     });
                     Some(printing)
@@ -744,9 +737,9 @@ impl Host {
                 self.copy_out(&older, *digest, &to, !export.name.contains('.'))?;
             }
         }
-        let mut sources = self.repo.sources()?;
+        let mut sources = self.repo.sources(&self.manifest)?;
         for before in befores {
-            let after = sources.of(&self.manifest, &before.folder)?;
+            let after = sources.of(&before.folder)?;
             self.keep_answers(&session, &before, &after, answers, &mut outcome)?;
         }
         outcome.ok &= outcome.differs.is_empty();
@@ -959,7 +952,7 @@ fn fetch(words: &[String]) -> Result<()> {
     let repo = Repo::find()?;
     let manifest = repo.manifest()?;
     let folders = kept(&manifest, words)?;
-    let (mut sources, mut stale) = (repo.sources()?, Vec::new());
+    let (mut sources, mut stale) = (repo.sources(&manifest)?, Vec::new());
     for package in folders.iter().filter_map(|it| manifest.program_in(it)) {
         // Cargo would ignore these, or take them for the shared ones.
         for old in ["build.rs", "mir2rs.toml", "src/lib.rs"] {
@@ -978,7 +971,7 @@ fn fetch(words: &[String]) -> Result<()> {
             .join("mir")
             .join(repo::SOURCES_FILE);
         let was = fs::read_to_string(&path).unwrap_or_default();
-        if was != sources.of(&manifest, folder)? {
+        if was != sources.of(folder)? {
             stale.extend(manifest.kept_in(folder));
         }
     }

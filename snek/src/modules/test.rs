@@ -1,7 +1,7 @@
 use super::*;
 
 fn of(files: &[(&str, &str)]) -> Vec<String> {
-    let files = files.iter().map(|it| (it.0.to_owned(), it.1.to_owned()));
+    let files = files.iter().map(|it| (it.0.to_owned(), it.1.as_bytes().to_vec()));
     of_program(&files.collect()).into_iter().collect()
 }
 
@@ -35,4 +35,20 @@ fn only_what_the_library_does_not_name_is_the_program_s() {
 fn a_crate_with_one_root_has_no_such_files() {
     assert!(of(&[("src/lib.rt", ""), ("src/a.rt", "")]).is_empty());
     assert!(of(&[("src/main.rt", ""), ("src/a.rt", "")]).is_empty());
+}
+
+#[test]
+fn a_foreign_declaration_is_seen() {
+    for it in [
+        "unsafe extern \"C\" {",
+        "extern\n\"Rust\" {}",
+        "extern {",
+        "extern /* a comment */ \"C\" {",
+        "extern \"Rattle\" {} extern \"C\" fn f() {}",
+    ] {
+        assert!(declares_foreign(it.as_bytes()), "{it}");
+    }
+    for it in ["unsafe extern \"Rattle\" {", "external \"C\"", "fn f() {}"] {
+        assert!(!declares_foreign(it.as_bytes()), "{it}");
+    }
 }

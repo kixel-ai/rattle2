@@ -6,8 +6,9 @@ use snek::answers::Wanted;
 use snek::explain::Record;
 use snek::ledger::Target;
 use snek::manifest::{self, Entry, Manifest, Root};
-use snek::modules;
+use snek::modules::{declares_foreign, of_program};
 use snek::plan::{Crate, Foreign, Logic, Tools};
+use snek::sources::{self, Listed, PARTS, PRINTING, Program};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -38,20 +39,8 @@ pub struct Pins {
 /// The file beside a program's answers with the hashes of all that those and its MIR come from.
 pub const SOURCES_FILE: &str = "sources.sha256";
 
-/// Our own files and folders in rattle/ that print a program, and run the interpreter.
-const PRINTING: [&str; 5] = [
-    "print.sh",
-    "interpret.sh",
-    "steps.py",
-    "mirtext",
-    "interpret",
-];
-
 /// The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
 const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
-
-/// The folders of a crate that Rattle sees.
-const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
 
 /// What a command prints, or an error with what it says.
 pub fn output(command: &mut Command) -> Result<String> {
@@ -137,20 +126,18 @@ impl Repo {
                 read_into(folder, part, store, &mut files)?;
             }
         }
-        let (mut is_foreign, mut sources) = (false, BTreeMap::new());
+        let mut sources = BTreeMap::new();
         for (path, digest) in &files {
             if path.starts_with("src/") {
-                let text = fs::read(store.file(*digest)?)?;
-                is_foreign |= declares_foreign(&text);
-                sources.insert(path.clone(), String::from_utf8_lossy(&text).into_owned());
+                sources.insert(path.clone(), fs::read(store.file(*digest)?)?);
             }
         }
         Ok(Crate {
             folder: shown.to_owned(),
             files,
             below: Vec::new(),
-            is_foreign,
-            of_program: modules::of_program(&sources),
+            is_foreign: sources.values().any(|it| declares_foreign(it)),
+            of_program: of_program(&sources),
         })
     }
 
@@ -162,19 +149,14 @@ impl Repo {
         declared: &manifest::Foreign,
         store: &Store,
     ) -> Result<(Foreign, Vec<String>)> {
-        let (mut sources, mut missing) = (BTreeMap::new(), Vec::new());
-        for path in declared.sources.iter().chain([&declared.image]) {
-            let mut found = BTreeMap::new();
-            for file in self.listed(path)? {
-                // Git still knows one that was just deleted.
-                if fs::symlink_metadata(self.root.join(&file)).is_ok() {
-                    read_into(&self.root, &file, store, &mut found)?;
-                }
-            }
-            if found.is_empty() {
-                missing.push(path.clone());
-            }
-            sources.append(&mut found);
+        let paths = declared.sources.iter().chain([&declared.image]);
+        let paths: Vec<_> = paths.map(String::as_str).collect();
+        let listed = self.listed(&paths)?;
+        let (files, missing) = sources::of_image(&listed, &paths);
+        let mut missing: Vec<_> = missing.into_iter().map(str::to_owned).collect();
+        let mut sources = BTreeMap::new();
+        for file in files {
+            read_into(&self.root, file, store, &mut sources)?;
         }
         let axioms = format!("rattle/{folder}/{}", declared.axioms);
         let list = match fs::read(self.root.join(&axioms)) {
@@ -194,15 +176,18 @@ impl Repo {
         Ok((foreign, missing))
     }
 
-    /// The files below this path that Git knows or would add.
-    fn listed(&self, path: &str) -> Result<BTreeSet<String>> {
+    /// The files at or below these paths that Git knows or would add. It still knows one that was just deleted, which isn't here.
+    fn listed(&self, paths: &[&str]) -> Result<BTreeSet<String>> {
         let listed = output(
             Command::new("git")
                 .args(["--literal-pathspecs", "ls-files", "-coz"])
-                .args(["--exclude-standard", "--", path])
+                .args(["--exclude-standard", "--"])
+                .args(paths)
                 .current_dir(&self.root),
         )?;
-        Ok(listed.split_terminator('\0').map(str::to_owned).collect())
+        let files = listed.split_terminator('\0');
+        let files = files.filter(|it| fs::symlink_metadata(self.root.join(it)).is_ok());
+        Ok(files.map(str::to_owned).collect())
     }
 
     /// These files and folders in rattle/.
@@ -232,13 +217,19 @@ impl Repo {
     }
 
     /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.
-    pub fn sources(&self) -> Result<Sources<'_>> {
+    pub fn sources<'a>(&'a self, manifest: &'a Manifest) -> Result<Sources<'a>> {
+        let files = self.listed(&["rattle"])?.into_iter();
         Ok(Sources {
             repo: self,
-            files: self.listed("rattle")?,
+            manifest,
+            files: files.map(|it| Listed::new(manifest, it)).collect(),
             hashes: BTreeMap::new(),
             of_programs: BTreeMap::new(),
         })
+    }
+
+    fn bytes(&self, path: &str) -> Result<Vec<u8>> {
+        fs::read(self.root.join(path)).with_context(|| format!("can't read {path}"))
     }
 
     fn state(&self) -> PathBuf {
@@ -344,7 +335,8 @@ impl Tree {
 /// The files behind each program, each hashed once.
 pub struct Sources<'a> {
     repo: &'a Repo,
-    files: BTreeSet<String>,
+    manifest: &'a Manifest,
+    files: Vec<Listed>,
     hashes: BTreeMap<String, Digest>,
     /// What only the program of a crate has, by the crate's folder.
     of_programs: BTreeMap<String, BTreeSet<String>>,
@@ -352,13 +344,9 @@ pub struct Sources<'a> {
 
 impl Sources<'_> {
     /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`.
-    pub fn of(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
-        let chain = manifest.chain(folder).context("it has no snek.toml")?;
-        // A crate inside of another one's folder is no part of it.
-        let owner = |file: &str| {
-            let owners = manifest.crates().filter(|it| is_below(file, it));
-            owners.max_by_key(|it| it.len())
-        };
+    pub fn of(&mut self, folder: &str) -> Result<String> {
+        let chain = self.manifest.chain(folder);
+        let chain = chain.context("it has no snek.toml")?;
         for it in &chain {
             if !self.of_programs.contains_key(it) {
                 let found = self.of_program(it)?;
@@ -366,113 +354,41 @@ impl Sources<'_> {
             }
         }
         let own_cases = format!("rattle/{folder}/cases.py");
-        let has_own_cases = self.files.contains(&own_cases);
-        let is_source = |file: &str| {
-            let inside = file.strip_prefix("rattle/").unwrap_or(file);
-            if inside == "cases.py" {
-                return !has_own_cases;
-            }
-            if PRINTING
-                .iter()
-                .any(|it| inside == *it || is_below(inside, it))
-            {
-                return true;
-            }
-            let Some(own) = owner(inside).filter(|it| chain.iter().any(|used| used == it)) else {
-                return false;
-            };
-            let part = inside
-                .strip_prefix(own)
-                .unwrap_or(inside)
-                .trim_start_matches('/');
-            // Of a crate below, only what a step sees of a library.
-            if own != folder {
-                let of_program = self.of_programs.get(own);
-                return PARTS.iter().any(|it| is_below(part, it))
-                    && !of_program.is_some_and(|it| it.contains(part));
-            }
-            // What a crate's proof, inputs and MIR don't come from.
-            let is_other = [
-                "api.json",
-                "bugs.py",
-                "snek.toml",
-                "LICENSE",
-                mir2llvm::AXIOMS,
-            ]
-            .contains(&part)
-                || [".md", ".c"].iter().any(|it| part.ends_with(it));
-            !is_other && !is_below(part, "mir")
+        let program = Program {
+            folder,
+            chain: &chain,
+            has_cases: self.files.iter().any(|it| it.path == own_cases),
+            of_programs: &self.of_programs,
         };
-        let files: Vec<_> = self
-            .files
-            .iter()
-            .filter(|it| is_source(it))
-            .cloned()
-            .collect();
-        let mut text = format!("{}  snek.toml\n", settings(manifest, &chain, folder));
-        for file in files {
-            let digest = match self.hashes.get(&file) {
+        let mut files = Vec::new();
+        for it in self.files.iter().filter(|it| program.comes_from(it)) {
+            let path = it.path.as_str();
+            let digest = match self.hashes.get(path) {
                 Some(it) => *it,
                 None => {
-                    let Some(bytes) = read(&self.repo.root.join(&file))? else {
-                        continue;
-                    };
-                    let digest = Digest::of(&bytes);
-                    self.hashes.insert(file.clone(), digest);
+                    let digest = Digest::of(&self.repo.bytes(path)?);
+                    self.hashes.insert(path.to_owned(), digest);
                     digest
                 }
             };
-            text.push_str(&format!("{digest}  {file}\n"));
+            files.push((path, digest));
         }
-        Ok(text)
+        let settings = sources::settings(self.manifest, folder);
+        Ok(sources::text(settings, files.into_iter()))
     }
 
     fn of_program(&self, folder: &str) -> Result<BTreeSet<String>> {
-        let folder = format!("rattle/{folder}/");
-        let mut sources = BTreeMap::new();
-        for file in &self.files {
-            let own = file.strip_prefix(&folder).filter(|it| is_below(it, "src"));
-            if let Some(own) = own
-                && let Some(text) = read(&self.repo.root.join(file))?
+        let mut files = BTreeMap::new();
+        for it in &self.files {
+            if let Some((own, part)) = &it.of
+                && own == folder
+                && part.starts_with("src/")
             {
-                sources.insert(own.to_owned(), String::from_utf8_lossy(&text).into_owned());
+                files.insert(part.clone(), self.repo.bytes(&it.path)?);
             }
         }
-        Ok(modules::of_program(&sources))
+        Ok(of_program(&files))
     }
-}
-
-/// A file that Git knows, unless it was just deleted.
-fn read(path: &Path) -> Result<Option<Vec<u8>>> {
-    match fs::read(path) {
-        Ok(it) => Ok(Some(it)),
-        Err(it) if it.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(it) => Err(it).with_context(|| format!("can't read {}", path.display())),
-    }
-}
-
-fn is_below(file: &str, folder: &str) -> bool {
-    file.strip_prefix(folder)
-        .is_some_and(|it| it.starts_with('/'))
-}
-
-/// What the manifests say that decides a program's MIR and answers, and nothing of the rest.
-fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
-    let rattle = &manifest.root().rattle;
-    let mut parts = vec![
-        rattle.commit.clone(),
-        rattle.compiler.to_string(),
-        rattle.stdlib.sha256.to_string(),
-    ];
-    for it in chain {
-        parts.push(it.clone());
-        parts.push(manifest.chain(it).unwrap_or_default().join(" "));
-    }
-    if let Ok(it) = wanted(manifest, folder) {
-        parts.extend([&it.exports, &it.interpreted, &it.shown].map(|it| it.join(" ")));
-        parts.extend(it.calls);
-    }
-    Digest::of_parts(parts.iter().map(|it| it.as_bytes()))
 }
 
 /// The tables of a `snek.toml` that say what of a program is translated.
@@ -535,16 +451,6 @@ pub fn place(path: &Path, fill: impl FnOnce(&mut NamedTempFile) -> Result<()>) -
     fill(&mut file).with_context(failed)?;
     file.persist(path).with_context(failed)?;
     Ok(())
-}
-
-/// Whether a source has an `extern` that isn't clearly Rattle's own. It may be in a comment, and then the crate only seems to
-/// rest on more than it does.
-pub fn declares_foreign(source: &[u8]) -> bool {
-    let source = String::from_utf8_lossy(source);
-    source.split("extern").skip(1).any(|after| {
-        !after.starts_with(|it: char| it.is_alphanumeric() || it == '_')
-            && !after.trim_start().starts_with("\"Rattle\"")
-    })
 }
 
 /// The names of the logic's libraries, which the bundle lists in order.

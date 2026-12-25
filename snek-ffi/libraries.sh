@@ -73,8 +73,13 @@ sessions() {
 	each "by_hand test.c snek-ffi/replay/sessions" "by_hand test.cpp snek-ffi/replay/sessions"
 	echo "a stream goes from one session into another"
 }
+# It is refused before anything is written.
 python() {
 	local said
-	! said=$(rattle/snek.sh ffi ffi --lang python --out "$folder/python" 2>&1) && grep -q "no Python yet for a library" <<<"$said"
+	if said=$(rattle/snek.sh ffi ffi --lang c,python --out "$folder/python" 2>&1) || [ -e "$folder/python" ] ||
+		! grep -q "no Python yet for a library" <<<"$said"; then
+		echo "Python isn't refused: $said" >&2
+		return 1
+	fi
 }
 each moq sessions python

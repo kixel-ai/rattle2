@@ -52,6 +52,10 @@ pub fn run(task: Task) -> Result<()> {
         is_several || !task.size,
         "only a library of several crates has its Rust written here: `snek rs emit --size` writes that of one"
     );
+    ensure!(
+        !is_several || !task.lang.contains(&Language::Python),
+        "no Python yet for a library of several crates"
+    );
     let manifest = repo.manifest()?;
     let folder = match (is_several, manifest.folder(&task.program)) {
         (true, Ok(_)) => bail!("both a crate and a library are called {}", task.program),
@@ -83,7 +87,6 @@ pub fn run(task: Task) -> Result<()> {
                 write(&out, snek_ffi::go::files(&library))?;
             }
             Language::Python => {
-                ensure!(!is_several, "no Python yet for a library of several crates");
                 let paths = snek_ffi::python::Paths {
                     runtime: repo.root.join("snek-python").display().to_string(),
                     crates: repo.root.join("generated").display().to_string(),

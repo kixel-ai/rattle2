@@ -4,7 +4,7 @@
 
 Remove every mutant/planted runner, `plant!`/`Mistake` fault hook, and planted CI gate across `rattle2` and drop the mutant-runner clause from [`AGENTS.md`](/AGENTS.md), reclaiming ~75+ task-wall hours (~27% of CI wall) and ~129+ CPU-hours (~28% of CI CPU) per 4 days across the fleet plus ~5,200 LoC across 60+ files without weakening Rattle's proofs or real differential/sanitizer/refusal tests.
 
-Non-goals: removing real differential parity (`just parity`, `interpreter.rs`, `snek-ffi/test.sh` normal replays, `mir2llvm` `check` non-planted runs, `mir2js` `cargo test`), refusal tests (`refuse.rs`), ASan/TSan/Miri checks, `klaw` protocol liveness negative controls, or `wasm2lean/` (owned by [`delete-wasm2lean`](/quest/m12/delete-wasm2lean.md)).
+Non-goals: removing real differential parity (`just parity`, `interpreter.rs`, `snek-ffi/test.sh` normal replays, `mir2llvm` `check` non-planted runs, `mir2js` `cargo test`), refusal tests (`refuse.rs`), ASan/TSan/Miri checks, or `klaw` protocol liveness negative controls.
 
 ## Plan
 
@@ -28,17 +28,12 @@ Decided 2026-12-25: ✅ delete all mutant/planted runners, `plant!`/`Mistake` fa
   - Update [`.agents/skills/rattle/SKILL.md`](/.agents/skills/rattle/SKILL.md) (line 26) to drop the `(keep translator negative tests such as mir2rs/tests/planted.py)` clause so the required Rattle skill no longer contradicts [`AGENTS.md`](/AGENTS.md).
   - Remove stale planted-runner references from [`README.md`](/README.md) while keeping the explicit proven (Rattle 64-bit MIR) vs. tested (`mir2rs`, `mir2js`, `mir2llvm`, `snek-ffi`) boundary clear.
 - **Verification (tested, not proven):**
-  - Confirm `rg --hidden --glob '!.git' "plant!|planted\.py|planted\.sh|planted\.txt|enum Mistake|MIR2RS_PLANTED|MIR2JS_PLANTED"` has zero hits outside `wasm2lean/` (retired separately) and historical quest commentary.
+  - Confirm `rg --hidden --glob '!.git' "plant!|planted\.py|planted\.sh|planted\.txt|enum Mistake|MIR2RS_PLANTED|MIR2JS_PLANTED"` has zero hits outside historical quest commentary.
   - Run `just ci` via `quest gate` and verify every remaining gate passes cleanly (`prove`, `clippy`, `tools`, `mir2llvm`, `mir2js`, `snek-ffi`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`, `crates`, `emit`, `native`, `ffi`, `quest-check`).
-
-## Closes
-
-- [snek-ffi's planted mistakes are tested as one step](https://github.com/kixel-ai/rattle2/issues/280)
 
 ## Related
 
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - no longer needs `mir2rs/tests/planted.txt` migration
-- [Delete wasm2lean and fix README provenance](/quest/m12/delete-wasm2lean.md) - retires `wasm2lean/leaves.sh` separately
 
 ## Hosts
 

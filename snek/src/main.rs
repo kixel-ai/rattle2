@@ -367,7 +367,7 @@ impl Host {
             "the pinned Rattle isn't here; run `just toolchain`"
         );
         let store = Store::open(&caches.join("snek"), SystemTime::now())?;
-        let sandbox = Sandbox::new(&repo.root, &pins, &store)?;
+        let sandbox = Sandbox::new(&repo.root, &caches, &pins, &store)?;
         let compiler = hash(&pins.stdlib.join("rattle"))?;
         ensure!(
             compiler == pins.compiler,

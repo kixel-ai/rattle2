@@ -57,7 +57,6 @@ fn main() {
             all = all.wrapping_add(moq_wire::adverts_cases(case));
             all = all.wrapping_add(moq_wire::sessions_cases(case));
             all = all.wrapping_add(moq_wire::message_cases(case));
-            all = all.wrapping_add(moq_wire::leaf::leaf_cases(case));
         }
     }
     println!("{all}");

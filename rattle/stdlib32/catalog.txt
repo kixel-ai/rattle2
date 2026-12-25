@@ -96,7 +96,7 @@ kuic_buffer: 993 functions, 837 of the library, 0 only for 64 bits
 kuic_ids: 832 functions, 613 of the library, 0 only for 64 bits
 kuic_recovery: 2094 functions, 1133 of the library, 0 only for 64 bits
 kuic_streams: 2070 functions, 1141 of the library, 0 only for 64 bits
-kuic_wire: 1197 functions, 794 of the library, 0 only for 64 bits
+kuic_wire: 1191 functions, 791 of the library, 0 only for 64 bits
 lock_free: 627 functions, 572 of the library, 3 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
   core::sync::atomic::plain::impl-Atomic-u64::load
@@ -104,7 +104,7 @@ lock_free: 627 functions, 572 of the library, 3 only for 64 bits
 loudness: 565 functions, 561 of the library, 1 only for 64 bits
   core::num::elementary::faithful::next_one
 moq_archive: 1150 functions, 795 of the library, 0 only for 64 bits
-moq_auth: 1485 functions, 1149 of the library, 0 only for 64 bits
+moq_auth: 1480 functions, 1149 of the library, 0 only for 64 bits
 moq_ietf_session: 2156 functions, 1173 of the library, 0 only for 64 bits
 moq_jitter: 967 functions, 664 of the library, 0 only for 64 bits
 moq_json: 578 functions, 465 of the library, 0 only for 64 bits
@@ -122,7 +122,7 @@ moq_session: 3796 functions, 1514 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
 moq_track: 1717 functions, 953 of the library, 0 only for 64 bits
 moq_webrtc: 1566 functions, 1182 of the library, 0 only for 64 bits
-moq_wire: 3190 functions, 1551 of the library, 1 only for 64 bits
+moq_wire: 3186 functions, 1551 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
 shard: 2466 functions, 1333 of the library, 0 only for 64 bits
 opus_range: 68 functions, 39 of the library, 0 only for 64 bits
@@ -130,14 +130,10 @@ qmux: 2010 functions, 1094 of the library, 0 only for 64 bits
 rangemap: 874 functions, 791 of the library, 0 only for 64 bits
 rbsp: 45 functions, 42 of the library, 0 only for 64 bits
 slab: 690 functions, 570 of the library, 0 only for 64 bits
-snek_goals: 389 functions, 353 of the library, 0 only for 64 bits
 snek_ledger: 490 functions, 400 of the library, 0 only for 64 bits
-snek_maker: 1181 functions, 718 of the library, 0 only for 64 bits
-snek_manifest: 818 functions, 644 of the library, 0 only for 64 bits
 snek_plan: 614 functions, 422 of the library, 0 only for 64 bits
 snek_schedule: 444 functions, 383 of the library, 0 only for 64 bits
 snek_standing: 725 functions, 429 of the library, 0 only for 64 bits
-snek_toml: 465 functions, 428 of the library, 0 only for 64 bits
 spike: 312 functions, 307 of the library, 1 only for 64 bits
   spike::impl-TryFrom-a-u8-for-Summable-a::try_from
 varint: 17 functions, 4 of the library, 0 only for 64 bits

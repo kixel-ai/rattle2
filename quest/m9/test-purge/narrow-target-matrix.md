@@ -29,7 +29,6 @@ Decided 2026-12-25: ✅ run `wasm32` (`wasmtime`) and `armv7` (`qemu-arm`) execu
 ## Related
 
 - [Test moq_session with fewer random scripts under debug checks](https://github.com/kixel-ai/rattle2/pull/296) - trims `moq_session::interpreter` debug script count separately
-- [Zero-patch AnTT 32-bit verdict linker (verdict32)](/quest/m12/verdict32/linker.md) - 32-bit shipping crates remain covered by `wasm32`/`armv7` execution
 
 ## Hosts
 

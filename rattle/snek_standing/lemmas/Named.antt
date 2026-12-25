@@ -1,0 +1,282 @@
+-- What a library has to say for a file to be its own, written without the functions that look for it: no file that it says so of is
+-- ever marked as only its program's.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+from Rattle.snek_plan.types use crates-SRC as SRC, steps-LIB_ROOT as LIB
+from Rattle.snek_standing.specs.Lemmas.Words use starts_itself
+from Rattle.snek_standing.specs.Names use starts
+from Rattle.snek_standing.specs.Modules use
+    AreOfProgram, Reached, code, code_from, declares, ends, find, folder_of, hides, is_source, module_of, named, mentions, mentions_from, mentions_here,
+    opens, root, stem
+from Rattle.snek_standing.specs.Words use from_word, goes_on, has_slash, has_word, is_letter, name_of
+from Rattle.snek_standing.types use modules-MOD as MOD, modules-RT as RT, modules-Read as Read
+from RattleGenerated.Prelude use Some, ⊤
+from native.Bool use eqb
+from native.List use drop, drop_left, get_elem?, length, length-append, take, take_left
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- What is written
+
+abbrev pub NoLetter : Text → Type 0
+NoLetter [] = ⊤
+NoLetter (first ∷ rest) = (is_letter first ≡ false) × NoLetter rest
+
+-- Whether a word goes on after this, where the first tells it of what comes before.
+abbrev pub ends_word : Bool → Text → Bool
+ends_word inside [] = inside
+ends_word _ (first ∷ rest) = ends_word (is_letter first) rest
+
+-- Whether no comment starts in this, where the second comes after it.
+abbrev pub is_plain : Text → Text → Bool
+is_plain [] _ = true
+is_plain (first ∷ rest) after = not (opens first (rest ++ after)) && is_plain rest after
+
+-- This is where a line starts.
+abbrev pub IsLineStart : Text → Type 0
+IsLineStart before = (before ≡ []) ⊎ ((lines : Text) × (before ≡ lines ++ [ 10 ]))
+
+-- A text has these on a line, before any `//` of that.
+abbrev pub SaysOn : Text → Text → Text → Text → Text → Type 0
+SaysOn text before on said after =
+    (text ≡ before ++ ((on ++ said) ++ after)) × IsLineStart before × (is_plain (on ++ said) after ≡ true)
+
+-- A text has the word `mod`, then something with no word in it, and then this whole word.
+abbrev pub SaysModule : Text → Text → Type 0
+SaysModule text name =
+    (before on gap after : Text) × SaysOn text before on (MOD ++ (gap ++ name)) after × (ends_word false on ≡ false) × (gap ≢ [])
+      × NoLetter gap × (goes_on name ≡ true) × (goes_on after ≡ false)
+
+-- A text has this anywhere.
+abbrev pub SaysFile : Text → Text → Type 0
+SaysFile text file = (before on after : Text) × SaysOn text before on file after × (file ≢ [])
+
+-- ---- Tests
+
+both : {one other : Bool} → one ≡ true → other ≡ true → one && other ≡ true
+both {other} one_is other_is = ap (λ it. it && other) one_is ∙ other_is
+
+parts : (one other : Bool) → one && other ≡ true → (one ≡ true) × (other ≡ true)
+parts true _ is = (refl, is)
+parts false _ never = absurd (grind only never)
+
+or-true : (it : Bool) → it || true ≡ true
+or-true true = refl
+or-true false = refl
+
+isnt_same : (one other : Text) → one ≢ other → is_same one other ≡ false
+isnt_same one other isnt = by (is_same one other) refl
+  where
+    by : (is : Bool) → is_same one other ≡ is → is_same one other ≡ false
+    by true is = absurd (isnt (same_text one other is))
+    by false is = is
+
+-- ---- What is left of a text without its comments
+
+opens_never : (first : ℕ) (rest : Text) → not (opens first rest) ≡ true → opens first rest ≡ false
+opens_never first rest is = grind only is
+
+-- A line is kept up to its first `//`.
+plain_stays : (line after : Text) → is_plain line after ≡ true → code_from false (line ++ after) ≡ line ++ code_from false after
+plain_stays [] _ _ = refl
+plain_stays (first ∷ rest) after is =
+    let (none, more) = parts (not (opens first (rest ++ after))) (is_plain rest after) is in
+    let stays : hides false first (rest ++ after) ≡ false =
+      ap (λ it. cond (eqb first 10) false it) (opens_never first (rest ++ after) none) ∙ cond_same (eqb first 10) in
+    ap (λ it. cond it [] [ first ] ++ code_from it (rest ++ after)) stays ∙ ap (λ it. first ∷ it) (plain_stays rest after more)
+  where
+    cond_same : (is : Bool) → cond is false false ≡ false
+    cond_same true = refl
+    cond_same false = refl
+
+-- The end of a line ends its comment.
+line_ends : (is_comment : Bool) (lines rest : Text)
+    → (kept : Text) × (code_from is_comment (lines ++ (10 ∷ rest)) ≡ (kept ++ [ 10 ]) ++ code_from false rest)
+line_ends _ [] _ = ([], refl)
+line_ends is_comment (first ∷ lines) rest =
+    let now = hides is_comment first (lines ++ (10 ∷ rest)) in
+    let (kept, is) = line_ends now lines rest in
+    (cond now [] [ first ] ++ kept,
+      ap (λ it. cond now [] [ first ] ++ it) is
+        ∙ sym (append_assoc (cond now [] [ first ]) (kept ++ [ 10 ]) (code_from false rest))
+        ∙ ap (λ it. it ++ code_from false rest) (sym (append_assoc (cond now [] [ first ]) kept [ 10 ])))
+
+-- No word goes on where a comment was cut.
+comment_ends : (rest : Text) → goes_on (code_from true rest) ≡ false
+comment_ends [] = refl
+comment_ends (first ∷ rest) = by (eqb first 10) refl (comment_ends rest)
+  where
+    by : (is : Bool) → eqb first 10 ≡ is → goes_on (code_from true rest) ≡ false → goes_on (code_from true (first ∷ rest)) ≡ false
+    by true is _ =
+        let line : first ≡ 10 = grind only is in
+        ap (λ it. goes_on (cond (cond it false true) [] [ first ] ++ code_from (cond it false true) rest)) is ∙ ap is_letter line
+    by false is more = ap (λ it. goes_on (cond (cond it false true) [] [ first ] ++ code_from (cond it false true) rest)) is ∙ more
+
+still_whole : (after : Text) → goes_on after ≡ false → goes_on (code_from false after) ≡ false
+still_whole [] _ = refl
+still_whole (first ∷ rest) isnt = by (hides false first rest) refl
+  where
+    by : (is : Bool) → hides false first rest ≡ is → goes_on (code_from false (first ∷ rest)) ≡ false
+    by true is = ap (λ it. goes_on (cond it [] [ first ] ++ code_from it rest)) is ∙ comment_ends rest
+    by false is = ap (λ it. goes_on (cond it [] [ first ] ++ code_from it rest)) is ∙ isnt
+
+-- What the text has on a line, its code has too.
+stays : (text before on said after : Text) → SaysOn text before on said after
+    → (kept : Text) × (code text ≡ kept ++ (said ++ code_from false after)) × (ends_word false kept ≡ ends_word false on)
+stays text before on said after (is, starts_line, plain) =
+    let line : code_from false ((on ++ said) ++ after) ≡ on ++ (said ++ code_from false after) =
+      plain_stays (on ++ said) after plain ∙ append_assoc on said (code_from false after) in
+    elim starts_line [
+      | inl none ↦
+        (on, ap code is ∙ ap (λ it. code_from false (it ++ ((on ++ said) ++ after))) none ∙ line, refl)
+      | inr (lines, ends) ↦
+        let rest = (on ++ said) ++ after in
+        let (kept, out) = line_ends false lines rest in
+        ((kept ++ [ 10 ]) ++ on,
+          ap code is ∙ ap (λ it. code_from false (it ++ rest)) ends ∙ ap (code_from false) (append_assoc lines [ 10 ] rest) ∙ out
+            ∙ ap (λ it. (kept ++ [ 10 ]) ++ it) line ∙ sym (append_assoc (kept ++ [ 10 ]) on (said ++ code_from false after)),
+          line_then false kept on)
+    ]
+  where
+    line_then : (inside : Bool) (kept on : Text) → ends_word inside ((kept ++ [ 10 ]) ++ on) ≡ ends_word false on
+    line_then _ [] _ = refl
+    line_then _ (first ∷ rest) on = line_then (is_letter first) rest on
+
+-- ---- What is named
+
+from_there : (inside : Bool) (before : Text) (first : ℕ) (rest path : Text)
+    → mentions_here (ends_word inside before) (first ∷ rest) path ≡ true → mentions_from inside (before ++ (first ∷ rest)) path ≡ true
+from_there inside [] first rest path here = ap (λ it. it || mentions_from (is_letter first) rest path) here
+from_there inside (one ∷ before) first rest path here =
+    ap (λ it. mentions_here inside (one ∷ (before ++ (first ∷ rest))) path || it) (from_there (is_letter one) before first rest path here)
+      ∙ or-true (mentions_here inside (one ∷ (before ++ (first ∷ rest))) path)
+
+skips : (gap rest : Text) → NoLetter gap → from_word (gap ++ rest) ≡ from_word rest
+skips [] _ _ = refl
+skips (first ∷ gap) rest (isnt, more) = ap (λ it. cond it (first ∷ (gap ++ rest)) (from_word (gap ++ rest))) isnt ∙ skips gap rest more
+
+at_word : (name after : Text) → goes_on name ≡ true → (from_word (name ++ after) ≡ name ++ after) × (goes_on (name ++ after) ≡ true)
+at_word [] _ never = absurd (grind only never)
+at_word (first ∷ rest) after is = (ap (λ it. cond it (first ∷ (rest ++ after)) (from_word (rest ++ after))) is, is)
+
+apart : (gap rest : Text) → gap ≢ [] → NoLetter gap → goes_on (gap ++ rest) ≡ false
+apart [] _ isnt _ = absurd (isnt refl)
+apart (_ ∷ _) _ _ (is, _) = is
+
+whole_word : (word after : Text) → goes_on after ≡ false → has_word (word ++ after) word ≡ true
+whole_word word after isnt =
+    both (starts_itself word after) (ap (λ it. not (goes_on it)) (drop_left word after) ∙ ap not isnt)
+
+declared : (gap name after : Text) → gap ≢ [] → NoLetter gap → goes_on name ≡ true → goes_on after ≡ false
+    → declares (MOD ++ (gap ++ (name ++ after))) name ≡ true
+declared gap name after some none is whole =
+    let rest = gap ++ (name ++ after) in
+    let (starts_here, goes) = at_word name after is in
+    let next : from_word (drop (length MOD) (MOD ++ rest)) ≡ name ++ after =
+      ap from_word (drop_left MOD rest) ∙ skips gap (name ++ after) none ∙ starts_here in
+    both (whole_word MOD rest (apart gap (name ++ after) some none))
+      (both (ap goes_on next ∙ goes) (ap (λ it. has_word it name) next ∙ whole_word name after whole))
+
+pub module_named : (text path : Text) → SaysModule text (module_of path) → mentions (code text) path ≡ true
+module_named text path (before, on, gap, after, says, alone, some, none, is, whole) =
+    let name = module_of path in let rest = code_from false after in
+    let (kept, out, ends) = stays text before on (MOD ++ (gap ++ name)) after says in
+    let shape : (MOD ++ (gap ++ name)) ++ rest ≡ MOD ++ (gap ++ (name ++ rest)) =
+      append_assoc MOD (gap ++ name) rest ∙ ap (λ it. MOD ++ it) (append_assoc gap name rest) in
+    let here : mentions_here (ends_word false kept) (MOD ++ (gap ++ (name ++ rest))) path ≡ true =
+      ap (λ it. starts (MOD ++ (gap ++ (name ++ rest))) (name_of path) || it)
+          (both (ap not (ends ∙ alone)) (declared gap name rest some none is (still_whole after whole)))
+        ∙ or-true (starts (MOD ++ (gap ++ (name ++ rest))) (name_of path)) in
+    ap (λ it. mentions it path) (out ∙ ap (λ it. kept ++ it) shape)
+      ∙ from_there false kept 109 (111 ∷ 100 ∷ (gap ++ (name ++ rest))) path here
+
+pub file_named : (text path : Text) → SaysFile text (name_of path) → mentions (code text) path ≡ true
+file_named text path (before, on, after, says, some) =
+    let (kept, out, _) = stays text before on (name_of path) after says in
+    ap (λ it. mentions it path) out ∙ by kept (name_of path) (code_from false after) refl some
+  where
+    by : (kept file rest : Text) → file ≡ name_of path → file ≢ [] → mentions (kept ++ (file ++ rest)) path ≡ true
+    by _ [] _ _ never = absurd (never refl)
+    by kept (first ∷ more) rest is _ =
+        let inside = ends_word false kept in let whole = first ∷ (more ++ rest) in
+        from_there false kept first (more ++ rest) path
+          (ap (λ it. it || (not inside && declares whole (module_of path)))
+            (ap (starts whole) (sym is) ∙ starts_itself (first ∷ more) rest))
+
+-- ---- The name of a module
+
+abbrev NoSlash : Text → Type 0
+NoSlash text = has_slash text ≡ false
+
+more_slash : (folder name : Text) → has_slash (folder ++ (47 ∷ name)) ≡ true
+more_slash [] _ = refl
+more_slash (first ∷ rest) name = ap (λ it. eqb first 47 || it) (more_slash rest name) ∙ or-true (eqb first 47)
+
+last_name : (folder name : Text) → NoSlash name → name_of (folder ++ (47 ∷ name)) ≡ name
+last_name [] name none = ap (λ it. cond it (name_of name) name) none
+last_name (first ∷ rest) name none =
+    ap (λ it. cond it (name_of (rest ++ (47 ∷ name))) (cond (eqb first 47) (rest ++ (47 ∷ name)) (first ∷ (rest ++ (47 ∷ name)))))
+        (more_slash rest name)
+      ∙ last_name rest name none
+
+no_slashes : (one other : Text) → NoSlash one → NoSlash other → NoSlash (one ++ other)
+no_slashes [] _ _ none = none
+no_slashes (first ∷ rest) other none also = by (eqb first 47) refl (λ more. no_slashes rest other more also)
+  where
+    by : (is : Bool) → eqb first 47 ≡ is → (NoSlash rest → NoSlash (rest ++ other)) → NoSlash (first ∷ (rest ++ other))
+    by true is _ = absurd (grind only (sym none ∙ ap (λ it. it || has_slash rest) is))
+    by false is more = ap (λ it. it || has_slash (rest ++ other)) is ∙ more (sym (ap (λ it. it || has_slash rest) is) ∙ none)
+
+stem_of : (name : Text) → stem (name ++ RT) ≡ name
+stem_of name =
+    let long : length (name ++ RT) - length RT ≡ length name = omega (length-append name RT) in
+    ap (λ count. take count (name ++ RT)) long ∙ take_left name RT
+
+-- `FOLDER/NAME.rt` is what `mod NAME` declares.
+pub of_file : (folder name : Text) → NoSlash name → name ≢ MOD → module_of (folder ++ (47 ∷ (name ++ RT))) ≡ name
+of_file folder name none isnt =
+    let path = folder ++ (47 ∷ (name ++ RT)) in
+    let is : stem (name_of path) ≡ name = ap stem (last_name folder (name ++ RT) (no_slashes name RT none refl)) ∙ stem_of name in
+    ap (λ it. cond (is_same it MOD) (name_of (folder_of path)) it) is
+      ∙ ap (λ it. cond it (name_of (folder_of path)) name) (isnt_same name MOD isnt)
+
+-- And so is `FOLDER/NAME/mod.rt`.
+pub of_folder : (folder name : Text) → NoSlash name → module_of ((folder ++ (47 ∷ name)) ++ (47 ∷ (MOD ++ RT))) ≡ name
+of_folder folder name none =
+    let inside = folder ++ (47 ∷ name) in let path = inside ++ (47 ∷ (MOD ++ RT)) in
+    let file : name_of path ≡ MOD ++ RT = last_name inside (MOD ++ RT) refl in
+    let long : length path - (length (name_of path) + 1) ≡ length inside =
+      omega (length-append inside (47 ∷ (MOD ++ RT)), ap length file) in
+    let up : folder_of path ≡ inside = ap (λ count. take count path) long ∙ take_left inside (47 ∷ (MOD ++ RT)) in
+    ap (λ it. cond (is_same (stem it) MOD) (name_of (folder_of path)) (stem it)) file ∙ ap name_of up ∙ last_name folder name none
+
+-- ---- What that is worth
+
+mod _ (files : List Read) (marks : List Bool) (are : AreOfProgram files marks) where
+
+  -- The library's root is never marked as only the program's.
+  pub root_kept : (at : ℕ) → find files LIB ≡ Some at → get_elem? marks at ≢ Some true
+  root_kept at is marked = let only_of = (are.1 at).0 marked in only_of.4 (root at is)
+
+  -- Nor is a source that a file of the library names, by `mod` or by its file's name.
+  pub named_kept : (from at : ℕ) (one other : Read) → Reached files from → get_elem? files from ≡ Some one → get_elem? files at ≡ Some other
+      → is_source other ≡ true → SaysModule one.text.now (module_of other.path.now) ⊎ SaysFile one.text.now (name_of other.path.now)
+      → (get_elem? marks at ≢ Some true) × Reached files at
+  named_kept from at one other reached here there source says =
+      let is : mentions (code one.text.now) other.path.now ≡ true = elim says [
+        | inl it ↦ module_named one.text.now other.path.now it
+        | inr it ↦ file_named one.text.now other.path.now it
+      ] in
+      let also : Reached files at = named from at reached (one, other, here, there, source, is) in
+      ((λ marked. let only_of = (are.1 at).0 marked in only_of.4 also), also)
+
+  -- Nor is a file outside of `src/`, whatever it is called and whoever names it.
+  pub outside_kept : (at : ℕ) (it : Read) → get_elem? files at ≡ Some it → starts it.path.now SRC ≡ false → get_elem? marks at ≢ Some true
+  outside_kept at it here outside marked =
+      let (_, other, there, source, _) = (are.1 at).0 marked in
+      let same : it ≡ other = grind_qf only (here, there) in
+      let isnt : is_source it ≡ false = ap (λ is. is && ends it.path.now RT) outside in
+      absurd (grind_qf only (source, isnt, same))

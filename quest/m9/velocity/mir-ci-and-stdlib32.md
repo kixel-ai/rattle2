@@ -28,8 +28,8 @@ Decided 2026-12-25: ✅ delete the committed `# What our programs have` section 
 ## Related
 
 - [Replace gh release MIR storage with unauthenticated HTTPS GET and R2 upload](/quest/m9/graduate/mir-https-r2.md) - `just mir --upload` delegates to `snek`'s upload backend
-- [Fold pure test-fixture generated/* crates and fix mir2rs manifest scanning](/quest/m9/workspace-cleanup.md) - complementary workspace cleanup
-- [Lift ExportSchema and EffectTable into rattle-ir and sever snek-ffi from mir2rs](/quest/m13/rattle-ir-export-schema.md) - replaces `reach.py`'s regex scan with `EffectFlags::NEEDS_64BIT`
+- [Stop mir2rs::build() from recursively scanning 201 snek.toml files](/quest/m9/workspace-cleanup.md) - complementary build-script cleanup
+- [Lift ExportSchema and EffectTable into rattle-ir for mir2llvm, mir2js, and snek-ffi](/quest/m13/rattle-ir-export-schema.md) - replaces `reach.py`'s regex scan with `EffectFlags::NEEDS_64BIT`
 
 ## Hosts
 

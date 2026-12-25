@@ -27,7 +27,7 @@ Decided 2026-12-25: ✅ unify all compiler and FFI planted-bug mechanisms onto o
 
 ## Related
 
-- [Lift ExportSchema and EffectTable into rattle-ir and sever snek-ffi from mir2rs](/quest/m13/rattle-ir-export-schema.md) - shared `rattle-ir` crate hosting `FaultScope`
+- [Lift ExportSchema and EffectTable into rattle-ir for mir2llvm, mir2js, and snek-ffi](/quest/m13/rattle-ir-export-schema.md) - shared `rattle-ir` crate hosting `FaultScope`
 - [Remove rust2, and say what it still holds](/quest/m14/delete-rust2.md) - deletes legacy `ffi/planted.sh`
 
 ## Hosts

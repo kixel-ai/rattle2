@@ -1,22 +1,19 @@
-# [S] Fold pure test-fixture generated/* crates and fix mir2rs manifest scanning
+# [XS] Stop mir2rs::build() from recursively scanning 201 snek.toml files
 
 ## Goal
 
-Remove unnecessary workspace package sprawl and `build.rs` manifest scanning without relocating `rattle/` ports: fold the 10 pure compiler/test-fixture `generated/*` Cargo packages into one consolidated fixture test crate, and replace `mir2rs/src/config.rs::find()`'s 201-file recursive `rattle/**/snek.toml` scan with explicit manifest paths (or direct `rattle/<crate>` lookup before fallback).
+Eliminate `mir2rs/src/config.rs::find()`'s 201-file recursive `rattle/**/snek.toml` directory walk during every `generated/*/build.rs` invocation by passing explicit manifest paths (or checking `rattle/<crate>/snek.toml` directly before falling back).
 
-Non-goals: moving `rattle/` crate folders into a new directory tree, folding shipping domain crates (`kongest`, `kuic_*`, `moq_*`, `kodecs_*`, etc.) which stay independent Cargo crates to preserve incremental builds and Miri isolation, or duplicating `README.md` splitting, `stdlib32/catalog.txt` removal, and `quest.toml` tightening (owned by [`quest/m9/velocity/`](/quest/m9/velocity/README.md)).
+Non-goals: moving `rattle/` crate folders, folding `generated/*` Cargo crates (whose per-crate target sets, 32-bit refusal tests on `spike`/`loudness`, stand-in rules on `boundary`, and downstream path consumers rely on independent packages), or duplicating `README.md` splitting, `stdlib32/catalog.txt` removal, and `quest.toml` tightening (owned by [`quest/m9/velocity/`](/quest/m9/velocity/README.md)).
 
 ## Plan
 
-Decided 2026-12-25: ✅ run targeted low-churn workspace fixture cleanup without moving `rattle/` paths or duplicating `quest/m9/velocity/`'s `README.md`/`catalog.txt`/`quest.toml` quests (rejected: full vertical `compiler/` + `ports/` repo reorganization; deferring fixture cleanup until every crate graduates).
+Decided 2026-12-25: ✅ run targeted low-churn build-script cleanup without moving `rattle/` paths or duplicating `quest/m9/velocity/`'s `README.md`/`catalog.txt`/`quest.toml` quests (rejected: full vertical `compiler/` + `ports/` repo reorganization; folding `generated/*` fixture crates with incompatible 32-bit/stand-in targets).
 
-- **Fold pure test-fixture `generated/*` crates:**
-  - Keep shipping domain crates (`kongest`, `kuic_*`, `moq_*`, `kodecs_*`, `hls_export`, `slab`, `wait`, `worker`, `flate`, `av1_sequence`, `opus_range`, `qmux`, `h264_transform`, `wire_simd`) as independent Cargo crates so incremental rebuilds and Miri isolation stay fast.
-  - Fold pure internal/compiler-fixture packages (`spike`, `boundary`, `varint`, `loudness`, `doorbell`, `fanout`, `lock_free`, `rangemap`, `hls`, `comb`) out of 10 separate `generated/*/Cargo.toml` packages into one consolidated fixture test crate (with modules emitted by `mir2rs` in `build.rs`, preserving every existing test, Miri case, and refusal check).
 - **Stop `mir2rs::build()` from walking 201 manifests:**
-  - Replace the recursive 201-file `rattle/**/snek.toml` directory walk in [`mir2rs/src/config.rs`](/mir2rs/src/config.rs) (`find()`) with direct explicit manifest paths passed from each crate's `build.rs` (or a direct `rattle/<crate>/snek.toml` lookup before fallback).
+  - Replace the recursive 201-file `rattle/**/snek.toml` directory walk in [`mir2rs/src/config.rs`](/mir2rs/src/config.rs) (`find()`) with an explicit manifest path argument passed from each crate's `build.rs` (or a direct `rattle/<crate>/snek.toml` lookup before recursive fallback for nested crates).
 - **Verification (tested, not proven):**
-  - Run `just ci` across all targets and verify zero tests, Miri suites, or refusal checks were dropped when folding fixture crates.
+  - Run `just ci` across all targets and confirm every `generated/*` crate (including nested `rattle/*/*` paths) resolves its manifest cleanly without a full tree walk.
 
 ## Related
 

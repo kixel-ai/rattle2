@@ -33,7 +33,7 @@ Decided 2026-12-25:
 
 - [Fetch MIR and stdlib over unauthenticated HTTPS with Cloudflare R2 upload](/quest/m9/graduate/mir-https-r2.md) - uploads and fetches `<sha256>.rpkg.zst` from `mir.moq.dev`
 - [Zero-build-dep Rust generation and crates.io .rs materialization](/quest/m9/graduate/crates-io-materialize.md) - keys `snek rs emit` and `build.rs` on `mir/rpkg.sha256`
-- [Lift ExportSchema and EffectTable into rattle-ir and sever snek-ffi from mir2rs](/quest/m13/rattle-ir-export-schema.md) - builds directly on typed `rpkg` interface trees
+- [Lift ExportSchema and EffectTable into rattle-ir for mir2llvm, mir2js, and snek-ffi](/quest/m13/rattle-ir-export-schema.md) - builds directly on typed `rpkg` interface trees
 
 ## Hosts
 

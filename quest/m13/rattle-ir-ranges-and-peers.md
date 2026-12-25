@@ -24,7 +24,7 @@ Decided 2026-12-25: ✅ narrow `rattle-ir`'s shared analysis quest to strictly w
 
 ## Related
 
-- [Lift ExportSchema and EffectTable into rattle-ir and sever snek-ffi from mir2rs](/quest/m13/rattle-ir-export-schema.md) - provides the frozen `LoweredUnit` (`MonoProgram`, `EffectTable`, `ExportSchema`) that range analysis and scalar-peer selection attach to
+- [Lift ExportSchema and EffectTable into rattle-ir for mir2llvm, mir2js, and snek-ffi](/quest/m13/rattle-ir-export-schema.md) - provides the frozen `LoweredUnit` (`MonoProgram`, `EffectTable`, `ExportSchema`) that range analysis and scalar-peer selection attach to
 - [Replace text program.mir and interface.txt with typed .rpkg.zst bundles](/quest/m9/graduate/rpkg-artifact-format.md) - carries the verified `peers` table directly inside `.rpkg.zst`
 - [Self-hosting verified MIR→MIR optimizer (`rattle/miropt`)](/quest/m14/miropt/README.md) - owns verified DCE, copy/const folding, function deduplication, tiny-leaf inlining, and `with_storage` SROA across all backends
 - [Call a proven loop in place of lanes where a target has no vector registers](https://github.com/kixel-ai/rattle2/issues/239) - shares this proven scalar-peer mechanism (stays open for `mir2rs` while `mir2rs` remains untouched during graduation)

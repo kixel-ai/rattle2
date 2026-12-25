@@ -53,6 +53,8 @@ pub struct Batch {
     pub challenges: bool,
     /// The last one's room was allowed, all of it.
     pub cleared: bool,
+    /// But only for the last packet, a loss probe behind ACKs alone. What joins that one needs room in the window.
+    pub cleared_once: bool,
     /// The window or the pacer held something back.
     pub blocked: bool,
     /// The window did.
@@ -239,6 +241,7 @@ impl Batch {
             pads_all: false,
             challenges: false,
             cleared: false,
+            cleared_once: false,
             blocked: false,
             window_blocked: false,
             rate_blocked: false,
@@ -560,6 +563,7 @@ impl Batch {
             }
         }
         self.cleared = !want.closing && (probe || want.asks || padded);
+        self.cleared_once = false;
         self.start = start;
         self.capacity = start + limit;
         self.datagrams += 1;
@@ -598,9 +602,11 @@ impl Batch {
         ensures cleared { elim result [ Ok _ ↦ want.new.asks ≡ true → want.new.closing ≡ false → self.new.cleared ≡ true | Err step ↦ specs.stops step ] }
     {
         // Behind ACKs alone no limit was asked for it yet.
-        if want.asks && !want.closing && !self.cleared {
-            if self.allowance.by_loss_probe(path, want.space, want.untracked, false) || self.allowance.by_window(path, want.untracked) {
+        if want.asks && !want.closing && (!self.cleared || self.cleared_once) {
+            let probe = self.allowance.by_loss_probe(path, want.space, want.untracked, false);
+            if probe || self.allowance.by_window(path, want.untracked) {
                 self.cleared = true;
+                self.cleared_once = probe;
             } else if let Some(skip) = self.window_held(want) {
                 return Err(skip.with(Some(held)));
             }

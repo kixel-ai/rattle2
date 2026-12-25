@@ -1,0 +1,108 @@
+//! Who pays next once a session holds too much: the order of moq-net's `Edges::reclaim`.
+//!
+//! What costs no reader anything goes first, then what a source can be asked for again, then what nobody reads. What readers
+//! took of a track whose source can't be asked goes only after that, for nothing brings it back for who comes later. Within
+//! each, it is the track of the lowest rank whose live edge moved the longest ago.
+
+ghost { from Rattle.track_engine.specs use PaysInOrder };
+
+use std::collections::BTreeMap;
+use track_ledger::table::Id;
+
+/// Whose turn it is, and what goes.
+#[derive(Clone, Copy)]
+pub(crate) enum Payer {
+    /// The groups behind its live edge aren't kept for sure any more.
+    Floor { opened: u64, track: Id },
+    /// What the fastest reader of its live edge took.
+    Taken { turn: u128, track: Id },
+    /// All of its live edge, if nobody reads that.
+    Unread { turn: u128, track: Id },
+    /// All of its live edge.
+    Edge { turn: u128, track: Id },
+}
+
+#[derive(Drop)]
+pub(crate) struct Turns {
+    /// The tracks with a floor, by when they were opened.
+    pub floors: BTreeMap<u64, Id>,
+    /// By rank, and then by when their live edge moved last: those of whose edge a reader took something that their source can be
+    /// asked for again.
+    pub refilled: BTreeMap<u128, Id>,
+    /// Those that nobody was known to read when they came here, and whose source can't be asked for anything again.
+    pub unread: BTreeMap<u128, Id>,
+    /// Those of whose edge a reader took something that nothing brings back.
+    pub spent: BTreeMap<u128, Id>,
+    /// All others with something in their live edge.
+    pub edges: BTreeMap<u128, Id>,
+}
+
+impl Turns {
+    #[total]
+    pub fn new() -> Turns {
+        Turns { floors: BTreeMap::new(), refilled: BTreeMap::new(), unread: BTreeMap::new(), spent: BTreeMap::new(), edges: BTreeMap::new() }
+    }
+
+    /// How often `next` can give something, if each that is `Unread` comes once more as an `Edge`.
+    #[total]
+    pub fn offers(&self) -> u64 {
+        (self.floors.len() as u64)
+            .saturating_add(self.refilled.len() as u64)
+            .saturating_add((self.unread.len() as u64).saturating_mul(2))
+            .saturating_add(self.spent.len() as u64)
+            .saturating_add(self.edges.len() as u64)
+    }
+
+    /// Takes the next one out.
+    #[total]
+    pub fn next(&mut self) -> Option<Payer>
+        ensures { PaysInOrder self.old result self.new }
+    {
+        if let Some((opened, track)) = self.floors.pop_first() {
+            return Some(Payer::Floor { opened, track });
+        }
+        if let Some((turn, track)) = self.refilled.pop_first() {
+            return Some(Payer::Taken { turn, track });
+        }
+        if let Some((turn, track)) = self.unread.pop_first() {
+            return Some(Payer::Unread { turn, track });
+        }
+        if let Some((turn, track)) = self.spent.pop_first() {
+            return Some(Payer::Taken { turn, track });
+        }
+        let (turn, track) = self.edges.pop_first()?;
+        Some(Payer::Edge { turn, track })
+    }
+
+    /// The track may lose its live edge from now on, and before others if it is `unread`.
+    #[total]
+    pub fn queue(&mut self, turn: u128, track: Id, unread: bool) {
+        if unread {
+            self.unread.insert(turn, track);
+        } else {
+            self.edges.insert(turn, track);
+        }
+    }
+
+    #[total]
+    pub fn unqueue(&mut self, turn: u128) {
+        self.unread.remove(&turn);
+        self.edges.remove(&turn);
+    }
+
+    /// A reader took something of the track's live edge, which its source gives again if it `fills`.
+    #[total]
+    pub fn list(&mut self, turn: u128, track: Id, fills: bool) {
+        if fills {
+            self.refilled.insert(turn, track);
+        } else {
+            self.spent.insert(turn, track);
+        }
+    }
+
+    #[total]
+    pub fn unlist(&mut self, turn: u128) {
+        self.refilled.remove(&turn);
+        self.spent.remove(&turn);
+    }
+}

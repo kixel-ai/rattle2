@@ -50,10 +50,13 @@ impl Engine {
 
     /// Whether a reader is in a group, or may be the first to come to it. That one reads it from its start.
     #[total]
-    fn is_owed(&mut self, id: Id) -> bool {
+    pub(crate) fn is_owed(&mut self, id: Id) -> bool {
         let Some(cached) = self.groups.get_mut(id) else { return false };
         if cached.readers > 0 || cached.was_read {
             return cached.readers > 0;
+        }
+        if self.tracks.get(cached.track).is_none_or(|it| it.readers == 0) {
+            return false;
         }
         // From the last one that it waited for, so that all of its looks together are one round.
         let slots = self.readers.slots();

@@ -7,5 +7,5 @@ deps = ["rangemap", "moq_coding"]
 "rs/moq-net/src/model/skipped.rs" = "22c54fa426df9120dcc50763208bf8f89f2b20fc"
 "rs/moq-net/src/model/skips.rs" = "841d8a9905796e584e54739337d18f56be10bfbd"
 "rs/moq-net/src/model/subscription/cover.rs" = "afabe31c3d490b894b8667f335bac7ff04094654"
-"rs/moq-net/src/model/subscription/window.rs" = "24e3c56529571be7fb28b9265b020902d0ca7590"
+"rs/moq-net/src/model/subscription/window.rs" = "f72a595e5f5de32a3bbcdaad55bd2d7d682ce571"
 "rs/moq-net/src/model/track/hole.rs" = "a6059bfbf083a3830978f8fa8c9a482afea8679e"

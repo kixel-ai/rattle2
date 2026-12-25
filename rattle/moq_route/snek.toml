@@ -114,9 +114,7 @@ pairs = [
 
 # The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
 [js]
-refused = [
-  "moq_route::node::impl-Node::reports",
-]
+refused = ["moq_route::node::impl-Node::reports"]
 
 # What it is a port of, and what compares the two.
 [oracle]

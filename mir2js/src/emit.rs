@@ -8,6 +8,7 @@ use crate::body::{Body, Kind, Value};
 use crate::bounds::{self, Instance, Known};
 use crate::facts::{Facts, Sum};
 use crate::flow::{self, Flow};
+use crate::fold::{self, Written};
 use crate::form::{Form, Forms, Leaf, Part, Unit};
 use crate::lines::Lines;
 use crate::ops::{self, Literal};
@@ -385,7 +386,15 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 shared.functions.get(&key),
                 // One for memory of another type, which is an array of numbers for TypeScript all the same.
                 "js-other-memory" => {
-                    let other = (key.0.clone(), key.1.replace("U8", "I8"));
+                    let of = |int: Int| {
+                        let is_it = |ty: &Id| *self.types.get(*ty) == Type::Int(int);
+                        let memory = self.memory.iter().find(|(ty, _)| is_it(ty));
+                        memory.and_then(|it| *it.1).map(|it| self.vars.key(&[it]))
+                    };
+                    let [Some(bytes), Some(others)] = [Int::U8, Int::I8].map(of) else {
+                        return Err("no memory of bytes and of others".into());
+                    };
+                    let other = (key.0.clone(), key.1.replace(&bytes, &others));
                     shared.functions.get(&other).or(shared.functions.get(&key))
                 }
             );
@@ -561,16 +570,15 @@ impl<'t, 'p> Emitter<'t, 'p> {
             let name = self.request(&it.instance, &it.vars, it.name.as_deref())?;
             names.push((name, self.known(&it.instance)?));
         }
+        let mut written = Vec::new();
         while let Some(item) = self.queue.pop_front() {
             let before = self.vars.key(&item.vars);
-            let mut text = String::new();
-            self.body(&item.instance, &item.vars, Some((&item, &mut text)))
+            self.body(&item.instance, &item.vars, Some((&item, &mut written)))
                 .map_err(|error| self.within(&item.instance, error))?;
             if self.vars.key(&item.vars) != before {
                 let error = "its callers don't know what one of its pointers leads to".to_string();
                 return Err(self.within(&item.instance, error));
             }
-            self.text += &text;
         }
         if !self.vars.is_settled() {
             return Err("what some memory holds changed while its functions were written".into());
@@ -580,6 +588,15 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 return Err(format!(
                     "the library doesn't say what the static {path} has"
                 ));
+            }
+        }
+        let (text, same) = fold::fold(&written);
+        self.text += &text;
+        let own = self.functions.values_mut();
+        for name in own.chain(names.iter_mut().map(|it| &mut it.0)) {
+            // An export keeps its name, which is that of a function too.
+            if let Some(it) = same.get(name) {
+                name.clone_from(it);
             }
         }
         Ok(names)
@@ -609,7 +626,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         &mut self,
         instance: &Instance,
         vars: &[Var],
-        item: Option<(&Item, &mut String)>,
+        item: Option<(&Item, &mut Vec<Written>)>,
     ) -> Result<()> {
         let (path, arguments) = instance;
         let function = self.function_of(path)?;
@@ -664,7 +681,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         if special.is_none() {
             body.run(statements)?;
         }
-        let Some((item, text)) = item else {
+        let Some((item, written)) = item else {
             return Ok(());
         };
         let known = body.emitter.known(instance)?;
@@ -704,14 +721,12 @@ impl<'t, 'p> Emitter<'t, 'p> {
             return Err("no translation for an address as a number".into());
         }
         let own = body.emitter.types.names(arguments);
-        let export = if item.is_export { "export " } else { "" };
-        let _ = writeln!(
-            text,
-            "/** `{}` */\n{export}function {}({}): {result} {{\n{lines}}}\n",
-            format!("{path}{own}").replace("*/", "* /"),
-            item.name,
-            declared.join(", ")
-        );
+        written.push(Written {
+            name: item.name.clone(),
+            path: format!("{path}{own}"),
+            is_export: item.is_export,
+            text: format!("({}): {result} {{\n{lines}}}\n", declared.join(", ")),
+        });
         Ok(())
     }
 

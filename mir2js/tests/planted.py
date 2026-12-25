@@ -21,8 +21,11 @@ OPERATORS = "programs::each_operator_on_each_type"
 MEMORY = "programs::memory_and_control"
 CARRIES = "programs::results_of_two_parts"
 UNALIGNED = "programs::unaligned_integers"
+LANES = "programs::lanes_of_vectors"
 WITHIN = "programs::operators_within_ranges"
 RANGES = "programs::ranges_of_wide_integers"
+# Of refuse.rs, which say what should have been refused.
+REFUSED = "refuse::constructs_without_a_rule"
 # Of library.rs, which name the check of packages.ts that failed, or say what they wanted.
 PACKAGES = "library::between_packages"
 ELSEWHERE = "library::a_function_with_a_caller_elsewhere"
@@ -57,6 +60,16 @@ MISTAKES = {
     "js-copy-size": (MEMORY, "swept"),
     # A copy over itself in the wrong direction.
     "js-overlap": (MEMORY, "moved"),
+    # An address in a block that is taken for null, and the later of two runs of bytes for the first.
+    "js-null": (MEMORY, "placed"),
+    "js-order-of-bytes": (MEMORY, "ordered_bytes"),
+    # Whether two pointers to other types are the same, which nothing here knows.
+    "js-any-address": (REFUSED, "Ok(()), not a comparison of pointers to two types"),
+    # Two functions as one that call others.
+    "js-fold": (MEMORY, "alike"),
+    # A lane too few, and a mask with the last lane first.
+    "js-lane": (LANES, "lane_add_wrapping_u8"),
+    "js-order-of-lanes": (LANES, "mask_eq_u8"),
     "js-endian": (UNALIGNED, "load_u16"),
     "js-store-word": (UNALIGNED, "store_u64"),
     # A plain number that is one too large to be one.

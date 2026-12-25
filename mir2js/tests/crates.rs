@@ -40,7 +40,8 @@ impl Random {
     }
 }
 
-/// Has both kinds of a crate's TypeScript answer the lines in `CRATE/mir`, in each engine.
+/// Has both kinds of a crate's TypeScript answer the lines in `CRATE/mir`, in each engine. The debug kind also checks what the
+/// translator took for granted, which is the same in any engine, so only one runs that.
 #[track_caller]
 fn replays(own: &Source, crate_: &Path, cases: &[String], check: impl Fn(&Path, &Output)) -> Left {
     let folder = tempfile::tempdir().expect("a folder");
@@ -50,7 +51,8 @@ fn replays(own: &Source, crate_: &Path, cases: &[String], check: impl Fn(&Path, 
         let output = run::packages(Some(own), is_debug, &folder);
         let module = folder.join(&own.name);
         check(&module, &output);
-        left = run::replays(&module, crate_, cases);
+        let engines = &run::ENGINES[..if is_debug { 1 } else { 2 }];
+        left = run::replays(&module, crate_, cases, engines);
     }
     left
 }
@@ -73,7 +75,13 @@ fn agrees_with_the_interpreter(name: &str) {
     for it in &left.skipped {
         assert!(refused.contains(it), "{name} has no `{it}`");
     }
-    for it in &left.uncalled {
+    assert!(
+        left.lost.is_empty() || !refused.is_empty(),
+        "{name}: {left:?}"
+    );
+    // The interpreter only ran the functions of qmux that call all others.
+    let has_calls = source(name).join("mir/calls.txt").exists();
+    for it in left.uncalled.iter().filter(|_| has_calls) {
         // `packages.ts` has those for a `Vec` of the crate's own type.
         assert!(it.ends_with('>'), "nothing calls `{it}` of {name}");
     }
@@ -116,7 +124,9 @@ macro_rules! interpreted {
         }
     };
 }
-interpreted! { boundary comb kuic_base spike varint }
+interpreted! {
+    boundary comb kuic_base moq_auth moq_mux_core moq_route moq_track moq_wire qmux slab spike varint
+}
 
 mod random {
     use super::*;
@@ -303,7 +313,8 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
 #[test]
 fn what_is_refused() {
     let library = run::library_without_exports();
-    for name in ["boundary", "comb", "kuic_base", "spike", "varint"] {
+    let names: BTreeSet<&str> = REFUSED.iter().map(|it| it.0).collect();
+    for name in names {
         let mut own = Source::read(&source(name)).expect("its proof");
         let refused: BTreeSet<String> = own.exports.refused.drain(..).collect();
         let mut reasons = BTreeMap::new();

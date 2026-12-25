@@ -770,7 +770,6 @@ impl Body<'_, '_, '_> {
                 lengths: Vec::new(),
             });
         }
-        let form = self.form(ty)?;
         let vars = self.emitter.fresh_of(ty)?;
         self.leads_to(var, ty, &vars)?;
         let mut at = Address {
@@ -1446,7 +1445,8 @@ impl Body<'_, '_, '_> {
     /// whether those two are at one address isn't known.
     fn same_memory(&self, a: Var, b: Var) -> Result<()> {
         let [a, b] = [a, b].map(|it| self.emitter.vars.target(it).map(|it| &it.unit));
-        match !self.is_final() || (a.is_some() && a == b) {
+        let is_one = plant!(a.is_some() && a == b, "js-any-address" => true);
+        match !self.is_final() || is_one {
             true => Ok(()),
             false => Err("no translation for a comparison of pointers to two types".into()),
         }

@@ -72,15 +72,17 @@ pub fn write_all(folder: &Path, output: &Output) {
 pub struct Left {
     /// The calls that the module has no export for.
     pub skipped: Vec<String>,
+    /// The calls of an object that one of those had changed.
+    pub lost: Vec<String>,
     /// The exports that nothing called.
     pub uncalled: Vec<String>,
 }
 
-/// Has `replay.mjs` compare a module with the lines in `CRATE/mir`, in each engine.
+/// Has `replay.mjs` compare a module with the lines in `CRATE/mir`, in each of these engines.
 #[track_caller]
-pub fn replays(module: &Path, crate_: &Path, cases: &[String]) -> Left {
+pub fn replays(module: &Path, crate_: &Path, cases: &[String], engines: &[&[&str]]) -> Left {
     let mut left = Left::default();
-    for engine in ENGINES {
+    for engine in engines {
         let mut arguments = vec![module, crate_];
         arguments.extend(cases.iter().map(Path::new));
         let printed = script(engine, "replay.mjs", &arguments);
@@ -95,11 +97,15 @@ pub fn compared(seen: &serde_json::Value) -> Left {
     let count = |it: &str| seen[it].as_u64().expect("a count");
     assert_eq!(count("wrong"), 0, "{seen:#}");
     assert!(count("calls") + count("cases") > 0, "{seen}");
-    let skipped = seen["skipped"].as_object().expect("an object");
+    let names = |it: &str| {
+        let calls = seen[it].as_object().expect("an object");
+        calls.keys().cloned().collect()
+    };
     let uncalled = seen["uncalled"].as_array().expect("a list");
     let uncalled = uncalled.iter().filter_map(|it| it.as_str());
     Left {
-        skipped: skipped.keys().cloned().collect(),
+        skipped: names("skipped"),
+        lost: names("lost"),
         uncalled: uncalled.map(str::to_string).collect(),
     }
 }

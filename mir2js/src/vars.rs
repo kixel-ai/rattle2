@@ -4,6 +4,7 @@
 
 use crate::form::Unit;
 use rattle_ir::types::Result;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::Write;
 
@@ -28,7 +29,8 @@ struct Node {
 
 #[derive(Clone, Debug)]
 enum Entry {
-    Same(Var),
+    /// Another one stands for it, or yet another for that.
+    Same(Cell<Var>),
     Root(Node),
 }
 
@@ -41,6 +43,9 @@ pub struct Vars {
     /// The number of all that each variable that the program has one of leads to, once that is settled.
     settled: HashMap<Var, usize>,
 }
+
+/// The number of a unit, and the pointers in there.
+type Shape = (usize, Vec<Var>);
 
 /// How many pointers one after another tell two types apart. No type nests as deeply as this.
 const DEPTH: usize = 2 * 128;
@@ -64,8 +69,12 @@ impl Vars {
     }
 
     fn find(&self, mut var: Var) -> Var {
-        while let Entry::Same(next) = self.entries[var.0] {
-            var = next;
+        while let Entry::Same(next) = &self.entries[var.0] {
+            // The next search skips every other step of this one, so none stays long.
+            if let Entry::Same(after) = &self.entries[next.get().0] {
+                next.set(after.get());
+            }
+            var = next.get();
         }
         var
     }
@@ -91,7 +100,7 @@ impl Vars {
             (a, b) = (b, a);
         }
         let (first, second) = (self.node(a).clone(), self.node(b).clone());
-        self.entries[b.0] = Entry::Same(a);
+        self.entries[b.0] = Entry::Same(Cell::new(a));
         let is_counted = first.is_counted || second.is_counted;
         let (target, pairs) = match (first.target, second.target) {
             (Some(x), Some(y)) => {
@@ -160,7 +169,7 @@ impl Vars {
     /// Numbers all that the program has one of, which may change no more from here on. Two that lead to the same types all the way
     /// have the same number, also if one of them is a part of the other.
     pub fn settle(&mut self) {
-        let mut roots: Vec<(Var, Option<(usize, Vec<Var>)>)> = Vec::new();
+        let mut roots: Vec<(Var, Option<Shape>)> = Vec::new();
         let mut places = HashMap::new();
         let all: Vec<Var> = (0..self.entries.len()).map(Var).collect();
         let mut open: Vec<Var> = all
@@ -183,21 +192,46 @@ impl Vars {
                 }),
             ));
         }
-        let mut numbers = vec![0; roots.len()];
+        let shapes = roots.iter().map(|(_, target)| match target {
+            None => (0, Vec::new()),
+            Some((unit, vars)) => {
+                let vars = vars.iter().map(|&it| places[&self.find(it)]);
+                (*unit, vars.collect::<Vec<usize>>())
+            }
+        });
+        let shapes: Vec<_> = shapes.collect();
+        // First which of them are the same, until a round tells no more of them apart.
+        let mut classes = vec![0; roots.len()];
+        let mut count = 1;
+        let firsts = loop {
+            let mut known = HashMap::new();
+            let mut firsts = Vec::new();
+            let next = shapes.iter().enumerate().map(|(at, (unit, vars))| {
+                let vars: Vec<usize> = vars.iter().map(|&it| classes[it]).collect();
+                *known.entry((classes[at], *unit, vars)).or_insert_with(|| {
+                    firsts.push(at);
+                    firsts.len() - 1
+                })
+            });
+            let next: Vec<usize> = next.collect();
+            classes = next;
+            if firsts.len() == count {
+                break firsts;
+            }
+            count = firsts.len();
+        };
+        // Then a number for each class that says what it leads to, whichever others there are.
+        let mut numbers = vec![0; firsts.len()];
         for _ in 0..DEPTH {
             let before = numbers.clone();
-            for (number, (_, target)) in numbers.iter_mut().zip(&roots) {
-                let shape = match target {
-                    None => (0, Vec::new()),
-                    Some((unit, vars)) => {
-                        let vars = vars.iter().map(|&it| before[places[&self.find(it)]]);
-                        (*unit, vars.collect())
-                    }
-                };
+            for (number, &first) in numbers.iter_mut().zip(&firsts) {
+                let (unit, vars) = &shapes[first];
+                let vars = vars.iter().map(|&it| before[classes[it]]).collect();
                 let next = self.shapes.len();
-                *number = *self.shapes.entry(shape).or_insert(next);
+                *number = *self.shapes.entry((*unit, vars)).or_insert(next);
             }
         }
+        let numbers = classes.iter().map(|&it| numbers[it]);
         self.settled = roots.iter().map(|it| it.0).zip(numbers).collect();
     }
 

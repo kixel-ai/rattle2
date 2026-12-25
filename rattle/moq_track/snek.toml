@@ -128,9 +128,7 @@ pairs = [["live[*/port]", "live[*/moq]"], ["given[*/port]", "given[*/moq]"]]
 
 # The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
 [js]
-refused = [
-  "moq_track::edge::impl-Engine::demand",
-]
+refused = ["moq_track::edge::impl-Engine::demand"]
 
 # What it is a port of, and what compares the two.
 [oracle]

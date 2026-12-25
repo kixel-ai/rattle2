@@ -23,6 +23,7 @@ mod describe;
 mod emit;
 mod facts;
 mod flow;
+mod fold;
 mod form;
 mod instead;
 mod library;

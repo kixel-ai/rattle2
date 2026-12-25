@@ -48,7 +48,7 @@ fn agrees_with_the_interpreter() {
         let module = folder.join(run::LIBRARY);
         run::check_types(&module, "index.ts");
         run::refuse_casts(&output.packages[0].files);
-        let left = run::replays(&module, &run::source(run::LIBRARY), &[]);
+        let left = run::replays(&module, &run::source(run::LIBRARY), &[], &run::ENGINES);
         assert_eq!(left, run::Left::default());
     }
 }
@@ -76,7 +76,21 @@ fn between_packages() {
 #[test]
 fn in_chromium() {
     let folder = tempfile::tempdir().expect("a folder");
-    let names = ["js_std", "boundary", "comb", "kuic_base", "spike", "varint"];
+    let names = [
+        "js_std",
+        "boundary",
+        "comb",
+        "kuic_base",
+        "moq_auth",
+        "moq_mux_core",
+        "moq_route",
+        "moq_track",
+        "moq_wire",
+        "qmux",
+        "slab",
+        "spike",
+        "varint",
+    ];
     let (mut first, mut words) = (None, Vec::new());
     for name in names {
         let own = (name != run::LIBRARY).then(|| Source::read(&run::source(name)));
@@ -148,7 +162,7 @@ fn a_function_with_a_caller_elsewhere() {
     .collect();
     let crate_ = folder.path().join("crate");
     run::write(&crate_, &[("mir/calls.txt".into(), calls)]);
-    let left = run::replays(&folder.path().join("c"), &crate_, &[]);
+    let left = run::replays(&folder.path().join("c"), &crate_, &[], &run::ENGINES);
     assert_eq!(left, run::Left::default());
 }
 

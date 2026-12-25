@@ -1,6 +1,7 @@
-//! Where each statement is written, by what `rattle/lines` wrote, and the file that keeps it.
+//! Where each statement is written, by what `rattle/lines` wrote, and the store that keeps it.
 
-use rattle_ir::lines::{LINES, Lines, Parameter, Written};
+use rattle_ir::lines::{LINES, Lines, Parameter, Written, hash_file};
+use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -101,30 +102,54 @@ fn hashes(program: char, sources: char) -> String {
 }
 
 #[test]
-fn the_file_gives_back_what_was_written_and_only_for_that_proof() {
+fn the_store_gives_back_what_was_written_and_only_for_that_proof() {
     let folder = tempfile::tempdir().expect("a folder");
     let folder = folder.path();
     std::fs::create_dir(folder.join("mir")).expect("the folder is ours");
     write(folder, "mir/program.sha256", &hashes('a', 'b'));
-    let refused = |why: &str| {
-        let error = Lines::read(folder).expect_err(why);
-        assert!(error.contains("just lines"), "{error}");
+    let refused = |help: &str| {
+        let error = Lines::read_from(folder, folder).expect_err(help);
+        assert!(error.contains(help), "{error}");
     };
-    refused("there is no file");
-    let text = both().text(folder).expect("it has both hashes");
+    refused("just lines");
+    let text = both().text();
     assert!(text.contains("\n9 -*2 7*2\n"), "{text}");
-    write(folder, LINES, &text);
-    assert_eq!(Lines::read(folder), Ok(both()));
+    // Puts it into the store under its own hash, which the crate then has.
+    let put = |text: &str| {
+        let hash = Sha256::digest(text.as_bytes());
+        let hash: String = hash.iter().map(|it| format!("{it:02x}")).collect();
+        write(folder, &format!("{hash}.lines"), text);
+        let file = hash_file(folder, &hash).expect("it has both hashes");
+        write(folder, LINES, &file);
+        hash
+    };
+    let hash = put(&text);
+    assert_eq!(Lines::read_from(folder, folder), Ok(both()));
 
     // A comment changes no MIR, and moves the lines below it.
     for (program, sources) in [('a', 'd'), ('d', 'b')] {
         write(folder, "mir/program.sha256", &hashes(program, sources));
-        refused("it is of something else");
+        refused("just lines");
     }
     write(folder, "mir/program.sha256", &hashes('a', 'b'));
+    let file = hash_file(folder, &hash).expect("it has both hashes");
+    for cut in [&file[..file.len() - 1], &hash, ""] {
+        write(folder, LINES, cut);
+        refused("just lines");
+    }
+    write(folder, LINES, &file);
+    write(
+        folder,
+        &format!("{hash}.lines"),
+        &text.replace("9 -*2", "8 -*2"),
+    );
+    refused("is damaged");
+    std::fs::remove_file(folder.join(format!("{hash}.lines"))).expect("it is ours");
+    refused("just fetch");
+
     for (from, to) in [("9 -*2", "9 x"), ("6 self", "x self"), ("fn slab", "slab")] {
         assert!(text.contains(from), "{from}");
-        write(folder, LINES, &text.replace(from, to));
-        assert!(Lines::read(folder).is_err(), "{from}");
+        put(&text.replace(from, to));
+        assert!(Lines::read_from(folder, folder).is_err(), "{from}");
     }
 }

@@ -1,11 +1,13 @@
 //! `snek lines`: where each statement of a program is written, which its MIR doesn't say.
 //!
-//! A compiler that marks its MIR (`rattle/lines`) says so, and that is Rattle's own, which runs only on x86-64 Linux. So Git has the
-//! lines of the programs whose libraries other hosts make with debug information. No proof covers them.
+//! A compiler that marks its MIR (`rattle/lines`) says so, and that is Rattle's own, which runs only on x86-64 Linux. So the
+//! releases have the lines of the programs whose libraries other hosts make with debug information, and Git their hashes. No proof
+//! covers them.
 
 use crate::measure::go;
-use crate::repo;
-use crate::{Host, kept};
+use crate::repo::{self, Repo};
+use crate::report::Outcome;
+use crate::{Answers, Host, kept};
 use anyhow::{Context, Result, anyhow, ensure};
 use rattle_ir::lines::{LINES, Lines};
 use rattle_ir::marks;
@@ -14,26 +16,61 @@ use snek::manifest::name_of;
 use snek::plan::{Kind, Mode, Plan};
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::PathBuf;
 
-/// Writes the file with the lines of each of these programs, or with `is_kept` of those that have it already.
-pub fn write(words: &[String], is_kept: bool) -> Result<()> {
+/// The file with the hash of a program's lines, if it has any.
+pub fn path(repo: &Repo, folder: &str) -> PathBuf {
+    repo.root.join("rattle").join(folder).join(LINES)
+}
+
+/// The hash that Git has of them.
+pub fn committed(repo: &Repo, folder: &str) -> Result<Digest> {
+    let hash = rattle_ir::lines::committed(&repo.root.join("rattle").join(folder));
+    Ok(hash.map_err(|it| anyhow!(it))?.parse()?)
+}
+
+/// Finds the lines of each of these programs, and writes their hashes.
+pub fn write(words: &[String]) -> Result<()> {
     let host = Host::open()?;
     let mut sources = host.repo.sources()?;
     for folder in kept(&host.manifest, words)? {
         let place = host.repo.root.join("rattle").join(&folder);
-        if is_kept && !place.join(LINES).exists() {
-            continue;
-        }
         let was = fs::read_to_string(place.join("mir").join(repo::SOURCES_FILE))?;
         ensure!(
             was == sources.of(&host.manifest, &folder)?,
             "the MIR that Git has of {folder} is of other sources than these, so run `just mir {folder}` first"
         );
-        let text = of(&host, &folder)?.text(&place).map_err(|it| anyhow!(it))?;
-        repo::write(&place.join(LINES), text.as_bytes())?;
-        println!("wrote rattle/{folder}/{LINES}, of {} bytes", text.len());
+        let hash = found(&host, &folder)?;
+        repo::write(&path(&host.repo, &folder), hash.as_bytes())?;
+        println!("wrote rattle/{folder}/{LINES}");
     }
     Ok(())
+}
+
+/// Finds the lines of a program again after a run that proved it, and writes their hash or compares it.
+pub fn keep(host: &Host, folder: &str, answers: Answers, outcome: &mut Outcome) -> Result<()> {
+    let (path, hash) = (path(&host.repo, folder), found(host, folder)?);
+    if fs::read_to_string(&path)? == hash {
+        return Ok(());
+    }
+    let shown = format!("rattle/{folder}/{LINES}");
+    if answers == Answers::Check {
+        outcome.ok = false;
+        let name = host.manifest.kept_in(folder);
+        outcome.outdated.extend(name.map(str::to_owned));
+        outcome.differs.push(shown);
+    } else {
+        repo::write(&path, hash.as_bytes())?;
+        outcome.wrote.push(shown);
+    }
+    Ok(())
+}
+
+/// Finds the lines of a program, keeps them on this host, and gives what [`LINES`] says of them.
+fn found(host: &Host, folder: &str) -> Result<String> {
+    let digest = host.lines.add(of(host, folder)?.text().as_bytes())?;
+    let place = host.repo.root.join("rattle").join(folder);
+    rattle_ir::lines::hash_file(&place, &digest.to_string()).map_err(|it| anyhow!(it))
 }
 
 /// Compiles the program with marks, and says where each statement of its proven MIR is written.

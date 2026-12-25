@@ -85,9 +85,8 @@ bootstrap:
 # Prove the programs we translate with the pinned Rattle, or only these, keep their MIR, and rewrite its hash and the interpreter's answers.
 mir *programs: toolchain
     quest gate rattle/snek.sh prove --write {{ programs }}
-    quest gate rattle/snek.sh lines --kept {{ programs }}
 
-# Write where each statement of these programs is written to their lines.txt, which `just c --debug` needs on any host. Rattle compiles them again for that, so it needs x86-64 Linux. `just mir` does it again for those that have one.
+# Find where each statement of these programs is written, which `just c --debug` needs on any host, and write the hash of that to their lines.sha256. Rattle compiles them again for that, so it needs x86-64 Linux. `just mir` does it again for those that have one, and `just upload` uploads the lines too.
 lines +programs: toolchain
     quest gate rattle/snek.sh lines {{ programs }}
 

@@ -61,6 +61,9 @@ paths = [
   # The foreign code of `rattle/native_ffi`.
   "native/**",
   "rattle-ir/src/interface.rs",
+  # What finds the lines of a program again.
+  "rattle-ir/src/lines.rs",
+  "rattle-ir/src/marks.rs",
   "rattle/**",
   "rust-toolchain.toml",
   "snek.toml",
@@ -149,7 +152,7 @@ run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
 # calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that the runtime works here, that each target's library
-# is as its packagers want it, and that this sees 22 planted mistakes. Its replays call the others through the Rust API that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
+# is as its packagers want it, that debuggers get the right lines of it, and that this sees 25 planted mistakes, three of these on each target. Its replays call the others through the Rust API that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
 [tests.mir2llvm]
 tier = "gate"
 paths = [
@@ -172,8 +175,10 @@ paths = [
   "rattle/boundary/mir/**",
   "rattle/boundary/snek.toml",
   "rattle/boundary/src/calls.rt",
+  "rattle/c_abi/src/**",
   "rattle/c_abi_models/imports.axioms",
   "rattle/c_abi_models/imports.c",
+  "rattle/c_abi_models/lines.sha256",
   "rattle/c_abi_models/mir/**",
   "rattle/c_abi_models/snek.toml",
   "rattle/cpython_models/imports.axioms",
@@ -191,9 +196,10 @@ paths = [
   "rattle/moq_wire/moq.txt",
   "rattle/moq_wire/snek.toml",
   "rattle/moq_wire/src/calls.rt",
+  "rattle/spike/lines.sha256",
   "rattle/spike/mir/**",
   "rattle/spike/snek.toml",
-  "rattle/spike/src/calls.rt",
+  "rattle/spike/src/**",
   "rattle/varint/mir/**",
   "rattle/varint/snek.toml",
   "rattle/wire_simd/mir/**",

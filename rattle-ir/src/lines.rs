@@ -2,15 +2,16 @@
 //!
 //! No proof covers any of it. What isn't known isn't there, and a reader says so in place of a guess.
 
-use crate::proof::read;
+use crate::proof::{hash_of, is_hash, read};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// The file with a program's lines, in its folder. `just lines` writes it, for hosts that can't run Rattle.
-pub const LINES: &str = "lines.txt";
+/// The file in a program's folder with the hash of its lines, after those of what they are of. `just lines` writes it, and `just fetch`
+/// gets the lines for hosts that can't run Rattle.
+pub const LINES: &str = "lines.sha256";
 
 /// What a program and the names in it were made of. Another proof or an edit of a comment changes them.
 const MADE_OF: [&str; 2] = ["program.mir", "sources.sha256"];
@@ -104,9 +105,9 @@ impl Lines {
         Ok(lines)
     }
 
-    /// The text of [`LINES`] for the proven program in this folder, whose hashes come first.
-    pub fn text(&self, folder: &Path) -> Result<String> {
-        let mut text = made_of(folder)?;
+    /// The text that [`Lines::parse`] reads.
+    pub fn text(&self) -> String {
+        let mut text = String::new();
         for (path, it) in &self.0 {
             let _ = writeln!(text, "fn {path}\n{}", it.file);
             let names = it.parameters.iter().map(|it| {
@@ -128,24 +129,28 @@ impl Lines {
             text += &runs.collect::<Vec<_>>().join(" ");
             text.push('\n');
         }
-        Ok(text)
+        text
     }
 
-    /// Reads [`LINES`] of the program in this folder. It is refused if it is of another proof or of other sources than the MIR there.
+    /// Reads the lines of the program in this folder from the store on this host. They are refused if they are of another proof or of
+    /// other sources than the MIR there.
     pub fn read(folder: &Path) -> Result<Lines> {
-        let path = folder.join(LINES);
-        let help = format!(
-            "on x86-64 Linux, `just lines {}` writes it",
-            folder.file_name().unwrap_or_default().to_string_lossy()
-        );
-        let text = read(&path).map_err(|it| format!("{it}; {help}"))?;
-        let rest = text.strip_prefix(&made_of(folder)?).ok_or_else(|| {
-            format!(
-                "{} is of another proof or other sources; {help}",
-                path.display()
-            )
+        Lines::read_from(&crate::proof::store()?, folder)
+    }
+
+    /// The same from another store.
+    pub fn read_from(store: &Path, folder: &Path) -> Result<Lines> {
+        let hash = committed(folder)?;
+        let path = store.join(format!("{hash}.lines"));
+        let help = "`just fetch` gets them";
+        let text = std::fs::read_to_string(&path).map_err(|_| {
+            let folder = folder.display();
+            format!("this host lacks the lines {hash} of {folder}; {help}")
         })?;
-        Lines::parse(rest).map_err(|it| format!("{}: {it}", path.display()))
+        if hash_of(text.as_bytes()) != hash {
+            return Err(format!("{} is damaged; {help}", path.display()));
+        }
+        Lines::parse(&text).map_err(|it| format!("{}: {it}", path.display()))
     }
 
     fn parse(text: &str) -> Result<Lines> {
@@ -211,6 +216,30 @@ fn parameters<'t>(words: impl Iterator<Item = &'t str>) -> Option<Vec<Parameter>
 
 fn shown(line: Option<usize>) -> String {
     line.map_or("-".to_owned(), |it| it.to_string())
+}
+
+/// What [`LINES`] says of lines with this hash, for the proof in this folder.
+pub fn hash_file(folder: &Path, hash: &str) -> Result<String> {
+    Ok(format!("{}{hash}  lines.txt\n", made_of(folder)?))
+}
+
+/// The hash that [`LINES`] has. This fails if it is of another proof or of other sources than the MIR there.
+pub fn committed(folder: &Path) -> Result<String> {
+    let path = folder.join(LINES);
+    let help = format!(
+        "on x86-64 Linux, `just lines {}` writes it",
+        folder.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let text = read(&path).map_err(|it| format!("{it}; {help}"))?;
+    let hash = text.lines().last().and_then(|it| it.split_once("  "));
+    let hash = hash.map_or("", |it| it.0);
+    if is_hash(hash) && text == hash_file(folder, hash)? {
+        return Ok(hash.to_owned());
+    }
+    Err(format!(
+        "{} is of another proof or other sources; {help}",
+        path.display()
+    ))
 }
 
 /// The hashes that the folder has of what the lines are of.

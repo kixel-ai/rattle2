@@ -31,7 +31,7 @@ pub struct Task {
     /// How far LLVM optimizes it, from 0 to 3
     #[arg(long, value_name = "LEVEL", default_value_t = 3, value_parser = clap::value_parser!(u32).range(0..=3))]
     level: u32,
-    /// Write beside it what a debugger and a crash report need, by the lines.txt of each crate
+    /// Write beside it what a debugger and a crash report need, by the lines that `snek fetch` gets of each crate
     #[arg(long)]
     debug: bool,
 }

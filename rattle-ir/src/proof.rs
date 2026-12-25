@@ -30,12 +30,16 @@ fn committed(folder: &Path, file: &str) -> Result<String> {
     let hash = lines
         .find(|it| it.1 == file)
         .map(|it| it.0)
-        .filter(|it| it.len() == 64 && it.bytes().all(|it| it.is_ascii_hexdigit()));
+        .filter(|it| is_hash(it));
     let hash = hash.ok_or(format!("{} has no hash of {file}", path.display()))?;
     Ok(hash.to_owned())
 }
 
-fn hash_of(bytes: &[u8]) -> String {
+pub(crate) fn is_hash(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|it| it.is_ascii_hexdigit())
+}
+
+pub(crate) fn hash_of(bytes: &[u8]) -> String {
     let hash = Sha256::digest(bytes);
     hash.iter().map(|it| format!("{it:02x}")).collect()
 }

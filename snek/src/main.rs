@@ -201,15 +201,12 @@ enum Task {
         #[arg(long)]
         check: bool,
     },
-    /// Write where each statement of a program is written to its lines.txt, for `snek c --debug` on any host. This proves nothing
+    /// Find where each statement of a program is written, for `snek c --debug`, and write the hash of that to its lines.sha256. This proves nothing
     ///
-    /// Needs its MIR as `just mir` wrote it. Without a CRATE, does so for all programs that we translate.
+    /// Needs its MIR as `just mir` wrote it. From then on `prove` with --write or --check does the same for it.
     Lines {
-        #[arg(value_name = "CRATE")]
+        #[arg(value_name = "CRATE", required = true)]
         crates: Vec<String>,
-        /// Only of those that have a lines.txt already
-        #[arg(long)]
-        kept: bool,
     },
     /// Print the MIR of a program that we translate, which has the hash that Git has
     Mir {
@@ -343,6 +340,7 @@ struct Host {
     out: PathBuf,
     manifest: Manifest,
     mirs: Mirs,
+    lines: Mirs,
     store: Store,
     sandbox: Sandbox,
     toolchain: Toolchain,
@@ -384,7 +382,8 @@ impl Host {
         };
         Ok(Host {
             manifest,
-            mirs: Mirs::new(&caches.join("snek")),
+            mirs: Mirs::new(&caches.join("snek"), mir::Kind::Mir),
+            lines: Mirs::new(&caches.join("snek"), mir::Kind::Lines),
             logic: repo::logic(&pins)?,
             tools: repo::tools(&repo, &pins, &store)?,
             out: repo.root.join(".tmp/proofs"),
@@ -765,6 +764,13 @@ impl Host {
             self.keep_answers(&session, &before, &after, answers, &mut outcome)?;
         }
         outcome.ok &= outcome.differs.is_empty();
+        // They are of the MIR that Git has now.
+        if outcome.ok && answers != Answers::Skip {
+            let kept = chains.iter().filter_map(|it| it.program.as_deref());
+            for folder in kept.filter(|it| lines::path(&self.repo, it).exists()) {
+                lines::keep(self, folder, answers, &mut outcome)?;
+            }
+        }
         Ok((outcome, folders))
     }
 
@@ -959,14 +965,23 @@ fn picked<'m>(
     words.iter().map(folder).collect()
 }
 
-/// The hashes that Git has of their MIR, by the names that the user has for them.
-fn committed(repo: &Repo, manifest: &Manifest, folders: &[String]) -> Result<Named> {
+/// The hashes that Git has of this for them, by the names that the user has for them. Few programs have lines.
+fn committed(
+    repo: &Repo,
+    manifest: &Manifest,
+    folders: &[String],
+    kind: mir::Kind,
+) -> Result<Named> {
     let hash = |folder: &String| {
         let name = manifest.kept_in(folder).context("it is a program")?;
-        let digest = mir::committed(&repo.root.join("rattle").join(folder))?;
+        let digest = match kind {
+            mir::Kind::Mir => mir::committed(&repo.root.join("rattle").join(folder))?,
+            mir::Kind::Lines => lines::committed(repo, folder)?,
+        };
         Ok((name.to_owned(), digest))
     };
-    folders.iter().map(hash).collect()
+    let has = |it: &&String| kind == mir::Kind::Mir || lines::path(repo, it).exists();
+    folders.iter().filter(has).map(hash).collect()
 }
 
 fn fetch(words: &[String]) -> Result<()> {
@@ -1002,15 +1017,16 @@ fn fetch(words: &[String]) -> Result<()> {
         "the MIR that Git has of {stale} is of other sources than these. On x86-64 Linux, `just mir {stale}` proves them, and `just upload {stale}` uploads it"
     );
     let releases = Releases::of(&manifest.root().repository);
-    let mirs = Mirs::new(&cache()?);
-    let fetched = releases.fetch(&committed(&repo, &manifest, &folders)?, &mirs)?;
-    if fetched.is_empty() {
-        println!("this host has the MIR of all {}", folders.len());
-    } else {
-        println!(
-            "fetched the MIR of {}, which proves nothing here",
-            fetched.join(" ")
-        );
+    for kind in mir::Kind::ALL {
+        let named = committed(&repo, &manifest, &folders, kind)?;
+        let fetched = releases.fetch(&named, &Mirs::new(&cache()?, kind))?;
+        let shown = kind.shown();
+        if !fetched.is_empty() {
+            let names = fetched.join(" ");
+            println!("fetched the {shown} of {names}, which proves nothing here");
+        } else if !named.is_empty() {
+            println!("this host has the {shown} of all {}", named.len());
+        }
     }
     Ok(())
 }
@@ -1021,8 +1037,15 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
         let manifest = repo.manifest()?;
         let releases = Releases::of(&manifest.root().repository);
         let folders = kept(&manifest, words)?;
-        releases.check(&committed(&repo, &manifest, &folders)?)?;
-        println!("the releases have the MIR of all {}", folders.len());
+        for kind in mir::Kind::ALL {
+            let named = committed(&repo, &manifest, &folders, kind)?;
+            releases.check(&named, kind)?;
+            println!(
+                "the releases have the {} of all {}",
+                kind.shown(),
+                named.len()
+            );
+        }
         return Ok(ExitCode::SUCCESS);
     }
     let host = Host::open()?;
@@ -1035,12 +1058,18 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
         return finish(ran, false, false);
     }
     let releases = Releases::of(&host.manifest.root().repository);
-    let named = committed(&host.repo, &host.manifest, &folders)?;
-    let uploaded = releases.upload(&named, &host.mirs)?;
-    if uploaded.is_empty() {
-        println!("the releases have the MIR of all {}", folders.len());
-    } else {
-        println!("uploaded the MIR of {}", uploaded.join(" "));
+    for (kind, mirs) in [
+        (mir::Kind::Mir, &host.mirs),
+        (mir::Kind::Lines, &host.lines),
+    ] {
+        let named = committed(&host.repo, &host.manifest, &folders, kind)?;
+        let uploaded = releases.upload(&named, mirs)?;
+        let shown = kind.shown();
+        if !uploaded.is_empty() {
+            println!("uploaded the {shown} of {}", uploaded.join(" "));
+        } else if !named.is_empty() {
+            println!("the releases have the {shown} of all {}", named.len());
+        }
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -1336,13 +1365,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
         }
         Task::Fetch { crates } => fetch(&crates).map(|()| ExitCode::SUCCESS),
         Task::Upload { crates, check } => upload(&crates, check),
-        Task::Lines { crates, kept } => lines::write(&crates, kept).map(|()| ExitCode::SUCCESS),
+        Task::Lines { crates } => lines::write(&crates).map(|()| ExitCode::SUCCESS),
         Task::Mir { program } => {
             let repo = Repo::find()?;
             let manifest = repo.manifest()?;
             let digest =
                 mir::committed(&repo.root.join("rattle").join(manifest.folder(&program)?))?;
-            let bytes = Mirs::new(&cache()?).read(digest);
+            let bytes = Mirs::new(&cache()?, mir::Kind::Mir).read(digest);
             let bytes = bytes.with_context(|| {
                 format!("this host lacks the MIR of {program}, which `just fetch {program}` gets")
             })?;

@@ -77,6 +77,9 @@ interpreted = ["qmux::script::pair_cases", "qmux::script::wire_cases"]
 [[rs.benches]]
 package = "parity/qmux"
 
+# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
+[js]
+
 # What it is a port of, and what compares the two.
 [oracle]
 harness = "parity/qmux"

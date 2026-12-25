@@ -14,7 +14,7 @@ Decided 2026-12-25: ✅ delete `syn` from `rattle-ir/fixtures` with a small recu
   - Implement a small tokenizer + recursive-descent parser directly producing `rattle_ir::interface::Type` (or a tiny local AST matching what `Reader::ty` currently consumes) covering every construct `types.rs` accepts today:
     - Parenthesized types `(T)` and unit `()` / tuples `(A, B, ...)` (with trailing comma handling)
     - Never `!`
-    - Slices `[T]` (behind `&`/`&mut`), fixed arrays `[T; N]` where `N` is a base-10 integer literal or identifier generic parameter
+    - Slices `[T]` (behind `&`/`&mut`), fixed arrays `[T; N]` where `N` is an integer literal (decimal, `0x`, `0o`, or `0b`, parsed to its numeric value as `syn`'s `LitInt::base10_parse` does) or an identifier generic parameter
     - Raw pointers `*const T` and `*mut T`
     - Function pointers `fn(...) [-> R]` (mapped to `Type::Other("a function pointer")`, matching current behavior)
     - References `&['a] [mut] T` (including `&str`, `&[T]`, `&mut [T]`, `&dyn ...`, `&mut dyn ...`, parenthesized targets)

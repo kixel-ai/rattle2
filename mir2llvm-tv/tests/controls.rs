@@ -279,6 +279,12 @@ fn what_has_no_rule() {
     );
     let why = walk(mir, &odd, &["t::f".to_string()]).expect_err("the callee may touch it");
     assert!(why.contains("`tail`"), "{why}");
+    // Two pointers may be apart in each round, and not in two of them.
+    let odd = translate(LOOP).replace("@f0.f(ptr %a0) #0 {", "@f0.f(ptr noalias %a0) #0 {");
+    let all = verdicts(LOOP, &odd);
+    let found = all.iter().find(|it| it.kind == Kind::Refused);
+    let found = found.expect("a round isn't compared with another");
+    assert!(found.why.contains("`noalias`"), "{found:?}");
     let odd = module.replace(
         "; t::f",
         "@stray = internal global [4 x i8] zeroinitializer, align 4\n; t::f",

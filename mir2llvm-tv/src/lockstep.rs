@@ -657,6 +657,10 @@ impl<'m, 'p> Walk<'m, 'p> {
     // ---- Loops
 
     fn goes_round(&mut self, state: State, body: &'p [Statement]) -> Step<Option<State>> {
+        if !self.exclusive.is_empty() {
+            // One round would have to be compared with every other.
+            return Err("`noalias` in a function with a loop".into());
+        }
         let mut state = state;
         let mut label = None;
         self.jumps(&mut state, &mut label)?;

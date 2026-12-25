@@ -18,8 +18,8 @@ pub fn seal(out: &mut Vec<u8>, keys: &mut Keys, number: u64, payload: &[u8]) -> 
     ensures { next keys.new.seal.sent 0 ≤ number + 1 }
     ensures refused { result ≡ false → (out.new ≡ out.old) × (keys.new.seal.sent ≡ keys.old.seal.sent) }
 {
-    // The header key looks at bytes that start four after the header. This comes first, since `truncate` would leave the payload in the
-    // room that the bytes have to spare.
+    // The header key looks at bytes that start four after the number's first. This counts them from the number's end, so it asks for up
+    // to four more than that. It comes first, since `truncate` would leave the payload in the room that the bytes have to spare.
     if payload.len().saturating_add(keys.seal.tag_len()) < 4 + keys.hide.sample_size() {
         return false;
     }

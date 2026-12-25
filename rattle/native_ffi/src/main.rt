@@ -40,7 +40,7 @@ fn seal_all(keys: &mut Keys) -> Vec<u8>
     bytes
 }
 
-/// Whether a payload that is too short for the header key is refused with nothing written. A `Vec` that never got any room can't hide
+/// Whether a payload that `seal` finds too short is refused with nothing written. A `Vec` that never got any room can't hide
 /// a part of it there. It leaves the key as it was.
 fn refuses_short(keys: &mut Keys) -> bool
     requires { keys.old.seal.sent ≡ [] }

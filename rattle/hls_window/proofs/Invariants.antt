@@ -5,17 +5,12 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_window.crate.given as given
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
-from Rattle.hls_window.specs use Each, IsBefore, IsEnd, Keeps, Lacks, NoneAt, Sits, drop, length
+from Rattle.hls_window.specs use Each, IsBefore, IsEnd, Keeps, Lacks, Sits, drop, length
 from RattleGenerated.Prelude use ◌++◌, ◌≡◌
 
 abbrev pub window-impl-Window-find {𝓁} : given.window-impl-Window-find-given {𝓁, _}
 window-impl-Window-find = record {
   rows = λ now. (before : _) × (now.self.now.rows ≡ before ++ now.rows-iterator) × Lacks now.segment before;
-}
-
-abbrev pub window-impl-Window-find_at {𝓁} : given.window-impl-Window-find_at-given {𝓁, _}
-window-impl-Window-find_at = record {
-  rows = λ now. (before : _) × (now.self.now.rows ≡ before ++ now.rows-iterator) × NoneAt now.millis before;
 }
 
 abbrev pub window-impl-Window-from {𝓁} : given.window-impl-Window-from-given {𝓁, _}

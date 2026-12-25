@@ -58,9 +58,11 @@ pub fn request(segment: u64, part: Option<u64>, epoch: Epoch) -> Request {
 }
 
 /// The same for a segment as the DASH manifest names it: by its start in milliseconds.
-pub fn groups_at<'a>(rendition: &'a Rendition, tag: &[u8], millis: u64) -> Option<(u64, &'a [u64])> {
-    let segment = rendition.segment_at(tag, millis)?;
-    groups(rendition, tag, segment)
+pub fn groups_at<'a>(rendition: &'a Rendition, tag: &[u8], millis: u64) -> Option<(u64, &'a [u64])>
+    ensures { specs.FetchesAt tag.now millis (specs.entries rendition.now.tracks) result }
+{
+    let it = rendition.segment_at(tag, millis)?;
+    Some((it.source().id, it.row.groups.starts()))
 }
 
 /// A segment that a recording found.

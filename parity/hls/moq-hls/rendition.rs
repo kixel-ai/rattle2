@@ -454,10 +454,12 @@ impl Replaced {
     /// What the watchers do before they wait for media.
     fn go_on(&mut self) {
         self.watched.retain(|it| {
-            // As `poll_retired` says.
+            // As `poll_retired` says, and then `Step::Previous`.
             let claim = it.rendition.claim();
-            let is_over = claim.retired && !claim.pending;
+            let is_retired = claim.retired && !claim.pending;
             drop(claim);
+            let is_over = is_retired
+                && it.rendition.unlisted().is_none_or(|previous| previous.live.window().closed);
             if is_over {
                 it.rendition.end();
                 it.rendition.close();
@@ -792,6 +794,23 @@ impl Replaced {
             let groups = row.groups.prefix(usize::MAX);
             groups.iter().for_each(|&it| put(it.into(), out));
             put_option(row.content.map(|it| it.as_nanos()), out);
+            // As `Rendition::share` finds it by its time.
+            let millis = row.media.as_millis().expect("it has a time");
+            if let Ok(millis) = u64::try_from(millis) {
+                let one = (self.newest.lineage().into_iter())
+                    .find(|one| one.live.holds(tag, segments::At::Pts(millis)))
+                    .unwrap_or_else(|| self.newest.clone());
+                let found = one.live.segment_number_at(tag, millis);
+                let row = found.and_then(|it| one.live.row(tag, it));
+                if let Some(row) = row {
+                    let one = Arc::downgrade(&one);
+                    let id = self.all.iter().position(|it| it.ptr_eq(&one));
+                    put(id.expect("the catalog had it") as u128, out);
+                    let groups = row.groups.prefix(usize::MAX);
+                    groups.iter().for_each(|&it| put(it.into(), out));
+                }
+                out.push(0);
+            }
         }
         out.push(0);
     }

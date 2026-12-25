@@ -383,6 +383,18 @@ impl Tracks {
         None
     }
 
+    /// The row whose media starts at `millis` milliseconds, for the URL that the DASH manifest gives it under `tag`.
+    pub fn find_at(&self, tag: &[u8], millis: u64) -> Option<Listed<'_>>
+        ensures { specs.FindsAt tag.now millis (specs.entries self.now) result }
+    {
+        'timed: for listed in self.held().0 {
+            if listed.row.starts_at(millis) && listed.tag().bytes() == tag {
+                return Some(listed);
+            }
+        }
+        None
+    }
+
     /// The row of segment `segment` that was open under `tag`, until another track took over and cut it short. Its own URL has
     /// another tag.
     pub fn find_cut(&self, tag: &[u8], segment: u64) -> Option<Listed<'_>>
@@ -427,7 +439,8 @@ impl Tracks {
             return over;
         }
         match &self.next {
-            Some(_) if self.is_dropped => Phase::Ended,
+            // The track before it still lists the segment that waits for its end, unless another run started since.
+            Some(_) if self.is_dropped && (self.is_stale || self.now.is_over()) => Phase::Ended,
             Some(_) => Phase::Live,
             None => self.now.window().phase(),
         }
@@ -581,6 +594,7 @@ impl Tracks {
             return;
         }
         self.generation = generation;
+        let was_live = self.phase() == Phase::Live;
         if self.next.is_none() && self.now.is_over() {
             // It is complete, so a recording still gets all of it.
             self.drain();
@@ -593,7 +607,7 @@ impl Tracks {
         if let Some(next) = &mut self.next {
             next.init = None;
             self.is_stale = true;
-            if !self.is_dropped {
+            if was_live {
                 self.changes = self.changes.wrapping_add(1);
             }
         }
@@ -664,10 +678,6 @@ impl Tracks {
         if let Some(listed) = self.from(recording.next()) {
             recording.reach(listed.row.segment);
             return Ok(Next::Ready(listed));
-        }
-        if !self.is_stale && !self.now.is_over() {
-            // Also if the catalog dropped the rendition, as that track may still list the segment that waits for its end.
-            return Ok(Next::Pending);
         }
         Ok(match self.phase() {
             Phase::Live => Next::Pending,

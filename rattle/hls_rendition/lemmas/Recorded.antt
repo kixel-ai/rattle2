@@ -1,7 +1,7 @@
 -- What a recording has of a rendition, over any number of calls.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.hls_rendition.specs use
-    Ascends, Climbs, FindsFrom, HasAll, Hears, IsLive, IsOneOf, Plays, ends, front, is_gap, lost_of, passed, phase_of, readable, resets_of
+    Ascends, Climbs, FindsFrom, HasAll, Hears, IsOneOf, Plays, ends, front, is_gap, lost_of, passed, phase_of, readable, resets_of
 from Rattle.hls_rendition.types use
     Done, Pending, Ready, listed-Listed as Listed, recording-Lost as Lost, recording-Next as Next, recording-Recording as Recording,
     tracks-Tracks as Tracks
@@ -295,18 +295,14 @@ all-recorded {now = now} story few has none row one media first = elim (nothing-
 
 -- ---- That it ends
 
--- No segment follows, as neither the rendition is live nor its track that is read.
-abbrev pub IsOver : Tracks → Type 0
-IsOver it = (phase_of it ≢ Live) × (it.is_stale ≡ false → IsLive it.now.lister.window → ⊥)
-
--- Then `next` never says that one may follow. If it missed nothing, it finds a segment, or says how the rendition ended.
-pub answers : (now : Tracks) (at new : Recording) (answer : Result Next Lost) → IsOver now → HasAll now at → Hears now at new answer
+-- Once the rendition is over, `next` never says that a segment may follow. If a recording missed nothing, it finds one, or hears how the
+-- rendition ended.
+pub answers : (now : Tracks) (at new : Recording) (answer : Result Next Lost) → phase_of now ≢ Live → HasAll now at → Hears now at new answer
     → ((it : Listed) × (answer ≡ Ok (Ready it))) ⊎ ((answer ≡ Ok Done) ⊎ (answer ≡ Ok types.Failed))
 answers now at new (Err _) _ (same, _) (_, inl other) = absurd (other same)
 answers now at new (Err _) _ (_, lost) (_, inr missed) = absurd (omega (lost, missed))
 answers now at new (Ok (Ready it)) _ _ _ = inl (it, refl)
-answers now at new (Ok Pending) (over, _) _ (_, _, _, inl live) = absurd (over live)
-answers now at new (Ok Pending) (_, over) _ (_, _, _, inr (still, live)) = absurd (over still live)
+answers now at new (Ok Pending) over _ (_, _, _, live) = absurd (over live)
 answers now at new (Ok Done) _ _ _ = inr (inl refl)
 answers now at new (Ok types.Failed) _ _ _ = inr (inr refl)
 

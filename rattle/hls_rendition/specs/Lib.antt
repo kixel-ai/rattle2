@@ -18,10 +18,10 @@ from RattleOwnership.References use RefValue
 pub from std.List use map
 from Rattle.hls_window.types use Ended, Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, inl, inr, max, min, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, inl, inr, max, min, not, true, ⊤, ◌&&◌, ◌||◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 pub from Rattle.hls_grid.specs use Count, empty, held, state
 pub from Rattle.hls_window.specs use
-    Climbs, Each, FindsFrom, GoesOn, IsOneOf, IsSurplus, Serves, all_of, drop, ends, get_elem?, is_gap, length, raised, slot_groups
+    Climbs, Each, FindsFrom, GoesOn, IsOneOf, IsSurplus, Serves, all_of, drop, ends, get_elem?, is_gap, length, raised, slot_groups, starts_at
 
 -- ---- Groups
 
@@ -533,6 +533,15 @@ Finds tag segment rows (Some listed) = (index : ℕ) × (get_elem? rows index �
     × (listed.row.now.segment ≡ segment) × ((tag_of (shown_as listed)).text ≡ tag)
     × ((other : ℕ) (it : Entry) → get_elem? rows other ≡ Some it → it.row.segment ≡ segment → other ≡ index)
 
+abbrev pub UnservedAt : (tag : List ℕ) (millis : ℕ) → Entry → Type 0
+UnservedAt tag millis it = starts_at millis it.row ≡ true → (tag_of it).text ≢ tag
+
+-- A row that this URL of a DASH manifest names, or `None` if there is none.
+abbrev pub FindsAt : (tag : List ℕ) (millis : ℕ) → List Entry → Option Listed → Type 0
+FindsAt tag millis rows None = Each (UnservedAt tag millis) rows
+FindsAt tag millis rows (Some listed) = (index : ℕ) × (get_elem? rows index ≡ Some (shown_as listed))
+    × (starts_at millis listed.row.now ≡ true) × ((tag_of (shown_as listed)).text ≡ tag)
+
 abbrev pub WasNotOpen : (tag : List ℕ) (segment : ℕ) → Entry → Type 0
 WasNotOpen tag segment it = it.row.segment ≡ segment → it.row.cut ≢ None → it.track.source.tag.text ≢ tag
 
@@ -550,11 +559,17 @@ FindsOpen tag segment it (Some (source, groups)) = (one : Open) × HasOpen it.no
 
 -- ---- What a playlist is as a whole
 
--- Whether more rows arrive.
+abbrev pub is_live : Window → Bool
+is_live it = elim it.phase [ Live ↦ true | Ended ↦ false | Failed ↦ false ]
+
+-- Whether more rows arrive. If the catalog dropped a track that was never read, those of the one before it still do.
 abbrev pub phase_of : Tracks → Phase
 phase_of it = elim it.over [
   | Some over ↦ over
-  | None ↦ elim it.next [ Some _ ↦ cond it.is_dropped Ended Live | None ↦ it.now.lister.window.phase ]
+  | None ↦ elim it.next [
+    | Some _ ↦ cond (it.is_dropped && (it.is_stale || not (is_live it.now.lister.window))) Ended Live
+    | None ↦ it.now.lister.window.phase
+  ]
 ]
 
 -- The init segment of the newest track, once that is built.
@@ -579,12 +594,11 @@ passed it = record it { next = min (it.next + 1) 18446744073709551615 }
 abbrev pub HasAll : Tracks → Recording → Type 0
 HasAll it at = (at.resets ≡ resets_of it) × (lost_of it ≤ at.next)
 
--- The first row from its place on, or that there is none. More may follow while the rendition or the track that is read is live.
+-- The first row from its place on, or that there is none. More may follow while the rendition is live.
 abbrev pub Hears : Tracks → (old new : Recording) → Result Next Lost → Type 0
 Hears it old new (Err _) = (new ≡ old) × ((old.resets ≢ resets_of it) ⊎ (old.next < lost_of it))
 Hears it old new (Ok (Ready one)) = HasAll it old × (new ≡ record old { next = one.row.now.segment })
     × FindsFrom old.next (readable it) (Some one.row)
-Hears it old new (Ok Pending) = HasAll it old × (new ≡ old) × FindsFrom old.next (readable it) None
-    × ((phase_of it ≡ Live) ⊎ ((it.is_stale ≡ false) × IsLive it.now.lister.window))
+Hears it old new (Ok Pending) = HasAll it old × (new ≡ old) × FindsFrom old.next (readable it) None × (phase_of it ≡ Live)
 Hears it old new (Ok Done) = HasAll it old × (new ≡ old) × FindsFrom old.next (readable it) None × (phase_of it ≡ Ended)
 Hears it old new (Ok types.Failed) = HasAll it old × (new ≡ old) × FindsFrom old.next (readable it) None × (phase_of it ≡ Failed)

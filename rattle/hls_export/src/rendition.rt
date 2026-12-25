@@ -502,13 +502,12 @@ impl Rendition {
         all
     }
 
-    /// The segment that starts at `millis` milliseconds, as the manifest names it.
-    pub fn segment_at(&self, tag: &[u8], millis: u64) -> Option<u64>
-        ensures { specs.ServesNewest tag.now millis self.now.tracks result }
+    /// The segment whose media starts at `millis` milliseconds, as the manifest names it. Also one of a track that was replaced since,
+    /// as a player has an older manifest for a while.
+    pub fn segment_at(&self, tag: &[u8], millis: u64) -> Option<Listed<'_>>
+        ensures { specs.FindsAt tag.now millis (specs.entries self.now.tracks) result }
     {
-        let track = self.tracks.newest()?;
-        let listed = Listed { row: track.window().find_at(millis)?, track, is_inherited: false };
-        if listed.tag().bytes() == tag { Some(listed.row.segment) } else { None }
+        self.tracks.find_at(tag, millis)
     }
 
     /// How far back the DASH manifest lets a player seek, in nanoseconds: the depth of the window, or what it has if the track

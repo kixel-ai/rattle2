@@ -182,18 +182,6 @@ impl Window {
         None
     }
 
-    /// The row whose media starts at `millis` milliseconds, as the DASH manifest names it.
-    pub fn find_at(&self, millis: u64) -> Option<&Row>
-        ensures { specs.FindsAt millis self.now.rows result }
-    {
-        'rows: for row in &self.rows {
-            if !row.is_gap() && row.media / 1_000_000 == millis as u128 {
-                return Some(row);
-            }
-        }
-        None
-    }
-
     /// No more rows arrive.
     pub fn end(&mut self)
         ensures {

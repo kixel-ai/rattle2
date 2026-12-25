@@ -234,6 +234,7 @@ public_fn hls_export::export::groups_at {
     parameter tag "&[u8]"
     parameter millis "u64"
     result "Option<(u64, &'a [u64])>"
+    clause "ensures"
 }
 public_type hls_export::export::Recorded {
     doc A segment that a recording found.
@@ -744,13 +745,14 @@ public_fn "hls_export::rendition::impl-Rendition::timeline" {
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::segment_at" {
-    doc The segment that starts at `millis` milliseconds, as the manifest names it.
+    doc The segment whose media starts at `millis` milliseconds, as the manifest names it. Also one of a track that was replaced since,
+    doc as a player has an older manifest for a while.
     on "Rendition" "hls_export::rendition::Rendition"
     total
     receiver "&self" "hls_export::rendition::Rendition"
     parameter tag "&[u8]"
     parameter millis "u64"
-    result "Option<u64>"
+    result "Option<Listed<'_>>" "hls_rendition::listed::Listed"
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::depth" {

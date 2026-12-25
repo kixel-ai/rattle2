@@ -91,14 +91,6 @@ Consecutive rows = (first : ℕ) × Rising first rows
 abbrev pub starts_at : (millis : ℕ) → Row → Bool
 starts_at millis row = not (is_gap row) && eqb (row.media / 1000000) millis
 
-abbrev pub NoneAt : (millis : ℕ) → List Row → Type 0
-NoneAt _ [] = ⊤
-NoneAt millis (row ∷ rows) = (starts_at millis row ≡ false) × NoneAt millis rows
-
-abbrev pub FindsAt : (millis : ℕ) → List Row → Option (RefValue Row) → Type 0
-FindsAt millis rows (Some row) = ((index : ℕ) × (get_elem? rows index ≡ Some row.now)) × (starts_at millis row.now ≡ true)
-FindsAt millis rows None = NoneAt millis rows
-
 -- The oldest of `count` rows is one more than what has to stay, as the others last for `rest`.
 abbrev pub IsSurplus : (depth count rest : ℕ) → Type 0
 IsSurplus depth count rest = (256 < count) ⊎ ((2 ≤ count) × (depth ≤ rest))

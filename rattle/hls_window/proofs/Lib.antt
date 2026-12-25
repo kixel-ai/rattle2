@@ -5,7 +5,6 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back
 from Rattle.hls_window.crate.needs use
-    window-impl-Window-find_at-returns-then-media-millis-goal, window-impl-Window-find_at-rows-preserved-goal,
     window-impl-Window-end_of_media-retained-preserved-goal, window-impl-Window-end_of_media-rows-preserved-goal,
     window-impl-Window-find-returns-goal, window-impl-Window-find-rows-preserved-goal,
     window-impl-Window-from-retained-preserved-goal, window-impl-Window-from-returns-goal,
@@ -13,9 +12,9 @@ from Rattle.hls_window.crate.needs use
     window-impl-Window-from-rows-preserved-goal, window-impl-Window-push-invariant_of-self-goal,
     window-impl-Window-push-returns-clause-moves-goal, window-impl-Window-retire-invariant_of-self-goal,
     window-impl-Window-retire-returns-clause-keeps-goal, window-impl-Window-trim-playlist-preserved-goal
-from Rattle.hls_window.specs use Climbs, Each, IsBefore, IsEnd, IsOneOf, Keeps, Lacks, Pushes, Sits, all_of, drop, get_elem?, is_gap, length, starts_at
+from Rattle.hls_window.specs use Climbs, Each, IsBefore, IsEnd, IsOneOf, Keeps, Lacks, Pushes, Sits, all_of, drop, get_elem?, is_gap, length
 from Rattle.hls_window.specs.Lemmas.Kept use
-    climbs-front, each-fits, each-join, forgets, keeps-then, lacks-append, media-gap, media-more, none-append, one-back, one-front, places,
+    climbs-front, each-fits, each-join, forgets, keeps-then, lacks-append, media-gap, media-more, one-back, one-front, places,
     pushes, retires-any, split-more
 from Rattle.hls_window.types use Live, listing-Row as Row
 from RattleGenerated.Prelude use List, None, Some, [], false, inl, inr, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
@@ -40,27 +39,6 @@ window-impl-Window-find-returns known =
     let (before, is, lacks) = known.rows.invariant in
     let (none, _) = (rw known.in-None.is at known.next.ensures.value).lower in
     subst (Lacks known.args.segment) (sym (is ∙ ap (λ left. before ++ left) none ∙ append-nil before)) lacks
-
-pub window-impl-Window-find_at-rows-preserved {𝓁} : window-impl-Window-find_at-rows-preserved-goal {𝓁}
-window-impl-Window-find_at-rows-preserved known =
-    let (before, is, none) = known.rows.invariant in
-    let item = known.in-Some.field-0.now in
-    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
-    let off : starts_at known.args.millis item ≡ false = elim known.not-then-not-is_gap.branch [
-          | inl way ↦ grind (known.is_gap.ensures.value, way.if-not-is_gap.is)
-          | inr way ↦ grind (known.is_gap.ensures.value, way.if-media-millis.is)
-        ] in
-    (before ++ [ item ], is ∙ ap (λ left. before ++ left) next ∙ sym (append_assoc before [ item ] _),
-        none-append known.args.millis before item none off)
-
-pub window-impl-Window-find_at-returns-then-media-millis {𝓁} : window-impl-Window-find_at-returns-then-media-millis-goal {𝓁}
-window-impl-Window-find_at-returns-then-media-millis known =
-    let (before, is, _) = known.rows.invariant in
-    let item = known.in-Some.field-0.now in
-    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
-    ((length before, ap (λ rows. get_elem? rows (length before)) (is ∙ ap (λ left. before ++ left) next)
-        ∙ at_back before (item ∷ _) (length before) 0 omega),
-        grind (known.is_gap.ensures.value, known.if-not-is_gap.is, known.if-media-millis.is))
 
 pub window-impl-Window-from-retained-preserved {𝓁} : window-impl-Window-from-retained-preserved-goal {𝓁}
 window-impl-Window-from-retained-preserved known =

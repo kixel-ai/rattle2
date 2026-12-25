@@ -189,7 +189,7 @@ impl Export {
     pub fn segment_at(&self, millis: u64, out: &mut Vec<u8>) {
         put_option(
             match self.rendition.segment_at(b"r8-01234567", millis) {
-                Some(segment) => Some(segment as u128),
+                Some(it) => Some(it.row.segment as u128),
                 None => None,
             },
             out,
@@ -456,6 +456,17 @@ impl Replaced {
             put(id as u128, out);
         }
         put_segment(&self.rendition, tag, segment, out);
+        if let Some(it) = self.rendition.segment(tag, segment)
+            && let Ok(millis) = u64::try_from(it.row.media / 1_000_000)
+        {
+            if let Some((id, starts)) = export::groups_at(&self.rendition, tag, millis) {
+                put(id as u128, out);
+                for start in starts {
+                    put(*start as u128, out);
+                }
+            }
+            out.push(0);
+        }
         out.push(0);
     }
 

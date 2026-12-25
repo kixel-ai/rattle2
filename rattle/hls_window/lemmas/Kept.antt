@@ -1,8 +1,8 @@
 -- What a recording may still read.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.hls_window.specs use
-    Climbs, Each, FindsFrom, GoesOn, IsBefore, IsEnd, IsGap, IsMediaBefore, IsOneOf, Keeps, Lacks, NoneAt, Pushes, Serves, ServesAs, Sits, all_of,
-    drop, ends, get_elem?, is_gap, length, starts_at
+    Climbs, Each, FindsFrom, GoesOn, IsBefore, IsEnd, IsGap, IsMediaBefore, IsOneOf, Keeps, Lacks, Pushes, Serves, ServesAs, Sits, all_of,
+    drop, ends, get_elem?, is_gap, length
 from Rattle.hls_window.types use Live, listing-Row as Row, window-Window as Window
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, inl, inr, max, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
@@ -17,11 +17,6 @@ pub lacks-append : (segment : ℕ) (rows : List Row) (row : Row) → Lacks segme
     → Lacks segment (rows ++ [ row ])
 lacks-append segment [] row _ differs = (differs, _)
 lacks-append segment (it ∷ rows) row (here, rest) differs = (here, lacks-append segment rows row rest differs)
-
-pub none-append : (millis : ℕ) (rows : List Row) (row : Row) → NoneAt millis rows → starts_at millis row ≡ false
-    → NoneAt millis (rows ++ [ row ])
-none-append millis [] row _ off = (off, _)
-none-append millis (it ∷ rows) row (here, rest) off = (here, none-append millis rows row rest off)
 
 pub each-join : {A : Type 0} {Is : A → Type 0} (front back : List A) → Each Is front → Each Is back → Each Is (front ++ back)
 each-join [] back _ more = more

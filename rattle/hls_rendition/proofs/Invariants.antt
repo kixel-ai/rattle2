@@ -6,7 +6,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_rendition.crate.given as given
 from Rattle.hls_rendition.specs use
-    Gathered, InOrder, IsFrom, IsLater, Plays, Pushed, Reads, Each, Joins, OnlyGaps, Unserved, WasNotOpen, all_shown,
+    Gathered, InOrder, IsFrom, IsLater, Plays, Pushed, Reads, Each, Joins, OnlyGaps, Unserved, UnservedAt, WasNotOpen, all_shown,
     count_of, drop, earlier, entries, length, rows_shown, rows_of, time_of, is_gap, FindsFrom, IsOneOf
 from Rattle.hls_rendition.types use track-Track as Track
 from Rattle.hls_window.types use listing-Row as Row
@@ -122,6 +122,12 @@ abbrev pub tracks-impl-Tracks-find {𝓁} : given.tracks-impl-Tracks-find-given 
 tracks-impl-Tracks-find = record {
   served = λ now. (done : _) × (entries now.self.now ≡ all_shown done ++ all_shown now.served-iterator)
       × Each (Unserved now.tag.now now.segment) (all_shown done);
+}
+
+abbrev pub tracks-impl-Tracks-find_at {𝓁} : given.tracks-impl-Tracks-find_at-given {𝓁, _}
+tracks-impl-Tracks-find_at = record {
+  timed = λ now. (done : _) × (entries now.self.now ≡ all_shown done ++ all_shown now.timed-iterator)
+      × Each (UnservedAt now.tag.now now.millis) (all_shown done);
 }
 
 abbrev pub tracks-impl-Tracks-find_cut {𝓁} : given.tracks-impl-Tracks-find_cut-given {𝓁, _}

@@ -65,7 +65,7 @@ from Rattle.hls_rendition.crate.needs use
     tracks-impl-Tracks-left-left-requires-goal, tracks-impl-Tracks-playlist-left-at-requires-goal,
     tracks-impl-Tracks-playlist-end-end-requires-goal, tracks-impl-Tracks-playlist-listed-preserved-goal,
     tracks-impl-Tracks-playlist-returns-clause-few-goal, tracks-impl-Tracks-playlist-returns-goal, tracks-impl-Tracks-find-served-preserved-goal, tracks-impl-Tracks-find_cut-cut-preserved-goal,
-    tracks-impl-Tracks-find_cut-returns-then-eq-goal, tracks-impl-Tracks-find_open-returns-goal,
+    tracks-impl-Tracks-find_cut-returns-then-eq-goal, tracks-impl-Tracks-find_at-timed-preserved-goal, tracks-impl-Tracks-find_at-returns-then-eq-goal, tracks-impl-Tracks-find_open-returns-goal,
     tracks-impl-Tracks-find-returns-then-eq-goal, tracks-impl-Tracks-group-returns-goal, tracks-impl-Tracks-reach-returns-goal,
     tracks-impl-Tracks-end-returns-goal, tracks-impl-Tracks-stop-returns-goal, tracks-impl-Tracks-break_continuity-returns-goal,
     tracks-impl-Tracks-finish-returns-goal, tracks-impl-Tracks-fail-returns-goal, tracks-impl-Tracks-raise_target-returns-goal,
@@ -106,7 +106,7 @@ from Rattle.hls_rendition.crate.proofs.Sounds use runs-last, runs-share, sound-l
 from Rattle.hls_rendition.specs use
     Ends, Gathered, Gathers, IsLast, IsListing, Sound, limit, newest, Stays, Restarts, groups_of, held, state, Shares, Below,
     IsOpenGroup, IsLive, Entry, rows_shown, all_shown, Joins, shown_as, OnlyGaps, drop, Goes, Keeps, Moves, OnlyLeave, entries,
-    Stops, IsAfter, earlier, inherited, Unserved, WasNotOpen, HasOpen, Each, KeepRows, uninit, IsLater, SameButInit, IsFrom, Reads, InOrder, Plays, Retains,
+    Stops, IsAfter, earlier, inherited, Unserved, UnservedAt, WasNotOpen, HasOpen, Each, KeepRows, uninit, IsLater, SameButInit, IsFrom, Reads, InOrder, Plays, Retains,
     Climbs, all_of, count_of, counting, dropped, ends, now_of, rows_of, time_of, FindsFrom, row_of
 from Rattle.hls_rendition.types use
     All, Part, Whole, lister-Lister as Lister, share-Share as Share, tracks-Tracks as Tracks, track-Track as Track, recording-Past as Past,
@@ -1473,6 +1473,38 @@ tracks-impl-Tracks-find-returns-then-eq known =
       ap (λ it. it.text) (sym known.tag.ensures.value) ∙ sym known.bytes.ensures.value
         ∙ same_if_list_eq _ known.bytes.result.now known.args.tag.now (sym known.eq.ensures.value ∙ known.if-eq.is) (λ x y same. grind (same)),
       λ other one there segment. only-one rows (length (all_shown done)) other order here there (segment ∙ sym known.if-segment-segment.is))
+
+pub tracks-impl-Tracks-find_at-timed-preserved {𝓁} : tracks-impl-Tracks-find_at-timed-preserved-goal {𝓁}
+tracks-impl-Tracks-find_at-timed-preserved known =
+    let (done, is, none) = known.timed.invariant in
+    let it = known.in-Some.field-0 in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let unserved : UnservedAt known.args.tag.now known.args.millis (shown_as it) = λ starts text.
+          elim known.not-then-starts_at.branch [
+            | inl other ↦
+                let on : known.starts_at.result ≡ true = known.starts_at.ensures.value ∙ starts in
+                absurd (cc (other.if-starts_at.is, on))
+            | inr tag ↦
+                let same = tag.bytes.ensures.value ∙ ap (λ it. it.text) tag.tag.ensures.value ∙ text in
+                let on : tag.eq.result ≡ true = tag.eq.ensures.value ∙ rw same (list_eq_itself _ known.args.tag.now (λ x. grind)) in
+                absurd (cc (tag.if-eq.is, on))
+          ] in
+    (done ++ [ it ], is ∙ ap (λ rows. all_shown done ++ all_shown rows) next ∙ sym (append_assoc (all_shown done) [ shown_as it ] _)
+        ∙ ap (λ rows. rows ++ all_shown known.borrow-next.new) (sym (shown-append done [ it ])),
+      subst (Each (UnservedAt known.args.tag.now known.args.millis)) (sym (shown-append done [ it ]))
+        (each-append (all_shown done) [ shown_as it ] none (unserved, _)))
+
+pub tracks-impl-Tracks-find_at-returns-then-eq {𝓁} : tracks-impl-Tracks-find_at-returns-then-eq-goal {𝓁}
+tracks-impl-Tracks-find_at-returns-then-eq known =
+    let (done, is, _) = known.timed.invariant in
+    let it = known.in-Some.field-0 in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    (length (all_shown done),
+      ap (λ rows. get_elem? rows (length (all_shown done))) (is ∙ ap (λ rows. all_shown done ++ all_shown rows) next)
+        ∙ at-append (all_shown done) (shown_as it) (all_shown known.borrow-next.new),
+      sym known.starts_at.ensures.value ∙ known.if-starts_at.is,
+      ap (λ it. it.text) (sym known.tag.ensures.value) ∙ sym known.bytes.ensures.value
+        ∙ same_if_list_eq _ known.bytes.result.now known.args.tag.now (sym known.eq.ensures.value ∙ known.if-eq.is) (λ x y same. grind (same)))
 
 has-none : {A : Type 0} (it : Option A) {is : Bool} → is ≡ elim it [ Some _ ↦ true | None ↦ false ] → is ≡ false → it ≡ None
 has-none None _ _ = refl

@@ -40,6 +40,16 @@ fn seal_all(keys: &mut Keys) -> Vec<u8>
     bytes
 }
 
+/// Whether a payload that is too short for the header key is refused with nothing written. A `Vec` that never got any room can't hide
+/// a part of it there. It leaves the key as it was.
+fn refuses_short(keys: &mut Keys) -> bool
+    requires { keys.old.seal.sent ≡ [] }
+    ensures { result ≡ true → keys.new.seal.sent ≡ [] }
+{
+    let mut bytes = Vec::new();
+    !seal(&mut bytes, keys, 0, &[7; 3]) && bytes.capacity() == 0
+}
+
 fn runs(to: SocketAddr) -> Vec<Entry> {
     let address = match to.ip() {
         IpAddr::V4(ip) => ip.to_ipv6_mapped().octets(),
@@ -124,7 +134,9 @@ fn main() -> u8 {
     // Each exchange numbers its packets from 0, so it takes a key that sealed nothing.
     let Some((mut client_v6, mut server_v6)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
     let (v4, v6) = (IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST));
-    if !exchange(v4, &mut client, &server, true) {
+    if !refuses_short(&mut client) {
+        6
+    } else if !exchange(v4, &mut client, &server, true) {
         2
     } else if !exchange(v4, &mut server, &client, false) {
         3

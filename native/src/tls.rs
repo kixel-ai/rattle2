@@ -5,6 +5,7 @@
 //! Rattle aborts.
 
 use std::sync::Arc;
+use std::sync::atomic::{Ordering, compiler_fence};
 
 use rcgen::{CertificateParams, PKCS_ECDSA_P256_SHA256};
 use rustls::client::Resumption;
@@ -168,6 +169,15 @@ impl Session {
     }
 }
 
+/// Overwrites the bytes with zeros, also where the compiler sees that nobody reads them again, which lets it leave out a `fill`.
+fn wipe(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: a reference may be written through.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
 /// Protects what is after a packet's header, in one direction.
 pub struct PacketKey(Option<Box<dyn quic::PacketKey>>);
 
@@ -184,7 +194,7 @@ impl PacketKey {
     pub fn seal(&self, path: u32, number: u64, packet: &mut [u8], header_len: usize) -> bool {
         let is_sealed = self.try_seal(path, number, packet, header_len).is_some();
         if !is_sealed {
-            packet.get_mut(header_len..).unwrap_or_default().fill(0);
+            wipe(packet.get_mut(header_len..).unwrap_or_default());
         }
         is_sealed
     }

@@ -10,24 +10,25 @@ ghost { from Rattle.kuic_packet.specs use MaySeal, next };
 /// How long the connection IDs are.
 const CID: usize = 8;
 
-/// Appends a packet with a short header to the bytes, and returns whether it could. If not, none of its payload is left there.
-/// Its number has to be above all that the key sealed.
+/// Appends a packet with a short header to the bytes, and returns whether it could. If not, it wrote nothing, not even past
+/// the end of the bytes. Its number has to be above all that the key sealed.
 #[total]
 pub fn seal(out: &mut Vec<u8>, keys: &mut Keys, number: u64, payload: &[u8]) -> bool
     requires { MaySeal keys.old.seal.sent 0 number }
     ensures { next keys.new.seal.sent 0 ≤ number + 1 }
+    ensures refused { result ≡ false → (out.new ≡ out.old) × (keys.new.seal.sent ≡ keys.old.seal.sent) }
 {
+    // The header key looks at bytes that start four after the header. This comes first, since `truncate` would leave the payload in the
+    // room that the bytes have to spare.
+    if payload.len().saturating_add(keys.seal.tag_len()) < 4 + keys.hide.sample_size() {
+        return false;
+    }
     let Some(short) = PacketNumber::new(number, number.saturating_sub(1)) else { return false };
     let header = Header::Short { spin: false, key_phase: false, dst_cid: ConnectionId::new(&[7; CID]), number: short };
     let partial = header.write(out, &[], payload.len());
     out.extend_from_copies(payload);
     out.resize_with_copies(out.len() + keys.seal.tag_len(), 0);
     let packet = &mut out[partial.start..];
-    // The header key looks at bytes that start four after the number.
-    if packet.len() < partial.header_len + 4 + keys.hide.sample_size() {
-        out.truncate(partial.start);
-        return false;
-    }
     partial.finish(packet, &keys.hide, Some((PathId(0), number, &mut keys.seal)));
     true
 }

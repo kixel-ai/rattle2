@@ -1,0 +1,45 @@
+//! The groups that this side lost before it heard where they end.
+//!
+//! A group of a track with times ends far behind its key, and its stream says so last. A publisher whose stream was all read by
+//! the transport already doesn't hear that we stopped it, so it never names the keys that the group covered. `moq-net` waits a
+//! second for that, too, and then takes them for lost.
+
+ghost { use Rattle.session_parts.types as parts };
+
+use kio::clock::Instant;
+use session_parts::cover::RUNS_MAX;
+
+#[derive(Drop)]
+pub struct Torn {
+    /// Their keys, and until when their publisher may still say more. The first is the oldest.
+    keys: Vec<(u64, Instant)>,
+    ghost few: { length keys ≤ parts.cover-RUNS_MAX },
+}
+
+impl Torn {
+    pub fn new() -> Torn {
+        Torn { keys: Vec::new() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    /// Adds one, which has time until `at`. Without room, the oldest has none any more, and comes back.
+    pub fn add(&mut self, key: u64, at: Instant) -> Option<u64> {
+        if self.keys.len() < RUNS_MAX {
+            self.keys.push((key, at));
+            return None;
+        }
+        let (oldest, _) = self.keys.remove(0);
+        self.keys.push((key, at));
+        Some(oldest)
+    }
+
+    /// Takes the oldest.
+    pub fn pop(&mut self) -> Option<(u64, Instant)>
+        ensures { (it : _) → result ≡ Some it → length self.new.keys < length self.old.keys }
+    {
+        if self.keys.is_empty() { None } else { Some(self.keys.remove(0)) }
+    }
+}

@@ -86,6 +86,8 @@ pub struct GroupOut<F> {
     left: usize,
     /// What the subscriber has to hear of on its Subscribe Stream.
     pub lost: Option<Lost>,
+    /// It was reset because nobody wants it. Its stream may not have said where it ends.
+    pub is_cancelled: bool,
 }
 
 impl GroupOut<Lite> {
@@ -118,6 +120,7 @@ impl<F: Framing> GroupOut<F> {
             at: 0,
             left: 0,
             lost: None,
+            is_cancelled: false,
         }
     }
 
@@ -160,6 +163,7 @@ impl<F: Framing> GroupOut<F> {
     /// The subscriber or the session wants no more of it.
     pub fn cancel(&mut self, code: u32) {
         self.left = 0;
+        self.is_cancelled = true;
         self.frames.pipe_mut().reset(code);
     }
 
@@ -339,6 +343,7 @@ impl<F: Framing> GroupOut<F> {
             at: _,
             left: _,
             lost: _,
+            is_cancelled: _,
         } = self;
         engine.close_reader(reader);
         frames

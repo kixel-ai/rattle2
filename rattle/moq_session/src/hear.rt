@@ -27,6 +27,9 @@ use std::time::Duration;
 use track_ledger::table::Id;
 use track_parts::owed::Moment;
 
+/// How long a publisher may take to name what it left out behind a group that this side lost. `moq-net` waits as long.
+const GRACE: Duration = Duration::from_secs(1);
+
 /// What a message did.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Heard {
@@ -183,7 +186,7 @@ impl Session {
         }
         if group.frame_start != 0 {
             self.cut(id, StreamError::NotSupported);
-            self.lose_group(engine, at, group.key);
+            self.tear_group(engine, at, group.key);
             return &[];
         }
         if let Some(stream) = self.streams.get_mut(id) {
@@ -203,8 +206,25 @@ impl Session {
         self.settle(engine, subscription);
     }
 
+    /// The same for one that this side gave up, before or without hearing where it ends.
+    pub(crate) fn tear_group(&mut self, engine: &mut Engine, subscription: Id, key: u64) {
+        let at = self.timers.now().saturating_add(GRACE);
+        if let Some(it) = self.subscription(subscription) {
+            it.tear(engine, key, at);
+        }
+        self.lose_group(engine, subscription, key);
+    }
+
     /// Ends a subscription that has all it is owed.
     fn settle(&mut self, engine: &mut Engine, id: Id) {
+        let now = self.timers.now();
+        if let Some(it) = self.subscription(id) {
+            if it.is_mending() {
+                if let Some(at) = it.mend_all(engine, now) {
+                    self.timers.set(Alarm::Stream(id), at);
+                }
+            }
+        }
         let is_settled = match self.subscription(id) {
             Some(it) => it.is_settled(),
             None => false,
@@ -246,7 +266,7 @@ impl Session {
             }
             Err(Broken::Group(error)) => {
                 self.drop_group(engine, id, error);
-                self.lose_group(engine, at, key);
+                self.tear_group(engine, at, key);
             }
             Err(Broken::Track) => {
                 self.conclude(engine, at, Outcome::Refused(StreamError::MalformedTrack.to_code()));
@@ -283,7 +303,7 @@ impl Session {
         let from = engine.next_key(track).unwrap_or(0);
         if !group.begin(engine, track, kind) {
             self.cut(id, StreamError::Evicted);
-            self.lose_group(engine, at, key);
+            self.tear_group(engine, at, key);
             return false;
         }
         if let Some(it) = self.subscription(at) {
@@ -677,7 +697,7 @@ impl Session {
             return;
         }
         if !group.finish(engine) {
-            self.lose_group(engine, at, key);
+            self.tear_group(engine, at, key);
             return;
         }
         if let Some(it) = self.subscription(at) {
@@ -872,7 +892,7 @@ impl Session {
                         // There is no stream for it.
                         if let Some(it) = self.publication(id) {
                             let groups = Groups { start: key, end: key.saturating_add(1) };
-                            it.end_group(key, None, Some(Lost { groups, max_age: None }));
+                            it.end_group(key, None, Some(Lost { groups, max_age: None }), false);
                         }
                     }
                     if is_judged {
@@ -894,7 +914,11 @@ impl Session {
             // They only answer what comes.
             Role::Token(_, _) | Role::GoawayIn(_, _) | Role::GoawayOut(_) | Role::Listed(_) => {}
             Role::Fresh(_) | Role::Over(_) | Role::SetupOut(_) | Role::SetupIn(_) | Role::InfoOut(_) => {}
-            Role::InfoIn(_, _) | Role::Asked(_) | Role::Subscription(_) | Role::Group | Role::RoutesIn => {}
+            // Maybe the time of a lost group is up.
+            Role::Subscription(it) => if it.is_mending() {
+                self.settle(engine, id);
+            }
+            Role::InfoIn(_, _) | Role::Asked(_) | Role::Group | Role::RoutesIn => {}
         }
     }
 
@@ -904,8 +928,9 @@ impl Session {
         self.timers.clear(Alarm::Stream(id));
         if let Role::GroupOut(group, _) = &stream.role {
             let (at, key, told, lost) = (group.publication, group.key(), group.frames.told(), group.lost);
+            let is_cancelled = group.is_cancelled;
             if let Some(it) = self.publication(at) {
-                it.end_group(key, told, lost);
+                it.end_group(key, told, lost, is_cancelled);
             }
             self.streams.touch(at);
         }

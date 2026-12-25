@@ -2695,11 +2695,13 @@ Eleven more, of 28 to 1,312 states, list the tracks of a broadcast while they co
 
 All this says nothing of longer tracks, of two tracks at once, or of a delivery that takes a part of what waits.
 
-[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written.
+[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds.
 
 **It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
 
 [Random tracks](parity/wire/tests/session/frames.rs) go between the two in each direction: with any timescale or none, compressed or not, with payloads or headers alone, in slabs of several sizes, and with holes between the groups. Each frame, time, size and end has to arrive, without anybody waiting for a timer. A run has 150 in each direction, and 200,000 passed once.
+
+A subscriber that loses a group before it hears where that ends may never hear which keys come behind it. As in `moq-net`, it waits a second for them, and then takes them for lost up to the next group that it knows of. This is **tested** only.
 
 **The Rust is tested** on [433 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
 
@@ -2738,9 +2740,16 @@ Times, compression and headers had four, all found by these tests:
 - A stream that was blocked didn't hear that its group had got too old by its media.
 - To compress a frame of a group that was finished left its encoder in use.
 
+A review found four more in them, and each has a test that fails without its fix:
+
+- **A subscription never ended.** Its engine had no room for a group on a track with times, so nobody said which keys came behind it.
+- A frame over the limit of one reader ended the group for all of them. Now only that reader loses the group.
+- A group that was stopped after its GROUP_END was queued left the keys behind it unnamed.
+- A group that `append` started too early stayed open without a frame, and the track never got past it.
+
 A planted mistake went unseen at first: a frame's time stayed for a later one that has none. [A test](generated/moq_session/tests/endpoints/frames.rs) now sees it.
 
-So the proof kept out panics, endless loops and buffers without a bound, and none of these 28, which are about what a session should say and when.
+So the proof kept out panics, endless loops and buffers without a bound, and none of these 36, which are about what a session should say and when.
 
 Announcements had twelve mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
 

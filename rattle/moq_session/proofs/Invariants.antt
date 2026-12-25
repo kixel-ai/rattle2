@@ -195,4 +195,5 @@ abbrev pub framing-frame_cases {𝓁} : framing-frame_cases-given {𝓁, _}
 framing-frame_cases = record {
   steps = λ _. 0 ≤ 0;
   steps-measure = λ now. now.left;
+  seconds = λ _. 0 ≤ 0;
 }

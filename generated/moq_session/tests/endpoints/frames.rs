@@ -310,6 +310,92 @@ fn a_last_frame_may_be_as_late_as_the_next_group() {
     }
 }
 
+/// The same for a frame in many chunks that is too large for one reader before its size is even read.
+#[test]
+fn a_long_frame_is_too_large_for_one_reader_only() {
+    let mut state = 1u32;
+    let mut next = || {
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (state >> 16) as u8
+    };
+    let frame: Vec<u8> = (0..2000).map(|_| next()).collect();
+    let mut peer = peer(PACKED);
+    let wire = [said(2000, &packed(&frame)[2..]), vec![0, 1]].concat();
+    let stream = send_group(&mut peer, 0, &wire, false);
+    let first = peer.reader;
+    let other = peer.end.open_reader(peer.sink, Some(0)).unwrap();
+    assert!(inflate(&mut peer, &mut Inflater::new(100)).unwrap() == Inflated::Lost);
+    assert_eq!(stopped(&peer, stream), None);
+    peer.end.close_reader(first);
+    peer.reader = other;
+    let whole = inflate(&mut peer, &mut Inflater::new(2000)).unwrap();
+    assert!(whole == Inflated::Frame(2000));
+}
+
+/// A group that this side drops before its end leaves keys that its publisher may name no more.
+#[test]
+fn a_group_lost_here_holds_up_its_subscription_for_a_second_only() {
+    for is_named in [false, true] {
+        let mut peer = peer(TIMED);
+        let next = send_group(&mut peer, 7, &[2, 1, 0, 1], false);
+        peer.end.fin(next);
+        // It goes on after the next one started.
+        let stream = send_group(&mut peer, 0, &[2, 9, 2, 8, 9], false);
+        assert_eq!(stopped(&peer, stream), Some(MISMATCH));
+        // The track ends with these.
+        peer.send(peer.asked, &[1, 1, 8]);
+        let is_over = |peer: &Peer| {
+            let mut events = peer.events.iter();
+            events.any(|it| matches!(it, Event::Complete(it) if it.serial() == peer.asked.serial()))
+        };
+        if is_named {
+            peer.send(peer.asked, &[2, 2, 1, 7]);
+            assert!(is_over(&peer));
+            continue;
+        }
+        assert!(!is_over(&peer));
+        assert_eq!(peer.end.due(), 1000);
+        peer.end.advance(999);
+        peer.drive();
+        assert!(!is_over(&peer));
+        peer.end.advance(1000);
+        peer.drive();
+        assert!(is_over(&peer));
+    }
+}
+
+/// A subscriber that stops a group's stream hasn't heard which keys it covers, whether the stream had to say that or did.
+#[test]
+fn a_stopped_group_has_the_others_named() {
+    for is_next_there in [false, true] {
+        let (mut pair, source, _, asked) = offered(timed(false, None), Start::Oldest);
+        pair.settle();
+        pair.is_stuck = true;
+        let first = pair.ends[0].append(source, 0).unwrap();
+        frame_at(&mut pair.ends[0], first, 0, 10);
+        assert!(pair.ends[0].finish_at(first, 50));
+        pair.settle();
+        if is_next_there {
+            let next = pair.ends[0].append(source, 50).unwrap();
+            frame_at(&mut pair.ends[0], next, 50, 1);
+            pair.settle();
+        }
+        pair.held = Some(pair.answers(asked));
+        let stream = pair.lanes[pair.group(0)].sender;
+        pair.ends[0].stopped(stream, 1);
+        pair.settle();
+        if !is_next_there {
+            let next = pair.ends[0].append(source, 50).unwrap();
+            frame_at(&mut pair.ends[0], next, 50, 1);
+            pair.settle();
+        }
+        let said = &pair.lanes[pair.answers(asked)].bytes;
+        let names = said.windows(4).filter(|it| it[..2] == [2, 2]).count();
+        assert!(said.windows(4).any(|it| it == [2, 2, 1, 50]), "{said:?}");
+        assert_eq!(names, 1, "{said:?}");
+    }
+}
+
 /// The publisher's max age holds for the subscriber's track too: by its media if it has times, and by the clock.
 #[test]
 fn a_subscriber_keeps_no_group_for_longer_than_its_publisher() {
@@ -452,10 +538,14 @@ fn an_appended_group_is_the_next() {
     // The newest one goes on for longer.
     let early = pair.ends[0].append(source, 25).unwrap();
     assert_eq!(pair.ends[0].write_at(early, 25, &[1], 0), None);
-    assert!(pair.ends[0].append(source, 26).is_some());
+    // Nor does a reader wait for that one.
+    assert!(pair.ends[0].finish_at(group, 25));
+    let last = pair.ends[0].append(source, 26).unwrap();
+    frame_at(&mut pair.ends[0], last, 26, 1);
     pair.settle();
     let all = read(&mut pair.ends[1], reader);
     assert!(all.contains(&Read::Group(20)), "{all:?}");
+    assert!(all.contains(&Read::Group(26)), "{all:?}");
 }
 
 /// A group is too old once the track's times say so, whatever the clock does, and also if nothing of it can be written. An OLD

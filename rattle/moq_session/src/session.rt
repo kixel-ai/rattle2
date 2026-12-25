@@ -631,7 +631,7 @@ impl Session {
             if it.is_of(group) {
                 let (at, key) = (it.subscription, it.key);
                 self.drop_group(engine, id, error);
-                self.lose_group(engine, at, key);
+                self.tear_group(engine, at, key);
                 return;
             }
         }

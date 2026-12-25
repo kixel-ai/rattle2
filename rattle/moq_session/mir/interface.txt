@@ -1111,7 +1111,7 @@ public_fn "moq_session::frames::impl-Endpoint::info" {
 }
 public_fn "moq_session::frames::impl-Endpoint::write_at" {
     doc As `write`, with the time of the frame. A group starts at its key, and that is the time of its first frame. `None` also if
-    doc it is before the last frame's, or not between the groups around it.
+    doc it is before the last frame's, or not between the groups around it. A group whose first frame that is gets dropped.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -1234,7 +1234,7 @@ public_fn "moq_session::frames::impl-Endpoint::poll_headers" {
 }
 public_fn moq_session::framing::frame_cases {
     doc One end writes a track of some kind, and the other reads it, or its headers alone. In the end each frame that came was written
-    doc just so, and all came unless they were too old, which only some scripts allow. Both ends have no stream left. Less
+    doc just so, and all came unless they were too old or found no room, which only some scripts allow. Both ends have no stream left. Less
     doc than 100 if not, which says where it failed.
     total
     parameter bytes "&[u8]"

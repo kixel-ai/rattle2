@@ -83,10 +83,13 @@ impl Inflater {
                 return self.frame(bytes);
             }
         }
-        // However large it says that it is, no more of it is kept.
+        // However large it says that it is, no more of it is kept. Others may take one that is too large for this reader.
         let whole = (self.sent.len() as u64).saturating_add(bytes.len() as u64).saturating_add(left);
-        if whole > bound(self.limit).saturating_add(SIZE_MAX as u64) {
+        if whole > bound(FRAME_MAX).saturating_add(SIZE_MAX as u64) {
             return self.refuse(StreamError::FrameTooLarge);
+        }
+        if whole > bound(self.limit).saturating_add(SIZE_MAX as u64) {
+            return self.lose();
         }
         if !self.is_checked {
             // What is before this chunk is only some of the size.

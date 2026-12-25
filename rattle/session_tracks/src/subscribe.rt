@@ -1,11 +1,13 @@
 //! The subscriber's half: one subscription of ours, which writes a track's groups into the engine.
 
+use crate::torn::Torn;
 use crate::wire::{From, VERSION, place};
 use moq_coding::StreamError;
 use moq_coding::coding::DecodeError;
 use moq_lite::{Anchor, Edge, Groups, LiveRanges, Position, Range, SubscribeResponse, SubscribeUpdate, TrackInfo};
 use session_frames::kind::Kind;
 use track_engine::engine::Engine;
+use kio::clock::Instant;
 use session_parts::cover::{Cover, RUNS_MAX};
 use session_parts::pipe::Pipe;
 use lite_parts::talk::Asks;
@@ -49,6 +51,8 @@ pub struct Subscription {
     /// The publisher's end of the track.
     end: Option<u64>,
     cover: Cover,
+    /// Lost here, maybe with keys behind them that nobody names any more.
+    torn: Torn,
     pub outcome: Option<Outcome>,
 }
 
@@ -81,6 +85,7 @@ impl Subscription {
             until: until(&range),
             end: None,
             cover: Cover::new(),
+            torn: Torn::new(),
             outcome: None,
         }
     }
@@ -181,6 +186,48 @@ impl Subscription {
         }
     }
 
+    /// This side lost a group before it heard where that ends. Its publisher has until `at` to say more.
+    pub fn tear(&mut self, engine: &mut Engine, key: u64, at: Instant) {
+        if let Some(oldest) = self.torn.add(key, at) {
+            self.mend(engine, oldest);
+        }
+    }
+
+    /// Gives up the keys behind lost groups whose time is up. Gives when the next one's is.
+    pub fn mend_all(&mut self, engine: &mut Engine, now: Instant) -> Option<Instant> {
+        let mut due: Option<Instant> = None;
+        let mut torn = std::mem::replace(&mut self.torn, Torn::new());
+        'torn: while let Some((key, at)) = torn.pop() {
+            let is_over = at <= now && self.mend(engine, key);
+            if !is_over && self.is_torn(key) {
+                let _ = self.torn.add(key, at);
+                if due.is_none() && at > now {
+                    due = Some(at);
+                }
+            }
+        }
+        due
+    }
+
+    /// Whether nobody said what became of the key behind this group.
+    fn is_torn(&self, key: u64) -> bool {
+        let next = key.saturating_add(1);
+        self.cover.first_missing(next) == next && next < self.bound()
+    }
+
+    /// Gives up what is behind this group and before what is known next. False if that is nothing yet.
+    fn mend(&mut self, engine: &mut Engine, key: u64) -> bool {
+        if !self.is_torn(key) {
+            return true;
+        }
+        let Some((start, end)) = self.cover.missing(key.saturating_add(1), self.bound()) else { return true };
+        if end == u64::MAX {
+            return false;
+        }
+        self.account(engine, start, end);
+        true
+    }
+
     /// The track went on to a group from this one, so what is between them is late, unless it is known not to come.
     pub fn skip(&self, engine: &mut Engine, from: u64, key: u64) {
         let mut from = from;
@@ -277,9 +324,20 @@ impl Subscription {
             until: _,
             end: _,
             cover: _,
+            torn: _,
             outcome: _,
         } = self;
         asks.into_pipe()
+    }
+
+    /// The key before which it ends, as far as that is known.
+    fn bound(&self) -> u64 {
+        self.end.unwrap_or(u64::MAX).min(self.until)
+    }
+
+    /// Whether some lost group's keys are still to be named or given up.
+    pub fn is_mending(&self) -> bool {
+        !self.torn.is_empty() && self.outcome.is_none()
     }
 
     /// Whether nothing more is owed.
@@ -287,7 +345,7 @@ impl Subscription {
         if self.end == Some(0) {
             return true;
         }
-        let bound = self.end.unwrap_or(u64::MAX).min(self.until);
+        let bound = self.bound();
         match self.from {
             Some(from) => self.is_resolved && bound != u64::MAX && self.cover.has_all(from, bound),
             None => false,

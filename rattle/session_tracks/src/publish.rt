@@ -193,7 +193,8 @@ impl Publication {
 
     /// The stream of the group at `key` ended, and maybe not with all of it. It may have `told` where the group ends, which
     /// accounts for the keys up to there. Those that it had to account for and didn't are lost, or all if it was reset after that.
-    pub fn end_group(&mut self, key: u64, told: Option<u64>, lost: Option<Lost>) {
+    /// If it `is_cancelled`, the subscriber gave up the group itself, but may not have heard of the others.
+    pub fn end_group(&mut self, key: u64, told: Option<u64>, lost: Option<Lost>, is_cancelled: bool) {
         if self.live == 0 {
             return;
         }
@@ -204,8 +205,8 @@ impl Publication {
         }
         let owed = self.end_span(key);
         let next = key.saturating_add(1);
-        let said = told.unwrap_or(next).max(next);
-        let end = said.max(owed.unwrap_or(next));
+        let end = told.unwrap_or(next).max(next).max(owed.unwrap_or(next));
+        let said = if is_cancelled { next } else { told.unwrap_or(next).max(next) };
         let lost = match lost {
             Some(it) => Some(Lost { groups: Groups { start: it.groups.start, end: it.groups.end.max(end) }, max_age: it.max_age }),
             None if end > said => Some(Lost { groups: Groups { start: said, end }, max_age: None }),

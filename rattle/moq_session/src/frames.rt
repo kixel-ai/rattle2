@@ -83,11 +83,18 @@ impl Endpoint {
     // ---- Frames with times
 
     /// As `write`, with the time of the frame. A group starts at its key, and that is the time of its first frame. `None` also if
-    /// it is before the last frame's, or not between the groups around it.
+    /// it is before the last frame's, or not between the groups around it. A group whose first frame that is gets dropped.
     pub fn write_at(&mut self, group: Group, time: u64, bytes: &[u8], left: u64) -> Option<usize> {
-        match self.it_mut()?.engine.write_frame(group.id(), Frame { bytes, left, time: Some(time) })? {
-            Taken::All => Some(bytes.len()),
-            Taken::Part(count) => Some(count),
+        let it = self.it_mut()?;
+        match it.engine.write_frame(group.id(), Frame { bytes, left, time: Some(time) }) {
+            Some(Taken::All) => Some(bytes.len()),
+            Some(Taken::Part(count)) => Some(count),
+            None => {
+                if it.engine.came(group.id()).is_some_and(|came| came.frames == 0 && came.bytes == 0) {
+                    self.abort(group);
+                }
+                None
+            }
         }
     }
 

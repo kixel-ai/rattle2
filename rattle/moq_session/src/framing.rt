@@ -33,6 +33,9 @@ struct Reading {
     frame: Vec<u8>,
     count: usize,
     is_wrong: bool,
+    /// It may miss some of what was written, and has missed some of this group.
+    may_miss: bool,
+    has_missed: bool,
 }
 
 /// What a frame has in it, which often repeats.
@@ -47,6 +50,9 @@ fn content(key: u64, index: u64, len: u64) -> Vec<u8> {
 impl Reading {
     /// Whether this frame was written, is when it was written to be, and has what it had if that `came` too.
     fn check(&mut self, written: &[Written], time: Option<u64>, len: u64, came: Option<&[u8]>) {
+        if self.has_missed && self.may_miss {
+            return;
+        }
         let (key, index) = (self.key, self.index);
         self.index = index.saturating_add(1);
         self.count = self.count.saturating_add(1);
@@ -65,6 +71,7 @@ impl Reading {
     }
 
     fn enter(&mut self, key: u64) {
+        self.has_missed = false;
         self.key = key;
         self.index = 0;
         self.frame = Vec::new();
@@ -78,7 +85,8 @@ impl Reading {
                     Head::Wait | Head::End => return false,
                     Head::Group(key) => self.enter(key),
                     Head::Frame { time, size } => self.check(written, time, size, None),
-                    Head::Finished(_) | Head::Cut(_) | Head::Lost => {}
+                    Head::Lost => self.has_missed = true,
+                    Head::Finished(_) | Head::Cut(_) => {}
                 }
                 return true;
             }
@@ -87,7 +95,8 @@ impl Reading {
         match end.poll(reader, 7) {
             Step::Wait | Step::End => return false,
             Step::Group(key) => self.enter(key),
-            Step::Finished(_) | Step::Cut(_) | Step::Lost => {}
+            Step::Lost => self.has_missed = true,
+            Step::Finished(_) | Step::Cut(_) => {}
             Step::Chunk { len: _, left } => {
                 let time = end.time(reader);
                 match &mut self.inflater {
@@ -98,6 +107,7 @@ impl Reading {
                             let frame = inflater.next_part().unwrap_or(Vec::new());
                             self.check(written, time, size, Some(frame.as_slice()));
                         }
+                        Inflated::Lost if self.may_miss => {}
                         Inflated::Refused(_) | Inflated::Lost => self.is_wrong = true,
                     },
                     None => {
@@ -157,8 +167,11 @@ fn finish(end: &mut Endpoint, info: &Info, it: &Writing, after: u64) -> bool {
     if info.timescale.is_none() || after % 3 == 0 { end.finish(it.group) } else { end.finish_at(it.group, it.time.saturating_add(after % 3)) }
 }
 
+/// How long a subscriber without room may take.
+const SECONDS: u64 = 4;
+
 /// One end writes a track of some kind, and the other reads it, or its headers alone. In the end each frame that came was written
-/// just so, and all came unless they were too old, which only some scripts allow. Both ends have no stream left. Less
+/// just so, and all came unless they were too old or found no room, which only some scripts allow. Both ends have no stream left. Less
 /// than 100 if not, which says where it failed.
 pub fn frame_cases(bytes: &[u8]) -> u64 {
     let mut script = Script { rest: bytes };
@@ -167,7 +180,9 @@ pub fn frame_cases(bytes: &[u8]) -> u64 {
     let mut ends = Vec::new();
     // An encoder alone counts as 210 KiB. The slabs are small, so that sizes come in pieces too.
     ends.push(Endpoint::with_limits(1 << 22, 16, 2000, limits));
-    ends.push(Endpoint::with_limits(1 << 22, 24, 2000, limits));
+    // Half of the subscribers have room for a few groups only, and lose what doesn't fit.
+    let is_small = kind / 128 == 1;
+    ends.push(Endpoint::with_limits(if is_small { 1 << 11 } else { 1 << 22 }, 24, if is_small { 40 } else { 2000 }, limits));
     let mut pair = Pair::new(ends);
     let may_age = kind / 16 % 4 == 3;
     let info = Info {
@@ -210,6 +225,8 @@ pub fn frame_cases(bytes: &[u8]) -> u64 {
         frame: Vec::new(),
         count: 0,
         is_wrong: false,
+        may_miss: is_small,
+        has_missed: false,
     };
     let mut written: Vec<Written> = Vec::new();
     let mut writing: Option<Writing> = None;
@@ -292,6 +309,23 @@ pub fn frame_cases(bytes: &[u8]) -> u64 {
     if let Some(it) = pair.end(1) {
         reading.read(it, written.as_slice());
     }
+    if is_small {
+        // What got nowhere is given up after a second, and so is what nobody names any more.
+        'seconds: for second in 0..SECONDS {
+            let now = (second + 1) * 1000;
+            if let Some(it) = pair.end(0) {
+                it.advance(now);
+            }
+            if let Some(it) = pair.end(1) {
+                it.advance(now);
+            }
+            pair.settle(16);
+            if let Some(it) = pair.end(1) {
+                reading.read(it, written.as_slice());
+            }
+            pair.settle(16);
+        }
+    }
     let is_quiet = match pair.end(0) {
         Some(it) => it.is_quiet(),
         None => false,
@@ -300,7 +334,7 @@ pub fn frame_cases(bytes: &[u8]) -> u64 {
         Some(it) => is_quiet && it.is_quiet(),
         None => false,
     };
-    let is_short = !may_age && reading.count != written.len();
+    let is_short = !may_age && !is_small && reading.count != written.len();
     if pair.is_wrong {
         return 50;
     }

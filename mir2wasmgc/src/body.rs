@@ -503,7 +503,11 @@ impl Body<'_, '_, '_> {
                     let is_in = Expr::op(I::I64LtU, [value.clone(), Expr::I64(end)]);
                     Expr::op(I::Select, [wrapped(value), Expr::I32(end as i32), is_in])
                 }
-                _ => value,
+                // Rattle's keys are the bits of the number.
+                _ => match leaf {
+                    Leaf::Int(int) => ops::bits_of(int, value),
+                    _ => value,
+                },
             };
             let keys = arms
                 .iter()
@@ -512,7 +516,6 @@ impl Body<'_, '_, '_> {
                 .push(To::Switch(value, keys.zip(bodies).collect(), otherwise));
             return Ok(());
         }
-        // Rattle's keys are the bits of the number.
         let equal = match leaf.value() {
             ValType::I64 => I::I64Eq,
             _ => I::I32Eq,

@@ -3861,6 +3861,9 @@ Bytes from a `Uint8Array` into a module, in ns:
 
 - **The linear memory earns its place.** JavaScript has no way to copy a whole array into the garbage collector's, so pure modules pay up to 65 times as much for the copy.
 - **JavaScriptCore doesn't fall behind V8** where the garbage collector is used. An `array.copy` of 64 kB takes 0.71 µs there and 1.3 in V8, a read behind a `ref.cast` 1.5 and 1.3 times one without, and maps the same in both.
+- **What was planned and isn't built, so these numbers aren't of it:**
+  - An enum was to be a WebAssembly struct with a subtype for each variant, and `Option<Box<T>>` a reference that may be null. Here each is a tag and slots that the variants share, in locals wherever MIR has the value in one, and in the slots of whatever struct holds it. That allocates nothing for an enum, but a large one, such as `moq_wire`'s messages, is many slots to copy. We didn't measure the other way.
+  - A payload was to stay a `Uint8Array` that the module only refers to, by an `externref`. MIR has no type for one, and these four crates take slices alone, so whatever a host lends is copied whole. A host that keeps a payload to itself lends just its header.
 - **`mir2rs` is still smaller for `moq_wire`, by 38%, and four times as fast.** Its shortcomings on the web are the allocator that each package brings, a `free` for each object, and `rustc` in between, which [this repository's plan](quest/m14/README.md) for the web rejected.
 
 ## Straight to LLVM

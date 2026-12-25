@@ -128,3 +128,17 @@ fn no_length_is_cut_short() {
         assert_eq!(seen, json!([wanted, wanted, wanted, wanted]));
     }
 }
+
+/// So many arms become a table, and MIR has the bits of a negative number as a key.
+#[test]
+fn a_dense_switch_on_a_signed_number() {
+    let arms: String = (0..=40)
+        .chain(160..=192)
+        .map(|it| format!("{it} => {{ return {}:u32 }} ", it + 1000))
+        .collect();
+    let mir = format!(
+        "fn arm(_0: i8) -> u32 {{ switch _0 {{ {arms} otherwise => {{ return 7:u32 }} }} }}"
+    );
+    let calls = r#"for it in i8::MIN..=i8::MAX { println!("arm {} {}", it.shown(), mir::arm(it).shown()); }"#;
+    compare(&mir, &["arm"], calls, &["arm"]);
+}

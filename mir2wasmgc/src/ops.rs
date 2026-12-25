@@ -105,7 +105,7 @@ fn wrap(int: Int, value: Expr) -> Expr {
 }
 
 /// The bits of a number, with zeros above them.
-fn bits_of(int: Int, value: Expr) -> Expr {
+pub fn bits_of(int: Int, value: Expr) -> Expr {
     match int {
         Int::I8 => wrap(Int::U8, value),
         Int::I16 => wrap(Int::U16, value),

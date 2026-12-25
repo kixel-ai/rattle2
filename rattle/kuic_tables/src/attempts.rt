@@ -1,0 +1,109 @@
+//! What arrived for connections that nobody accepted yet.
+//!
+//! Anyone can start an attempt and send it more, so there is a limit on how many there are, on what each one costs, and on what
+//! all of them cost. A caller charges for each item what it takes in memory, and not only its bytes, or many small ones would
+//! pass.
+
+use std::collections::HashMap;
+
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// The most attempts at once.
+    pub attempts: usize,
+    /// What the items of one may cost.
+    pub each: u64,
+    /// What the items of all may cost.
+    pub total: u64,
+}
+
+/// An item with what it costs.
+#[derive(Drop)]
+pub struct Charged<T> {
+    pub cost: u64,
+    pub item: T,
+}
+
+#[derive(Drop)]
+pub(crate) struct Attempt<T> {
+    pub cost: u64,
+    pub items: Vec<Charged<T>>,
+}
+
+#[derive(Drop)]
+pub struct Attempts<T> {
+    limits: Limits,
+    cost: u64,
+    /// The keys are ours, so they need no seed.
+    attempts: HashMap<u64, Attempt<T>>,
+    ghost valid: { specs.Bounded limits cost attempts },
+}
+
+impl<T: Drop> Attempts<T> {
+    pub fn new(limits: Limits) -> Attempts<T>
+        ensures { (result.limits ≡ limits) × ((id : ℕ) → specs.items_of result.attempts id ≡ None) }
+    {
+        Attempts { limits, cost: 0, attempts: HashMap::new() }
+    }
+
+    /// How many there are.
+    pub fn len(&self) -> usize
+        ensures { (result ≡ length self.now.attempts) × (result ≤ self.now.limits.attempts) }
+    {
+        self.attempts.len()
+    }
+
+    /// What the items of all of them cost.
+    pub fn cost(&self) -> u64
+        ensures { (result ≡ specs.cost_of_all self.now.attempts) × (result ≤ self.now.limits.total) }
+    {
+        self.cost
+    }
+
+    /// Starts an attempt. False, and nothing changes, if there are too many, or this one is there.
+    pub fn open(&mut self, id: u64) -> bool
+        ensures limits { self.new.limits ≡ self.old.limits }
+        ensures refused { result ≡ false → self.new ≡ self.old }
+        ensures opened {
+            result ≡ true → (specs.items_of self.old.attempts id ≡ None)
+            × ((other : ℕ) → specs.items_of self.new.attempts other ≡ cond (specs.same_id id other) (Some []) (specs.items_of self.old.attempts other))
+        }
+    {
+        if self.attempts.len() >= self.limits.attempts || self.attempts.contains_key(&id) {
+            return false;
+        }
+        self.attempts.insert(id, Attempt { cost: 0, items: Vec::new() });
+        true
+    }
+
+    /// Keeps an item for an attempt. False, and the item is dropped, if there is no such attempt, or it or all of them would cost
+    /// too much.
+    pub fn push(&mut self, id: u64, cost: u64, item: T) -> bool
+        ensures limits { self.new.limits ≡ self.old.limits }
+        ensures refused { result ≡ false → self.new ≡ self.old }
+        ensures pushed {
+            result ≡ true → (other : ℕ) → specs.items_of self.new.attempts other
+            ≡ specs.pushed (specs.same_id id other) (record { cost = cost; item = item }) (specs.items_of self.old.attempts other)
+        }
+    {
+        let Some(attempt) = self.attempts.get(&id) else { return false };
+        if cost > self.limits.total - self.cost || cost > self.limits.each - attempt.cost {
+            return false;
+        }
+        let Some(attempt) = self.attempts.get_mut(&id) else { unreachable!() };
+        attempt.cost += cost;
+        attempt.items.push(Charged { cost, item });
+        self.cost += cost;
+        true
+    }
+
+    /// Ends an attempt, and gives what arrived for it, the oldest first.
+    pub fn take(&mut self, id: u64) -> Option<Vec<Charged<T>>>
+        ensures limits { self.new.limits ≡ self.old.limits }
+        ensures { result ≡ specs.items_of self.old.attempts id }
+        ensures taken { (other : ℕ) → specs.items_of self.new.attempts other ≡ cond (specs.same_id id other) None (specs.items_of self.old.attempts other) }
+    {
+        let Attempt { cost, items } = self.attempts.remove(&id)?;
+        self.cost -= cost;
+        Some(items)
+    }
+}

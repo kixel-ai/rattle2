@@ -2,6 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 
+pub mod Caching
+pub mod Charging
 pub mod Kept
 pub mod Routing
 

@@ -34,10 +34,10 @@ other_than id it = cond (is id it) none it
 
 -- ---- Names
 
-abbrev pub at : Names ℕ → List ℕ → Option ℕ
+abbrev pub at : {V : Type 0} → Names V → List ℕ → Option V
 at names name = value_at names name
 
-abbrev pub size : Names ℕ → ℕ
+abbrev pub size : {V : Type 0} → Names V → ℕ
 size names = table_size names
 
 -- One name now leads there, and each other where it did.
@@ -58,8 +58,12 @@ abbrev pub first_in : ℕ → List Held → Option (List ℕ)
 first_in _ [] = none
 first_in role (first ∷ rest) = cond (same_id first.role role) (some first.name) (first_in role rest)
 
+-- What a table of values by owner has for one.
+abbrev pub owner_of : {V : Type 0} → List (ℕ × V) → ℕ → Option V
+owner_of map id = hashed.lookup map (λ key. same_id id key)
+
 abbrev pub owner : List (ℕ × List Held) → ℕ → Option (List Held)
-owner owners id = hashed.lookup owners (λ key. same_id id key)
+owner owners id = owner_of owners id
 
 abbrev pub held : Option (List Held) → List Held
 held none = []

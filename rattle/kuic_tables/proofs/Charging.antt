@@ -1,0 +1,123 @@
+-- The goals of `attempts.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Charging ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_tables.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use default_hasher, same_nat
+from Rattle.kuic_tables.specs.Attempts use Bounded, cost_of
+from Rattle.kuic_tables.specs.Routes use owner_of, same_id
+from Rattle.kuic_tables.specs.Sums use HasDistinct, changed, parted, sum, weighs
+from Rattle.kuic_tables.types use attempts-Attempt as Attempt, attempts-Charged as Charged, attempts-Limits as Limits
+from Rattle.std.specs.Collections.Hashed use referent
+from Rattle.moq_dial.specs.Lemmas use lent
+from Rattle.std.contracts use collections-hash_map-map-HashMap-kept_invariants-Hidden, collections-hash_map-map-HashMap-read-Hidden
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {T : Type 0} where
+  cost : Attempt T → ℕ
+  cost it = it.cost
+
+  cost_more : (list : List (Charged T)) (last : Charged T) → cost_of (list ++ [ last ]) ≡ cost_of list + last.cost
+  cost_more [] last = grind
+  cost_more (first ∷ rest) last = omega only (cost_more rest last)
+
+  -- What one attempt has changes, and the costs by just that.
+  bounded : (limits : Limits) (was now id : ℕ) (value : Option (Attempt T)) (old new : List (ℕ × Attempt T))
+      → Bounded limits was old → HasDistinct old → HasDistinct new
+      → ((other : ℕ) → owner_of new other ≡ cond (same_id id other) value (owner_of old other))
+      → length new ≤ limits.attempts
+      → ((it : Attempt T) → value ≡ some it → (it.cost ≡ cost_of it.items) × (it.cost ≤ limits.each))
+      → now + weighs (λ it. it.cost) (owner_of old id) ≡ was + weighs (λ it. it.cost) value
+      → now ≤ limits.total
+      → Bounded limits now new
+  bounded limits was now id value old new it distinct_old distinct_new each few good costs total = record {
+      few = few;
+      each = λ other own is. by_bool (same_id id other)
+        (λ e. good own (sym (each other ∙ ap (λ b. cond b value (owner_of old other)) e) ∙ is))
+        λ e. it.each other own (sym (each other ∙ ap (λ b. cond b value (owner_of old other)) e) ∙ is);
+      all =
+        let sums = changed (λ it. it.cost) id value old new distinct_old distinct_new each in
+        omega only (sums, costs, it.all);
+      total = total;
+    }
+
+  part : (limits : Limits) (all id : ℕ) (map : List (ℕ × Attempt T)) → Bounded limits all map → HasDistinct map → (it : Attempt T)
+      → owner_of map id ≡ some it → it.cost ≤ all
+  part limits all id map valid distinct it is =
+      let whole = parted (λ it. it.cost) id map distinct in
+      let own : weighs (λ it. it.cost) (owner_of map id) ≡ it.cost = ap (weighs (λ it. it.cost)) is in
+      omega only (whole, own, valid.all)
+
+mod _ {𝓁} ⦃the-read : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-hash_map-map-HashMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub attempts-impl-Attempts-T-open-invariant_of-self : needs.attempts-impl-Attempts-T-open-invariant_of-self-goal {𝓁}
+  attempts-impl-Attempts-T-open-invariant_of-self _ known =
+      let old = known.args.self.old in
+      let step = (known.insert.ensures.value default_hasher).1 in
+      let free : owner_of old.attempts known.args.id ≡ none = grind (default_hasher) in
+      let few : length old.attempts < old.limits.attempts = grind in
+      record { valid = bounded old.limits old.cost old.cost known.args.id (some (record { cost = 0; items = known.new.result })) old.attempts known.borrow-insert.new
+        known.ranges.self-invariant.valid step.was_map.distinct step.is_map.distinct step.lookups
+        (grind only (step.count, free, few))
+        (λ it is. let cost : it.cost ≡ 0 = sym (ap (λ o. weighs (λ i. i.cost) o) is) in
+          let items : it.items ≡ [] = grind only (is, known.new.ensures.value) in
+          (cost ∙ ap cost_of (sym items), omega only cost))
+        (ap (λ o. old.cost + weighs (λ it. it.cost) o) free) known.ranges.self-invariant.valid.total }
+
+  pub attempts-impl-Attempts-T-take-invariant_of-self : needs.attempts-impl-Attempts-T-take-invariant_of-self-goal {𝓁}
+  attempts-impl-Attempts-T-take-invariant_of-self _ known =
+      let old = known.args.self.old in
+      let step = known.remove-cost.ensures.value default_hasher in
+      record { valid = bounded old.limits old.cost old.cost known.args.id none old.attempts known.borrow-remove.new
+        known.ranges.self-invariant.valid step.1.was_map.distinct step.1.is_map.distinct step.1.lookups
+        (omega only (step.1.count, known.ranges.self-invariant.valid.few)) (λ _ e. absurd (grind only e)) (ap (λ o. old.cost + weighs (λ it. it.cost) o) (sym step.0 ∙ known.in_err-cost.is)) known.ranges.self-invariant.valid.total }
+
+  pub attempts-impl-Attempts-T-take-overflow_sub-cost : needs.attempts-impl-Attempts-T-take-overflow_sub-cost-goal {𝓁}
+  attempts-impl-Attempts-T-take-overflow_sub-cost _ known =
+      let old = known.args.self.old in
+      let step = known.remove-cost.ensures.value default_hasher in
+      part old.limits old.cost known.args.id old.attempts known.ranges.self-invariant.valid step.1.was_map.distinct known.in_ok-cost.field-0
+        (sym step.0 ∙ known.in_ok-cost.is)
+
+  pub attempts-impl-Attempts-T-take-invariant_of-self-2 : needs.attempts-impl-Attempts-T-take-invariant_of-self-2-goal {𝓁}
+  attempts-impl-Attempts-T-take-invariant_of-self-2 _ known =
+      let old = known.args.self.old in
+      let step = known.remove-cost.ensures.value default_hasher in
+      let was = sym step.0 ∙ known.in_ok-cost.is in
+      let fits = part old.limits old.cost known.args.id old.attempts known.ranges.self-invariant.valid step.1.was_map.distinct known.in_ok-cost.field-0 was in
+      record { valid = bounded old.limits old.cost (old.cost - known.in_ok-cost.field-0.cost) known.args.id none old.attempts known.borrow-remove.new
+        known.ranges.self-invariant.valid step.1.was_map.distinct step.1.is_map.distinct step.1.lookups
+        (omega only (step.1.count, known.ranges.self-invariant.valid.few)) (λ _ e. absurd (grind only e)) (let own : weighs (λ it. it.cost) (owner_of old.attempts known.args.id) ≡ known.in_ok-cost.field-0.cost = ap (weighs (λ it. it.cost)) was in
+          omega only (own, fits)) (omega only known.ranges.self-invariant.valid.total) }
+
+  pub attempts-impl-Attempts-T-push-invariant_of-self : needs.attempts-impl-Attempts-T-push-invariant_of-self-goal {𝓁}
+  attempts-impl-Attempts-T-push-invariant_of-self _ known =
+      let old = known.args.self.old in
+      let id = known.args.id in
+      let got = known.in-Some-get_mut.field-0 in
+      let valid = known.ranges.self-invariant.valid in
+      let lends = lent _ got (known.get_mut-attempt.ensures.value default_hasher) known.in-Some-get_mut.is in
+      let seen : some known.in-Some.field-0.now ≡ some got.old =
+        sym (ap referent known.in-Some.is) ∙ known.get-attempt.ensures.value default_hasher ∙ lends.0 in
+      let same : known.in-Some.field-0.now.cost ≡ got.old.cost = ap (λ o. weighs (λ it. it.cost) o) seen in
+      let had = valid.each id got.old lends.0 in
+      let cost : got.new.cost ≡ got.old.cost + known.args.cost = ap (λ it. it.cost) known.end-attempt in
+      let items : cost_of got.new.items ≡ cost_of got.old.items + known.args.cost =
+        ap (λ it. cost_of it.items) known.end-attempt ∙ ap cost_of known.push.ensures.value
+          ∙ cost_more got.old.items (record { cost = known.args.cost; item = known.args.item }) in
+      let own : weighs (λ it. it.cost) (owner_of old.attempts id) ≡ got.old.cost = ap (weighs (λ it. it.cost)) lends.0 in
+      record { valid = bounded old.limits old.cost (old.cost + known.args.cost) id (some got.new) old.attempts known.borrow-get_mut.new
+        valid lends.1.was_map.distinct lends.1.is_map.distinct lends.1.lookups
+        (let count : length known.borrow-get_mut.new ≡ length old.attempts = grind only (lends.1.count, lends.0) in
+          omega only (count, valid.few))
+        (λ it is. let own_is : got.new ≡ it = grind only is in
+          subst {A = Attempt _} (λ o. (o.cost ≡ cost_of o.items) × (o.cost ≤ old.limits.each)) own_is
+            (omega only (cost, items, had.0), omega only (cost, same, known.if-cost-each.is, had.1)))
+        (omega only (own, cost))
+        (omega only (known.if-cost-total.is, valid.total)) }

@@ -1,6 +1,7 @@
 //! A small library written by hand, for what no proven crate does yet: calls and drops that wait for another thread, a value that
-//! isn't `Sync`, and one that needs more alignment than an allocator may give. A binding that keeps a lock of its language's across a wait waits forever, if
-//! the other thread needs that lock. `api.json` is its `Api`, as the collector would have it.
+//! isn't `Sync`, one that needs more alignment than an allocator may give, and an enum without data that has functions. A binding
+//! that keeps a lock of its language's across a wait waits forever, if the other thread needs that lock. `api.json` is its `Api`, as
+//! the collector would have it.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -97,6 +98,30 @@ impl Drop for Guest {
     fn drop(&mut self) {
         self.gate.pass();
         LIVE.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Where a gate is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Closed,
+    Open,
+}
+
+impl Phase {
+    pub fn of(gate: &Gate) -> Self {
+        match gate.0.state().is_open {
+            true => Self::Open,
+            false => Self::Closed,
+        }
+    }
+
+    pub fn is_open(self) -> bool {
+        self == Self::Open
+    }
+
+    pub fn or(self, other: Self) -> Self {
+        if self.is_open() { self } else { other }
     }
 }
 

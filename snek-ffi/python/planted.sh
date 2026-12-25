@@ -5,7 +5,7 @@
 # ../planted.sh does for C. The same runs see nothing wrong without a mistake.
 #
 # `always-leaf` hangs: a call that waits keeps the GIL, which the thread that would end the wait wants. test.py stops it after
-# LIMIT seconds.
+# LIMIT seconds. The others without `python-` are in what every binding calls Rust with.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -15,10 +15,13 @@ trap 'rm -rf "$out"' EXIT
 
 # A mistake, the run of test.sh that sees it, and what that then says.
 mistakes="
-direct-swap | moq_auth | moq_auth.s calls.txt, by positions: Different
-python-variant | moq_wire | moq_wire.s calls.txt, by positions: Different
-loose-view | views | None and not <class 'slab.BorrowError'>
-free-taken | close | AddressSanitizer: heap-use-after-free
+python-argument-swap | slab | of slab.s calls.txt: this isn.t so
+python-variant | moq_wire | of moq_wire.s calls.txt: this isn.t so
+silent-copy | stays | 1 of these were large, not 0
+used-after-move | moves | AddressSanitizer: heap-use-after-free
+python-freed-twice | moves | AddressSanitizer: heap-use-after-free
+python-lender-lost | borrows | a borrow is invalid
+lent-forever | borrows | None and not <class 'boundary.BorrowError'>
 always-leaf | waits | Timeout
 "
 # Its `snek ffi` has the feature `planted`, which the real one never has.

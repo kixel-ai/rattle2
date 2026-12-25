@@ -306,10 +306,15 @@ impl Emitter<'_, '_> {
             (Surface::Named { .. }, _) => {
                 return Ok(match &*self.kind(id)? {
                     Kind::Value(it) => it.traits,
-                    Kind::Opaque(_) => Traits {
-                        clone: self.is_copy(id)?,
-                        ..none
-                    },
+                    Kind::Opaque(_) => {
+                        let is_eq = self.is_eq(id)?;
+                        Traits {
+                            clone: self.is_copy(id)?,
+                            partial_eq: is_eq,
+                            eq: is_eq,
+                            ..none
+                        }
+                    }
                 });
             }
             (Surface::Tuple(fields), _) if fields.len() > 12 => return Ok(none),

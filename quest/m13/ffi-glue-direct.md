@@ -2,7 +2,7 @@
 
 ## Goal
 
-`snek ffi CRATE --lang python` writes a CPython extension in Rattle that calls the crate without a C ABI of our own in between, and LLVM builds it. `snek-std`, `snek-python` and `direct.rs` are gone, and with them the last Rust of a binding. It is the pattern for every language whose runtime loads native modules: Kotlin, Node and React Native.
+`snek ffi CRATE --lang python` writes a CPython extension in Rattle that calls the crate without a C ABI of our own in between, and LLVM builds it. `snek-std`, `snek-python` and `call.rs` are gone, and with them the last Rust of a binding. It is the pattern for every language whose runtime loads native modules: Kotlin, Node and React Native.
 
 ## Plan
 
@@ -12,9 +12,9 @@
 - `[c]` names the functions that only CPython has, as `host`, and `just c` refuses any other that is missing.
 - **What that example showed:** a clause about contents is true only of what never changes, such as `bytes`. A borrowed reference out of a list or a dictionary has no owner that keeps it, so import the function that gives a strong one. Nothing says that no exception is set when a function is called, so clear or raise one before the next call. A callee may let go of the GIL or run Python code, so no import is `#[total]`.
 - **Refused by Rattle's compiler beyond [the C functions](/quest/m13/ffi-glue-c.md):** a reference of ours that isn't given back once, and a call without the GIL. The token is `Copy`, so nothing can take it away. Instead, what runs without the GIL is a closure that has to be `Send`, which none that uses the token is. Plant a mistake for each.
-- The Python that a caller sees, its stubs and its tests stay as [the extension in Rust](https://github.com/kixel-ai/rattle2/pull/212) has them. Its replay on each CPython, its thread tests and its planted mistakes are the test.
+- The Python that a caller sees, its stubs and its tests stay as [the extension in Rust](https://github.com/kixel-ai/rattle2/pull/253) has them. Its replay on each CPython, its thread tests and its planted mistakes are the test.
 - `snek ffi` shares what doesn't depend on the language, such as how an argument is borrowed or moved, with the C functions.
-- Measure the same ten calls, against that extension.
+- Measure the same twelve calls, against that extension.
 
 ## Required
 

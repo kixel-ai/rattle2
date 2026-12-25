@@ -256,6 +256,28 @@ fn a_crate_without_a_manifest_is_noticed() {
     );
 }
 
+/// An older commit has the same folders, and nobody can add the key to it.
+#[test]
+fn a_commit_from_before_the_key_skips_what_is_skipped_now() {
+    let (_folder, repo) = program();
+    write(&repo.root.join("rattle/old/proofs/Lib.antt"), b"").unwrap();
+    let git = |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root));
+    git(&["add", "-A"]).unwrap();
+    let author = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+    let plain = [
+        "-c",
+        "commit.gpgSign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+    ];
+    git(&[&author[..], &plain, &["commit", "-q", "-m", "old"]].concat()).unwrap();
+    let skips = format!("skipped = [\"old\"]\n{ROOT}");
+    fs::write(repo.root.join("snek.toml"), skips).unwrap();
+    let tree = Tree::of(&repo, Tree::commit(&repo, "HEAD").unwrap()).unwrap();
+    let there = tree.repo().unwrap().manifest().unwrap();
+    assert!(there.crates().eq(repo.manifest().unwrap().crates()));
+}
+
 #[test]
 fn a_crate_can_be_named_as_a_part() {
     let folder = tempfile::tempdir().unwrap();

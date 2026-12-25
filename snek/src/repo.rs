@@ -399,6 +399,15 @@ impl Tree {
             folder.path().join("snek.toml").exists(),
             "{commit} is from before each crate had a snek.toml"
         );
+        // One from before that key has the folders of now, and nothing said that they are skipped.
+        let file = folder.path().join("snek.toml");
+        if !read_toml::<toml::Table>(&file)?.contains_key("skipped")
+            && let Some(skipped) =
+                read_toml::<toml::Table>(&repo.root.join("snek.toml"))?.get("skipped")
+        {
+            let text = format!("skipped = {skipped}\n{}", fs::read_to_string(&file)?);
+            fs::write(&file, text)?;
+        }
         Ok(Tree { commit, folder })
     }
 

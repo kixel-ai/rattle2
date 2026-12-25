@@ -1,5 +1,6 @@
 //! One program of two that share crates, so that what one has can be used with the types of the other.
 
+use crate::interface::Interface;
 use crate::syntax::Program;
 use std::collections::BTreeMap;
 
@@ -47,5 +48,21 @@ impl Program {
         add(&mut self.thread_locals, more.thread_locals, |_, a, b| {
             a == b
         })
+    }
+}
+
+impl Interface {
+    /// The public items of both, for the [program that has both](Program::join). One that both have has to be the same.
+    pub fn join(&mut self, more: Interface) -> Result<(), String> {
+        add(&mut self.targets, more.targets, |_, a, b| a == b)?;
+        add(&mut self.functions, more.functions, |_, a, b| a == b)?;
+        add(&mut self.imports, more.imports, |_, a, b| a == b)?;
+        add(&mut self.types, more.types, |_, a, b| a == b)?;
+        for it in more.impls {
+            if !self.impls.contains(&it) {
+                self.impls.push(it);
+            }
+        }
+        Ok(())
     }
 }

@@ -279,7 +279,7 @@ cancellation-sim: toolchain
 ffi-measure:
     quest gate ffi/measure.sh
 
-# Check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant.
+# Check that TypeScript and Python each notice a swapped parameter name and a wrong discriminant.
 ffi-bugs:
     quest gate ffi/planted.sh
 

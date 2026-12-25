@@ -1,0 +1,335 @@
+//! Where the items of several crates go, and what of them is refused.
+
+use mir2rs::{Goal, Library};
+use std::fmt::Write;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// `d`, whose type and method the others use. It has no proof of its own.
+const SHARED: &str = "\
+crate d
+public_type d::T {
+    field \"n\" \"u32\" private
+    drop \"d::T::impl-Drop::drop\"
+    send
+    sync
+}
+public_type d::Plain {
+    derive \"Copy\"
+    field \"n\" \"u32\" public
+    send
+    sync
+}
+public_fn \"d::impl-T::get\" {
+    on \"T\" \"d::T\"
+    receiver \"&self\" \"d::T\"
+    result \"u32\"
+}
+";
+const SHARED_MIR: &str = "
+type d::T { variant(u32) }
+type d::Plain { variant(u32) }
+fn \"d::T::impl-Drop::drop\"(_0: non_null) -> unit { return 0:unit }
+fn \"d::impl-T::get\"(_0: non_null) -> u32 { return 0:u32 }
+";
+
+/// A folder with proven crates and the manifest of a library.
+struct Repo(tempfile::TempDir);
+
+impl Repo {
+    fn new() -> Self {
+        let it = Self(tempfile::tempdir().expect("a folder"));
+        it.write("snek.toml", "");
+        it.write("rattle/d/snek.toml", "");
+        it
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.0.path().join(path);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        std::fs::write(path, text).expect("a file");
+    }
+
+    /// A crate with this in its `[rs]`, whose proof has the shared items too.
+    fn proven(&self, name: &str, rs: &str, interface: &str, mir: &str) {
+        self.write(&format!("rattle/{name}/snek.toml"), &format!("[rs]\n{rs}"));
+        let interface = interface.to_string() + SHARED;
+        self.write(&format!("rattle/{name}/mir/interface.txt"), &interface);
+        let mir = mir.to_string() + SHARED_MIR;
+        self.write(&format!("rattle/{name}/mir/program.mir"), &mir);
+        self.write(&format!("rattle/{name}/mir/program.sha256"), "");
+    }
+
+    /// A crate that makes a `d::T` and takes one, and has a type `Own` that no other has.
+    fn uses(&self, name: &str) {
+        let exports = format!(
+            "exports = [\"{name}::make\", \"{name}::take\", \"{name}::own\", \"{name}::cases\", \"d::impl-T::get\"]\ninterpreted = [\"{name}::cases\"]\n"
+        );
+        let mut interface = format!(
+            "public_type {name}::Own {{\nderive \"Copy\"\nfield \"plain\" \"Plain\" public\nsend\nsync\n}}\n"
+        );
+        for (function, signature) in [
+            ("make", "result \"T\" \"d::T\""),
+            ("take", "parameter it \"T\" \"d::T\"\nresult \"u32\""),
+            (
+                "own",
+                &format!("parameter it \"Own\" \"{name}::Own\"\nresult \"u32\""),
+            ),
+            ("cases", "result \"u32\""),
+        ] {
+            let _ = writeln!(
+                interface,
+                "public_fn {name}::{function} {{\n{signature}\n}}"
+            );
+        }
+        let mir = format!(
+            "type {name}::Own {{ term t0 = d::Plain variant(t0) }}
+            fn {name}::make() -> t0 {{ term t0 = d::T let _0: t0 return _0 }}
+            fn {name}::take(_0: t0) -> u32 {{ term t0 = d::T return 0:u32 }}
+            fn {name}::own(_0: t0) -> u32 {{ term t0 = {name}::Own return 0:u32 }}
+            fn {name}::cases() -> u32 {{ return 0:u32 }}"
+        );
+        self.proven(name, &exports, &interface, &mir);
+    }
+
+    fn library(&self, crates: &str) -> Result<Library> {
+        self.write("lib/library.toml", &format!("name = \"lib\"\n{crates}"));
+        Library::of_several(&self.0.path().join("lib"), &|folder| {
+            std::fs::read_to_string(folder.join("mir/program.mir")).map_err(|it| it.to_string())
+        })
+    }
+
+    /// The safe functions of a library.
+    fn api(&self, crates: &str) -> Result<String> {
+        let files = self.library(crates)?.files(Goal::Speed)?;
+        let api = files.into_iter().find(|it| it.0 == "api.rs");
+        Ok(api.expect("the safe functions").1)
+    }
+
+    #[track_caller]
+    fn refuses(&self, crates: &str, why: &str) {
+        let error = self.api(crates).expect_err(why);
+        assert!(error.contains(why), "{why}: {error}");
+    }
+}
+
+const BOTH: &str = "[[crates]]\ncrate = \"a\"\n[[crates]]\ncrate = \"b\"\n";
+const EDGE: &str = "[[crates]]\ncrate = \"d\"\nmodule = \"edge\"\n";
+
+/// The text of one module.
+fn module<'t>(api: &'t str, name: &str) -> &'t str {
+    let (_, rest) = api.split_once(&format!("pub mod {name} {{\n")).expect(name);
+    rest.split("\npub mod ").next().unwrap_or(rest)
+}
+
+#[test]
+fn a_type_that_two_crates_use_is_there_once() {
+    let repo = Repo::new();
+    repo.uses("a");
+    repo.uses("b");
+    let api = repo.api(&(BOTH.to_string() + EDGE)).expect("a library");
+    let [a, b, edge] = ["a", "b", "edge"].map(|it| module(&api, it));
+    for user in [a, b] {
+        assert!(user.contains("pub fn make() -> super::edge::T {"), "{user}");
+        assert!(
+            user.contains("pub fn take(it: super::edge::T) -> u32 {"),
+            "{user}"
+        );
+        assert!(user.contains("pub plain: super::edge::Plain,"), "{user}");
+        // Each has a type of this name, and they are two.
+        assert!(user.contains("pub struct Own {"), "{user}");
+        assert!(!user.contains("cases"), "{user}");
+    }
+    for once in [
+        "pub struct T(",
+        "pub struct Plain {",
+        "pub fn get(&self) -> u32",
+    ] {
+        assert!(edge.contains(once), "{edge}");
+        assert_eq!(api.matches(once).count(), 1, "{once} in {api}");
+    }
+}
+
+#[test]
+fn a_type_that_two_crates_each_define() {
+    let repo = Repo::new();
+    repo.uses("a");
+    repo.uses("b");
+    // Both export a method of it.
+    repo.refuses(
+        BOTH,
+        "the modules `a` and `b` would each define d::impl-T::get. List its crate `d` too",
+    );
+    // Both only use it.
+    let only = |it: &str| format!("[[crates]]\ncrate = \"{it}\"\nexports = [\"{it}::make\"]\n");
+    let both = only("a") + &only("b");
+    repo.refuses(
+        &both,
+        "the modules `a` and `b` would each define d::T. List its crate `d` too",
+    );
+    // One alone has what it uses.
+    let api = repo.api(&only("a")).expect("a library");
+    assert!(module(&api, "a").contains("pub struct T("), "{api}");
+}
+
+#[test]
+fn a_name_that_two_items_of_one_module_share() {
+    let repo = Repo::new();
+    let interface = "\
+public_fn a::one::f {
+    result \"u32\"
+}
+public_fn a::other::f {
+    result \"u32\"
+}
+public_fn a::types {
+    parameter one \"one::Plain\" \"a::one::Plain\"
+    parameter other \"other::Plain\" \"a::other::Plain\"
+}
+public_type a::one::Plain {
+    derive \"Copy\"
+    field \"n\" \"u32\" public
+    send
+    sync
+}
+public_type a::other::Plain {
+    derive \"Copy\"
+    field \"n\" \"u32\" public
+    send
+    sync
+}
+";
+    let mir = "fn a::one::f() -> u32 { return 0:u32 } fn a::other::f() -> u32 { return 0:u32 }
+        type a::one::Plain { variant(u32) } type a::other::Plain { variant(u32) }
+        fn a::types(_0: t0, _1: t1) -> unit { term t0 = a::one::Plain term t1 = a::other::Plain return 0:unit }";
+    let of = |exports: &str| format!("[[crates]]\ncrate = \"a\"\nexports = [{exports}]\n");
+    repo.proven(
+        "a",
+        "exports = [\"a::one::f\", \"a::other::f\", \"a::types\"]",
+        interface,
+        mir,
+    );
+    repo.refuses(
+        &of("\"a::one::f\", \"a::other::f\""),
+        "two exports of the module `a` are called f",
+    );
+    repo.refuses(
+        &of("\"a::types\""),
+        "can't export a::one::Plain and a::other::Plain, which have one name in Rust of the module `a`",
+    );
+    repo.api(&of("\"a::one::*\"")).expect("one of them");
+}
+
+/// Two crates have an impl for a type called `Plain`, and only one is of the type that is exported.
+#[test]
+fn a_conversion_of_another_type_of_the_same_name() {
+    let repo = Repo::new();
+    let with = |name: &str| {
+        let interface = format!(
+            "public_fn {name}::f {{\nparameter it \"Mark\" \"{name}::Mark\"\n}}\n\
+             public_type {name}::Mark {{\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}}\n\
+             public_impl {name} \"From<u32>\" for \"Mark\"\n"
+        );
+        let mir = format!(
+            "type {name}::Mark {{ variant(u32) }}
+            fn {name}::f(_0: t0) -> unit {{ term t0 = {name}::Mark return 0:unit }}
+            fn \"{name}::impl-From-for-Mark::from\"(_0: u32) -> t0 {{ term t0 = {name}::Mark let _1: t0 return _1 }}"
+        );
+        repo.proven(
+            name,
+            &format!("exports = [\"{name}::f\"]"),
+            &interface,
+            &mir,
+        );
+    };
+    with("a");
+    with("b");
+    let api = repo.api(BOTH).expect("a library");
+    for name in ["a", "b"] {
+        let own = module(&api, name);
+        assert_eq!(own.matches("impl From<u32> for Mark").count(), 1, "{api}");
+    }
+    let library = repo.library(BOTH).expect("a library");
+    let api = library.api().expect("its API");
+    assert_eq!(api.conversions.len(), 2);
+}
+
+#[test]
+fn what_a_manifest_cant_say() {
+    let repo = Repo::new();
+    repo.uses("a");
+    let own = "[[crates]]\ncrate = \"a\"\n";
+    for (crates, why) in [
+        (String::new(), "missing field `crates`"),
+        (
+            "[[crates]]\ncrate = \"z\"\n".into(),
+            "0 crates are called `z`",
+        ),
+        (EDGE.into(), "none of its crates has a proof"),
+        (format!("{own}{own}"), "two modules are called `a`"),
+        (format!("{own}{own}module = \"b\"\n"), "it lists a twice"),
+        (
+            format!("{own}module = \"mir\"\n"),
+            "no module can be called `mir`",
+        ),
+        (
+            format!("{own}module = \"lib\"\n"),
+            "no module can be called `lib`",
+        ),
+        (format!("{own}module = \"A\"\n"), "`A` isn't a name"),
+        (format!("{own}modul = \"b\"\n"), "unknown field `modul`"),
+        (
+            format!("{own}exports = [\"a::none\"]\n"),
+            "a::none isn't in the `[rs] exports`",
+        ),
+        (
+            format!("{own}exports = [\"a::none::*\"]\n"),
+            "a::none::* isn't in the `[rs] exports`",
+        ),
+    ] {
+        repo.refuses(&crates, why);
+    }
+    // Nothing has an item of this one.
+    repo.write("rattle/e/snek.toml", "");
+    repo.refuses(
+        &format!("{own}[[crates]]\ncrate = \"e\"\n"),
+        "none of its proofs has a public item of e",
+    );
+}
+
+#[test]
+fn crates_that_no_library_can_have() {
+    let repo = Repo::new();
+    repo.uses("a");
+    let add = |rs: &str, mir: &str| {
+        let interface = "public_fn b::f {\nresult \"u32\"\n}\n";
+        let rs = format!("exports = [\"b::f\"]\n{rs}");
+        repo.proven(
+            "b",
+            &rs,
+            interface,
+            &format!("fn b::f() -> u32 {{ return 0:u32 }}\n{mir}"),
+        );
+    };
+    add("[rs.stand-ins]\nd = \"real\"\n", "");
+    repo.refuses(BOTH, "for one with a stand-in, as of d");
+    // Joining the two would lose this.
+    add(
+        "",
+        "fn \"global::extern-allocate\"(_0: usize) -> usize { return _0 }",
+    );
+    repo.refuses(BOTH, "for one with a `#[global_allocator]`");
+    // An item of the same path that isn't the same.
+    repo.write(
+        "rattle/b/mir/program.mir",
+        "fn b::f() -> u32 { return 0:u32 } fn a::take() -> u32 { return 0:u32 }",
+    );
+    repo.refuses(BOTH, "b: a::take isn't the same in both programs");
+    add("", "");
+    let interface = SHARED.replace("result \"u32\"", "result \"u8\"");
+    repo.write(
+        "rattle/b/mir/interface.txt",
+        &format!("public_fn b::f {{\nresult \"u32\"\n}}\n{interface}"),
+    );
+    repo.refuses(BOTH, "b: d::impl-T::get isn't the same in both programs");
+}

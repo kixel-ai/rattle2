@@ -1,7 +1,6 @@
 //! The C that replays the calls of one crate.
 
-use crate::walk::{Answer, Language, Part, Reply, Result, Shape, Text, Walk};
-use serde_json::Value;
+use crate::walk::{Answer, Language, Part, Recorded, Reply, Result, Shape, Text, Walk};
 use snek_ffi::abi::{Abi, Ty};
 use snek_ffi::header::{c_int, declare};
 use snek_ffi::ir::{Closure, Function, Type};
@@ -11,10 +10,10 @@ use std::fmt::Write;
 struct C<'a>(&'a Abi<'a>);
 
 /// `answered` has the functions whose answer to each line of `cases.txt` the interpreter wrote down.
-pub fn program(abi: &Abi, calls: &[Value], answered: &[&Function]) -> Result<String> {
+pub fn program(abi: &Abi, calls: &[Recorded], answered: &[&Function]) -> Result<String> {
     let lib = &abi.prefix;
     let mut walk = Walk::new(abi.api, C(abi));
-    let (mut functions, mut body) = steps(&mut walk, calls, lib)?;
+    let (mut functions, mut body) = steps(&mut walk, calls)?;
     for it in answered {
         let (name, call) = (it.name(), abi.name(&it.path));
         writeln!(functions, "ANSWERS({call}, {lib})")?;
@@ -29,14 +28,10 @@ pub fn program(abi: &Abi, calls: &[Value], answered: &[&Function]) -> Result<Str
 }
 
 /// A function for each call, and for each value that no call has, and what calls all of them. C++ shares it.
-pub fn steps<L: Language>(
-    walk: &mut Walk<L>,
-    calls: &[Value],
-    lib: &str,
-) -> Result<(String, String)> {
+pub fn steps<L: Language>(walk: &mut Walk<L>, calls: &[Recorded]) -> Result<(String, String)> {
     // Each is a function of its own, as compilers take long for a large one.
     let (mut functions, mut body) = (String::new(), String::new());
-    for (n, it) in walk.blocks(calls, lib)?.iter().enumerate() {
+    for (n, it) in walk.blocks(calls)?.iter().enumerate() {
         let lines: String = it.lines.iter().map(|it| format!("\t{it}\n")).collect();
         write!(
             functions,

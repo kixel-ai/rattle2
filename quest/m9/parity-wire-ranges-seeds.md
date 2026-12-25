@@ -4,7 +4,7 @@
 
 Shrink and diagnose the two remaining differential mismatches (`SEED=231579` and `SEED=384214` out of 400,000 random cases on `wire` pin `e0c7a57f`) in [`parity/wire/tests/session/ranges.rs`](/parity/wire/tests/session/ranges.rs), allow `SEED=231579`'s [moq-dev/moq#13861](https://github.com/moq-dev/moq/issues/13861) range-start fallout narrowly in `Said::agree` / `Said::is_like`, root-cause `SEED=384214` (filing a `moq-dev/moq` issue and scoped allowance if `moq-net` is wrong, or fixing and proving `rattle/session_serve` if our port is wrong), add both shrunk deterministic cases, and verify 400,000 random range cases pass cleanly.
 
-Non-goals: keeping `Side::wait`'s `kio::Waiter` alive or auditing the earlier exception list (owned by [`parity-wire-ranges-waiter`](/quest/m9/parity-wire-ranges-waiter.md), [PR #375](https://github.com/kixel-ai/rattle2/pull/375)), fixing open-group range holes (owned by [`serve-open-group-ranges`](/quest/m11/moq-lite-session/serve-open-group-ranges.md)), advancing the `wire` pin (owned by [`moq-drift-and-cleanup`](/quest/m9/moq-drift-and-cleanup.md)), or collapsing `parity/wire` (owned by [`parity-single-pin`](/quest/m9/parity-single-pin.md)).
+Non-goals: keeping `Side::wait`'s `kio::Waiter` alive or auditing the earlier exception list (owned by `parity-wire-ranges-waiter`, [PR #375](https://github.com/kixel-ai/rattle2/pull/375)), fixing open-group range holes (owned by [`serve-open-group-ranges`](/quest/m11/moq-lite-session/serve-open-group-ranges.md)), advancing the `wire` pin (owned by [`moq-drift-and-cleanup`](/quest/m9/moq-drift-and-cleanup.md)), or collapsing `parity/wire` (owned by [`parity-single-pin`](/quest/m9/parity-single-pin.md)).
 
 ## Plan
 
@@ -30,7 +30,6 @@ Implementation:
 
 ## Related
 
-- [Keep kio::Waiter alive in parity/wire ranges test and prune stale exceptions](/quest/m9/parity-wire-ranges-waiter.md) - also edits `Said::agree` / `Said::is_like` in `parity/wire/tests/session/ranges.rs` ([PR #375](https://github.com/kixel-ai/rattle2/pull/375))
 - [Report SKIP and wake START when an open group ends past a range's start](/quest/m11/moq-lite-session/serve-open-group-ranges.md) - also adds deterministic cases to `parity/wire/tests/session/ranges.rs`
 - [Catch up with moq](/quest/m9/moq-drift-and-cleanup.md) - advances the `wire` pin and merges `parity/wire` into `parity/net`
 - [Unify oracle upstream pins and collapse parity/* into parity/moq and parity/kodecs](/quest/m9/parity-single-pin.md) - later collapses `parity/*` into `parity/moq`

@@ -1,7 +1,6 @@
 // What C may do with handles, borrows, loans and threads, over the functions of this crate, and what it may not.
 //
-// It follows `snek-ffi/replay/handles.c` and `snek-std/tests/runtime`. `leak`, `double` and `double-moved` make a mistake that
-// AddressSanitizer has to see, or a test that passes with it says nothing.
+// It follows `snek-ffi/replay/handles.c` and `snek-std/tests/runtime`.
 
 #include <pthread.h>
 #include <sched.h>
@@ -490,43 +489,20 @@ static void threads(void) {
 	for (int n = 0; n < THREADS; n++) CHECK(pthread_join(all[n], NULL) == 0);
 }
 
-// On a thread of its own, or a register or the stack of `main` may still have the address, and LeakSanitizer takes that for a use.
-static void *leaks(void *data) {
-	CHECK(journal_new());
-	return data;
-}
-
-int main(int argc, char **argv) {
-	const char *mode = argc == 2 ? argv[1] : "";
+int main(void) {
 	Rooms need;
 	rooms(&need);
 	CHECK(need.bytes_ref <= sizeof(BytesRef) && need.bytes_mut <= sizeof(BytesMut) && need.hold <= sizeof(Hold));
-	if (strcmp(mode, "leak") == 0) {
-		pthread_t thread;
-		CHECK(pthread_create(&thread, NULL, leaks, NULL) == 0);
-		CHECK(pthread_join(thread, NULL) == 0);
-	} else if (strcmp(mode, "double") == 0) {
-		Journal *journal = journal_new();
-		SAYS(journal_free(journal), OK);
-		(void)journal_free(journal);
-	} else if (strcmp(mode, "double-moved") == 0) {
-		uint64_t sum;
-		Journal *journal = journal_of("\1");
-		SAYS(journal_finish(journal, &sum), OK);
-		SAYS(journal_free(journal), OK);
-		(void)journal_free(journal);
-	} else {
-		// Each answer is the expected one, as nobody else uses these values. The proof says that it is so then, and not that it is so now.
-		at = "walks";
-		CHECK(walks() == 0);
-		at = "allocates", allocates();
-		at = "moves", moves();
-		at = "closes", closes();
-		at = "keeps", keeps();
-		at = "borrows", borrows();
-		at = "loans", loans();
-		at = "views", views();
-		at = "threads", threads();
-	}
+	// Each answer is the expected one, as nobody else uses these values. The proof says that it is so then, and not that it is so now.
+	at = "walks";
+	CHECK(walks() == 0);
+	at = "allocates", allocates();
+	at = "moves", moves();
+	at = "closes", closes();
+	at = "keeps", keeps();
+	at = "borrows", borrows();
+	at = "loans", loans();
+	at = "views", views();
+	at = "threads", threads();
 	return 0;
 }

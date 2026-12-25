@@ -171,10 +171,7 @@ impl Emitter<'_, '_> {
             if all.home(&path).is_none() {
                 let first = all.wrapped.iter().find(|it| it.id == id);
                 let names = [first.map_or(at, |it| it.module), at];
-                plant!(
-                    return Err(twice(&path, names.map(|it| all.name_of(it)))),
-                    "library-twice" => drop(names)
-                );
+                return Err(twice(&path, names.map(|it| all.name_of(it))));
             }
         }
         Ok(())

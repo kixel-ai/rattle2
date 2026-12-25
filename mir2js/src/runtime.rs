@@ -14,13 +14,9 @@ pub fn files(is_debug: bool) -> Vec<(String, String)> {
     .into_iter()
     .map(|(name, text)| (name.to_string(), text.to_string()))
     .collect::<Vec<_>>();
-    for (_name, text) in &mut files {
-        if is_debug {
+    if is_debug {
+        for (_, text) in &mut files {
             *text = text.replace("DEBUG: boolean = false", "DEBUG: boolean = true");
-        }
-        #[cfg(feature = "planted")]
-        {
-            *text = crate::planted::runtime(_name, text);
         }
     }
     files

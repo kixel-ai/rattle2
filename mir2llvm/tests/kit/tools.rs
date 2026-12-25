@@ -7,7 +7,7 @@ use std::time::Duration;
 
 pub use mir2llvm::tools::{clang, plain_clang, run_within, save};
 
-/// What each command but Cargo has. The slowest takes a few seconds, and code with a mistake may never end.
+/// What each command but Cargo has. The slowest takes a few seconds, and wrong code may never end.
 pub const LIMIT: Duration = Duration::from_secs(120);
 
 /// Runs a command, and gives what it wrote to standard output, or all of it as an error.

@@ -494,6 +494,12 @@ fn a_pointer_is_the_address_in_it() {
     let error =
         pointer(some, &format!("{types} {option}"), &plain, &written).expect_err("null may be one");
     assert!(error.contains("only an address can be missing"), "{error}");
+    let transparent = shape("repr \"transparent\"\n");
+    let around =
+        "type t::Handle { term t0 = t::Shelf variant(t0) } type t::Shelf { variant(non_null) }";
+    let text = pointer(some, &format!("{around} {option}"), &transparent, &written)
+        .expect("the list has the wrapper, and not what is in it");
+    assert!(text.contains("define ptr @f(i64 %a0)"), "{text}");
     // C's own memory for one has just the address too.
     let written = format!("parameter it \"&mut MaybeUninit<Handle>\" {handle}\nresult \"u32\"");
     let text = pointer(&lent, types, &plain, &written).expect("room for one");
@@ -540,6 +546,13 @@ fn a_pointer_is_the_address_in_it() {
         ),
         (
             "type t::Handle { variant(usize) }".to_string(),
+            &plain,
+            "it isn't one address, and nothing more",
+        ),
+        (
+            format!(
+                "type t::Handle {{ term t0 = u32 term t1 = core::option::Option<t0> variant(t1) }} {option}"
+            ),
             &plain,
             "it isn't one address, and nothing more",
         ),

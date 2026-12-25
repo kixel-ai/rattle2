@@ -4,7 +4,7 @@
 //! same from whichever host it is made on, has nothing of that host in it, and calls nothing that isn't on a list.
 
 use crate::tools::{llc, run_within, save};
-use crate::{Options, Target, planted};
+use crate::{Options, Target};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -138,8 +138,7 @@ pub fn linker(options: &Options) -> Command {
             let mut linker = Command::new("ld.lld");
             linker.arg("--as-needed");
             if target.is_android() {
-                let page = planted!(options, SmallPage => 4 << 10, ANDROID_PAGE);
-                linker.arg(format!("-zmax-page-size={page}"));
+                linker.arg(format!("-zmax-page-size={ANDROID_PAGE}"));
             }
             linker
         }

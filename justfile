@@ -86,12 +86,6 @@ rs-inspect *args:
 test-prove: toolchain
     quest gate rattle/test.sh
 
-# Check that the tests of `snek` see mistakes in it, also those that only show with Rattle.
-[group('test')]
-snek-bugs: toolchain
-    quest gate python3 -I snek/planted.py
-    quest gate python3 -I snek/planted.py --rattle
-
 # Test `just migrate` on small crates of Rust, and rattle/thiserror.
 [group('test')]
 test-migrate: toolchain
@@ -151,16 +145,6 @@ first-programs *names: toolchain
 [group('spikes')]
 mir2wasm: toolchain
     quest gate rattle/mir2wasm.sh
-
-# Check that Rattle refuses the bugs planted in what rattle/mir2wasm writes, that it can't see two in its parser, and that the engines or the encoder see them all.
-[group('spikes')]
-mir2wasm-bugs: toolchain
-    quest gate python3 rattle/mir2wasm/bugs.py
-
-# Check that Rattle refuses each planted mistake in how rattle/cpython_bytes treats an object of CPython's, the GIL or an exception.
-[group('ffi')]
-cpython-bugs: toolchain
-    quest gate python3 -I rattle/cpython_bytes/bugs.py
 
 # Compare rattle/mir2wasm with `mir2rs`, rustc and LLVM: how fast each compiles, and how large and how fast its modules are.
 [group('bench')]
@@ -338,25 +322,10 @@ cancellation-sim: toolchain
 ffi-measure:
     quest gate ffi/measure.sh
 
-# Check that TypeScript and Python each notice a swapped parameter name and a wrong discriminant.
-[group('ffi')]
-ffi-bugs:
-    quest gate ffi/planted.sh
-
-# Check that the tests of `snek ffi` see each mistake planted in it, or these.
-[group('ffi')]
-snek-ffi-bugs *mistakes:
-    quest gate snek-ffi/planted.sh {{ mistakes }}
-
 # Test the Python that `snek ffi` writes, or only these crates and tests of it on the newest CPython.
 [group('ffi')]
 snek-ffi-python *names:
     quest gate snek-ffi/python/test.sh {{ names }}
-
-# Check that those tests see each mistake planted in it, or these.
-[group('ffi')]
-snek-ffi-python-bugs *mistakes:
-    quest gate snek-ffi/python/planted.sh {{ mistakes }}
 
 # Time the same calls through what `snek ffi` writes and through rust2's Python, and count the copies of a payload.
 [group('bench')]

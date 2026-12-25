@@ -5,8 +5,7 @@
 
 use crate::system::{Part, linker, stand_ins};
 use crate::tools::{self, run_within, save};
-use crate::{AXIOMS, Binding, Options, RUNTIME, Request, Target, WIDE, WINDOWS};
-use crate::{planted, translate};
+use crate::{AXIOMS, Binding, Options, RUNTIME, Request, Target, WIDE, WINDOWS, translate};
 use rattle_ir::interface::{self, Interface};
 use rattle_ir::lines::Lines;
 use rattle_ir::proof;
@@ -156,14 +155,11 @@ impl Library<'_> {
         // It refuses two public functions of one name.
         run(Command::new("llvm-link").args(&parts).arg("-o").arg(&whole))?;
         let exports: Vec<&str> = self.exports.iter().map(String::as_str).collect();
-        let passes = planted!(options, NotHidden => "globaldce", "internalize,globaldce");
-        let mut opt = tools::passes(passes, &whole, &only);
-        if passes.starts_with("internalize") {
-            opt.arg(format!(
-                "-internalize-public-api-list={}",
-                exports.join(",")
-            ));
-        }
+        let mut opt = tools::passes("internalize,globaldce", &whole, &only);
+        opt.arg(format!(
+            "-internalize-public-api-list={}",
+            exports.join(",")
+        ));
         run(&mut opt)?;
         let object = work.join("whole.o");
         let mut llc = tools::llc(Path::new("only.bc"), self.level, Path::new("whole.o"));

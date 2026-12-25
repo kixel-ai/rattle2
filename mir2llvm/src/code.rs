@@ -4,7 +4,7 @@
 //! LLVM has one operator for a number and for a vector, so a [`Scalar`] here may be either.
 
 use crate::debug::Node;
-use crate::{Facts, Options, planted};
+use crate::{Facts, Options};
 use rattle_ir::syntax::{Binary, Cast, Format, Int, Mode, Rounding, Unary};
 use rattle_ir::types::{Id, Result, Type, Types};
 use std::fmt::{Arguments, Write};
@@ -415,8 +415,7 @@ impl<'o> Code<'o> {
             }
             // Nothing is said of a wrapping operator, as it may overflow.
             Mode::Wrapping | Mode::AnyNan => {
-                let flag = planted!(self.options, SignedWrap => "nsw ", "");
-                self.value(format_args!("{name} {flag}{} {a}, {b}", scalar.text()))
+                self.value(format_args!("{name} {} {a}, {b}", scalar.text()))
             }
         }
     }
@@ -434,8 +433,7 @@ impl<'o> Code<'o> {
         );
         let name = if is_rem { "rem" } else { "div" };
         if !scalar.is_signed() {
-            let flag = planted!(self.options, ExactDivision if !is_rem => "exact ", "");
-            return self.value(format_args!("u{name} {flag}{ty} {a}, {b}"));
+            return self.value(format_args!("u{name} {ty} {a}, {b}"));
         }
         let (first, last) = scalar.ends();
         let (first, last) = (scalar.number(first), scalar.number(last));
@@ -451,8 +449,7 @@ impl<'o> Code<'o> {
                 ));
                 self.test(&fits, scalar.lanes);
             }
-            let flag = planted!(self.options, ExactDivision if !is_rem => "exact ", "");
-            return self.value(format_args!("s{name} {flag}{ty} {a}, {b}"));
+            return self.value(format_args!("s{name} {ty} {a}, {b}"));
         }
         // Dividing by 1 in place of -1 can't overflow, and the result is put right after it.
         let flag = scalar.with(Kind::Bool).text();
@@ -643,7 +640,7 @@ impl<'o> Code<'o> {
         let comparison = match op {
             Binary::Eq => Some(("eq", "oeq")),
             Binary::Ne => Some(("ne", "une")),
-            Binary::Lt => Some(planted!(self.options, LessOrEqual => ("le", "ole"), ("lt", "olt"))),
+            Binary::Lt => Some(("lt", "olt")),
             Binary::Le => Some(("le", "ole")),
             Binary::Gt => Some(("gt", "ogt")),
             Binary::Ge => Some(("ge", "oge")),

@@ -29,8 +29,7 @@ pub fn classes<T: Eq + Hash>(
             let number = split.len();
             next.push(*split.entry((*own, calls)).or_insert(number));
         }
-        let is_done = plant!(split.len() == count, "js-fold" => true);
-        if is_done {
+        if split.len() == count {
             return (classes, count);
         }
         count = split.len();

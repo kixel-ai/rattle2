@@ -26,7 +26,7 @@ program() {
 	"${compile[@]}" "${flags[@]}" "${@:3}" -c "$2" -o "$out/${1##*.}/${1%.*}.o"
 	"${compile[0]}" "$out/${1##*.}/${1%.*}.o" "$library" "-Wl,-rpath,$(dirname "$library")" "${link[@]}" -o "$out/$1.run"
 }
-# Each takes a second or two. A mistake may have one wait for itself.
+# Each takes a second or two. A bug may have one wait for itself.
 run() {
 	local status=0
 	timeout -k 5 120 "$out/$1.run" "${@:2}" || status=$?

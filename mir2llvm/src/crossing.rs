@@ -8,7 +8,6 @@ use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
 use crate::form::{Form, Valid};
 use crate::value::{self, at};
-use crate::{Target, planted};
 use rattle_ir::interface::{Shape, Signature, Written, refuse_alias};
 use rattle_ir::layout::Layout;
 use rattle_ir::types::{Id, Result, Type};
@@ -76,12 +75,8 @@ impl<'t> Emitter<'t, '_> {
         for it in &crossings {
             values.extend(it.values.iter().cloned());
         }
-        let target = planted!(self.options, OtherRules => match self.options.target {
-            Target::WindowsX64 => Target::LinuxX64,
-            _ => Target::WindowsX64,
-        }, self.options.target);
         Ok(Boundary {
-            convention: abi::convention(target, &values, result.as_ref())?,
+            convention: abi::convention(self.options.target, &values, result.as_ref())?,
             parameters: crossings,
         })
     }
@@ -111,8 +106,7 @@ impl<'t> Emitter<'t, '_> {
         };
         Ok(Crossing {
             ty,
-            values: planted!(self.options, SwappedSlice => vec![one(U64), one(POINTER)],
-                vec![one(POINTER), one(U64)]),
+            values: vec![one(POINTER), one(U64)],
             slice: Some(self.layout(element)?.align),
             is_lent: false,
         })
@@ -169,10 +163,10 @@ impl<'t> Emitter<'t, '_> {
         if !shape.generics.is_empty() || !shape.lifetimes.is_empty() {
             return Err(self.no_type(ty, "C has no generic types"));
         }
-        let mut scalars = Vec::new();
-        self.scalars(ty, 0, &mut scalars)?;
-        let is_address = matches!(scalars[..], [(0, POINTER)]);
-        if !is_address || self.layout(ty)?.size != 8 {
+        let form = self.form(ty)?;
+        let is_address =
+            matches!(form.leaves.as_deref(), Some([it]) if it.offset == 0 && it.scalar == POINTER);
+        if !is_address || form.layout.size != 8 {
             return Err(self.no_type(ty, "it isn't one address, and nothing more"));
         }
         // C's address is the value, so what ours gets a `&` of is a copy.
@@ -229,7 +223,10 @@ impl<'t> Emitter<'t, '_> {
     /// Whether this is an address that is never null, and that C has as nothing more. A `Box` is one of what one side alone knows:
     /// nothing of ours can free what only C knows, and C can only give a handle back. The `check_c` of it comes first.
     fn is_address(&mut self, ty: Id) -> Result<bool> {
-        let ty = self.within(ty)?;
+        // A `repr(transparent)` one is on the list itself, and not what it has inside.
+        let is_listed =
+            matches!(self.types.get(ty), Type::Named(path, _) if self.is_pointer_path(path));
+        let ty = if is_listed { ty } else { self.within(ty)? };
         Ok(match self.types.get(ty).clone() {
             Type::NonNull => true,
             Type::Named(path, arguments) if path == BOX => {
@@ -647,9 +644,7 @@ impl<'t> Emitter<'t, '_> {
                     arguments.extend(ours(&mut code, &form, way, &registers));
                 }
             }
-            if let (Some(align), [first, second]) = (it.slice, &taken[..]) {
-                let (address, len) =
-                    planted!(self.options, SwappedSlice => (second, first), (first, second));
+            if let (Some(align), [address, len]) = (it.slice, &taken[..]) {
                 // C may give null for a slice without elements, and Rattle has no such slice.
                 let is_null = code.value(format_args!("icmp eq ptr {address}, null"));
                 let address = code.value(format_args!(
@@ -695,15 +690,13 @@ impl<'t> Emitter<'t, '_> {
                 value::returns(&mut code, &typed);
             }
         }
-        let symbol =
-            planted!(self.options, WrongSymbol => format!("{symbol}_"), symbol.to_string());
         let text = format!(
             "\n; {path}\ndefine {} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
             result_text(way),
             own.join(", "),
             code.text
         );
-        Ok(self.defined(None, &symbol, &symbol, text))
+        Ok(self.defined(None, symbol, symbol, text))
     }
 
     // ---- We call C
@@ -745,8 +738,6 @@ impl<'t> Emitter<'t, '_> {
             let registers: Vec<_> = (next..next + count).map(|it| format!("%a{it}")).collect();
             next += count;
             for (index, way) in ways.by_ref().take(it.values.len()).enumerate() {
-                let index =
-                    planted!(self.options, SwappedSlice if it.slice.is_some() => 1 - index, index);
                 let values = match it.slice {
                     Some(_) => vec![registers[index].clone()],
                     None => theirs(&mut code, &form, way, &registers),

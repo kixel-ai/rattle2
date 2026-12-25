@@ -6,7 +6,6 @@
 
 use crate::form::Leaf;
 use crate::range::{self, Range};
-use rattle_ir::plant;
 use rattle_ir::syntax::{Binary, Cast, Format, Int, Mode, Rounding, Unary};
 use rattle_ir::types::Result;
 
@@ -214,7 +213,7 @@ fn comparison(op: Binary, leaf: Leaf, a: &str, b: &str) -> Option<String> {
         Leaf::Bool => format!("Number({a}) {less} Number({b})"),
         _ => format!("{a} {less} {b}"),
     };
-    let less = plant!(("<", "lt"), "js-less" => ("<=", "le"));
+    let less = ("<", "lt");
     let is_wide = matches!(leaf, Leaf::Wide(_));
     Some(match op {
         Binary::Eq if is_wide => format!("rs.eq({a}, {b})"),
@@ -542,17 +541,10 @@ fn small(op: Binary, int: Int, a: &str, b: &str, is_debug: bool) -> Result<Strin
             _ => format!("{a} {sign} {b}"),
         };
         Ok(match mode {
-            Mode::Strict => strict(
-                int,
-                plant!(exact, "js-strict" => format!("{a} {sign} {b} + 1")),
-                is_debug,
-            ),
+            Mode::Strict => strict(int, exact, is_debug),
             Mode::Wrapping if sign == '*' => wrap(int, &format!("Math.imul({a}, {b})")),
             Mode::Wrapping => wrap(int, &exact),
-            Mode::Saturating => plant!(
-                format!("rs.clamp({exact}, {least}, {greatest})"),
-                "js-saturating" => wrap(int, &exact),
-            ),
+            Mode::Saturating => format!("rs.clamp({exact}, {least}, {greatest})"),
             Mode::AnyNan => return no_rule("the operator", op, Leaf::Small(int)),
         })
     };
@@ -645,9 +637,7 @@ fn float_binary(op: Binary, format: Format, a: &str, b: &str) -> Result<String> 
     // A double has the exact result of two singles closely enough that rounding it again gives the nearest single.
     Ok(match op {
         Binary::Add(mode) if has_rule(mode) => by('+'),
-        Binary::Sub(mode) if has_rule(mode) => {
-            plant!(by('-'), "js-float" => float(format, format!("{b} - {a}")))
-        }
+        Binary::Sub(mode) if has_rule(mode) => by('-'),
         Binary::Mul(mode) if has_rule(mode) => by('*'),
         Binary::Div(mode) if has_rule(mode) => by('/'),
         Binary::Rem(mode) if has_rule(mode) => by('%'),

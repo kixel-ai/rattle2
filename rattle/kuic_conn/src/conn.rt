@@ -1,0 +1,445 @@
+//! The connection, and what it's made of.
+
+use kio::clock::Instant;
+use kongest::{Controller, Init};
+use kuic_base::varint::VarInt;
+use kuic_cids::CidState;
+use kuic_core::Core;
+use kuic_fields::{ConnectionId, PathId, Side};
+use kuic_frame::{Datagram, ObservedAddress};
+use kuic_frames_out::Tokens;
+use kuic_handshake::{Ids, Peer, Session};
+use kuic_keys::OpenKey;
+use kuic_life::{Life, Lost};
+use kuic_loss::Shared;
+use kuic_numbers::{Arrivals, PacketNumberFilter, Random};
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_packets_in::Rules;
+use kuic_paths::{Path, PathData};
+use kuic_probe::BandwidthProbe;
+use kuic_route::Route;
+use kuic_route::moves::{Controllers, first_mtu};
+use kuic_send::Report;
+use kuic_settings::{Bucket, Config, Rate};
+use kuic_spaces::{PacketSpace, PacketSpaces, Spaces};
+use kuic_stream_state::StreamsState;
+use kuic_timing::ack_frequency::Limits;
+use kuic_timing::state::Handshake;
+use kuic_timing::stats::{FrameStats, UdpStats};
+use kuic_timing::{AckFrequencyState, TimerTable};
+use std::collections::VecDeque;
+use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+ghost { use Rattle.kuic_settings.specs as set_specs };
+ghost { from Rattle.kuic_life.specs use is_silence };
+ghost { from Rattle.kuic_timing.specs use rank };
+
+/// The `max_ack_delay` of a peer that didn't say it yet, in milliseconds (RFC 9000, section 18.2).
+const MAX_ACK_DELAY: u64 = 25;
+
+/// How a connection starts.
+#[derive(Drop)]
+pub struct Start {
+    pub now: Instant,
+    pub side: Side,
+    pub version: u32,
+    /// Where the client's Initials go at first, by which their keys are made. After a Retry it's the ID that the server chose there.
+    pub initial: ConnectionId,
+    /// Our ID in the handshake, and how many that the peer knows we issued by then: with a preferred address there is one more.
+    pub ours: ConnectionId,
+    pub issued: u32,
+    /// How long our IDs are used, if not for as long as the connection.
+    pub lifetime: Option<Duration>,
+    /// The ID to send to: `initial` for a client, and what the client chose for a server.
+    pub theirs: ConnectionId,
+    pub remote: SocketAddr,
+    pub local: Option<IpAddr>,
+    /// What a client's Initials return to the server.
+    pub token: Vec<u8>,
+    /// Such a token showed that the client's address is its own.
+    pub is_validated: bool,
+    /// The client may move to another address.
+    pub may_move: bool,
+    /// We said that the peer may leave out the fixed bit (RFC 9287).
+    pub grease: bool,
+    /// How many tokens a validated client gets, for later connections.
+    pub tokens: usize,
+}
+
+/// What the endpoint or the application has to hear of.
+#[derive(Drop)]
+pub enum Event {
+    /// About the path's IDs.
+    Route(kuic_route::Event),
+    /// A client's token for a later connection.
+    Token(Vec<u8>),
+    /// What became of a stream that someone observes.
+    Report(Report),
+    /// The connection ended, and only answers for a while.
+    Draining,
+    /// It's over, and may go.
+    Drained,
+}
+
+/// What was sent and received.
+#[derive(Copy, Clone)]
+pub struct Stats {
+    pub sent: UdpStats,
+    pub received: UdpStats,
+    pub frames_sent: FrameStats,
+    pub frames_received: FrameStats,
+}
+
+/// What the headers say, and who the peer is.
+#[derive(Drop)]
+pub(crate) struct Names {
+    pub(crate) version: u32,
+    pub(crate) ours: ConnectionId,
+    pub(crate) ids: Ids,
+    pub(crate) token: Vec<u8>,
+    pub(crate) may_move: bool,
+    pub(crate) grease: bool,
+    pub(crate) spins: bool,
+    pub(crate) tokens: usize,
+    pub(crate) peer: Option<Peer>,
+    /// The address of ours that the peer said it sees, and how many we told it.
+    pub(crate) observed: Option<ObservedAddress>,
+    pub(crate) reports: u64,
+    ghost short: { length token < 2 ^ 62 },
+}
+
+impl Names {
+    /// The longest datagram that the peer takes.
+    pub(crate) fn max_udp_payload(&self) -> u16 {
+        match &self.peer {
+            Some(peer) => peer.max_udp_payload,
+            None => u16::MAX,
+        }
+    }
+
+    /// What the peer allows of ACK_FREQUENCY, if it knows that frame.
+    pub(crate) fn limits(&self) -> Option<Limits> {
+        match &self.peer {
+            Some(peer) => peer.frequency,
+            None => None,
+        }
+    }
+}
+
+/// What loss recovery and sending both take from the connection.
+#[derive(Drop)]
+pub(crate) struct Parts {
+    pub(crate) config: Config,
+    pub(crate) packets: PacketSpaces,
+    pub(crate) streams: StreamsState,
+    pub(crate) frequency: AckFrequencyState,
+    ghost idle: { set_specs.IdleFits config },
+}
+
+impl Parts {
+    pub(crate) fn shared(&mut self) -> Shared<'_> {
+        Shared { config: &self.config, packets: &mut self.packets, streams: &mut self.streams, frequency: &mut self.frequency }
+    }
+
+    /// The most of the peer's handshake to keep.
+    pub(crate) fn window(&self) -> u64 {
+        self.config.crypto_buffer_size as u64
+    }
+}
+
+/// `N` is the TLS session, `R` gives random numbers, `T` the tokens for later connections, and `F` the congestion controllers.
+///
+/// It can't be forgotten, as its keys can't: [`retire`](Self::retire) it.
+#[keyed_by(HeaderKey, PacketKey)]
+pub struct Connection<C, H: HeaderKey, S: PacketKey, O, N, R, T, F> {
+    pub(crate) core: Core<C, H, S, O>,
+    pub(crate) parts: Parts,
+    pub(crate) names: Names,
+    pub(crate) rules: Rules,
+    pub(crate) session: N,
+    pub(crate) timers: TimerTable,
+    pub(crate) probe: BandwidthProbe,
+    pub(crate) rate: Option<Bucket>,
+    pub(crate) arrivals: Option<Arrivals>,
+    pub(crate) random: R,
+    pub(crate) tokens: T,
+    pub(crate) controllers: F,
+    pub(crate) stats: Stats,
+    pub(crate) events: VecDeque<Event>,
+    /// Whether the endpoint heard that it ended, and that it's over.
+    pub(crate) told: (bool, bool),
+}
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Session<H, S, O> + Drop, R: Random + Drop, T: Tokens + Drop, F: Controllers<C> + Drop>
+    Connection<C, H, S, O, N, R, T, F>
+{
+    /// Refuse settings that aren't valid first. A client has its first message to send right away.
+    pub fn new(start: Start, config: Config, session: N, random: R, tokens: T, controllers: F) -> Connection<C, H, S, O, N, R, T, F>
+        requires { set_specs.Valid config }
+        requires issued { start.issued ≤ 2 }
+        requires token { length start.token < 2 ^ 62 }
+    {
+        let (mut session, mut random, mut controllers) = (session, random, controllers);
+        let Start { now, side, version, initial, ours, issued, lifetime, theirs, remote, local, token, is_validated, may_move, grease, tokens: count } = start;
+        let mtud = first_mtu(&config);
+        let mtu = mtud.current_mtu();
+        let init = Init { now, mtu, rtt: config.initial_rtt, seed: random.random_to(u64::MAX) };
+        let mut data = PathData::new(remote, config.initial_rtt, config.packet_threshold, mtud, controllers.start(init));
+        data.validated = side == Side::Client || is_validated;
+        // A short first phase shows early that a peer can't follow a key update.
+        let first_phase = 10 + random.random_to(989);
+        let spins = config.allow_spin && random.random_to(7) != 0;
+        let path = Path::new(data, Spaces::with_handshake(now), PacketNumberFilter::new(&mut random));
+        let ids = CidState::new(ours.as_slice().len(), lifetime, now, issued);
+        let route = Route::new(path, local, kuic_route::Ids::new(PathId(0), remote, ids, theirs));
+        let (token, expected_token) = match side {
+            Side::Client => (token, Vec::new()),
+            Side::Server => (Vec::new(), token),
+        };
+        let handshake = Handshake { rem_cid_set: side == Side::Server, expected_token, client_hello: None, ack_heard: false };
+        let life = Life::new(now, &config, side, initial.as_slice(), handshake);
+        let mut core = Core::new(side, life, route, first_phase);
+        core.start(&initial, &mut session);
+
+        let window = config.crypto_buffer_size as u64;
+        let mut packets = PacketSpaces::new(PacketSpace::new(window), window);
+        let max_streams = config.max_streams();
+        let stream_window = config.stream_receive_window();
+        let mut streams = StreamsState::new(side, max_streams, max_streams, config.send_window(), config.receive_window(), stream_window, stream_window);
+        // The first window counts as earned.
+        if let Some(rate) = config.limits.receive_rate {
+            streams.set_receive_rate(rate, &mut packets.data.pending);
+        }
+        let rate = match config.limits.send_rate {
+            Some(Rate::BytesPerSecond(rate)) => Some(Bucket::new(rate)),
+            _ => None,
+        };
+        let frequency = AckFrequencyState::new(Duration::from_millis(MAX_ACK_DELAY), config.local_max_ack_delay());
+        let mut it = Connection {
+            core,
+            rules: Rules::new(side, &config),
+            parts: Parts { config, packets, streams, frequency },
+            names: Names {
+                version,
+                ours,
+                ids: Ids { initial, source: theirs, retry: None },
+                token,
+                may_move: may_move && side == Side::Server,
+                grease,
+                spins,
+                tokens: if side == Side::Server { count } else { 0 },
+                peer: None,
+                observed: None,
+                reports: 0,
+            },
+            session,
+            timers: TimerTable::new(),
+            probe: BandwidthProbe::new(mtu, now),
+            rate,
+            arrivals: None,
+            random,
+            tokens,
+            controllers,
+            stats: Stats { sent: UdpStats::ZERO, received: UdpStats::ZERO, frames_sent: FrameStats::ZERO, frames_received: FrameStats::ZERO },
+            events: VecDeque::new(),
+            told: (false, false),
+        };
+        if is_validated {
+            it.queue_tokens();
+        }
+        if side == Side::Client {
+            if let Err(error) = it.write_crypto(now) {
+                it.end(now, Lost::Fault(error));
+            }
+        }
+        it
+    }
+
+    pub fn is_client(&self) -> bool {
+        self.core.side() == Side::Client
+    }
+
+    pub fn core(&self) -> &Core<C, H, S, O> {
+        &self.core
+    }
+
+    pub fn streams(&self) -> &StreamsState {
+        &self.parts.streams
+    }
+
+    /// The streams, and what they have to say to the peer.
+    pub fn streams_mut(&mut self) -> (&mut StreamsState, &mut kuic_resend::Retransmits)
+        ensures core { self.new.core ≡ self.old.core }
+    {
+        (&mut self.parts.streams, &mut self.parts.packets.data.pending)
+    }
+
+    pub fn session(&self) -> &N {
+        &self.session
+    }
+
+    pub fn stats(&self) -> &Stats {
+        &self.stats
+    }
+
+    /// Our address, as the peer sees it.
+    pub fn observed(&self) -> Option<&ObservedAddress> {
+        self.names.observed.as_ref()
+    }
+
+    /// Why it ended, if it did.
+    pub fn lost(&self) -> Option<&Lost> {
+        self.core.life().lost()
+    }
+
+    /// What the endpoint or the application has to hear of next.
+    pub fn next_event(&mut self) -> Option<Event>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+    {
+        if let Some(event) = self.core.ids_mut().next_event() {
+            return Some(Event::Route(event));
+        }
+        self.events.pop_front()
+    }
+
+    /// A validated client gets tokens for later connections.
+    pub(crate) fn queue_tokens(&mut self)
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let remote = self.core.route().path.data.remote;
+        'tokens: for _ in 0..self.names.tokens {
+            self.parts.packets.data.pending.new_tokens.push(remote);
+        }
+    }
+
+    /// The most bytes of a DATAGRAM frame's payload, by what the path carries and what the peer takes.
+    pub fn max_datagram(&self) -> Option<usize> {
+        self.parts.config.datagram.receive_buffer?;
+        let mtu = self.core.route().path.data.current_mtu() as usize;
+        let path = Datagram::max_payload(mtu.saturating_sub(self.core.overhead()) as u64)?;
+        let peer = match &self.names.peer {
+            Some(peer) => Datagram::max_payload(peer.max_datagram?)?,
+            None => return None,
+        };
+        usize::try_from(path.min(peer)).ok()
+    }
+
+    /// The path takes less than before, so datagrams that wait may be too large.
+    pub(crate) fn drop_oversized(&mut self)
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        if let Some(most) = self.max_datagram() {
+            self.parts.streams.drop_oversized_datagrams(most);
+        }
+    }
+
+    /// The peer may be told its address, if it wants to and our settings let us.
+    pub(crate) fn report_address(&mut self)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures life { self.new.core.life ≡ self.old.core.life }
+    {
+        let sends = match self.parts.config.address_discovery {
+            kuic_settings::AddressDiscovery::Send | kuic_settings::AddressDiscovery::Both => true,
+            kuic_settings::AddressDiscovery::Auto => !self.is_client(),
+            _ => false,
+        };
+        let takes = match &self.names.peer {
+            Some(peer) => peer.takes_address,
+            None => false,
+        };
+        if !sends || !takes {
+            return;
+        }
+        if let Some(sequence) = VarInt::from_u64(self.names.reports).ok() {
+            self.names.reports = self.names.reports.saturating_add(1);
+            self.core.report(sequence);
+        }
+    }
+
+    // ---- Its end
+
+    /// Ends the connection, if it's open. Only the first reason counts.
+    pub(crate) fn end(&mut self, now: Instant, lost: Lost)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures closes { (2 ≤ rank self.new.core.life.state.phase) × (is_silence lost ≡ true → rank self.new.core.life.state.phase ≡ 4) }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures waits { specs.Waits self.old.core.life self.new.core.life }
+        ensures first { rank self.old.core.life.state.phase < 2 → self.new.core.life.lost ≡ Some lost }
+    {
+        if self.core.end(lost, now, &self.parts.frequency) {
+            self.silence(now);
+        }
+        self.tell_end();
+    }
+
+    /// Nothing more is read, nor sent but a close. What the application didn't read yet stays.
+    pub(crate) fn silence(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures life { self.new.core.life ≡ self.old.core.life }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        self.timers = TimerTable::new();
+        self.parts.packets.data.crypto_stream.clear();
+        if let Some(both) = self.parts.packets.handshake.as_deref_mut() {
+            both.initial.crypto_stream.clear();
+            both.handshake.crypto_stream.clear();
+        }
+        self.parts.streams.lose();
+        self.observe(now);
+    }
+
+    /// Tells the endpoint once that the connection ended, and once that it's over.
+    pub(crate) fn tell_end(&mut self)
+        ensures core { self.new.core ≡ self.old.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let state = self.core.life().state();
+        let (is_draining, is_drained) = (state.is_draining(), state.is_drained());
+        if is_draining && !self.told.0 {
+            self.told.0 = true;
+            self.events.push_back(Event::Draining);
+        }
+        if is_drained && !self.told.1 {
+            self.told.1 = true;
+            self.events.push_back(Event::Drained);
+        }
+    }
+
+    /// Counts until now what writers and the path wait for.
+    pub(crate) fn observe(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures life { self.new.core.life ≡ self.old.core.life }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        self.parts.streams.observe(now);
+        self.core.observe_congestion(now);
+    }
+
+    /// Everything can go.
+    pub fn retire(self) {
+        let Connection {
+            core,
+            parts: _,
+            names: _,
+            rules: _,
+            session: _,
+            timers: _,
+            probe: _,
+            rate: _,
+            arrivals: _,
+            random: _,
+            tokens: _,
+            controllers: _,
+            stats: _,
+            events: _,
+            told: _,
+        } = self;
+        core.retire();
+    }
+}
+

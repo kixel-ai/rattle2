@@ -19,6 +19,8 @@ struct Case {
     body: String,
     /// What Rattle would have proved of the inputs, in Rust.
     requires: String,
+    /// The least and the greatest of each input, which the MIR looks at first. Without any, an input is anything.
+    ranges: Vec<[i128; 2]>,
 }
 
 impl Case {
@@ -30,6 +32,7 @@ impl Case {
             result: result.into(),
             body,
             requires: requires.into(),
+            ranges: Vec::new(),
         }
     }
 
@@ -45,14 +48,27 @@ impl Case {
             .map(|(at, it)| format!("_{at}: {}", named(it)))
             .collect();
         let result = named(&self.result);
+        let count = parameters.len();
+        let mut tests = String::new();
+        for (at, (range, ty)) in self.ranges.iter().zip(&self.parameters).enumerate() {
+            for (op, end) in ["lt", "gt"].into_iter().zip(range) {
+                let bits = *end as u128 & (u128::MAX >> (128 - bits(ty)));
+                let test = format!("_{} = {op} {ty} _{at}, {bits}:{ty}", count + 1);
+                let _ = write!(tests, "{test} cond _{} {{ unreachable }} ", count + 1);
+            }
+        }
         format!(
-            "fn {0}({1}) -> {result} {{ let _{2}: {result} _{2} = {3} return _{2} }}\n",
+            "fn {0}({1}) -> {result} {{ let _{count}: {result} let _{2}: bool {tests}_{count} = {3} return _{count} }}\n",
             self.name,
             parameters.join(", "),
-            parameters.len(),
+            count + 1,
             self.body
         )
     }
+}
+
+fn bits(ty: &str) -> u32 {
+    ty[1..].parse().unwrap_or(64)
 }
 
 /// Every operator on every type that it is for.
@@ -229,8 +245,12 @@ fn caller(cases: &[Case]) -> String {
     for it in cases {
         let names = &["a", "b", "c"][..it.parameters.len()];
         let mut lets = String::new();
-        for (name, ty) in names.iter().zip(&it.parameters) {
-            let _ = write!(lets, "let {name}: {ty} = random.give(); ");
+        for (at, (name, ty)) in names.iter().zip(&it.parameters).enumerate() {
+            let given = match it.ranges.get(at) {
+                Some([least, greatest]) => format!("within({least}, {greatest}) as {ty}"),
+                None => "give()".into(),
+            };
+            let _ = write!(lets, "let {name}: {ty} = random.{given}; ");
         }
         let requires = if it.requires.is_empty() {
             "true"
@@ -283,6 +303,15 @@ impl Random {
             1 => self.pick(&[0.0, 0.5, 1.5, 2.5, 4503599627370495.5, 5e-324, f64::MAX, f64::MIN_POSITIVE, f64::INFINITY, f64::NAN]),
             2 => (self.next() % 100) as f64 / 4.0,
             _ => self.integer() as i128 as f64 * self.pick(&[1.0, 0.5, 0.1]),
+        }
+    }
+
+    /// At an end of the range half of the time.
+    fn within(&mut self, least: i128, greatest: i128) -> i128 {
+        match self.next() % 4 {
+            0 => least,
+            1 => greatest,
+            _ => least + self.next() as i128 % (greatest - least + 1),
         }
     }
 
@@ -360,7 +389,7 @@ fn compare(mir: &str, entries: &[&str], main: &str) {
             &module,
             &mir2js::translate(mir, entries, is_debug).expect("TypeScript"),
         );
-        run::check_types(&module);
+        run::check_types(&module, "index.ts");
         for engine in run::ENGINES {
             let printed = run::script(engine, "compare.mjs", &[&module, &answers]);
             assert!(
@@ -374,6 +403,62 @@ fn compare(mir: &str, entries: &[&str], main: &str) {
 #[test]
 fn each_operator_on_each_type() {
     let cases = operators();
+    let mir: String = cases.iter().map(Case::mir).collect();
+    let entries: Vec<&str> = cases.iter().map(|it| it.name.as_str()).collect();
+    compare(&mir, &entries, &caller(&cases));
+}
+
+/// Pairs of ranges that end where a plain number does, or a word of 32 bits, and those that go just past it.
+const WITHIN: [[[i128; 2]; 2]; 11] = [
+    [[0, 1 << 52], [0, (1 << 52) - 1]],
+    [[0, 1 << 52], [0, 1 << 52]],
+    [[0, 1 << 26], [0, (1 << 27) - 1]],
+    [[0, 1 << 26], [0, 1 << 27]],
+    [[0, (1 << 32) - 1], [0, (1 << 32) - 1]],
+    [[0, 1 << 32], [0, 1 << 32]],
+    [[1 << 40, 1 << 41], [1, 1000]],
+    [[-(1 << 52), 1 << 52], [1 - (1 << 52), (1 << 52) - 1]],
+    [[-(1 << 31), (1 << 31) - 1], [-(1 << 31), (1 << 31) - 1]],
+    [[-(1 << 26), 1 << 26], [-(1 << 27), 1 << 27]],
+    [[-7, 5], [-300, -1]],
+];
+
+/// Operators on wide integers that a test before them keeps in a range, so that the translator may take JavaScript's own.
+#[test]
+fn operators_within_ranges() {
+    let mut cases = Vec::new();
+    for it in operators() {
+        let ty = it.parameters[0].as_str();
+        let is_cast = it.body.contains("cast");
+        if !["u64", "i64", "u128", "i128"].contains(&ty)
+            || FLOATS.contains(&it.result.as_str())
+            || is_cast && !["u32", "u64", "i64", "i128"].contains(&it.result.as_str())
+        {
+            continue;
+        }
+        let mut seen = Vec::new();
+        for (at, [left, right]) in WITHIN.into_iter().enumerate() {
+            let has_sign = left[0] < 0 || right[0] < 0;
+            // A shift goes less far than the type is wide.
+            let right = match it.body.starts_with("sh") || it.body.starts_with("rotate") {
+                true => [0, [0, 3, 21, 31, 32, 52][at % 6]],
+                false => right,
+            };
+            let ranges = &[left, right][..it.parameters.len()];
+            if has_sign != ty.starts_with('i') || seen.contains(&ranges.to_vec()) {
+                continue;
+            }
+            seen.push(ranges.to_vec());
+            cases.push(Case {
+                name: format!("{}_within_{at}", it.name),
+                parameters: it.parameters.clone(),
+                result: it.result.clone(),
+                body: it.body.clone(),
+                requires: it.requires.clone(),
+                ranges: ranges.to_vec(),
+            });
+        }
+    }
     let mir: String = cases.iter().map(Case::mir).collect();
     let entries: Vec<&str> = cases.iter().map(|it| it.name.as_str()).collect();
     compare(&mir, &entries, &caller(&cases));
@@ -500,7 +585,9 @@ fn unaligned_integers() {
 /// `moved` copies bytes over each other, and `swept` structs with padding, by their size in bytes. `copied` copies a struct
 /// with an array out, changes the original, and puts the copy back. `left` has two ways out of three scopes.
 /// `repeated` repeats a struct of two fields, `sized` copies a size that an earlier branch looked at, and `kept` reads an
-/// array and then changes the bytes that it came from.
+/// array and then changes the bytes that it came from. `ordered_bytes` compares two runs of bytes, `placed` looks at whether two
+/// addresses are null or the same, and `rows` changes one of an array's arrays. `alike` calls two functions that differ only in
+/// what those call.
 #[test]
 fn memory_and_control() {
     let main = r#"
@@ -509,6 +596,7 @@ fn memory_and_control() {
             let place = random.next() as usize % 3;
             println!("copied {} {} {} {}", a.shown(), b.shown(), place.shown(), mir::copied(a, b, place).shown());
             println!("left {} {}", a.shown(), mir::left(a).shown());
+            println!("alike {} {}", a.shown(), mir::alike(a).shown());
             let tag = random.next() as u32 % 3;
             println!("chosen {} {} {}", tag.shown(), b.shown(), mir::chosen(tag, b).shown());
             let count = random.next() as usize % 16;
@@ -528,11 +616,149 @@ fn memory_and_control() {
             let mut bytes = b.to_le_bytes();
             let before = hex(&bytes);
             println!("kept at:{before}:0 {} {}", one.shown(), mir::kept(bytes.as_mut_ptr(), one).shown());
+            // Often the same, and often in all but one byte.
+            let other = if random.next() % 4 == 0 { it } else { it ^ (1 << (random.next() % 128)) };
+            let count = random.next() as usize % 17;
+            let start = random.next() as usize % (17 - count);
+            let to = if random.next() % 4 == 0 { random.next() as usize % (17 - count) } else { start };
+            let got = mir::ordered_bytes(it, other, start, to, count);
+            println!("ordered_bytes {} {} {} {} {} {}", it.shown(), other.shown(), start.shown(), to.shown(), count.shown(), got.shown());
+            let [i, j] = [0; 2].map(|_| random.next() as usize % 4);
+            println!("placed {} {} {} {}", a.shown(), i.shown(), j.shown(), mir::placed(a, i, j).shown());
+            let k = random.next() as usize % 3;
+            println!("rows {} {} {} {} {} {}", one.shown(), two.shown(), i.shown(), k.shown(), j.shown(), mir::rows(one, two, i, k, j).shown());
         }"#;
     compare(
         include_str!("run/memory.mir"),
         &[
-            "moved", "copied", "swept", "chosen", "left", "repeated", "sized", "kept",
+            "moved",
+            "copied",
+            "swept",
+            "chosen",
+            "left",
+            "repeated",
+            "sized",
+            "kept",
+            "ordered_bytes",
+            "placed",
+            "rows",
+            "alike",
+        ],
+        main,
+    );
+}
+
+/// Operators on each lane of a vector, and masks of them. `lane_` gives one lane, and `mask_` a bit for each.
+#[test]
+fn lanes_of_vectors() {
+    let (mut mir, mut names, mut main) = (String::new(), Vec::new(), String::new());
+    let integers = ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64"];
+    for ty in integers {
+        // Two arrays, of which many lanes are the same.
+        let vectors = |count: usize| {
+            let lanes = |of: [&'static str; 4]| (0..count).map(|it| of[it % 4]).collect::<Vec<_>>();
+            let (a, b) = (
+                lanes(["_0", "_1", "_2", "_0"]),
+                lanes(["_1", "_1", "_0", "_2"]),
+            );
+            format!(
+                "_4 = construct t0.0({}) _5 = construct t0.0({}) _6 = vector from_array _4 _7 = vector from_array _5",
+                a.join(", "),
+                b.join(", ")
+            )
+        };
+        let mut add = |name: String, count: usize, result: &str, body: &str| {
+            let _ = writeln!(
+                mir,
+                "fn {name}(_0: {ty}, _1: {ty}, _2: {ty}, _3: usize) -> {result} {{
+                    term t0 = [{ty}; {count}] term t1 = simd [{ty}; {count}]
+                    let _4: t0 let _5: t0 let _6: t1 let _7: t1 let _8: {result} let _9: non_null
+                    {} {body} return _8
+                }}",
+                vectors(count)
+            );
+            let _ = writeln!(
+                main,
+                "for _ in 0..COUNT {{
+                    let [a, b, c]: [{ty}; 3] = [random.give(), random.give(), random.give()];
+                    let at = random.next() as usize % {count};
+                    println!(\"{name} {{}} {{}} {{}} {{}} {{}}\", a.shown(), b.shown(), c.shown(), at.shown(), mir::{name}(a, b, c, at).shown());
+                }}"
+            );
+            names.push(name);
+        };
+        let one = "_4 = vector to_array _6 with_storage _9: t0 { store *(_9: t0) = _4 _8 = load *(_9: t0)[_3] }";
+        for op in [
+            "add.wrapping",
+            "sub.wrapping",
+            "sub.saturating",
+            "bit_and",
+            "bit_or",
+            "bit_xor",
+        ] {
+            let name = format!("lane_{}_{ty}", op.replace('.', "_"));
+            // The last operand is one number for all lanes.
+            let body = format!(
+                "_7 = vector each_lane {op} {ty} _6, _7 _6 = vector each_lane {op} {ty} _7, _2 {one}"
+            );
+            add(name, 4, ty, &body);
+        }
+        add(
+            format!("lane_splat_{ty}"),
+            4,
+            ty,
+            &format!("_6 = vector each_lane _1 {one}"),
+        );
+        for op in ["eq", "ne", "lt", "ge"] {
+            let test = format!("_6 = vector all_ones_if {op} {ty} _6, _7");
+            add(format!("lane_{op}_{ty}"), 4, ty, &format!("{test} {one}"));
+            if !ty.ends_with("64") {
+                let mask = format!("{test} _8 = vector to_bitmask _6");
+                add(format!("mask_{op}_{ty}"), 32, "u64", &mask);
+            }
+        }
+        if !ty.ends_with("64") {
+            add(format!("mask_{ty}"), 8, "u64", "_8 = vector to_bitmask _6");
+        }
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    compare(&mir, &names, &main);
+}
+
+/// Where the range of a wide integer comes from, with numbers that would be past a range which claimed too much. `units` has a
+/// slice of 2^64 - 1 elements without room, and `tripled` a sum that grows in a loop. `called` gives one function two ranges,
+/// and `capped` has another one on each side of a test. `both` adds any two, `swapped` turns two numbers around in a loop,
+/// `counted` calls itself, `stored` keeps one in memory, and `ordered` takes what two tests say of three numbers.
+#[test]
+fn ranges_of_wide_integers() {
+    let main = r#"
+        for times in 0..40u32 {
+            println!("tripled {} {}", times.shown(), mir::tripled(times).shown());
+        }
+        for at in 0..COUNT * 4 {
+            let is_near = at % 2 == 0;
+            let [a, b, c] = [0; 3].map(|_| if is_near { random.within(0, 1002) as u64 } else { random.give::<u64>() });
+            let times = random.next() as u32 % 5;
+            let is_set = random.next() % 2 == 0;
+            println!("units {} {}", (a as usize).shown(), mir::units(a as usize).shown());
+            println!("called {} {}", a.shown(), mir::called(a).shown());
+            println!("beside {} {}", a.shown(), mir::beside(a).shown());
+            println!("capped {} {}", a.shown(), mir::capped(a).shown());
+            if a.checked_add(b).is_some() {
+                println!("both {} {} {}", a.shown(), b.shown(), mir::both(a, b).shown());
+            }
+            println!("swapped {} {} {}", a.shown(), times.shown(), mir::swapped(a, times).shown());
+            println!("counted {} {} {}", a.shown(), times.shown(), mir::counted(a, times).shown());
+            println!("stored {} {} {}", a.shown(), is_set.shown(), mir::stored(a, is_set).shown());
+            for (b, c) in [(b, c), (b, b), (a, c)] {
+                println!("ordered {} {} {} {}", a.shown(), b.shown(), c.shown(), mir::ordered(a, b, c).shown());
+            }
+        }"#;
+    compare(
+        include_str!("run/bounds.mir"),
+        &[
+            "units", "tripled", "called", "capped", "both", "swapped", "counted", "stored",
+            "ordered", "beside",
         ],
         main,
     );

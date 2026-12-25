@@ -18,10 +18,17 @@ WASM = REPO / ".tmp/mir2wasm-bench"
 RUNS = 5
 ENGINES = {"V8": ["node"], "Bun": ["bun", "run"]}
 CRATES = ["varint", "comb", "spike", "boundary", "kuic_base"]
+# What a page needs of the shared package to give a crate bytes and text, and to read what that gives.
+SHARED = ["Vec_u8_from_js", "Vec_u8_as_slice", "Vec_u8_to_js", "RattleString_from_js", "RattleString_as_str", "RattleString_to_js"]
 
 
 def run(*command, **options):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True, **options).stdout
+
+
+def write(crate):
+    """Its package beside those of the others. Each comes with the same shared one."""
+    run(str(REPO / "rattle/snek.sh"), "js", crate, "--out", str(OUT))
 
 
 def bundle(source, name):
@@ -54,8 +61,10 @@ def size(path):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    # All go side by side, as a program that uses several has them.
     for crate in CRATES:
-        run(str(REPO / "rattle/snek.sh"), "js", crate, "--out", str(OUT / crate))
+        write(crate)
+    (OUT / "all.ts").write_text("".join(f'export * as {it} from "./{it}/index.ts";\n' for it in CRATES))
     ours = {it: bundle(OUT / it / "index.ts", it) for it in CRATES}
     moq = bundle(HERE / "moq.ts", "moq")
     modules = {it: {"mir2js": ours[it], "wasm": wasm(it, "release")} for it in ("varint", "comb")}
@@ -67,6 +76,9 @@ def main():
     some = only("varint", "value", "rest", "size")
     print(f"  {'varint':10} mir2js, 3 of 4   {size(some)}")
     print(f"  {'varint':10} moq/js, those 3  {size(moq)}")
+    print(f"  {'all 5':10} mir2js, one page {size(bundle(OUT / 'all.ts', 'all'))}")
+    print(f"  {'js_std':10} mir2js, {len(SHARED)} calls  {size(only('js_std', *SHARED))}")
+    print(f"  {'js_std':10} mir2js           {size(bundle(OUT / 'js_std/index.ts', 'js_std'))}")
     for program in ("varint", "comb"):
         print(f"  {program:10} wasm, for size   {size(wasm(program, 'small'))}")
         print(f"  {program:10} wasm, for speed  {size(modules[program]['wasm'])}")

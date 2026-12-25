@@ -31,7 +31,9 @@ impl Ask {
     }
 
     /// The first groups from this one on that may still come by it.
-    pub fn owed(&self, from: u64) -> Option<(u64, u64)> {
+    pub fn owed(&self, from: u64) -> Option<(u64, u64)>
+        ensures { (it : _) → result ≡ Some it → (from ≤ it.0) × (it.0 < it.1) }
+    {
         if self.is_over { None } else { self.asked.owed(from) }
     }
 

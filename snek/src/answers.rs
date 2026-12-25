@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 #[cfg(test)]
 mod test;
 
-/// What of a program is printed, and run in the interpreter. The `[rs]` or the `[c]` of a `snek.toml` has these lists.
+/// What of a program is printed, and run in the interpreter. The `[rs]`, the `[c]` or the `[js]` of a `snek.toml` has these lists.
 #[derive(Debug, Clone, Default)]
 pub struct Wanted {
     /// The functions whose MIR is there only to read.
@@ -58,10 +58,10 @@ pub fn malformed(calls: &str) -> Option<&str> {
     calls.lines().find(|it| !is_json(it))
 }
 
-/// The function that a line of `calls.txt` calls.
+/// The function that a line of `calls.txt` calls, without the types that `push<u8>` has.
 fn called(line: &str) -> Option<&str> {
     let (name, _) = line.strip_prefix("{\"call\":\"")?.split_once('"')?;
-    Some(name)
+    name.split('<').next()
 }
 
 /// `Reader::next` for `boundary::owned::impl-Reader-a::next`, and `cut` for `boundary::crossing::cut`.

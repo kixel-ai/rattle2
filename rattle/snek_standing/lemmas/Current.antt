@@ -1,0 +1,160 @@
+-- What `conditional` comes to: which processes finished, what they read, and whose list of axioms the claim names.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.snek_builds.specs.Foreign use axioms_of, image, join, read_files, read_written
+from Rattle.snek_builds.types use foreign-Foreign as Foreign, foreign-Joining as Joining, foreign-Written as Written
+from Rattle.snek_key.specs.Requests use IsSame
+from Rattle.snek_key.types use request-Entry as Entry, request-Request as Request
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from Rattle.snek_ledger.specs.Runs use Backed, Holds, IsConditional, Names, Ran, Run, Shown, by_run
+from Rattle.snek_ledger.specs.Steps use Has, at, find, found_in, is_fine, request
+from Rattle.snek_ledger.types use
+    Conditional, Done, File, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Step as Step, settle-Aim as Aim, settle-Claim as Claim,
+    settle-Place as Place
+from Rattle.snek_plan.specs.Crates use is_there
+from Rattle.snek_plan.specs.Lemmas.Current use
+    IsInput, IsLast, IsSource, entry, input, is_an_input, read_ours, role
+from Rattle.snek_plan.specs.Lemmas.Reading use last_one, still
+from Rattle.snek_plan.specs.Plans use Is
+from Rattle.snek_plan.specs.Steps use at_path, read
+from Rattle.snek_plan.types use
+    covers-Subject as Subject, crates-Crate as Crate, crates-File as CrateFile, crates-Logic as Logic, draft-Draft as Draft,
+    steps-Planned as Planned
+from Rattle.snek_standing.specs.Given use Assumes, IsJoined, IsLinked, IsProgram, joining_of
+from Rattle.snek_standing.types use Joined, Library, Linked, assumes-Own as Own, assumes-Role as Role
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use Path, ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A process ended with status 0 that had what this step asks for, and wrote what the ledger has for it. Or it had something else,
+-- and we have two texts that break SHA-256. `read` ties its files to the plan, as `Verdict` does for `proven`.
+pub record Finished (h : List Run) (it : Ledger) (id : ℕ) : Type 0 where
+  pub step : Step
+  pub files : List Entry
+  pub is_step : at it.steps id ≡ Some step
+  pub read : Backed h it.toolchain it.steps (is_fine true) step.inputs files
+  pub ran : Request
+  pub wrote : List Entry
+  pub ended : Ran h ran wrote
+  pub same : IsSame ran (request it.toolchain step files)
+  pub is_done : at it.states id ≡ Some (Done wrote)
+
+finished : {h : List Run} {it : Ledger} {needs : List ℕ} {id : ℕ} → Holds true h it needs id → Finished h it id
+finished {h} {it} {needs} {id} holds = go holds.shown holds.is_done
+  where
+    go : {wrote : List Entry} → Shown h it.toolchain it.steps (is_fine true) id wrote → at it.states id ≡ Some (Done wrote) → Finished h it id
+    go {wrote} (by_run step files ran is_step fine read ended same) is_done = record {
+      step = step; files = files; is_step = is_step; read = read; ran = ran; wrote = wrote; ended = ended; same = same; is_done = is_done
+    }
+
+-- One that the plan has with this command and these files.
+pub record IsRead (h : List Run) (it : Ledger) (needs : List ℕ) (logics : Logic) (made : List Planned) (one : Crate) (as_program : Bool)
+    (file : CrateFile) : Type 0 where
+  pub planned : IsInput it.steps needs logics made one as_program file
+  pub finished : Finished h it planned.id
+  pub command : finished.step.command ≡ planned.wanted.command
+  pub read : Has finished.files (entry one file)
+
+of_program : {steps : List Step} {aim : Aim} {of : Subject} {made : List Planned} {joining : Joining}
+    → of.as_program ≡ true → IsProgram steps aim of made joining → IsLast steps aim.needs of made
+of_program as_program program =
+    inr (as_program, program.is_last.0, (program.one, program.is_last.1, program.own.checked, program.is_joined.has_theorem))
+
+-- The step of a role that checks the program's proofs, if it is one.
+last_of : {steps : List Step} {aim : Aim} {of : Subject} (role : Role) (given : Assumes steps aim of role) → IsLast steps aim.needs of given.made
+last_of Library given = inl (given.last.0, given.last.1)
+last_of (Joined joining) given = of_program given.last.0 given.last.1
+last_of (Linked foreign) given = of_program given.last.0 given.last.2
+
+-- If `settle` says `conditional` of these crates, then every file of each, under src/, specs/, lemmas/ and proofs/, was read as it is now
+-- by a process that finished, whose command is that of a step of the proof.
+pub nothing_is_stale : (h : List Run) (it : Ledger) (aim : Aim) (of : Subject) (asked : Role) (list : Option Text)
+    (given : Assumes it.steps aim of asked) → IsConditional h it aim list
+    → (i : ℕ) (one : Crate) (file : CrateFile)
+    → at of.chain i ≡ Some one → Has one.files file → is_there (role of i) file ≡ true → IsSource file.path
+    → IsRead h it aim.needs of.logic given.made one (role of i) file
+nothing_is_stale h it aim of asked list given holds i one file is there present inside =
+    let read = is_an_input of given.made given.below (last_of asked given) i one file is there present inside in
+    let done = finished (holds.2.1 read.id read.is.needed) in
+    let same : read.is.step ≡ done.step = same_some (sym read.is.is_step ∙ done.is_step) in
+    record {
+      planned = read; finished = done;
+      command = sym (ap (λ it. it.command) same) ∙ read.is.command;
+      read = read_ours (at_path one file.path) file.digest done.read (subst (λ it. Has it.inputs (input one file)) same (read.is.no_less (input one file) read.there))
+    }
+
+-- The list that the claim names was written by a process that finished, whose command is that of this program's verdict: it takes
+-- `joining.axioms` as axioms, and no others.
+pub record IsList (h : List Run) (it : Ledger) (of : Subject) (made : List Planned) (joining : Joining) (list : Text) : Type 0 where
+  pub one : Crate
+  pub own : Own
+  pub finished : Finished h it own.joined
+  pub command : finished.step.command ≡ (join one of.logic made own.compiled own.checked joining).command
+  pub wrote : find finished.wrote (axioms_of one) ≡ Some list
+
+pub the_list_is_its : (h : List Run) (it : Ledger) (aim : Aim) (of : Subject) (made : List Planned) (joining : Joining) (digest : Option Text)
+    → IsProgram it.steps aim of made joining → IsConditional h it aim digest
+    → (list : Text) × (digest ≡ Some list) × IsList h it of made joining list
+the_list_is_its h it aim of made joining digest program (named, claims, holds, names) =
+    let joined = program.is_joined in
+    let same_place : Some joined.place ≡ named = conditional (sym joined.claims ∙ claims) in
+    let output = subst (λ it_is. Names it aim.needs it_is digest) (sym same_place) names in
+    let done = finished (holds.1 program.own.joined joined.has_verdict.needed) in
+    let same : joined.has_verdict.step ≡ done.step = same_some (sym joined.has_verdict.is_step ∙ done.is_step) in
+    (output.0, output.1, record {
+      one = program.one; own = program.own; finished = done;
+      command = sym (ap (λ it. it.command) same) ∙ joined.has_verdict.command;
+      wrote =
+        sym (ap (λ state. found_in state (axioms_of program.one)) done.is_done)
+        ∙ sym (λ i. found_in (at it.states (joined.wrote.0 i)) (joined.wrote.1 i)) ∙ output.2.1
+    })
+  where
+    conditional : {a b : Option Place} → Path Claim (Conditional a) (Conditional b) → a ≡ b
+    conditional is = cc
+
+files_kept : (files : List CrateFile) (it : Draft) {x : Input} → Has it.inputs x → Has (read_files files it).inputs x
+files_kept [] it there = there
+files_kept (first ∷ rest) it there = files_kept rest (read first.path (File first.digest) it) (still it.inputs _ there)
+
+file_read : (files : List CrateFile) (it : Draft) (file : CrateFile) → Has files file
+    → Has (read_files files it).inputs (record { path = file.path; source = File file.digest })
+file_read [] it file there = absurd (grind_qf only there.1)
+file_read (first ∷ rest) it file (zero, is) =
+    files_kept rest (read first.path (File first.digest) it)
+      (subst (λ f. Has (it.inputs ++ [ record { path = first.path; source = File first.digest } ]) (record { path = f.path; source = File f.digest }))
+        (same_some is) (last_one it.inputs _))
+file_read (first ∷ rest) it file (suc i, is) = file_read rest (read first.path (File first.digest) it) file (i, is)
+
+written_kept : (written : List Written) (it : Draft) {x : Input} → Has it.inputs x → Has (read_written written it).inputs x
+written_kept [] it there = there
+written_kept (first ∷ rest) it there = written_kept rest (read first.path (Rattle.snek_ledger.types.Step first.step) it) (still it.inputs _ there)
+
+-- And the image that the program was added to was linked from each of its sources as it is now, by a process that finished.
+pub record IsLinkedNow (h : List Run) (it : Ledger) (foreign : Foreign) (linked : ℕ) (file : CrateFile) : Type 0 where
+  pub finished : Finished h it linked
+  pub script : (rest : List Text) × (finished.step.command ≡ foreign.image ∷ rest)
+  pub read : Has finished.files (record { path = file.path; digest = file.digest })
+
+pub the_image_is_current : (h : List Run) (it : Ledger) (aim : Aim) (of : Subject) (made : List Planned) (foreign : Foreign) (list : Option Text)
+    (linked : ℕ) (program : IsProgram it.steps aim of made (joining_of of.chain foreign linked))
+    → IsLinked it.steps aim of.chain made program.one program.own foreign linked → IsConditional h it aim list
+    → (file : CrateFile) → Has foreign.sources file → IsLinkedNow h it foreign linked file
+the_image_is_current h it aim of made foreign list linked program links holds file there =
+    let is = links.has_image in
+    let done = finished (holds.2.1 linked is.needed) in
+    let same : is.step ≡ done.step = same_some (sym is.is_step ∙ done.is_step) in
+    let first : Draft = record { command = [ foreign.image ]; inputs = []; outputs = [] } in
+    let reads = written_kept links.written (read_files foreign.sources first) (file_read foreign.sources first file there) in
+    record {
+      finished = done;
+      script = ([], sym (ap (λ it. it.command) same) ∙ is.command ∙ says foreign.sources links.written first);
+      read = read_ours file.path file.digest done.read (subst (λ it. Has it.inputs _) same (is.no_less _ reads))
+    }
+  where
+    of_written : (written : List Written) (it : Draft) → (read_written written it).command ≡ it.command
+    of_written [] it = refl
+    of_written (one ∷ rest) it = of_written rest (read one.path (Rattle.snek_ledger.types.Step one.step) it)
+    says : (files : List CrateFile) (written : List Written) (it : Draft) → (read_written written (read_files files it)).command ≡ it.command
+    says [] written it = of_written written it
+    says (one ∷ rest) written it = says rest written (read one.path (File one.digest) it)

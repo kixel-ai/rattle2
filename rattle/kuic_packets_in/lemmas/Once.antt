@@ -1,0 +1,181 @@
+-- No packet number is taken twice, whatever comes.
+mod Once {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_numbers.specs use seen
+from Rattle.kuic_packet.specs use space_of
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs.Lemmas.Numbers use at_each
+from Rattle.kuic_packets_in.specs.Numbers use Accepts, At, Repeats
+from Rattle.kuic_packets_in.specs.Once use Gives, Remembers, Runs, TakesNew, Went, is_gone, is_this, times
+from Rattle.kuic_packets_in.specs.Open {𝓁} use Accepted, Comes, Judged, State, Stops
+from Rattle.kuic_packets_in.specs.Shown use Shown
+from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, open-Reading, open-Step as Step, open-Why as Why, packet-About
+from Rattle.kuic_spaces.specs use numbers_at
+from Rattle.kuic_spaces.types use numbers-NumberSpace as NumberSpace, spaces-Spaces as Spaces
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, inl, inr, refl, true, ⊤, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from std.Path use ap, subst, sym
+
+-- ---- One packet
+
+accepts_remembers : (old new : Spaces) (space : SpaceId) (number : ℕ) → At old new space (Accepts number) → Remembers old new
+accepts_remembers old new space number there at n =
+    at_each (λ it. elim it [ Some it ↦ seen it.dedup n | None ↦ true ]) (λ before after. before ≡ true → after ≡ true) old new space (Accepts number)
+      (λ before after changes came. grind only (changes.0.2 n, came)) (λ it came. came) there at
+
+accepts_new : (old new : Spaces) (space : SpaceId) (number : ℕ) → At old new space (Accepts number)
+    → (is_gone old space number ≡ false) × (is_gone new space number ≡ true)
+accepts_new old new space number (here, _) = by (numbers_at old space) (numbers_at new space) here
+  where
+    by : (before after : Option NumberSpace) → elim before [ Some before ↦ elim after [ Some after ↦ Accepts number before after | None ↦ ⊥ ] | None ↦ ⊥ ]
+        → (elim before [ Some it ↦ seen it.dedup number | None ↦ true ] ≡ false) × (elim after [ Some it ↦ seen it.dedup number | None ↦ true ] ≡ true)
+    by (Some before) (Some after) ((told, _, adds), _) = (sym told, grind only (adds number))
+    by (Some before) None here = elim here [ ]
+    by None _ here = elim here [ ]
+
+-- ---- Many packets
+
+is_this_is : (space : SpaceId) (n : ℕ) (it : SpaceId × ℕ) → is_this space n (Some it) ≡ true → (space ≡ it.0) × (n ≡ it.1)
+is_this_is space n (at, number) same = grind_qf only (same)
+
+-- One that is gone isn't what a packet takes.
+other : (space : SpaceId) (n : ℕ) (old new : Spaces) (it : SpaceId × ℕ) → At old new it.0 (Accepts it.1) → is_gone old space n ≡ true
+    → is_this space n (Some it) ≡ false
+other space n old new it went gone = by (is_this space n (Some it)) refl
+  where
+    by : (this : Bool) → is_this space n (Some it) ≡ this → this ≡ false
+    by false _ = refl
+    by true this =
+      let (at, number) = is_this_is space n it this in
+      absurd (grind only (accepts_new old new it.0 it.1 went, gone, at, number))
+
+pub never_again : (space : SpaceId) (n : ℕ) (old new : Spaces) (steps : List (Option (SpaceId × ℕ))) → Runs old steps new → is_gone old space n ≡ true
+    → times space n steps ≡ 0
+never_again space n old new [] run gone = refl
+never_again space n old new (None ∷ rest) (before, after, kept, went, more) gone =
+    omega (never_again space n after new rest more (went space n (kept space n gone)))
+never_again space n old new (Some it ∷ rest) (before, after, kept, went, more) gone =
+    let here = kept space n gone in
+    let later = never_again space n after new rest more (accepts_remembers before after it.0 it.1 went space n here) in
+    grind only (other space n before after it went here, later)
+
+-- Each number of a space is taken by one packet at most.
+pub at_most_once : (space : SpaceId) (n : ℕ) (old new : Spaces) (steps : List (Option (SpaceId × ℕ))) → Runs old steps new → times space n steps ≤ 1
+at_most_once space n old new [] run = omega
+at_most_once space n old new (None ∷ rest) (before, after, kept, went, more) = omega (at_most_once space n after new rest more)
+at_most_once space n old new (Some it ∷ rest) (before, after, kept, went, more) =
+    by (is_this space n (Some it)) refl (at_most_once space n after new rest more) (never_again space n after new rest more)
+  where
+    by : (this : Bool) → is_this space n (Some it) ≡ this → times space n rest ≤ 1 → (is_gone after space n ≡ true → times space n rest ≡ 0)
+        → times space n (Some it ∷ rest) ≤ 1
+    by true this later never =
+      let (at, number) = is_this_is space n it this in
+      let gone : is_gone after space n ≡ true = grind only (accepts_new before after it.0 it.1 went, at, number) in
+      grind only (this, never gone)
+    by false this later never = grind only (this, later)
+
+-- ---- What `open` says
+
+repeats_remembers : (old new : Spaces) (space : SpaceId) (number : ℕ) → At old new space (Repeats number) → Remembers old new
+repeats_remembers old new space number there at n =
+    at_each (λ it. elim it [ Some it ↦ seen it.dedup n | None ↦ true ]) (λ before after. before ≡ true → after ≡ true) old new space (Repeats number)
+      (λ before after changes came. grind only (changes.0.2 n, came)) (λ it came. came) there at
+
+-- Whatever a packet took, no number is forgotten.
+pub went_remembers : (old new : Spaces) (took : Option (SpaceId × ℕ)) → Went old new took → Remembers old new
+went_remembers old new None went = went
+went_remembers old new (Some it) went = accepts_remembers old new it.0 it.1 went
+
+-- What a packet that is given back took.
+abbrev pub Gave : Step → Option (SpaceId × ℕ) → Type 0
+Gave (Step.Handshake packet) took = took ≡ Some (space_of packet.contents.about.header, packet.contents.about.number)
+Gave (Step.Data packet) took = took ≡ Some (SpaceId.Data, packet.contents.about.number)
+Gave Step.Early took = took ≢ None
+Gave _ took = ⊤
+
+mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) where
+  abbrev pub Goes : (old new : State C O) → Step → Type 0
+  Goes old new step = (took : Option (SpaceId × ℕ)) × Went old.path.spaces new.path.spaces took × Gave step took
+
+  still : (old new : State C O) → new.path ≡ old.path → Remembers old.path.spaces new.path.spaces
+  still old new same = subst (λ path. Remembers old.path.spaces path.spaces) (sym same) (λ space n gone. gone)
+
+  stopped : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Stops opens reading arrived old new sealed step → Goes old new step
+  stopped old new sealed (Step.Dropped Why.Elsewhere) stops = (None, still old new (ap (λ it. it.path) stops.0), tt)
+  stopped old new sealed (Step.Dropped Why.Unreadable) stops = (None, still old new (ap (λ it. it.path) stops.0), tt)
+  stopped old new sealed (Step.Dropped Why.Draining) stops = (None, still old new (ap (λ it. it.path) stops.0), tt)
+  stopped old new sealed (Step.Dropped Why.Unwanted) stops = elim stops [ ]
+  stopped old new sealed (Step.Dropped Why.Token) stops = elim stops [ ]
+  stopped old new sealed (Step.Dropped Why.Forged) stops = elim stops [ ]
+  stopped old new sealed (Step.Dropped Why.Repeated) stops = elim stops [ ]
+  stopped old new sealed (Step.Dropped Why.Full) stops = elim stops [ ]
+  stopped old new sealed (Step.Locked _) stops = (None, still old new (ap (λ it. it.path) stops.0), tt)
+  stopped old new sealed Step.Early stops = elim stops [ ]
+  stopped old new sealed Step.Reset stops = (None, still old new (ap (λ it. it.path) stops.0), tt)
+  stopped old new sealed (Step.Plain _) stops = elim stops [ ]
+  stopped old new sealed (Step.Handshake _) stops = elim stops [ ]
+  stopped old new sealed (Step.Data _) stops = elim stops [ ]
+  stopped old new sealed (Step.Fault _) stops = elim stops [ ]
+
+  took : (old new : State C O) (it : Shown) (about : packet-About) → Accepted opens reading arrived old new it about
+      → Went old.path.spaces new.path.spaces (Some (space_of it.header, about.number))
+  took old new it about (_, _, _, _, _, there) = there
+
+  judged_goes : (old new : State C O) (it : Shown) (step : Step) → Judged opens reading arrived old new it step → Goes old new step
+  judged_goes old new it (Step.Dropped Why.Elsewhere) judged = elim judged [ ]
+  judged_goes old new it (Step.Dropped Why.Draining) judged = elim judged [ ]
+  judged_goes old new it (Step.Dropped Why.Unwanted) judged = (None, still old new (ap (λ it. it.path) judged.0), tt)
+  judged_goes old new it (Step.Dropped Why.Token) judged = (None, still old new (ap (λ it. it.path) judged.0), tt)
+  judged_goes old new it (Step.Dropped Why.Unreadable) judged = (None, still old new (ap (λ it. it.path) judged.0), tt)
+  judged_goes old new it (Step.Dropped Why.Forged) judged = (None, still old new (ap (λ it. it.path) judged.0), tt)
+  judged_goes old new it (Step.Dropped Why.Repeated) (_, _, (number, _, _, there)) =
+      (None, repeats_remembers old.path.spaces new.path.spaces (space_of it.header) number there, tt)
+  judged_goes old new it (Step.Dropped Why.Full) (_, _, (about, _, accepted, _)) = (Some (space_of it.header, about.number), took old new it about accepted, tt)
+  judged_goes old new it Step.Early (_, _, (about, _, accepted, _)) =
+      (Some (space_of it.header, about.number), took old new it about accepted, λ is. grind_qf only (is))
+  judged_goes old new it (Step.Locked _) judged = elim judged [ ]
+  judged_goes old new it Step.Reset judged = elim judged [ ]
+  judged_goes old new it (Step.Plain _) judged = (None, still old new (ap (λ it. it.path) judged.0), tt)
+  judged_goes old new it (Step.Handshake packet) (accepted, _, _, _, _) =
+      (Some (space_of it.header, packet.contents.about.number), took old new it packet.contents.about accepted, grind only (accepted.1))
+  judged_goes old new it (Step.Data packet) (accepted, _, _, is_data, _) =
+      (Some (space_of it.header, packet.contents.about.number), took old new it packet.contents.about accepted, grind only (is_data))
+  judged_goes old new it (Step.Fault _) (inl (same, _)) = (None, still old new (ap (λ it. it.path) same), tt)
+  judged_goes old new it (Step.Fault _) (inr (_, (about, accepted, _))) = (Some (space_of it.header, about.number), took old new it about accepted, tt)
+
+  -- Each call of `open` is one of the steps of `Runs`, and what it gives back has the number that it took.
+  pub comes_goes : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Comes opens reading arrived old new sealed step → Goes old new step
+  comes_goes old new sealed step (inl stops) = stopped old new sealed step stops
+  comes_goes old new sealed step (inr (_, _, it, _, _, _, judged)) = judged_goes old new it step judged
+
+  takes_new : (old new : State C O) (it : Shown) (about : packet-About) → Accepted opens reading arrived old new it about → TakesNew old.path.spaces new.path.spaces
+  takes_new old new it about accepted =
+      let (was, is) = accepts_new old.path.spaces new.path.spaces (space_of it.header) about.number (took old new it about accepted) in
+      (space_of it.header, about.number, was, is)
+
+  judged_gives : (old new : State C O) (it : Shown) (step : Step) → Judged opens reading arrived old new it step → Gives old.path.spaces new.path.spaces step
+  judged_gives old new it (Step.Dropped _) judged = tt
+  judged_gives old new it (Step.Locked _) judged = tt
+  judged_gives old new it Step.Early judged = tt
+  judged_gives old new it Step.Reset judged = tt
+  judged_gives old new it (Step.Plain _) judged = tt
+  judged_gives old new it (Step.Handshake packet) (accepted, _, (is, _, _), _, _) =
+      (takes_new old new it packet.contents.about accepted, ap (λ it. it.is_refused) is)
+  judged_gives old new it (Step.Data packet) (accepted, _, (is, _, _), _, _) =
+      (takes_new old new it packet.contents.about accepted, ap (λ it. it.is_refused) is)
+  judged_gives old new it (Step.Fault _) judged = tt
+
+  stops_gives : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Stops opens reading arrived old new sealed step → Gives old.path.spaces new.path.spaces step
+  stops_gives old new sealed (Step.Dropped _) stops = tt
+  stops_gives old new sealed (Step.Locked _) stops = tt
+  stops_gives old new sealed Step.Early stops = tt
+  stops_gives old new sealed Step.Reset stops = tt
+  stops_gives old new sealed (Step.Plain _) stops = tt
+  stops_gives old new sealed (Step.Handshake _) stops = elim stops [ ]
+  stops_gives old new sealed (Step.Data _) stops = elim stops [ ]
+  stops_gives old new sealed (Step.Fault _) stops = tt
+
+  pub comes_gives : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Comes opens reading arrived old new sealed step
+      → Gives old.path.spaces new.path.spaces step
+  comes_gives old new sealed step (inl stops) = stops_gives old new sealed step stops
+  comes_gives old new sealed step (inr (_, _, it, _, _, _, judged)) = judged_gives old new it step judged

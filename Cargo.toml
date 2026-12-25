@@ -20,7 +20,6 @@ members = [
   "slab",
   "snek",
   "snek-ffi",
-  "snek-ffi/rattle2_spike",
   "snek-ffi/replay",
   "snek-ffi/waits",
   "snek-python",
@@ -71,7 +70,10 @@ opt-level = 3
 opt-level = 3
 
 # The build of each generated crate translates its MIR, for each target of `snek test`, and `snek test` does it for the keys of its
-# passes. That takes ten times as long without optimizations.
+# passes. The tests of `mir2js` translate the largest crates. All that takes ten times as long without optimizations.
+[profile.dev.package.mir2js]
+opt-level = 3
+
 [profile.dev.package.mir2rs]
 opt-level = 3
 
@@ -91,7 +93,13 @@ opt-level = 1
 [profile.dev.package.snek_schedule]
 opt-level = 1
 
+[profile.dev.package.snek_standing]
+opt-level = 1
+
 [profile.dev.package.snek_toml]
+opt-level = 1
+
+[profile.dev.package.snek_maker]
 opt-level = 1
 
 [profile.dev.package.snek_manifest]

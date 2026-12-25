@@ -5,6 +5,7 @@
 //! that never moves, and a store changes just what the MIR's store changes.
 
 use rattle_ir::layout::Width;
+use rattle_ir::plant;
 use rattle_ir::syntax::{Format, Int};
 use rattle_ir::types::{Id, Result, Type, Types};
 use std::collections::HashMap;
@@ -103,6 +104,82 @@ pub struct Form {
     pub fields: Vec<Vec<Field>>,
     /// The first variable and the first slot are the number of its variant.
     pub has_tag: bool,
+    /// Which parts are the length of a block, or of a part of one.
+    pub lengths: Vec<bool>,
+    /// What each pointer leads to, where the type says so.
+    pub holds: Vec<Option<Id>>,
+}
+
+/// The library's types that own or lend memory, and how many of their arguments their pointers lead to, in order. MIR's pointers
+/// have no type, so a program can fill such memory and never say in the same export what is there.
+const HOLDERS: [(&str, usize); 6] = [
+    ("core::slice::RefSlice", 1),
+    ("core::slice::MutSlice", 1),
+    ("alloc::vec::Header", 1),
+    ("alloc::vec::block::Slots", 1),
+    ("alloc::boxed::Box", 1),
+    // The keys, and the values.
+    ("std::collections::btree_map::block::Block", 2),
+];
+
+/// Those that lead to an [`INNER`] of their argument.
+const COUNTED: [&str; 3] = [
+    "std::sync::arc::Arc",
+    "std::sync::arc::counts::Counts",
+    "std::sync::arc::counts::Observer",
+];
+
+/// What an `Arc` leads to: its counts, and then its value.
+const INNER: &str = "std::sync::arc::ArcInner";
+
+/// The library's types that say how long a block of their first argument is, and the fields that do. A block has a slot or more
+/// for each element, so none is longer than `range::LENGTH`, unless an element takes no slot or no byte. Of those, there can be
+/// as many as a `usize` holds.
+const LENGTHS: [(&str, &[usize]); 3] = [
+    ("core::slice::RefSlice", &[1]),
+    ("core::slice::MutSlice", &[1]),
+    // The capacity and the length.
+    ("alloc::vec::Header", &[1, 2]),
+];
+
+fn length_fields(types: &mut Types, path: &str, arguments: &[Id]) -> Result<&'static [usize]> {
+    let found = LENGTHS.iter().find(|it| it.0 == path);
+    let (Some((_, fields)), [element, ..]) = (found, arguments) else {
+        return Ok(&[]);
+    };
+    let has_size = types
+        .layout(*element, Width::Bits64)
+        .is_ok_and(|it| it.size > 0);
+    Ok(
+        match plant!(has_size && has_slots(types, *element)?, "js-length-of-nothing" => true) {
+            true => fields,
+            false => &[],
+        },
+    )
+}
+
+/// Whether a value takes a slot. The form says so too, but that of a type that holds a `Vec` of itself never ends.
+fn has_slots(types: &mut Types, id: Id) -> Result<bool> {
+    Ok(match types.get(id).clone() {
+        Type::Unit => false,
+        Type::MaybeUninit(inner) => has_slots(types, inner)?,
+        Type::Array(element, count) | Type::Simd(element, count) => {
+            count > 0 && has_slots(types, element)?
+        }
+        Type::Named(path, arguments) => {
+            let variants = types.variants(&path, &arguments)?;
+            if variants.len() != 1 {
+                return Ok(true);
+            }
+            for ty in variants.into_iter().flatten() {
+                if has_slots(types, ty)? {
+                    return Ok(true);
+                }
+            }
+            false
+        }
+        _ => true,
+    })
 }
 
 #[derive(Default)]
@@ -130,12 +207,15 @@ impl Forms {
             pointers: 0,
             fields: Vec::new(),
             has_tag: false,
+            lengths: Vec::new(),
+            holds: Vec::new(),
         };
         if let Some(leaf) = Leaf::of(&own) {
             form.parts.push(Part::Leaf(leaf));
             form.starts.push(0);
             form.items.push(Item::Leaf(leaf));
             form.slots = 1;
+            form.lengths.push(false);
             return Ok(form);
         }
         match own {
@@ -146,6 +226,8 @@ impl Forms {
                 form.items.push(Item::Pointer);
                 form.slots = 2;
                 form.pointers = 1;
+                form.lengths = vec![false; 2];
+                form.holds = vec![None];
             }
             Type::MaybeUninit(inner) => {
                 let inner = self.of(types, inner)?;
@@ -157,11 +239,15 @@ impl Forms {
                     pointers: inner.pointers,
                     fields: Vec::new(),
                     has_tag: false,
+                    lengths: inner.lengths.clone(),
+                    holds: inner.holds.clone(),
                 };
             }
-            Type::Array(element, count) => {
+            // A vector is an array of its lanes, in memory too.
+            Type::Array(element, count) | Type::Simd(element, count) => {
                 let inner = self.of(types, element)?;
                 form.pointers = inner.pointers;
+                form.holds = inner.holds.clone();
                 form.slots = inner
                     .slots
                     .checked_mul(count)
@@ -170,6 +256,7 @@ impl Forms {
                 if form.slots > 0 {
                     form.parts.push(Part::Array(element, count, 0));
                     form.starts.push(0);
+                    form.lengths.push(false);
                     form.items = match count {
                         1 => inner.items.clone(),
                         _ => vec![Item::Repeat(count, inner.items.clone())],
@@ -178,9 +265,11 @@ impl Forms {
             }
             Type::Named(path, arguments) => {
                 let variants = types.variants(&path, &arguments)?;
+                let lengths = length_fields(types, &path, &arguments)?;
                 if variants.len() != 1 {
                     let tag = Leaf::Tag(id);
                     form.has_tag = true;
+                    form.lengths.push(false);
                     form.parts.push(Part::Leaf(tag));
                     form.starts.push(0);
                     form.items.push(Item::Leaf(tag));
@@ -188,7 +277,7 @@ impl Forms {
                 }
                 for types_of in variants {
                     let mut fields = Vec::new();
-                    for ty in types_of {
+                    for (number, ty) in types_of.into_iter().enumerate() {
                         let inner = self.of(types, ty)?;
                         fields.push(Field {
                             ty,
@@ -205,15 +294,25 @@ impl Forms {
                         }));
                         form.starts
                             .extend(inner.starts.iter().map(|it| form.slots + it));
+                        let is_length = lengths.contains(&number);
+                        form.lengths
+                            .extend(inner.lengths.iter().map(|it| *it || is_length));
                         form.items.extend(inner.items.iter().cloned());
                         form.slots += inner.slots;
                         form.pointers += inner.pointers;
+                        form.holds.extend(&inner.holds);
                     }
                     form.fields.push(fields);
                 }
-            }
-            Type::Simd(..) => {
-                return Err(format!("no translation for a vector, {}", types.name(id)));
+                if let Some((_, count)) = HOLDERS.iter().find(|it| it.0 == path) {
+                    for (held, &ty) in form.holds.iter_mut().zip(&arguments).take(*count) {
+                        *held = Some(ty);
+                    }
+                }
+                if COUNTED.contains(&&*path) && types.program.definitions.contains_key(INNER) {
+                    let inner = Type::Named(INNER.into(), arguments.clone());
+                    form.holds[0] = Some(types.intern(inner));
+                }
             }
             Type::Const(_) | Type::Witness(..) => {
                 return Err(format!("{} isn't a type", types.name(id)));
@@ -225,7 +324,7 @@ impl Forms {
 }
 
 /// What a block has over and over from where a pointer leads.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Unit {
     pub items: Rc<[Item]>,
     /// How many bytes Rattle takes one for.

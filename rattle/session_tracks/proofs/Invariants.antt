@@ -3,10 +3,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.session_tracks.crate.given use
     group_in-head-given, group_in-impl-GroupIn-hear-given, group_in-pieces-given, group_out-impl-GroupOut-F-pump-given,
-    publish-impl-Publication-name_lost-given, publish-impl-Publication-pass-given
-from Rattle.session_tracks.types use publish-LOST_MAX
+    publish-impl-Publication-end_span-given, publish-impl-Publication-name_lost-given, publish-impl-Publication-pass-given
+from Rattle.session_frames.types use pack-SIZE_MAX
+from Rattle.session_tracks.types use publish-GROUPS_MAX, publish-LOST_MAX
 from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
-from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 abbrev pub group_in-pieces {𝓁} : group_in-pieces-given {𝓁, _}
 group_in-pieces = record {
@@ -22,7 +23,7 @@ group_in-head = record {
 
 abbrev pub group_in-impl-GroupIn-hear {𝓁} : group_in-impl-GroupIn-hear-given {𝓁, _}
 group_in-impl-GroupIn-hear = record {
-  rest = λ _. 0 ≤ 0;
+  rest = λ now. length now.self.old.owed ≤ pack-SIZE_MAX;
   rest-measure = λ now. now.left;
 }
 
@@ -31,14 +32,22 @@ abbrev pub group_out-impl-GroupOut-F-pump {𝓁} :
     → (generics : _) → group_out-impl-GroupOut-F-pump-given {𝓁, _} generics
 group_out-impl-GroupOut-F-pump _ = record { chunks = λ _. 0 ≤ 0; }
 
+abbrev pub publish-impl-Publication-end_span {𝓁} : publish-impl-Publication-end_span-given {𝓁, _}
+publish-impl-Publication-end_span = record {
+  spans = λ now. (now.at ≤ length now.self.old.spans) × (now.self.old ≡ now.args.self.old);
+  spans-measure = λ now. length now.self.spans - now.at;
+}
+
 abbrev pub publish-impl-Publication-name_lost {𝓁} : publish-impl-Publication-name_lost-given {𝓁, _}
 publish-impl-Publication-name_lost = record {
-  lost = λ now. length now.self.old.lost + now.self.old.live ≤ publish-LOST_MAX;
+  lost = λ now. (length now.self.old.lost + now.self.old.live ≤ publish-LOST_MAX)
+    × (length now.self.old.spans ≤ publish-GROUPS_MAX);
   lost-measure = λ now. length now.self.lost;
 }
 
 abbrev pub publish-impl-Publication-pass {𝓁} : publish-impl-Publication-pass-given {𝓁, _}
 publish-impl-Publication-pass = record {
   runs = λ now. (length now.self.old.lost + now.self.old.live ≤ publish-LOST_MAX)
+    × (length now.self.old.spans ≤ publish-GROUPS_MAX)
     × (now.self.old.is_resolved ≡ now.args.self.old.is_resolved);
 }

@@ -1,0 +1,5 @@
+-- The names that the crate's clauses use.
+pub mod Life
+pub mod Lemmas
+pub from Life use *
+pub from Rattle.kuic_timing.specs use owes_close, rank

@@ -264,6 +264,13 @@ impl Track {
         self.grid.length()
     }
 
+    /// Its first segment is this one or a later one.
+    pub fn start(&self) -> u64
+        ensures { result ≡ self.now.lister.listing.before.start }
+    {
+        self.lister.listing().before().start
+    }
+
     /// The first segment that isn't its own.
     pub fn next(&self) -> u64
         ensures { result ≡ self.now.lister.next }

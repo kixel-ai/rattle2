@@ -1,0 +1,8 @@
+-- What was read of a stream comes before the rest.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_buffer.specs.Bytes use Spans, Tiles, end_of
+from RattleGenerated.Prelude use [], ◌≤◌, ◌∷◌
+
+pub tiles_order : (start end : ℕ) (spans : Spans) → Tiles start end spans → start ≤ end
+tiles_order start end [] is = omega is
+tiles_order start end (span ∷ rest) (at, some, more) = omega (at, some, tiles_order (end_of span) end rest more)

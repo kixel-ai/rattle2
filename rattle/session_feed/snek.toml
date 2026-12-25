@@ -2,6 +2,7 @@ deps = [
   "kio",
   "moq_coding",
   "moq_lite",
+  "session_frames",
   "session_parts",
   "session_tracks",
   "session_wants",

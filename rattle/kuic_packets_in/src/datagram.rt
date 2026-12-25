@@ -1,0 +1,117 @@
+//! A datagram, and what it counts for the address that it came from.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_fields::ConnectionId;
+use kuic_loss::{Context, arm};
+use kuic_packet::{FixedLength, PartialDecode};
+use kuic_paths::Path;
+use kuic_paths::responses::same_local;
+use kuic_timing::AckFrequencyState;
+use std::net::{IpAddr, SocketAddr};
+
+ghost { use Rattle.kuic_loss.specs as loss_specs };
+
+/// The congestion mark that a datagram came with (RFC 3168).
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Mark {
+    Ect0,
+    Ect1,
+    Ce,
+}
+
+/// How a datagram came.
+#[derive(Copy, Clone, Debug)]
+pub struct Arrived {
+    pub remote: SocketAddr,
+    /// The address of ours that it came to, if that is known.
+    pub local: Option<IpAddr>,
+    pub mark: Option<Mark>,
+    /// When the connection got it.
+    pub at: Instant,
+    /// When the socket did, if that is known.
+    pub stamp: Option<Instant>,
+}
+
+/// The bytes of a datagram that no packet was taken from yet.
+#[derive(Drop)]
+pub struct Datagram<'a> {
+    rest: &'a mut [u8],
+}
+
+/// How many bytes came with a datagram. They count once, so this can neither be copied nor forgotten.
+pub struct Credit {
+    bytes: u64,
+}
+
+/// A packet as it came.
+#[derive(Drop)]
+pub struct Sealed<'a> {
+    pub(crate) partial: PartialDecode,
+    pub(crate) bytes: &'a mut [u8],
+    ghost whole: { length bytes.old ≡ partial.len },
+}
+
+impl<'a> Datagram<'a> {
+    pub fn new(bytes: &'a mut [u8]) -> (Datagram<'a>, Credit)
+        ensures { (result.0.rest ≡ bytes) × (result.1.bytes ≡ length bytes.old) }
+    {
+        let credit = Credit { bytes: bytes.len() as u64 };
+        (Datagram { rest: bytes }, credit)
+    }
+
+    /// Takes the next packet. 0-RTT packets are skipped unread, and nothing follows a header that isn't one.
+    ///
+    /// `ids` is how long our connection IDs are, and `grease` whether the peer may leave out the fixed bit (RFC 9287).
+    pub fn next(&mut self, ids: &FixedLength, grease: bool) -> Option<Sealed<'a>>
+        ensures {
+            elim result [ Some it ↦ specs.Splits self.old.rest.old it.partial.start it.bytes.old self.new.rest.old | None ↦ self.new.rest.old ≡ [] ]
+        }
+        ensures moves { result ≢ None → length self.new.rest.old < length self.old.rest.old }
+    {
+        let rest = std::mem::take(&mut self.rest);
+        let partial = PartialDecode::new(rest, ids, grease).ok()?;
+        let (packet, rest) = rest.split_at_mut(partial.start() + partial.len());
+        let (_, bytes) = packet.split_at_mut(partial.start());
+        self.rest = rest;
+        Some(Sealed { partial, bytes })
+    }
+}
+
+impl Sealed<'_> {
+    /// The ID that it was sent to. A connection drops those that go elsewhere than the first of their datagram (RFC 9000, section 12.2).
+    pub fn dst_cid(&self) -> ConnectionId {
+        self.partial.header().dst_cid()
+    }
+}
+
+impl Credit {
+    /// Counts the datagram for the address that the path is at, if it came from there, once all its packets were read: one of them may
+    /// have moved the path. `local` is the address of ours that the path uses.
+    ///
+    /// An address that isn't validated may get three times as much. A server that waited for that can go on.
+    pub fn count<C: Controller>(self, path: &mut Path<C>, arrived: &Arrived, local: Option<IpAddr>, context: Context, frequency: &AckFrequencyState)
+        requires { loss_specs.Timed path.old }
+        ensures {
+            (path.old.«data».validated ≡ true) ⊎ ((path.old.«data».remote ≡ arrived.now.remote) × (arrived.now.local ≡ local))
+            → path.new.«data».total_recvd ≡ specs.clipped (path.old.«data».total_recvd + self.bytes)
+        }
+        ensures once { path.new.«data».total_recvd ≤ path.old.«data».total_recvd + self.bytes }
+        ensures elsewhere { path.old.«data».validated ≡ false → path.old.«data».remote ≢ arrived.now.remote → path.new ≡ path.old }
+        ensures rest {
+            path.new ≡ record path.old { «data» = record path.old.«data» { total_recvd = path.new.«data».total_recvd }; timers = path.new.timers }
+        }
+        ensures armed { loss_specs.Armed context path.old → loss_specs.Armed context path.new }
+    {
+        let Credit { bytes } = self;
+        let data = &mut path.data;
+        if !data.validated && (data.remote != arrived.remote || !same_local(arrived.local, local)) {
+            return;
+        }
+        let was_blocked = data.anti_amplification_blocked(1);
+        data.total_recvd = data.total_recvd.saturating_add(bytes);
+        if was_blocked {
+            arm(path, context, frequency);
+        }
+    }
+}

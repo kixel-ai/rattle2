@@ -5,6 +5,7 @@
 
 pub mod group_in;
 pub mod group_out;
+pub mod lite;
 pub mod publish;
 pub mod subscribe;
 pub mod wire;

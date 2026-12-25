@@ -5,15 +5,18 @@
 
 use crate::emit::Emitter;
 use crate::form::{Form, Leaf, Part};
+use crate::shell::Piece;
 use rattle_ir::interface::{Field, Interface};
 use rattle_ir::surface::{STRING, Surface, VEC};
-use rattle_ir::syntax::{Format, Int};
+use rattle_ir::syntax::{Format, Int, Ty};
 use rattle_ir::types::{Id, Result, Type};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
 const GLOBAL: &str = "alloc::alloc::Global";
 const GLOBAL_ALLOCATOR: &str = "alloc::alloc::impl-Allocator-for-Global";
+const OPTION: &str = "core::option::Option";
+const RESULT: &str = "core::result::Result";
 
 /// The exports of a module, and the types in them.
 #[derive(Debug, Default, Serialize)]
@@ -31,7 +34,10 @@ pub struct Function {
     pub export: String,
     /// The numbers of its parameters' types.
     pub parameters: Vec<usize>,
+    /// What a caller has for the parts of each.
+    pub takes: Vec<Vec<Piece>>,
     pub result: usize,
+    pub gives: Vec<Piece>,
     /// Which parameters are a `&mut`.
     pub changes: Vec<usize>,
 }
@@ -104,7 +110,7 @@ pub struct Describer<'i> {
     pub drops: BTreeMap<String, Vec<usize>>,
 }
 
-fn differs(surface: &Surface) -> String {
+pub fn differs(surface: &Surface) -> String {
     format!(
         "`{}` in the source is another type in its MIR",
         surface.rust()
@@ -177,7 +183,7 @@ impl<'i> Describer<'i> {
                 Is::Array(self.number(emitter, element, own)?, *len)
             }
             (Surface::Reference { target, .. }, _) => {
-                let own = target_of(emitter, target)?;
+                let own = id_of(emitter, target)?;
                 Is::Reference(self.number(emitter, target, own)?)
             }
             (Surface::Tuple(surfaces), _) => {
@@ -271,27 +277,72 @@ impl<'i> Describer<'i> {
     }
 }
 
-/// The type that a reference leads to, which MIR doesn't say.
-fn target_of(emitter: &mut Emitter, target: &Surface) -> Result<Id> {
+/// The type that a signature names. MIR doesn't say which one a reference leads to.
+pub fn id_of(emitter: &mut Emitter, surface: &Surface) -> Result<Id> {
+    const NUMBERS: [Int; 10] = [
+        Int::U8,
+        Int::U16,
+        Int::U32,
+        Int::U64,
+        Int::U128,
+        Int::I8,
+        Int::I16,
+        Int::I32,
+        Int::I64,
+        Int::I128,
+    ];
     let named = |path: &str, arguments| Type::Named(path.into(), arguments);
-    let ty = match target {
+    let refused = || format!("no rule for a reference to `{}`", surface.rust());
+    let ty = match surface {
+        Surface::Scalar(name) => match name.as_str() {
+            "bool" => Type::Bool,
+            "usize" => Type::Usize,
+            "isize" => Type::Isize,
+            name => {
+                let own = NUMBERS.into_iter().find(|it| it.rust() == name);
+                Type::Int(own.ok_or_else(refused)?)
+            }
+        },
+        Surface::Float(format) => Type::Float(*format),
+        Surface::MaybeNan(format) => Type::MaybeNan(*format),
         Surface::Named {
             path: Some(path), ..
         } => named(path, Vec::new()),
         Surface::String => named(STRING, Vec::new()),
         Surface::Vec(element) => {
-            let element = match &**element {
-                Surface::Scalar(name) if name == "u8" => emitter.types.intern(Type::Int(Int::U8)),
-                it => target_of(emitter, it)?,
-            };
+            let element = id_of(emitter, element)?;
             let global = emitter.types.intern(named(GLOBAL, Vec::new()));
             let witness = Type::Witness(GLOBAL_ALLOCATOR.into(), Vec::new());
             let witness = emitter.types.intern(witness);
             named(VEC, vec![element, global, witness])
         }
-        _ => return Err(format!("no rule for a reference to `{}`", target.rust())),
+        Surface::Option(it) => named(OPTION, vec![id_of(emitter, it)?]),
+        Surface::Result(ok, err) => named(RESULT, vec![id_of(emitter, ok)?, id_of(emitter, err)?]),
+        Surface::Tuple(fields) => {
+            let path = tuple(emitter, fields.len()).ok_or_else(refused)?;
+            let fields = fields.iter().map(|it| id_of(emitter, it));
+            Type::Named(path, fields.collect::<Result<_>>()?)
+        }
+        Surface::Array { element, len } => Type::Array(id_of(emitter, element)?, *len),
+        _ => return Err(refused()),
     };
     Ok(emitter.types.intern(ty))
+}
+
+/// The path of a tuple with this many fields, if the program has one: the one type that the compiler made and that just has its
+/// generic arguments.
+fn tuple(emitter: &Emitter, count: usize) -> Option<String> {
+    let fields: Vec<Ty> = (0..count).map(Ty::Term).collect();
+    let all = emitter.types.program.definitions.iter();
+    let mut all = all.filter(|(path, it)| {
+        path.starts_with("generated_")
+            && it.generics.parameters == count
+            && it.variants == [fields.clone()]
+    });
+    match (all.next(), all.next()) {
+        (Some((path, _)), None) => Some(path.clone()),
+        _ => None,
+    }
 }
 
 fn places(emitter: &mut Emitter, form: &Form) -> Result<Vec<Place>> {

@@ -1,0 +1,156 @@
+-- What a packet may change, by what becomes of it.
+mod Open {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_fields.types use stream-Side as Side
+from Rattle.kuic_keys.specs use Advanced, Fails, Hidden, IsOpened, Keys, Numbers, Of, OnData, Opens, SameHandshake, Stays, bit, level, one_more, tries
+from Rattle.kuic_packet.specs use Shows, needs, number_of, phase_of, space_of, token_of
+from Rattle.kuic_packet.types use SpaceId, decode-Packet as Packet, encode-Header as Header
+from Rattle.kuic_packets_in.specs.Contents use unread
+from Rattle.kuic_packets_in.specs.Frames use is_client, some
+from Rattle.kuic_packets_in.specs.Kept use Keeps, Locks, early, locked, rank
+from Rattle.kuic_packets_in.specs.Numbers use Accepts, At, Repeats, highest
+from Rattle.kuic_packets_in.specs.Shown use Shown, Turns
+from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, frames-Rules as Rules, kept-Kept, open-Reading, open-Step as Step, open-Why as Why, packet-About, packet-Contents
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_settings.types {𝓁} use Auto, Both, Off, Receive, Send, transport-Config
+from Rattle.kuic_spaces.specs use numbers_at
+from Rattle.kuic_spaces.types use spaces-Spaces
+from Rattle.kuic_timing.specs use at, timer
+from Rattle.kuic_timing.types use timer-Timer, timer-TimerTable
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, length, ltb, min, true, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use set
+
+-- What the peer may send, by what we told it.
+abbrev pub rules : Side → transport-Config → Rules
+rules side config = record {
+    side = side;
+    timestamps = some config.receive_timestamps;
+    reset_stream_at = config.reset_stream_at;
+    datagram = elim config.datagram.receive_buffer [ Some most ↦ Some (min most 65535) | None ↦ None ];
+    address = elim config.address_discovery [
+        Receive ↦ true
+        | Both ↦ true
+        | Auto ↦ is_client side
+        | Off ↦ false
+        | Send ↦ false
+      ]
+  }
+
+-- All that a packet may change.
+pub record State (C O : Type 0) : Type 0 where
+  pub path : path-Path C
+  pub keys : Keys O
+  pub timers : timer-TimerTable
+  pub kept : kept-Kept
+
+abbrev in_handshake_of : Side → open-Reading → Type 0
+in_handshake_of side reading = (reading.handshaking ≡ true) × (reading.context.side ≡ side)
+
+mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) where
+  -- ---- What the keys make of it
+
+  -- This number is the one that the header stands for.
+  abbrev Names : State C O → Shown → (number : ℕ) → Type 0
+  Names old it number = Numbers it.header (highest old.path.spaces (space_of it.header)) number
+
+  -- A key of the peer's opens it as this number, and to this many bytes.
+  abbrev pub Read : State C O → Shown → (number len : ℕ) → Type 0
+  Read old it number len =
+      Names old it number
+      × Opens (tries opens reading.context.path.field-0 number it.header_len it.bytes) (Of old.keys (space_of it.header) (phase_of it.header)) len
+
+  -- The key that it has to be of doesn't open it.
+  abbrev pub Forged : State C O → Shown → Type 0
+  Forged old it =
+      (number : ℕ) × Names old it number
+      × Fails (tries opens reading.context.path.field-0 number it.header_len it.bytes) old.keys (space_of it.header) (phase_of it.header)
+
+  -- ---- What it changes
+
+  -- The keys of a phase that ended get a time to go.
+  abbrev pub Discards : (old new : State C O) → Type 0
+  Discards old new =
+      ((new.timers ≡ old.timers) × (bit new.keys ≡ bit old.keys))
+      ⊎ ((at new.timers.table.deadlines (timer timer-Timer.KeyDiscard) ≢ None)
+        × (new.timers.table.deadlines ≡ set old.timers.table.deadlines (timer timer-Timer.KeyDiscard) (at new.timers.table.deadlines (timer timer-Timer.KeyDiscard))))
+
+  -- A packet of the peer's changes the numbers of its space, and maybe the key phase.
+  abbrev pub Takes : (old new : State C O) → Shown → Type 0
+  Takes old new it =
+      Turns opens reading.context.path.field-0 old.keys new.keys it × Discards old new × (new.path ≡ record old.path { spaces = new.path.spaces })
+
+  -- It's new, and its number is taken.
+  abbrev pub Accepted : (old new : State C O) → Shown → packet-About → Type 0
+  Accepted old new it about =
+      Takes old new it × (about.header ≡ it.header) × (about.arrived ≡ arrived) × (it.header_len ≤ about.size)
+      × ((len : ℕ) × (about.size ≡ it.header_len + len) × Read old it about.number len)
+      × At old.path.spaces new.path.spaces (space_of it.header) (Accepts about.number)
+
+  -- Its frames are all that is after its header, and none was read yet.
+  abbrev Unread : Shown → packet-Contents → Type 0
+  Unread it contents =
+      (contents ≡ unread contents.about contents.frames) × (contents.about.size ≡ it.header_len + length contents.frames.rest.now) × (contents.frames.rest.now ≢ [])
+
+  -- To a server that is in its handshake, each Initial brings the token of the first one.
+  abbrev Returns : Shown → Type 0
+  Returns it = in_handshake_of Side.Server reading → space_of it.header ≡ SpaceId.Initial → token_of it.header it.bytes ≡ reading.token.now
+
+  -- It may come from there, as the handshake is over and the peer may move, or as the path is there.
+  abbrev pub MayCome : State C O → Type 0
+  MayCome old = (arrived.remote ≡ old.path.«data».remote) ⊎ ((reading.handshaking ≡ false) × (reading.may_move ≡ true))
+
+  -- ---- What becomes of a packet
+
+  -- One whose header is shown.
+  abbrev pub Judged : (old new : State C O) → Shown → Step → Type 0
+  Judged old new it (Step.Dropped Why.Unwanted) = (new ≡ old) × (number_of it.header ≡ None)
+  Judged old new it (Step.Plain plain) =
+      (new ≡ old) × (number_of it.header ≡ None) × in_handshake_of Side.Client reading × (plain.header ≡ it.header) × (plain.header_len ≡ it.header_len)
+      × (plain.bytes.now ≡ it.bytes)
+  Judged old new it (Step.Dropped Why.Token) = (new ≡ old) × in_handshake_of Side.Server reading × (space_of it.header ≡ SpaceId.Initial)
+      × (token_of it.header it.bytes ≢ reading.token.now)
+  Judged old new it (Step.Dropped Why.Unreadable) =
+      (new ≡ old) × ((numbers_at old.path.spaces (space_of it.header) ≡ None) ⊎ (level old.keys (space_of it.header) ≡ None))
+  Judged old new it (Step.Dropped Why.Forged) =
+      (new ≡ record old { keys = record old.keys { failures = one_more old.keys.failures } }) × (new.keys.failures ≤ old.keys.most_failures) × Forged old it
+  Judged old new it (Step.Dropped Why.Repeated) =
+      Takes old new it × (new.kept ≡ old.kept)
+      × ((number len : ℕ) × Read old it number len × At old.path.spaces new.path.spaces (space_of it.header) (Repeats number))
+  Judged old new it (Step.Dropped Why.Full) =
+      (reading.handshaking ≡ true) × (space_of it.header ≡ SpaceId.Data)
+      × ((about : packet-About) × (payload : List ℕ) × Accepted old new it about × Keeps old.kept new.kept (early about payload) false)
+  Judged old new it Step.Early =
+      (reading.handshaking ≡ true) × (space_of it.header ≡ SpaceId.Data)
+      × ((about : packet-About) × (payload : List ℕ) × Accepted old new it about × Keeps old.kept new.kept (early about payload) true)
+  Judged old new it (Step.Handshake packet) =
+      Accepted old new it packet.contents.about × (new.kept ≡ old.kept) × Unread it packet.contents × (space_of it.header ≢ SpaceId.Data) × Returns it
+  Judged old new it (Step.Data packet) =
+      Accepted old new it packet.contents.about × (new.kept ≡ old.kept) × Unread it packet.contents × (space_of it.header ≡ SpaceId.Data)
+      × (reading.handshaking ≡ false)
+  -- Only the peer ends the connection, by a packet that breaks the rules or that has no frame, or too many forged packets do.
+  Judged old new it (Step.Fault _) =
+      ((new ≡ record old { keys = record old.keys { failures = new.keys.failures } })
+        × ((old.keys.most_failures < new.keys.failures) ⊎ ((number len : ℕ) × Read old it number len)))
+      ⊎ ((new.kept ≡ old.kept) × ((about : packet-About) × Accepted old new it about × (about.size ≡ it.header_len)))
+  Judged old new it _ = ⊥
+
+  -- One whose header isn't looked at, or can't be shown.
+  abbrev pub Stops : (old new : State C O) → datagram-Sealed → Step → Type 0
+  Stops old new sealed (Step.Dropped Why.Elsewhere) = (new ≡ old) × (arrived.remote ≢ old.path.«data».remote)
+  Stops old new sealed (Step.Dropped Why.Draining) = (new ≡ old) × (reading.draining ≡ true)
+  Stops old new sealed (Step.Dropped Why.Unreadable) = (new ≡ old) × Hidden old.keys sealed.partial (length sealed.bytes.old)
+  Stops old new sealed Step.Reset = (new ≡ old) × (reading.reset_token ≢ None)
+  Stops old new sealed (Step.Locked kept) =
+      (new ≡ record old { kept = new.kept }) × Locks old.kept new.kept (locked sealed arrived) kept × in_handshake_of Side.Client reading
+      × elim (needs sealed.partial.header) [ Some space ↦ rank reading.context.highest < rank space | None ↦ ⊥ ]
+  Stops old new sealed _ = ⊥
+
+  abbrev pub Comes : (old new : State C O) → datagram-Sealed → Step → Type 0
+  Comes old new sealed step =
+      Stops old new sealed step
+      ⊎ (MayCome old × (reading.draining ≡ false) × (it : Shown) × Shows sealed.partial.header it.header × (length it.bytes ≡ length sealed.bytes.old) × (it.header_len ≤ length it.bytes) × Judged old new it step)
+
+abbrev pub state : {C O : Type 0} → path-Path C → Keys O → timer-TimerTable → kept-Kept → State C O
+state path keys timers kept = record { path = path; keys = keys; timers = timers; kept = kept }

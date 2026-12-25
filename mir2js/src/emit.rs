@@ -5,17 +5,19 @@
 //! what it stores there.
 
 use crate::body::{Body, Kind, Value};
+use crate::bounds::{self, Instance, Known};
 use crate::facts::{Facts, Sum};
 use crate::flow::{self, Flow};
+use crate::fold::{self, Written};
 use crate::form::{Form, Forms, Leaf, Part, Unit};
 use crate::lines::Lines;
 use crate::ops::{self, Literal};
 use crate::vars::{Target, Var, Vars};
 use rattle_ir::layout::{Layout, Width};
 use rattle_ir::plant;
-use rattle_ir::syntax::{Constant, Format, Function, Int, Term};
-use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types};
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use rattle_ir::syntax::{Callee, Constant, Format, Function, Generic, Int, Projection, Term};
+use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -28,8 +30,6 @@ const SKIP_VALID: &str = "core::str::utf8::automaton::skip_valid";
 /// The most slots that a new block has as a list of them all.
 pub const LITERAL: u64 = 16;
 
-/// A function with its generic arguments.
-type Instance = (String, Vec<Id>);
 /// The types of a function's parameters and of its result, and what all pointers in those lead to.
 type Scheme = (Vec<Id>, Id, Vec<Var>);
 
@@ -40,19 +40,71 @@ struct Item {
     is_export: bool,
 }
 
+/// A function for JavaScript to call.
+struct Export {
+    instance: Instance,
+    vars: Vec<Var>,
+    /// Its name there, unless something else calls it for JavaScript.
+    name: Option<String>,
+}
+
+/// What the module of the library has, after which another module can take it from there.
+pub struct Shared {
+    /// By what each is a translation of. Another module has the same MIR, so it can take any of these for its own.
+    functions: HashMap<(Instance, String), String>,
+    known: HashMap<Instance, Rc<Known>>,
+    /// Each with its variable and what that then led to.
+    statics: HashMap<String, (String, Var, String)>,
+    pub constants: String,
+    pub text: String,
+}
+
+impl Shared {
+    /// The names that other modules can take, in order.
+    pub fn names(&self) -> BTreeSet<&str> {
+        let statics = self.statics.values().map(|it| &*it.0);
+        self.functions
+            .values()
+            .map(|it| &**it)
+            .chain(statics)
+            .collect()
+    }
+}
+
+/// Whether the library's translation of a function goes for every module. One of Rattle's `core` is small, and knows more of its
+/// callers in a module of its own.
+fn is_shared(path: &str) -> bool {
+    let crates = ["alloc::", "global::", "heap::", "js_std::", "std::"];
+    crates.iter().any(|it| path.starts_with(it))
+}
+
 pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
     pub vars: Vars,
     /// Whether to check what Rattle proved.
     pub is_debug: bool,
+    /// Whether this is the module that others take functions from.
+    pub is_library: bool,
     forms: Forms,
     /// What each function's pointers lead to, and whether that is all known. It isn't while the function calls itself.
     schemes: HashMap<Instance, (Scheme, bool)>,
+    /// The functions whose schemes aren't known yet, from the first call on. Some may only wait for others that they call back.
+    open: Vec<Instance>,
+    /// The first of those that the function at hand gets back to.
+    back_to: usize,
+    /// What [`Emitter::memory_of`] says of each type.
+    memory: HashMap<Id, Option<Var>>,
     flows: HashMap<String, Rc<Flow>>,
     functions: HashMap<(Instance, String), String>,
+    /// The ranges in each function, once all exports are there.
+    known: HashMap<Instance, Rc<Known>>,
     queue: VecDeque<Item>,
     statics: HashMap<String, (String, Var)>,
     limbs: HashMap<String, String>,
+    exports: Vec<Export>,
+    pub shared: Option<Shared>,
+    /// The names that this module takes from the library's.
+    pub taken: BTreeSet<String>,
     pub names: BTreeSet<String>,
     /// The statics and constants, and then the functions.
     pub constants: String,
@@ -77,11 +129,16 @@ pub fn array_type(leaf: Leaf) -> Option<&'static str> {
 }
 
 /// A `usize` as a number that JavaScript takes for an index.
-pub fn index(text: &str) -> String {
-    match text.parse::<u64>() {
-        Ok(_) => text.to_string(),
-        Err(_) => format!("rs.index({text})"),
+pub fn index(text: &str, lines: &Lines) -> String {
+    match text.parse::<u64>().is_ok() || lines.is_number(text) {
+        true => text.to_string(),
+        false => format!("rs.index({text})"),
     }
+}
+
+/// Whether a function isn't translated from its MIR.
+pub fn is_special(path: &str) -> bool {
+    path == HAS_KEPT || path == SKIP_VALID || path.starts_with(HEAP)
 }
 
 /// The end of a path as a name.
@@ -97,13 +154,21 @@ impl<'t, 'p> Emitter<'t, 'p> {
             types,
             vars: Vars::default(),
             is_debug,
+            is_library: false,
             forms: Forms::default(),
             schemes: HashMap::new(),
+            open: Vec::new(),
+            back_to: usize::MAX,
+            memory: HashMap::new(),
             flows: HashMap::new(),
             functions: HashMap::new(),
+            known: HashMap::new(),
             queue: VecDeque::new(),
             statics: HashMap::new(),
             limbs: HashMap::new(),
+            exports: Vec::new(),
+            shared: None,
+            taken: BTreeSet::new(),
             names: BTreeSet::new(),
             constants: String::new(),
             text: String::new(),
@@ -125,6 +190,32 @@ impl<'t, 'p> Emitter<'t, 'p> {
         Ok(Unit::of(&*self.form(ty)?, size))
     }
 
+    /// Which parts of a place in a value of this type are the length of a block. The type of a field alone doesn't say so.
+    pub fn lengths(&mut self, ty: Id, projections: &[Projection]) -> Result<Vec<bool>> {
+        let mut ty = ty;
+        let mut lengths = self.form(ty)?.lengths.clone();
+        for it in projections {
+            if let Type::Array(element, _) = *self.types.get(ty) {
+                if let Projection::Field(..) | Projection::Element(_) = it {
+                    ty = element;
+                    lengths = self.form(ty)?.lengths.clone();
+                }
+            } else if let Projection::Field(variant, index) = it {
+                let form = self.form(ty)?;
+                let field = form.fields.get(*variant).and_then(|it| it.get(*index));
+                let field =
+                    field.ok_or_else(|| format!("a place has no field {variant}.{index}"))?;
+                ty = field.ty;
+                let count = self.form(ty)?.parts.len();
+                lengths = plant!(
+                    lengths[field.part..field.part + count].to_vec(),
+                    "js-length-of-a-field" => vec![true; count]
+                );
+            }
+        }
+        Ok(lengths)
+    }
+
     pub fn kind(&self, var: Var) -> Kind {
         match self.vars.target(var) {
             None => Kind::Unknown,
@@ -141,11 +232,17 @@ impl<'t, 'p> Emitter<'t, 'p> {
         })
     }
 
-    /// The TypeScript type of a variable, and a value that it can start with.
-    pub fn declared(&mut self, part: Part, vars: &[Var]) -> Result<(String, String)> {
+    /// The TypeScript type of a variable, and a value that it can start with. `is_number` is whether a wide integer there is
+    /// always plain.
+    pub fn declared(
+        &mut self,
+        part: Part,
+        vars: &[Var],
+        is_number: bool,
+    ) -> Result<(String, String)> {
         let (ty, zero) = match part {
             Part::Leaf(Leaf::Bool) => ("boolean", "false"),
-            Part::Leaf(Leaf::Wide(_)) => ("rs.Wide", "0"),
+            Part::Leaf(Leaf::Wide(_)) if !is_number => ("rs.Wide", "0"),
             Part::Leaf(_) | Part::Index => ("number", "0"),
             Part::Block(number) => {
                 let var = vars.get(number).ok_or("a pointer leads to nothing known")?;
@@ -158,7 +255,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
 
     // ---- Functions
 
-    fn function_of(&self, path: &str) -> Result<&'p Function> {
+    pub fn function_of(&self, path: &str) -> Result<&'p Function> {
         let program = self.types.program;
         program.functions.get(path).ok_or_else(|| {
             match path.starts_with('#') {
@@ -167,6 +264,58 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 false => format!("the function {path} isn't in the input"),
             }
         })
+    }
+
+    /// The types of a function's parameters, and of its result.
+    pub fn signature(&mut self, path: &str, arguments: &[Id]) -> Result<(Vec<Id>, Id)> {
+        let function = self.function_of(path)?;
+        let environment = self.types.instantiate(&function.generics, arguments, 0)?;
+        let mut parameters = Vec::new();
+        for &ty in &function.locals[..function.parameters] {
+            parameters.push(self.types.resolve(ty, &environment)?);
+        }
+        let result = self.types.resolve(function.result, &environment)?;
+        Ok((parameters, result))
+    }
+
+    /// The function that a call is of.
+    pub fn callee(&mut self, callee: &Callee, environment: &Environment) -> Result<Instance> {
+        let known = |generics: &[Generic]| -> Result<Vec<Id>> {
+            generics
+                .iter()
+                .map(|it| match it {
+                    Generic::Known(term) => lookup(environment, *term),
+                    _ => Err("no translation for a `dyn`".into()),
+                })
+                .collect()
+        };
+        match callee {
+            Callee::Function(path, arguments) => Ok((path.clone(), known(arguments)?)),
+            Callee::Method(Generic::Known(term), trait_name, index, more) => {
+                let witness = lookup(environment, *term)?;
+                self.types
+                    .method(witness, trait_name, *index, &known(more)?)
+            }
+            Callee::Method(..) => Err("no translation for a call through a `dyn`".into()),
+            Callee::Indirect(_) => Err("no translation for a call through a pointer".into()),
+        }
+    }
+
+    pub fn flow(&mut self, path: &str) -> Result<Rc<Flow>> {
+        if let Some(it) = self.flows.get(path) {
+            return Ok(it.clone());
+        }
+        let function = self.function_of(path)?;
+        let statements = function.body.as_ref().map_err(Clone::clone)?;
+        let it = Rc::new(flow::flow(function, statements)?);
+        self.flows.insert(path.to_string(), it.clone());
+        Ok(it)
+    }
+
+    /// The ranges in a function that some export calls.
+    pub fn known(&self, instance: &Instance) -> Result<Rc<Known>> {
+        let it = self.known.get(instance).cloned();
+        it.ok_or_else(|| format!("nothing is known of a call of {}", instance.0))
     }
 
     /// What a call of this function takes and gives. Each call may want its pointers to lead to something else.
@@ -178,31 +327,38 @@ impl<'t, 'p> Emitter<'t, 'p> {
                     "no translation for {path}, which needs a copy for each of endless types"
                 ));
             }
-            let function = self.function_of(path)?;
-            let environment = self.types.instantiate(&function.generics, arguments, 0)?;
-            let mut parameters = Vec::new();
-            let mut count = 0;
-            for &ty in &function.locals[..function.parameters] {
-                let ty = self.types.resolve(ty, &environment)?;
-                count += self.form(ty)?.pointers;
-                parameters.push(ty);
+            let (parameters, result) = self.signature(path, arguments)?;
+            let mut vars = Vec::new();
+            for &ty in parameters.iter().chain([&result]) {
+                vars.extend(self.fresh_of(ty)?);
             }
-            let result = self.types.resolve(function.result, &environment)?;
-            count += self.form(result)?.pointers;
-            let vars: Vec<Var> = (0..count).map(|_| self.vars.fresh()).collect();
             let scheme = (parameters, result, vars.clone());
             self.schemes.insert(instance.clone(), (scheme, false));
+            let own = self.open.len();
+            self.open.push(instance.clone());
+            let outer = std::mem::replace(&mut self.back_to, usize::MAX);
             self.body(&instance, &vars, None)
                 .map_err(|error| self.within(&instance, error))?;
-            if let Some(it) = self.schemes.get_mut(&instance) {
-                it.1 = true;
+            if self.back_to >= own {
+                // All since then call only each other, so nothing can say more of their pointers.
+                for it in self.open.drain(own..) {
+                    if let Some(it) = self.schemes.get_mut(&it) {
+                        it.1 = true;
+                    }
+                }
+                self.back_to = usize::MAX;
             }
+            self.back_to = self.back_to.min(outer);
         }
         let ((parameters, result, vars), is_known) = &self.schemes[&instance];
         let (parameters, result, vars) = (parameters.clone(), *result, vars.clone());
         let vars = if *is_known {
             self.vars.copy(&vars)
         } else {
+            let at = self.open.iter().position(|it| *it == instance);
+            self.back_to = self
+                .back_to
+                .min(at.ok_or("an unknown function isn't open")?);
             vars
         };
         Ok((parameters, result, vars))
@@ -220,63 +376,248 @@ impl<'t, 'p> Emitter<'t, 'p> {
         }
     }
 
-    /// The name of a function whose pointers lead to these, which it adds to the output.
-    pub fn function(&mut self, path: &str, arguments: &[Id], vars: &[Var]) -> Result<String> {
-        self.request(path, arguments, vars, None)
+    /// The name of a function whose pointers lead to these, and what it takes and gives. It adds the function to the output,
+    /// unless the library has it.
+    pub fn function(&mut self, instance: &Instance, vars: &[Var]) -> Result<(String, Rc<Known>)> {
+        if let Some(shared) = &self.shared {
+            let key = (instance.clone(), self.vars.key(vars));
+            let found = plant!(
+                shared.functions.get(&key),
+                // One for memory of another type, which is an array of numbers for TypeScript all the same.
+                "js-other-memory" => {
+                    let of = |int: Int| {
+                        let is_it = |ty: &Id| *self.types.get(*ty) == Type::Int(int);
+                        let memory = self.memory.iter().find(|(ty, _)| is_it(ty));
+                        memory.and_then(|it| *it.1).map(|it| self.vars.key(&[it]))
+                    };
+                    let [Some(bytes), Some(others)] = [Int::U8, Int::I8].map(of) else {
+                        return Err("no memory of bytes and of others".into());
+                    };
+                    let other = (key.0.clone(), key.1.replace(&bytes, &others));
+                    shared.functions.get(&other).or(shared.functions.get(&key))
+                }
+            );
+            if let Some(name) = found {
+                self.taken.insert(name.clone());
+                return Ok((name.clone(), shared.known[instance].clone()));
+            }
+        }
+        let known = self.known(instance)?;
+        Ok((self.request(instance, vars, None)?, known))
     }
 
-    /// Adds a function that other modules can import by this name.
-    pub fn export(&mut self, path: &str, name: &str) -> Result<Scheme> {
-        let scheme = self.scheme(path, &[])?;
+    /// Adds a function that JavaScript can call by this name, itself or through a [shell](crate::shell).
+    pub fn export(&mut self, path: &str, arguments: &[Id], name: &str) -> Result<Scheme> {
+        let scheme = self.scheme(path, arguments)?;
+        // Another export may look at what this one leaves in memory.
+        let mut vars = &scheme.2[..];
+        let mut known = HashMap::new();
+        for &ty in scheme.0.iter().chain([&scheme.1]) {
+            let (own, rest) = vars.split_at(self.form(ty)?.pointers);
+            self.lead_by_type(ty, own, &mut known)?;
+            vars = rest;
+        }
         if !self.names.insert(name.to_string()) {
             return Err(format!("two exports have the name {name}"));
         }
-        self.request(path, &[], &scheme.2, Some(name))?;
+        self.exports.push(Export {
+            instance: (path.to_string(), arguments.to_vec()),
+            vars: scheme.2.clone(),
+            name: Some(name.to_string()),
+        });
         Ok(scheme)
+    }
+
+    /// Has a shell stand for the last export, which JavaScript then can't call itself.
+    pub fn hide(&mut self) {
+        if let Some(it) = self.exports.last_mut() {
+            it.name = None;
+        }
+    }
+
+    /// Whether all pointers of a type and of all that those lead to say so in their types.
+    fn is_typed(&mut self, ty: Id) -> bool {
+        let mut seen = HashSet::from([ty]);
+        let mut open = vec![ty];
+        while let Some(it) = open.pop() {
+            let Ok(form) = self.form(it) else {
+                return false;
+            };
+            for held in &form.holds {
+                match *held {
+                    None => return false,
+                    Some(it) if seen.insert(it) => open.push(it),
+                    Some(_) => {}
+                }
+            }
+        }
+        true
+    }
+
+    /// The one variable for all memory that holds values of a type, unless a pointer somewhere in those can lead to anything. All
+    /// functions share it, so none needs a copy for each of its callers that way.
+    fn memory_of(&mut self, ty: Id) -> Result<Option<Var>> {
+        if let Some(it) = self.memory.get(&ty) {
+            return Ok(*it);
+        }
+        if !self.is_typed(ty) {
+            self.memory.insert(ty, None);
+            return Ok(None);
+        }
+        let var = self.vars.fresh_static();
+        self.memory.insert(ty, Some(var));
+        // A type without slots says nothing of what is there.
+        if let Some(unit) = self.unit(ty)? {
+            let vars = self.fresh_of(ty)?;
+            self.vars.leads_to(var, Target { unit, vars })?;
+        }
+        Ok(Some(var))
+    }
+
+    /// The variables for the pointers of a value of this type.
+    pub fn fresh_of(&mut self, ty: Id) -> Result<Vec<Var>> {
+        let form = self.form(ty)?;
+        let mut vars = Vec::new();
+        for held in &form.holds {
+            let known = match held {
+                Some(it) => self.memory_of(*it)?,
+                None => None,
+            };
+            vars.push(known.unwrap_or_else(|| self.vars.fresh()));
+        }
+        Ok(vars)
+    }
+
+    /// Has the pointers of a value lead to what its type says, where nothing else does. `known` has the pointers of each type that
+    /// some memory holds, so that a type with a `Vec` of itself has an end.
+    fn lead_by_type(
+        &mut self,
+        ty: Id,
+        vars: &[Var],
+        known: &mut HashMap<Id, Vec<Var>>,
+    ) -> Result<()> {
+        let form = self.form(ty)?;
+        for (&var, held) in vars.iter().zip(&form.holds) {
+            let Some(held) = *held else { continue };
+            // One of a `dyn` has no size.
+            let Ok(Some(unit)) = self.unit(held) else {
+                continue;
+            };
+            if self.vars.target(var).is_some() {
+                continue;
+            }
+            let is_new = !known.contains_key(&held);
+            if is_new {
+                let vars = self.fresh_of(held)?;
+                known.insert(held, vars);
+            }
+            let vars = known[&held].clone();
+            self.vars.leads_to(
+                var,
+                Target {
+                    unit,
+                    vars: vars.clone(),
+                },
+            )?;
+            if is_new {
+                self.lead_by_type(held, &vars, known)?;
+            }
+        }
+        Ok(())
     }
 
     fn request(
         &mut self,
-        path: &str,
-        arguments: &[Id],
+        instance: &Instance,
         vars: &[Var],
         export: Option<&str>,
     ) -> Result<String> {
         // What this caller learns later is no matter of the function.
         let vars = self.vars.copy(vars);
-        let instance = (path.to_string(), arguments.to_vec());
         let key = (instance.clone(), self.vars.key(&vars));
         if let Some(name) = self.functions.get(&key) {
             return Ok(name.clone());
         }
+        let library = if self.is_library { "std" } else { "f" };
         let name = match export {
             Some(name) => name.to_string(),
-            None => format!("f{}_{}", self.functions.len(), short(path)),
+            None => format!("{library}{}_{}", self.functions.len(), short(&instance.0)),
         };
         self.functions.insert(key, name.clone());
         self.queue.push_back(Item {
             name: name.clone(),
-            instance,
+            instance: instance.clone(),
             vars,
             is_export: export.is_some(),
         });
         Ok(name)
     }
 
-    /// Writes all functions that something asked for.
-    pub fn finish(&mut self) -> Result<()> {
+    /// Writes all exports and all that they call, after which there can't be another export. It gives the name of each, in
+    /// order, and what it takes and gives.
+    pub fn finish(&mut self) -> Result<Vec<(String, Rc<Known>)>> {
+        let exports = std::mem::take(&mut self.exports);
+        let instances: Vec<Instance> = exports.iter().map(|it| it.instance.clone()).collect();
+        // Another module can call all that the library shares, with any numbers.
+        let is_library = self.is_library;
+        let is_any = |path: &str| plant!(is_library && is_shared(path), "js-own-callers" => false);
+        self.known = bounds::find(self, &instances, is_any)
+            .map_err(|error| format!("in the ranges of integers: {error}"))?;
+        self.vars.settle();
+        let mut names = Vec::new();
+        for it in &exports {
+            let name = self.request(&it.instance, &it.vars, it.name.as_deref())?;
+            names.push((name, self.known(&it.instance)?));
+        }
+        let mut written = Vec::new();
         while let Some(item) = self.queue.pop_front() {
             let before = self.vars.key(&item.vars);
-            let mut text = String::new();
-            self.body(&item.instance, &item.vars, Some((&item, &mut text)))
+            self.body(&item.instance, &item.vars, Some((&item, &mut written)))
                 .map_err(|error| self.within(&item.instance, error))?;
             if self.vars.key(&item.vars) != before {
                 let error = "its callers don't know what one of its pointers leads to".to_string();
                 return Err(self.within(&item.instance, error));
             }
-            self.text += &text;
         }
-        Ok(())
+        if !self.vars.is_settled() {
+            return Err("what some memory holds changed while its functions were written".into());
+        }
+        for (path, (_, var, before)) in self.shared.iter().flat_map(|it| &it.statics) {
+            if self.vars.key(&[*var]) != *before {
+                return Err(format!(
+                    "the library doesn't say what the static {path} has"
+                ));
+            }
+        }
+        let (text, same) = fold::fold(&written);
+        self.text += &text;
+        let own = self.functions.values_mut();
+        for name in own.chain(names.iter_mut().map(|it| &mut it.0)) {
+            // An export keeps its name, which is that of a function too.
+            if let Some(it) = same.get(name) {
+                name.clone_from(it);
+            }
+        }
+        Ok(names)
+    }
+
+    /// Ends the library's module, and starts another one that can take functions from it.
+    pub fn share(&mut self) {
+        let mut functions = std::mem::take(&mut self.functions);
+        functions.retain(|((path, _), _), _| is_shared(path));
+        let statics = std::mem::take(&mut self.statics).into_iter();
+        self.shared = Some(Shared {
+            functions,
+            known: std::mem::take(&mut self.known),
+            statics: statics
+                .map(|(path, (name, var))| (path, (name, var, self.vars.key(&[var]))))
+                .collect(),
+            constants: std::mem::take(&mut self.constants),
+            text: std::mem::take(&mut self.text),
+        });
+        self.limbs.clear();
+        self.names.clear();
+        self.is_library = false;
     }
 
     /// Finds what the pointers of a function lead to, and writes it if there is an item to write.
@@ -284,7 +625,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         &mut self,
         instance: &Instance,
         vars: &[Var],
-        item: Option<(&Item, &mut String)>,
+        item: Option<(&Item, &mut Vec<Written>)>,
     ) -> Result<()> {
         let (path, arguments) = instance;
         let function = self.function_of(path)?;
@@ -301,18 +642,10 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let result = self.types.resolve(function.result, &environment)?;
         let statements = function.body.as_ref().map_err(Clone::clone)?;
 
-        let flow = match self.flows.get(path) {
-            Some(it) => it.clone(),
-            None => {
-                let it = Rc::new(flow::flow(function, statements)?);
-                self.flows.insert(path.clone(), it.clone());
-                it
-            }
-        };
+        let flow = self.flow(path)?;
         let mut own = Vec::new();
         for &(local, _) in &flow.variables {
-            let count = self.form(locals[local])?.pointers;
-            own.push((0..count).map(|_| self.vars.fresh()).collect::<Vec<Var>>());
+            own.push(self.fresh_of(locals[local])?);
         }
         let mut given = vars;
         for &variable in &flow.parameters {
@@ -336,27 +669,32 @@ impl<'t, 'p> Emitter<'t, 'p> {
             vars: own,
             result,
             result_vars: given.to_vec(),
-            is_final: false,
+            known: None,
             scopes: Vec::new(),
             labels: 0,
             lines: Lines::default(),
             facts: Facts::default(),
+            lanes: None,
             emitter: self,
         };
         if special.is_none() {
             body.run(statements)?;
         }
-        let Some((item, text)) = item else {
+        let Some((item, written)) = item else {
             return Ok(());
         };
+        let known = body.emitter.known(instance)?;
+        body.known = Some(known.clone());
         if special.is_none() {
-            body.is_final = true;
             body.run(statements)?;
         }
         for (index, &variable) in flow.parameters.iter().enumerate() {
             let form = body.emitter.form(body.locals[index])?;
             for (number, &part) in form.parts.iter().enumerate() {
-                let (ty, _) = body.emitter.declared(part, &body.vars[variable])?;
+                let is_number = known.is_number(variable, number);
+                let (ty, _) = body
+                    .emitter
+                    .declared(part, &body.vars[variable], is_number)?;
                 let name = body.variable(variable, number);
                 declared.push(format!("{name}: {ty}"));
                 names.push(name);
@@ -364,8 +702,10 @@ impl<'t, 'p> Emitter<'t, 'p> {
         }
         let form = body.emitter.form(result)?;
         let mut results = Vec::new();
-        for &part in &form.parts {
-            results.push(body.emitter.declared(part, &body.result_vars)?.0);
+        for (&part, range) in form.parts.iter().zip(&known.result) {
+            let is_number = range.is_plain();
+            let (ty, _) = body.emitter.declared(part, &body.result_vars, is_number)?;
+            results.push(ty);
         }
         let result = match &results[..] {
             [] => "void".to_string(),
@@ -380,14 +720,12 @@ impl<'t, 'p> Emitter<'t, 'p> {
             return Err("no translation for an address as a number".into());
         }
         let own = body.emitter.types.names(arguments);
-        let export = if item.is_export { "export " } else { "" };
-        let _ = writeln!(
-            text,
-            "/** `{}` */\n{export}function {}({}): {result} {{\n{lines}}}\n",
-            format!("{path}{own}").replace("*/", "* /"),
-            item.name,
-            declared.join(", ")
-        );
+        written.push(Written {
+            name: item.name.clone(),
+            path: format!("{path}{own}"),
+            is_export: item.is_export,
+            text: format!("({}): {result} {{\n{lines}}}\n", declared.join(", ")),
+        });
         Ok(())
     }
 
@@ -465,7 +803,13 @@ impl<'t, 'p> Emitter<'t, 'p> {
     }
 
     /// The text of a number of bytes as slots of what a pointer leads to.
-    pub fn slots(&mut self, var: Var, bytes: &Sum, is_final: bool) -> Result<String> {
+    pub fn slots(
+        &mut self,
+        var: Var,
+        bytes: &Sum,
+        lines: &Lines,
+        is_final: bool,
+    ) -> Result<String> {
         if bytes.terms.is_empty() && bytes.more == 0 {
             return Ok("0".into());
         }
@@ -482,9 +826,12 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let mut texts = Vec::new();
         for (name, times) in &bytes.terms {
             texts.push(match (times % own, times / own * slots) {
-                (0, 1) => index(name),
-                (0, times) => format!("{} * {times}", index(name)),
-                _ => format!("rs.units({} * {times}, {own}) * {slots}", index(name)),
+                (0, 1) => index(name, lines),
+                (0, times) => format!("{} * {times}", index(name, lines)),
+                _ => format!(
+                    "rs.units({} * {times}, {own}) * {slots}",
+                    index(name, lines)
+                ),
             });
         }
         if bytes.more % own != 0 {
@@ -515,7 +862,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
     /// All zeros, which a program can only read where that is a value of the type.
     pub fn zero(&mut self, ty: Id) -> Result<Value> {
         let form = self.form(ty)?;
-        let vars: Vec<Var> = (0..form.pointers).map(|_| self.vars.fresh()).collect();
+        let vars = self.fresh_of(ty)?;
         let mut parts = Vec::new();
         for &part in &form.parts {
             parts.push(match part {
@@ -524,12 +871,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 Part::Index => "0".into(),
             });
         }
-        Ok(Value {
-            ty,
-            parts,
-            vars,
-            sum: None,
-        })
+        Ok(Value::new(ty, parts, vars))
     }
 
     /// The text of a new block with the zeros of a type.
@@ -580,12 +922,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             (_, Type::Unit | Type::MaybeUninit(_)) if bits == 0 => return self.zero(ty),
             _ => return Err(format!("{bits} isn't a {}", self.types.name(ty))),
         };
-        Ok(Value {
-            ty,
-            parts,
-            vars,
-            sum: None,
-        })
+        Ok(Value::constant(ty, parts, vars))
     }
 
     /// The value of a witness's constant.
@@ -612,12 +949,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                     ));
                 }
                 let (parts, vars) = self.initial(&item.initial, &environment)?;
-                Ok(Value {
-                    ty,
-                    parts,
-                    vars,
-                    sum: None,
-                })
+                Ok(Value::constant(ty, parts, vars))
             }
         }
     }
@@ -633,6 +965,10 @@ impl<'t, 'p> Emitter<'t, 'p> {
         if let Some((name, var)) = self.statics.get(path) {
             return Ok((name.clone(), *var));
         }
+        if let Some((name, var, _)) = self.shared.as_ref().and_then(|it| it.statics.get(path)) {
+            self.taken.insert(name.clone());
+            return Ok((name.clone(), *var));
+        }
         let item = self.types.program.statics.get(path);
         // An item of Rattle's runtime, such as its arguments, is in no crate, so it has only a number.
         let item = item.ok_or(format!("no translation for the static {path}"))?;
@@ -641,7 +977,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
             let ty = self.types.resolve(item.ty, &environment)?;
             let (slots, vars) = self.initial(&item.initial, &environment)?;
             let var = self.vars.fresh_static();
-            let name = format!("S{}_{}", self.statics.len(), short(path));
+            let library = if self.is_library { "STD" } else { "S" };
+            let name = format!("{library}{}_{}", self.statics.len(), short(path));
             let unit = self.unit(ty)?;
             let array = unit.as_ref().and_then(Unit::leaf).and_then(array_type);
             if let Some(unit) = unit {
@@ -649,7 +986,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             }
             let list = format!("[{}]", slots.join(", "));
             let list = match array {
-                None if slots.is_empty() => "rs.NOWHERE".into(),
+                None if slots.is_empty() => "rs.NOTHING".into(),
                 Some(array) => format!("/* @__PURE__ */ new {array}({list})"),
                 None => list,
             };
@@ -694,7 +1031,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                     values.push(self.initial(field, environment)?);
                 }
                 if let Type::Array(..) = self.types.get(ty) {
-                    let vars: Vec<Var> = (0..form.pointers).map(|_| self.vars.fresh()).collect();
+                    let vars = self.fresh_of(ty)?;
                     let mut slots = Vec::new();
                     for (own, leads) in values {
                         slots.extend(own);
@@ -716,7 +1053,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
                             .map(|it| it.to_string()),
                     );
                 }
-                let mut vars: Vec<Var> = (0..form.pointers).map(|_| self.vars.fresh()).collect();
+                let mut vars = self.fresh_of(ty)?;
                 if form.has_tag {
                     slots[0] = variant.to_string();
                 }

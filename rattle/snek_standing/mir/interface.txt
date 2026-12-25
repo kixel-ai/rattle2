@@ -1,0 +1,578 @@
+public_type snek_standing::assumes::Role {
+    doc What a conditional proof is of. It is what was asked for, and no part of the plan.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Library" unit
+    doc A library, whose own foreign functions or those of one below it are given.
+    variant "Linked" tuple
+    doc A program that is linked with this foreign code of its own.
+    field "0" "&'a Foreign" private
+    variant "Joined" tuple
+    doc A program that is added to an image which someone else linked.
+    field "0" "&'a Joining" private
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_standing::assumes::assumes {
+    doc Whether the plan has all steps of such a proof of these crates, and the claim names just those.
+    total
+    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter aim "&Aim" "snek_ledger::settle::Aim"
+    parameter of "&Subject" "snek_plan::covers::Subject"
+    parameter role "&Role<'_>" "snek_standing::assumes::Role"
+    result "bool"
+    clause "ensures"
+}
+public_fn snek_standing::names::named {
+    doc The names of all axioms that this proof takes, if this is the list that its verdict wrote.
+    total
+    parameter it "&Assumed" "snek_standing::standing::Assumed"
+    parameter list "&[u8]"
+    result "Option<Vec<Vec<u8>>>" "alloc::vec::Vec" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_type snek_standing::records::Was {
+    doc What a crate was at the end of an earlier run.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "OnceProven" unit
+    variant "OnceConditional" unit
+    variant "OnceTested" unit
+    variant "OnceTried" unit
+    variant "OnceFailed" unit
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_standing::records::Record {
+    doc The last run of one crate for one target in this checkout.
+    derive "Drop"
+    field "was" "Was" public
+    doc What came of it.
+    field "only" "Vec<Vec<u8>>" public
+    doc The prefixes of the functions that a trial was about, or none for all.
+    field "steps" "Vec<StepRecord>" public
+    doc Its steps, in order.
+    send
+    sync
+    drop "snek_standing::records::Record::impl-Drop::drop"
+}
+public_type snek_standing::records::StepRecord {
+    doc One step of that run.
+    derive "Drop"
+    field "name" "Vec<u8>" public
+    doc What people call it.
+    field "keys" "Keys" public
+    doc The hash of all that it could read, and the two behind it.
+    field "files" "Vec<Entry>" public
+    doc What it read.
+    field "has_failed" "bool" public
+    doc Whether its command failed.
+    field "why" "Why" public
+    send
+    sync
+    drop "snek_standing::records::StepRecord::impl-Drop::drop"
+}
+public_type snek_standing::records::Why {
+    doc Why a step ran, or didn't.
+    derive "Drop"
+    enum
+    variant "Reused" unit
+    doc It didn't: a run with the same inputs, here or in another checkout, had passed.
+    variant "New" unit
+    doc It hadn't run here before.
+    variant "Changed" tuple
+    doc These changed since the last run here: inputs by their paths in the sandbox, [`THE_TOOLCHAIN`] or [`THE_COMMAND`].
+    field "0" "Vec<Vec<u8>>" private
+    variant "Damaged" tuple
+    doc Its inputs are the same, but its entry in the cache was damaged in this way.
+    field "0" "Vec<u8>" private
+    variant "Absent" unit
+    doc Its inputs are the same, and the cache has no entry for them: it failed, or the entry was deleted.
+    variant "Asked" unit
+    doc Its inputs are the same, but it was to run all the same.
+    variant "Always" unit
+    doc A trial always runs.
+    send
+    sync
+    drop "snek_standing::records::Why::impl-Drop::drop"
+}
+public_type snek_standing::records::Called {
+    doc What people call a step, and whether it is a trial, which its command says too.
+    derive "Drop"
+    field "name" "Vec<u8>" public
+    field "is_trial" "bool" public
+    send
+    sync
+    drop "snek_standing::records::Called::impl-Drop::drop"
+}
+public_type snek_standing::records::Status {
+    doc What is known of a crate, by this run or by a record.
+    derive "Drop"
+    enum
+    variant "Now" tuple
+    field "0" "Standing" private
+    variant "Stale" tuple
+    doc It was something for other inputs than those that are there now.
+    field "0" "Stale" private
+    send
+    sync
+    drop "snek_standing::records::Status::impl-Drop::drop"
+}
+public_type snek_standing::records::Stale {
+    derive "Drop"
+    field "was" "Was" public
+    doc What it was.
+    field "step" "Vec<u8>" public
+    doc The first step that would have to run again.
+    field "changed" "Vec<Vec<u8>>" public
+    doc What changed of it.
+    send
+    sync
+    drop "snek_standing::records::Stale::impl-Drop::drop"
+}
+public_fn snek_standing::records::status {
+    doc What this run shows of a crate, or else what the last one did. The record can't make it `Proven`, nor hide that it is.
+    total
+    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter aim "&Aim" "snek_ledger::settle::Aim"
+    parameter of "&Subject" "snek_plan::covers::Subject"
+    parameter role "&Role<'_>" "snek_standing::assumes::Role"
+    parameter called "&[Called]" "snek_standing::records::Called"
+    parameter earlier "&Option<Record>" "snek_standing::records::Record"
+    result "Status" "snek_standing::records::Status"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn snek_standing::records::with_record {
+    doc The same, once this run is settled. Only what isn't known yet is looked for in the record.
+    total
+    parameter now "Standing" "snek_standing::standing::Standing"
+    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter aim "&Aim" "snek_ledger::settle::Aim"
+    parameter called "&[Called]" "snek_standing::records::Called"
+    parameter earlier "&Option<Record>" "snek_standing::records::Record"
+    result "Status" "snek_standing::records::Status"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn snek_standing::records::changes {
+    doc What of a step is different now.
+    total
+    parameter one "&StepRecord" "snek_standing::records::StepRecord"
+    parameter own "&Keys" "snek_key::request::Keys"
+    parameter files "&[Entry]" "snek_key::request::Entry"
+    result "Vec<Vec<u8>>" "alloc::vec::Vec" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_standing::records::was {
+    doc What a record says of a crate that is this, if it says anything.
+    total
+    parameter it "&Standing" "snek_standing::standing::Standing"
+    result "Option<Was>" "snek_standing::records::Was"
+    clause "ensures"
+}
+public_type snek_standing::records::Run {
+    doc How a run went, beyond what its schedule has.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "called" "&'a [Called]" public
+    doc For each step of the plan.
+    field "damage" "&'a [Option<Vec<u8>>]" public
+    doc How its entry in the cache was damaged, if it was.
+    field "is_afresh" "bool" public
+    doc Whether no step was to reuse what an earlier run made.
+    send
+    sync
+    implements "Clone"
+}
+public_fn snek_standing::records::recorded_run {
+    doc Records what a run did for a claim, after this one. Steps whose inputs never were there aren't in it.
+    total
+    parameter it "&Schedule" "snek_schedule::schedule::Schedule"
+    parameter aim "&Aim" "snek_ledger::settle::Aim"
+    parameter run "Run<'_>" "snek_standing::records::Run"
+    parameter was "Was" "snek_standing::records::Was"
+    parameter only "Vec<Vec<u8>>" "alloc::vec::Vec" "alloc::vec::Vec"
+    parameter last "&Option<Record>" "snek_standing::records::Record"
+    result "Record" "snek_standing::records::Record"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn snek_standing::replay::replay {
+    doc Does all that the bytes say, up to the first thing that they don't say whole. After what `snek_schedule::replay` reads first and
+    doc what else is known of each step, each is what that takes, or
+    doc
+    doc - 7 with what a claim is about, its role, the claim and maybe a record, for what is known of it now,
+    doc - 8 with the same but for a record, for what this run shows of it,
+    doc - 9 with maybe a hash, and a text, for the names of axioms in it,
+    doc - or 10 with a claim, whether the run reused nothing, what came of it, what it was about and maybe a record, for the next record.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn snek_standing::replay::replayed {
+    doc A hash of what `replay` writes, for the interpreter, which only prints numbers.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_type snek_standing::standing::Assumed {
+    doc Rattle's proof of a crate's MIR that takes contracts of foreign functions as given.
+    derive "Drop"
+    field "foreign" "Vec<Vec<u8>>" public
+    doc The crates that may declare those functions.
+    field "list" "Option<[u8; 32]>" public
+    doc The hash of the list of them that a program's verdict wrote. A library has none.
+    send
+    sync
+    drop "snek_standing::standing::Assumed::impl-Drop::drop"
+}
+public_type snek_standing::standing::Standing {
+    doc What is known of a crate, if nothing but this run says so. Hashes are of the files that its claim names.
+    derive "Drop"
+    enum
+    variant "Proven" tuple
+    doc Rattle proves its MIR.
+    field "0" "Option<[u8; 32]>" private
+    variant "Conditional" tuple
+    doc It does if these hold, which is never the same as `Proven`.
+    field "0" "Assumed" private
+    variant "Tested" tuple
+    doc Its tests pass.
+    field "0" "[u8; 32]" private
+    variant "Trial" unit
+    doc A trial found nothing.
+    variant "Unproved" unit
+    doc It was only compiled.
+    variant "Answered" unit
+    doc The interpreter's answers are there.
+    variant "Failed" named
+    doc These steps failed, and others didn't run because of that.
+    field "steps" "Vec<usize>" private
+    field "blocked" "Vec<usize>" private
+    variant "Wrong" unit
+    doc The plan claims what its steps can't show of these crates. That is a bug in what made it, and says nothing of them.
+    variant "Unknown" unit
+    doc Something would have to run first.
+    send
+    sync
+    drop "snek_standing::standing::Standing::impl-Drop::drop"
+}
+public_fn snek_standing::standing::settle {
+    doc What a plan shows of its last crate, given what was asked for. Both come from whoever asks, and never from the plan.
+    total
+    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter aim "&Aim" "snek_ledger::settle::Aim"
+    parameter of "&Subject" "snek_plan::covers::Subject"
+    parameter role "&Role<'_>" "snek_standing::assumes::Role"
+    result "Standing" "snek_standing::standing::Standing"
+    clause "ensures"
+    clause "ensures"
+}
+crate sha256
+crate snek_key
+public_type snek_key::request::Entry {
+    doc A file by its path in the step's sandbox.
+    derive "Drop"
+    field "path" "Vec<u8>" public
+    field "digest" "[u8; 32]" public
+    send
+    sync
+    drop "snek_key::request::Entry::impl-Drop::drop"
+}
+public_type snek_key::request::Keys {
+    doc The key, and the two of the three hashes behind it by which `snek explain` says what changed.
+    derive "Clone"
+    derive "Copy"
+    field "toolchain" "[u8; 32]" public
+    field "command" "[u8; 32]" public
+    field "key" "[u8; 32]" public
+    send
+    sync
+    implements "Clone"
+}
+crate snek_ledger
+public_type snek_ledger::ledger::Toolchain {
+    doc All that every step uses.
+    derive "Drop"
+    field "compiler" "[u8; 32]" public
+    doc The compiler's own hash.
+    field "stdlib" "Vec<u8>" public
+    doc The pinned hash of the proven standard library, as text.
+    field "checkout" "Vec<u8>" public
+    doc The pinned commit of Rattle's checkout.
+    field "sandbox" "[u8; 32]" public
+    doc What starts a step and brings back its outputs, with the tools that it sees.
+    send
+    sync
+    drop "snek_ledger::ledger::Toolchain::impl-Drop::drop"
+}
+public_type snek_ledger::ledger::Source {
+    doc Where a file that a step reads comes from.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "File" tuple
+    doc It is ours, and has this hash.
+    field "0" "[u8; 32]" private
+    variant "Step" tuple
+    doc The step of this number writes it.
+    field "0" "usize" private
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_ledger::ledger::Input {
+    derive "Drop"
+    field "path" "Vec<u8>" public
+    doc Its path, in the sandbox of whoever writes it too.
+    field "source" "Source" public
+    send
+    sync
+    drop "snek_ledger::ledger::Input::impl-Drop::drop"
+}
+public_type snek_ledger::ledger::Step {
+    doc One command in a sandbox of its own.
+    derive "Drop"
+    field "about" "usize" public
+    doc The number of the crate that it is about.
+    field "command" "Vec<Vec<u8>>" public
+    field "inputs" "Vec<Input>" public
+    field "outputs" "Vec<Vec<u8>>" public
+    doc The paths of what it writes.
+    field "has_checkout" "bool" public
+    doc Whether it also sees Rattle's checkout.
+    field "is_kept" "bool" public
+    doc Whether it starts from a folder that an earlier run left, which is in no key.
+    field "is_foreign" "bool" public
+    doc Whether it only prepares foreign code. It proves nothing, and only a proof with axioms may wait for it.
+    send
+    sync
+    drop "snek_ledger::ledger::Step::impl-Drop::drop"
+}
+public_type snek_ledger::ledger::State {
+    doc What came of a step.
+    derive "Drop"
+    enum
+    variant "Open" unit
+    doc Nothing yet.
+    variant "Done" tuple
+    doc It passed, now or before, and wrote these.
+    field "0" "Vec<Entry>" private
+    variant "Failed" unit
+    doc It ran, and failed or gave no answer.
+    variant "Missing" unit
+    doc It would have to run.
+    send
+    sync
+    drop "snek_ledger::ledger::State::impl-Drop::drop"
+}
+public_type snek_ledger::ledger::Ledger {
+    derive "Drop"
+    field "toolchain" "Toolchain" public
+    field "steps" "Vec<Step>" public
+    field "states" "Vec<State>" public
+    send
+    sync
+    drop "snek_ledger::ledger::Ledger::impl-Drop::drop"
+}
+public_type snek_ledger::settle::Place {
+    doc A file that a step writes.
+    derive "Drop"
+    field "step" "usize" public
+    field "path" "Vec<u8>" public
+    send
+    sync
+    drop "snek_ledger::settle::Place::impl-Drop::drop"
+}
+public_type snek_ledger::settle::Claim {
+    doc What a plan's steps show if they all pass.
+    derive "Drop"
+    enum
+    variant "Proven" tuple
+    doc Rattle proves the crate's MIR, which is there for a program.
+    field "0" "Option<Place>" private
+    variant "Conditional" tuple
+    doc The same, given contracts of foreign functions that nothing proves. A program's verdict lists those there.
+    field "0" "Option<Place>" private
+    variant "Tested" tuple
+    doc Rattle's own binary passes the crate's tests, and reports that there.
+    field "0" "Place" private
+    variant "Trial" unit
+    doc A trial found nothing.
+    variant "Unproved" unit
+    doc It compiles.
+    variant "Answered" unit
+    doc The interpreter's answers are there.
+    send
+    sync
+    drop "snek_ledger::settle::Claim::impl-Drop::drop"
+}
+public_type snek_ledger::settle::Aim {
+    doc A claim about a crate, and the steps that it rests on.
+    derive "Drop"
+    field "claim" "Claim" public
+    field "needs" "Vec<usize>" public
+    send
+    sync
+    drop "snek_ledger::settle::Aim::impl-Drop::drop"
+}
+crate snek_plan
+public_type snek_plan::covers::Subject {
+    doc What a claim is about: the last of these crates, each of which comes after those that it uses.
+    derive "Drop"
+    field "logic" "Logic" public
+    field "chain" "Vec<Crate>" public
+    field "as_program" "bool" public
+    doc Whether the last is proved as a program, or only as a library, which it may be too.
+    send
+    sync
+    drop "snek_plan::covers::Subject::impl-Drop::drop"
+}
+public_type snek_plan::crates::File {
+    doc A file of a crate, by its path in the crate's folder.
+    derive "Drop"
+    field "path" "Vec<u8>" public
+    field "digest" "[u8; 32]" public
+    field "is_of_program" "bool" public
+    doc Whether only the crate's program has it, if the crate is a library too.
+    send
+    sync
+    drop "snek_plan::crates::File::impl-Drop::drop"
+}
+public_type snek_plan::crates::Crate {
+    doc Something that can be proved: a folder with src/, specs/, lemmas/ and proofs/.
+    derive "Drop"
+    field "name" "Vec<u8>" public
+    field "files" "Vec<File>" public
+    doc All that Rattle may see, each folder's in the order in which it is given them.
+    field "below" "Vec<Vec<u8>>" public
+    doc The names of the crates that it can use, and of all that those use.
+    field "is_foreign" "bool" public
+    doc Whether it may declare functions of C or Rust, whose contracts nothing proves.
+    field "is_tested" "bool" public
+    doc Whether it keeps its tests, which only a program that runs them needs. Nothing calls that `Proven`.
+    send
+    sync
+    drop "snek_plan::crates::Crate::impl-Drop::drop"
+}
+public_type snek_plan::crates::Logic {
+    doc The names of the logic's libraries, each after those that it imports.
+    derive "Drop"
+    field "crates" "Vec<Vec<u8>>" public
+    doc What crates are proved with.
+    field "linux" "Vec<Vec<u8>>" public
+    doc What a verdict is, which adds the model of Linux.
+    send
+    sync
+    drop "snek_plan::crates::Logic::impl-Drop::drop"
+}
+crate snek_builds
+public_type snek_builds::foreign::Foreign {
+    doc What a crate's `[foreign]` names, as it is now.
+    derive "Drop"
+    field "image" "Vec<u8>" public
+    doc The script that links the image, by its path in the checkout.
+    field "sources" "Vec<File>" public
+    doc The files that it is made of, by theirs, with the script.
+    field "axioms" "Vec<u8>" public
+    doc The path of the committed list of axioms in the crate's folder.
+    field "list" "Option<[u8; 32]>" public
+    doc What is there now, if anything is.
+    field "stack" "u64" public
+    doc How many bytes of stack that code can count on.
+    send
+    sync
+    drop "snek_builds::foreign::Foreign::impl-Drop::drop"
+}
+public_type snek_builds::foreign::Joining {
+    doc The image that a program is added to, and what its proof takes as given of that.
+    derive "Drop"
+    field "image" "Source" public
+    field "stack" "u64" public
+    field "axioms" "Vec<Vec<u8>>" public
+    doc The crates or functions whose contracts the verdict may take as axioms.
+    send
+    sync
+    drop "snek_builds::foreign::Joining::impl-Drop::drop"
+}
+crate snek_schedule
+public_type snek_schedule::schedule::Kind {
+    doc What the order of steps goes by.
+    derive "Clone"
+    derive "Copy"
+    field "rank" "usize" public
+    doc Of those that could start, one with a lower rank does so first.
+    field "is_reusable" "bool" public
+    doc Whether another run may use what it made.
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_schedule::schedule::Policy {
+    doc Which steps may reuse what an earlier run made.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Reuse" unit
+    doc Any may.
+    variant "Afresh" unit
+    doc None may.
+    variant "OnlyLook" unit
+    doc None runs, so what isn't there is missing.
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_schedule::schedule::Mark {
+    doc How far a step has come.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Waiting" unit
+    doc It waits for its inputs or for its turn.
+    variant "Looking" unit
+    doc It is being looked up.
+    variant "Lacking" unit
+    doc It was looked up, isn't there, and waits for its turn.
+    variant "Running" unit
+    doc It runs.
+    variant "Reused" unit
+    doc Its outputs come from an earlier run.
+    variant "Passed" unit
+    doc It ran now, and passed.
+    variant "Refused" unit
+    doc It ran now, and its command failed.
+    variant "Broken" unit
+    doc It ran now, and gave no answer, or not all its outputs.
+    variant "Missing" unit
+    doc It would have to run.
+    variant "Blocked" unit
+    doc One that it needs didn't pass.
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_schedule::schedule::Schedule {
+    doc A plan on its way. What came of its steps is in the ledger, which says what that proves.
+    derive "Drop"
+    field "ledger" "Ledger" public invariant
+    field "kinds" "Vec<Kind>" public
+    doc One for each step.
+    field "marks" "Vec<Mark>" public invariant
+    field "policy" "Policy" public invariant
+    field "jobs" "usize" public invariant
+    doc How many steps may run at once.
+    field "running" "usize" public invariant
+    ghost "sound"
+    send
+    sync
+    drop "snek_schedule::schedule::Schedule::impl-Drop::drop"
+}

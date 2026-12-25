@@ -1,0 +1,18 @@
+-- The goals of `src/names.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Names ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
+use Rattle.snek_standing.crate.needs as needs
+from std.Path use sym, ◌∙◌
+from std.List use append-nil, append_assoc
+from Rattle.core.specs.Lemmas.Auto use auto
+
+pub names-is_that-returns {𝓁} : needs.names-is_that-returns-goal {𝓁}
+names-is_that-returns known is = same_text _ _ (sym known.is_same.ensures.value ∙ is)
+
+pub names-before-letters-preserved {𝓁} : needs.names-before-letters-preserved-goal {𝓁}
+names-before-letters-preserved known =
+    let next = drop_next known.args.line.now known.letters.i known.element-line.is in
+    (grind (append_assoc), omega)

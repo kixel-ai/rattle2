@@ -5,9 +5,9 @@ mod Checks ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 use Rattle.snek_plan.crate.needs as needs
-from Rattle.snek_plan.crate.proofs.Lists use same_text
 from Rattle.snek_ledger.specs.Steps use at
 from Rattle.snek_ledger.types use Proven, ledger-Step as Step
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
 from Rattle.snek_plan.specs.Plans use Is
 from Rattle.snek_plan.specs.Steps use made_by
 from Rattle.snek_plan.types use Mir, draft-Draft as Draft
@@ -23,6 +23,9 @@ covers-is_library-returns known yes_it_is = record {
   named =
     sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same-is_named.ensures.value ∙ known.if-not-is_named.is)
     ∙ known.deref-2.ensures.value;
+  stemmed =
+    sym known.deref-3.ensures.value ∙ same_text _ _ (sym known.is_same-has_stem.ensures.value ∙ known.if-not-has_stem.is)
+    ∙ known.deref-4.ensures.value ∙ known.stem.ensures.value;
   has_interface = is_that known.interface.ensures.value (known.is-has_interface.ensures.value known.if-not-has_interface.is);
   has_bodies = is_that known.bodies.ensures.value (known.is-has_bodies.ensures.value known.if-not-has_bodies.is);
   has_contracts = is_that known.contracts.ensures.value (known.is-has_contracts.ensures.value known.if-not-has_contracts.is);

@@ -1,0 +1,42 @@
+-- Which packets are kept, and which of them are read first.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packet.specs use needs
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, kept-Early, kept-Kept, kept-Locked, packet-About
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], drop, false, leb, length, take, true, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.List use get_elem?
+
+-- How far a level is in the handshake.
+abbrev pub rank : SpaceId → ℕ
+rank SpaceId.Initial = 0
+rank SpaceId.Handshake = 1
+rank SpaceId.Data = 2
+
+-- A packet's level is no higher than the highest that has keys, or it takes none.
+abbrev pub is_ready : (highest : SpaceId) → kept-Locked → Bool
+is_ready highest it = elim (needs it.partial.header) [ Some space ↦ leb (rank space) (rank highest) | None ↦ true ]
+
+abbrev pub NoneReady : (highest : SpaceId) → List kept-Locked → Type 0
+NoneReady highest [] = Unit {0}
+NoneReady highest (it ∷ rest) = (is_ready highest it ≡ false) × NoneReady highest rest
+
+abbrev pub locked : datagram-Sealed → datagram-Arrived → kept-Locked
+locked sealed arrived = record { partial = sealed.partial; bytes = sealed.bytes.old; arrived = arrived }
+
+-- A copy of the packet is the last of its kind that is kept, if there was room for it.
+abbrev pub Locks : (old new : kept-Kept) → kept-Locked → Bool → Type 0
+Locks old new it true = (new.locked ≡ old.locked ++ [ it ]) × (new.early ≡ old.early) × (length old.locked < 4)
+Locks old new it false = (new ≡ old) × (length old.locked ≡ 4 ⊎ 65535 < length it.bytes)
+
+abbrev pub early : packet-About → (payload : List ℕ) → kept-Early
+early about payload = record { about = about; payload = payload }
+
+abbrev pub Keeps : (old new : kept-Kept) → kept-Early → Bool → Type 0
+Keeps old new it true = (new.early ≡ old.early ++ [ it ]) × (new.locked ≡ old.locked) × (length old.early < 16)
+Keeps old new it false = (new ≡ old) × (length old.early ≡ 16 ⊎ 65535 < length it.payload)
+
+-- The first packet that is ready goes, and no other. If none goes, none is ready.
+abbrev pub Unlocks : (highest : SpaceId) → (old new : List kept-Locked) → Option kept-Locked → Type 0
+Unlocks highest old new (Some it) =
+    (at : ℕ) × (get_elem? old at ≡ Some it) × (new ≡ take at old ++ drop (at + 1) old) × NoneReady highest (take at old) × (is_ready highest it ≡ true)
+Unlocks highest old new None = (new ≡ old) × NoneReady highest old

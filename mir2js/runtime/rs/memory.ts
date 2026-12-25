@@ -1,7 +1,7 @@
 // Memory. A block is a flat array of which each slot holds one scalar, and a pointer is a block and an index into it.
 
 import { DEBUG, Panic, fail } from "./debug.ts";
-import { type Limbs, type Wide, join, u128FromWords, i128FromWords, word } from "./wide.ts";
+import { type Limbs, type Wide, join, length, u128FromWords, i128FromWords, word } from "./wide.ts";
 
 export { Panic } from "./debug.ts";
 
@@ -23,6 +23,14 @@ export type Block = Numbers | Slots;
 
 /** The block of a pointer that leads to no memory, such as null or that of an empty slice. */
 export const NOWHERE: never[] = [];
+
+/** The block of a value without slots, which has an address all the same. */
+export const NOTHING: never[] = [];
+
+/** Whether a pointer's address is 0. Only one to nowhere has a number, its index. */
+export function isNull(block: Block, i: number): boolean {
+	return block === NOWHERE && i === 0;
+}
 
 /** A number of slots. No block has so many that it isn't a plain number. */
 export function index(a: Wide): number {
@@ -67,6 +75,10 @@ export function wide(block: Block, i: number): Wide {
 	return it as Wide;
 }
 
+export function lengthAt(block: Block, i: number): number {
+	return length(wide(block, i));
+}
+
 export function blockAt(block: Block, i: number): Block {
 	const it = slot(block, i);
 	if (DEBUG && !isBlock(it)) wrong("a block", it);
@@ -97,7 +109,7 @@ export function slice(block: Block, start: number, count: number): Slots {
 	return part(block, start, count) as Slots;
 }
 
-export function sliceNumbers(block: Numbers, start: number, count: number): Numbers {
+export function sliceNumbers(block: Block, start: number, count: number): Numbers {
 	return part(block, start, count) as Numbers;
 }
 
@@ -132,6 +144,25 @@ export function fill(block: Numbers, start: number, value: number, count: number
 		at(block, start + count - 1);
 	}
 	block.fill(value, start, start + count);
+}
+
+/** Which of two runs of bytes comes first: -1, 0 if they are the same, or 1. */
+export function compareBytes(a: Numbers, i: number, b: Numbers, j: number, count: number): number {
+	if (DEBUG && count > 0) {
+		at(a, i);
+		at(a, i + count - 1);
+		at(b, j);
+		at(b, j + count - 1);
+	}
+	for (let k = 0; k < count; k++) if (a[i + k] !== b[j + k]) return a[i + k] < b[j + k] ? -1 : 1;
+	return 0;
+}
+
+/** The top bit of each lane of up to 32, with the first lane's lowest. */
+export function topBits(lanes: Numbers, bits: number): number {
+	let mask = 0;
+	for (let i = 0; i < lanes.length; i++) mask |= ((lanes[i] >>> (bits - 1)) & 1) << i;
+	return mask >>> 0;
 }
 
 /** A block of the same slots over and over. */

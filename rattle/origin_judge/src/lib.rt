@@ -1,0 +1,14 @@
+//! What an origin judges from two copies of a track: moq-net's `standby.rs` and `rival.rs`, and the driver of the latter in `origin.rs`.
+//!
+//! - [`lag`]: the copy that is read lags behind another copy of the same stream.
+//! - [`rival`]: the stream that has a path is silent, while another one there goes on.
+//! - [`sweep`]: before that verdict, whether the silent stream still comes by another of its routes.
+//!
+//! Rust reads both copies and says what it saw. Times and spans are in nanoseconds.
+
+#![total]
+#![never_panics]
+
+pub mod lag;
+pub mod rival;
+pub mod sweep;

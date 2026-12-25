@@ -1,20 +1,20 @@
-//! The runtime that the CPython extension of every crate shares: Python's values as Rust takes and returns them, and the classes
-//! that hold Rust's own. It isn't an API for code of your own: only what `snek ffi --lang python` writes calls it.
+//! The runtime that the CPython extension of every crate shares: the classes that hold Rust's values and borrows, and Python's own
+//! numbers as Rust takes and gives them. It isn't an API for code of your own: only what `snek ffi --lang python` writes calls it.
 //!
 //! The extension calls safe Rust directly, with no C ABI between, and only through CPython's stable ABI: the feature `abi3` is for
 //! each CPython with a GIL from 3.11 on, and `abi3t` for each from 3.15 on, also those without a GIL. Nothing here is proven.
 //!
 //! **What a thread may hold.** A thread is *attached* while it may touch Python's objects, for which it has the GIL if there is
-//! one. All here runs attached but for the closure of [`detached`]. While attached, this only allocates, and takes the locks of
-//! the allocator and of `snek-std`'s pools for that. No thread runs anything but an allocation while it holds one of those, so
-//! none ever waits for the GIL meanwhile. A check of a borrow fails rather than waits. What runs a crate's own code, which may
-//! wait, is a call, which is the generated code's to detach for, and a drop, for which this detaches itself.
-
+//! one. All here runs attached but for the closure of [`detached`]. While attached, this only allocates and frees, and takes the
+//! locks of the allocator and of `snek-std`'s pools for that. No thread runs anything but an allocation while it holds one of
+//! those, so none ever waits for the GIL meanwhile. A check of a borrow fails rather than waits. What runs a crate's own code,
+//! which may wait, is a call, which is the generated code's to detach for, and a drop, for which this detaches itself unless
+//! [`Handle::IS_LEAF`] says that it only frees memory.
 //!
 //! # Safety
 //!
 //! Each unsafe function needs an attached thread, and objects that stay alive through it, as CPython keeps the arguments of a
-//! call. A class is one that this process's module made or registered, and an instance's data is of the type that made it.
+//! call. A class is one that this process's module made, and an instance's data is of the type that made it.
 
 #![allow(
     clippy::missing_safety_doc,
@@ -26,25 +26,28 @@ compile_error!("an extension is for one ABI: build `abi3t` with --no-default-fea
 
 mod class;
 mod module;
+mod plain;
 mod take;
 mod view;
 
-pub use class::{Class, close, handle, handles, of, own, plain, plains, value};
+pub use class::{
+    Class, Classes, Fresh, Handle, Spec, borrowed, changing, compared, free, handles, hashed, lent,
+    owned, plains, slot, take, value,
+};
 #[cfg(feature = "abi3t")]
 pub use module::Export;
 #[cfg(not(feature = "abi3t"))]
 pub use module::{Definition, init};
-pub use module::{Method, Table, contract, define, executed, methods};
+pub use module::{Method, Table, enumeration, exception, executed, rust_error};
+pub use plain::{Plain, chosen, index, member};
 pub use pyo3_ffi as ffi;
-pub use snek_std::{Object, Status, Takes};
-pub use take::{
-    Bytes, arguments, boolean, bytes, fields, integer, list, nothing, option, text, tuple,
-};
-pub use view::{Lent, lent, view};
+pub use snek_std::{Lend, Lent, LentMut, Loan, Object, Ref, Status, Takes, hash};
+pub use take::{arguments, option};
+pub use view::{as_mut, copy_bytes, copy_text, len, len_mut, read, sliced, view, view_text, write};
 
 use std::ptr::NonNull;
 
-/// An object that something else keeps alive: an argument, or a field of one.
+/// An object that something else keeps alive: an argument, or an item of one.
 pub type Obj = *mut ffi::PyObject;
 
 /// A Python exception is set on this thread, for the call to return.
@@ -120,6 +123,7 @@ pub unsafe fn raise(kind: Obj, message: &str) -> Raised {
 }
 
 /// The value of a call, or an exception that says which borrow it broke.
+#[inline(always)]
 pub unsafe fn checked<T>(what: &str, checked: Result<T, Status>) -> Made<T> {
     // SAFETY: the caller's contract.
     checked.map_err(|status| unsafe { refused(what, status) })
@@ -127,13 +131,16 @@ pub unsafe fn checked<T>(what: &str, checked: Result<T, Status>) -> Made<T> {
 
 #[cold]
 unsafe fn refused(what: &str, status: Status) -> Raised {
-    // Only a view that a call returned has a name.
-    let by = match status.holder() {
-        Some(holder) => format!(
-            " by what {}() returned: release() that memoryview first",
+    // Only a value that keeps its lender borrowed has a name.
+    let by = match (status.holder(), status) {
+        (Some(holder), _) => format!(
+            " by what {}() returned: free() that first",
             holder.to_string_lossy()
         ),
-        None => String::new(),
+        (None, Status::Borrowed | Status::Exclusive) => {
+            " by a call of another thread, or by a memoryview: release() that first".into()
+        }
+        _ => String::new(),
     };
     // SAFETY: the caller's contract.
     unsafe {
@@ -144,44 +151,30 @@ unsafe fn refused(what: &str, status: Status) -> Raised {
     }
 }
 
-/// Raise the class of an error, with the value that Rust returned.
-pub unsafe fn fail(class: &Class, error: Owned) -> Raised {
-    // SAFETY: the caller's contract. `PyErr_SetObject` would take a tuple, as records are, for the arguments themselves.
-    unsafe {
-        let arguments = match pack([error]) {
-            Ok(it) => it,
-            Err(raised) => return raised,
-        };
-        let made = Owned::new(ffi::PyObject_CallObject(class.object(), arguments.get()));
-        if let Ok(it) = made {
-            ffi::PyErr_SetObject(class.object(), it.get());
+/// Raise the class of an error, with the value that Rust returned as its `error`.
+pub unsafe fn fail(class: &Class, error: Made<Owned>) -> Raised {
+    let raise = || {
+        let error = error?;
+        // SAFETY: the caller's contract. `PyErr_SetObject` would take a tuple for the arguments themselves.
+        unsafe {
+            let arguments = pack([Ok(Owned::to(error.get()))])?;
+            let made = Owned::new(ffi::PyObject_CallObject(class.object(), arguments.get()))?;
+            if ffi::PyObject_SetAttrString(made.get(), c"error".as_ptr(), error.get()) == 0 {
+                ffi::PyErr_SetObject(class.object(), made.get());
+            }
         }
-    }
+        Ok(())
+    };
+    let _: Made<()> = raise();
     Raised
 }
-
-// ---- What Rust returns
 
 pub unsafe fn none() -> Made<Owned> {
     // SAFETY: the caller's contract; `None` is always alive.
     Ok(unsafe { Owned::to(ffi::Py_None()) })
 }
 
-pub unsafe fn bool(value: bool) -> Made<Owned> {
-    // SAFETY: the caller's contract.
-    unsafe { Owned::new(ffi::PyBool_FromLong(value.into())) }
-}
-
-pub unsafe fn unsigned(value: u64) -> Made<Owned> {
-    // SAFETY: the caller's contract.
-    unsafe { Owned::new(ffi::PyLong_FromUnsignedLongLong(value)) }
-}
-
-pub unsafe fn signed(value: i64) -> Made<Owned> {
-    // SAFETY: the caller's contract.
-    unsafe { Owned::new(ffi::PyLong_FromLongLong(value)) }
-}
-
+/// Python's own text, which is a copy.
 pub unsafe fn str(value: &str) -> Made<Owned> {
     // SAFETY: the caller's contract. A `str` is at most `isize::MAX` bytes.
     unsafe {
@@ -192,50 +185,20 @@ pub unsafe fn str(value: &str) -> Made<Owned> {
     }
 }
 
-pub unsafe fn optional<T>(value: Option<T>, make: impl FnOnce(T) -> Made<Owned>) -> Made<Owned> {
-    match value {
-        // SAFETY: the caller's contract.
-        None => unsafe { none() },
-        Some(it) => make(it),
-    }
-}
-
-pub unsafe fn items<T>(values: Vec<T>, make: impl Fn(T) -> Made<Owned>) -> Made<Owned> {
-    // SAFETY: the caller's contract. The list is this function's own until it returns, and `PyList_SetItem` takes each item.
+/// A tuple. The first item that fails has it stop.
+pub unsafe fn pack(
+    values: impl IntoIterator<Item = Made<Owned>, IntoIter: ExactSizeIterator>,
+) -> Made<Owned> {
+    let values = values.into_iter();
+    // SAFETY: the caller's contract. The tuple is this function's own until it returns, and takes each item.
     unsafe {
-        let list = Owned::new(ffi::PyList_New(values.len().cast_signed()))?;
+        let tuple = Owned::new(ffi::PyTuple_New(values.len().cast_signed()))?;
         for (at, it) in (0..).zip(values) {
-            if ffi::PyList_SetItem(list.get(), at, make(it)?.give()) != 0 {
-                return Err(Raised);
-            }
-        }
-        Ok(list)
-    }
-}
-
-/// A plain tuple.
-pub unsafe fn pack<const N: usize>(values: [Owned; N]) -> Made<Owned> {
-    // SAFETY: as for `items`.
-    unsafe {
-        let tuple = Owned::new(ffi::PyTuple_New(N.cast_signed()))?;
-        for (at, it) in (0..).zip(values) {
-            if ffi::PyTuple_SetItem(tuple.get(), at, it.give()) != 0 {
+            if ffi::PyTuple_SetItem(tuple.get(), at, it?.give()) != 0 {
                 return Err(Raised);
             }
         }
         Ok(tuple)
-    }
-}
-
-/// An instance of a record's class, or of an enum's variant: a tuple of its fields.
-pub unsafe fn record<const N: usize>(class: &Class, values: [Owned; N]) -> Made<Owned> {
-    // SAFETY: the caller's contract. `tuple.__new__` makes an instance of a subclass, with a copy of the items of the tuple that is
-    // its one argument.
-    unsafe {
-        let arguments = pack([pack(values)?])?;
-        let new = ffi::PyType_GetSlot(&raw mut ffi::PyTuple_Type, ffi::Py_tp_new);
-        let new: ffi::newfunc = std::mem::transmute(new);
-        Owned::new(new(class.get(), arguments.get(), std::ptr::null_mut()))
     }
 }
 
@@ -244,7 +207,7 @@ unsafe fn kind(object: Obj) -> String {
     // SAFETY: the caller's contract.
     unsafe {
         let name = Owned::new(ffi::PyType_GetName(ffi::Py_TYPE(object)));
-        let name = name.and_then(|it| text(it.get(), "a class's name").map(String::from));
+        let name = name.and_then(|it| take::text(it.get(), "a class's name").map(String::from));
         name.unwrap_or_else(|Raised| {
             ffi::PyErr_Clear();
             "another".into()

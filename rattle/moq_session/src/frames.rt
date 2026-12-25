@@ -1,0 +1,223 @@
+//! What an [`Endpoint`] does with frames that have times, that are compressed, or of which only the headers come.
+
+use crate::edge::{Endpoint, Group, Identity, Info, Reader, Start, Stream, Track};
+use moq_coding::StreamError;
+use session_frames::inflate::{Inflated as Came, Inflater as Of};
+use session_frames::pack::{SIZE_MAX, size};
+use session_frames::times::TIME_MAX;
+use track_engine::engine::Taken;
+use track_engine::read::Step as Found;
+use track_ledger::table::Id;
+use track_parts::group::Frame;
+
+/// A track in the engine of whose frames only the headers come. It can't be offered or read as one with payloads.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Headers(Id);
+
+/// A reader of one, until it is closed.
+#[derive(Drop)]
+pub struct HeadersReader {
+    id: Id,
+    /// What came of a frame's size, if that isn't whole.
+    start: Vec<u8>,
+}
+
+/// What a reader of headers finds next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Head {
+    /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    Wait,
+    Group(u64),
+    /// A frame, with its time if its track has any, and how many bytes it has once it is inflated. moq-lite 08 won't say that.
+    Frame { time: Option<u64>, size: u64 },
+    /// The group ends, and that was all of it.
+    Finished(u64),
+    /// The group ends, but its publisher may have had more of it.
+    Cut(u64),
+    /// The group's front, the group, or some groups are gone. On a track with times this also comes where no group ever was.
+    Lost,
+    End,
+}
+
+/// What came of a chunk of a compressed frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Inflated {
+    /// The frame goes on.
+    More,
+    /// The frame is whole and has so many bytes, which `Inflater::next_part` gives.
+    Frame(u64),
+    /// It isn't what its publisher said, so the group is dropped. The code says why.
+    Refused(u32),
+    /// This reader can't have the rest of the group, as it missed some or has too low a limit.
+    Lost,
+}
+
+/// Reads the payload of a compressed track, for one [`Reader`]. It keeps what [`Endpoint::inflate`] needs from frame to frame:
+/// up to 65,858 bytes, and a frame that isn't whole.
+#[derive(Drop)]
+pub struct Inflater(Of);
+
+impl Inflater {
+    /// It takes frames of up to `limit` bytes, and never any of more than 32 MiB.
+    pub fn new(limit: u64) -> Inflater {
+        Inflater(Of::new(limit))
+    }
+
+    /// The next part of the last frame, of 1 MiB but for the last one. An empty frame has none.
+    pub fn next_part(&mut self) -> Option<Vec<u8>> {
+        self.0.next_part()
+    }
+
+    /// How many bytes it has, beside the parts of a frame.
+    pub fn held(&self) -> usize {
+        self.0.held()
+    }
+}
+
+impl Endpoint {
+    /// What the peer says of the track of a subscription, once it did. No group comes before that. Its max age
+    /// already holds for the subscription's track.
+    pub fn info(&self, stream: Stream) -> Option<Info> {
+        Some(Info::told(self.it()?.session.told(stream.id())?))
+    }
+
+    /// The same of a track that this side follows.
+    pub fn track_info(&self, track: Track) -> Option<Info> {
+        Some(Info::told(self.it()?.session.told_of(track.id())?))
+    }
+
+    // ---- Frames with times
+
+    /// As `write`, with the time of the frame. A group starts at its key, and that is the time of its first frame. `None` also if
+    /// it isn't, or is before the last frame's, not between the groups around it, or 2^61 or more. A group whose first frame that
+    /// is gets dropped.
+    pub fn write_at(&mut self, group: Group, time: u64, bytes: &[u8], left: u64) -> Option<usize> {
+        let it = self.it_mut()?;
+        let key = it.engine.starts_at(group.id());
+        let is_sayable = time <= TIME_MAX && key.is_none_or(|key| key == time);
+        let taken = if is_sayable { it.engine.write_frame(group.id(), Frame { bytes, left, time: Some(time) }) } else { None };
+        match taken {
+            Some(Taken::All) => Some(bytes.len()),
+            Some(Taken::Part(count)) => Some(count),
+            None => {
+                if key.is_some() {
+                    self.abort(group);
+                }
+                None
+            }
+        }
+    }
+
+    /// Ends a group, and says where: no frame of it is later, and no group starts before that. If that isn't so, the group is
+    /// dropped.
+    pub fn finish_at(&mut self, group: Group, end: u64) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        it.coders.stop(&mut it.engine, group.id());
+        it.engine.finish_at(group.id(), end)
+    }
+
+    /// The time of the frame that the last chunk is of, if it has one.
+    pub fn time(&self, reader: Reader) -> Option<u64> {
+        self.it()?.engine.time(reader.id())
+    }
+
+    /// Where a group of a track with times ends, if its publisher said so and it is still here. A reader that gets
+    /// `Step::Finished` knows as much without it.
+    pub fn ends_at(&self, track: Track, key: u64) -> Option<u64> {
+        self.it()?.engine.closes(track.id(), key)
+    }
+
+    pub fn headers_end_at(&self, track: Headers, key: u64) -> Option<u64> {
+        self.ends_at(Track::new(track.0), key)
+    }
+
+    // ---- Compressed frames
+
+    /// Compresses the next frame of a group, into what `write` or `write_at` then has to have whole and in this order. `None` if
+    /// the group is gone or has no room for an encoder, or if the frame has more than 32 MiB.
+    ///
+    /// The group's encoder takes up to 210 KiB, which the engine counts, until the group ends. A relay doesn't need this: what
+    /// `chunk` gives of a compressed track is what `write` takes.
+    pub fn deflate(&mut self, group: Group, frame: &[u8]) -> Option<Vec<u8>> {
+        let it = self.it_mut()?;
+        it.coders.deflate(&mut it.engine, group.id(), frame)
+    }
+
+    /// Inflates the chunk that `poll` gave last, for the reader whose `Inflater` this is. Give it each one.
+    ///
+    /// A frame is inflated once it is whole, and nothing goes on past the size that it says. If it has another one, its group is
+    /// dropped, and its stream is stopped if that is still open.
+    pub fn inflate(&mut self, reader: Reader, left: u64, inflater: &mut Inflater) -> Inflated {
+        let Some(it) = self.it_mut() else { return Inflated::Lost };
+        let Some((group, place)) = it.engine.place(reader.id()) else { return Inflated::Lost };
+        let Some(bytes) = it.engine.bytes(reader.id()) else { return Inflated::Lost };
+        match inflater.0.take(group, place, bytes, left) {
+            Came::More => Inflated::More,
+            Came::Frame(size) => Inflated::Frame(size),
+            Came::Lost => Inflated::Lost,
+            Came::Refused(error) => {
+                let code = error.to_code();
+                it.session.refuse_group(&mut it.engine, group, error);
+                Inflated::Refused(code)
+            }
+        }
+    }
+
+    // ---- Headers alone
+
+    pub fn open_headers(&mut self) -> Option<Headers> {
+        Some(Headers(self.it_mut()?.engine.open_track(None, 0, false)?))
+    }
+
+    pub fn close_headers(&mut self, track: Headers) {
+        self.close_track(Track::new(track.0));
+    }
+
+    /// As `subscribe`, but only the headers of the frames come: when each is, and how large. They get lost as the frames would.
+    pub fn subscribe_headers(
+        &mut self, path: &str, identity: Option<&Identity>, name: &str, start: Start, end: Option<u64>, priority: i8, track: Headers,
+    ) -> Option<Stream> {
+        self.request(path, identity, name, start, end, priority, track.0, true)
+    }
+
+    pub fn open_headers_reader(&mut self, track: Headers, start: Option<u64>) -> Option<HeadersReader> {
+        Some(HeadersReader { id: self.open_reader(Track::new(track.0), start)?.id(), start: Vec::new() })
+    }
+
+    pub fn close_headers_reader(&mut self, reader: HeadersReader) {
+        self.close_reader(Reader::new(reader.id));
+    }
+
+    /// What the reader gets next, as `poll`.
+    pub fn poll_headers(&mut self, reader: &mut HeadersReader, waker: u32) -> Head {
+        let Some(it) = self.it_mut() else { return Head::End };
+        // It has a few bytes of each frame, and no chunk but the last may be empty.
+        'chunks: for _ in 0..=SIZE_MAX {
+            let found = it.engine.poll(reader.id, waker as u64);
+            if !matches!(found, Found::Chunk { len: _, left: _ } | Found::Wait(_)) {
+                reader.start = Vec::new();
+            }
+            match found {
+                Found::Wait(_) => return Head::Wait,
+                Found::Group(key) => return Head::Group(key),
+                Found::Finished(key) => return Head::Finished(key),
+                Found::Cut(key) => return Head::Cut(key),
+                Found::Shed(_) | Found::Dropped { key: _, is_late: _ } | Found::Skipped(_) => return Head::Lost,
+                Found::End(_) => return Head::End,
+                Found::Chunk { len: _, left } => {
+                    let Some(bytes) = it.engine.bytes(reader.id) else { return Head::Lost };
+                    reader.start.extend_from_slice(bytes);
+                    if left == 0 {
+                        let time = it.engine.time(reader.id);
+                        let start = std::mem::replace(&mut reader.start, Vec::new());
+                        return match size(start.as_slice()) {
+                            Some((size, _)) => Head::Frame { time, size },
+                            None => Head::Lost,
+                        };
+                    }
+                }
+            }
+        }
+        Head::Lost
+    }
+}

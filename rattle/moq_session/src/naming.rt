@@ -1,7 +1,7 @@
 //! What Rattle's interpreter and the translation both run of the tracks that a broadcast has: one end tells, and the other
 //! keeps a list by what it hears, which has to be that of the first in the end.
 
-use crate::edge::{Config, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream, Track};
+use crate::edge::{Config, DatagramTrack, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream, Track};
 use session_checks::pair::Pair;
 use session_checks::script::{Script, fold};
 use kixel_net::identity::wire::{decoded, minted};
@@ -57,7 +57,7 @@ struct Show {
     number: usize,
     is_announced: bool,
     is_complete: bool,
-    tracks: BTreeMap<Sort, (i8, Option<Track>)>,
+    tracks: BTreeMap<Sort, (i8, Option<Track>, Option<DatagramTrack>)>,
 }
 
 /// What one listing said so far.
@@ -106,7 +106,7 @@ impl Mirror {
     fn is_of(&self, show: &Show) -> bool {
         self.is_synced == show.is_complete
             && self.tracks.len() == show.tracks.len()
-            && show.tracks.iter().all(|(sort, (priority, _))| self.tracks.get(sort) == Some(priority))
+            && show.tracks.iter().all(|(sort, (priority, _, _))| self.tracks.get(sort) == Some(priority))
     }
 }
 
@@ -177,8 +177,16 @@ impl Scene {
         };
         let (path, identity, name) = (path(key.0), identity(key.1), name(sort.1));
         let mut track = None;
+        let mut feed = None;
         let is_offered = if sort.0 {
-            end.publish_datagrams(path, &identity, name, priority, Some(1000))
+            let Some(it) = end.open_datagrams() else { return false };
+            let is_offered = end.publish_datagrams(path, &identity, name, priority, Some(1000), it);
+            if is_offered {
+                feed = Some(it);
+            } else {
+                end.abort_datagrams(it);
+            }
+            is_offered
         } else {
             track = end.open_track();
             let Some(it) = track else { return false };
@@ -189,7 +197,7 @@ impl Scene {
             is_offered
         };
         if is_offered && is_new {
-            self.show(key).tracks.insert(sort, (priority, track));
+            self.show(key).tracks.insert(sort, (priority, track, feed));
         }
         is_offered == is_new
     }
@@ -198,24 +206,31 @@ impl Scene {
     fn unpublish(&mut self, key: Key, which: usize, is_closed: bool) -> bool {
         let Some(show) = self.shows.get_mut(&key) else { return true };
         let count = show.tracks.len().max(1);
-        let Some((sort, (priority, track))) = show.tracks.iter().nth(which % count) else { return true };
-        let (sort, is_finished, track) = (*sort, *priority >= 0, *track);
+        let Some((sort, (priority, track, feed))) = show.tracks.iter().nth(which % count) else { return true };
+        let (sort, is_finished, track, feed) = (*sort, *priority >= 0, *track, *feed);
         show.tracks.remove(&sort);
         self.sweep(key);
         let Some(end) = self.pair.end(0) else { return false };
-        match track {
-            Some(it) => {
-                if is_finished {
-                    end.finish_track(it);
-                }
-                if !is_closed {
-                    end.unpublish(it);
-                }
-                end.close_track(it);
-                true
+        if let Some(it) = track {
+            if is_finished {
+                end.finish_track(it);
             }
-            None => end.unpublish_datagrams(path(key.0), &identity(key.1), name(sort.1), is_finished),
+            if !is_closed {
+                end.unpublish(it);
+            }
+            end.close_track(it);
         }
+        if let Some(it) = feed {
+            if is_finished {
+                end.finish_datagrams(it);
+            } else {
+                if !is_closed {
+                    end.unpublish_datagrams(it);
+                }
+                end.abort_datagrams(it);
+            }
+        }
+        true
     }
 
     fn announce(&mut self, key: Key, epoch: u64, is_announced: bool) {

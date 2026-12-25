@@ -23,32 +23,12 @@ use front_track::command::{Candidate, Id, Kind, Why};
 use moq_front::config::Config;
 
 use crate::export::{Machine, Order};
+use crate::reader::Reader;
 use crate::text::{put, put_why, put_word};
 
 const QUARTER: u64 = 250_000_000;
 
-#[derive(Drop)]
-struct Reader {
-    at: usize,
-}
-
 impl Reader {
-    fn byte(&mut self, script: &[u8]) -> u8 {
-        if self.at < script.len() {
-            let it = script[self.at];
-            self.at += 1;
-            it
-        } else {
-            0
-        }
-    }
-
-    fn number(&mut self, script: &[u8]) -> u64
-        ensures { result < 256 }
-    {
-        self.byte(script) as u64
-    }
-
     fn candidate(&mut self, script: &[u8]) -> Candidate {
         let route = self.number(script);
         let is = self.byte(script);
@@ -63,7 +43,7 @@ impl Reader {
 }
 
 /// An error by its number.
-fn why(number: u8) -> Why {
+pub fn why(number: u8) -> Why {
     match number % 3 {
         0 => Why::Said { number: number as u64, kind: Kind::Passing },
         1 => Why::Unroutable,
@@ -78,7 +58,7 @@ fn limit(byte: u8) -> u32 {
 
 pub fn run(script: &[u8]) -> String {
     let mut out = String::new();
-    let mut reader = Reader { at: 0 };
+    let mut reader = Reader::new();
     let has_standby = reader.byte(script) % 2 == 1;
     let linger = reader.number(script) * QUARTER;
     let tracks = limit(reader.byte(script));
@@ -90,7 +70,7 @@ pub fn run(script: &[u8]) -> String {
     let mut seen = (0, 0);
     tell(&mut machine, &mut until, &mut out);
     'steps: for _ in 0..script.len() {
-        if reader.at >= script.len() {
+        if reader.is_done(script) {
             break;
         }
         step(&mut machine, script, &mut reader, &mut opened, &mut now, until);

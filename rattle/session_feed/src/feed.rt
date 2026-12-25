@@ -3,10 +3,12 @@
 use crate::ask::Ask;
 use crate::judge::{Fate, judge, wanted};
 use crate::starts::{Known, starts};
+use crate::torn::Torn;
 use kio::clock::Instant;
 use moq_coding::coding::DecodeError;
 use moq_coding::{Identity, Order, Path, StreamError};
-use moq_lite::{Anchor, Policy, Range, SubscribeResponse, SubscribeUpdate};
+use moq_lite::{Anchor, Policy, Range, SubscribeResponse, SubscribeUpdate, TrackInfo};
+use session_frames::kind::Kind;
 use session_parts::cover::{Cover, RUNS_MAX};
 use session_tracks::subscribe::Outcome;
 use session_tracks::wire::VERSION;
@@ -71,8 +73,10 @@ pub struct Feed {
     pub is_followed: bool,
     /// The Track Stream that asks for its properties.
     pub info: Option<Id>,
-    /// They came.
-    pub has_info: bool,
+    /// What they are, once they came. Then its frames can be read.
+    pub told: Option<TrackInfo>,
+    /// It asks for the frames' headers alone.
+    pub is_meta: bool,
     /// What is wanted, and whether the peer doesn't know yet.
     wants: Vec<Range>,
     is_behind: bool,
@@ -99,6 +103,9 @@ pub struct Feed {
     /// The groups that came once and that a reader waits for, before and after they were asked for again.
     fetches: BTreeSet<u64>,
     fetching: BTreeSet<u64>,
+    /// The groups of the main subscription that this side lost before it heard where they end, and when the next one's time is up.
+    torn: Torn,
+    mending: Option<Instant>,
     outcome: Option<Outcome>,
 }
 
@@ -136,7 +143,8 @@ impl Feed {
             name,
             is_followed: true,
             info: None,
-            has_info: false,
+            told: None,
+            is_meta: false,
             wants: Vec::new(),
             is_behind: false,
             met: Vec::new(),
@@ -152,6 +160,8 @@ impl Feed {
             lack: Cover::new(),
             fetches: BTreeSet::new(),
             fetching: BTreeSet::new(),
+            torn: Torn::new(),
+            mending: None,
             outcome: None,
         }
     }
@@ -202,13 +212,17 @@ impl Feed {
         }
     }
 
-    /// Whether the groups of this subscription can be read. The track may be of a kind that we can't read, or an earlier group
-    /// may be on its way.
-    pub fn is_ready(&self, stream: Id) -> bool {
-        self.has_info && match self.find(stream) {
+    /// What the groups' streams of this subscription have, once they can be read. Until it is answered, an earlier group may be on
+    /// its way.
+    pub fn ready(&self, stream: Id) -> Option<Kind> {
+        let is_started = match self.find(stream) {
             Some(At::Main) => self.main.as_ref().is_some_and(|it| it.asked.is_started()),
             Some(At::Fill(at)) => self.fills.get(at).is_some_and(|it| it.asked.is_started()),
             None => false,
+        };
+        match &self.told {
+            Some(info) if is_started => Some(Kind::of(info, self.is_meta)),
+            _ => None,
         }
     }
 
@@ -228,7 +242,13 @@ impl Feed {
     /// The SUBSCRIBE went out on this stream.
     pub fn opened(&mut self, stream: Id, asked: Asked, is_fill: bool) {
         let ask = Ask::new(stream, asked);
-        if is_fill { self.fills.push(ask) } else { self.main = Some(ask) }
+        if is_fill {
+            self.fills.push(ask);
+        } else {
+            self.main = Some(ask);
+            self.torn = Torn::new();
+            self.mending = None;
+        }
     }
 
     /// Whether the peer still has to say something about this group, and up to before which one that is the same for all.
@@ -605,9 +625,21 @@ impl Feed {
         if from >= to {
             return;
         }
-        let Some(ask) = self.at(at) else { return };
-        let lost = ask.asked.account(from, to);
+        let lost = self.count(engine, at, from, to);
         self.drop_run(engine, at, lost);
+    }
+
+    /// Counts these among those that don't come by a subscription any more. If there are too many gaps, it gives up one, and says
+    /// which. That is the lowest in which no group is open: on a track with times most have none at all, and only wait for the
+    /// message that says so.
+    fn count(&mut self, engine: &Engine, at: At, from: u64, to: u64) -> Option<(u64, u64)> {
+        let track = self.track;
+        let ask = self.at(at)?;
+        let idle = if is_full(ask.asked.cover(), from, to) { idle(engine, track, ask.asked.cover()) } else { None };
+        if let Some((start, end)) = idle {
+            let _ = ask.asked.account(start, end);
+        }
+        ask.asked.account(from, to).or(idle)
     }
 
     /// The peer, or this side, gave up on a group whose stream was here. It never comes if that `is_skipped`.
@@ -616,6 +648,109 @@ impl Feed {
             self.lose(engine, at, key, key.saturating_add(1), if is_skipped { Loss::Skipped } else { Loss::Dropped });
         }
     }
+
+    // ---- Groups that this side lost
+
+    /// This side lost a group before it heard where that ends. Its publisher has until `at` to say more. The groups that are `open`
+    /// came by the same subscription, so what is behind this one ends before them.
+    pub fn tear(&mut self, engine: &mut Engine, stream: Id, key: u64, at: Instant, open: &[u64]) {
+        self.lost(engine, stream, key, false);
+        // The peer ends any other subscription by itself, and then all is over that is still owed.
+        if self.stream() != Some(stream) || !self.may_span() {
+            return;
+        }
+        self.mending = Some(match self.mending {
+            Some(it) if it <= at => it,
+            _ => at,
+        });
+        if let Some(oldest) = self.torn.add(key, at) {
+            if !self.mend_one(engine, oldest, open) {
+                // It is the last that is known, so the next one isn't.
+                if let Some(next) = self.torn.add(oldest, at) {
+                    self.mend_one(engine, next, open);
+                }
+            }
+        }
+    }
+
+    /// Whether some lost group's keys are still to be named or given up.
+    pub fn is_mending(&self) -> bool {
+        !self.torn.is_empty()
+    }
+
+    /// Gives up the keys behind lost groups whose time is up.
+    pub fn mend(&mut self, engine: &mut Engine, now: Instant, open: &[u64]) {
+        self.mending = None;
+        let mut torn = std::mem::replace(&mut self.torn, Torn::new());
+        'torn: while let Some((key, at)) = torn.pop() {
+            let is_over = at <= now && self.mend_one(engine, key, open);
+            if !is_over && self.is_torn(key) {
+                let _ = self.torn.add(key, at);
+                if self.mending.is_none() && at > now {
+                    self.mending = Some(at);
+                }
+            }
+        }
+    }
+
+    /// Whether its groups may cover keys behind their own, as those of a track with times do.
+    fn may_span(&self) -> bool {
+        match &self.told {
+            Some(info) => info.timescale.is_some(),
+            None => true,
+        }
+    }
+
+    /// Whether nobody said what became of the key behind this group.
+    fn is_torn(&self, key: u64) -> bool {
+        let next = key.saturating_add(1);
+        self.may_span() && self.main.as_ref().is_some_and(|it| it.look(next).0)
+    }
+
+    /// Gives up what is behind this group and before the next one that is known, or the track's end. What was asked for says nothing
+    /// of what there is. False if nothing is known yet.
+    fn mend_one(&mut self, engine: &mut Engine, key: u64, open: &[u64]) -> bool {
+        if self.told.is_none() {
+            return false;
+        }
+        if !self.is_torn(key) {
+            return true;
+        }
+        let next = key.saturating_add(1);
+        let known = match &self.main {
+            Some(main) if main.asked.is_started() => main.asked.cover().first(next, u64::MAX),
+            _ => return false,
+        };
+        let mut end = self.end.unwrap_or(u64::MAX).min(known.unwrap_or(u64::MAX));
+        'known: for it in open {
+            if *it >= next {
+                end = end.min(*it);
+            }
+        }
+        if end == u64::MAX {
+            return false;
+        }
+        let mut from = next;
+        'owed: while let Some((start, to)) = self.owed_by_main(from) {
+            if start >= end {
+                break;
+            }
+            from = to.min(end);
+            self.lose(engine, At::Main, start, from, Loss::Dropped);
+        }
+        true
+    }
+
+    fn owed_by_main(&self, from: u64) -> Option<(u64, u64)>
+        ensures { (it : _) → result ≡ Some it → (from ≤ it.0) × (it.0 < it.1) }
+    {
+        match &self.main {
+            Some(main) => main.owed(from),
+            None => None,
+        }
+    }
+
+    // ---- What it hears
 
     /// Hears an answer. An error closes the session.
     pub fn hear(&mut self, engine: &mut Engine, stream: Id, answer: SubscribeResponse) -> Result<Heard, DecodeError> {
@@ -678,8 +813,7 @@ impl Feed {
         if ask.asked.cover().has_all(from, to) && !(is_skipped && !self.gone.has_all(from, to)) {
             return;
         }
-        let Some(ask) = self.at(at) else { return };
-        let lost = ask.asked.account(from, to);
+        let lost = self.count(engine, at, from, to);
         if is_skipped {
             self.gone.keep(from, to);
         }
@@ -786,7 +920,7 @@ impl Feed {
 
     /// When to call [`Feed::expire`].
     pub fn due(&self) -> Option<Instant> {
-        let mut due: Option<Instant> = None;
+        let mut due: Option<Instant> = self.mending;
         'fills: for fill in self.fills.iter() {
             if let (Some(until), false) = (fill.until, fill.is_over) {
                 due = Some(match due {
@@ -816,6 +950,32 @@ impl Feed {
             self.forgo(engine, at, 0, u64::MAX, Loss::Dropped);
         }
     }
+}
+
+/// Whether a cover has no room for another run from `from` to before `to`.
+fn is_full(cover: &Cover, from: u64, to: u64) -> bool {
+    cover.runs() >= RUNS_MAX && from < to && !cover.contains(to) && cover.first(from.saturating_sub(1), to).is_none()
+}
+
+/// The lowest gap between what a cover has in which no group of the track is open.
+fn idle(engine: &Engine, track: Id, cover: &Cover) -> Option<(u64, u64)> {
+    let mut from = cover.first(0, u64::MAX)?;
+    'gaps: for _ in 0..RUNS_MAX {
+        let (start, end) = cover.missing(from, u64::MAX)?;
+        if end == u64::MAX {
+            // Nothing is after it.
+            return None;
+        }
+        let is_open = match engine.newest(track, end.saturating_sub(1)) {
+            Some(it) => it.key >= start && !it.is_finished,
+            None => false,
+        };
+        if !is_open {
+            return Some((start, end));
+        }
+        from = end;
+    }
+    None
 }
 
 /// How to ask again for the groups from `from` to before `to`: the oldest first, as in moq-net's `Recovery`, and no later than

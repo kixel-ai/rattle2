@@ -3,6 +3,7 @@
 //! MIR uses one local for many things that have nothing to do with each other, such as pointers to other types. Here, each
 //! set of assignments that some read sees together becomes a variable of its own.
 
+use crate::form::{Form, Part};
 use rattle_ir::syntax::*;
 use rattle_ir::types::Result;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -18,10 +19,12 @@ pub struct Flow {
     writes: HashMap<*const Statement, usize>,
     /// The local of each variable, and how many of that local came before.
     pub variables: Vec<(usize, usize)>,
+    /// The variables that one statement sets, and nothing else.
+    set_once: HashSet<usize>,
     /// The variables that the parameters start in.
     pub parameters: Vec<usize>,
     /// The locals with the address of a storage that only loads and stores of its own fields use. It can be variables.
-    pub plain: HashSet<usize>,
+    plain: HashSet<usize>,
 }
 
 impl Flow {
@@ -34,6 +37,21 @@ impl Flow {
         let it = self.writes.get(&(statement as *const Statement));
         it.copied()
             .ok_or("a store to a local that nothing leads to".into())
+    }
+
+    /// The variable that a statement sets, if it sets one.
+    pub fn written(&self, statement: *const Statement) -> Option<usize> {
+        self.writes.get(&statement).copied()
+    }
+
+    /// Whether one statement sets a variable. If that is to a constant, then every read sees it.
+    pub fn is_set_once(&self, variable: usize) -> bool {
+        self.set_once.contains(&variable)
+    }
+
+    /// Whether the storage with this local's address is variables. An array is always memory.
+    pub fn is_plain(&self, local: usize, form: &Form) -> bool {
+        self.plain.contains(&local) && !form.parts.iter().any(|it| matches!(it, Part::Array(..)))
     }
 }
 
@@ -95,9 +113,17 @@ pub fn flow(function: &Function, body: &[Statement]) -> Result<Flow> {
     }
     let mut writes: Vec<_> = walk.numbers.iter().collect();
     writes.sort_by_key(|it| it.1);
+    let mut members = vec![0; walk.owners.len()];
+    for it in 0..walk.owners.len() {
+        members[root(&mut parents, it)] += 1;
+    }
     for (&statement, &it) in writes {
+        let is_only = members[root(&mut parents, it)] == 1;
         let it = variable(&mut flow, &mut parents, it);
         flow.writes.insert(statement, it);
+        if is_only {
+            flow.set_once.insert(it);
+        }
     }
     for (&operand, set) in &walk.seen {
         if let Some(&first) = set.first() {
@@ -181,7 +207,11 @@ fn find_uses<'a>(body: &'a [Statement], uses: &mut HashMap<usize, Uses<'a>>) {
             }
             Statement::Block(body) | Statement::Loop(body) => find_uses(body, uses),
             Statement::Return(operand) => read.push(operand),
-            Statement::ReadConstant(local, ..) | Statement::Vector(local, ..) => set = Some(*local),
+            Statement::Vector(local, vector) => {
+                set = Some(*local);
+                in_vector(vector, &mut read);
+            }
+            Statement::ReadConstant(local, ..) => set = Some(*local),
             Statement::WithWitness(_)
             | Statement::Exit(_)
             | Statement::Abort
@@ -295,7 +325,11 @@ impl Walk {
                 self.sees_all(operands, &state)?;
                 self.sets(statement, *local, &mut state)?;
             }
-            Statement::Vector(..) => return Err("no translation for a vector".into()),
+            Statement::Vector(local, vector) => {
+                in_vector(vector, &mut read);
+                self.sees_all(read, &state)?;
+                self.sets(statement, *local, &mut state)?;
+            }
             Statement::WithWitness(_) => return Err("no translation for a `dyn`".into()),
             Statement::Call(local, callee, operands) => {
                 in_callee(callee, &mut read);
@@ -368,6 +402,18 @@ fn in_place<'a>(place: &'a Place, read: &mut Vec<&'a Operand>) {
 fn in_callee<'a>(callee: &'a Callee, read: &mut Vec<&'a Operand>) {
     if let Callee::Indirect(it) = callee {
         read.push(it);
+    }
+}
+
+/// The operands of an operator on vectors.
+pub fn in_vector<'a>(vector: &'a Vector, read: &mut Vec<&'a Operand>) {
+    match vector {
+        Vector::EachLane(it) | Vector::AllOnesIf(it) => in_rvalue(it, read),
+        Vector::FromArray(it) | Vector::ToArray(it) | Vector::ToBitmask(it) => read.push(it),
+        Vector::Select(_, mask, a, b) => read.extend([mask, a, b]),
+        Vector::Fold(_, a, b) | Vector::Shuffle(a, b, _) | Vector::Swizzle(a, b) => {
+            read.extend([a, b]);
+        }
     }
 }
 

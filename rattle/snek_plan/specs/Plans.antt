@@ -4,7 +4,7 @@ from Rattle.snek_ledger.specs.Commands use Text, is_same
 from Rattle.snek_ledger.specs.Steps use Has, at
 from Rattle.snek_ledger.types use Proven, ledger-Input as Input, ledger-Step as Step, settle-Aim as Aim, settle-Place as Place
 use Rattle.snek_ledger.types as ledger
-from Rattle.snek_plan.specs.Crates use is_one_of
+from Rattle.snek_plan.specs.Crates use is_one_of, stem
 from Rattle.snek_plan.specs.Steps use bodies, contracts, interface, made_by, theorem, theorem_of_program, typing, verdict
 from Rattle.snek_plan.types use
     Executable, Fast, Mir, covers-Subject as Subject, crates-Crate as Crate, crates-Logic as Logic, draft-Draft as Draft,
@@ -45,6 +45,7 @@ pub record Is (steps : List Step) (needs : List ℕ) (id : ℕ) (wanted : Draft)
 pub record IsLibrary (steps : List Step) (needs : List ℕ) (logics : Logic) (made : List Planned) (one : Crate) (own : Planned)
     : Type 0 where
   pub named : own.name ≡ one.name
+  pub stemmed : own.stem ≡ stem one
   pub has_interface : Is steps needs own.interface (interface one false made)
   pub has_bodies : Is steps needs own.bodies (bodies one false made)
   pub has_contracts : Is steps needs own.contracts (contracts one logics made)
@@ -92,6 +93,7 @@ IsNobody chain count name = (i : ℕ) (one : Crate) → i < count → at chain i
 
 pub record IsPlaced (chain : List Crate) (i : ℕ) (one : Crate) : Type 0 where
   pub plain : IsName one.name
+  pub untested : one.is_tested ≡ false
   pub apart : is_of_library one.name ≡ false
   pub alone : IsNobody chain i one.name
   -- All that it uses comes before it.

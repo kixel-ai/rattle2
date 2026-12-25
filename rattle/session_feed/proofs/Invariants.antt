@@ -3,10 +3,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.session_feed.crate.given use
-    feed-impl-Feed-forgo-given, feed-impl-Feed-give_up-given, feed-impl-Feed-known-given, feed-impl-Feed-owed-given,
+    feed-impl-Feed-forgo-given, feed-impl-Feed-give_up-given, feed-impl-Feed-known-given, feed-impl-Feed-mend-given,
+    feed-impl-Feed-mend_one-given, feed-impl-Feed-owed-given,
     feed-impl-Feed-sift-given, judge-judge-given, judge-wanted-given, starts-rest-given
 from Rattle.session_feed.specs use by_any, by_one
-from RattleGenerated.Prelude use ◌||◌, ◌≡◌
+from RattleGenerated.Prelude use length, ◌||◌, ◌≡◌
 
 -- Up to `until`, whoever was looked at owes all or none, and the rest decides for all alike.
 abbrev pub feed-impl-Feed-owed {𝓁} : feed-impl-Feed-owed-given {𝓁, _}
@@ -44,3 +45,9 @@ feed-impl-Feed-known = record {
 
 abbrev pub starts-rest {𝓁} : starts-rest-given {𝓁, _}
 starts-rest = record { here = λ _. 0 ≤ 0; here-measure = λ now. 2 ^ 64 - now.from; }
+
+abbrev pub feed-impl-Feed-mend {𝓁} : feed-impl-Feed-mend-given {𝓁, _}
+feed-impl-Feed-mend = record { torn = λ _. 0 ≤ 0; torn-measure = λ now. length now.torn.keys; }
+
+abbrev pub feed-impl-Feed-mend_one {𝓁} : feed-impl-Feed-mend_one-given {𝓁, _}
+feed-impl-Feed-mend_one = record { known = λ _. 0 ≤ 0; owed = λ _. 0 ≤ 0; owed-measure = λ now. 2 ^ 64 - now.from; }

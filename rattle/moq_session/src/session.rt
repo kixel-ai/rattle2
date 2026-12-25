@@ -8,6 +8,7 @@ ghost { use Rattle.session_parts.types as parts };
 ghost { use Rattle.session_streams.types as table };
 
 use session_tracks::publish::Publication;
+use crate::datagrams::Feeds;
 use crate::stream::{News, Notice, Role, Stream};
 use session_control::access::{Access, Rights};
 use session_control::leave::{Leave, Why};
@@ -20,7 +21,7 @@ use moq_coding::{SessionError, StreamError};
 use moq_lite::route::NodeName;
 use moq_ietf::Token;
 use moq_lite::setup::encode_target;
-use moq_lite::{Probe, ProbeLevel, Setup};
+use moq_lite::{Probe, ProbeLevel, Setup, TrackInfo};
 use kio::clock::Instant;
 use kixel_node::Node;
 use track_engine::engine::Engine;
@@ -107,11 +108,13 @@ pub struct Session {
     pub(crate) me: Option<NodeName>,
     /// The streams of our subscriptions by their Subscribe IDs, and the next one.
     pub(crate) subscriptions: BTreeMap<u64, Id>,
-    /// For each of those streams, by its serial number, the feed that it is for and its Subscribe ID.
+    /// Those to tracks of datagrams.
+    pub(crate) datagrams_in: BTreeMap<u64, Id>,
+    /// For each of the others' streams, by its serial number, the feed that it is for and its Subscribe ID.
     pub(crate) fed: BTreeMap<u64, (u64, u64)>,
     pub(crate) subscribe: u64,
-    /// The tracks that come from the peer, by the serial number of the engine's.
-    pub(crate) feeds: BTreeMap<u64, Feed>,
+    /// The tracks of groups that come from the peer, by the serial number of the engine's.
+    pub(crate) incoming: BTreeMap<u64, Feed>,
     /// Those that may have something to do, those that wait for room for a stream, and those that waited for the time.
     pub(crate) turns: BTreeSet<u64>,
     pub(crate) waiting: VecDeque<u64>,
@@ -153,6 +156,8 @@ pub struct Session {
     pub(crate) regions: Option<u64>,
     /// When the peer has to have read some of our Announce Stream.
     pub(crate) stall: Option<Instant>,
+    /// What all subscriptions to tracks of datagrams share.
+    pub(crate) feeds: Feeds,
     ghost agreed: { specs.Agreed timers access leave },
     /// No change of the rights is forgotten.
     ghost heeded: { specs.Heeded is_routing regions access },
@@ -169,9 +174,10 @@ impl Session {
             shelves: Shelves::new(VERSION),
             me: None,
             subscriptions: BTreeMap::new(),
+            datagrams_in: BTreeMap::new(),
             fed: BTreeMap::new(),
             subscribe: 0,
-            feeds: BTreeMap::new(),
+            incoming: BTreeMap::new(),
             turns: BTreeSet::new(),
             waiting: VecDeque::new(),
             late: BTreeSet::new(),
@@ -199,6 +205,7 @@ impl Session {
             is_routing: true,
             regions: None,
             stall: None,
+            feeds: Feeds::new(),
         };
         let mut hello = session.routes.setup(node.me());
         session.me = hello.node;
@@ -344,6 +351,7 @@ impl Session {
     ///
     /// Once the time of the session is over, it only ends the tracks that come from the peer, one in each call, and then the
     /// connection.
+    #[inline(always)]
     pub fn next(&mut self, engine: &mut Engine) -> Next
         ensures last { control.IsOver self.old.leave.course → specs.IsLast self.old self.new result }
     {
@@ -353,20 +361,28 @@ impl Session {
         if let Some(why) = self.leave.over() {
             self.fail(why.error());
         }
-        if let Some(error) = self.closing.take() {
-            // Nobody waits for more of our subscriptions.
-            if let Some((_, feed)) = self.feeds.pop_first() {
+        // `take` writes even if there is none.
+        if self.closing.is_some() {
+            if let Some(error) = self.closing.take() {
+                // Nobody waits for more of our subscriptions.
                 let code = StreamError::Session(error.clone()).to_code();
-                self.closing = Some(error);
                 let outcome = Outcome::Refused(code);
-                self.end_feed(engine, &feed, outcome);
-                return Next::Do(match feed.stream() {
-                    Some(id) if !feed.is_followed => Action::Done(id, outcome),
-                    _ => Action::Over(feed.track, code),
-                });
+                if let Some((_, feed)) = self.incoming.pop_first() {
+                    self.closing = Some(error);
+                    self.end_feed(engine, &feed, outcome);
+                    return Next::Do(match feed.stream() {
+                        Some(id) if !feed.is_followed => Action::Done(id, outcome),
+                        _ => Action::Over(feed.track, code),
+                    });
+                }
+                if let Some((_, id)) = self.datagrams_in.pop_first() {
+                    self.closing = Some(error);
+                    let _ = self.conclude_datagrams(id, outcome);
+                    return Next::Do(Action::Done(id, outcome));
+                }
+                self.is_closed = true;
+                return Next::Do(Action::Close(error.to_code()));
             }
-            self.is_closed = true;
-            return Next::Do(Action::Close(error.to_code()));
         }
         if let Some(number) = self.credentials.pop_news() {
             return Next::Do(Action::Verdict(number));
@@ -376,7 +392,7 @@ impl Session {
         }
         if let Some(key) = self.turns.pop_first() {
             if self.late.remove(&key) {
-                if let Some(feed) = self.feeds.get_mut(&key) {
+                if let Some(feed) = self.incoming.get_mut(&key) {
                     feed.expire(engine, self.timers.now());
                 }
             }
@@ -429,9 +445,10 @@ impl Session {
             shelves: _,
             me: _,
             subscriptions: _,
+            datagrams_in: _,
             fed: _,
             subscribe: _,
-            feeds: _,
+            incoming: _,
             turns: _,
             waiting: _,
             late: _,
@@ -459,6 +476,7 @@ impl Session {
             is_routing: _,
             regions: _,
             stall: _,
+            feeds: _,
         } = self;
         let mut streams = streams.into_table();
         'streams: while let Some(stream) = streams.pop() {
@@ -517,6 +535,7 @@ impl Session {
     {
         if !self.is_closed && self.closing.is_none() {
             self.closing = Some(error);
+            self.feeds.is_due = true;
         }
     }
 
@@ -525,6 +544,36 @@ impl Session {
         ensures keeps { specs.Keeps self.old self.new }
     {
         self.streams.cut(id, error.to_code());
+    }
+
+    /// What the peer said of a subscription's track, once it did.
+    pub fn told(&self, stream: Id) -> Option<TrackInfo> {
+        match &self.streams.get(stream)?.role {
+            Role::Subscription(it) => it.told,
+            _ => None,
+        }
+    }
+
+    /// The same of a track that we follow.
+    pub fn told_of(&self, track: Id) -> Option<TrackInfo> {
+        self.incoming.get(&track.serial())?.told
+    }
+
+    /// A group of the engine isn't what its publisher said. Nobody reads more of it, and if its stream is still open, that hears
+    /// why.
+    pub fn refuse_group(&mut self, engine: &mut Engine, group: Id, error: StreamError) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get(id) else { continue };
+            let Role::GroupIn(it) = &stream.role else { continue };
+            if it.is_of(group) {
+                let (at, key) = (it.subscription, it.key);
+                self.drop_group(engine, id, error, false);
+                self.tear_group(engine, at, key);
+                return;
+            }
+        }
+        engine.abort(group);
     }
 
     /// Reads no more of a group, which never comes if that is `for_good`.

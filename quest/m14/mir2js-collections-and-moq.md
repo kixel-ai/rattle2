@@ -8,33 +8,34 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 ## Plan
 
-**Before the collections**
+[The README](/README.md#moqs-cores-and-their-maps) says what is there: `snek js` takes every export of all seven crates, with Rattle's own `Vec`, `String`, `Arc` and `BTreeMap`. What is left is an API for callers, the comparison with `moq/js`, and the size and speed of each crate.
 
-- **`usize` first.** [The spike](/README.md#straight-to-typescript) lost most of its time to sums of indexes, each a call that looks whether both numbers are plain. Find which ones always are, such as lengths and indexes, and use JavaScript's own operators for those. `just js-bench` measures it.
-- **An API for callers:** the exports are flat. Wrap them in what the `.d.ts` of [Node and React Native](/quest/m13/ffi-node-and-react-native.md) says, once that is there, and count the wrappers in the sizes.
+**An API for callers**
 
-**The standard library**
+- The exports are flat but for a `Vec` and a `String`. Wrap them in what the `.d.ts` of [Node and React Native](/quest/m13/ffi-node-and-react-native.md) says, once that is there, and count the wrappers in the sizes. An `Option` is `T | undefined` there. The variant's number and the block, index and count of a slice are only for the flat exports.
+- Of the seven, only `moq_auth`'s `Grant` has a map that a caller sees, a `BTreeMap<String, String>` in two of its fields. The wrapper needs a way to make one and to read it. Do as for a `Vec`, which the maintainer decided for maps and `Arc` too: each package has the functions for the keys and values that its exports need, translated from Rattle's own. [`element.rs`](/mir2js/src/element.rs) finds those of a `Vec`, and a map needs a class of its own in `values.ts` and `shell.rs`.
+- Only functions of `alloc`, `std`, `heap` and `js_std` are shared, with the same generic arguments and the same memory. Those of `core` stay in each package, as they are small and get faster with what is known of one caller.
 
-- A crate `rattle/js_std` exports Rattle's `Vec` for bytes, for each type of number and for objects, `String`, and later the maps. `snek js` makes the shared package of it, as of any crate.
-- A crate whose program has one of these instances imports it. A `Vec` of a crate's own type belongs to that crate's package, which exports it, and other packages import it from there. `snek js` refuses to export an instance that neither has, as another package couldn't take it.
-- Each type has explicit calls to and from JavaScript's own: a `Uint8Array` as a view and as a copy, and a `string`, which fails for text that UTF-8 can't hold. No export converts by itself.
-- Test a `Vec` and a `String` that go from one package to another in one bundle. Measure what the split adds to a page that uses one crate.
+**What a crate would have to use first**
 
-**What the core spike leaves out**
+None of the seven uses these, so they stay refused by name. Counted on their MIR, those use `BTreeMap` and `BTreeSet`, `VecDeque`, `Arc`, and vectors of 16 and 32 bytes.
 
-- **`BTreeMap`:** replace calls to Rattle's by the B-tree in rust2's `nightly/ts/runtime/rs/collections.ts`, with nodes of up to 11 keys.
-- **`HashMap`:** lookups go to JavaScript's `Map`, under a key that is a number or a string. A `Map` iterates in the order of insertion and Rattle's doesn't, so for a program that iterates over one, translate Rattle's own `HashMap` instead.
-- **`dyn`:** the whole program is known, so a table becomes a switch over the types that reach it. Refuse one that isn't closed.
-- **`Simd`:** a loop over the lanes, on a typed array where that is faster.
-- **`Arc` and atomics** become plain ones, since a module has one thread. Refuse a futex, as nothing could wake it.
+- **`HashMap`:** its table fills 64-bit words that it reads as bytes, which a block of slots can't hold. Rattle's functions for that table would need ones of ours, as a `BTreeMap`'s node has in [`instead.mir`](/mir2js/src/instead.mir). JavaScript's `Map` iterates in another order than Rattle's.
+- **`dyn`:** the whole program is known, so a table becomes a switch over the types that reach it. Refuse one that isn't closed. Plant a wrong case.
+
+**Size and speed of the code**
+
+- **One copy for all layouts of a key and a value.** `moq_route` has 74, which are 415 of its 783 gzipped kB. Functions that differ only in how many slots a value has could take that number as an argument, for any generic code.
+- **Inline small functions.** Many give several values in an array, which V8 and Bun only leave out when they inline the call. Rattle marks them, so `mir2js` could do it, but only where the output doesn't grow. `mir2js/bench/maps.py` shows what it wins for a map, which is 3 to 18 times slower than rust2's.
+- Rattle searches bytes with vectors, which is 10 to 20 times slower here than a loop. A function of ours in `instead.mir` for each such search would do, if one shows in a profile.
 
 **Checks**
 
-- Compare every export with the interpreter's recorded answers, in Node, Bun and headless Chromium.
 - Compare with `moq/js` at a pinned commit on the recorded inputs and on random ones. [`compare.ts`](/parity/js/compare.ts) does that for auth and media, and [`browser.mjs`](/ffi/browser.mjs) runs a suite in Chromium, on rust2's WebAssembly. Reuse both and extend them, and don't write them again.
 - [`qmux`](/README.md#qmux) has whole scripts recorded but no single calls, so do that first with `rattle/on.sh fedora`.
+- Nothing calls the functions that a package has for a `Vec` of a struct, such as `Vec_Range_push`, but for `boundary`'s. Have [`replay.mjs`](/mir2js/tests/replay.mjs) take each recorded `Vec` apart with them and put it together again.
 - Run whole scripts through `moq_track` and `moq_route`, and check after each step, so a value that is shared where MIR copies it shows.
-- Plant bugs in the collections and in `dyn`: a node that is split one key late, an iteration out of order, a wrong case, and a key that two values share. Every one is seen.
+- The replays cost the gate most of what `mir2js`'s tests do. Faster code makes them cheaper, so measure them again after that.
 
 **Measure**
 

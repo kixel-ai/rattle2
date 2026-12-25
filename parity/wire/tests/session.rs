@@ -4,15 +4,19 @@
 mod announce;
 #[path = "session/control.rs"]
 mod control;
+#[path = "session/datagrams.rs"]
+mod datagrams;
 #[path = "../src/driver.rs"]
 mod driver;
+#[path = "session/frames.rs"]
+mod frames;
 #[path = "session/tracks.rs"]
 mod tracks;
 
 mod common;
 
 mod port {
-    pub use moq_session::{Endpoint, Event, Reader, Step, Stream, Track};
+    pub use moq_session::{Endpoint, Event, Group, Reader, Step, Stream, Track};
     pub const VERSION: &str = "moq-lite-07";
     /// moq-net shows a reader that the other end said where a group ends.
     pub const SAYS_END: bool = true;
@@ -20,6 +24,33 @@ mod port {
     /// `is_client` says that ours dials.
     pub fn endpoint(_is_client: bool) -> Endpoint {
         Endpoint::new(1 << 22, 4096, 1024)
+    }
+}
+
+impl driver::Feeds for port::Endpoint {
+    const TAKES: bool = true;
+
+    fn set_datagram_max(&mut self, most: usize) {
+        self.set_datagram_max(most);
+    }
+
+    fn recv_datagram(&mut self, bytes: &[u8]) {
+        self.recv_datagram(bytes);
+    }
+
+    fn send_datagrams(&mut self, event: &port::Event, mut send: impl FnMut(bytes::Bytes)) -> bool {
+        if !matches!(event, port::Event::Datagrams) {
+            return false;
+        }
+        loop {
+            match self.next_datagram() {
+                moq_session::Sending::Ready { .. } => {
+                    send(bytes::Bytes::copy_from_slice(self.datagram()));
+                }
+                moq_session::Sending::Busy => {}
+                moq_session::Sending::Idle => return true,
+            }
+        }
     }
 }
 

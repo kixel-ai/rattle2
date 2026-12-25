@@ -1,0 +1,292 @@
+//! The package that all others import: that it does what Rattle's interpreter did with its MIR, and that a value goes from it into
+//! another package and back.
+
+mod run;
+
+use mir2js::{Exports, Source, generate};
+use std::path::Path;
+use std::process::Command;
+
+fn boundary() -> Source {
+    Source::read(&run::source("boundary")).expect("its proof")
+}
+
+/// A folder with the packages of `boundary`, `packages.ts`, and the bundle that this makes of all.
+#[track_caller]
+fn bundled(folder: &Path, is_debug: bool) {
+    run::packages(Some(&boundary()), is_debug, folder);
+    let program = run::here().join("tests/packages.ts");
+    std::fs::copy(program, folder.join("packages.ts")).expect("a file");
+    run::succeeds(&mut bundle(folder));
+}
+
+fn bundle(folder: &Path) -> Command {
+    let mut command = Command::new("bun");
+    command
+        .current_dir(folder)
+        .args(["build", "--format=esm", "--target=browser"])
+        .args(["--outfile=packages.js", "packages.ts"]);
+    command
+}
+
+/// What `packages.ts` says of itself, in which no check may fail.
+#[track_caller]
+fn passed(seen: &serde_json::Value) {
+    let failed = seen["failed"].as_array().expect("a list");
+    let failed: Vec<_> = failed.iter().filter_map(|it| it.as_str()).collect();
+    assert!(failed.is_empty(), "these are wrong:\n{}", failed.join("\n"));
+    assert!(seen["count"].as_u64() > Some(5), "{seen}");
+}
+
+/// All that the interpreter did with a `Vec` of each element and with a `String`.
+#[test]
+fn agrees_with_the_interpreter() {
+    let folder = tempfile::tempdir().expect("a folder");
+    for is_debug in [false, true] {
+        let folder = folder.path().join(is_debug.to_string());
+        let output = run::packages(None, is_debug, &folder);
+        let module = folder.join(run::LIBRARY);
+        run::check_types(&module, "index.ts");
+        run::refuse_casts(&output.packages[0].files);
+        let left = run::replays(&module, &run::source(run::LIBRARY), &[], &run::ENGINES);
+        assert_eq!(left, run::Left::default());
+    }
+}
+
+/// A `Vec` and a `String` go between two packages in one bundle, and into JavaScript's own values and back.
+#[test]
+fn between_packages() {
+    for is_debug in [false, true] {
+        let folder = tempfile::tempdir().expect("a folder");
+        bundled(folder.path(), is_debug);
+        run::check_types(folder.path(), "packages.ts");
+        for engine in run::ENGINES {
+            let mut command = Command::new(engine[0]);
+            // Bun has no use for the word that has it run a file.
+            command.args(engine[1..].iter().filter(|it| **it != "run"));
+            let program =
+                "import('./packages.js').then((it) => console.log(JSON.stringify(it.run())))";
+            command.current_dir(folder.path()).args(["-e", program]);
+            passed(&serde_json::from_str(&run::succeeds(&mut command)).expect("JSON"));
+        }
+    }
+}
+
+/// All of the above and each crate's calls once more, in headless Chromium.
+#[test]
+fn in_chromium() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let names = [
+        "js_std",
+        "boundary",
+        "collections",
+        "comb",
+        "kuic_base",
+        "moq_auth",
+        "moq_mux_core",
+        "moq_route",
+        "moq_track",
+        "moq_wire",
+        "qmux",
+        "slab",
+        "spike",
+        "varint",
+    ];
+    let (mut first, mut words) = (None, Vec::new());
+    for name in names {
+        let own = (name != run::LIBRARY).then(|| Source::read(&run::source(name)));
+        let own = own.transpose().expect("its proof");
+        let mut output = run::packages(own.as_ref(), false, folder.path());
+        let library = output.packages.swap_remove(0).files;
+        // One is enough for all of them, as each comes with the same.
+        assert!(
+            library == *first.get_or_insert_with(|| library.clone()),
+            "{name}"
+        );
+        let cases = own.map_or(Vec::new(), |it| run::cases(name, &it));
+        words.push([vec![name.to_string()], cases].concat().join(","));
+    }
+    let program = run::here().join("tests/packages.ts");
+    std::fs::copy(program, folder.path().join("packages.ts")).expect("a file");
+    run::succeeds(&mut bundle(folder.path()));
+
+    let mut command = Command::new("node");
+    command
+        .arg("--disable-warning=ExperimentalWarning")
+        .arg(run::here().join("tests/browser.mjs"))
+        .arg(folder.path())
+        .arg(run::here().join("../rattle"))
+        .args(words);
+    let printed = run::succeeds(&mut command);
+    let seen: serde_json::Value = serde_json::from_str(&printed).expect("JSON");
+    assert!(seen["failed"].is_null(), "{seen}");
+    passed(&seen["packages"]);
+    for name in names {
+        run::compared(&seen[name]);
+    }
+}
+
+/// A function of the library is right for the numbers that only another package gives it.
+#[test]
+fn a_function_with_a_caller_elsewhere() {
+    let source = |name: &str, function: &str, body: &str| {
+        Source {
+        name: name.into(),
+        mir: format!(
+            "fn js_std::more(_0: u64) -> u64 {{ let _1: u64 _1 = add.wrapping u64 _0, 5:u64 return _1 }}
+             fn {name}::{function}(_0: u64) -> u64 {{ let _1: u64 {body} return _1 }}"
+        ),
+        interface: format!(
+            "crate {name} \"x86_64-linux\"\npublic_fn {name}::{function} {{\n\
+             parameter x \"u64\"\nresult \"u64\"\n}}\n"
+        ),
+        exports: Exports {
+            plain: vec![format!("{name}::{function}")],
+            ..Exports::default()
+        },
+    }
+    };
+    let library = source("js_std", "seven", "_1 = call js_std::more(7:u64)");
+    let own = source("c", "most", "_1 = call js_std::more(_0)");
+
+    let folder = tempfile::tempdir().expect("a folder");
+    let output = generate(&library, Some(&own), false).expect("TypeScript");
+    run::write_all(folder.path(), &output);
+    let calls: String = [
+        (0, 5),
+        (9007199254740991, 9007199254740996),
+        (u64::MAX, 4u64),
+    ]
+    .iter()
+    .map(|(x, all)| format!("{{\"call\":\"most\",\"args\":[\"{x}\"],\"result\":\"{all}\"}}\n"))
+    .collect();
+    let crate_ = folder.path().join("crate");
+    run::write(&crate_, &[("mir/calls.txt".into(), calls)]);
+    let left = run::replays(&folder.path().join("c"), &crate_, &[], &run::ENGINES);
+    assert_eq!(left, run::Left::default());
+}
+
+/// What a script does with the packages of `a_vec_of_anything`.
+const OF_ANYTHING: &str = r#"
+import * as a from "./a/index.ts";
+import * as b from "./b/index.ts";
+const all = a.ones();
+a.Vec_One_push(all, 7);
+b.Vec_a_One_push(all, 8);
+b.Vec_a_One_append(all, b.theirs());
+const [, last]: [number, number] = a.Vec_One_pop(all);
+const lists = b.lists();
+b.Vec_Vec_b_deep_One_push(lists, b.Vec_b_deep_One_new());
+const inner = b.Vec_b_deep_One_new();
+b.Vec_b_deep_One_push(inner, true);
+b.Vec_Vec_b_deep_One_push(lists, inner);
+const second = b.Vec_Vec_b_deep_One_at(lists, 1)[1];
+const arrays = b.arrays();
+b.Vec_Option_Array2_u8_push(arrays, 1, [5, 6]);
+b.Vec_Option_Array2_u8_push(arrays, 0, [0, 0]);
+// @ts-expect-error a struct of the same name, but of the other crate
+const nothing = () => b.Vec_a_One_len(inner);
+const lengths = [a.Vec_One_len(all), b.Vec_Vec_b_deep_One_len(lists), second && b.Vec_b_deep_One_len(second)];
+console.log(JSON.stringify([last, lengths, a.Vec_One_get(all, 0), b.Vec_Option_Array2_u8_get(arrays, 0), typeof nothing]));
+"#;
+
+/// Each package has the functions for a `Vec` of whatever its exports have one of, and those of two packages are for the same
+/// `Vec`s. Two structs with the same name stay apart.
+#[test]
+fn a_vec_of_anything() {
+    const TYPES: &str = "public_type a::One {\nlifetime \"'a\"\nderive \"Clone\"\nderive \"Copy\"\nfield \"it\" \"u32\" public\n}\n\
+                         public_type b::deep::One {\nderive \"Drop\"\nfield \"it\" \"bool\" public\n}\n";
+    // Each function's name, and the element and the text of the `Vec` that it makes.
+    let source = |name: &str, made: &[(&str, &str, &str)]| {
+        let (mut mir, mut interface) = (String::new(), format!("crate {name} \"x86_64-linux\"\n"));
+        mir += "type a::One { variant(u32) } type b::deep::One { variant(bool) }\n";
+        for (function, element, text) in made {
+            mir += &format!(
+                "fn {name}::{function}() -> t8 {{
+                     term t0 = a::One term t1 = b::deep::One term t2 = alloc::alloc::Global
+                     term t3 = impl \"alloc::alloc::impl-Allocator-for-Global\" term t4 = alloc::vec::Vec<t1, t2, t3>
+                     term t5 = [u8; 2] term t6 = core::option::Option<t5> term t7 = non_null
+                     term t8 = alloc::vec::Vec<{element}, t2, t3>
+                     let _0: t8 _0 = call js_std::vec::new<{element}>() return _0
+                 }}\n"
+            );
+            interface += &format!("public_fn {name}::{function} {{\nresult {text}\n}}\n");
+        }
+        Source {
+            name: name.into(),
+            mir,
+            interface: interface + TYPES,
+            exports: Exports {
+                plain: made.iter().map(|it| format!("{name}::{}", it.0)).collect(),
+                ..Exports::default()
+            },
+        }
+    };
+    let ones = "\"Vec<One<'_>>\" \"alloc::vec::Vec\" \"a::One\"";
+    let lists = "\"Vec<Vec<One>>\" \"alloc::vec::Vec\" \"alloc::vec::Vec\" \"b::deep::One\"";
+    let arrays = "\"Vec<Option<[u8; 2]>>\" \"alloc::vec::Vec\"";
+
+    let folder = tempfile::tempdir().expect("a folder");
+    let of_a = source("a", &[("ones", "t0", ones)]);
+    let of_b = source(
+        "b",
+        &[
+            ("theirs", "t0", ones),
+            ("lists", "t4", lists),
+            ("arrays", "t6", arrays),
+        ],
+    );
+    for it in [of_a, of_b] {
+        run::packages(Some(&it), false, folder.path());
+    }
+    std::fs::write(folder.path().join("own.ts"), OF_ANYTHING).expect("a file");
+    run::check_types(folder.path(), "own.ts");
+    let program = folder.path().join("own.ts");
+    for engine in run::ENGINES {
+        let printed = run::script(engine, program.to_str().expect("UTF-8"), &[]);
+        assert_eq!(printed, "[8,[1,2,1],[1,7],[1,1,[5,6]],\"function\"]\n");
+    }
+
+    let borrowed = "\"Vec<&'static One<'static>>\" \"alloc::vec::Vec\" \"a::One\"";
+    let none = source("c", &[("borrowed", "t7", borrowed)]);
+    let error = generate(run::library(), Some(&none), false).map(|_| ());
+    let message =
+        "in c::borrowed: no package can have the functions of a `Vec<&'static One<'static>>`";
+    assert_eq!(error.err().as_deref(), Some(message));
+}
+
+/// Two crates have to have been proven with the same library, and their packages written with the same one.
+#[test]
+fn another_library_is_refused() {
+    let mut own = boundary();
+    let len = own
+        .mir
+        .find("fn \"alloc::vec::impl-Vec-T-A-2::len\"")
+        .expect("a `len`");
+    let end = len + own.mir[len..].find("    return ").expect("its end");
+    own.mir.insert_str(end, "    _1 = 0:usize\n");
+    let error = generate(run::library(), Some(&own), false).map(|_| ());
+    let error = error.expect_err("the two aren't one program");
+    assert!(
+        error.contains("alloc::vec::impl-Vec-T-A-2::len isn't the same in both programs"),
+        "{error}"
+    );
+
+    // The second takes only the runtime.
+    let varint = Source::read(&run::source("varint")).expect("its proof");
+    for own in [boundary(), varint] {
+        let folder = tempfile::tempdir().expect("a folder");
+        run::packages(Some(&own), false, folder.path());
+        let text = format!("export * from \"./{}/index.ts\";\n", own.name);
+        std::fs::write(folder.path().join("packages.ts"), text).expect("a file");
+        run::succeeds(&mut bundle(folder.path()));
+        run::packages(None, true, folder.path());
+        let output = bundle(folder.path()).output().expect("it starts");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success(),
+            "a package loads with another library"
+        );
+        assert!(errors.contains("No matching export"), "{errors}");
+    }
+}

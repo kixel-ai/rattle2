@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use snek::Digest;
 use snek::answers::Wanted;
+use snek::cases::{self, Case};
 use snek::explain::Record;
 use snek::ledger::Target;
 use snek::manifest::{self, Entry, Manifest, Root};
@@ -269,18 +270,14 @@ impl Repo {
         Ok(files.map(str::to_owned).collect())
     }
 
-    /// The inputs for the interpreter, which a script prints: the crate's, the repository's or that of `snek`.
-    pub fn cases(&self, folder: &str) -> Result<String> {
-        let own = self.folder(folder).join("cases.py");
-        let shared = self.folder("cases.py");
-        let script = [own, shared].into_iter().find(|it| it.exists());
-        let mut python = Command::new("python3");
-        python.arg("-I").current_dir(&self.root);
-        match script {
-            Some(it) => python.arg(it),
-            None => python.arg("-c").arg(bundle::text("rattle/cases.py")?),
-        };
-        output(&mut python)
+    /// The recorded cases of this folder's program. A new one has none.
+    pub fn cases(&self, folder: &str) -> Result<Vec<Case>> {
+        let path = self.folder(folder).join(cases::PATH);
+        if !path.exists() {
+            return Ok(Vec::new());
+        }
+        let shown = || format!("can't read {}", path.display());
+        cases::read(&fs::read_to_string(&path).with_context(shown)?).with_context(shown)
     }
 
     /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.
@@ -288,20 +285,18 @@ impl Repo {
         let mut files = self.listed(&self.crates_dir)?;
         // Those of `snek` count, and not what this repository may have in their place.
         files.retain(|it| !self.inside(it).is_some_and(is_printing));
-        let mut names = bundle::PRINTING.to_vec();
-        if !files.contains(&self.path("cases.py")) {
-            names.push("cases.py");
-        }
-        let brought = names.into_iter().flat_map(bundle::ours);
+        let brought = bundle::PRINTING.into_iter().flat_map(bundle::ours);
         let brought = brought.map(|(path, bytes)| (path.to_owned(), bytes));
         let mut brought: BTreeMap<_, _> = brought.collect();
-        let record = self.path("record");
-        if let Some(own) = self.brought(&record) {
+        for folder in bundle::CRATES.map(|it| self.path(it)) {
+            let Some(own) = self.brought(&folder) else {
+                continue;
+            };
             // It may still have other crates below it.
-            let parts = PARTS.map(|it| format!("{record}/{it}"));
+            let parts = PARTS.map(|it| format!("{folder}/{it}"));
             files.retain(|it| !parts.iter().any(|part| is_below(it, part)));
             for (path, bytes) in own {
-                brought.insert(format!("{record}/{path}"), bytes);
+                brought.insert(format!("{folder}/{path}"), bytes);
             }
         }
         Ok(Sources {
@@ -451,12 +446,10 @@ impl Sources<'_> {
                 self.of_programs.insert(it.clone(), found);
             }
         }
-        let own_cases = format!("{}/cases.py", self.repo.path(folder));
-        let has_own_cases = self.files.contains(&own_cases);
         let is_source = |file: &str| {
             let inside = self.repo.inside(file).unwrap_or(file);
-            if inside == "cases.py" {
-                return !has_own_cases;
+            if is_printing(inside) {
+                return true;
             }
             let Some(own) = owner(inside).filter(|it| chain.iter().any(|used| used == it)) else {
                 return false;
@@ -478,6 +471,8 @@ impl Sources<'_> {
             let is_other = [
                 "api.json",
                 "snek.toml",
+                // `just record` picks inputs with it.
+                "cases.py",
                 "LICENSE",
                 mir2llvm::AXIOMS,
                 rattle_ir::lines::LINES,
@@ -491,7 +486,6 @@ impl Sources<'_> {
             let name = file.strip_prefix("rattle/");
             match name.is_some_and(is_printing) {
                 true => true,
-                false if name == Some("cases.py") => !has_own_cases,
                 false => is_source(file),
             }
         };

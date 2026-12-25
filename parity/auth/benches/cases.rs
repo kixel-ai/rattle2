@@ -7,11 +7,11 @@ use cases::Case;
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let recorded = include_str!("../../../rattle/moq_auth/moq.txt");
+    let recorded = include_str!("../../../rattle/moq_auth/mir/cases.txt");
     let pair = |(kind, original, port)| {
         cases::pair(
             &format!("moq_auth/{kind}"),
-            cases::of_kind(recorded, kind),
+            cases::of(recorded, kind),
             original,
             port,
         )

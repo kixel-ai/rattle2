@@ -266,7 +266,7 @@ pub fn run(files: Files, mail: &Mail) -> &'static str
 
 ### Foreign calls
 
-**For a library that C calls,** declare each function in an `unsafe extern "Rattle"` block, give it a model in the program, and name C's in `[c]`: [the proof then needs no axiom](../README.md#a-library-that-c-calls). Types that such a function takes go beside its declaration, in a crate below the one that calls it, or nothing links. A program that Rattle's own compiler makes gets its C as follows.
+**For a library that C calls,** declare each function in an `unsafe extern "Rattle"` block, give it a model in the program, and name C's in `[c]`: [the proof then needs no axiom](../README.md#a-library-that-c-calls). Types that such a function takes go beside its declaration, in a crate below the one that calls it, or nothing links. **Don't write what `snek ffi` can:** `rattle/snek.sh ffi CRATE --lang c` writes `CRATE_c`, all of a crate's C functions over [`ffi_runtime`](ffi_runtime), and `CRATE_raw` for its callbacks. If Git has a `CRATE_c`, run that again after each change of what `CRATE` exports or of its docs, then `just mir --upload CRATE_c`. A test compares them. A program that Rattle's own compiler makes gets its C as follows.
 
 What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](../README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
 

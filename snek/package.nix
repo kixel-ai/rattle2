@@ -39,8 +39,9 @@ in
         ../mir2llvm
         ../mir2rs
         ../rattle-ir
-        ../rattle/cases.py
         ../rattle/corpus/join
+        ../rattle/ffi_runtime
+        ../rattle/history
         ../rattle/interpret
         ../rattle/interpret.sh
         ../rattle/js_std

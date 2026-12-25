@@ -123,5 +123,5 @@ interpreted = ["moq_origin::script_cases"]
 [oracle]
 harness = "parity/origin"
 checkout = "moq.origin"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 200000

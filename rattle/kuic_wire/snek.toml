@@ -33,5 +33,5 @@ package = "parity/kuic_wire"
 [oracle]
 harness = "parity/kuic_wire"
 ported = ["moq.quic-base", "moq.quic-wire"]
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 2000000

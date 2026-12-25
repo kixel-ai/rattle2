@@ -12,7 +12,7 @@
 //! So nothing here copies a value: what C says of a call's costs goes for C++ too.
 
 use crate::abi::{Abi, Own, Ty};
-use crate::header::{comment, declare};
+use crate::header::{alone, comment, declare};
 use crate::ir::{Access, Arg, Closure, Function, Mutability, Receiver, Type};
 use crate::name::{escape, join, parameter};
 use crate::package::{Files, Library};
@@ -43,9 +43,9 @@ fn header(abi: &Abi) -> String {
     format!(
         r#"/* Written by `snek ffi`: C++ over the C ABI of {crates}. Do not edit. It needs C++23, and exceptions.
  *
- * Rattle proved the MIR of {crates}. The Rust made of it, this header and all under it are only tested.
+ * Rattle proved the MIR of {crates} and of the C functions under this header. What LLVM makes of it, and the C++, are only tested.
  *
- * A class owns a value that stays Rust's, and frees it once. `T_ref` is a borrow of one, `&T`: x.as_ref() makes it, and functions
+ * A class owns a value that stays the library's, and frees it once. `T_ref` is a borrow of one, `&T`: x.as_ref() makes it, and functions
  * lend others. Copy it freely, but one of x.as_ref() must not outlive x. A function that takes a `T &&` moves the value out, and
  * leaves x empty. Each call checks what it gets, and one that Rust's borrow checker would refuse throws a `snek::error` and takes
  * nothing. Structs and enums whose names start with `{library}_` are plain values, and C's own.
@@ -53,7 +53,7 @@ fn header(abi: &Abi) -> String {
  * Only text and lists of numbers can be read in place, through ptr and len of their `T_ref`, which nothing checks: only until what
  * lent it changes. Nothing here converts or copies unless you call it: `T::view` borrows memory of C++'s, and `clone` copies.
  *
- * Rust calls a `snek::callback` during the call only, and if that throws, the program ends. */
+ * A function calls a `snek::callback` during the call only, and if that throws, the program ends. */
 
 #ifndef {upper}_HPP
 #define {upper}_HPP
@@ -367,7 +367,12 @@ impl<'a> Writer<'a> {
                 )
             );
         }
-        let docs = format!("{}\n\n{}", object.path.join("::"), object.docs);
+        let docs = format!(
+            "{}\n\n{}\n\n{}",
+            object.path.join("::"),
+            object.docs,
+            alone(object)
+        );
         self.declared += &format!(
             "{}class {class} : public ::snek::handle<{c}, {c}_free> {{\npublic:\n\texplicit {class}({c} *c_raw) noexcept : \
              ::snek::handle<{c}, {c}_free>(c_raw) {{}}\n",

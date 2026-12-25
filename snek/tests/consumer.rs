@@ -13,18 +13,22 @@ const ANSWERS: &str = r#"
 #[test]
 fn answers() {
     let folder = std::path::PathBuf::from(std::env::var_os("ANSWERS").unwrap());
-    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
-    let cases = read("cases.txt");
+    let cases = std::fs::read_to_string(folder.join("cases.txt")).unwrap();
     let functions: &[(&str, fn(&[u8]) -> u64)] = &[FUNCTIONS];
     for (name, function) in functions {
-        let answers = read(&format!("{name}.txt"));
-        assert_eq!(cases.lines().count(), answers.lines().count());
-        assert!(answers.lines().count() > 100);
-        for (case, answer) in cases.lines().zip(answers.lines()) {
+        let mut count = 0;
+        for line in cases.lines() {
+            let mut parts = line.split(' ');
+            if parts.next() != Some(*name) {
+                continue;
+            }
+            let (case, answer) = (parts.next().unwrap(), parts.next().unwrap());
             let digit = |it: usize| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).unwrap();
             let bytes: Box<[u8]> = (0..case.len() / 2).map(digit).collect();
-            assert_eq!(function(&bytes).to_string(), answer, "{name} of {case}");
+            assert_eq!(function(&bytes).to_string(), answer, "{line}");
+            count += 1;
         }
+        assert!(count > 0, "{name} has no cases");
     }
 }
 "#;

@@ -5,14 +5,17 @@ use crate::bundle;
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, ValueEnum};
+use snek::manifest::{Manifest, name_of};
 use snek_ffi::lock::Lock;
-use snek_ffi::{Files, Goal, Library};
+use snek_ffi::rattle::names::Names;
+use snek_ffi::{Caller, Files, Goal, Library};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Language {
-    /// The C ABI and its header
+    /// The C functions, as Rattle in `rattle/CRATE_c`, and their header
     C,
     /// C++23 over the C ABI, with that
     Cpp,
@@ -30,7 +33,7 @@ pub struct Task {
     /// What to write bindings for
     #[arg(long, value_delimiter = ',', required = true)]
     lang: Vec<Language>,
-    /// Write them there instead of .tmp/ffi/CRATE
+    /// Write all of it there, instead of the C functions to rattle/ and the rest to .tmp/ffi/CRATE
     #[arg(long, value_name = "FOLDER")]
     out: Option<PathBuf>,
     /// Also write what the crate exports now to its api.json, against which each later run compares it. This refuses a change
@@ -40,7 +43,7 @@ pub struct Task {
     /// Let it break them
     #[arg(long, requires = "lock")]
     breaking: bool,
-    /// Have the Rust be for size, if this writes it: of a library of several crates, or of a crate that no folder of generated/ is of
+    /// Have the Rust under Python's extension be for size, if no folder of generated/ has it and this writes it
     #[arg(long)]
     size: bool,
 }
@@ -59,13 +62,23 @@ pub fn run(task: Task) -> Result<()> {
         (true, Err(_)) => several,
         (false, it) => repo.folder(it?),
     };
+    // Git has the C functions, as `snek prove` needs them there.
+    let glue = match &task.out {
+        Some(out) => out.join(&repo.crates_dir),
+        None => repo.root.join(&repo.crates_dir),
+    };
     let out = (task.out).unwrap_or_else(|| repo.root.join(".tmp/ffi").join(&task.program));
-    let library = snek_ffi::read(&folder).map_err(|it| anyhow!(it))?;
+    let read = |caller| snek_ffi::read(&folder, caller).map_err(|it| anyhow!(it));
+    let library = read(Caller::C)?;
     // The package of the crate's Rust, which a repository can have, as ours does, and which this writes otherwise.
     let packages = repo.root.join("generated");
-    let has_own = !is_several && packages.join(&library.name).join("Cargo.toml").exists();
+    let has_own = packages.join(&library.name).join("Cargo.toml").exists();
     ensure!(
-        !has_own || !task.size,
+        !task.size || task.lang.contains(&Language::Python),
+        "only Python's extension has Rust under it, which --size is for"
+    );
+    ensure!(
+        !task.size || !has_own,
         "generated/{} has the Rust of this crate, so none is written here: `snek rs emit --size` does that",
         library.name
     );
@@ -73,15 +86,13 @@ pub fn run(task: Task) -> Result<()> {
     if !task.breaking {
         check(&lock, &library)?;
     }
-    let goal = if task.size { Goal::Size } else { Goal::Speed };
-    if !has_own && task.lang.iter().any(|it| *it != Language::Python) {
-        let runtime = bundle::runtime(&repo.root, "snek-std")?;
-        let runtime = runtime.display().to_string();
-        write(&out, snek_ffi::cargo(&folder, &runtime, goal))?;
-    }
     for lang in task.lang {
         match lang {
-            Language::C => write(&out, snek_ffi::files(&library))?,
+            Language::C => {
+                write(&out, snek_ffi::files(&library))?;
+                let names = names(&repo, &manifest, &library)?;
+                write(&glue, snek_ffi::crossing(&library, &names))?;
+            }
             Language::Cpp => {
                 write(&out, snek_ffi::files(&library))?;
                 write(&out, snek_ffi::cpp::files(&library))?;
@@ -96,6 +107,7 @@ pub fn run(task: Task) -> Result<()> {
                     true => packages.display().to_string(),
                     false => {
                         let own = out.join("crates").join(&library.name);
+                        let goal = if task.size { Goal::Size } else { Goal::Speed };
                         write(&own, snek_ffi::plain(&folder, goal))?;
                         "crates".to_owned()
                     }
@@ -106,8 +118,7 @@ pub fn run(task: Task) -> Result<()> {
                         .to_string(),
                     crates,
                 };
-                let files = snek_ffi::python::files(&library, &paths);
-                write(&out, files)?;
+                write(&out, snek_ffi::python::files(&read(Caller::Rust)?, &paths))?;
             }
         }
     }
@@ -118,6 +129,26 @@ pub fn run(task: Task) -> Result<()> {
         println!("wrote {}", lock.display());
     }
     Ok(())
+}
+
+/// How another crate names what these have, and those below them.
+fn names(repo: &Repo, manifest: &Manifest, library: &Library) -> Result<Names> {
+    let mut names = Names::default();
+    let mut folders = BTreeSet::new();
+    for name in &library.api.crates {
+        let chain = manifest.chain(manifest.folder(name)?);
+        folders.extend(chain.with_context(|| format!("no crate is named {name}"))?);
+    }
+    let brought = tempfile::tempdir()?;
+    for it in folders {
+        let folder = match manifest.is_brought(&it) {
+            true => bundle::unpack_crate(&it, brought.path())?,
+            false => repo.folder(&it),
+        };
+        let added = names.add(name_of(&it), &folder);
+        added.map_err(|it| anyhow!(it))?;
+    }
+    Ok(names)
 }
 
 fn write(out: &Path, files: Result<Files, String>) -> Result<()> {

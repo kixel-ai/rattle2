@@ -189,30 +189,14 @@ fn the_sources_are_all_that_the_mir_comes_from() {
     expected.extend([
         "rattle/a/proofs/lib/f.antt",
         "rattle/a/src/lib.rt",
-        "rattle/cases.py",
         "rattle/p/src/main.rt",
     ]);
     expected.sort_unstable();
     expected.insert(0, "snek.toml");
     assert_eq!(names(&before), expected);
-    // The programs are those of `snek`, whatever the repository has in their place, but it can have other inputs.
+    // The programs are those of `snek`, whatever the repository has in their place.
     let printing = bundle::ours("print.sh")[0].1;
     assert!(before.contains(&format!("{}  rattle/print.sh\n", Digest::of(printing))));
-    assert!(before.contains(&format!("{}  rattle/cases.py\n", Digest::of(b""))));
-    let shared = repo.root.join("rattle/cases.py");
-    fs::remove_file(&shared).unwrap();
-    let ours = bundle::ours("cases.py")[0].1;
-    let line = format!("{}  rattle/cases.py\n", Digest::of(ours));
-    assert!(sources_of_p(&repo).contains(&line));
-    fs::write(shared, "").unwrap();
-
-    fs::write(repo.root.join("rattle/p/cases.py"), "").unwrap();
-    let own = names(&sources_of_p(&repo));
-    assert!(
-        own.contains(&"rattle/p/cases.py".to_owned())
-            && !own.contains(&"rattle/cases.py".to_owned())
-    );
-    fs::remove_file(repo.root.join("rattle/p/cases.py")).unwrap();
 
     // What the MIR and the answers depend on, and what they don't.
     for (file, text, is_same) in [

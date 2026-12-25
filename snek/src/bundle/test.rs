@@ -27,7 +27,7 @@ fn the_bundle_is_what_git_has() {
 }
 
 #[test]
-fn only_a_crate_that_uses_record_brings_it() {
+fn only_a_crate_that_uses_one_of_snek_brings_it() {
     let own = |text: &str| toml::from_str::<Entry>(text).unwrap();
     let ours = Repo::find().unwrap().manifest().unwrap().root().clone();
     let with = |root: &Root, mut entries: Vec<(String, Entry)>| -> Result<Vec<String>> {
@@ -46,6 +46,23 @@ fn only_a_crate_that_uses_record_brings_it() {
     let pinned = toml::from_str(pinned).unwrap();
     pins.external.insert("record".to_owned(), pinned);
     assert_eq!(with(&pins, vec![uses()]).unwrap(), ["a"]);
+    // The glue of a library, whose runtime uses another. One of that name by somebody else isn't what it was proven with.
+    let glue = || {
+        (
+            "a_c".to_owned(),
+            own("deps = [\"ffi_runtime\", \"history\"]"),
+        )
+    };
+    assert_eq!(
+        names(vec![glue()]).unwrap(),
+        ["a_c", "ffi_runtime", "history"]
+    );
+    let runtime = || ("ffi_runtime".to_owned(), own("deps = [\"history\"]"));
+    let history = || ("history".to_owned(), own(""));
+    let said = names(vec![history(), glue()]).unwrap_err().to_string();
+    assert!(said.contains("the `history` of snek"), "{said}");
+    let all = names(vec![history(), runtime(), glue()]).unwrap();
+    assert_eq!(all, ["history", "ffi_runtime", "a_c"]);
     for taken in ["mirtext", "interpret/a"] {
         let said = names(vec![(taken.to_owned(), own(""))]).unwrap_err();
         assert!(said.to_string().contains(&format!("`{taken}`")), "{said}");

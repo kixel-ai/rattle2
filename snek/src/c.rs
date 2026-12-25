@@ -35,6 +35,9 @@ pub struct Task {
     /// Write beside it what a debugger and a crash report need, by the lines that `snek fetch` gets of each crate
     #[arg(long)]
     debug: bool,
+    /// Have AddressSanitizer look at each access, for tests on this host
+    #[arg(long, conflicts_with = "targets")]
+    sanitize: bool,
 }
 
 #[derive(Clone)]
@@ -87,6 +90,7 @@ fn build(
         target,
         facts: Facts::ALL,
         has_debug: task.debug,
+        is_sanitized: task.sanitize,
         ..Options::default()
     };
     let mut library = Library {
@@ -152,6 +156,8 @@ fn binding(c: &C) -> Binding {
         opaque: c.opaque.clone(),
         handles: c.handles.clone(),
         pointers: c.pointers.clone(),
+        borrows: c.borrows.clone(),
+        values: c.values.clone(),
     }
 }
 

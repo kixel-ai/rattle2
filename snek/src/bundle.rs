@@ -28,8 +28,9 @@ pub const PRINTING: [&str; 5] = [
 /// The folder that has them in the repository of `snek`. A program's `sources.sha256` names them so in every repository.
 const HOME: &str = "rattle";
 
-/// The crate with which any other can print its calls, by the folder that `deps` names.
-const RECORD: &str = "record";
+/// The crates that those of any repository can use, by the folders that `deps` name: `record`, with which any other can print its
+/// calls, and what the C functions of `snek ffi` need.
+pub const CRATES: [&str; 3] = ["ffi_runtime", "history", "record"];
 
 /// The crate whose TypeScript all other packages of `snek js` import.
 pub const JS_STD: &str = "js_std";
@@ -85,11 +86,13 @@ pub fn text(path: &str) -> Result<&'static str> {
 pub fn crate_at(folder: &str) -> Option<Vec<Bundled>> {
     let prefix = format!("{HOME}/{folder}/");
     let inside = |(path, bytes): Bundled| Some((path.strip_prefix(&prefix)?, bytes));
-    (folder == RECORD).then(|| ours(folder).into_iter().filter_map(inside).collect())
+    CRATES
+        .contains(&folder)
+        .then(|| ours(folder).into_iter().filter_map(inside).collect())
 }
 
-/// Adds the crate that some of these use, and that only `snek` has. A repository's own goes first, and so does one of another
-/// repository that its root pins.
+/// Adds the crates that some of these use, and that only `snek` has. A repository's own goes first, and so does one of another
+/// repository that its root pins. But what `snek` brings uses nothing else than what it was proven with.
 pub fn complete(root: &Root, entries: &mut Vec<(String, Entry)>) -> Result<()> {
     for (folder, _) in entries.iter() {
         ensure!(
@@ -97,12 +100,23 @@ pub fn complete(root: &Root, entries: &mut Vec<(String, Entry)>) -> Result<()> {
             "no crate can be in the folder `{folder}`, as snek has a program of that name"
         );
     }
-    let is_used = entries
-        .iter()
-        .any(|(_, it)| it.deps.iter().any(|it| it == RECORD));
-    let has_own = entries.iter().any(|it| it.0 == RECORD) || root.external.contains_key(RECORD);
-    if is_used && !has_own {
-        entries.push((RECORD.to_owned(), entry(RECORD)?));
+    // One that is added may use another.
+    let mut users = entries.clone();
+    while let Some((folder, user)) = users.pop() {
+        for dep in user.deps.iter().filter(|it| CRATES.contains(&it.as_str())) {
+            let found = entries.iter().find(|it| it.0 == *dep);
+            let is_other =
+                found.is_some_and(|it| !it.1.is_brought) || root.external.contains_key(dep);
+            ensure!(
+                !user.is_brought || !is_other,
+                "the `{folder}` of snek uses the `{dep}` of snek, and this repository has another: rename that, or have both"
+            );
+            if found.is_none() && !is_other {
+                let added = (dep.clone(), entry(dep)?);
+                users.push(added.clone());
+                entries.push(added);
+            }
+        }
     }
     Ok(())
 }
@@ -131,11 +145,16 @@ fn put(path: &Path, bytes: &[u8]) -> Result<()> {
     write(path, bytes)
 }
 
-/// Writes [`JS_STD`] below this folder, and says where.
-pub fn unpack_js_std(to: &Path) -> Result<PathBuf> {
-    let path = format!("{HOME}/{JS_STD}");
+/// Writes the crate in this folder below another, and says where.
+pub fn unpack_crate(folder: &str, to: &Path) -> Result<PathBuf> {
+    let path = format!("{HOME}/{folder}");
     unpack(&path, to)?;
     Ok(to.join(path))
+}
+
+/// Writes [`JS_STD`] below this folder, and says where.
+pub fn unpack_js_std(to: &Path) -> Result<PathBuf> {
+    unpack_crate(JS_STD, to)
 }
 
 /// The folder of the runtime `snek-std` or `snek-python`: the repository's own, or the one that `snek` brings.

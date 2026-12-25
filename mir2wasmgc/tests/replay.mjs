@@ -3,8 +3,8 @@
 //     run.mjs replay.mjs JSON
 //
 // JSON is a list of `{ module, crate, cases }`. `module` is the file of a module, and beside it `MODULE.json` says what its exports
-// take. `crate` has `mir/calls.txt`, a line for each call, and `mir/cases.txt`, whose answers of each function in `cases` are in
-// `mir/NAME.txt`. For each it gives how many answers it compared, which calls it had no export for, how many objects were
+// take. `crate` has `mir/calls.txt`, a line for each call, and `mir/cases.txt`, a line `NAME INPUT ANSWER` for each case of
+// the functions in `cases`. For each it gives how many answers it compared, which calls it had no export for, how many objects were
 // dropped, which the garbage collector does by itself, and which exports nothing called.
 
 const view = new DataView(new ArrayBuffer(8));
@@ -294,13 +294,14 @@ async function replay(own, description, read, cases) {
 	}
 
 	for (const name of cases) {
-		const [answers, inputs] = [await lines(`${name}.txt`), await lines("cases.txt")];
-		if (inputs.length !== answers.length) throw new Error(`${name} has ${answers.length} answers for ${inputs.length} cases`);
+		const rows = (await lines("cases.txt")).filter((it) => it.startsWith(`${name} `));
+		if (rows.length === 0) throw new Error(`${name} has no cases`);
 		const { parameters } = functions.find((it) => it.export === name);
 		const memory = description.memories[parameters[0].lent];
-		inputs.forEach((line, i) => {
+		for (const line of rows) {
 			seen.cases++;
-			const bytes = bytesOf(line);
+			const [, input, answer] = line.split(" ");
+			const bytes = bytesOf(input);
 			let got;
 			try {
 				// Nothing keeps one of these, so the next one can have the same place.
@@ -312,8 +313,8 @@ async function replay(own, description, read, cases) {
 			} catch (error) {
 				got = top(error);
 			}
-			if (got !== answers[i]) wrong.push(`${name} gave ${got}, not ${answers[i]}, for ${line}`);
-		});
+			if (got !== answer) wrong.push(`${name} gave ${got} for ${line}`);
+		}
 	}
 	const uncalled = functions.filter((it) => !called.has(it.export)).map((it) => it.call);
 	return { ...seen, uncalled, wrong: wrong.length, first: wrong.slice(0, 5) };

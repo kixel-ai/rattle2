@@ -9,6 +9,7 @@ build = "../build.rs"
 path = "../lib.rs"
 
 [dev-dependencies]
+record = { workspace = true }
 upstream = { package = "rangemap", version = "1.10.0" }
 
 [build-dependencies]

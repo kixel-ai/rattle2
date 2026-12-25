@@ -92,7 +92,8 @@ fn no_field_can_be_left_out_or_added() {
     // One of each kind, as the whole is too much to read once for each field.
     let of = |section: &str, name: &str| json!({ name: whole["interface"][section][name] });
     let mut types = of("types", "boundary::crossing::Small");
-    types["boundary::Column"] = whole["interface"]["types"]["boundary::Column"].clone();
+    types["boundary::cases::Column"] =
+        whole["interface"]["types"]["boundary::cases::Column"].clone();
     let mut kinds = Vec::new();
     let mut program = Vec::new();
     for it in whole["program"].as_array().expect("its items") {
@@ -193,7 +194,7 @@ fn fields_are_in_the_order_of_mir() {
 fn conversions_are_there() {
     let own = Package::read(&package_of("boundary")).expect("a package");
     let of = |name: &str| {
-        let is_it = |ty: &Type| ty.path() == Some("boundary::Column");
+        let is_it = |ty: &Type| ty.path() == Some("boundary::cases::Column");
         let mut all = own
             .interface
             .impls

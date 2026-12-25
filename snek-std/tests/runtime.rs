@@ -1,5 +1,5 @@
-//! The runtime by itself, where a test needs what only its own tests see. They are rust2's. `snek-ffi/test.sh` tests it through
-//! C, below the glue.
+//! The runtime by itself, where a test needs what only its own tests see. They are rust2's.
+//! `snek-ffi/python/test.sh` tests it through Python.
 
 #![allow(
     clippy::duplicate_mod,

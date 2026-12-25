@@ -192,6 +192,8 @@ pub struct Entry {
     pub c: Option<C>,
     /// What TypeScript is made of its MIR, if any is.
     pub js: Option<Js>,
+    /// What `snek ffi` leaves out of its bindings, if they lack any export.
+    pub ffi: Option<Ffi>,
     /// The foreign code of a program, if it calls any.
     pub foreign: Option<Foreign>,
     /// What it is a port of, if it is one.
@@ -303,6 +305,12 @@ pub struct C {
     /// The types of ours that are one address, which C has as that.
     #[serde(default)]
     pub pointers: BTreeSet<String>,
+    /// The types of ours that C keeps as the struct of a borrow.
+    #[serde(default)]
+    pub borrows: BTreeSet<String>,
+    /// The types of ours that C copies as numbers, and never looks into, each with an array of such numbers.
+    #[serde(default)]
+    pub values: BTreeMap<String, String>,
     /// The C files in the crate's folder that are part of the library, such as those with the imports.
     #[serde(default)]
     pub sources: Vec<String>,
@@ -389,6 +397,21 @@ pub struct Ported<'a> {
     pub path: &'a str,
     /// The hash that Git had for it.
     pub blob: &'a str,
+}
+
+/// The bindings of a program, which have the exports of its `[rs]`. The `snek-ffi` library reads this too.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct Ffi {
+    /// The exports that `snek-ffi` has no binding for, in any language. Its tests say why.
+    #[serde(default)]
+    pub refused: Vec<String>,
+    /// Those that C, C++ and Go don't get either, as Rattle has no way to write their C function.
+    #[serde(default)]
+    pub refused_by_c: Vec<String>,
+    /// Whether some export may panic. If not, the proof of the C functions shows that none does.
+    #[serde(default)]
+    pub may_panic: bool,
 }
 
 /// The TypeScript of a program, which has the exports of its `[rs]`, or its own if there is no Rust of it. The `mir2js`
@@ -831,7 +854,7 @@ impl Manifest {
         for (name, it) in outside {
             it.from.check(&name)?;
             if let Some(ours) = self.crates().find(|it| name_of(it) == name) {
-                if self.crates.get(ours).is_some_and(|it| it.is_brought) {
+                if self.is_brought(ours) {
                     return Err(Error::Brought(name, it.from));
                 }
                 let places = [self.path(ours), it.from.place()];
@@ -1117,6 +1140,11 @@ impl Manifest {
             }
         }
         Ok(files)
+    }
+
+    /// Whether only `snek` has the crate in this folder.
+    pub fn is_brought(&self, folder: &str) -> bool {
+        self.crates.get(folder).is_some_and(|it| it.is_brought)
     }
 
     /// The folders of all crates in rattle/.

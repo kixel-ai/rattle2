@@ -21,8 +21,10 @@ run() { "$snek" "$@" >"$work/log" 2>&1 || fail "snek $*"; }
 # `cargo` sets it, and `snek` would take our repository for the one that it is in.
 unset CARGO_MANIFEST_DIR
 mkdir -p "$work/other/rattle"
-cp -r rattle/spike "$work/other/rattle"
+cp -r rattle/{slab,slab_c,spike} "$work/other/rattle"
 cd "$work/other"
+# This repository pins no original, and what a crate ports isn't in its MIR.
+sed -i.old '/^# What it is a port of/,$d' rattle/slab/snek.toml && rm rattle/slab/snek.toml.old
 git init -q
 echo .tmp/ >.gitignore
 echo 'repository = "kixel-ai/rattle2"' >snek.toml
@@ -33,10 +35,13 @@ run rs emit spike --out "$work/rust"
 grep -q 'pub fn sum_of' "$work/rust/api.rs" || fail "the Rust has no sum_of"
 run js spike --out "$work/js"
 [ -d "$work/js/js_std" ] && [ -d "$work/js/spike" ] || fail "no TypeScript"
-run ffi spike --lang c,python --out "$work/ffi"
-# They build with nothing else of ours.
+# The C functions are as we have them, over the runtime in this `snek`, so our proof is of these sources too.
+run fetch slab slab_c
+run ffi slab --lang c,python --out "$work/ffi"
+diff -r --exclude=mir "$work/ffi/rattle/slab_c" rattle/slab_c >"$work/log" || fail "it writes other C functions than ours"
+grep -q '  rattle/ffi_runtime/src/lib.rt$' rattle/slab_c/mir/sources.sha256 || fail "the sources lack the runtime"
+# It builds with nothing else of ours.
 export CARGO_TARGET_DIR=$work/target
-cargo build -q --manifest-path "$work/ffi/Cargo.toml" >"$work/log" 2>&1 || fail "the C library doesn't build"
 cargo check -q --manifest-path "$work/ffi/python/Cargo.toml" >"$work/log" 2>&1 || fail "the extension doesn't compile"
 if "$snek" drift >"$work/log" 2>&1; then fail "a repository without ports has a drift"; fi
 says 'none of these ports any file'
@@ -57,7 +62,10 @@ if ! command -v nix >/dev/null && [ -z "${SNEK_RATTLE_ROOT:-}" ]; then
 	exit
 fi
 
-rm -r rattle/spike
+run toolchain
+run prove --check slab_c
+says 'rattle/slab_c: proven'
+rm -r rattle/{slab,slab_c,spike}
 mkdir -p rattle/doubled/{src,proofs}
 echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >rattle/doubled/proofs/Lib.antt
 cat >rattle/doubled/snek.toml <<'TOML'
@@ -101,7 +109,6 @@ fn main() -> u8 {
     if double(3) == 6 { 0 } else { 1 }
 }
 RATTLE
-run toolchain
 run prove --write doubled
 says 'rattle/doubled: proven'
 grep -qF '{"call":"double","args":[21],"result":"42"}' rattle/doubled/mir/calls.txt || fail "the interpreter recorded no call"

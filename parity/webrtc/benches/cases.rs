@@ -8,9 +8,9 @@ use parity_webrtc::Target;
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let recorded = include_str!("../../../rattle/moq_webrtc/moq.txt");
+    let recorded = include_str!("../../../rattle/moq_webrtc/mir/cases.txt");
     let pair = |it: Target| {
-        let inputs = cases::of_kind(recorded, it.name);
+        let inputs = cases::of(recorded, it.name);
         cases::pair(&format!("moq_webrtc/{}", it.name), inputs, it.real, it.port)
     };
     parity_webrtc::TARGETS.into_iter().flat_map(pair).collect()

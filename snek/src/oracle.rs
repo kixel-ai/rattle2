@@ -4,6 +4,8 @@ use crate::repo::Repo;
 use crate::upstream;
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
+use snek::answers::Wanted;
+use snek::cases;
 use snek::manifest::{Manifest, Oracle, name_of};
 use std::fs::{self, File};
 use std::path::Path;
@@ -57,46 +59,83 @@ pub fn parity(repo: &Repo, words: &Parity) -> Result<()> {
     Ok(())
 }
 
-/// Writes what the originals answer into the crates' folders. Each file is written whole, or stays as it was.
+/// Records the inputs of these crates, or of all that have any, with what their originals answer. Each file is written whole, or
+/// stays as it was.
 pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
     let manifest = repo.manifest()?;
-    for (folder, oracle, harness) in chosen(&manifest, names)? {
-        let Some(answers) = &oracle.answers else {
-            let shown = repo.path(folder);
-            ensure!(names.is_empty(), "{shown} records no `answers`");
-            continue;
-        };
-        upstream::prepare(&repo.root, &manifest, harness)?;
-        eprintln!(
-            "recording what the original of {} answers",
-            repo.path(folder)
-        );
-        let command = Work::Record.command(&repo.root, folder, oracle, harness)?;
-        let new = repo.root.join(".tmp").join(name_of(harness));
-        let file = repo.folder(folder).join(answers);
-        match write_whole(
-            command,
-            &new.join(name_of(folder)).with_extension("answers"),
-            &file,
-        )? {
-            true => {
-                // A library's answers are for the tests of the programs above it.
-                let answers = format!("{}/{answers}", repo.path(folder));
-                let mut programs = Vec::new();
-                for (_, program) in manifest.programs() {
-                    if manifest.answers(program)?.contains(&answers) {
-                        programs.push(name_of(program));
-                    }
-                }
-                println!(
-                    "{folder} has new answers. Run `snek prove --write --affected {}`",
-                    programs.join(" ")
-                );
+    let folders: Vec<&str> = if names.is_empty() {
+        let all = manifest.crates();
+        all.filter(|it| recorded(&manifest, it).is_some()).collect()
+    } else {
+        let found = names.iter().map(|name| Ok(manifest.folder(name)?));
+        found.collect::<Result<_>>()?
+    };
+    for folder in folders {
+        let recorded = recorded(&manifest, folder).with_context(|| {
+            format!(
+                "{} has no function that the interpreter runs, and records no `answers`",
+                repo.path(folder)
+            )
+        })?;
+        let mut said = None;
+        if let Some((oracle, harness, answers)) = recorded.original {
+            upstream::prepare(&repo.root, &manifest, harness)?;
+            eprintln!(
+                "recording what the original of {} answers",
+                repo.path(folder)
+            );
+            let command = Work::Record.command(&repo.root, folder, oracle, harness)?;
+            let new = repo.root.join(".tmp").join(name_of(harness));
+            let new = new.join(name_of(folder)).with_extension("answers");
+            write_whole(command, &new)?;
+            if answers == cases::PATH {
+                said = Some(new);
+            } else {
+                let file = repo.folder(folder).join(answers);
+                let is_new = fs::read(&file).ok() != Some(fs::read(&new)?);
+                fs::rename(&new, &file)?;
+                let state = if is_new {
+                    "new answers"
+                } else {
+                    "the same answers as before"
+                };
+                println!("{}/{answers} has {state}", repo.path(folder));
             }
-            false => println!("{folder} has the same answers as before"),
+        }
+        if let Some((package, wanted)) = recorded.program {
+            let mut choose = Command::new("python3");
+            choose.arg("-I").arg(repo.root.join("record/choose.py"));
+            choose.args([folder, package]).arg(said.unwrap_or_default());
+            choose
+                .args(cases::functions(&wanted))
+                .current_dir(&repo.root);
+            let status = choose.status();
+            let status = status.with_context(|| format!("can't start {choose:?}"))?;
+            ensure!(status.success(), "no cases were chosen for rattle/{folder}");
         }
     }
     Ok(())
+}
+
+/// What is recorded of a crate.
+struct Recorded<'a> {
+    /// The original's harness, and the file in the crate's folder with what it answers.
+    original: Option<(&'a Oracle, &'a str, &'a str)>,
+    /// The package in Rust of what the interpreter runs.
+    program: Option<(&'a str, Wanted)>,
+}
+
+fn recorded<'a>(manifest: &'a Manifest, folder: &str) -> Option<Recorded<'a>> {
+    let original = manifest.oracle(folder).and_then(|oracle| {
+        let answers = oracle.answers.as_deref()?;
+        Some((oracle, oracle.harness.as_deref()?, answers))
+    });
+    let program = manifest.programs().find(|it| it.1 == folder);
+    let program = program.and_then(|(package, _)| {
+        let wanted = manifest.wanted(folder)?;
+        (!wanted.interpreted.is_empty()).then_some((package, wanted))
+    });
+    (original.is_some() || program.is_some()).then_some(Recorded { original, program })
 }
 
 /// Fails if a file that we port changed, or is gone.
@@ -194,20 +233,17 @@ impl Work {
     }
 }
 
-/// Has the file hold what the command prints if that succeeds, and says whether that is new. `new` is a file beside it until then.
-fn write_whole(mut command: Command, new: &Path, file: &Path) -> Result<bool> {
+/// Has a new file hold what the command prints.
+fn write_whole(mut command: Command, new: &Path) -> Result<()> {
     let status = command.stdout(Stdio::from(File::create(new)?)).status();
     let status = status.with_context(|| format!("can't start {command:?}"))?;
     ensure!(
         status.success(),
         "{command:?} failed, so nothing was written"
     );
-    let answers = fs::read(new)?;
     ensure!(
-        !answers.is_empty(),
+        fs::metadata(new)?.len() > 0,
         "{command:?} printed nothing, so nothing was written"
     );
-    let is_new = fs::read(file).ok().as_ref() != Some(&answers);
-    fs::rename(new, file)?;
-    Ok(is_new)
+    Ok(())
 }

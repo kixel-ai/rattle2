@@ -9,12 +9,12 @@ use parity_kodecs_syntax::{h264, opus};
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let h264 = include_str!("../../../rattle/kodecs_h264/kodecs.txt");
-    let opus = include_str!("../../../rattle/opus_range/kodecs.txt");
+    let h264 = include_str!("../../../rattle/kodecs_h264/mir/cases.txt");
+    let opus = include_str!("../../../rattle/opus_range/mir/cases.txt");
     let of = |name: &'static str, recorded: &'static str, targets: &'static [Target]| {
         let targets = targets.iter().filter(|it| it.recorded > 0);
         targets.flat_map(move |it| {
-            let inputs = cases::of_kind(recorded, it.name);
+            let inputs = cases::of(recorded, it.name);
             cases::pair(&format!("{name}/{}", it.name), inputs, it.real, it.ours)
         })
     };

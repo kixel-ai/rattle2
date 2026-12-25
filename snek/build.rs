@@ -5,9 +5,8 @@ use std::path::Path;
 use std::{env, fs, io};
 
 /// Files and folders, by their paths in this repository.
-const BUNDLED: [&str; 18] = [
+const BUNDLED: [&str; 19] = [
     // A step of a proof sees these, or what they compile.
-    "rattle/cases.py",
     "rattle/corpus/join",
     "rattle/interpret",
     "rattle/interpret.sh",
@@ -16,6 +15,8 @@ const BUNDLED: [&str; 18] = [
     "rattle/print.sh",
     "rattle/steps.py",
     // Crates that those of any repository can use.
+    "rattle/ffi_runtime",
+    "rattle/history",
     "rattle/js_std",
     "rattle/record",
     // What the bindings of `snek ffi` are built with.

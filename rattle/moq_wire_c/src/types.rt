@@ -1,0 +1,2528 @@
+// Written by `snek ffi`. Do not edit.
+
+use ffi_runtime::call::Text;
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::mem::MaybeUninit;
+
+/// C has no number of 128 bits.
+#[repr(C)]
+#[derive(Clone, Copy, Drop)]
+pub struct snek_u128 {
+    pub lo: u64,
+    pub hi: u64,
+}
+
+#[inline]
+pub(crate) fn lower_u128(it: u128) -> snek_u128 {
+    snek_u128 { lo: (it & 0xffff_ffff_ffff_ffff) as u64, hi: (it >> 64) as u64 }
+}
+
+#[inline]
+pub(crate) fn lift_u128(it: snek_u128) -> u128 {
+    (it.hi as u128) << 64 | it.lo as u128
+}
+
+#[inline]
+pub(crate) fn lower_i128(it: i128) -> snek_u128 {
+    lower_u128(it.cast_unsigned())
+}
+
+#[inline]
+pub(crate) fn lift_i128(it: snek_u128) -> i128 {
+    lift_u128(it).cast_signed()
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Anchor {
+    None,
+    Some(moq_wire_Anchor),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Anchor(it: Option<moq_wire::messages::Anchor>) -> moq_wire_option_Anchor {
+    match it { None => moq_wire_option_Anchor::None, Some(it) => moq_wire_option_Anchor::Some(lower_moq_wire_Anchor(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Anchor(it: moq_wire_option_Anchor) -> Option<moq_wire::messages::Anchor> {
+    match it { moq_wire_option_Anchor::None => None, moq_wire_option_Anchor::Some(it) => Some(lift_moq_wire_Anchor(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_AnnounceOk {
+    None,
+    Some(moq_wire_AnnounceOk),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_AnnounceOk(it: Option<moq_wire::messages::AnnounceOk>) -> moq_wire_option_AnnounceOk {
+    match it { None => moq_wire_option_AnnounceOk::None, Some(it) => moq_wire_option_AnnounceOk::Some(lower_moq_wire_AnnounceOk(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_AnnounceOk(it: moq_wire_option_AnnounceOk) -> Option<moq_wire::messages::AnnounceOk> {
+    match it { moq_wire_option_AnnounceOk::None => None, moq_wire_option_AnnounceOk::Some(it) => Some(lift_moq_wire_AnnounceOk(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_ControlType {
+    None,
+    Some(moq_wire_ControlType),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_ControlType(it: Option<moq_lite::ControlType>) -> moq_wire_option_ControlType {
+    match it { None => moq_wire_option_ControlType::None, Some(it) => moq_wire_option_ControlType::Some(lower_moq_wire_ControlType(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_ControlType(it: moq_wire_option_ControlType) -> Option<moq_lite::ControlType> {
+    match it { moq_wire_option_ControlType::None => None, moq_wire_option_ControlType::Some(it) => Some(lift_moq_wire_ControlType(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_DataType {
+    None,
+    Some(moq_wire_DataType),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_DataType(it: Option<moq_lite::DataType>) -> moq_wire_option_DataType {
+    match it { None => moq_wire_option_DataType::None, Some(it) => moq_wire_option_DataType::Some(lower_moq_wire_DataType(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_DataType(it: moq_wire_option_DataType) -> Option<moq_lite::DataType> {
+    match it { moq_wire_option_DataType::None => None, moq_wire_option_DataType::Some(it) => Some(lift_moq_wire_DataType(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_DatagramsInfo {
+    None,
+    Some(moq_wire_DatagramsInfo),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_DatagramsInfo(it: Option<moq_wire::messages::DatagramsInfo>) -> moq_wire_option_DatagramsInfo {
+    match it { None => moq_wire_option_DatagramsInfo::None, Some(it) => moq_wire_option_DatagramsInfo::Some(lower_moq_wire_DatagramsInfo(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_DatagramsInfo(it: moq_wire_option_DatagramsInfo) -> Option<moq_wire::messages::DatagramsInfo> {
+    match it { moq_wire_option_DatagramsInfo::None => None, moq_wire_option_DatagramsInfo::Some(it) => Some(lift_moq_wire_DatagramsInfo(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_DatagramsUpdate {
+    None,
+    Some(moq_wire_DatagramsUpdate),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_DatagramsUpdate(it: Option<moq_lite::DatagramsUpdate>) -> moq_wire_option_DatagramsUpdate {
+    match it { None => moq_wire_option_DatagramsUpdate::None, Some(it) => moq_wire_option_DatagramsUpdate::Some(lower_moq_wire_DatagramsUpdate(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_DatagramsUpdate(it: moq_wire_option_DatagramsUpdate) -> Option<moq_lite::DatagramsUpdate> {
+    match it { moq_wire_option_DatagramsUpdate::None => None, moq_wire_option_DatagramsUpdate::Some(it) => Some(lift_moq_wire_DatagramsUpdate(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_EndLocation {
+    None,
+    Some(moq_wire_EndLocation),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_EndLocation(it: Option<moq_ietf::EndLocation>) -> moq_wire_option_EndLocation {
+    match it { None => moq_wire_option_EndLocation::None, Some(it) => moq_wire_option_EndLocation::Some(lower_moq_wire_EndLocation(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_EndLocation(it: moq_wire_option_EndLocation) -> Option<moq_ietf::EndLocation> {
+    match it { moq_wire_option_EndLocation::None => None, moq_wire_option_EndLocation::Some(it) => Some(lift_moq_wire_EndLocation(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_FetchSubgroup {
+    None,
+    Some(moq_wire_FetchSubgroup),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_FetchSubgroup(it: Option<moq_ietf::FetchSubgroup>) -> moq_wire_option_FetchSubgroup {
+    match it { None => moq_wire_option_FetchSubgroup::None, Some(it) => moq_wire_option_FetchSubgroup::Some(lower_moq_wire_FetchSubgroup(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_FetchSubgroup(it: moq_wire_option_FetchSubgroup) -> Option<moq_ietf::FetchSubgroup> {
+    match it { moq_wire_option_FetchSubgroup::None => None, moq_wire_option_FetchSubgroup::Some(it) => Some(lift_moq_wire_FetchSubgroup(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Fill {
+    None,
+    Some(moq_wire_Fill),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Fill(it: Option<moq_ietf::Fill>) -> moq_wire_option_Fill {
+    match it { None => moq_wire_option_Fill::None, Some(it) => moq_wire_option_Fill::Some(lower_moq_wire_Fill(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Fill(it: moq_wire_option_Fill) -> Option<moq_ietf::Fill> {
+    match it { moq_wire_option_Fill::None => None, moq_wire_option_Fill::Some(it) => Some(lift_moq_wire_Fill(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Filter {
+    None,
+    Some(moq_wire_Filter),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Filter(it: Option<moq_ietf::Filter>) -> moq_wire_option_Filter {
+    match it { None => moq_wire_option_Filter::None, Some(it) => moq_wire_option_Filter::Some(lower_moq_wire_Filter(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Filter(it: moq_wire_option_Filter) -> Option<moq_ietf::Filter> {
+    match it { moq_wire_option_Filter::None => None, moq_wire_option_Filter::Some(it) => Some(lift_moq_wire_Filter(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Group {
+    None,
+    Some(moq_wire_Group),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Group(it: Option<moq_lite::Group>) -> moq_wire_option_Group {
+    match it { None => moq_wire_option_Group::None, Some(it) => moq_wire_option_Group::Some(lower_moq_wire_Group(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Group(it: moq_wire_option_Group) -> Option<moq_lite::Group> {
+    match it { moq_wire_option_Group::None => None, moq_wire_option_Group::Some(it) => Some(lift_moq_wire_Group(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_GroupHeader {
+    None,
+    Some(moq_wire_GroupHeader),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_GroupHeader(it: Option<moq_ietf::GroupHeader>) -> moq_wire_option_GroupHeader {
+    match it { None => moq_wire_option_GroupHeader::None, Some(it) => moq_wire_option_GroupHeader::Some(lower_moq_wire_GroupHeader(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_GroupHeader(it: moq_wire_option_GroupHeader) -> Option<moq_ietf::GroupHeader> {
+    match it { moq_wire_option_GroupHeader::None => None, moq_wire_option_GroupHeader::Some(it) => Some(lift_moq_wire_GroupHeader(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_GroupOrder {
+    None,
+    Some(moq_wire_GroupOrder),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_GroupOrder(it: Option<moq_ietf::GroupOrder>) -> moq_wire_option_GroupOrder {
+    match it { None => moq_wire_option_GroupOrder::None, Some(it) => moq_wire_option_GroupOrder::Some(lower_moq_wire_GroupOrder(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_GroupOrder(it: moq_wire_option_GroupOrder) -> Option<moq_ietf::GroupOrder> {
+    match it { moq_wire_option_GroupOrder::None => None, moq_wire_option_GroupOrder::Some(it) => Some(lift_moq_wire_GroupOrder(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Listed {
+    None,
+    Some(moq_wire_Listed),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Listed(it: Option<moq_wire::messages::Listed>) -> moq_wire_option_Listed {
+    match it { None => moq_wire_option_Listed::None, Some(it) => moq_wire_option_Listed::Some(lower_moq_wire_Listed(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Listed(it: moq_wire_option_Listed) -> Option<moq_wire::messages::Listed> {
+    match it { moq_wire_option_Listed::None => None, moq_wire_option_Listed::Some(it) => Some(lift_moq_wire_Listed(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Location {
+    None,
+    Some(moq_wire_Location),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Location(it: Option<moq_ietf::Location>) -> moq_wire_option_Location {
+    match it { None => moq_wire_option_Location::None, Some(it) => moq_wire_option_Location::Some(lower_moq_wire_Location(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Location(it: moq_wire_option_Location) -> Option<moq_ietf::Location> {
+    match it { moq_wire_option_Location::None => None, moq_wire_option_Location::Some(it) => Some(lift_moq_wire_Location(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_NodeName {
+    None,
+    Some(moq_wire_NodeName),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_NodeName(it: Option<moq_wire::messages::NodeName>) -> moq_wire_option_NodeName {
+    match it { None => moq_wire_option_NodeName::None, Some(it) => moq_wire_option_NodeName::Some(lower_moq_wire_NodeName(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_NodeName(it: moq_wire_option_NodeName) -> Option<moq_wire::messages::NodeName> {
+    match it { moq_wire_option_NodeName::None => None, moq_wire_option_NodeName::Some(it) => Some(lift_moq_wire_NodeName(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Probe {
+    None,
+    Some(moq_wire_Probe),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Probe(it: Option<moq_lite::Probe>) -> moq_wire_option_Probe {
+    match it { None => moq_wire_option_Probe::None, Some(it) => moq_wire_option_Probe::Some(lower_moq_wire_Probe(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Probe(it: moq_wire_option_Probe) -> Option<moq_lite::Probe> {
+    match it { moq_wire_option_Probe::None => None, moq_wire_option_Probe::Some(it) => Some(lift_moq_wire_Probe(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_PublishOk {
+    None,
+    Some(moq_wire_PublishOk),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_PublishOk(it: Option<moq_wire::drafts::PublishOk>) -> moq_wire_option_PublishOk {
+    match it { None => moq_wire_option_PublishOk::None, Some(it) => moq_wire_option_PublishOk::Some(lower_moq_wire_PublishOk(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_PublishOk(it: moq_wire_option_PublishOk) -> Option<moq_wire::drafts::PublishOk> {
+    match it { moq_wire_option_PublishOk::None => None, moq_wire_option_PublishOk::Some(it) => Some(lift_moq_wire_PublishOk(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Range {
+    None,
+    Some(moq_wire_Range),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Range(it: Option<moq_wire::messages::Range>) -> moq_wire_option_Range {
+    match it { None => moq_wire_option_Range::None, Some(it) => moq_wire_option_Range::Some(lower_moq_wire_Range(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Range(it: moq_wire_option_Range) -> Option<moq_wire::messages::Range> {
+    match it { moq_wire_option_Range::None => None, moq_wire_option_Range::Some(it) => Some(lift_moq_wire_Range(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_RequestOk {
+    None,
+    Some(moq_wire_RequestOk),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_RequestOk(it: Option<moq_ietf::RequestOk>) -> moq_wire_option_RequestOk {
+    match it { None => moq_wire_option_RequestOk::None, Some(it) => moq_wire_option_RequestOk::Some(lower_moq_wire_RequestOk(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_RequestOk(it: moq_wire_option_RequestOk) -> Option<moq_ietf::RequestOk> {
+    match it { moq_wire_option_RequestOk::None => None, moq_wire_option_RequestOk::Some(it) => Some(lift_moq_wire_RequestOk(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Retune {
+    None,
+    Some(moq_wire_Retune),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Retune(it: Option<moq_wire::messages::Retune>) -> moq_wire_option_Retune {
+    match it { None => moq_wire_option_Retune::None, Some(it) => moq_wire_option_Retune::Some(lower_moq_wire_Retune(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Retune(it: moq_wire_option_Retune) -> Option<moq_wire::messages::Retune> {
+    match it { moq_wire_option_Retune::None => None, moq_wire_option_Retune::Some(it) => Some(lift_moq_wire_Retune(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_Role {
+    None,
+    Some(moq_wire_Role),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_Role(it: Option<moq_lite::Role>) -> moq_wire_option_Role {
+    match it { None => moq_wire_option_Role::None, Some(it) => moq_wire_option_Role::Some(lower_moq_wire_Role(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_Role(it: moq_wire_option_Role) -> Option<moq_lite::Role> {
+    match it { moq_wire_option_Role::None => None, moq_wire_option_Role::Some(it) => Some(lift_moq_wire_Role(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_RouteHop {
+    None,
+    Some(moq_wire_RouteHop),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_RouteHop(it: Option<moq_wire::messages::RouteHop>) -> moq_wire_option_RouteHop {
+    match it { None => moq_wire_option_RouteHop::None, Some(it) => moq_wire_option_RouteHop::Some(lower_moq_wire_RouteHop(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_RouteHop(it: moq_wire_option_RouteHop) -> Option<moq_wire::messages::RouteHop> {
+    match it { moq_wire_option_RouteHop::None => None, moq_wire_option_RouteHop::Some(it) => Some(lift_moq_wire_RouteHop(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_SessionInfo {
+    None,
+    Some(moq_wire_SessionInfo),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_SessionInfo(it: Option<moq_lite::SessionInfo>) -> moq_wire_option_SessionInfo {
+    match it { None => moq_wire_option_SessionInfo::None, Some(it) => moq_wire_option_SessionInfo::Some(lower_moq_wire_SessionInfo(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_SessionInfo(it: moq_wire_option_SessionInfo) -> Option<moq_lite::SessionInfo> {
+    match it { moq_wire_option_SessionInfo::None => None, moq_wire_option_SessionInfo::Some(it) => Some(lift_moq_wire_SessionInfo(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_SubscribeDrop {
+    None,
+    Some(moq_wire_SubscribeDrop),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_SubscribeDrop(it: Option<moq_lite::SubscribeDrop>) -> moq_wire_option_SubscribeDrop {
+    match it { None => moq_wire_option_SubscribeDrop::None, Some(it) => moq_wire_option_SubscribeDrop::Some(lower_moq_wire_SubscribeDrop(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_SubscribeDrop(it: moq_wire_option_SubscribeDrop) -> Option<moq_lite::SubscribeDrop> {
+    match it { moq_wire_option_SubscribeDrop::None => None, moq_wire_option_SubscribeDrop::Some(it) => Some(lift_moq_wire_SubscribeDrop(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_SubscribeEnd {
+    None,
+    Some(moq_wire_SubscribeEnd),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_SubscribeEnd(it: Option<moq_lite::SubscribeEnd>) -> moq_wire_option_SubscribeEnd {
+    match it { None => moq_wire_option_SubscribeEnd::None, Some(it) => moq_wire_option_SubscribeEnd::Some(lower_moq_wire_SubscribeEnd(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_SubscribeEnd(it: moq_wire_option_SubscribeEnd) -> Option<moq_lite::SubscribeEnd> {
+    match it { moq_wire_option_SubscribeEnd::None => None, moq_wire_option_SubscribeEnd::Some(it) => Some(lift_moq_wire_SubscribeEnd(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_SubscribeOk {
+    None,
+    Some(moq_wire_SubscribeOk),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_SubscribeOk(it: Option<moq_wire::messages::SubscribeOk>) -> moq_wire_option_SubscribeOk {
+    match it { None => moq_wire_option_SubscribeOk::None, Some(it) => moq_wire_option_SubscribeOk::Some(lower_moq_wire_SubscribeOk(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_SubscribeOk(it: moq_wire_option_SubscribeOk) -> Option<moq_wire::messages::SubscribeOk> {
+    match it { moq_wire_option_SubscribeOk::None => None, moq_wire_option_SubscribeOk::Some(it) => Some(lift_moq_wire_SubscribeOk(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_SubscribeOld {
+    None,
+    Some(moq_wire_SubscribeOld),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_SubscribeOld(it: Option<moq_wire::messages::SubscribeOld>) -> moq_wire_option_SubscribeOld {
+    match it { None => moq_wire_option_SubscribeOld::None, Some(it) => moq_wire_option_SubscribeOld::Some(lower_moq_wire_SubscribeOld(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_SubscribeOld(it: moq_wire_option_SubscribeOld) -> Option<moq_wire::messages::SubscribeOld> {
+    match it { moq_wire_option_SubscribeOld::None => None, moq_wire_option_SubscribeOld::Some(it) => Some(lift_moq_wire_SubscribeOld(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_SubscribeSkip {
+    None,
+    Some(moq_wire_SubscribeSkip),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_SubscribeSkip(it: Option<moq_lite::SubscribeSkip>) -> moq_wire_option_SubscribeSkip {
+    match it { None => moq_wire_option_SubscribeSkip::None, Some(it) => moq_wire_option_SubscribeSkip::Some(lower_moq_wire_SubscribeSkip(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_SubscribeSkip(it: moq_wire_option_SubscribeSkip) -> Option<moq_lite::SubscribeSkip> {
+    match it { moq_wire_option_SubscribeSkip::None => None, moq_wire_option_SubscribeSkip::Some(it) => Some(lift_moq_wire_SubscribeSkip(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_SubscribeStart {
+    None,
+    Some(moq_wire_SubscribeStart),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_SubscribeStart(it: Option<moq_lite::SubscribeStart>) -> moq_wire_option_SubscribeStart {
+    match it { None => moq_wire_option_SubscribeStart::None, Some(it) => moq_wire_option_SubscribeStart::Some(lower_moq_wire_SubscribeStart(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_SubscribeStart(it: moq_wire_option_SubscribeStart) -> Option<moq_lite::SubscribeStart> {
+    match it { moq_wire_option_SubscribeStart::None => None, moq_wire_option_SubscribeStart::Some(it) => Some(lift_moq_wire_SubscribeStart(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_TrackInfo {
+    None,
+    Some(moq_wire_TrackInfo),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_TrackInfo(it: Option<moq_wire::messages::TrackInfo>) -> moq_wire_option_TrackInfo {
+    match it { None => moq_wire_option_TrackInfo::None, Some(it) => moq_wire_option_TrackInfo::Some(lower_moq_wire_TrackInfo(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_TrackInfo(it: moq_wire_option_TrackInfo) -> Option<moq_wire::messages::TrackInfo> {
+    match it { moq_wire_option_TrackInfo::None => None, moq_wire_option_TrackInfo::Some(it) => Some(lift_moq_wire_TrackInfo(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_TrackKind {
+    None,
+    Some(moq_wire_TrackKind),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_TrackKind(it: Option<moq_wire::messages::TrackKind>) -> moq_wire_option_TrackKind {
+    match it { None => moq_wire_option_TrackKind::None, Some(it) => moq_wire_option_TrackKind::Some(lower_moq_wire_TrackKind(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_TrackKind(it: moq_wire_option_TrackKind) -> Option<moq_wire::messages::TrackKind> {
+    match it { moq_wire_option_TrackKind::None => None, moq_wire_option_TrackKind::Some(it) => Some(lift_moq_wire_TrackKind(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_bool {
+    None,
+    Some(bool),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_bool(it: Option<bool>) -> moq_wire_option_bool {
+    match it { None => moq_wire_option_bool::None, Some(it) => moq_wire_option_bool::Some(it) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_bool(it: moq_wire_option_bool) -> Option<bool> {
+    match it { moq_wire_option_bool::None => None, moq_wire_option_bool::Some(it) => Some(it) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_tuple_RouteHop_NodeName {
+    None,
+    Some(moq_wire_tuple_RouteHop_NodeName),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_tuple_RouteHop_NodeName(it: Option<(moq_wire::messages::RouteHop, moq_wire::messages::NodeName, )>) -> moq_wire_option_tuple_RouteHop_NodeName {
+    match it { None => moq_wire_option_tuple_RouteHop_NodeName::None, Some(it) => moq_wire_option_tuple_RouteHop_NodeName::Some(lower_moq_wire_tuple_RouteHop_NodeName(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_tuple_RouteHop_NodeName(it: moq_wire_option_tuple_RouteHop_NodeName) -> Option<(moq_wire::messages::RouteHop, moq_wire::messages::NodeName, )> {
+    match it { moq_wire_option_tuple_RouteHop_NodeName::None => None, moq_wire_option_tuple_RouteHop_NodeName::Some(it) => Some(lift_moq_wire_tuple_RouteHop_NodeName(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_tuple_u64_bool {
+    None,
+    Some(moq_wire_tuple_u64_bool),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_tuple_u64_bool(it: Option<(u64, bool, )>) -> moq_wire_option_tuple_u64_bool {
+    match it { None => moq_wire_option_tuple_u64_bool::None, Some(it) => moq_wire_option_tuple_u64_bool::Some(lower_moq_wire_tuple_u64_bool(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_tuple_u64_bool(it: moq_wire_option_tuple_u64_bool) -> Option<(u64, bool, )> {
+    match it { moq_wire_option_tuple_u64_bool::None => None, moq_wire_option_tuple_u64_bool::Some(it) => Some(lift_moq_wire_tuple_u64_bool(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_tuple_u64_u64 {
+    None,
+    Some(moq_wire_tuple_u64_u64),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_tuple_u64_u64(it: Option<(u64, u64, )>) -> moq_wire_option_tuple_u64_u64 {
+    match it { None => moq_wire_option_tuple_u64_u64::None, Some(it) => moq_wire_option_tuple_u64_u64::Some(lower_moq_wire_tuple_u64_u64(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_tuple_u64_u64(it: moq_wire_option_tuple_u64_u64) -> Option<(u64, u64, )> {
+    match it { moq_wire_option_tuple_u64_u64::None => None, moq_wire_option_tuple_u64_u64::Some(it) => Some(lift_moq_wire_tuple_u64_u64(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_tuple_u64_u64_u64 {
+    None,
+    Some(moq_wire_tuple_u64_u64_u64),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_tuple_u64_u64_u64(it: Option<(u64, u64, u64, )>) -> moq_wire_option_tuple_u64_u64_u64 {
+    match it { None => moq_wire_option_tuple_u64_u64_u64::None, Some(it) => moq_wire_option_tuple_u64_u64_u64::Some(lower_moq_wire_tuple_u64_u64_u64(it)) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_tuple_u64_u64_u64(it: moq_wire_option_tuple_u64_u64_u64) -> Option<(u64, u64, u64, )> {
+    match it { moq_wire_option_tuple_u64_u64_u64::None => None, moq_wire_option_tuple_u64_u64_u64::Some(it) => Some(lift_moq_wire_tuple_u64_u64_u64(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_u32 {
+    None,
+    Some(u32),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_u32(it: Option<u32>) -> moq_wire_option_u32 {
+    match it { None => moq_wire_option_u32::None, Some(it) => moq_wire_option_u32::Some(it) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_u32(it: moq_wire_option_u32) -> Option<u32> {
+    match it { moq_wire_option_u32::None => None, moq_wire_option_u32::Some(it) => Some(it) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_u64 {
+    None,
+    Some(u64),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_u64(it: Option<u64>) -> moq_wire_option_u64 {
+    match it { None => moq_wire_option_u64::None, Some(it) => moq_wire_option_u64::Some(it) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_u64(it: moq_wire_option_u64) -> Option<u64> {
+    match it { moq_wire_option_u64::None => None, moq_wire_option_u64::Some(it) => Some(it) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum moq_wire_option_u8 {
+    None,
+    Some(u8),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_option_u8(it: Option<u8>) -> moq_wire_option_u8 {
+    match it { None => moq_wire_option_u8::None, Some(it) => moq_wire_option_u8::Some(it) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_option_u8(it: moq_wire_option_u8) -> Option<u8> {
+    match it { moq_wire_option_u8::None => None, moq_wire_option_u8::Some(it) => Some(it) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_tuple_RouteHop_NodeName {
+    pub _0: moq_wire_RouteHop,
+    pub _1: moq_wire_NodeName,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_tuple_RouteHop_NodeName(it: (moq_wire::messages::RouteHop, moq_wire::messages::NodeName, )) -> moq_wire_tuple_RouteHop_NodeName {
+    let (f0, f1, ) = it;
+    moq_wire_tuple_RouteHop_NodeName { _0: lower_moq_wire_RouteHop(f0), _1: lower_moq_wire_NodeName(f1) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_tuple_RouteHop_NodeName(it: moq_wire_tuple_RouteHop_NodeName) -> (moq_wire::messages::RouteHop, moq_wire::messages::NodeName, ) {
+    (lift_moq_wire_RouteHop(it._0), lift_moq_wire_NodeName(it._1), )
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_tuple_u64_bool {
+    pub _0: u64,
+    pub _1: bool,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_tuple_u64_bool(it: (u64, bool, )) -> moq_wire_tuple_u64_bool {
+    let (f0, f1, ) = it;
+    moq_wire_tuple_u64_bool { _0: f0, _1: f1 }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_tuple_u64_bool(it: moq_wire_tuple_u64_bool) -> (u64, bool, ) {
+    (it._0, it._1, )
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_tuple_u64_u64 {
+    pub _0: u64,
+    pub _1: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_tuple_u64_u64(it: (u64, u64, )) -> moq_wire_tuple_u64_u64 {
+    let (f0, f1, ) = it;
+    moq_wire_tuple_u64_u64 { _0: f0, _1: f1 }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_tuple_u64_u64(it: moq_wire_tuple_u64_u64) -> (u64, u64, ) {
+    (it._0, it._1, )
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_tuple_u64_u64_u64 {
+    pub _0: u64,
+    pub _1: u64,
+    pub _2: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_tuple_u64_u64_u64(it: (u64, u64, u64, )) -> moq_wire_tuple_u64_u64_u64 {
+    let (f0, f1, f2, ) = it;
+    moq_wire_tuple_u64_u64_u64 { _0: f0, _1: f1, _2: f2 }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_tuple_u64_u64_u64(it: moq_wire_tuple_u64_u64_u64) -> (u64, u64, u64, ) {
+    (it._0, it._1, it._2, )
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Group {
+    pub subscribe: u64,
+    pub key: u64,
+    pub frame_start: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Group(it: moq_lite::Group) -> moq_wire_Group {
+    let moq_lite::Group { subscribe: f_subscribe, key: f_key, frame_start: f_frame_start } = it;
+    moq_wire_Group { subscribe: f_subscribe, key: f_key, frame_start: f_frame_start }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Group(it: moq_wire_Group) -> moq_lite::Group {
+    moq_lite::Group { subscribe: it.subscribe, key: it.key, frame_start: it.frame_start }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Probe {
+    pub bitrate: moq_wire_option_u64,
+    pub rtt: moq_wire_option_u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Probe(it: moq_lite::Probe) -> moq_wire_Probe {
+    let moq_lite::Probe { bitrate: f_bitrate, rtt: f_rtt } = it;
+    moq_wire_Probe { bitrate: lower_moq_wire_option_u64(f_bitrate), rtt: lower_moq_wire_option_u64(f_rtt) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Probe(it: moq_wire_Probe) -> moq_lite::Probe {
+    moq_lite::Probe { bitrate: lift_moq_wire_option_u64(it.bitrate), rtt: lift_moq_wire_option_u64(it.rtt) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_SessionInfo {
+    pub bitrate: moq_wire_option_u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_SessionInfo(it: moq_lite::SessionInfo) -> moq_wire_SessionInfo {
+    let moq_lite::SessionInfo { bitrate: f_bitrate } = it;
+    moq_wire_SessionInfo { bitrate: lower_moq_wire_option_u64(f_bitrate) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_SessionInfo(it: moq_wire_SessionInfo) -> moq_lite::SessionInfo {
+    moq_lite::SessionInfo { bitrate: lift_moq_wire_option_u64(it.bitrate) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_AnnounceOk {
+    pub origin: u64,
+    pub active: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_AnnounceOk(it: moq_wire::messages::AnnounceOk) -> moq_wire_AnnounceOk {
+    let moq_wire::messages::AnnounceOk { origin: f_origin, active: f_active } = it;
+    moq_wire_AnnounceOk { origin: f_origin, active: f_active }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_AnnounceOk(it: moq_wire_AnnounceOk) -> moq_wire::messages::AnnounceOk {
+    moq_wire::messages::AnnounceOk { origin: it.origin, active: it.active }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_TrackInfo {
+    pub refresh: moq_wire_Refresh,
+    pub priority: i8,
+    pub max_age: moq_wire_option_u64,
+    pub timescale: moq_wire_option_u64,
+    pub compression: moq_wire_Compression,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_TrackInfo(it: moq_wire::messages::TrackInfo) -> moq_wire_TrackInfo {
+    let moq_wire::messages::TrackInfo { refresh: f_refresh, priority: f_priority, max_age: f_max_age, timescale: f_timescale, compression: f_compression } = it;
+    moq_wire_TrackInfo { refresh: lower_moq_wire_Refresh(f_refresh), priority: f_priority, max_age: lower_moq_wire_option_u64(f_max_age), timescale: lower_moq_wire_option_u64(f_timescale), compression: lower_moq_wire_Compression(f_compression) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_TrackInfo(it: moq_wire_TrackInfo) -> moq_wire::messages::TrackInfo {
+    moq_wire::messages::TrackInfo { refresh: lift_moq_wire_Refresh(it.refresh), priority: it.priority, max_age: lift_moq_wire_option_u64(it.max_age), timescale: lift_moq_wire_option_u64(it.timescale), compression: lift_moq_wire_Compression(it.compression) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_DatagramsUpdate {
+    pub priority: i8,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_DatagramsUpdate(it: moq_lite::DatagramsUpdate) -> moq_wire_DatagramsUpdate {
+    let moq_lite::DatagramsUpdate { priority: f_priority } = it;
+    moq_wire_DatagramsUpdate { priority: f_priority }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_DatagramsUpdate(it: moq_wire_DatagramsUpdate) -> moq_lite::DatagramsUpdate {
+    moq_lite::DatagramsUpdate { priority: it.priority }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_DatagramsInfo {
+    pub priority: i8,
+    pub timescale: moq_wire_option_u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_DatagramsInfo(it: moq_wire::messages::DatagramsInfo) -> moq_wire_DatagramsInfo {
+    let moq_wire::messages::DatagramsInfo { priority: f_priority, timescale: f_timescale } = it;
+    moq_wire_DatagramsInfo { priority: f_priority, timescale: lower_moq_wire_option_u64(f_timescale) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_DatagramsInfo(it: moq_wire_DatagramsInfo) -> moq_wire::messages::DatagramsInfo {
+    moq_wire::messages::DatagramsInfo { priority: it.priority, timescale: lift_moq_wire_option_u64(it.timescale) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_RequestOk {
+    pub active: moq_wire_option_u64,
+    pub largest: moq_wire_option_Location,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_RequestOk(it: moq_ietf::RequestOk) -> moq_wire_RequestOk {
+    let moq_ietf::RequestOk { active: f_active, largest: f_largest } = it;
+    moq_wire_RequestOk { active: lower_moq_wire_option_u64(f_active), largest: lower_moq_wire_option_Location(f_largest) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_RequestOk(it: moq_wire_RequestOk) -> moq_ietf::RequestOk {
+    moq_ietf::RequestOk { active: lift_moq_wire_option_u64(it.active), largest: lift_moq_wire_option_Location(it.largest) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_PublishOk {
+    pub forward: bool,
+    pub subscriber_priority: moq_wire_option_u8,
+    pub group_order: moq_wire_option_GroupOrder,
+    pub filter: moq_wire_option_Filter,
+    pub new_group: moq_wire_option_u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_PublishOk(it: moq_wire::drafts::PublishOk) -> moq_wire_PublishOk {
+    let moq_wire::drafts::PublishOk { forward: f_forward, subscriber_priority: f_subscriber_priority, group_order: f_group_order, filter: f_filter, new_group: f_new_group } = it;
+    moq_wire_PublishOk { forward: f_forward, subscriber_priority: lower_moq_wire_option_u8(f_subscriber_priority), group_order: lower_moq_wire_option_GroupOrder(f_group_order), filter: lower_moq_wire_option_Filter(f_filter), new_group: lower_moq_wire_option_u64(f_new_group) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_PublishOk(it: moq_wire_PublishOk) -> moq_wire::drafts::PublishOk {
+    moq_wire::drafts::PublishOk { forward: it.forward, subscriber_priority: lift_moq_wire_option_u8(it.subscriber_priority), group_order: lift_moq_wire_option_GroupOrder(it.group_order), filter: lift_moq_wire_option_Filter(it.filter), new_group: lift_moq_wire_option_u64(it.new_group) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_GroupHeader {
+    pub track_alias: u64,
+    pub group_id: u64,
+    pub sub_group_id: u64,
+    pub publisher_priority: u8,
+    pub flags: moq_wire_GroupFlags,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_GroupHeader(it: moq_ietf::GroupHeader) -> moq_wire_GroupHeader {
+    let moq_ietf::GroupHeader { track_alias: f_track_alias, group_id: f_group_id, sub_group_id: f_sub_group_id, publisher_priority: f_publisher_priority, flags: f_flags } = it;
+    moq_wire_GroupHeader { track_alias: f_track_alias, group_id: f_group_id, sub_group_id: f_sub_group_id, publisher_priority: f_publisher_priority, flags: lower_moq_wire_GroupFlags(f_flags) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_GroupHeader(it: moq_wire_GroupHeader) -> moq_ietf::GroupHeader {
+    moq_ietf::GroupHeader { track_alias: it.track_alias, group_id: it.group_id, sub_group_id: it.sub_group_id, publisher_priority: it.publisher_priority, flags: lift_moq_wire_GroupFlags(it.flags) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_NodeName {
+    pub relay: u64,
+    pub marked: bool,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_NodeName(it: moq_wire::messages::NodeName) -> moq_wire_NodeName {
+    let moq_wire::messages::NodeName { relay: f_relay, marked: f_marked } = it;
+    moq_wire_NodeName { relay: f_relay, marked: f_marked }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_NodeName(it: moq_wire_NodeName) -> moq_wire::messages::NodeName {
+    moq_wire::messages::NodeName { relay: it.relay, marked: it.marked }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_RouteHop {
+    pub node: moq_wire_NodeName,
+    pub session: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_RouteHop(it: moq_wire::messages::RouteHop) -> moq_wire_RouteHop {
+    let moq_wire::messages::RouteHop { node: f_node, session: f_session } = it;
+    moq_wire_RouteHop { node: lower_moq_wire_NodeName(f_node), session: f_session }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_RouteHop(it: moq_wire_RouteHop) -> moq_wire::messages::RouteHop {
+    moq_wire::messages::RouteHop { node: lift_moq_wire_NodeName(it.node), session: it.session }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Range {
+    pub start: moq_wire_option_Anchor,
+    pub end: moq_wire_option_Anchor,
+    pub priority: i8,
+    pub order: moq_wire_Order,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Range(it: moq_wire::messages::Range) -> moq_wire_Range {
+    let moq_wire::messages::Range { start: f_start, end: f_end, priority: f_priority, order: f_order } = it;
+    moq_wire_Range { start: lower_moq_wire_option_Anchor(f_start), end: lower_moq_wire_option_Anchor(f_end), priority: f_priority, order: lower_moq_wire_Order(f_order) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Range(it: moq_wire_Range) -> moq_wire::messages::Range {
+    moq_wire::messages::Range { start: lift_moq_wire_option_Anchor(it.start), end: lift_moq_wire_option_Anchor(it.end), priority: it.priority, order: lift_moq_wire_Order(it.order) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_SubscribeOk {
+    pub priority: i8,
+    pub max_delay: u64,
+    pub start_group: moq_wire_option_u64,
+    pub end_group: moq_wire_option_u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_SubscribeOk(it: moq_wire::messages::SubscribeOk) -> moq_wire_SubscribeOk {
+    let moq_wire::messages::SubscribeOk { priority: f_priority, max_delay: f_max_delay, start_group: f_start_group, end_group: f_end_group } = it;
+    moq_wire_SubscribeOk { priority: f_priority, max_delay: f_max_delay, start_group: lower_moq_wire_option_u64(f_start_group), end_group: lower_moq_wire_option_u64(f_end_group) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_SubscribeOk(it: moq_wire_SubscribeOk) -> moq_wire::messages::SubscribeOk {
+    moq_wire::messages::SubscribeOk { priority: it.priority, max_delay: it.max_delay, start_group: lift_moq_wire_option_u64(it.start_group), end_group: lift_moq_wire_option_u64(it.end_group) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_SubscribeStart {
+    pub id: u64,
+    pub start: moq_wire_option_u64,
+    pub largest: moq_wire_Edge,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_SubscribeStart(it: moq_lite::SubscribeStart) -> moq_wire_SubscribeStart {
+    let moq_lite::SubscribeStart { id: f_id, start: f_start, largest: f_largest } = it;
+    moq_wire_SubscribeStart { id: f_id, start: lower_moq_wire_option_u64(f_start), largest: lower_moq_wire_Edge(f_largest) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_SubscribeStart(it: moq_wire_SubscribeStart) -> moq_lite::SubscribeStart {
+    moq_lite::SubscribeStart { id: it.id, start: lift_moq_wire_option_u64(it.start), largest: lift_moq_wire_Edge(it.largest) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_SubscribeEnd {
+    pub group: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_SubscribeEnd(it: moq_lite::SubscribeEnd) -> moq_wire_SubscribeEnd {
+    let moq_lite::SubscribeEnd { group: f_group } = it;
+    moq_wire_SubscribeEnd { group: f_group }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_SubscribeEnd(it: moq_wire_SubscribeEnd) -> moq_lite::SubscribeEnd {
+    moq_lite::SubscribeEnd { group: it.group }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_SubscribeDrop {
+    pub groups: moq_wire_Groups,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_SubscribeDrop(it: moq_lite::SubscribeDrop) -> moq_wire_SubscribeDrop {
+    let moq_lite::SubscribeDrop { groups: f_groups } = it;
+    moq_wire_SubscribeDrop { groups: lower_moq_wire_Groups(f_groups) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_SubscribeDrop(it: moq_wire_SubscribeDrop) -> moq_lite::SubscribeDrop {
+    moq_lite::SubscribeDrop { groups: lift_moq_wire_Groups(it.groups) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_SubscribeSkip {
+    pub groups: moq_wire_Groups,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_SubscribeSkip(it: moq_lite::SubscribeSkip) -> moq_wire_SubscribeSkip {
+    let moq_lite::SubscribeSkip { groups: f_groups } = it;
+    moq_wire_SubscribeSkip { groups: lower_moq_wire_Groups(f_groups) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_SubscribeSkip(it: moq_wire_SubscribeSkip) -> moq_lite::SubscribeSkip {
+    moq_lite::SubscribeSkip { groups: lift_moq_wire_Groups(it.groups) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_SubscribeOld {
+    pub groups: moq_wire_Groups,
+    pub max_age: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_SubscribeOld(it: moq_wire::messages::SubscribeOld) -> moq_wire_SubscribeOld {
+    let moq_wire::messages::SubscribeOld { groups: f_groups, max_age: f_max_age } = it;
+    moq_wire_SubscribeOld { groups: lower_moq_wire_Groups(f_groups), max_age: f_max_age }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_SubscribeOld(it: moq_wire_SubscribeOld) -> moq_wire::messages::SubscribeOld {
+    moq_wire::messages::SubscribeOld { groups: lift_moq_wire_Groups(it.groups), max_age: it.max_age }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Refresh {
+    pub ratio: moq_wire_option_u32,
+    pub interval: moq_wire_option_u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Refresh(it: moq_wire::messages::Refresh) -> moq_wire_Refresh {
+    let moq_wire::messages::Refresh { ratio: f_ratio, interval: f_interval } = it;
+    moq_wire_Refresh { ratio: lower_moq_wire_option_u32(f_ratio), interval: lower_moq_wire_option_u64(f_interval) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Refresh(it: moq_wire_Refresh) -> moq_wire::messages::Refresh {
+    moq_wire::messages::Refresh { ratio: lift_moq_wire_option_u32(it.ratio), interval: lift_moq_wire_option_u64(it.interval) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Location {
+    pub group: u64,
+    pub object: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Location(it: moq_ietf::Location) -> moq_wire_Location {
+    let moq_ietf::Location { group: f_group, object: f_object } = it;
+    moq_wire_Location { group: f_group, object: f_object }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Location(it: moq_wire_Location) -> moq_ietf::Location {
+    moq_ietf::Location { group: it.group, object: it.object }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Fill {
+    pub group_order: moq_wire_option_GroupOrder,
+    pub filter: moq_wire_option_Filter,
+    pub range_filters: bool,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Fill(it: moq_ietf::Fill) -> moq_wire_Fill {
+    let moq_ietf::Fill { group_order: f_group_order, filter: f_filter, range_filters: f_range_filters } = it;
+    moq_wire_Fill { group_order: lower_moq_wire_option_GroupOrder(f_group_order), filter: lower_moq_wire_option_Filter(f_filter), range_filters: f_range_filters }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Fill(it: moq_wire_Fill) -> moq_ietf::Fill {
+    moq_ietf::Fill { group_order: lift_moq_wire_option_GroupOrder(it.group_order), filter: lift_moq_wire_option_Filter(it.filter), range_filters: it.range_filters }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_GroupFlags {
+    pub has_extensions: bool,
+    pub has_subgroup: bool,
+    pub has_subgroup_object: bool,
+    pub has_end: bool,
+    pub has_priority: bool,
+    pub first_object: bool,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_GroupFlags(it: moq_ietf::GroupFlags) -> moq_wire_GroupFlags {
+    let moq_ietf::GroupFlags { has_extensions: f_has_extensions, has_subgroup: f_has_subgroup, has_subgroup_object: f_has_subgroup_object, has_end: f_has_end, has_priority: f_has_priority, first_object: f_first_object } = it;
+    moq_wire_GroupFlags { has_extensions: f_has_extensions, has_subgroup: f_has_subgroup, has_subgroup_object: f_has_subgroup_object, has_end: f_has_end, has_priority: f_has_priority, first_object: f_first_object }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_GroupFlags(it: moq_wire_GroupFlags) -> moq_ietf::GroupFlags {
+    moq_ietf::GroupFlags { has_extensions: it.has_extensions, has_subgroup: it.has_subgroup, has_subgroup_object: it.has_subgroup_object, has_end: it.has_end, has_priority: it.has_priority, first_object: it.first_object }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Retune {
+    pub id: u64,
+    pub policy: moq_wire_Policy,
+    pub max: moq_wire_option_u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Retune(it: moq_wire::messages::Retune) -> moq_wire_Retune {
+    let moq_wire::messages::Retune { id: f_id, policy: f_policy, max: f_max } = it;
+    moq_wire_Retune { id: f_id, policy: lower_moq_wire_Policy(f_policy), max: lower_moq_wire_option_u64(f_max) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Retune(it: moq_wire_Retune) -> moq_wire::messages::Retune {
+    moq_wire::messages::Retune { id: it.id, policy: lift_moq_wire_Policy(it.policy), max: lift_moq_wire_option_u64(it.max) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Groups {
+    pub start: u64,
+    pub end: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Groups(it: moq_lite::Groups) -> moq_wire_Groups {
+    let moq_lite::Groups { start: f_start, end: f_end } = it;
+    moq_wire_Groups { start: f_start, end: f_end }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Groups(it: moq_wire_Groups) -> moq_lite::Groups {
+    moq_lite::Groups { start: it.start, end: it.end }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_EndLocation {
+    pub group: u64,
+    pub object: moq_wire_option_u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_EndLocation(it: moq_ietf::EndLocation) -> moq_wire_EndLocation {
+    let moq_ietf::EndLocation { group: f_group, object: f_object } = it;
+    moq_wire_EndLocation { group: f_group, object: lower_moq_wire_option_u64(f_object) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_EndLocation(it: moq_wire_EndLocation) -> moq_ietf::EndLocation {
+    moq_ietf::EndLocation { group: it.group, object: lift_moq_wire_option_u64(it.object) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Position {
+    pub group: u64,
+    pub frame: u64,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Position(it: moq_lite::Position) -> moq_wire_Position {
+    let moq_lite::Position { group: f_group, frame: f_frame } = it;
+    moq_wire_Position { group: f_group, frame: f_frame }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Position(it: moq_wire_Position) -> moq_lite::Position {
+    moq_lite::Position { group: it.group, frame: it.frame }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Policy {
+    pub priority: i8,
+    pub order: moq_wire_Order,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Policy(it: moq_lite::Policy) -> moq_wire_Policy {
+    let moq_lite::Policy { priority: f_priority, order: f_order } = it;
+    moq_wire_Policy { priority: f_priority, order: lower_moq_wire_Order(f_order) }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Policy(it: moq_wire_Policy) -> moq_lite::Policy {
+    moq_lite::Policy { priority: it.priority, order: lift_moq_wire_Order(it.order) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct moq_wire_Largest {
+    pub position: moq_wire_Position,
+    pub ended: bool,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Largest(it: moq_lite::Largest) -> moq_wire_Largest {
+    let moq_lite::Largest { position: f_position, ended: f_ended } = it;
+    moq_wire_Largest { position: lower_moq_wire_Position(f_position), ended: f_ended }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Largest(it: moq_wire_Largest) -> moq_lite::Largest {
+    moq_lite::Largest { position: lift_moq_wire_Position(it.position), ended: it.ended }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Version {
+    Lite01 = 0,
+    Lite02 = 1,
+    Lite03 = 2,
+    Lite04 = 3,
+    Lite05 = 4,
+    Lite06 = 5,
+    Lite07 = 6,
+    Kixel = 7,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Version(it: moq_lite::Version) -> moq_wire_Version {
+    match it { moq_lite::Version::Lite01 => moq_wire_Version::Lite01, moq_lite::Version::Lite02 => moq_wire_Version::Lite02, moq_lite::Version::Lite03 => moq_wire_Version::Lite03, moq_lite::Version::Lite04 => moq_wire_Version::Lite04, moq_lite::Version::Lite05 => moq_wire_Version::Lite05, moq_lite::Version::Lite06 => moq_wire_Version::Lite06, moq_lite::Version::Lite07 => moq_wire_Version::Lite07, moq_lite::Version::Kixel => moq_wire_Version::Kixel, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Version(it: moq_wire_Version) -> moq_lite::Version {
+    match it { moq_wire_Version::Lite01 => moq_lite::Version::Lite01, moq_wire_Version::Lite02 => moq_lite::Version::Lite02, moq_wire_Version::Lite03 => moq_lite::Version::Lite03, moq_wire_Version::Lite04 => moq_lite::Version::Lite04, moq_wire_Version::Lite05 => moq_lite::Version::Lite05, moq_wire_Version::Lite06 => moq_lite::Version::Lite06, moq_wire_Version::Lite07 => moq_lite::Version::Lite07, moq_wire_Version::Kixel => moq_lite::Version::Kixel, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Kind {
+    Group = 0,
+    Probe = 1,
+    Datagram = 2,
+    AuthError = 3,
+    Control = 4,
+    Data = 5,
+    Client = 6,
+    Server = 7,
+    Setup = 8,
+    SessionInfo = 9,
+    AnnounceRequest = 10,
+    AnnounceInit = 11,
+    AnnounceOk = 12,
+    Announce = 13,
+    Subscribe = 14,
+    SubscribeUpdate = 15,
+    SubscribeResponse = 16,
+    Fetch = 17,
+    Track = 18,
+    TrackInfo = 19,
+    TrackProperties = 20,
+    Tracks = 21,
+    TracksEvent = 22,
+    Datagrams = 23,
+    DatagramsUpdate = 24,
+    DatagramsInfo = 25,
+    Goaway = 26,
+    Auth = 27,
+    AuthReply = 28,
+    DatagramsResponse = 29,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Kind(it: moq_wire::messages::Kind) -> moq_wire_Kind {
+    match it { moq_wire::messages::Kind::Group => moq_wire_Kind::Group, moq_wire::messages::Kind::Probe => moq_wire_Kind::Probe, moq_wire::messages::Kind::Datagram => moq_wire_Kind::Datagram, moq_wire::messages::Kind::AuthError => moq_wire_Kind::AuthError, moq_wire::messages::Kind::Control => moq_wire_Kind::Control, moq_wire::messages::Kind::Data => moq_wire_Kind::Data, moq_wire::messages::Kind::Client => moq_wire_Kind::Client, moq_wire::messages::Kind::Server => moq_wire_Kind::Server, moq_wire::messages::Kind::Setup => moq_wire_Kind::Setup, moq_wire::messages::Kind::SessionInfo => moq_wire_Kind::SessionInfo, moq_wire::messages::Kind::AnnounceRequest => moq_wire_Kind::AnnounceRequest, moq_wire::messages::Kind::AnnounceInit => moq_wire_Kind::AnnounceInit, moq_wire::messages::Kind::AnnounceOk => moq_wire_Kind::AnnounceOk, moq_wire::messages::Kind::Announce => moq_wire_Kind::Announce, moq_wire::messages::Kind::Subscribe => moq_wire_Kind::Subscribe, moq_wire::messages::Kind::SubscribeUpdate => moq_wire_Kind::SubscribeUpdate, moq_wire::messages::Kind::SubscribeResponse => moq_wire_Kind::SubscribeResponse, moq_wire::messages::Kind::Fetch => moq_wire_Kind::Fetch, moq_wire::messages::Kind::Track => moq_wire_Kind::Track, moq_wire::messages::Kind::TrackInfo => moq_wire_Kind::TrackInfo, moq_wire::messages::Kind::TrackProperties => moq_wire_Kind::TrackProperties, moq_wire::messages::Kind::Tracks => moq_wire_Kind::Tracks, moq_wire::messages::Kind::TracksEvent => moq_wire_Kind::TracksEvent, moq_wire::messages::Kind::Datagrams => moq_wire_Kind::Datagrams, moq_wire::messages::Kind::DatagramsUpdate => moq_wire_Kind::DatagramsUpdate, moq_wire::messages::Kind::DatagramsInfo => moq_wire_Kind::DatagramsInfo, moq_wire::messages::Kind::Goaway => moq_wire_Kind::Goaway, moq_wire::messages::Kind::Auth => moq_wire_Kind::Auth, moq_wire::messages::Kind::AuthReply => moq_wire_Kind::AuthReply, moq_wire::messages::Kind::DatagramsResponse => moq_wire_Kind::DatagramsResponse, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Kind(it: moq_wire_Kind) -> moq_wire::messages::Kind {
+    match it { moq_wire_Kind::Group => moq_wire::messages::Kind::Group, moq_wire_Kind::Probe => moq_wire::messages::Kind::Probe, moq_wire_Kind::Datagram => moq_wire::messages::Kind::Datagram, moq_wire_Kind::AuthError => moq_wire::messages::Kind::AuthError, moq_wire_Kind::Control => moq_wire::messages::Kind::Control, moq_wire_Kind::Data => moq_wire::messages::Kind::Data, moq_wire_Kind::Client => moq_wire::messages::Kind::Client, moq_wire_Kind::Server => moq_wire::messages::Kind::Server, moq_wire_Kind::Setup => moq_wire::messages::Kind::Setup, moq_wire_Kind::SessionInfo => moq_wire::messages::Kind::SessionInfo, moq_wire_Kind::AnnounceRequest => moq_wire::messages::Kind::AnnounceRequest, moq_wire_Kind::AnnounceInit => moq_wire::messages::Kind::AnnounceInit, moq_wire_Kind::AnnounceOk => moq_wire::messages::Kind::AnnounceOk, moq_wire_Kind::Announce => moq_wire::messages::Kind::Announce, moq_wire_Kind::Subscribe => moq_wire::messages::Kind::Subscribe, moq_wire_Kind::SubscribeUpdate => moq_wire::messages::Kind::SubscribeUpdate, moq_wire_Kind::SubscribeResponse => moq_wire::messages::Kind::SubscribeResponse, moq_wire_Kind::Fetch => moq_wire::messages::Kind::Fetch, moq_wire_Kind::Track => moq_wire::messages::Kind::Track, moq_wire_Kind::TrackInfo => moq_wire::messages::Kind::TrackInfo, moq_wire_Kind::TrackProperties => moq_wire::messages::Kind::TrackProperties, moq_wire_Kind::Tracks => moq_wire::messages::Kind::Tracks, moq_wire_Kind::TracksEvent => moq_wire::messages::Kind::TracksEvent, moq_wire_Kind::Datagrams => moq_wire::messages::Kind::Datagrams, moq_wire_Kind::DatagramsUpdate => moq_wire::messages::Kind::DatagramsUpdate, moq_wire_Kind::DatagramsInfo => moq_wire::messages::Kind::DatagramsInfo, moq_wire_Kind::Goaway => moq_wire::messages::Kind::Goaway, moq_wire_Kind::Auth => moq_wire::messages::Kind::Auth, moq_wire_Kind::AuthReply => moq_wire::messages::Kind::AuthReply, moq_wire_Kind::DatagramsResponse => moq_wire::messages::Kind::DatagramsResponse, }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_ReadError_TooLarge {
+    pub max: u64,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_ReadError {
+    Short,
+    Version,
+    TooLarge(MaybeUninit<u32>, moq_wire_ReadError_TooLarge),
+    Invalid,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_ReadError(it: moq_wire::messages::ReadError) -> moq_wire_ReadError {
+    match it { moq_wire::messages::ReadError::Short => moq_wire_ReadError::Short, moq_wire::messages::ReadError::Version => moq_wire_ReadError::Version, moq_wire::messages::ReadError::TooLarge { max: f_max } => moq_wire_ReadError::TooLarge(MaybeUninit::uninit(), moq_wire_ReadError_TooLarge { max: f_max }), moq_wire::messages::ReadError::Invalid => moq_wire_ReadError::Invalid, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_ReadError(it: moq_wire_ReadError) -> moq_wire::messages::ReadError {
+    match it { moq_wire_ReadError::Short => moq_wire::messages::ReadError::Short, moq_wire_ReadError::Version => moq_wire::messages::ReadError::Version, moq_wire_ReadError::TooLarge(_, it) => moq_wire::messages::ReadError::TooLarge { max: it.max }, moq_wire_ReadError::Invalid => moq_wire::messages::ReadError::Invalid, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_EncodeError {
+    BoundsExceeded = 0,
+    TooLarge = 1,
+    Short = 2,
+    InvalidState = 3,
+    TooMany = 4,
+    Version = 5,
+    Unsupported = 6,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_EncodeError(it: moq_coding::coding::EncodeError) -> moq_wire_EncodeError {
+    match it { moq_coding::coding::EncodeError::BoundsExceeded => moq_wire_EncodeError::BoundsExceeded, moq_coding::coding::EncodeError::TooLarge => moq_wire_EncodeError::TooLarge, moq_coding::coding::EncodeError::Short => moq_wire_EncodeError::Short, moq_coding::coding::EncodeError::InvalidState => moq_wire_EncodeError::InvalidState, moq_coding::coding::EncodeError::TooMany => moq_wire_EncodeError::TooMany, moq_coding::coding::EncodeError::Version => moq_wire_EncodeError::Version, moq_coding::coding::EncodeError::Unsupported => moq_wire_EncodeError::Unsupported, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_EncodeError(it: moq_wire_EncodeError) -> moq_coding::coding::EncodeError {
+    match it { moq_wire_EncodeError::BoundsExceeded => moq_coding::coding::EncodeError::BoundsExceeded, moq_wire_EncodeError::TooLarge => moq_coding::coding::EncodeError::TooLarge, moq_wire_EncodeError::Short => moq_coding::coding::EncodeError::Short, moq_wire_EncodeError::InvalidState => moq_coding::coding::EncodeError::InvalidState, moq_wire_EncodeError::TooMany => moq_coding::coding::EncodeError::TooMany, moq_wire_EncodeError::Version => moq_coding::coding::EncodeError::Version, moq_wire_EncodeError::Unsupported => moq_coding::coding::EncodeError::Unsupported, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Draft {
+    Draft18 = 0,
+    Draft20 = 1,
+    Draft22 = 2,
+    Draft23 = 3,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Draft(it: moq_wire::drafts::Draft) -> moq_wire_Draft {
+    match it { moq_wire::drafts::Draft::Draft18 => moq_wire_Draft::Draft18, moq_wire::drafts::Draft::Draft20 => moq_wire_Draft::Draft20, moq_wire::drafts::Draft::Draft22 => moq_wire_Draft::Draft22, moq_wire::drafts::Draft::Draft23 => moq_wire_Draft::Draft23, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Draft(it: moq_wire_Draft) -> moq_wire::drafts::Draft {
+    match it { moq_wire_Draft::Draft18 => moq_wire::drafts::Draft::Draft18, moq_wire_Draft::Draft20 => moq_wire::drafts::Draft::Draft20, moq_wire_Draft::Draft22 => moq_wire::drafts::Draft::Draft22, moq_wire_Draft::Draft23 => moq_wire::drafts::Draft::Draft23, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_DraftKind {
+    Setup = 0,
+    Goaway = 1,
+    RequestOk = 2,
+    RequestError = 3,
+    Subscribe = 4,
+    SubscribeOk = 5,
+    SubscribeUpdate = 6,
+    Publish = 7,
+    PublishOk = 8,
+    PublishDone = 9,
+    Fetch = 10,
+    FetchOk = 11,
+    TrackStatus = 12,
+    TrackStatusOk = 13,
+    PublishNamespace = 14,
+    PublishNamespaceUpdate = 15,
+    SubscribeNamespace = 16,
+    Namespace = 17,
+    NamespaceDone = 18,
+    SubscribeTracks = 19,
+    PublishSkipped = 20,
+    GroupHeader = 21,
+    FetchHeader = 22,
+    FetchObject = 23,
+    Datagram = 24,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_DraftKind(it: moq_wire::drafts::DraftKind) -> moq_wire_DraftKind {
+    match it { moq_wire::drafts::DraftKind::Setup => moq_wire_DraftKind::Setup, moq_wire::drafts::DraftKind::Goaway => moq_wire_DraftKind::Goaway, moq_wire::drafts::DraftKind::RequestOk => moq_wire_DraftKind::RequestOk, moq_wire::drafts::DraftKind::RequestError => moq_wire_DraftKind::RequestError, moq_wire::drafts::DraftKind::Subscribe => moq_wire_DraftKind::Subscribe, moq_wire::drafts::DraftKind::SubscribeOk => moq_wire_DraftKind::SubscribeOk, moq_wire::drafts::DraftKind::SubscribeUpdate => moq_wire_DraftKind::SubscribeUpdate, moq_wire::drafts::DraftKind::Publish => moq_wire_DraftKind::Publish, moq_wire::drafts::DraftKind::PublishOk => moq_wire_DraftKind::PublishOk, moq_wire::drafts::DraftKind::PublishDone => moq_wire_DraftKind::PublishDone, moq_wire::drafts::DraftKind::Fetch => moq_wire_DraftKind::Fetch, moq_wire::drafts::DraftKind::FetchOk => moq_wire_DraftKind::FetchOk, moq_wire::drafts::DraftKind::TrackStatus => moq_wire_DraftKind::TrackStatus, moq_wire::drafts::DraftKind::TrackStatusOk => moq_wire_DraftKind::TrackStatusOk, moq_wire::drafts::DraftKind::PublishNamespace => moq_wire_DraftKind::PublishNamespace, moq_wire::drafts::DraftKind::PublishNamespaceUpdate => moq_wire_DraftKind::PublishNamespaceUpdate, moq_wire::drafts::DraftKind::SubscribeNamespace => moq_wire_DraftKind::SubscribeNamespace, moq_wire::drafts::DraftKind::Namespace => moq_wire_DraftKind::Namespace, moq_wire::drafts::DraftKind::NamespaceDone => moq_wire_DraftKind::NamespaceDone, moq_wire::drafts::DraftKind::SubscribeTracks => moq_wire_DraftKind::SubscribeTracks, moq_wire::drafts::DraftKind::PublishSkipped => moq_wire_DraftKind::PublishSkipped, moq_wire::drafts::DraftKind::GroupHeader => moq_wire_DraftKind::GroupHeader, moq_wire::drafts::DraftKind::FetchHeader => moq_wire_DraftKind::FetchHeader, moq_wire::drafts::DraftKind::FetchObject => moq_wire_DraftKind::FetchObject, moq_wire::drafts::DraftKind::Datagram => moq_wire_DraftKind::Datagram, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_DraftKind(it: moq_wire_DraftKind) -> moq_wire::drafts::DraftKind {
+    match it { moq_wire_DraftKind::Setup => moq_wire::drafts::DraftKind::Setup, moq_wire_DraftKind::Goaway => moq_wire::drafts::DraftKind::Goaway, moq_wire_DraftKind::RequestOk => moq_wire::drafts::DraftKind::RequestOk, moq_wire_DraftKind::RequestError => moq_wire::drafts::DraftKind::RequestError, moq_wire_DraftKind::Subscribe => moq_wire::drafts::DraftKind::Subscribe, moq_wire_DraftKind::SubscribeOk => moq_wire::drafts::DraftKind::SubscribeOk, moq_wire_DraftKind::SubscribeUpdate => moq_wire::drafts::DraftKind::SubscribeUpdate, moq_wire_DraftKind::Publish => moq_wire::drafts::DraftKind::Publish, moq_wire_DraftKind::PublishOk => moq_wire::drafts::DraftKind::PublishOk, moq_wire_DraftKind::PublishDone => moq_wire::drafts::DraftKind::PublishDone, moq_wire_DraftKind::Fetch => moq_wire::drafts::DraftKind::Fetch, moq_wire_DraftKind::FetchOk => moq_wire::drafts::DraftKind::FetchOk, moq_wire_DraftKind::TrackStatus => moq_wire::drafts::DraftKind::TrackStatus, moq_wire_DraftKind::TrackStatusOk => moq_wire::drafts::DraftKind::TrackStatusOk, moq_wire_DraftKind::PublishNamespace => moq_wire::drafts::DraftKind::PublishNamespace, moq_wire_DraftKind::PublishNamespaceUpdate => moq_wire::drafts::DraftKind::PublishNamespaceUpdate, moq_wire_DraftKind::SubscribeNamespace => moq_wire::drafts::DraftKind::SubscribeNamespace, moq_wire_DraftKind::Namespace => moq_wire::drafts::DraftKind::Namespace, moq_wire_DraftKind::NamespaceDone => moq_wire::drafts::DraftKind::NamespaceDone, moq_wire_DraftKind::SubscribeTracks => moq_wire::drafts::DraftKind::SubscribeTracks, moq_wire_DraftKind::PublishSkipped => moq_wire::drafts::DraftKind::PublishSkipped, moq_wire_DraftKind::GroupHeader => moq_wire::drafts::DraftKind::GroupHeader, moq_wire_DraftKind::FetchHeader => moq_wire::drafts::DraftKind::FetchHeader, moq_wire_DraftKind::FetchObject => moq_wire::drafts::DraftKind::FetchObject, moq_wire_DraftKind::Datagram => moq_wire::drafts::DraftKind::Datagram, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Error {
+    TooLong = 0,
+    EmptySegment = 1,
+    InvalidEscape = 2,
+    TooDeep = 3,
+    Wildcard = 4,
+    Navigation = 5,
+    ControlChar = 6,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Error(it: kixel_net::path::Error) -> moq_wire_Error {
+    match it { kixel_net::path::Error::TooLong => moq_wire_Error::TooLong, kixel_net::path::Error::EmptySegment => moq_wire_Error::EmptySegment, kixel_net::path::Error::InvalidEscape => moq_wire_Error::InvalidEscape, kixel_net::path::Error::TooDeep => moq_wire_Error::TooDeep, kixel_net::path::Error::Wildcard => moq_wire_Error::Wildcard, kixel_net::path::Error::Navigation => moq_wire_Error::Navigation, kixel_net::path::Error::ControlChar => moq_wire_Error::ControlChar, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Error(it: moq_wire_Error) -> kixel_net::path::Error {
+    match it { moq_wire_Error::TooLong => kixel_net::path::Error::TooLong, moq_wire_Error::EmptySegment => kixel_net::path::Error::EmptySegment, moq_wire_Error::InvalidEscape => kixel_net::path::Error::InvalidEscape, moq_wire_Error::TooDeep => kixel_net::path::Error::TooDeep, moq_wire_Error::Wildcard => kixel_net::path::Error::Wildcard, moq_wire_Error::Navigation => kixel_net::path::Error::Navigation, moq_wire_Error::ControlChar => kixel_net::path::Error::ControlChar, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_ControlType {
+    Session = 0,
+    Announce = 1,
+    Subscribe = 2,
+    Fetch = 3,
+    Probe = 4,
+    Goaway = 5,
+    Track = 6,
+    Auth = 7,
+    Tracks = 8,
+    Datagrams = 9,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_ControlType(it: moq_lite::ControlType) -> moq_wire_ControlType {
+    match it { moq_lite::ControlType::Session => moq_wire_ControlType::Session, moq_lite::ControlType::Announce => moq_wire_ControlType::Announce, moq_lite::ControlType::Subscribe => moq_wire_ControlType::Subscribe, moq_lite::ControlType::Fetch => moq_wire_ControlType::Fetch, moq_lite::ControlType::Probe => moq_wire_ControlType::Probe, moq_lite::ControlType::Goaway => moq_wire_ControlType::Goaway, moq_lite::ControlType::Track => moq_wire_ControlType::Track, moq_lite::ControlType::Auth => moq_wire_ControlType::Auth, moq_lite::ControlType::Tracks => moq_wire_ControlType::Tracks, moq_lite::ControlType::Datagrams => moq_wire_ControlType::Datagrams, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_ControlType(it: moq_wire_ControlType) -> moq_lite::ControlType {
+    match it { moq_wire_ControlType::Session => moq_lite::ControlType::Session, moq_wire_ControlType::Announce => moq_lite::ControlType::Announce, moq_wire_ControlType::Subscribe => moq_lite::ControlType::Subscribe, moq_wire_ControlType::Fetch => moq_lite::ControlType::Fetch, moq_wire_ControlType::Probe => moq_lite::ControlType::Probe, moq_wire_ControlType::Goaway => moq_lite::ControlType::Goaway, moq_wire_ControlType::Track => moq_lite::ControlType::Track, moq_wire_ControlType::Auth => moq_lite::ControlType::Auth, moq_wire_ControlType::Tracks => moq_lite::ControlType::Tracks, moq_wire_ControlType::Datagrams => moq_lite::ControlType::Datagrams, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_DataType {
+    Group = 0,
+    Setup = 1,
+    Announce = 2,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_DataType(it: moq_lite::DataType) -> moq_wire_DataType {
+    match it { moq_lite::DataType::Group => moq_wire_DataType::Group, moq_lite::DataType::Setup => moq_wire_DataType::Setup, moq_lite::DataType::Announce => moq_wire_DataType::Announce, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_DataType(it: moq_wire_DataType) -> moq_lite::DataType {
+    match it { moq_wire_DataType::Group => moq_lite::DataType::Group, moq_wire_DataType::Setup => moq_lite::DataType::Setup, moq_wire_DataType::Announce => moq_lite::DataType::Announce, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_ProbeLevel {
+    None = 0,
+    Report = 1,
+    Increase = 2,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_ProbeLevel(it: moq_lite::ProbeLevel) -> moq_wire_ProbeLevel {
+    match it { moq_lite::ProbeLevel::None => moq_wire_ProbeLevel::None, moq_lite::ProbeLevel::Report => moq_wire_ProbeLevel::Report, moq_lite::ProbeLevel::Increase => moq_wire_ProbeLevel::Increase, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_ProbeLevel(it: moq_wire_ProbeLevel) -> moq_lite::ProbeLevel {
+    match it { moq_wire_ProbeLevel::None => moq_lite::ProbeLevel::None, moq_wire_ProbeLevel::Report => moq_lite::ProbeLevel::Report, moq_wire_ProbeLevel::Increase => moq_lite::ProbeLevel::Increase, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Role {
+    Publisher = 0,
+    Subscriber = 1,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Role(it: moq_lite::Role) -> moq_wire_Role {
+    match it { moq_lite::Role::Publisher => moq_wire_Role::Publisher, moq_lite::Role::Subscriber => moq_wire_Role::Subscriber, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Role(it: moq_wire_Role) -> moq_lite::Role {
+    match it { moq_wire_Role::Publisher => moq_lite::Role::Publisher, moq_wire_Role::Subscriber => moq_lite::Role::Subscriber, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Order {
+    Ascending = 0,
+    Descending = 1,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Order(it: moq_coding::Order) -> moq_wire_Order {
+    match it { moq_coding::Order::Ascending => moq_wire_Order::Ascending, moq_coding::Order::Descending => moq_wire_Order::Descending, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Order(it: moq_wire_Order) -> moq_coding::Order {
+    match it { moq_wire_Order::Ascending => moq_coding::Order::Ascending, moq_wire_Order::Descending => moq_coding::Order::Descending, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Compression {
+    None = 0,
+    Deflate = 1,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Compression(it: moq_lite::Compression) -> moq_wire_Compression {
+    match it { moq_lite::Compression::None => moq_wire_Compression::None, moq_lite::Compression::Deflate => moq_wire_Compression::Deflate, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Compression(it: moq_wire_Compression) -> moq_lite::Compression {
+    match it { moq_wire_Compression::None => moq_lite::Compression::None, moq_wire_Compression::Deflate => moq_lite::Compression::Deflate, }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_Listed_Groups {
+    pub _0: moq_wire_TrackInfo,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_Listed_Datagrams {
+    pub _0: moq_wire_DatagramsInfo,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Listed {
+    Groups(MaybeUninit<u32>, moq_wire_Listed_Groups),
+    Datagrams(MaybeUninit<u32>, moq_wire_Listed_Datagrams),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Listed(it: moq_wire::messages::Listed) -> moq_wire_Listed {
+    match it { moq_wire::messages::Listed::Groups { 0: f_0 } => moq_wire_Listed::Groups(MaybeUninit::uninit(), moq_wire_Listed_Groups { _0: lower_moq_wire_TrackInfo(f_0) }), moq_wire::messages::Listed::Datagrams { 0: f_0 } => moq_wire_Listed::Datagrams(MaybeUninit::uninit(), moq_wire_Listed_Datagrams { _0: lower_moq_wire_DatagramsInfo(f_0) }), }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Listed(it: moq_wire_Listed) -> moq_wire::messages::Listed {
+    match it { moq_wire_Listed::Groups(_, it) => moq_wire::messages::Listed::Groups { 0: lift_moq_wire_TrackInfo(it._0) }, moq_wire_Listed::Datagrams(_, it) => moq_wire::messages::Listed::Datagrams { 0: lift_moq_wire_DatagramsInfo(it._0) }, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_TrackKind {
+    Groups = 0,
+    Datagrams = 1,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_TrackKind(it: moq_wire::messages::TrackKind) -> moq_wire_TrackKind {
+    match it { moq_wire::messages::TrackKind::Groups => moq_wire_TrackKind::Groups, moq_wire::messages::TrackKind::Datagrams => moq_wire_TrackKind::Datagrams, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_TrackKind(it: moq_wire_TrackKind) -> moq_wire::messages::TrackKind {
+    match it { moq_wire_TrackKind::Groups => moq_wire::messages::TrackKind::Groups, moq_wire_TrackKind::Datagrams => moq_wire::messages::TrackKind::Datagrams, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_GroupOrder {
+    Any = 0,
+    Ascending = 1,
+    Descending = 2,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_GroupOrder(it: moq_ietf::GroupOrder) -> moq_wire_GroupOrder {
+    match it { moq_ietf::GroupOrder::Any => moq_wire_GroupOrder::Any, moq_ietf::GroupOrder::Ascending => moq_wire_GroupOrder::Ascending, moq_ietf::GroupOrder::Descending => moq_wire_GroupOrder::Descending, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_GroupOrder(it: moq_wire_GroupOrder) -> moq_ietf::GroupOrder {
+    match it { moq_wire_GroupOrder::Any => moq_ietf::GroupOrder::Any, moq_wire_GroupOrder::Ascending => moq_ietf::GroupOrder::Ascending, moq_wire_GroupOrder::Descending => moq_ietf::GroupOrder::Descending, }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_Filter_Relative {
+    pub _0: u64,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_Filter_Absolute {
+    pub start: moq_wire_Location,
+    pub end: moq_wire_option_EndLocation,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Filter {
+    Unfiltered,
+    NextObject,
+    Relative(MaybeUninit<u32>, moq_wire_Filter_Relative),
+    Absolute(MaybeUninit<u32>, moq_wire_Filter_Absolute),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Filter(it: moq_ietf::Filter) -> moq_wire_Filter {
+    match it { moq_ietf::Filter::Unfiltered => moq_wire_Filter::Unfiltered, moq_ietf::Filter::NextObject => moq_wire_Filter::NextObject, moq_ietf::Filter::Relative { 0: f_0 } => moq_wire_Filter::Relative(MaybeUninit::uninit(), moq_wire_Filter_Relative { _0: f_0 }), moq_ietf::Filter::Absolute { start: f_start, end: f_end } => moq_wire_Filter::Absolute(MaybeUninit::uninit(), moq_wire_Filter_Absolute { start: lower_moq_wire_Location(f_start), end: lower_moq_wire_option_EndLocation(f_end) }), }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Filter(it: moq_wire_Filter) -> moq_ietf::Filter {
+    match it { moq_wire_Filter::Unfiltered => moq_ietf::Filter::Unfiltered, moq_wire_Filter::NextObject => moq_ietf::Filter::NextObject, moq_wire_Filter::Relative(_, it) => moq_ietf::Filter::Relative { 0: it._0 }, moq_wire_Filter::Absolute(_, it) => moq_ietf::Filter::Absolute { start: lift_moq_wire_Location(it.start), end: lift_moq_wire_option_EndLocation(it.end) }, }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_FetchSubgroup_Explicit {
+    pub _0: u64,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_FetchSubgroup {
+    Zero,
+    Prior,
+    PriorPlusOne,
+    Explicit(MaybeUninit<u32>, moq_wire_FetchSubgroup_Explicit),
+    Datagram,
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_FetchSubgroup(it: moq_ietf::FetchSubgroup) -> moq_wire_FetchSubgroup {
+    match it { moq_ietf::FetchSubgroup::Zero => moq_wire_FetchSubgroup::Zero, moq_ietf::FetchSubgroup::Prior => moq_wire_FetchSubgroup::Prior, moq_ietf::FetchSubgroup::PriorPlusOne => moq_wire_FetchSubgroup::PriorPlusOne, moq_ietf::FetchSubgroup::Explicit { 0: f_0 } => moq_wire_FetchSubgroup::Explicit(MaybeUninit::uninit(), moq_wire_FetchSubgroup_Explicit { _0: f_0 }), moq_ietf::FetchSubgroup::Datagram => moq_wire_FetchSubgroup::Datagram, }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_FetchSubgroup(it: moq_wire_FetchSubgroup) -> moq_ietf::FetchSubgroup {
+    match it { moq_wire_FetchSubgroup::Zero => moq_ietf::FetchSubgroup::Zero, moq_wire_FetchSubgroup::Prior => moq_ietf::FetchSubgroup::Prior, moq_wire_FetchSubgroup::PriorPlusOne => moq_ietf::FetchSubgroup::PriorPlusOne, moq_wire_FetchSubgroup::Explicit(_, it) => moq_ietf::FetchSubgroup::Explicit { 0: it._0 }, moq_wire_FetchSubgroup::Datagram => moq_ietf::FetchSubgroup::Datagram, }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_Anchor_Absolute {
+    pub _0: moq_wire_Position,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_Anchor_Time {
+    pub _0: u64,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_Anchor_Live {
+    pub min: moq_wire_option_u64,
+    pub max: moq_wire_option_u64,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_Anchor_Joined {
+    pub at: moq_wire_Position,
+    pub max: moq_wire_option_u64,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Anchor {
+    Absolute(MaybeUninit<u32>, moq_wire_Anchor_Absolute),
+    Time(MaybeUninit<u32>, moq_wire_Anchor_Time),
+    Live(MaybeUninit<u32>, moq_wire_Anchor_Live),
+    Joined(MaybeUninit<u32>, moq_wire_Anchor_Joined),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Anchor(it: moq_wire::messages::Anchor) -> moq_wire_Anchor {
+    match it { moq_wire::messages::Anchor::Absolute { 0: f_0 } => moq_wire_Anchor::Absolute(MaybeUninit::uninit(), moq_wire_Anchor_Absolute { _0: lower_moq_wire_Position(f_0) }), moq_wire::messages::Anchor::Time { 0: f_0 } => moq_wire_Anchor::Time(MaybeUninit::uninit(), moq_wire_Anchor_Time { _0: f_0 }), moq_wire::messages::Anchor::Live { min: f_min, max: f_max } => moq_wire_Anchor::Live(MaybeUninit::uninit(), moq_wire_Anchor_Live { min: lower_moq_wire_option_u64(f_min), max: lower_moq_wire_option_u64(f_max) }), moq_wire::messages::Anchor::Joined { at: f_at, max: f_max } => moq_wire_Anchor::Joined(MaybeUninit::uninit(), moq_wire_Anchor_Joined { at: lower_moq_wire_Position(f_at), max: lower_moq_wire_option_u64(f_max) }), }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Anchor(it: moq_wire_Anchor) -> moq_wire::messages::Anchor {
+    match it { moq_wire_Anchor::Absolute(_, it) => moq_wire::messages::Anchor::Absolute { 0: lift_moq_wire_Position(it._0) }, moq_wire_Anchor::Time(_, it) => moq_wire::messages::Anchor::Time { 0: it._0 }, moq_wire_Anchor::Live(_, it) => moq_wire::messages::Anchor::Live { min: lift_moq_wire_option_u64(it.min), max: lift_moq_wire_option_u64(it.max) }, moq_wire_Anchor::Joined(_, it) => moq_wire::messages::Anchor::Joined { at: lift_moq_wire_Position(it.at), max: lift_moq_wire_option_u64(it.max) }, }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct moq_wire_Edge_Largest {
+    pub _0: moq_wire_Largest,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Edge {
+    Unknown,
+    Empty,
+    Largest(MaybeUninit<u32>, moq_wire_Edge_Largest),
+}
+
+#[inline]
+pub(crate) fn lower_moq_wire_Edge(it: moq_lite::Edge) -> moq_wire_Edge {
+    match it { moq_lite::Edge::Unknown => moq_wire_Edge::Unknown, moq_lite::Edge::Empty => moq_wire_Edge::Empty, moq_lite::Edge::Largest { 0: f_0 } => moq_wire_Edge::Largest(MaybeUninit::uninit(), moq_wire_Edge_Largest { _0: lower_moq_wire_Largest(f_0) }), }
+}
+
+#[inline]
+pub(crate) fn lift_moq_wire_Edge(it: moq_wire_Edge) -> moq_lite::Edge {
+    match it { moq_wire_Edge::Unknown => moq_lite::Edge::Unknown, moq_wire_Edge::Empty => moq_lite::Edge::Empty, moq_wire_Edge::Largest(_, it) => moq_lite::Edge::Largest { 0: lift_moq_wire_Largest(it._0) }, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Message_Kind {
+    Group = 0,
+    Probe = 1,
+    Datagram = 2,
+    AuthError = 3,
+    Control = 4,
+    Data = 5,
+    Client = 6,
+    Server = 7,
+    Setup = 8,
+    SessionInfo = 9,
+    AnnounceRequest = 10,
+    AnnounceInit = 11,
+    AnnounceOk = 12,
+    Announce = 13,
+    Subscribe = 14,
+    SubscribeUpdate = 15,
+    SubscribeResponse = 16,
+    Fetch = 17,
+    Track = 18,
+    TrackInfo = 19,
+    TrackProperties = 20,
+    Tracks = 21,
+    TracksEvent = 22,
+    Datagrams = 23,
+    DatagramsUpdate = 24,
+    DatagramsInfo = 25,
+    Goaway = 26,
+    Auth = 27,
+    AuthReply = 28,
+    DatagramsResponse = 29,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_DraftMessage_Kind {
+    Setup = 0,
+    Goaway = 1,
+    RequestOk = 2,
+    RequestError = 3,
+    Subscribe = 4,
+    SubscribeOk = 5,
+    SubscribeUpdate = 6,
+    Publish = 7,
+    PublishOk = 8,
+    PublishDone = 9,
+    Fetch = 10,
+    FetchOk = 11,
+    TrackStatus = 12,
+    TrackStatusOk = 13,
+    PublishNamespace = 14,
+    PublishNamespaceUpdate = 15,
+    SubscribeNamespace = 16,
+    Namespace = 17,
+    NamespaceDone = 18,
+    SubscribeTracks = 19,
+    PublishSkipped = 20,
+    GroupHeader = 21,
+    FetchHeader = 22,
+    FetchObject = 23,
+    Datagram = 24,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Announce_Kind {
+    Active = 0,
+    Ended = 1,
+    EndedId = 2,
+    Update = 3,
+    Start = 4,
+    Change = 5,
+    End = 6,
+    Skipped = 7,
+    Synced = 8,
+    Request = 9,
+    Ok = 10,
+    Route = 11,
+    RouteEnd = 12,
+    Dead = 13,
+    Drain = 14,
+    Floor = 15,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_SubscribeResponse_Kind {
+    Ok = 0,
+    Start = 1,
+    End = 2,
+    Drop = 3,
+    Skip = 4,
+    Old = 5,
+    Path = 6,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_TracksEvent_Kind {
+    Added = 0,
+    Removed = 1,
+    Finished = 2,
+    Synced = 3,
+    Incomplete = 4,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_AuthReply_Kind {
+    Ok = 0,
+    Error = 1,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_DatagramsResponse_Kind {
+    Info = 0,
+    Path = 1,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_FetchObject_Kind {
+    Object = 0,
+    EndOfRange = 1,
+    EndOfGroup = 2,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_RangeEdit_Kind {
+    Replace = 0,
+    Edit = 1,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_Value_Kind {
+    Int = 0,
+    Bytes = 1,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_FetchType_Kind {
+    Standalone = 0,
+    RelativeJoining = 1,
+    AbsoluteJoining = 2,
+    Filtered = 3,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum moq_wire_DatagramBody_Kind {
+    Payload = 0,
+    Status = 1,
+}
+
+pub struct moq_wire_Decoded {
+    pub(crate) handle: Handle<moq_wire::Decoded>,
+}
+
+pub struct moq_wire_Decoded_ref {
+    pub(crate) lent: Near<moq_wire::Decoded>,
+}
+
+pub struct moq_wire_Read {
+    pub(crate) handle: Handle<moq_wire::messages::Read>,
+}
+
+pub struct moq_wire_Read_ref {
+    pub(crate) lent: Near<moq_wire::messages::Read>,
+}
+
+pub struct moq_wire_Message {
+    pub(crate) handle: Handle<moq_wire::messages::Message>,
+}
+
+pub struct moq_wire_Message_ref {
+    pub(crate) lent: Near<moq_wire::messages::Message>,
+}
+
+pub struct moq_wire_DraftRead {
+    pub(crate) handle: Handle<moq_wire::drafts::DraftRead>,
+}
+
+pub struct moq_wire_DraftRead_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DraftRead>,
+}
+
+pub struct moq_wire_DraftMessage {
+    pub(crate) handle: Handle<moq_wire::drafts::DraftMessage>,
+}
+
+pub struct moq_wire_DraftMessage_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DraftMessage>,
+}
+
+pub struct moq_wire_Trace {
+    pub(crate) handle: Handle<moq_wire::Trace>,
+}
+
+pub struct moq_wire_Trace_ref {
+    pub(crate) lent: Near<moq_wire::Trace>,
+}
+
+pub struct moq_wire_Datagram {
+    pub(crate) handle: Handle<moq_wire::messages::Datagram>,
+}
+
+pub struct moq_wire_Datagram_ref {
+    pub(crate) lent: Near<moq_wire::messages::Datagram>,
+}
+
+pub struct moq_wire_AuthError {
+    pub(crate) handle: Handle<moq_wire::messages::AuthError>,
+}
+
+pub struct moq_wire_AuthError_ref {
+    pub(crate) lent: Near<moq_wire::messages::AuthError>,
+}
+
+pub struct moq_wire_Client {
+    pub(crate) handle: Handle<moq_wire::messages::Client>,
+}
+
+pub struct moq_wire_Client_ref {
+    pub(crate) lent: Near<moq_wire::messages::Client>,
+}
+
+pub struct moq_wire_Server {
+    pub(crate) handle: Handle<moq_wire::messages::Server>,
+}
+
+pub struct moq_wire_Server_ref {
+    pub(crate) lent: Near<moq_wire::messages::Server>,
+}
+
+pub struct moq_wire_Setup {
+    pub(crate) handle: Handle<moq_wire::messages::Setup>,
+}
+
+pub struct moq_wire_Setup_ref {
+    pub(crate) lent: Near<moq_wire::messages::Setup>,
+}
+
+pub struct moq_wire_AnnounceRequest {
+    pub(crate) handle: Handle<moq_wire::messages::AnnounceRequest>,
+}
+
+pub struct moq_wire_AnnounceRequest_ref {
+    pub(crate) lent: Near<moq_wire::messages::AnnounceRequest>,
+}
+
+pub struct moq_wire_Announce {
+    pub(crate) handle: Handle<moq_wire::messages::Announce>,
+}
+
+pub struct moq_wire_Announce_ref {
+    pub(crate) lent: Near<moq_wire::messages::Announce>,
+}
+
+pub struct moq_wire_Subscribe {
+    pub(crate) handle: Handle<moq_wire::messages::Subscribe>,
+}
+
+pub struct moq_wire_Subscribe_ref {
+    pub(crate) lent: Near<moq_wire::messages::Subscribe>,
+}
+
+pub struct moq_wire_SubscribeUpdate {
+    pub(crate) handle: Handle<moq_wire::messages::SubscribeUpdate>,
+}
+
+pub struct moq_wire_SubscribeUpdate_ref {
+    pub(crate) lent: Near<moq_wire::messages::SubscribeUpdate>,
+}
+
+pub struct moq_wire_SubscribeResponse {
+    pub(crate) handle: Handle<moq_wire::messages::SubscribeResponse>,
+}
+
+pub struct moq_wire_SubscribeResponse_ref {
+    pub(crate) lent: Near<moq_wire::messages::SubscribeResponse>,
+}
+
+pub struct moq_wire_Fetch {
+    pub(crate) handle: Handle<moq_wire::messages::Fetch>,
+}
+
+pub struct moq_wire_Fetch_ref {
+    pub(crate) lent: Near<moq_wire::messages::Fetch>,
+}
+
+pub struct moq_wire_Track {
+    pub(crate) handle: Handle<moq_wire::messages::Track>,
+}
+
+pub struct moq_wire_Track_ref {
+    pub(crate) lent: Near<moq_wire::messages::Track>,
+}
+
+pub struct moq_wire_TrackProperties {
+    pub(crate) handle: Handle<moq_wire::messages::TrackProperties>,
+}
+
+pub struct moq_wire_TrackProperties_ref {
+    pub(crate) lent: Near<moq_wire::messages::TrackProperties>,
+}
+
+pub struct moq_wire_Tracks {
+    pub(crate) handle: Handle<moq_wire::messages::Tracks>,
+}
+
+pub struct moq_wire_Tracks_ref {
+    pub(crate) lent: Near<moq_wire::messages::Tracks>,
+}
+
+pub struct moq_wire_TracksEvent {
+    pub(crate) handle: Handle<moq_wire::messages::TracksEvent>,
+}
+
+pub struct moq_wire_TracksEvent_ref {
+    pub(crate) lent: Near<moq_wire::messages::TracksEvent>,
+}
+
+pub struct moq_wire_Datagrams {
+    pub(crate) handle: Handle<moq_wire::messages::Datagrams>,
+}
+
+pub struct moq_wire_Datagrams_ref {
+    pub(crate) lent: Near<moq_wire::messages::Datagrams>,
+}
+
+pub struct moq_wire_AuthReply {
+    pub(crate) handle: Handle<moq_wire::messages::AuthReply>,
+}
+
+pub struct moq_wire_AuthReply_ref {
+    pub(crate) lent: Near<moq_wire::messages::AuthReply>,
+}
+
+pub struct moq_wire_DatagramsResponse {
+    pub(crate) handle: Handle<moq_wire::messages::DatagramsResponse>,
+}
+
+pub struct moq_wire_DatagramsResponse_ref {
+    pub(crate) lent: Near<moq_wire::messages::DatagramsResponse>,
+}
+
+pub struct moq_wire_Property {
+    pub(crate) handle: Handle<moq_coding::object::Property>,
+}
+
+pub struct moq_wire_Property_ref {
+    pub(crate) lent: Near<moq_coding::object::Property>,
+}
+
+pub struct moq_wire_DraftGoaway {
+    pub(crate) handle: Handle<moq_wire::drafts::DraftGoaway>,
+}
+
+pub struct moq_wire_DraftGoaway_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DraftGoaway>,
+}
+
+pub struct moq_wire_RequestError {
+    pub(crate) handle: Handle<moq_wire::drafts::RequestError>,
+}
+
+pub struct moq_wire_RequestError_ref {
+    pub(crate) lent: Near<moq_wire::drafts::RequestError>,
+}
+
+pub struct moq_wire_DraftSubscribe {
+    pub(crate) handle: Handle<moq_wire::drafts::DraftSubscribe>,
+}
+
+pub struct moq_wire_DraftSubscribe_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DraftSubscribe>,
+}
+
+pub struct moq_wire_DraftSubscribeOk {
+    pub(crate) handle: Handle<moq_wire::drafts::DraftSubscribeOk>,
+}
+
+pub struct moq_wire_DraftSubscribeOk_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DraftSubscribeOk>,
+}
+
+pub struct moq_wire_DraftSubscribeUpdate {
+    pub(crate) handle: Handle<moq_wire::drafts::DraftSubscribeUpdate>,
+}
+
+pub struct moq_wire_DraftSubscribeUpdate_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DraftSubscribeUpdate>,
+}
+
+pub struct moq_wire_Publish {
+    pub(crate) handle: Handle<moq_wire::drafts::Publish>,
+}
+
+pub struct moq_wire_Publish_ref {
+    pub(crate) lent: Near<moq_wire::drafts::Publish>,
+}
+
+pub struct moq_wire_PublishDone {
+    pub(crate) handle: Handle<moq_wire::drafts::PublishDone>,
+}
+
+pub struct moq_wire_PublishDone_ref {
+    pub(crate) lent: Near<moq_wire::drafts::PublishDone>,
+}
+
+pub struct moq_wire_DraftFetch {
+    pub(crate) handle: Handle<moq_wire::drafts::DraftFetch>,
+}
+
+pub struct moq_wire_DraftFetch_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DraftFetch>,
+}
+
+pub struct moq_wire_FetchOk {
+    pub(crate) handle: Handle<moq_wire::drafts::FetchOk>,
+}
+
+pub struct moq_wire_FetchOk_ref {
+    pub(crate) lent: Near<moq_wire::drafts::FetchOk>,
+}
+
+pub struct moq_wire_TrackStatus {
+    pub(crate) handle: Handle<moq_wire::drafts::TrackStatus>,
+}
+
+pub struct moq_wire_TrackStatus_ref {
+    pub(crate) lent: Near<moq_wire::drafts::TrackStatus>,
+}
+
+pub struct moq_wire_TrackStatusOk {
+    pub(crate) handle: Handle<moq_wire::drafts::TrackStatusOk>,
+}
+
+pub struct moq_wire_TrackStatusOk_ref {
+    pub(crate) lent: Near<moq_wire::drafts::TrackStatusOk>,
+}
+
+pub struct moq_wire_PublishNamespace {
+    pub(crate) handle: Handle<moq_wire::drafts::PublishNamespace>,
+}
+
+pub struct moq_wire_PublishNamespace_ref {
+    pub(crate) lent: Near<moq_wire::drafts::PublishNamespace>,
+}
+
+pub struct moq_wire_PublishNamespaceUpdate {
+    pub(crate) handle: Handle<moq_wire::drafts::PublishNamespaceUpdate>,
+}
+
+pub struct moq_wire_PublishNamespaceUpdate_ref {
+    pub(crate) lent: Near<moq_wire::drafts::PublishNamespaceUpdate>,
+}
+
+pub struct moq_wire_SubscribeNamespace {
+    pub(crate) handle: Handle<moq_wire::drafts::SubscribeNamespace>,
+}
+
+pub struct moq_wire_SubscribeNamespace_ref {
+    pub(crate) lent: Near<moq_wire::drafts::SubscribeNamespace>,
+}
+
+pub struct moq_wire_Namespace {
+    pub(crate) handle: Handle<moq_wire::drafts::Namespace>,
+}
+
+pub struct moq_wire_Namespace_ref {
+    pub(crate) lent: Near<moq_wire::drafts::Namespace>,
+}
+
+pub struct moq_wire_SubscribeTracks {
+    pub(crate) handle: Handle<moq_wire::drafts::SubscribeTracks>,
+}
+
+pub struct moq_wire_SubscribeTracks_ref {
+    pub(crate) lent: Near<moq_wire::drafts::SubscribeTracks>,
+}
+
+pub struct moq_wire_PublishSkipped {
+    pub(crate) handle: Handle<moq_wire::drafts::PublishSkipped>,
+}
+
+pub struct moq_wire_PublishSkipped_ref {
+    pub(crate) lent: Near<moq_wire::drafts::PublishSkipped>,
+}
+
+pub struct moq_wire_FetchObject {
+    pub(crate) handle: Handle<moq_wire::drafts::FetchObject>,
+}
+
+pub struct moq_wire_FetchObject_ref {
+    pub(crate) lent: Near<moq_wire::drafts::FetchObject>,
+}
+
+pub struct moq_wire_DraftDatagram {
+    pub(crate) handle: Handle<moq_wire::drafts::DraftDatagram>,
+}
+
+pub struct moq_wire_DraftDatagram_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DraftDatagram>,
+}
+
+pub struct moq_wire_PathRef {
+    pub(crate) handle: Handle<moq_wire::messages::PathRef>,
+}
+
+pub struct moq_wire_PathRef_ref {
+    pub(crate) lent: Near<moq_wire::messages::PathRef>,
+}
+
+pub struct moq_wire_Identity {
+    pub(crate) handle: Handle<moq_wire::messages::Identity>,
+}
+
+pub struct moq_wire_Identity_ref {
+    pub(crate) lent: Near<moq_wire::messages::Identity>,
+}
+
+pub struct moq_wire_Claim {
+    pub(crate) handle: Handle<moq_wire::messages::Claim>,
+}
+
+pub struct moq_wire_Claim_ref {
+    pub(crate) lent: Near<moq_wire::messages::Claim>,
+}
+
+pub struct moq_wire_Interest {
+    pub(crate) handle: Handle<moq_wire::messages::Interest>,
+}
+
+pub struct moq_wire_Interest_ref {
+    pub(crate) lent: Near<moq_wire::messages::Interest>,
+}
+
+pub struct moq_wire_Offer {
+    pub(crate) handle: Handle<moq_wire::messages::Offer>,
+}
+
+pub struct moq_wire_Offer_ref {
+    pub(crate) lent: Near<moq_wire::messages::Offer>,
+}
+
+pub struct moq_wire_RangeEdit {
+    pub(crate) handle: Handle<moq_wire::messages::RangeEdit>,
+}
+
+pub struct moq_wire_RangeEdit_ref {
+    pub(crate) lent: Near<moq_wire::messages::RangeEdit>,
+}
+
+pub struct moq_wire_AuthOk {
+    pub(crate) handle: Handle<moq_wire::messages::AuthOk>,
+}
+
+pub struct moq_wire_AuthOk_ref {
+    pub(crate) lent: Near<moq_wire::messages::AuthOk>,
+}
+
+pub struct moq_wire_Value {
+    pub(crate) handle: Handle<moq_coding::object::Value>,
+}
+
+pub struct moq_wire_Value_ref {
+    pub(crate) lent: Near<moq_coding::object::Value>,
+}
+
+pub struct moq_wire_Token {
+    pub(crate) handle: Handle<moq_ietf::Token>,
+}
+
+pub struct moq_wire_Token_ref {
+    pub(crate) lent: Near<moq_ietf::Token>,
+}
+
+pub struct moq_wire_DraftProperties {
+    pub(crate) handle: Handle<moq_wire::drafts::DraftProperties>,
+}
+
+pub struct moq_wire_DraftProperties_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DraftProperties>,
+}
+
+pub struct moq_wire_FetchType {
+    pub(crate) handle: Handle<moq_wire::drafts::FetchType>,
+}
+
+pub struct moq_wire_FetchType_ref {
+    pub(crate) lent: Near<moq_wire::drafts::FetchType>,
+}
+
+pub struct moq_wire_Route {
+    pub(crate) handle: Handle<moq_wire::drafts::Route>,
+}
+
+pub struct moq_wire_Route_ref {
+    pub(crate) lent: Near<moq_wire::drafts::Route>,
+}
+
+pub struct moq_wire_DatagramBody {
+    pub(crate) handle: Handle<moq_wire::drafts::DatagramBody>,
+}
+
+pub struct moq_wire_DatagramBody_ref {
+    pub(crate) lent: Near<moq_wire::drafts::DatagramBody>,
+}
+
+pub struct moq_wire_String {
+    pub(crate) handle: Handle<std::string::String>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_String_ref {
+    pub(crate) lent: Text,
+}
+
+pub struct moq_wire_Vec_String {
+    pub(crate) handle: Handle<std::vec::Vec<std::string::String>>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_Vec_String_ref {
+    pub(crate) lent: Borrow<std::string::String>,
+}
+
+pub struct moq_wire_Bytes {
+    pub(crate) handle: Handle<std::vec::Vec<u8>>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_Bytes_ref {
+    pub(crate) lent: Borrow<u8>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_Bytes_mut {
+    pub(crate) lent: Loan,
+}
+
+pub struct moq_wire_Vec_Property {
+    pub(crate) handle: Handle<std::vec::Vec<moq_coding::object::Property>>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_Vec_Property_ref {
+    pub(crate) lent: Borrow<moq_coding::object::Property>,
+}
+
+pub struct moq_wire_Vec_u64 {
+    pub(crate) handle: Handle<std::vec::Vec<u64>>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_Vec_u64_ref {
+    pub(crate) lent: Borrow<u64>,
+}
+
+pub struct moq_wire_Vec_Interest {
+    pub(crate) handle: Handle<std::vec::Vec<moq_wire::messages::Interest>>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_Vec_Interest_ref {
+    pub(crate) lent: Borrow<moq_wire::messages::Interest>,
+}
+
+pub struct moq_wire_Vec_Range {
+    pub(crate) handle: Handle<std::vec::Vec<moq_wire::messages::Range>>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_Vec_Range_ref {
+    pub(crate) lent: Borrow<moq_wire::messages::Range>,
+}
+
+pub struct moq_wire_Vec_RouteHop {
+    pub(crate) handle: Handle<std::vec::Vec<moq_wire::messages::RouteHop>>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_Vec_RouteHop_ref {
+    pub(crate) lent: Borrow<moq_wire::messages::RouteHop>,
+}
+
+pub struct moq_wire_Vec_Retune {
+    pub(crate) handle: Handle<std::vec::Vec<moq_wire::messages::Retune>>,
+}
+
+#[derive(Drop)]
+pub struct moq_wire_Vec_Retune_ref {
+    pub(crate) lent: Borrow<moq_wire::messages::Retune>,
+}
+

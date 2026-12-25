@@ -1,4 +1,5 @@
 pub mod Block
+pub mod Cross
 pub mod Exclusives
 pub mod Gate
 pub mod Handles
@@ -12,6 +13,7 @@ pub mod Owners
 pub mod Parts
 pub mod Refs
 pub use Rattle.ffi_runtime.specs.Block as block
+pub use Rattle.ffi_runtime.specs.Cross as cross
 pub use Rattle.ffi_runtime.specs.Exclusives as exclusive
 pub use Rattle.ffi_runtime.specs.Gate as gate
 pub use Rattle.ffi_runtime.specs.Handles as handles

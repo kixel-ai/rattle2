@@ -85,13 +85,11 @@ fn record() {
     let mut inputs = vec![vec![]];
     inputs.extend((0..200).map(|_| bytes(&mut random, 240)));
     for input in inputs {
-        print!("{}", hex(&input));
         for (name, real, port) in SCRIPTS {
             let answer = real(&input);
             assert_eq!(answer, port(&input), "{name} {}", hex(&input));
-            print!(" {answer}");
+            println!("{name} {} {answer}", hex(&input));
         }
-        println!();
     }
 }
 

@@ -1,0 +1,450 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_SubscribeResponse_free(c_self: Option<moq_wire_SubscribeResponse>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_SubscribeResponse { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_debug(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> Option<moq_wire_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = call::debug(own.get());
+    own.end();
+    Some(moq_wire_String { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_which(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> moq_wire_SubscribeResponse_Kind
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_SubscribeResponse_Kind::Ok;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::SubscribeResponse::Ok { .. } => moq_wire_SubscribeResponse_Kind::Ok, moq_wire::messages::SubscribeResponse::Start { .. } => moq_wire_SubscribeResponse_Kind::Start, moq_wire::messages::SubscribeResponse::End { .. } => moq_wire_SubscribeResponse_Kind::End, moq_wire::messages::SubscribeResponse::Drop { .. } => moq_wire_SubscribeResponse_Kind::Drop, moq_wire::messages::SubscribeResponse::Skip { .. } => moq_wire_SubscribeResponse_Kind::Skip, moq_wire::messages::SubscribeResponse::Old { .. } => moq_wire_SubscribeResponse_Kind::Old, moq_wire::messages::SubscribeResponse::Path { .. } => moq_wire_SubscribeResponse_Kind::Path, };
+    own.end();
+    given
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_new_ok(c_value: moq_wire_SubscribeOk) -> Option<moq_wire_SubscribeResponse>
+    requires { ⊤ }
+{
+    let given = moq_wire::messages::SubscribeResponse::Ok { 0: lift_moq_wire_SubscribeOk(c_value) };
+    Some(moq_wire_SubscribeResponse { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_get_ok(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeOk
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeOk::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::SubscribeResponse::Ok { 0: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_SubscribeOk(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_into_ok(c_self: Option<&moq_wire_SubscribeResponse>, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeOk
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeOk::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Ok { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return moq_wire_option_SubscribeOk::None;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::SubscribeResponse::Ok { 0: f0 } => Some(f0), _other => unreachable!() };
+    lower_moq_wire_option_SubscribeOk(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_new_start(c_value: moq_wire_SubscribeStart) -> Option<moq_wire_SubscribeResponse>
+    requires { ⊤ }
+{
+    let given = moq_wire::messages::SubscribeResponse::Start { 0: lift_moq_wire_SubscribeStart(c_value) };
+    Some(moq_wire_SubscribeResponse { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_get_start(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeStart
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeStart::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::SubscribeResponse::Start { 0: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_SubscribeStart(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_into_start(c_self: Option<&moq_wire_SubscribeResponse>, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeStart
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeStart::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Start { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return moq_wire_option_SubscribeStart::None;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::SubscribeResponse::Start { 0: f0 } => Some(f0), _other => unreachable!() };
+    lower_moq_wire_option_SubscribeStart(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_new_end(c_value: moq_wire_SubscribeEnd) -> Option<moq_wire_SubscribeResponse>
+    requires { ⊤ }
+{
+    let given = moq_wire::messages::SubscribeResponse::End { 0: lift_moq_wire_SubscribeEnd(c_value) };
+    Some(moq_wire_SubscribeResponse { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_get_end(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeEnd
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeEnd::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::SubscribeResponse::End { 0: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_SubscribeEnd(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_into_end(c_self: Option<&moq_wire_SubscribeResponse>, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeEnd
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeEnd::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::End { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return moq_wire_option_SubscribeEnd::None;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::SubscribeResponse::End { 0: f0 } => Some(f0), _other => unreachable!() };
+    lower_moq_wire_option_SubscribeEnd(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_new_drop(c_value: moq_wire_SubscribeDrop) -> Option<moq_wire_SubscribeResponse>
+    requires { ⊤ }
+{
+    let given = moq_wire::messages::SubscribeResponse::Drop { 0: lift_moq_wire_SubscribeDrop(c_value) };
+    Some(moq_wire_SubscribeResponse { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_get_drop(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeDrop
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeDrop::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::SubscribeResponse::Drop { 0: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_SubscribeDrop(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_into_drop(c_self: Option<&moq_wire_SubscribeResponse>, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeDrop
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeDrop::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Drop { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return moq_wire_option_SubscribeDrop::None;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::SubscribeResponse::Drop { 0: f0 } => Some(f0), _other => unreachable!() };
+    lower_moq_wire_option_SubscribeDrop(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_new_skip(c_value: moq_wire_SubscribeSkip) -> Option<moq_wire_SubscribeResponse>
+    requires { ⊤ }
+{
+    let given = moq_wire::messages::SubscribeResponse::Skip { 0: lift_moq_wire_SubscribeSkip(c_value) };
+    Some(moq_wire_SubscribeResponse { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_get_skip(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeSkip
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeSkip::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::SubscribeResponse::Skip { 0: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_SubscribeSkip(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_into_skip(c_self: Option<&moq_wire_SubscribeResponse>, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeSkip
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeSkip::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Skip { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return moq_wire_option_SubscribeSkip::None;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::SubscribeResponse::Skip { 0: f0 } => Some(f0), _other => unreachable!() };
+    lower_moq_wire_option_SubscribeSkip(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_new_old(c_value: moq_wire_SubscribeOld) -> Option<moq_wire_SubscribeResponse>
+    requires { ⊤ }
+{
+    let given = moq_wire::messages::SubscribeResponse::Old { 0: lift_moq_wire_SubscribeOld(c_value) };
+    Some(moq_wire_SubscribeResponse { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_get_old(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeOld
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeOld::None;
+        }
+        Ok(it) => it,
+    };
+    let given = match own.get() { moq_wire::messages::SubscribeResponse::Old { 0: it, .. } => Some(it.clone()), _ => None };
+    own.end();
+    lower_moq_wire_option_SubscribeOld(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_into_old(c_self: Option<&moq_wire_SubscribeResponse>, c_status: Option<&mut i32>) -> moq_wire_option_SubscribeOld
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_option_SubscribeOld::None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Old { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return moq_wire_option_SubscribeOld::None;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::SubscribeResponse::Old { 0: f0 } => Some(f0), _other => unreachable!() };
+    lower_moq_wire_option_SubscribeOld(given)
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_new_path(c_value: Option<&moq_wire_Vec_u64>, c_status: Option<&mut i32>) -> Option<moq_wire_SubscribeResponse>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_value ≡ None) }
+{
+    let a0 = match c_value { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let a0 = a0.into_value();
+    let given = moq_wire::messages::SubscribeResponse::Path { 0: a0 };
+    Some(moq_wire_SubscribeResponse { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_get_path(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> moq_wire_Vec_u64_ref
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_Vec_u64_ref { lent: Borrow::none() };
+        }
+        Ok(it) => it,
+    };
+    let mut is_some = false;
+    let some = &mut is_some;
+    let (own, lent) = own.lend(move |it| match match it { moq_wire::messages::SubscribeResponse::Path { 0: it, .. } => Some(it.as_slice()), _ => None } {
+        None => &[],
+        Some(it) => {
+            *some = true;
+            it
+        }
+    });
+    own.end();
+    if !is_some { return moq_wire_Vec_u64_ref { lent: Borrow::none() }; }
+    moq_wire_Vec_u64_ref { lent: lent }
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_into_path(c_self: Option<&moq_wire_SubscribeResponse>, c_status: Option<&mut i32>) -> Option<moq_wire_Vec_u64>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (c_self ≡ None) }
+{
+    let own = match c_self { None => missing(), Some(it) => match call::take(&it.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    } };
+    let mut own = own.own();
+    let is_it = match own.get_mut() { moq_wire::messages::SubscribeResponse::Path { .. } => true, _ => false };
+    if !is_it {
+        call::put_back(own);
+        return None;
+    }
+    let given = match call::move_out(own) { moq_wire::messages::SubscribeResponse::Path { 0: f0 } => Some(f0), _other => unreachable!() };
+    match given { None => None, Some(it) => Some(moq_wire_Vec_u64 { handle: call::handle(it) }) }
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_clone(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> Option<moq_wire_SubscribeResponse>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get().clone();
+    own.end();
+    Some(moq_wire_SubscribeResponse { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_eq(c_self: &mut moq_wire_SubscribeResponse_ref, c_other: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) ⊎ (¬ (IsThere c_other.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_SubscribeResponse_hash(c_self: &mut moq_wire_SubscribeResponse_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsThere c_self.old.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(own.get());
+    own.end();
+    given
+}
+

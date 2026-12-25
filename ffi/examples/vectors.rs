@@ -1,4 +1,4 @@
-//! Prints what the Rust answers, a JSON value on each line, for the other languages to compare: `vectors MOQ_TXT`.
+//! Prints what the Rust answers, a JSON value on each line, for the other languages to compare: `vectors CASES`.
 //!
 //! Every number is text, as JavaScript's own JSON can't read 64 bits. The calls of `auth` and `mux` are in the form that
 //! `replay::calls` describes.
@@ -22,7 +22,7 @@ mod replay;
 
 use rand::SeedableRng;
 use rand_pcg::Pcg64Mcg;
-use replay::{api, unhex};
+use replay::api;
 
 use rattle2_moq::{
     AuthError, Cache, Datagram, Group, GroupId, Kind, Message, Probe, ReadError, TrackId, Version,
@@ -47,6 +47,14 @@ const KINDS: [Kind; 4] = [Kind::Group, Kind::Probe, Kind::Datagram, Kind::AuthEr
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|it| format!("{it:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    let pairs = text.as_bytes().chunks(2);
+    pairs
+        .map(|it| std::str::from_utf8(it).expect("ASCII"))
+        .map(|it| u8::from_str_radix(it, 16).expect("hexadecimal"))
+        .collect()
 }
 
 fn option(value: Option<u64>) -> Value {
@@ -321,13 +329,15 @@ fn calls() {
 }
 
 fn main() {
-    let recorded = std::env::args().nth(1).expect("the path of moq.txt");
-    let recorded = std::fs::read_to_string(recorded).expect("moq.txt");
+    let recorded = std::env::args().nth(1).expect("the path of cases.txt");
+    let recorded = std::fs::read_to_string(recorded).expect("cases.txt");
     let mut all = BTreeSet::new();
     for line in recorded.lines() {
         let parts: Vec<&str> = line.split(' ').collect();
         // After the version and the kind.
-        if let (["lite" | "ietf", hex, _], Some(rest)) = (&parts[..], parts[1].get(4..)) {
+        if let (["lite_cases" | "ietf_cases", hex, ..], Some(rest)) =
+            (&parts[..], parts[1].get(4..))
+        {
             debug_assert_eq!(hex.len(), rest.len() + 4);
             all.insert(unhex(rest));
         }

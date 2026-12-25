@@ -1,0 +1,12 @@
+//! The same as a library for other crates of Rattle.
+
+#![total]
+#![never_panics]
+
+pub mod cases;
+pub mod edge;
+mod hear;
+pub mod session;
+mod stream;
+
+pub use cases::{pair_cases, peer_cases};

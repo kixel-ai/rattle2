@@ -276,9 +276,15 @@ impl Workspace {
                 if has("endpoints/tls") {
                     shared.push("generated/kuic_tls.rs".to_owned());
                 }
-                let of_sessions = ["endpoints", "model"].into_iter();
-                let of_sessions = of_sessions.filter(|file| it.ends_with("_session") && has(file));
-                shared.extend(of_sessions.map(|file| format!("generated/session_{file}.rs")));
+                if it.ends_with("_session") {
+                    if has("endpoints") {
+                        shared.push("generated/session_endpoints.rs".to_owned());
+                    }
+                    if has("model") || has("model/mod") {
+                        shared.push("generated/session_model.rs".to_owned());
+                        shared.push("generated/session_scenes.rs".to_owned());
+                    }
+                }
                 found.extend(shared);
             }
         }

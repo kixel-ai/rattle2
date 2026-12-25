@@ -15,8 +15,8 @@ struct Python<'a> {
     called: &'a RefCell<BTreeSet<String>>,
 }
 
-/// `api` has the functions that Python's plain values have too. `answered` has the functions whose answer to each line of `cases.txt`
-/// the interpreter wrote down.
+/// `api` has the functions that Python's plain values have too. `answered` has the functions whose cases and
+/// answers the interpreter wrote in `cases.txt`.
 pub fn program(
     library: &str,
     api: &Api,

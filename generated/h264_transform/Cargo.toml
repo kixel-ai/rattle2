@@ -17,7 +17,6 @@ sets = []
 mir2rs = { workspace = true }
 
 [dev-dependencies]
-chosen = { workspace = true }
 h264_transform = { path = ".", features = ["sets"] }
 record = { workspace = true }
 swole = "=0.2.0"

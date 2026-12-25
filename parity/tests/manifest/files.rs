@@ -535,6 +535,7 @@ const C: [Table; 3] = [
         &[
             "opaque = [\"a\"]",
             "handles = [\"a\", \"b\"]",
+            "pointers = [\"a\"]",
             "sources = [\"a.c\", \"b/c.c\"]",
             "host = [\"a\"]",
             "interpreted = [\"a\"]",
@@ -929,6 +930,7 @@ const WORDS: [&str; 39] = [
     "imports",
     "opaque",
     "handles",
+    "pointers",
     "sources",
     "host",
     "image",

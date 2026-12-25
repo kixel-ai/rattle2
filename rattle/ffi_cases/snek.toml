@@ -3,9 +3,17 @@ deps = ["ffi_runtime", "history"]
 # A library for `test.c`, which `just c` makes. Nothing ships it.
 [c]
 # What C only has the address of, or room for.
-handles = ["ffi_cases::bytes::BytesMut", "ffi_cases::bytes::BytesRef", "ffi_cases::bytes::Hold"]
+handles = [
+  "ffi_cases::bytes::BytesMut",
+  "ffi_cases::bytes::BytesRef",
+  "ffi_cases::bytes::Hold",
+]
 # What C has as the one address in it.
-pointers = ["ffi_cases::journal::Journal", "ffi_cases::journal::Reader", "ffi_cases::tally::Tally"]
+pointers = [
+  "ffi_cases::journal::Journal",
+  "ffi_cases::journal::Reader",
+  "ffi_cases::tally::Tally",
+]
 
 [c.exports]
 "ffi_cases::bytes::again" = "bytes_ref_copy"

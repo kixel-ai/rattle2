@@ -134,16 +134,16 @@ pub fn print() {
     }
     let mut streams: Vec<_> = regressions(root, "announce")
         .into_iter()
-        .map(|it| (true, it))
+        .map(|it| (true, it, " keep"))
         .collect();
     for index in 0..40 {
         let compress = index % 3 > 0;
-        streams.push((compress, announce_stream(&mut random, compress)));
+        streams.push((compress, announce_stream(&mut random, compress), ""));
     }
-    for (compress, stream) in streams {
+    for (compress, stream, keep) in streams {
         let version = if compress { 7 } else { 6 };
         println!(
-            "announces_cases {version:02x}{} {}",
+            "announces_cases {version:02x}{} {}{keep}",
             hex(&stream),
             mix(1, &announces(&stream, compress))
         );

@@ -432,6 +432,10 @@ def main(crate, package, answers, functions):
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         sys.exit("this runs x86-64 Linux programs, so it needs such a host")
     found = candidates(crate, answers, functions)
+    recorded = REPO / "rattle" / crate / "mir/cases.txt"
+    # The tests of a new crate include it.
+    recorded.parent.mkdir(exist_ok=True)
+    recorded.touch()
     with ThreadPoolExecutor(len(BUILDS)) as each:
         builds = dict(zip(BUILDS, each.map(lambda it: Build(package, *it), BUILDS.items())))
     folder = REPO / ".tmp"
@@ -461,10 +465,9 @@ def main(crate, package, answers, functions):
             chosen = [choices[it].result() for it in found]
     for _, said in chosen:
         print(said)
-    path = REPO / "rattle" / crate / "mir/cases.txt"
     # What the interpreter answered before, so that a run which picks the same changes nothing.
     old = {}
-    for line in path.read_text().splitlines() if path.exists() else ():
+    for line in recorded.read_text().splitlines():
         case, answer = line.split(" ")[:2], line.split(" ")[2:]
         if answer and answer[0] != "miri" and "oracle" not in answer[1:]:
             old[" ".join(case)] = answer[0]
@@ -472,11 +475,10 @@ def main(crate, package, answers, functions):
     for case, answer, is_shown in (it for lines, _ in chosen for it in lines):
         parts = [case, f"{answer} oracle" if answer is not None else old.get(case), "miri" if is_shown else None]
         text += " ".join(it for it in parts if it is not None) + "\n"
-    if path.exists() and path.read_text() == text:
+    if text and recorded.read_text() == text:
         print(f"{crate} has the same cases as before")
         return
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(text)
+    recorded.write_text(text)
     print(f"{crate} has new cases. Run `just mir {Path(crate).name}`")
 
 

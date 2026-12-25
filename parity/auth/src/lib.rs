@@ -234,16 +234,20 @@ fn record() {
             }
         }
     }
-    inputs.extend(inputs::limits());
+    let limits = inputs::limits();
+    inputs.extend(limits.iter().cloned());
     // A line of the cases can't be empty.
     inputs.retain(|it| !it.1.is_empty());
     for (name, input) in inputs {
+        // `record/choose.py` leaves out none of these.
+        let is_limit = limits.contains(&(name, input.clone()));
+        let keep = if is_limit { " keep" } else { "" };
         let hex: String = input.bytes().map(|it| format!("{it:02x}")).collect();
         let hash = target(name).0(input.as_bytes())
             .bytes()
             .fold(1_u64, |hash, it| {
                 hash.wrapping_mul(31).wrapping_add(u64::from(it))
             });
-        println!("{name}_cases {hex} {hash}");
+        println!("{name}_cases {hex} {hash}{keep}");
     }
 }

@@ -1,0 +1,336 @@
+-- What is given as a chain is one, and a cycle that is reported is there.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some, same_or_not
+from Rattle.snek_file.specs.Lemmas.NamedPins use in_both
+from Rattle.snek_file.specs.Meaning use Has
+from Rattle.snek_manifest.specs.Chains use IsChain, IsCycle, LeadsTo, Ordered, Reaches, itself, none, then, through
+from Rattle.snek_manifest.specs.Crates use Uses, Walk, chains_from, if_found, is_in, uses_of, visit, visit_all
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from native.Bool use eqb
+from native.List use drop, get_elem?, get_elem?-eq-none, length, lengths
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What is in a list
+
+is_there : (list : List ℕ) (it : ℕ) → is_in list it ≡ true → Has it list
+is_there [] _ never = absurd (grind_qf only never)
+is_there (first ∷ rest) it holds = by (eqb first it) refl holds (is_there rest it)
+  where
+    by : (same : Bool) → eqb first it ≡ same → same || is_in rest it ≡ true → (is_in rest it ≡ true → Has it rest) → Has it (first ∷ rest)
+    by true same _ _ = inl (grind only same)
+    by false _ holds later = inr (later holds)
+
+isnt_there : (list : List ℕ) (it : ℕ) → is_in list it ≡ false → ¬ Has it list
+isnt_there [] _ _ never = never
+isnt_there (first ∷ rest) it away (inl is) = absurd (grind only (away, is))
+isnt_there (first ∷ rest) it away (inr there) = isnt_there rest it (grind only away) there
+
+in_front : (front rest : List ℕ) (it : ℕ) → Has it front → Has it (front ++ rest)
+in_front front rest it there = (in_both it front rest).1 (inl there)
+
+at_end : (front : List ℕ) (it : ℕ) → Has it (front ++ [ it ])
+at_end front it = (in_both it front [ it ]).1 (inr (inl refl))
+
+-- ---- What a visit adds
+
+abbrev pub Reached : Uses → List ℕ → ℕ → List ℕ → Type 0
+Reached uses before at found = (other : ℕ) → Has other found → Has other before ⊎ Reaches uses at other
+
+-- From one list to another, which has this much more: all in order, and none of those that are open.
+abbrev pub Grows : Uses → List ℕ → List ℕ → List ℕ → Type 0
+Grows uses above before found =
+    Ordered uses found × ((other : ℕ) → Has other before → Has other found)
+      × ((other : ℕ) → Has other found → Has other above → Has other before)
+
+abbrev pub Visits : Uses → List ℕ → ℕ → List ℕ → List ℕ → Type 0
+Visits uses above at before found =
+    Grows uses above before found × Reached uses before at found × Has at found
+      × ((found ≡ before) ⊎ ((front : List ℕ) × (found ≡ front ++ [ at ])))
+
+if_found_ok : {A : Type 0} (walk : Walk) (go : List ℕ → Result A (List ℕ)) (it : A) → if_found walk go ≡ Ok it
+    → (found : List ℕ) × (walk ≡ Ok found) × (go found ≡ Ok it)
+if_found_ok (Err _) _ _ never = absurd (grind_qf only never)
+if_found_ok (Ok found) _ _ is = (found, refl, is)
+
+abbrev pub ReachedAll : Uses → List ℕ → List ℕ → List ℕ → Type 0
+ReachedAll uses before list found = (other : ℕ) → Has other found → Has other before ⊎ ((next : ℕ) × Has next list × Reaches uses next other)
+
+visits_all : (uses : Uses) (above : List ℕ) (go : ℕ → List ℕ → Walk)
+    → ((at : ℕ) (before found : List ℕ) → Ordered uses before → go at before ≡ Ok found → Visits uses above at before found)
+    → (list before found : List ℕ) → Ordered uses before → visit_all go list before ≡ Ok found
+    → Grows uses above before found × ReachedAll uses before list found × ((next : ℕ) → Has next list → Has next found)
+visits_all uses above go each [] before found order is =
+    let same : before ≡ found = grind_qf only is in
+    ((subst (Ordered uses) same order, (λ other there. subst (Has other) same there), λ other there _. subst (Has other) (sym same) there),
+      (λ other there. inl (subst (Has other) (sym same) there)), λ _ never. absurd never)
+visits_all uses above go each (first ∷ rest) before found order is =
+    let (mid, mid_is, is) = if_found_ok (go first before) (visit_all go rest) found is in
+    let ((mid_order, mid_keeps, mid_shut), mid_reached, first_there, _) = each first before mid order mid_is in
+    let ((found_order, keeps, shut), reached, all_there) = visits_all uses above go each rest mid found mid_order is in
+    ((found_order, (λ other there. keeps other (mid_keeps other there)), λ other there is_open. mid_shut other (shut other there is_open) is_open),
+      (λ other there. elim (reached other there) [
+        | inl earlier ↦ elim (mid_reached other earlier) [
+            | inl before_all ↦ inl before_all
+            | inr way ↦ inr (first, inl refl, way)
+          ]
+        | inr (next, is_next, way) ↦ inr (next, inr is_next, way)
+      ]), λ next there. elim there [
+        | inl is_first ↦ subst (λ it. Has it found) is_first (keeps first first_there)
+        | inr later ↦ all_there next later
+      ])
+
+-- It was there before.
+stays : (uses : Uses) (above : List ℕ) (at : ℕ) (before found : List ℕ) → Ordered uses before → Has at before → before ≡ found
+    → Visits uses above at before found
+stays uses above at before found order there same =
+    subst (Visits uses above at before) same
+      ((order, (λ _ there. there), λ _ there _. there), (λ _ there. inl there), there, inl refl)
+
+not_both : (above : List ℕ) (at other : ℕ) → Has other above → Has other (above ++ [ at ])
+not_both above at other there = in_front above [ at ] other there
+
+-- It is new, and comes after all that it uses.
+comes : (uses : Uses) (above : List ℕ) (at : ℕ) (before mid found : List ℕ) → ¬ Has at before → ¬ Has at above
+    → Grows uses (above ++ [ at ]) before mid × ReachedAll uses before (uses_of uses at) mid × ((next : ℕ) → Has next (uses_of uses at) → Has next mid)
+    → mid ++ [ at ] ≡ found → Visits uses above at before found
+comes uses above at before mid found new shut ((order, keeps, open_shut), reached, all_there) is =
+    let not_mid : ¬ Has at mid = λ there. new (open_shut at there (at_end above at)) in
+    subst (Visits uses above at before) is
+      ((then mid at order all_there not_mid, (λ other there. in_front mid [ at ] other (keeps other there)), λ other there is_open.
+          elim ((in_both other mid [ at ]).0 there) [
+            | inl earlier ↦ open_shut other earlier (not_both above at other is_open)
+            | inr (inl is_at) ↦ absurd (shut (subst (λ it. Has it above) (sym is_at) is_open))
+            | inr (inr never) ↦ absurd never
+          ]),
+        (λ other there. elim ((in_both other mid [ at ]).0 there) [
+          | inl earlier ↦ elim (reached other earlier) [
+              | inl before_all ↦ inl before_all
+              | inr (next, is_next, way) ↦ inr (through at next other is_next way)
+            ]
+          | inr (inl is_at) ↦ inr (subst (Reaches uses at) is_at (itself at))
+          | inr (inr never) ↦ absurd never
+        ]), at_end mid at, inr (mid, refl))
+
+visits : (uses : Uses) (fuel : ℕ) (above : List ℕ) (at : ℕ) (before found : List ℕ) → Ordered uses before
+    → visit uses fuel above at before ≡ Ok found → Visits uses above at before found
+visits uses zero above at before found order is = by (is_in before at) refl is
+  where
+    by : (known : Bool) → is_in before at ≡ known → cond known (Ok before) (Err (above ++ [ at ])) ≡ Ok found → Visits uses above at before found
+    by true known is = stays uses above at before found order (is_there before at known) (grind_qf only is)
+    by false _ never = absurd (grind_qf only never)
+visits uses (suc fuel) above at before found order is =
+    by (is_in before at) (is_in above at) refl refl
+      (visits_all uses (above ++ [ at ]) (visit uses fuel (above ++ [ at ])) (visits uses fuel (above ++ [ at ])) (uses_of uses at) before) is
+  where
+    by : (known is_open : Bool) → is_in before at ≡ known → is_in above at ≡ is_open
+        → ((mid : List ℕ) → Ordered uses before → visit_all (visit uses fuel (above ++ [ at ])) (uses_of uses at) before ≡ Ok mid
+          → Grows uses (above ++ [ at ]) before mid × ReachedAll uses before (uses_of uses at) mid
+            × ((next : ℕ) → Has next (uses_of uses at) → Has next mid))
+        → cond known (Ok before)
+            (cond is_open (Err (above ++ [ at ]))
+              (if_found (visit_all (visit uses fuel (above ++ [ at ])) (uses_of uses at) before) (λ found. Ok (found ++ [ at ])))) ≡ Ok found
+        → Visits uses above at before found
+    by true _ known _ _ is = stays uses above at before found order (is_there before at known) (grind_qf only is)
+    by false true _ _ _ never = absurd (grind_qf only never)
+    by false false new shut after is =
+        let (mid, mid_is, is) =
+          if_found_ok (visit_all (visit uses fuel (above ++ [ at ])) (uses_of uses at) before) (λ found. Ok (found ++ [ at ])) found is in
+        comes uses above at before mid found (isnt_there before at new) (isnt_there above at shut) (after mid order mid_is) (grind_qf only is)
+
+-- What comes in an order has all that its members use, and so all that they reach.
+closed : (uses : Uses) (chain : List ℕ) → Ordered uses chain → (at next : ℕ) → Has at chain → Has next (uses_of uses at) → Has next chain
+closed _ _ none _ _ never _ = absurd never
+closed uses _ (then front last order all_there _) at next there uses_it =
+    elim ((in_both at front [ last ]).0 there) [
+      | inl earlier ↦ in_front front [ last ] next (closed uses front order at next earlier uses_it)
+      | inr (inl is_last) ↦ in_front front [ last ] next (all_there next (subst (λ it. Has next (uses_of uses it)) (sym is_last) uses_it))
+      | inr (inr never) ↦ absurd never
+    ]
+
+reaches_in : (uses : Uses) (chain : List ℕ) → Ordered uses chain → (at other : ℕ) → Reaches uses at other → Has at chain → Has other chain
+reaches_in _ _ _ _ _ (itself _) there = there
+reaches_in uses chain order _ _ (through at next last uses_it way) there =
+    reaches_in uses chain order next last way (closed uses chain order at next there uses_it)
+
+pub visit_is_chain : (uses : Uses) (fuel at : ℕ) (chain : List ℕ) → visit uses fuel [] at [] ≡ Ok chain → IsChain uses at chain
+visit_is_chain uses fuel at chain is =
+    let ((order, _, _), reached, there, ends) = visits uses fuel [] at [] chain none is in
+    (order, elim ends [ inl is_none ↦ absurd (subst (Has at) is_none there) | inr last ↦ last ],
+      λ other. ((λ has. elim (reached other has) [ inl never ↦ absurd never | inr way ↦ way ]), λ way. reaches_in uses chain order at other way there))
+
+-- The chains are those of all crates, in their order.
+abbrev pub AreChains : Uses → ℕ → List (List ℕ) → Type 0
+AreChains _ _ [] = ⊤
+AreChains uses at (chain ∷ rest) = IsChain uses at chain × AreChains uses (at + 1) rest
+
+pub chains_are : (uses : Uses) (so_far : List (List ℕ)) (at : ℕ) (rest : Uses) (all : List (List ℕ)) → chains_from uses so_far at rest ≡ Ok all
+    → (more : List (List ℕ)) × (all ≡ so_far ++ more) × AreChains uses at more × (length more ≡ length rest)
+chains_are _ so_far _ [] all is = ([], sym (grind_qf only is) ∙ sym (append-nil so_far), tt, refl)
+chains_are uses so_far at (_ ∷ rest) all is =
+    let (chain, chain_is, is) =
+      if_found_ok (visit uses (length uses) [] at []) (λ chain. chains_from uses (so_far ++ [ chain ]) (at + 1) rest) all is in
+    let (more, all_is, are, long) = chains_are uses (so_far ++ [ chain ]) (at + 1) rest all is in
+    (chain ∷ more, all_is ∙ append_assoc so_far [ chain ] more, (visit_is_chain uses (length uses) at chain chain_is, are), ap suc long)
+
+-- ---- No list of different numbers below one is longer than that
+
+abbrev pub Differ : List ℕ → Type 0
+Differ [] = ⊤
+Differ (it ∷ rest) = (¬ Has it rest) × Differ rest
+
+abbrev pub AllBelow : ℕ → List ℕ → Type 0
+AllBelow limit list = (it : ℕ) → Has it list → it < limit
+
+without : ℕ → List ℕ → List ℕ
+without _ [] = []
+without it (first ∷ rest) = cond (eqb first it) rest (first ∷ without it rest)
+
+had : (it : ℕ) (list : List ℕ) (other : ℕ) → Has other (without it list) → Has other list
+unfolding without
+had _ [] _ never = never
+had it (first ∷ rest) other there = by (eqb first it) (had it rest other) there
+  where
+    by : (same : Bool) → (Has other (without it rest) → Has other rest) → Has other (cond same rest (first ∷ without it rest)) → Has other (first ∷ rest)
+    by true _ there = inr there
+    by false _ (inl is) = inl is
+    by false after (inr there) = inr (after there)
+
+still_differ : (it : ℕ) (list : List ℕ) → Differ list → Differ (without it list)
+unfolding without
+still_differ _ [] _ = tt
+still_differ it (first ∷ rest) (new, differ) = by (eqb first it) (still_differ it rest differ) (had it rest first)
+  where
+    by : (same : Bool) → Differ (without it rest) → (Has first (without it rest) → Has first rest) → Differ (cond same rest (first ∷ without it rest))
+    by true _ _ = differ
+    by false after was = ((λ there. new (was there)), after)
+
+gone : (it : ℕ) (list : List ℕ) → Differ list → ¬ Has it (without it list)
+unfolding without
+gone _ [] _ never = never
+gone it (first ∷ rest) (new, differ) there = by (eqb first it) refl (gone it rest differ) there
+  where
+    by : (same : Bool) → eqb first it ≡ same → ¬ Has it (without it rest) → ¬ Has it (cond same rest (first ∷ without it rest))
+    by true same _ there = let is : first ≡ it = grind only same in new (subst (λ it. Has it rest) (sym is) there)
+    by false other _ (inl is) = absurd (grind only (other, is))
+    by false _ after (inr there) = after there
+
+one_less : (it : ℕ) (list : List ℕ) → Has it list → length list ≡ suc (length (without it list))
+unfolding without
+one_less _ [] never = absurd never
+one_less it (first ∷ rest) there = by (eqb first it) refl there (one_less it rest)
+  where
+    by : (same : Bool) → eqb first it ≡ same → Has it (first ∷ rest) → (Has it rest → length rest ≡ suc (length (without it rest)))
+        → suc (length rest) ≡ suc (length (cond same rest (first ∷ without it rest)))
+    by true _ _ _ = refl
+    by false other (inl is) _ = absurd (grind only (other, is))
+    by false _ (inr more) after = ap suc (after more)
+
+few : (limit : ℕ) (list : List ℕ) → Differ list → AllBelow limit list → length list ≤ limit
+few zero [] _ _ = omega
+few zero (first ∷ _) _ below = absurd (omega only (below first (inl refl)))
+few (suc limit) list differ below = by (is_in list limit) refl
+    (few limit (without limit list) (still_differ limit list differ)) (few limit list differ)
+  where
+    lower : (it : ℕ) → Has it list → it ≢ limit → it < limit
+    lower it there other = omega only (below it there, other)
+    by : (there : Bool) → is_in list limit ≡ there → (AllBelow limit (without limit list) → length (without limit list) ≤ limit)
+        → (AllBelow limit list → length list ≤ limit) → length list ≤ suc limit
+    by true there shorter _ =
+        let less = shorter (λ it has. lower it (had limit list it has) (λ is. gone limit list differ (subst (λ it. Has it (without limit list)) is has))) in
+        omega only (less, one_less limit list (is_there list limit there))
+    by false away _ same =
+        let less = same (λ it has. lower it has (λ is. isnt_there list limit away (subst (λ it. Has it list) is has))) in
+        omega only less
+
+-- ---- A cycle that is reported is there
+
+leads_on : (uses : Uses) (above : List ℕ) (at next : ℕ) → LeadsTo uses above at → Has next (uses_of uses at) → LeadsTo uses (above ++ [ at ]) next
+leads_on _ [] _ _ _ uses_it = uses_it
+leads_on _ (_ ∷ []) _ _ before uses_it = (before, uses_it)
+leads_on uses (_ ∷ one ∷ rest) at next (first, before) uses_it = (first, leads_on uses (one ∷ rest) at next before uses_it)
+
+differ_more : (list : List ℕ) (it : ℕ) → Differ list → ¬ Has it list → Differ (list ++ [ it ])
+differ_more [] _ _ _ = ((λ never. never), tt)
+differ_more (first ∷ rest) it (new, differ) other =
+    ((λ there. elim ((in_both first rest [ it ]).0 there) [
+        | inl earlier ↦ new earlier
+        | inr (inl is) ↦ other (inl (sym is))
+        | inr (inr never) ↦ never
+      ]), differ_more rest it differ (λ there. other (inr there)))
+
+below_more : (limit : ℕ) (list : List ℕ) (it : ℕ) → AllBelow limit list → it < limit → AllBelow limit (list ++ [ it ])
+below_more limit list it below less other there =
+    elim ((in_both other list [ it ]).0 there) [
+      | inl earlier ↦ below other earlier
+      | inr (inl is) ↦ subst (λ it. it < limit) is less
+      | inr (inr never) ↦ absurd never
+    ]
+
+failed_at : (go : ℕ → List ℕ → Walk) (list before way : List ℕ) → visit_all go list before ≡ Err way
+    → (next : ℕ) × (mid : List ℕ) × Has next list × (go next mid ≡ Err way)
+failed_at _ [] _ _ never = absurd (grind_qf only never)
+failed_at go (first ∷ rest) before way is = by (go first before) refl is (failed_at go rest)
+  where
+    by : (walk : Walk) → go first before ≡ walk → if_found walk (visit_all go rest) ≡ Err way
+        → ((before way : List ℕ) → visit_all go rest before ≡ Err way → (next : ℕ) × (mid : List ℕ) × Has next rest × (go next mid ≡ Err way))
+        → (next : ℕ) × (mid : List ℕ) × Has next (first ∷ rest) × (go next mid ≡ Err way)
+    by (Err own) this is _ = (first, before, inl refl, this ∙ is)
+    by (Ok mid) _ is after = let (next, mid, there, is) = after mid way is in (next, mid, inr there, is)
+
+abbrev pub InRange : Uses → Type 0
+InRange uses = (at next : ℕ) → Has next (uses_of uses at) → next < length uses
+
+abbrev lost : List ℕ → Walk
+lost = Err
+
+way_is : (above way : List ℕ) (at : ℕ) → lost (above ++ [ at ]) ≡ lost way → way ≡ above ++ [ at ]
+way_is above way at is = sym (grind_qf only is)
+
+finds_cycle : (uses : Uses) (fuel : ℕ) (above : List ℕ) (at : ℕ) (before way : List ℕ) → InRange uses → LeadsTo uses above at
+    → Differ above → AllBelow (length uses) above → at < length uses → length above + fuel ≡ length uses
+    → visit uses fuel above at before ≡ Err way → IsCycle uses way
+finds_cycle uses zero above at before way range leads differ below less long is = by (is_in before at) (is_in above at) refl is
+  where
+    by : (known is_open : Bool) → is_in above at ≡ is_open → cond known (Ok before) (Err (above ++ [ at ])) ≡ Err way → IsCycle uses way
+    by true _ _ never = absurd (grind_qf only never)
+    by false true there is = (above, at, way_is above way at is, leads, is_there above at there)
+    by false false away _ =
+        let short = few (length uses) (above ++ [ at ]) (differ_more above at differ (isnt_there above at away)) (below_more (length uses) above at below less) in
+        absurd (omega (short, long, lengths))
+finds_cycle uses (suc fuel) above at before way range leads differ below less long is =
+    by (is_in before at) (is_in above at) refl
+      (λ next mid uses_it. finds_cycle uses fuel (above ++ [ at ]) next mid way range (leads_on uses above at next leads uses_it)) is
+  where
+    by : (known is_open : Bool) → is_in above at ≡ is_open
+        → ((next : ℕ) (mid : List ℕ) → Has next (uses_of uses at) → Differ (above ++ [ at ]) → AllBelow (length uses) (above ++ [ at ])
+          → next < length uses → length (above ++ [ at ]) + fuel ≡ length uses → visit uses fuel (above ++ [ at ]) next mid ≡ Err way → IsCycle uses way)
+        → cond known (Ok before)
+            (cond is_open (Err (above ++ [ at ]))
+              (if_found (visit_all (visit uses fuel (above ++ [ at ])) (uses_of uses at) before) (λ found. Ok (found ++ [ at ])))) ≡ Err way
+        → IsCycle uses way
+    by true _ _ _ never = absurd (grind_qf only never)
+    by false true there _ is = (above, at, way_is above way at is, leads, is_there above at there)
+    by false false away after is =
+        let (next, mid, uses_it, next_is) = failed_at (visit uses fuel (above ++ [ at ])) (uses_of uses at) before way (inner _ is) in
+        after next mid uses_it (differ_more above at differ (isnt_there above at away)) (below_more (length uses) above at below less)
+          (range at next uses_it) (omega (long, lengths)) next_is
+      where
+        inner : (walk : Walk) → if_found walk (λ found. Ok (found ++ [ at ])) ≡ Err way → walk ≡ Err way
+        inner (Err _) is = is
+        inner (Ok _) never = absurd (grind_qf only never)
+
+pub cycle_is : (uses : Uses) (so_far : List (List ℕ)) (at : ℕ) (rest : Uses) (way : List ℕ) → InRange uses → at + length rest ≡ length uses
+    → chains_from uses so_far at rest ≡ Err way → IsCycle uses way
+cycle_is _ _ _ [] _ _ _ never = absurd (grind_qf only never)
+cycle_is uses so_far at (_ ∷ rest) way range long is =
+    by (visit uses (length uses) [] at []) refl is (λ so_far. cycle_is uses so_far (at + 1) rest way range (omega (long)))
+  where
+    by : (walk : Walk) → visit uses (length uses) [] at [] ≡ walk
+        → if_found walk (λ chain. chains_from uses (so_far ++ [ chain ]) (at + 1) rest) ≡ Err way
+        → ((so_far : List (List ℕ)) → chains_from uses so_far (at + 1) rest ≡ Err way → IsCycle uses way) → IsCycle uses way
+    by (Err _) this is _ =
+        finds_cycle uses (length uses) [] at [] way range tt tt (λ _ never. absurd never) (omega (long)) (omega) (grind_qf only (this, is))
+    by (Ok chain) _ is after = after (so_far ++ [ chain ]) is

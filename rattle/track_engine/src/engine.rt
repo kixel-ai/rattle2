@@ -3,6 +3,7 @@
 use crate::config::Config;
 use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
 use crate::stall::Line;
+use crate::turns::Turns;
 use rangemap::one_sided::at_or_before;
 use slab::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
@@ -196,9 +197,7 @@ impl Engine {
             bounded: limit.is_some(),
             floors,
             seq: 0,
-            order: BTreeMap::new(),
-            listed: BTreeMap::new(),
-            floored: BTreeMap::new(),
+            turns: Turns::new(),
         };
         self.sessions.insert(session).ok()
     }
@@ -241,6 +240,8 @@ impl Engine {
             queued: false,
             listed: false,
             fills,
+            received: false,
+            readers: 0,
             line: Timeline::new(),
             came: Arrivals::new(),
             age: Moment::never(),
@@ -274,6 +275,15 @@ impl Engine {
         }
     }
 
+    /// The track's groups come from a peer. So a frame of a group may be as late as the next one starts, but for its first one,
+    /// since `moq-cli` 0.22.0 to 0.22.4 end each group of a video like that.
+    #[total]
+    pub fn receive(&mut self, track: Id) {
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.received = true;
+        }
+    }
+
     /// Whoever waits for the track's next group is woken, and nothing of it is billed any more.
     #[total]
     fn end_track(&mut self, track: Track)
@@ -288,6 +298,8 @@ impl Engine {
             queued: _,
             listed: _,
             fills: _,
+            received: _,
+            readers: _,
             line,
             came: _,
             age: _,
@@ -620,7 +632,7 @@ impl Engine {
     }
 
     /// The same with the frame's time, in the units of its track. `None` too if that is before the last one's, or if it isn't
-    /// between the groups below and above. All of these are the publisher's mistakes.
+    /// between the groups below and above, or at the start of the one above after `receive`. All of these are the publisher's mistakes.
     #[total]
     pub fn write_frame(&mut self, id: Id, frame: Frame<'_>) -> Option<Taken> {
         let cached = self.groups.get(id)?;

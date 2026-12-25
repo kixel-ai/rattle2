@@ -526,13 +526,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "moq_track"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
 name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -581,9 +574,6 @@ dependencies = [
  "moq-net",
  "moq_ietf_session",
  "moq_session",
- "moq_track",
- "rand",
- "rand_pcg",
  "swole",
  "tokio",
 ]
@@ -680,15 +670,6 @@ name = "rand_core"
 version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
-
-[[package]]
-name = "rand_pcg"
-version = "0.10.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb95882a1e14462c69aea9984bb261293ccfe6022ef8de0eda18bd5afb0052df"
-dependencies = [
- "rand_core",
-]
 
 [[package]]
 name = "rangemap"

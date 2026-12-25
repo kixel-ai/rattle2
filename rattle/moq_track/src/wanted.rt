@@ -1,4 +1,4 @@
-//! What moq-net's own track runs too, in `parity/wire/moq-net/wanted.rs`: one subscriber whose ranges overlap, change and end,
+//! What moq-net's own track runs too, in `parity/net/moq-net/wanted.rs`: one subscriber whose ranges overlap, change and end,
 //! over groups that come late, end, fail, come again and expire. It has to get the same groups in the same order, and be woken for
 //! each.
 

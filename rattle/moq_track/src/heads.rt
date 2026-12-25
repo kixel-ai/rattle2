@@ -1,14 +1,15 @@
-//! What moq-net's own track runs too, in `parity/wire/moq-net/heads.rs`: a session that is over its budget, whose live groups
+//! What moq-net's own track runs too, in `parity/net/moq-net/heads.rs`: a session that is over its budget, whose live groups
 //! lose their middle and keep their first frames for new readers. Both have to use the same bytes after each step, and each
 //! reader has to get as many frames before one that is gone.
 
 use crate::words::{at, mixed, tell};
 use track_engine::config::Config;
 use track_engine::engine::Engine;
+use track_demand::demand::{Order, Range, Start};
 use track_engine::read::Step;
 use track_ledger::table::Id;
 
-const ENTRY: u64 = 1712;
+const ENTRY: u64 = 1728;
 const LOST: u64 = 72;
 const GAP: u64 = 160;
 const SLOT: u64 = 104;
@@ -16,7 +17,7 @@ const SEGMENT: u64 = 48;
 /// `fetch.sh` gives moq-net the same, which has a MiB.
 const WARM: u64 = 2048;
 
-const TRACKS: usize = 2;
+const TRACKS: usize = 3;
 const READERS: usize = 2;
 
 #[derive(Clone, Copy)]
@@ -25,6 +26,8 @@ struct Written {
     group: Option<Id>,
     next: u64,
     readers: [Option<Id>; READERS],
+    /// Who follows the track, and takes nothing.
+    follower: Option<Id>,
 }
 
 /// Does what the bytes say, two for each step, and gives what that changed.
@@ -53,12 +56,14 @@ pub fn heads_cases(bytes: &[u8]) -> u64 {
 fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
     let Some(session) = engine.open_session(Some(3000 + at(bytes, 0) * 16), false) else { return };
     // Only a track whose source can be asked for the middle keeps a head.
-    let fills = at(bytes, 1) % 8 > 0;
-    let Some(first) = engine.open_track(Some(session), 0, fills) else { return };
-    let Some(second) = engine.open_track(Some(session), 1, fills) else { return };
+    let fills = at(bytes, 1);
+    let Some(first) = engine.open_track(Some(session), 0, fills % 2 == 0) else { return };
+    let Some(second) = engine.open_track(Some(session), 1, fills / 2 % 2 == 0) else { return };
+    let Some(third) = engine.open_track(Some(session), 2, fills / 4 % 2 == 0) else { return };
     let mut tracks = [
-        Written { track: first, group: None, next: 0, readers: [None; READERS] },
-        Written { track: second, group: None, next: 0, readers: [None; READERS] },
+        Written { track: first, group: None, next: 0, readers: [None; READERS], follower: None },
+        Written { track: second, group: None, next: 0, readers: [None; READERS], follower: None },
+        Written { track: third, group: None, next: 0, readers: [None; READERS], follower: None },
     ];
     let mut step = 2;
     'steps: while step < bytes.len() {
@@ -86,6 +91,10 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
                     }
                     None => 1,
                 }
+            }
+            12 if more >= 128 => {
+                follow(engine, &mut it, more, index as u64);
+                6
             }
             12 => {
                 if let Some(reader) = it.readers[which].take() {
@@ -135,6 +144,24 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
             }
         }
     }
+}
+
+/// Somebody follows the track, or doesn't any more. Every other one asks for nothing, which is the same to moq-net: it only
+/// knows subscribers. That one ranks a track by them first, and then by its publisher.
+#[total]
+fn follow(engine: &mut Engine, it: &mut Written, more: u64, index: u64) {
+    if let Some(reader) = it.follower.take() {
+        engine.close_reader(reader);
+        engine.set_rank(it.track, index);
+        return;
+    }
+    let Some(reader) = engine.open_reader(it.track, None, u64::MAX, u64::MAX) else { return };
+    if more / 4 % 2 == 0 {
+        let start = Start::Live { min: None, max: None };
+        engine.ask(reader, Some(Range { start, end: None, priority: 0, order: Order::Ascending }));
+    }
+    engine.set_rank(it.track, (more % 3).saturating_add(1).saturating_mul(256).saturating_add(index));
+    it.follower = Some(reader);
 }
 
 #[total]

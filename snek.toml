@@ -24,7 +24,6 @@ url = "https://github.com/moq-dev/moq"
 [upstream.moq.pins]
 archive = "08e77e1a5f8dee13f6a28269257566b5fcecfb88"
 auth = "e54eebe875009541acfb8c8ca45a0dfe40c4c987"
-cache = "4b945b473ae158ba06e3b910572674bba13e6e74"
 doorbell = "8bce98dec2529298120e8700f9133eac0344a11a"
 # What the fanout ring is compared with.
 fanout = "b6c15ed3c4b1babf95f5a48d34f3e0635a934ff5"
@@ -35,9 +34,9 @@ json = "b4a2b70402c241f63eccb6137e95ab20c5137caa"
 kongest = "e54eebe875009541acfb8c8ca45a0dfe40c4c987"
 msf = "b4a2b70402c241f63eccb6137e95ab20c5137caa"
 mux = "ed17f7d78b3229b9f5ecf359b1d1b74a91225427"
-# What moq_wire, moq_model and moq_route are compared with: the messages of moq-net, what its model decides, and its routes.
-# `wire` has the rest of it.
-net = "e54eebe875009541acfb8c8ca45a0dfe40c4c987"
+# What moq_wire, moq_model, moq_route and moq_track are compared with: the messages of moq-net, what its model decides, its routes,
+# and its tracks. `wire` has its sessions.
+net = "1331ffec0200ceedb86f5d3b18cac7afc527f69e"
 origin = "2c067cc4821e546c96d6683da7357dbd63a26d1c"
 paths = "e54eebe875009541acfb8c8ca45a0dfe40c4c987"
 priority = "b4a2b70402c241f63eccb6137e95ab20c5137caa"

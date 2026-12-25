@@ -1,4 +1,4 @@
-//! What moq-net's own track runs too, in `parity/wire/moq-net/late.rs`: groups that come late or never, the times of their
+//! What moq-net's own track runs too, in `parity/net/moq-net/late.rs`: groups that come late or never, the times of their
 //! frames, and readers that give up on them. The readers have to get the same groups, frames and ends.
 //!
 //! This side also polls readers that nothing woke, which must have nothing to find.
@@ -40,6 +40,13 @@ struct Made {
     group: Option<Id>,
 }
 
+/// The first key after a group. One that a session receives may start at the latest frame below it, if that isn't its first.
+#[total]
+fn free(it: &Made, is_received: bool) -> u64 {
+    let touches = is_received && !it.has_end && it.high > it.key && it.start.is_some_and(|start| it.high > start);
+    if touches { it.high } else { it.high.saturating_add(1) }
+}
+
 /// Which late groups `create` leaves out. Once the time for a gap is up, moq-net's reader settles it when it finds the group
 /// before, and then doesn't give one that lands there. Ours does, as long as it hasn't come so far. Only a reader that stops
 /// before the group above still wants one that is as late.
@@ -53,6 +60,8 @@ struct Settled {
     low: u64,
     /// Whether it has none for good.
     is_open: bool,
+    /// Whether a session receives the groups, whose frames may touch the next one's start.
+    is_received: bool,
 }
 
 /// A reader, and whether it waits for a wake.
@@ -133,6 +142,10 @@ pub fn late_cases(bytes: &[u8]) -> u64 {
 #[total]
 fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
     let Some(track) = engine.open_track(None, 0, false) else { return };
+    let is_received = at(bytes, 5) / 32 % 2 == 1;
+    if is_received {
+        engine.receive(track);
+    }
     let mut age = u64::MAX;
     if at(bytes, 5) >= 192 {
         age = at(bytes, 5) % 32 + 1;
@@ -149,7 +162,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
     }
     // moq-net's live joins start at the first group to come.
     let mut made = vec![Made { key: 0, high: 0, is_dropped: false, came_again: false, has_end: false, is_next: false, start: None, came: 0, group: engine.begin(track, 0) }];
-    let mut settled = Settled { now: 0, grace: u64::MAX, end: 0, low: u64::MAX, is_open: false };
+    let mut settled = Settled { now: 0, grace: u64::MAX, end: 0, low: u64::MAX, is_open: false, is_received };
     let mut now: u64 = 0;
     let mut step = HEAD;
     'steps: while step < bytes.len() {
@@ -180,7 +193,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
             10 | 14 if is_beyond(&made, more, settled.low) || is_above_again(&made, more) => {}
             5 | 6 | 7 | 8 | 9 | 10 => {
                 if let Some(index) = choose(&made, more % 16) {
-                    change(engine, &mut made, index, op % 16, more / 16, words);
+                    change(engine, &mut made, index, op % 16, more / 16, is_received, words);
                 }
             }
             // A time that may be wrong.
@@ -265,7 +278,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
 fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: Settled, kind: u64, more: u64, words: &mut Vec<u8>) {
     let mut next: u64 = 0;
     'last: for it in made.iter() {
-        next = it.high.saturating_add(1);
+        next = if kind == 1 { free(it, settled.is_received) } else { it.high.saturating_add(1) };
     }
     let is_new = kind < 3;
     let key = match kind {
@@ -284,7 +297,7 @@ fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: Settled
             is_free = it.key > key && below <= key && !it.is_next;
             break;
         }
-        below = it.high.saturating_add(1);
+        below = free(it, settled.is_received);
         index = index.saturating_add(1);
     }
     let (mut above, mut came) = (0, u64::MAX);
@@ -365,6 +378,7 @@ fn again(engine: &mut Engine, track: Id, made: &mut Vec<Made>, key: u64, end: u6
     let mut has_end = false;
     let is_last = is_last(made, key, end);
     'made: for index in 0..made.len() {
+        let above = made.get(index.saturating_add(1)).map(|it| it.key);
         let Some(it) = made.get_mut(index) else { return false };
         if it.key == key {
             if !it.is_dropped {
@@ -372,12 +386,14 @@ fn again(engine: &mut Engine, track: Id, made: &mut Vec<Made>, key: u64, end: u6
             }
             // Ours waits past a group that is too late without giving up on a dropped one after it, as moq-net does. Only one
             // with an end can be too late alone.
-            if has_end || is_last {
+            // moq-net still counts the first time that it had before, and ours starts over. So it leaves the next one room.
+            if has_end || is_last || above.is_some_and(|above| above <= it.high) {
                 return true;
             }
             it.group = engine.begin(track, key);
             it.is_dropped = false;
             it.came_again = true;
+            it.start = None;
             pair(words, 21, key);
             write(engine, it, it.high, words);
             return true;
@@ -438,7 +454,7 @@ fn finish_at(engine: &mut Engine, it: &mut Made, end: u64, words: &mut Vec<u8>) 
 
 /// Writes to an open group, or ends it.
 #[total]
-fn change(engine: &mut Engine, made: &mut Vec<Made>, index: usize, kind: u64, by: u64, words: &mut Vec<u8>) {
+fn change(engine: &mut Engine, made: &mut Vec<Made>, index: usize, kind: u64, by: u64, is_received: bool, words: &mut Vec<u8>) {
     let above = match made.get(index.saturating_add(1)) {
         Some(it) => it.key,
         None => u64::MAX,
@@ -446,7 +462,8 @@ fn change(engine: &mut Engine, made: &mut Vec<Made>, index: usize, kind: u64, by
     let Some(it) = made.get_mut(index) else { return };
     let to = it.high.saturating_add(by);
     if kind < 8 {
-        write(engine, it, to.min(above.saturating_sub(1)), words);
+        let most = if is_received { above } else { above.saturating_sub(1) };
+        write(engine, it, to.min(most), words);
         return;
     }
     if kind == 9 {

@@ -48,6 +48,10 @@ impl Engine {
         if it.demand.has_moved() && !had_moved {
             self.events.push_back(Event::Asked { track });
         }
+        let is_left = it.demand.is_empty();
+        if is_left {
+            self.requeue(track);
+        }
         self.regrace(track);
     }
 

@@ -1,0 +1,110 @@
+//! What a handle of C leads to: a value, or the place where one was. `Object` knows the value's type, and its node who uses it.
+//!
+//! The value's place has a lock of its own, which only a thread takes that has the node's lock or the value alone.
+
+ghost { from Rattle.ffi_runtime.specs.Objects use IsContent, IsObject, IsPlace, Keys, keys };
+
+use crate::gate::{Gate, Start, Status, Turn};
+use crate::kept::{Kept, Lent};
+use crate::life::{Ended, Idle, Piece};
+use crate::node::{Node, Reserved};
+use history::Seen;
+use std::algebra::Half;
+use std::boxed::Box;
+use std::cell::{HasKey, Seen as Of};
+use std::slot::Slot;
+use std::sync::KeyedMutex;
+
+enum Place<T> {
+    Empty,
+    /// Any number of uses may read it while its lifetime lasts.
+    Shared(Kept<T>, Lent<T>),
+}
+
+struct Inner<T> {
+    place: Place<T>,
+    /// The turn has the other half, so whoever has the value alone knows what is here.
+    link: Half,
+    ghost says: { IsPlace place (specs.nodes.count link) },
+}
+
+/// The inner part goes with the object, and then its lifetime is over.
+#[derive_where(Drop)]
+struct Content<T> {
+    inner: Slot<Inner<T>>,
+    over: Option<Ended>,
+    link: Of<Half>,
+    life: Of<Idle>,
+    ghost says: { IsContent inner over link life },
+}
+
+impl<T> HasKey for Content<T> {
+    ghost Key = { Keys };
+    ghost key = { λ it. keys it };
+}
+
+/// It is linear: only `end` takes it apart, which gives the value back.
+pub struct Object<T> {
+    node: &'static Node,
+    content: KeyedMutex<Content<T>>,
+    life: Idle,
+    ghost linked: { IsObject node.now content.first life },
+}
+
+/// A use that shares the value.
+pub struct Shared<T> {
+    piece: Piece,
+    lent: Lent<T>,
+    ghost fits: { piece.atom ≡ lent.atom },
+}
+
+impl<T> Shared<T> {
+    #[inline]
+    #[total]
+    pub fn get(&self) -> &T
+        ensures { result.now ≡ self.now.lent.value }
+    {
+        self.lent.get(&self.piece)
+    }
+}
+
+impl<T> Object<T> {
+    /// Does this with the value's place.
+    #[inline]
+    #[partial]
+    fn visit<R, F: FnOnce(Inner<T>) -> (Inner<T>, R)>(&self, work: F) -> R
+        requires allowed { (inner : _) → inner.link.name ≡ self.now.node.now.link → F-FnOnce.pre work inner }
+        requires keeps_link {
+            (inner : _) (out : _) → inner.link.name ≡ self.now.node.now.link → F-FnOnce.post work inner out
+            → out.0.link.name ≡ inner.link.name
+        }
+        ensures ran {
+            (inner : _) × (new : _) × (inner.link.name ≡ self.now.node.now.link) × F-FnOnce.post work inner (new, result)
+        }
+    {
+        let life = &self.life;
+        self.content.with(move |content|
+            requires life { content.old.life.1 ≡ life.now }
+            requires allowed {
+                (inner : _) → content.old.inner ≡ Some inner → inner.link.name ≡ content.old.link.1.name
+                → F-FnOnce.pre work inner
+            }
+            requires keeps_link {
+                (inner : _) (out : _) → inner.link.name ≡ content.old.link.1.name → F-FnOnce.post work inner out
+                → out.0.link.name ≡ inner.link.name
+            }
+            ensures same { (content.new.link ≡ content.old.link) × (content.new.life ≡ content.old.life) }
+            ensures ran {
+                (inner : _) × (new : _) × (inner.link.name ≡ content.old.link.1.name) × F-FnOnce.post work inner (new, result)
+            }
+        {
+            if let Some(ended) = content.over.take() {
+                life.outlasts(ended);
+                unreachable!()
+            }
+            let (inner, out) = work(content.inner.take());
+            content.inner.put(inner);
+            out
+        })
+    }
+}

@@ -4,14 +4,15 @@ pub from Rattle.core.specs.Threads.Algebra.Halves use count
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.specs.Gate use
     Event, Phase, Refusal, State, alone, bit, encode, fills, holds, is_borrowed, is_exclusive, is_loan, is_moved, is_outlived,
-    lent, limit, moved, refuses, replay, shares, taken, takes
+    leaves, lent, limit, moved, refuses, releases, replay, shares, taken, takes
 from Rattle.ffi_runtime.specs.Life use Life, Piece
 from Rattle.ffi_runtime.types use
     Alone, Borrowed, Ends, Exclusive, Full, Lent, Moved, Outlived, Shares, Taken, gate-Fill, gate-Gate, gate-Hold, gate-Phase,
-    gate-Rest, gate-Start, gate-Take, gate-Status as Status, gate-Turn as Turn
+    gate-Rest, gate-Start, gate-Take, gate-Status as Status, gate-Turn as Turn,
+    node-Held, node-Reserved
 from Rattle.history.specs use Log
 from RattleOwnership.Model use Model
-from RattleGenerated.Prelude use min, ◌≢◌
+from RattleGenerated.Prelude use Err, Ok, Result, min, ◌≢◌
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -188,3 +189,51 @@ names_in (some gate) = names gate
 -- At some time while the call ran, this happened to the node, after all that had by then.
 abbrev pub Happened : Names → Event → Log → Type 0
 Happened of event seen = (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode event ] })
+
+abbrev pub Reserved : Type 0
+Reserved = node-Reserved ℕ
+
+abbrev pub Held-Value : Type 0
+Held-Value = node-Held ℕ Piece
+
+-- What a use that has the value alone gives back, if it left the value as it was, lent it anew, or moved it out.
+abbrev pub IsTaken : Names → Reserved → Type 0
+IsTaken of it = (loan : _) × Whose of it.turn it.idle (taken loan) (link_code it.idle loan)
+
+abbrev pub IsRenewed : Names → Turn → (loan : Bool) (fresh : ℕ) → Type 0
+IsRenewed of turn loan fresh = (atom : _) × (was : _) × Whose of turn atom (taken was) (link_code fresh loan)
+
+abbrev pub IsEmptied : Names → Turn → Type 0
+IsEmptied of turn = (atom : _) × (was : _) × Whose of turn atom (taken was) 0
+
+abbrev pub IsHeld : Names → Held-Value → Type 0
+IsHeld of (node-Held.Shares piece) = piece.name ≡ of.life
+IsHeld of (node-Held.Alone turn idle) = Whose of turn idle alone (link_code idle true)
+
+abbrev pub release_of : Held-Value → Event
+release_of (node-Held.Shares _) = leaves
+release_of (node-Held.Alone _ _) = releases
+
+-- The answer is the machine's, after all that happened before. If it is no refusal, the use gets what it needs.
+abbrev pub Took : Names → Result Reserved Status → Log → Type 0
+Took of answer seen = (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] }) × by past answer
+  where
+    by : List Model → Result Reserved Status → Type 0
+    by past (Err status) = Refuses (refuses (replay past) takes) (some status)
+    by past (Ok it) =
+        let loan = is_loan (replay past).phase in
+        (refuses (replay past) takes ≡ none) × (it.idle ≡ (replay past).atom)
+          × Whose of it.turn it.idle (taken loan) (link_code it.idle loan)
+
+abbrev pub Held : Names → (at : ℕ) (exclusive : Bool) → Result Held-Value Status → Log → Type 0
+Held of at exclusive answer seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode (holds at exclusive) ] }) × by past answer
+  where
+    by : List Model → Result Held-Value Status → Type 0
+    by past (Err status) = Refuses (refuses (replay past) (holds at exclusive)) (some status)
+    by past (Ok (node-Held.Shares piece)) =
+        (refuses (replay past) (holds at exclusive) ≡ none) × (exclusive ≡ false)
+          × (piece ≡ record { name = of.life; atom = (replay past).atom })
+    by past (Ok (node-Held.Alone turn idle)) =
+        (refuses (replay past) (holds at exclusive) ≡ none) × (exclusive ≡ true) × (idle ≡ (replay past).atom)
+          × Whose of turn idle alone (link_code idle true)

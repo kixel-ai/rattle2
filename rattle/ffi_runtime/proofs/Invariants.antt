@@ -3,10 +3,22 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.ffi_runtime.crate.given use
     gate-impl-Gate-agree-given, gate-impl-Gate-empty-given, gate-impl-Gate-fill-given, gate-impl-Gate-give_back-given, gate-impl-Gate-hold-given, gate-impl-Gate-leave-given, gate-impl-Gate-new-given, gate-impl-Gate-release-given, gate-impl-Gate-renew-given, gate-impl-Gate-retire-given, gate-impl-Gate-share-given, gate-impl-Gate-take-given
+from Rattle.ffi_runtime.crate.given use object-Content-is_parametric-goal, object-Inner-is_parametric-goal
 from Rattle.ffi_runtime.specs.Gate use
     alone, empties, encode, fills, holds, is_loan, leaves, releases, renews, replay, retires, returns, shares, taken, takes
 from Rattle.ffi_runtime.specs.Nodes use turn_code
+from Rattle.ffi_runtime.specs.Objects use Inner, IsContent, IsPlace, link_in
+from Rattle.core.contracts use slot-Slot-read
+from Rattle.ffi_runtime.contracts use object-Inner-read, object-Place-read
+from RattleDescriptions.Reader use Reader
+from RattleGenerated.Logic.Types.Forms use read_code
+from RattleOwnership.Ends use Ends
+from RattleLanguage.Types use Declarations
+from RattleOwnership.Model use Model, left_of, number, pair, right_of
+from Prim.Native.Nat use suc, zero, ℕ
 from std.List use []
+from std.Option use Option, none, some
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
 
 abbrev pub gate-impl-Gate-new {𝓁} : gate-impl-Gate-new-given {𝓁}
 gate-impl-Gate-new = record { new-2-ghosts = record { items = [] } }
@@ -69,3 +81,36 @@ abbrev pub gate-impl-Gate-retire {𝓁} : gate-impl-Gate-retire-given {𝓁}
 gate-impl-Gate-retire = record {
   append-ghosts = λ _. record { next = encode retires };
 }
+
+-- What is in a value's place says the same of its lifetime whatever the value is.
+same_place {𝓁} : ⦃D : Declarations⦄ {T U : Type 0} {ends : Ends} (f : Reader T) (g : Reader U) (p : Model) {lends : ℕ}
+    → IsPlace (object-Place-read {𝓁} D T ends f p) lends → IsPlace (object-Place-read {𝓁} D U ends g p) lends
+same_place f g (number zero) is = is
+same_place f g (number (suc zero)) is = is
+same_place f g (number (suc (suc _))) is = is
+same_place f g (pair (number zero) _) is = is
+same_place f g (pair (number (suc zero)) _) is = is
+same_place f g (pair (number (suc (suc _))) _) is = is
+same_place f g (pair (pair _ _) _) is = is
+
+pub object-Inner-is_parametric {𝓁} : object-Inner-is_parametric-goal {𝓁}
+object-Inner-is_parametric D _ ends read m =
+    let instance declarations = D in
+    (λ it. record { lower = record { says = same_place {𝓁} {ends = ends} (read_code {𝓁}) read (left_of (right_of m)) it.lower.says } },
+      λ it. record { lower = record { says = same_place {𝓁} {ends = ends} read (read_code {𝓁}) (left_of (right_of m)) it.lower.says } })
+
+same_link {𝓁} : (D : Declarations) {T U : Type 0} {ends : Ends} (f : Reader T) (g : Reader U) (p : Model)
+    → link_in (slot-Slot-read {𝓁} D (Inner T) ends (object-Inner-read {𝓁} D T ends f) p)
+    ≡ link_in (slot-Slot-read {𝓁} D (Inner U) ends (object-Inner-read {𝓁} D U ends g) p)
+same_link _ _ _ (number _) = refl
+same_link _ _ _ (pair _ _) = refl
+
+same_content : {T U : Type 0} {inner : Option (Inner T)} {other : Option (Inner U)} {over : Option ℕ} {link : _} {life : _}
+    → link_in inner ≡ link_in other → IsContent inner over link life → IsContent other over link life
+same_content {over = none} same is = sym same ∙ is
+same_content {over = some _} _ is = is
+
+pub object-Content-is_parametric {𝓁} : object-Content-is_parametric-goal {𝓁}
+object-Content-is_parametric D _ ends read m =
+    (λ it. record { lower = record { says = same_content (same_link {𝓁} D {ends = ends} (read_code {𝓁}) read (left_of (right_of m))) it.lower.says } },
+      λ it. record { lower = record { says = same_content (same_link {𝓁} D {ends = ends} read (read_code {𝓁}) (left_of (right_of m))) it.lower.says } })

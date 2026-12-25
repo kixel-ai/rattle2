@@ -1,0 +1,53 @@
+-- What a handle leads to, and what its operations promise.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Threads.Algebra.Parts use Owned
+from Rattle.ffi_runtime.specs.Kept use Term
+from Rattle.ffi_runtime.specs.Life use Piece
+from Rattle.ffi_runtime.specs.Nodes use Names, link_code
+from Rattle.ffi_runtime.types use
+    Empty, object-Content, object-Inner, object-Object, object-Place, object-Shared
+from RattleOwnership.Model use Model
+from std.Bool use false
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+pub record Keys : Type 0 where
+  pub link : ℕ
+  pub life : ℕ
+
+mod _ (T : Type 0) where
+  abbrev pub Place : Type 0
+  Place = object-Place T Term Term
+
+  abbrev pub Inner : Type 0
+  Inner = object-Inner T Term Term
+
+  abbrev pub Content : Type 0
+  Content = object-Content T Term Term ℕ ℕ
+
+  abbrev pub Object : Type 0
+  Object = object-Object T Term Term ℕ ℕ Names
+
+  abbrev pub Shared : Type 0
+  Shared = object-Shared T Term Piece
+
+mod _ {T : Type 0} where
+  -- What the turn's half counts says what is here.
+  abbrev pub IsPlace : Place T → (lends : ℕ) → Type 0
+  IsPlace Empty lends = lends ≡ 0
+  IsPlace (object-Place.Shared kept lent) lends = (lends ≡ link_code kept.atom false) × (lent.atom ≡ kept.atom)
+
+  abbrev pub keys : Content T → Keys
+  keys it = record { link = it.link.1.name; life = it.life.1 }
+
+  abbrev pub link_in : Option (Inner T) → Option ℕ
+  link_in none = none
+  link_in (some it) = some it.link.name
+
+  -- It is empty only once its lifetime is over.
+  abbrev pub IsContent : Option (Inner T) → Option ℕ → (Model × Owned) → (Model × ℕ) → Type 0
+  IsContent inner none link _ = link_in inner ≡ some link.1.name
+  IsContent _ (some ended) _ life = ended ≡ life.1
+
+  abbrev pub IsObject : Names → Content T → (life : ℕ) → Type 0
+  IsObject node first life = keys first ≡ record { link = node.link; life = life }

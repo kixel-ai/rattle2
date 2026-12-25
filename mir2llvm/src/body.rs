@@ -1,6 +1,7 @@
 //! Writes a function's body. `logic/semantics/denotation/src` in Rattle says what each statement does.
 
 use crate::code::{BOOL, Code, Kind, POINTER, Scalar, U8, U32, U64, literal};
+use crate::debug::{self, Scope as Written};
 use crate::emit::{Dispatch, Emitter, Method, Purpose};
 use crate::form::Form;
 use crate::once;
@@ -8,8 +9,10 @@ use crate::planted;
 use crate::value::{self, Value};
 use rattle_ir::arms;
 use rattle_ir::layout::Layout;
+use rattle_ir::marks;
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Environment, Id, Result, Type, lookup};
+use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -50,6 +53,8 @@ pub struct Body<'e, 't, 'p> {
     pub lanes: Option<u64>,
     /// The local that the statement sets, if its memory is free for the result.
     goal: Option<usize>,
+    /// The function for debuggers, and the number of each statement in it.
+    written: Option<(Written<'t>, HashMap<*const Statement, usize>)>,
 }
 
 /// A place in memory.
@@ -65,15 +70,17 @@ pub enum Witness {
     Table(String, Option<usize>),
 }
 
-pub fn text(
-    emitter: &mut Emitter,
+pub fn text<'t>(
+    emitter: &mut Emitter<'t, '_>,
     function: &Function,
     environment: Environment,
     parameters: &[Id],
+    written: Option<Written<'t>>,
 ) -> Result<String> {
     let statements = function.body.as_ref().map_err(Clone::clone)?;
     let result = emitter.types.resolve(function.result, &environment)?;
     let mut body = Body::new(emitter, environment, result);
+    body.written = written.map(|it| (it, marks::numbers(statements)));
     body.check_terms()?;
     let count = function.locals.len();
     let once = once::find(statements, 0..count, function.parameters);
@@ -113,6 +120,9 @@ pub fn text(
             }
         };
         body.set(index, value);
+    }
+    if let Some(written) = written {
+        body.names(written, statements, parameters)?;
     }
     body.statements(statements)?;
     if body.is_live {
@@ -175,6 +185,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             is_live: true,
             lanes: None,
             goal: None,
+            written: None,
         }
     }
 
@@ -184,6 +195,64 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             if let Err(error) = term {
                 return Err(format!("the term t{index} has no value: {error}"));
             }
+        }
+        Ok(())
+    }
+
+    /// Tells debuggers what the parameters are called, and where the value of each is.
+    fn names(&mut self, written: Written, body: &[Statement], types: &[Id]) -> Result<()> {
+        let mut all = Vec::new();
+        let known = written.parameters(types.len());
+        for (index, it) in known.iter().enumerate() {
+            let next = &known[(index + 1) % known.len()].name;
+            let name = planted!(self.code.options, NextName => next, &it.name);
+            if name == "_" {
+                continue;
+            }
+            let Some(ty) = self.emitter.debug_type(types[index])? else {
+                continue;
+            };
+            let Some(own) = &mut self.emitter.debug else {
+                continue;
+            };
+            let variable = own.variable(written, index, name, ty);
+            let place = own.location(written, None);
+            all.push(variable);
+            let mut tells = |what: &str, value: &str, how: &str| {
+                let _ = writeln!(
+                    self.code.text,
+                    "  #dbg_{what}({value}, !{variable}, {how}, !{place})"
+                );
+            };
+            let local = &self.locals[index];
+            match &local.held {
+                // Each statement that changes it writes there.
+                None => {
+                    let ways = debug::parts(&local.form, false);
+                    for (room, how) in local.rooms.iter().zip(&ways) {
+                        tells("declare", &format!("ptr {room}"), how);
+                    }
+                }
+                // Nothing says whether it lives there from then on, or the statement only copies it.
+                Some(_)
+                    if local.is_once
+                        && debug::is_stored(body, index)
+                        && (it.is_mutable || self.emitter.has_cell(types[index])?) => {}
+                Some(Value::Leaves(values)) => {
+                    let ways = debug::parts(&local.form, true);
+                    let leaves = local.form.leaves.iter().flatten();
+                    for ((leaf, value), how) in leaves.zip(values).zip(&ways) {
+                        tells("value", &format!("{} {value}", leaf.scalar.text()), how);
+                    }
+                }
+                Some(Value::Memory { pointer, .. }) => {
+                    tells("declare", &format!("ptr {pointer}"), "!DIExpression()");
+                }
+                Some(Value::Any) => {}
+            }
+        }
+        if let Some(own) = &mut self.emitter.debug {
+            own.keep(written, &all);
         }
         Ok(())
     }
@@ -381,6 +450,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
     // ---- Statements
 
     fn statements(&mut self, statements: &[Statement]) -> Result<()> {
+        let around = self.code.place;
         for statement in statements {
             // Rattle refuses nothing here, and what is refused may be here.
             if !self.is_live {
@@ -396,8 +466,14 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
                 }
                 _ => None,
             };
+            if let (Some((scope, numbers)), Some(debug)) = (&self.written, &mut self.emitter.debug)
+            {
+                let number = numbers.get(&std::ptr::from_ref(statement)).copied();
+                self.code.place = Some(debug.location(*scope, number));
+            }
             self.statement(statement)?;
         }
+        self.code.place = around;
         Ok(())
     }
 

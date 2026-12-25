@@ -1,9 +1,9 @@
-use crate::mir::Mirs;
+use crate::mir::{Kind, Mirs};
 
 /// `build.rs` has no `snek`, so both sides know where the MIR is.
 #[test]
 fn a_build_reads_what_snek_keeps() {
-    let mirs = Mirs::new(&crate::caches().unwrap().join("snek"));
+    let mirs = Mirs::new(&crate::caches().unwrap().join("snek"), Kind::Mir);
     let digest = snek::Digest::of(b"");
     let theirs = mir2rs::store().unwrap().join(format!("{digest}.mir"));
     assert_eq!(mirs.path(digest), theirs);

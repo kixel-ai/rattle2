@@ -8,7 +8,7 @@
 use crate::abi::{Abi, Own, Sig, Ty};
 use crate::call::ident;
 use crate::collect::Sources;
-use crate::ir::{Access, Arg, Field, Form, Function, Mutability, Type, Variant};
+use crate::ir::{Access, Arg, Closure, Field, Form, Function, Mutability, Type, Variant};
 use crate::name::{escape, join, parameter, snake};
 use crate::package::Files;
 use std::cell::RefCell;
@@ -26,13 +26,21 @@ pub fn crate_of(library: &str) -> String {
     format!("{library}_c")
 }
 
-/// The crate with the C functions of a library whose header has the hash `contract`.
+/// The crate below that one, if the library has callbacks: a program defines a model of each, and has to have the declaration below it.
+pub fn raw_of(library: &str) -> String {
+    format!("{library}_raw")
+}
+
+/// The crates with the C functions of a library whose header has the hash `contract`: the files, each from the folder of all crates.
 pub fn files(abi: &Abi, sources: &Sources, names: &Names, contract: u64) -> Result<Files> {
+    let mut crates = abi.api.crates.iter();
     let mut writer = Writer {
+        never_panics: crates.all(|it| names.never_panics(it)),
         abi,
         sources,
         names,
         crates: RefCell::default(),
+        callbacks: BTreeMap::new(),
         types: String::new(),
         modules: BTreeMap::new(),
         exports: BTreeMap::new(),
@@ -61,12 +69,14 @@ pub fn files(abi: &Abi, sources: &Sources, names: &Names, contract: u64) -> Resu
 
 const HEAD: &str = "// Written by `snek ffi`. Do not edit.\n";
 
-/// What each module of functions uses.
-const USES: &str = "\
+/// What the contracts of each module of functions use.
+const GHOSTS: &str = "\
 ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
 ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+";
 
-use crate::types::*;
+/// What each module of functions uses.
+const USES: &str = "\
 use ffi_runtime::call::{self, Text, missing, refused};
 use ffi_runtime::cross::{Borrow, Loan, Near};
 use ffi_runtime::exclusive::Exclusive;
@@ -83,17 +93,24 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 ";
 
+/// The start of the file with what a proof takes as given of C, as `mir2llvm` compares it.
+const AXIOMS: &str = "the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C\n";
+
 const TACTIC: &str = "\
 -- Written by `snek ffi`.
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 ";
 
 struct Writer<'a> {
+    /// Whether no function of the crates panics. If one may, no contract here says when a function of ours does.
+    never_panics: bool,
     abi: &'a Abi<'a>,
     sources: &'a Sources,
     names: &'a Names,
     /// Those that it names something of.
     crates: RefCell<BTreeSet<String>>,
+    /// The declaration of what calls each callback, with the types of its function and data, and its model.
+    callbacks: BTreeMap<String, Callback>,
     /// The C types, and what makes a value of each and back.
     types: String,
     modules: BTreeMap<String, String>,
@@ -103,6 +120,11 @@ struct Writer<'a> {
     borrows: BTreeSet<String>,
     /// The types that C copies and never looks into: the bytes of each unit, and how many.
     values: BTreeMap<String, String>,
+}
+
+struct Callback {
+    signature: String,
+    model: String,
 }
 
 /// One argument of a call, as its body goes.
@@ -145,35 +167,101 @@ impl Pass {
 impl Writer<'_> {
     fn finish(self) -> Files {
         let name = crate_of(&self.abi.prefix);
+        let raw = raw_of(&self.abi.prefix);
+        let has_raw = !self.callbacks.is_empty();
+        let own = |of: &str| match has_raw {
+            true => format!("use {raw}::{of}::*;\n"),
+            false => format!("use crate::{of}::*;\n"),
+        };
+        let uses = match has_raw {
+            true => own("calls") + &own("types"),
+            false => own("types"),
+        };
         let mut modules: BTreeMap<String, String> = self
             .modules
             .into_iter()
-            .map(|(it, text)| (it, format!("{HEAD}\n{USES}\n{text}")))
+            .map(|(it, text)| (it, format!("{HEAD}\n{GHOSTS}\n{uses}{USES}\n{text}")))
             .collect();
-        modules.insert(
-            "types".into(),
-            format!(
-                "{HEAD}\nuse ffi_runtime::call::Text;\nuse ffi_runtime::cross::{{Borrow, Loan, Near}};\nuse ffi_runtime::exclusive::Exclusive;\n\
-                 use ffi_runtime::handle::Handle;\nuse std::mem::MaybeUninit;\n\n{}",
-                self.types
-            ),
+        let types = format!(
+            "{HEAD}\nuse ffi_runtime::call::Text;\nuse ffi_runtime::cross::{{Borrow, Loan, Near}};\nuse ffi_runtime::exclusive::Exclusive;\n\
+             use ffi_runtime::handle::Handle;\nuse std::mem::MaybeUninit;\n\n{}",
+            self.types
         );
-        let crates: Vec<&str> = self.abi.api.crates.iter().map(String::as_str).collect();
+        let crates = self.abi.api.crates.join(", ");
+        let mark = if self.never_panics {
+            "#![never_panics]\n"
+        } else {
+            ""
+        };
         let named = self.crates.borrow();
         let mut deps: BTreeSet<&str> = named.iter().map(String::as_str).collect();
         deps.extend(["ffi_runtime", "history"]);
+        let deps_of = |all: &BTreeSet<&str>| {
+            let all: Vec<String> = all.iter().map(|it| format!("\"{it}\"")).collect();
+            all.join(", ")
+        };
+        let below = deps_of(&deps);
+        let mut files = Vec::new();
+        let types_in = if has_raw { &raw } else { &name };
+        if has_raw {
+            let mut calls = format!("{HEAD}\nuse crate::types::*;\n\n");
+            let mut declared = String::new();
+            let mut models = format!(
+                "{HEAD}\n{}{}use ffi_runtime::call;\n\n",
+                own("calls"),
+                own("types")
+            );
+            for (it, callback) in &self.callbacks {
+                // Only C knows what is there.
+                let _ = write!(
+                    calls,
+                    "pub struct {it} {{\n    _at: (),\n}}\n\npub struct {it}_data {{\n    _at: (),\n}}\n\n"
+                );
+                let _ = writeln!(declared, "    pub safe fn {it}_call{};", callback.signature);
+                let _ = write!(
+                    models,
+                    "#[unsafe(defines({raw}::calls::{it}_call))]\nfn {it}_call{}\n",
+                    callback.model
+                );
+            }
+            let _ = write!(calls, "unsafe extern \"Rattle\" {{\n{declared}}}\n");
+            let lib = format!(
+                "{HEAD}//! The types that C has for {crates}, and the callbacks that it passes.\n#![targets(\"x86_64-linux\")]\n\
+                 {mark}\npub mod calls;\npub mod types;\n"
+            );
+            files.extend([
+                (
+                    format!("{raw}/snek.toml"),
+                    format!("# Written by `snek ffi`. Do not edit.\ndeps = [{below}]\n"),
+                ),
+                (format!("{raw}/src/lib.rt"), lib),
+                (format!("{raw}/src/calls.rt"), calls),
+                (
+                    format!("{raw}/src/types.rt"),
+                    types.replace("pub(crate) ", "pub "),
+                ),
+                (format!("{raw}/proofs/Lib.antt"), TACTIC.into()),
+            ]);
+            modules.insert("models".into(), models);
+            deps.insert(&raw);
+        } else {
+            modules.insert("types".into(), types);
+        }
         let list = |all: &BTreeSet<String>| {
             all.iter()
-                .map(|it| format!("  \"{name}::types::{it}\",\n"))
+                .map(|it| format!("  \"{types_in}::types::{it}\",\n"))
                 .collect::<String>()
         };
         let mut manifest = format!(
             "# Written by `snek ffi`. Do not edit.\ndeps = [{}]\n\n[c]\nhandles = [\"ffi_runtime::call::Held\", \"ffi_runtime::node::Node\"]\n",
-            deps.iter()
-                .map(|it| format!("\"{it}\""))
-                .collect::<Vec<_>>()
-                .join(", ")
+            deps_of(&deps)
         );
+        if has_raw {
+            let all = self.callbacks.keys();
+            let all = all
+                .map(|it| format!("  \"{raw}::calls::{it}\",\n  \"{raw}::calls::{it}_data\",\n"));
+            let _ = write!(manifest, "opaque = [\n{}]\n", all.collect::<String>());
+        }
         let _ = write!(
             manifest,
             "pointers = [\n{}]\nborrows = [\n{}]\n\n[c.values]\n",
@@ -183,28 +271,43 @@ impl Writer<'_> {
         for (path, unit) in &self.values {
             let _ = writeln!(manifest, "\"{path}\" = \"{unit}\"");
         }
+        if has_raw {
+            manifest += "\n[c.imports]\n";
+            let mut axioms = AXIOMS.to_string();
+            for (it, callback) in &self.callbacks {
+                let _ = writeln!(manifest, "\"{raw}::calls::{it}_call\" = \"*\"");
+                let _ = write!(
+                    axioms,
+                    "\naxiom {raw}::calls::{it}_call, of the function that its first argument leads to\n    \
+                     // Why: the header says that a callback has to return, may not unwind, and owns the handles that it gets and gives.\n    \
+                     pub safe fn {it}_call{};\n",
+                    callback.signature
+                );
+            }
+            files.push((format!("{name}/imports.axioms"), axioms));
+        }
         manifest += "\n[c.exports]\n";
         for (path, c) in &self.exports {
             let _ = writeln!(manifest, "\"{name}::{path}\" = \"{c}\"");
         }
         let mut main = format!(
-            "{HEAD}//! The C functions of {}, which Rattle proves with them. `just c` makes the library.\n#![targets(\"x86_64-linux\")]\n\
-             #![never_panics]\n\n",
-            crates.join(", ")
+            "{HEAD}//! The C functions of {crates}, which Rattle proves with them. `just c` makes the library.\n#![targets(\"x86_64-linux\")]\n\
+             {mark}\n"
         );
         for it in modules.keys() {
-            let _ = writeln!(main, "pub mod {it};");
+            let public = if it == "models" { "" } else { "pub " };
+            let _ = writeln!(main, "{public}mod {it};");
         }
         main += "\nfn main() {}\n";
-        let mut files = vec![
-            ("snek.toml".to_string(), manifest),
-            ("src/main.rt".into(), main),
-            ("proofs/Invariants.antt".into(), invariants(&name)),
-            ("proofs/Lib.antt".into(), TACTIC.into()),
-        ];
+        files.extend([
+            (format!("{name}/snek.toml"), manifest),
+            (format!("{name}/src/main.rt"), main),
+            (format!("{name}/proofs/Invariants.antt"), invariants(&name)),
+            (format!("{name}/proofs/Lib.antt"), TACTIC.into()),
+        ]);
         let sources = modules
             .into_iter()
-            .map(|(it, text)| (format!("src/{it}.rt"), text));
+            .map(|(it, text)| (format!("{name}/src/{it}.rt"), text));
         files.extend(sources);
         files
     }
@@ -218,9 +321,17 @@ impl Writer<'_> {
     /// A function that C has by this name.
     fn export(&mut self, module: &str, sig: &Sig, clauses: &str, body: &str) -> Result<()> {
         let mut params = Vec::new();
-        let mut clauses = clauses.to_string();
+        let mut clauses = match self.never_panics {
+            true => clauses.to_string(),
+            false => String::new(),
+        };
         for (name, ty) in &sig.params {
-            params.push(format!("{}: {}", raw(name), self.parameter(ty)?));
+            let ty_text = match ty {
+                Ty::Fn(..) => format!("Option<&'static {}_{name}>", sig.name),
+                Ty::Data => format!("Option<&'static {}_{name}>", sig.name),
+                _ => self.parameter(ty)?,
+            };
+            params.push(format!("{}: {ty_text}", raw(name)));
             // C has room there, and nothing in it that would be lost.
             if matches!(ty, Ty::Out(it) if **it != Ty::Status) {
                 clauses = format!("    requires {{ {}.old ≡ None }}\n{clauses}", raw(name));
@@ -249,6 +360,10 @@ impl Writer<'_> {
     /// What every library has.
     fn library(&mut self, contract: u64) {
         let lib = self.abi.prefix.clone();
+        let hold_panics = match self.never_panics {
+            true => "    panics_only_if { status ≡ None }\n",
+            false => "",
+        };
         let text = format!(
             r#"use ffi_runtime::call::Held;
 use ffi_runtime::node::Node;
@@ -282,8 +397,7 @@ pub unsafe fn {lib}_hold(
     status: Option<&mut i32>,
 ) -> Option<Box<Held>>
     requires {{ (it : _) → node ≡ Some it → IsLend it.now epoch seen }}
-    panics_only_if {{ status ≡ None }}
-{{
+{hold_panics}{{
     call::hold(node, epoch, seen, is_mut, status)
 }}
 
@@ -319,8 +433,9 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
             Type::Int(int) => int.rust().into(),
             Type::U128 => "u128".into(),
             Type::I128 => "i128".into(),
-            Type::F32 => "f32".into(),
-            Type::F64 => "f64".into(),
+            // C's may be NaN. A crate with one that never is has another type, which Rattle refuses then.
+            Type::F32 => "std::num::MaybeNan<f32>".into(),
+            Type::F64 => "std::num::MaybeNan<f64>".into(),
             Type::Array(n, it) => format!("[{}; {n}]", self.own(it)?),
             Type::Option(it) => format!("Option<{}>", self.own(it)?),
             Type::Result(ok, err) => format!("Result<{}, {}>", self.own(ok)?, self.own(err)?),
@@ -395,8 +510,8 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
             Ty::Void => "()".into(),
             Ty::Bool => "bool".into(),
             Ty::Int(int) => int.rust().into(),
-            Ty::F32 => "f32".into(),
-            Ty::F64 => "f64".into(),
+            Ty::F32 => "std::num::MaybeNan<f32>".into(),
+            Ty::F64 => "std::num::MaybeNan<f64>".into(),
             Ty::U128 => "snek_u128".into(),
             Ty::Struct(name) | Ty::Enum(name) => name.clone(),
             Ty::Status => "i32".into(),
@@ -531,7 +646,8 @@ pub unsafe fn {lib}_release(_node: Option<&'static Node>, _epoch: u64, _is_mut: 
         Some(match ty {
             Type::Bool => "false".into(),
             Type::Int(_) => "0".into(),
-            Type::F32 | Type::F64 => "0.0".into(),
+            Type::F32 => "std::num::MaybeNan::<f32>::new(0.0)".into(),
+            Type::F64 => "std::num::MaybeNan::<f64>::new(0.0)".into(),
             Type::U128 | Type::I128 => "snek_u128 { lo: 0, hi: 0 }".into(),
             Type::Option(_) => format!("{}::None", self.key(ty)),
             Type::Result(_, err) => match &**err {
@@ -941,12 +1057,7 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
             let clauses = "    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }\n";
             let body = match own {
                 Own::Free => {
-                    let end = match object.sync {
-                        true => "let _ = call::free(handle);",
-                        false => {
-                            "match call::free(handle) { None => {}, Some(it) => { let _ = it.into_inner(); } }"
-                        }
-                    };
+                    let end = self.freed(i);
                     // A handle that is given up isn't lent.
                     self.line(
                         &module,
@@ -1008,7 +1119,144 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
         Ok(())
     }
 
+    /// What gives up the `handle` of an object.
+    fn freed(&self, i: usize) -> &'static str {
+        match self.abi.api.objects[i].sync {
+            true => "let _ = call::free(handle);",
+            false => {
+                "match call::free(handle) { None => {}, Some(it) => { let _ = it.into_inner(); } }"
+            }
+        }
+    }
+
     // ---- Functions
+
+    /// The closure of ours that calls a function of C's, whose declaration has this name.
+    fn closure(&mut self, name: &str, closure: &Closure) -> Result<String> {
+        let mut signature = format!("(function: &{name}, data: Option<&{name}_data>");
+        let mut model =
+            "(_function: &".to_string() + &format!("{name}, _data: Option<&{name}_data>");
+        let (mut params, mut passed, mut ends) = (Vec::new(), String::new(), String::new());
+        for (n, ty) in closure.params.iter().enumerate() {
+            params.push(format!("p{n}: {}", self.own(ty)?));
+            let (c, value, end) = match ty.some() {
+                Type::Object(i) => {
+                    let object = self.abi.object(*i);
+                    let (make, end) = (self.handle(*i, "it"), self.freed(*i));
+                    let end = format!("let {object} {{ handle }} = it; {end}");
+                    match ty.some() == ty {
+                        true => (
+                            object,
+                            make.replace("(it)", &format!("(p{n})")),
+                            format!("    let it = p{n};\n    {end}\n"),
+                        ),
+                        false => (
+                            format!("Option<{object}>"),
+                            format!("match p{n} {{ None => None, Some(it) => Some({make}) }}"),
+                            format!("    match p{n} {{ None => {{}}, Some(it) => {{ {end} }} }}\n"),
+                        ),
+                    }
+                }
+                _ => (
+                    self.passed(ty)?,
+                    self.lower(ty, &format!("p{n}")),
+                    format!("    let _ = p{n};\n"),
+                ),
+            };
+            signature += &format!(", p{n}: {c}");
+            model += &format!(", p{n}: {c}");
+            passed += &format!(", {value}");
+            ends += &end;
+        }
+        // The room for what C gives: its type there, and what is in it if C puts nothing there.
+        let room = |ty: &Type| -> Result<[String; 2]> {
+            Ok(match ty.some() {
+                Type::Object(i) => [format!("Option<{}>", self.abi.object(*i)), "None".into()],
+                _ => {
+                    let zero = self.zero(ty);
+                    let zero = zero.ok_or("a callback gives a value that only its crate makes")?;
+                    [self.passed(ty)?, zero]
+                }
+            })
+        };
+        // What ours is of that.
+        let take = |ty: &Type, value: &str| match ty.some() {
+            Type::Unit => "()".to_string(),
+            some @ Type::Object(i) => {
+                let object = self.abi.object(*i);
+                let inner = if self.abi.api.objects[*i].sync {
+                    "it"
+                } else {
+                    "it.into_inner()"
+                };
+                let it = format!(
+                    "{{ let {object} {{ handle }} = it; match call::free(handle) {{ None => missing(), Some(it) => {inner} }} }}"
+                );
+                match some == ty {
+                    true => format!("match {value} {{ None => missing(), Some(it) => {it} }}"),
+                    false => format!("match {value} {{ None => None, Some(it) => Some({it}) }}"),
+                }
+            }
+            _ => self.lift(ty, value),
+        };
+        let call = |outs: &str| format!("{name}_call(function, data{passed}{outs})");
+        let body = match &closure.err {
+            None => {
+                if closure.ok == Type::Unit {
+                    model += &format!(") {{\n{ends}}}\n");
+                    signature += ")";
+                    call("")
+                } else {
+                    let [c, zero] = room(&closure.ok)?;
+                    signature += &format!(") -> {c}");
+                    model += &format!(") -> {c} {{\n{ends}    {zero}\n}}\n");
+                    format!("let given = {}; {}", call(""), take(&closure.ok, "given"))
+                }
+            }
+            Some(err) => {
+                let (mut lets, mut outs) = (String::new(), String::new());
+                // What C put in the room that its answer isn't about.
+                let mut rests = [String::new(), String::new()];
+                for (n, (at, ty)) in [("ok", &closure.ok), ("err", err)].into_iter().enumerate() {
+                    if *ty == Type::Unit {
+                        continue;
+                    }
+                    let [c, zero] = room(ty)?;
+                    lets += &format!("let mut {at}: {c} = {zero}; ");
+                    outs += &format!(", &mut {at}");
+                    signature += &format!(", {at}: &mut {c}");
+                    model += &format!(", _{at}: &mut {c}");
+                    if let Type::Object(i) = ty.some() {
+                        rests[n] = format!(
+                            "match {at} {{ None => {{}}, Some(it) => {{ let {} {{ handle }} = it; {} }} }} ",
+                            self.abi.object(*i),
+                            self.freed(*i)
+                        );
+                    }
+                }
+                signature += ") -> bool";
+                model += &format!(") -> bool {{\n{ends}    false\n}}\n");
+                format!(
+                    "{lets}if {} {{ {}Ok({}) }} else {{ {}Err({}) }}",
+                    call(&outs),
+                    rests[1],
+                    take(&closure.ok, "ok"),
+                    rests[0],
+                    take(err, "err")
+                )
+            }
+        };
+        let mutable = if closure.is_mut { "mut " } else { "" };
+        // A closure has the crate's mark unless it says so itself.
+        let clause = match self.never_panics && body.contains("missing()") {
+            true => "panics_only_if { ⊤ } ",
+            false => "",
+        };
+        let text = format!("&{mutable}|{}| {clause}{{ {body} }}", params.join(", "));
+        self.callbacks
+            .insert(name.to_string(), Callback { signature, model });
+        Ok(text)
+    }
 
     fn function(&mut self, function: &Function, owner: Option<&Type>) -> Result<()> {
         if function.holds {
@@ -1046,6 +1294,25 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
             let fail = format!(
                 "Err(why) => {{\n{undo}            refused(c_status, why);\n            return{zero};\n        }}"
             );
+            if let (Type::Closure(closure), Arg::Param(n)) = (ty.base(), arg) {
+                let c = raw(&parameter(&function.params[*n].name));
+                let name = format!("{}_{}", sig.name, parameter(&function.params[*n].name));
+                let value = self.closure(&name, closure)?;
+                // C may give no handle, or one that is still in use, where one is needed.
+                panics.push(match value.contains("missing()") {
+                    true => "⊤".into(),
+                    false => format!("({c} ≡ None)"),
+                });
+                let ready = format!(
+                    "let function = match {c} {{ None => missing(), Some(it) => it }};\n    let data = {};\n    let a{n} = {value};",
+                    raw(&Abi::data(&function.params[*n]))
+                );
+                passes.push(Pass {
+                    ready: Some(ready),
+                    ..Pass::plain(format!("a{n}"))
+                });
+                continue;
+            }
             let pass = self.argument(function, *arg, ty, &fail, &mut checks, &mut panics)?;
             passes.push(pass);
         }
@@ -1067,7 +1334,8 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
             Ty::Void => "()".into(),
             Ty::Bool => "false".into(),
             Ty::Int(_) => "0".into(),
-            Ty::F32 | Ty::F64 => "0.0".into(),
+            Ty::F32 => "std::num::MaybeNan::<f32>::new(0.0)".into(),
+            Ty::F64 => "std::num::MaybeNan::<f64>::new(0.0)".into(),
             Ty::U128 => "snek_u128 { lo: 0, hi: 0 }".into(),
             Ty::Struct(name) | Ty::Enum(name) => match self.named(name) {
                 Some(it) => match self.zero(&it) {
@@ -1496,19 +1764,22 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
         Ok(out)
     }
 
+    /// The new handle of a value.
+    fn handle(&self, i: usize, value: &str) -> String {
+        let name = self.abi.object(i);
+        match self.abi.api.objects[i].sync {
+            true => format!("{name} {{ handle: call::handle({value}) }}"),
+            false => format!("{name} {{ handle: call::handle(Exclusive::new({value})) }}"),
+        }
+    }
+
     /// Gives C what a call gave.
     fn give(&self, function: &Function, sig: &Sig, value: &str) -> Result<String> {
         let oks = function.oks();
         let one = |ty: &Type, value: &str| -> Result<String> {
             Ok(match ty.some() {
                 Type::Object(i) => {
-                    let name = self.abi.object(*i);
-                    let make = |value: &str| match self.abi.api.objects[*i].sync {
-                        true => format!("{name} {{ handle: call::handle({value}) }}"),
-                        false => {
-                            format!("{name} {{ handle: call::handle(Exclusive::new({value})) }}")
-                        }
-                    };
+                    let make = |value: &str| self.handle(*i, value);
                     match ty.some() == ty {
                         true => make(value),
                         false => format!(
@@ -1600,7 +1871,20 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
                     None => format!("{}({all})", self.public(source)?),
                 }
             }
-            Access::From { .. } | Access::Into => return Err("it is a conversion".into()),
+            Access::From { fallible } => {
+                let (from, how) = match fallible {
+                    true => ("TryFrom", "try_from"),
+                    false => ("From", "from"),
+                };
+                let source = function.params.first().ok_or("it converts nothing")?;
+                let source = self.own(&source.ty)?;
+                format!("<{} as {from}<{source}>>::{how}({all})", path()?)
+            }
+            Access::Into => format!(
+                "<{} as From<{}>>::from({all})",
+                self.own(&function.ok)?,
+                path()?
+            ),
             Access::Make(variant) => match form {
                 Some(Form::Tuple(_)) => format!("({all},)"),
                 Some(Form::Array(..)) => format!("[{all}]"),

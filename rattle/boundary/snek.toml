@@ -155,6 +155,15 @@ refused = [
   "boundary::values::last_mut",
   "boundary::owned::returned",
 ]
+# Nor do C, C++ and Go get these. A `Reader` or a `Slip` borrows from a journal, and no type of Rattle says that such a value goes before
+# what it borrows from, once a handle owns both.
+refused-by-c = [
+  "boundary::owned::impl-Journal::reader",
+  "boundary::owned::impl-Reader-a::next",
+  "boundary::owned::impl-Reader-a::rest",
+  "boundary::parcels::slip",
+  "boundary::parcels::slip_number",
+]
 
 # The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these. A test in `mir2js` says why it refuses each.
 [js]

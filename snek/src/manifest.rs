@@ -312,11 +312,14 @@ pub struct Ported<'a> {
 
 /// The bindings of a program, which have the exports of its `[rs]`. The `snek-ffi` library reads this too.
 #[derive(Debug, Clone, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct Ffi {
     /// The exports that `snek-ffi` has no binding for, in any language. Its tests say why.
     #[serde(default)]
     pub refused: Vec<String>,
+    /// Those that C, C++ and Go don't get either, as Rattle has no way to write their C function.
+    #[serde(default)]
+    pub refused_by_c: Vec<String>,
 }
 
 /// The TypeScript of a program, which has the exports of its `[rs]`, or its own if there is no Rust of it. The `mir2js`

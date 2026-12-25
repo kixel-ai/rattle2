@@ -4,7 +4,7 @@
 //! through memory, which LLVM then removes.
 
 use crate::abi::{self, Convention, Part, Value, Way};
-use crate::binding::numbers;
+use crate::binding::{CALLED, numbers};
 use crate::code::{Code, Kind, POINTER, Scalar, U64};
 use crate::emit::Emitter;
 use crate::form::{Form, Valid};
@@ -44,8 +44,14 @@ struct Boundary {
 impl<'t> Emitter<'t, '_> {
     // ---- What C has a type for
 
-    /// `source` is what the crate says of this function.
-    fn boundary(&mut self, source: &Signature, parameters: &[Id], result: Id) -> Result<Boundary> {
+    /// `source` is what the crate says of this function. The first `skipped` parameters aren't C's.
+    fn boundary(
+        &mut self,
+        source: &Signature,
+        parameters: &[Id],
+        result: Id,
+        skipped: usize,
+    ) -> Result<Boundary> {
         refuse_alias(&source.aliases)?;
         let written = source.receiver.iter();
         let written: Vec<_> = written
@@ -92,7 +98,7 @@ impl<'t> Emitter<'t, '_> {
             _ => Some(self.c_value(result)?),
         };
         let mut values: Vec<Value> = Vec::new();
-        for it in &crossings {
+        for it in crossings.iter().skip(skipped) {
             values.extend(it.values.iter().cloned());
         }
         Ok(Boundary {
@@ -298,11 +304,8 @@ impl<'t> Emitter<'t, '_> {
             let own = format!("it has {} bytes, aligned to {}", layout.size, layout.align);
             return Err(self.no_type(ty, &format!("{own}, and not those of `{text}`")));
         }
-        let mut scalars = Vec::new();
-        self.scalars_within(ty, 0, &mut scalars)?;
-        if scalars.iter().any(|it| it.1 == POINTER) {
-            return Err(self.no_type(ty, "an address in it is more than a number"));
-        }
+        // LLVM turns the bytes of an address that leaves as a number into a `ptrtoint`, and those of one that enters into an `inttoptr`,
+        // so ours may still follow it once C gives it back.
         Ok(())
     }
 
@@ -541,8 +544,12 @@ impl<'t> Emitter<'t, '_> {
         // Goes past all that is before a number or the name of a type.
         let mut text = written.text.trim();
         let mut is_indexed = false;
-        // C has room there for the address, which is all that one is.
-        if let (Some(it), [path]) = (room_for(text), &written.paths[..])
+        // C has room there for the address, which is all that one is, or null.
+        let place = room_for(text).or_else(|| {
+            let it = text.strip_prefix("&mut ")?;
+            it.starts_with("Option<").then_some(it)
+        });
+        if let (Some(it), [path]) = (place, &written.paths[..])
             && self.is_pointer_path(path)
         {
             let some = it
@@ -748,7 +755,7 @@ impl<'t> Emitter<'t, '_> {
         let (parameters, result) = self.types_of(path, &[])?;
         let source = self.request.interface.and_then(|it| it.functions.get(path));
         let source = source.ok_or("its interface lacks it")?;
-        let boundary = self.boundary(source, &parameters, result)?;
+        let boundary = self.boundary(source, &parameters, result, 0)?;
         let signature = self.signature(&parameters, result)?;
         let name = self.function(path, &[])?;
         let form = self.form(result)?;
@@ -868,7 +875,22 @@ impl<'t> Emitter<'t, '_> {
     ) -> Result<String> {
         let source = self.request.interface.and_then(|it| it.imports.get(path));
         let source = source.ok_or("its interface lacks it")?;
-        let boundary = self.boundary(source, parameters, result)?;
+        // C's function is one of its arguments, and doesn't get itself.
+        let is_called = symbol == CALLED;
+        if is_called {
+            let first = source.parameters.first().map(|it| &it.ty);
+            let opaque = self.request.binding.map(|it| &it.opaque);
+            let is_function = first.is_some_and(|it| {
+                let is_opaque = |path| opaque.is_some_and(|it| it.contains(path));
+                it.text.starts_with('&') && matches!(&it.paths[..], [path] if is_opaque(path))
+            });
+            if source.receiver.is_some() || !is_function {
+                return Err(format!(
+                    "the first argument of {path} has to be a `&` of an opaque type, as C's function is there"
+                ));
+            }
+        }
+        let boundary = self.boundary(source, parameters, result, usize::from(is_called))?;
         if boundary.parameters.iter().any(|it| it.lent.is_some()) {
             return Err(
                 "C only borrows what it calls ours with, and not the other way around".into(),
@@ -888,8 +910,13 @@ impl<'t> Emitter<'t, '_> {
             given.push(format!("ptr {attributes} {returned}"));
         }
         let mut next = usize::from(signature.is_result_in_memory);
+        let callee = match is_called {
+            true => format!("%a{next}"),
+            false => format!("@{symbol}"),
+        };
+        next += usize::from(is_called);
         let mut ways = boundary.convention.parameters.iter();
-        for it in &boundary.parameters {
+        for it in boundary.parameters.iter().skip(usize::from(is_called)) {
             let form = self.form(it.ty)?;
             let count = form.registers().map_or(1, |it| it.len());
             let registers: Vec<_> = (next..next + count).map(|it| format!("%a{it}")).collect();
@@ -907,7 +934,7 @@ impl<'t> Emitter<'t, '_> {
         }
         let way = &boundary.convention.result;
         let call = format!(
-            "call {} @{symbol}({}) nounwind",
+            "call {} {callee}({}) nounwind",
             result_text(way),
             given.join(", ")
         );
@@ -933,11 +960,13 @@ impl<'t> Emitter<'t, '_> {
                 value::returns(&mut code, &typed);
             }
         }
-        self.imported.push(format!(
-            "declare {} @{symbol}({}) nounwind\n",
-            result_text(way),
-            declared.join(", ")
-        ));
+        if !is_called {
+            self.imported.push(format!(
+                "declare {} @{symbol}({}) nounwind\n",
+                result_text(way),
+                declared.join(", ")
+            ));
+        }
         Ok(code.text)
     }
 }

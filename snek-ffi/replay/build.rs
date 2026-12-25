@@ -13,7 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             folder.join("snek.toml").display()
         );
         println!("cargo::rerun-if-changed={}", folder.join("mir").display());
-        let library = snek_ffi::read(&folder)?;
+        let library = snek_ffi::read(&folder, snek_ffi::Caller::C)?;
         write(&library, &Path::new(&out).join(name))?;
     }
     println!("cargo::rerun-if-changed=lent.json");

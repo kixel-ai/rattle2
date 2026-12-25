@@ -27,4 +27,4 @@ pub mod python;
 pub mod rattle;
 
 pub use mir2rs::{Goal, MANIFEST};
-pub use package::{Files, Library, cargo, crossing, files, read, read_with, refused};
+pub use package::{Caller, Files, Library, cargo, crossing, files, read, read_with, refused};

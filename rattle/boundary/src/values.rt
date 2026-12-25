@@ -6,7 +6,7 @@ use crate::owned::{Journal, hash};
 use std::num::MaybeNan;
 
 /// The compiler moves its fields around, and Rust has them in the same places.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Sample {
     pub is_last: bool,
     pub at: u64,
@@ -38,7 +38,7 @@ pub fn scaled(it: Scale) -> Scale {
 }
 
 /// 32-bit ARM aligns its number to 8 bytes in Rust.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Wide {
     pub small: u8,
     pub number: u128,
@@ -65,7 +65,7 @@ pub fn widest(all: Vec<Wide>) -> Option<Wide> {
     found
 }
 
-#[derive(Drop)]
+#[derive(Drop, Clone, Debug)]
 pub enum Kind {
     Plain,
     Tagged(String),
@@ -73,7 +73,7 @@ pub enum Kind {
 }
 
 /// It has each kind of field.
-#[derive(Drop)]
+#[derive(Drop, Clone)]
 pub struct Message {
     pub name: String,
     pub key: [u8; 4],
@@ -266,7 +266,7 @@ pub struct Code {
 }
 
 /// Why bytes aren't a code.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum NoCode {
     Length(usize),
     Order { low: u8, high: u8 },

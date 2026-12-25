@@ -1,11 +1,15 @@
 public_type boundary::aliases::Route {
     doc It names one in a field.
     derive "Drop"
+    derive "Clone"
+    derive "Debug"
     field "port" "(u16, bool)" public
     field "others" "Option<Vec<(u16, bool)>>" public
     field "sample" "Sample" public
     send
     sync
+    implements "Clone"
+    implements "Debug"
     drop "boundary::aliases::Route::impl-Drop::drop"
 }
 public_fn boundary::aliases::opened {
@@ -149,6 +153,7 @@ public_type boundary::crossing::Acked {
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "packet" "u64" private
     field "size" "u16" private invariant
     ghost "fits"
@@ -234,17 +239,20 @@ public_type boundary::crossing::Refused {
     doc Why some bytes aren't a signal. Rust sees these numbers.
     derive "Clone"
     derive "Copy"
+    derive "Debug"
     enum
     variant "Short" unit
     variant "Unknown" unit
     send
     sync
     implements "Clone"
+    implements "Debug"
 }
 public_type boundary::crossing::Only {
     doc Rattle gives an enum with one variant no tag.
     derive "Clone"
     derive "Copy"
+    derive "Debug"
     enum
     variant "Pair" tuple
     field "0" "u8" private
@@ -252,6 +260,7 @@ public_type boundary::crossing::Only {
     send
     sync
     implements "Clone"
+    implements "Debug"
 }
 public_fn boundary::crossing::swapped {
     total
@@ -682,12 +691,14 @@ public_type boundary::values::Sample {
     doc The compiler moves its fields around, and Rust has them in the same places.
     derive "Clone"
     derive "Copy"
+    derive "Debug"
     field "is_last" "bool" public
     field "at" "u64" public
     field "level" "i16" public
     send
     sync
     implements "Clone"
+    implements "Debug"
 }
 public_fn "boundary::values::impl-Sample::new" {
     on "Sample" "boundary::values::Sample"
@@ -729,11 +740,13 @@ public_type boundary::values::Wide {
     doc 32-bit ARM aligns its number to 8 bytes in Rust.
     derive "Clone"
     derive "Copy"
+    derive "Debug"
     field "small" "u8" public
     field "number" "u128" public
     send
     sync
     implements "Clone"
+    implements "Debug"
 }
 public_fn "boundary::values::impl-Wide::grow" {
     on "Wide" "boundary::values::Wide"
@@ -753,6 +766,8 @@ public_fn boundary::values::widest {
 }
 public_type boundary::values::Kind {
     derive "Drop"
+    derive "Clone"
+    derive "Debug"
     enum
     variant "Plain" unit
     variant "Tagged" tuple
@@ -762,11 +777,14 @@ public_type boundary::values::Kind {
     field "pair" "(u8, bool)" private
     send
     sync
+    implements "Clone"
+    implements "Debug"
     drop "boundary::values::Kind::impl-Drop::drop"
 }
 public_type boundary::values::Message {
     doc It has each kind of field.
     derive "Drop"
+    derive "Clone"
     field "name" "String" public
     field "key" "[u8; 4]" public
     field "body" "Vec<u8>" public
@@ -775,6 +793,7 @@ public_type boundary::values::Message {
     field "route" "Option<(u16, Column)>" public
     send
     sync
+    implements "Clone"
     drop "boundary::values::Message::impl-Drop::drop"
 }
 public_fn "boundary::values::impl-Message::new" {
@@ -903,6 +922,7 @@ public_type boundary::values::NoCode {
     doc Why bytes aren't a code.
     derive "Clone"
     derive "Copy"
+    derive "Debug"
     enum
     variant "Length" tuple
     field "0" "usize" private
@@ -912,6 +932,7 @@ public_type boundary::values::NoCode {
     send
     sync
     implements "Clone"
+    implements "Debug"
 }
 public_fn "boundary::values::impl-Code::gap" {
     doc It can't overflow, by the invariant.
@@ -953,6 +974,7 @@ public_fn boundary::values::values_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_impl boundary "crate::fmt::Debug" for "Route < >"
 public_impl boundary "Show < Here >" for "Journal"
 public_impl boundary "Show < Here >" for "Reader < 'a >"
 public_impl boundary "Show < Here >" for "Counter"
@@ -979,6 +1001,12 @@ public_impl boundary "Show < Here >" for "Part < 'a >"
 public_impl boundary "Show < Here >" for "Kind"
 public_impl boundary "Show < Here >" for "Fault"
 public_impl boundary "Show < Here >" for "Slip < 'a >"
+public_impl boundary "crate::fmt::Debug" for "Refused < >"
+public_impl boundary "crate::fmt::Debug" for "Only < >"
+public_impl boundary "crate::fmt::Debug" for "Sample < >"
+public_impl boundary "crate::fmt::Debug" for "Wide < >"
+public_impl boundary "crate::fmt::Debug" for "Kind < >"
+public_impl boundary "crate::fmt::Debug" for "NoCode < >"
 crate clock
 crate codec
 crate parcel
@@ -989,6 +1017,7 @@ public_type parcel::post::Stamp {
     derive "Debug"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "is_paid" "bool" public
     field "day" "u32" public
     doc Counts from the first of January, which is 0.
@@ -1006,6 +1035,7 @@ public_type parcel::post::Fault {
     derive "Debug"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Unpaid" unit
     doc It has no stamp.

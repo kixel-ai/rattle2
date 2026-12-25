@@ -7,7 +7,7 @@ use clap::{Args, ValueEnum};
 use snek::manifest::{Manifest, name_of};
 use snek_ffi::lock::Lock;
 use snek_ffi::rattle::names::Names;
-use snek_ffi::{Files, Goal, Library};
+use snek_ffi::{Caller, Files, Goal, Library};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -66,7 +66,8 @@ pub fn run(task: Task) -> Result<()> {
         (false, it) => repo.root.join("rattle").join(it?),
     };
     let out = (task.out).unwrap_or_else(|| repo.root.join(".tmp/ffi").join(&task.program));
-    let library = snek_ffi::read(&folder).map_err(|it| anyhow!(it))?;
+    let read = |caller| snek_ffi::read(&folder, caller).map_err(|it| anyhow!(it));
+    let library = read(Caller::C)?;
     locked(
         &folder.join(snek_ffi::lock::FILE),
         &library,
@@ -82,10 +83,9 @@ pub fn run(task: Task) -> Result<()> {
         match lang {
             Language::C => {
                 write(&out, snek_ffi::files(&library))?;
-                let glue = snek_ffi::rattle::crate_of(&library.name);
                 let names = names(&repo, &manifest, &library)?;
                 write(
-                    &repo.root.join("rattle").join(glue),
+                    &repo.root.join("rattle"),
                     snek_ffi::crossing(&library, &names),
                 )?;
             }
@@ -102,7 +102,7 @@ pub fn run(task: Task) -> Result<()> {
                     runtime: repo.root.join("snek-python").display().to_string(),
                     crates: repo.root.join("generated").display().to_string(),
                 };
-                let files = snek_ffi::python::files(&library, &paths);
+                let files = snek_ffi::python::files(&read(Caller::Rust)?, &paths);
                 write(&out.join("python"), files)?;
             }
         }

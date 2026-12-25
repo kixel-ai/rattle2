@@ -17,6 +17,8 @@ type Place = Vec<String>;
 #[derive(Default)]
 pub struct Names {
     modules: HashMap<Place, Module>,
+    /// Those whose functions may panic by default.
+    panicking: HashSet<String>,
 }
 
 #[derive(Default)]
@@ -45,7 +47,18 @@ impl Names {
                 "{folder} is no library, which its glue needs: give it a `src/lib.rt` beside its `src/main.rt`"
             ));
         }
+        let text =
+            std::fs::read_to_string(&root).map_err(|it| format!("{}: {it}", root.display()))?;
+        let mark = ["#", "!", "[", "never_panics", "]"];
+        if !tokens(&text).windows(mark.len()).any(|it| it == mark) {
+            self.panicking.insert(name.to_string());
+        }
         self.file(vec![name.to_string()], &root, &source)
+    }
+
+    /// Whether the crate has a `#![never_panics]`.
+    pub fn never_panics(&self, name: &str) -> bool {
+        !self.panicking.contains(name)
     }
 
     /// Reads a module, whose own modules are in `folder`.

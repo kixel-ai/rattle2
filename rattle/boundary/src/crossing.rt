@@ -7,7 +7,7 @@ use crate::owned::{Journal, hash};
 const MOST: u16 = 1500;
 
 /// A packet that arrived. `unused` needs its invariant.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Acked {
     packet: u64,
     size: u16,
@@ -85,14 +85,14 @@ impl Signal {
 }
 
 /// Why some bytes aren't a signal. Rust sees these numbers.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Refused {
     Short = 3,
     Unknown = 7,
 }
 
 /// Rattle gives an enum with one variant no tag.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Only {
     Pair(u8, u32),
 }

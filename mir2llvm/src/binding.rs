@@ -12,7 +12,8 @@ pub struct Binding {
     /// The functions that C can call.
     pub exports: BTreeMap<String, String>,
     /// The functions of an `unsafe extern "Rattle"`, each with the C function that is one. The program that was proven has a body for
-    /// each, which is a model: it shows that the contract can be kept, and Rattle's interpreter runs it. C's takes its place here.
+    /// each, which is a model: it shows that the contract can be kept, and Rattle's interpreter runs it. C's takes its place here. One
+    /// with the name [`CALLED`] calls the function that its first argument leads to, with the others.
     pub imports: BTreeMap<String, String>,
     /// The types that only C knows what is in. What a crate has there is for the models, and code that needs the layout of one is refused:
     /// it can hold its address, and nothing more.
@@ -30,6 +31,10 @@ pub struct Binding {
     /// we know what is there. Its size has to be the array's.
     pub values: BTreeMap<String, String>,
 }
+
+/// In the place of a name: the function that an import's first argument leads to, as C passes a callback. Its type is on the list of
+/// what only C knows.
+pub const CALLED: &str = "*";
 
 /// The file in a crate's folder with the contracts that its imports are trusted to keep.
 pub const AXIOMS: &str = "imports.axioms";
@@ -55,7 +60,8 @@ impl Binding {
     /// Refuses a name that C can't have, or has already, and a path of the wrong kind.
     pub(crate) fn check(&self, interface: Option<&Interface>) -> Result<()> {
         let mut names = BTreeSet::new();
-        for (path, name) in self.exports.iter().chain(&self.imports) {
+        let imports = self.imports.iter().filter(|it| it.1 != CALLED);
+        for (path, name) in self.exports.iter().chain(imports) {
             let mut bytes = name.bytes();
             let is_letter = |it: u8| it == b'_' || it.is_ascii_alphabetic();
             let starts = bytes.next().is_some_and(is_letter);
@@ -101,7 +107,13 @@ impl Binding {
         let mut text = HEAD.to_string();
         for (path, name) in &self.imports {
             let import = &interface.imports[path];
-            let _ = write!(text, "\naxiom {path}, of the symbol `{name}`\n");
+            let _ = match name == CALLED {
+                true => write!(
+                    text,
+                    "\naxiom {path}, of the function that its first argument leads to\n"
+                ),
+                false => write!(text, "\naxiom {path}, of the symbol `{name}`\n"),
+            };
             if import.is_total {
                 text += "    // Each call of it ends.\n";
             }

@@ -19,6 +19,15 @@ pub struct Library {
     pub sources: Sources,
 }
 
+/// What calls a library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caller {
+    /// C, C++ and Go, through the C functions that Rattle proves.
+    C,
+    /// Python, whose extension calls the Rust of the crate.
+    Rust,
+}
+
 /// What a crate's `snek.toml` says of its bindings. `snek` has the rest of it, and refuses a key that it doesn't know.
 #[derive(Default, Deserialize)]
 struct Manifest {
@@ -27,19 +36,22 @@ struct Manifest {
 }
 
 #[derive(Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 struct Ffi {
     #[serde(default)]
     refused: Vec<String>,
+    #[serde(default)]
+    refused_by_c: Vec<String>,
 }
 
 /// The API of the library in this folder: a proven crate of `rattle/`, or several that a `library.toml` lists. A crate of examples has
-/// exports that no language gets, which its `snek.toml` lists.
-pub fn read(folder: &Path) -> Result<Library> {
-    read_with(folder, None)
+/// exports that no such caller gets, which its `snek.toml` lists.
+pub fn read(folder: &Path, caller: Caller) -> Result<Library> {
+    read_with(folder, caller, None)
 }
 
-/// The exports that this crate's `snek.toml` says no language gets.
-pub fn refused(folder: &Path) -> Result<Vec<String>> {
+/// The exports that this crate's `snek.toml` says the caller doesn't get.
+pub fn refused(folder: &Path, caller: Caller) -> Result<Vec<String>> {
     let path = folder.join("snek.toml");
     if !path.exists() {
         return Ok(Vec::new());
@@ -47,12 +59,19 @@ pub fn refused(folder: &Path) -> Result<Vec<String>> {
     let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
     let text = std::fs::read_to_string(&path).map_err(|error| failed(&error))?;
     let manifest: Manifest = toml::from_str(&text).map_err(|error| failed(&error))?;
-    Ok(manifest.ffi.refused)
+    let Ffi {
+        mut refused,
+        refused_by_c,
+    } = manifest.ffi;
+    if caller == Caller::C {
+        refused.extend(refused_by_c);
+    }
+    Ok(refused)
 }
 
-/// As [`read`], but with this one of what no language gets, for a test of why.
-pub fn read_with(folder: &Path, put_back: Option<&str>) -> Result<Library> {
-    let left_out = refused(folder)?;
+/// As [`read`], but with this one of what the caller doesn't get, for a test of why.
+pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Result<Library> {
+    let left_out = refused(folder, caller)?;
     let left_out = left_out.iter().filter(|it| Some(it.as_str()) != put_back);
     let mut source = mir2rs::Library::read(folder)?;
     let own = || {
@@ -64,7 +83,10 @@ pub fn read_with(folder: &Path, put_back: Option<&str>) -> Result<Library> {
             });
             found.ok_or(format!("it doesn't export {path}, which is to be left out"))?;
         }
-        let (api, sources) = collect(&source)?;
+        let (mut api, sources) = collect(&source)?;
+        if caller == Caller::C {
+            api.without_float_texts();
+        }
         Ok(Library {
             name: source.name.clone(),
             api,

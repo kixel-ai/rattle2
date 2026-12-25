@@ -1,0 +1,802 @@
+// Written by `snek ffi`. Do not edit.
+
+use ffi_runtime::call::Text;
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::handle::Handle;
+use std::mem::MaybeUninit;
+
+/// C has no number of 128 bits.
+#[repr(C)]
+#[derive(Clone, Copy, Drop)]
+pub struct snek_u128 {
+    pub lo: u64,
+    pub hi: u64,
+}
+
+#[inline]
+pub fn lower_u128(it: u128) -> snek_u128 {
+    snek_u128 { lo: (it & 0xffff_ffff_ffff_ffff) as u64, hi: (it >> 64) as u64 }
+}
+
+#[inline]
+pub fn lift_u128(it: snek_u128) -> u128 {
+    (it.hi as u128) << 64 | it.lo as u128
+}
+
+#[inline]
+pub fn lower_i128(it: i128) -> snek_u128 {
+    lower_u128(it.cast_unsigned())
+}
+
+#[inline]
+pub fn lift_i128(it: snek_u128) -> i128 {
+    lift_u128(it).cast_signed()
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_array_u16_3 {
+    pub items: [u16; 3],
+}
+
+#[inline]
+pub fn lower_boundary_array_u16_3(it: [u16; 3]) -> boundary_array_u16_3 {
+    boundary_array_u16_3 { items: it }
+}
+
+#[inline]
+pub fn lift_boundary_array_u16_3(it: boundary_array_u16_3) -> [u16; 3] {
+    it.items
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_array_u8_2 {
+    pub items: [u8; 2],
+}
+
+#[inline]
+pub fn lower_boundary_array_u8_2(it: [u8; 2]) -> boundary_array_u8_2 {
+    boundary_array_u8_2 { items: it }
+}
+
+#[inline]
+pub fn lift_boundary_array_u8_2(it: boundary_array_u8_2) -> [u8; 2] {
+    it.items
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_array_u8_4 {
+    pub items: [u8; 4],
+}
+
+#[inline]
+pub fn lower_boundary_array_u8_4(it: [u8; 4]) -> boundary_array_u8_4 {
+    boundary_array_u8_4 { items: it }
+}
+
+#[inline]
+pub fn lift_boundary_array_u8_4(it: boundary_array_u8_4) -> [u8; 4] {
+    it.items
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_Acked {
+    None,
+    Some(boundary::crossing::Acked),
+}
+
+#[inline]
+pub fn lower_boundary_option_Acked(it: Option<boundary::crossing::Acked>) -> boundary_option_Acked {
+    match it { None => boundary_option_Acked::None, Some(it) => boundary_option_Acked::Some(it) }
+}
+
+#[inline]
+pub fn lift_boundary_option_Acked(it: boundary_option_Acked) -> Option<boundary::crossing::Acked> {
+    match it { boundary_option_Acked::None => None, boundary_option_Acked::Some(it) => Some(it) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_Column {
+    None,
+    Some(boundary::Column),
+}
+
+#[inline]
+pub fn lower_boundary_option_Column(it: Option<boundary::Column>) -> boundary_option_Column {
+    match it { None => boundary_option_Column::None, Some(it) => boundary_option_Column::Some(it) }
+}
+
+#[inline]
+pub fn lift_boundary_option_Column(it: boundary_option_Column) -> Option<boundary::Column> {
+    match it { boundary_option_Column::None => None, boundary_option_Column::Some(it) => Some(it) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_Sample {
+    None,
+    Some(boundary_Sample),
+}
+
+#[inline]
+pub fn lower_boundary_option_Sample(it: Option<boundary::values::Sample>) -> boundary_option_Sample {
+    match it { None => boundary_option_Sample::None, Some(it) => boundary_option_Sample::Some(lower_boundary_Sample(it)) }
+}
+
+#[inline]
+pub fn lift_boundary_option_Sample(it: boundary_option_Sample) -> Option<boundary::values::Sample> {
+    match it { boundary_option_Sample::None => None, boundary_option_Sample::Some(it) => Some(lift_boundary_Sample(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_Signal {
+    None,
+    Some(boundary_Signal),
+}
+
+#[inline]
+pub fn lower_boundary_option_Signal(it: Option<boundary::crossing::Signal>) -> boundary_option_Signal {
+    match it { None => boundary_option_Signal::None, Some(it) => boundary_option_Signal::Some(lower_boundary_Signal(it)) }
+}
+
+#[inline]
+pub fn lift_boundary_option_Signal(it: boundary_option_Signal) -> Option<boundary::crossing::Signal> {
+    match it { boundary_option_Signal::None => None, boundary_option_Signal::Some(it) => Some(lift_boundary_Signal(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_Stamp {
+    None,
+    Some(boundary_Stamp),
+}
+
+#[inline]
+pub fn lower_boundary_option_Stamp(it: Option<parcel::Stamp>) -> boundary_option_Stamp {
+    match it { None => boundary_option_Stamp::None, Some(it) => boundary_option_Stamp::Some(lower_boundary_Stamp(it)) }
+}
+
+#[inline]
+pub fn lift_boundary_option_Stamp(it: boundary_option_Stamp) -> Option<parcel::Stamp> {
+    match it { boundary_option_Stamp::None => None, boundary_option_Stamp::Some(it) => Some(lift_boundary_Stamp(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_Wide {
+    None,
+    Some(boundary_Wide),
+}
+
+#[inline]
+pub fn lower_boundary_option_Wide(it: Option<boundary::values::Wide>) -> boundary_option_Wide {
+    match it { None => boundary_option_Wide::None, Some(it) => boundary_option_Wide::Some(lower_boundary_Wide(it)) }
+}
+
+#[inline]
+pub fn lift_boundary_option_Wide(it: boundary_option_Wide) -> Option<boundary::values::Wide> {
+    match it { boundary_option_Wide::None => None, boundary_option_Wide::Some(it) => Some(lift_boundary_Wide(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_tuple_u16_Column {
+    None,
+    Some(boundary_tuple_u16_Column),
+}
+
+#[inline]
+pub fn lower_boundary_option_tuple_u16_Column(it: Option<(u16, boundary::Column, )>) -> boundary_option_tuple_u16_Column {
+    match it { None => boundary_option_tuple_u16_Column::None, Some(it) => boundary_option_tuple_u16_Column::Some(lower_boundary_tuple_u16_Column(it)) }
+}
+
+#[inline]
+pub fn lift_boundary_option_tuple_u16_Column(it: boundary_option_tuple_u16_Column) -> Option<(u16, boundary::Column, )> {
+    match it { boundary_option_tuple_u16_Column::None => None, boundary_option_tuple_u16_Column::Some(it) => Some(lift_boundary_tuple_u16_Column(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_tuple_u16_bool {
+    None,
+    Some(boundary_tuple_u16_bool),
+}
+
+#[inline]
+pub fn lower_boundary_option_tuple_u16_bool(it: Option<(u16, bool, )>) -> boundary_option_tuple_u16_bool {
+    match it { None => boundary_option_tuple_u16_bool::None, Some(it) => boundary_option_tuple_u16_bool::Some(lower_boundary_tuple_u16_bool(it)) }
+}
+
+#[inline]
+pub fn lift_boundary_option_tuple_u16_bool(it: boundary_option_tuple_u16_bool) -> Option<(u16, bool, )> {
+    match it { boundary_option_tuple_u16_bool::None => None, boundary_option_tuple_u16_bool::Some(it) => Some(lift_boundary_tuple_u16_bool(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_tuple_u8_bool {
+    None,
+    Some(boundary_tuple_u8_bool),
+}
+
+#[inline]
+pub fn lower_boundary_option_tuple_u8_bool(it: Option<(u8, bool, )>) -> boundary_option_tuple_u8_bool {
+    match it { None => boundary_option_tuple_u8_bool::None, Some(it) => boundary_option_tuple_u8_bool::Some(lower_boundary_tuple_u8_bool(it)) }
+}
+
+#[inline]
+pub fn lift_boundary_option_tuple_u8_bool(it: boundary_option_tuple_u8_bool) -> Option<(u8, bool, )> {
+    match it { boundary_option_tuple_u8_bool::None => None, boundary_option_tuple_u8_bool::Some(it) => Some(lift_boundary_tuple_u8_bool(it)) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_option_u32 {
+    None,
+    Some(u32),
+}
+
+#[inline]
+pub fn lower_boundary_option_u32(it: Option<u32>) -> boundary_option_u32 {
+    match it { None => boundary_option_u32::None, Some(it) => boundary_option_u32::Some(it) }
+}
+
+#[inline]
+pub fn lift_boundary_option_u32(it: boundary_option_u32) -> Option<u32> {
+    match it { boundary_option_u32::None => None, boundary_option_u32::Some(it) => Some(it) }
+}
+
+#[derive(Drop)]
+#[repr(u8)]
+pub enum boundary_result_usize_usize {
+    Err(MaybeUninit<usize>, usize),
+    Ok(usize),
+}
+
+#[inline]
+pub fn lower_boundary_result_usize_usize(it: Result<usize, usize>) -> boundary_result_usize_usize {
+    match it { Ok(it) => boundary_result_usize_usize::Ok(it), Err(it) => boundary_result_usize_usize::Err(MaybeUninit::uninit(), it) }
+}
+
+#[inline]
+pub fn lift_boundary_result_usize_usize(it: boundary_result_usize_usize) -> Result<usize, usize> {
+    match it { boundary_result_usize_usize::Ok(it) => Ok(it), boundary_result_usize_usize::Err(_, it) => Err(it) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_tuple_u16_Column {
+    pub _0: u16,
+    pub _1: boundary::Column,
+}
+
+#[inline]
+pub fn lower_boundary_tuple_u16_Column(it: (u16, boundary::Column, )) -> boundary_tuple_u16_Column {
+    let (f0, f1, ) = it;
+    boundary_tuple_u16_Column { _0: f0, _1: f1 }
+}
+
+#[inline]
+pub fn lift_boundary_tuple_u16_Column(it: boundary_tuple_u16_Column) -> (u16, boundary::Column, ) {
+    (it._0, it._1, )
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_tuple_u16_Column_given {
+    pub value: MaybeUninit<boundary_tuple_u16_Column>,
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_tuple_u16_bool {
+    pub _0: u16,
+    pub _1: bool,
+}
+
+#[inline]
+pub fn lower_boundary_tuple_u16_bool(it: (u16, bool, )) -> boundary_tuple_u16_bool {
+    let (f0, f1, ) = it;
+    boundary_tuple_u16_bool { _0: f0, _1: f1 }
+}
+
+#[inline]
+pub fn lift_boundary_tuple_u16_bool(it: boundary_tuple_u16_bool) -> (u16, bool, ) {
+    (it._0, it._1, )
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_tuple_u8_array_u8_2 {
+    pub _0: u8,
+    pub _1: boundary_array_u8_2,
+}
+
+#[inline]
+pub fn lower_boundary_tuple_u8_array_u8_2(it: (u8, [u8; 2], )) -> boundary_tuple_u8_array_u8_2 {
+    let (f0, f1, ) = it;
+    boundary_tuple_u8_array_u8_2 { _0: f0, _1: lower_boundary_array_u8_2(f1) }
+}
+
+#[inline]
+pub fn lift_boundary_tuple_u8_array_u8_2(it: boundary_tuple_u8_array_u8_2) -> (u8, [u8; 2], ) {
+    (it._0, lift_boundary_array_u8_2(it._1), )
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_tuple_u8_bool {
+    pub _0: u8,
+    pub _1: bool,
+}
+
+#[inline]
+pub fn lower_boundary_tuple_u8_bool(it: (u8, bool, )) -> boundary_tuple_u8_bool {
+    let (f0, f1, ) = it;
+    boundary_tuple_u8_bool { _0: f0, _1: f1 }
+}
+
+#[inline]
+pub fn lift_boundary_tuple_u8_bool(it: boundary_tuple_u8_bool) -> (u8, bool, ) {
+    (it._0, it._1, )
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_tuple_u8_u8 {
+    pub _0: u8,
+    pub _1: u8,
+}
+
+#[inline]
+pub fn lower_boundary_tuple_u8_u8(it: (u8, u8, )) -> boundary_tuple_u8_u8 {
+    let (f0, f1, ) = it;
+    boundary_tuple_u8_u8 { _0: f0, _1: f1 }
+}
+
+#[inline]
+pub fn lift_boundary_tuple_u8_u8(it: boundary_tuple_u8_u8) -> (u8, u8, ) {
+    (it._0, it._1, )
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Column_given {
+    pub value: MaybeUninit<boundary::Column>,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Acked_given {
+    pub value: MaybeUninit<boundary::crossing::Acked>,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Address_given {
+    pub value: MaybeUninit<boundary::owned::Address>,
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_Stamp {
+    pub is_paid: bool,
+    pub day: u32,
+}
+
+#[inline]
+pub fn lower_boundary_Stamp(it: parcel::Stamp) -> boundary_Stamp {
+    let parcel::Stamp { is_paid: f_is_paid, day: f_day } = it;
+    boundary_Stamp { is_paid: f_is_paid, day: f_day }
+}
+
+#[inline]
+pub fn lift_boundary_Stamp(it: boundary_Stamp) -> parcel::Stamp {
+    parcel::Stamp { is_paid: it.is_paid, day: it.day }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Weight_given {
+    pub value: MaybeUninit<parcel::Weight>,
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_Sample {
+    pub is_last: bool,
+    pub at: u64,
+    pub level: i16,
+}
+
+#[inline]
+pub fn lower_boundary_Sample(it: boundary::values::Sample) -> boundary_Sample {
+    let boundary::values::Sample { is_last: f_is_last, at: f_at, level: f_level } = it;
+    boundary_Sample { is_last: f_is_last, at: f_at, level: f_level }
+}
+
+#[inline]
+pub fn lift_boundary_Sample(it: boundary_Sample) -> boundary::values::Sample {
+    boundary::values::Sample { is_last: it.is_last, at: it.at, level: it.level }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_Scale {
+    pub _0: u8,
+    pub _1: std::num::MaybeNan<f32>,
+    pub _2: boundary_array_u16_3,
+}
+
+#[inline]
+pub fn lower_boundary_Scale(it: boundary::values::Scale) -> boundary_Scale {
+    let boundary::values::Scale { 0: f_0, 1: f_1, 2: f_2 } = it;
+    boundary_Scale { _0: f_0, _1: f_1, _2: lower_boundary_array_u16_3(f_2) }
+}
+
+#[inline]
+pub fn lift_boundary_Scale(it: boundary_Scale) -> boundary::values::Scale {
+    boundary::values::Scale { 0: it._0, 1: it._1, 2: lift_boundary_array_u16_3(it._2) }
+}
+
+#[derive(Drop)]
+#[repr(C)]
+pub struct boundary_Wide {
+    pub small: u8,
+    pub number: snek_u128,
+}
+
+#[inline]
+pub fn lower_boundary_Wide(it: boundary::values::Wide) -> boundary_Wide {
+    let boundary::values::Wide { small: f_small, number: f_number } = it;
+    boundary_Wide { small: f_small, number: lower_u128(f_number) }
+}
+
+#[inline]
+pub fn lift_boundary_Wide(it: boundary_Wide) -> boundary::values::Wide {
+    boundary::values::Wide { small: it.small, number: lift_u128(it.number) }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Code_given {
+    pub value: MaybeUninit<boundary::values::Code>,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Signal_Level {
+    pub _0: u32,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Signal_Span {
+    pub start: u64,
+    pub len: u16,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Signal_At {
+    pub _0: boundary::Column,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Signal_Near {
+    pub _0: boundary_option_Column,
+    pub _1: bool,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Signal_Wide {
+    pub _0: snek_u128,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum boundary_Signal {
+    Idle,
+    Level(MaybeUninit<u32>, boundary_Signal_Level),
+    Span(MaybeUninit<u32>, boundary_Signal_Span),
+    At(MaybeUninit<u32>, boundary_Signal_At),
+    Near(MaybeUninit<u32>, boundary_Signal_Near),
+    Wide(MaybeUninit<u32>, boundary_Signal_Wide),
+}
+
+#[inline]
+pub fn lower_boundary_Signal(it: boundary::crossing::Signal) -> boundary_Signal {
+    match it { boundary::crossing::Signal::Idle => boundary_Signal::Idle, boundary::crossing::Signal::Level { 0: f_0 } => boundary_Signal::Level(MaybeUninit::uninit(), boundary_Signal_Level { _0: f_0 }), boundary::crossing::Signal::Span { start: f_start, len: f_len } => boundary_Signal::Span(MaybeUninit::uninit(), boundary_Signal_Span { start: f_start, len: f_len }), boundary::crossing::Signal::At { 0: f_0 } => boundary_Signal::At(MaybeUninit::uninit(), boundary_Signal_At { _0: f_0 }), boundary::crossing::Signal::Near { 0: f_0, 1: f_1 } => boundary_Signal::Near(MaybeUninit::uninit(), boundary_Signal_Near { _0: lower_boundary_option_Column(f_0), _1: f_1 }), boundary::crossing::Signal::Wide { 0: f_0 } => boundary_Signal::Wide(MaybeUninit::uninit(), boundary_Signal_Wide { _0: lower_u128(f_0) }), }
+}
+
+#[inline]
+pub fn lift_boundary_Signal(it: boundary_Signal) -> boundary::crossing::Signal {
+    match it { boundary_Signal::Idle => boundary::crossing::Signal::Idle, boundary_Signal::Level(_, it) => boundary::crossing::Signal::Level { 0: it._0 }, boundary_Signal::Span(_, it) => boundary::crossing::Signal::Span { start: it.start, len: it.len }, boundary_Signal::At(_, it) => boundary::crossing::Signal::At { 0: it._0 }, boundary_Signal::Near(_, it) => boundary::crossing::Signal::Near { 0: lift_boundary_option_Column(it._0), 1: it._1 }, boundary_Signal::Wide(_, it) => boundary::crossing::Signal::Wide { 0: lift_u128(it._0) }, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum boundary_Refused {
+    Short = 3,
+    Unknown = 7,
+}
+
+#[inline]
+pub fn lower_boundary_Refused(it: boundary::crossing::Refused) -> boundary_Refused {
+    match it { boundary::crossing::Refused::Short => boundary_Refused::Short, boundary::crossing::Refused::Unknown => boundary_Refused::Unknown, }
+}
+
+#[inline]
+pub fn lift_boundary_Refused(it: boundary_Refused) -> boundary::crossing::Refused {
+    match it { boundary_Refused::Short => boundary::crossing::Refused::Short, boundary_Refused::Unknown => boundary::crossing::Refused::Unknown, }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_Only_Pair {
+    pub _0: u8,
+    pub _1: u32,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum boundary_Only {
+    Pair(boundary_Only_Pair),
+}
+
+#[inline]
+pub fn lower_boundary_Only(it: boundary::crossing::Only) -> boundary_Only {
+    match it { boundary::crossing::Only::Pair { 0: f_0, 1: f_1 } => boundary_Only::Pair(boundary_Only_Pair { _0: f_0, _1: f_1 }), }
+}
+
+#[inline]
+pub fn lift_boundary_Only(it: boundary_Only) -> boundary::crossing::Only {
+    match it { boundary_Only::Pair(it) => boundary::crossing::Only::Pair { 0: it._0, 1: it._1 }, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum boundary_Fault {
+    Unpaid = 2,
+    Heavy = 5,
+}
+
+#[inline]
+pub fn lower_boundary_Fault(it: parcel::Fault) -> boundary_Fault {
+    match it { parcel::Fault::Unpaid => boundary_Fault::Unpaid, parcel::Fault::Heavy => boundary_Fault::Heavy, }
+}
+
+#[inline]
+pub fn lift_boundary_Fault(it: boundary_Fault) -> parcel::Fault {
+    match it { boundary_Fault::Unpaid => parcel::Fault::Unpaid, boundary_Fault::Heavy => parcel::Fault::Heavy, }
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_NoCode_Length {
+    pub _0: usize,
+}
+
+#[repr(C)]
+#[derive(Drop)]
+pub struct boundary_NoCode_Order {
+    pub low: u8,
+    pub high: u8,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum boundary_NoCode {
+    Length(MaybeUninit<u32>, boundary_NoCode_Length),
+    Order(MaybeUninit<u32>, boundary_NoCode_Order),
+}
+
+#[inline]
+pub fn lower_boundary_NoCode(it: boundary::values::NoCode) -> boundary_NoCode {
+    match it { boundary::values::NoCode::Length { 0: f_0 } => boundary_NoCode::Length(MaybeUninit::uninit(), boundary_NoCode_Length { _0: f_0 }), boundary::values::NoCode::Order { low: f_low, high: f_high } => boundary_NoCode::Order(MaybeUninit::uninit(), boundary_NoCode_Order { low: f_low, high: f_high }), }
+}
+
+#[inline]
+pub fn lift_boundary_NoCode(it: boundary_NoCode) -> boundary::values::NoCode {
+    match it { boundary_NoCode::Length(_, it) => boundary::values::NoCode::Length { 0: it._0 }, boundary_NoCode::Order(_, it) => boundary::values::NoCode::Order { low: it.low, high: it.high }, }
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum boundary_Event_Kind {
+    Closed = 0,
+    Data = 1,
+    Noted = 2,
+}
+
+#[derive(Drop)]
+#[repr(i32)]
+pub enum boundary_Kind_Kind {
+    Plain = 0,
+    Tagged = 1,
+    Levels = 2,
+}
+
+pub struct boundary_Journal {
+    pub handle: Handle<boundary::owned::Journal>,
+}
+
+pub struct boundary_Journal_ref {
+    pub lent: Near<boundary::owned::Journal>,
+}
+
+pub struct boundary_Route {
+    pub handle: Handle<boundary::aliases::Route>,
+}
+
+pub struct boundary_Route_ref {
+    pub lent: Near<boundary::aliases::Route>,
+}
+
+pub struct boundary_Event {
+    pub handle: Handle<boundary::crossing::Event>,
+}
+
+pub struct boundary_Event_ref {
+    pub lent: Near<boundary::crossing::Event>,
+}
+
+pub struct boundary_Counter {
+    pub handle: Handle<Exclusive<boundary::owned::Counter>>,
+}
+
+pub struct boundary_Counter_ref {
+    pub lent: Near<Exclusive<boundary::owned::Counter>>,
+}
+
+pub struct boundary_Vault {
+    pub handle: Handle<boundary::owned::Vault>,
+}
+
+pub struct boundary_Vault_ref {
+    pub lent: Near<boundary::owned::Vault>,
+}
+
+pub struct boundary_Bag {
+    pub handle: Handle<parcel::Bag>,
+}
+
+pub struct boundary_Bag_ref {
+    pub lent: Near<parcel::Bag>,
+}
+
+pub struct boundary_Shelf {
+    pub handle: Handle<boundary::values::Shelf>,
+}
+
+pub struct boundary_Shelf_ref {
+    pub lent: Near<boundary::values::Shelf>,
+}
+
+pub struct boundary_Message {
+    pub handle: Handle<boundary::values::Message>,
+}
+
+pub struct boundary_Message_ref {
+    pub lent: Near<boundary::values::Message>,
+}
+
+pub struct boundary_Kind {
+    pub handle: Handle<boundary::values::Kind>,
+}
+
+pub struct boundary_Kind_ref {
+    pub lent: Near<boundary::values::Kind>,
+}
+
+pub struct boundary_Noisy {
+    pub handle: Handle<boundary::values::Noisy>,
+}
+
+pub struct boundary_Noisy_ref {
+    pub lent: Near<boundary::values::Noisy>,
+}
+
+pub struct boundary_Vec_tuple_u16_bool {
+    pub handle: Handle<std::vec::Vec<(u16, bool, )>>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Vec_tuple_u16_bool_ref {
+    pub lent: Borrow<(u16, bool, )>,
+}
+
+pub struct boundary_Bytes {
+    pub handle: Handle<std::vec::Vec<u8>>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Bytes_ref {
+    pub lent: Borrow<u8>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Bytes_mut {
+    pub lent: Loan,
+}
+
+pub struct boundary_String {
+    pub handle: Handle<std::string::String>,
+}
+
+#[derive(Drop)]
+pub struct boundary_String_ref {
+    pub lent: Text,
+}
+
+pub struct boundary_Vec_Sample {
+    pub handle: Handle<std::vec::Vec<boundary::values::Sample>>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Vec_Sample_ref {
+    pub lent: Borrow<boundary::values::Sample>,
+}
+
+pub struct boundary_Vec_u32 {
+    pub handle: Handle<std::vec::Vec<u32>>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Vec_u32_ref {
+    pub lent: Borrow<u32>,
+}
+
+pub struct boundary_Vec_Acked {
+    pub handle: Handle<std::vec::Vec<boundary::crossing::Acked>>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Vec_Acked_ref {
+    pub lent: Borrow<boundary::crossing::Acked>,
+}
+
+pub struct boundary_Vec_Stamp {
+    pub handle: Handle<std::vec::Vec<parcel::Stamp>>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Vec_Stamp_ref {
+    pub lent: Borrow<parcel::Stamp>,
+}
+
+pub struct boundary_Vec_Shelf {
+    pub handle: Handle<std::vec::Vec<boundary::values::Shelf>>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Vec_Shelf_ref {
+    pub lent: Borrow<boundary::values::Shelf>,
+}
+
+pub struct boundary_Vec_String {
+    pub handle: Handle<std::vec::Vec<std::string::String>>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Vec_String_ref {
+    pub lent: Borrow<std::string::String>,
+}
+
+pub struct boundary_Vec_Wide {
+    pub handle: Handle<std::vec::Vec<boundary::values::Wide>>,
+}
+
+#[derive(Drop)]
+pub struct boundary_Vec_Wide_ref {
+    pub lent: Borrow<boundary::values::Wide>,
+}
+

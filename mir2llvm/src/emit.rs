@@ -139,6 +139,10 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
     };
     for it in request.binding.iter().flat_map(|it| &it.opaque) {
         if !emitter.types.program.definitions.contains_key(it) {
+            // MIR has no type that nothing makes or looks into, as what a callback is.
+            if (request.interface).is_some_and(|all| all.types.contains_key(it)) {
+                continue;
+            }
             return Err(format!(
                 "{it} can't be opaque: this program has no such type"
             ));

@@ -19,7 +19,7 @@ use moq_framing::handshake;
 use crate::messages::{ReadError, hop_ids, hops, millis, path, read_error, timescale};
 
 /// A draft of moq-transport.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum Draft {
     Draft18,
     Draft20,
@@ -48,7 +48,7 @@ impl Draft {
 }
 
 /// Which message to read. For a control message [`message_id`] has the number that says so on the wire, before its bytes.
-#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum DraftKind {
     Setup,
     Goaway,
@@ -81,7 +81,7 @@ pub enum DraftKind {
 }
 
 /// A message of moq-transport.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub enum DraftMessage {
     /// The options, in the order of their numbers when they are written. An even one has a varint, and an odd one bytes.
     Setup(Vec<Property>),
@@ -114,14 +114,14 @@ pub enum DraftMessage {
 }
 
 /// A message, and how many bytes it had.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct DraftRead {
     pub message: DraftMessage,
     pub consumed: usize,
 }
 
 /// GOAWAY.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct DraftGoaway {
     /// Where to connect instead, or empty for the same place.
     pub uri: String,
@@ -132,7 +132,7 @@ pub struct DraftGoaway {
 }
 
 /// REQUEST_ERROR.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct RequestError {
     pub error_code: u64,
     pub reason_phrase: String,
@@ -141,7 +141,7 @@ pub struct RequestError {
 }
 
 /// What a publisher says of a track.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct DraftProperties {
     /// How many milliseconds a relay may keep objects.
     pub max_cache_duration: Option<u64>,
@@ -160,7 +160,7 @@ pub struct DraftProperties {
 }
 
 /// SUBSCRIBE.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct DraftSubscribe {
     pub request_id: u64,
     pub track_namespace: String,
@@ -185,7 +185,7 @@ pub struct DraftSubscribe {
 }
 
 /// SUBSCRIBE_OK.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct DraftSubscribeOk {
     pub track_alias: u64,
     /// The track's largest object, if it has any.
@@ -194,7 +194,7 @@ pub struct DraftSubscribeOk {
 }
 
 /// REQUEST_UPDATE of a subscription. What is `None` stays as it is.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct DraftSubscribeUpdate {
     pub request_id: u64,
     pub subscriber_priority: Option<u8>,
@@ -208,7 +208,7 @@ pub struct DraftSubscribeUpdate {
 }
 
 /// PUBLISH.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct Publish {
     pub authorization_token: Option<Token>,
     pub request_id: u64,
@@ -228,7 +228,7 @@ pub struct Publish {
 }
 
 /// PUBLISH_OK.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct PublishOk {
     pub forward: bool,
     /// `None` leaves it as it is.
@@ -242,7 +242,7 @@ pub struct PublishOk {
 }
 
 /// PUBLISH_DONE.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct PublishDone {
     pub status_code: u64,
     /// How many streams the subscription had.
@@ -251,7 +251,7 @@ pub struct PublishDone {
 }
 
 /// What a FETCH asks for.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum FetchType {
     /// A range of a track, with its end. Through draft-18.
     Standalone { namespace: String, track: String, start: Location, end: Location },
@@ -264,7 +264,7 @@ pub enum FetchType {
 }
 
 /// FETCH.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct DraftFetch {
     pub authorization_token: Option<Token>,
     pub request_id: u64,
@@ -280,7 +280,7 @@ pub struct DraftFetch {
 }
 
 /// FETCH_OK.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct FetchOk {
     /// Through draft-22.
     pub end_of_track: bool,
@@ -293,7 +293,7 @@ pub struct FetchOk {
 }
 
 /// TRACK_STATUS.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct TrackStatus {
     pub authorization_token: Option<Token>,
     pub request_id: u64,
@@ -304,7 +304,7 @@ pub struct TrackStatus {
 }
 
 /// The REQUEST_OK that answers a TRACK_STATUS.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct TrackStatusOk {
     /// The track's largest object, if it has any.
     pub largest: Option<Location>,
@@ -312,7 +312,7 @@ pub struct TrackStatusOk {
 }
 
 /// How an advertised namespace is reached, on a session with the MoQ Cluster extension.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct Route {
     /// The hops that it passed, its publisher's first. 0 is one that isn't known.
     pub hops: Vec<u64>,
@@ -320,7 +320,7 @@ pub struct Route {
 }
 
 /// PUBLISH_NAMESPACE.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct PublishNamespace {
     pub request_id: u64,
     pub track_namespace: String,
@@ -330,7 +330,7 @@ pub struct PublishNamespace {
 }
 
 /// REQUEST_UPDATE of an advertised namespace. What is `None` stays as it is.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct PublishNamespaceUpdate {
     pub request_id: u64,
     pub hops: Option<Vec<u64>>,
@@ -339,7 +339,7 @@ pub struct PublishNamespaceUpdate {
 }
 
 /// SUBSCRIBE_NAMESPACE.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct SubscribeNamespace {
     pub authorization_token: Option<Token>,
     pub request_id: u64,
@@ -349,7 +349,7 @@ pub struct SubscribeNamespace {
 }
 
 /// NAMESPACE.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct Namespace {
     /// The namespace below the request's.
     pub suffix: String,
@@ -358,7 +358,7 @@ pub struct Namespace {
 }
 
 /// SUBSCRIBE_TRACKS.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash)]
 pub struct SubscribeTracks {
     pub request_id: u64,
     pub prefix: String,
@@ -371,7 +371,7 @@ pub struct SubscribeTracks {
 }
 
 /// PUBLISH_SKIPPED.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Hash, Debug)]
 pub struct PublishSkipped {
     /// The track's namespace below the request's.
     pub suffix: String,
@@ -379,7 +379,7 @@ pub struct PublishSkipped {
 }
 
 /// What an object on a fetched stream starts with, or where some are missing.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum FetchObject {
     /// An object. A number that is absent follows from the object before.
     Object {
@@ -399,7 +399,7 @@ pub enum FetchObject {
 }
 
 /// What a datagram has.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub enum DatagramBody {
     Payload(Vec<u8>),
     /// The status of an object without a payload.
@@ -407,7 +407,7 @@ pub enum DatagramBody {
 }
 
 /// An object in a datagram.
-#[derive(Clone, Drop, PartialEq, Eq)]
+#[derive(Clone, Drop, PartialEq, Eq, Debug, Hash)]
 pub struct DraftDatagram {
     pub track_alias: u64,
     pub group_id: u64,

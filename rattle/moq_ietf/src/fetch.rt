@@ -291,7 +291,7 @@ impl FetchHeader {
 }
 
 /// How an Object on a fetch stream names its Subgroup ID: the two low bits of the Serialization Flags.
-#[derive(Debug, Clone, Copy, Default, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Drop, PartialEq, Eq, Hash)]
 pub enum FetchSubgroup {
     /// Subgroup zero.
     #[default]

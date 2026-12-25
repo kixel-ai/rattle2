@@ -281,6 +281,20 @@ fn what_is_compared() {
     }
 }
 
+/// Rattle aligns 128 bits to 16 bytes, and Rust to only 8 on some targets, so a list of these moves its items to a new block.
+#[test]
+fn a_list_that_is_rebuilt() {
+    let rebuilds = |params: &[&str], result: &str| {
+        let it = collected("", params, result).unwrap_or_else(|error| panic!("{error}"));
+        it.rebuilds
+    };
+    for (item, is_rebuilt) in [("u64", false), ("u128", true), ("i128", true)] {
+        let list = format!("Vec<{item}>");
+        assert_eq!(rebuilds(&[&list], "()"), is_rebuilt, "taking {list}");
+        assert_eq!(rebuilds(&[], &list), is_rebuilt, "giving {list}");
+    }
+}
+
 #[test]
 fn what_every_list_has() {
     assert_eq!(added("Vec<f32>", "Vec_f32"), ["zeroed", "clone"]);

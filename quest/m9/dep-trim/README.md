@@ -4,7 +4,7 @@
 
 Cut cold and incremental compile times, Cargo lockfile duplication, and Nix flake bloat across `rattle2` (`Cargo.toml`/`Cargo.lock`, `flake.nix`/`flake.lock`, and standalone harnesses) without adding new dependencies or changing public APIs, wire formats, or Rattle proof semantics.
 
-Non-goals: collapsing the 29 standalone `parity/*` workspaces (owned by [`parity-single-pin`](/quest/m9/parity-single-pin.md)), removing `rust2` and legacy `ffi/` (owned by [`delete-rust2`](/quest/m14/delete-rust2.md)), upgrading `klaw` 0.6 to 0.7 (owned by [`migrate-klaw-0-7`](/quest/m9/migrate-klaw-0-7.md)), removing `snek-std`'s `loom` models (owned by [`ffi-glue-c`](/quest/m13/ffi-glue-c.md)), or deleting `fanout`/`lock_free`'s standalone `loom` models.
+Non-goals: collapsing the 29 standalone `parity/*` workspaces (owned by [`parity-single-pin`](/quest/m9/parity-single-pin.md)), removing `rust2` and legacy `ffi/` (owned by [`delete-rust2`](/quest/m14/delete-rust2.md)), upgrading `klaw` 0.6 to 0.7 (owned by [`migrate-klaw-0-7`](/quest/m9/migrate-klaw-0-7.md)), or deleting `fanout`/`lock_free`'s standalone `loom` models.
 
 ## Plan
 

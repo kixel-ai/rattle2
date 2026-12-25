@@ -1,7 +1,7 @@
 //! Values under ids that are used once. The values may be linear, so nothing here can lose one.
 
 /// One value, until it is taken out. No later value has the same id.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 #[total]
 pub struct Id {
     slot: u32,

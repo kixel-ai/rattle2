@@ -15,6 +15,13 @@ pointers = [
   "ffi_cases::tally::Tally",
 ]
 
+# What C has as a struct of its address, its length and what lent it.
+borrows = [
+  "ffi_cases::passed::Bytes",
+  "ffi_cases::passed::JournalRef",
+  "ffi_cases::passed::Room",
+]
+
 [c.exports]
 "ffi_cases::bytes::again" = "bytes_ref_copy"
 "ffi_cases::bytes::bytes" = "hold_bytes"
@@ -39,6 +46,11 @@ pointers = [
 "ffi_cases::journal::reader_next" = "reader_next"
 "ffi_cases::journal::reader_rest" = "reader_rest"
 "ffi_cases::journal::sum" = "journal_sum"
+"ffi_cases::passed::bytes_rest" = "bytes_rest"
+"ffi_cases::passed::bytes_total" = "bytes_total"
+"ffi_cases::passed::journal_bytes" = "journal_bytes"
+"ffi_cases::passed::journal_room" = "journal_room"
+"ffi_cases::passed::room_fill" = "room_fill"
 "ffi_cases::tally::add" = "tally_add"
 "ffi_cases::tally::as_mut" = "tally_as_mut"
 "ffi_cases::tally::as_ref" = "tally_as_ref"

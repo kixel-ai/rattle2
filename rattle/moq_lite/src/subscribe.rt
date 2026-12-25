@@ -223,7 +223,7 @@ impl<'a> Message<'a> for SubscribeOk {
 ///
 /// There is no start *frame*: a partial group is only served to a subscriber that asked for one, so a range begins at its
 /// requested frame when it starts at its requested group, and at frame 0 of a later one otherwise.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct SubscribeStart {
     /// The range's Range ID. Before lite-07 always 0, the one range.
     pub id: u64,
@@ -236,7 +236,7 @@ pub struct SubscribeStart {
 }
 
 /// What a SUBSCRIBE_START says of the publisher's largest position.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub enum Edge {
     /// Not known, as when a relay answers a bounded range from its cache.
     Unknown,
@@ -247,7 +247,7 @@ pub enum Edge {
 }
 
 /// The publisher's largest position, as SUBSCRIBE_START reports it.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct Largest {
     /// The newest group and its last frame so far.
     pub position: Position,
@@ -336,7 +336,7 @@ impl<'a> Message<'a> for SubscribeStart {
 /// No group at or after `group` will be produced. Before lite-07 the publisher FINs the Subscribe Stream after it; lite-07
 /// leaves the stream open for updates, so the subscriber FINs once it wants nothing more. `0` means the track ended before
 /// producing any groups.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct SubscribeEnd {
     pub group: u64,
 }
@@ -475,7 +475,7 @@ impl<'a> Message<'a> for SubscribeUpdate {
 }
 
 /// Groups that a subscription will not deliver: those from `start` up to but not including `end`.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct Groups {
     pub start: u64,
     pub end: u64,
@@ -489,14 +489,14 @@ pub struct Groups {
 /// [`SubscribeSkip`] and [`SubscribeOld`] name the other verdicts on lite-07.
 ///
 /// Lite03+; publishers send it on Lite05 and later.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct SubscribeDrop {
     /// The dropped group keys.
     pub groups: Groups,
 }
 
 /// Lite-07: names starts the original publisher declared will never hold a group: final, and it ends no reader.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct SubscribeSkip {
     /// The skipped group keys.
     pub groups: Groups,

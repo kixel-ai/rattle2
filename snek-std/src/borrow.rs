@@ -8,9 +8,6 @@
 //! Every borrow that meets the mark, or a slot whose reader is still checking the bias,
 //! waits it out, which takes a scan or a few instructions and runs no code but this, so the
 //! check refuses exactly what the count alone would.
-//!
-//! The runtime compiles this beside `lib.rs`, and `tests/models/borrow.rs` under loom, each with
-//! its own `atomic`, `relax`, and `Status`.
 
 use super::Status;
 use super::atomic::Ordering::{Acquire, Relaxed, Release, SeqCst};

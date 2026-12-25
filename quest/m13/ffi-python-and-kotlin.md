@@ -36,5 +36,5 @@
 
 ## Hosts
 
-- linux - from committed or fetched MIR. The Android emulator wants KVM, so `desktop` or `fedora`
-- macos - `mini`, for the JVM there
+- linux - Rattle only runs on x86-64 Linux (verify JVM checks on `mini`/macOS separately if needed)
+- x86_64

@@ -21,4 +21,4 @@ Decided 2026-12-25 (following the `edge-v8-bench` `workerd` spike): ✅ keep `mi
 
 ## Related
 
-- [Compile MoQ's proven cores to TypeScript](/quest/m14/mir2js-collections-and-moq.md) - downstream JS wrapper packaging once the `mir2wasmgc` pick settles
+- [Wrap and verify MoQ's proven cores for the web](/quest/m14/mir2js-collections-and-moq.md) - downstream web wrapper/parity packaging once the `mir2wasmgc` pick settles

@@ -1,15 +1,16 @@
-# [S] Finish web parity and reporting for MoQ's proven cores
+# [M] Wrap and verify MoQ's proven cores for the web
 
 ## Goal
 
-On the web backend picked after [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md), finish differential parity and benchmarking for `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab`, `moq_track`, and `qmux` against Rattle's interpreter and `moq/js/{net,auth,qmux,hang}`, unblocking `moq_auth` graduation and `rust2` removal.
+On the web backend picked after [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md), expose the caller-facing TypeScript `Api` / `.d.ts` surface (shared with [Node and React Native](/quest/m13/ffi-node-and-react-native.md)) and finish differential parity and benchmarking for `moq_wire`, `moq_auth`, `moq_route`, `moq_mux_core`, `slab`, `moq_track`, and `qmux` against Rattle's interpreter and `moq/js/{net,auth,qmux,hang}`, unblocking `moq_auth` graduation and `rust2` removal.
 
 Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`, or running speculative `mir2js`-only rewrites before the web-backend pick settles.
 
 ## Plan
 
-[The README](/README.md#moqs-cores-and-their-maps) covers what already landed in PRs #257 and #272 (`snek js` compiles every export of all seven crates with Rattle's `Vec`, `String`, `Arc`, and `BTreeMap`). Once [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports and the maintainer picks the web backend below, finish the remaining parity and report-card tail:
+[The README](/README.md#moqs-cores-and-their-maps) covers what already landed in PRs #257 and #272 (`snek js` compiles every export of all seven crates with Rattle's `Vec`, `String`, `Arc`, and `BTreeMap`). Once [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports and the maintainer picks the web backend below, finish the caller-facing API, parity, and report card:
 
+- **Caller-facing TypeScript `Api` & `.d.ts`:** emit a typed caller-facing wrapper and `.d.ts` for the picked web backend (`mir2wasmgc` or `mir2js`) over a shared `.d.ts` generator in `snek-ffi` (whichever of this quest or [Node and React Native](/quest/m13/ffi-node-and-react-native.md) lands first builds the shared generator and the other consumes it): zero-cost `[Symbol.dispose]()` on owned handles, branded `U53` (proven `<= 2^53 - 1` via `Repr::valid`) vs `U64`/`I64`/`U128`/`I128`, explicit zero-copy `Uint8Array` views for `&[u8]`, and typed handle/struct/enum wrappers in a caller's terms (replacing raw array/start/length and positional-list exports).
 - **Record `qmux` single calls:** [`qmux`](/README.md#qmux) has whole scripts recorded but no single calls; record them first with `rattle/on.sh fedora`.
 - **Differential `moq/js` and Chromium parity:** extend [`compare.ts`](/parity/js/compare.ts) and [`browser.mjs`](/ffi/browser.mjs) to compare against `moq/js` at a pinned commit on recorded and random inputs in Node, Bun, and Chromium.
 - **Whole-script stepping:** run whole scripts through `moq_track` and `moq_route`, checking state after each step so aliasing bugs on copied MIR values show up.
@@ -17,7 +18,7 @@ Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`, or r
 
 **Decisions**
 
-- Decided 2026-12-25: ✅ pause web-parity completion behind [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) and the maintainer web-backend pick, drop the pre-planned contingent `mir2js/` fallback epic (re-planning only measured optimizations if `mir2js` is picked), keep [#173](https://github.com/kixel-ai/rattle2/issues/173) open until measured on the chosen backend, and shrink this quest from `[L]` to the remaining `[S]` parity/reporting tail (rejected: keeping 5 contingent `mir2js/` quests open before the spike reports; closing `#173` before measuring).
+- Decided 2026-12-25: ✅ pause web-wrapper/parity completion behind [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) and the maintainer web-backend pick, drop the pre-planned contingent `mir2js/` fallback epic (re-planning only measured optimizations if `mir2js` is picked), keep [#173](https://github.com/kixel-ai/rattle2/issues/173) open until measured on the chosen backend, and rescope this quest from `[L]` to `[M]` covering the picked backend's caller-facing `Api`/`.d.ts` wrapper plus remaining parity/reporting (rejected: keeping 5 contingent `mir2js/` quests open before the spike reports; closing `#173` before measuring; blocking web graduation on the native addon chain).
 
 ## Waiting
 

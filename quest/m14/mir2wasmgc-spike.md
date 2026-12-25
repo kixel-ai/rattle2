@@ -29,7 +29,7 @@ Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing 
   - **V0:** raw `mir2wasmgc` (with `flow.rs` SROA + `fold.rs` dedup).
   - **V1:** V0 post-processed with `wasm-opt --enable-gc -Oz` and `-O3` (from `nix shell nixpkgs#binaryen`) to bound the theoretical ceiling.
 - Measure `Uint8Array` copy tax at 10 B, 200 B, 3.8 kB, and 64 kB (pure WasmGC vs hybrid linear window), and isolate Bun/JSC vs V8 ratios on `ref.cast`, `array.copy`, and `BTreeMap`.
-- Document in [`README.md`](/README.md) what is proven (Rattle MIR only) vs tested (`mir2wasmgc`, `instead.mir`, `wasm-opt`, engines), refused constructs, and a clear go/no-go verdict for the web-backend pick in [Finish web parity and reporting for MoQ's proven cores](/quest/m14/mir2js-collections-and-moq.md).
+- Document in [`README.md`](/README.md) what is proven (Rattle MIR only) vs tested (`mir2wasmgc`, `instead.mir`, `wasm-opt`, engines), refused constructs, and a clear go/no-go verdict for the web-backend pick in [Wrap and verify MoQ's proven cores for the web](/quest/m14/mir2js-collections-and-moq.md).
 
 **Decisions**
 

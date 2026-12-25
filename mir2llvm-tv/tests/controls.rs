@@ -1,0 +1,396 @@
+//! That the check sees each kind of mistake that a translator could make. Each control is a small function of MIR and the module that
+//! `mir2llvm` writes for it, with one thing wrong in that text. The solvers have to give numbers for which it goes wrong.
+
+use mir2llvm::{Facts, Options, Request, Target};
+use mir2llvm_tv::module::Report;
+use mir2llvm_tv::subject;
+use mir2llvm_tv::verdict::{Kind, Verdict, settle};
+use rattle_ir::parse::parse;
+
+fn walk(mir: &str, module: &str) -> Result<Vec<Report>, String> {
+    subject::walk(&parse(mir)?, module, &["t::f".to_string()])
+}
+
+fn verdicts(mir: &str, module: &str) -> Vec<Verdict> {
+    let reports = walk(mir, module).expect("both have rules");
+    let (mut all, _) = settle(&[reports], 20).expect("the solvers answer");
+    all.remove(0)
+}
+
+fn translate(mir: &str) -> String {
+    let request = Request {
+        exports: &["t::f".to_string()],
+        ..Request::default()
+    };
+    let options = Options {
+        target: Target::LinuxX64,
+        facts: Facts::ALL,
+        ..Options::default()
+    };
+    mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, &options)
+        .expect("it has a translation")
+}
+
+/// Checks that the module is fine, and that it isn't once this text is another. `goal` is what no longer holds.
+#[track_caller]
+fn catches(mir: &str, from: &str, to: &str, goal: &str) {
+    let module = translate(mir);
+    for it in verdicts(mir, &module) {
+        assert_eq!(it.kind, Kind::Validated, "{it:?}\n{module}");
+    }
+    assert_eq!(module.matches(from).count(), 1, "{from}\n{module}");
+    let wrong = module.replace(from, to);
+    let all = verdicts(mir, &wrong);
+    let failed: Vec<&Verdict> = all.iter().filter(|it| it.kind != Kind::Validated).collect();
+    let [it] = failed[..] else {
+        panic!("{failed:?}\n{wrong}");
+    };
+    assert_eq!(
+        (it.kind, it.path.as_str()),
+        (Kind::Failed, "t::f"),
+        "{it:?}"
+    );
+    assert!(it.why.contains(goal), "{}", it.why);
+    // A counterexample, with a number for each unknown that the goal has.
+    if it.why.ends_with(", whatever it is given") {
+        return;
+    }
+    let (_, model) = it.why.split_once(", if ").expect("a counterexample");
+    for own in model.split(", ") {
+        assert!(own.contains(" is #"), "{}", it.why);
+    }
+}
+
+#[test]
+fn less_or_equal_for_less() {
+    catches(
+        "fn t::f(_0: u32, _1: u32) -> bool { let _2: bool _2 = lt u32 _0, _1 return _2 }",
+        "icmp ult",
+        "icmp ule",
+        "the result",
+    );
+}
+
+#[test]
+fn an_element_past_the_end() {
+    catches(
+        "fn t::f(_0: non_null, _1: usize) -> u32 { term t0 = [u32; 4] let _2: u32 _2 = load *(_0: t0)[_1] return _2 }",
+        "getelementptr [4 x i8], ptr %a0, i64 %a1",
+        "getelementptr [4 x i8], ptr %a0, i64 4",
+        "where MIR touches nothing",
+    );
+}
+
+#[test]
+fn a_field_at_another_offset() {
+    catches(
+        "fn t::f(_0: non_null) -> u32 { term t0 = t::Own let _1: u32 _1 = load *(_0: t0).0.1 return _1 }
+         type t::Own { variant(u32, u32, u32) }",
+        "i64 4",
+        "i64 8",
+        "where MIR touches nothing",
+    );
+}
+
+/// The same, where MIR reads both fields, so that only the value is wrong.
+#[test]
+fn a_field_for_another() {
+    catches(
+        "fn t::f(_0: non_null) -> u32 {
+           term t0 = t::Own let _1: u32 let _2: u32
+           _2 = load *(_0: t0).0.0
+           _1 = load *(_0: t0).0.1
+           _1 = sub.wrapping u32 _1, _2
+           return _1
+         }
+         type t::Own { variant(u32, u32, u32) }",
+        "i64 4",
+        "i64 0",
+        "the result",
+    );
+}
+
+#[test]
+fn lanes_that_are_swapped() {
+    catches(
+        "fn t::f(_0: non_null) -> u32 {
+           term t0 = simd [u32; 4]
+           let _1: t0 let _2: t0
+           _1 = load *(_0: t0)
+           _2 = vector shuffle _1, _1, [3, 2, 1, 0]
+           store *(_0: t0) = _2
+           return 0:u32
+         }",
+        "i32 3, i32 2, i32 1, i32 0",
+        "i32 3, i32 1, i32 2, i32 0",
+        "a value that",
+    );
+}
+
+#[test]
+fn nsw_where_it_wraps() {
+    catches(
+        "fn t::f(_0: u32, _1: u32) -> u32 { let _2: u32 _2 = add.wrapping u32 _0, _1 return _2 }",
+        "add i32",
+        "add nsw i32",
+        "`nsw`",
+    );
+}
+
+#[test]
+fn exact_where_there_is_a_rest() {
+    catches(
+        "fn t::f(_0: u32) -> u32 { let _1: u32 _1 = div.strict u32 _0, 3:u32 return _1 }",
+        "udiv i32",
+        "udiv exact i32",
+        "`exact`",
+    );
+}
+
+#[test]
+fn a_range_without_the_last_tag() {
+    catches(
+        "fn t::f(_0: non_null) -> u32 { term t0 = t::Own let _1: u32 _1 = variant_at *(_0: t0) return _1 }
+         type t::Own { variant() variant() variant() }",
+        "!range !{i8 0, i8 3}",
+        "!range !{i8 0, i8 2}",
+        "`!range`",
+    );
+}
+
+#[test]
+fn noalias_on_equal_pointers() {
+    catches(
+        "fn t::f(_0: non_null, _1: non_null) -> u32 {
+           let _2: u32
+           store *(_0: u32) = 1:u32
+           store *(_1: u32) = 2:u32
+           _2 = load *(_0: u32)
+           return _2
+         }",
+        "@f0.f(ptr %a0, ptr %a1) #0 {",
+        "@f0.f(ptr noalias %a0, ptr noalias %a1) #0 {",
+        "`noalias`",
+    );
+}
+
+/// Without an alignment, LLVM takes the type's own.
+#[test]
+fn an_alignment_that_is_gone() {
+    catches(
+        "fn t::f(_0: non_null) -> u32 { let _1: u32 _1 = load *(_0: u32).unaligned return _1 }",
+        "ptr %a0, align 1",
+        "ptr %a0",
+        "aligned to 4",
+    );
+}
+
+/// The tag is in the middle of a type that is aligned to 4. If it were taken to be aligned to 8, then nothing after it would be checked,
+/// as the field before it says otherwise.
+#[test]
+fn a_tag_that_is_aligned_to_less() {
+    catches(
+        "fn t::f(_0: non_null) -> u32 {
+           term t0 = t::Own
+           let _1: u32 let _2: u64
+           _2 = load *(_0: t0).0.0
+           _1 = variant_at *(_0: t0)
+           return _1
+         }
+         type t::Pair { variant(u32, u32) valid 0 99 }
+         type t::Own { term t0 = t::Pair variant(u64, u32, t0) variant() }",
+        "align 1",
+        "align 8",
+        "aligned to 8",
+    );
+}
+
+#[test]
+fn a_memcpy_between_places_that_overlap() {
+    catches(
+        "fn t::f(_0: non_null, _1: non_null) -> u32 {
+           term t0 = [u64; 8]
+           let _2: t0
+           _2 = load *(_0: t0)
+           store *(_1: t0) = _2
+           return 0:u32
+         }",
+        "ptr align 8 %a1, ptr align 8 %v1",
+        "ptr align 8 %a1, ptr align 8 %a0",
+        "overlap",
+    );
+}
+
+/// Another function isn't a copy, whatever its arguments are.
+#[test]
+fn a_call_for_a_copy() {
+    let mir = "fn t::f(_0: non_null, _1: non_null) -> u32 {
+           term t0 = [u64; 8]
+           let _2: t0
+           _2 = load *(_0: t0)
+           store *(_1: t0) = _2
+           return 0:u32
+         }";
+    let module = translate(mir);
+    let from =
+        "call void @llvm.memcpy.p0.p0.i64(ptr align 8 %a1, ptr align 8 %v1, i64 64, i1 false)";
+    assert_eq!(module.matches(from).count(), 1, "{module}");
+    let odd = module.replace(from, "call fastcc void @noop(ptr %a1, ptr %a0, i64 64)");
+    let noop = "define internal fastcc void @noop(ptr %a0, ptr %a1, i64 %a2) #0 {\nentry:\n  ret void\n}\n";
+    let odd = odd.replace("; t::f\n", &format!("{noop}\n; t::f\n"));
+    let all = verdicts(mir, &odd);
+    let found = all
+        .iter()
+        .find(|it| it.path == "t::f")
+        .expect("it is there");
+    assert_eq!(found.kind, Kind::Failed, "{found:?}");
+}
+
+#[test]
+fn noalias_on_what_is_compared() {
+    catches(
+        "fn t::f(_0: non_null, _1: non_null, _2: non_null) -> u32 {
+           let _3: i8
+           _3 = bulk compare_bytes(_0, _1, 1:usize)
+           store *(_2: u8) = 1:u8
+           return 0:u32
+         }",
+        "@f0.f(ptr %a0, ptr %a1, ptr %a2) #0 {",
+        "@f0.f(ptr noalias %a0, ptr %a1, ptr %a2) #0 {",
+        "`noalias`",
+    );
+}
+
+/// The three words of an array, added up. An induction over the rounds has to see each of these.
+const LOOP: &str = "fn t::f(_0: non_null) -> u32 {
+   term t0 = [u32; 3]
+   let _1: usize let _2: u32 let _3: bool let _4: u32
+   _1 = 0:usize
+   _2 = 0:u32
+   block {
+     loop {
+       _3 = lt usize _1, 3:usize
+       cond _3 { } else { exit 1 }
+       _4 = load *(_0: t0)[_1]
+       _2 = add.wrapping u32 _2, _4
+       _1 = add.strict usize _1, 1:usize
+     }
+   }
+   return _2
+ }";
+
+#[test]
+fn a_loop_that_starts_with_something_else() {
+    catches(
+        LOOP,
+        "store i32 0, ptr",
+        "store i32 1, ptr",
+        "LLVM's memory for _2",
+    );
+}
+
+#[test]
+fn a_loop_with_another_step() {
+    catches(
+        LOOP,
+        "add nuw i64 %v15, 1",
+        "add nuw i64 %v15, 2",
+        "LLVM's memory for _1",
+    );
+}
+
+#[test]
+fn a_store_that_is_gone() {
+    let mir = "fn t::f(_0: non_null) -> u32 { store *(_0: u32) = 1:u32 return 0:u32 }";
+    let wrong = translate(mir).replace("  store i32 1, ptr %a0, align 4\n", "");
+    let all = verdicts(mir, &wrong);
+    let found = all
+        .iter()
+        .find(|it| it.path == "t::f")
+        .expect("it is there");
+    assert_eq!(found.kind, Kind::Failed, "{found:?}");
+}
+
+/// Whatever has no rule is refused by name, and never skipped.
+#[test]
+fn what_has_no_rule() {
+    let mir =
+        "fn t::f(_0: u32, _1: u32) -> u32 { let _2: u32 _2 = add.wrapping u32 _0, _1 return _2 }";
+    let module = translate(mir);
+    let odd = module.replace("add i32", "frobnicate i32");
+    let why = walk(mir, &odd).expect_err("nobody knows it");
+    assert!(why.contains("`frobnicate`"), "{why}");
+    let odd = module.replace(
+        "  %v1 = call fastcc",
+        "  %v0 = alloca i32, align 4\n  %v1 = tail call fastcc",
+    );
+    let why = walk(mir, &odd).expect_err("the callee may touch it");
+    assert!(why.contains("`tail`"), "{why}");
+    // Each says something that nothing here checks.
+    for (from, to) in [
+        (
+            "{ nounwind }",
+            "{ nounwind \"target-cpu\"=\"x86-64\" noreturn }",
+        ),
+        (
+            "@f0.f(i32 %a0, i32 %a1)\n",
+            "@f0.f(i32 zeroext %a0, i32 %a1)\n",
+        ),
+        (
+            "@f0.f(i32 %a0, i32 %a1)\n",
+            "@f0.f(i32 align 64 %a0, i32 %a1)\n",
+        ),
+    ] {
+        assert_eq!(module.matches(from).count(), 1, "{from}\n{module}");
+        walk(mir, &module.replace(from, to)).expect_err(to);
+    }
+    let branch = "fn t::f(_0: bool) -> u32 { let _1: u32 cond _0 { _1 = 1:u32 } else { _1 = 2:u32 } return _1 }";
+    let odd = translate(branch);
+    assert_eq!(odd.matches("  store i32 1,").count(), 1, "{odd}");
+    let odd = odd.replace(
+        "  store i32 1,",
+        "  %own = alloca i32, align 4\n  store i32 1,",
+    );
+    let all = verdicts(branch, &odd);
+    let found = all.iter().find(|it| it.kind == Kind::Refused);
+    let found = found.expect("the other way lacks it");
+    assert!(found.why.contains("`alloca`"), "{found:?}");
+    // Two pointers may be apart in each round, and not in two of them.
+    let odd = translate(LOOP).replace("@f0.f(ptr %a0) #0 {", "@f0.f(ptr noalias %a0) #0 {");
+    let all = verdicts(LOOP, &odd);
+    let found = all.iter().find(|it| it.kind == Kind::Refused);
+    let found = found.expect("a round isn't compared with another");
+    assert!(found.why.contains("`noalias`"), "{found:?}");
+    let odd = module.replace(
+        "; t::f",
+        "@stray = internal global [4 x i8] zeroinitializer, align 4\n; t::f",
+    );
+    let all = verdicts(mir, &odd);
+    let found = all
+        .iter()
+        .find(|it| it.name == "stray")
+        .expect("it is there");
+    assert_eq!(found.kind, Kind::Unreached, "{found:?}");
+}
+
+/// LLVM pads a struct that isn't packed, so the same parts are elsewhere.
+#[test]
+fn a_table_without_its_padding() {
+    let mir = "fn t::f() -> non_null { term t0 = impl \"t::Own\" let _0: non_null _0 = table_pointer t0 return _0 }
+               impl \"t::Own\" { trait t::Trait term t0 = u32 part t0 }";
+    let module = translate(mir);
+    for it in verdicts(mir, &module) {
+        assert_eq!(it.kind, Kind::Validated, "{it:?}\n{module}");
+    }
+    let wrong = module.replace("{ i32, i64, i64 } {", "<{ i32, i64, i64 }> <{");
+    let wrong = wrong.replace("i64 4, i64 4 }", "i64 4, i64 4 }>");
+    let all = verdicts(mir, &wrong);
+    let found = all.iter().find(|it| it.kind == Kind::Failed);
+    let found = found.expect("the size is at another offset");
+    assert!(found.name.starts_with("table."), "{found:?}");
+    let wrong = module.replace("i64 4, i64 4 }", "i64 4, i64 4 }, align 1");
+    let all = verdicts(mir, &wrong);
+    let found = all.iter().find(|it| it.kind == Kind::Failed);
+    let found = found.expect("its loads need 8");
+    assert!(found.name.starts_with("table."), "{found:?}");
+}

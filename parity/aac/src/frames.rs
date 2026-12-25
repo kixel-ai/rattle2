@@ -3,6 +3,9 @@
 
 use std::fmt;
 
+use crate::ffmpeg::{Aligned, Mdct};
+use crate::filters::{info, numbers};
+use crate::hooks::narrow;
 use aac_dsp_spike::{
     QmfScratch, Scratch, Sequence, Shape, allow_avx2, analyze, interleave, join, split, synthesize,
 };
@@ -10,9 +13,6 @@ use oxideav_aac::filterbank::Filterbank;
 use oxideav_aac::hooks::forward;
 use oxideav_aac::ics_info::{IcsInfo, WindowSequence, WindowShape};
 use oxideav_aac::sbr_qmf::{AnalysisQmf, Complex, SynthesisQmf};
-use crate::ffmpeg::{Aligned, Mdct};
-use crate::filters::{info, numbers};
-use crate::hooks::narrow;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
@@ -69,13 +69,24 @@ impl fmt::Display for Case {
 }
 
 pub fn cases() -> Vec<Case> {
-    let whats = [What::Synthesize, What::SynthesizeShort, What::Analyze, What::Split, What::Join, What::Interleave, What::Transform];
+    let whats = [
+        What::Synthesize,
+        What::SynthesizeShort,
+        What::Analyze,
+        What::Split,
+        What::Join,
+        What::Interleave,
+        What::Transform,
+    ];
     let mut all = vec![];
     for what in whats {
         for by in [By::Port, By::Plain, By::Oxideav, By::Ffmpeg] {
             let is_there = match by {
                 By::Oxideav => !matches!(what, What::Interleave | What::Transform),
-                By::Ffmpeg => matches!(what, What::Synthesize | What::Transform) && std::env::var_os("LIBAVUTIL").is_some(),
+                By::Ffmpeg => {
+                    matches!(what, What::Synthesize | What::Transform)
+                        && std::env::var_os("LIBAVUTIL").is_some()
+                }
                 _ if what == What::Transform => false,
                 _ => true,
             };
@@ -255,7 +266,10 @@ pub fn run(it: &mut Work) -> f32 {
             it.out[5]
         }
         (What::Transform, _) => {
-            it.transform.as_mut().expect("a transform").inverse(&mut it.first, &mut it.out_ffmpeg);
+            it.transform
+                .as_mut()
+                .expect("a transform")
+                .inverse(&mut it.first, &mut it.out_ffmpeg);
             it.out_ffmpeg.0[5]
         }
         (What::Interleave, _) => {

@@ -3,12 +3,12 @@
 
 use std::fmt;
 
+use crate::bits::section;
 use aac_bits_spike::spectral;
 use oxideav_aac::ics_info::IcsInfo;
 use oxideav_aac::section_data::SectionData;
 use oxideav_aac::spectral_data::SpectralData;
 use oxideav_core::bits::BitReader;
-use crate::bits::section;
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 

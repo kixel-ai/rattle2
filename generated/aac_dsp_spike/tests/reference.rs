@@ -6,8 +6,8 @@ use aac_dsp_spike::{
 };
 use std::f64::consts::PI;
 
-/// Whether to take few inputs, as Miri does and a build without optimizations. `snek test` sets the variable.
-const IS_SMOKE: bool = cfg!(miri) || option_env!("SNEK_SMOKE").is_some();
+/// Whether to take few inputs, as a build without optimizations does. `snek test` sets the variable.
+const IS_SMOKE: bool = option_env!("SNEK_SMOKE").is_some();
 
 /// SplitMix64.
 struct Random(u64);
@@ -174,6 +174,7 @@ fn shapes(it: usize) -> (Shape, Shape) {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "the recorded cases reach the same code")]
 fn synthesis_and_analysis_are_the_standards_sums() {
     record::each_set(aac_dsp_spike::allow_avx2, || {
         let mut random = Random(1);
@@ -251,6 +252,7 @@ fn synthesis_and_analysis_are_the_standards_sums() {
 
 /// Two frames whose windows fit each other give back the samples that both have.
 #[test]
+#[cfg_attr(miri, ignore = "the recorded cases reach the same code")]
 fn the_filterbank_gives_back_a_signal() {
     let mut random = Random(2);
     let mut scratch = Scratch::new();
@@ -303,6 +305,7 @@ fn the_filterbank_gives_back_a_signal() {
 /// With nothing in the upper bands, the two banks double the rate of a signal, so every other sample comes back. This also checks
 /// the filter's table, by what it is for.
 #[test]
+#[cfg_attr(miri, ignore = "the recorded cases reach the same code")]
 fn the_qmf_banks_give_back_a_signal() {
     let mut scratch = QmfScratch::new();
     let (mut past, mut joined_past) = ([0.0; 288], [0.0; 1152]);

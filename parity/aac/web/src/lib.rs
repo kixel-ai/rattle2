@@ -46,7 +46,12 @@ mod dsp {
     use aac_dsp_spike::{QmfScratch, Scratch, Sequence, Shape};
 
     fn sequence(it: u32) -> Sequence {
-        [Sequence::OnlyLong, Sequence::LongStart, Sequence::EightShort, Sequence::LongStop][it as usize & 3]
+        [
+            Sequence::OnlyLong,
+            Sequence::LongStart,
+            Sequence::EightShort,
+            Sequence::LongStop,
+        ][it as usize & 3]
     }
 
     fn shape(it: u32) -> Shape {
@@ -59,7 +64,16 @@ mod dsp {
         let mut scratch = Scratch::new();
         let (before, now) = (shape(before), shape(now));
         let (overlap, samples) = (&mut overlap[..1024], &mut samples[..1024]);
-        aac_dsp_spike::synthesize(&lines[..1024], sequence(window), before, now, overlap, samples, &mut scratch).is_ok()
+        aac_dsp_spike::synthesize(
+            &lines[..1024],
+            sequence(window),
+            before,
+            now,
+            overlap,
+            samples,
+            &mut scratch,
+        )
+        .is_ok()
     }
 
     #[unsafe(no_mangle)]
@@ -67,14 +81,30 @@ mod dsp {
         let (samples, lines) = (field!(a), field!(b));
         let (first, second) = samples.split_at(1024);
         let (before, now) = (shape(before), shape(now));
-        aac_dsp_spike::analyze(first, second, sequence(window), before, now, &mut lines[..1024], &mut Scratch::new()).is_ok()
+        aac_dsp_spike::analyze(
+            first,
+            second,
+            sequence(window),
+            before,
+            now,
+            &mut lines[..1024],
+            &mut Scratch::new(),
+        )
+        .is_ok()
     }
 
     #[unsafe(no_mangle)]
     pub extern "C" fn split() -> bool {
         let (samples, bands, past) = (field!(a), field!(b), field!(past));
         let (re, im) = bands.split_at_mut(1024);
-        aac_dsp_spike::split(&samples[..1024], &mut past[..288], re, im, &mut QmfScratch::new()).is_ok()
+        aac_dsp_spike::split(
+            &samples[..1024],
+            &mut past[..288],
+            re,
+            im,
+            &mut QmfScratch::new(),
+        )
+        .is_ok()
     }
 
     #[unsafe(no_mangle)]
@@ -108,14 +138,20 @@ mod bits {
     /// The rate and the channels of a config, or -1.
     #[unsafe(no_mangle)]
     pub extern "C" fn parse_config(size: usize) -> i32 {
-        let config = field!(bytes).get(..size).and_then(|it| aac_bits_spike::parse_config(it).ok());
+        let config = field!(bytes)
+            .get(..size)
+            .and_then(|it| aac_bits_spike::parse_config(it).ok());
         config.map_or(-1, |it| (it.rate * 16 + u32::from(it.channels)) as i32)
     }
 
     /// How long a frame and its header are, or -1.
     #[unsafe(no_mangle)]
     pub extern "C" fn parse_adts(size: usize) -> i32 {
-        let header = field!(bytes).get(..size).and_then(|it| aac_bits_spike::parse_adts(it).ok());
-        header.map_or(-1, |it| i32::from(it.frame_bytes) * 256 + i32::from(it.header_bytes))
+        let header = field!(bytes)
+            .get(..size)
+            .and_then(|it| aac_bits_spike::parse_adts(it).ok());
+        header.map_or(-1, |it| {
+            i32::from(it.frame_bytes) * 256 + i32::from(it.header_bytes)
+        })
     }
 }

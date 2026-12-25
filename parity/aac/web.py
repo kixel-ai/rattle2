@@ -3,7 +3,7 @@
 `simd128`, and for the parsers that of `mir2wasmgc`. It prints how large each is, and how long a call takes in Node and Bun. The least time of a call has none of the noise
 of a shared host, but still its clock.
 
-    nix shell nixpkgs#binaryen --command quest gate parity/aac/web.py
+    just aac-web
 """
 
 import gzip

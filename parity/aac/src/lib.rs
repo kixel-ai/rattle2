@@ -35,8 +35,12 @@ pub fn main() {
 }
 
 fn time() {
-    frames::cases().into_iter().for_each(|it| least(&it, frames::work(it), |it| f64::from(frames::run(it))));
-    books::cases().into_iter().for_each(|it| least(&it, books::work(it), |it| f64::from(books::run(it))));
+    frames::cases()
+        .into_iter()
+        .for_each(|it| least(&it, frames::work(it), |it| f64::from(frames::run(it))));
+    books::cases()
+        .into_iter()
+        .for_each(|it| least(&it, books::work(it), |it| f64::from(books::run(it))));
 }
 
 /// Prints the least time a call of 200 samples, each of about a millisecond.
@@ -53,5 +57,8 @@ fn least<T>(name: &impl std::fmt::Display, mut work: T, run: fn(&mut T) -> f64) 
         calls *= 2;
     }
     let least = (0..200).map(|_| sample(calls)).min().expect("some samples");
-    println!("{name:28} {:9.0} ns", least.as_nanos() as f64 / f64::from(calls));
+    println!(
+        "{name:28} {:9.0} ns",
+        least.as_nanos() as f64 / f64::from(calls)
+    );
 }

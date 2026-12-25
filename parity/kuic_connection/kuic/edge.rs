@@ -5,7 +5,7 @@
 use std::{
     collections::{BTreeMap, VecDeque},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
-    num::{NonZeroU32, NonZeroU64},
+    num::{NonZeroU8, NonZeroU32, NonZeroU64},
     sync::{Arc, Mutex, OnceLock},
     task::{Poll, Waker},
     time::Duration,
@@ -15,8 +15,9 @@ use bytes::{Bytes, BytesMut};
 use rustc_hash::FxHashMap;
 
 use super::{
-    Conn, ConnectionArgs, Error, SideArgs, datagram,
-    route::{One, Route},
+    Conn, ConnectionArgs, Error, Inner, PathStats, Promote, SideArgs, datagram,
+    forward::replace_inner,
+    route::{One, Paths, Route},
     streams::{recv, send},
 };
 use crate::{
@@ -25,15 +26,16 @@ use crate::{
     path, server,
     shared::{
         ConnectionEvent, ConnectionEventInner, ConnectionId, DatagramConnectionEvent, EcnCodepoint,
-        EndpointEventInner, IssuedCid, OtherEvent,
+        EndpointEventInner, IssuedCid, OtherEvent, PathDatagram,
     },
     toy::Toy,
     transport,
     transport_parameters::{PreferredAddress, TransportParameters},
     types::{
-        Address, AddressDiscovery, Arrived, Config, Congestion, Credit, End, Event, Fail, Frames,
-        Id, Invalid, Ip, Lease, Limits, Lost, Mark, Path, Preferred, Progress, Report, Says, Start,
-        Stats, Toys, Transmit, Udp, Wake,
+        Address, AddressDiscovery, Arrived, Change, Config, Congestion, Credit, End, Event, Fail,
+        Frames, Id, Invalid, Ip, Lease, Limits, Lost, Mark, Open, Path, PathFail, PathFrames,
+        PathState, Preferred, Progress, Reason, Report, Says, Start, Stats, Toys, Transmit, Udp,
+        Wake,
     },
     varint,
 };
@@ -41,6 +43,16 @@ use crate::{
 #[path = "crypto.rs"]
 mod crypto;
 pub(super) use crypto::Rng;
+
+/// Calls the connection, however many paths it's compiled for.
+macro_rules! on {
+    ($inner:expr, $c:ident => $body:expr) => {
+        match $inner {
+            Inner::One($c) => $body,
+            Inner::Many($c) => $body,
+        }
+    };
+}
 
 /// What a script answered, and what differs from the port on purpose, while someone wants to know.
 #[derive(Default)]
@@ -293,6 +305,15 @@ fn limits(from: &Limits) -> Result<crate::Limits, Invalid> {
     })
 }
 
+/// As `Endpoint::connect` and `Endpoint::start_accept` check it.
+fn settings_of(from: &Config, ours: &[u8], is_server: bool) -> Result<transport::Config, Invalid> {
+    if from.max_paths.is_some() && (ours.is_empty() || (!is_server && from.receive_timestamps != 0))
+    {
+        return Err(Invalid::Paths);
+    }
+    settings(from)
+}
+
 fn settings(from: &Config) -> Result<transport::Config, Invalid> {
     let mut it = transport::Config::default();
     it.limits = limits(&from.limits)?;
@@ -314,6 +335,10 @@ fn settings(from: &Config) -> Result<transport::Config, Invalid> {
         it.reordering_threshold = from.reordering.inner();
         it
     });
+    it.max_paths = match from.max_paths.map(NonZeroU8::new) {
+        Some(None) => return Err(Invalid::Paths),
+        paths => paths.flatten(),
+    };
     it.receive_timestamps = NonZeroU32::new(from.receive_timestamps);
     it.congestion = congestion(from.congestion);
     it.address_discovery = match from.address_discovery {
@@ -364,6 +389,7 @@ pub fn defaults() -> Config {
         mtu_discovery: it.mtu_discovery,
         max_ack_delay: nanos(it.max_ack_delay),
         ack_frequency: None,
+        max_paths: None,
         receive_timestamps: it.receive_timestamps.map_or(0, NonZeroU32::get),
         congestion: Congestion::Kbr,
         address_discovery: AddressDiscovery::Auto,
@@ -379,7 +405,7 @@ pub fn defaults() -> Config {
 /// As `TransportParameters::new`, without what it adds at random and the order that it shuffles, and as `Endpoint::start_accept` has it
 /// for a server.
 pub fn parameters(config: &Config, says: &Says) -> Result<Vec<u8>, Invalid> {
-    let config = settings(config)?;
+    let config = settings_of(config, &says.ours, says.is_server)?;
     let mut it = TransportParameters {
         initial_src_cid: Some(cid(&says.ours)?),
         initial_max_streams_bidi: config.max_streams(),
@@ -405,6 +431,9 @@ pub fn parameters(config: &Config, says: &Says) -> Result<Vec<u8>, Invalid> {
         min_ack_delay: Some((crate::TIMER_GRANULARITY.as_micros() as u32).into()),
         reset_stream_at: config.reset_stream_at,
         address_discovery: config.address_discovery.resolve(says.is_server),
+        initial_max_path_id: config
+            .max_paths
+            .map(|paths| path::Id(u32::from(paths.get()) - 1)),
         max_receive_timestamps_per_ack: config
             .receive_timestamps
             .map_or(varint::VarInt(0), |max| max.get().into()),
@@ -502,7 +531,7 @@ pub fn next_ack() {
 }
 
 pub struct Connection {
-    conn: Conn<One>,
+    conn: Inner,
     is_server: bool,
     grease: bool,
     /// How long our own IDs are.
@@ -535,7 +564,7 @@ fn key(wake: Wake) -> WakeKey {
 impl Connection {
     /// As `Endpoint::connect` and `Endpoint::start_accept`.
     pub fn insecure(from: Start, config: &Config, toys: Toys) -> Result<Self, Invalid> {
-        let config = settings(config)?;
+        let config = settings_of(config, &from.ours, from.is_server)?;
         let store = Arc::new(Store::default());
         let mut rng_seed = [0; 32];
         rng_seed[..8].copy_from_slice(&toys.seed.to_le_bytes());
@@ -573,7 +602,7 @@ impl Connection {
         };
         let session = Toy::new(!from.is_server, toys.says, toys.seals, toys.failures);
         Ok(Self {
-            conn: Conn::new(Box::new(crypto::Tls(session)), args),
+            conn: Inner::One(Conn::new(Box::new(crypto::Tls(session)), args)),
             is_server: from.is_server,
             grease: from.grease,
             cid_len: from.ours.len(),
@@ -609,6 +638,8 @@ impl Connection {
     pub fn receive(&mut self, bytes: &mut [u8], arrived: Arrived) {
         let now = instant(arrived.at);
         let from = remote(arrived.remote);
+        let local = arrived.local.map(ip);
+        let path = path::Id(arrived.path);
         let ecn = arrived.mark.map(|mark| match mark {
             Mark::Ect0 => EcnCodepoint::Ect0,
             Mark::Ect1 => EcnCodepoint::Ect1,
@@ -619,109 +650,67 @@ impl Connection {
             PartialDecode::new(BytesMut::from(&*bytes), &parser, self.grease)
         else {
             // Its endpoint drops this, of which the port's caller leaves the count to the connection.
-            if self.conn.timers.is_expired(super::Timer::Idle, now) {
-                self.conn.handle_timeout(now);
-            } else if from == self.conn.remote_address() || self.conn.side.remote_may_migrate() {
-                self.conn.stats.udp_rx.on_sent(1, bytes.len());
-                self.discarded(now, from, arrived.local.map(ip), bytes.len());
-            }
-            return;
+            return match &mut self.conn {
+                Inner::One(it) => dropped(it, path, now, from, local, bytes.len()),
+                Inner::Many(it) => dropped(&mut **it, path, now, from, local, bytes.len()),
+            };
         };
         if std::mem::take(&mut self.is_new) {
-            return self.first(now, from, ecn, first_decode, remaining, bytes.len());
+            let Inner::One(it) = &mut self.conn else {
+                unreachable!("the handshake isn't complete");
+            };
+            let promote = first(it, now, from, ecn, first_decode, remaining, bytes.len());
+            return self.promote(promote);
         }
         let rest = remaining.as_ref().map_or(0, |rest| rest.len());
-        self.conn.rng.skipped = bytes.len() - first_decode.len() - rest;
-        let event = ConnectionEventInner::Datagram(DatagramConnectionEvent {
+        let skipped = bytes.len() - first_decode.len() - rest;
+        on!(&mut self.conn, c => c.rng.skipped = skipped);
+        let datagram = DatagramConnectionEvent {
             now,
             arrival: arrived.stamp.map(instant),
             remote: from,
-            local_ip: arrived.local.map(ip),
+            local_ip: local,
             ecn,
             first_decode,
             remaining,
+        };
+        self.handle(match path {
+            path::Id::ZERO => ConnectionEventInner::Datagram(datagram),
+            path => ConnectionEventInner::Other(Box::new(OtherEvent::PathDatagram(PathDatagram {
+                path,
+                datagram,
+            }))),
         });
-        let promoted = self.conn.handle_event(ConnectionEvent(event));
-        assert!(promoted.is_none(), "nobody asked for multipath");
     }
 
-    /// Bytes that no packet could be read from count towards what may be sent to their address too.
-    fn discarded(
-        &mut self,
-        now: kio::clock::Instant,
-        from: SocketAddr,
-        local: Option<IpAddr>,
-        size: usize,
-    ) {
-        let ours = <One as Route>::local(&self.conn, <One as Route>::ZERO);
-        let path = &mut self.conn.paths[<One as Route>::ZERO];
-        let is_ours = from == path.data.remote && super::same_local(local, ours);
-        if path.data.validated || !is_ours {
-            return;
-        }
-        let was_blocked = path.data.anti_amplification_blocked(1);
-        path.data.total_recvd += size as u64;
-        self.conn
-            .end_datagram(now, <One as Route>::ZERO, was_blocked);
+    /// As `Connection::handle_event`.
+    fn handle(&mut self, event: ConnectionEventInner) {
+        let promote = on!(&mut self.conn, c => c.handle_event(ConnectionEvent(event)));
+        self.promote(promote);
     }
 
-    /// As `Endpoint::handle_first_packet`.
-    fn first(
-        &mut self,
-        now: kio::clock::Instant,
-        from: SocketAddr,
-        ecn: Option<EcnCodepoint>,
-        first: PartialDecode,
-        rest: Option<BytesMut>,
-        size: usize,
-    ) {
-        if !first.is_initial() {
-            return;
-        }
-        let keys = self.conn.crypto.initial_keys(first.dst_cid(), Side::Server);
-        let Ok(mut packet) = first.finish(Some(&*keys.header.remote)) else {
-            return;
-        };
-        if !packet.reserved_bits_valid() {
-            return;
-        }
-        let Header::Initial(header) = packet.header else {
-            unreachable!("it is an Initial");
-        };
-        let number = header.number.expand(0);
-        let opened = keys.packet.remote.decrypt(
-            path::Id::ZERO,
-            number,
-            &packet.header_data,
-            &mut packet.payload,
-        );
-        if opened.is_err() {
-            return;
-        }
-        let packet = InitialPacket {
-            header,
-            header_data: packet.header_data,
-            payload: packet.payload,
-        };
-        // Its endpoint counts what comes before there is a connection.
-        self.conn.stats.udp_rx.on_sent(1, size);
-        let opened = self
-            .conn
-            .handle_first_packet(now, from, ecn, number, packet, rest);
-        if opened.is_err() {
-            // Its endpoint answers instead of a connection.
-            differs("a server's first packet is refused");
+    /// As `Connection::promote`.
+    fn promote(&mut self, promote: Option<Promote>) {
+        let Some(promote) = promote else { return };
+        replace_inner(&mut self.conn, |it| match it {
+            Inner::One(one) => Inner::Many(Box::new(one.into_many(promote.now))),
+            Inner::Many(_) => unreachable!("it completes the handshake once"),
+        });
+        if let Inner::Many(it) = &mut self.conn {
+            it.resume(promote);
         }
     }
 
     pub fn transmit(&mut self, now: u64, datagrams: usize, out: &mut Vec<u8>) -> Option<Transmit> {
         out.clear();
-        let Some((sent, _)) = self.conn.transmit(instant(now), datagrams.max(1), out) else {
+        let Some((sent, socket)) = on!(&mut self.conn, c => c.transmit(instant(now), datagrams.max(1), out)) else {
             let waiter = self.waiter(Wake::Transmit);
-            self.conn.streams.waits.register_transmit(&waiter);
+            on!(&mut self.conn, c => c.streams.waits.register_transmit(&waiter));
             return None;
         };
         Some(Transmit {
+            path: on!(&mut self.conn, c => c.rng.sent_on),
+            socket: socket.map(|socket| socket.0),
             remote: address(sent.remote),
             local: sent.local_ip.map(own_ip),
             size: sent.size,
@@ -737,36 +726,41 @@ impl Connection {
     }
 
     pub fn next_timeout(&self) -> Option<u64> {
-        time(self.conn.poll_timeout())
+        time(on!(& self.conn, c => c.poll_timeout()))
     }
 
     pub fn handle_timeout(&mut self, now: u64) {
-        self.conn.handle_timeout(instant(now));
+        on!(&mut self.conn, c => c.handle_timeout(instant(now)));
     }
 
     /// The port tells of IDs first, and of all else as it happens. `kuic` keeps tokens and reports apart from the rest.
     pub fn next_event(&mut self) -> Option<Event> {
         if self.events.is_empty() {
             let mut later = Vec::new();
-            while let Some(event) = self.conn.poll_endpoint_events() {
+            while let Some(event) = on!(&mut self.conn, c => c.poll_endpoint_events()) {
                 match event.0 {
-                    EndpointEventInner::NeedIdentifiers(_, _, count) => {
-                        self.events.push_back(Event::NeedIds(count as u32));
+                    EndpointEventInner::NeedIdentifiers(path, _, count) => {
+                        self.events.push_back(Event::NeedIds(path.0, count as u32));
                     }
-                    EndpointEventInner::RetireConnectionId(_, _, sequence, replaces) => {
-                        self.events.push_back(Event::Retired(sequence));
+                    EndpointEventInner::RetireConnectionId(path, _, sequence, replaces) => {
+                        self.events.push_back(Event::Retired(path.0, sequence));
                         if replaces {
-                            self.events.push_back(Event::NeedIds(1));
+                            self.events.push_back(Event::NeedIds(path.0, 1));
                         }
                     }
-                    EndpointEventInner::ResetToken(_, from, token) => {
+                    EndpointEventInner::ResetToken(path, from, token) => {
                         let token = <[u8; 16]>::try_from(&token[..]).unwrap();
                         self.events
-                            .push_back(Event::ResetToken(address(from), token));
+                            .push_back(Event::ResetToken(path.0, address(from), token));
+                    }
+                    EndpointEventInner::ForgetResetToken(path) => {
+                        self.events.push_back(Event::ForgetToken(path.0));
+                    }
+                    EndpointEventInner::RetirePath(path) => {
+                        self.events.push_back(Event::PathGone(path.0));
                     }
                     EndpointEventInner::Draining => later.push(Event::Draining),
                     EndpointEventInner::Drained => later.push(Event::Drained),
-                    other => unreachable!("one path never tells {other:?}"),
                 }
             }
             // A token comes after what the ACKs before it told.
@@ -789,46 +783,50 @@ impl Connection {
         self.woken.lock().unwrap().pop_front()
     }
 
-    pub fn add_ids(&mut self, asked: u32, ids: Vec<Id>, now: u64) -> Result<(), Invalid> {
+    pub fn add_ids(
+        &mut self,
+        path: u32,
+        asked: u32,
+        ids: Vec<Id>,
+        now: u64,
+    ) -> Result<(), Invalid> {
+        let path = path::Id(path);
         let mut own = Vec::new();
         for given in ids {
             own.push(IssuedCid {
-                path: path::Id::ZERO,
+                path,
                 sequence: given.number,
                 id: cid(&given.id)?,
                 reset_token: given.reset_token.into(),
             });
         }
-        let event = OtherEvent::NewIdentifiers(path::Id::ZERO, own, instant(now), asked.into());
-        self.conn
-            .handle_event(ConnectionEvent(ConnectionEventInner::Other(Box::new(
-                event,
-            ))));
+        let event = OtherEvent::NewIdentifiers(path, own, instant(now), asked.into());
+        self.handle(ConnectionEventInner::Other(Box::new(event)));
         Ok(())
     }
 
     pub fn local_address_changed(&mut self) {
-        self.conn.local_address_changed();
+        on!(&mut self.conn, c => c.local_address_changed());
     }
 
     pub fn handle_unreachable(&mut self, _: u64) {
-        if self.conn.state.is_handshake() {
+        if on!(&mut self.conn, c => c.state.is_handshake()) {
             differs("unreachable in the handshake");
         }
-        self.conn.handle_unreachable();
+        on!(&mut self.conn, c => c.handle_unreachable());
     }
 
     // ---- The connection
 
     pub fn close(&mut self, now: u64, code: VarInt, reason: Vec<u8>) {
         let reason = String::from_utf8(reason).expect("a reason in UTF-8");
-        self.conn.close(instant(now), code.inner(), reason);
+        on!(&mut self.conn, c => c.close(instant(now), code.inner(), reason));
     }
 
     pub fn lost(&mut self) -> Option<Lost> {
         let waiter = self.waiter(Wake::Closed);
         let frame = |ty: Option<crate::frame::FrameType>| ty.map(|ty| VarInt(ty.number()));
-        Some(match ready(self.conn.poll_closed(&waiter))? {
+        Some(match ready(on!(&mut self.conn, c => c.poll_closed(&waiter)))? {
             Error::LocallyClosed { code, reason } => Lost::Closed(outer(code), reason.into_bytes()),
             Error::TransportError(error) => {
                 Lost::Fault(VarInt(error.code.into()), frame(error.frame), error.reason)
@@ -851,7 +849,7 @@ impl Connection {
 
     pub fn is_connected(&mut self) -> Result<bool, Fail> {
         let waiter = self.waiter(Wake::Connected);
-        match self.conn.poll_connected(&waiter) {
+        match on!(&mut self.conn, c => c.poll_connected(&waiter)) {
             Poll::Ready(Ok(())) => Ok(true),
             Poll::Ready(Err(_)) => Err(Fail::ConnectionLost),
             Poll::Pending => Ok(false),
@@ -860,61 +858,42 @@ impl Connection {
 
     pub fn is_stale(&mut self, was: bool) -> bool {
         let waiter = self.waiter(Wake::Stale);
-        ready(self.conn.poll_stale(&waiter, was)).unwrap_or(was)
+        ready(on!(&mut self.conn, c => c.poll_stale(&waiter, was))).unwrap_or(was)
     }
 
     pub fn is_confirmed(&self) -> bool {
-        self.conn.highest_space == SpaceId::Data
-            && self.conn.spaces[SpaceId::Handshake].crypto.is_none()
+        on!(& self.conn, c => c.highest_space) == SpaceId::Data
+            && on!(& self.conn, c => c.spaces[SpaceId::Handshake].crypto.is_none())
     }
 
     pub fn is_closed(&self) -> bool {
-        self.conn.is_closed()
+        on!(& self.conn, c => c.is_closed())
     }
 
     pub fn is_drained(&self) -> bool {
-        self.conn.is_drained()
+        on!(& self.conn, c => c.is_drained())
     }
 
     pub fn owes_close(&self) -> bool {
-        self.conn.owes_close()
+        on!(& self.conn, c => c.owes_close())
     }
 
     pub fn observed(&self) -> Option<Address> {
-        self.conn.observed.map(|report| address(report.address))
+        on!(& self.conn, c => c.observed.map(|report| address(report.address)))
     }
 
     pub fn stats(&self) -> Option<Stats> {
-        let it = self.conn.stats();
-        let (path, credit, sent) = (&it.path, &it.credit, &it.send_credit);
+        let it = on!(& self.conn, c => c.stats());
+        let (credit, sent) = (&it.credit, &it.send_credit);
         Some(Stats {
             udp_sent: udp(&it.udp_tx),
             udp_received: udp(&it.udp_rx),
             frames_sent: frames(&it.frame_tx),
             frames_received: frames(&it.frame_rx),
-            path: Path {
-                remote: address(self.conn.remote_address()),
-                rtt: nanos(path.rtt),
-                min_rtt: nanos(path.min_rtt),
-                window: path.cwnd,
-                bandwidth: path.bandwidth_estimate,
-                mtu: path.current_mtu,
-                congestion_events: path.congestion_events,
-                spurious_congestion_events: path.spurious_congestion_events,
-                lost_packets: path.lost_packets,
-                lost_bytes: path.lost_bytes,
-                sent_packets: path.sent_packets,
-                sent_mtu_probes: path.sent_plpmtud_probes,
-                lost_mtu_probes: path.lost_plpmtud_probes,
-                sent_bandwidth_probes: path.sent_bandwidth_probes,
-                sent_bandwidth_probe_bytes: path.sent_bandwidth_probe_bytes,
-                black_holes: path.black_holes_detected,
-                window_blocked: nanos(path.cwnd_blocked),
-                pacing_blocked: nanos(path.pacing_blocked),
-            },
+            path: own_path(on!(& self.conn, c => c.remote_address()), &it.path),
             credit: Credit {
-                receive_window: self.conn.receive_window().get(),
-                stream_receive_window: self.conn.stream_receive_window().get(),
+                receive_window: on!(& self.conn, c => c.receive_window().get()),
+                stream_receive_window: on!(& self.conn, c => c.stream_receive_window().get()),
                 available: credit.available,
                 peak: credit.peak_spent,
                 held: credit.leased,
@@ -928,91 +907,137 @@ impl Connection {
     }
 
     pub fn ping(&mut self) {
-        self.conn.ping();
+        on!(&mut self.conn, c => c.ping());
         // The port wakes for it, as both do for new limits.
-        self.conn.streams.waits.wake_transmit();
+        on!(&mut self.conn, c => c.streams.waits.wake_transmit());
     }
 
     pub fn update_keys(&mut self) -> bool {
-        self.conn.state.is_established() && self.conn.force_key_update()
+        on!(&mut self.conn, c => c.state.is_established()) && on!(&mut self.conn, c => c.force_key_update())
     }
 
     pub fn set_limits(&mut self, from: Limits) -> Result<(), Invalid> {
-        Ok(self.conn.set_limits(limits(&from)?)?)
+        Ok(on!(&mut self.conn, c => c.set_limits(limits(&from)?))?)
     }
 
     pub fn set_congestion(&mut self, now: u64, from: Congestion) {
-        self.conn.set_congestion(instant(now), congestion(from));
+        on!(&mut self.conn, c => c.set_congestion(instant(now), congestion(from)));
     }
 
     pub fn set_probe_target(&mut self, bytes_per_second: u64) {
-        self.conn.set_probe_target(bytes_per_second);
+        on!(&mut self.conn, c => c.set_probe_target(bytes_per_second));
     }
 
     pub fn probe_target(&self) -> u64 {
-        self.conn.bandwidth_probe.target()
+        on!(& self.conn, c => c.bandwidth_probe.target())
+    }
+
+    // ---- Paths
+
+    pub fn open_path(&mut self, now: u64, open: Open) -> Result<u32, PathFail> {
+        let open = path::Open {
+            local: path::Local(open.socket.expect("a socket")),
+            remote: remote(open.remote),
+            status: status(open.is_backup),
+        };
+        match &mut self.conn {
+            Inner::One(it) if it.is_closed() => Err(PathFail::ConnectionLost),
+            Inner::One(_) => Err(PathFail::NotNegotiated),
+            Inner::Many(it) => Ok(it.open_path(instant(now), open)?.0),
+        }
+    }
+
+    pub fn abandon_path(&mut self, now: u64, path: u32) -> Result<(), PathFail> {
+        match &mut self.conn {
+            Inner::One(it) if it.is_closed() => Err(PathFail::ConnectionLost),
+            Inner::One(_) if path == 0 => Err(PathFail::Last),
+            Inner::One(_) => Err(PathFail::Unknown),
+            Inner::Many(it) => Ok(it.abandon_path(instant(now), path::Id(path))?),
+        }
+    }
+
+    pub fn set_backup(&mut self, _: u64, path: u32, is_backup: bool) -> Result<(), PathFail> {
+        match &mut self.conn {
+            Inner::One(it) if it.is_closed() => Err(PathFail::ConnectionLost),
+            Inner::One(_) => Err(PathFail::NotNegotiated),
+            Inner::Many(it) => Ok(it.set_path_status(path::Id(path), status(is_backup))?),
+        }
+    }
+
+    pub fn next_change(&mut self) -> Option<Change> {
+        let Inner::Many(it) = &mut self.conn else {
+            return None;
+        };
+        let change = ready(it.poll_path_event(&kio::Waiter::noop()))?.ok()?;
+        Some(Change {
+            path: change.id.0,
+            state: path_state(change.state),
+        })
+    }
+
+    pub fn paths(&self) -> Vec<u32> {
+        match &self.conn {
+            Inner::One(_) => vec![0],
+            Inner::Many(it) => it.paths().map(|path| path.0).collect(),
+        }
+    }
+
+    pub fn path_state(&self, path: u32) -> Option<PathState> {
+        Some(path_state(match &self.conn {
+            Inner::One(it) if path == 0 => {
+                let it = &it.paths[<One as Route>::ZERO].data;
+                match it.validated && it.challenge.is_none() {
+                    true => path::State::Live,
+                    false => path::State::Validating,
+                }
+            }
+            Inner::One(_) => return None,
+            Inner::Many(it) => it.path_state(path::Id(path))?,
+        }))
+    }
+
+    pub fn path_stats(&self, path: u32) -> Option<Path> {
+        match &self.conn {
+            Inner::One(it) if path == 0 => Some(own_path(it.remote_address(), &it.stats().path)),
+            Inner::One(_) => None,
+            Inner::Many(it) => {
+                let path = path::Id(path);
+                let stats = it.path_stats(path)?;
+                Some(own_path(it.paths[path].data.remote, &stats))
+            }
+        }
+    }
+
+    pub fn path_frames(&self) -> Option<(PathFrames, PathFrames)> {
+        match &self.conn {
+            Inner::One(_) => None,
+            Inner::Many(it) => Some((
+                path_frames(&it.route.frame_tx),
+                path_frames(&it.route.frame_rx),
+            )),
+        }
     }
 
     // ---- The end of a session
 
-    /// As `Conn::quiesce_poll`, but in the order of the IDs.
     pub fn quiesce(&mut self, code: VarInt, keep: &[VarInt]) -> Result<bool, Fail> {
-        if self.conn.error().is_some() {
-            return Err(Fail::ConnectionLost);
-        }
-        let code = code.inner();
-        let conn = &mut self.conn;
-        conn.streams.begin_quiesce(code);
-        let keep = ids(keep);
-        let mut sending = conn.streams.sending(&keep);
-        sending.sort();
-        let mut unacked = false;
-        for &id in &sending {
-            unacked |= conn.streams.stop_for_writer(id, code);
-        }
         let ended = self.waiter(Wake::Ended);
-        if unacked {
-            self.conn.streams.waits.register_ended(&ended);
-            return Ok(false);
+        let accepts = [true, false].map(|uni| (dir(uni), self.waiter(Wake::Accept(uni))));
+        match &mut self.conn {
+            Inner::One(it) => quiesce(it, code, keep, ended, accepts),
+            Inner::Many(it) => quiesce(&mut **it, code, keep, ended, accepts),
         }
-        self.conn
-            .reset_quiesced(sending.iter().map(|&id| (id, code)).collect());
-        if !self.ask_to_stop(code, &keep) && sending.is_empty() {
-            return Ok(true);
-        }
-        self.conn.streams.waits.register_ended(&ended);
-        for uni in [true, false] {
-            let accept = self.waiter(Wake::Accept(uni));
-            self.conn.streams.waits.register_accept(dir(uni), &accept);
-        }
-        Ok(false)
     }
 
-    /// `kuic` asks in the order of a hash map.
-    fn ask_to_stop(
-        &mut self,
-        code: varint::VarInt,
-        keep: &rustc_hash::FxHashSet<StreamId>,
-    ) -> bool {
-        let pending = &mut self.conn.spaces.data.pending;
-        let before = pending.stop_sending.len();
-        let open = self.conn.streams.quiesce(pending, code, keep);
-        pending.stop_sending[before..].sort_by_key(|frame| frame.id);
-        open
-    }
-
-    /// As `Conn::quiesce_abandon`, but in the order of the IDs.
     pub fn abandon_quiesce(&mut self, code: VarInt, keep: &[VarInt]) {
-        let code = code.inner();
-        self.conn.streams.begin_quiesce(code);
-        let mut quiesced = self.conn.streams.quiesced();
-        quiesced.sort_by_key(|&(id, _)| id);
-        self.conn.reset_quiesced(quiesced);
-        self.ask_to_stop(code, &ids(keep));
+        match &mut self.conn {
+            Inner::One(it) => abandon_quiesce(it, code, keep),
+            Inner::Many(it) => abandon_quiesce(&mut **it, code, keep),
+        }
     }
 
     pub fn discard_unread(&mut self) {
-        self.conn.discard_unread();
+        on!(&mut self.conn, c => c.discard_unread());
     }
 
     // ---- Streams that we send on
@@ -1026,38 +1051,38 @@ impl Connection {
         let waiter = self.waiter(Wake::Open(uni));
         let group = group.map(|group| &self.groups[&group]);
         let options = send::Options { group, priority };
-        let opened = self.conn.streams().poll_open(&waiter, dir(uni), options);
+        let opened = on!(&mut self.conn, c => c.streams().poll_open(&waiter, dir(uni), options));
         started(opened)
     }
 
     pub fn accept(&mut self, uni: bool) -> Result<Option<VarInt>, Fail> {
         let waiter = self.waiter(Wake::Accept(uni));
-        started(self.conn.streams().poll_accept(&waiter, dir(uni)))
+        started(on!(&mut self.conn, c => c.streams().poll_accept(&waiter, dir(uni))))
     }
 
     pub fn write(&mut self, id: VarInt, mut bytes: &[u8]) -> Result<Option<usize>, Fail> {
         let waiter = self.waiter(Wake::Write(id.0));
-        let mut stream = self.conn.send_stream(id.id());
+        let mut stream = on!(&mut self.conn, c => c.send_stream(id.id()));
         Ok(ready(stream.poll_write(&waiter, &mut bytes)).transpose()?)
     }
 
     pub fn finish(&mut self, id: VarInt) -> Result<(), Fail> {
-        Ok(self.conn.send_stream(id.id()).finish()?)
+        Ok(on!(&mut self.conn, c => c.send_stream(id.id()).finish())?)
     }
 
     pub fn reset(&mut self, id: VarInt, keep: u64, code: VarInt) -> Result<(), Fail> {
-        let mut stream = self.conn.send_stream(id.id());
+        let mut stream = on!(&mut self.conn, c => c.send_stream(id.id()));
         let offset = written(&stream, keep);
         Ok(stream.reset_at(offset, code.inner())?)
     }
 
     pub fn resets_at(&self) -> bool {
-        self.conn.reset_stream_at()
+        on!(& self.conn, c => c.reset_stream_at())
     }
 
     pub fn ended(&mut self, id: VarInt) -> Result<Option<End>, Fail> {
         let waiter = self.waiter(Wake::End(id.0));
-        let end = ready(self.conn.send_stream(id.id()).poll_end(&waiter)).transpose()?;
+        let end = ready(on!(&mut self.conn, c => c.send_stream(id.id()).poll_end(&waiter))).transpose()?;
         Ok(end.map(|end| match end {
             send::End::Finished => End::Finished,
             send::End::Stopped(code) => End::Stopped(outer(code)),
@@ -1067,14 +1092,14 @@ impl Connection {
 
     pub fn has_acked(&mut self, id: VarInt, offset: u64) -> Result<bool, Fail> {
         let waiter = self.waiter(Wake::Acked(id.0));
-        let mut stream = self.conn.send_stream(id.id());
+        let mut stream = on!(&mut self.conn, c => c.send_stream(id.id()));
         let offset = written(&stream, offset);
         let acked = ready(stream.poll_acked(&waiter, offset)).transpose()?;
         Ok(acked.is_some())
     }
 
     pub fn progress(&self, id: VarInt) -> Progress {
-        let (offset, acked, sent) = self.conn.streams.progress(id.id());
+        let (offset, acked, sent) = on!(& self.conn, c => c.streams.progress(id.id()));
         Progress {
             offset,
             acked,
@@ -1085,7 +1110,7 @@ impl Connection {
     pub fn observe_acks(&mut self, id: VarInt, offset: u64) -> Option<Report> {
         let reports = self.reports.clone();
         let id = id.0;
-        let mut stream = self.conn.send_stream(VarInt(id).id());
+        let mut stream = on!(&mut self.conn, c => c.send_stream(VarInt(id).id()));
         let before = written(&stream, offset);
         stream.observe_acks(
             before,
@@ -1104,34 +1129,34 @@ impl Connection {
     }
 
     pub fn release(&mut self, id: VarInt) {
-        self.conn.send_stream(id.id()).release();
+        on!(&mut self.conn, c => c.send_stream(id.id()).release());
     }
 
     pub fn set_priority(&mut self, id: VarInt, priority: i64) -> Result<(), Fail> {
-        Ok(self.conn.send_stream(id.id()).set_priority(priority)?)
+        Ok(on!(&mut self.conn, c => c.send_stream(id.id()).set_priority(priority))?)
     }
 
     pub fn open_group(&mut self, priority: i64) -> Option<u64> {
         self.opened += 1;
-        let group = self.conn.send_groups().open(priority);
+        let group = on!(&mut self.conn, c => c.send_groups().open(priority));
         self.groups.insert(self.opened, group);
         Some(self.opened)
     }
 
     pub fn close_group(&mut self, group: u64) {
         if let Some(group) = self.groups.remove(&group) {
-            self.conn.send_groups().close(group);
+            on!(&mut self.conn, c => c.send_groups().close(group));
         }
     }
 
     pub fn set_group_priority(&mut self, group: u64, priority: i64) {
         let group = &self.groups[&group];
-        self.conn.send_groups().set_priority(group, priority);
+        on!(&mut self.conn, c => c.send_groups().set_priority(group, priority));
     }
 
     pub fn set_group(&mut self, id: VarInt, group: Option<u64>) -> Result<(), Fail> {
         let group = group.map(|group| &self.groups[&group]);
-        Ok(self.conn.send_stream(id.id()).set_group(group)?)
+        Ok(on!(&mut self.conn, c => c.send_stream(id.id()).set_group(group))?)
     }
 
     // ---- Streams that the peer sends on
@@ -1141,7 +1166,7 @@ impl Connection {
         self.restore(id, 0, None);
         let waiter = self.waiter(Wake::Read(id.0));
         let want = usize::try_from(want).unwrap();
-        let Some(lease) = ready(self.conn.recv_stream(id.id()).poll_lease(&waiter, want)) else {
+        let Some(lease) = ready(on!(&mut self.conn, c => c.recv_stream(id.id()).poll_lease(&waiter, want))) else {
             return Ok(None);
         };
         let lease = lease?;
@@ -1176,18 +1201,18 @@ impl Connection {
 
     pub fn restore(&mut self, id: VarInt, read: usize, window: Option<u64>) {
         if let Some(lease) = self.hand_back(id, read, window) {
-            self.conn.recv_stream(id.id()).restore(lease);
+            on!(&mut self.conn, c => c.recv_stream(id.id()).restore(lease));
         }
     }
 
     pub fn give_back(&mut self, id: VarInt, read: usize, window: Option<u64>) {
         if let Some(lease) = self.hand_back(id, read, window) {
-            self.conn.recv_stream(id.id()).release(lease);
+            on!(&mut self.conn, c => c.recv_stream(id.id()).release(lease));
         }
     }
 
     pub fn stop(&mut self, id: VarInt, code: VarInt) -> Result<(), Fail> {
-        self.conn.recv_stream(id.id()).stop(code.inner())?;
+        on!(&mut self.conn, c => c.recv_stream(id.id()).stop(code.inner()))?;
         // What it had at hand is gone.
         self.leases.remove(&id.0);
         Ok(())
@@ -1195,23 +1220,23 @@ impl Connection {
 
     pub fn received_reset(&mut self, id: VarInt) -> Result<Option<VarInt>, Fail> {
         let waiter = self.waiter(Wake::Read(id.0));
-        let mut stream = self.conn.recv_stream(id.id());
+        let mut stream = on!(&mut self.conn, c => c.recv_stream(id.id()));
         let code = ready(stream.poll_received_reset(&waiter)).transpose()?;
         Ok(code.map(outer))
     }
 
     pub fn set_stream_window(&mut self, id: VarInt, window: u64) -> u64 {
-        self.conn.recv_stream(id.id()).set_window(window)
+        on!(&mut self.conn, c => c.recv_stream(id.id()).set_window(window))
     }
 
     pub fn set_read_priority(&mut self, id: VarInt, priority: i64) {
-        self.conn.recv_stream(id.id()).set_priority(priority);
+        on!(&mut self.conn, c => c.recv_stream(id.id()).set_priority(priority));
     }
 
     // ---- Datagrams
 
     pub fn max_datagram_size(&mut self) -> Option<usize> {
-        self.conn.datagrams().max_size()
+        on!(&mut self.conn, c => c.datagrams().max_size())
     }
 
     pub fn send_datagram(
@@ -1222,12 +1247,12 @@ impl Connection {
     ) -> Result<(), Fail> {
         let group = group.map(|group| &self.groups[&group]);
         let options = send::Options { group, priority };
-        Ok(self.conn.datagrams().send(Bytes::from(bytes), options)?)
+        Ok(on!(&mut self.conn, c => c.datagrams().send(Bytes::from(bytes), options))?)
     }
 
     pub fn receive_datagram(&mut self) -> Result<Option<Vec<u8>>, Fail> {
         let waiter = self.waiter(Wake::Datagram);
-        match self.conn.datagrams().poll_recv(&waiter) {
+        match on!(&mut self.conn, c => c.datagrams().poll_recv(&waiter)) {
             Poll::Ready(Ok(bytes)) => Ok(Some(bytes.to_vec())),
             Poll::Ready(Err(_)) => Err(Fail::ConnectionLost),
             Poll::Pending => Ok(None),
@@ -1273,4 +1298,212 @@ fn frames(it: &super::FrameStats) -> Frames {
         max_streams_bidi max_streams_uni new_connection_id new_token observed_address path_challenge path_response ping reset_stream
         retire_connection_id stream_data_blocked streams_blocked_bidi streams_blocked_uni stop_sending stream
     }
+}
+
+/// A path with these counters.
+fn own_path(remote: SocketAddr, path: &PathStats) -> Path {
+    Path {
+        remote: address(remote),
+        rtt: nanos(path.rtt),
+        min_rtt: nanos(path.min_rtt),
+        window: path.cwnd,
+        bandwidth: path.bandwidth_estimate,
+        mtu: path.current_mtu,
+        congestion_events: path.congestion_events,
+        spurious_congestion_events: path.spurious_congestion_events,
+        lost_packets: path.lost_packets,
+        lost_bytes: path.lost_bytes,
+        sent_packets: path.sent_packets,
+        sent_mtu_probes: path.sent_plpmtud_probes,
+        lost_mtu_probes: path.lost_plpmtud_probes,
+        sent_bandwidth_probes: path.sent_bandwidth_probes,
+        sent_bandwidth_probe_bytes: path.sent_bandwidth_probe_bytes,
+        black_holes: path.black_holes_detected,
+        window_blocked: nanos(path.cwnd_blocked),
+        pacing_blocked: nanos(path.pacing_blocked),
+    }
+}
+
+fn path_frames(from: &super::multipath::PathFrameStats) -> PathFrames {
+    PathFrames {
+        path_abandon: from.path_abandon,
+        path_status: from.path_status,
+        max_path_id: from.max_path_id,
+        paths_blocked: from.paths_blocked,
+        path_cids_blocked: from.path_cids_blocked,
+    }
+}
+
+fn path_state(from: path::State) -> PathState {
+    match from {
+        path::State::Validating => PathState::Validating,
+        path::State::Live => PathState::Live,
+        path::State::Abandoned(reason) => PathState::Abandoned(match reason {
+            path::Reason::Local => Reason::Local,
+            path::Reason::Remote(code) => Reason::Remote(VarInt(code.into())),
+            path::Reason::TimedOut => Reason::TimedOut,
+            path::Reason::ValidationFailed => Reason::ValidationFailed,
+        }),
+    }
+}
+
+impl From<path::Error> for PathFail {
+    fn from(error: path::Error) -> Self {
+        match error {
+            path::Error::NotNegotiated => Self::NotNegotiated,
+            path::Error::NotClient => Self::NotClient,
+            path::Error::Limit => Self::Limit,
+            path::Error::Forbidden => Self::Forbidden,
+            path::Error::Unknown => Self::Unknown,
+            path::Error::Last => Self::Last,
+            path::Error::ConnectionLost => Self::ConnectionLost,
+        }
+    }
+}
+
+fn status(is_backup: bool) -> path::Status {
+    match is_backup {
+        true => path::Status::Backup,
+        false => path::Status::Available,
+    }
+}
+
+/// Bytes that no packet could be read from.
+fn dropped<R: Route>(
+    conn: &mut Conn<R>,
+    path: path::Id,
+    now: kio::clock::Instant,
+    from: SocketAddr,
+    local: Option<IpAddr>,
+    size: usize,
+) {
+    if conn.timers.is_expired(super::Timer::Idle, now) {
+        return conn.handle_timeout(now);
+    }
+    let Some(path) = R::path(path).filter(|&path| conn.paths.get(path).is_some()) else {
+        return;
+    };
+    if from != conn.paths[path].data.remote && !conn.side.remote_may_migrate() {
+        return;
+    }
+    conn.stats.udp_rx.on_sent(1, size);
+    // They count towards what may be sent to their address too.
+    let ours = R::local(conn, path);
+    let it = &mut conn.paths[path];
+    let is_ours = from == it.data.remote && super::same_local(local, ours);
+    if it.data.validated || !is_ours {
+        return;
+    }
+    let was_blocked = it.data.anti_amplification_blocked(1);
+    it.data.total_recvd += size as u64;
+    conn.end_datagram(now, path, was_blocked);
+}
+
+/// As `Endpoint::handle_first_packet`.
+fn first(
+    conn: &mut Conn<One>,
+    now: kio::clock::Instant,
+    from: SocketAddr,
+    ecn: Option<EcnCodepoint>,
+    first: PartialDecode,
+    rest: Option<BytesMut>,
+    size: usize,
+) -> Option<Promote> {
+    if !first.is_initial() {
+        return None;
+    }
+    let keys = conn.crypto.initial_keys(first.dst_cid(), Side::Server);
+    let Ok(mut packet) = first.finish(Some(&*keys.header.remote)) else {
+        return None;
+    };
+    if !packet.reserved_bits_valid() {
+        return None;
+    }
+    let Header::Initial(header) = packet.header else {
+        unreachable!("it is an Initial");
+    };
+    let number = header.number.expand(0);
+    let opened = keys.packet.remote.decrypt(
+        path::Id::ZERO,
+        number,
+        &packet.header_data,
+        &mut packet.payload,
+    );
+    if opened.is_err() {
+        return None;
+    }
+    let packet = InitialPacket {
+        header,
+        header_data: packet.header_data,
+        payload: packet.payload,
+    };
+    // Its endpoint counts what comes before there is a connection.
+    conn.stats.udp_rx.on_sent(1, size);
+    let opened = conn.handle_first_packet(now, from, ecn, number, packet, rest);
+    match opened {
+        Ok(promote) => promote,
+        Err(_) => {
+            // Its endpoint answers instead of a connection.
+            differs("a server's first packet is refused");
+            None
+        }
+    }
+}
+
+/// As `Conn::quiesce_poll`, but in the order of the IDs.
+fn quiesce<R: Route>(
+    conn: &mut Conn<R>,
+    code: VarInt,
+    keep: &[VarInt],
+    ended: kio::Waiter,
+    accepts: [(Dir, kio::Waiter); 2],
+) -> Result<bool, Fail> {
+    if conn.error().is_some() {
+        return Err(Fail::ConnectionLost);
+    }
+    let code = code.inner();
+    conn.streams.begin_quiesce(code);
+    let keep = ids(keep);
+    let mut sending = conn.streams.sending(&keep);
+    sending.sort();
+    let mut unacked = false;
+    for &id in &sending {
+        unacked |= conn.streams.stop_for_writer(id, code);
+    }
+    if unacked {
+        conn.streams.waits.register_ended(&ended);
+        return Ok(false);
+    }
+    conn.reset_quiesced(sending.iter().map(|&id| (id, code)).collect());
+    if !ask_to_stop(conn, code, &keep) && sending.is_empty() {
+        return Ok(true);
+    }
+    conn.streams.waits.register_ended(&ended);
+    for (dir, accept) in &accepts {
+        conn.streams.waits.register_accept(*dir, accept);
+    }
+    Ok(false)
+}
+
+/// `kuic` asks in the order of a hash map.
+fn ask_to_stop<R: Route>(
+    conn: &mut Conn<R>,
+    code: varint::VarInt,
+    keep: &rustc_hash::FxHashSet<StreamId>,
+) -> bool {
+    let pending = &mut conn.spaces.data.pending;
+    let before = pending.stop_sending.len();
+    let open = conn.streams.quiesce(pending, code, keep);
+    pending.stop_sending[before..].sort_by_key(|frame| frame.id);
+    open
+}
+
+/// As `Conn::quiesce_abandon`, but in the order of the IDs.
+fn abandon_quiesce<R: Route>(conn: &mut Conn<R>, code: VarInt, keep: &[VarInt]) {
+    let code = code.inner();
+    conn.streams.begin_quiesce(code);
+    let mut quiesced = conn.streams.quiesced();
+    quiesced.sort_by_key(|&(id, _)| id);
+    conn.reset_quiesced(quiesced);
+    ask_to_stop(conn, code, &ids(keep));
 }

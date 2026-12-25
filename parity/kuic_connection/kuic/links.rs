@@ -51,14 +51,15 @@ fn link(bytes: &[u8; 8]) -> Link {
 }
 
 thread_local! {
-    static LINKS: RefCell<Option<Links>> = const { RefCell::new(None) };
+    static LINKS: RefCell<Vec<Links>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Has the scripts of this thread run over links that this seed picks, or over their own network again.
+/// Has the scripts of this thread run over links that this seed picks, or over their own network again. The first is the same as of one
+/// path.
 pub fn set(seed: Option<u64>) {
-    LINKS.set(seed.map(|seed| {
+    let each = |index: u64, seed: u64| {
         use rand::RngExt;
-        let mut rng = StdRng::seed_from_u64(seed);
+        let mut rng = StdRng::seed_from_u64(seed ^ index << 56);
         let (up, down) = (link(&rng.random()), link(&rng.random()));
         let latency = Duration::from_millis(pick(&[1, 10, 40, 300], rng.random()));
         Links {
@@ -67,18 +68,19 @@ pub fn set(seed: Option<u64>) {
             up,
             down,
         }
-    }));
+    };
+    LINKS.set(seed.map_or(Vec::new(), |seed| (0..4).map(|index| each(index, seed)).collect()));
 }
 
-/// When each copy of a datagram arrives, and whether it's marked. None if the scripts' own network is to carry it.
-pub fn carry(up: bool, now: u64, bytes: usize) -> Option<(bool, Vec<u64>)> {
+/// When each copy of a datagram on this link arrives, and whether it's marked. None if the scripts' own network is to carry it.
+pub fn carry(up: bool, link: u8, now: u64, bytes: usize) -> Option<(bool, Vec<u64>)> {
     LINKS.with_borrow_mut(|links| {
         let Links {
             rng,
             latency,
             up: there,
             down: back,
-        } = links.as_mut()?;
+        } = links.get_mut(usize::from(link))?;
         let now = Instant::ZERO.saturating_add(Duration::from_nanos(now));
         let link = if up { there } else { back };
         let (marked, arrivals) = link.transmit(rng, now, *latency, bytes);

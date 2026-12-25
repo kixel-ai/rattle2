@@ -12,7 +12,7 @@ for script in kuic_connection/src/{hash,net,script,types} kuic_crypto/src/toy; d
 	name=${script##*/}
 	sed '
 		/^#\[derive(Drop)\]$/d
-		s/^        for _ in 0..4 {$/        if let Some((marked, arrivals)) = crate::links::carry(from_client, self.now, bytes.len()) {\n            let mark = ecn.then_some(if marked { Mark::Ce } else { Mark::Ect0 });\n            for at in arrivals {\n                self.leave(at, Flight { to_server: from_client, from, to, mark, bytes: bytes.to_vec() });\n            }\n            return;\n        }\n&/
+		s/^        for _ in 0..4 {$/        if let Some((marked, arrivals)) = crate::links::carry(from_client, link, self.now, bytes.len()) {\n            let mark = ecn.then_some(if marked { Mark::Ce } else { Mark::Ect0 });\n            for at in arrivals {\n                self.leave(at, Flight { to_server: from_client, link, from, to, mark, bytes: bytes.to_vec() });\n            }\n            return;\n        }\n&/
 		s/pub fn word(&mut self, word: u64) {/&\n        crate::edge::log(word);/
 		s/pub fn mark(&mut self, name: &str) {/pub fn mark(\&mut self, name: \&'"'"'static str) {\n        crate::edge::mark(name);/
 	' "rattle/$script.rt" >"$scripts/new"
@@ -76,10 +76,12 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	# Once a server confirms the handshake, what it already sent in 1-RTT has its probe timeout, and not only after the next packet.
 	replace connection/mod.rs $'\t\t\t\tself.state.establish();\n' $'\t\t\t\tself.state.establish();\n\t\t\t\tif self.side.is_server() {\n\t\t\t\t\tself.set_loss_detection_timer(now, path);\n\t\t\t\t}\n'
 	# Keys change only as RFC 9001, section 6.1, allows: once the handshake is confirmed, and the peer acknowledged a packet of this phase.
-	replace connection/mod.rs $'\t\tself.update_keys(None, false);\n\t\ttrue\n' $'\t\tif self.spaces[SpaceId::Handshake].crypto.is_some()\n\t\t\t|| self.paths[R::ZERO].spaces.data.largest_acked_packet.is_none_or(|acked| acked < self.rng.phase_start)\n\t\t{\n\t\t\treturn false;\n\t\t}\n\t\tself.update_keys(None, false);\n\t\ttrue\n'
+	replace connection/mod.rs $'\t\tself.update_keys(None, false);\n\t\ttrue\n' $'\t\tif self.spaces[SpaceId::Handshake].crypto.is_some()\n\t\t\t|| !self.rng.is_phase_heard\n\t\t{\n\t\t\treturn false;\n\t\t}\n\t\tself.update_keys(None, false);\n\t\ttrue\n'
 	replace connection/mod.rs $'\t\tif !self.state.is_established() {\n\t\t\tdebug!("ignoring forced' $'\t\tif self.state.is_handshake() {\n\t\t\tdebug!("ignoring forced'
-	replace connection/mod.rs $'\t\ttrace!("executing key update");\n' $'\t\ttrace!("executing key update");\n\t\tself.rng.phase_start = self.paths[R::ZERO].spaces.data.next_packet_number;\n'
+	replace connection/mod.rs $'\t\ttrace!("executing key update");\n' $'\t\ttrace!("executing key update");\n\t\tlet mut starts = Vec::new();\n\t\tlet mut next = Some(self.paths.lowest());\n\t\twhile let Some(path) = next {\n\t\t\tstarts.push((R::id(path).0, self.paths[path].spaces.data.next_packet_number));\n\t\t\tnext = self.paths.after(path);\n\t\t}\n\t\tself.rng.start_phase(starts);\n'
+	replace connection/mod.rs $'\t\tif open && p.spurious_loss(' $'\t\tif space == SpaceId::Data {\n\t\t\tself.rng.on_acked(R::id(path).0, ack.largest);\n\t\t}\n\t\tif open && p.spurious_loss('
 	# The port tells after each ACK how the streams stand.
+	replace connection/mod.rs $'\t\t\t\t\tself.on_ack_received(time, acked, SpaceId::Data, ack.into())?;\n' $'\t\t\t\t\tsuper::edge::next_ack();\n\t\t\t\t\tself.on_ack_received(time, acked, SpaceId::Data, ack.into())?;\n'
 	replace connection/mod.rs $'\t\t\t\t\tself.on_ack_received(time, R::ZERO, SpaceId::Data, ack)?;\n' $'\t\t\t\t\tsuper::edge::next_ack();\n\t\t\t\t\tself.on_ack_received(time, R::ZERO, SpaceId::Data, ack)?;\n'
 	# The port closes in time to seal that with the same key.
 	replace connection/packet_builder.rs $'\t\tlet version = conn.version.wire();\n' $'\t\tlet version = conn.version.wire();\n\t\tlet was_closed = conn.state.is_closed();\n'
@@ -118,8 +120,16 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace connection/mod.rs 'R::local(self, path), ecn, data, true)' 'R::local(self, path), ecn, data, true, first_id)'
 	replace connection/mod.rs $'\t\tcredited: bool,\n\t) -> Option<Option<BytesMut>> {\n' $'\t\tcredited: bool,\n\t\tfirst_id: ConnectionId,\n\t) -> Option<Option<BytesMut>> {\n'
 	replace connection/mod.rs $'\t\t\t\t\tremaining = rest;\n' $'\t\t\t\t\tremaining = rest;\n\t\t\t\t\tif partial_decode.dst_cid() != first_id {\n\t\t\t\t\t\tcontinue;\n\t\t\t\t\t}\n'
-	replace connection/mod.rs 'let promoted = self.handle_coalesced(now, R::ZERO, remote, local_ip, ecn, data, true);' 'unreachable!("nobody asked for multipath, not even with {} bytes", data.len());'
-	replace connection/mod.rs $'\t\t\tdebug_assert!(promoted.is_none(), "the handshake completes once");\n' ''
+	replace connection/mod.rs 'let promoted = self.handle_coalesced(now, R::ZERO, remote, local_ip, ecn, data, true);' 'let promoted = self.handle_coalesced(now, R::ZERO, remote, local_ip, ecn, data, false, first_id);'
+	replace connection/mod.rs $'\trest: Option<BytesMut>,\n' $'\trest: Option<BytesMut>,\n\tfirst_id: ConnectionId,\n'
+	replace connection/mod.rs $'\t\t\t\trest,\n' $'\t\t\t\trest,\n\t\t\t\tfirst_id,\n'
+	replace connection/mod.rs $'\t\t\trest,\n\t\t\twas_anti' $'\t\t\trest,\n\t\t\tfirst_id,\n\t\t\twas_anti'
+	replace connection/mod.rs $'return Ok(Some(Promote {\n' $'return Ok(Some(Promote {\n\t\t\t\tfirst_id,\n'
+	replace connection/mod.rs 'self.end_datagram(now, R::ZERO, was_anti_amplification_blocked);' 'let is_unset = self.paths[R::ZERO].timers.get(PathTimer::LossDetection).is_none();
+		self.end_datagram(now, R::ZERO, was_anti_amplification_blocked && is_unset);'
+	# The scripts see which path each datagram leaves on.
+	replace connection/mod.rs $'\t\tdebug_assert!(self.sends_on(path), "{path} may not send");\n' $'\t\tdebug_assert!(self.sends_on(path), "{path} may not send");\n\t\tself.rng.sent_on = R::id(path).0;\n'
+	replace connection/forward.rs $'\nfn replace_inner(' $'\npub(super) fn replace_inner('
 	# Anyone can send a Retry, so a server that gets one goes on, and one that a client discards doesn't put off the end of the handshake.
 	replace connection/mod.rs 'return Err(TransportError::PROTOCOL_VIOLATION("client sent Retry").into());' 'return Ok(());'
 	replace connection/mod.rs 'if packet.is_some() || self.is_handshaking() {' 'if packet.is_some() {'

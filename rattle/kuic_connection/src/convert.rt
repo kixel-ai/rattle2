@@ -11,7 +11,7 @@ use kuic_frame::{self as frame, TransportError};
 use kuic_multipath::OpenError;
 use kuic_route::{Route, State};
 use kuic_settings::{ConfigError, LimitsError, Rate};
-use kuic_timing::stats::{FrameStats, PathFrameStats, UdpStats};
+use kuic_timing::stats::{FrameStats, PathCounters, PathFrameStats, UdpStats};
 use qmux_streams::ReadFail;
 use std::collections::BTreeSet;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
@@ -435,7 +435,12 @@ fn frames(it: &FrameStats) -> Frames {
 }
 
 pub(crate) fn path(route: &Route<Control>) -> Path {
-    let (data, counters) = (&route.path.data, &route.path.counters);
+    counted(route, &route.path.counters)
+}
+
+/// How a path is now, with these counters.
+fn counted(route: &Route<Control>, counters: &PathCounters) -> Path {
+    let data = &route.path.data;
     let metrics = kongest::Controller::metrics(&data.congestion);
     Path {
         remote: address(data.remote),
@@ -463,12 +468,19 @@ pub(crate) fn stats(conn: &Conn) -> Stats {
     let stats = conn.stats();
     let streams = conn.streams();
     let (holds, stalls) = (streams.holds(), streams.stalls());
+    let mut counters = conn.core().route().path.counters;
+    'others: for it in conn.core().others() {
+        counters.add(&it.path.counters);
+    }
+    if let Some(many) = conn.many() {
+        counters.add(many.counted());
+    }
     Stats {
         udp_sent: udp(&stats.sent),
         udp_received: udp(&stats.received),
         frames_sent: frames(&stats.frames_sent),
         frames_received: frames(&stats.frames_received),
-        path: path(conn.core().route()),
+        path: counted(conn.core().route(), &counters),
         credit: Credit {
             receive_window: streams.receive_window(),
             stream_receive_window: streams.stream_receive_window(),

@@ -551,7 +551,7 @@ pub struct Stats {
     pub udp_received: Udp,
     pub frames_sent: Frames,
     pub frames_received: Frames,
-    /// The path that has the data.
+    /// The path that has the data. What it counted is of all paths, gone ones too: see `path_stats` for each one's own.
     pub path: Path,
     pub credit: Credit,
 }

@@ -14,7 +14,7 @@ use kuic_loss::Shared;
 use kuic_packet::{HeaderKey, PacketKey};
 use kuic_resend::PathFrames;
 use kuic_route::{Around, Event, Ids, Reason, State};
-use kuic_timing::stats::PathFrameStats;
+use kuic_timing::stats::{PathCounters, PathFrameStats};
 use kuic_timing::{Timer, TimerTable, earlier};
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -80,6 +80,8 @@ pub struct Many {
     pub(crate) received: PathFrameStats,
     /// The paths that are gone before the application heard that they were abandoned.
     pub(crate) freed: VecDeque<(PathId, Reason)>,
+    /// What the paths that are gone counted.
+    pub(crate) counted: PathCounters,
     /// What the endpoint has to do, of all paths in its order.
     pub(crate) events: VecDeque<Event>,
     /// Where the handshake reached the peer.
@@ -137,6 +139,7 @@ impl Many {
             sent: PathFrameStats::ZERO,
             received: PathFrameStats::ZERO,
             freed: VecDeque::new(),
+            counted: PathCounters::ZERO,
             events: VecDeque::new(),
             remote: core.route().path.data.remote,
             cid_len,
@@ -176,6 +179,11 @@ impl Many {
     /// How many frames about paths were sent, and how many were received.
     pub fn stats(&self) -> (&PathFrameStats, &PathFrameStats) {
         (&self.sent, &self.received)
+    }
+
+    /// What the paths that are gone counted.
+    pub fn counted(&self) -> &PathCounters {
+        &self.counted
     }
 
     /// The highest path number that the peer lets us use.

@@ -99,6 +99,7 @@ impl Many {
         self.home(core);
         let Some(gone) = core.remove(path) else { return };
         env.shared.frequency.forget_path(path);
+        self.counted.add(&gone.path.counters);
         let is_unreported = match gone.more.as_deref() {
             Some(it) => it.is_unreported,
             None => false,

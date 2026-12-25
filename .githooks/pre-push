@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the repository's CI before every push, so a failure surfaces here instead of in the merge queue.
+# Run the gate tests that the branch's changes reach before every push, so a failure surfaces here instead of in the merge queue.
 # Delete this hook once this repository's kixel.quest merge queue is live.
 set -e
 # A push that only deletes refs carries no commits to check.
@@ -16,6 +16,6 @@ fi
 # A linked worktree's push hands the hook its GIT_DIR, which would send a test's scratch repository's git commands to this one.
 for var in $(git rev-parse --local-env-vars); do unset "$var"; done
 if [ -f flake.nix ]; then
-	exec nix develop --command just ci
+	exec nix develop --command env MBX_LEARNED_INCREMENTAL=false quest test --tier gate
 fi
-exec just ci
+exec env MBX_LEARNED_INCREMENTAL=false quest test --tier gate

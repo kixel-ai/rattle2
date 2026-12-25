@@ -2391,7 +2391,7 @@ rattle2_moq_wire_read(version, kind, chunk, &read, &read_error, &status);       
 | Claim | How we know |
 |---|---|
 | Each of the four crates' MIR has what its section says | **Proven** by Rattle, crate by crate. It knows nothing of the library: that joining them changes nothing is only tested |
-| Each of the 960 C, 979 C++ and 916 Go functions of `ffi`'s does what Rattle's interpreter does | **Tested** by [`snek-ffi/libraries.sh`](snek-ffi/libraries.sh), with AddressSanitizer, on the 411 calls that the interpreter recorded of them. [Tests by hand](ffi/test.c) write and read a message of four kinds. It fails if no test calls a function |
+| Each of the 960 C, 979 C++ and 916 Go functions of `ffi`'s does what Rattle's interpreter does | **Tested** by [`snek-ffi/libraries.sh`](snek-ffi/libraries.sh), with AddressSanitizer, on the 409 calls that the interpreter recorded of them. [Tests by hand](ffi/test.c) write and read a message of four kinds. It fails if no test calls a function |
 | Bytes of `moq_mux_core` move into a message of `moq_wire` and stay where they are. `slab` copies what `moq_wire` wrote only into its slab, and `moq_wire` reads it there | **Tested** there in C, C++ and Go, by the address, and in C and C++ by counting allocations |
 | A stream of `moq_session` is one of `moq_ietf_session` too | **Tested** in [C](snek-ffi/replay/sessions/test.c) and [C++](snek-ffi/replay/sessions/test.cpp). These are the only two crates whose exports share a type |
 | Those tests see mistakes | [Four planted ones](mir2rs/tests/planted.txt) of the library alone, `library-twice` to `library-names`: a type that two crates each define, one name twice in a module, two allocators, and the methods of another type of that name |

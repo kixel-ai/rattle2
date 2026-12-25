@@ -10,8 +10,8 @@ from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
 from Rattle.kixel_net.contracts use identity-Identity-impl-Clone-members, path-Path-impl-Clone-members
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
 from Rattle.origin_index.specs use
-    IsAdded, IsElsewhere, IsPosted, IsRemoved, IsUnposted, is_linked, is_placed, is_posted, is_stream, is_that, is_through, no_ranks, or_no_ranks, own_place,
-    path_cmp, ranks_at
+    IsAdded, IsElsewhere, IsPosted, IsRemoved, IsUnposted, is_linked, is_placed, is_posted, is_stream, is_that, is_through, no_ranks, or_no_ranks, own_place, own_run,
+    path_cmp, ranks_at, run_cmp
 from Rattle.origin_index.specs.Lemmas use absent, at-itself, by-text, changed, lent, no-less, path-total, set-gets, set-loses
 from Rattle.origin_index.types use index-Index as Index, index-Ranks as Ranks
 from Rattle.origin_route.specs.Lemmas.Best use place-total
@@ -45,10 +45,12 @@ index-impl-Ranks-add-returns known =
       subst (λ (at : Place). (other : Place) → has (place_cmp other) known.borrow-insert.new ≡ (is_eq (place_cmp other at) || has (place_cmp other) known.args.self.old.places))
         known.place.ensures.value
         (set-gets place-total known.place.result known.args.self.old.places known.borrow-insert.new known.insert.ensures.value.1),
-      subst (λ (key : Identity). IsPosted identity_cmp key route.id known.args.self.old.streams.ids known.borrow-add.new.ids)
+      subst (λ (key : Identity). IsPosted identity_cmp nat_cmp key route.id known.args.self.old.streams.ids known.borrow-add.new.ids)
         (cloned-identity {𝓁} route.says.identity known.clone.result known.clone.ensures.value) known.add.ensures.value,
       λ relay id. let empty : known.hops.hops-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
-        grind_qf only (known.hops.invariant relay id, empty))
+        grind_qf only (known.hops.invariant relay id, empty),
+      subst (λ (key : Identity). IsPosted identity_cmp run_cmp key (own_run route) known.args.self.old.runs.ids known.borrow-add-4.new.ids)
+        (cloned-identity {𝓁} route.says.identity known.clone-2.result known.clone-2.ensures.value) known.add-4.ensures.value)
 
 pub index-impl-Ranks-remove-returns {𝓁} : needs.index-impl-Ranks-remove-returns-goal {𝓁}
 index-impl-Ranks-remove-returns known =
@@ -59,7 +61,8 @@ index-impl-Ranks-remove-returns known =
         (set-loses place-total known.place.result known.args.self.old.places known.borrow-remove.new known.remove.ensures.removes.1),
       known.remove-2.ensures.value,
       λ relay id. let empty : known.hops.hops-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
-        grind_qf only (known.hops.invariant relay id, empty))
+        grind_qf only (known.hops.invariant relay id, empty),
+      known.remove-5.ensures.value)
 
 -- ---- All of them
 
@@ -78,8 +81,9 @@ elsewhere path now old new maps other apart = maps other ∙ ap (λ on. cond on 
 none-removed : (route : Route) → IsRemoved route no_ranks no_ranks
 none-removed route = (
     λ at. no-less (is_eq (place_cmp at (own_place route))),
-    λ identity id. no-less (is_that identity_cmp route.says.identity route.id identity id),
-    λ relay id. no-less (is_through relay route && is_eq (nat_cmp id route.id)))
+    λ identity id. no-less (is_that identity_cmp nat_cmp route.says.identity route.id identity id),
+    λ relay id. no-less (is_through relay route && is_eq (nat_cmp id route.id)),
+    λ identity run. no-less (is_that identity_cmp run_cmp route.says.identity (own_run route) identity run))
 
 pub index-impl-Index-add-returns {𝓁} : needs.index-impl-Index-add-returns-goal {𝓁}
 index-impl-Index-add-returns known =

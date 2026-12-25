@@ -4,7 +4,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
 from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, bool_cmp, is_eq, nat_cmp
 from Rattle.kixel_net.specs.Path use heads, text_cmp
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
-from Rattle.origin_index.specs use is_linked, is_placed, is_stream, own_place, ranks_at
+from Rattle.origin_index.specs use Run, is_linked, is_placed, is_run, is_stream, own_place, own_run, ranks_at, run_cmp
 pub from Rattle.origin_index.specs use is_through, path_cmp
 from Rattle.origin_index.types use index-Index as Index, index-Ranks as Ranks
 from Rattle.origin_route.specs.Pick use against, any, best, heard, identity_cmp, is_current, is_open, is_running, is_same_identity, of, only
@@ -261,11 +261,16 @@ abbrev pub is_linked_by : (relay : ℕ) → Option Filed → Bool
 is_linked_by relay None = false
 is_linked_by relay (Some filed) = is_through relay filed.route
 
+abbrev pub is_run_by : Identity → Run → Option Filed → Bool
+is_run_by _ _ None = false
+is_run_by identity run (Some filed) = is_eq (identity_cmp identity filed.route.says.identity) && is_eq (run_cmp run (own_run filed.route))
+
 abbrev pub AreRanked : Node → Ranks → Type 0
 AreRanked node ranks =
     ((at : Place) → is_placed ranks at ≡ is_placed_by at (lookup (nat_cmp at.id.field-0) node))
     × ((identity : Identity) (id : ℕ) → is_stream ranks identity id ≡ is_named_by identity (lookup (nat_cmp id) node))
     × ((relay id : ℕ) → is_linked ranks relay id ≡ is_linked_by relay (lookup (nat_cmp id) node))
+    × ((identity : Identity) (run : Run) → is_run ranks identity run ≡ is_run_by identity run (lookup (nat_cmp run.1) node))
 
 abbrev pub IsIndexed : Nodes → Index → Type 0
 IsIndexed nodes index = (path : Path) → AreRanked (or_empty (lookup (path_cmp path) nodes)) (ranks_at index path.text)

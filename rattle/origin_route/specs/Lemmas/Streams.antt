@@ -31,7 +31,7 @@ identity-is one other =
 pub identity-turned : (one other : Identity) → is_same_identity one other ≡ is_eq (identity_cmp other one)
 identity-turned one other = identity-is one other ∙ (ties identity-total).symm one other
 
-named-tie : (one other : ℕ × Identity) → is_eq (named_cmp one other) ≡ true → identity_cmp one.1 other.1 ≡ Equal
+pub named-tie : (one other : ℕ × Identity) → is_eq (named_cmp one other) ≡ true → identity_cmp one.1 other.1 ≡ Equal
 named-tie one other is = by (nat_cmp one.0 other.0) (identity_cmp one.1 other.1) is
   where
     by : (number name : Ordering) → is_eq (and_then number (and_then name Equal)) ≡ true → name ≡ Equal

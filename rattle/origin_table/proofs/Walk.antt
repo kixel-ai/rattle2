@@ -8,14 +8,14 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use at_most_itself, at_most_trans, at_m
 from Rattle.core.specs.Traits.Cmp use IsAtMost, is_eq, nat_cmp
 from Rattle.core.specs.Traits.Iterator.Counted use Counted, IsExact
 from Rattle.kixel_net.specs.Path use text_cmp, texts
-from Rattle.origin_index.specs use Ids, no_ranks, or_no_ranks, or_nobody, own_place
+from Rattle.origin_index.specs use Ids, no_ranks, or_no_ranks, or_nobody, own_place, Run, is_run
 from Rattle.origin_index.types use index-Ranks as Ranks
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
 from Rattle.origin_route.specs.Lemmas.Streams use current-of, heard-other, is-itself, least-append, only-append, only-both, only-same
-from Rattle.origin_route.specs.Pick use IsPlaced, any, held, is_current, is_heard, least, onward, or_else, wanted, identity_cmp, is_running, is_same_identity, of, only, runs
+from Rattle.origin_route.specs.Pick use IsPlaced, any, held, is_current, is_heard, least, onward, or_else, wanted, identity_cmp, is_later, is_running, is_same_identity, of, only, runs
 from Rattle.origin_route.specs.Lemmas.Best use place-total
 from Rattle.origin_route.specs.Lemmas.Sets use Has
-from Rattle.origin_route.specs.Rank use is_less, place, place_cmp
+from Rattle.origin_route.specs.Rank use is_claim, is_less, place, place_cmp
 from Rattle.origin_route.types use pick-Runs as Runs, rank-Place as Place, route-Route as Route
 from Rattle.origin_table.specs.Lemmas.Filed use same-text
 from Rattle.origin_table.specs.Lemmas.Walk use
@@ -23,6 +23,8 @@ from Rattle.origin_table.specs.Lemmas.Walk use
     placed-there, those-has, walk-step
 from Rattle.origin_table.specs.Lemmas.Known use known-more
 from Rattle.origin_table.specs.Lemmas.Named use any-append, any-only, linked-is, named-is, same-any-is, seen-step
+from Rattle.origin_table.specs.Lemmas.Runs use IsLatest, front-current, is_front, none-later
+from native.Bool use ltb
 from Rattle.origin_table.specs.Table use AreKnown, Node, at, gather, in_force, is_through, leads, leads_as, or_empty, routes, seen_at
 from Rattle.origin_table.specs.Walk use ArePlaces, IsAhead, IsBeaten, IsFrom, IsWalked, taken
 from Rattle.std.contracts use
@@ -146,6 +148,44 @@ walk-impl-Table-hides_from-heads-2-preserved known =
       ∙ known.heads-2.invariant
 
 -- ---- Whether a route is current
+
+pub walk-impl-Table-may_be_old-heads-preserved {𝓁} : needs.walk-impl-Table-may_be_old-heads-preserved-goal {𝓁}
+walk-impl-Table-may_be_old-heads-preserved known =
+    let nodes = known.args.self.now.nodes in
+    let index = known.args.self.now.index in
+    let route = known.args.route.now in
+    let head = known.in-Some.field-0.now.now in
+    let left : texts known.heads.heads-iterator ≡ head ∷ texts known.borrow-next.new = grind only (known.next.ensures.value, known.in-Some.is) in
+    let ranks = λ (found : Option Ranks) (is : lookup (Rattle.origin_index.specs.looks_up head) index.ranks ≡ found). ap or_no_ranks is in
+    let latest : IsLatest index head route = elim known.after-match-at.branch [
+        | inl way ↦ subst (λ (it : Ranks). (run : Run) → is_run it route.says.identity run ≡ true → ltb route.says.epoch run.0.field-0 ≡ false)
+            (sym (ranks _ (sym known.at.ensures.value ∙ ap seen way.in-Some-at.is)))
+            (way.is_outrun.ensures.value way.if-is_outrun.is)
+        | inr way ↦ subst (λ (it : Ranks). (run : Run) → is_run it route.says.identity run ≡ true → ltb route.says.epoch run.0.field-0 ≡ false)
+            (sym (ranks _ (sym known.at.ensures.value ∙ ap seen way.in-None.is)))
+            (λ _ never. absurd (grind only (never)))
+      ] in
+    let none = none-later nodes index head route known.ranges.self-invariant.filed known.ranges.self-invariant.indexed latest in
+    known.heads.invariant
+      ∙ ap (λ heads. any (is_later route) (gather nodes heads)) left
+      ∙ any-append (is_later route) (at nodes head) (gather nodes (texts known.borrow-next.new))
+      ∙ ap (λ on. on || any (is_later route) (gather nodes (texts known.borrow-next.new))) none
+
+pub walk-impl-Table-is_current-returns-then-not-may_be_old {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-is_current-returns-then-not-may_be_old-goal {𝓁}
+walk-impl-Table-is_current-returns-then-not-may_be_old generics known =
+    let route = known.args.route.now in
+    let front : is_front route ≡ true = elim known.after-if-is_primary-2.branch [
+        | inl way ↦ ap (λ on. on || not (is_claim route)) way.if-is_primary.is
+        | inr way ↦ bare route.says.is_primary route.says.node (sym way.is_none.ensures.value ∙ way.if-is_none.is)
+      ] in
+    sym (front-current known.args.self.now.nodes (texts known.args.heads.now) (generics.S-Sees.admits known.args.reader.now) route front
+      (known.may_be_old.ensures.value known.if-not-may_be_old.is))
+  where
+    bare : {A : Type 0} (primary : Bool) (node : Option A) → elim node [ Some _ ↦ false | None ↦ true ] ≡ true
+        → (primary || not (elim node [ None ↦ false | Some _ ↦ true ])) ≡ true
+    bare true _ _ = refl
+    bare false None _ = refl
+    bare false (Some _) is = absurd (grind only (is))
 
 pub walk-impl-Table-is_current-returns-in-Some {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-is_current-returns-in-Some-goal {𝓁}
 walk-impl-Table-is_current-returns-in-Some generics known =

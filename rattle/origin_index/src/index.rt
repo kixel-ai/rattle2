@@ -1,5 +1,7 @@
-//! The routes of each prefix by how they rank there, by the stream that they serve and by the relays that they lead through.
+//! The routes of each prefix by how they rank there, by the stream that they serve, by the relays that they lead through and by how late
+//! their run is.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
 use kixel_net::{Identity, Path};
@@ -13,9 +15,11 @@ use crate::posting::Posting;
 pub struct Ranks {
     /// Where each stands for the prefix itself, the best first.
     pub places: BTreeSet<Place>,
-    pub streams: Posting<Identity>,
+    pub streams: Posting<Identity, u64>,
     /// By each relay that a route crossed or that announced it.
-    pub links: Posting<u64>,
+    pub links: Posting<u64, u64>,
+    /// The epoch and the id of each route of a stream, the latest first.
+    runs: Posting<Identity, (Reverse<u64>, u64)>,
 }
 
 #[derive(Drop)]
@@ -27,7 +31,7 @@ impl Ranks {
     fn new() -> Ranks
         ensures { result ≡ specs.no_ranks }
     {
-        Ranks { places: BTreeSet::new(), streams: Posting::new(), links: Posting::new() }
+        Ranks { places: BTreeSet::new(), streams: Posting::new(), links: Posting::new(), runs: Posting::new() }
     }
 
     fn add(&mut self, route: &Route)
@@ -39,16 +43,29 @@ impl Ranks {
         'hops: for hop in &route.says.hops {
             self.links.add(*hop, route.id);
         }
+        self.runs.add(route.says.identity.clone(), (Reverse(route.says.epoch), route.id));
     }
 
     fn remove(&mut self, route: &Route)
         ensures { specs.IsRemoved route.now self.old self.new }
     {
         self.places.remove(&place(&route.prefix, route));
-        self.streams.remove(&route.says.identity, route.id);
-        self.links.remove(&route.says.via, route.id);
+        self.streams.remove(&route.says.identity, &route.id);
+        self.links.remove(&route.says.via, &route.id);
         'hops: for hop in &route.says.hops {
-            self.links.remove(hop, route.id);
+            self.links.remove(hop, &route.id);
+        }
+        self.runs.remove(&route.says.identity, &(Reverse(route.says.epoch), route.id));
+    }
+
+    /// Whether a later run of this stream is here than of that epoch, also one that a reader doesn't see or that a longer claim names.
+    pub fn is_outrun(&self, identity: &Identity, epoch: u64) -> bool
+        ensures { result ≡ false → (run : specs.Run) → specs.is_run self.now identity.now run ≡ true → ltb epoch run.0.field-0 ≡ false }
+    {
+        let Some(runs) = self.runs.at(identity) else { return false; };
+        match runs.iter().next() {
+            Some(run) => epoch < run.0.0,
+            None => false,
         }
     }
 }

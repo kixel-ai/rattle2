@@ -5,13 +5,13 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Traits.Iterator.Counted use IsExact
 from Rattle.kixel_net.specs.Path use heads, texts
-from Rattle.origin_route.specs.Pick use IsPlaced, any, held, is_current, is_open, least, of, only
+from Rattle.origin_route.specs.Pick use IsPlaced, any, held, is_current, is_later, is_open, least, of, only
 from Rattle.origin_route.specs.Route use depth
 from Rattle.origin_table.crate.given use
     table-impl-Table-at-given, table-impl-Table-covering-given, table-impl-Table-covers-given,
     table-impl-Table-prune-given, table-impl-Table-in_force-given, 
     table-impl-Table-restale-given, table-impl-Table-retire-given, walk-impl-Table-better-given, walk-impl-Table-hides_from-given,
-    walk-impl-Table-is_exact-given, walk-impl-Table-named-given, walk-impl-Table-stream-given, walk-impl-Table-wanted-given
+    walk-impl-Table-is_exact-given, walk-impl-Table-may_be_old-given, walk-impl-Table-named-given, walk-impl-Table-stream-given, walk-impl-Table-wanted-given
 from Rattle.origin_table.specs.Table use
     AreKnown, IsKept, OnlyFlags, at, counting, covering, gather, hops_in, if_leads, is_exact, is_hidden_from, is_through, last_after, leads, leads_as, routes,
     seen_at, stands_in, verdicts_at
@@ -103,6 +103,13 @@ walk-impl-Table-hides_from = record {
   heads-2 = λ now.
     any (is_through now.args.peer) (gather now.args.self.now.nodes (texts now.heads-iterator))
       ≡ is_hidden_from now.args.self.now.nodes now.args.path.now.text now.args.peer;
+}
+
+abbrev pub walk-impl-Table-may_be_old {𝓁} : walk-impl-Table-may_be_old-given {𝓁, _}
+walk-impl-Table-may_be_old = record {
+  heads = λ now.
+    any (is_later now.args.route.now) (gather now.args.self.now.nodes (texts now.args.heads.now))
+      ≡ any (is_later now.args.route.now) (gather now.args.self.now.nodes (texts now.heads-iterator));
 }
 
 abbrev pub walk-impl-Table-better {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → (generics : _) → walk-impl-Table-better-given {𝓁, _} generics

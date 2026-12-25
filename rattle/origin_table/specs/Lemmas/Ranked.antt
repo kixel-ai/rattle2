@@ -4,12 +4,13 @@ from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, bool_cmp, is_eq, nat_cmp
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
-from Rattle.origin_index.specs use IsAdded, IsElsewhere, IsRemoved, is_linked, is_placed, is_stream, no_ranks, or_no_ranks, own_place, ranks_at
+from Rattle.origin_index.specs use IsAdded, IsElsewhere, IsRemoved, Run, is_linked, is_placed, is_run, is_stream, is_that, no_ranks, or_no_ranks, own_place, own_run, ranks_at, run_cmp
 from Rattle.origin_index.types use index-Index as Index, index-Ranks as Ranks
+from Rattle.origin_route.specs.Pick use identity_cmp
 from Rattle.origin_route.specs.Rank use place_cmp, rank_cmp
 from Rattle.origin_route.types use rank-Place as Place, route-Route as Route
 from Rattle.origin_table.specs.Lemmas.Filed use by-text, same-id, same-path
-from Rattle.origin_table.specs.Table use AreRanked, IsIndexed, Node, Nodes, is_linked_by, is_named_by, is_placed_by, or_empty, path_cmp, OnlyAt
+from Rattle.origin_table.specs.Table use AreRanked, IsIndexed, Node, Nodes, is_linked_by, is_named_by, is_placed_by, is_run_by, or_empty, path_cmp, OnlyAt
 from Rattle.origin_table.types use table-Filed as Filed
 from Rattle.std.specs.Collections.BTree use lookup
 from RattleGenerated.Prelude use None, Option, Some
@@ -26,6 +27,7 @@ AreBy found ranks =
     ((at : Place) → is_placed ranks at ≡ is_placed_by at (found at.id.field-0))
     × ((identity : Identity) (id : ℕ) → is_stream ranks identity id ≡ is_named_by identity (found id))
     × ((relay id : ℕ) → is_linked ranks relay id ≡ is_linked_by relay (found id))
+    × ((identity : Identity) (run : Run) → is_run ranks identity run ≡ is_run_by identity run (found run.1))
 
 abbrev pub without : Found → (id : ℕ) → Found
 without found id other = cond (is_eq (nat_cmp other id)) None (found other)
@@ -82,12 +84,24 @@ apart-place one other is =
       (and_then (nat_cmp one.tie.0 other.tie.0) (and_then (nat_cmp one.tie.1 other.tie.1) Equal)) (nat_cmp other.id.field-0 one.id.field-0)
       (turned one.id.field-0 other.id.field-0 is)
 
+pub apart-run : (identity : Identity) (run : Run) (route : Route) → is_eq (nat_cmp run.1 route.id) ≡ false
+    → is_that identity_cmp run_cmp route.says.identity (own_run route) identity run ≡ false
+apart-run identity run route is = by (is_eq (identity_cmp identity route.says.identity)) (nat_cmp route.says.epoch run.0.field-0) (nat_cmp run.1 route.id) is
+  where
+    by : (named : Bool) (epoch id : Ordering) → is_eq id ≡ false → (named && is_eq (and_then epoch (and_then id Equal))) ≡ false
+    by false _ _ _ = refl
+    by true Less _ _ = refl
+    by true Greater _ _ = refl
+    by true Equal Less _ = refl
+    by true Equal Greater _ = refl
+    by true Equal Equal is = is
+
 mod _ (found : Found) (filed : Filed) (old new : Ranks) (was : AreBy found old) where
   here : (value : Option Filed) (id : ℕ) → found filed.route.id ≡ value → is_eq (nat_cmp id filed.route.id) ≡ true → found id ≡ value
   here value id is same = ap found (same-id id filed.route.id (Rattle.core.specs.Lemmas.Traits.Cmp.tied (nat_cmp id filed.route.id) same)) ∙ is
 
   removes : found filed.route.id ≡ Some filed → IsRemoved filed.route old new → AreBy (without found filed.route.id) new
-  removes is (places, streams, links) = (
+  removes is (places, streams, links, runs) = (
       (λ at. goes (is_placed_by at) refl filed (is_eq (place_cmp at (own_place filed.route))) (is_eq (nat_cmp at.id.field-0 filed.route.id))
         (is_placed old at) (is_placed new at) (found at.id.field-0) (λ _. refl) (apart-place at (own_place filed.route))
         (here (Some filed) at.id.field-0 is) (was.0 at) (places at)),
@@ -96,10 +110,13 @@ mod _ (found : Found) (filed : Filed) (old new : Ranks) (was : AreBy found old) 
         (here (Some filed) id is) (was.1 identity id) (streams identity id)),
       (λ relay id. goes (is_linked_by relay) refl filed _ (is_eq (nat_cmp id filed.route.id))
         (is_linked old relay id) (is_linked new relay id) (found id) (both _ _) (neither _ _)
-        (here (Some filed) id is) (was.2 relay id) (links relay id)))
+        (here (Some filed) id is) (was.2 relay id) (links relay id)),
+      (λ identity run. goes (is_run_by identity run) refl filed _ (is_eq (nat_cmp run.1 filed.route.id))
+        (is_run old identity run) (is_run new identity run) (found run.1) (λ _. refl) (apart-run identity run filed.route)
+        (here (Some filed) run.1 is) (was.3 identity run) (runs identity run)))
 
   adds : found filed.route.id ≡ None → IsAdded filed.route old new → AreBy (with found filed) new
-  adds is (places, streams, links) = (
+  adds is (places, streams, links, runs) = (
       (λ at. comes (is_placed_by at) refl filed (is_eq (place_cmp at (own_place filed.route))) (is_eq (nat_cmp at.id.field-0 filed.route.id))
         (is_placed old at) (is_placed new at) (found at.id.field-0) (λ _. refl) (apart-place at (own_place filed.route))
         (here None at.id.field-0 is) (was.0 at) (places at)),
@@ -108,13 +125,17 @@ mod _ (found : Found) (filed : Filed) (old new : Ranks) (was : AreBy found old) 
         (here None id is) (was.1 identity id) (streams identity id)),
       (λ relay id. comes (is_linked_by relay) refl filed _ (is_eq (nat_cmp id filed.route.id))
         (is_linked old relay id) (is_linked new relay id) (found id) (both _ _) (neither _ _)
-        (here None id is) (was.2 relay id) (links relay id)))
+        (here None id is) (was.2 relay id) (links relay id)),
+      (λ identity run. comes (is_run_by identity run) refl filed _ (is_eq (nat_cmp run.1 filed.route.id))
+        (is_run old identity run) (is_run new identity run) (found run.1) (λ _. refl) (apart-run identity run filed.route)
+        (here None run.1 is) (was.3 identity run) (runs identity run)))
 
 same-found : (one other : Found) (ranks : Ranks) → ((id : ℕ) → other id ≡ one id) → AreBy one ranks → AreBy other ranks
-same-found one other ranks same (places, streams, links) = (
+same-found one other ranks same (places, streams, links, runs) = (
     (λ at. places at ∙ sym (ap (is_placed_by at) (same at.id.field-0))),
     (λ identity id. streams identity id ∙ sym (ap (is_named_by identity) (same id))),
-    (λ relay id. links relay id ∙ sym (ap (is_linked_by relay) (same id))))
+    (λ relay id. links relay id ∙ sym (ap (is_linked_by relay) (same id))),
+    (λ identity run. runs identity run ∙ sym (ap (is_run_by identity run) (same run.1))))
 
 -- ---- One node
 
@@ -149,7 +170,7 @@ pub ranked-less : (was now : Node) (old new : Ranks) (gone : Filed) → AreRanke
 ranked-less was now old new gone ranked is sets lost = same-found (without (finds was) gone.route.id) (finds now) new sets (removes (finds was) gone old new ranked is lost)
 
 pub ranked-none : AreRanked [] no_ranks
-ranked-none = ((λ _. refl), (λ _ _. refl), (λ _ _. refl))
+ranked-none = ((λ _. refl), (λ _ _. refl), (λ _ _. refl), (λ _ _. refl))
 
 -- ---- All of them
 

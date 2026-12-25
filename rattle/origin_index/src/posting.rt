@@ -1,30 +1,30 @@
-//! Which ids are filed under each key.
+//! Which ids are filed under each key, or what else tells routes apart.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Ids by a key that several of them may have, and that one of them may have more than one of.
+/// Values, such as ids, by a key that several of them may have, and that one of them may have more than one of.
 #[derive(Drop)]
 #[keyed_by(Ord)]
-pub struct Posting<K: Ord> {
-    ids: BTreeMap<K, BTreeSet<u64>>,
+pub struct Posting<K: Ord, V: Ord> {
+    ids: BTreeMap<K, BTreeSet<V>>,
 }
 
-impl<K: Ord + Drop> Posting<K> {
-    pub fn new() -> Posting<K>
+impl<K: Ord + Drop, V: Ord + Drop> Posting<K, V> {
+    pub fn new() -> Posting<K, V>
         ensures { result.ids ≡ [] }
     {
         Posting { ids: BTreeMap::new() }
     }
 
     /// Those of this key, least first.
-    pub fn at(&self, key: &K) -> Option<&BTreeSet<u64>>
+    pub fn at(&self, key: &K) -> Option<&BTreeSet<V>>
         ensures { specs.seen result ≡ specs.lookup (K-Ord.cmp key.now) self.now.ids }
     {
         self.ids.get(key)
     }
 
-    pub fn add(&mut self, key: K, id: u64)
-        ensures { specs.IsPosted K-Ord.cmp key id self.old.ids self.new.ids }
+    pub fn add(&mut self, key: K, id: V)
+        ensures { specs.IsPosted K-Ord.cmp V-Ord.cmp key id self.old.ids self.new.ids }
     {
         match self.ids.get_mut(&key) {
             Some(ids) => {
@@ -38,11 +38,11 @@ impl<K: Ord + Drop> Posting<K> {
         }
     }
 
-    pub fn remove(&mut self, key: &K, id: u64)
-        ensures { specs.IsUnposted K-Ord.cmp key.now id self.old.ids self.new.ids }
+    pub fn remove(&mut self, key: &K, id: &V)
+        ensures { specs.IsUnposted K-Ord.cmp V-Ord.cmp key.now id.now self.old.ids self.new.ids }
     {
         let Some(ids) = self.ids.get_mut(key) else { return; };
-        ids.remove(&id);
+        ids.remove(id);
         if ids.is_empty() {
             self.ids.remove(key);
         }

@@ -8,4 +8,5 @@ pub mod Few
 pub mod Ranked
 pub mod Named
 pub mod Known
+pub mod Runs
 pub mod Walk

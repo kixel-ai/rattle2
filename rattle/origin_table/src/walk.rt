@@ -53,18 +53,37 @@ impl Table {
         found
     }
 
+    /// Whether a later run of its stream than the route is filed at one of these prefixes, which may have replaced it.
+    fn may_be_old(&self, heads: &[&str], route: &Route) -> bool
+        ensures { result ≡ false → pick.any (pick.is_later route.now) (specs.gather self.now.nodes (net.texts heads.now)) ≡ false }
+    {
+        'heads: for head in heads {
+            if let Some(ranks) = self.index.at(head) {
+                if ranks.is_outrun(&route.says.identity, route.says.epoch) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// Whether the route is current among those that the reader sees. `known` is what earlier calls found for each stream.
     fn is_current<S: Sees>(&self, heads: &[&str], reader: &S, known: &mut BTreeMap<Identity, Runs>, route: &Route) -> bool
         requires { specs.AreKnown (specs.seen_at self.now.nodes (net.texts heads.now) (S-Sees.admits reader.now)) known.old }
         ensures { result ≡ pick.is_current (specs.seen_at self.now.nodes (net.texts heads.now) (S-Sees.admits reader.now)) route.now }
         ensures knows { specs.AreKnown (specs.seen_at self.now.nodes (net.texts heads.now) (S-Sees.admits reader.now)) known.new }
     {
-        if let Some(runs) = known.get(&route.says.identity) {
+        let says = &route.says;
+        // Only a later run replaces it. Most routes are the last ones of their stream, so this looks at no other one of that.
+        if (says.is_primary || says.node.is_none()) && !self.may_be_old(heads, route) {
+            return true;
+        }
+        if let Some(runs) = known.get(&says.identity) {
             return runs.is_current(route);
         }
-        let runs = Runs::of(&self.stream(heads, reader, &route.says.identity));
+        let runs = Runs::of(&self.stream(heads, reader, &says.identity));
         let is_current = runs.is_current(route);
-        known.insert(route.says.identity.clone(), runs);
+        known.insert(says.identity.clone(), runs);
         is_current
     }
 

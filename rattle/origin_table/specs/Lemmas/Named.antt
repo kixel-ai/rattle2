@@ -207,7 +207,7 @@ any-found is (first ∷ rest) id not on = by (nat_cmp id first.0) (any-found is 
         last true = refl
         last false = refl
 
-none-any : (is : Route → Bool) (node : Node) → Each (λ (it : ℕ × Filed). is it.1.route ≡ false) node → any is (routes node) ≡ false
+pub none-any : (is : Route → Bool) (node : Node) → Each (λ (it : ℕ × Filed). is it.1.route ≡ false) node → any is (routes node) ≡ false
 none-any is [] _ = refl
 none-any is (first ∷ rest) (one, more) = ap (λ on. on || any is (routes rest)) one ∙ none-any is rest more
 

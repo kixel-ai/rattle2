@@ -5,7 +5,7 @@ from Rattle.core.specs.Lemmas.Traits.Cmp use all_tied, by_bool, equals_itself, n
 from Rattle.core.specs.Traits.Cmp use Equal, IsTotalOrder, Ordering, and_then, is_eq, nat_cmp
 from Rattle.kixel_net.specs.Path use text_cmp, then_equal
 from Rattle.kixel_net.types use path-Path as Path
-from Rattle.origin_index.specs use Ids, IsAdded, IsElsewhere, IsPosted, IsRemoved, IsUnposted, is_posted, is_that, or_nobody, path_cmp
+from Rattle.origin_index.specs use IsAdded, IsElsewhere, IsPosted, IsRemoved, IsUnposted, Set, is_posted, is_that, or_nobody, path_cmp
 from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
 from Rattle.origin_route.specs.Route use looks_up
 from Rattle.std.specs.Collections.BTree use Alters, Ascends, BTreeMap, Lends, has, is_some, keyed, lookup
@@ -72,27 +72,23 @@ mod _ {K : Type 0} {cmp : K → K → Ordering} (order : IsTotalOrder cmp) where
 
   -- ---- Ids by key
 
-  through : (on : Bool) (now : Option Ids) (found : Option Ids) → or_nobody (cond on now found) ≡ cond on (or_nobody now) (or_nobody found)
-  through true _ _ = refl
-  through false _ _ = refl
-
-  mod _ (change : Bool → Bool → Bool) (still : (it : Bool) → change false it ≡ it) where
-    pub posts : (key : K) (id : ℕ) (old new : BTreeMap K Ids) (now : Option Ids) (was : Ids)
+  mod _ {V : Type 0} (by : V → V → Ordering) (change : Bool → Bool → Bool) (still : (it : Bool) → change false it ≡ it) where
+    pub posts : (key : K) (id : V) (old new : BTreeMap K (Set V)) (now : Option (Set V)) (was : Set V)
         → or_nobody (lookup (cmp key) old) ≡ was
         → ((other : K) → lookup (cmp other) new ≡ cond (is_eq (cmp other key)) now (lookup (cmp other) old))
-        → ((it : ℕ) → has (nat_cmp it) (or_nobody now) ≡ change (is_eq (nat_cmp it id)) (has (nat_cmp it) was))
-        → (other : K) (it : ℕ) → is_posted cmp new other it ≡ change (is_that cmp key id other it) (is_posted cmp old other it)
+        → ((it : V) → has (by it) (or_nobody now) ≡ change (is_eq (by it id)) (has (by it) was))
+        → (other : K) (it : V) → is_posted cmp by new other it ≡ change (is_that cmp by key id other it) (is_posted cmp by old other it)
     posts key id old new now was is maps sets other it =
-        ap (λ found. has (nat_cmp it) (or_nobody found)) (maps other) ∙ by (is_eq (cmp other key)) refl
+        ap (λ found. has (by it) (or_nobody found)) (maps other) ∙ each (is_eq (cmp other key)) refl
       where
-        by : (on : Bool) → is_eq (cmp other key) ≡ on
-            → has (nat_cmp it) (or_nobody (cond on now (lookup (cmp other) old))) ≡ change (on && is_eq (nat_cmp it id)) (is_posted cmp old other it)
-        by true same =
-            sets it ∙ ap (λ (ids : Ids). change (is_eq (nat_cmp it id)) (has (nat_cmp it) ids))
+        each : (on : Bool) → is_eq (cmp other key) ≡ on
+            → has (by it) (or_nobody (cond on now (lookup (cmp other) old))) ≡ change (on && is_eq (by it id)) (is_posted cmp by old other it)
+        each true same =
+            sets it ∙ ap (λ (ids : Set V). change (is_eq (by it id)) (has (by it) ids))
               (sym (ap or_nobody (same-lookup order other key old (tied (cmp other key) same)) ∙ is))
-        by false _ = sym (still (is_posted cmp old other it))
+        each false _ = sym (still (is_posted cmp by old other it))
 
 -- No id is in an empty set, however it is kept.
-pub nobody : (ids : Ids) → length ids ≡ 0 → ids ≡ []
+pub nobody : {V : Type 0} (ids : Set V) → length ids ≡ 0 → ids ≡ []
 nobody [] _ = refl
 nobody (_ ∷ _) is = absurd (grind only is)

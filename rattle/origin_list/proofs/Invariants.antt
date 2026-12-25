@@ -1,0 +1,16 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_list.crate.given use buffer-impl-Buffer-owe-given
+from Rattle.origin_list.specs.Buffer use IsOrdered, mode_at
+from RattleGenerated.Prelude use ◌≡◌
+
+abbrev pub buffer-impl-Buffer-owe {𝓁} : buffer-impl-Buffer-owe-given {𝓁, _}
+buffer-impl-Buffer-owe = record {
+  pending = λ _. Unit {0};
+  names = λ now.
+    IsOrdered now.self.old.pending now.args.self.old.order × ((path : Path) → mode_at now.self.old.pending path ≡ mode_at now.args.self.old.pending path);
+}

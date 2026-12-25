@@ -93,6 +93,9 @@ opt-level = 1
 [profile.dev.package.snek_schedule]
 opt-level = 1
 
+[profile.dev.package.snek_standing]
+opt-level = 1
+
 [profile.dev.package.snek_toml]
 opt-level = 1
 

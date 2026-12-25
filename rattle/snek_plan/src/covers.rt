@@ -72,7 +72,7 @@ pub fn covers(it: &Ledger, aim: &Aim, of: &Subject) -> bool
 
 /// Takes the steps that a claim needs for those of each library, five at a time, in the order in which `snek` names them. Nothing
 /// relies on this: what it says is checked.
-fn split(chain: &[Crate], needs: &[usize], has_program: bool) -> Vec<Planned> {
+pub fn split(chain: &[Crate], needs: &[usize], has_program: bool) -> Vec<Planned> {
     let mut made = Vec::new();
     let mut at = 0;
     'crates: for i in 0..chain.len() {
@@ -94,7 +94,7 @@ fn split(chain: &[Crate], needs: &[usize], has_program: bool) -> Vec<Planned> {
 }
 
 /// Whether these are the steps of the first crates, each as a library.
-fn are_libraries(it: &Ledger, needs: &[usize], of: &Subject, made: &[Planned]) -> bool
+pub fn are_libraries(it: &Ledger, needs: &[usize], of: &Subject, made: &[Planned]) -> bool
     ensures { result ≡ true → specs.AreLibraries it.now.steps needs.now of.now.logic of.now.chain made.now }
 {
     let mut i = 0;
@@ -182,7 +182,7 @@ fn is_program(it: &Ledger, aim: &Aim, of: &Subject, one: &Crate, made: &[Planned
 }
 
 /// Whether the claim needs this step, which runs, reads and writes just what this one does.
-fn is(it: &Ledger, needs: &[usize], id: usize, wanted: &Draft) -> bool
+pub fn is(it: &Ledger, needs: &[usize], id: usize, wanted: &Draft) -> bool
     ensures { result ≡ true → specs.Is it.now.steps needs.now id wanted.now }
 {
     if !has(needs, id) || id >= it.steps.len() {
@@ -281,7 +281,7 @@ fn is_before(inputs: &[Input], at: usize) -> bool
 }
 
 /// Whether each crate has a name of its own, lacks its tests and comes after all that it uses, and the last uses all others.
-fn is_chain(chain: &[Crate]) -> bool
+pub fn is_chain(chain: &[Crate]) -> bool
     ensures { result ≡ true → specs.IsChain chain.now }
 {
     if chain.len() == 0 {
@@ -303,7 +303,7 @@ fn is_chain(chain: &[Crate]) -> bool
 }
 
 /// Whether none declares a foreign function.
-fn are_ours(chain: &[Crate]) -> bool
+pub fn are_ours(chain: &[Crate]) -> bool
     ensures { result ≡ true → specs.AreOurs chain.now }
 {
     let mut i = 0;

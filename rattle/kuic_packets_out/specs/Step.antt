@@ -12,7 +12,7 @@ from Rattle.kuic_packets_out.specs.Number use is
 from Rattle.kuic_paths.types {𝓁} use path-Path
 from Rattle.kuic_sent.specs {𝓁} use Drains, Under, Value
 from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
-from Rattle.kuic_spaces.specs use SameDates, SameNumbers, next_of
+from Rattle.kuic_spaces.specs use SameDates, SameNumbers, came, next_of
 from Rattle.kuic_timing.specs use at, path_timer
 from Rattle.kuic_timing.types use timer-PathTimer
 from RattleGenerated.Prelude use Bool, None, Option, Some, cond, true, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
@@ -60,11 +60,13 @@ mod _ {C O : Type 0} where
   -- 1. The next step may go by the same.
   -- 2. Each packet that joined those in flight has a number of its own, above all that its space took before.
   -- 3. No key sealed a packet of another path.
+  -- 4. No space forgot a number that came, nor counts another as one that did.
   unfoldable pub Moves : timer-Context → (old new : State C O) → Type 0
   Moves context old new =
       (Good context old → Good context new)
       × ((space : SpaceId) → Spans space (floor old space) old.path.tracked new.path.tracked (floor new space))
       × ((space : SpaceId) (other : ℕ) → other ≢ context.path.field-0 → next (sent new.keys space) other ≤ next (sent old.keys space) other)
+      × ((space : SpaceId) → came new.path.spaces space ≡ came old.path.spaces space)
 
   -- The bytes that go to the address aren't counted yet.
   unfoldable pub Steps : timer-Context → (old new : State C O) → Type 0

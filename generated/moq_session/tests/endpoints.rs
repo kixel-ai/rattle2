@@ -1,6 +1,9 @@
 //! Two endpoints over lanes that a test can block, or one with a peer that says what the test wants. What each contract
 //! leaves open, and once was wrong.
 
+#[path = "endpoints/frames.rs"]
+mod frames;
+
 use moq_session as session;
 use moq_session::{
     Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, Reader, Rights, Start, Step,
@@ -378,11 +381,16 @@ struct Peer {
 
 impl Peer {
     fn new() -> Peer {
+        Peer::until(None)
+    }
+
+    /// One whose subscriber asks for the groups before this one.
+    fn until(until: Option<u64>) -> Peer {
         let mut end = endpoint();
         let sink = end.open_track().unwrap();
         let reader = end.open_reader(sink, Some(0)).unwrap();
         let asked = end
-            .subscribe("a", None, "v", Start::Oldest, None, 0, sink)
+            .subscribe("a", None, "v", Start::Oldest, until, 0, sink)
             .unwrap();
         let mut events = Vec::new();
         let mut bidis = Vec::new();

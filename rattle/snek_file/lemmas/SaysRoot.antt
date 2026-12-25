@@ -1,6 +1,7 @@
 -- The file at the root says what is read of it.
 from Prim.Native.Nat use suc, zero, ℕ
-from Rattle.snek_file.specs.Checks use is_commit, is_set
+from Rattle.snek_file.specs.Checks use is_commit
+from Rattle.snek_file.specs.Sources use is_set
 from Rattle.snek_file.specs.Entry use and_then, find, need, ref as as_ref, rows_of, said, unless
 from Rattle.snek_file.specs.Lemmas.Finds use Each, InAll, InRows, OfFile, Ours, one_table, ours
 from Rattle.snek_file.specs.Lemmas.Means use Known, Once, TextHere, digest_is, said_is, sets_are

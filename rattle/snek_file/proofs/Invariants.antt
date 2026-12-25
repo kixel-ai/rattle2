@@ -3,10 +3,11 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use [], ◌++◌, ◌≡◌
 from Rattle.snek_file.crate.given use
-    entry-find-given, entry-value-given, entry-has_bench-given, entry-keys-given, checks-are_paths-given, checks-others-given, checks-files-given, checks-pins-given, root-has_upstream-given, root-upstreams-given, root-pins-given, root-more_pins-given, root-has_pin-given, root-has_dot-given
+    entry-find-given, entry-value-given, entry-has_bench-given, entry-keys-given, checks-are_paths-given, checks-others-given, checks-files-given, checks-pins-given, sources-builds-given, sources-ported-given, sources-more_files-given, root-has_upstream-given, root-upstreams-given, root-pins-given, root-more_pins-given, root-has_pin-given, root-has_dot-given
 from Rattle.snek_file.specs.Checks use files, is_path_ref, others, pins
 from Rattle.snek_file.specs.Entry use find, has_bench, names, value
 from Rattle.snek_file.specs.Root use has_dot, has_pin, has_upstream, more_pins, pins_from, pins_of, upstreams
+from Rattle.snek_file.specs.Sources use benches, builds, files_from, ported
 from Rattle.snek_tables.specs.Keys use all
 
 abbrev pub entry-find {𝓁} : entry-find-given {𝓁, _}
@@ -50,3 +51,17 @@ root-has_pin = record { pins = λ now. has_pin now.args.it.now.pins now.args.nam
 
 abbrev pub root-has_dot {𝓁} : root-has_dot-given {𝓁, _}
 root-has_dot = record { bytes = λ now. has_dot now.args.text.now ≡ has_dot now.bytes-iterator }
+
+abbrev pub sources-builds {𝓁} : sources-builds-given {𝓁, _}
+sources-builds = record {
+  sections = λ now. builds now.args.all.now ≡ now.out ++ benches now.sections-iterator
+}
+
+abbrev pub sources-ported {𝓁} : sources-ported-given {𝓁, _}
+sources-ported = record { sections = λ now. ported now.args.all.now ≡ now.out ++ ported now.sections-iterator }
+
+abbrev pub sources-more_files {𝓁} : sources-more_files-given {𝓁, _}
+sources-more_files = record {
+  rows = λ now. now.args.out ++ files_from (record { now = now.args.pin.now }) now.args.rows.now
+    ≡ now.out ++ files_from (record { now = now.args.pin.now }) now.rows-iterator
+}

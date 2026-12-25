@@ -4,6 +4,7 @@
 extern crate alloc;
 
 mod changes;
+mod checkout;
 mod damaged;
 mod ours;
 #[path = "../../../snek/src/simulate.rs"]

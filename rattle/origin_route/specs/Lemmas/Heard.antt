@@ -1,0 +1,101 @@
+-- What a judge's verdicts change of the pick: never whether there is a route, nor that it serves the path.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use bool_total, equals_itself, text_total
+from Rattle.core.specs.Traits.Cmp use bool_cmp, is_eq, text_cmp
+from Rattle.kixel_net.types use identity-Identity as Identity
+from Rattle.origin_route.specs.Lemmas.Best use Standing, best-is, first-is
+from Rattle.origin_route.specs.Lemmas.Sets use Has, only-has
+from Rattle.origin_route.specs.Pick use
+    against, best, first, heard, instead, is_heard, is_of, is_same_identity, of, only, onward, or_else, wanted
+from Rattle.origin_route.specs.Route use serves
+from Rattle.origin_route.types use Serving, Shown, pick-Verdict as Verdict, pick-Want as Want, route-Route as Route
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+same-itself : (it : Identity) → is_same_identity it it ≡ true
+same-itself it =
+    ap (λ on. is_eq on && is_eq (bool_cmp it.minted it.minted)) (equals_itself text_total it.text)
+      ∙ ap is_eq (equals_itself bool_total it.minted)
+
+some-is : {A : Type 0} (one other : A) → Some one ≡ Some other → one ≡ other
+some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+-- With no verdict against the winner, it is what a reader gets.
+pub heard-quiet : (text : List ℕ) (all : List (RefValue Route)) (verdicts : List Verdict) (want : Want) (winner : RefValue Route)
+    → wanted text all want ≡ Some winner → against verdicts winner.now.says.identity ≡ None → heard text all verdicts want ≡ Some winner
+heard-quiet text all verdicts want winner is quiet =
+    ap (λ it. elim it [ None ↦ None | Some winner ↦ instead text all verdicts want winner ]) is
+      ∙ ap (λ next. cond (is_same_identity next winner.now.says.identity) (Some winner)
+          (or_else (wanted text (of all next) want) (or_else (wanted text (only (is_heard verdicts) all) want) (Some winner))))
+          (stays (length verdicts))
+      ∙ ap (λ on. cond on (Some winner) (or_else (wanted text (of all winner.now.says.identity) want)
+          (or_else (wanted text (only (is_heard verdicts) all) want) (Some winner)))) (same-itself winner.now.says.identity)
+  where
+    stays : (left : ℕ) → onward left verdicts winner.now.says.identity ≡ winner.now.says.identity
+    stays zero = refl
+    stays (suc left) = ap (λ found. elim found [ None ↦ winner.now.says.identity | Some verdict ↦ onward left verdicts verdict.live ]) quiet
+
+-- A path with a route has one whatever the verdicts are.
+pub heard-none : (text : List ℕ) (all : List (RefValue Route)) (verdicts : List Verdict) (want : Want)
+    → heard text all verdicts want ≡ None → wanted text all want ≡ None
+heard-none text all verdicts want is = by (wanted text all want) is
+  where
+    never : (one two : Option (RefValue Route)) (winner : RefValue Route) → or_else one (or_else two (Some winner)) ≡ None → ⊥
+    never None None winner is = grind only is
+    never None (Some _) winner is = grind only is
+    never (Some _) two winner is = grind only is
+    by : (it : Option (RefValue Route))
+        → elim it [ None ↦ None | Some winner ↦ instead text all verdicts want winner ] ≡ None → it ≡ None
+    by None _ = refl
+    by (Some winner) is = absurd (on (is_same_identity (onward (length verdicts) verdicts winner.now.says.identity) winner.now.says.identity) is)
+      where
+        next : Identity
+        next = onward (length verdicts) verdicts winner.now.says.identity
+        on : (same : Bool) → cond same (Some winner) (or_else (wanted text (of all next) want)
+            (or_else (wanted text (only (is_heard verdicts) all) want) (Some winner))) ≡ None → ⊥
+        on true is = grind only is
+        on false is = never (wanted text (of all next) want) (wanted text (only (is_heard verdicts) all) want) winner is
+
+-- It is one of those that the caller gave, and serves the path if it is to.
+abbrev pub Fits : (text : List ℕ) → List (RefValue Route) → Want → RefValue Route → Type 0
+Fits text all want it = Has it all × (want ≡ Serving → serves it.now text ≡ true)
+
+wanted-fits : (text : List ℕ) (all : List (RefValue Route)) (want : Want) (it : RefValue Route) → wanted text all want ≡ Some it
+    → Fits text all want it
+wanted-fits text all Shown it is = ((first-is text all it is).0.0, λ never. absurd (grind only never))
+wanted-fits text all Serving it is =
+    let (does, first) = best-is text all it is in ((first-is text all it first).0.0, λ _. does)
+
+pub heard-fits : (text : List ℕ) (all : List (RefValue Route)) (verdicts : List Verdict) (want : Want) (it : RefValue Route)
+    → heard text all verdicts want ≡ Some it → Fits text all want it
+heard-fits text all verdicts want it is = by (wanted text all want) refl is
+  where
+    from : (is : Route → Bool) → wanted text (only is all) want ≡ Some it → Fits text all want it
+    from on found = let (has, does) = wanted-fits text (only on all) want it found in ((only-has on all it has).0, does)
+    by : (won : Option (RefValue Route)) → wanted text all want ≡ won
+        → elim won [ None ↦ None | Some winner ↦ instead text all verdicts want winner ] ≡ Some it → Fits text all want it
+    by None _ is = absurd (grind only is)
+    by (Some winner) won is =
+        on (is_same_identity (onward (length verdicts) verdicts winner.now.says.identity) winner.now.says.identity) is
+      where
+        next : Identity
+        next = onward (length verdicts) verdicts winner.now.says.identity
+        same : Some winner ≡ Some it → Fits text all want it
+        same is = wanted-fits text all want it (won ∙ is)
+        two : (one : Option (RefValue Route)) → wanted text (only (is_heard verdicts) all) want ≡ one
+            → or_else one (Some winner) ≡ Some it → Fits text all want it
+        two None _ is = same is
+        two (Some _) found is = from (is_heard verdicts) (found ∙ is)
+        one : (one : Option (RefValue Route)) → wanted text (of all next) want ≡ one
+            → or_else one (or_else (wanted text (only (is_heard verdicts) all) want) (Some winner)) ≡ Some it → Fits text all want it
+        one None _ is = two (wanted text (only (is_heard verdicts) all) want) refl is
+        one (Some _) found is = from (is_of next) (found ∙ is)
+        on : (same : Bool) → cond same (Some winner) (or_else (wanted text (of all next) want)
+            (or_else (wanted text (only (is_heard verdicts) all) want) (Some winner))) ≡ Some it → Fits text all want it
+        on true is = same is
+        on false is = one (wanted text (of all next) want) refl is

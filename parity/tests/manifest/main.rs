@@ -10,6 +10,7 @@ mod simulate;
 mod answer;
 mod every;
 mod files;
+mod sources;
 mod text;
 
 // `simulate.rs` finds these in `snek`, whose tests it belongs to.

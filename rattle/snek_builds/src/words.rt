@@ -8,7 +8,7 @@ use snek_plan::draft::Draft;
 use snek_plan::steps::{ACCESS, ALL_OF_LIBRARY, ALLOC, CORE, GLOBAL, HEAP, OS, STD, in_library, option};
 
 /// Where a step has the result of linking the foreign code.
-pub const IMAGE: &'static [u8] = b"/image";
+pub const IMAGE: [u8; 6] = *b"/image";
 
 /// All of these words, in this order.
 pub fn say_all(draft: &mut Draft, words: &[&[u8]]) {
@@ -111,28 +111,23 @@ pub fn short<'a>(function: &'a [u8]) -> &'a [u8] {
 }
 
 /// A number in decimal digits.
-pub fn decimal(number: u64) -> Vec<u8> {
-    let mut left = number;
-    let mut digits = [b'0'; 20];
-    let mut at = 20;
-    'digits: while at > 0 {
-        at -= 1;
-        digits[at] = b'0' + (left % 10) as u8;
-        left /= 10;
-        if left == 0 {
-            break 'digits;
-        }
-    }
+pub fn decimal(number: u64) -> Vec<u8>
+    ensures { result ≡ specs.decimal number }
+{
     let mut out = Vec::new();
-    out.extend_from_copies(&digits[at..]);
+    // One of 64 bits has 20 at most.
+    digits(19, number, &mut out);
     out
 }
 
-/// The MIR of each crate of the standard library.
-pub fn library_bodies(draft: &mut Draft) {
-    'names: for name in in_order() {
-        draft.say(&in_library(name, b".rtb"));
+/// The last digit, and up to so many before it.
+fn digits(more: usize, number: u64, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.digits more number }
+{
+    if more > 0 && number >= 10 {
+        digits(more - 1, number / 10, out);
     }
+    out.push(b'0' + (number % 10) as u8);
 }
 
 /// The crates of the standard library, each after those that it uses.

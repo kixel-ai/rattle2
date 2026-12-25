@@ -46,6 +46,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [QUIC's loss recovery](#quic-recovery): a packet number is accepted at most once, those sent only grow, and the bytes in flight are the sum over the packets that are tracked | **Proven** by Rattle, about its MIR |
 | It answers as moq's own `kuic` does | **Tested**, [as below](#quic-recovery) |
 | [What a QUIC path sends](#quic-sending) fits the MTU, goes in flight beyond the congestion window only by a name that says why, and is at most 3 times what came from an address that isn't validated | **Proven** by Rattle, about its MIR, for each call. [A script](#quic-sending) reads the datagrams, but nothing compares them with `kuic` yet |
+| [A QUIC connection](#quic-connection) on one path, from the handshake to its close, never panics whatever comes, stays closed once it is, sends no packet number twice and takes none twice | **Proven** by Rattle, about its MIR. Two of them finish a handshake and deliver their streams over a bad network in [a script](#quic-connection), but nothing compares them with `kuic` yet |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints come to rest on every small schedule | **Tested**, [as below](#qmux) |
 | [QUIC's streams](#quic-streams) over a network that loses, repeats and reorders packets never panic, never send or take more than was granted, and give a stream's reader each byte once and in order | **Proven** by Rattle, about their MIR, [as below](#quic-streams) |
@@ -59,6 +60,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_dialer` decides the same as moq's own policy | **Tested**, [as below](#reconnecting), in moq's own tests and in every state of its model |
 | [`moq_front`](#fronts), what moq decides about a broadcast that several routes reach, always has a route that serves, one that is asked, or a reason to wait, and so has each track that somebody reads | **Proven** by Rattle, about its MIR, [as below](#fronts) |
 | `moq_front` decides the same as moq's own, but for three lines | **Tested**, [as below](#fronts), on random scripts and in moq's own tests |
+| [moq's origin](#origins) serves a path by a route that stands, that the reader may see, and that no other such route comes before. Each front hears which of its routes are gone, and a listing's reader hears what the listing shows | **Proven** by Rattle, about the MIR of five crates, [as below](#origins) |
+| That origin decides the same as moq's own, with the routes that a listing picks and what a judge concludes | **Tested**, [as below](#origins), on random scripts and in moq's own tests |
 | What a track of an [MSF catalog](#msf-catalogs) is, and that a name stands for one track. Init data that is written is read again | **Proven** by Rattle, about [`moq_msf`](rattle/moq_msf)'s MIR, [as below](#msf-catalogs) |
 | `moq_msf` decides the same as moq's Rust. moq's TypeScript [doesn't always](#where-moqs-rust-and-typescript-differ) | **Tested**, [as below](#msf-catalogs) |
 | A reader of a [JSON track](#json-tracks) has the writer's value after each frame, from any snapshot on, whatever it lost before | **Proven** by Rattle, about the MIR of [`moq_json`](rattle/moq_json) and what it uses, [as below](#json-tracks). So has a reader of [a stream or a window](#streams-and-windows) the writer's entries, in order. That JSON text says the same as what they take is only **tested** |
@@ -92,7 +95,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`snek_goals`](#the-goals-in-rattle) reads what Rattle prints of a crate that it refuses. Each line is there once and in order, and says what it is read as. A goal is read, or its line is shown as one that can't be | **Proven** by Rattle, about its MIR, for any text, [as below](#the-goals-in-rattle) |
 | [`snek_manifest`](#the-manifest-in-rattle) reads the root's `snek.toml` and each crate's. No line of one is lost, an unknown key and one that is there twice are refused, and what is read is what the lines set. The chain of each crate has all that it uses, each after what it uses itself | **Proven** by Rattle, about its MIR, for any bytes, [as below](#the-manifest-in-rattle) |
 | [`snek_maker`](#what-makes-the-plan-in-rattle) makes the plan, for every mode. It takes one step for two only if both run, read, write and see the same, a step reads only what one before it writes, and each crate that is to be proven gets a claim | **Proven** by Rattle, about its MIR, for any crates, [as below](#what-makes-the-plan-in-rattle) |
-| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_schedule`, `snek_goals`, `snek_manifest` for the TOML that it takes, and `snek_maker`, whose plans have the same steps and keys | **Tested**, [as below](#the-schedule-in-rattle) |
+| [`snek_standing`](#the-standing-in-rattle) calls a crate `conditional` only if the plan is also a whole proof of the crates that it is given, with the foreign code that was asked for, and names what that takes as given. No record of an earlier run makes a crate `proven` or `conditional` | **Proven** by Rattle, about its MIR, for any plan and any record, [as below](#the-standing-in-rattle) |
+| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_standing`, `snek_schedule`, `snek_goals`, `snek_manifest` for the TOML that it takes, and `snek_maker`, whose plans have the same steps and keys | **Tested**, [as below](#the-schedule-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -105,7 +109,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `flate` and `zlib-rs` read what the other writes, and refuse the same frames but for one kind | **Tested**, [as below](#deflate) |
 | [`moq_track`](#tracks), an engine for a worker's tracks and their cache, strands no reader that waits for a chunk or a group, and never costs more than its maximum | **Proven** by Rattle, about its MIR, [as below](#tracks) |
 | `moq_track` evicts the same groups as `moq-net`'s cache, and gives its readers the same ones | **Tested**, [as below](#beside-moq-net) |
-| [`moq_session`](#sessions), one path of a moq-lite session, with its announcements, datagrams and lists of tracks, as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
+| [`moq_session`](#sessions), one path of a moq-lite session, with its announcements, datagrams and lists of tracks, as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, ends each stream once, and gives no reader more of a compressed frame than was declared and allowed | **Proven** by Rattle, about its MIR, [as below](#sessions) |
 | A session of `moq_session` ends by its deadline, never asks to be woken in the past, and sends nothing of a track without a permit of the rights that its peer has now | **Proven** by Rattle, about its MIR, if the driver comes back at each deadline, [as below](#sessions) |
 | Two of these come to rest and show what the other announces and which tracks it has, also as time passes and rights end, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
 | [`moq_ietf_session`](#one-path-of-moq-transport), one path of a moq-transport session as steps without IO, never panics whatever a peer sends, has a bound on what it buffers and on the groups that wait for their track's name, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#one-path-of-moq-transport) |
@@ -1072,7 +1076,7 @@ Eight more crates know what a connection sent and received, and when it has to a
 | [`kuic_paths`](rattle/kuic_paths) | Paths, and the addresses that each was at | `paths.rs` |
 | [`kuic_loss`](rattle/kuic_loss) | What an ACK, a loss and a timeout do to a path | `connection/mod.rs`, `packet_builder.rs` |
 
-[`kuic_recovery`](rattle/kuic_recovery) is the program that runs the first seven, and [the keys](#the-keys-of-a-connection). Nothing compares `kuic_loss` with `kuic` yet, and only [the script that sends](#quic-sending) runs it: its translation to Rust and that comparison come with [the connection](quest/m10/kuic-connection.md).
+[`kuic_recovery`](rattle/kuic_recovery) is the program that runs the first seven, and [the keys](#the-keys-of-a-connection). Nothing compares `kuic_loss` with `kuic` yet, and only [a script](#quic-connection) runs it: its translation to Rust and that comparison come with [the connection](quest/m10/kuic-connection.md).
 
 | | |
 |---|---|
@@ -1142,7 +1146,7 @@ if let Some(it) = sent.transmit {
 | **An address that isn't validated gets at most 3 times what came from it** ([`Pays`](rattle/kuic_packets_out/specs/Address.antt)). That goes for the path's address, the one that it left, and any other that gets a PATH_RESPONSE, for which the datagram with the PATH_CHALLENGE counts | **Proven** |
 | **Nothing goes in flight beyond the congestion window but by name.** After a call, no more bytes are in flight than before, or than the largest window that the controller gave, but for what [`Beyond`](rattle/kuic_packets_out/src/gate.rt) lists: loss probes, only where a space owes one, a keep-alive probe, only if one is owed, and ACKs that had to be padded | **Proven** |
 | **A packet with frames counts as in flight,** under its number and with all its bytes ([`Held::send`](rattle/kuic_packets_out/src/open.rt)). Only a close and the probe of the address before aren't tracked, which you can read, but no contract says | **Proven** |
-| **No key seals a number twice, and numbers only grow** ([`Moves`](rattle/kuic_packets_out/specs/Step.antt)), so a call adds to the history by which [each packet leaves flight once](#quic-recovery). The timer of loss detection stays right | **Proven** for each call. That a connection only does such steps is for [the next crates](quest/m10/kuic-connection.md) |
+| **No key seals a number twice, and numbers only grow** ([`Moves`](rattle/kuic_packets_out/specs/Step.antt)), so a call adds to the history by which [each packet leaves flight once](#quic-recovery). The timer of loss detection stays right | **Proven** for each call, and for all that [a connection](#quic-connection) does between them |
 | A packet has room for its tag and for the sample that hides its header, and a frame stays inside its packet | **Proven** |
 | The peer can read each packet. An Initial and a PATH_CHALLENGE are padded, and each packet that asks for an ACK repeats the challenge until its answer, if it has room. A close goes at each level that the peer may read. What is due goes in the end, and nothing goes on for good | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh): [64 calls](rattle/kuic_packets_script/expected.txt) that we read one by one, in an unproved build and in Rattle's interpreter, and 240,000 calls on random connections, with toy keys |
 | Which frame goes first, that the controller's `window()` is what it means by that, pacing, how many datagrams a call has, and which space goes when | No contract says so. The same script **tests** some of it |
@@ -1183,7 +1187,7 @@ What comes back can't be ignored by accident. `Step` lists all that a packet may
 |---|---|
 | **No panic, overflow or index out of bounds** (`#![never_panics]`) on any bytes at all, and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any congestion controller and cipher that do so | **Proven** |
 | **What no key opens changes nothing but the count for the integrity limit** ([`Judged`](rattle/kuic_packets_in/specs/Open.antt)). What is dropped for its address, its token or its header changes nothing at all. A client's packet without keys changes only what is kept | **Proven** |
-| **No packet number is taken twice** ([`at_most_once`](rattle/kuic_packets_in/lemmas/Once.antt)), over any number of packets, whatever happens between them that forgets no number | **Proven** for `open`. That the rest of a connection forgets none is for [the next crate](quest/m10/kuic-connection.md) |
+| **No packet number is taken twice** ([`at_most_once`](rattle/kuic_packets_in/lemmas/Once.antt)), over any number of packets, whatever happens between them that forgets no number | **Proven** for `open`, and [no call of a connection](#quic-connection) forgets one |
 | **What is kept is bounded:** 4 packets without keys and 16 of 1-RTT before the handshake ended, each of at most 65,535 bytes ([`Kept`](rattle/kuic_packets_in/src/kept.rt)). One that is kept comes back as it was, and in order | **Proven** |
 | **Only the frames of [RFC 9000's table 3](https://www.rfc-editor.org/rfc/rfc9000#section-12.4) are read at each level** ([`in_handshake`](rattle/kuic_packets_in/specs/Frames.antt), [`may_send`](rattle/kuic_packets_in/specs/Frames.antt)), and in 1-RTT only those that this peer may send by its side and by what we told it. Each that is allowed is read as it was written | **Proven** |
 | **A datagram counts once,** and to an address that isn't validated only if it came from there ([`Credit::count`](rattle/kuic_packets_in/src/datagram.rt)) | **Proven** |
@@ -1212,6 +1216,58 @@ What comes back can't be ignored by accident. `Step` lists all that a packet may
 - **A packet is noted for its ACK after its frames were read,** and not before. One of the handshake that the connection drops, as its source ID is wrong, isn't acknowledged.
 - A frame that isn't allowed is reported by the type that came, also for one of a family, such as `0x1d`.
 - `qlog`, several paths and 0-RTT aren't ported. 0-RTT packets are skipped.
+
+## QUIC connection
+
+Five crates are a connection on one path, from its first datagram to its end. They port the rest of `connection/mod.rs`, but for [what is left](quest/m10/kuic-connection.md), and `route.rs`, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
+
+| Crate | Holds |
+|---|---|
+| [`kuic_life`](rattle/kuic_life) | When a connection ends, why, and how often it says so |
+| [`kuic_handshake`](rattle/kuic_handshake) | What it asks of TLS, the peer's transport parameters, and the packets that no key protects |
+| [`kuic_route`](rattle/kuic_route) | A path with its connection IDs: how its address is validated, and how it moves |
+| [`kuic_core`](rattle/kuic_core) | The path, the keys and the life together, with what always holds of them |
+| [`kuic_conn`](rattle/kuic_conn) | The connection, with its streams, settings and events |
+
+It does no IO. Its caller gives it datagrams and the time, and asks what to send and when to call again:
+
+```rust
+let mut it = Connection::new(start, config, session, random, tokens, controllers);
+it.on_datagram(&mut bytes, arrived);
+while let Some(sent) = it.transmit(now, 10, &mut out) {
+    socket.send(sent.remote, &out, sent.segment);
+}
+if is_due(it.next_timeout(), now) {
+    it.on_timeout(now);
+}
+while let Some(event) = it.next_event() { act(event) }
+```
+
+| | |
+|---|---|
+| **No panic, overflow or index out of bounds** (`#![never_panics]`) on any datagram, and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any TLS session, cipher, congestion controller, and source of tokens and random numbers that do so | **Proven** |
+| **A closed connection stays closed,** for the first reason. No call forgets a number of the peer's that came, so with [`at_most_once`](rattle/kuic_packets_in/lemmas/Once.antt) it acts on no packet twice ([`Lasts`](rattle/kuic_core/specs/Calls.antt)) | **Proven** for each call |
+| **Between any two calls** ([`Core`](rattle/kuic_core/src/core.rt)), the timer of loss detection is as RFC 9002 has it, no key sealed a number that the path is still to send, and none of those is in flight | **Proven** as invariants |
+| **All that the path ever sent has a history** ([`history`](rattle/kuic_core/lemmas/Once.antt)): no number was sent twice, and each packet left flight once or is still in it | **Proven** |
+| **Only a packet with a new number, that a key opened, puts off the end of an idle connection,** or makes a closed one answer. The one Retry that a client takes also puts it off ([`Heard`](rattle/kuic_conn/specs/Steps.antt)) | **Proven** for each datagram |
+| **Packets that no key protects** can end the handshake of a client that heard nothing of its server yet, with a Version Negotiation, or start it again, with a Retry. After that they change nothing ([`plain`](rattle/kuic_conn/src/shake.rt), [`Refuses` and `Retries`](rattle/kuic_handshake/specs/Plain.antt)) | **Proven**, up to who sent them, which nobody can tell |
+| **What may end it:** a packet that a key opened ends it only by a fault, or by the peer's own close, and one that is dropped never does ([`Ends`](rattle/kuic_conn/specs/Steps.antt)) | **Proven** |
+| **`next_timeout` is the first of all deadlines,** and `on_timeout` leaves none of the connection's own end due. That the streams name their deadline right isn't stated | **Proven** |
+| **A closed connection that owes no close sends nothing.** It answers the 1st, 2nd, 4th, 8th packet and so on ([`Answers`](rattle/kuic_life/src/answers.rt)) | **Proven** |
+| Two of them finish a handshake, move, change keys and IDs, deliver every byte of their streams, and close, over a network that loses, repeats, reorders and damages datagrams, while a stranger sends too | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh) with toy keys and a toy TLS, on 6,000 random pairs in an unproved build, and on fewer in Rattle's interpreter. [Scenes](rattle/kuic_packets_script/src/lives.rt) that we read one by one show the Retry, the Version Negotiation, the timeouts, the close and the reset |
+| It gets on: a frame does what it says, an ACK or a handshake message goes out in time, and a lost packet is sent again | No contract says so. The same script **tests** it |
+| It works with a real TLS, and does what `kuic` does | **Not tested** yet. That, and the translation to Rust, come with [`kuic_connection`](quest/m10/kuic-connection.md) |
+
+**Where the RFCs leave little room, it does this:**
+
+- **A Version Negotiation counts only for a client that heard nothing else,** if both IDs are what it sent, and its list is whole, not empty, and lacks the client's version (RFC 9000, sections 6.2 and 17.2.1).
+- **A Retry counts once,** only for a client, before any other packet of the server's, with another ID, a token, and the right tag (section 17.2.5). The numbers go on after it, and what went before counts as neither acknowledged nor lost (RFC 9002, section 6.3).
+- **Each Initial and Handshake packet has to have the source ID of the first** (section 7.2). Another is dropped, and doesn't put off the end.
+- **A packet of a datagram is dropped if it's to another ID than the first one** (section 12.2).
+- **Closing** (section 10.2)**:** it answers only packets that a key opened, and starts to drain by the peer's close or its stateless reset. Either way it's over after three probe timeouts at most, and that deadline never moves. The peer's idle timeout doesn't shorten it. If the caller says that nothing reaches the peer, a handshake is over at once, and a connection goes on.
+- **At the integrity limit of its keys** it closes with AEAD_LIMIT_REACHED (RFC 9001, section 6.6).
+
+Several paths, 0-RTT and `qlog` aren't ported.
 
 ## QMux
 
@@ -2648,7 +2704,7 @@ What differs from `moq-net`, which the scripts leave out:
 - **Batches.** `moq-net` takes frames in batches, counts them as read before it gives them, and still gives them once their group is aborted. The scripts' readers take whole batches, or all that is there, where both count the same.
 - **Gaps.** `moq-net`'s reader decides that a missing group is too late when it takes the group before it, and ours when it comes to the gap. So ours still gives one that lands in between, in order. That shows only if the reader's range ends before the next group. A group whose reader has more time again is waited for again in ours, if nobody passed it yet.
 - **A group that comes again.** `moq-net`'s reader in order still knows that it was dropped, if that was after the reader took the group before it. If the new one is too late when the reader comes to it, it isn't given any more. [Ours gives it](https://github.com/kixel-ai/rattle2/issues/221) if the group that made it late is dropped. `moq-net` also still counts the times that the group had before, and ours starts over.
-- **Groups from a session.** `moq-cli` 0.22.0 to 0.22.4 ends each group with a frame at the time of the next one, so `moq-net` allows that in what a session receives, until 0.23. Ours does for a track that its session called [`receive`](rattle/track_engine/src/engine.rt) for, and [none of ours does yet](quest/m9/moq-drift-and-cleanup.md).
+- **Groups from a session.** `moq-cli` 0.22.0 to 0.22.4 ends each group with a frame at the time of the next one, so `moq-net` allows that in what a session receives, until 0.23. Ours does for a track that its session called [`receive`](rattle/track_engine/src/engine.rt) for, as [`moq_session`](#sessions) does for each with times.
 - **Who is told when.** The most patient reader says how long all of them wait for a missing group. If that one's budget shrinks, `moq-net` wakes the others when the old time is up, and ours at once.
 - **Too many gaps.** A publisher that leaves more than 4,096 gaps between its groups, and doesn't say that nothing comes there, ends each of its subscriptions in `moq-net`, with an error after which it may subscribe again. Ours goes on: the engine closes the gap that is there for the longest, and `track_subscriber` its lowest, so a group that comes there later isn't given, and nobody is told. [`moq_record`](rattle/moq_record) does as `moq-net`, and whoever serves a session's ranges [has to choose](quest/m11/moq-lite-session/ranges-served.md).
 - **Skips.** `moq-net` drops the unfinished groups in a range that a publisher skips, and refuses those that come later. Ours leaves them alone, and the publisher aborts them.
@@ -2733,11 +2789,12 @@ What we tried and left out:
 
 ## Sessions
 
-One path of a `moq-lite` session, version 07, as steps for one owner, from both sides: SUBSCRIBE and its answers, groups with their frames, an update, an unsubscribe, the end of a track, tracks of datagrams, announcements, and which tracks a broadcast has. So are the session's own streams: SETUP, tokens and their grants, probes, and GOAWAY. Bytes, what happened to a stream, and the time go in. `next` gives what to open, write, finish, reset or stop, and `due` when to come back. There is no IO, future, lock or clock. [The plan](rattle/PORTING.md#6-session-drivers) has what is left of `moq-net`'s session drivers.
+One path of a `moq-lite` session, version 07, as steps for one owner, from both sides: SUBSCRIBE and its answers, groups with their frames, the times and the compression of these, their headers alone, an update, an unsubscribe, the end of a track, tracks of datagrams, announcements, and which tracks a broadcast has. So are the session's own streams: SETUP, tokens and their grants, probes, and GOAWAY. Bytes, what happened to a stream, and the time go in. `next` gives what to open, write, finish, reset or stop, and `due` when to come back. There is no IO, future, lock or clock. [The plan](rattle/PORTING.md#6-session-drivers) has what is left of `moq-net`'s session drivers.
 
 - [`session_parts`](rattle/session_parts) has the send halves, the buffers and the timers, and [`session_streams`](rattle/session_streams) the table of streams with the queue of those that have work. Neither knows a protocol, and the session of [`moq-transport`](#one-path-of-moq-transport) runs on them too.
 - [`lite_parts`](rattle/lite_parts) has the messages.
 - [`session_tracks`](rattle/session_tracks) publishes a track to a peer or takes one from it, on the [track engine](#tracks), and [codes its messages](#wire-codecs) with `moq_lite`.
+- [`session_frames`](rattle/session_frames) has what a frame says of itself: its time, and its size and bytes once inflated, by [`flate`](#deflate).
 - [`session_control`](rattle/session_control) decides who may do what until when, how long a session goes on, and when a probe is due.
 - [`session_answer`](rattle/session_answer) tells a peer what it asked to hear of, [`session_asks`](rattle/session_asks) asks a peer and files what it says, and [`session_routes`](rattle/session_routes) runs both as one neighbour of the [route layer's node](#routes).
 - [`session_lists`](rattle/session_lists) keeps the tracks that this side offers, tells a peer of them, and hears of the peer's.
@@ -2748,7 +2805,7 @@ One path of a `moq-lite` session, version 07, as steps for one owner, from both 
 | Claim | How we know |
 |---|---|
 | Every step ends, and none panics, overflows or reads out of bounds, whatever a peer sends and whatever the order of calls | **Proven** by Rattle |
-| A session has at most 256 streams, and buffers at most 65,553 bytes from the peer and 8,192 for it on each. Its tracks are in the engine, which has a maximum of its own | **Proven** ([`held`](rattle/session_streams/src/streams.rt)). Its count of each kind, ours or the peer's and in one direction or both, never passes a quarter of the streams ([`Within`](rattle/session_parts/specs/Lib.antt)). That the count is right is **tested** |
+| A session has at most 256 streams, and buffers at most 65,553 bytes from the peer and 8,192 for it on each, and up to 18 more of a frame's header that came or goes in pieces. Its tracks are in the engine, which has a maximum of its own | **Proven** ([`held`](rattle/session_streams/src/streams.rt)), but for those 18, of which each half is. Its count of each kind, ours or the peer's and in one direction or both, never passes a quarter of the streams ([`Within`](rattle/session_parts/specs/Lib.antt)). That the count is right is **tested** |
 | `due` is later than now, so a driver that sleeps until then never spins. A timer that is reached is taken out and given back, so it isn't forgotten either | **Proven** ([`due`](rattle/moq_session/src/session.rt), [`Timers`](rattle/session_parts/src/timers.rt)). That the session then does the right thing is **tested**. How old a group may get isn't among these timers, and only **tested** |
 | A session that says GOAWAY with a time, or finishes, ends by then. `due` is no later than that. Once `advance` reaches it, each `next` ends a subscription of ours or closes the connection, and does nothing else, so the connection closes after at most one more call than there are subscriptions | **Proven** ([`IsLast`](rattle/moq_session/specs/Lib.antt)), if the driver calls `advance` at `due` and `next` until it is idle |
 | The peer has a right only while something that gives it is live. A token that is refused or withdrawn gives nothing any more, and neither does one whose time is over | **Proven** ([`Access`](rattle/session_control/src/access.rt), [`refuse`](rattle/moq_session/src/control.rt)) |
@@ -2768,10 +2825,13 @@ One path of a `moq-lite` session, version 07, as steps for one owner, from both 
 | When a list has room for a message and none to write, no track that went is left to tell of, and as many tracks were told as the broadcast has. The peer has its SYNCED if those are all. If it knows TRACKS_INCOMPLETE, it has that if they aren't. A broadcast that ended leaves nothing but the end | **Proven** ([`Rests`](rattle/session_lists/specs/Lib.antt)), of the broadcast that `write` is given. That these are the right names, and that the session wakes each list after a change, is **tested** |
 | When `route` says that nothing is left to do about announcements, it has last looked at the peer's rights since they changed. What it then takes for the peer to subscribe to is just what they cover | **Proven** ([`Goes`](rattle/moq_session/specs/Lib.antt), [`subscribe`](rattle/session_control/src/access.rt)). That nothing outside them is announced, and no claim taken outside of what the peer may publish, is **tested** |
 | The driver does what it is told | **Tested**. It is Rust, after the proof |
+| The times that a session says and reads never go down within a group, from its key on, and each is the one before it plus the delta on the wire. A group ends no earlier than its last frame. A time that breaks this is refused, whether it comes from the peer or from the application | **Proven** ([`Times`](rattle/session_frames/src/times.rt), [`write` and `close_at`](rattle/track_parts/src/group.rt)). That these deltas are the ones on the wire is **tested** |
+| A compressed frame says how large it is, and nothing is inflated unless that is within the reader's limit, at most 32 MiB, and its slice isn't longer than `flate` makes of so many bytes. A reader gets a frame only with just as many bytes as it says. An `Inflater` keeps at most what `flate` does, and one slice | **Proven** ([`check`](rattle/session_frames/src/pack.rt), [`Gives`](rattle/session_frames/specs/Lib.antt), [`held`](rattle/session_frames/src/inflate.rt)) |
+| Each group is compressed by an encoder that starts anew, a frame comes out as it went in, and the engine is billed for each encoder | **Tested**. `flate` alone is proven to [read back what it wrote](#deflate) |
 | Answers are the right ones: that a range gets its START, which groups are sent, what is called lost or whole, when a subscription is over, which broadcasts and tracks a peer hears of, which code it hears, and what an estimate is | **Tested** by the checks below |
 | Two endpoints come to rest, the subscriber gets the whole track or a reason, and each shows what the other announces, and which tracks it has, as far as the rights go | **Tested** with `klaw` and random scripts, below. **Not proven:** the contracts of `pump`, `write` and `route` rule out some kinds of stall, and none speaks of the others |
 
-**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most three groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in 20 scenes, which have 322 to 236,978 states: a whole track, one without groups, one that isn't there, one of a broadcast that the subscriber names while a newer one has its path, full streams, a subscriber that leaves, one that asks for another end, and sessions with so few streams that groups wait for one, or for the subscriber to read. In six of them time passes too, and each timer may fire as soon as it is set: rights end, a token is presented again or withdrawn, and either side drains or closes. No group leaves after the rights to it ended, and a session closes in time and with the right code. A peer takes the streams of a kind in order, and leaves those that it has no room for. The subscriber's reader looks after each step. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, a planted reset of a group that should have ended, and an identity that the subscriber leaves out.
+**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most three groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in 23 scenes, which have 322 to 236,978 states: a whole track, one with times and compressed frames, the headers of that alone, one without groups, one that isn't there, one of a broadcast that the subscriber names while a newer one has its path, full streams, a subscriber that leaves, one that asks for another end, and sessions with so few streams that groups wait for one, or for the subscriber to read. In six of them time passes too, and each timer may fire as soon as it is set: rights end, a token is presented again or withdrawn, and either side drains or closes. No group leaves after the rights to it ended, and a session closes in time and with the right code. A peer takes the streams of a kind in order, and leaves those that it has no room for. The subscriber's reader looks after each step. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, a planted reset of a group that should have ended, and an identity that the subscriber leaves out.
 
 Sixteen more scenes, of 158 to 136,089 states, are about announcements: some that go one way, both ways, through streams that hold 9 bytes, before the SETUP, or beside a track, two relays that trade routes, wants that change while the last change is under way, and an end that leaves. In others the rights change, whether or not the other side asks what they are, or end with the token that gave them or with the session. In each fair run both sides come to rest, and each shows just what the other announces and the rights let through. If any of the first four writes to an Announce Stream is lost, the model finds it.
 
@@ -2781,9 +2841,13 @@ Nine more, of 84 to 220,515 states, have a track of datagrams that get lost, com
 
 All this says nothing of longer tracks, of two tracks at once, or of a delivery that takes a part of what waits.
 
-[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes.
+[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through. [A fourth](rattle/moq_session/src/naming.rt), 5,000 more, changes the tracks of a few broadcasts, and who lists them. A copy that the subscriber keeps from the news has to be what the publisher has. [A fifth](rattle/moq_session/src/framing.rt), 5,000 more in release and 1,000 in debug, has a track of any kind, with or without times, compression and payloads, whose groups say where they end or don't. Every group that arrives has to be the one that was written. Half of the subscribers have an engine without room for the track. They may lose groups, and still have to come to rest within a few seconds. [A sixth](rattle/moq_session/src/feeding.rt), 5,000 more, trades datagrams on tracks that come, change their priority, lose their rights and end, over a transport that loses, repeats and swaps them and whose limit changes.
 
 **It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. Of several broadcasts of a path, each gets the one that it names. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire. Each also lists the tracks of the other, with what they say of themselves, as they come, finish or go, across one of `moq-net`'s relays, and up to the limit of either. What was listed can be read. Datagrams go both ways, of up to the largest size, until the track ends, the subscriber leaves or the rights do. An identity that a session minted stays one, whether we list such a broadcast or announce it further.
+
+[Random tracks](parity/wire/tests/session/frames.rs) go between the two in each direction: with any timescale or none, compressed or not, with payloads or headers alone, in slabs of several sizes, and with holes between the groups. Each frame, time, size and end has to arrive, without anybody waiting for a timer. A run has 150 in each direction, and 200,000 passed once.
+
+A subscriber that loses a group before it hears where that ends may never hear which keys come behind it. As in `moq-net`, it waits a second for them, and then takes them for lost up to the next group that has started or was named, or up to the track's end once the publisher said it. This holds for tracks with times alone, and is **tested** only. A subscription that asks for an end, and loses the last group before it, may stay open until the publisher says END or the application unsubscribes: nobody can tell that from a group that is still to start.
 
 **The Rust is tested** on [433 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
 
@@ -2815,7 +2879,27 @@ Later reviews found twelve more, and fixing those another one. Each has a test t
 - A group that was still the newest was called old once the engine had dropped its front.
 - A session that closed itself over a mistake of the peer's left its subscriptions open, and their readers waiting.
 
-So the proof kept out panics, endless loops and buffers without a bound, and none of these 28, which are about what a session should say and when.
+Times, compression and headers had four, all found by these tests:
+
+- **A slow group was lost behind 64 later ones.** On a track with times each group is a run of its own, and a subscriber that kept 64 of them gave up the lowest gap, though the group in it was still coming. Now it gives up one that no open group is in, if there is any.
+- A reader waited a second at each hole, although the group before it said where it ends.
+- A stream that was blocked didn't hear that its group had got too old by its media.
+- To compress a frame of a group that was finished left its encoder in use.
+
+Reviews found eight more in them. All but the last have a test that fails without the fix:
+
+- **A subscription never ended.** Its engine had no room for a group on a track with times, so nobody said which keys came behind it.
+- A frame over the limit of one reader ended the group for all of them. Now only that reader loses the group.
+- A group that was stopped after its GROUP_END was queued left the keys behind it unnamed.
+- A group that `append` started too early stayed open without a frame, and the track never got past it.
+- A first frame at another time than its group's key went in, and then every subscriber's stream was reset. Now the application hears it.
+- A frame that was refused for its length still said where its group starts, so the group before it had to end there.
+- The keys behind a lost group were given up when the next one ended, not when it started.
+- An encoder stayed after its track was closed or its group evicted, until another group needed one.
+
+A planted mistake went unseen at first: a frame's time stayed for a later one that has none. [A test](generated/moq_session/tests/endpoints/frames.rs) now sees it.
+
+So the proof kept out panics, endless loops and buffers without a bound, and none of these 40, which are about what a session should say and when.
 
 Announcements had twelve mistakes that the proof allowed as well. Talks with `moq-net`, the scripts and the model found five:
 
@@ -2838,7 +2922,7 @@ Each has [a test](generated/moq_session/tests/announce.rs) that fails without it
 Lists of tracks had six. The random scripts found one: a second request for the same list replaces the first, but the first may arrive later, and then it replaced the newer one. Now the order counts in which the peer opened them. A review found three more, of which the last cost time only:
 
 - A track that had finished before it was offered was told of as removed.
-- `publish` told peers a maximum age that this side doesn't keep to. It refuses one now.
+- `publish` told peers a maximum age that this side didn't keep to. Now it does.
 - To hear of one track copied all that waited behind it.
 
 A later round found two more:
@@ -2856,18 +2940,24 @@ Datagrams had one that the proof allowed, and the random scripts found it: **no 
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 140,116 | 33,873 | −76% | 21,145 |
-| 30 of 64 B | 472,995 | 83,787 | −82% | 69,887 |
-| 30 of 1200 B | 476,435 | 271,485 | −43% | 144,069 |
-| 30 of 1200 B, each as it comes | 1,276,170 | 445,293 | −65% | 186,649 |
+| 1 of 64 B | 140,116 | 34,301 | −76% | 21,250 |
+| 30 of 64 B | 472,995 | 85,181 | −82% | 70,913 |
+| 30 of 1200 B | 476,435 | 267,274 | −44% | 141,370 |
+| 30 of 1200 B, each as it comes | 1,276,170 | 442,390 | −65% | 184,210 |
 
-These don't do the same work. `moq-net` also has timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
+These don't do the same work. `moq-net` also has statistics, and works across threads. Times and compression aren't in use here. That a session knows of them costs a group of small frames 1% to 2%, most of it once for each group, and one of large frames nothing. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
 **A subscriber without room** leaves a group's bytes to its stream, whose flow control then holds the publisher back. Only a group that gets nowhere for a second is lost, as `EVICTED`.
 
+**A track says what its frames have.** `publish` takes it in an `Info`: a timescale, whether frames are compressed, a max age, a priority, and how often to ask again. A group of a track with times has the time of its first frame as its key, which `append` picks like `moq-net`'s `append_group`. The max age holds for the publisher's track and, once TRACK_INFO came, for the subscriber's. Where the copies and conversions are:
+
+- `deflate` makes a compressed frame, and `inflate` one that isn't, into buffers of their own. The engine has only what is on the wire, so a relay passes frames on without either.
+- `subscribe_headers` asks for the times and sizes of frames without their payloads. It has a `Headers` and a `HeadersReader` of its own, so nobody can take these for the frames, and nothing can offer them to others.
+- moq-lite 08 plans to drop those sizes, so don't build on them.
+
 **Datagrams** need a transport that has them, so the driver says how large one may be, and 0 over QMux. Then nobody can subscribe to such a track, which gets NOT_SUPPORTED, where `moq-net` answers and sends nothing. After `Event::Datagrams`, `next_datagram` and `datagram` lend the next one, the most urgent first. A driver without room for it drops it. The bytes are copied into a slab when they are written, and once more into the one that leaves. On both sides a track drops a time of 2^61 or more if its times have units, as `moq-net` does. The draft doesn't say what becomes of a subscription whose subscriber finishes its half: ours ends with a FIN if it had its answer, and else with a reset, as with `moq-net`.
 
-**What it can't do:** timestamps of frames, compression, and more than one range. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It mounts nothing elsewhere, and speaks no version before 07, though `moq-net` does for clients that are deployed. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. Nor does the node know which peer is a client, as [`session_routes`](rattle/session_routes/src/routes.rt) always passes `local: false`. With several sessions on one node, a client could name another relay as its claim's announcer, and by ending the claim hold back that relay's own. An update of the priority reaches the groups that start after it, but not those under way.
+**What it can't do:** more than one range. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It mounts nothing elsewhere, and speaks no version before 07, though `moq-net` does for clients that are deployed. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. Nor does the node know which peer is a client, as [`session_routes`](rattle/session_routes/src/routes.rt) always passes `local: false`. With several sessions on one node, a client could name another relay as its claim's announcer, and by ending the claim hold back that relay's own. An update of the priority reaches the groups that start after it, but not those under way.
 
 The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
@@ -3146,7 +3236,7 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/ed17f7d78b3229b9f5ecf359b1d
 
 ## Fronts
 
-What [`moq-net`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/front.rs) decides about one broadcast that several routes reach: which route serves it, which copy each of its tracks is read from, and what a reader gets next when a route changes, drains, refuses or closes. Rust has the table of routes and does all I/O. It tells the front what happens, and each step gives a list of commands. The front has one owner and no lock, and times are arguments. moq doesn't use it yet.
+What [`moq-net`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/front.rs) decides about one broadcast that several routes reach: which route serves it, which copy each of its tracks is read from, and what a reader gets next when a route changes, drains, refuses or closes. [The origin](#origins) has the table of routes, and Rust does all I/O. The front is told what happens, and each step gives a list of commands. It has one owner and no lock, and times are arguments. moq doesn't use it yet.
 
 | Crate | Decides | Ports |
 |---|---|---|
@@ -3166,11 +3256,11 @@ What [`moq-net`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da73
 | **A copy that has ended isn't read again.** Each step of a track reads only copies that it had, or the one that has just answered | **Proven** for each step of a track, and not for a front over many |
 | **Each source, question and reader is settled once.** They are linear, so code that forgets one doesn't compile | **Proven** |
 | **It decides the same as moq's front, and knows the same after each step**, but for the lines [below](#where-a-front-differs) | **Tested** by `just parity moq_origin`, which runs the port [beside moq's](parity/origin/moq-net/lockstep.rs) on 200,000 random scripts, and in the 2,433 tests that `moq-net` has for its model. Of 21 mistakes that we planted by hand, the proof refuses 5 and the comparison sees 15. The last one, which keeps an older error of a track, changes nothing that we found |
-| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 recorded scripts](rattle/moq_origin/moq.txt) and [2,702 inputs](rattle/moq_origin/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on 1,500 of the [recorded scripts](rattle/moq_origin/moq.txt) and 2,702 of the [inputs](rattle/moq_origin/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
 
-**This holds only if Rust does its part:** it reads the table when told to, and says which route is the best and which are gone. It says of each source when it closes, and answers each question. It does the commands in their order. It also says when a copy lags behind the one that `Watch` named, which moq judges in [`standby.rs`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/standby.rs).
+**This holds only if its caller does its part:** it reads the table when told to, and says which route is the best and which are gone, for which there is [the origin](#origins). It says of each source when it closes, and answers each question. It does the commands in their order. It also says when a copy lags behind the one that `Watch` named, which moq judges in [`standby.rs`](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/standby.rs).
 
-**The proof doesn't say** that a route is the best one, which commands a step gives, or that a track should move. It has no groups either. That a reader gets each group once is for [what comes next](quest/m11/moq-origin-resume.md).
+**The proof doesn't say** which commands a step gives, or that a track should move. It has no groups either. That a reader gets each group once is for [what comes next](quest/m11/moq-origin-resume.md).
 
 **What a peer can make it cost.** Peers name tracks and announce routes, so [`Config`](rattle/moq_front/src/config.rt) bounds both:
 
@@ -3191,6 +3281,69 @@ An event of one track looks at each other route, and at the lists of that track 
 - It says when nobody waits for an answer any more, and what becomes of the readers and of those who asked for the broadcast when it ends. moq's caller finds out by asking.
 - It bounds the tracks and the other routes, and moq's callers do.
 - A track that somebody reads can't be forgotten. moq's callers never try.
+
+## Origins
+
+What [`moq-net`'s origin](https://github.com/moq-dev/moq/blob/2c067cc4821e546c96d6683da7357dbd63a26d1c/rs/moq-net/src/model/origin.rs) decides: which route serves a path, which [front](#fronts) a request gets, and who hears of a change. Rust does all I/O, asks the routes, and says what came of it. Times are arguments, and nothing has a lock. moq doesn't use it yet.
+
+| Crate | Decides | Ports |
+|---|---|---|
+| [`origin_route`](rattle/origin_route) | Whom a route may serve, who may see it, how routes rank for a path, and which is the best | `origin.rs` |
+| [`origin_table`](rattle/origin_table) | Which routes there are, and which streams a judge found silent | `origin.rs` |
+| [`origin_fronts`](rattle/origin_fronts) | Which front a request gets, what each front reads of the table, and whether an answer still counts | `origin.rs` |
+| [`origin_list`](rattle/origin_list) | What a listing shows, and what its reader has yet to hear | `announced.rs`, `follow.rs` and `origin.rs` |
+| [`origin_judge`](rattle/origin_judge) | That the copy which is read lags, or that its stream is silent while another one goes on | `standby.rs`, `rival.rs` and `origin.rs` |
+
+[`moq_origin`](rattle/moq_origin) has what [safe Rust calls](rattle/moq_origin/src/routes.rt), and runs scripts.
+
+| | |
+|---|---|
+| **No panic or overflow, and every step ends** (`#![total]`) | **Proven** |
+| **The best route.** It stands, covers the path, may serve it, is one that the reader sees, and isn't among those that failed. No later run of its publisher and no closer way to its claim replaces it, and [none such comes before it](rattle/origin_route/specs/Rank.antt). There is none only if no route is left, or if the first one serves nobody there and hides the others. A judge's verdict puts another one in its place, but never leaves a path without | **Proven**, but for the verdict's choice of another, which is just what [the specification](rattle/origin_route/specs/Pick.antt) says |
+| **A change stays at its prefix.** An announcement, an update, a withdrawal and a retraction file just the route that they should. The other routes there change at most in whether they may serve, and since when. Every front at or below the prefix is told, and any other would get the route that it had | **Proven** |
+| **A request gets a front of the route that would serve it**, or hears why not: no route, a handler that stands back for what is published here, or no room | **Proven** |
+| **A front hears just which of the routes that it left out are gone**, and the best of the others. `moq_front` relies on that | **Proven** |
+| **Whether an answer still counts.** One for a front's best route comes too late if the route or the front has another stream by now, or the path has another stream or a later run. If the route has left, it still counts as long as nothing better has come. One for another route of the front, or for a judge's rival, comes too late if the route has left or has another stream, or whoever asked wants another one. A later run doesn't matter to these | **Proven** to be [what the specification says](rattle/origin_fronts/specs/Fronts.antt), and **tested** to be what moq does |
+| **A listing's reader hears what the listing shows now.** It hears of a start only if it knew no stream by the name, of a restart only for another one, and of an end only of the one that it knew. Once nothing waits, it knows the stream that is shown | **Proven**, of the routes that the listing picked |
+| **It decides the same as moq's origin** | **Tested** by `just parity moq_origin`, on 200,000 random scripts, and beside moq's in the 2,433 tests that `moq-net` has for its model |
+| The Rust answers as Rattle's interpreter and as moq | **Tested** on [1,500 more recorded scripts](rattle/moq_origin/moq.txt), and 1,802 inputs, in debug, release, AddressSanitizer, wasm32 and armv7, and on some of them in Miri |
+
+**Only tested:** which routes a listing picks, and when it is in sync. Which other routes a front hears of, and in what order. `follow`. When a copy lags, which streams a judge watches, that it takes turns at all, and when it calls one silent. When a route goes stale, and which verdicts are dropped.
+
+**We planted mistakes**, to see what each check is worth:
+
+| In | Mistakes | Seen by |
+|---|---|---|
+| The code alone | 48 | The proof refuses 39. The recorded answers see 8 of the others, which are about what is only tested: a listing that picks nothing or is in sync at once, a judge with no turns, no streams or a late deadline, a front that hears of no other route or doesn't ask for them once it has a source, and a relay forgotten too early. [A test](generated/moq_origin/tests/late.rs) sees the last, a listing that shows routes after the origin's end |
+| The code and its specification alike | 24 | Lemmas about the specification refuse 2, one of which let an earlier run of a publisher serve. The proof of an update refuses a third only because it names a step that is gone. The recorded answers see 15, and the tests of late answers there the other 6, which nothing saw before |
+| The Rust that `mir2rs` makes | 43 | The recorded answers see 39, more random scripts one, moq's own tests one, and the tests of late answers one. A judge that keeps probes which have left only costs memory, which its proof bounds |
+
+**What a peer can make it cost.** A pick ranks every route that covers the path, for about 460 instructions each, and peers choose how many there are. moq does so too for claims above the path, for about 890 each, but not for those at it. Instructions by Valgrind, with this many claims at one prefix:
+
+| | 1 | 100 | 1,000 |
+|---|---|---|---|
+| The best route for a path below them | 2,509 | 51,252 | 463,144 |
+| moq's | 3,940 | 92,210 | 894,579 |
+| moq's, if a listing has just that path as its root | 4,396 | 7,089 | 32,421 |
+| The best route for their own path | 2,139 | 48,923 | 442,833 |
+| moq's | 2,576 | 2,728 | 2,798 |
+| A request | 6,256 | 55,999 | 461,443 |
+| Opening a listing | 10,319 | 71,543 | 571,943 |
+| One more announcement, with no listing or front | 4,680 | 4,761 | 4,776 |
+
+An announcement or a withdrawal costs that little only while no relay has taken the prefix back. Then it goes over the hops of every route there, as an update does. A request picks once, twice if it names another stream than the best route's, and three times if a handler serves that. A change picks once for each listing that it reaches, and up to three times for each front. So [an index](quest/m11/moq-origin-resume.md) comes first, before anything uses this.
+
+| List | Bound |
+|---|---|
+| The fronts, and what finds them | `Bounds::fronts`, **proven** |
+| What waits for a listing's reader | One change for each name that it knows or is shown, **proven** |
+| What a lag has yet to see | 256 runs of frames, **proven** |
+| What a judge keeps | Its probes, and the routes at its path, **proven** |
+| The other routes that a front has heard of | As many as covered its path when that list last changed, **proven** |
+| The relays that took a prefix back | As many as the routes there have hops, so none where no route is left, **proven** |
+| The routes and their hops, the verdicts, the listings and the judges | The caller's. One limit for all would let a peer keep the others out, so each session has to limit its peer |
+
+**Left out:** the rule by which a claim of moq-lite-07 replaces a route of moq-lite-06 while relays migrate, that version's holds and quarantine, mounts, interests, replay, and feeds of frame headers.
 
 ## MSF catalogs
 
@@ -4378,7 +4531,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle), [its schedule](#the-schedule-in-rattle), [what reads each `snek.toml`](#the-manifest-in-rattle) and [what makes the plan](#what-makes-the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is, with [a check of its plans](#the-plan-in-rattle), [what it says of a crate](#the-standing-in-rattle), [its schedule](#the-schedule-in-rattle), [what reads each `snek.toml`](#the-manifest-in-rattle) and [what makes the plan](#what-makes-the-plan-in-rattle): its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [160 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
 
 ### The ledger in Rattle
 
@@ -4407,7 +4560,39 @@ These are single runs. The MIR had the same bytes each time.
 | Whoever names the logic | The names of the libraries that a proof may import, in their order |
 | All that the ledger trusts, but for the plan | The same |
 
-**What is only tested** is that those steps are the ones that `snek` runs. [Another test](parity/tests/plan/main.rs) spoils plans, crates and claims, and has `snek` make the plan again for the crates as they are then. The Rattle has to say what `snek` says, but `proven` only if the two plans are the same. An answer that isn't `proven` rests on the ledger alone, and so does `conditional`. This found that the Rust called `specs/specs/It.antt` just `It.antt`, which no crate here has.
+**What is only tested** is that those steps are the ones that `snek` runs. [Another test](parity/tests/plan/main.rs) spoils plans, crates and claims, and has `snek` make the plan again for the crates as they are then. The Rattle has to say what `snek` says, but `proven` only if the two plans are the same. An answer that isn't `proven` rests on the ledger alone, but for `conditional`, whose plan [`snek_standing`](#the-standing-in-rattle) checks. This found that the Rust called `specs/specs/It.antt` just `It.antt`, which no crate here has.
+
+### The standing in Rattle
+
+[`snek_standing`](rattle/snek_standing) says what is known of a crate: what a run shows, what of it may be `conditional` and on which axioms, and what the record of an earlier run adds. **The Rust [`ledger`](snek/src/ledger.rs) and [`explain`](snek/src/explain.rs) still decide.**
+
+**`conditional`** needs a plan that is a whole proof, as [`proven` does](#the-plan-in-rattle), of the crates and in the role that were asked for: a library, a program with foreign code of its own, or one that is added to an image. A plan that isn't is `Wrong`, which is never `unknown` or `stale`. For any plan and any history of runs:
+
+| Theorem | If it says `conditional`, then |
+|---|---|
+| [`nothing_is_stale`](rattle/snek_standing/lemmas/Current.antt) | A process that finished read each file of the crates' proofs as it is now, and its command was that of a step of the proof |
+| `the_list_is_its` | The list of axioms that the claim names was written by the verdict of this program, which may take those of its foreign crates, or those that were asked for, and no others |
+| `the_image_is_current` | The program's own image was linked by the script that was asked for, from each source as it is now |
+
+Each has the ledger's one exception, two texts with the same SHA-256.
+
+**Names of axioms** come from that list, once its hash is the one that the verdict wrote. [`every_axiom`](rattle/snek_standing/lemmas/Axioms.antt) says that the name on each line of the form that Rattle prints is among them. That Rattle prints this form is what we read in its lists, and nothing proves it.
+
+**A record of an earlier run** is only words:
+
+| Theorem | It says |
+|---|---|
+| [`never_makes_proven`, `never_makes_conditional`](rattle/snek_standing/lemmas/Records.antt) | If a crate is shown as either, then the plan of this run says so by itself, whatever the record has |
+| `nothing_changed` | If no change is named, then the compiler, the command and every file are those of then, and none is gone |
+| `none_is_left_out`, `each_is_one` | A new record has each step that the claim needs and whose inputs were there, and no other |
+
+| It trusts | For |
+|---|---|
+| Whoever asks | The crates, their role and their foreign code, which it takes from what was asked for and never from the plan |
+| Whoever hashes the list of axioms | That the hash is that of this text |
+| All that the plan's check trusts | The same |
+
+**What is only tested** is that it says `conditional`, `stale` and each reason when it should. [A test](parity/tests/standing/main.rs) gives the same to both: every crate here in every mode that proves, random crates with foreign code whose plans, roles, claims and files are spoiled, several runs after another with damaged records, and damaged lists of axioms. It found that the Rust ended a line of such a list at `\r\n` too, which it no longer does. We planted 20 mistakes: 11 in the Rattle, 5 in it and its specification alike, and 4 in the Rust. The proof refused 12 of them, and the comparison saw the other 8. How a record is written to a file, and what `snek` prints of one, is still only in Rust.
 
 ### The schedule in Rattle
 
@@ -4479,6 +4664,8 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 | [`crate_says`](rattle/snek_file/lemmas/Says.antt), [`root_says`](rattle/snek_file/lemmas/SaysRoot.antt) | Each thing that is read of a file is [what a line sets](rattle/snek_file/specs/Meaning.antt), below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. One whose `[js]` has exports of its own has no `[rs]`, `[c]` or `[foreign]`. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
 | [`whole_goes_together`](rattle/snek_manifest/lemmas/Together.antt) | If all is well, then each name can be one and is there once, each pin and each crate that a file names is there, and each chain has [what its crate uses, all of it, each once and after what it uses itself](rattle/snek_manifest/specs/Chains.antt). Each stand-in is for a crate in that chain |
 | [`wrong_is_there`](rattle/snek_manifest/lemmas/Together.antt) | If something is refused, then just that is wrong. A cycle is one |
+| [`sources_fit`, `two_commits`, `other_sources`](rattle/snek_manifest/lemmas/Sources.antt) | If all is well, then no file is ported from two commits or has two hashes, and all crates that name one harness name the same sources of it. If one of these is refused, then two crates do say such things |
+| [`ported_are`](rattle/snek_file/lemmas/Ported.antt) | The files that a crate ports are exactly those that its lines name, each with its commit and hash |
 
 | It trusts | For |
 |---|---|
@@ -4487,7 +4674,7 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 
 **What is only tested** is that Rust takes and refuses the same, that a fault has the right line, the rules of `[oracle]`, of the benchmarks and of an upstream's `url`, where the paths of these and of `[c]` lead, and the costs. [A test](parity/tests/manifest/main.rs) compares both on every `snek.toml` here, as they are and damaged, on random sets with one thing wrong, and on every table with every key, kind of value and short path. It found that the Rust read a benchmark's pair of three names as one of the first two, which it now refuses. No file had one.
 
-**Only the Rust refuses** two crates whose `[oracle]` name one harness with other sources, and one file that is ported from two commits. That is about comparisons alone, and no proof depends on it. The native one can't [take over](quest/m12/snek-native-rattle.md) before it refuses them too.
+Which harness a crate builds is told by the tables of its file, and no theorem says that of its lines. For [what goes together](parity/tests/manifest/sources.rs) we planted 11 mistakes: 5 in the Rattle, 4 in it and its specification alike, and 2 in the Rust. The proof refused 7 of them, and the comparison saw the other 4.
 
 **It reads less TOML than Rust does,** and refuses the rest with its line and a reason. Nothing of it is skipped:
 
@@ -4519,12 +4706,12 @@ From the manifest, the hashes of the crates' files and a mode, [`snek_maker`](ra
 
 | Mistake | Seen by |
 |---|---|
-| A step lacks an input, so an entry could be stale under a key that never changes | For `proven`, [`snek_plan`](#the-plan-in-rattle). For the rest, the comparison alone, though such a step mostly fails, since its sandbox has only what its key names |
+| A step lacks an input, so an entry could be stale under a key that never changes | For `proven`, [`snek_plan`](#the-plan-in-rattle), and for `conditional`, `snek_standing`. For the rest, the comparison alone, though such a step mostly fails, since its sandbox has only what its key names |
 | Two steps are taken for one | `made`, and in a `proven` crate `snek_plan` too |
-| A command is wrong | For `proven`, `snek_plan`. For the rest, the comparison alone |
+| A command is wrong | For `proven`, `snek_plan`, and for `conditional`, `snek_standing`. For the rest, the comparison alone |
 | A program passes for a library | `snek_plan`, if whoever asks takes the role from the mode, and not from the plan |
 | A crate is left out | `claimed`, as long as whoever asks looks for a claim of each |
-| A `conditional` crate is planned wrong | The comparison alone |
+| A `conditional` crate is planned wrong | [`snek_standing`](#the-standing-in-rattle), if whoever asks takes the role from what was asked for |
 
 **What is only tested** is that the steps, commands, keys, claims and exports are those of the Rust, and that both refuse the same crates. [A test](parity/tests/maker/main.rs) has both plan every crate here in every mode, and all in one plan. It changes each input that a key depends on, one at a time, and sees that both change the same keys, and that no two steps share one. It also takes random and damaged sets of crates. We planted 26 mistakes: 18 in the Rattle, two in it and its specification alike, and 6 in the Rust. The proof refused 6 of them, and the comparison saw the other 20.
 

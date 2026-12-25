@@ -1,0 +1,249 @@
+-- The goals of `fronts.rt`: the index and the bound that each change of the fronts keeps, and what it comes to.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Fronts ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use equals_itself, nat_total
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.origin_fronts.contracts use fronts-Fronts-invariant-as-written
+use Rattle.origin_fronts.crate.needs as needs
+from Rattle.origin_fronts.crate.needs use
+    fronts-impl-Fronts-ended-invariant_of-self-2-goal, fronts-impl-Fronts-ended-invariant_of-self-goal,
+    fronts-impl-Fronts-read-invariant_of-self-2-goal, fronts-impl-Fronts-request-returns-then-eq-goal,
+    fronts-impl-Fronts-serves-invariant_of-self-goal, fronts-impl-Fronts-start-invariant_of-self-goal, fronts-impl-Fronts-start-returns-goal
+from Rattle.origin_fronts.crate.proofs.Same use cloned-key, key-total, key_cmp, same-key, same-run
+from Rattle.origin_fronts.specs.Fronts use
+    Becomes, Entries, Gets, Hears, IsFresh, IsIndexed, IsRead, IsTurned, HearsFew, HearsNone, Kept, OnlyFront, Open, Opens, Serves, Turns, StaysBut, all_ids, has_path, horizon_of, route_for, run_of
+from Rattle.origin_fronts.specs.Lemmas.Index use
+    becomes-lent, becomes-none, ended-gone, fresh-ended, fresh-lent, fresh-start, indexed-ended, indexed-lent, indexed-start, only-ended, only-lent-one, only-started, started-there
+from Rattle.origin_fronts.specs.Lemmas.Listed use index-fits, kept-more, path-ended, path-lent, path-new, path-start, same-size
+from Rattle.origin_fronts.specs.Lemmas.Open use joins, open-fits, opens-ended, opens-lent, opens-start, taken
+from Rattle.origin_fronts.types use fronts-Entry as Entry, fronts-Fronts as Fronts, fronts-Key as Key, fronts-Requester as Requester
+from Rattle.origin_route.types use route-Route as Route
+from Rattle.origin_table.specs.Lemmas.Counts use longer-one, no-longer
+from Rattle.origin_table.specs.Lemmas.Filed use altered-none
+from Rattle.origin_table.types use table-Table as Table
+from Rattle.std.specs.Collections.BTree use Ascends, Lends, lookup, seen
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, length, refl, ◌≡◌
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+still-fits : (old : Fronts) (entries : Entries) → length entries ≡ length old.entries
+    → (length old.by_key ≤ length old.entries) × (length (all_ids old.paths) ≤ length old.entries)
+    → (length old.by_key ≤ length entries) × (length (all_ids old.paths) ≤ length entries)
+still-fits old entries same (seats, ids) = (omega (seats, same), omega (ids, same))
+
+pub fronts-impl-Fronts-start-invariant_of-self {𝓁} : fronts-impl-Fronts-start-invariant_of-self-goal {𝓁}
+fronts-impl-Fronts-start-invariant_of-self known =
+    let alters = known.insert-2.ensures.value.1 in
+    let old = known.args.self.old in
+    let none = known.ranges.self-invariant.fresh old.next omega in
+    let entry : Entry = record { key = known.args.key; resolved = None; run = Some known.args.run; others = _ } in
+    let listed = known.enlist.ensures.keeps (has_path known.borrow-insert-2.new)
+          (kept-more (has_path old.entries) (has_path known.borrow-insert-2.new) old.paths
+            (path-start old.entries known.borrow-insert-2.new old.next entry none alters) known.ranges.self-invariant.listed)
+          (path-new old.entries known.borrow-insert-2.new old.next entry alters) in
+    let opens = opens-start (key-total {𝓁}) (same-key {𝓁}) old.entries known.borrow-insert-2.new old.by_key known.borrow-insert.new old.next known.clone.result entry
+          none alters (cloned-key {𝓁} known.args.key known.clone.result known.clone.ensures.value) known.insert.ensures.value.1 known.ranges.self-invariant.opens in
+    record {
+      few = omega (longer-one (nat_cmp known.args.self.old.next) (known.args.self.old.next, _) _ known.args.self.old.entries, ap length alters.1, known.requires);
+      indexed = indexed-start known.args.self.old.entries known.borrow-insert-2.new known.args.self.old.paths known.borrow-enlist.new known.args.self.old.next _
+        known.ranges.self-invariant.indexed known.enlist.ensures.stays known.enlist.ensures.lists alters;
+      listed = listed;
+      opens = opens;
+      fits = (open-fits (key-total {𝓁}) (same-key {𝓁}) known.borrow-insert-2.new known.borrow-insert.new alters.0.1.ascends known.insert.ensures.value.1.0.1.ascends opens,
+        index-fits known.borrow-insert-2.new known.borrow-enlist.new alters.0.1.ascends listed);
+      fresh = subst (IsFresh known.borrow-insert-2.new) (grind only (known.checked_add-next.ensures.value, known.in-Some.is))
+        (fresh-start known.args.self.old.entries known.borrow-insert-2.new known.args.self.old.next _ known.ranges.self-invariant.fresh alters);
+    }
+
+pub fronts-impl-Fronts-start-returns {𝓁} : fronts-impl-Fronts-start-returns-goal {𝓁}
+fronts-impl-Fronts-start-returns known = (
+    known.ranges.self-invariant.fresh known.args.self.old.next omega,
+    ((_, ap (λ it. Rattle.std.specs.Collections.BTree.lookup (nat_cmp known.args.self.old.next) it.entries) known.end-self
+        ∙ started-there known.args.self.old.entries known.borrow-insert-2.new known.args.self.old.next _ known.insert-2.ensures.value.1,
+      refl, refl, refl),
+      subst (λ (it : Fronts). OnlyFront known.args.self.old.next known.args.self.old.entries it.entries) (sym known.end-self)
+        (only-started known.args.self.old.entries known.borrow-insert-2.new known.args.self.old.next _ known.insert-2.ensures.value.1)))
+
+pub fronts-impl-Fronts-read-invariant_of-self-2 {𝓁} : fronts-impl-Fronts-read-invariant_of-self-2-goal {𝓁}
+fronts-impl-Fronts-read-invariant_of-self-2 known =
+    let lent = subst (Lends nat_cmp known.args.self.old.entries known.borrow-get_mut.new (nat_cmp known.args.id)) known.in_ok-entry.is known.get_mut-entry.ensures.value in
+    record {
+      few = omega (no-longer (nat_cmp known.args.id) (Some known.in_ok-entry.field-0.new) known.args.self.old.entries, ap length lent.1.1, known.ranges.self-invariant.few);
+      indexed = indexed-lent known.args.self.old.entries known.borrow-get_mut.new known.args.self.old.paths known.args.id known.in_ok-entry.field-0
+        known.ranges.self-invariant.indexed lent (ap (λ key. key.path) known.look.ensures.keeps);
+      listed = kept-more _ _ known.args.self.old.paths (path-lent known.args.self.old.entries known.borrow-get_mut.new known.args.id known.in_ok-entry.field-0 lent
+        (ap (λ key. key.path) known.look.ensures.keeps)) known.ranges.self-invariant.listed;
+      opens = opens-lent known.args.self.old.entries known.borrow-get_mut.new known.args.self.old.by_key known.args.id known.in_ok-entry.field-0 lent
+        known.look.ensures.keeps known.ranges.self-invariant.opens;
+      fits = still-fits known.args.self.old known.borrow-get_mut.new (same-size known.args.self.old.entries known.borrow-get_mut.new known.args.id known.in_ok-entry.field-0 lent)
+        known.ranges.self-invariant.fits;
+      fresh = fresh-lent known.args.self.old.entries known.borrow-get_mut.new known.args.id known.args.self.old.next known.in_ok-entry.field-0
+        known.ranges.self-invariant.fresh lent;
+    }
+
+pub fronts-impl-Fronts-serves-invariant_of-self {𝓁} : fronts-impl-Fronts-serves-invariant_of-self-goal {𝓁}
+fronts-impl-Fronts-serves-invariant_of-self known = elim known.after-match-get_mut.branch [
+    | inl way ↦
+        let lent = subst (Lends nat_cmp known.args.self.old.entries known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-Some.is known.get_mut.ensures.value in
+        record {
+          few = omega (no-longer (nat_cmp known.args.id) (Some way.in-Some.field-0.new) known.args.self.old.entries, ap length lent.1.1, known.ranges.self-invariant.few);
+          indexed = indexed-lent known.args.self.old.entries known.borrow-get_mut.new known.args.self.old.paths known.args.id way.in-Some.field-0
+            known.ranges.self-invariant.indexed lent (ap (λ key. key.path) way.turn.ensures.value);
+          listed = kept-more _ _ known.args.self.old.paths (path-lent known.args.self.old.entries known.borrow-get_mut.new known.args.id way.in-Some.field-0 lent
+            (ap (λ key. key.path) way.turn.ensures.value)) known.ranges.self-invariant.listed;
+          opens = opens-lent known.args.self.old.entries known.borrow-get_mut.new known.args.self.old.by_key known.args.id way.in-Some.field-0 lent
+            way.turn.ensures.value known.ranges.self-invariant.opens;
+          fits = still-fits known.args.self.old known.borrow-get_mut.new (same-size known.args.self.old.entries known.borrow-get_mut.new known.args.id way.in-Some.field-0 lent)
+            known.ranges.self-invariant.fits;
+          fresh = fresh-lent known.args.self.old.entries known.borrow-get_mut.new known.args.id known.args.self.old.next way.in-Some.field-0
+            known.ranges.self-invariant.fresh lent;
+        }
+    | inr way ↦
+        let none = subst (Lends nat_cmp known.args.self.old.entries known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-None.is known.get_mut.ensures.value in
+        record {
+          few = omega (ap length none.1, known.ranges.self-invariant.few);
+          indexed = subst (λ (it : Entries). IsIndexed it known.args.self.old.paths) (sym none.1) known.ranges.self-invariant.indexed;
+          listed = subst (λ (it : Entries). Kept (has_path it) known.args.self.old.paths) (sym none.1) known.ranges.self-invariant.listed;
+          opens = subst (λ (it : Entries). Opens it known.args.self.old.by_key) (sym none.1) known.ranges.self-invariant.opens;
+          fits = still-fits known.args.self.old known.borrow-get_mut.new (ap length none.1) known.ranges.self-invariant.fits;
+          fresh = subst (λ (it : Entries). IsFresh it known.args.self.old.next) (sym none.1) known.ranges.self-invariant.fresh;
+        }
+  ]
+
+pub fronts-impl-Fronts-ended-invariant_of-self {𝓁} : fronts-impl-Fronts-ended-invariant_of-self-goal {𝓁}
+fronts-impl-Fronts-ended-invariant_of-self known =
+    let removes = known.remove-key.ensures.removes in
+    let same : known.borrow-remove.new ≡ known.args.self.old.entries =
+      removes.1.1 ∙ altered-none (nat_cmp known.args.id) known.args.self.old.entries (sym removes.0 ∙ known.in-None.is) in
+    subst (λ (it : Entries). fronts-Fronts-invariant-as-written {𝓁} (record known.args.self.old { entries = it })) (sym same) known.ranges.self-invariant
+
+-- Once a front has ended, the keys that are left had others, and are still in order.
+abbrev Left {𝓁} : (old new : Open) → Key → ℕ → Type 0
+Left old new at id = Ascends (key_cmp {𝓁}) new
+    × ((key : Key) (other : ℕ) → lookup (key_cmp {𝓁} key) new ≡ Some other → (lookup (key_cmp {𝓁} key) old ≡ Some other) × ((key ≡ at) → other ≡ id → ⊥))
+
+none-left {𝓁} : (old : Open) (at : Key) (id : ℕ) → length old ≡ 0 → Left {𝓁} old old at id
+none-left [] at id _ = (tt, λ key other is. absurd (grind only is))
+none-left (_ ∷ _) at id is = absurd (grind only is)
+
+one-ref : (found : Option (RefValue ℕ)) (id : ℕ) → seen found ≡ Some id → found ≡ Some (record { now = id })
+one-ref None id is = absurd (grind only is)
+one-ref (Some it) id is = ap (λ (found : Option ℕ). elim found [ None ↦ Some it | Some id ↦ Some (record { now = id }) ]) is
+
+pub fronts-impl-Fronts-ended-invariant_of-self-2 {𝓁} : fronts-impl-Fronts-ended-invariant_of-self-2-goal {𝓁}
+fronts-impl-Fronts-ended-invariant_of-self-2 known =
+    let alters = known.remove-key.ensures.removes.1 in
+    let old = known.args.self.old in
+    let there = sym known.remove-key.ensures.removes.0 ∙ known.in-Some.is in
+    let listed = known.unlist.ensures.keeps (has_path old.entries) (has_path known.borrow-remove.new) known.ranges.self-invariant.listed
+          (path-ended old.entries known.borrow-remove.new known.args.id known.in-Some.field-0 there alters) in
+    let left : Left {𝓁} old.by_key known.after-if-not-is_empty.self-by_key known.in-Some.field-0.key known.args.id = elim known.after-if-not-is_empty.branch [
+          | inl way ↦
+              let gives = way.remove.ensures.removes.1 in
+              subst (λ (it : Open). Left {𝓁} old.by_key it known.in-Some.field-0.key known.args.id) (sym way.self-by_key-is)
+                (gives.0.1.ascends, taken (key-total {𝓁}) (same-key {𝓁}) old.by_key way.borrow-remove-then-eq.new known.in-Some.field-0.key known.args.id gives)
+          | inr way ↦ subst (λ (it : Open). Left {𝓁} old.by_key it known.in-Some.field-0.key known.args.id) (sym way.self-by_key-is) (elim way.not-then-not-is_empty.branch [
+              | inl empty ↦ none-left {𝓁} old.by_key known.in-Some.field-0.key known.args.id (grind only (known.is_empty.ensures.value, empty.if-not-is_empty.is))
+              | inr full ↦ (known.is_empty.ensures.valid.ascends, λ key other is. (is, λ same ids.
+                  let found = one-ref full.get.result known.args.id (full.get.ensures.value ∙ ap (λ (key : Key). lookup (key_cmp {𝓁} key) old.by_key) (sym same) ∙ is ∙ ap Some ids) in
+                  absurd (grind only (full.eq.ensures.value, full.if-eq.is, found, equals_itself nat_total known.args.id))))
+            ])
+        ] in
+    let opens = opens-ended (key-total {𝓁}) (same-key {𝓁}) old.entries known.borrow-remove.new old.by_key known.after-if-not-is_empty.self-by_key known.args.id
+          known.in-Some.field-0 there alters left.0 left.1 known.ranges.self-invariant.opens in
+    record {
+      few = omega (no-longer (nat_cmp known.args.id) None known.args.self.old.entries, ap length alters.1, known.ranges.self-invariant.few);
+      indexed = indexed-ended known.args.self.old.entries known.borrow-remove.new known.args.self.old.paths known.borrow-unlist.new known.args.id
+        known.ranges.self-invariant.indexed known.unlist.ensures.stays alters;
+      listed = listed;
+      opens = opens;
+      fits = (open-fits (key-total {𝓁}) (same-key {𝓁}) known.borrow-remove.new known.after-if-not-is_empty.self-by_key alters.0.1.ascends left.0 opens,
+        index-fits known.borrow-remove.new known.borrow-unlist.new alters.0.1.ascends listed);
+      fresh = fresh-ended known.args.self.old.entries known.borrow-remove.new known.args.id known.args.self.old.next known.ranges.self-invariant.fresh alters;
+    }
+
+gets-it : (table : Table) (text : List ℕ) (by : Requester) (fronts : Fronts) (id : ℕ) (it : RefValue Route) → route_for table text by ≡ Some it
+    → Serves fronts id text (horizon_of table text by) (run_of it.now) → Gets table text by fronts id
+gets-it table text by fronts id it is serves =
+    subst (λ (found : Option (RefValue Route)). elim found [ None ↦ ⊥ | Some it ↦ Serves fronts id text (horizon_of table text by) (run_of it.now) ]) (sym is) serves
+
+pub fronts-impl-Fronts-request-returns-then-eq {𝓁} : fronts-impl-Fronts-request-returns-then-eq-goal {𝓁}
+fronts-impl-Fronts-request-returns-then-eq known =
+    let key : Key = record { path = known.clone-2.result; horizon = known.horizon-horizon.result; pin = known.after-match-named.pin } in
+    let same = joins (key-total {𝓁}) (same-key {𝓁}) known.args.self.old.entries known.args.self.old.by_key key known.in-Some-get.field-0.now
+      known.in-Some-get-2.field-0.now known.ranges.self-invariant.opens grind_qf grind_qf in
+    (known.end-self, gets-it known.args.table.now known.args.path.now.text known.args.by.now known.args.self.new known.in-Some-get.field-0.now known.after-match-named.serves
+      grind_qf (known.in-Some-get-2.field-0.now, grind_qf, ap (λ (it : Key). it.path.text) same ∙ grind_qf, ap (λ (it : Key). it.horizon) same ∙ known.horizon-horizon.ensures.value,
+        known.in-Some-run.is ∙ ap Some (same-run {𝓁} known.in-Some-run.field-0 known.run-run.result (sym known.eq-in-Some.ensures.value ∙ known.if-eq-in-Some.is) ∙ known.run-run.ensures.value)))
+
+-- ---- What becomes of one front, and that the others stay
+
+pub fronts-impl-Fronts-read-returns {𝓁} : needs.fronts-impl-Fronts-read-returns-goal {𝓁}
+fronts-impl-Fronts-read-returns known =
+    let old = known.args.self.old.entries in
+    let lent = subst (Lends nat_cmp old known.borrow-get_mut.new (nat_cmp known.args.id)) known.in_ok-entry.is known.get_mut-entry.ensures.value in
+    (subst (λ (found : Option Entry). elim found [ None ↦ Some known.look.result ≡ None | Some entry ↦ Hears known.args.table.now known.args.excluded.now entry (Some known.look.result) ])
+        (sym lent.0) known.look.ensures.hears,
+      subst (λ (it : Fronts). Becomes known.args.id old it.entries (IsRead known.args.table.now known.args.excluded.now)) (sym known.end-self)
+        (becomes-lent old known.borrow-get_mut.new known.args.id known.in_ok-entry.field-0 (IsRead known.args.table.now known.args.excluded.now) lent known.look.ensures.runs))
+
+pub fronts-impl-Fronts-read-returns-clause-alone {𝓁} : needs.fronts-impl-Fronts-read-returns-clause-alone-goal {𝓁}
+fronts-impl-Fronts-read-returns-clause-alone known =
+    subst (λ (it : Fronts). OnlyFront known.args.id known.args.self.old.entries it.entries) (sym known.end-self)
+      (only-lent-one known.args.self.old.entries known.borrow-get_mut.new known.args.id known.in_ok-entry.field-0
+        (subst (Lends nat_cmp known.args.self.old.entries known.borrow-get_mut.new (nat_cmp known.args.id)) known.in_ok-entry.is known.get_mut-entry.ensures.value))
+
+pub fronts-impl-Fronts-read-returns-clause-few {𝓁} : needs.fronts-impl-Fronts-read-returns-clause-few-goal {𝓁}
+fronts-impl-Fronts-read-returns-clause-few known =
+    let old = known.args.self.old.entries in
+    let Few = HearsFew known.args.table.now in
+    subst (λ (it : Fronts). Becomes known.args.id old it.entries Few) (sym known.end-self)
+      (becomes-lent old known.borrow-get_mut.new known.args.id known.in_ok-entry.field-0 Few
+        (subst (Lends nat_cmp old known.borrow-get_mut.new (nat_cmp known.args.id)) known.in_ok-entry.is known.get_mut-entry.ensures.value) known.look.ensures.few)
+
+pub fronts-impl-Fronts-serves-returns {𝓁} : needs.fronts-impl-Fronts-serves-returns-goal {𝓁}
+fronts-impl-Fronts-serves-returns known =
+    let old = known.args.self.old.entries in
+    subst (λ (it : Fronts). Turns known.args.id known.args.asked old it.entries) (sym known.end-self) (elim known.after-match-get_mut.branch [
+      | inl way ↦ becomes-lent old known.borrow-get_mut.new known.args.id way.in-Some.field-0 (IsTurned known.args.asked)
+          (subst (Lends nat_cmp old known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-Some.is known.get_mut.ensures.value) way.turn.ensures.runs
+      | inr way ↦
+          let none = subst (Lends nat_cmp old known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-None.is known.get_mut.ensures.value in
+          becomes-none old known.borrow-get_mut.new known.args.id (IsTurned known.args.asked) none.0 none.1
+    ])
+
+pub fronts-impl-Fronts-serves-returns-clause-others {𝓁} : needs.fronts-impl-Fronts-serves-returns-clause-others-goal {𝓁}
+fronts-impl-Fronts-serves-returns-clause-others known =
+    let old = known.args.self.old.entries in
+    subst (λ (it : Fronts). Becomes known.args.id old it.entries HearsNone) (sym known.end-self) (elim known.after-match-get_mut.branch [
+      | inl way ↦ becomes-lent old known.borrow-get_mut.new known.args.id way.in-Some.field-0 HearsNone
+          (subst (Lends nat_cmp old known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-Some.is known.get_mut.ensures.value) way.turn.ensures.others
+      | inr way ↦
+          let none = subst (Lends nat_cmp old known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-None.is known.get_mut.ensures.value in
+          becomes-none old known.borrow-get_mut.new known.args.id HearsNone none.0 none.1
+    ])
+
+pub fronts-impl-Fronts-serves-returns-clause-alone {𝓁} : needs.fronts-impl-Fronts-serves-returns-clause-alone-goal {𝓁}
+fronts-impl-Fronts-serves-returns-clause-alone known =
+    let old = known.args.self.old.entries in
+    subst (λ (it : Fronts). OnlyFront known.args.id old it.entries) (sym known.end-self) (elim known.after-match-get_mut.branch [
+      | inl way ↦ only-lent-one old known.borrow-get_mut.new known.args.id way.in-Some.field-0
+          (subst (Lends nat_cmp old known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-Some.is known.get_mut.ensures.value)
+      | inr way ↦
+          let none = subst (Lends nat_cmp old known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-None.is known.get_mut.ensures.value in
+          λ other _. ap (Rattle.std.specs.Collections.BTree.lookup (nat_cmp other)) none.1
+    ])
+
+pub fronts-impl-Fronts-ended-returns-else-remove-clause-alone {𝓁} : needs.fronts-impl-Fronts-ended-returns-else-remove-clause-alone-goal {𝓁}
+fronts-impl-Fronts-ended-returns-else-remove-clause-alone known =
+    subst (λ (it : Fronts). OnlyFront known.args.id known.args.self.old.entries it.entries) (sym known.end-self)
+      (only-ended known.args.self.old.entries known.borrow-remove.new known.args.id known.remove-key.ensures.removes.1)
+
+pub fronts-impl-Fronts-ended-returns-clause-alone {𝓁} : needs.fronts-impl-Fronts-ended-returns-clause-alone-goal {𝓁}
+fronts-impl-Fronts-ended-returns-clause-alone known =
+    subst (λ (it : Fronts). OnlyFront known.args.id known.args.self.old.entries it.entries) (sym known.end-self)
+      (only-ended known.args.self.old.entries known.borrow-remove.new known.args.id known.remove-key.ensures.removes.1)

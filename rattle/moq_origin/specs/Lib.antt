@@ -1,6 +1,7 @@
 pub from Rattle.core.specs.Unsafe.Slot use IsFull
 from RattleGenerated.Prelude use Option, Some, ◌≡◌
 from Rattle.moq_front.specs.State use Well
+pub from Rattle.origin_table.specs.Table use IsPruned
 from Rattle.moq_front.types use front-Front as Front
 
 -- The front in the slot is as every step leaves it.

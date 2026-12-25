@@ -136,7 +136,7 @@ pub fn entry(it: &Crate, made: &[Planned], path: &[u8], joiner: usize, mirtext: 
     ]);
     let mut draft = bash(&script, b"entry");
     say_all(&mut draft, &[&it.name, path]);
-    crate::words::library_bodies(&mut draft);
+    crate::foreign::library_bodies(&mut draft);
     read_tool(&mut draft, Tool::Join, joiner);
     read_tool(&mut draft, Tool::MirText, mirtext);
     'crates: for other in made {

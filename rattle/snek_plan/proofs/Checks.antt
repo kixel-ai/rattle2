@@ -5,9 +5,9 @@ mod Checks ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 use Rattle.snek_plan.crate.needs as needs
-from Rattle.snek_plan.crate.proofs.Lists use same_text
 from Rattle.snek_ledger.specs.Steps use at
 from Rattle.snek_ledger.types use Proven, ledger-Step as Step
+from Rattle.snek_plan.specs.Lemmas.Texts use same_text
 from Rattle.snek_plan.specs.Plans use Is
 from Rattle.snek_plan.specs.Steps use made_by
 from Rattle.snek_plan.types use Mir, draft-Draft as Draft

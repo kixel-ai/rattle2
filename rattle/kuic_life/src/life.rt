@@ -1,0 +1,418 @@
+//! The state of a connection, and the deadlines that end it.
+
+use kio::clock::Instant;
+use kuic_fields::Side;
+use kuic_settings::Config;
+use kuic_settings::transport::ping_interval;
+use kuic_timing::earlier;
+use kuic_timing::keep_alive::{Jitter, Liveness};
+use kuic_timing::state::{Handshake, Phase, State};
+use std::time::Duration;
+
+use crate::answers::Answers;
+use crate::lost::Lost;
+
+ghost { use Rattle.kuic_timing.specs as timing_specs };
+ghost { from Rattle.kuic_timing.types use state-Phase as Stage };
+
+/// How long things may take. None is forever.
+#[derive(Copy, Clone)]
+pub struct Limits {
+    pub handshake: Duration,
+    /// Without a packet, by our settings.
+    pub ours: Option<Duration>,
+    /// The same, also by the peer's.
+    pub idle: Option<Duration>,
+    /// How long the peer may say nothing before it is asked whether it's there.
+    pub ping: Option<Duration>,
+}
+
+/// What a deadline that passed did.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Due {
+    /// The connection is over, as nothing came for too long.
+    Ended,
+    /// The time to answer the peer's last packets is over.
+    Drained,
+    /// The peer counts as stale.
+    Stale,
+}
+
+#[derive(Drop)]
+pub struct Life {
+    state: State<()>,
+    lost: Option<Lost>,
+    limits: Limits,
+    /// When the connection ends unless the peer says something.
+    idle: Option<Instant>,
+    /// When a closed connection may be forgotten.
+    close: Option<Instant>,
+    /// When the peer counts as stale. It may be too early.
+    stale: Option<Instant>,
+    /// What we send next that the peer has to acknowledge puts off the end too: once after each packet that came.
+    may_restart: bool,
+    answers: Answers,
+    pub liveness: Liveness,
+    jitter: Jitter,
+    ghost ends: { specs.Ends state.phase lost idle close stale },
+}
+
+fn longer(a: Duration, b: Duration) -> Duration {
+    if a < b { b } else { a }
+}
+
+fn shorter(a: Duration, b: Duration) -> Duration {
+    if b < a { b } else { a }
+}
+
+impl Life {
+    /// `cid` is the ID that the client's first Initial went to.
+    pub fn new(now: Instant, config: &Config, side: Side, cid: &[u8], handshake: Handshake) -> Life
+        ensures { specs.rank result.state.phase ≡ 0 }
+    {
+        let limits = Limits { handshake: config.handshake_timeout, ours: config.idle_timeout, idle: config.idle_timeout, ping: config.limits.ping_interval };
+        Life {
+            state: State::new(handshake),
+            lost: None,
+            limits,
+            idle: None,
+            close: None,
+            stale: None,
+            may_restart: true,
+            answers: Answers::new(),
+            liveness: Liveness::new(now),
+            jitter: Jitter::new(cid, side),
+        }
+    }
+
+    pub fn state(&self) -> &State<()>
+        ensures { result.now ≡ self.now.state }
+    {
+        &self.state
+    }
+
+    /// How far the handshake is, until it completes.
+    pub fn handshake(&self) -> Option<&Handshake>
+        ensures { elim result [ Some it ↦ self.now.state.phase ≡ Stage.Handshake it.now | None ↦ specs.rank self.now.state.phase ≢ 0 ] }
+    {
+        match self.state.phase() {
+            Phase::Handshake(it) => Some(it),
+            _ => None,
+        }
+    }
+
+    /// The same, to change what is known of it.
+    pub fn handshake_mut(&mut self) -> Option<&mut Handshake>
+        ensures { specs.rank self.new.state.phase ≡ specs.rank self.old.state.phase }
+        ensures rest { self.new ≡ record self.old { state = self.new.state } }
+    {
+        self.state.handshake_mut()
+    }
+
+    /// Why it ended, if it did.
+    pub fn lost(&self) -> Option<&Lost>
+        ensures { result ≡ None ↔ self.now.lost ≡ None }
+    {
+        self.lost.as_ref()
+    }
+
+    /// What sending needs: why the connection ended, and when the peer was heard.
+    pub fn lend(&mut self) -> (Option<&Lost>, &mut Liveness)
+        ensures { self.new ≡ record self.old { liveness = self.new.liveness } }
+    {
+        (self.lost.as_ref(), &mut self.liveness)
+    }
+
+    /// When to call [`Self::on_timeout`].
+    pub fn next_timeout(&self) -> Option<Instant>
+        ensures { result ≡ timing_specs.earlier (timing_specs.earlier self.now.idle self.now.close) self.now.stale }
+    {
+        earlier(earlier(self.idle, self.close), self.stale)
+    }
+
+    /// Whether the connection is over, though nobody noticed yet. It takes no packet any more.
+    pub fn is_idle(&self, now: Instant) -> bool
+        ensures { result ≡ false → specs.Later self.now.idle now }
+    {
+        match self.idle {
+            Some(at) => at.to_nanos() <= now.to_nanos(),
+            None => false,
+        }
+    }
+
+    // ---- What puts off its end
+
+    /// How long it may be idle now: as long as a handshake may take, and then what both ends agreed on, but three probe timeouts, so that a
+    /// lost packet can be sent again (RFC 9000, section 10.1).
+    fn patience(&self, pto: Duration) -> Option<Duration> {
+        if self.state.is_handshake() {
+            return Some(self.limits.handshake);
+        }
+        match self.limits.idle {
+            Some(idle) => Some(longer(idle, pto.saturating_mul(3))),
+            None => None,
+        }
+    }
+
+    fn restart(&mut self, now: Instant, pto: Duration)
+        ensures { self.new ≡ record self.old { idle = self.new.idle } }
+    {
+        if self.state.is_closed() {
+            return;
+        }
+        self.idle = match self.patience(pto) {
+            Some(it) => now.checked_add(it),
+            None => None,
+        };
+    }
+
+    /// A packet came that a key opened, and that wasn't a copy. Nothing else is the peer's word. Says whether the peer counts as stale no
+    /// longer. `pto` is the probe timeout of the packet's level, and `slow` that of 1-RTT.
+    pub fn on_packet(&mut self, now: Instant, pto: Duration, slow: Duration) -> bool
+        ensures { specs.Stays self.old self.new }
+    {
+        if self.state.is_closed() {
+            return false;
+        }
+        if self.liveness.heard.to_nanos() < now.to_nanos() {
+            self.liveness.heard = now;
+        }
+        self.restart(now, pto);
+        self.may_restart = true;
+        let Some(interval) = self.stale_interval(slow) else { return false };
+        if !self.liveness.on_heard(now, interval) {
+            return false;
+        }
+        self.arm_stale(slow);
+        true
+    }
+
+    /// The client starts its handshake again, as a Retry said, which it does once.
+    pub fn on_retry(&mut self, now: Instant, pto: Duration)
+        ensures { self.new ≡ record self.old { idle = self.new.idle } }
+    {
+        self.restart(now, pto);
+    }
+
+    /// Something went out that the peer has to acknowledge.
+    pub fn on_asked(&mut self, now: Instant, pto: Duration)
+        ensures { specs.Stays self.old self.new }
+        ensures once { (self.new.may_restart ≡ false) × (self.old.may_restart ≡ false → self.new ≡ self.old) }
+    {
+        if self.may_restart {
+            self.may_restart = false;
+            self.restart(now, pto);
+        }
+    }
+
+    /// The peer said how long it stays.
+    pub fn set_idle_timeout(&mut self, idle: Option<Duration>)
+        ensures { self.new ≡ record self.old { limits = self.new.limits } }
+    {
+        self.limits.idle = idle;
+    }
+
+    /// How long the peer may say nothing before it is asked.
+    pub fn set_ping_interval(&mut self, interval: Duration)
+        ensures { self.new ≡ record self.old { limits = self.new.limits } }
+    {
+        self.limits.ping = Some(interval);
+    }
+
+    /// The handshake is complete.
+    pub fn establish(&mut self, now: Instant, pto: Duration)
+        ensures { specs.Stays self.old self.new }
+        ensures done { specs.rank self.new.state.phase ≡ max 1 (specs.rank self.old.state.phase) }
+    {
+        if !self.state.is_handshake() {
+            return;
+        }
+        self.state.establish();
+        self.liveness = Liveness::new(now);
+        self.restart(now, pto);
+    }
+
+    // ---- Asking a peer that says nothing
+
+    fn interval(&self, idle: Option<Duration>, pto: Duration) -> Option<Duration>
+        ensures { specs.rank self.now.state.phase ≢ 1 → result ≡ None }
+    {
+        if !self.state.is_established() {
+            return None;
+        }
+        let idle = match idle {
+            Some(it) => Some(longer(it, pto.saturating_mul(3))),
+            None => None,
+        };
+        Some(ping_interval(self.limits.ping, idle))
+    }
+
+    /// The peer counts as stale after twice as long. It can't make that sooner.
+    fn stale_interval(&self, pto: Duration) -> Option<Duration>
+        ensures { specs.rank self.now.state.phase ≢ 1 → result ≡ None }
+    {
+        self.interval(self.limits.ours, pto)
+    }
+
+    /// How long the peer may say nothing before it is asked, once the handshake is complete.
+    pub fn ask_interval(&self, pto: Duration) -> Option<Duration> {
+        let interval = self.interval(self.limits.idle, pto)?;
+        match (self.limits.ours, self.stale_interval(pto)) {
+            // What both agreed on is no longer than ours.
+            (Some(_), _) => Some(interval),
+            (None, Some(stale)) => Some(shorter(interval, stale)),
+            (None, None) => None,
+        }
+    }
+
+    /// When to ask the peer. `sent` is when something last went out that it has to acknowledge.
+    pub fn ask_at(&self, sent: Option<Instant>, pto: Duration) -> Option<Instant> {
+        let interval = self.ask_interval(pto)?;
+        let after = self.jitter.probe_after(interval);
+        let heard = self.liveness.heard.checked_add(after)?;
+        let due = match self.liveness.outbound_due(interval) {
+            Some(it) if it.to_nanos() < heard.to_nanos() => it,
+            _ => heard,
+        };
+        let Some(sent) = sent else { return Some(due) };
+        let again = sent.checked_add(after)?;
+        Some(if due.to_nanos() < again.to_nanos() { again } else { due })
+    }
+
+    /// When to ask again, once that was done.
+    pub fn ask_again_at(&self, now: Instant, pto: Duration) -> Option<Instant> {
+        now.checked_add(self.jitter.probe_after(self.ask_interval(pto)?))
+    }
+
+    /// The peer heard us at `heard_us` or later. `remaining` says whether it still has to acknowledge something. Says whether the peer
+    /// counts as stale no longer.
+    pub fn on_ack(&mut self, now: Instant, heard_us: Instant, remaining: bool, pto: Duration) -> bool
+        ensures { specs.Stays self.old self.new }
+        ensures waits { specs.Waits self.old self.new }
+    {
+        if self.state.is_closed() {
+            return false;
+        }
+        let ended = self.liveness.on_ack_progress(now, heard_us, true, remaining);
+        self.arm_stale(pto);
+        ended
+    }
+
+    pub fn arm_stale(&mut self, pto: Duration)
+        ensures { self.new ≡ record self.old { stale = self.new.stale } }
+    {
+        self.stale = match self.stale_interval(pto) {
+            Some(interval) => self.liveness.stale_deadline(interval),
+            None => None,
+        };
+    }
+
+    // ---- Its end
+
+    /// How long a closed connection answers: three probe timeouts (RFC 9000, section 10.2), but no longer than we let one be idle. What the
+    /// peer asks for doesn't count, as it could leave no time for an answer.
+    fn farewell(&self, pto: Duration) -> Duration {
+        let limit = match (self.state.is_handshake(), self.limits.ours) {
+            (false, Some(ours)) => ours,
+            _ => self.limits.handshake,
+        };
+        shorter(pto.saturating_mul(3), limit)
+    }
+
+    /// Ends the connection, and says whether it was open until now. Only the first reason counts. `pto` is the probe timeout of the highest
+    /// level.
+    ///
+    /// The peer is told if we closed. If it did, all that we may still send is one packet that says that we heard.
+    pub fn end(&mut self, lost: Lost, now: Instant, pto: Duration) -> bool
+        ensures { specs.Stays self.old self.new }
+        ensures waits { specs.Waits self.old self.new }
+        ensures closes { (2 ≤ specs.rank self.new.state.phase) × (specs.is_silence lost ≡ true → specs.rank self.new.state.phase ≡ 4) }
+        ensures stops { (self.new.idle ≡ None) × (self.new.stale ≡ None) × (specs.is_silence lost ≡ true → self.new.close ≡ None) }
+        ensures first { (result ≡ ltb (specs.rank self.old.state.phase) 2) × (result ≡ true → self.new.lost ≡ Some lost) }
+    {
+        let was_open = !self.state.is_closed();
+        if was_open {
+            self.idle = None;
+            self.stale = None;
+            self.close = Some(now.saturating_add(self.farewell(pto)));
+        }
+        match &lost {
+            Lost::Closed { .. } | Lost::Fault(_) => self.state.close((), true),
+            Lost::ApplicationClosed { .. } | Lost::ConnectionClosed { .. } => {
+                // In the handshake the peer knows that its close may be lost, and sends it at each level.
+                let is_told = was_open && self.state.is_established() || self.state.owes_close();
+                self.state.start_draining(is_told);
+            }
+            Lost::Reset | Lost::VersionMismatch => self.state.start_draining(false),
+            Lost::HandshakeTimeout | Lost::TimedOut | Lost::Unreachable => {
+                let _ = self.state.drain();
+                self.close = None;
+            }
+        }
+        if was_open {
+            self.lost = Some(lost);
+        }
+        was_open
+    }
+
+    /// A packet of the peer's came to the closed connection. Some of them get our close again.
+    pub fn on_late_packet(&mut self)
+        ensures { specs.Stays self.old self.new }
+        ensures phase { specs.rank self.new.state.phase ≡ specs.rank self.old.state.phase }
+        ensures drains { 3 ≤ specs.rank self.old.state.phase → self.new ≡ self.old }
+        ensures rate {
+            specs.rank self.old.state.phase ≡ 2
+              → (self.new.answers.heard ≡ min (self.old.answers.heard + 1) (2 ^ 64 - 1))
+                × (specs.owes_close self.new.state.phase ≡ (specs.owes_close self.old.state.phase || leb self.old.answers.next self.new.answers.heard))
+        }
+    {
+        if matches!(self.state.phase(), Phase::Closed { .. }) && self.answers.hear() {
+            self.state.answer(true);
+        }
+    }
+
+    /// The close went out, or there is no key that may seal it.
+    pub fn on_close_sent(&mut self)
+        ensures { specs.Stays self.old self.new }
+        ensures sent { specs.owes_close self.new.state.phase ≡ false }
+    {
+        self.state.close_sent();
+    }
+
+    /// Does what is due by now. Ask again until nothing is.
+    pub fn on_timeout(&mut self, now: Instant, pto: Duration) -> Option<Due>
+        ensures { specs.Stays self.old self.new }
+        ensures waits { specs.Waits self.old self.new }
+        ensures over { specs.is_over result ≡ true → specs.rank self.new.state.phase ≡ 4 }
+        ensures rest { result ≡ None → specs.Later self.new.idle now × specs.Later self.new.close now × specs.Later self.new.stale now }
+        ensures fewer { result ≢ None → specs.waiting self.new < specs.waiting self.old }
+    {
+        let is_due = |at: Option<Instant>| match at {
+            Some(at) => at.to_nanos() <= now.to_nanos(),
+            None => false,
+        };
+        if is_due(self.idle) {
+            let lost = if self.state.is_handshake() { Lost::HandshakeTimeout } else { Lost::TimedOut };
+            self.end(lost, now, pto);
+            return Some(Due::Ended);
+        }
+        if is_due(self.close) {
+            self.close = None;
+            let _ = self.state.drain();
+            return Some(Due::Drained);
+        }
+        if !is_due(self.stale) {
+            return None;
+        }
+        self.stale = None;
+        let interval = self.stale_interval(pto)?;
+        let at = self.liveness.stale_deadline(interval)?;
+        // Only an ACK moves the timer, so it may be too early.
+        if at.to_nanos() > now.to_nanos() {
+            self.stale = Some(at);
+            return None;
+        }
+        self.liveness.on_timeout(now, interval);
+        Some(Due::Stale)
+    }
+}

@@ -1,0 +1,43 @@
+-- One move after the other.
+mod Moves {𝓁} where
+
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_paths.specs.Moves {𝓁} use Left, Stays
+from Rattle.kuic_sent.specs {𝓁} use loads, sent
+from Rattle.kuic_sent.specs.Flight {𝓁} use Drains
+from Rattle.kuic_sent.specs.Leaving use Leaves
+from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use drains_refl
+from Rattle.kuic_sent.specs.Lemmas.Leaving use leaves_refl, leaves_then
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_refl, same_dates_then
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_refl, same_numbers_then
+from Rattle.kuic_spaces.specs.Spaces use SameDates, SameNumbers
+from Rattle.kuic_spaces.types use spaces-Spaces
+from RattleGenerated.Prelude use ◌≡◌
+from std.Path use subst, sym
+
+-- What the crates below say of a call at one address.
+pub stays : (old new : flight-Outstanding) (before after : spaces-Spaces) → Drains old new → SameDates before after → SameNumbers before after
+    → Stays old new before after
+unfolding Drains Left Stays
+stays old new before after drains dates numbers = (drains.1, dates, numbers)
+
+pub stays_refl : (it : flight-Outstanding) (spaces : spaces-Spaces) → Stays it it spaces spaces
+stays_refl it spaces = stays it it spaces spaces (drains_refl it) (same_dates_refl spaces) (same_numbers_refl spaces)
+
+pub stays_drains : (old new : flight-Outstanding) (spaces : spaces-Spaces) → Drains old new → Stays old new spaces spaces
+stays_drains old new spaces drains = stays old new spaces spaces drains (same_dates_refl spaces) (same_numbers_refl spaces)
+
+-- Another address, and the same packets.
+pub stays_sent : (old new : flight-Outstanding) (spaces : spaces-Spaces) → ((space : SpaceId) → sent new space ≡ sent old space) → Stays old new spaces spaces
+unfolding Left Stays
+stays_sent old new spaces is =
+    (λ space. subst (λ all. Leaves (loads (sent old space)) (loads all)) (sym (is space)) (leaves_refl (loads (sent old space))),
+     same_dates_refl spaces, same_numbers_refl spaces)
+
+pub stays_then : (one two three : flight-Outstanding) (before mid after : spaces-Spaces) → Stays one two before mid → Stays two three mid after
+    → Stays one three before after
+unfolding Left Stays
+stays_then one two three before mid after (left, dates, numbers) (left_, dates_, numbers_) =
+    (λ space. leaves_then (loads (sent one space)) (loads (sent two space)) (loads (sent three space)) (left space) (left_ space),
+     same_dates_then before mid after dates dates_, same_numbers_then before mid after numbers numbers_)

@@ -41,6 +41,7 @@ fn undelta(unsigned: bool, prev: u64, delta: u64) -> Option<u64>
         (to : ℕ) → to < 0x10000000000000000 → (unsigned ≡ true → prev ≤ to)
         → delta ≡ specs.time_delta unsigned prev to → result ≡ Some to
     }
+    ensures onward { (to : _) → result ≡ Some to → unsigned ≡ true → to ≡ prev + delta }
 {
     if unsigned {
         return prev.checked_add(delta);
@@ -95,7 +96,11 @@ impl Clock {
     /// A stream of the group starting at `start`, from frame `frame_start`. Lite-07 omits frame 0's delta, since it sits
     /// at the group's start, and counts every other delta unsigned from the frame before, or from the start for a
     /// stream's first; earlier versions zigzag-encode signed deltas from 0.
-    pub fn new(version: Version, start: u64, frame_start: u64) -> Clock {
+    pub fn new(version: Version, start: u64, frame_start: u64) -> Clock
+        ensures {
+            (result.unsigned ≡ coding.since_7 version) × (coding.since_7 version ≡ true → result.prev ≡ start)
+        }
+    {
         let unsigned = version.has_group_end();
         Clock { prev: if unsigned { start } else { 0 }, unsigned, implicit: unsigned && frame_start == 0 }
     }
@@ -114,6 +119,12 @@ impl Clock {
             (delta : _) → result ≡ Ok delta
             → (self.new.prev ≡ timestamp) × (self.new.unsigned ≡ self.old.unsigned) × (self.new.implicit ≡ false)
         }
+        ensures onward {
+            (delta : _) → result ≡ Ok delta → self.old.unsigned ≡ true
+            → timestamp ≡ self.old.prev + (elim delta [ Some it ↦ it | None ↦ 0 ])
+        }
+        ensures stays { (error : _) → result ≡ Err error → self.new ≡ self.old }
+        ensures first { (delta : _) → result ≡ Ok delta → self.old.implicit ≡ true → timestamp ≡ self.old.prev }
     {
         let delta = if self.implicit {
             if timestamp != self.prev {
@@ -156,7 +167,9 @@ impl Clock {
     }
 
     /// The timestamp of lite-07's frame 0, its group's start, advancing the clock.
-    pub fn decode_implicit(&mut self) -> u64 {
+    pub fn decode_implicit(&mut self) -> u64
+        ensures { (result ≡ self.old.prev) × (self.new ≡ record self.old { implicit = false }) }
+    {
         self.implicit = false;
         self.prev
     }
@@ -169,6 +182,12 @@ impl Clock {
             → (self.old.unsigned ≡ true → self.old.prev ≤ timestamp)
             → delta ≡ specs.time_delta self.old.unsigned self.old.prev timestamp → result ≡ Some timestamp
         }
+        ensures onward {
+            (timestamp : _) → result ≡ Some timestamp
+            → (self.new.prev ≡ timestamp) × (self.new.unsigned ≡ self.old.unsigned) × (self.new.implicit ≡ false)
+                × (self.old.unsigned ≡ true → timestamp ≡ self.old.prev + delta)
+        }
+        ensures stays { result ≡ None → self.new ≡ self.old }
     {
         let timestamp = undelta(self.unsigned, self.prev, delta)?;
         self.prev = timestamp;
@@ -187,6 +206,7 @@ impl Clock {
     /// Where a group ends whose GROUP_END carries `delta`; `None` past 64 bits.
     pub fn end(&self, delta: u64) -> Option<u64>
         ensures { self.now.prev + delta < 0x10000000000000000 → result ≡ Some (self.now.prev + delta) }
+        ensures onward { (end : _) → result ≡ Some end → end ≡ self.now.prev + delta }
     {
         self.prev.checked_add(delta)
     }

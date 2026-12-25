@@ -1,0 +1,326 @@
+//! What a datagram does, packet by packet.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_core::Opening;
+use kuic_fields::{ConnectionId, Side};
+use kuic_frame::{Close, Frame, TransportError};
+use kuic_frames_out::Tokens;
+use kuic_handshake::{Session, is_same};
+use kuic_keys::OpenKey;
+use kuic_life::Lost;
+use kuic_numbers::Random;
+use kuic_packet::{FixedLength, HeaderKey, PacketKey, SpaceId};
+use kuic_packets_in::{Arrived, DataPacket, Datagram, HandshakeFrame, HandshakePacket, Sealed, Step};
+use kuic_route::Around;
+use kuic_route::moves::Controllers;
+use qmux_order::Wake;
+
+use crate::conn::Connection;
+
+ghost { use Rattle.kuic_core.specs as core_specs };
+
+/// No more packets than that wait for their keys.
+const MOST_LOCKED: usize = 4;
+
+/// Whether a packet goes to where the first one of its datagram does (RFC 9000, section 12.2).
+fn follows(first: &mut Option<ConnectionId>, cid: ConnectionId) -> bool
+    ensures { elim first.old [ Some it ↦ (result ≡ true ↔ it ≡ cid) × (first.new ≡ first.old) | None ↦ (result ≡ true) × (first.new ≡ Some cid) ] }
+{
+    match first {
+        Some(it) => is_same(it, &cid),
+        None => {
+            *first = Some(cid);
+            true
+        }
+    }
+}
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: Session<H, S, O> + Drop, R: Random + Drop, T: Tokens + Drop, F: Controllers<C> + Drop>
+    Connection<C, H, S, O, N, R, T, F>
+{
+    /// Takes a datagram that came to one of our IDs, and reads it in place.
+    pub fn on_datagram(&mut self, bytes: &mut [u8], arrived: Arrived)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
+    {
+        let now = arrived.at;
+        // The connection is over, though nobody noticed yet, as when the process was stopped. The datagram can't change that any more.
+        if self.core.life().is_idle(now) {
+            self.on_timeout(now);
+            return;
+        }
+        if arrived.remote != self.core.route().path.data.remote && !self.names.may_move {
+            return;
+        }
+        self.stats.received.on_sent(1, bytes.len());
+        let ids = FixedLength::new(self.names.ours.as_slice().len());
+        let grease = self.names.grease;
+        let mut first = None;
+        let (mut datagram, credit) = Datagram::new(bytes);
+        'packets: while let Some(sealed) = datagram.next(&ids, grease) {
+            if !follows(&mut first, sealed.dst_cid()) {
+                continue;
+            }
+            self.packet(now, arrived, sealed);
+            self.unlock(now);
+        }
+        self.core.count(credit, &arrived, &self.parts.frequency);
+        self.core.route().ids.forget_retired(&mut self.parts.packets.data.pending);
+        self.observe(now);
+    }
+
+    /// Reads the packets that wait for keys which are there by now.
+    fn unlock(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
+    {
+        'locked: for _ in 0..MOST_LOCKED {
+            let Some(mut it) = self.core.unlock() else { return };
+            let arrived = it.arrived;
+            self.packet(now, arrived, it.sealed());
+        }
+    }
+
+    fn packet(&mut self, now: Instant, arrived: Arrived, sealed: Sealed<'_>)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures heard { specs.Hears self.old self.new }
+    {
+        let may_move = self.names.may_move;
+        let opening = Opening { session: &mut self.session, timers: &mut self.timers, frequency: &self.parts.frequency, may_move };
+        let was_handshake = self.core.life().state().is_handshake();
+        let step = self.core.open(now, opening, arrived, sealed);
+        if let Some(lost) = self.act(now, arrived, step) {
+            self.end(now, lost);
+            return;
+        }
+        if was_handshake && self.core.life().state().is_established() {
+            self.read_early(now);
+        }
+    }
+
+    /// What a packet does by what became of it. If the connection has to end, this says why.
+    fn act(&mut self, now: Instant, arrived: Arrived, step: Step<'_>) -> Option<Lost>
+        requires { specs.Whole step }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures acts { specs.Does step self.old self.new }
+        ensures ends { specs.Ends step result }
+    {
+        match step {
+            Step::Dropped(_why) => None,
+            Step::Locked { kept: _kept } => {
+                // The server's first answer may be lost rather than late.
+                if self.core.highest() == SpaceId::Initial {
+                    self.core.ask_theirs(now, &mut self.parts.packets, &mut self.parts.streams);
+                }
+                None
+            }
+            Step::Early => {
+                // The client sent this after its last message, which we lack.
+                if self.core.side() == Side::Server {
+                    self.core.ask_theirs(now, &mut self.parts.packets, &mut self.parts.streams);
+                }
+                None
+            }
+            Step::Reset => Some(Lost::Reset),
+            Step::Fault(error) => Some(Lost::Fault(error)),
+            Step::Plain(plain) => self.plain(now, &plain).err(),
+            Step::Handshake(packet) => self.handshake_packet(now, arrived, packet).err(),
+            Step::Data(packet) => self.data_packet(now, packet).err(),
+        }
+    }
+
+    /// Reads the packets of 1-RTT that came before the handshake was complete.
+    fn read_early(&mut self, now: Instant)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let early = self.core.take_early();
+        'early: for it in &early {
+            let read = match it.read() {
+                Ok(packet) => self.data_packet(now, packet),
+                Err(error) => Err(Lost::Fault(error)),
+            };
+            if let Err(lost) = read {
+                self.end(now, lost);
+                return;
+            }
+        }
+    }
+
+    /// The packet is the peer's.
+    fn on_opened(&mut self, now: Instant, space: SpaceId)
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        if self.core.on_opened(now, space, &self.parts.frequency) {
+            self.parts.streams.waits.wake_for(Wake::Stale);
+        }
+    }
+
+    fn handshake_packet(&mut self, now: Instant, arrived: Arrived, packet: HandshakePacket<'_>) -> Result<(), Lost>
+        requires { packet.contents.is_refused ≡ false }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
+    {
+        let mut packet = packet;
+        if self.core.is_closed() {
+            return self.late_handshake(packet);
+        }
+        if !self.is_named(&packet.header()) {
+            packet.give_up();
+            return Ok(());
+        }
+        let space = packet.space();
+        self.on_opened(now, space);
+        if space == SpaceId::Handshake {
+            self.on_handshake_keys(now);
+        }
+        let (highest, before) = (self.core.highest(), self.crypto_read(space));
+        'frames: loop {
+            let done = match packet.next(&mut self.stats.frames_received) {
+                None => break,
+                Some(Ok(HandshakeFrame::Padding | HandshakeFrame::Ping)) => Ok(()),
+                Some(Ok(HandshakeFrame::Ack(ack))) => self.on_ack(now, arrived.at, space, &ack),
+                Some(Ok(HandshakeFrame::Crypto(it))) => self.read_crypto(space, &it),
+                Some(Ok(HandshakeFrame::Close(it))) => {
+                    packet.give_up();
+                    return Err(Lost::of(&Close::Connection(it)));
+                }
+                Some(Err(error)) => Err(error),
+            };
+            if let Err(error) = done {
+                packet.give_up();
+                return Err(Lost::Fault(error));
+            }
+        }
+        self.after_handshake_packet(now, packet, before)?;
+        if let Err(error) = self.progress(now, space, highest) {
+            return Err(Lost::Fault(error));
+        }
+        self.core.on_heard(now, arrived.remote);
+        Ok(())
+    }
+
+    /// Counts a packet whose frames were read, and says what follows. `before` is how much of its level's handshake was read before it.
+    fn after_handshake_packet(&mut self, now: Instant, packet: HandshakePacket<'_>, before: u64) -> Result<(), Lost>
+        requires { (packet.contents.frames.rest.now ≡ []) × (packet.contents.is_refused ≡ false) }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
+    {
+        let space = packet.space();
+        let read = self.core.finish_handshake(packet);
+        if read.asks {
+            // It said nothing new, so it lacks some of ours.
+            if self.crypto_read(space) == before {
+                self.core.resend_ours(now, &mut self.parts.packets, &mut self.parts.streams);
+            }
+        } else if space == SpaceId::Handshake && self.core.side() == Side::Server {
+            self.core.show_ack(&self.parts.packets);
+        }
+        match self.write_crypto(now) {
+            Ok(()) => Ok(()),
+            Err(error) => Err(Lost::Fault(error)),
+        }
+    }
+
+    fn data_packet(&mut self, now: Instant, packet: DataPacket<'_>) -> Result<(), Lost>
+        requires { packet.contents.is_refused ≡ false }
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
+    {
+        let mut packet = packet;
+        if self.core.is_closed() {
+            return self.late_data(packet);
+        }
+        let arrived = packet.arrived();
+        self.on_opened(now, SpaceId::Data);
+        // What the peer's rate earned by now, before the packet uses it up.
+        self.parts.streams.grant_receive_rate(now, &mut self.parts.packets.data.pending);
+        let mut close = None;
+        'frames: loop {
+            let done = match packet.next(&self.rules, &mut self.stats.frames_received) {
+                None => break,
+                Some(Ok(Frame::Close(it))) => {
+                    // The rest of the packet still counts.
+                    close = Some(Lost::of(&it));
+                    Ok(())
+                }
+                Some(Ok(frame)) => self.frame(now, frame, &mut packet),
+                Some(Err(error)) => Err(error),
+            };
+            if let Err(error) = done {
+                packet.give_up();
+                return Err(Lost::Fault(error));
+            }
+        }
+        let read = self.core.finish_data(packet, now, self.parts.frequency.max_ack_delay(), self.arrivals.as_mut());
+        self.parts.streams.queue_max_streams(&mut self.parts.packets.data.pending);
+        if let Some(lost) = close {
+            return Err(lost);
+        }
+        if read.is_newest && !read.probes && self.names.may_move && !self.core.route().is_at(arrived.remote, arrived.local) {
+            if let Err(error) = self.migrate(now, &arrived) {
+                return Err(Lost::Fault(error));
+            }
+        }
+        self.core.on_heard(now, arrived.remote);
+        Ok(())
+    }
+
+    // ---- Once it's closed, only the peer's close counts (RFC 9000, section 10.2)
+
+    fn late_handshake(&mut self, packet: HandshakePacket<'_>) -> Result<(), Lost>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
+    {
+        let mut packet = packet;
+        'frames: while let Some(Ok(frame)) = packet.next(&mut self.stats.frames_received) {
+            if let HandshakeFrame::Close(it) = frame {
+                packet.give_up();
+                return Err(Lost::of(&Close::Connection(it)));
+            }
+        }
+        packet.give_up();
+        self.core.on_late_packet();
+        Ok(())
+    }
+
+    fn late_data(&mut self, packet: DataPacket<'_>) -> Result<(), Lost>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+        ensures tells { specs.Tells (elim result [ Err lost ↦ Some lost | Ok _ ↦ None ]) }
+    {
+        let mut packet = packet;
+        'frames: while let Some(Ok(frame)) = packet.next(&self.rules, &mut self.stats.frames_received) {
+            if let Frame::Close(it) = frame {
+                packet.give_up();
+                return Err(Lost::of(&it));
+            }
+        }
+        packet.give_up();
+        self.core.on_late_packet();
+        Ok(())
+    }
+
+    /// The peer's newest packet came from another address, so it moved there.
+    fn migrate(&mut self, now: Instant, arrived: &Arrived) -> Result<(), TransportError>
+        ensures lasts { core_specs.Continues self.old.core self.new.core }
+        ensures retry { self.new.names.ids.retry ≡ self.old.names.ids.retry }
+    {
+        let local = match arrived.local {
+            Some(it) => Some(it),
+            None => self.core.route().local,
+        };
+        let (max_udp_payload, limits) = (self.names.max_udp_payload(), self.names.limits());
+        let mut around = Around { random: &mut self.random, controllers: &mut self.controllers, max_udp_payload, limits };
+        self.core.migrate(now, arrived.remote, local, &mut self.parts.shared(), &mut around);
+        self.drop_oversized();
+        // So that nobody can tell by the ID that the peer is the same (RFC 9000, section 9.5).
+        self.core.ids_mut().switch_id(&mut self.parts.packets.data.pending, 1)
+    }
+}

@@ -1,0 +1,61 @@
+//! A reader who follows a path, for Rust.
+
+use kixel_net::{Identity, Path};
+use origin_list::buffer::Phase;
+use origin_list::follow::{self, Follow, Following, Resolved, Step};
+
+use crate::routes::identity;
+
+/// Whether a path is there now, for a listing that says no more than that.
+pub fn is_present(kind: Phase) -> Option<bool> {
+    follow::is_present(kind)
+}
+
+/// Both of what follows a path: what serves it, and the broadcasts that a reader gets.
+#[derive(Drop)]
+pub struct Follower {
+    follow: Follow,
+    following: Following,
+}
+
+fn named(of: Option<(&str, bool)>) -> Option<Option<Identity>> {
+    match of {
+        Some((text, is_minted)) => Some(Some(identity(text, is_minted)?)),
+        None => Some(None),
+    }
+}
+
+impl Follower {
+    pub fn new(pin: Option<(&str, bool)>) -> Option<Follower> {
+        Some(Follower { follow: Follow::new(), following: Following::new(named(pin)?) })
+    }
+
+    /// What an event of the listing means for the path.
+    pub fn hear(&mut self, kind: Phase, name: &str, of: (&str, bool)) -> Option<Option<Phase>> {
+        Some(self.follow.hear(kind, &Path::new(name).ok()?, &identity(of.0, of.1)?))
+    }
+
+    /// The same event, for the broadcasts.
+    pub fn hears(&mut self, kind: Phase, name: &str, of: (&str, bool)) -> bool {
+        let (Ok(name), Some(identity)) = (Path::new(name), identity(of.0, of.1)) else { return false; };
+        self.following.hear(kind, &name, &identity);
+        true
+    }
+
+    pub fn step(&mut self, is_closed: bool, is_moved: bool, is_told: bool) -> Step {
+        self.following.step(is_closed, is_moved, is_told)
+    }
+
+    pub fn is_settling(&self, is_answering: bool) -> bool {
+        self.following.is_settling(is_answering)
+    }
+
+    /// A broadcast answers. Whether the reader gets it, or nothing if the text names no stream.
+    pub fn found(&mut self, of: Option<(&str, bool)>, is_same: bool) -> Option<bool> {
+        Some(self.following.answered(Resolved::Found { identity: named(of)?, is_same }))
+    }
+
+    pub fn refused(&mut self) -> bool {
+        self.following.answered(Resolved::Refused)
+    }
+}

@@ -1,0 +1,613 @@
+//! The routes by where they are filed, and what serves a path.
+
+ghost { use Rattle.origin_route.specs as pick };
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use kixel_net::{Identity, Path};
+use kixel_route::prefix::below;
+use origin_route::pick::{self, Verdict, Want, against};
+use origin_route::route::{Grant, Horizon, Link, Nodes, Route, Says, Server, depth, has};
+
+use crate::verdicts::Verdicts;
+
+/// A route as it is announced. Each prefix that the session's grant leaves of an announcement gets one.
+#[derive(Clone, Drop)]
+pub struct New {
+    pub prefix: Path,
+    /// How many segments that is below the prefix that was announced.
+    pub below: usize,
+    pub says: Says,
+    pub grant: Arc<Grant>,
+    pub server: Server,
+    pub link: Link,
+    pub priority: i8,
+    pub is_local: bool,
+    /// If not, nobody sees it until its next update.
+    pub is_shown: bool,
+}
+
+/// End a route goes.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum End {
+    /// Its session closed, and its publisher may still be there.
+    Lost,
+    /// Its publisher ended it.
+    Ended,
+    /// The session's peer took it back, so routes that lead through that peer are gone too.
+    Withdrawn,
+    /// The claim that it follows is gone, so other copies of it are going too. It has ended, or its publisher can't be reached.
+    Retired { has_ended: bool },
+}
+
+#[derive(Drop)]
+struct Filed {
+    route: Route,
+    /// How many segments that is below the prefix that was announced.
+    below: usize,
+}
+
+/// Every route, by its prefix and its id.
+#[derive(Drop)]
+pub struct Table {
+    nodes: BTreeMap<Path, BTreeMap<u64, Filed>>,
+    prefixes: BTreeMap<u64, Path>,
+    /// The relays that took a prefix back while routes there still led through them.
+    withdrawn: BTreeMap<Path, BTreeSet<u64>>,
+    verdicts: Verdicts,
+    /// The next id, and the next time.
+    next: u64,
+    ghost filed: { specs.IsFiled nodes },
+}
+
+/// The last relay that a route crossed, which sent it.
+fn sender(route: &Route) -> Option<u64> {
+    let hops = &route.says.hops;
+    if hops.is_empty() { None } else { Some(hops[hops.len() - 1]) }
+}
+
+/// What decides how long a route has held its rank.
+fn is_moved(old: &Route, new: &Route) -> bool {
+    !old.stands() || old.tier() != new.tier() || origin_route::rank::rank(old) != origin_route::rank::rank(new)
+        || old.says.identity != new.says.identity || old.says.epoch != new.says.epoch
+}
+
+impl Table {
+    pub fn new() -> Table
+        ensures { specs.IsPruned result }
+    {
+        Table { nodes: BTreeMap::new(), prefixes: BTreeMap::new(), withdrawn: BTreeMap::new(), verdicts: Verdicts::new(), next: 0 }
+    }
+
+    fn tick(&mut self) -> u64
+        ensures { (self.new.nodes ≡ self.old.nodes) × (self.new.verdicts ≡ self.old.verdicts) }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
+        ensures leaves { self.new.withdrawn ≡ self.old.withdrawn }
+    {
+        let now = self.next;
+        self.next = now.saturating_add(1);
+        now
+    }
+
+    /// The route of this id.
+    pub fn find(&self, id: u64) -> Option<&Route>
+        ensures { specs.route_seen result ≡ specs.route_of (specs.filed_as self.now id) }
+    {
+        Some(&self.nodes.get(self.prefixes.get(&id)?)?.get(&id)?.route)
+    }
+
+    /// How many routes there are.
+    pub fn len(&self) -> usize {
+        self.prefixes.len()
+    }
+
+    /// The routes that are filed at this prefix.
+    pub fn at(&self, prefix: &Path) -> Vec<&Route>
+        ensures { result ≡ specs.at self.now.nodes prefix.now.text }
+    {
+        let mut found = Vec::new();
+        if let Some(node) = self.nodes.get(prefix) {
+            'routes: for (_, filed) in node {
+                found.push(&filed.route);
+            }
+        }
+        found
+    }
+
+    /// The routes that cover this path: those at it, and those at each prefix above it.
+    pub fn covering(&self, path: &Path) -> Vec<&Route>
+        ensures { result ≡ specs.covering self.now.nodes path.now.text }
+    {
+        let mut found = Vec::new();
+        'above: for head in path.heads() {
+            if let Some(node) = self.nodes.get(head) {
+                'routes: for (_, filed) in node {
+                    found.push(&filed.route);
+                }
+            }
+        }
+        found
+    }
+
+    /// Those that may serve this reader there.
+    pub fn open(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>) -> Vec<&Route>
+        ensures { result ≡ specs.open_at self.now.nodes path.now.text horizon.now excluded.now }
+    {
+        let mut found = Vec::new();
+        let covering = self.covering(path);
+        'routes: for &route in &covering {
+            if pick::is_open(route, path, horizon, excluded) {
+                found.push(route);
+            }
+        }
+        found
+    }
+
+    /// The route that a request for this path goes to.
+    pub fn best(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>) -> Option<&Route>
+        ensures { result ≡ specs.best_at self.now path.now.text horizon.now excluded.now }
+    {
+        self.first(path, horizon.nodes, &self.open(path, horizon, excluded), Want::Serving)
+    }
+
+    /// The first of these routes, which all cover the path, for a reader who sees those of these nodes.
+    pub fn first<'a>(&self, path: &Path, nodes: Nodes, these: &[&'a Route], want: Want) -> Option<&'a Route>
+        ensures { result ≡ pick.heard path.now.text these.now (specs.in_force self.now path.now.text nodes) want }
+    {
+        pick::heard(path, these, &self.in_force(path, nodes), want)
+    }
+
+    /// How many segments the route is below the prefix that was announced.
+    pub fn below(&self, id: u64) -> Option<usize> {
+        Some(self.nodes.get(self.prefixes.get(&id)?)?.get(&id)?.below)
+    }
+
+    /// The prefixes that have a route at or below this one.
+    pub fn beneath(&self, prefix: &Path) -> Vec<&Path> {
+        let mut found = Vec::new();
+        if let Some((at, _)) = self.nodes.get_key_value(prefix) {
+            found.push(at);
+        }
+        'below: for (at, _) in below(&self.nodes, prefix) {
+            found.push(at);
+        }
+        found
+    }
+
+    /// The same among the routes of one identity.
+    pub fn best_of(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>, identity: &Identity) -> Option<&Route>
+        ensures { result ≡ specs.best_of_at self.now path.now.text horizon.now excluded.now identity.now }
+    {
+        pick::best(path, &pick::of(&self.open(path, horizon, excluded), identity))
+    }
+
+    /// The others that could take the place of that one, the first one first.
+    pub fn others(&self, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>, identity: &Identity, best: Option<u64>) -> Vec<&Route>
+        ensures { length result ≤ length (specs.covering self.now.nodes path.now.text) }
+    {
+        pick::others(path, &pick::of(&self.open(path, horizon, excluded), identity), best)
+    }
+
+    /// Whether the route still covers this path, for anyone.
+    pub fn covers(&self, path: &Path, id: u64) -> bool
+        ensures { result ≡ specs.covers self.now.nodes path.now.text id }
+    {
+        'above: for head in path.heads() {
+            if let Some(node) = self.nodes.get(head) {
+                if let Some(filed) = node.get(&id) {
+                    if filed.route.stands() {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether a route here hides from this relay.
+    pub fn hides_from(&self, path: &Path, peer: u64) -> bool
+        ensures { result ≡ specs.is_hidden_from self.now.nodes path.now.text peer }
+    {
+        let covering = self.covering(path);
+        'routes: for route in &covering {
+            if route.says.via == peer || has(&route.says.hops, peer) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether a peer that found nothing here asked for what is below a broadcast that is published here, so it need not ask again.
+    pub fn is_absent(&self, path: &Path, horizon: &Horizon, identity: Option<&Identity>) -> bool {
+        let covering = self.covering(path);
+        let mut asked: Option<usize> = None;
+        'asked: for route in &covering {
+            let is_named = match identity {
+                Some(identity) => route.says.identity == *identity,
+                None => true,
+            };
+            if route.stands() && route.server == Server::Broadcast && route.prefix != *path && horizon.admits(route) && is_named {
+                let tier = route.tier();
+                asked = match asked {
+                    Some(it) if it >= tier => Some(it),
+                    _ => Some(tier),
+                };
+            }
+        }
+        let Some(asked) = asked else { return false; };
+        'better: for route in &covering {
+            if route.stands() && route.tier() > asked && route.serves(path) && route.authorizes(path) {
+                return false;
+            }
+        }
+        true
+    }
+
+    // ---- Changes
+
+    /// Adds a route, and gives its id. Comes after `reannounced` with its prefix and hops.
+    pub fn announce(&mut self, new: New) -> u64
+        ensures { specs.IsKept new.prefix.text self.old self.new }
+        ensures files { (is_stale : Bool) × specs.Sets new.prefix.text result (Some (specs.filed_new (2 ^ usize_bits - 1) new result is_stale)) self.old.nodes self.new.nodes }
+        ensures prunes { specs.IsPruned self.old → specs.IsPruned self.new }
+    {
+        let New { prefix, below, mut says, grant, server, link, priority, is_local, is_shown } = new;
+        let id = self.tick();
+        let is_stale = self.is_withdrawn(&prefix, &says.hops);
+        says.above = says.above.saturating_add(below);
+        let route = Route {
+            id, since: id, prefix: prefix.clone(), says, grant, server, link, priority, is_local, is_shown, is_stale, is_retired: false,
+        };
+        if route.stands() {
+            self.verdicts.reheard(&route);
+        }
+        self.prefixes.insert(id, prefix.clone());
+        self.file(prefix.clone(), Filed { route, below });
+        self.prune(&prefix);
+        id
+    }
+
+    fn file(&mut self, prefix: Path, filed: Filed)
+        requires { filed.route.prefix.text ≡ prefix.text }
+        ensures { specs.IsKept prefix.text self.old self.new }
+        ensures files { specs.Sets prefix.text filed.route.id (Some filed) self.old.nodes self.new.nodes × (self.new.prefixes ≡ self.old.prefixes) }
+        ensures leaves { self.new.withdrawn ≡ self.old.withdrawn }
+    {
+        let id = filed.route.id;
+        match self.nodes.get_mut(&prefix) {
+            Some(node) => {
+                node.insert(id, filed);
+            }
+            None => {
+                let mut node = BTreeMap::new();
+                node.insert(id, filed);
+                self.nodes.insert(prefix, node);
+            }
+        }
+    }
+
+    /// Takes the route out, for it to be changed or dropped.
+    fn take(&mut self, id: u64) -> Option<(Path, Filed)>
+        ensures {
+            elim result [
+                Some it ↦ (it.1.route.id ≡ id) × (it.1.route.prefix.text ≡ it.0.text) × specs.IsKept it.0.text self.old self.new
+                | None ↦ self.new ≡ self.old
+            ]
+        }
+        ensures takes { specs.Takes id self.old self.new result }
+        ensures leaves { self.new.withdrawn ≡ self.old.withdrawn }
+    {
+        let prefix = self.prefixes.get(&id)?.clone();
+        let filed = self.take_at(&prefix, id)?;
+        Some((prefix, filed))
+    }
+
+    /// The same for one that is filed at this prefix.
+    fn take_at(&mut self, prefix: &Path, id: u64) -> Option<Filed>
+        ensures {
+            elim result [
+                Some it ↦ (it.route.id ≡ id) × (it.route.prefix.text ≡ prefix.now.text) × specs.IsKept prefix.now.text self.old self.new
+                | None ↦ self.new ≡ self.old
+            ]
+        }
+        ensures takes { (result ≡ specs.filed_at self.old.nodes prefix.now.text id) × specs.Sets prefix.now.text id None self.old.nodes self.new.nodes }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
+        ensures leaves { self.new.withdrawn ≡ self.old.withdrawn }
+    {
+        let node = self.nodes.get_mut(prefix)?;
+        let filed = node.remove(&id)?;
+        if node.is_empty() {
+            self.nodes.remove(prefix);
+        }
+        Some(filed)
+    }
+
+    /// What the route's session says of it now. Everybody sees it from then on. Comes after `reannounced` with its prefix and hops.
+    /// Gives its prefix.
+    pub fn update(&mut self, id: u64, mut says: Says) -> Option<Path>
+        ensures { elim result [ Some at ↦ specs.IsKept at.text self.old self.new | None ↦ self.new ≡ self.old ] }
+        ensures says { specs.Updates (2 ^ usize_bits - 1) id says self.old self.new result }
+        ensures prunes { specs.IsPruned self.old → specs.IsPruned self.new }
+    {
+        let (prefix, Filed { route: old, below }) = self.take(id)?;
+        let is_stale = self.is_withdrawn(&prefix, &says.hops);
+        let now = self.tick();
+        says.above = says.above.saturating_add(below);
+        let mut route = Route { says, is_shown: true, is_stale, ..old.clone() };
+        if is_moved(&old, &route) {
+            route.since = now;
+        }
+        self.settle(&prefix, &old, Filed { route, below });
+        self.prune(&prefix);
+        Some(prefix)
+    }
+
+    /// Files a route that changed.
+    fn settle(&mut self, prefix: &Path, old: &Route, new: Filed)
+        requires { new.route.prefix.text ≡ prefix.now.text }
+        ensures { specs.IsKept prefix.now.text self.old self.new }
+        ensures files { specs.Sets prefix.now.text new.route.id (Some new) self.old.nodes self.new.nodes × (self.new.prefixes ≡ self.old.prefixes) }
+        ensures leaves { self.new.withdrawn ≡ self.old.withdrawn }
+    {
+        let route = new.route.clone();
+        self.file(prefix.clone(), new);
+        if old.stands() && (!route.stands() || old.says.identity != route.says.identity || old.tier() != route.tier()) {
+            self.undemote(prefix, &old.says.identity);
+        }
+        if route.stands() {
+            self.verdicts.reheard(&route);
+        }
+    }
+
+    /// Hides the route until its next update. Gives its prefix, and whether it was there to see.
+    pub fn withdraw(&mut self, id: u64) -> Option<(Path, bool)>
+        ensures { elim result [ Some it ↦ specs.IsKept it.0.text self.old self.new | None ↦ self.new ≡ self.old ] }
+        ensures hides { specs.Withdraws id self.old self.new result }
+        ensures prunes { specs.IsPruned self.old → specs.IsPruned self.new }
+    {
+        let (prefix, Filed { route: old, below }) = self.take(id)?;
+        let route = Route { is_shown: false, ..old.clone() };
+        self.settle(&prefix, &old, Filed { route, below });
+        self.prune(&prefix);
+        Some((prefix, old.is_shown))
+    }
+
+    /// The route goes, for this reason.
+    pub fn retract(&mut self, id: u64, end: End) -> Option<Route>
+        ensures { elim result [ Some gone ↦ specs.IsKept gone.prefix.text self.old self.new | None ↦ self.new ≡ self.old ] }
+        ensures goes { specs.Retracts id self.old self.new result }
+        ensures prunes { specs.IsPruned self.old → specs.IsPruned self.new }
+    {
+        let (prefix, Filed { route, .. }) = self.take(id)?;
+        self.prefixes.remove(&id);
+        self.undemote(&prefix, &route.says.identity);
+        if let End::Retired { .. } = end {
+            self.retire(&prefix, &route);
+        }
+        if matches!(end, End::Withdrawn | End::Retired { has_ended: true }) {
+            if let Some(peer) = sender(&route) {
+                if peer != 0 && !self.is_still_sent(&prefix, &route, peer, end) {
+                    match self.withdrawn.get_mut(&prefix) {
+                        Some(peers) => {
+                            peers.insert(peer);
+                        }
+                        None => {
+                            let mut peers = BTreeSet::new();
+                            peers.insert(peer);
+                            self.withdrawn.insert(prefix.clone(), peers);
+                        }
+                    }
+                    let _ = self.restale(&prefix, peer);
+                }
+            }
+        }
+        self.prune(&prefix);
+        Some(route)
+    }
+
+    /// The other copies of a claim that is gone serve nobody from now on.
+    fn retire(&mut self, prefix: &Path, gone: &Route)
+        ensures { specs.IsKept prefix.now.text self.old self.new }
+        ensures flags { specs.OnlyFlags prefix.now.text self.old.nodes self.new.nodes }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
+        ensures leaves { self.new.withdrawn ≡ self.old.withdrawn }
+    {
+        if gone.says.node.is_none() {
+            return;
+        }
+        let mut copies = Vec::new();
+        'routes: for route in self.at(prefix) {
+            let says = &route.says;
+            if says.identity == gone.says.identity && says.node.is_some() && says.showing == gone.says.showing && !route.is_retired {
+                copies.push(route.id);
+            }
+        }
+        'copies: for id in copies {
+            if let Some(Filed { route: old, below }) = self.take_at(prefix, id) {
+                let route = Route { is_retired: true, ..old.clone() };
+                self.settle(prefix, &old, Filed { route, below });
+            }
+        }
+    }
+
+    /// Whether the peer that sent the route that is gone still says that it reaches the prefix.
+    fn is_still_sent(&self, prefix: &Path, gone: &Route, peer: u64, end: End) -> bool {
+        let is_retired = matches!(end, End::Retired { .. });
+        'routes: for route in self.at(prefix) {
+            if !route.stands() {
+                continue;
+            }
+            let says = &route.says;
+            let is_same = gone.says.node.is_some() && says.identity == gone.says.identity
+                && (says.node == gone.says.node || (is_retired && says.node.is_some() && has(&says.hops, peer)));
+            if sender(route) == Some(peer) || is_same {
+                return true;
+            }
+        }
+        false
+    }
+
+    // ---- What relays took back
+
+    fn is_withdrawn(&self, prefix: &Path, hops: &[u64]) -> bool {
+        let Some(peers) = self.withdrawn.get(prefix) else { return false; };
+        'hops: for hop in hops {
+            if peers.contains(hop) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The relay that sent this has the prefix again, and so do the routes that lead through it. Whether any did.
+    pub fn reannounced(&mut self, prefix: &Path, hops: &[u64]) -> bool
+        ensures { specs.IsKept prefix.now.text self.old self.new }
+        ensures flags { specs.OnlyFlags prefix.now.text self.old.nodes self.new.nodes }
+        ensures prunes { specs.IsPruned self.old → specs.IsPruned self.new }
+    {
+        if hops.is_empty() {
+            return false;
+        }
+        let sender = hops[hops.len() - 1];
+        let was_withdrawn = match self.withdrawn.get_mut(prefix) {
+            Some(peers) => peers.remove(&sender),
+            None => false,
+        };
+        let is_changed = was_withdrawn && self.restale(prefix, sender);
+        self.prune(prefix);
+        is_changed
+    }
+
+    /// What this relay reaches of the prefix has changed. Whether a route did with it.
+    fn restale(&mut self, prefix: &Path, peer: u64) -> bool
+        ensures { specs.IsKept prefix.now.text self.old self.new }
+        ensures flags { specs.OnlyFlags prefix.now.text self.old.nodes self.new.nodes }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
+        ensures leaves { self.new.withdrawn ≡ self.old.withdrawn }
+    {
+        let mut changed = Vec::new();
+        'routes: for route in self.at(prefix) {
+            if has(&route.says.hops, peer) && self.is_withdrawn(prefix, &route.says.hops) != route.is_stale {
+                changed.push(route.id);
+            }
+        }
+        let is_changed = !changed.is_empty();
+        'changed: for id in changed {
+            let now = self.next;
+            if let Some(Filed { route: old, below }) = self.take_at(prefix, id) {
+                let mut route = Route { is_stale: !old.is_stale, ..old.clone() };
+                if route.stands() {
+                    // It ranks as if it were new.
+                    route.since = now;
+                    self.next = now.saturating_add(1);
+                }
+                self.settle(prefix, &old, Filed { route, below });
+            }
+        }
+        is_changed
+    }
+
+    /// Forgets the relays that no route here leads through any more.
+    fn prune(&mut self, prefix: &Path)
+        ensures { (self.new.nodes ≡ self.old.nodes) × (self.new.verdicts ≡ self.old.verdicts) }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
+        ensures prunes { specs.IsFew (specs.at self.new.nodes prefix.now.text) (specs.kept_at self.new prefix.now.text) }
+        ensures others { specs.OnlyAt prefix.now.text self.old.withdrawn self.new.withdrawn }
+    {
+        let Some(peers) = self.withdrawn.get(prefix) else { return; };
+        let mut left = BTreeSet::new();
+        'routes: for route in self.at(prefix) {
+            'hops: for hop in &route.says.hops {
+                if peers.contains(hop) {
+                    left.insert(*hop);
+                }
+            }
+        }
+        if left.is_empty() {
+            self.withdrawn.remove(prefix);
+        } else {
+            self.withdrawn.insert(prefix.clone(), left);
+        }
+    }
+
+    // ---- What judges found
+
+    /// Whether a route of this identity stands at the path itself, and if asked, leads to its publisher.
+    fn is_exact(&self, path: &Path, identity: &Identity, is_available: bool) -> bool
+        ensures { result ≡ specs.is_exact self.now.nodes path.now.text identity.now is_available }
+    {
+        let depth = depth(path);
+        'routes: for route in self.at(path) {
+            if route.says.identity == *identity && route.stands() && route.tier() == depth && (!is_available || route.says.is_available) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Once no route of this identity stands at the path itself, no verdict there names it.
+    fn undemote(&mut self, path: &Path, identity: &Identity)
+        ensures { specs.IsKept path.now.text self.old self.new }
+        ensures files { (self.new.nodes ≡ self.old.nodes) × (self.new.prefixes ≡ self.old.prefixes) }
+        ensures leaves { self.new.withdrawn ≡ self.old.withdrawn }
+    {
+        if self.verdicts.names(path, identity) && !self.is_exact(path, identity, false) {
+            self.verdicts.forget(path, identity);
+        }
+    }
+
+    /// The verdicts that count here, each with the last stream after the silent one that leads to its publisher. One with none waits.
+    fn in_force(&self, path: &Path, nodes: Nodes) -> Vec<Verdict>
+        ensures { result ≡ specs.in_force self.now path.now.text nodes }
+    {
+        let mut found = Vec::new();
+        // This node's own claims rank as the route layer ranks them, and so do those of one node.
+        if nodes != Nodes::Any {
+            return found;
+        }
+        let verdicts = self.verdicts.at(path);
+        'verdicts: for verdict in verdicts {
+            let mut live = &verdict.live;
+            let mut reached = if self.is_exact(path, live, true) { Some(live) } else { None };
+            'onward: for _ in 0..verdicts.len() {
+                match against(verdicts, live) {
+                    Some(next) => live = &next.live,
+                    None => break,
+                }
+                if self.is_exact(path, live, true) {
+                    reached = Some(live);
+                }
+            }
+            if let Some(live) = reached {
+                found.push(Verdict { live: live.clone(), ..verdict.clone() });
+            }
+        }
+        found
+    }
+
+    /// Whether a verdict against this stream counts here.
+    pub fn is_silenced(&self, path: &Path, identity: &Identity) -> bool {
+        against(&self.in_force(path, Nodes::Any), identity).is_some()
+    }
+
+    /// One stream at this path is silent, and another goes on. From now on, that one is the better.
+    pub fn demote(&mut self, path: &Path, silent: Identity, live: Identity) -> bool
+        ensures { specs.IsKept path.now.text self.old self.new }
+        ensures files { self.new.nodes ≡ self.old.nodes }
+        ensures prunes { specs.IsPruned self.old → specs.IsPruned self.new }
+    {
+        if silent == live || !self.is_exact(path, &silent, false) || !self.is_exact(path, &live, false) {
+            return false;
+        }
+        let depth = depth(path);
+        let mut epoch = 0;
+        'routes: for route in self.at(path) {
+            if route.says.identity == silent && route.stands() && route.tier() == depth && route.says.epoch > epoch {
+                epoch = route.says.epoch;
+            }
+        }
+        self.verdicts.add(path, silent, live, epoch);
+        true
+    }
+}

@@ -7,7 +7,8 @@ use snek_key::request::Entry;
 use snek_ledger::ledger::{Ledger, State};
 use snek_ledger::replay::{Reader, hashed};
 
-fn schedule(reader: &mut Reader<'_>) -> Option<Option<Schedule>> {
+/// Reads a plan, what a schedule has to know of each step, the policy and how many may run at once. None inside if that has no end.
+pub fn schedule(reader: &mut Reader<'_>) -> Option<Option<Schedule>> {
     let Ledger { toolchain, steps, states: _ } = reader.ledger()?;
     let mut kinds = Vec::new();
     'kinds: for _ in 0..steps.len() {
@@ -58,7 +59,8 @@ pub fn replay(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn one(reader: &mut Reader<'_>, schedule: &mut Schedule, out: &mut Vec<u8>) -> Option<()> {
+/// Reads one thing and does it, or says nothing if it isn't whole.
+pub fn one(reader: &mut Reader<'_>, schedule: &mut Schedule, out: &mut Vec<u8>) -> Option<()> {
     match reader.byte()? {
         0 => match schedule.next() {
             None => out.push(0),

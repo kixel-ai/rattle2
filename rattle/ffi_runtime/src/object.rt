@@ -64,8 +64,8 @@ pub struct Shared<T> {
 
 /// A use that has the value itself. What the value lent before has ended.
 pub struct Owned<T> {
-    node: &'static Node,
-    turn: Turn,
+    pub(crate) node: &'static Node,
+    pub(crate) turn: Turn,
     pub value: Box<T>,
     ghost fits: { IsEmptied node.now turn },
 }
@@ -73,13 +73,14 @@ pub struct Owned<T> {
 /// Both halves of a link say from now on that the value is lent for this lifetime.
 #[inline]
 #[total]
-fn link_for(one: Half, other: Half, fresh: Idle) -> (Half, Half, Idle)
+fn link_for(one: Half, other: Half, fresh: Idle, loan: bool) -> (Half, Half, Idle)
     requires { one.name ≡ other.name }
     ensures counts { specs.nodes.count one ≡ specs.nodes.count other }
-    ensures one { (result.0.name ≡ one.name) × (specs.nodes.count result.0 ≡ link_code fresh false) }
-    ensures other { (result.1.name ≡ other.name) × (specs.nodes.count result.1 ≡ link_code fresh false) }
+    ensures one { (result.0.name ≡ one.name) × (specs.nodes.count result.0 ≡ link_code fresh loan) }
+    ensures other { (result.1.name ≡ other.name) × (specs.nodes.count result.1 ≡ link_code fresh loan) }
     ensures same { result.2 ≡ fresh }
 {
+    let _ = loan;
     let (mut one, mut other) = (one, other);
     one.update(&mut other);
     (one, other, fresh)
@@ -223,7 +224,7 @@ impl<T> Object<T> {
         ensures inner { result.1.link.name ≡ link.name }
     {
         let Turn { mine, link: lends } = turn;
-        let (lends, link, fresh) = link_for(lends, link, fresh);
+        let (lends, link, fresh) = link_for(lends, link, fresh, false);
         let (kept, lent) = Kept::new(value, &fresh);
         (rest.lend(Turn { mine, link: lends }, fresh), Inner { place: Place::Shared(kept, lent), link })
     }
@@ -438,9 +439,9 @@ impl<T> Object<T> {
     /// Lends a value for this lifetime, from a use that had it alone.
     #[inline]
     #[partial]
-    fn relend(&self, turn: Turn, value: Box<T>, fresh: Idle) -> (Turn, Lent<T>, Idle)
+    fn relend(&self, turn: Turn, value: Box<T>, fresh: Idle, loan: bool) -> (Turn, Lent<T>, Idle)
         requires { IsLink self.now.node.now turn.link 0 }
-        ensures turn { (result.0.mine ≡ turn.mine) × IsLink self.now.node.now result.0.link (link_code fresh false) }
+        ensures turn { (result.0.mine ≡ turn.mine) × IsLink self.now.node.now result.0.link (link_code fresh loan) }
         ensures lends { (result.1 ≡ record { atom = fresh; value = value }) × (result.2 ≡ fresh) }
     {
         let Turn { mine, link: lends } = turn;
@@ -448,12 +449,12 @@ impl<T> Object<T> {
             requires { (lends.name ≡ inner.link.name) × (specs.nodes.count lends ≡ 0) }
             ensures link { result.0.link.name ≡ inner.link.name }
             ensures lends {
-                (result.1.0.name ≡ lends.name) × (specs.nodes.count result.1.0 ≡ link_code fresh false)
+                (result.1.0.name ≡ lends.name) × (specs.nodes.count result.1.0 ≡ link_code fresh loan)
             }
             ensures value { (result.1.1 ≡ record { atom = fresh; value = value }) × (result.1.2 ≡ fresh) }
         {
             let Inner { place, link } = inner;
-            let (lends, link, fresh) = link_for(lends, link, fresh);
+            let (lends, link, fresh) = link_for(lends, link, fresh, loan);
             match place {
                 Place::Empty => {}
                 Place::Shared(_kept, _) => unreachable!(),
@@ -489,7 +490,7 @@ impl<T> Object<T> {
                 }
                 Start::Ends(rest, turn, ended, fresh) => {
                     let (turn, value) = self.unlend(turn, ended);
-                    let (turn, lent, fresh) = self.relend(turn, value, fresh);
+                    let (turn, lent, fresh) = self.relend(turn, value, fresh, false);
                     let (mut gate, piece) = rest.share(turn, fresh);
                     let lend = Lend { node, epoch: gate.epoch(), seen: gate.witness() };
                     let seen = gate.witness();
@@ -574,15 +575,19 @@ impl<T> Object<T> {
         Owned { node, turn, value }
     }
 
-    /// Such a use ends, and may have changed the value.
+    /// Such a use ends, and may have changed the value. As a loan it lends the value as a `&mut` until its next direct use: the
+    /// proof knows nothing of what C writes there, and no contract here says that the value stays as it is.
     #[inline]
     #[partial]
-    pub fn put_back(&self, owned: Owned<T>) -> Seen
+    pub fn put_back(&self, owned: Owned<T>, loan: bool) -> Lend
         requires { owned.node.now ≡ self.now.node.now }
-        ensures { (fresh : _) × Happened self.now.node.now (specs.gate.renews false fresh) result }
+        ensures {
+            (result.node.now ≡ self.now.node.now)
+            × (fresh : _) × Happened self.now.node.now (specs.gate.renews loan fresh) result.seen
+        }
     {
         let Owned { node, turn, value } = owned;
-        let (turn, _, fresh) = self.relend(turn, value, Idle::new());
-        node.renew(turn, false, fresh)
+        let (turn, _, fresh) = self.relend(turn, value, Idle::new(), loan);
+        node.renew(turn, loan, fresh)
     }
 }

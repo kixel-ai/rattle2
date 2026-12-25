@@ -123,16 +123,25 @@ impl<'t> Emitter<'t, '_> {
         binding.is_some_and(|it| it.opaque.contains(path))
     }
 
-    /// Whether this is an address that is never null, and that C has as nothing more. A `Box` is one of what only C knows, as
-    /// nothing of ours can free that. The `check_c` of it comes first.
+    /// Whether only one side knows what is in one, so that all the other can have is its address: the type is opaque, or a handle.
+    fn is_known_by_one(&self, ty: Id) -> bool {
+        let Type::Named(path, _) = self.types.get(ty) else {
+            return false;
+        };
+        let binding = self.request.binding;
+        self.is_opaque(ty) || binding.is_some_and(|it| it.handles.contains(path))
+    }
+
+    /// Whether this is an address that is never null, and that C has as nothing more. A `Box` is one of what one side alone knows:
+    /// nothing of ours can free what only C knows, and C can only give a handle back. The `check_c` of it comes first.
     fn is_address(&mut self, ty: Id) -> Result<bool> {
         let ty = self.within(ty)?;
         Ok(match self.types.get(ty).clone() {
             Type::NonNull => true,
             Type::Named(path, arguments) if path == BOX => {
-                let is_c = arguments.first().is_some_and(|&it| self.is_opaque(it));
+                let is_only = arguments.first().is_some_and(|&it| self.is_known_by_one(it));
                 // An allocator may have bytes too.
-                is_c && self.layout(ty)?.size == 8
+                is_only && self.layout(ty)?.size == 8
             }
             _ => false,
         })
@@ -248,7 +257,7 @@ impl<'t> Emitter<'t, '_> {
                 true => Ok(()),
                 false => Err(self.no_type(
                     ty,
-                    "only our heap can free one, unless C alone knows what is in it",
+                    "only our heap can free one, unless its type is opaque or a handle",
                 )),
             },
             // C has no such field, and its struct is the same.
@@ -351,7 +360,7 @@ impl<'t> Emitter<'t, '_> {
         match &written.paths[..] {
             [path] if is_name => {
                 let ty = self.types.intern(Type::Named(path.clone(), Vec::new()));
-                match self.is_opaque(ty) {
+                match self.is_known_by_one(ty) {
                     true => Ok(()),
                     false => self.check_c(ty, true),
                 }

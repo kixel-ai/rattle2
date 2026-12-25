@@ -4,6 +4,7 @@
 ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, Held, Names, Took, Whose, names, names_in };
 
 use crate::gate::{Gate, Hold, Status, Take, Turn};
+use crate::lend::Lend;
 use crate::life::{Idle, Piece};
 use history::Seen;
 use std::cell::HasKey;
@@ -192,18 +193,23 @@ impl Node {
     /// It ends, and has put a value that is lent for this lifetime.
     #[inline]
     #[partial]
-    pub(crate) fn renew(&self, turn: Turn, loan: bool, fresh: Idle) -> Seen
+    pub(crate) fn renew(&'static self, turn: Turn, loan: bool, fresh: Idle) -> Lend
         requires { specs.nodes.IsRenewed self.now turn loan fresh }
-        ensures { Happened self.now (specs.gate.renews loan fresh) result }
+        ensures { (result.node.now ≡ self.now) × Happened self.now (specs.gate.renews loan fresh) result.seen }
     {
-        self.step(move |gate|
+        let (epoch, seen) = self.step(move |gate|
             requires { specs.nodes.IsRenewed (names gate) turn loan fresh }
-            ensures { (names result.0 ≡ names gate) × Happened (names gate) (specs.gate.renews loan fresh) result.1 }
+            ensures {
+                (names result.0 ≡ names gate) × Happened (names gate) (specs.gate.renews loan fresh) result.1.1
+                × specs.nodes.Counts result.1.0 (specs.gate.replay result.1.1.items)
+            }
         {
             let mut gate = gate.renew(turn, loan, fresh);
+            let epoch = gate.epoch();
             let seen = gate.witness();
-            (gate, seen)
-        })
+            (gate, (epoch, seen))
+        });
+        Lend { node: self, epoch, seen }
     }
 
     /// It ends, and has moved the value out.

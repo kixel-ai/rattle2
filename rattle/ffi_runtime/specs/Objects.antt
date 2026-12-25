@@ -59,7 +59,8 @@ mod _ {T : Type 0} where
   -- What the turn's half counts says what is here.
   abbrev pub IsPlace : Place T → (lends : ℕ) → Type 0
   IsPlace Empty lends = lends ≡ 0
-  IsPlace (object-Place.Shared kept lends_it) lends = (lends ≡ link_code kept.atom false) × (lends_it.atom ≡ kept.atom)
+  IsPlace (object-Place.Shared kept lends_it) lends =
+      (loan : _) × (lends ≡ link_code kept.atom loan) × (lends_it.atom ≡ kept.atom)
 
   abbrev pub keys : Content T → Keys
   keys it = record { link = it.link.1.name; life = it.life.1 }

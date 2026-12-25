@@ -135,6 +135,16 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         }
         emitter.types.hide(it);
     }
+    for it in request.binding.iter().flat_map(|it| &it.handles) {
+        if !emitter.types.program.definitions.contains_key(it) {
+            return Err(format!(
+                "{it} can't be a handle: this program has no such type"
+            ));
+        }
+        if request.binding.is_some_and(|all| all.opaque.contains(it)) {
+            return Err(format!("{it} is opaque, so it can't be a handle of ours"));
+        }
+    }
     let mut exports = String::new();
     for path in request.exports {
         exports += &emitter

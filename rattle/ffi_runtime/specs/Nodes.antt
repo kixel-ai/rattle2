@@ -9,7 +9,7 @@ from Rattle.ffi_runtime.specs.Life use Life, Piece
 from Rattle.ffi_runtime.types use
     Alone, Borrowed, Ends, Exclusive, Full, Lent, Moved, Outlived, Shares, Taken, gate-Fill, gate-Gate, gate-Hold, gate-Phase,
     gate-Rest, gate-Start, gate-Take, gate-Status as Status, gate-Turn as Turn,
-    lend-Lend, lend-Use, node-Held, node-Reserved
+    lend-Entered, lend-Lend, lend-Use, node-Held, node-Reserved
 from Rattle.history.specs use Log
 from RattleOwnership.Model use Model
 from RattleGenerated.Prelude use Err, Ok, Result, min, ◌≢◌
@@ -287,3 +287,21 @@ Uses lend since answer seen =
     by : List Model → Result Use Status → Type 0
     by past (Err status) = Refuses (refuses (replay past) (holds lend.epoch false)) (some status)
     by past (Ok it) = (refuses (replay past) (holds lend.epoch false) ≡ none) × (it.lend ≡ lend)
+
+abbrev pub Entered : Type 0
+Entered = lend-Entered ℕ Names
+
+-- The use has a loan alone, or was refused for what the machine says.
+abbrev pub Enters : Lend → (since : Log) → Result Entered Status → Log → Type 0
+Enters lend since answer seen =
+    (past : List Model) × (seen ≡ record { name = lend.node.now.log; items = past ++ [ encode (holds lend.epoch true) ] })
+      × Extends lend.seen (record { name = lend.node.now.log; items = past })
+      × Extends since (record { name = lend.node.now.log; items = past }) × by past answer
+  where
+    by : List Model → Result Entered Status → Type 0
+    by past (Err status) = Refuses (refuses (replay past) (holds lend.epoch true)) (some status)
+    by past (Ok it) = (refuses (replay past) (holds lend.epoch true) ≡ none) × (it.node.now ≡ lend.node.now)
+
+-- Whoever has this turn has the value or a loan of it alone.
+abbrev pub IsAlone : Names → Turn → Type 0
+IsAlone of turn = (turn.mine.name ≡ of.turn) × (count turn.mine ≢ 0)

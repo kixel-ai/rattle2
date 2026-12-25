@@ -4,7 +4,7 @@
 //!
 //! None of this knows the value's type, so all values share one kind of node.
 
-ghost { from Rattle.ffi_runtime.specs.Nodes use Fills, IsGate, IsHold, IsLink, IsRest, Leads, Lends, Refuses, Starts, Takes, Whose, now, names, rest_names };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Fills, IsAlone, IsGate, IsHold, IsLink, IsRest, Leads, Lends, Refuses, Starts, Takes, Whose, now, names, rest_names };
 
 use crate::life::{Idle, Life, Piece, Vacant};
 use history::{Ledger, Seen};
@@ -88,6 +88,13 @@ pub enum Fill {
     Full(Gate, Idle),
     /// The turn has to say that the value is lent for this lifetime.
     Goes(Rest, Turn, Idle),
+}
+
+/// For a caller that has seen nothing of a node, so no use has to come after another.
+#[inline]
+#[total]
+pub fn unseen() -> Seen {
+    Ledger::new().witness()
 }
 
 impl Phase {
@@ -388,6 +395,36 @@ impl Gate {
         let Gate { epoch, phase, own, link, mut log } = self;
         log.append();
         Gate { epoch: epoch.saturating_add(1), phase, own, link, log }
+    }
+
+    /// Nobody has a piece of a value while somebody has it alone.
+    #[total]
+    pub(crate) fn excludes(self, turn: Turn, piece: Piece) -> Gate
+        requires { IsAlone (names self) turn × (piece.name ≡ (names self).life) }
+        ensures { ⊥ }
+    {
+        let Gate { epoch, phase, mut own, link, log } = self;
+        let Turn { mut mine, link: _ } = turn;
+        own.update(&mut mine);
+        let phase = match phase {
+            Phase::Alone { name } => Phase::Alone { name: name.without(piece) },
+            Phase::Taken { loan, name } => Phase::Taken { loan, name: name.without(piece) },
+            Phase::Moved { name, turn } => Phase::Moved { name: name.without(piece), turn },
+            Phase::Lent { loan, uses, life, turn } => Phase::Lent { loan, uses, life: life.join(piece), turn },
+        };
+        Gate { epoch, phase, own, link, log }
+    }
+
+    /// Nobody else has a value alone while somebody has.
+    #[total]
+    pub(crate) fn excludes_two(self, one: Turn, other: Turn) -> Gate
+        requires { IsAlone (names self) one × IsAlone (names self) other }
+        ensures { ⊥ }
+    {
+        let Gate { epoch, phase, own, link, log } = self;
+        let Turn { mine: one, link: _ } = one;
+        let Turn { mine: other, link: _ } = other;
+        Gate { epoch, phase, own: own.join(one).join(other), link, log }
     }
 }
 

@@ -1,9 +1,9 @@
 //! What a borrow names of what lent it, and a use through one.
 
-ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsLend, Uses, lent_for };
+ghost { from Rattle.ffi_runtime.specs.Nodes use Enters, Happened, IsLend, Uses, Whose, lent_for, link_code };
 
-use crate::gate::Status;
-use crate::life::Piece;
+use crate::gate::{Status, Turn};
+use crate::life::{Idle, Piece};
 use crate::node::{Held, Node};
 use history::Seen;
 
@@ -52,6 +52,44 @@ impl Lend {
             Held::Shares(piece) => (Ok(Use { lend, piece }), seen),
             Held::Alone(_turn, _idle) => unreachable!(),
         }
+    }
+
+    /// A use begins that has a loan alone. Of a borrow that is no loan it is refused.
+    #[inline]
+    #[partial]
+    pub fn enter(self, since: Seen) -> (Result<Entered, Status>, Seen)
+        ensures { Enters self since result.0 result.1 }
+    {
+        let Lend { node, epoch, seen: lent } = self;
+        let (held, seen) = node.hold(epoch, true, lent, since);
+        let held = match held {
+            Err(status) => return (Err(status), seen),
+            Ok(held) => held,
+        };
+        match held {
+            Held::Alone(turn, idle) => (Ok(Entered { node, turn, idle }), seen),
+            Held::Shares(_piece) => unreachable!(),
+        }
+    }
+}
+
+/// A use through a loan. Nobody else has the value until it ends, and nothing ends the loan.
+pub struct Entered {
+    pub(crate) node: &'static Node,
+    pub(crate) turn: Turn,
+    pub(crate) idle: Idle,
+    ghost fits: { Whose node.now turn idle specs.gate.alone (link_code idle true) },
+}
+
+impl Entered {
+    /// It ends, on any thread. The loan stands.
+    #[inline]
+    #[partial]
+    pub fn end(self) -> Seen
+        ensures { Happened self.node.now specs.gate.releases result }
+    {
+        let Entered { node, turn, idle } = self;
+        node.release(Held::Alone(turn, idle))
     }
 }
 

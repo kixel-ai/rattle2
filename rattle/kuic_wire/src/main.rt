@@ -6,7 +6,6 @@
 
 mod api;
 mod headers;
-pub mod leaf;
 mod log;
 mod parameters;
 pub mod script;
@@ -16,5 +15,5 @@ fn main() -> u8 {
     let bytes = [6, 9, 2, 5, 1, 7, 3, 8, 0, 4, 12, 11, 1, 1, 30, 7, 0, 2, 5, 3, 1, 9, 8, 200, 7, 4, 250, 17, 6, 6];
     let frames = script::frames_cases(&bytes) ^ script::writes_cases(&bytes);
     let others = script::packets_cases(&bytes) ^ script::parameters_cases(&bytes);
-    if frames ^ leaf::leaf_cases(&bytes) == others { 1 } else { 0 }
+    if frames == others { 1 } else { 0 }
 }

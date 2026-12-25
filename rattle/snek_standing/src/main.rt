@@ -4,10 +4,13 @@
 #![total]
 
 pub mod assumes;
+pub mod foreign;
+pub mod modules;
 pub mod names;
 pub mod records;
 pub mod replay;
 pub mod standing;
+pub mod words;
 
 /// Reaches all of it, since a verdict keeps only what `main` uses.
 fn main() -> u8 {

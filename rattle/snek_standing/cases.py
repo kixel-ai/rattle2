@@ -1,6 +1,7 @@
 """Prints the inputs that the interpreter and the translation both run, each as a line of hexadecimal.
 
-A line is a plan, what a schedule of it is told, and what is asked of its claims and records, as `src/replay.rt` reads it. The plans
+A line is a plan, what a schedule of it is told, and what is asked of its claims and records and of a crate's sources, as `src/replay.rt`
+reads it. The plans
 here only look like those of a library that calls foreign code or of one that doesn't. `parity/tests/standing` has whole ones."""
 
 import hashlib
@@ -10,6 +11,8 @@ random.seed(1)
 
 ONLY_LOOK = 2
 AXIOMS = ["axiom a::f, of the symbol `f`\n    takes 1\n", "axiom b::g\n", "axiom, of the symbol `x`\n", "axiom c, of the symbo", " axiom d\n", "\n"]
+NAMES = ["a", "b", "ab", "mod", "c_1"]
+PATHS = ["src/a.rt", "src/b.rt", "src/a/mod.rt", "src/a/b.rt", "src/ab.rt", "src/mod.rt", "src/c_1.rt", "src/.rt", "src/a.txt", "src/a", "specs/a.rt"]
 
 
 def number(it):
@@ -85,6 +88,28 @@ def role():
     return b"\2" + random.randbytes(32) + number(256) + texts(["a"])
 
 
+def source():
+    """A few lines that name a module, a file or a foreign function, or nearly do."""
+    out = ""
+    for _ in range(random.choice([0, 1, 2, 3])):
+        name = random.choice(NAMES)
+        out += random.choice(["", "", "  ", "// ", "/", "x ", "pub ", "é", "_"])
+        out += random.choice(
+            [f"mod {name};", f"mod\n{name}", f"mod {name}2;", f"amod {name};", f"mod/{name}", f'#[path = "{name}.rt"]', f'include!("{name}/mod.rt")', f"mod // {name}\n{name};"]
+            + ['extern "C" fn f();', 'extern "Rattle" fn f();', "external", 'extern \n\t"Rattle"', "extern", 'extern"C"', 'extern\v"Rattle"', "externé", "mod", "}"]
+        )
+        out += random.choice(["\n", "\n", " ", ""])
+    return out.encode()
+
+
+def sources():
+    """The files of a crate, mostly of one that is a library and a program."""
+    paths = [it for it in ["src/lib.rt", "src/main.rt"] if some(0.9)] + random.sample(PATHS, random.choice([1, 3, 5, 8]))
+    random.shuffle(paths)
+    texts = [(it, source()) for it in paths]
+    return b"\x0b" + number(len(texts)) + b"".join(text(path) + len(it).to_bytes(4, "little") + it for path, it in texts)
+
+
 def case():
     count = random.choice([1, 2, 3, 4])
     parts = [random.randbytes(32), b"sha256-", b"", random.randbytes(32)]
@@ -117,6 +142,7 @@ def case():
         events += b"\x0a" + aim + bytes([policy == 1, random.randrange(5)]) + texts(["f"]) + last
     axioms = "".join(random.choice(AXIOMS) for _ in range(random.randrange(5)))
     digest = hashlib.sha256(axioms.encode()).digest() if some(0.9) else bytes(32)
+    events += b"".join(sources() for _ in range(6))
     return head + events + b"\x09" + maybe(digest) + text(axioms) + b"\6"
 
 

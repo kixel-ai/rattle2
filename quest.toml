@@ -287,6 +287,8 @@ tier = "gate"
 paths = [
   "*/Cargo.toml",
   "Cargo.*",
+  "ffi/api.json",
+  "ffi/library.toml",
   "flake.*",
   "generated/*/Cargo.toml",
   "mir2rs/**",
@@ -294,6 +296,8 @@ paths = [
   "rattle/**/api.json",
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_mux_core/mir/**",
   "rattle/moq_wire/mir/**",
   "rattle/slab/mir/**",
   "rust-toolchain.toml",
@@ -335,7 +339,40 @@ paths = [
 after = ["mir"]
 run = "snek-ffi/test.sh"
 
-# That the two tests above would see a mistake in `snek-ffi`.
+# Two libraries of several crates each: `ffi`'s, of which it calls every function from C, C++ and Go with AddressSanitizer, and one
+# whose crates share a type.
+[tests.snek-ffi-libraries]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "ffi/library.toml",
+  "ffi/library_test.go",
+  "ffi/test.c",
+  "ffi/test.cpp",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "mir2rs/**",
+  "rattle-ir/**",
+  "rattle/**/snek.toml",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_ietf_session/mir/**",
+  "rattle/moq_mux_core/mir/**",
+  "rattle/moq_session/mir/**",
+  "rattle/moq_wire/mir/**",
+  "rattle/slab/mir/**",
+  "rattle/snek.sh",
+  "rust-toolchain.toml",
+  "snek-ffi/**",
+  "snek-std/**",
+  "snek.toml",
+  "snek/**",
+  "stand-ins/**",
+]
+after = ["mir"]
+run = "snek-ffi/libraries.sh"
+
+# That the tests above would see a mistake in `snek-ffi`.
 [tests.snek-ffi-planted]
 tier = "gate"
 paths = [
@@ -614,7 +651,7 @@ paths = [
 after = ["mir"]
 run = "snek-ffi/python/planted.sh"
 
-# moq-lite's messages, the frame cache, and what `moq_auth` and `moq_mux_core` export, from TypeScript, Python and C.
+# moq-lite's messages, the frame cache, and what `moq_auth` and `moq_mux_core` export, from TypeScript and Python.
 [tests.ffi]
 tier = "gate"
 paths = [

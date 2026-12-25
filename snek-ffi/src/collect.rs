@@ -12,33 +12,23 @@ use mir2rs::api::{self, Form as Shape, Kind, Named};
 use rattle_ir::plant;
 use rattle_ir::surface::{Callback, Surface};
 use rattle_ir::syntax::Format;
-use rattle_ir::{interface, parse, types};
-use std::collections::{BTreeMap, HashMap};
+use rattle_ir::types;
+use std::collections::HashMap;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// A proven crate, and what safe Rust can call of it.
-pub struct Source<'a> {
-    pub name: &'a str,
-    /// Its `interface.txt`, and the MIR of the same proof.
-    pub interface: &'a str,
-    pub mir: &'a str,
-    pub exports: &'a [String],
-    /// The Rust module that takes the place of each of these crates.
-    pub stand_ins: &'a BTreeMap<String, String>,
-}
-
-pub fn collect(source: &Source) -> Result<Api> {
-    let interface = interface::parse(source.name, source.interface)?;
-    let made = api::api(&interface, source.mir, source.exports, source.stand_ins)?;
-    let program = parse::parse(source.mir)?;
-    let mut types = types::Types::new(&program);
-    let mut walk = Walk::new(&mut types, source.stand_ins);
+/// What safe Rust can call of a proven crate, or of a library of several.
+pub fn collect(source: &mir2rs::Library) -> Result<Api> {
+    let made = source.api()?;
+    let mut types = types::Types::new(&source.program);
+    let mut walk = Walk::new(&mut types, &source.stand_ins);
     let leaves: HashMap<&str, Leaf> = (made.functions.iter())
         .filter(|it| plant!(it.is_total, "leaf-partial" => true))
         .map(|it| (it.path.as_str(), walk.leaf(&it.path)))
         .collect();
-    convert(source.name, &made, &leaves)
+    let mut api = convert(&source.name, &made, &leaves)?;
+    api.crates.clone_from(&source.crates);
+    Ok(api)
 }
 
 fn convert(name: &str, made: &api::Api, leaves: &HashMap<&str, Leaf>) -> Result<Api> {
@@ -82,7 +72,7 @@ fn convert(name: &str, made: &api::Api, leaves: &HashMap<&str, Leaf>) -> Result<
 struct Collector<'a> {
     name: &'a str,
     made: &'a api::Api,
-    /// How each type of the crate crosses, by its name.
+    /// How each type of the crate crosses, by its path in MIR. Two modules can each have one of the same name.
     types: HashMap<&'a str, Type>,
     api: Api,
 }
@@ -112,8 +102,8 @@ impl<'a> Collector<'a> {
         loop {
             let before = objects.len();
             for it in &self.made.types {
-                if !objects.contains(&it.name.as_str()) && is_object(it, &objects) {
-                    objects.push(&it.name);
+                if !objects.contains(&it.path.as_str()) && is_object(it, &objects) {
+                    objects.push(&it.path);
                 }
             }
             if objects.len() == before {
@@ -121,9 +111,9 @@ impl<'a> Collector<'a> {
             }
         }
         for it in &self.made.types {
-            let (path, docs) = (self.path(&[&it.name]), text(&it.docs));
+            let (path, docs) = (self.path(&it.module, &[&it.name]), text(&it.docs));
             let methods = Vec::new();
-            let ty = if objects.contains(&it.name.as_str()) {
+            let ty = if objects.contains(&it.path.as_str()) {
                 self.api.objects.push(Object {
                     path,
                     docs,
@@ -153,23 +143,31 @@ impl<'a> Collector<'a> {
                 });
                 Type::Record(self.api.records.len() - 1)
             };
-            self.types.insert(&it.name, ty);
+            self.types.insert(&it.path, ty);
         }
     }
 
-    fn path(&self, parts: &[&str]) -> Vec<String> {
-        let parts = [&[self.name], parts].concat();
-        parts.into_iter().map(str::to_string).collect()
+    fn path(&self, module: &Option<String>, parts: &[&str]) -> Vec<String> {
+        let start = [self.name].into_iter().chain(module.as_deref());
+        let all = start.chain(parts.iter().copied());
+        all.map(str::to_string).collect()
     }
 
-    fn made(&self, name: &str) -> Option<&'a Named> {
-        self.made.types.iter().find(|it| it.name == name)
+    /// The type that MIR has at this path.
+    fn made(&self, path: &str) -> Option<&'a Named> {
+        self.made.types.iter().find(|it| it.path == path)
+    }
+
+    /// The path of a method of a type.
+    fn below(&self, owner: &Type, name: &str) -> Vec<String> {
+        let path = self.api.path(owner).cloned().unwrap_or_default();
+        path.into_iter().chain([name.to_string()]).collect()
     }
 
     /// Fills in what a type has.
     fn named(&mut self, it: &Named) -> Result<()> {
         let mut variants = self.variants(it)?;
-        match self.types.get(it.name.as_str()) {
+        match self.types.get(it.path.as_str()) {
             Some(&Type::Object(i)) => {
                 if !it.is_send {
                     return Err(
@@ -304,13 +302,14 @@ impl<'a> Collector<'a> {
             Surface::Named {
                 name, lifetimes, ..
             } => {
-                let count = self.made(name).map(|it| it.lifetimes.len());
+                let path = path_of(surface);
+                let count = self.made(path).map(|it| it.lifetimes.len());
                 if count.is_some_and(|it| it != lifetimes.len()) {
                     return Err(format!(
                         "`{name}` hides its lifetime. Write it as `{name}<'_>`"
                     ));
                 }
-                let found = self.types.get(name.as_str()).cloned();
+                let found = self.types.get(path).cloned();
                 found.ok_or(format!("{name} isn't one of the crate's types"))?
             }
             Surface::Reference { is_mut, target, .. } => match self.ty(target)? {
@@ -360,7 +359,7 @@ impl<'a> Collector<'a> {
             _ => (format!("Tuple_{}", keys.join("_")), "A tuple."),
         };
         self.api.objects.push(Object {
-            path: self.path(&[&name]),
+            path: self.path(&None, &[&name]),
             docs: docs.into(),
             form,
             sync,
@@ -445,7 +444,8 @@ impl<'a> Collector<'a> {
 
     /// Those of a type that the crate has a name for.
     fn traits_of(&self, ty: &Type) -> Traits {
-        let made = self.api.path(ty).and_then(|it| self.made(it.last()?));
+        let path = self.types.iter().find(|it| it.1 == ty).map(|it| *it.0);
+        let made = path.and_then(|it| self.made(it));
         let clone = |it: &Named| match &*it.kind {
             Kind::Value(value) => value.traits.clone,
             Kind::Opaque(_) => false,
@@ -459,14 +459,22 @@ impl<'a> Collector<'a> {
     // ---- Functions
 
     fn function(&mut self, it: &api::Function, leaf: Option<Leaf>) -> Result<()> {
-        let owner = match &it.owner {
-            Some(Surface::Named { name, .. }) => Some(name.as_str()),
-            Some(it) => return Err(format!("`{}` has it", it.rust())),
-            None => None,
+        let owner = (it.owner.as_ref())
+            .map(|it| match self.types.get(path_of(it)) {
+                Some(ty) => Ok(ty.clone()),
+                None => Err(format!(
+                    "`{}` has it, which isn't one of the crate's types",
+                    it.rust()
+                )),
+            })
+            .transpose()?;
+        let owner = owner.as_ref();
+        let path = match owner {
+            Some(owner) => self.below(owner, &it.name),
+            None => self.path(&it.module, &[&it.name]),
         };
-        let parts: Vec<&str> = owner.into_iter().chain([it.name.as_str()]).collect();
         let mut function = self.finish(Raw {
-            path: self.path(&parts),
+            path,
             docs: text(&it.docs),
             receiver: it.receiver.clone(),
             params: it.parameters.clone(),
@@ -479,27 +487,19 @@ impl<'a> Collector<'a> {
         let leaf = leaf.filter(|_| plant!(!is_dropping, "leaf-drop" => true));
         function.no_foreign_callback = leaf.is_some_and(|it| it.no_foreign_callback);
         function.no_block = leaf.is_some_and(|it| it.no_block);
-        self.add(owner, function)
+        match owner {
+            Some(owner) => self.methods(owner).push(function),
+            None => self.api.functions.push(function),
+        }
+        Ok(())
     }
 
     /// Whether the glue may drop another value in a call. One that takes what borrows ends that borrow, which may be the last
     /// use of the lender.
-    fn is_dropping(&self, owner: Option<&str>, function: &Function) -> bool {
-        let own = owner.and_then(|it| self.types.get(it));
-        let own = own.filter(|_| function.receiver == Some(Receiver::Owned));
+    fn is_dropping(&self, owner: Option<&Type>, function: &Function) -> bool {
+        let own = owner.filter(|_| function.receiver == Some(Receiver::Owned));
         let mut taken = function.params.iter().map(|it| &it.ty).chain(own);
         taken.any(|it| matches!(it.some(), Type::Object(i) if self.api.objects[*i].lifetimes > 0))
-    }
-
-    fn add(&mut self, owner: Option<&str>, function: Function) -> Result<()> {
-        let Some(name) = owner else {
-            self.api.functions.push(function);
-            return Ok(());
-        };
-        let ty = self.types.get(name).cloned();
-        let ty = ty.ok_or(format!("{name} isn't one of the crate's types"))?;
-        self.methods(&ty).push(function);
-        Ok(())
     }
 
     fn methods(&mut self, ty: &Type) -> &mut Vec<Function> {
@@ -526,27 +526,29 @@ impl<'a> Collector<'a> {
                 false => ("from", format!("The `{name}` of `value`.")),
             };
             let function = self.finish(Raw {
-                path: self.path(&[name, &join(verb, &snake(&self.key(&from)))]),
+                path: self.below(&to, &join(verb, &snake(&self.key(&from)))),
                 docs,
                 receiver: None,
                 params: vec![("value".into(), it.from.clone())],
                 result,
                 access: Access::From { fallible },
             })?;
-            return self.add(Some(name), function);
+            self.methods(&to).push(function);
+            return Ok(());
         }
-        let (Surface::Named { name, .. }, None) = (&it.from, &it.error) else {
+        let (Surface::Named { .. }, None) = (&it.from, &it.error) else {
             return Err("neither is one of the crate's own types, passed by value".into());
         };
         let function = self.finish(Raw {
-            path: self.path(&[name, &join("into", &snake(&self.key(&to)))]),
+            path: self.below(&from, &join("into", &snake(&self.key(&to)))),
             docs: format!("What `{}` makes of it.", it.to.rust()),
             receiver: Some(it.from.clone()),
             params: Vec::new(),
             result,
             access: Access::Into,
         })?;
-        self.add(Some(name), function)
+        self.methods(&from).push(function);
+        Ok(())
     }
 
     /// Decides how each part of a function crosses, or refuses it.
@@ -728,10 +730,7 @@ impl<'a> Collector<'a> {
                     Some(it) => (it, None),
                     None => return Err("its result borrows from no argument".into()),
                 };
-                let own = match target {
-                    Surface::Named { name, .. } => self.types.get(name.as_str()).cloned(),
-                    _ => None,
-                };
+                let own = self.types.get(path_of(target)).cloned();
                 let own = own.unwrap_or(Type::Unit);
                 ("self", m.map_or(own.clone(), |it| reference(it, own)))
             }
@@ -759,9 +758,10 @@ impl<'a> Collector<'a> {
     fn is_rebuilt(&self, surface: &Surface, seen: &mut Vec<String>) -> bool {
         match surface {
             Surface::Vec(it) if !self.is_exact(it) => true,
-            Surface::Named { name, .. } if !seen.contains(name) => {
-                seen.push(name.clone());
-                let Some(Kind::Value(value)) = self.made(name).map(|it| &*it.kind) else {
+            Surface::Named { .. } if !seen.iter().any(|it| it == path_of(surface)) => {
+                seen.push(path_of(surface).to_string());
+                let Some(Kind::Value(value)) = self.made(path_of(surface)).map(|it| &*it.kind)
+                else {
                     return false;
                 };
                 let mut parts = value.variants.iter().flat_map(|(.., parts)| parts);
@@ -775,8 +775,11 @@ impl<'a> Collector<'a> {
         match surface {
             Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) | Surface::Scalar(_) => true,
             Surface::Array { element, .. } => self.is_exact(element),
-            Surface::Named { name, .. } => {
-                match self.made(name).map(|it| (it.is_enum, &*it.kind)) {
+            Surface::Named { .. } => {
+                match self
+                    .made(path_of(surface))
+                    .map(|it| (it.is_enum, &*it.kind))
+                {
                     Some((false, Kind::Opaque(_))) => true,
                     Some((false, Kind::Value(it))) => it.order.is_some(),
                     _ => false,
@@ -790,10 +793,10 @@ impl<'a> Collector<'a> {
 
     /// What Rattle derives for a type of the crate.
     fn derived(&mut self, it: &Named) -> Result<()> {
-        let ty = self.types[it.name.as_str()].clone();
+        let ty = self.types[it.path.as_str()].clone();
         let debug = matches!(&*it.kind, Kind::Value(value) if value.traits.debug);
         if debug {
-            let path = self.path(&[&it.name]);
+            let path = self.api.path(&ty).cloned().unwrap_or_default();
             let mut function = made_up(
                 &path,
                 "debug",
@@ -853,7 +856,7 @@ impl<'a> Collector<'a> {
             Form::Array(n, item) if n <= 12 => {
                 all = shape(&self.api, &own, None, &numbered(vec![item; n]))?;
             }
-            Form::Array(..) => return Err(format!("C has no {}, of so many parts", path[1])),
+            Form::Array(..) => return Err(format!("C has no {}, of so many parts", last(&path))),
             Form::Enum(variants) => {
                 let kinds = kinds(&path, &variants);
                 self.api.enums.push(kinds);
@@ -948,11 +951,11 @@ fn made_up(owner: &[String], name: &str, docs: &str, access: Access) -> Function
 fn shape(api: &Api, ty: &Type, of: Option<&Variant>, fields: &[Field]) -> Result<Vec<Function>> {
     let path = api.path(ty).cloned().unwrap_or_default();
     let is_borrowing = matches!(ty, Type::Object(i) if api.objects[*i].lifetimes > 0);
-    let own = &path[1];
+    let own = last(&path);
     let variant = of.map(|it| it.name.clone());
     let what = match &variant {
         Some(it) => format!("{own}::{it}"),
-        None => own.clone(),
+        None => own.to_string(),
     };
     let part = variant.as_ref().map(|it| snake(it));
     let mut all = Vec::new();
@@ -1081,7 +1084,7 @@ pub fn with_parts(api: &Api) -> Result<Api> {
 fn kinds(path: &[String], variants: &[Variant]) -> Enum {
     Enum {
         path: path.iter().cloned().chain(["Kind".to_string()]).collect(),
-        docs: format!("Which variant a `{}` is.", path[1]),
+        docs: format!("Which variant a `{}` is.", last(path)),
         variants: (variants.iter().enumerate())
             .map(|(n, it)| Variant {
                 discriminant: n as i128,
@@ -1147,7 +1150,20 @@ impl Object {
     }
 }
 
-/// The types of the arguments that a function's result borrows from.
+/// The name of a type, at the end of its path.
+fn last(path: &[String]) -> &str {
+    path.last().map_or("", String::as_str)
+}
+
+/// Where MIR has this type of the crate, or nothing for any other type.
+fn path_of(surface: &Surface) -> &str {
+    match surface {
+        Surface::Named { path, .. } => path.as_deref().unwrap_or_default(),
+        _ => "",
+    }
+}
+
+/// The types of the arguments that a function's result borrows from, by their paths.
 fn lenders(it: &api::Function) -> Vec<&str> {
     let arguments = Lifetimes::new(it.receiver.as_ref(), &it.parameters);
     let lenders = arguments.lenders(&it.result).into_iter();
@@ -1157,10 +1173,7 @@ fn lenders(it: &api::Function) -> Vec<&str> {
         Arg::Static => None,
     });
     let names = surfaces.filter_map(|it| match it {
-        Surface::Reference { target, .. } => match &**target {
-            Surface::Named { name, .. } => Some(name.as_str()),
-            _ => None,
-        },
+        Surface::Reference { target, .. } => Some(path_of(target)),
         _ => None,
     });
     names.collect()
@@ -1182,7 +1195,7 @@ fn is_object(it: &Named, objects: &[&str]) -> bool {
 fn owns(surface: &Surface, objects: &[&str]) -> bool {
     match surface {
         Surface::Vec(_) | Surface::String => true,
-        Surface::Named { name, .. } if objects.contains(&name.as_str()) => true,
+        it if objects.contains(&path_of(it)) => true,
         it => it.parts().iter().any(|it| owns(it, objects)),
     }
 }

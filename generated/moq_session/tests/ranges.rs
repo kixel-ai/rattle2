@@ -6,7 +6,6 @@ use moq_session::{
     Track, serve_cases,
 };
 
-#[path = "../../session_wire.rs"]
 #[expect(dead_code, reason = "the comparison with moq-net uses the rest")]
 mod session_wire;
 

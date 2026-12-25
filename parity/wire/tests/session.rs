@@ -10,7 +10,7 @@ mod datagrams;
 mod driver;
 #[path = "session/ranges.rs"]
 mod ranges;
-#[path = "../../../generated/session_wire.rs"]
+#[path = "../../../generated/moq_session/tests/session_wire/mod.rs"]
 #[expect(dead_code, reason = "the tests of generated/moq_session use the rest")]
 mod session_wire;
 #[path = "session/tracks.rs"]

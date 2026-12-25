@@ -131,7 +131,8 @@ impl Audit {
     /// The peer wants none of these any more, all at once.
     pub fn retire(&mut self, ids: &[u64]) {
         'ids: for id in ids {
-            if let Some(it) = self.asked.get_mut(usize::try_from(*id).unwrap_or(usize::MAX)) {
+            let Ok(id) = usize::try_from(*id) else { continue };
+            if let Some(it) = self.asked.get_mut(id) {
                 it.is_live = false;
             }
         }
@@ -572,6 +573,12 @@ impl Audit {
             // Where groups came out of order, one is named no later than all those before it.
             if self.asked.iter().filter(|it| it.covers(*key)).all(|it| (it.answer.flatten().unwrap_or(0)..*key).all(|key| it.is_late(self.passed(key), self.now))) {
                 return Err(82);
+            }
+        }
+        'gone: for key in 0..self.next {
+            let is_told = self.sent.contains_key(&key) || self.named.contains(&key) || self.covered.contains(&key);
+            if !is_told && self.is_gone(key) && self.asked.iter().any(|it| it.covers(key)) {
+                return Err(86);
             }
         }
         'open: for (key, stop) in self.open.iter() {

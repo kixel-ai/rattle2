@@ -293,7 +293,8 @@ impl Scene {
             self.audit.ask(*it);
         }
         'retuned: for (id, it) in retune.iter() {
-            self.audit.retune(usize::try_from(*id).unwrap_or(usize::MAX), it.policy, it.max);
+            let Ok(id) = usize::try_from(*id) else { continue };
+            self.audit.retune(id, it.policy, it.max);
         }
         let msg = SubscribeUpdate { wanted_group, priority: 0, max_delay: None, ranges: RangeEdit::Edit { remove, add, retune }, order: Order::Descending };
         let mut w = Encoder::new(Vec::new(), VERSION.form());
@@ -583,7 +584,18 @@ pub(crate) fn serve(bytes: &[u8]) -> Result<u64, u64> {
                 scene.begin(next.saturating_add(gap), more / 8 % 4, more / 32 % 4 != 0);
             }
             3 => scene.write(more % 7),
-            4 => if more % 8 == 0 { scene.abort(more / 8 % 7) } else { scene.finish(more / 8 % 7) },
+            4 => {
+                let which = more / 8 % 7;
+                match more % 8 {
+                    0 => scene.abort(which),
+                    1 => {
+                        // The one after it, too.
+                        scene.abort(which);
+                        scene.abort(which);
+                    }
+                    _ => scene.finish(which),
+                }
+            }
             5 => scene.begin(more as u64 % next.max(1), op / 16 % 4, op / 64 != 0),
             6 => {
                 if scene.audit.is_free(next) {

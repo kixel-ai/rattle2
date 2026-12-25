@@ -780,7 +780,8 @@ impl<'a> Collector<'a> {
 
     fn is_exact(&self, surface: &Surface) -> bool {
         match surface {
-            Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) | Surface::Scalar(_) => true,
+            Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) => true,
+            Surface::Scalar(name) => !name.ends_with("128"),
             Surface::Array { element, .. } => self.is_exact(element),
             Surface::Named { .. } => {
                 match self

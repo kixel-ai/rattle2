@@ -1,7 +1,8 @@
--- What a map of names has after one name changed.
+-- The counts of a map of names after one name changed.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, min, suc
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, text_total
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, list_cmp, nat_cmp
+from Rattle.hls_include.specs.Lemmas.Maps use Changes
 from Rattle.hls_export.specs use Has, held_in
 from Rattle.hls_export.types use counts-Named as Named
 from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, entries, lookup, get_elem?
@@ -12,51 +13,6 @@ from std.Path use ap, subst, sym, ◌∙◌
 
 abbrev Names : Type 0
 Names = BTreeMap (List ℕ) Named
-
-same-name : (x y : List ℕ) → list_cmp nat_cmp x y ≡ Equal → x ≡ y
-same-name [] [] _ = refl
-same-name [] (_ ∷ _) is = absurd (grind only is)
-same-name (_ ∷ _) [] is = absurd (grind only is)
-same-name (x ∷ xs) (y ∷ ys) is = grind (is, same-name xs ys)
-
-is-equal : (it : Ordering) → is_eq it ≡ true → it ≡ Equal
-is-equal Less is = absurd (cc (is))
-is-equal Equal _ = refl
-is-equal Greater is = absurd (cc (is))
-
--- `key` has `value` now, and any other name what it had.
-abbrev pub Changes : (old new : Names) (key : List ℕ) (value : Option Named) → Type 0
-Changes old new key value = (other : List ℕ)
-    → ((other ≡ key) × (held_in new other ≡ value)) ⊎ ((other ≢ key) × (held_in new other ≡ held_in old other))
-
-changes : (old new : Names) (key : List ℕ) (value : Option Named)
-    → ((other : List ℕ) → held_in new other ≡ cond (is_eq (list_cmp nat_cmp other key)) value (held_in old other))
-    → Changes old new key value
-changes old new key value is other = by_bool (is_eq (list_cmp nat_cmp other key))
-    (λ same. inl (same-name other key (is-equal (list_cmp nat_cmp other key) same),
-        is other ∙ ap (λ on. cond on value (held_in old other)) same))
-    (λ differs. inr ((λ same. absurd (cc (differs,
-            ap is_eq (ap (λ other. list_cmp nat_cmp other key) same ∙ equals_itself text_total key)))),
-        is other ∙ ap (λ on. cond on value (held_in old other)) differs))
-
-pub inserted : (old new : Names) (key : List ℕ) (value : Named)
-    → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp key) (Some (key, value)) (Some value) → Changes old new key (Some value)
-inserted old new key value alters = changes old new key (Some value) (λ other. ap (lookup (list_cmp nat_cmp other)) alters.1
-    ∙ lookup-inserted text_total key value other (entries old) alters.0.0.ascends)
-
-pub replaced : (old new : Names) (key : List ℕ) (was value : Named) → held_in old key ≡ Some was
-    → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp key) None (Some value) → Changes old new key (Some value)
-replaced old new key was value here alters = changes old new key (Some value) (λ other. ap (lookup (list_cmp nat_cmp other)) alters.1
-    ∙ lookup-replaced text_total key was value other (entries old) alters.0.0.ascends here)
-
-pub removed : (old new : Names) (key : List ℕ) → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp key) None None
-    → Changes old new key None
-removed old new key alters = changes old new key None (λ other. ap (lookup (list_cmp nat_cmp other)) alters.1
-    ∙ lookup-removed text_total key other (entries old) alters.0.0.ascends)
-
--- The name itself.
-pub now-has : {old new : Names} {key : List ℕ} {value : Option Named} → Changes old new key value → held_in new key ≡ value
-now-has {key = key} is = elim (is key) [ inl (_, now) ↦ now | inr (differs, _) ↦ absurd (differs refl) ]
 
 pub has-more : (name : List ℕ) (names more : List (List ℕ)) → Has name names → Has name (names ++ more)
 has-more name [] more never = absurd never

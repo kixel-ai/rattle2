@@ -1,0 +1,124 @@
+//! What the query of a request says, and the query that goes on to the URLs in its answer.
+
+use hls_escape::write;
+
+/// What a request for a media playlist waits for.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Reload {
+    /// Nothing: it gets the playlist as it is.
+    Now,
+    /// The segment `_HLS_msn`, or its part `_HLS_part`.
+    For { segment: u64, part: Option<u64> },
+    /// It makes no sense, so it is refused.
+    Invalid,
+}
+
+/// The text before the first `byte`, and the text after it.
+pub(crate) fn cut(text: &[u8], byte: u8) -> (&[u8], Option<&[u8]>)
+    ensures { (result.0.now ≡ specs.before byte text.now) × (specs.text_of result.1 ≡ specs.after byte text.now) }
+{
+    let mut at = 0;
+    'cut: while at < text.len() {
+        if text[at] == byte {
+            let (before, after) = text.split_at(at);
+            return (before, Some(after.split_at(1).1));
+        }
+        at += 1;
+    }
+    (text, None)
+}
+
+/// Whether a field of a query is for the server alone: `_HLS_msn`, `_HLS_part` or `_HLS_skip`.
+fn is_directive(field: &[u8]) -> bool
+    ensures { result ≡ specs.is_directive field.now }
+{
+    let name = cut(field, b'=').0;
+    name == b"_HLS_msn" || name == b"_HLS_part" || name == b"_HLS_skip"
+}
+
+/// The query for the URLs in a playlist: all fields but the directives, as they are. `None` if there is none.
+pub fn child_query(query: &[u8]) -> Option<Vec<u8>>
+    ensures { specs.KeepsOthers query.now result }
+{
+    let mut out = Vec::new();
+    let mut is_some = false;
+    let mut rest = Some(query);
+    'fields: while let Some(text) = rest {
+        let (field, after) = cut(text, b'&');
+        if !is_directive(field) {
+            if is_some {
+                out.push(b'&');
+            }
+            write(field, &mut out);
+            is_some = true;
+        }
+        rest = after;
+    }
+    if is_some { Some(out) } else { None }
+}
+
+/// What the first field with this name has after its `=`. No text if it has none.
+fn value<'a>(query: &'a [u8], name: &[u8]) -> Option<&'a [u8]>
+    ensures { specs.text_of result ≡ specs.directive name.now query.now }
+{
+    let mut rest = Some(query);
+    'fields: while let Some(text) = rest {
+        let (field, after) = cut(text, b'&');
+        let (key, value) = cut(field, b'=');
+        if key == name {
+            return Some(match value {
+                Some(value) => value,
+                None => b"",
+            });
+        }
+        rest = after;
+    }
+    None
+}
+
+/// Digits as a number. `None` for no digit, for anything else, and for one that needs more than 64 bits.
+pub(crate) fn number(text: &[u8]) -> Option<u64>
+    ensures { result ≡ specs.number text.now }
+{
+    if text.len() == 0 {
+        return None;
+    }
+    let mut value: u64 = 0;
+    for &byte in text {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value.checked_mul(10)?.checked_add((byte - b'0') as u64)?;
+    }
+    Some(value)
+}
+
+/// What a request with this query waits for.
+pub fn reload(query: &[u8]) -> Reload
+    ensures { result ≡ specs.reload query.now }
+{
+    let part = match value(query, b"_HLS_part") {
+        Some(part) => match number(part) {
+            Some(part) => Some(part),
+            None => return Reload::Invalid,
+        },
+        None => None,
+    };
+    match value(query, b"_HLS_msn") {
+        Some(segment) => match number(segment) {
+            Some(segment) => Reload::For { segment, part },
+            None => Reload::Invalid,
+        },
+        None => if part.is_some() { Reload::Invalid } else { Reload::Now },
+    }
+}
+
+/// Whether the player takes an update without the oldest segments: `_HLS_skip` is `YES` or `v2`.
+pub fn takes_delta(query: &[u8]) -> bool
+    ensures { result ≡ specs.takes_delta query.now }
+{
+    match value(query, b"_HLS_skip") {
+        Some(value) => value == b"YES" || value == b"v2",
+        None => false,
+    }
+}

@@ -80,8 +80,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The writer and the buffer do the same as moq-mux | **Tested**, [byte for byte](#fragment-writer) and [step by step](#jitter-buffer) |
 | [What moq's WebRTC gateway does itself to packets and SDP](#webrtc-gateway) never panics, whatever a stranger sends. A signed request and media reach at most one session, each session has at most 16 addresses, and none sends or takes more payload than its credit | **Proven** by Rattle, about its MIR, given that `str0m` checks signatures right |
 | It does the same as `moq-webrtc` | **Tested**, [as below](#webrtc-gateway), also beside it in real WHIP and WHEP handshakes |
-| [What moq-hls lists of a rendition](#hls-playlists): each group is in at most one segment, whose number follows from the group's timestamps, and numbers have no hole that a playlist shows, also when the publisher replaces the track. Each URL in a playlist finds its segment, each part belongs to one segment, and no text of a catalog leaves the quotes or the line that it is written in | **Proven** by Rattle, about its MIR, [as below](#hls-playlists) |
-| It writes the same playlists and manifests as `moq-hls` | **Tested**, [byte for byte](#hls-playlists), also beside it on live broadcasts |
+| [What moq-hls lists of a rendition](#hls-playlists): each group is in at most one segment, whose number follows from the group's timestamps, and numbers have no hole that a playlist shows, also when the publisher replaces the track. Each URL in a playlist finds its segment, each part belongs to one segment, and no text of a catalog leaves the quotes or the line that it is written in. A request for a multivariant playlist looks at no rendition of the broadcasts that it includes | **Proven** by Rattle, about its MIR, [as below](#hls-playlists) |
+| It writes the same playlists and manifests as `moq-hls`, and answers a server's requests alike | **Tested**, [byte for byte](#hls-playlists), also beside it on live broadcasts |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
@@ -121,6 +121,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mir2llvm`](#straight-to-llvm) writes LLVM's IR without `rustc`, and its objects compute what the MIR says | **Tested**, [as below](#straight-to-llvm) |
 | [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](rattle/c_abi_models/imports.axioms), and if its callers keep each `requires` |
 | `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls), on [each platform](#every-platform) but iPhones and ARM64 Windows |
+| With `--debug`, debuggers and crash reports show the lines of the `.rt` source in it, and the names of parameters | **Tested**, [as below](#lines-for-a-debugger). No proof covers a line |
 | [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](rattle/cpython_models/imports.axioms) |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
@@ -3829,7 +3830,7 @@ Rattle's own compiler, from the source of the benchmark and all crates below it,
 | `moq_track` | 6.01, 723–740 ms |
 
 - **Optimized, it takes a third of `rustc`'s time on small crates, and a bit more than half on large ones.** There LLVM is what costs: `opt` and `llc` are 96% of `mir2llvm`'s time on `moq_wire`.
-- **Not optimized, it is 7 to 15 times faster from nothing.** After an edit `rustc` builds only what changed, and that is 6 times on `moq_wire` and 1.7 times on `moq_track`. Some of it is debug information, which we don't write: that is 40% of the instructions of `rustc`'s debug build of `moq_wire`.
+- **Not optimized, it is 7 to 15 times faster from nothing.** After an edit `rustc` builds only what changed, and that is 6 times on `moq_wire` and 1.7 times on `moq_track`. Some of it is debug information, which we write [only with `--debug`](#lines-for-a-debugger): that is 40% of the instructions of `rustc`'s debug build of `moq_wire`.
 - The instructions leave out the kernel, where `rustc` spends a third of its time or more on `moq_wire`, on 3 million page faults. So the times differ more than the instructions.
 - **Rattle's own compiler takes a third to a half of `mir2llvm`'s time on the large crates**, from source and with better code.
 
@@ -3991,13 +3992,14 @@ Bytes of `c_abi`'s libraries at `-O3`, and the processor's time over 5 runs on A
 
 **What a packager gets:** parts that keep to pages of 16 KiB on Android, as Google Play wants them, `@rpath/libNAME.dylib` as the install name on Apple with room for a longer one, a `soname` on Linux and Android, and a DLL that needs no C runtime of Visual Studio's. `just ci` reads all of that from the file for each target, with what the library needs and exports.
 
-**`just platforms` makes 25 C programs for each target, and runs those that this host can**, by the same lists. `just platforms windows-x64@HOST:/d/src` sends them to another host. `just android` starts an Android with pages of 16 KiB in the SDK's emulator, and is the one recipe that needs something of that SDK, 5.6 GB. Its shell in the flake accepts the licence. All of them pass wherever the table says that something ran:
+**`just platforms` makes 30 C programs for each target, and runs those that this host can**, by the same lists. `just platforms windows-x64@HOST:/d/src` sends them to another host. `just android` starts an Android with pages of 16 KiB in the SDK's emulator, and is the one recipe that needs something of that SDK, 5.6 GB. Its shell in the flake accepts the licence. All of them pass wherever the table says that something ran:
 
 - **The runtime:** threads that sleep and are woken, one or all, a timeout, an aligned block that grows and shrinks, a function with a large stack, and output. Every block is counted. Three planted mistakes are seen: a sleeper that loses its wake, a wake that wakes nobody, and a block that isn't freed.
 - **The random functions** that go to C and back, 800 of them, and the recorded calls of `c_abi` through the shared and the static library.
 - **What the interpreter recorded** for `spike`, `varint`, `boundary`, `moq_wire` and `moq_track`, by those of their functions that take bytes and give a number. A planted leak is seen. The replays of [the other three hosts](#straight-to-llvm) call every export, and `h264_transform` and `wire_simd` run only there.
 - **Numbers of 128 bits.** LLVM calls a function for a division and for a float of one, which most systems leave to each compiler, so [104 lines of C](mir2llvm/src/wide.c) come with a library that has one. 25 rows of Python's answers check them, and 20 million random divisions once gave what the compiler's own do. A float to such a number is refused by name.
 - **Pages:** a library whose parts are only 4 KiB apart is planted, and Android refuses to load it in the emulator. On Linux it loads, so only the emulator shows that.
+- **Lines:** each system's own backtrace through a library, and a session of GDB, [as below](#lines-for-a-debugger).
 
 **Limits:**
 
@@ -4005,6 +4007,69 @@ Bytes of `c_abi`'s libraries at `-O3`, and the processor's time over 5 runs on A
 - **Android on Linux** has Android's own loader and C library, from AOSP, but Linux's kernel. The emulator has all of Android on ARM64.
 - **A crate with a thread-local** gets a library for Linux and Apple only. On Windows and Android it is refused by the name that LLVM calls.
 - **A library for Windows can't take a name from its process**, as `host` says it for CPython. A DLL has to name the file that has it.
+
+### Lines for a debugger
+
+**`just c c_abi_models --debug` also writes what a debugger and a crash report need**, for any target on any host. Without it, a library is the same as before, byte for byte. This is GDB in the callback of a C program, at `-O0`:
+
+```
+#1  mir2llvm_call (it=0x7fffffffe808) at ./mir2llvm/src/runtime.c:227
+#2  c_abi_raw::extern-call () from libc_abi_models.so
+#3  c_abi::nth (values=..., index=1, visit=...) at rattle/c_abi/src/lib.rt:40
+#4  c_abi_nth () from libc_abi_models.so
+```
+
+At `-O3` LLVM puts the last three into one, and `llvm-symbolizer` shows each with an `(inlined by)`.
+
+**A line is right or isn't there.** What nobody wrote, such as `c_abi_nth`, says that it has none. That goes for 19% to 28% of the instructions of `c_abi`'s library with its runtime.
+
+**Where lines come from.** MIR has none, so `just lines CRATE` finds them by [the marks](#how-fast-a-crate-is) of `just rs-inspect`. That runs Rattle's compiler, so only x86-64 Linux can. Git has their hash in [`lines.sha256`](rattle/spike/lines.sha256), below those of the MIR and of the sources that they are of, and other hosts [get them as they do the MIR](#mir-for-hosts-without-rattle). `--debug` refuses those of another MIR or other sources, also if only a comment changed. For a crate that has them, `just mir` finds them again, and so does `just ci` on x86-64 Linux, which fails if they differ. `spike` and `c_abi_models` have them.
+
+| Target | What users get | What stays with you | How the two belong together |
+|---|---|---|---|
+| Linux, Android | `libNAME.so` | `libNAME.so.debug`, DWARF 5 | a build ID, and `.gnu_debuglink` |
+| Apple | `libNAME.dylib` | `libNAME.dylib.dSYM`, DWARF 5 | the UUID |
+| Windows | `NAME.dll` | `NAME.pdb`, CodeView | the PDB's GUID and name |
+
+The static library keeps its own debug information, as a program that takes it in gets that. `strip` removes it there.
+
+**The same input gives the same files on each host**, also these. We compared all ten targets, at `-O0` and `-O3`, between ARM64 macOS, x86-64 Linux and ARM64 Linux. No format makes that impossible. Paths start at this repository, or with `library/` in Rattle's own folder, and `just ci` refuses a library that names the folder it was made in. So a debugger needs to know where both are, as by GDB's `set substitute-path rattle /…/rattle`.
+
+**What it costs**, only with `--debug`:
+
+| To build, on ARM64 macOS | `-O0` | with `--debug` | `-O3` | with `--debug` |
+|---|---:|---:|---:|---:|
+| `moq_track` | 8.31, 422–432 ms | 13.56, 719–720 ms | 39.84, 2.6–2.7 s | 50.53, 3.3 s |
+| `moq_wire` | 14.16, 700–701 ms | 21.67, 1,131–1,134 ms | 76.08, 5.0 s | 95.07, 6.1 s |
+
+Billions of instructions, and the processor's time over 1 to 3 runs, of `mir2llvm`, `opt` and `llc`. So it is 53% to 63% more at `-O0` and 25% to 27% at `-O3`. Lines alone were 32% and 9%, and the names and types of parameters are the rest. The object of `moq_wire` grows from 0.6 to 3.7 MB at `-O3`, nearly all of which stays with you.
+
+| What users get is larger by | `moq_track` | `moq_wire` |
+|---|---:|---:|
+| x86-64 Linux | 9.6% | 7.5% |
+| ARM64 Android | 9.5% | 8.3% |
+| ARM64 macOS | 10.3% | 8.5% |
+| x86-64 macOS | 0.0% | 0.0% |
+| x86-64 Windows | 3.9% | 3.0% |
+
+That is a library at `-O3` after stripping, and **all of it is tables for a way up the stack**, which each function gets as `clang` has them. On Windows and macOS the system's own backtrace loses its way without them, or leaves our function out. On Apple's systems each function also sets its frame pointer, as Apple's rules want. The code is otherwise the same, but for 8 and 100 bytes in two of ten builds.
+
+| | How we know |
+|---|---|
+| The line of each call to C is one that has that call in the source, also where LLVM put the function into another | **Tested** for all ten targets at `-O0` and `-O3`, by `llvm-symbolizer` in `just ci`. It gets only the library, and has to find the rest |
+| Every other instruction has a line of its own function, or none | **Tested** there too. In `spike` each statement also has its line at `-O0` |
+| A system's own `backtrace`, called from C below ours, goes through the library to `main`, and its addresses have the right lines | **Tested** by `just platforms` on x86-64 and ARM64 Linux, both of Android, x86-64 Windows, ARM64 macOS and the iOS simulator |
+| Parameters have the names of the source | **Tested** for all ten targets, from the file |
+| A debugger goes from line to line, and shows the right values | **Tested** with GDB on x86-64 Linux alone. LLDB reads the macOS library, but can't run it where macOS's Developer Mode is off, and no debugger of Windows' has seen a `.pdb` |
+
+We planted the line after each, another file and the name of the next parameter. `just ci` sees all three on each target, and `just platforms` the first two on each system, and all three with GDB.
+
+**Limits:**
+
+- **A value that no register has any more is `<optimized out>`**, also at `-O0`, as nothing is written to memory for a debugger.
+- **A `mut` parameter that something points to has a name and no value**, as `visit` above. MIR doesn't tell it from a `let mut` that it was copied to.
+- **Types are as poor as in MIR.** Fields are `_0` and `_1`, a pointer leads nowhere, and an enum is only as large as it is. Local variables aren't there.
+- **GDB shows the line before it for an instruction without one** in the middle of a function, as it does with `clang`'s. LLVM's tools and LLDB say that there is none.
 
 ### CPython's rules as types
 
@@ -4055,7 +4120,7 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
 
 - **Strings, lists and objects of ours.** C calls functions whose types it has too. [The C functions of `snek ffi`](quest/m13/ffi-glue-c.md) have to be written over those.
 - **A rule for closures**, and for what a module of Rust stands in for. It refuses both.
-- **[Debug information](quest/m13/llvm-platforms.md).** It writes none, so a debugger and a crash report have only the names of functions.
+- **[Debug information](#lines-for-a-debugger) of local variables**, of enums and of what a pointer leads to.
 - **Runs on an iPhone and on ARM64 Windows.** It is [only compiled](#every-platform) for them.
 - **Apple's systems before macOS 14.4 and iOS 17.4**, which need another wait on an address.
 - **Less C.** Its runtime is 238 lines that only tests cover, and the numbers of 128 bits are 104 more. The goal is Rattle there too.
@@ -4425,7 +4490,7 @@ What differs from moq-webrtc:
 
 ## HLS playlists
 
-What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves one rendition of a broadcast: which segment each group is in, which segments and parts a playlist has, what it says, when a request for it waits, how it goes on when the publisher replaces the track or restarts, and what a recording of it reads. HTTP, storage and tasks stay in Rust, and so does cutting media into parts: the port is told of each part, and only its length.
+What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves a broadcast: which segment each group is in, which segments and parts a playlist has, what it says, how it goes on when the publisher replaces the track or restarts, what a recording of it reads, what a request asks for and when it waits, and which renditions of other broadcasts belong to it. HTTP, storage and tasks stay in Rust, and so does cutting media into parts: the port is told of each part, and only its length.
 
 - [`hls_grid`](rattle/hls_grid/src): the grid that all renditions of a broadcast cut at, and the segment that a group's timestamps give it
 - [`hls_window`](rattle/hls_window/src): the segments that a playlist has, and those that a recording may still read
@@ -4433,7 +4498,10 @@ What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e9
 - [`hls_rendition`](rattle/hls_rendition/src): the tracks that one playlist goes through. A linear `Claim` hands the numbers, the groups and the count of discontinuities from each to the next. A [`Recording`](rattle/hls_rendition/src/recording.rt) is a place in all of them
 - [`hls_parts`](rattle/hls_parts/src): the parts of low-latency HLS, those of the segment that isn't complete too, and what a blocking reload gets. Only the last three target durations have parts
 - [`sha256`](rattle/sha256/src): the hash that names a segment which a replacement cut short, **proven** to be [what FIPS 180-4 says](rattle/sha256/specs/Lib.antt). [`snek_key`](rattle/snek_key/src) uses it too
-- [`hls_export`](rattle/hls_export/src): all of them as one `Rendition`, and the `Counts` of discontinuities by name. This is the program that we translate
+- [`hls_include`](rattle/hls_include/src/lib.rt): the broadcasts that a catalog includes, as they come, leave and change
+- [`hls_export`](rattle/hls_export/src): all of them as one `Rendition`, and the `Counts` of discontinuities by name. This is the program that we translate. It also has what is between the renditions and a server, each in a file of its own:
+  - what a request says: the [path](rattle/hls_export/src/route.rt), the [query](rattle/hls_export/src/query.rt) and the [range of bytes](rattle/hls_export/src/range.rt)
+  - [`Offers`](rattle/hls_export/src/offer.rt): which renditions the multivariant playlist and the manifest have, and when a request for either waits
 
 ```rust
 let mut it = hls_export::Rendition::new(source, depth, counts.join(name)); // `source` has the track, its config and its tag
@@ -4461,6 +4529,24 @@ while let Found::Ready = it.next(&mut recording) { // else Pending, Lost if it w
 }
 // It is complete at Done or Failed, but only once the catalog has dropped the rendition or ended. Until then it may name another track.
 let ids = it.sources();                    // the sources that something may still be fetched from. Drop any other
+
+// A request. `route` says the broadcast and the file: Master, Manifest, Media, Init or Segment.
+let route = hls_export::route(path)?;
+let wanted = hls_export::reload(query);    // Now, Invalid, or For the segment and part that `reload` above takes
+let query = hls_export::child_query(query); // what the URLs in the answer get, without `_HLS_msn` and the like
+let (id, starts, served) = it.fetch(run, tag, by)?; // for a segment's URL, and `awaits` says whether it may still come
+let (first, last) = Range::parse(header)?.within(total)?; // or so_far, of a segment that still grows
+
+// All renditions of a broadcast. The request for `master.m3u8` waits until `has_all`, that for `manifest.mpd` until `is_ready` and more.
+let mut offers = Offers::new(catalog);
+offers.add(Offer { kind, is_enabled, binding, standing: it.standing() }); // each, and `is_listed` says whether the playlist has it
+let is_complete = offers.has_all(includes.counts());
+
+// The broadcasts that the catalog includes.
+let mut includes = Includes::new(is_named);
+let names = includes.sync(listing);        // those to follow, for each catalog
+includes.on(name, Event::Online { token, is_minted }); // or Offline, Refused and so on, or Offers a rendition with its `share`
+let found = includes.look_up(name, token, key); // Wait, Refused, Ended, Unknown or Found
 ```
 
 | Claim | How we know |
@@ -4490,21 +4576,32 @@ let ids = it.sources();                    // the sources that something may sti
 | **A slow recording holds nothing back.** Nothing but itself knows its place. At most 256 tracks that left the playlist stay, and none goes before the media after it would have pushed its last segment out of a single track's window ([`Forgets`](rattle/hls_rendition/specs/Lib.antt)) | **Proven**. That it then goes, and what `sources` says, is **tested** |
 | **No text of a catalog gets out of its place**, whatever its bytes. A name in a URL is only unreserved characters and `%`. One in quotes has no quote and no control character. A playlist has no URL but those of its renditions, and a line that isn't one starts with `#`. In the manifest, each name stays in its attribute, and each `&` there starts one of XML's five references | **Proven**, for [every string](rattle/hls_escape/src/text.rt) and for the whole [multivariant playlist](rattle/hls_playlist/src/master.rt), [media playlist](rattle/hls_playlist/src/media.rt) and [manifest](rattle/hls_mpd/src/mpd.rt) |
 | Names in one group of audio differ | **Tested** only |
-| All of it does the same as moq-hls | **Tested** by [`just parity hls_export`](parity/hls/src): 200,000 random scripts of each of seven kinds give the same bytes, with parts, reloads and recordings among them. Of 14 mistakes that we planted, the rarest shows in one of 4,000 |
-| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts whose tracks are sparse, stall, go back, fail, are replaced, dropped and brought back, or change their picture's size, while the publisher restarts. The port follows each playlist through all of that. It gets each part that moq-hls cuts, and answers each reload. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 1,115,298 comparisons. Recordings aren't in these |
+| **A URL gets what it names.** [`fetch`](rattle/hls_export/src/rendition.rt) gives the source and the groups of the segment with that number or time, but only for the run that is under way. `None` says that there is no such segment, or that the URL is of another run ([`FetchesNamed`](rattle/hls_export/specs/Lib.antt)). Only one that isn't there, of this run, while more is to come, is waited for ([`Awaits`](rattle/hls_export/specs/Lib.antt)) | **Proven**. That each such request waits is **tested** |
+| **What a request says** is what the spec reads in it. A path that `route` takes has the parts of [what it returns](rattle/hls_export/specs/Request.antt), each without its escapes. `reload` and `takes_delta` are functions of the first field of each name, and `child_query` keeps all other fields, in order | **Proven**. That `route` takes every path that it should is **tested** |
+| **A range gives the bytes that it asks for** and no other, all of them, and for a segment that still grows none that depends on how much comes ([`Gives`](rattle/hls_export/specs/Request.antt)) | **Proven**. How the header is read is **tested** |
+| **Which renditions a playlist has, and when a request for one waits**, are [equations](rattle/hls_export/specs/Offers.antt) over what is known of each. The manifest says that it is finished exactly if none of its renditions gets more | **Proven**. That moq-hls has the same equations is **tested** |
+| **A request looks at no rendition of an include.** Whatever happened before, four [counts](rattle/hls_include/specs/Lib.antt) are those of a full look at all includes and their renditions, and `has_all` is given only these | **Proven** |
+| What happens to an include changes no other. A new catalog keeps each that still refers to the same, starts the others anew, and drops the rest | **Proven**. What each event does to its own include is **tested** |
+| All of it does the same as moq-hls | **Tested** by [`just parity hls_export`](parity/hls/src): 200,000 random scripts of each of eight kinds give the same bytes, with parts, reloads, recordings and requests among them. Of 14 mistakes that we planted, the rarest shows in one of 4,000 |
+| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts whose tracks are sparse, stall, go back, fail, are replaced, dropped and brought back, or change their picture's size, while the publisher restarts. The port follows each playlist through all of that. It gets each part that moq-hls cuts, and answers each reload. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 1,182,991 comparisons. Recordings aren't in these |
+| It gives the same answers as moq-hls's server | **Tested** by the same command. Beside each of those broadcasts, moq-hls's own HTTP server gets random requests, with URLs from its playlists, some of them altered, and with queries and ranges. Of 47,299 answers, the port said each playlist, manifest, init segment, range and refusal, but for 941 of playlists that it had left, 219 where the track was replaced while the request waited, and 9 that only a timer ended. A segment's media isn't compared, only its groups |
+| Its includes do the same | **Tested** by the same command, in moq-hls's own tests and on 1,000 more random broadcasts, whose includes come, leave, are taken over, refused, not announced or not routed, while their catalogs change. Of 39 mistakes that we planted, 13 of them in the port where its proof doesn't look, 4,000 broadcasts show all but one. That one takes a broadcast that fails before `moq-net` said that it may come, which it always says first |
 
-**The Rust is tested** on [1,669 recorded scripts](rattle/hls_export/moq.txt), whose 1,494 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, one with parts and one with a recording. On those scripts it runs 0.49 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.18 times for those with parts to 0.95 for the grid alone. That is measured, scripts included, and not proven.
+**The Rust is tested** on [3,106 recorded scripts](rattle/hls_export/moq.txt), whose 2,809 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, one with parts and one with a recording. The interpreter also answers [a script](rattle/hls_export/src/listing.rt) of the includes, the offers and the names, which moq-hls has no such calls for. Of 239 mistakes in their translation, one for each boolean and constant, the answers or AddressSanitizer show all but 31, which only change when memory is freed. On those scripts it runs 0.50 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.16 times for those with parts to 0.96 for the grid alone. That is measured, scripts included, and not proven.
 
-**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is which renditions of other broadcasts a request includes, and what moq-hls's driver decides. In the live broadcasts, the port left 75 of 2,970 playlists before their end: 43 because a replaced track of moq-hls set the part target, 11 because of another rendition of the same name, and 21 because moq-hls may not read the track or stopped before it ended, or a test ended or emptied it by hand.
+**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is what moq-hls's driver decides: the order that its tasks run in, and when it is done. In the live broadcasts, the port left 151 of 4,110 playlists before their end: 42 because a replaced track of moq-hls set the part target, 31 because the publisher started another run after the catalog had failed, 33 because moq-hls may not read the track, 21 because it stopped before the track ended, 14 because of another rendition of the same name, and 10 because a test ended or emptied it by hand, nothing read it for a while, or the broadcast that its track is in closed first.
 
-**What a server asks for.** With these crates it can answer for media playlists and manifests, and find each segment by its number, its time or as parts, also of a track that was replaced. The rest is still up to the caller:
+**What a server asks for.** With these crates it can say what each request that moq-hls answers gets. This is still up to the caller:
 
-- which renditions `master.m3u8` and `manifest.mpd` have, when these wait, and all of `@…/include/…`
-- reading `_HLS_msn`, `_HLS_part` and `_HLS_skip` from a query, and leaving them out of the one that goes into URLs
-- the `EXT-X-RENDITION-REPORT` lines, from each rendition's `last_part`, and `hold_back`, from the longest `part_target_so_far`
-- the run in a segment's URL, which has to be the one that it gave to `label`
-- waiting for a segment that isn't listed yet: `groups` says `None` for one that never comes too
-- the init segment for a hash, of the sources that `sources` names, and byte ranges
+- HTTP: status codes, headers, and which failure of moq a refusal is
+- storage: the media of the groups that `fetch` names, init segments, and cutting parts
+- tasks and timers: following catalogs and tracks, telling the port of each change, waking the requests that wait, and how long one waits at most
+- what `moq-net` knows: which broadcast a reference names, whether anything serves it, and whether this server may read it. The port is told so by `Binding` and `Event`
+- how long segments are. Until the catalog says so or ends, each track in it is one of the `Offers`: enabled, open and live, with no segments
+- what the catalog's reader checks. A label or a language that is only whitespace is none. hang refuses a catalog of over 1 MiB, or with over 256 renditions or 256 includes, and nothing follows the includes of an include. The port has no such limit of its own, so give it only catalogs that were read so
+- two maximums. The `hold_back` of a playlist is the longest `part_target_so_far` of its rendition and those listed, and without a bitrate in the catalog, `bandwidth` is at least the highest `bit_rate` of a segment that was served
+
+**What includes cost.** A broadcast decides what it includes, and each included one what renditions it has, so there may be 256 includes with 256 renditions each. moq-hls looks at an include's renditions again whenever one of them changes. The port only looks at the one that changed, and at each include once for a new catalog of the broadcast that includes them. In both, a multivariant playlist waits by the counts alone, and is then written from all that are listed. This is by reading, and not proven.
 
 A few things differ from moq-hls:
 
@@ -4519,6 +4616,9 @@ A few things differ from moq-hls:
 - A playlist counts its own discontinuities. In moq-hls, renditions of one name share a count, so a new one also counts what an old one that a recording still reads ran into.
 - A segment has parts if none of its media was in the segment before it. moq-hls compares the two in different units and [skips that check](parity/hls/patch.sh) for most tracks, so our copy of it has that line changed.
 - The index of parts follows only when it is told to, as moq-hls's task does. A replaced track of moq-hls goes on for a moment, and may still set the part target that its successor shares.
+- A request that waits while the catalog replaces its track is answered for the newest one. In moq-hls it keeps the track that it found.
+- Once the catalog failed, the port takes no other run of the publisher, so the segments that it still has keep their URLs. In moq-hls these get the name of the next run.
+- If a track is in another broadcast and that one closes, moq-hls ends the playlist when something next asks for it. The port does so when it is told.
 - A replaced track that listed nothing is let go at once. moq-hls does so when something reads the playlist, so whether its next track starts with a discontinuity can depend on that.
 
 ## Was it painful?
@@ -4815,7 +4915,7 @@ If a count rises and `memset` or `memcpy` is why, look at `--wall` too.
 
 ### MIR for hosts without Rattle
 
-Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it.
+Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it. [The lines of a crate for a debugger](#lines-for-a-debugger) go the same way.
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
@@ -4905,7 +5005,8 @@ just mir2wasm                   # prove the compiler to WebAssembly, and rewrite
 just mir2wasm-bugs              # check that Rattle refuses planted bugs, and that its tests see them
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just llvm                       # compare the objects of mir2llvm with Rattle's interpreter
-just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust. `--target all` makes it for each platform
+just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust. `--target all` makes it for each platform, and `--debug` writes what debuggers need
+just lines c_abi_models         # write where each statement of its MIR is in the source, for `--debug`. Only on x86-64 Linux
 just platforms                  # run C programs with it on each platform that this host has
 just android                    # run them on Android in the SDK's emulator, a download of some GB
 just c cpython_models           # do that for a library that CPython loads

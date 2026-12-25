@@ -2,7 +2,7 @@
 
 Runs in the sandbox, and compiles /ours/lines into /proofs/lines with Rattle's compiler, whose `lower` it changes: before
 each statement, that writes a constant to a local that no statement expects anything of. The constant is where the
-statement starts in its file, plus 2^63. So the marks take part in all that the compiler does later, and nothing has to
+statement starts in its file, plus 2^63, and its length times 2^32 if it can be what ends a block. So the marks take part in all that the compiler does later, and nothing has to
 guess which MIR is whose.
 """
 
@@ -16,8 +16,15 @@ import steps
 
 # In the walk over a body, once for each statement. Those in a scope whose locals are plain have their own.
 BEFORE = "            walk.go_to(function.end_of(point));\n            if has_flags {\n                flags::clear_lent_flags"
-MARK = """            let start = function.site(point).span().start() as u64;
-            self.set(self.temporaries.count, Rvalue::Operand(Operand::Constant(mir::Ty::Usize, (1 << 63) + start)));
+MARK = """            let span = function.site(point).span();
+            let length = match statement {
+                Statement::Drop(..) | Statement::Unpack(..) | Statement::Exit(_) | Statement::Return(_) => {
+                    (span.len() as u64).min((1 << 28) - 1)
+                }
+                _ => 0,
+            };
+            let mark = (1 << 63) + (length << 32) + span.start() as u64;
+            self.set(self.temporaries.count, Rvalue::Operand(Operand::Constant(mir::Ty::Usize, mark)));
 """
 
 
@@ -48,7 +55,7 @@ def main():
         if crate in roots:
             rest = [roots[crate], *(it for it in rest if not it.endswith(".rt"))]
         crates[crate] = ",".join(rest)
-    uses = "core,std,base,codegen,driver,encoding,engine,files,limits,mir,mir_library,object,pool,resolve"
+    uses = "core,std,base,codegen,driver,encoding,engine,files,limits,mir,mir_library,object,pool,resolve,syntax"
     crates["lines"] = f"/ours/lines/src/main.rt,{uses}"
     library = ",".join(steps.standard_library(Path("library")))
     words = [f"{name}={rest}" for name, rest in crates.items()]

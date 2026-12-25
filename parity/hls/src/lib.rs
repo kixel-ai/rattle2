@@ -22,7 +22,7 @@ pub struct Target {
     marks: &'static [&'static str],
 }
 
-pub const TARGETS: [Target; 7] = [
+pub const TARGETS: [Target; 8] = [
     Target {
         name: "grid",
         real: moq_hls::open::grid,
@@ -77,6 +77,15 @@ pub const TARGETS: [Target; 7] = [
         port: port::mpd,
         input: inputs::text,
         marks: &["dynamic", "<S ", "frameRate", "Channel"],
+    },
+    Target {
+        name: "request",
+        real: moq_hls::open::requests,
+        port: port::requests,
+        input: inputs::text,
+        marks: &[
+            "waits", " delta", "bytes ", "media", "init", "segment", " of ",
+        ],
     },
 ];
 

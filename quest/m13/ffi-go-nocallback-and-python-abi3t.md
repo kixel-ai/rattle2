@@ -33,7 +33,6 @@ Decided 2026-12-25:
 
 ## Related
 
-- [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - PR #333 also edits `snek-ffi/src/go.rs` and deletes `snek-ffi/src/glue.rs`
 - [Write Python's extension in Rattle](/quest/m13/ffi-glue-direct.md) - inherits the PEP 697 and concurrent-init invariants when retiring `snek-python`
 - [Allow snek ffi no_foreign_callback for recursive functions without callbacks](/quest/m13/ffi-recursive-no-callback.md) - refines `no_foreign_callback` precision
 

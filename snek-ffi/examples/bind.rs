@@ -3,27 +3,24 @@
 
 #[path = "../replay/by_language.rs"]
 mod by_language;
-#[path = "../replay/refused.rs"]
-mod refused;
 
-use snek_ffi::{Library, python, read};
+use snek_ffi::{Caller, Library, python, read};
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
 type Error = Box<dyn std::error::Error>;
 
-fn library(folder: &Path) -> Result<(Library, &'static str), Error> {
-    if folder.ends_with("boundary") {
-        return Ok((refused::boundary(folder, None)?, "generated"));
-    }
+fn library(folder: &Path, caller: Caller) -> Result<(Library, &'static str), Error> {
     if folder.starts_with("rattle") {
-        return Ok((read(folder)?, "generated"));
+        return Ok((read(folder, caller)?, "generated"));
     }
     let name = folder.file_name().and_then(|it| it.to_str());
     let library = Library {
+        may_panic: false,
         name: name.ok_or("a folder has a name")?.into(),
         api: serde_json::from_str(&fs::read_to_string(folder.join("api.json"))?)?,
+        sources: Default::default(),
     };
     Ok((library, "snek-ffi"))
 }
@@ -34,7 +31,11 @@ fn write() -> Result<(), Error> {
         return Err("bind FOLDER LANGUAGE OUT".into());
     };
     let folder = Path::new(folder);
-    let (library, crates) = library(folder)?;
+    let caller = match language.as_str() {
+        "python" => Caller::Rust,
+        _ => Caller::C,
+    };
+    let (library, crates) = library(folder, caller)?;
     let left_out = match folder.ends_with("boundary") {
         true => by_language::refused_by(language),
         false => &[],

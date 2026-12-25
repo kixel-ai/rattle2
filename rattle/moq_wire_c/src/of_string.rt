@@ -1,0 +1,112 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use crate::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn moq_wire_String_free(c_self: Option<moq_wire_String>)
+    requires { ⊤ }
+{
+    let Some(c_self) = c_self else { return };
+    let moq_wire_String { handle } = c_self;
+    let _ = call::free(handle);
+}
+
+pub unsafe fn moq_wire_String_as_ref(c_self: Option<&moq_wire_String>, c_status: Option<&mut i32>) -> moq_wire_String_ref
+    requires { ⊤ }
+    panics_only_if { (c_self ≡ None) ⊎ (c_status ≡ None) }
+{
+    let Some(c_self) = c_self else { missing() };
+    let own = match call::share(&c_self.handle) {
+        Err(why) => {
+            refused(c_status, why);
+            return moq_wire_String_ref { lent: Text::none() };
+        }
+        Ok(it) => it,
+    };
+    let (own, lent) = own.lend_text(|it| it.as_str());
+    own.end();
+    moq_wire_String_ref { lent }
+}
+
+pub unsafe fn moq_wire_String_view(c_text: &'static [u8], c_out: &mut Slot<moq_wire_String_ref>) -> bool
+    requires { c_out.old ≡ None }
+{
+    match Text::view(c_text) {
+        None => false,
+        Some(lent) => {
+            c_out.put(moq_wire_String_ref { lent });
+            true
+        }
+    }
+}
+
+pub unsafe fn moq_wire_String_clone(c_self: moq_wire_String_ref, c_status: Option<&mut i32>) -> Option<moq_wire_String>
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return None;
+        }
+        Ok(it) => it,
+    };
+    let given = std::string::String::from(own.get());
+    own.end();
+    Some(moq_wire_String { handle: call::handle(given) })
+}
+
+pub unsafe fn moq_wire_String_eq(c_self: moq_wire_String_ref, c_other: moq_wire_String_ref, c_status: Option<&mut i32>) -> bool
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent.lent)) ⊎ (¬ (IsSome c_other.lent.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    if c_other.lent.is_none() { missing() }
+    let a0 = match c_other.lent.begin() {
+        Err(why) => {
+            own.end();
+            refused(c_status, why);
+            return false;
+        }
+        Ok(it) => it,
+    };
+    let given = own.get() == a0.get();
+    own.end();
+    a0.end();
+    given
+}
+
+pub unsafe fn moq_wire_String_hash(c_self: moq_wire_String_ref, c_status: Option<&mut i32>) -> u64
+    requires { ⊤ }
+    panics_only_if { (c_status ≡ None) ⊎ (¬ (IsSome c_self.lent.lent)) }
+{
+    if c_self.lent.is_none() { missing() }
+    let own = match c_self.lent.begin() {
+        Err(why) => {
+            refused(c_status, why);
+            return 0;
+        }
+        Ok(it) => it,
+    };
+    let given = std::hash::hash_one(&own.get());
+    own.end();
+    given
+}
+

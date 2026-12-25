@@ -2,13 +2,13 @@
 
 ## Goal
 
-Update the `snek_status` documentation contract in [`snek-std/include/snek/std.h`](/snek-std/include/snek/std.h) so it matches what `rattle/ffi_runtime/src/call.rt` actually guarantees after [`ffi-glue-c`](/quest/m13/ffi-glue-c.md) lands — stating that callers must ignore the return value when a call reports a nonzero status (rather than promising zeroed output) and that passing a null status pointer aborts the process without printing a message — and regenerate and re-prove the checked-in FFI glue crates whose contract hashes incorporate `std.h`.
+Update the `snek_status` documentation contract in [`snek-std/include/snek/std.h`](/snek-std/include/snek/std.h) so it matches what `rattle/ffi_runtime/src/call.rt` actually guarantees — stating that callers must ignore the return value when a call reports a nonzero status (rather than promising zeroed output) and that passing a null status pointer aborts the process without printing a message — and regenerate and re-prove the checked-in FFI glue crates whose contract hashes incorporate `std.h`.
 
 Non-goals: adding abort messages or guaranteed zero-initialization in `rattle/ffi_runtime/src/call.rt`, or modifying `quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md` (already reconciled alongside planning this quest).
 
 ## Plan
 
-Follow-up of [PR #333](https://github.com/kixel-ai/rattle2/pull/333) (`quest/m13/ffi-glue-c.md`).
+Follow-up of [PR #333](https://github.com/kixel-ai/rattle2/pull/333).
 
 Decided 2026-12-25:
 - ✅ Match [`snek-std/include/snek/std.h`](/snek-std/include/snek/std.h)'s documented contract to `rattle/ffi_runtime/src/call.rt`'s actual minimal behavior (ignore return value on error; null status aborts without a message) and regenerate the checked-in glue crates and contract hashes (rejected: adding formatting/stderr I/O to `rattle/ffi_runtime/src/call.rt`'s `refused`/`missing` abort paths or zeroing every error return across all generated C shims).
@@ -26,17 +26,13 @@ Implementation:
   - **Proven:** regenerated Rattle C glue crates at 64-bit MIR via `just mir --upload`. **Tested only:** header text, contract hash checks, C/C++/Go/Python FFI replay suites under ASan.
   - Run `just ci` on x86-64 Linux (covering `snek-ffi`, `snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`, and `prove`).
 
-## Required
-
-- [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - introduces `rattle/ffi_runtime/src/call.rt` and the generated Rattle C glue crates whose contract hashes depend on `std.h`
-
 ## Closes
 
 - [snek ffi: std.h promises a zeroed result and an abort message that the Rattle glue doesn't give](https://github.com/kixel-ai/rattle2/issues/354)
 
 ## Related
 
-- [Break Cargo and snek-ffi lock convoys with prebuilt snek setup and per-task target dirs](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md) - notes `ffi-replay` deletion in `snek-ffi/test.sh` once `ffi-glue-c` lands
+- [Break Cargo and snek-ffi lock convoys with prebuilt snek setup and per-task target dirs](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md) - changes the scripts of `snek-ffi` too
 
 ## Hosts
 

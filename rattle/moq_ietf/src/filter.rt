@@ -7,7 +7,7 @@ use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
 use crate::{GroupOrder, Location, Param, Version};
 
 /// Which objects of a track a subscription wants.
-#[derive(Default, Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Default, Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub enum Filter {
     /// Every object, from the start of the track.
     Unfiltered,
@@ -24,7 +24,7 @@ pub enum Filter {
 }
 
 /// The last object of a [`Filter`].
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct EndLocation {
     pub group: u64,
     /// The last object in the group, or `None` for all of it.
@@ -253,7 +253,7 @@ impl Param for Filter {
 }
 
 /// The parameters of a FILL: objects that a subscription also wants from before it starts.
-#[derive(Default, Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Default, Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct Fill {
     pub group_order: Option<GroupOrder>,
     pub filter: Option<Filter>,

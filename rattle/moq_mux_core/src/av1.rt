@@ -8,7 +8,7 @@ use crate::annexb::Span;
 use crate::time::Timestamp;
 
 /// Why units can't be read.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq, Hash)]
 pub enum ObuError {
     /// The size has more than 8 bytes, or is above 32 bits.
     SizeTooLarge,

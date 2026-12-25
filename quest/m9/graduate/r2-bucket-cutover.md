@@ -7,7 +7,7 @@
 ## Plan
 
 - Backfill every committed `program.sha256` MIR in `rattle2` plus `stdlib-3237c149`'s `stdlib.tar.zst` into the `mir.moq.dev` R2 bucket via `snek upload --backfill`.
-- Update root [`snek.toml`](/snek.toml) to use `https://mir.moq.dev` and remove the old `gh release` `mir-0`..`mir-f` upload/download code from [`snek/src/mir.rs`](/snek/src/mir.rs) and [`rattle/toolchain.sh`](/rattle/toolchain.sh) (keep existing GitHub Release assets intact so old commits stay buildable).
+- Update root [`snek.toml`](/snek.toml) to use `https://mir.moq.dev` and remove the old `gh release` `mir-0`..`mir-f` upload/download code from [`snek/src/mir.rs`](/snek/src/mir.rs) and `snek toolchain` (keep existing GitHub Release assets intact so old commits stay buildable).
 - Verify `snek upload --check` passes on x86-64 Linux and `snek fetch` + `just ci` pass on a clean cache without `gh` credentials.
 
 ## Waiting

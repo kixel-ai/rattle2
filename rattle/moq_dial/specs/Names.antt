@@ -1,5 +1,5 @@
 -- What a table of values by name says of each.
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, true, ℕ, ◌&&◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, true, ℕ, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌
 from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
 from Rattle.kuic_tokens.specs.Hashes use siphash
 from Rattle.moq_data.types use seeds-Tagged as Tagged
@@ -29,3 +29,12 @@ mod _ {V : Type 0} where
 
   abbrev pub size : Names V → ℕ
   size it = hashed.size it.map
+
+  -- Every key's tag is the one that its name has with these seeds.
+  abbrev pub AreTagged : Seeds → List (Tagged (List ℕ) × V) → Type 0
+  AreTagged seeds map =
+      (key : Tagged (List ℕ)) → is_some (hashed.lookup map (same_name key)) ≡ true → key.tag ≡ siphash seeds.key0 seeds.key1 key.key
+
+abbrev pub among : List (List ℕ) → List ℕ → Bool
+among [] _ = false
+among (first ∷ rest) name = same_bytes name first || among rest name

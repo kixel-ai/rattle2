@@ -1,0 +1,27 @@
+-- Every owner is an attempt or a connection, and not both.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.kuic_tables.specs.Routes use owner_of, same_id
+from Rattle.kuic_tables.types use attempts-Attempt as Attempt, routes-Held as Held
+from native.List use length
+from std.List use List
+from std.Bool use cond
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub one : {V : Type 0} → Option V → ℕ
+one none = 0
+one (some _) = 1
+
+mod _ {V : Type 0} where
+  -- This key has a value now (1) or none (0), and all others are as they were.
+  pub record Counts (id now : ℕ) (old new : List (ℕ × V)) : Type 0 where
+    pub keys : (other : ℕ) → one (owner_of new other) ≡ cond (same_id id other) now (one (owner_of old other))
+    pub size : length new + one (owner_of old id) ≡ length old + now
+
+  pub record SameKeys (old new : List (ℕ × V)) : Type 0 where
+    pub keys : (other : ℕ) → one (owner_of new other) ≡ one (owner_of old other)
+    pub size : length new ≡ length old
+
+pub record Split {T : Type 0} (owners : List (ℕ × List Held)) (attempts : List (ℕ × Attempt T)) (connections : List (ℕ × ℕ)) : Type 0 where
+  pub each : (id : ℕ) → one (owner_of owners id) ≡ one (owner_of attempts id) + one (owner_of connections id)
+  pub all : length owners ≡ length attempts + length connections

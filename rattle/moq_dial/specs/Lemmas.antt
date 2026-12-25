@@ -6,11 +6,11 @@ from Rattle.core.specs.Traits.Iterator.Counted use firsts
 from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
 from Rattle.kuic_tokens.specs.Hashes use siphash
 from Rattle.moq_dial.specs.Dials use is_in
-from Rattle.moq_dial.specs.Names use is_some, same_name, tagged, value_in
+from Rattle.moq_dial.specs.Names use AreTagged, among, is_some, same_name, tagged, value_in
 from Rattle.moq_dial.specs.Targets use same_bytes
 from Rattle.moq_dial.types use names-Seeds as Seeds
 from Rattle.moq_data.types use seeds-Tagged as Tagged
-from Rattle.std.specs.Collections.Hashed use Assigns, Lends, lookup
+from Rattle.std.specs.Collections.Hashed use AreDistinct, Assigns, Lends, lookup
 from RattleOwnership.References use MutValue
 from native.List use get_elem?, take_of_length-le
 from std.Path use ap, subst, sym, ◌∙◌
@@ -110,3 +110,102 @@ popped (first ∷ more) rest last x at_last left is =
     sym (take_of_length-le (first ∷ more) {i = length more + 1} omega)
       ∙ take_next (first ∷ more) (length more) there
       ∙ ap (λ l. l ++ [ x ]) (ap (λ n. take n (first ∷ more)) shorter ∙ sym left)
+
+-- ---- How many names a table has
+
+apart_tags : (x y : Tagged (List ℕ)) → same_name x y ≡ true → (x.tag ≡ y.tag) × (x.key ≡ y.key)
+apart_tags x y e = elim (either (same_bytes x.key y.key)) [
+    | inl same ↦ (tags (is_eq (nat_cmp x.tag y.tag)) refl (grind only (same, e)), equal x.key y.key same)
+    | inr other ↦ absurd (grind only (other, e))
+  ]
+  where
+    tags : (b : Bool) → is_eq (nat_cmp x.tag y.tag) ≡ b → b ≡ true → x.tag ≡ y.tag
+    tags _ is yes_ = let same : is_eq (nat_cmp x.tag y.tag) ≡ true = is ∙ yes_ in grind only same
+
+-- A step for one name leaves each name with the tag that it should have.
+pub tagged_still : {V : Type 0} (seeds : Seeds) (name : List ℕ) (tag : ℕ) → tag ≡ siphash seeds.key0 seeds.key1 name
+    → (value : Option V) (old new : List (Tagged (List ℕ) × V))
+    → ((key : Tagged (List ℕ)) → lookup new (same_name key)
+        ≡ cond (same_name (record { tag = tag; key = name }) key) value (lookup old (same_name key)))
+    → AreTagged seeds old → AreTagged seeds new
+tagged_still seeds name tag is value old new each were key there = elim (either (same_name (record { tag = tag; key = name }) key)) [
+    | inl same ↦
+      let (tags, keys) = apart_tags (record { tag = tag; key = name }) key same in
+      sym tags ∙ is ∙ ap (siphash seeds.key0 seeds.key1) keys
+    | inr other ↦
+      were key (sym (ap is_some (each key ∙ ap (λ b. cond b value (lookup old (same_name key))) other)) ∙ there)
+  ]
+
+-- The same for a step that lends what the name has.
+pub tagged_lent : {V : Type 0} {hash : Tagged (List ℕ) → ℕ → Type 0} (seeds : Seeds) (name : List ℕ) (tag : ℕ)
+    → tag ≡ siphash seeds.key0 seeds.key1 name → (old new : List (Tagged (List ℕ) × V)) (it : Option (MutValue V))
+    → Lends same_name hash (same_name (record { tag = tag; key = name })) old new it → AreTagged seeds old → AreTagged seeds new
+tagged_lent seeds _ _ _ _ _ None lends were = subst (AreTagged seeds) (sym lends.1) were
+tagged_lent seeds name tag is old new (Some it) lends were = tagged_still seeds name tag is (Some it.new) old new lends.1.lookups were
+
+mod _ {K : Type 0} (eq : K → K → Bool) where
+  abbrev pub in_list : List K → K → Bool
+  in_list [] _ = false
+  in_list (first ∷ rest) key = eq key first || in_list rest key
+
+  abbrev pub minus : List K → K → List K
+  minus [] _ = []
+  minus (first ∷ rest) key = cond (eq key first) rest (first ∷ minus rest key)
+
+mod _ {K : Type 0} {eq : K → K → Bool} (own : (x : K) → eq x x ≡ true) (same : (x y : K) → eq x y ≡ true → x ≡ y) where
+  minus_length : (list : List K) (key : K) → in_list eq list key ≡ true → length (minus eq list key) + 1 ≡ length list
+  minus_length [] _ e = absurd (grind only e)
+  minus_length (first ∷ rest) key e = elim (either (eq key first)) [
+      | inl here ↦ grind only here
+      | inr here ↦ grind only (here, e, minus_length rest key (grind only (here, e)))
+    ]
+
+  minus_others : (list : List K) (key other : K) → eq other key ≡ false → in_list eq list other ≡ true → in_list eq (minus eq list key) other ≡ true
+  minus_others [] _ _ _ e = e
+  minus_others (first ∷ rest) key other apart e = elim (either (eq key first)) [
+      | inl here ↦
+        let not_first : eq other first ≡ false = ap (eq other) (sym (same key first here)) ∙ apart in
+        grind only (here, e, not_first)
+      | inr here ↦ elim (either (eq other first)) [
+          | inl there ↦ grind only (here, there)
+          | inr there ↦ grind only (here, there, minus_others rest key other apart (grind only (there, e)))
+        ]
+    ]
+
+  -- A table whose keys are all on a list has no more entries than that.
+  pub no_longer : {V : Type 0} (table : List (K × V)) (list : List K) → AreDistinct eq table
+      → ((key : K) → is_some (lookup table (eq key)) ≡ true → in_list eq list key ≡ true)
+      → length table ≤ length list
+  no_longer [] _ _ _ = omega
+  no_longer (first ∷ rest) list (alone, distinct) covers =
+      let has_first : in_list eq list first.0 ≡ true = covers first.0 (grind only (own first.0)) in
+      let shorter = minus_length list first.0 has_first in
+      let fits = no_longer rest (minus eq list first.0) distinct λ key there.
+        let apart : eq key first.0 ≡ false = elim (either (eq key first.0)) [
+            | inl e ↦ absurd (grind only (there, alone, ap (λ k. lookup rest (eq k)) (same key first.0 e)))
+            | inr e ↦ e
+          ] in
+        minus_others list first.0 key apart (covers key (grind only (apart, there))) in
+      omega only (shorter, fits)
+
+pub no_more_names : {V : Type 0} (seeds : Seeds) (map : List (Tagged (List ℕ) × V)) (list : List (List ℕ))
+    → AreDistinct same_name map → AreTagged seeds map
+    → ((name : List ℕ) → is_some (value_in seeds map name) ≡ true → among list name ≡ true)
+    → length map ≤ length list
+no_more_names seeds map list distinct tagged_so covers =
+    subst (λ n. length map ≤ n) (long list) (no_longer name_itself all_same map (all list) distinct λ key there.
+      let is : tagged seeds key.key ≡ key = λ i. record { tag = sym (tagged_so key there) i; key = key.key } in
+      ap (in_list same_name (all list)) (sym is) ∙ in_all list key.key
+        ∙ covers key.key (ap (λ k. is_some (lookup map (same_name k))) is ∙ there))
+  where
+    all : List (List ℕ) → List (Tagged (List ℕ))
+    all [] = []
+    all (first ∷ rest) = tagged seeds first ∷ all rest
+    long : (names : List (List ℕ)) → length (all names) ≡ length names
+    long [] = refl
+    long (first ∷ rest) = grind only (long rest)
+    in_all : (names : List (List ℕ)) (name : List ℕ) → in_list same_name (all names) (tagged seeds name) ≡ among names name
+    in_all [] _ = refl
+    in_all (first ∷ rest) name = grind only (by_name seeds name first, in_all rest name)
+    all_same : (x y : Tagged (List ℕ)) → same_name x y ≡ true → x ≡ y
+    all_same x y e = let (tags, keys) = apart_tags x y e in λ i. record { tag = tags i; key = keys i }

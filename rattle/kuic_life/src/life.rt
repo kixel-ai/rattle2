@@ -92,6 +92,11 @@ impl Life {
         self.lost.as_ref()
     }
 
+    /// What sending needs: why the connection ended, and when the peer was heard.
+    pub fn lend(&mut self) -> (Option<&Lost>, &mut Liveness) {
+        (self.lost.as_ref(), &mut self.liveness)
+    }
+
     /// When to call [`Self::on_timeout`].
     pub fn next_timeout(&self) -> Option<Instant> {
         earlier(earlier(self.idle, self.close), self.stale)
@@ -164,6 +169,11 @@ impl Life {
     /// The peer said how long it stays.
     pub fn set_idle_timeout(&mut self, idle: Option<Duration>) {
         self.limits.idle = idle;
+    }
+
+    /// How long the peer may say nothing before it is asked.
+    pub fn set_ping_interval(&mut self, interval: Duration) {
+        self.limits.ping = Some(interval);
     }
 
     /// The handshake is complete.

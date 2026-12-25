@@ -1,0 +1,230 @@
+//! The state, its timers, and its end.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_fields::Side;
+use kuic_keys::{Keyring, OpenKey};
+use kuic_life::{Due, Life, Lost};
+use kuic_loss::{Context, Shared, arm, check_ack_frequency, on_timeout, probe_timeout};
+use kuic_numbers::Random;
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_packets_in::Kept;
+use kuic_route::moves::Controllers;
+use kuic_route::{Around, Route};
+use kuic_timing::{AckFrequencyState, PathTimer};
+use std::time::Duration;
+
+#[keyed_by(HeaderKey, PacketKey)]
+pub struct Core<C, H: HeaderKey, S: PacketKey, O> {
+    pub(crate) side: Side,
+    /// The highest level that there were keys for.
+    pub(crate) highest: SpaceId,
+    /// The handshake is confirmed, and its keys are gone (RFC 9001, section 4.1.2).
+    pub(crate) confirmed: bool,
+    pub(crate) life: Life,
+    pub(crate) route: Route<C>,
+    pub(crate) ring: Keyring<H, S, O>,
+    pub(crate) kept: Kept,
+    /// When more of the handshake last went out before a probe timeout.
+    pub(crate) recovered: Option<Instant>,
+}
+
+/// What the path's timers did.
+#[derive(Copy, Clone)]
+pub struct Fired {
+    /// The path carries less than it did, so datagrams that wait may be too large.
+    pub black_hole: bool,
+    /// The path's address is validated, and the peer may be told of it.
+    pub validated: bool,
+}
+
+pub(crate) fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if b.to_nanos() < a.to_nanos() { b } else { a }),
+        (Some(it), None) | (None, Some(it)) => Some(it),
+        (None, None) => None,
+    }
+}
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
+    /// One that has no keys yet. The first key phase has `first_phase` packets.
+    pub fn new(side: Side, life: Life, route: Route<C>, first_phase: u64) -> Core<C, H, S, O> {
+        Core {
+            side,
+            highest: SpaceId::Initial,
+            confirmed: false,
+            life,
+            route,
+            ring: Keyring::new(first_phase),
+            kept: Kept::new(),
+            recovered: None,
+        }
+    }
+
+    pub fn side(&self) -> Side {
+        self.side
+    }
+
+    pub fn highest(&self) -> SpaceId {
+        self.highest
+    }
+
+    pub fn is_confirmed(&self) -> bool {
+        self.confirmed
+    }
+
+    pub fn has_keys(&self, space: SpaceId) -> bool {
+        self.ring.has(space)
+    }
+
+    pub fn life(&self) -> &Life {
+        &self.life
+    }
+
+    pub fn life_mut(&mut self) -> &mut Life {
+        &mut self.life
+    }
+
+    pub fn route(&self) -> &Route<C> {
+        &self.route
+    }
+
+    pub fn route_mut(&mut self) -> &mut Route<C> {
+        &mut self.route
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.life.state().is_closed()
+    }
+
+    pub fn context(&self, now: Instant) -> Context {
+        Context { now, path: self.route.id, side: self.side, closed: self.is_closed(), confirmed: self.confirmed, highest: self.highest }
+    }
+
+    pub fn probe_timeout(&self, space: SpaceId, frequency: &AckFrequencyState) -> Duration {
+        probe_timeout(&self.route.path, space, frequency)
+    }
+
+    /// How many bytes come around the frames of a 1-RTT packet, at most.
+    pub fn overhead(&self) -> usize {
+        self.ring.overhead_1rtt(self.route.theirs.active().as_slice().len() as u8, 4)
+    }
+
+    // ---- Its timers
+
+    /// When to call [`Self::on_timeout`] and [`Self::on_life_timeout`].
+    pub fn next_timeout(&self) -> Option<Instant> {
+        earlier(self.life.next_timeout(), self.route.path.next_timeout())
+    }
+
+    /// Takes a timer of the path that is due.
+    fn takes(&mut self, timer: PathTimer, now: Instant) -> bool {
+        let timers = &mut self.route.path.timers;
+        if !timers.is_expired(timer, now) {
+            return false;
+        }
+        timers.stop(timer);
+        true
+    }
+
+    /// Does what the path's timers ask for by `now`.
+    pub fn on_timeout<R: Random, F: Controllers<C>>(&mut self, now: Instant, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> Fired {
+        let mut fired = Fired { black_hole: false, validated: false };
+        let context = self.context(now);
+        if self.takes(PathTimer::LossDetection, now) {
+            fired.black_hole = on_timeout(&mut self.route.path, context, shared);
+            if let Some(limits) = &around.limits {
+                check_ack_frequency(&self.route.path, limits, shared);
+            }
+        }
+        if self.takes(PathTimer::PathValidation, now) {
+            fired.validated = self.route.on_silence(context, shared, around);
+        }
+        if self.takes(PathTimer::KeepAlive, now) {
+            self.ask(now, shared.frequency);
+        }
+        if self.takes(PathTimer::MaxAckDelay, now) {
+            self.route.path.spaces.data.acks.on_timeout();
+        }
+        fired
+    }
+
+    /// Does the next thing that the connection's life asks for by `now`. Ask again until nothing is due.
+    pub fn on_life_timeout(&mut self, now: Instant, frequency: &AckFrequencyState) -> Option<Due> {
+        let pto = self.probe_timeout(self.highest, frequency);
+        let due = self.life.on_timeout(now, pto)?;
+        if due != Due::Stale {
+            self.silence();
+        }
+        Some(due)
+    }
+
+    /// Sets the timer of loss detection again, once something else than a packet changed what it goes by.
+    pub fn arm(&mut self, now: Instant, frequency: &AckFrequencyState) {
+        let context = self.context(now);
+        arm(&mut self.route.path, context, frequency);
+    }
+
+    /// No packet of the key phase before comes any more.
+    pub fn forget_prev(&mut self) {
+        self.ring.forget_prev();
+    }
+
+    // ---- Asking a peer that says nothing
+
+    /// Sets when to ask the peer whether it's there, and when it counts as stale.
+    pub fn arm_keep_alive(&mut self, frequency: &AckFrequencyState) {
+        let pto = self.probe_timeout(SpaceId::Data, frequency);
+        self.life.arm_stale(pto);
+        let sent = self.route.path.spaces.data.time_of_last_ack_eliciting;
+        match self.life.ask_at(sent, pto) {
+            Some(at) => self.route.path.timers.set(PathTimer::KeepAlive, at),
+            None => self.route.path.timers.stop(PathTimer::KeepAlive),
+        }
+    }
+
+    /// Changes how long the peer may say nothing before it is asked.
+    pub fn set_ping_interval(&mut self, interval: Duration, frequency: &AckFrequencyState) {
+        if !self.is_closed() {
+            self.life.set_ping_interval(interval);
+            self.arm_keep_alive(frequency);
+        }
+    }
+
+    /// Asks the peer if it said nothing for long enough. The timer may be too early, as only ACKs move it.
+    fn ask(&mut self, now: Instant, frequency: &AckFrequencyState) {
+        let pto = self.probe_timeout(SpaceId::Data, frequency);
+        let sent = self.route.path.spaces.data.time_of_last_ack_eliciting;
+        let Some(mut at) = self.life.ask_at(sent, pto) else { return };
+        if at.to_nanos() <= now.to_nanos() {
+            self.route.path.keep_alive_probe = true;
+            let Some(again) = self.life.ask_again_at(now, pto) else { return };
+            at = again;
+        }
+        self.route.path.timers.set(PathTimer::KeepAlive, at);
+    }
+
+    // ---- Its end
+
+    /// Ends the connection, and says whether it was open until now. Only the first reason counts.
+    pub fn end(&mut self, lost: Lost, now: Instant, frequency: &AckFrequencyState) -> bool {
+        let pto = self.probe_timeout(self.highest, frequency);
+        let was_open = self.life.end(lost, now, pto);
+        if was_open {
+            self.silence();
+        }
+        was_open
+    }
+
+    /// A closed connection waits for nothing on its path, and reads none of what came too early.
+    fn silence(&mut self) {
+        self.route.path.stop_timers();
+        self.kept.clear();
+    }
+
+    /// Everything can go.
+    pub fn retire(self) {
+        let Core { ring, life: _, route: _, kept: _, side: _, highest: _, confirmed: _, recovered: _ } = self;
+        ring.retire();
+    }
+}

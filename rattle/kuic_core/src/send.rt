@@ -1,0 +1,100 @@
+//! What goes out.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_fields::ConnectionId;
+use kuic_frame::Close;
+use kuic_frames_out::{Sources, Tokens};
+use kuic_keys::{NextKeys, OpenKey};
+use kuic_loss::Shared;
+use kuic_numbers::{Arrivals, Random};
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_packets_out::{Ask, Envelope, Outcome, Sender, transmit};
+use kuic_probe::BandwidthProbe;
+use kuic_settings::Bucket;
+use kuic_timing::TimerTable;
+use kuic_timing::ack_frequency::Limits;
+use kuic_timing::stats::{FrameStats, UdpStats};
+
+use crate::core::Core;
+
+/// What the headers have, besides the peer's ID.
+#[derive(Copy, Clone)]
+pub struct Header<'a> {
+    /// Our ID in the handshake.
+    pub src_cid: ConnectionId,
+    /// What a client's Initial returns to the server.
+    pub token: &'a [u8],
+    pub version: u32,
+    /// The peer takes packets without the fixed bit (RFC 9287).
+    pub grease: bool,
+    /// The spin bit is used as intended, rather than random.
+    pub spins: bool,
+    ghost short: { length token.now < 2 ^ 62 },
+}
+
+/// The connection's parts that sending changes, each lent for one call.
+#[derive_where(Drop)]
+pub struct Lent<'a, N, R, T> {
+    pub shared: Shared<'a>,
+    /// What the peer allows of ACK_FREQUENCY, if it knows that frame.
+    pub limits: Option<Limits>,
+    pub probe: &'a mut BandwidthProbe,
+    /// When packets came, if the peer wants to know.
+    pub arrivals: Option<&'a mut Arrivals>,
+    pub tokens: &'a mut T,
+    pub frames: &'a mut FrameStats,
+    pub session: &'a mut N,
+    pub random: &'a mut R,
+    pub timers: &'a mut TimerTable,
+    /// The most to send, whatever the path carries.
+    pub rate: Option<&'a mut Bucket>,
+    pub udp: &'a mut UdpStats,
+}
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
+    /// Fills `out` with the datagrams that may go now, at most `datagrams` of them. `is_full` says that the streams take no more from the
+    /// application.
+    pub fn transmit<N: NextKeys<S, O>, R: Random, T: Tokens>(
+        &mut self,
+        now: Instant,
+        header: &Header<'_>,
+        datagrams: usize,
+        is_full: bool,
+        lent: Lent<'_, N, R, T>,
+        out: &mut Vec<u8>,
+    ) -> Outcome {
+        let context = self.context(now);
+        let Lent { shared, limits, probe, arrivals, tokens, frames, session, random, timers, rate, udp } = lent;
+        let Shared { config, packets, streams, frequency } = shared;
+        let slow = self.probe_timeout(SpaceId::Data, frequency);
+        let fast = self.probe_timeout(SpaceId::Initial, frequency);
+        let ping = self.life.ask_interval(slow);
+        let established = self.life.state().is_established();
+        let envelope = Envelope {
+            dst_cid: self.route.theirs.active(),
+            src_cid: header.src_cid,
+            token: header.token,
+            version: header.version,
+            grease: header.grease,
+            spins: header.spins,
+            local: self.route.local,
+        };
+        let (lost, liveness) = self.life.lend();
+        let reason: Option<Close<'_>> = match lost {
+            Some(it) => it.close(),
+            None => None,
+        };
+        let ask = Ask { context, envelope, datagrams, established, reason: reason.as_ref(), is_full, ping };
+        let sources = Sources { config, packets, streams, frequency, limits, probe, arrivals, ids: &self.route.ours, tokens, stats: frames };
+        let mut sender = Sender { sources, session, random, timers, liveness, rate, udp };
+        let outcome = transmit(&mut self.route.path, &mut self.ring, &ask, &mut sender, out);
+        if let Some(space) = outcome.asked {
+            self.life.on_asked(now, if space == SpaceId::Data { slow } else { fast });
+        }
+        if outcome.closed {
+            self.life.on_close_sent();
+        }
+        outcome
+    }
+}

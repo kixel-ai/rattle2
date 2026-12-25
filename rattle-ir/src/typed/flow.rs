@@ -210,7 +210,10 @@ fn find_uses<'a>(body: &'a [Statement], uses: &mut HashMap<usize, Uses<'a>>) {
                 set = Some(*local);
                 in_vector(vector, &mut read);
             }
-            Statement::ReadConstant(local, ..) => set = Some(*local),
+            Statement::ReadConstant(local, witness, ..) => {
+                set = Some(*local);
+                in_generic(witness, &mut read);
+            }
             Statement::WithWitness(_)
             | Statement::Exit(_)
             | Statement::Abort
@@ -336,7 +339,11 @@ impl Walk {
                 self.sees_all(read, &state)?;
                 self.sets(statement, *local, &mut state)?;
             }
-            Statement::ReadConstant(local, ..) => self.sets(statement, *local, &mut state)?,
+            Statement::ReadConstant(local, witness, ..) => {
+                in_generic(witness, &mut read);
+                self.sees_all(read, &state)?;
+                self.sets(statement, *local, &mut state)?;
+            }
             Statement::Storage(local, _, body) => {
                 self.sets(statement, *local, &mut state)?;
                 state = self.statements(body, state)?;
@@ -408,8 +415,8 @@ pub fn operands(statement: &Statement) -> Vec<&Operand> {
             read.push(it);
         }
         Statement::WithWitness(opened) => read.push(&opened.table),
-        Statement::ReadConstant(..)
-        | Statement::Storage(..)
+        Statement::ReadConstant(_, witness, ..) => in_generic(witness, &mut read),
+        Statement::Storage(..)
         | Statement::Block(_)
         | Statement::Loop(_)
         | Statement::Exit(_)
@@ -429,8 +436,23 @@ fn in_place<'a>(place: &'a Place, read: &mut Vec<&'a Operand>) {
 }
 
 fn in_callee<'a>(callee: &'a Callee, read: &mut Vec<&'a Operand>) {
-    if let Callee::Indirect(it) = callee {
-        read.push(it);
+    match callee {
+        Callee::Function(_, arguments) => {
+            arguments.iter().for_each(|it| in_generic(it, read));
+        }
+        Callee::Method(witness, _, _, arguments) => {
+            in_generic(witness, read);
+            arguments.iter().for_each(|it| in_generic(it, read));
+        }
+        Callee::Indirect(it) => read.push(it),
+    }
+}
+
+/// The address of a `dyn`'s table is read where MIR names the witness that it stands for.
+fn in_generic<'a>(generic: &'a Generic, read: &mut Vec<&'a Operand>) {
+    match generic {
+        Generic::Known(_) => {}
+        Generic::Table(it) | Generic::TablePart(it, _) => read.push(it),
     }
 }
 
@@ -459,12 +481,14 @@ fn in_rvalue<'a>(rvalue: &'a Rvalue, read: &mut Vec<&'a Operand>) {
         Rvalue::Construct(_, _, it) | Rvalue::Intrinsic(_, _, it) => read.extend(it),
         Rvalue::Load(it) | Rvalue::AddressOf(it) | Rvalue::VariantAt(it) => in_place(it, read),
         Rvalue::FunctionPointer(it) => in_callee(it, read),
+        Rvalue::SizeFrom(it) | Rvalue::AlignFrom(it) => in_generic(it, read),
+        Rvalue::IsSame(left, right) => {
+            in_generic(left, read);
+            in_generic(right, read);
+        }
         Rvalue::SizeOf(_)
         | Rvalue::AlignOf(_)
-        | Rvalue::SizeFrom(_)
-        | Rvalue::AlignFrom(_)
         | Rvalue::ConstValue(_)
-        | Rvalue::IsSame(..)
         | Rvalue::TablePointer(_)
         | Rvalue::StaticPointer(_)
         | Rvalue::ThreadLocalPointer(_) => {}

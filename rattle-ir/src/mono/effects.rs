@@ -31,6 +31,7 @@ impl EffectFlags {
     pub const MAY_ALLOC: EffectFlags = EffectFlags(1 << 1);
     /// It runs code that isn't the program's: a closure of the caller's, a function of C's, or what stands in for a crate.
     pub const MAY_CALLBACK: EffectFlags = EffectFlags(1 << 2);
+    /// It has a vector, or a `mul_add`, for either of which a CPU may have better instructions than each has.
     pub const USES_SIMD: EffectFlags = EffectFlags(1 << 3);
     /// Rattle proves it only for pointers of 64 bits. See [`Wide`].
     pub const NEEDS_64BIT: EffectFlags = EffectFlags(1 << 4);
@@ -358,8 +359,14 @@ impl Seeds<'_, '_> {
 
     /// It names all that there is, so that a new one doesn't compile until someone says here what it does.
     fn rvalue(&mut self, rvalue: &Rvalue) {
-        let Rvalue::Intrinsic(intrinsic, ..) = rvalue else {
-            return;
+        let intrinsic = match rvalue {
+            Rvalue::Intrinsic(it, ..) => it,
+            // One instruction with FMA, and a call of a function without.
+            Rvalue::MulAdd(..) => {
+                self.own.flags |= EffectFlags::USES_SIMD;
+                return;
+            }
+            _ => return,
         };
         self.own.flags |= match intrinsic {
             Intrinsic::Wait | Intrinsic::Wake | Intrinsic::SystemCall(_) => EffectFlags::MAY_BLOCK,

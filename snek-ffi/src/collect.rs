@@ -104,6 +104,7 @@ struct Raw {
 struct Traits {
     clone: bool,
     eq: bool,
+    hash: bool,
 }
 
 impl<'a> Collector<'a> {
@@ -421,6 +422,7 @@ impl<'a> Collector<'a> {
         let all = Traits {
             clone: true,
             eq: true,
+            hash: true,
         };
         let and = |parts: Vec<&Type>| {
             parts.into_iter().fold(all, |all, it| {
@@ -428,11 +430,16 @@ impl<'a> Collector<'a> {
                 Traits {
                     clone: all.clone && it.clone,
                     eq: all.eq && it.eq,
+                    hash: all.hash && it.hash,
                 }
             })
         };
         match ty {
-            Type::F32 | Type::F64 => Traits { eq: false, ..all },
+            Type::F32 | Type::F64 => Traits {
+                eq: false,
+                hash: false,
+                ..all
+            },
             Type::Array(_, it) | Type::Option(it) | Type::Ref(_, it) => self.traits(it),
             Type::Result(ok, err) => and(vec![ok, err]),
             Type::Tuple(parts) => and(parts.iter().collect()),
@@ -458,6 +465,7 @@ impl<'a> Collector<'a> {
         Traits {
             clone: made.is_some_and(|it| it.is_copy || clone(it)),
             eq: made.is_some_and(|it| it.is_eq),
+            hash: made.is_some_and(|it| it.is_hash),
         }
     }
 
@@ -819,9 +827,10 @@ impl<'a> Collector<'a> {
         Ok(())
     }
 
-    /// `==` and a hash, where Rattle derives them.
+    /// `==` where Rattle derives it, and a hash unless the crate has its own.
     fn compared(&mut self, ty: &Type) {
-        if !self.traits(ty).eq {
+        let traits = self.traits(ty);
+        if !traits.eq {
             return;
         }
         let path = self.api.path(ty).cloned().unwrap_or_default();
@@ -832,10 +841,14 @@ impl<'a> Collector<'a> {
             ty: Receiver::Ref.of(&self.api, ty),
         }];
         eq.ok = Type::Bool;
+        self.methods(ty).push(eq);
+        if !traits.hash {
+            return;
+        }
         let docs = "A hash, the same for any two that are equal, and another in each process.";
         let mut hash = made_up(&path, "hash", docs, Access::Hash);
         hash.ok = Type::Int(Int::U64);
-        self.methods(ty).extend([eq, hash]);
+        self.methods(ty).push(hash);
     }
 
     /// The functions that make an object of its parts, look at them, and take it apart again.

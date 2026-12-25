@@ -52,8 +52,10 @@ pub struct Named {
     pub is_copy: bool,
     pub is_send: bool,
     pub is_sync: bool,
-    /// Whether Rattle derives `PartialEq` and `Eq` for it. Rust's type then has both, and a `Hash` that agrees with them.
+    /// Whether Rattle derives `PartialEq` and `Eq` for it. Rust's type then has both.
     pub is_eq: bool,
+    /// Whether Rust's type has a `Hash` too, which agrees with them. It has none if the crate, or that of a part, writes its own.
+    pub is_hash: bool,
     /// For a `Copy` type, the larger size and the larger alignment of those that it has for 32 and 64 bits.
     pub room: Option<(u64, u64)>,
 }
@@ -88,6 +90,7 @@ impl Emitter<'_, '_> {
             is_send: shape.is_send,
             is_sync: shape.is_sync,
             is_eq: self.is_eq(id)?,
+            is_hash: self.is_hash(id)?,
             room: match is_copy {
                 true => {
                     let [one, other] = self.layouts(id)?;
@@ -110,6 +113,20 @@ impl Emitter<'_, '_> {
                 Kind::Value(it) => it.traits.partial_eq && it.traits.eq,
                 Kind::Opaque(_) => self.is_copy(id)? && self.numbers(id, "")?.is_some(),
             })
+    }
+
+    /// Whether Rust's type can have a hash of what its `==` compares. The crate's own may be another one, which nothing here
+    /// translates.
+    pub fn is_hash(&mut self, id: Id) -> Result<bool> {
+        if !self.is_eq(id)? {
+            return Ok(false);
+        }
+        let path = self.path_of(id)?;
+        let shape = &self.interface.types[&path];
+        Ok(match &*self.kind(id)? {
+            Kind::Value(it) => it.traits.hash,
+            Kind::Opaque(_) => !shape.has_own("Hash"),
+        })
     }
 
     /// Each number of an opaque value, from the place that has it, if it has nothing else. A comparison of these reads no

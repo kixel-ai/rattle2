@@ -703,6 +703,13 @@ impl<'p> ExportSchema<'p> {
                 ));
             }
             match it.structure.clone()? {
+                // Its crate would say that it is linear, or what else to know of it.
+                Structure::Hidden if it.shape.is_none() => {
+                    return Err(format!(
+                        "no translation for its `{}`: nothing says what it is",
+                        it.written.rust()
+                    ));
+                }
                 Structure::Slice(it)
                 | Structure::Vec(it)
                 | Structure::Array(it, _)

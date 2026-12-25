@@ -115,6 +115,25 @@ fn passes_on(function: &Function, method: &str) -> bool {
 /// The values of an item's parameters and terms. One with no value only matters if something uses it.
 pub type Environment = Vec<Result<Id>>;
 
+/// A path with `u64` for each `usize` in it and `i64` for each `isize`, but not for a part of a longer name.
+fn path_in_rattle(path: &str) -> String {
+    let mut out = String::new();
+    let mut rest = path;
+    while !rest.is_empty() {
+        let is_word = |it: char| it.is_alphanumeric() || it == '_';
+        let end = rest.find(|it| !is_word(it)).unwrap_or(rest.len());
+        out += match &rest[..end] {
+            "usize" => "u64",
+            "isize" => "i64",
+            word => word,
+        };
+        let next = rest[end..].find(is_word).map_or(rest.len(), |it| end + it);
+        out += &rest[end..next];
+        rest = &rest[next..];
+    }
+    out
+}
+
 /// Where a witness's constant is.
 pub enum Held {
     Static(String),
@@ -283,7 +302,6 @@ impl<'p> Types<'p> {
         if let Some(&it) = self.same.get(&id) {
             return it;
         }
-        let path = |it: String| it.replace("usize", "u64").replace("isize", "i64");
         let ty = match self.get(id).clone() {
             Type::Usize => Type::Int(Int::U64),
             Type::Isize => Type::Int(Int::I64),
@@ -291,11 +309,11 @@ impl<'p> Types<'p> {
             Type::Simd(lane, count) => Type::Simd(self.in_rattle(lane), count),
             Type::MaybeUninit(inner) => Type::MaybeUninit(self.in_rattle(inner)),
             Type::Named(name, arguments) => Type::Named(
-                path(name),
+                path_in_rattle(&name),
                 arguments.iter().map(|&it| self.in_rattle(it)).collect(),
             ),
             Type::Witness(name, arguments) => Type::Witness(
-                path(name),
+                path_in_rattle(&name),
                 arguments.iter().map(|&it| self.in_rattle(it)).collect(),
             ),
             ty => ty,

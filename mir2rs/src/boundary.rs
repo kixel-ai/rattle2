@@ -381,7 +381,7 @@ impl Emitter<'_, '_> {
         Ok(text + &self.conversions(id)?)
     }
 
-    /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones.
+    /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones unless the crate has its own.
     fn equal_text(&mut self, name: &str, generics: &str, id: Id) -> Result<String> {
         let all = self.numbers(id, "self.0")?.unwrap_or_default();
         let equal: Vec<String> = all
@@ -392,18 +392,24 @@ impl Emitter<'_, '_> {
             true => "{ let _ = other; true }".to_string(),
             false => equal.join(" && "),
         };
+        let mut text = format!(
+            "impl{generics} PartialEq for {name}{generics} {{\n    #[inline]\n    fn eq(&self, other: &Self) -> bool {{\n        {equal}\n    }}\n}}\n\n\
+             impl{generics} Eq for {name}{generics} {{}}\n\n"
+        );
+        if !self.is_hash(id)? {
+            return Ok(text);
+        }
         let mut hash: Vec<String> = (all.iter())
             .map(|it| format!("core::hash::Hash::hash(&{it}, state);"))
             .collect();
         if hash.is_empty() {
             hash.push("let _ = state;".into());
         }
-        Ok(format!(
-            "impl{generics} PartialEq for {name}{generics} {{\n    #[inline]\n    fn eq(&self, other: &Self) -> bool {{\n        {equal}\n    }}\n}}\n\n\
-             impl{generics} Eq for {name}{generics} {{}}\n\n\
-             impl{generics} core::hash::Hash for {name}{generics} {{\n    #[inline]\n    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {{\n        {}\n    }}\n}}\n\n",
+        text += &format!(
+            "impl{generics} core::hash::Hash for {name}{generics} {{\n    #[inline]\n    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {{\n        {}\n    }}\n}}\n\n",
             hash.join("\n        ")
-        ))
+        );
+        Ok(text)
     }
 
     /// The conversions from and to a type, unless another type's text already has them.
@@ -565,7 +571,7 @@ impl Emitter<'_, '_> {
 
         // The crate's own comparison may be another one than Rust would derive.
         for name in &shape.implements {
-            if shape.derives.contains(name) {
+            if !shape.has_own(name) {
                 continue;
             }
             match name.as_str() {
@@ -574,6 +580,7 @@ impl Emitter<'_, '_> {
                     traits.eq = false;
                 }
                 "Eq" => traits.eq = false,
+                "Hash" => traits.hash = false,
                 "Clone" => traits.clone = false,
                 "Debug" => traits.debug = false,
                 _ => return Err(format!("no rule for its `{name}`")),
@@ -693,7 +700,10 @@ impl Emitter<'_, '_> {
             (value.traits.debug, "Debug"),
             (value.traits.partial_eq, "PartialEq"),
             (value.traits.partial_eq && value.traits.eq, "Eq"),
-            (value.traits.partial_eq && value.traits.eq, "Hash"),
+            (
+                value.traits.partial_eq && value.traits.eq && value.traits.hash,
+                "Hash",
+            ),
         ] {
             if is_there {
                 derived.push(name);

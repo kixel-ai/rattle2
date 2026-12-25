@@ -33,8 +33,9 @@ pub enum Type {
     Never,
     /// A `bool`, a `char` or an integer.
     Scalar(String),
-    /// It can't be a NaN.
+    /// It can be any NaN, as Rust's can.
     Float(Format),
+    /// Rattle's own code doesn't see which NaN it is.
     MaybeNan(Format),
     Reference {
         access: Access,
@@ -177,7 +178,7 @@ pub struct Shape {
     pub ghosts: Vec<String>,
     /// The crate says itself what the type's values are.
     pub has_owns: bool,
-    /// Of `Clone`, `Debug`, `PartialEq` and `Eq`, those that it has, derived or not.
+    /// Of `Clone`, `Debug`, `PartialEq`, `Eq` and `Hash`, those that it has, derived or not.
     pub implements: Vec<String>,
     /// Rattle's compiler found that it is `Send` and `Sync`, whatever its lifetimes.
     pub is_send: bool,
@@ -191,6 +192,12 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// Whether the crate writes this trait's `impl` itself, which may do something else than a derived one.
+    pub fn has_own(&self, name: &str) -> bool {
+        let is_it = |it: &String| it == name;
+        self.implements.iter().any(is_it) && !self.derives.iter().any(is_it)
+    }
+
     /// Whether nothing drops a value that its owner forgets.
     pub fn is_linear(&self) -> bool {
         let mut derives = self.derives.iter();

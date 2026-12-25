@@ -11,6 +11,13 @@ fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
 /// Builds this MIR's functions and `main` with rustc's checks for undefined behavior, and gives what it prints.
 #[track_caller]
 fn run(mir: &str, entries: &[&str], main: &str) -> String {
+    let (folder, program) = build(mir, entries, main);
+    succeeds(&mut Command::new(program), folder.path())
+}
+
+/// The program of [`run`], in a folder that lasts as long as the first of these.
+#[track_caller]
+fn build(mir: &str, entries: &[&str], main: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let entries: Vec<String> = entries.iter().map(|it| it.to_string()).collect();
     let translated = translate(mir, &entries).expect("a translation");
     let folder = tempfile::tempdir().expect("a folder");
@@ -34,7 +41,64 @@ fn run(mir: &str, entries: &[&str], main: &str) -> String {
             .args([&program, &folder.path().join("main.rs")]),
         folder.path(),
     );
-    succeeds(&mut Command::new(program), folder.path())
+    (folder, program)
+}
+
+/// Rattle proves that none of these happens, and a debug build stops where one does. A cast that doesn't fit is undefined in
+/// Rust, and an amount of 2^64 would be 0 if it were cut to 64 bits.
+#[test]
+fn a_debug_build_stops_at_what_the_proof_excludes() {
+    let mir = "
+        fn shl(_0: u128, _1: u128) -> u128 { let _2: u128 _2 = shl.strict u128 _0, _1 return _2 }
+        fn shr(_0: u32, _1: i128) -> u32 { let _2: u32 _2 = shr.strict u32 _0, _1 return _2 }
+        fn funnel(_0: u32, _1: u128) -> u32 { let _2: u32 _2 = intrinsic funnel_shl<u32>(_0, _0, _1) return _2 }
+        fn signed(_0: f64) -> i32 { let _1: i32 _1 = cast f64 -> i32 _0 return _1 }
+        fn unsigned(_0: f32) -> u8 { let _1: u8 _1 = cast f32 -> u8 _0 return _1 }
+        fn word(_0: f64) -> usize { let _1: usize _1 = cast f64 -> usize _0 return _1 }";
+    let entries = ["shl", "shr", "funnel", "signed", "unsigned", "word"];
+    let fits = [
+        ("shl(1, 127)", "170141183460469231731687303715884105728"),
+        ("shr(8, 3)", "1"),
+        ("funnel(3, 31)", "2147483649"),
+        ("signed(-7.9)", "-7"),
+        ("unsigned(255.5)", "255"),
+        ("word(4294967295.5)", "4294967295"),
+    ];
+    let stops = [
+        "shl(1, 128)",
+        "shl(1, 1 << 64)",
+        "shr(8, 1 << 64)",
+        "shr(8, -1)",
+        "funnel(3, 32)",
+        "funnel(3, 1 << 64)",
+        "signed(f64::NAN)",
+        "signed(1e30)",
+        "signed(2147483648.0)",
+        "signed(f64::NEG_INFINITY)",
+        "unsigned(-1.0)",
+        "unsigned(256.0)",
+        "word(f64::NAN)",
+        "word(-1.0)",
+    ];
+    let calls = fits.iter().map(|it| it.0).chain(stops);
+    let arms: String = calls
+        .map(|it| format!("{it:?} => println!(\"{{}}\", mir::{it}),"))
+        .collect();
+    let main = format!(
+        "match std::env::args().nth(1).unwrap().as_str() {{ {arms} it => panic!(\"{{it}}\") }}"
+    );
+    let (folder, program) = build(mir, &entries, &main);
+    for (call, result) in fits {
+        let printed = succeeds(Command::new(&program).arg(call), folder.path());
+        assert_eq!(printed.trim(), result, "{call}");
+    }
+    for call in stops {
+        let output = Command::new(&program).arg(call).output();
+        let output = output.expect("it starts");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{call} gives {output:?}");
+        assert!(errors.contains("unsafe precondition"), "{call}: {errors}");
+    }
 }
 
 #[track_caller]

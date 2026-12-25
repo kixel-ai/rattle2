@@ -300,6 +300,21 @@ fn a_linear_type() {
     }
 }
 
+/// Without a word of the crate that has it, a type may be linear.
+#[test]
+fn a_type_without_a_shape() {
+    for it in [
+        ("c::Secret", r#""Secret" "c::Secret""#),
+        ("non_null", r#""&Secret" "c::Secret""#),
+    ] {
+        let error = checked(&[it], "").expect_err(it.1);
+        let message = "no translation for its `Secret`: nothing says what it is";
+        assert!(error.contains(message), "{it:?}: {error}");
+    }
+    // One that hides its fields has a shape.
+    assert_eq!(checked(&[BUFFER], ""), Ok(()));
+}
+
 /// What no other language can have is an error where it is, and the rest of the function is still there.
 #[test]
 fn a_type_that_nothing_describes() {

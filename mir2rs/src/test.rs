@@ -18,6 +18,26 @@ fn casts_stop_at_the_ends_of_a_type() {
     assert_eq!(unsafe { rt::exact!(200i32, i32, u8) }, 200u8);
 }
 
+/// The ends are exact, whether or not the float has room for the greatest integer. What doesn't fit stops, as tests/runs.rs has.
+#[test]
+fn floats_lose_their_fraction() {
+    // SAFETY: each fits without its fraction.
+    unsafe {
+        assert_eq!(rt::float_to_int!(-0.9f64, f64, u8), 0);
+        assert_eq!(rt::float_to_int!(255.9f32, f32, u8), 255);
+        assert_eq!(rt::float_to_int!(2147483647.9f64, f64, i32), i32::MAX);
+        assert_eq!(rt::float_to_int!(-2147483648.9f64, f64, i32), i32::MIN);
+        let below = (1u64 << 63) as f32;
+        assert_eq!(rt::float_to_int!(-below, f32, i64), i64::MIN);
+        assert_eq!(rt::float_to_int!(below, f32, u64), 1 << 63);
+        assert_eq!(
+            rt::float_to_int!(f32::MAX, f32, u128),
+            u128::MAX << 104 // Its 24 bits are the greatest.
+        );
+        assert_eq!(rt::float_to_int!(-7.5f64, f64, isize), -7);
+    }
+}
+
 #[test]
 fn minimum_and_maximum_of_floats() {
     use rt::float64::{canonical, maximum, minimum};

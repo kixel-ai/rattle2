@@ -169,6 +169,19 @@ fn layouts_without_a_rule() {
     assert!(error.contains("each field once"), "{error}");
     let error = with("term t0 = [t0; 4] variant(t0)");
     assert!(error.contains("there is no term t0"), "{error}");
+
+    // The runtime has bytes for an alignment of up to 4096, and a struct needs none of these.
+    let aligned = |variants: &str, align: u32| {
+        let mir = format!(
+            "fn f(_0: usize) -> usize {{ term t0 = T::T let _1: t0 _1 = construct t0.0(1:u8) return _0 }} type T::T {{ {variants} align {align} }}"
+        );
+        translated(&mir, "f")
+    };
+    let both = "variant(u8) variant()";
+    aligned(both, 4096).expect("the most that there is");
+    let error = aligned(both, 8192).expect_err("one more");
+    assert!(error.contains("which is more than 4096"), "{error}");
+    aligned("variant(u8)", 8192).expect("rustc aligns it");
 }
 
 // ---- What safe Rust can call
@@ -782,12 +795,34 @@ fn what_a_type_derives() {
         ("Eq", "Clone, Debug, PartialEq"),
         ("Debug", "Clone, PartialEq, Eq, Hash"),
         ("Clone", "Debug, PartialEq, Eq, Hash"),
+        ("Hash", "Clone, Debug, PartialEq, Eq"),
     ] {
         let own = format!("{byte}\nimplements \"{name}\"");
         assert_eq!(derives(&own, "variant(u8)"), left);
         let derived = format!("{own}\nderive \"{name}\"");
         assert_eq!(derives(&derived, "variant(u8)"), all);
     }
+}
+
+/// Rust can't derive a hash for a type if a part has none.
+#[test]
+fn a_part_that_the_crate_hashes_itself() {
+    let derives = |marks: &str, name: &str| {
+        let interface = function("parameter x \"T\" \"c::T\"\nresult \"u32\"")
+            + &format!("public_type c::T {{\n{DERIVED}field \"a\" \"Part\" public\n}}\n")
+            + &format!(
+                "public_type c::Part {{\nderive \"Copy\"\nsend\nsync\n{marks}field \"a\" \"u8\" public\n}}\n"
+            );
+        let mir = "fn c::f(_0: t0) -> u32 { term t0 = c::T return 0:u32 }
+            type c::T { term t0 = c::Part variant(t0) } type c::Part { variant(u8) }";
+        let api = export(&interface, mir, "").expect(marks);
+        let at = api.find(&format!("pub struct {name} ")).expect(name);
+        let start = api[..at].rfind("#[derive(").expect("it derives some");
+        api[start..at].contains("Hash")
+    };
+    assert!(derives("", "Part") && derives("", "T"));
+    let own = "implements \"Hash\"\n";
+    assert!(!derives(own, "Part") && !derives(own, "T"));
 }
 
 /// A type that hides its numbers has the `==` that Rattle derives, one number at a time, as its padding has no value.
@@ -811,6 +846,15 @@ fn what_an_opaque_type_compares() {
         Some("self.0.f0 == other.0.f0 && self.0.f1 == other.0.f1")
     );
     // Rattle derives neither, or only one of them, or the crate wrote its own.
+    // Without a hash of the crate's own, Rust's hashes what `==` compares.
+    let hashed = |marks: &str| {
+        let lines = format!("derive \"Copy\"\n{both}{marks}field \"a\" \"u8\" private\nsend\nsync");
+        let api = takes_struct("T", &lines, "variant(u8)").expect("an opaque struct");
+        assert!(api.contains("impl Eq for T {}"), "{api}");
+        api.contains("core::hash::Hash for T ")
+    };
+    assert!(hashed("") && !hashed("implements \"Hash\"\n"));
+    assert!(hashed("derive \"Hash\"\nimplements \"Hash\"\n"));
     let own = "implements \"PartialEq\"\nimplements \"Eq\"\n";
     for marks in ["", "derive \"PartialEq\"\n", own] {
         assert_eq!(equal(marks, "u64", numbers), None, "{marks}");

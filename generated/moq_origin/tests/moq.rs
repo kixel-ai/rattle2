@@ -3,12 +3,12 @@
 const RECORDED: &str = include_str!("../../../rattle/moq_origin/moq.txt");
 
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "interpreter.rs has these scripts too, and picks those that Miri runs"
+)]
 fn the_real_crate_agrees() {
-    for (index, line) in RECORDED.lines().enumerate() {
-        // Miri would take hours for all.
-        if cfg!(miri) && index % 24 != 0 {
-            continue;
-        }
+    for line in RECORDED.lines() {
         let parts: Vec<_> = line.split(' ').collect();
         let [hex, answer] = parts[..] else {
             panic!("{line} hasn't two parts");

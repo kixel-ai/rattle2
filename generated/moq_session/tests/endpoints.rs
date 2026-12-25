@@ -232,11 +232,16 @@ fn a_track_survives_a_subscription_that_never_was() {
     let mut end = endpoint();
     let sink = end.open_track().unwrap();
     let mut streams = 0;
+    let mut track = sink;
     while end
-        .subscribe("a", None, "v", Start::Oldest, None, 0, sink)
+        .subscribe("a", None, "v", Start::Oldest, None, 0, track)
         .is_some()
     {
         streams += 2;
+        // It comes from the peer already.
+        let twice = end.subscribe("a", None, "w", Start::Oldest, None, 0, track);
+        assert!(twice.is_none());
+        track = end.open_track().unwrap();
     }
     // A quarter of all.
     assert_eq!(streams, 64);
@@ -701,16 +706,29 @@ fn a_whole_group_says_so() {
     assert!(wire.ends_with(&[0, 0, 1]));
 }
 
+/// The answer to the subscription can come first, and then the track's properties matter no more.
 #[test]
 fn a_track_stream_ends_after_its_subscription() {
     let mut peer = Peer::new();
+    for stream in [peer.asked, peer.info] {
+        assert!(!all_bytes(&mut peer.end, stream).is_empty());
+    }
+    peer.drive();
+    peer.events.clear();
     peer.send(peer.asked, &[1, 1, 0]);
     assert!(peer.events.iter().any(|it| is_complete(it, peer.asked)));
+    for stream in [peer.asked, peer.info] {
+        let is_ended =
+            |it: &Event| matches!(it, Event::Finish(it) if it.serial() == stream.serial());
+        assert!(peer.events.iter().any(is_ended));
+    }
+    // Nor does it say anything more there.
+    peer.events.clear();
+    peer.end.fin(peer.asked);
     peer.end.reset(peer.info, 0x33);
     peer.drive();
-    let is_ended =
-        |it: &Event| matches!(it, Event::Reset(stream, _) if stream.serial() == peer.info.serial());
-    assert!(peer.events.iter().any(is_ended));
+    let is_ours = |it: &Event| matches!(it, Event::Reset(..) | Event::Finish(..) | Event::Stop(..));
+    assert!(!peer.events.iter().any(is_ours));
 }
 
 /// The properties came, so nothing is missing.

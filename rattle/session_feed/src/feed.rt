@@ -286,9 +286,6 @@ impl Feed {
     /// The groups that a new subscription needn't bring. If they are too many runs, it is the newest of them.
     fn known(&self, engine: &Engine) -> Cover {
         let mut known = Cover::new();
-        if !self.is_followed {
-            return known;
-        }
         let mut from = 0;
         'gone: for _ in 0..RUNS_MAX {
             let Some(start) = self.gone.first(from, u64::MAX) else { break };
@@ -337,7 +334,7 @@ impl Feed {
         if let Some(turn) = self.ask_again(engine, name) {
             return turn;
         }
-        if !is_clear || self.lack.runs() > 0 || !self.main.as_ref().is_some_and(|it| it.is_done()) {
+        if self.lack.runs() > 0 || !self.main.as_ref().is_some_and(|it| it.is_done()) {
             return Turn::Idle;
         }
         if !self.is_followed {
@@ -361,14 +358,18 @@ impl Feed {
                 Ok(Edit::Change(msg)) => turn = Some(Turn::Update(main.stream, msg)),
                 Ok(Edit::Nothing) => {
                     turn = Some(if main.is_done() { Turn::Finish(main.stream) } else { Turn::Cancel(main.stream) });
-                    self.main = None;
+                    if self.is_followed { self.main = None } else { self.outcome = Some(Outcome::Complete) }
                 }
                 Err(_) => return Some(Turn::Over(Outcome::Refused(StreamError::NotSupported.to_code()))),
             },
             None if wants.is_empty() => {}
             None => {
-                let known = self.known(engine);
-                if let Some(asked) = Asked::open(VERSION, name.unwrap_or(0), wants.as_slice(), known) {
+                let asked = match self.wants.first() {
+                    // The caller hears what the peer says even of a range without groups.
+                    Some(range) if !self.is_followed => Some(Asked::new(VERSION, name.unwrap_or(0), &[Wanted::new(*range)], Cover::new())),
+                    _ => Asked::open(VERSION, name.unwrap_or(0), wants.as_slice(), self.known(engine)),
+                };
+                if let Some(asked) = asked {
                     if name.is_none() {
                         return Some(Turn::Wait);
                     }
@@ -533,6 +534,17 @@ impl Feed {
         let said = ask.asked.hear(answer)?;
         heard.is_ready = !was_started && ask.asked.is_started();
         let lowest = ask.asked.lowest();
+        // Even if it is for a range that was taken back.
+        if heard.is_ready || matches!(said, Said::Start { .. }) {
+            if let At::Main = at {
+                if self.is_followed {
+                    engine.start_after(self.track, lowest);
+                } else if !self.is_placed {
+                    engine.expect(self.track, lowest);
+                }
+                self.is_placed = true;
+            }
+        }
         match said {
             Said::Nothing => {}
             Said::Start { low, from, is_oldest } => match at {
@@ -540,12 +552,6 @@ impl Feed {
                     if is_oldest {
                         self.oldest = Some(from);
                     }
-                    if self.is_followed {
-                        engine.start_after(self.track, lowest);
-                    } else if !self.is_placed {
-                        engine.expect(self.track, from);
-                    }
-                    self.is_placed = true;
                     let _ = self.look.insert(low, from);
                 }
                 At::Fill(at) => self.forgo(engine, at, low, from, Loss::Dropped),

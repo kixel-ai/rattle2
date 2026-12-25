@@ -213,6 +213,10 @@ public_type moq_session::edge::Event {
     doc The peer refused or broke it, with this code.
     field "0" "Stream" private
     field "1" "u32" private
+    variant "Over" tuple
+    doc The peer has no more of a track that we followed, with this code, and nothing more comes for it.
+    field "0" "Track" private
+    field "1" "u32" private
     variant "Setup" tuple
     doc The peer's SETUP came, so its path and its credential are known.
     field "0" "Stream" private
@@ -267,6 +271,47 @@ public_type moq_session::edge::Start {
     variant "At" tuple
     doc With this group.
     field "0" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_session::edge::Since {
+    doc Where a reader of a followed track wants to start.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Oldest" unit
+    doc With whatever the publisher has.
+    variant "Time" tuple
+    doc With the group that has this time. A group's number is the time that it starts at.
+    field "0" "u64" private
+    variant "Live" named
+    doc So far behind the newest group at most, where `None` is as far as there is. It goes on without a group that is later than
+    doc `max` once there is a newer one.
+    field "min" "Option<u64>" private
+    field "max" "Option<u64>" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_session::edge::Wish {
+    doc What a reader of a followed track wants.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "start" "Since" public
+    field "end" "Option<u64>" public
+    doc Up to the group that has this time.
+    field "priority" "i8" public
+    field "is_ascending" "bool" public
+    doc The oldest goes first, or else the newest.
     send
     sync
     implements "Clone"
@@ -659,6 +704,38 @@ public_fn "moq_session::edge::impl-Endpoint::unsubscribe" {
     receiver "&mut self" "moq_session::edge::Endpoint"
     parameter stream "Stream" "session_edge::Stream"
 }
+public_fn "moq_session::edge::impl-Endpoint::follow" {
+    doc Takes a track from the peer as its readers want it: `ask` says what each does, and one subscription asks for all of that
+    doc together, as they come, change and go. What the peer gives up on it is asked for once more by another. Whoever wants its
+    doc newest groups goes on at `resume` if they had it from elsewhere before. False if the path isn't one, or if the track
+    doc comes from the peer already. It goes on until `unfollow`, or [`Event::Over`].
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter path "&str"
+    parameter identity "Option<&Identity>" "moq_session::edge::Identity"
+    parameter name "&str"
+    parameter track "Track" "session_edge::Track"
+    parameter resume "Option<u64>"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::unfollow" {
+    doc Asks for no more of it. What came stays.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter track "Track" "session_edge::Track"
+}
+public_fn "moq_session::edge::impl-Endpoint::ask" {
+    doc Says what a reader wants of a track that comes by `follow`, in place of what it wanted before. It still reads on from
+    doc where it is. Without it, it takes what is there, and asks for nothing. Times are in milliseconds, which are a tenth of a
+    doc second at least.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter reader "Reader" "session_edge::Reader"
+    parameter wish "Option<Wish>" "moq_session::edge::Wish"
+}
 public_fn "moq_session::edge::impl-Endpoint::announce" {
     doc Announces a broadcast to a peer that wants its path. `epoch` says which run of its publisher this is, and grows with each.
     doc Another path or identity is another broadcast. False if the path isn't one.
@@ -1025,6 +1102,10 @@ public_type moq_session::session::Action {
     doc A subscription is over.
     field "0" "Id" private
     field "1" "Outcome" private
+    variant "Over" tuple
+    doc The peer has no more of a track that we followed, with this code.
+    field "0" "Id" private
+    field "1" "u32" private
     variant "Heard" tuple
     doc Something else came on a stream.
     field "0" "Id" private
@@ -1090,8 +1171,16 @@ public_type moq_session::session::Session {
     field "me" "Option<NodeName>" private
     doc The name of this side's node, if its SETUP says it.
     field "subscriptions" "BTreeMap<u64, Id>" private
-    doc Our subscriptions by their Subscribe IDs.
+    doc The streams of our subscriptions by their Subscribe IDs, and the next one.
     field "subscribe" "u64" private
+    field "feeds" "BTreeMap<u64, Feed>" private
+    doc The tracks that come from the peer, by the serial number of the engine's.
+    field "turns" "BTreeSet<u64>" private
+    doc Those that may have something to do, those that wait for room for a stream, and those that waited for the time.
+    field "waiting" "VecDeque<u64>" private
+    field "late" "BTreeSet<u64>" private
+    field "refused" "VecDeque<(Id, u32)>" private
+    doc The ones that we followed until the peer refused them, and its code.
     field "heard_setup" "bool" private
     field "timers" "Timers" private invariant
     doc The time, and when a stream goes on by itself. Groups whose time is up aren't among these, as the engine has it.
@@ -1196,42 +1285,11 @@ public_fn "moq_session::session::impl-Session::is_quiet" {
     receiver "&self" "moq_session::session::Session"
     result "bool"
 }
-public_fn "moq_session::session::impl-Session::open" {
-    doc Subscribes to a range of whole groups of a track, which go to `track` of the engine. `None` if there are too many
-    doc streams, or if the range or the names can't be sent.
-    on "Session" "moq_session::session::Session"
-    total
-    receiver "&mut self" "moq_session::session::Session"
-    parameter engine "&mut Engine" "track_engine::engine::Engine"
-    parameter broadcast "Path" "kixel_net::path::Path"
-    parameter identity "Option<Identity>" "kixel_net::identity::Identity"
-    parameter name "&str"
-    parameter range "Range" "moq_lite::ranges::Range"
-    parameter track "Id" "track_ledger::table::Id"
-    result "Option<Id>" "track_ledger::table::Id"
-}
-public_fn "moq_session::session::impl-Session::update" {
-    doc Asks a subscription for another priority or end. False if it is over, or has no room to say so.
-    on "Session" "moq_session::session::Session"
-    total
-    receiver "&mut self" "moq_session::session::Session"
-    parameter stream "Id" "track_ledger::table::Id"
-    parameter priority "i8"
-    parameter end "Option<u64>"
-    result "bool"
-}
-public_fn "moq_session::session::impl-Session::unsubscribe" {
-    doc Ends a subscription. What came stays in the engine.
-    on "Session" "moq_session::session::Session"
-    total
-    receiver "&mut self" "moq_session::session::Session"
-    parameter engine "&mut Engine" "track_engine::engine::Engine"
-    parameter stream "Id" "track_ledger::table::Id"
-}
 public_fn "moq_session::session::impl-Session::next" {
     doc The next thing to do, or a step towards it. After it says [`Next::Idle`], it says so until something comes in.
     doc
-    doc Once the time of the session is over, it only ends our subscriptions, one in each call, and then the connection.
+    doc Once the time of the session is over, it only ends the tracks that come from the peer, one in each call, and then the
+    doc connection.
     on "Session" "moq_session::session::Session"
     total
     receiver "&mut self" "moq_session::session::Session"
@@ -1285,187 +1343,10 @@ public_type kio::clock::Instant {
 }
 crate paths
 crate kixel_net
-public_type kixel_net::identity::Identity {
-    doc Names one continuous stream at a path.
-    doc
-    doc Within an identity, group keys never restart and never name two different groups, so a reader continues across every
-    doc route that shares it. Two identities are equal only when both their text and whether they were
-    doc [minted](Identity::is_minted) match, so a named identity never matches a minted one.
-    derive "Clone"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    derive "PartialOrd"
-    derive "Ord"
-    derive "Hash"
-    field "text" "Arc<str>" private invariant
-    field "minted" "bool" private
-    ghost "fits"
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "kixel_net::identity::Identity::impl-Drop::drop"
-}
-public_type kixel_net::path::Path {
-    doc A broadcast path that provides safe prefix matching operations.
-    doc
-    doc This type wraps a string but provides path-aware operations that respect delimiter boundaries, preventing issues
-    doc like "foo" matching "foobar". A path has one spelling: [`Path::new`] refuses a leading, trailing, or doubled `/`
-    doc rather than collapsing it. The empty path has no segments, and prefixes every other path.
-    doc
-    doc Cloning is cheap: all copies share one allocation. kixel-net's also stores a short path inline and shares the
-    doc allocation with suffixes, which changes no answer.
-    doc
-    doc Its text never ends in a `\` that escapes what comes after, so whatever `/` follows it separates. That is all that is
-    doc proven of every `Path`, since [`Path::floor`] and [`Path::ceiling`] break the other rules: a map seeks only by its own
-    doc type of key.
-    derive "Clone"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    derive "PartialOrd"
-    derive "Ord"
-    derive "Hash"
-    field "text" "Arc<str>" private invariant
-    ghost "whole"
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "kixel_net::path::Path::impl-Drop::drop"
-}
 crate moq_coding
-public_type moq_coding::Order {
-    doc In which order groups are delivered.
-    derive "Clone"
-    derive "Copy"
-    derive "Debug"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    derive "PartialOrd"
-    derive "Ord"
-    derive "Hash"
-    enum
-    variant "Ascending" unit
-    doc The oldest group first.
-    variant "Descending" unit
-    doc The newest group first.
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "moq_coding::Order::impl-Drop::drop"
-}
 crate moq_ietf
 crate moq_framing
 crate moq_lite
-public_type moq_lite::ranges::Position {
-    doc A frame of a track: its group, and its index within that group.
-    derive "Clone"
-    derive "Copy"
-    derive "Debug"
-    derive "Default"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    derive "PartialOrd"
-    derive "Ord"
-    derive "Hash"
-    field "group" "u64" public
-    doc Where the group starts, in its track's timescale.
-    field "frame" "u64" public
-    doc The frame index within the group, numbered from 0 in write order.
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "moq_lite::ranges::Position::impl-Drop::drop"
-}
-public_type moq_lite::ranges::Anchor {
-    doc One end of a [`Range`], as the wire carries it.
-    derive "Clone"
-    derive "Copy"
-    derive "Debug"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    derive "PartialOrd"
-    derive "Ord"
-    derive "Hash"
-    enum
-    variant "Absolute" tuple
-    doc A position: a start delivers from it, and an end stops just before it. Matches the named group exactly (never falling
-    doc back to an earlier group whose span contains it). Frame may be 0 (whole group from frame 0, or exclusive end before
-    doc that group's frame 0).
-    field "0" "Position" private
-    variant "Time" tuple
-    doc The group containing this time in the track's timescale (the highest start at or below it), included as an end.
-    doc Lite07+ only.
-    field "0" "u64" private
-    variant "Live" named
-    doc The group containing the live edge minus `min` (`None` for no lag limit, reaching back past every group), whose groups
-    doc expire once they fall `max` behind the live edge (`None` for no limit beyond the publisher's). Both are carried in
-    doc whole milliseconds, rounded up. A start only, lite07+ only: an older wire carries it as no start.
-    field "min" "Option<Duration>" private
-    field "max" "Option<Duration>" private
-    variant "Joined" named
-    doc A live join already placed at this position, whose groups expire once they fall `max` behind the live edge, as a
-    doc [`Anchor::Live`] start's do. Its frame may be 0, the whole group. A start only, lite07+ only: a route switch asking a
-    doc new upstream for a join an earlier one placed, which an older wire carries as the position.
-    field "at" "Position" private
-    field "max" "Option<Duration>" private
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "moq_lite::ranges::Anchor::impl-Drop::drop"
-}
-public_type moq_lite::ranges::Range {
-    doc A span of a track, as the wire carries it.
-    doc
-    doc Before lite-07 a subscription carries exactly one, in `Group Start` and `Group End` and their frame bounds. An absent
-    doc `Group Start` decodes as no start, and so does a lite-06 `Group Start` of 0 with a `Frame Start` of 0, the same absence of
-    doc a floor there. No start encodes as an absent `Group Start`, which a pre-06 publisher reads as the latest group and a
-    doc lite-06 one as no floor.
-    derive "Clone"
-    derive "Copy"
-    derive "Debug"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    derive "PartialOrd"
-    derive "Ord"
-    derive "Hash"
-    field "start" "Option<Anchor>" public
-    doc Where delivery starts, or `None` for the oldest group the max age allows.
-    field "end" "Option<Anchor>" public
-    doc Where delivery stops, or `None` to follow the live edge.
-    field "priority" "i8" public
-    doc How urgently this range's groups go out, higher first. Lite07+ carries one per range; earlier wires carry one for the
-    doc whole subscription instead.
-    field "order" "Order" public
-    doc Which of this range's pending groups goes out first. Lite07+ carries one per range; earlier wires carry one for the
-    doc whole subscription instead.
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "moq_lite::ranges::Range::impl-Drop::drop"
-}
 public_type moq_lite::setup::ProbeLevel {
     doc The probe capability an endpoint advertises in SETUP.
     doc
@@ -1684,6 +1565,8 @@ public_type session_control::access::Rights {
     implements "Eq"
     drop "session_control::access::Rights::impl-Drop::drop"
 }
+crate session_wants
+crate session_feed
 crate kixel_route
 crate kixel_relay
 crate kixel_node

@@ -186,6 +186,17 @@ impl Ranges {
         self.live.top()
     }
 
+    /// The group where some searches stand went out, so they go on after it.
+    pub fn pass(&mut self, key: u64)
+        ensures { (self.new.most ≡ self.old.most) × (self.new.share ≡ self.old.share) }
+    {
+        'spans: for span in self.spans.iter_mut() {
+            if span.quiet == key {
+                span.quiet = key.saturating_add(1);
+            }
+        }
+    }
+
     /// Whether some group gets too old for one of them. If none does, nobody has to ask the engine when the next one came.
     pub fn is_timed(&self) -> bool {
         self.spans.as_slice().iter().any(|it| it.budget != u64::MAX)

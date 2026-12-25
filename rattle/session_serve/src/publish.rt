@@ -198,9 +198,12 @@ impl Publication {
             self.lost.push(Lost { groups: Groups { start: key, end }, cause });
         }
         // The keys up to the next group may have waited for that.
-        let after = engine.group_in(self.track, end, u64::MAX, demand::Order::Ascending).or(engine.next_key(self.track)).unwrap_or(end);
-        if after > end {
-            self.stale = hull(self.stale, end, after - 1);
+        let last = engine.next_key(self.track).unwrap_or(end);
+        if last > end {
+            let after = engine.group_in(self.track, end, u64::MAX, demand::Order::Ascending).unwrap_or(last);
+            if after > end {
+                self.stale = hull(self.stale, end, after - 1);
+            }
         }
     }
 
@@ -239,7 +242,17 @@ impl Publication {
             return self.make_room();
         }
         let (Some(is_over), Some(next)) = (engine.is_over(self.track), engine.next_key(self.track)) else { return Ok(Pumped::Gone) };
-        self.wait(engine, waker);
+        let pumped = self.look(engine, waker, has_room, is_over, next)?;
+        if !matches!(pumped, Pumped::Again | Pumped::Open { .. }) {
+            self.wait(engine, waker);
+        }
+        Ok(pumped)
+    }
+
+    /// Does what the state of the track asks for, which has all its groups before `next`.
+    fn look(&mut self, engine: &mut Engine, waker: u64, has_room: bool, is_over: bool, next: u64) -> Result<Pumped, StreamError>
+        ensures { elim result [ Ok it ↦ specs.Opens self.old it self.new | Err _ ↦ specs.Goes self.old self.new ] }
+    {
         self.heed(engine);
         if is_over && next == 0 {
             // That answers all ranges.
@@ -480,7 +493,7 @@ impl Publication {
             engine.close_reader(reader);
             return Err(StreamError::Internal);
         }
-        self.seen.insert(key, key);
+        self.ranges.pass(key);
         self.opened.push(key);
         let slice = self.slice(key).unwrap_or(Slice { first: 0, end: None });
         Ok(Pumped::Open { reader, key, slice, wanted })

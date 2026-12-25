@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum { OK, MOVED, EXCLUSIVE, BORROWED, OUTLIVED = 6 };
 

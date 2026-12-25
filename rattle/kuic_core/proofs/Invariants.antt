@@ -1,0 +1,53 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_core.crate.given use
+    all-confirm_all-given, all-stop_all-given, ledger-has-given, ledger-without-given, paths-impl-Core-C-H-S-O-after-given, paths-index-given
+from Rattle.kuic_core.specs use AllAlike, Holds, has, is_among
+from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.kuic_timing.specs use at, path_timer
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden, string-String-read-Hidden
+from RattleGenerated.Prelude use None, Some, drop, eqb, false, length, not, true, ◌&&◌, ◌||◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ⊤
+from native.List use get_elem?
+
+abbrev pub ledger-has {𝓁} : ledger-has-given {𝓁, _}
+ledger-has = record { loop-it = λ now. is_among now.paths.now now.path.field-0 ≡ is_among now.it-iterator now.path.field-0; }
+
+abbrev pub ledger-without {𝓁} : ledger-without-given {𝓁, _}
+ledger-without = record {
+  paths = λ now. (other : ℕ) → (is_among now.rest other || (not (eqb other now.path.field-0) && is_among now.paths-iterator other)) ≡ (not (eqb other now.path.field-0) && is_among now.args.paths.now other);
+}
+
+abbrev pub paths-index {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ →
+    (generics : _) → paths-index-given {𝓁, _} generics
+paths-index generics = record {
+  routes = λ now. (has now.routes.now now.path.field-0 ≡ has (drop now.at now.routes.now) now.path.field-0) × (now.at ≤ length now.routes.now);
+  routes-measure = λ now. length now.routes - now.at;
+}
+
+abbrev pub paths-impl-Core-C-H-S-O-after {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → paths-impl-Core-C-H-S-O-after-given {𝓁, _} generics
+paths-impl-Core-C-H-S-O-after generics = record {
+  others = λ now. elim now.first [ Some next ↦ now.low ≤ next.field-0 | None ↦ ⊤ ];
+}
+
+abbrev pub all-stop_all {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ →
+    (generics : _) → all-stop_all-given {𝓁, _} generics
+all-stop_all generics = record {
+  routes = λ now. AllAlike now.args.routes.old now.routes.old
+    × ((j : ℕ) (it : _) → j < now.i → get_elem? now.routes.old j ≡ Some it → (timer : _) → at it.path.timers.table.deadlines (path_timer timer) ≡ None);
+  routes-measure = λ now. length now.routes - now.i;
+}
+
+abbrev pub all-confirm_all {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄ →
+    (generics : _) → all-confirm_all-given {𝓁, _} generics
+all-confirm_all generics = record {
+  routes = λ now. AllAlike now.args.routes.old now.routes.old
+    × ((j : ℕ) (it : _) → j < now.i → get_elem? now.routes.old j ≡ Some it → Holds now.args.life.now.state.phase true now.args.ring.now it)
+    × ((j : ℕ) (it : _) → now.i ≤ j → get_elem? now.routes.old j ≡ Some it → Holds now.args.life.now.state.phase false now.args.ring.now it);
+  routes-measure = λ now. length now.routes - now.i;
+}

@@ -87,7 +87,7 @@ impl<C: Controller> Route<C> {
         requires armed { specs.Armed context self.old.path }
         ensures { specs.Keeps self.old.path self.new.path }
         ensures armed { specs.Armed context self.new.path }
-        ensures id { self.new.id ≡ self.old.id }
+        ensures id { (self.new.id ≡ self.old.id) × (self.new.abandoned ≡ self.old.abandoned) }
         ensures proves {
             (self.new.path.«data».validated ≡ self.old.path.«data».validated) ⊎ ((self.old.path.«data».remote ≡ remote) × specs.Proves self.old.path.«data».challenge answer)
         }
@@ -134,7 +134,7 @@ impl<C: Controller> Route<C> {
     fn settle(&mut self)
         requires { specs.Timed self.old.path }
         ensures { specs.Keeps self.old.path self.new.path }
-        ensures same { (self.new.id ≡ self.old.id) × (self.new.path.«data».validated ≡ self.old.path.«data».validated) }
+        ensures same { (self.new.id ≡ self.old.id) × (self.new.abandoned ≡ self.old.abandoned) × (self.new.path.«data».validated ≡ self.old.path.«data».validated) }
         ensures armed { (context : _) → specs.Armed context self.old.path → specs.Armed context self.new.path }
     {
         self.path.timers.stop(PathTimer::PathValidation);
@@ -148,7 +148,7 @@ impl<C: Controller> Route<C> {
         requires armed { specs.Armed context self.old.path }
         ensures { specs.Keeps self.old.path self.new.path }
         ensures armed { specs.Armed context self.new.path }
-        ensures id { self.new.id ≡ self.old.id }
+        ensures id { (self.new.id ≡ self.old.id) × (self.new.abandoned ≡ self.old.abandoned) }
     {
         // A server asks an address that is validated only whether it carries the full size.
         if context.side == Side::Server && self.path.data.validated {
@@ -176,7 +176,7 @@ impl<C: Controller> Route<C> {
         requires armed { specs.Armed context self.old.path }
         ensures { specs.Keeps self.old.path self.new.path }
         ensures armed { specs.Armed context self.new.path }
-        ensures id { self.new.id ≡ self.old.id }
+        ensures id { (self.new.id ≡ self.old.id) × (self.new.abandoned ≡ self.old.abandoned) }
     {
         // It's back where it was, so it never left, as when someone sent a copy of its packet from elsewhere (section 9.3.3).
         let is_back = match self.path.previous() {
@@ -223,7 +223,7 @@ impl<C: Controller> Route<C> {
         requires armed { specs.Armed context self.old.path }
         ensures { specs.Keeps self.old.path self.new.path }
         ensures armed { specs.Armed context self.new.path }
-        ensures id { self.new.id ≡ self.old.id }
+        ensures id { (self.new.id ≡ self.old.id) × (self.new.abandoned ≡ self.old.abandoned) }
         ensures back { result ≡ false → self.new ≡ self.old }
     {
         let Some((first, local)) = self.path.fall_back(context.now, self.local) else { return false };
@@ -252,7 +252,7 @@ impl<C: Controller> Route<C> {
     /// The path is at another address, which has another controller.
     fn moved<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>)
         ensures { specs.Keeps self.old.path self.new.path }
-        ensures id { self.new.id ≡ self.old.id }
+        ensures id { (self.new.id ≡ self.old.id) × (self.new.abandoned ≡ self.old.abandoned) }
     {
         if let Some(request) = shared.frequency.latest() {
             self.path.data.congestion.on_ack_frequency_update(request.ack_eliciting_threshold, request.max_ack_delay);

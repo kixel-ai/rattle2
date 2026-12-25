@@ -34,7 +34,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// Opens a packet in place.
     pub fn open<'a, N: NextKeys<S, O>>(&mut self, now: Instant, opening: Opening<'_, N>, arrived: Arrived, sealed: Sealed<'a>) -> Step<'a>
         ensures {
-            (reading : _) × (reading.context ≡ specs.context now self.old.route.id self.old.side self.old.life.state.phase self.old.confirmed self.old.highest)
+            (reading : _) × (reading.context ≡ specs.context now self.old.route.id (specs.is_left self.old.route.abandoned) self.old.side self.old.life.state.phase self.old.confirmed self.old.highest)
             × (reading.handshaking ≡ eqb (rank self.old.life.state.phase) 0) × (reading.draining ≡ leb 3 (rank self.old.life.state.phase))
             × specs.Comes O-OpenKey.opens reading arrived (specs.state self.old.route.path self.old.ring opening.timers.old self.old.kept)
               (specs.state self.new.route.path self.new.ring opening.timers.new self.new.kept) sealed result

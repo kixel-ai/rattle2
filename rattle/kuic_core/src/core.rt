@@ -16,11 +16,14 @@ use kuic_route::{Around, Ids, Route};
 use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable, earlier};
 use std::time::Duration;
 
+use crate::all::{stop, stop_all};
+use crate::ledger::Ledger;
+
 ghost { use Rattle.kuic_keys.specs as key_specs };
 ghost { from Rattle.kuic_life.specs use Later, Waits, is_over, is_silence, waiting };
 ghost { from Rattle.kuic_spaces.specs use SameDates, SameNumbers };
 ghost { from Rattle.kuic_timing.specs use IsFirst, at, earlier, owes_close, path_timer, rank };
-ghost { from native.List use set };
+ghost { from native.List use get_elem?, set };
 
 #[keyed_by(HeaderKey, PacketKey)]
 pub struct Core<C, H: HeaderKey, S: PacketKey, O> {
@@ -30,15 +33,22 @@ pub struct Core<C, H: HeaderKey, S: PacketKey, O> {
     /// The handshake is confirmed, and its keys are gone (RFC 9001, section 4.1.2).
     pub(crate) confirmed: bool,
     pub(crate) life: Life,
+    /// The path in use, which all calls but those of [`paths`](crate::paths) are about.
     pub(crate) route: Route<C>,
+    /// The other paths, if there may be several.
+    pub(crate) others: Vec<Route<C>>,
+    pub(crate) ledger: Ledger,
     pub(crate) ring: Keyring<H, S, O>,
     pub(crate) kept: Kept,
     /// When more of the handshake last went out before a probe timeout.
     pub(crate) recovered: Option<Instant>,
     ghost timed: { specs.Timed route.path },
-    ghost watched: { specs.Watched life.state.phase confirmed route.path },
+    ghost watched: { specs.Watched life.state.phase confirmed (specs.is_left route.abandoned) route.path },
     ghost fresh: { specs.Fresh route.id.field-0 ring route.path.spaces },
     ghost counted: { specs.Counted route.path.tracked route.path.spaces },
+    ghost others_hold: { specs.AllHold life.state.phase confirmed ring others },
+    ghost apart: { specs.Apart ledger route others },
+    ghost unopened: { specs.Unopened ledger ring },
 }
 
 /// What the path's timers did.
@@ -79,6 +89,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     /// One that has no keys yet. The first key phase has `first_phase` packets.
     pub fn new(side: Side, life: Life, route: Route<C>, first_phase: u64) -> Core<C, H, S, O>
         requires { specs.Empty route.path.tracked }
+        requires first { route.id.field-0 ≡ 0 }
         ensures { (result.side ≡ side) × (result.life ≡ life) × (result.route ≡ route) × (result.confirmed ≡ false) }
     {
         Core {
@@ -87,6 +98,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             confirmed: false,
             life,
             route,
+            others: Vec::new(),
+            ledger: Ledger::new(),
             ring: Keyring::new(first_phase),
             kept: Kept::new(),
             recovered: None,
@@ -143,9 +156,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     pub fn context(&self, now: Instant) -> Context
-        ensures { result ≡ specs.context now self.now.route.id self.now.side self.now.life.state.phase self.now.confirmed self.now.highest }
+        ensures { result ≡ specs.context now self.now.route.id (specs.is_left self.now.route.abandoned) self.now.side self.now.life.state.phase self.now.confirmed self.now.highest }
     {
-        Context { now, path: self.route.id, side: self.side, closed: self.is_closed(), confirmed: self.confirmed, highest: self.highest }
+        Context { now, path: self.route.id, side: self.side, closed: self.is_closed() || self.route.is_abandoned(), confirmed: self.confirmed, highest: self.highest }
     }
 
     pub fn probe_timeout(&self, space: SpaceId, frequency: &AckFrequencyState) -> Duration {
@@ -366,6 +379,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures closes { (2 ≤ rank self.new.life.state.phase) × (is_silence lost ≡ true → rank self.new.life.state.phase ≡ 4) }
         ensures first { (result ≡ ltb (rank self.old.life.state.phase) 2) × (result ≡ true → self.new.life.lost ≡ Some lost) }
         ensures stops { result ≡ true → (timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None }
+        ensures others { result ≡ true → (i : ℕ) (it : _) → get_elem? self.new.others i ≡ Some it → (timer : _) → at it.path.timers.table.deadlines (path_timer timer) ≡ None }
     {
         let pto = self.probe_timeout(self.highest, frequency);
         let was_open = self.life.end(lost, now, pto);
@@ -375,19 +389,22 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         was_open
     }
 
-    /// A closed connection waits for nothing on its path, and reads none of what came too early.
+    /// A closed connection waits for nothing on its paths, and reads none of what came too early.
     fn silence(&mut self)
         requires { 2 ≤ rank self.old.life.state.phase }
-        ensures { (self.new.life ≡ self.old.life) × (self.new.route.path.spaces ≡ self.old.route.path.spaces) }
+        ensures { self.new.life ≡ self.old.life }
+        ensures lasts { specs.Continues self.old self.new }
         ensures stops { (timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None }
+        ensures others { (i : ℕ) (it : _) → get_elem? self.new.others i ≡ Some it → (timer : _) → at it.path.timers.table.deadlines (path_timer timer) ≡ None }
     {
-        self.route.path.stop_timers();
+        stop(&mut self.route);
+        stop_all(&mut self.others);
         self.kept.clear();
     }
 
     /// Everything can go.
     pub fn retire(self) {
-        let Core { ring, life: _, route: _, kept: _, side: _, highest: _, confirmed: _, recovered: _ } = self;
+        let Core { ring, life: _, route: _, others: _, ledger: _, kept: _, side: _, highest: _, confirmed: _, recovered: _ } = self;
         ring.retire();
     }
 }

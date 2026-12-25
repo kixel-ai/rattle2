@@ -2,16 +2,21 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Open
+pub mod Paths
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_core.specs.Lemmas.Books use
+    alike_by, alike_refl, all_alike_refl, all_closed, all_from, all_get, all_keys, all_moves, all_new, all_push, all_rest, all_sent, all_set, all_stays, apart_alike, apart_ledger, apart_new, apart_push, apart_rest, apart_same,
+    apart_swap, armed_holds, has_drop, has_end, holds_timed, lasts_alike, lasts_both, lasts_ledger, lasts_push, lasts_rest, lasts_swap, unopened_moves
 from Rattle.kuic_core.specs.Lemmas.Dated use dated_drains, dated_flight, dated_new, dated_same
 from Rattle.kuic_core.specs.Lemmas.Lasts use
-    keeps_numbers, lasts, lasts_comes, lasts_moves, lasts_numbers, lasts_refl, lasts_stays, lasts_then, stays_after, stays_before
+    here, here_comes, here_moves, here_numbers, here_refl, here_stays, here_then, keeps_numbers, lasts_after, lasts_here, lasts_refl, lasts_stays, lasts_then, stays_after, stays_before
+from Rattle.kuic_core.specs.Lemmas.Ledger use above_set, among_push, below_set, raised_to, unopened_keys, unopened_ledger, unopened_new
 from Rattle.kuic_core.specs.Lemmas.Numbers use
     comes_left, counted_drains, counted_flight, counted_keeps, counted_new, counted_numbers, counted_only, counted_sent, fresh_keys, fresh_new, fresh_numbers,
     fresh_only, fresh_sent, good, good_left
 from Rattle.kuic_core.specs.Lemmas.Watched use
-    arms_watches, watches_arms, watches_closed, watches_drains, watches_flight, watches_new, watches_set, watches_stays
+    arms_watches, watches_arms, watches_closed, watches_drains, watches_flight, watches_left, watches_new, watches_set, watches_stays
 from Rattle.kuic_life.specs.Lemmas.Life use stays as life_stays, stays_refl as life_refl, stays_then as life_then
 from Rattle.kuic_loss.specs.Lemmas.Timer use dated_only_data
 from Rattle.kuic_packets_in.specs.Lemmas.Still use acks_later, hears_still
@@ -20,7 +25,9 @@ from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_data, same_dates_refl
 from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_data, same_numbers_refl, same_numbers_then
 
 pub ruleset default_tactic =
-  (acks_later, arms_watches, auto, comes_left, counted_drains, counted_flight, counted_keeps, counted_new, counted_numbers, counted_only, counted_sent, dated_drains,
-   dated_flight, dated_new, dated_only_data, dated_same, fresh_keys, fresh_new, fresh_numbers, fresh_only, fresh_sent, good, good_left, hears_still, keeps_numbers, lasts, lasts_comes,
-   lasts_moves, lasts_numbers, lasts_refl, lasts_stays, lasts_then, life_refl, life_stays, life_then, same_dates_data, same_dates_refl, same_numbers_data,
-   same_numbers_refl, same_numbers_then, stays_after, stays_before, stays_dated, watches_arms, watches_closed, watches_drains, watches_flight, watches_new, watches_set, watches_stays)
+  (above_set, acks_later, all_from, all_get, alike_by, alike_refl, among_push, all_alike_refl, all_closed, all_from, all_get, all_keys, all_moves, all_new, all_push, all_rest, all_sent, all_set, all_stays, apart_alike, apart_ledger, apart_new, apart_push, apart_rest, apart_same, apart_swap, armed_holds, arms_watches, auto, below_set, has_drop, has_end,
+   comes_left, counted_drains, counted_flight, counted_keeps, counted_new, counted_numbers, counted_only, counted_sent, dated_drains, dated_flight, dated_new, dated_only_data,
+   dated_same, fresh_keys, fresh_new, fresh_numbers, fresh_only, fresh_sent, good, good_left, hears_still, here, here_comes, here_moves, here_numbers, here_refl, here_stays,
+   here_then, holds_timed, keeps_numbers, lasts_after, lasts_alike, lasts_both, lasts_here, lasts_ledger, lasts_push, lasts_refl, lasts_rest, lasts_stays, lasts_swap, lasts_then, life_refl, life_stays, life_then, same_dates_data,
+   same_dates_refl, same_numbers_data, same_numbers_refl, same_numbers_then, raised_to, stays_after, stays_before, stays_dated, unopened_keys, unopened_ledger, unopened_moves, unopened_new,
+   watches_arms, watches_closed, watches_drains, watches_flight, watches_left, watches_new, watches_set, watches_stays)

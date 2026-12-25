@@ -66,7 +66,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     ) -> Outcome
         ensures lasts { specs.Continues self.old self.new }
         ensures sends {
-            specs.Moves (specs.context now self.old.route.id self.old.side self.old.life.state.phase self.old.confirmed self.old.highest)
+            specs.Moves (specs.context now self.old.route.id (specs.is_left self.old.route.abandoned) self.old.side self.old.life.state.phase self.old.confirmed self.old.highest)
               (specs.sends self.old.route.path self.old.ring None) (specs.sends self.new.route.path self.new.ring None)
         }
         ensures fits { elim result.transmit [ Some it ↦ (it.size ≡ length out.new) × specs.Goes self.old.route.path self.new.route.path it | None ↦ length out.new ≡ 0 ] }

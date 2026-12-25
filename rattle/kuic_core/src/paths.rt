@@ -1,0 +1,156 @@
+//! Which paths there are (RFC 10069).
+//!
+//! One path is in use, and every other call is about it. [`Core::focus`] changes which one, so a connection with one path pays for no more
+//! than an empty list.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_fields::PathId;
+use kuic_keys::OpenKey;
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_route::{Closing, Reason, Route};
+
+use crate::core::Core;
+use crate::ledger::Ledger;
+
+ghost { from native.List use get_elem? };
+
+/// Where the path with this number is.
+fn index<C>(routes: &[Route<C>], path: PathId) -> Option<usize>
+    ensures { elim result [ Some i ↦ (it : _) × (get_elem? routes.now i ≡ Some it) × (it.id.field-0 ≡ path.field-0) × (i < length routes.now) | None ↦ specs.has routes.now path.field-0 ≡ false ] }
+{
+    let mut at = 0;
+    'routes: while at < routes.len() {
+        if routes[at].id.0 == path.0 {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
+    /// The paths that aren't in use, in no order.
+    pub fn others(&self) -> &[Route<C>]
+        ensures { result.now ≡ self.now.others }
+    {
+        &self.others
+    }
+
+    pub fn ledger(&self) -> &Ledger
+        ensures { result.now ≡ self.now.ledger }
+    {
+        &self.ledger
+    }
+
+    /// The path with this number, if there is one.
+    pub fn path(&self, path: PathId) -> Option<&Route<C>> {
+        if self.route.id.0 == path.0 {
+            return Some(&self.route);
+        }
+        match index(&self.others, path) {
+            Some(at) => Some(&self.others[at]),
+            None => None,
+        }
+    }
+
+    /// The path after this one by their numbers, or the first.
+    pub fn after(&self, path: Option<PathId>) -> Option<PathId>
+        ensures { elim result [ Some next ↦ elim path [ Some it ↦ it.field-0 < next.field-0 | None ↦ ⊤ ] | None ↦ ⊤ ] }
+    {
+        let low = match path {
+            Some(it) => it.0 as u64 + 1,
+            None => 0,
+        };
+        let mut first = if self.route.id.0 as u64 >= low { Some(self.route.id) } else { None };
+        'others: for it in &self.others {
+            let is_first = match first {
+                Some(first) => it.id.0 < first.0,
+                None => true,
+            };
+            if is_first && it.id.0 as u64 >= low {
+                first = Some(it.id);
+            }
+        }
+        first
+    }
+
+    /// Takes another path into use, and says whether it's there. That moves the state of two paths, unless it was in use already.
+    pub fn focus(&mut self, path: PathId) -> bool
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures at { result ≡ true → self.new.route.id.field-0 ≡ path.field-0 }
+        ensures same { result ≡ false → self.new ≡ self.old }
+    {
+        if self.route.id.0 == path.0 {
+            return true;
+        }
+        let Some(at) = index(&self.others, path) else { return false };
+        std::mem::swap(&mut self.route, &mut self.others[at]);
+        true
+    }
+
+    /// Adds a path that sent nothing yet, which isn't in use. Says whether its number was free.
+    pub fn add(&mut self, route: Route<C>) -> bool
+        requires { specs.Empty route.path.tracked }
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures here { self.new.route ≡ self.old.route }
+    {
+        if !self.ledger.spend(route.id) {
+            return false;
+        }
+        self.others.push(route);
+        true
+    }
+
+    /// Spends the number of a path that nobody opened.
+    pub fn give_up(&mut self, path: PathId) -> bool
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures here { self.new.route ≡ self.old.route }
+    {
+        self.ledger.spend(path)
+    }
+
+    /// Takes out a path that isn't in use. Its number stays spent.
+    pub fn remove(&mut self, path: PathId) -> Option<Route<C>>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures here { self.new.route ≡ self.old.route }
+    {
+        let at = index(&self.others, path)?;
+        Some(self.others.remove(at))
+    }
+
+    /// Allows one more path.
+    pub fn raise(&mut self) -> Option<PathId>
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures here { self.new.route ≡ self.old.route }
+    {
+        self.ledger.raise()
+    }
+
+    /// Sends nothing more on the path in use, which only acknowledges what still comes.
+    pub fn abandon(&mut self, now: Instant, reason: Reason, closing: Closing)
+        ensures lasts { specs.Continues self.old self.new }
+        ensures life { self.new.life ≡ self.old.life }
+        ensures left { specs.is_left self.new.route.abandoned ≡ true }
+    {
+        self.route.abandoned = Some((reason, closing));
+        self.route.path.data.challenge = None;
+        let _ = self.route.path.stay();
+        self.route.path.keep_alive_probe = false;
+        self.route.path.probe_when_heard = false;
+        self.route.path.observe_congestion(now, true);
+        // Only its ACKs still have to go.
+        let at = self.route.path.timers.get(kuic_timing::PathTimer::MaxAckDelay);
+        self.route.path.stop_timers();
+        if reason != Reason::ValidationFailed {
+            if let Some(at) = at {
+                self.route.path.timers.set(kuic_timing::PathTimer::MaxAckDelay, at);
+            }
+        }
+    }
+}

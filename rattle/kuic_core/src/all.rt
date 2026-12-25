@@ -1,0 +1,71 @@
+//! What changes on every path at once. A connection with one path has no others, so these do nothing there.
+
+use kongest::Controller;
+use kuic_keys::{Keyring, OpenKey};
+use kuic_life::Life;
+use kuic_loss::{Context, arm};
+use kuic_packet::{HeaderKey, PacketKey};
+use kuic_route::{Closing, Idle, Route};
+use kuic_timing::AckFrequencyState;
+
+ghost { from Rattle.kuic_timing.specs use at, path_timer, rank };
+ghost { from native.List use get_elem? };
+
+/// The connection is closed, so the path waits for nothing.
+pub(crate) fn stop<C: Controller>(route: &mut Route<C>)
+    ensures { specs.Alike route.old route.new }
+    ensures stops { (timer : _) → at route.new.path.timers.table.deadlines (path_timer timer) ≡ None }
+{
+    route.path.stop_timers();
+    if let Some((_, closing)) = &mut route.abandoned {
+        *closing = Closing::Stopped;
+    }
+    if let Some(more) = route.more.as_deref_mut() {
+        more.idle = Idle::Off;
+    }
+}
+
+pub(crate) fn stop_all<C: Controller>(routes: &mut Vec<Route<C>>)
+    ensures { specs.AllAlike routes.old routes.new }
+    ensures stops { (i : ℕ) (it : _) → get_elem? routes.new i ≡ Some it → (timer : _) → at it.path.timers.table.deadlines (path_timer timer) ≡ None }
+{
+    let mut i = 0;
+    'routes: while i < routes.len() {
+        stop(&mut routes[i]);
+        i += 1;
+    }
+}
+
+/// The path goes by a confirmed handshake from now on. `closed` says that the connection is closed. `ring` and `life` only say what holds of
+/// the path.
+fn confirm_one<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(
+    route: &mut Route<C>, context: Context, frequency: &AckFrequencyState, ring: &Keyring<H, S, O>, life: &Life,
+)
+    requires { context.confirmed ≡ true }
+    requires closed { context.closed ≡ leb 2 (rank life.now.state.phase) }
+    requires holds { specs.Holds life.now.state.phase false ring.now route.old }
+    ensures { specs.Alike route.old route.new }
+    ensures holds { specs.Holds life.now.state.phase true ring.now route.new }
+{
+    let mut its = context;
+    its.path = route.id;
+    its.closed = context.closed || route.is_abandoned();
+    arm(&mut route.path, its, frequency);
+}
+
+/// The same of each path.
+pub(crate) fn confirm_all<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>(
+    routes: &mut Vec<Route<C>>, context: Context, frequency: &AckFrequencyState, ring: &Keyring<H, S, O>, life: &Life,
+)
+    requires { context.confirmed ≡ true }
+    requires closed { context.closed ≡ leb 2 (rank life.now.state.phase) }
+    requires holds { specs.AllHold life.now.state.phase false ring.now routes.old }
+    ensures { specs.AllAlike routes.old routes.new }
+    ensures holds { specs.AllHold life.now.state.phase true ring.now routes.new }
+{
+    let mut i = 0;
+    'routes: while i < routes.len() {
+        confirm_one(&mut routes[i], context, frequency, ring, life);
+        i += 1;
+    }
+}

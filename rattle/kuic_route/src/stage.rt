@@ -1,0 +1,81 @@
+//! What a path keeps once its connection may have several (RFC 10069).
+
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_fields::PathStatus;
+
+/// Why a path was abandoned.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// The application did it.
+    Local,
+    /// The peer did, with this error code.
+    Remote(VarInt),
+    /// The peer wasn't heard on it for the idle timeout.
+    TimedOut,
+    /// Its address never answered.
+    ValidationFailed,
+}
+
+/// How far an abandoned path is from being freed.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Closing {
+    /// The peer didn't abandon it yet, so it may still send on it.
+    Waiting,
+    /// The peer did, so its last packets are there by then, and the path is freed.
+    Draining(Instant),
+    /// Never, as the connection is closed.
+    Stopped,
+}
+
+/// When an open path is abandoned for its silence.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Idle {
+    Off,
+    At(Instant),
+    /// It's due, but no other path could take over yet.
+    Expired,
+}
+
+/// Where a path stands.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Its address has to answer first.
+    Validating,
+    Live,
+    /// Nothing more is sent on it. It's freed once the peer's last packets had their time.
+    Abandoned(Reason),
+}
+
+#[derive(Copy, Clone)]
+pub struct More {
+    pub idle: Idle,
+    /// The caller's name for the socket that the path leaves from. None is the one of the handshake.
+    pub socket: Option<u32>,
+    /// When the peer was last heard on it.
+    pub heard: Instant,
+    /// Its state changed, and the application didn't hear of that yet.
+    pub is_unreported: bool,
+    /// The first number that came in the key phase of now, while the keys of the one before are kept. Numbers only order one path's packets.
+    pub phase_start: Option<u64>,
+    /// How we want it used, and the number of the PATH_STATUS that last said so: 0 if none did.
+    pub status: PathStatus,
+    pub sequence: u64,
+    /// What was in flight below this number already went again on another path.
+    pub resent_below: u64,
+}
+
+impl More {
+    pub fn new(now: Instant) -> More {
+        More {
+            idle: Idle::Off,
+            socket: None,
+            heard: now,
+            is_unreported: false,
+            phase_start: None,
+            status: PathStatus::Available,
+            sequence: 0,
+            resent_below: 0,
+        }
+    }
+}

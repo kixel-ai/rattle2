@@ -6,6 +6,7 @@ use kuic_paths::Path;
 use std::net::IpAddr;
 
 use crate::ids::Ids;
+use crate::stage::{Closing, More, Reason, State};
 
 #[derive(Drop)]
 pub struct Route<C> {
@@ -14,12 +15,30 @@ pub struct Route<C> {
     /// The address of ours that the path uses, if the socket says it.
     pub local: Option<IpAddr>,
     pub ids: Ids,
+    /// Why the path was abandoned, and when it's freed. Nothing more is sent on it.
+    pub abandoned: Option<(Reason, Closing)>,
+    /// What only a connection with several paths needs. One without them allocates nothing.
+    pub more: Option<Box<More>>,
 }
 
 impl<C: Controller> Route<C> {
     pub fn new(path: Path<C>, local: Option<IpAddr>, ids: Ids) -> Route<C>
-        ensures { (result.path ≡ path) × (result.id ≡ ids.path) }
+        ensures { (result.path ≡ path) × (result.id ≡ ids.path) × (result.abandoned ≡ None) }
     {
-        Route { id: ids.path(), path, local, ids }
+        Route { id: ids.path(), path, local, ids, abandoned: None, more: None }
+    }
+
+    pub fn is_abandoned(&self) -> bool
+        ensures { result ≡ specs.is_left self.now.abandoned }
+    {
+        self.abandoned.is_some()
+    }
+
+    pub fn state(&self) -> State {
+        match self.abandoned {
+            Some((reason, _)) => State::Abandoned(reason),
+            None if self.path.data.validated && self.path.data.challenge.is_none() => State::Live,
+            None => State::Validating,
+        }
     }
 }

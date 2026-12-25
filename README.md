@@ -4044,10 +4044,13 @@ Bytes from a `Uint8Array` into a module, in ns:
 | They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 238 lines of C for allocation, `abort`, a wait on an address, output and [a call by address](#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
 | They work on x86-64 macOS under Rosetta, the iOS simulator, Android on both processors and x86-64 Windows | **Tested**, on [fewer calls](#every-platform) |
 | They work on an iPhone and on ARM64 Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
+| An atomic on a raw pointer changes its address by bytes | **Tested**, on [48 answers](mir2llvm/tests/pointers.txt) of Rattle's interpreter for [MIR that we wrote](mir2llvm/tests/pointers.mir), as no source gives such MIR. `mir2llvm-tv` has no rule for it |
 | It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
 | `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
 
 **`noalias` on two equal pointers** goes unseen in every translated crate, as no recorded call passes one address twice. Only [a function that we wrote for it](mir2llvm/tests/small.mir) has two such pointers.
+
+**`snek c --simd-report` lists each vector operation that goes lane by lane**, by its function and statement in the MIR, with the reason, and with the line for a crate that has a `lines.sha256`. For another processor, take `cargo run -p mir2llvm --example emit -- rattle/CRATE --simd-report --cpu haswell`, or `--features +ssse3`.
 
 ### Each function against its MIR
 

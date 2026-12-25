@@ -11,7 +11,7 @@ use kit::platforms::{self, Programs};
 use kit::replay::{self, SUBJECTS, Subject};
 use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
-use mir2llvm::{Facts, Options, Request, Target};
+use mir2llvm::{Facts, Module, Options, Request, Target};
 use rattle_ir::interface::Interface;
 use rattle_ir::lines::{Lines, Parameter, Written};
 use rattle_ir::pkg::Package;
@@ -341,6 +341,16 @@ fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
             small(&folder.join("debug"), true).map(|_| String::new())
         }),
     }];
+    for level in [0, 3] {
+        jobs.push(Job {
+            name: format!("pointers-O{level}"),
+            run: Box::new(move |folder| pointers(folder, level).map(|_| String::new())),
+        });
+    }
+    jobs.push(Job {
+        name: "pshufb".into(),
+        run: Box::new(shuffles),
+    });
     for it in replays {
         jobs.push(job(it, tested()));
         if it.subject.is_optimized {
@@ -589,7 +599,7 @@ fn bound(
     own: &Path,
     options: &Options,
     changes: impl Fn(&mut Foreign),
-) -> Result<(String, Interface, Foreign)> {
+) -> Result<(Module, Interface, Foreign)> {
     let mut foreign = kit::foreign(own)?;
     let Package { program, interface } = proof::package(own)?;
     library::check_axioms(own, &foreign.binding, &interface)?;
@@ -648,7 +658,7 @@ fn header(root: &Path, folder: &Path, changes: impl Fn(&mut Foreign)) -> Result<
     clang.args(["-S", "-emit-llvm", "-O0", "-o", "-", "-isystem"]);
     clang.arg(include.trim()).arg(&source);
     let theirs = cases::signatures(&tools::run(&mut clang)?, |it| names.contains(it));
-    let ours = cases::signatures(&module, |it| names.contains(it));
+    let ours = cases::signatures(&module.text, |it| names.contains(it));
     for it in &names {
         let (Some(own), Some(header)) = (ours.get(*it), theirs.get(*it)) else {
             return Err(format!("{it} isn't declared in both"));
@@ -841,7 +851,7 @@ fn small(folder: &Path, has_debug: bool) -> Result<()> {
         has_debug,
         ..Options::default()
     };
-    let exports = ["small::exclusive", "small::steps"].map(String::from);
+    let exports = ["small::exclusive", "small::steps", "small::through"].map(String::from);
     // The table that this function gets last has it written twice, and with debug information its parameters too.
     let steps = Written {
         file: "small.rt".into(),
@@ -868,4 +878,73 @@ fn small(folder: &Path, has_debug: bool) -> Result<()> {
     clang.arg(tools::runtime(folder, options.target, false)?);
     tools::run(clang.arg("-o").arg(&program))?;
     tools::run(&mut Command::new(&program)).map(|_| ())
+}
+
+/// Compares each atomic on an address with what Rattle's interpreter gave for the same MIR. No source of Rattle makes one, so it was run on
+/// MIR that was put together by hand, once, at the pinned commit.
+fn pointers(folder: &Path, level: u32) -> Result<()> {
+    std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
+    let options = Options {
+        target: tools::host(),
+        facts: Facts::ALL,
+        ..Options::default()
+    };
+    let names = ["add", "sub", "and", "or", "xor", "nand", "min", "max"];
+    let exports = names.map(|it| format!("pointers::{it}"));
+    let request = Request {
+        exports: &exports,
+        ..Request::default()
+    };
+    let module = folder.join("module.ll");
+    let text = kit::translate(include_str!("pointers.mir"), &request, &options)?;
+    std::fs::write(&module, text).map_err(|it| it.to_string())?;
+    let (source, answers) = (folder.join("pointers.c"), folder.join("pointers.txt"));
+    std::fs::write(&source, include_str!("pointers.c")).map_err(|it| it.to_string())?;
+    std::fs::write(&answers, include_str!("pointers.txt")).map_err(|it| it.to_string())?;
+    let program = folder.join("pointers");
+    let mut clang = tools::clang(options.target);
+    clang
+        .arg(&source)
+        .arg(tools::object(&module, level, &options)?);
+    clang.arg(tools::runtime(folder, options.target, false)?);
+    tools::run(clang.arg("-o").arg(&program))?;
+    tools::run(Command::new(&program).arg(&answers)).map(|_| ())
+}
+
+/// LLVM stops at a `pshufb` for a processor that it takes to have none, so it has to agree with us on who has one.
+fn shuffles(folder: &Path) -> Result<String> {
+    std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
+    let mir = "fn t::f(_0: non_null, _1: non_null) -> u32 {
+        term t0 = simd [u8; 16] let _2: t0 let _3: t0
+        _2 = load *(_0: t0) _3 = load *(_1: t0) _2 = vector swizzle _2, _3 store *(_0: t0) = _2 return 0:u32 }";
+    let request = Request {
+        exports: &["t::f".to_string()],
+        ..Request::default()
+    };
+    let all = [
+        ("x86-64-v2", ""),
+        ("core2", ""),
+        ("haswell", ""),
+        ("skylake", ""),
+        ("znver4", ""),
+        ("", "+ssse3"),
+        ("x86-64", "+avx2"),
+        ("haswell", "-ssse3,+avx"),
+    ];
+    for (index, (cpu, features)) in all.into_iter().enumerate() {
+        let options = Options {
+            target: Target::LinuxX64,
+            cpu: cpu.into(),
+            features: features.into(),
+            ..Options::default()
+        };
+        let text = kit::translate(mir, &request, &options)?;
+        if !text.contains("@llvm.x86.ssse3.pshuf.b.128(") {
+            return Err(format!("`{cpu}` with `{features}` has no `pshufb`"));
+        }
+        let module = folder.join(format!("module{index}.ll"));
+        std::fs::write(&module, text).map_err(|it| it.to_string())?;
+        tools::object(&module, 3, &options)?;
+    }
+    Ok(" (only compiled)".into())
 }

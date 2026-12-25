@@ -30,7 +30,6 @@ Implementation:
 ## Related
 
 - [Close mir2llvm, runtime.c, and mir2llvm-tv UB and float-rounding gaps](/quest/m12/mir2llvm-soundness-and-tv.md) - complementary `mir2llvm-tv` soundness checks
-- [Replace mir2llvm IR text rewriting with typed emission, fix atomic pointer Fetch, and add SIMD fallback diagnostics](/quest/m12/mir2llvm-builder-and-simd-diagnostics.md) - hardens `mir2llvm` IR emission independently
 
 ## Hosts
 

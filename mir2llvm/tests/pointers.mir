@@ -1,0 +1,40 @@
+fn pointers::add(_0: non_null, _1: usize) -> raw_pointer {
+    let _2: raw_pointer
+    _2 = intrinsic fetch.add.wrapping.acquire_release<raw_pointer>(_0, _1)
+    return _2
+}
+fn pointers::sub(_0: non_null, _1: usize) -> raw_pointer {
+    let _2: raw_pointer
+    _2 = intrinsic fetch.sub.wrapping.acquire_release<raw_pointer>(_0, _1)
+    return _2
+}
+fn pointers::and(_0: non_null, _1: usize) -> raw_pointer {
+    let _2: raw_pointer
+    _2 = intrinsic fetch.bit_and.acquire_release<raw_pointer>(_0, _1)
+    return _2
+}
+fn pointers::or(_0: non_null, _1: usize) -> raw_pointer {
+    let _2: raw_pointer
+    _2 = intrinsic fetch.bit_or.acquire_release<raw_pointer>(_0, _1)
+    return _2
+}
+fn pointers::xor(_0: non_null, _1: usize) -> raw_pointer {
+    let _2: raw_pointer
+    _2 = intrinsic fetch.bit_xor.acquire_release<raw_pointer>(_0, _1)
+    return _2
+}
+fn pointers::nand(_0: non_null, _1: usize) -> raw_pointer {
+    let _2: raw_pointer
+    _2 = intrinsic fetch.bit_nand.acquire_release<raw_pointer>(_0, _1)
+    return _2
+}
+fn pointers::min(_0: non_null, _1: usize) -> raw_pointer {
+    let _2: raw_pointer
+    _2 = intrinsic fetch.min.strict.acquire_release<raw_pointer>(_0, _1)
+    return _2
+}
+fn pointers::max(_0: non_null, _1: usize) -> raw_pointer {
+    let _2: raw_pointer
+    _2 = intrinsic fetch.max.strict.acquire_release<raw_pointer>(_0, _1)
+    return _2
+}

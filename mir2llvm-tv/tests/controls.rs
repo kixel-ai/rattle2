@@ -29,6 +29,7 @@ fn translate(mir: &str) -> String {
     };
     mir2llvm::translate(&parse(mir).expect("it is MIR"), &request, &options)
         .expect("it has a translation")
+        .text
 }
 
 /// Checks that the module is fine, and that it isn't once this text is another. `goal` is what no longer holds.

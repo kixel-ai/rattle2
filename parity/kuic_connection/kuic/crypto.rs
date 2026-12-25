@@ -230,6 +230,8 @@ impl crypto::ServerConfig for Unused {
 pub(crate) struct Rng {
     draw: Draw,
     tickets: u8,
+    /// How many packets came to the connection since it closed, which only has its random numbers to itself.
+    late: u64,
 }
 
 impl Rng {
@@ -238,7 +240,14 @@ impl Rng {
         Self {
             draw: Draw(u64::from_le_bytes(first)),
             tickets: u8::MAX,
+            late: 0,
         }
+    }
+
+    /// Whether the closed connection answers this packet, as `rattle/kuic_life/src/answers.rt` has it.
+    pub(in crate::connection) fn is_answered(&mut self) -> bool {
+        self.late += 1;
+        self.late.is_power_of_two()
     }
 
     fn to(&mut self, high: u64) -> u64 {

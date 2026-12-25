@@ -15,8 +15,8 @@ use bytes::{Bytes, BytesMut};
 use rustc_hash::FxHashMap;
 
 use super::{
-    Conn, ConnectionArgs, Error, Phase, SideArgs, datagram,
-    route::{One, OnlyPath},
+    Conn, ConnectionArgs, Error, SideArgs, datagram,
+    route::One,
     streams::{recv, send},
 };
 use crate::{
@@ -586,6 +586,12 @@ impl Connection {
         let Ok((first_decode, remaining)) =
             PartialDecode::new(BytesMut::from(&*bytes), &parser, self.grease)
         else {
+            // Its endpoint drops this, of which the port's caller leaves the count to the connection.
+            if self.conn.timers.is_expired(super::Timer::Idle, now) {
+                self.conn.handle_timeout(now);
+            } else if from == self.conn.remote_address() || self.conn.side.remote_may_migrate() {
+                self.conn.stats.udp_rx.on_sent(1, bytes.len());
+            }
             return;
         };
         if std::mem::take(&mut self.is_new) {
@@ -862,6 +868,8 @@ impl Connection {
 
     pub fn ping(&mut self) {
         self.conn.ping();
+        // The port wakes for it, as both do for new limits.
+        self.conn.streams.waits.wake_transmit();
     }
 
     pub fn update_keys(&mut self) -> bool {
@@ -978,7 +986,7 @@ impl Connection {
 
     pub fn reset(&mut self, id: VarInt, keep: u64, code: VarInt) -> Result<(), Fail> {
         let mut stream = self.conn.send_stream(id.id());
-        let offset = stream.offset().rewind(keep);
+        let offset = written(&stream, keep);
         Ok(stream.reset_at(offset, code.inner())?)
     }
 
@@ -999,7 +1007,7 @@ impl Connection {
     pub fn has_acked(&mut self, id: VarInt, offset: u64) -> Result<bool, Fail> {
         let waiter = self.waiter(Wake::Acked(id.0));
         let mut stream = self.conn.send_stream(id.id());
-        let offset = stream.offset().rewind(offset);
+        let offset = written(&stream, offset);
         let acked = ready(stream.poll_acked(&waiter, offset)).transpose()?;
         Ok(acked.is_some())
     }
@@ -1017,7 +1025,7 @@ impl Connection {
         let reports = self.reports.clone();
         let id = id.0;
         let mut stream = self.conn.send_stream(VarInt(id).id());
-        let before = stream.offset().rewind(offset);
+        let before = written(&stream, offset);
         stream.observe_acks(
             before,
             Box::new(move |unsent, unacked| {
@@ -1164,6 +1172,12 @@ impl Connection {
             Poll::Pending => Ok(None),
         }
     }
+}
+
+/// This offset, or the end of what was written. `kuic` has no other ones.
+fn written(stream: &send::Stream<'_>, offset: u64) -> send::Offset {
+    let end = stream.offset();
+    end.rewind(offset.min(end.into()))
 }
 
 fn ids(keep: &[VarInt]) -> rustc_hash::FxHashSet<StreamId> {

@@ -220,7 +220,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         } else if space == SpaceId::Handshake && self.core.side() == Side::Server {
             self.core.show_ack(&self.parts.packets);
         }
-        match self.write_crypto(now) {
+        match self.write_crypto() {
             Ok(()) => Ok(()),
             Err(error) => Err(Lost::Fault(error)),
         }

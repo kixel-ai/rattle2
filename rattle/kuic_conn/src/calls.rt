@@ -143,6 +143,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         ensures lasts { core_specs.Continues self.old.core self.new.core }
     {
         let is_full = self.parts.streams.prepare_transmit(now);
+        // What sending finds held back is a new wait.
+        self.observe(now);
         let (grease, limits) = match &self.names.peer {
             Some(peer) => (peer.grease, peer.frequency),
             None => (false, None),
@@ -162,7 +164,6 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             udp: &mut self.stats.sent,
         };
         let outcome = self.core.transmit(now, &header, datagrams, is_full, lent, out);
-        self.observe(now);
         let Some(fault) = outcome.fault else { return (outcome.transmit, false) };
         let (code, reason) = fault.reason();
         self.end(now, Lost::Fault(TransportError::new(code, reason)));

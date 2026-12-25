@@ -48,6 +48,36 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 			};
 			let new_token = NewToken { token };
 '
+	# The number of a server's first packet is taken too, so that packet isn't read again if it comes twice.
+	replace connection/mod.rs 'self.on_packet_authenticated(
+			PacketTime::live(now),
+			path,
+			SpaceId::Initial,' 'self.paths[path].spaces[SpaceId::Initial].dedup.insert(packet_number);
+		self.on_packet_authenticated(
+			PacketTime::live(now),
+			path,
+			SpaceId::Initial,'
+	# A Retry acknowledges nothing.
+	replace connection/mod.rs 'if let Some(info) = self.paths[R::ZERO].spaces[SpaceId::Initial].sent_packets.remove(0)' \
+		'if let Some(info) = None'
+	# A closed connection answers the 1st, 2nd, 4th, 8th packet and so on that a key opened, and no other.
+	replace connection/mod.rs $'\t\t\tOk((mut packet, number)) => {\n' $'\t\t\tOk((_, None)) if was_closed => return Step::Next,\n\t\t\tOk((mut packet, number)) => {\n'
+	replace connection/mod.rs 'self.state.answer(on_path);' 'if !was_closed {
+			self.state.answer(on_path);
+		} else if self.rng.is_answered() {
+			self.state.answer(true);
+		}'
+	# A mark of congestion has a packet acknowledged at once only if it asks for an ACK at all.
+	replace connection/mod.rs $'\t\t\tif x.is_ce() {\n\t\t\t\tspace.pending_acks.set_immediate_ack_required();\n\t\t\t}\n' $'\t\t\tspace.pending_acks.marked = x.is_ce();\n'
+	replace connection/spaces.rs $'\timmediate_ack_required: bool,\n' $'\timmediate_ack_required: bool,\n\tpub(super) marked: bool,\n'
+	replace connection/spaces.rs $'\t\t\timmediate_ack_required: false,\n' $'\t\t\timmediate_ack_required: false,\n\t\t\tmarked: false,\n'
+	replace connection/spaces.rs $'\t) -> bool {\n\t\tif !ack_eliciting {\n' $'\t) -> bool {\n\t\tlet marked = std::mem::take(&mut self.marked);\n\t\tself.immediate_ack_required |= marked && ack_eliciting;\n\t\tif !ack_eliciting {\n'
+	# Once a server confirms the handshake, what it already sent in 1-RTT has its probe timeout, and not only after the next packet.
+	replace connection/mod.rs $'\t\t\t\tself.state.establish();\n' $'\t\t\t\tself.state.establish();\n\t\t\t\tif self.side.is_server() {\n\t\t\t\t\tself.set_loss_detection_timer(now, path);\n\t\t\t\t}\n'
+	# A datagram is one read, however many packets it has.
+	replace connection/mod.rs $'\t\tself.stats.udp_rx.ios += 1;\n' ''
+	replace connection/mod.rs $'\t\tself.stats.udp_rx.datagrams += 1;\n' $'\t\tself.stats.udp_rx.datagrams += 1;\n\t\tself.stats.udp_rx.ios += 1;\n'
+
 	cat >>"$kuic/connection/mod.rs" <<-'RUST'
 
 		#[path = "../../../../../../../parity/kuic_connection/kuic/edge.rs"]

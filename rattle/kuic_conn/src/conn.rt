@@ -250,7 +250,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
             it.queue_tokens();
         }
         if side == Side::Client {
-            if let Err(error) = it.write_crypto(now) {
+            if let Err(error) = it.write_crypto() {
                 it.end(now, Lost::Fault(error));
             }
         }

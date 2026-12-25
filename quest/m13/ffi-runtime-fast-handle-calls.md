@@ -11,7 +11,8 @@ Non-goals: porting BRAVO's multi-thread reader table (deferred until a crate act
 Follow-up of [PR #333](https://github.com/kixel-ai/rattle2/pull/333) (`quest/m13/ffi-glue-c.md`).
 
 Decided 2026-12-25:
-- ✅ Land all three targeted single-handle optimizations in `rattle/ffi_runtime` and `snek-ffi` (uncontended atomic shared-reader fast path for scoped `&` calls, single-lock `Copy` field getters, and C-stack `T_hold` storage replacing `Box`), proving every changed invariant in AnTT and deferring BRAVO's sharded reader table until multi-thread contention is actually observed (rejected: restoring BRAVO's full sharded reader table upfront without a multi-threaded handle workload; rejected: leaving every FFI handle call taking the mutex twice and heap-allocating `T_hold`).
+- ✅ Land all three targeted single-handle optimizations in `rattle/ffi_runtime` and `snek-ffi` (uncontended atomic shared-reader fast path for scoped `&` calls, single-lock `Copy` field getters, and C-stack `{library}_hold` storage replacing `Box`), proving every changed invariant in AnTT and deferring BRAVO's sharded reader table until multi-thread contention is actually observed (rejected: restoring BRAVO's full sharded reader table upfront without a multi-threaded handle workload; rejected: leaving every FFI handle call taking the mutex twice and heap-allocating `Held`).
+- ✅ Sequence this quest strictly after [`ffi-runtime-free-during-hold`](/quest/m13/ffi-runtime-free-during-hold.md) (so `Held`'s final owner-count and type-erased drop fields are settled once before sizing stack storage and avoiding duplicate `loan.rt` / glue proofs) and expose an exact-sized opaque aligned C struct for caller-allocated `{library}_hold` storage, relying on `<library>_contract` (which already hashes the generated header and `std.h`) and compile-time size/alignment checks to reject any ABI mismatch (rejected: keeping `uintptr_t` + heap `Box` and skipping stack storage; rejected: reserving a fixed oversized byte buffer on the stack when `<library>_contract` already requires header-matched callers).
 
 Implementation:
 
@@ -29,14 +30,11 @@ Implementation:
 ## Required
 
 - [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - introduces the Rattle C glue and `rattle/ffi_runtime/src/call.rt` being optimized
+- [Free handle values on last Held release instead of leaking on free-during-hold](/quest/m13/ffi-runtime-free-during-hold.md) - settles `Held`'s owner-count and drop-hook layout in `loan.rt` and C glue before sizing stack-allocated hold storage
 
 ## Closes
 
 - [ffi_runtime: a use of a handle takes its lock twice, about 20 ns of each call](https://github.com/kixel-ai/rattle2/issues/342)
-
-## Related
-
-- [Free handle values on last Held release instead of leaking on free-during-hold](/quest/m13/ffi-runtime-free-during-hold.md) - also modifies `rattle/ffi_runtime` and `Held`; coordinate landing order so proofs are not redone twice
 
 ## Hosts
 

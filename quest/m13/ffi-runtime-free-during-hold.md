@@ -35,7 +35,7 @@ Implementation:
 
 ## Related
 
-- [Optimize ffi_runtime handle lock fast paths and stack-allocated T_hold](/quest/m13/ffi-runtime-fast-handle-calls.md) - also modifies `rattle/ffi_runtime` and `T_hold`; coordinate landing order to minimize proof churn
+- [Optimize ffi_runtime handle lock fast paths and stack-allocated T_hold](/quest/m13/ffi-runtime-fast-handle-calls.md) - sequenced after this quest so `Held`'s final owner-count and drop-hook layout is settled before sizing stack hold storage
 
 ## Hosts
 

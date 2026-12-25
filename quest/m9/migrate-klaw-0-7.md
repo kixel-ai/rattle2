@@ -9,14 +9,14 @@ Non-goals: changing any Rattle `.rt` source or AnTT proof, or altering the proto
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Keep this quest blocked under `## Waiting` until `klaw 0.7.0` is published on crates.io ([kixel-ai/klaw#85](https://github.com/kixel-ai/klaw/pull/85)), then migrate all seven machines in one coherent workspace bump (using the centralized workspace `klaw` dependency if [`manifest-and-flake-trims`](/quest/m9/dep-trim/manifest-and-flake-trims.md) has already landed) so `Cargo.lock` never carries two `klaw` major versions (rejected: pointing Cargo at a git commit of `klaw` before `0.7.0` publishes; rejected: migrating crates piecemeal across two `klaw` versions).
+- ✅ Keep this quest blocked under `## Waiting` until `klaw 0.7.0` is published on crates.io ([kixel-ai/klaw#85](https://github.com/kixel-ai/klaw/pull/85)), then migrate all eight machines in seven crates in one coherent workspace bump (using the centralized workspace `klaw` dependency if [`manifest-and-flake-trims`](/quest/m9/dep-trim/manifest-and-flake-trims.md) has already landed) so `Cargo.lock` never carries two `klaw` major versions (rejected: pointing Cargo at a git commit of `klaw` before `0.7.0` publishes; rejected: migrating crates piecemeal across two `klaw` versions).
 
 Implementation:
 
 - **Bump dependency pins ([`Cargo.toml`](/Cargo.toml), [`wait/Cargo.toml`](/wait/Cargo.toml), and the six `generated/*/Cargo.toml` manifests):**
   - Update `klaw = "0.6"` (or `[workspace.dependencies] klaw` if centralized by [`manifest-and-flake-trims`](/quest/m9/dep-trim/manifest-and-flake-trims.md)) to `klaw = "0.7"`.
   - Keep `klaw` gated under `[target.'cfg(target_pointer_width = "64")'.dev-dependencies]` on the 64-bit `generated/` crates.
-- **Port all seven `klaw` machines to the 0.7 API (following [klaw's skill](https://github.com/kixel-ai/klaw/blob/main/skills/klaw/SKILL.md)):**
+- **Port all eight `klaw` machines across seven crates (`wait/tests/{payload,tasks}.rs` plus the six `generated/` crates) to the 0.7 API (following [klaw's skill](https://github.com/kixel-ai/klaw/blob/main/skills/klaw/SKILL.md)):**
   - Move `Explore` methods into `impl Machine` and delete `type Output`.
   - Update `step` to `fn step(&self, event, cx: &mut Step<'_, Self>)`: refuse disabled transitions with `Err(Disabled)` before mutating `cx.mutate()` (or try on a clone and `cx.replace(next)`), convert `out.push(x)` to `cx.emit(|| x)`, and move output checks in `transition` to `cx.require`.
   - In [`generated/qmux/tests/endpoints.rs`](/generated/qmux/tests/endpoints.rs) (which calls `step` directly on a machine), extract an inherent stepping method called by both `Machine::step` and direct callers (or adopt the API settled by [kixel-ai/klaw#81](https://github.com/kixel-ai/klaw/issues/81)).

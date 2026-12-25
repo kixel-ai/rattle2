@@ -309,10 +309,11 @@ impl Life {
 
     // ---- Its end
 
-    /// How long a closed connection answers: three probe timeouts, but no longer than an idle one would have lived (RFC 9000, section 10.2).
+    /// How long a closed connection answers: three probe timeouts (RFC 9000, section 10.2), but no longer than we let one be idle. What the
+    /// peer asks for doesn't count, as it could leave no time for an answer.
     fn farewell(&self, pto: Duration) -> Duration {
-        let limit = match (self.state.is_handshake(), self.limits.idle) {
-            (false, Some(idle)) => idle,
+        let limit = match (self.state.is_handshake(), self.limits.ours) {
+            (false, Some(ours)) => ours,
             _ => self.limits.handshake,
         };
         shorter(pto.saturating_mul(3), limit)
@@ -343,7 +344,7 @@ impl Life {
                 self.state.start_draining(is_told);
             }
             Lost::Reset | Lost::VersionMismatch => self.state.start_draining(false),
-            Lost::HandshakeTimeout | Lost::TimedOut => {
+            Lost::HandshakeTimeout | Lost::TimedOut | Lost::Unreachable => {
                 let _ = self.state.drain();
                 self.close = None;
             }

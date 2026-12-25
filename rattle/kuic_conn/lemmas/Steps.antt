@@ -149,3 +149,4 @@ tells_theirs Lost.Reset is = is
 tells_theirs Lost.VersionMismatch is = is
 tells_theirs Lost.HandshakeTimeout is = is
 tells_theirs Lost.TimedOut is = is
+tells_theirs Lost.Unreachable is = is

@@ -48,10 +48,11 @@ is_over (Some life-Due.Drained) = true
 is_over (Some life-Due.Stale) = false
 is_over None = false
 
--- Whether the peer said nothing for too long, so nobody waits for an answer.
+-- Whether the peer said nothing for too long, or can't be reached, so nobody waits for an answer.
 abbrev pub is_silence : lost-Lost → Bool
 is_silence lost-Lost.HandshakeTimeout = true
 is_silence lost-Lost.TimedOut = true
+is_silence lost-Lost.Unreachable = true
 is_silence _ = false
 
 -- Whether the peer said that it closes.

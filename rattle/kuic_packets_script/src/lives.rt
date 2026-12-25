@@ -113,20 +113,25 @@ struct Both {
 impl Both {
     /// Two connected ends, with nothing on its way.
     fn new(traits: Traits) -> Both {
+        Both::with(traits, config(), 100)
+    }
+
+    /// The same with a client's own settings, after at least so many milliseconds.
+    fn with(traits: Traits, settings: Config, least: u64) -> Both {
         let now = start();
-        let mut client = Node::client(now, config(), traits, address(SERVER_AT));
+        let mut client = Node::client(now, settings, traits, address(SERVER_AT));
         let mut server = Node::server(now, config(), traits, address(CLIENT_AT), false);
         for mut it in flight(&mut client, now) {
             server.hear(now, &mut it, address(CLIENT_AT), None);
         }
         let mut both = Both { now, client, server };
-        both.settle();
+        both.settle(least);
         check(both.client.is_connected && both.server.is_connected, "they aren't connected");
         both
     }
 
-    /// Has each hear what the other sends, a millisecond later, until there is nothing.
-    fn settle(&mut self) {
+    /// Has each hear what the other sends, a millisecond later, until there is nothing and `least` milliseconds passed.
+    fn settle(&mut self, least: u64) {
         'rounds: for _ in 0..200 {
             for node in [&mut self.client, &mut self.server] {
                 if node.next_timeout().is_some_and(|at| at <= self.now) {
@@ -142,7 +147,7 @@ impl Both {
             for mut it in back {
                 self.client.hear(self.now, &mut it, address(SERVER_AT), None);
             }
-            if is_quiet && since(self.now) > 100 {
+            if is_quiet && since(self.now) > least {
                 return;
             }
         }
@@ -284,6 +289,31 @@ fn closed(log: &mut Log) {
     hears(log, "closed/and again", &mut both.client, now, &close[0], SERVER_AT);
     ends(log, "closed/the client", &mut both.client);
     ends(log, "closed/the server", &mut both.server);
+    both.retire();
+
+    // A client that wants to be idle for a millisecond only can't make the server stop to answer so soon.
+    let mut settings = config();
+    settings.idle_timeout = Some(millis(1));
+    let mut both = Both::with(TRAITS, settings, 40);
+    let now = both.now;
+    both.server.close(now);
+    let mut last = now;
+    'time: while let Some(at) = both.server.next_timeout() {
+        both.server.on_timeout(at);
+        last = at;
+    }
+    line(log, "closed/by the server of a hasty client", &format!("{}, for {} ms", state(&both.server), since(last) - since(now)));
+    both.retire();
+
+    // Nothing gets to the peer.
+    let mut it = client();
+    it.unreachable(start());
+    line(log, "no way/in the handshake", &format!("{}, sends {}", state(&it), sends(&mut it, start()).len()));
+    it.retire();
+    let mut both = Both::new(TRAITS);
+    let now = both.now;
+    both.client.unreachable(now);
+    line(log, "no way/later", state(&both.client).as_str());
     both.retire();
 
     // Both close at once.

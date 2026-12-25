@@ -19,6 +19,8 @@ pub enum Lost {
     VersionMismatch,
     HandshakeTimeout,
     TimedOut,
+    /// No packet reaches the peer, so the handshake can't go on.
+    Unreachable,
 }
 
 impl Lost {

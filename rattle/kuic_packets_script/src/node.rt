@@ -98,6 +98,7 @@ fn text(lost: &Lost) -> String {
         Lost::VersionMismatch => "no version".to_string(),
         Lost::HandshakeTimeout => "no handshake".to_string(),
         Lost::TimedOut => "timed out".to_string(),
+        Lost::Unreachable => "no way to the peer".to_string(),
     }
 }
 
@@ -224,6 +225,14 @@ impl Node {
     pub fn close(&mut self, now: Instant) {
         self.conn.close(now, VarInt::from_u32(7), b"bye".to_vec());
         self.follow(now);
+    }
+
+    /// Its socket says that nothing reaches the peer, which ends a handshake at once, and nothing else.
+    pub fn unreachable(&mut self, now: Instant) {
+        let was_handshake = self.conn.core().life().state().is_handshake();
+        self.conn.on_unreachable(now);
+        self.follow(now);
+        check(self.is_drained == was_handshake, "a socket's word ends the wrong thing");
     }
 
     /// Does what the connection asks of its endpoint, and checks that its end is one.

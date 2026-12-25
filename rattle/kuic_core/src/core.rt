@@ -17,7 +17,7 @@ use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable, earlier};
 use std::time::Duration;
 
 ghost { use Rattle.kuic_keys.specs as key_specs };
-ghost { from Rattle.kuic_life.specs use Later, Waits, is_over, waiting };
+ghost { from Rattle.kuic_life.specs use Later, Waits, is_over, is_silence, waiting };
 ghost { from Rattle.kuic_spaces.specs use SameDates, SameNumbers };
 ghost { from Rattle.kuic_timing.specs use IsFirst, at, earlier, owes_close, path_timer, rank };
 ghost { from native.List use set };
@@ -45,7 +45,7 @@ pub struct Core<C, H: HeaderKey, S: PacketKey, O> {
 #[derive(Copy, Clone)]
 pub struct Fired {
     /// The path carries less than it did, so datagrams that wait may be too large.
-    pub black_hole: bool,
+    pub shrank: bool,
     /// The path's address is validated, and the peer may be told of it.
     pub validated: bool,
 }
@@ -169,16 +169,19 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures lasts { specs.Continues self.old self.new }
         ensures life { self.new.life ≡ self.old.life }
     {
-        let mut fired = Fired { black_hole: false, validated: false };
+        let mut fired = Fired { shrank: false, validated: false };
         let context = self.context(now);
         if takes(&mut self.route.path.timers, PathTimer::LossDetection, now) {
-            fired.black_hole = on_timeout(&mut self.route.path, context, shared);
+            fired.shrank = on_timeout(&mut self.route.path, context, shared);
             if let Some(limits) = &around.limits {
                 check_ack_frequency(&self.route.path, limits, shared);
             }
         }
         if takes(&mut self.route.path.timers, PathTimer::PathValidation, now) {
+            // The address that it goes back to may carry less.
+            let before = self.route.path.data.current_mtu();
             fired.validated = self.route.on_silence(context, shared, around);
+            fired.shrank = fired.shrank || self.route.path.data.current_mtu() < before;
         }
         if takes(&mut self.route.path.timers, PathTimer::KeepAlive, now) {
             self.ask(now, shared.frequency);
@@ -336,7 +339,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     pub fn end(&mut self, lost: Lost, now: Instant, frequency: &AckFrequencyState) -> bool
         ensures lasts { specs.Continues self.old self.new }
         ensures waits { Waits self.old.life self.new.life }
-        ensures closes { 2 ≤ rank self.new.life.state.phase }
+        ensures closes { (2 ≤ rank self.new.life.state.phase) × (is_silence lost ≡ true → rank self.new.life.state.phase ≡ 4) }
         ensures first { (result ≡ ltb (rank self.old.life.state.phase) 2) × (result ≡ true → self.new.life.lost ≡ Some lost) }
         ensures stops { result ≡ true → (timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None }
     {

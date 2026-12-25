@@ -211,6 +211,9 @@ lives/closed/the client hears of it: draining, the peer closed with 7, 3 bytes, 
 lives/closed/and again: draining, the peer closed with 7, 3 bytes, sends 0
 lives/closed/the client: over, the peer closed with 7, 3 bytes after 101 ms, and 0 datagrams
 lives/closed/the server: over, closed with 7 after 101 ms, and 0 datagrams
+lives/closed/by the server of a hasty client: over, closed with 7, for 84 ms
+lives/no way/in the handshake: over, no way to the peer, sends 0
+lives/no way/later: open
 lives/both close/the client: draining, closed with 7, sends 0
 lives/both close/the server: draining, closed with 7, sends 0
 lives/reset/tokens: 1
@@ -240,22 +243,24 @@ chance/with padded ACKs beyond the window: 7
 chance/MTU probes: 7
 chance/closed: 60
 chance/faults: 0
-conns/datagrams queued: 66
-conns/key phases: 13
-conns/turns: 3019
-conns/datagrams: 1832
-conns/frames: 1196
-conns/new IDs: 172
-conns/retired IDs: 42
-conns/streams: 57
-conns/tokens: 36
-conns/connected: 40
-conns/confirmed: 27
-conns/told its address: 11
-conns/moves: 3
+conns/datagrams queued: 59
+conns/key phases: 14
+conns/turns: 3031
+conns/datagrams: 1765
+conns/frames: 1218
+conns/new IDs: 176
+conns/retired IDs: 85
+conns/streams: 63
+conns/tokens: 35
+conns/connected: 39
+conns/confirmed: 26
+conns/told its address: 12
+conns/moves: 6
 conns/goes back: 0
+conns/closed with 7: 25
 conns/the peer closed with 7, 3 bytes: 10
-conns/closed with 7: 27
-conns/the peer's fault APPLICATION_ERROR: 3
-conns/retries: 10
-conns/sent on from elsewhere: 1
+conns/the peer's fault APPLICATION_ERROR: 2
+conns/retries: 8
+conns/sent on from elsewhere: 3
+conns/no handshake: 1
+conns/no way to the peer: 1

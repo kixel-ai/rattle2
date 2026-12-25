@@ -213,6 +213,9 @@ fn talk(weather: Weather, streams: usize, seed: u64, tally: &mut Tally) {
                     node.conn.on_local_address_changed();
                 }
             }
+            if node.lost.is_none() && draw.one_in(2000) {
+                node.unreachable(now);
+            }
             // One of them closes it, and sometimes before all is done.
             if node.lost.is_none() && (is_complete && draw.one_in(20) || draw.one_in(3000)) {
                 node.close(now);

@@ -48,6 +48,16 @@ Two points wait for the maintainer, and neither holds up a crate of today:
 - Say for each crate whether it could replace `moq`'s JavaScript, and if not, what stands in the way.
 - The README says what is proven, which is Rattle's MIR alone, and what is tested: `mir2js`, its runtime and V8.
 
+**Decisions**
+
+- Decided 2026-12-25: ✅ run [the `mir2wasmgc` spike](/quest/m14/mir2wasmgc-spike.md) alongside PR #272 and pause JS-only optimizations (such as splitting `moq_wire::read` for `#173`) and `moq` wrapper work behind a maintainer web-backend pick once the spike reports numbers (rejected: deferring WasmGC to `m17`; halting PR #272's shared `instead.mir`/`fold.rs` work).
+
+## Waiting
+
+- Maintainer: after [the WasmGC spike](/quest/m14/mir2wasmgc-spike.md) reports size and speed for `varint`, `comb`, `moq_auth` and `moq_wire` beside `mir2js`, pick the web backend before finishing `moq` JS wrappers or splitting `moq_wire::read` for [#173](https://github.com/kixel-ai/rattle2/issues/173)
+  - Switch web packaging to `mir2wasmgc` (Recommended) - if the spike hits its size/speed targets across Node, Bun and Chromium, cutting `moq_wire`/`moq_route` from 602-782 kB gz and unlocking native `i64`/`f32`/`v128`
+  - Keep `mir2js` for the web - if WasmGC fails on JSC/Safari speed or `Uint8Array` copy overhead, then finish wrappers, `moq/js` parity, and `#173` on TypeScript (aided by [verified MIR optimization](/quest/m14/miropt/README.md))
+
 ## Closes
 
 - [moq_wire: one read and write for all messages can't be tree-shaken](https://github.com/kixel-ai/rattle2/issues/173)
@@ -55,6 +65,8 @@ Two points wait for the maintainer, and neither holds up a crate of today:
 ## Related
 
 - [Node and React Native](/quest/m13/ffi-node-and-react-native.md) - writes the shared `.d.ts`
+- [Spike mir2wasmgc](/quest/m14/mir2wasmgc-spike.md) - evaluates WasmGC beside `mir2js` on `varint`, `comb`, `moq_auth`, and `moq_wire`
+- [Verified MIR optimizer](/quest/m14/miropt/README.md) - shared verified inlining/DCE/SROA replacing JS-only MIR optimizations
 
 ## Hosts
 

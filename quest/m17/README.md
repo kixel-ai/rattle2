@@ -1,13 +1,11 @@
-# Deferred compiler experiments and upkeep
+# Verified WebAssembly chain without `rustc`, LLVM, or Lean
 
 ## Goal
 
-Keep `mir2wasm` soundness on record without running it ahead of core `moq`/`kuic` ports, `snek ffi`, `snek js`, Rattle feature investigations, or moonshots.
-
-It ships nothing. Upkeep that only saves CPU time waits here too. `snek js` stays the backend for the web until the maintainer decides otherwise.
+Close the self-hosting verified WebAssembly pipeline — canonical binary MIR from `mirtext`, verified MIR→MIR optimization (`rattle/miropt` in `m14`), and extended `rattle/mir2wasm` (`#217` constructs + floats) — so the four compiled-byte WebAssembly leaves (`varint`, `packet`, `auth`, `lite`) and `comb` are proven automatically in Rattle and `wasm2lean` can be retired.
 
 ## Plan
 
-- **`mir2wasm` soundness (done):** Rattle [proves](/README.md#what-the-modules-compute) that the modules compute what the MIR says, for functions without floats. `m14` chose plain TypeScript (`snek js`) for the web, so nothing needs that compiler yet, and [what other programs need](https://github.com/kixel-ai/rattle2/issues/217) waits for something that does.
-- **Done (`mir2llvm`):** decided 2026-12-24, ✅ [`mir2llvm`](/README.md#straight-to-llvm) becomes the backend of every native binding of `snek ffi`, for its build time and its correctness (rejected: `mir2rs` and `rustc` between Rattle and C). `mir2rs` stays for callers in Rust.
-- Decided 2026-12-23: ✅ defer the `mir2wasm` soundness spike and `mir2llvm-spike` to `m17` behind active ports, feature investigations, and moonshots (rejected: keeping them in `m12`/`m15`).
+- **`mir2wasm` soundness (done for integer subset):** Rattle [proves](/README.md#what-the-modules-compute) that compiled modules compute what the MIR says for integer functions (`spike`, `varint`, `comb::fade`).
+- **Closing the chain:** add `#217`'s five constructs and IEEE-754 floats to `rattle/mir2wasm`, close the `parse.rt` trust gap via canonical binary MIR from `mirtext`, compose with [`rattle/miropt`](/quest/m14/miropt/README.md) for near-LLVM speed, and retire [`wasm2lean`](/wasm2lean) (`#255`) once all four leaves are covered.
+- **Done (`mir2llvm`):** [`mir2llvm`](/README.md#straight-to-llvm) graduated to `m13` as the backend of every native binding of `snek ffi`; `mir2rs` stays for callers in Rust.

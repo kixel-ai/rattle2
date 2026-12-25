@@ -152,10 +152,85 @@ impl Controller for Control {
 
     fn on_probe_target(&mut self, bytes_per_second: Option<NonZeroU64>) {}
 
+    fn clone_box(&self) -> Box<dyn Controller> {
+        Box::new(Boxed(self.duplicate()))
+    }
+}
+
+/// What a `dyn` holds. Nobody can say that the copy of a `dyn` ends, and what is generic promises that of a connection only if all methods of
+/// its controller do. So [`Control`] is never behind one itself.
+#[derive(Drop)]
+struct Boxed(Control);
+
+impl Controller for Boxed {
+    fn on_sent(&mut self, sent: Sent, packet: &mut Packet) {
+        self.0.on_sent(sent, packet);
+    }
+
+    fn on_cwnd_limited(&mut self) {
+        self.0.on_cwnd_limited();
+    }
+
+    fn on_app_limited(&mut self, in_flight: u64, delivery: &mut Delivery) {
+        self.0.on_app_limited(in_flight, delivery);
+    }
+
+    fn on_probe_filled(&mut self, in_flight: u64, delivery: &mut Delivery) {
+        self.0.on_probe_filled(in_flight, delivery);
+    }
+
+    fn on_ack(&mut self, ack: &Ack<'_>, delivery: &mut Delivery) {
+        self.0.on_ack(ack, delivery);
+    }
+
+    fn on_loss(&mut self, loss: Loss<'_>, delivery: &Delivery) {
+        self.0.on_loss(loss, delivery);
+    }
+
+    fn on_ce(&mut self, ce: Ce) {
+        self.0.on_ce(ce);
+    }
+
+    fn on_spurious_loss(&mut self) {
+        self.0.on_spurious_loss();
+    }
+
+    fn on_mtu_update(&mut self, new_mtu: u16) {
+        self.0.on_mtu_update(new_mtu);
+    }
+
+    fn on_ack_frequency_update(&mut self, ack_eliciting_threshold: u64, requested_max_ack_delay: Duration) {
+        self.0.on_ack_frequency_update(ack_eliciting_threshold, requested_max_ack_delay);
+    }
+
+    fn needs_dense_acks(&self) -> bool {
+        self.0.needs_dense_acks()
+    }
+
+    fn window(&self) -> u64 {
+        self.0.window()
+    }
+
+    fn pace(&mut self, now: Instant, bytes: u64) -> Option<Instant> {
+        self.0.pace(now, bytes)
+    }
+
+    fn burst(&self) -> Option<u64> {
+        self.0.burst()
+    }
+
+    fn metrics(&self) -> Metrics {
+        self.0.metrics()
+    }
+
+    fn probes(&self) -> bool {
+        self.0.probes()
+    }
+
     #[partial]
     #[never_panics]
     fn clone_box(&self) -> Box<dyn Controller> {
-        Box::new(self.duplicate())
+        Box::new(Boxed(self.0.duplicate()))
     }
 }
 

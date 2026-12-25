@@ -289,6 +289,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop,
         self.names.observed.as_ref()
     }
 
+    /// Whether the handshake completed, which stays so once the connection ended.
+    pub fn is_connected(&self) -> bool {
+        self.names.peer.is_some() && !self.session.is_handshaking()
+    }
+
     /// Why it ended, if it did.
     pub fn lost(&self) -> Option<&Lost> {
         self.core.life().lost()

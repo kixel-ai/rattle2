@@ -65,6 +65,8 @@ fn calls<'s>(statements: &'s [Statement], found: &mut Vec<&'s Callee>) -> bool {
                 | Intrinsic::Select
                 | Intrinsic::Repeat
                 | Intrinsic::Transmute
+                | Intrinsic::Addr
+                | Intrinsic::WithAddr
                 | Intrinsic::Offset
                 | Intrinsic::Distance
         ),
@@ -121,12 +123,17 @@ impl Emitter<'_, '_> {
             return Some(Vec::new());
         }
         let function = self.function_of(path).ok()?;
-        let environment = self.types.instantiate(&function.generics, arguments, 0).ok()?;
+        let environment = self
+            .types
+            .instantiate(&function.generics, arguments, 0)
+            .ok()?;
         let mut found = Vec::new();
         if !calls(function.body.as_ref().ok()?, &mut found) {
             return None;
         }
-        let all = found.into_iter().map(|it| self.callee(it, &environment).ok());
+        let all = found
+            .into_iter()
+            .map(|it| self.callee(it, &environment).ok());
         all.collect()
     }
 }

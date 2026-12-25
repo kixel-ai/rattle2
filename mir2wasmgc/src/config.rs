@@ -8,24 +8,33 @@ use crate::module::{self, Export};
 use rattle_ir::interface::{self, Interface, Written};
 use rattle_ir::parse;
 use rattle_ir::proof::{self, read};
-use rattle_ir::syntax::Program;
 use rattle_ir::surface::Surface;
+use rattle_ir::syntax::Program;
 use rattle_ir::typed::instead;
 use rattle_ir::typed::written::{check, whole};
 use rattle_ir::types::{Result, Types};
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 /// A crate's `snek.toml`. `snek` has the rest of it, and refuses a key that it doesn't know.
 #[derive(Debug, Deserialize)]
 struct Manifest {
     rs: Option<Rs>,
+    js: Option<Js>,
 }
 
 #[derive(Debug, Deserialize)]
 struct Rs {
     exports: Vec<String>,
+}
+
+/// The exports of a crate that has no `[rs]`, as one that is only a test of `mir2js`. Those have names here that this crate gives
+/// them too.
+#[derive(Debug, Default, Deserialize)]
+struct Js {
+    #[serde(default)]
+    exports: BTreeMap<String, String>,
 }
 
 /// A proven crate.
@@ -46,10 +55,14 @@ impl Source {
         let failed = |error: String| format!("{}: {error}", config.display());
         let manifest: Manifest =
             toml::from_str(&read(&config)?).map_err(|error| failed(error.to_string()))?;
-        let rs = manifest.rs.ok_or_else(|| failed("it has no [rs]".into()))?;
+        let exports = match (manifest.rs, manifest.js) {
+            (Some(rs), _) => rs.exports,
+            (None, Some(js)) if !js.exports.is_empty() => js.exports.into_keys().collect(),
+            _ => return Err(failed("it has no exports in an [rs] or a [js]".into())),
+        };
         Ok(Source {
             name: name.ok_or("a crate's folder has no name")?.into(),
-            exports: rs.exports,
+            exports,
             mir: proof::mir(folder)?,
             interface: proof::interface(folder)?,
         })
@@ -141,12 +154,16 @@ fn surfaces(interface: &Interface, path: &str) -> Result<Vec<Surface>> {
     let signature =
         signature.ok_or_else(|| format!("{path} isn't a public function of the crate"))?;
     check(signature, false)?;
-    let owner = signature.owner.as_ref().map(|it| Surface::read(&it.ty, None));
+    let owner = signature
+        .owner
+        .as_ref()
+        .map(|it| Surface::read(&it.ty, None));
     let owner = owner.transpose()?;
     let mut all = Vec::new();
     if let Some(it) = &signature.receiver {
         let start = it.text.strip_suffix("self");
-        let start = start.ok_or_else(|| format!("no translation for its receiver `{}`", it.text))?;
+        let start =
+            start.ok_or_else(|| format!("no translation for its receiver `{}`", it.text))?;
         let written = Written {
             text: format!("{start}Self"),
             paths: it.paths.clone(),
@@ -233,6 +250,9 @@ fn module_of(
             name: it.name.clone(),
             function: it.shell(&mut emitter, inner).map_err(within)?,
         });
+    }
+    if options.is_pure {
+        exports.extend(host::arrays(&mut emitter, &entries)?);
     }
     let mut description = Description::default();
     if let Some((interface, true)) = interface {

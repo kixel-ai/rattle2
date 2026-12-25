@@ -49,7 +49,6 @@ pub struct Global {
     pub value: Expr,
 }
 
-
 pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
     pub shapes: Shapes,
@@ -422,7 +421,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
         while let Some(it) = open.pop() {
             match self.types.get(it).clone() {
                 Type::Named(path, arguments) => {
-                    let is_slice = path == "core::slice::RefSlice" || path == "core::slice::MutSlice";
+                    let is_slice =
+                        path == "core::slice::RefSlice" || path == "core::slice::MutSlice";
                     let first = arguments.first();
                     if is_slice && first.is_some_and(|it| Leaf::of(self.types.get(*it)).is_some()) {
                         return true;
@@ -545,7 +545,6 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 .map_err(|error| self.within(&item.instance, error))?;
             if self.vars.key(&item.vars) != before {
                 let error = "its callers don't know what one of its pointers leads to".to_string();
-                if std::env::var_os("DEBUG").is_some() { eprintln!("{before}\n{}", self.vars.key(&item.vars)); }
                 return Err(self.within(&item.instance, error));
             }
             if self.taken.len() != count {
@@ -739,9 +738,16 @@ impl<'t, 'p> Emitter<'t, 'p> {
         );
         let mut failed = vec![Expr::I32(1)];
         failed.extend(results[1..].iter().map(|it| ir::zero(*it)));
-        code.push(Statement::If(is_long, vec![Statement::Return(failed)], vec![]));
+        code.push(Statement::If(
+            is_long,
+            vec![Statement::Return(failed)],
+            vec![],
+        ));
         let count_of_new = Expr::op(I::I32WrapI64, [count_of_new]);
-        let is_leaf = matches!(self.shapes.info(shape).shape, Shape::Leaf(_) | Shape::Simd(_));
+        let is_leaf = matches!(
+            self.shapes.info(shape).shape,
+            Shape::Leaf(_) | Shape::Simd(_)
+        );
         if operation == "allocate_zeroed" && !is_leaf {
             return Err("no translation for a struct in memory of zeros".into());
         }
@@ -767,7 +773,13 @@ impl<'t, 'p> Emitter<'t, 'p> {
                     let [from, start] = &given[1][..] else {
                         return Err("a block isn't an array".into());
                     };
-                    let all = [new.clone(), Expr::I32(0), from.clone(), start.clone(), least];
+                    let all = [
+                        new.clone(),
+                        Expr::I32(0),
+                        from.clone(),
+                        start.clone(),
+                        least,
+                    ];
                     memory::some(code, it, all.into());
                 }
                 vec![new, Expr::I32(0)]
@@ -895,7 +907,9 @@ impl<'t, 'p> Emitter<'t, 'p> {
             let can_change = self.can_change(ty);
             let vars = match self.form(ty)?.pointers {
                 0 => Vec::new(),
-                _ if can_change => return Err("no translation for one with a pointer that changes".into()),
+                _ if can_change => {
+                    return Err("no translation for one with a pointer that changes".into());
+                }
                 _ => {
                     let environment = self.terms(&item.terms);
                     self.initial(&item.initial, &environment)?.vars
@@ -990,7 +1004,9 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 self.data.extend(&bits.to_le_bytes()[..size]);
             }
             Constant::Aggregate(_, _, fields) => {
-                fields.iter().try_for_each(|it| self.bytes_of(it, environment))?;
+                fields
+                    .iter()
+                    .try_for_each(|it| self.bytes_of(it, environment))?;
             }
             Constant::Bytes(_, _, bytes) => self.data.extend(bytes),
             Constant::Repeat(_, count, element) => {
@@ -1128,7 +1144,9 @@ impl<'t, 'p> Emitter<'t, 'p> {
             return Ok(Value::new(ty, vars, parts));
         };
         if let Shape::Leaf(Leaf::Tag(_)) = info.shape {
-            let code = vec![Expr::I32(plant!(variant, "gc-enum-tag" => variant ^ 1) as i32)];
+            let code = vec![Expr::I32(
+                plant!(variant, "gc-enum-tag" => variant ^ 1) as i32
+            )];
             return Ok(Value {
                 ty,
                 vars,
@@ -1308,7 +1326,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
                 return Err("no translation for a constant that takes code to make".into());
             }
         }
-        if let ([Expr::I32(_) | Expr::I64(_) | Expr::F32(_) | Expr::F64(_)], 2..) = (&all[..], times)
+        if let ([Expr::I32(_) | Expr::I64(_) | Expr::F32(_) | Expr::F64(_)], 2..) =
+            (&all[..], times)
         {
             all.push(Expr::I32(times as i32));
             return Ok(Expr::Op(I::ArrayNew(array), all));

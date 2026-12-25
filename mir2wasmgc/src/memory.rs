@@ -436,9 +436,11 @@ impl Emitter<'_, '_> {
             (Shape::Leaf(leaf), false) => {
                 (vec![slot(leaf.storage(), leaf.is_signed())], None, false)
             }
-            (Shape::Simd(_), false) => {
-                (vec![slot(StorageType::Val(ValType::V128), false)], None, false)
-            }
+            (Shape::Simd(_), false) => (
+                vec![slot(StorageType::Val(ValType::V128), false)],
+                None,
+                false,
+            ),
             (Shape::Pointer, false) => {
                 let types = self.value_types(shape, vars)?.into_iter();
                 let slots = types.map(|it| slot(StorageType::Val(it), false));
@@ -536,8 +538,9 @@ impl Emitter<'_, '_> {
             for (own, memory, is_cell) in own {
                 let mut found = Vec::new();
                 for it in own {
-                    let is_reference =
-                        |it: &Slot| matches!(it.field.element_type, StorageType::Val(ValType::Ref(_)));
+                    let is_reference = |it: &Slot| {
+                        matches!(it.field.element_type, StorageType::Val(ValType::Ref(_)))
+                    };
                     let is_free = |at: &usize| {
                         is_enum
                             && !taken[*at]
@@ -626,7 +629,9 @@ impl Emitter<'_, '_> {
     fn grouped(reps: &[Rep], all: Vec<Expr>) -> Codes {
         let mut all = all.into_iter();
         let count = |it: &Rep| it.types().len();
-        reps.iter().map(|it| all.by_ref().take(count(it)).collect()).collect()
+        reps.iter()
+            .map(|it| all.by_ref().take(count(it)).collect())
+            .collect()
     }
 
     pub fn zeros(&mut self, shape: ShapeId, vars: &[Var]) -> Result<Codes> {
@@ -666,7 +671,14 @@ impl Emitter<'_, '_> {
             let mut slots = root.zeros();
             let mut later = Vec::new();
             let all: Vec<usize> = (0..root.slots.len()).collect();
-            own.fill(code, (shape, vars), &root, (&all, &mut slots), value, &mut later)?;
+            own.fill(
+                code,
+                (shape, vars),
+                &root,
+                (&all, &mut slots),
+                value,
+                &mut later,
+            )?;
             let object = code.hold(reference(ty), Expr::op(I::StructNew(ty), slots));
             for (shape, vars, slots, memory, value) in later {
                 let place = Place::Object {
@@ -769,7 +781,7 @@ impl Emitter<'_, '_> {
                         it => it,
                     });
                 }
-                self.copied( (element, vars), count, block, Expr::I32(0))
+                self.copied((element, vars), count, block, Expr::I32(0))
             }
             _ => self.new_object(code, shape, vars, value),
         }
@@ -891,7 +903,11 @@ impl Emitter<'_, '_> {
         let types = vec![reference(array), ValType::I32];
         let function = self.helper(key, types, vec![ty], |own, code, given| {
             let nowhere = vec![Statement::Return(vec![ir::zero(ty)])];
-            code.push(Statement::If(is_null(given[0].clone()), nowhere.clone(), vec![]));
+            code.push(Statement::If(
+                is_null(given[0].clone()),
+                nowhere.clone(),
+                vec![],
+            ));
             let length = Expr::op(I::ArrayLen, [given[0].clone()]);
             let is_past = Expr::op(I::I32GeU, [given[1].clone(), length]);
             code.push(Statement::If(is_past, nowhere, vec![]));
@@ -983,11 +999,11 @@ impl Emitter<'_, '_> {
         );
         let own = self.cell_type(shape, vars)?;
         let there = get(object, ty, &root, slots[0]);
-        let there = match root.slots[slots[0]].field.element_type == StorageType::Val(reference(own))
-        {
-            true => there,
-            false => Expr::op(I::RefCastNullable(HeapType::Concrete(own)), [there]),
-        };
+        let there =
+            match root.slots[slots[0]].field.element_type == StorageType::Val(reference(own)) {
+                true => there,
+                false => Expr::op(I::RefCastNullable(HeapType::Concrete(own)), [there]),
+            };
         let there = code.hold(reference(own), there);
         match is_struct {
             true => self.object((shape, vars), there),
@@ -1012,7 +1028,14 @@ impl Emitter<'_, '_> {
         let (count, element) = self.shapes.element(shape);
         match (place, &info.shape) {
             (Place::Nothing, _) => Err("a value without a size has a part".into()),
-            (Place::Elements { array, block, index }, Shape::Leaf(leaf)) => {
+            (
+                Place::Elements {
+                    array,
+                    block,
+                    index,
+                },
+                Shape::Leaf(leaf),
+            ) => {
                 let it = match (leaf.storage(), leaf.is_signed()) {
                     (StorageType::Val(_), _) => I::ArrayGet(*array),
                     (_, true) => I::ArrayGetS(*array),
@@ -1020,16 +1043,31 @@ impl Emitter<'_, '_> {
                 };
                 Ok(vec![vec![Expr::op(it, [block.clone(), index.clone()])]])
             }
-            (Place::Elements { array, block, index }, Shape::Simd(_)) => {
+            (
+                Place::Elements {
+                    array,
+                    block,
+                    index,
+                },
+                Shape::Simd(_),
+            ) => {
                 let it = I::ArrayGet(*array);
                 Ok(vec![vec![Expr::op(it, [block.clone(), index.clone()])]])
             }
             (Place::Elements { block, index, .. }, Shape::Array(..)) => {
                 let (block, index) = (block.clone(), index.clone());
-                let new = self.copied( (element, vars), count, block, index)?;
+                let new =
+                    plant!(self.copied((element, vars), count, block, index)?, "gc-alias" => block);
                 Ok(vec![vec![new]])
             }
-            (Place::Elements { array, block, index }, _) => {
+            (
+                Place::Elements {
+                    array,
+                    block,
+                    index,
+                },
+                _,
+            ) => {
                 let ty = reference(self.struct_type(shape, vars)?);
                 let there = Expr::op(I::ArrayGet(*array), [block.clone(), index.clone()]);
                 let there = code.hold(ty, there);
@@ -1040,7 +1078,7 @@ impl Emitter<'_, '_> {
                 Ok(vec![vec![linear_load(*leaf, at.clone())?]])
             }
             (Place::Linear(at), Shape::Array(..)) => {
-                let new = self.from_linear(element, count, at.clone())?;
+                let new = self.copied_in(element, count, at.clone())?;
                 Ok(vec![vec![new]])
             }
             (Place::Linear(_), _) => {
@@ -1064,7 +1102,9 @@ impl Emitter<'_, '_> {
                 if let Shape::Array(..) = own {
                     return Err("an array has no object of its own".into());
                 }
-                let Some(memory) = memory.as_ref().filter(|_| matches!(own, Shape::Fields { .. }))
+                let Some(memory) = memory
+                    .as_ref()
+                    .filter(|_| matches!(own, Shape::Fields { .. }))
                 else {
                     // A slot that variants share can be of any object.
                     let mut all = Vec::new();
@@ -1088,19 +1128,20 @@ impl Emitter<'_, '_> {
                     let results = types.clone();
                     let function = self.helper(key, own, results, |own, code, given| {
                         let object = given[0].clone();
-                        let all = own.loaded(
-                            code,
-                            (object, *ty, root),
-                            slots,
-                            memory,
-                            (shape, vars),
-                        )?;
+                        let all =
+                            own.loaded(code, (object, *ty, root), slots, memory, (shape, vars))?;
                         Ok(all.concat())
                     })?;
                     let all = self.call(code, function, &types, given);
                     return Ok(Self::grouped(&reps, all));
                 }
-                self.loaded(code, (object.clone(), *ty, root), slots, memory, (shape, vars))
+                self.loaded(
+                    code,
+                    (object.clone(), *ty, root),
+                    slots,
+                    memory,
+                    (shape, vars),
+                )
             }
         }
     }
@@ -1186,12 +1227,26 @@ impl Emitter<'_, '_> {
         let (count, element) = self.shapes.element(shape);
         match (place, &info.shape) {
             (Place::Nothing, _) => Err("a value without a size has a part".into()),
-            (Place::Elements { array, block, index }, Shape::Leaf(_) | Shape::Simd(_)) => {
+            (
+                Place::Elements {
+                    array,
+                    block,
+                    index,
+                },
+                Shape::Leaf(_) | Shape::Simd(_),
+            ) => {
                 let given = [vec![block.clone(), index.clone()], value.concat()].concat();
                 code.push(Statement::Do(I::ArraySet(*array), given));
                 Ok(())
             }
-            (Place::Elements { array, block, index }, Shape::Array(..)) => {
+            (
+                Place::Elements {
+                    array,
+                    block,
+                    index,
+                },
+                Shape::Array(..),
+            ) => {
                 let from = value.concat().pop().ok_or("an array has no block")?;
                 let from = code.hold(reference(*array), from);
                 // One that nothing was stored to has no block.
@@ -1204,7 +1259,14 @@ impl Emitter<'_, '_> {
                 code.push(Statement::If(there, body, vec![]));
                 Ok(())
             }
-            (Place::Elements { array, block, index }, _) => {
+            (
+                Place::Elements {
+                    array,
+                    block,
+                    index,
+                },
+                _,
+            ) => {
                 let key = format!("put {shape:?}{}", self.vars.key(vars));
                 let reps = self.reps(shape, vars)?;
                 let mut types = vec![reference(*array), ValType::I32];
@@ -1248,7 +1310,9 @@ impl Emitter<'_, '_> {
                 },
                 own,
             ) => {
-                let Some(memory) = memory.as_ref().filter(|_| matches!(own, Shape::Fields { .. }))
+                let Some(memory) = memory
+                    .as_ref()
+                    .filter(|_| matches!(own, Shape::Fields { .. }))
                 else {
                     for (&at, it) in slots.iter().zip(value.into_iter().flatten()) {
                         code.push(set(object.clone(), *ty, at, it));
@@ -1321,13 +1385,11 @@ impl Emitter<'_, '_> {
                     // variant, or not be there yet.
                     let there = get(object.clone(), ty, root, at);
                     let own_type = self.cell_type(member.shape, vars)?;
-                    let is_own = root.slots[at].field.element_type
-                        == StorageType::Val(reference(own_type));
+                    let is_own =
+                        root.slots[at].field.element_type == StorageType::Val(reference(own_type));
                     let is_kept = match is_own {
                         true => Expr::op(I::I32Eqz, [is_null(there)]),
-                        false => {
-                            Expr::op(I::RefTestNonNull(HeapType::Concrete(own_type)), [there])
-                        }
+                        false => Expr::op(I::RefTestNonNull(HeapType::Concrete(own_type)), [there]),
                     };
                     let (old, ()) = code.within(|code| {
                         let place =
@@ -1356,7 +1418,7 @@ impl Emitter<'_, '_> {
     }
 
     /// A new array with numbers of linear memory.
-    fn from_linear(&mut self, element: ShapeId, count: u64, at: Expr) -> Result<Expr> {
+    fn copied_in(&mut self, element: ShapeId, count: u64, at: Expr) -> Result<Expr> {
         let Shape::Leaf(leaf) = self.shapes.info(element).shape else {
             return Err("no translation for anything but numbers in linear memory".into());
         };
@@ -1400,12 +1462,26 @@ impl Emitter<'_, '_> {
                 code.push(Statement::Do(it, given));
                 return Ok(());
             }
-            (Place::Linear(to), Place::Elements { array, block, index }) => (
+            (
+                Place::Linear(to),
+                Place::Elements {
+                    array,
+                    block,
+                    index,
+                },
+            ) => (
                 format!("to linear {array}"),
                 vec![int, reference(*array), int, int],
                 vec![to.clone(), block.clone(), index.clone(), count],
             ),
-            (Place::Elements { array, block, index }, Place::Linear(from)) => (
+            (
+                Place::Elements {
+                    array,
+                    block,
+                    index,
+                },
+                Place::Linear(from),
+            ) => (
                 format!("linear to {array}"),
                 vec![reference(*array), int, int, int],
                 vec![block.clone(), index.clone(), from.clone(), count],
@@ -1450,7 +1526,14 @@ impl Emitter<'_, '_> {
                 let codes = self.load(code, place, shape, vars)?;
                 return codes.concat().pop().ok_or("a tag has no value".into());
             }
-            (Place::Elements { array, block, index }, _) => {
+            (
+                Place::Elements {
+                    array,
+                    block,
+                    index,
+                },
+                _,
+            ) => {
                 let ty = reference(self.struct_type(shape, vars)?);
                 let there = Expr::op(I::ArrayGet(*array), [block.clone(), index.clone()]);
                 let there = code.hold(ty, there);

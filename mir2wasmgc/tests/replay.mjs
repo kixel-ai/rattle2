@@ -1,11 +1,11 @@
-// Calls a crate's module as Rattle's interpreter called its MIR, and compares each answer.
+// Calls crates' modules as Rattle's interpreter called their MIR, and compares each answer.
 //
-//     replay.mjs MODULE CRATE [NAME=EXPORT ...]
+//     run.mjs replay.mjs JSON
 //
-// MODULE is the file of a module, and `MODULE.json` says what its exports take. CRATE has `mir/calls.txt`, a line for each call,
-// and `mir/cases.txt`, whose answers of a function are in `mir/NAME.txt`. It prints how many of each it compared, which calls it
-// had no export for, how many objects were dropped, which the garbage collector does by itself, and which exports neither
-// called. A page of `browser.mjs` calls `replay` with the same files.
+// JSON is a list of `{ module, crate, cases }`. `module` is the file of a module, and beside it `MODULE.json` says what its exports
+// take. `crate` has `mir/calls.txt`, a line for each call, and `mir/cases.txt`, whose answers of each function in `cases` are in
+// `mir/NAME.txt`. For each it gives how many answers it compared, which calls it had no export for, how many objects were
+// dropped, which the garbage collector does by itself, and which exports nothing called.
 
 const view = new DataView(new ArrayBuffer(8));
 const bytesOf = (digits) => Uint8Array.from(digits.match(/../g) ?? [], (it) => Number.parseInt(it, 16));
@@ -14,7 +14,7 @@ const isHidden = (json) => isObject(json) && Object.keys(json).length === 1 && t
 const isOption = (is) => is.enum?.length === 2 && is.enum[0].name === "None" && is.enum[1].name === "Some";
 
 /** Turns the JSON of a line into values of WebAssembly's, a list for each value of the source, and back. */
-class Values {
+export class Values {
 	/** Those that a line can't show, by name: the memory that each is in, and the pointer to it, or its values. */
 	objects = new Map();
 
@@ -255,10 +255,10 @@ function hexOf(bytes) {
 }
 
 /** `read` gives the text of a file in the crate's `mir`, or nothing if there is none. */
-export async function replay(own, description, read, cases) {
+async function replay(own, description, read, cases) {
 	const { functions } = description;
 	const seen = { calls: 0, cases: 0, drops: 0, skipped: {} };
-	const called = new Set(cases.map((it) => it.split("=")[1]));
+	const called = new Set(cases);
 	const wrong = [];
 	const lines = async (name) => (await read(name))?.split("\n").slice(0, -1);
 	const top = (error) => error.stack.split("\n").slice(0, 8).join("\n");
@@ -293,11 +293,10 @@ export async function replay(own, description, read, cases) {
 		}
 	}
 
-	for (const pair of cases) {
-		const [name, export_] = pair.split("=");
+	for (const name of cases) {
 		const [answers, inputs] = [await lines(`${name}.txt`), await lines("cases.txt")];
 		if (inputs.length !== answers.length) throw new Error(`${name} has ${answers.length} answers for ${inputs.length} cases`);
-		const { parameters } = functions.find((it) => it.export === export_);
+		const { parameters } = functions.find((it) => it.export === name);
 		const memory = description.memories[parameters[0].lent];
 		inputs.forEach((line, i) => {
 			seen.cases++;
@@ -309,7 +308,7 @@ export async function replay(own, description, read, cases) {
 				const pointer = values.allocate(memory, bytes.length);
 				if (memory.linear === null) bytes.forEach((it, i) => values.store(memory, pointer, i, [it]));
 				else new Uint8Array(own.memory.buffer).set(bytes, pointer[0]);
-				got = String(BigInt.asUintN(64, own[export_](pointer[0], bytes.length)));
+				got = String(BigInt.asUintN(64, own[name](pointer[0], bytes.length)));
 			} catch (error) {
 				got = top(error);
 			}
@@ -320,19 +319,13 @@ export async function replay(own, description, read, cases) {
 	return { ...seen, uncalled, wrong: wrong.length, first: wrong.slice(0, 5) };
 }
 
-// A page has neither.
-if (globalThis.process !== undefined && process.argv[1] === import.meta.filename) {
-	const fs = await import("node:fs");
-	const path = await import("node:path");
-	const [module, crate, ...cases] = process.argv.slice(2);
-	const { instance } = await WebAssembly.instantiate(fs.readFileSync(module));
-	const description = JSON.parse(fs.readFileSync(`${module}.json`, "utf8"));
-	const read = (name) => {
-		const file = path.join(crate, "mir", name);
-		return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : undefined;
+export async function main([all], host) {
+	const one = async ({ module, crate, cases }) => {
+		const { instance } = await WebAssembly.instantiate(await host.bytes(module));
+		const description = JSON.parse(await host.text(`${module}.json`));
+		return replay(instance.exports, description, (name) => host.text(`${crate}/mir/${name}`), cases);
 	};
-	const { first, ...seen } = await replay(instance.exports, description, read, cases);
-	for (const it of first) console.error(it);
-	console.log(JSON.stringify(seen));
-	process.exitCode = seen.wrong > 0 ? 1 : 0;
+	const found = [];
+	for (const it of JSON.parse(all)) found.push(await one(it));
+	return found;
 }

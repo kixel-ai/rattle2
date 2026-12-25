@@ -145,13 +145,7 @@ pub fn unary(e: &mut Emitter, code: &mut Code, op: Unary, leaf: Leaf, a: Expr) -
     }
 }
 
-fn integer_unary(
-    e: &mut Emitter,
-    code: &mut Code,
-    op: Unary,
-    int: Int,
-    a: Expr,
-) -> Result<Expr> {
+fn integer_unary(e: &mut Emitter, code: &mut Code, op: Unary, int: Int, a: Expr) -> Result<Expr> {
     let leaf = Leaf::Int(int);
     let is_wide = is_wide(leaf);
     let num = |it| number(is_wide, it);
@@ -234,21 +228,28 @@ fn integer_unary(
 
 /// A number whose groups of so many bits each change places with their neighbors, for one width after another.
 fn swapped(e: &mut Emitter, name: &str, widths: &[u32], a: Expr) -> Result<Expr> {
-    helper(e, name, &WIDE[..1], &WIDE[..1], vec![a], |_, code, given| {
-        let mut all = given[0].clone();
-        for &width in widths {
-            let it = code.hold(ValType::I64, all);
-            // Ones where the lower one of each two is.
-            let low = (0..64u32).filter(|at| at / width % 2 == 0);
-            let low = Expr::I64(low.fold(0u64, |all, at| all | 1 << at) as i64);
-            let by = || Expr::I64(width.into());
-            let down = op2(I::I64ShrU, it.clone(), by());
-            let down = op2(I::I64And, down, low.clone());
-            let up = op2(I::I64Shl, op2(I::I64And, it, low), by());
-            all = op2(I::I64Or, down, up);
-        }
-        Ok(vec![all])
-    })
+    helper(
+        e,
+        name,
+        &WIDE[..1],
+        &WIDE[..1],
+        vec![a],
+        |_, code, given| {
+            let mut all = given[0].clone();
+            for &width in widths {
+                let it = code.hold(ValType::I64, all);
+                // Ones where the lower one of each two is.
+                let low = (0..64u32).filter(|at| at / width % 2 == 0);
+                let low = Expr::I64(low.fold(0u64, |all, at| all | 1 << at) as i64);
+                let by = || Expr::I64(width.into());
+                let down = op2(I::I64ShrU, it.clone(), by());
+                let down = op2(I::I64And, down, low.clone());
+                let up = op2(I::I64Shl, op2(I::I64And, it, low), by());
+                all = op2(I::I64Or, down, up);
+            }
+            Ok(vec![all])
+        },
+    )
 }
 
 /// A NaN has the bits that Rattle's own operators give one, whatever this engine's do.
@@ -270,7 +271,8 @@ fn float_unary(
 ) -> Result<Expr> {
     let is_double = format == Format::F64;
     let leaf = Leaf::Float(format);
-    let own = |double: I<'static>, single: I<'static>, a: Expr| op1(pick(is_double, double, single), a);
+    let own =
+        |double: I<'static>, single: I<'static>, a: Expr| op1(pick(is_double, double, single), a);
     Ok(match op {
         Unary::Neg => own(I::F64Neg, I::F32Neg, a),
         Unary::Abs(Mode::Strict) => own(I::F64Abs, I::F32Abs, a),
@@ -727,18 +729,10 @@ pub fn cast(code: &mut Code, kind: Cast, from: Leaf, to: Leaf, a: Expr) -> Resul
                 _ => a,
             }
         }
-        (Cast::Bits, Leaf::Float(Format::F32), Leaf::Int(Int::U32)) => {
-            op1(I::I32ReinterpretF32, a)
-        }
-        (Cast::Bits, Leaf::Float(Format::F64), Leaf::Int(Int::U64)) => {
-            op1(I::I64ReinterpretF64, a)
-        }
-        (Cast::Bits, Leaf::Int(Int::U32), Leaf::Float(Format::F32)) => {
-            op1(I::F32ReinterpretI32, a)
-        }
-        (Cast::Bits, Leaf::Int(Int::U64), Leaf::Float(Format::F64)) => {
-            op1(I::F64ReinterpretI64, a)
-        }
+        (Cast::Bits, Leaf::Float(Format::F32), Leaf::Int(Int::U32)) => op1(I::I32ReinterpretF32, a),
+        (Cast::Bits, Leaf::Float(Format::F64), Leaf::Int(Int::U64)) => op1(I::I64ReinterpretF64, a),
+        (Cast::Bits, Leaf::Int(Int::U32), Leaf::Float(Format::F32)) => op1(I::F32ReinterpretI32, a),
+        (Cast::Bits, Leaf::Int(Int::U64), Leaf::Float(Format::F64)) => op1(I::F64ReinterpretI64, a),
         _ => return refused(),
     })
 }
@@ -811,20 +805,27 @@ pub fn overflowing(
 fn high(e: &mut Emitter, code: &mut Code, is_signed: bool, a: Expr, b: Expr) -> Result<Expr> {
     let (a, b) = (code.hold(ValType::I64, a), code.hold(ValType::I64, b));
     let given = vec![a.clone(), b.clone()];
-    let all = helper(e, "mul high", &WIDE[..2], &WIDE[..1], given, |_, code, given| {
-        let low = |it: &Expr| op2(I::I64And, it.clone(), Expr::I64(0xffff_ffff));
-        let high = |it: &Expr| op2(I::I64ShrU, it.clone(), Expr::I64(32));
-        let times = |a: Expr, b: Expr| op2(I::I64Mul, a, b);
-        let plus = |a: Expr, b: Expr| op2(I::I64Add, a, b);
-        let (a, b) = (&given[0], &given[1]);
-        let first = code.hold(ValType::I64, times(low(a), low(b)));
-        let second = plus(times(high(a), low(b)), high(&first));
-        let second = code.hold(ValType::I64, second);
-        let third = plus(times(low(a), high(b)), low(&second));
-        let third = code.hold(ValType::I64, third);
-        let all = plus(times(high(a), high(b)), high(&second));
-        Ok(vec![plus(all, high(&third))])
-    })?;
+    let all = helper(
+        e,
+        "mul high",
+        &WIDE[..2],
+        &WIDE[..1],
+        given,
+        |_, code, given| {
+            let low = |it: &Expr| op2(I::I64And, it.clone(), Expr::I64(0xffff_ffff));
+            let high = |it: &Expr| op2(I::I64ShrU, it.clone(), Expr::I64(32));
+            let times = |a: Expr, b: Expr| op2(I::I64Mul, a, b);
+            let plus = |a: Expr, b: Expr| op2(I::I64Add, a, b);
+            let (a, b) = (&given[0], &given[1]);
+            let first = code.hold(ValType::I64, times(low(a), low(b)));
+            let second = plus(times(high(a), low(b)), high(&first));
+            let second = code.hold(ValType::I64, second);
+            let third = plus(times(low(a), high(b)), low(&second));
+            let third = code.hold(ValType::I64, third);
+            let all = plus(times(high(a), high(b)), high(&second));
+            Ok(vec![plus(all, high(&third))])
+        },
+    )?;
     if !is_signed {
         return Ok(all);
     }
@@ -863,10 +864,7 @@ pub fn widening(
     for it in more {
         let it = code.hold(ty, it);
         let sum = code.hold(ty, op2(I::I64Add, low, it.clone()));
-        let carry = op1(
-            I::I64ExtendI32U,
-            op2(I::I64LtU, sum.clone(), it.clone()),
-        );
+        let carry = op1(I::I64ExtendI32U, op2(I::I64LtU, sum.clone(), it.clone()));
         all = op2(I::I64Add, all, carry);
         if int.is_signed() {
             all = op2(I::I64Add, all, op2(I::I64ShrS, it, Expr::I64(63)));
@@ -905,7 +903,11 @@ pub fn double(
     a: Vec<Expr>,
     b: Vec<Expr>,
 ) -> Result<Vec<Expr>> {
-    let refused = || Err(format!("no translation for the operator `{op:?}` on `u128`"));
+    let refused = || {
+        Err(format!(
+            "no translation for the operator `{op:?}` on `u128`"
+        ))
+    };
     let ([a, x], [b, y]) = (both(code, a)?, both(code, b)?);
     let ty = ValType::I64;
     let plus = |a: Expr, b: Expr| op2(I::I64Add, a, b);
@@ -941,10 +943,7 @@ pub fn double(
         }
         Binary::Mul(Mode::Strict | Mode::Wrapping) => {
             let low = op2(I::I64Mul, a.clone(), b.clone());
-            let more = plus(
-                op2(I::I64Mul, a.clone(), y),
-                op2(I::I64Mul, x, b.clone()),
-            );
+            let more = plus(op2(I::I64Mul, a.clone(), y), op2(I::I64Mul, x, b.clone()));
             vec![low, plus(high(e, code, false, a, b)?, more)]
         }
         Binary::Div(mode) | Binary::Rem(mode) if mode != Mode::AnyNan => {
@@ -973,7 +972,11 @@ fn divided(_: &mut Emitter, code: &mut Code, given: Vec<Expr>) -> Result<Vec<Exp
         op2(I::I64RemU, a.clone(), b.clone()),
         Expr::I64(0),
     ];
-    code.push(Statement::If(is_small, vec![Statement::Return(all)], vec![]));
+    code.push(Statement::If(
+        is_small,
+        vec![Statement::Return(all)],
+        vec![],
+    ));
     // One bit of the quotient after another. The number moves up through the remainder, and leaves the quotient's bits behind.
     let [low, high, rest, top] = [a.clone(), x.clone(), Expr::I64(0), Expr::I64(0)].map(|it| {
         let own = code.local(ty);

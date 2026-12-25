@@ -114,7 +114,10 @@ pub struct Describer<'i> {
 }
 
 fn differs(surface: &Surface) -> String {
-    format!("`{}` in the source is another type in its MIR", surface.rust())
+    format!(
+        "`{}` in the source is another type in its MIR",
+        surface.rust()
+    )
 }
 
 impl<'i> Describer<'i> {
@@ -277,16 +280,21 @@ impl<'i> Describer<'i> {
             types.push(emitter.locals_of(it.ty, &vars)?);
             own.push(vars);
         }
-        let make = self.export(emitter, types.concat(), whole.clone(), |emitter, _, given| {
-            let mut given = given.into_iter();
-            let mut values: Vec<Value> = Vec::new();
-            for ((it, vars), types) in fields.iter().zip(&own).zip(&types) {
-                let given = given.by_ref().take(types.len()).collect();
-                values.push(host::value_of(emitter, it.ty, vars, given)?);
-            }
-            let value = emitter.construct(ty, number, values, vars.to_vec())?;
-            Ok(emitter.codes(&value, vars)?.into_iter().flatten().collect())
-        })?;
+        let make = self.export(
+            emitter,
+            types.concat(),
+            whole.clone(),
+            |emitter, _, given| {
+                let mut given = given.into_iter();
+                let mut values: Vec<Value> = Vec::new();
+                for ((it, vars), types) in fields.iter().zip(&own).zip(&types) {
+                    let given = given.by_ref().take(types.len()).collect();
+                    values.push(host::value_of(emitter, it.ty, vars, given)?);
+                }
+                let value = emitter.construct(ty, number, values, vars.to_vec())?;
+                Ok(emitter.codes(&value, vars)?.into_iter().flatten().collect())
+            },
+        )?;
         let mut members = Vec::new();
         for (at, ((it, own), types)) in fields.into_iter().zip(&own).zip(types).enumerate() {
             let get = self.export(emitter, whole.clone(), types, |emitter, _, given| {
@@ -327,13 +335,7 @@ impl<'i> Describer<'i> {
         Ok(number)
     }
 
-    fn is(
-        &mut self,
-        emitter: &mut Emitter,
-        surface: &Surface,
-        ty: Id,
-        vars: &[Var],
-    ) -> Result<Is> {
+    fn is(&mut self, emitter: &mut Emitter, surface: &Surface, ty: Id, vars: &[Var]) -> Result<Is> {
         let own = emitter.types.get(ty).clone();
         let argument = |at: usize| match &own {
             Type::Named(_, all) => all.get(at).copied().ok_or_else(|| differs(surface)),

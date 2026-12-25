@@ -8,9 +8,9 @@ use rattle_ir::types::Result;
 use std::collections::{BTreeSet, HashMap};
 use wasm_encoder::{
     ArrayType, CodeSection, CompositeInnerType, CompositeType, ConstExpr, DataSection, Encode,
-    ExportKind, ExportSection, FieldType, FunctionSection, GlobalSection, GlobalType,
-    HeapType, Instruction as I, MemorySection, MemoryType, NameMap, NameSection, StorageType,
-    StructType, SubType, TypeSection, ValType,
+    ExportKind, ExportSection, FieldType, FunctionSection, GlobalSection, GlobalType, HeapType,
+    Instruction as I, MemorySection, MemoryType, NameMap, NameSection, StorageType, StructType,
+    SubType, TypeSection, ValType,
 };
 
 /// Where a program's own data starts in linear memory. No pointer is less than this but those that lead nowhere.
@@ -27,9 +27,7 @@ pub struct Export {
 fn each_expr(body: &[Statement], visit: &mut impl FnMut(&Expr)) {
     for it in body {
         it.operands().into_iter().for_each(|it| it.each(visit));
-        it.bodies()
-            .into_iter()
-            .for_each(|it| each_expr(it, visit));
+        it.bodies().into_iter().for_each(|it| each_expr(it, visit));
     }
 }
 
@@ -237,7 +235,7 @@ pub fn write(emitter: Emitter, exports: &[Export], has_names: bool) -> Result<Ve
             };
             SubType {
                 is_final: true,
-                supertype_idxs: Vec::new().into(),
+                supertype_idxs: Vec::new(),
                 composite_type: CompositeType {
                     inner,
                     shared: false,

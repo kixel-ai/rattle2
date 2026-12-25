@@ -215,7 +215,6 @@ impl Body<'_, '_, '_> {
         let ty = self.local(self.flow.variables[variable].0)?;
         let vars = self.vars[variable].clone();
         let all = self.new_locals(ty, &vars, &format!("v{variable}"))?;
-        if std::env::var_os("DEBUG").is_some() { eprintln!("v{variable} {all:?} {}", self.emitter.vars.key(&vars)); }
         self.held.insert(variable, all.clone());
         Ok(all)
     }
@@ -258,7 +257,7 @@ impl Body<'_, '_, '_> {
     /// Sets these locals, all at once.
     fn set_all(&mut self, to: Vec<u32>, values: Vec<Expr>) -> Result<()> {
         if to.len() != values.len() {
-            return Err(format!("a value has another number of locals: {to:?} {values:?}"));
+            return Err("a value has another number of locals".into());
         }
         // A later one may read what an earlier one would have changed.
         let mut clashes = false;
@@ -307,7 +306,6 @@ impl Body<'_, '_, '_> {
         let codes = self.emitter.codes(&value, &vars)?;
         let to = self.variable(variable)?;
         self.set_all(to.concat(), codes.concat())
-            .map_err(|it| format!("{it}: {} {to:?} {codes:?} from {value:?} by {statement:?}", self.name(own)))
     }
 
     /// The pointers of the variable that a statement sets.
@@ -467,10 +465,7 @@ impl Body<'_, '_, '_> {
             code = match self.emitter.lead(to)? {
                 Lead::Elements(array) => {
                     let new = I::ArrayNewDefault(array);
-                    vec![
-                        Expr::op(new, [Expr::I32(count as i32)]),
-                        Expr::I32(0),
-                    ]
+                    vec![Expr::op(new, [Expr::I32(count as i32)]), Expr::I32(0)]
                 }
                 Lead::Object(_) => {
                     let zeros = self.emitter.zeros(element, own)?;
@@ -522,7 +517,9 @@ impl Body<'_, '_, '_> {
                 }
                 _ => value,
             };
-            let keys = arms.iter().map(|it| it.0.iter().map(|it| *it as u32).collect());
+            let keys = arms
+                .iter()
+                .map(|it| it.0.iter().map(|it| *it as u32).collect());
             self.code
                 .push(To::Switch(value, keys.zip(bodies).collect(), otherwise));
             return Ok(());
@@ -622,8 +619,7 @@ impl Body<'_, '_, '_> {
             }
             let value = Value::new(result, vars[start..].to_vec(), parts);
             let codes = self.emitter.codes(&value, &own)?;
-            self.set_all(to.concat(), codes.concat())
-                .map_err(|it| format!("in what a call of {} gives, {}: {it} {to:?} {codes:?} {gives:?}", instance.0, self.name(result)))?;
+            self.set_all(to.concat(), codes.concat())?;
         }
         let form = self.form(result)?;
         if form.is_enum && form.fields.is_empty() {
@@ -765,10 +761,7 @@ impl Body<'_, '_, '_> {
     /// Goes on by some values of the place's type.
     fn step(&mut self, at: &mut Address, count: &Operand) -> Result<()> {
         let count = self.operand(count)?;
-        if !matches!(
-            self.emitter.types.get(count.ty),
-            Type::Usize | Type::Isize
-        ) {
+        if !matches!(self.emitter.types.get(count.ty), Type::Usize | Type::Isize) {
             return Err("an index isn't a `usize` or an `isize`".into());
         }
         self.further(at, wrapped(count.one()))
@@ -990,11 +983,7 @@ impl Body<'_, '_, '_> {
             } => (*array, block.clone(), index.clone()),
             _ => return Err("an integer's bytes aren't in memory".into()),
         };
-        let types = [
-            memory::object(array),
-            ValType::I32,
-            Leaf::Int(int).value(),
-        ];
+        let types = [memory::object(array), ValType::I32, Leaf::Int(int).value()];
         let name = format!("put {} at {array}", int.rust());
         let function = self.emitter.support(&name, &types, &[], |_, code, given| {
             for (at, it) in bytes_of(int, &given[2]).into_iter().enumerate() {
@@ -1091,11 +1080,9 @@ impl Body<'_, '_, '_> {
             }
             Bulk::Compare => {
                 for it in [&to, &second] {
-                    self.emitter
-                        .leads_to(it.vars[0], byte, &[])
-                        .map_err(|it| {
-                            format!("no translation for a comparison but of bytes: {it}")
-                        })?;
+                    self.emitter.leads_to(it.vars[0], byte, &[]).map_err(|it| {
+                        format!("no translation for a comparison but of bytes: {it}")
+                    })?;
                     self.emitter.vars.count(it.vars[0]);
                 }
                 let order = self.intern(Type::Int(Int::I8));
@@ -1399,8 +1386,7 @@ impl Body<'_, '_, '_> {
                     true => {
                         let shape = self.form(at.ty)?.shape.ok_or("an enum has no size")?;
                         self.made(u32, |own| {
-                            own.emitter
-                                .tag_at(&mut own.code, &at.at, shape, &at.vars)
+                            own.emitter.tag_at(&mut own.code, &at.at, shape, &at.vars)
                         })?
                     }
                 }
@@ -1616,7 +1602,11 @@ impl Body<'_, '_, '_> {
                 .cell([x, y][at])
                 .ok_or("a pointer leads nowhere")?;
             let [block, index] = codes[at].clone()?.try_into().map_err(|_| "not a pointer")?;
-            codes[at] = Ok(vec![self.emitter.object_at((shape, &vars), block, index)?]);
+            codes[at] = Ok(vec![self.emitter.object_at(
+                (shape, &vars),
+                block,
+                index,
+            )?]);
         } else if leads[0] != leads[1] {
             return refused();
         }
@@ -1729,7 +1719,11 @@ impl Body<'_, '_, '_> {
             return Ok(Value::new(ty, to, vec![Val::default()]));
         }
         let (all, inner) = self.emitter.shapes.element(shape);
-        let own = self.emitter.info(element)?.ok_or("an element has no size")?.0;
+        let own = self
+            .emitter
+            .info(element)?
+            .ok_or("an element has no size")?
+            .0;
         let array = self.emitter.array_type(inner, &to)?;
         let is_scalar = matches!(
             self.emitter.shapes.info(own).shape,
@@ -1744,7 +1738,11 @@ impl Body<'_, '_, '_> {
                 array_type_index: array,
                 array_size: codes.len() as u32,
             };
-            return Ok(Value::new(ty, to, vec![Val::code(vec![Expr::Op(it, codes)])]));
+            return Ok(Value::new(
+                ty,
+                to,
+                vec![Val::code(vec![Expr::Op(it, codes)])],
+            ));
         }
         let new = Expr::op(I::ArrayNewDefault(array), [Expr::I32(all as i32)]);
         let new = self.code.hold(memory::object(array), new);
@@ -1834,13 +1832,8 @@ impl Body<'_, '_, '_> {
                     if let [carry] = carry {
                         // If both steps overflow then a signed number is back in range. An unsigned one overflows once at most.
                         let [first, over] = all;
-                        let more = ops::cast(
-                            code,
-                            Cast::Exact,
-                            Leaf::Bool,
-                            Leaf::Int(int),
-                            carry.one(),
-                        )?;
+                        let more =
+                            ops::cast(code, Cast::Exact, Leaf::Bool, Leaf::Int(int), carry.one())?;
                         let first = code.hold(Leaf::Int(int).value(), first);
                         let over = code.hold(ValType::I32, over);
                         let [second, again] = ops::overflowing(e, code, op, int, first, more)?;
@@ -2062,7 +2055,11 @@ impl Body<'_, '_, '_> {
             return Ok(Value::new(ty, to, vec![Val::default()]));
         }
         let (all, inner) = self.emitter.shapes.element(shape);
-        let own = self.emitter.info(element)?.ok_or("an element has no size")?.0;
+        let own = self
+            .emitter
+            .info(element)?
+            .ok_or("an element has no size")?
+            .0;
         let array = self.emitter.array_type(inner, &to)?;
         let codes = self.emitter.codes(value, &to)?;
         let one = |code| Ok(Value::new(ty, to.clone(), vec![Val::code(vec![code])]));
@@ -2081,22 +2078,21 @@ impl Body<'_, '_, '_> {
         let each = all / count;
         let emitter = &mut *self.emitter;
         let (block, vars) = (new.clone(), &to);
-        self.code
-            .each(number(count), Expr::I32(0), |code, round| {
-                let index = match each {
-                    1 => round,
-                    _ => {
-                        let index = Expr::op(I::I32Mul, [round, number(each)]);
-                        code.hold(ValType::I32, index)
-                    }
-                };
-                let place = At::Elements {
-                    array,
-                    block,
-                    index,
-                };
-                emitter.store(code, &place, own, vars, codes)
-            })?;
+        self.code.each(number(count), Expr::I32(0), |code, round| {
+            let index = match each {
+                1 => round,
+                _ => {
+                    let index = Expr::op(I::I32Mul, [round, number(each)]);
+                    code.hold(ValType::I32, index)
+                }
+            };
+            let place = At::Elements {
+                array,
+                block,
+                index,
+            };
+            emitter.store(code, &place, own, vars, codes)
+        })?;
         one(new)
     }
 
@@ -2108,7 +2104,7 @@ impl Body<'_, '_, '_> {
             self.push(To::Unreachable);
             return self.emitter.nothing(to);
         }
-        if own.shape == form.shape && !matches!(form.is_enum, true if value.ty != to) {
+        if own.shape == form.shape && !(form.is_enum && value.ty != to) {
             return Ok(Value {
                 ty: to,
                 sum: None,
@@ -2209,10 +2205,7 @@ fn bytes_of(int: Int, value: &Expr) -> Vec<Expr> {
         let by = at as i32 * 8;
         let it = match (int.bits(), by) {
             (64, 0) => wrapped(value.clone()),
-            (64, by) => wrapped(Expr::op(
-                I::I64ShrU,
-                [value.clone(), Expr::I64(by.into())],
-            )),
+            (64, by) => wrapped(Expr::op(I::I64ShrU, [value.clone(), Expr::I64(by.into())])),
             (_, 0) => value.clone(),
             (_, by) => Expr::op(I::I32ShrU, [value.clone(), Expr::I32(by)]),
         };

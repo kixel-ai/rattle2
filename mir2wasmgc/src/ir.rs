@@ -271,7 +271,10 @@ pub fn value_type(it: ValType, types: &[u32]) -> ValType {
 }
 
 /// The same instruction with other numbers for the types of the garbage collector's in it.
-pub fn retyped(it: &Instruction<'static>, own: &mut impl FnMut(u32) -> u32) -> Instruction<'static> {
+pub fn retyped(
+    it: &Instruction<'static>,
+    own: &mut impl FnMut(u32) -> u32,
+) -> Instruction<'static> {
     use Instruction as I;
     match *it {
         I::StructNew(it) => I::StructNew(own(it)),
@@ -329,9 +332,7 @@ pub fn retyped(it: &Instruction<'static>, own: &mut impl FnMut(u32) -> u32) -> I
         I::RefCastNullable(HeapType::Concrete(it)) => {
             I::RefCastNullable(HeapType::Concrete(own(it)))
         }
-        I::RefTestNonNull(HeapType::Concrete(it)) => {
-            I::RefTestNonNull(HeapType::Concrete(own(it)))
-        }
+        I::RefTestNonNull(HeapType::Concrete(it)) => I::RefTestNonNull(HeapType::Concrete(own(it))),
         ref it => it.clone(),
     }
 }
@@ -476,7 +477,11 @@ impl Encoder<'_> {
             self.labels.push(None);
         }
         self.expr(value)?;
-        let most = arms.iter().flat_map(|it| &it.0).max().map_or(0, |it| it + 1);
+        let most = arms
+            .iter()
+            .flat_map(|it| &it.0)
+            .max()
+            .map_or(0, |it| it + 1);
         let mut table = vec![count; most as usize];
         for (arm, (keys, _)) in arms.iter().enumerate() {
             keys.iter().for_each(|&it| table[it as usize] = arm as u32);
@@ -525,16 +530,21 @@ pub fn tidy(function: &mut Function) {
     loop {
         let mut uses = vec![Uses::default(); function.locals.len()];
         count(&function.body, &mut uses);
-        for it in 0..function.parameters.len() {
-            uses[it].sets += 1;
+        for it in uses.iter_mut().take(function.parameters.len()) {
+            it.sets += 1;
         }
         let mut is_changed = false;
-        spread(&mut function.body, &uses, &mut HashMap::new(), &mut is_changed);
+        spread(
+            &mut function.body,
+            &uses,
+            &mut HashMap::new(),
+            &mut is_changed,
+        );
         // Those that it reads instead have more readers now.
         uses.fill(Uses::default());
         count(&function.body, &mut uses);
-        for it in 0..function.parameters.len() {
-            uses[it].sets += 1;
+        for it in uses.iter_mut().take(function.parameters.len()) {
+            it.sets += 1;
         }
         tidied(&mut function.body, &uses, &mut is_changed);
         if !is_changed {
@@ -741,7 +751,10 @@ fn moved(body: &mut Vec<Statement>, at: usize, local: u32, effect: Effect) -> bo
         }
         let own = &body[next];
         // What it sets may be an input, and what it does may be what this one reads, or the other way around.
-        let is_plain = matches!(own, Statement::Set(..) | Statement::Do(..) | Statement::Call(..));
+        let is_plain = matches!(
+            own,
+            Statement::Set(..) | Statement::Do(..) | Statement::Call(..)
+        );
         let mut own_effect = Effect::default();
         for it in own.operands() {
             let it = it.effect();
@@ -785,5 +798,8 @@ pub fn numbered(function: &Function) -> (Vec<u32>, Vec<ValType>) {
     for (number, &at) in rest.iter().enumerate() {
         numbers[at] = (given + number) as u32;
     }
-    (numbers, rest.iter().map(|&at| function.locals[at]).collect())
+    (
+        numbers,
+        rest.iter().map(|&at| function.locals[at]).collect(),
+    )
 }

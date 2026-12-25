@@ -8,13 +8,14 @@ use crate::body::Value;
 use crate::emit::Emitter;
 use crate::ir::{Expr, Function, Statement, Val, reference};
 use crate::memory::{Code, Lead, Place};
+use crate::module::Export;
 use crate::shape::{At, Leaf, Shape, ShapeId, Unit};
 use rattle_ir::interface::Interface;
 use rattle_ir::surface::Surface;
 use rattle_ir::typed::vars::Var;
 use rattle_ir::typed::written::id_of;
 use rattle_ir::types::{Id, Result, Type};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use wasm_encoder::{Instruction as I, ValType};
 
 /// A field of a value that a signature has.
@@ -303,7 +304,10 @@ impl Entry {
                     _ => return Err("a slice isn't in an array".into()),
                 },
             };
-            let locals: Vec<Expr> = types.iter().map(|it| Expr::Local(code.local(*it))).collect();
+            let locals: Vec<Expr> = types
+                .iter()
+                .map(|it| Expr::Local(code.local(*it)))
+                .collect();
             own.push(locals);
         }
         let parameters = code.locals.clone();
@@ -395,7 +399,14 @@ pub fn at(
     };
     let lead = emitter.lead(var)?;
     Ok(match (emitter.place_at(pointer, var)?, lead) {
-        (Place::Elements { array, block, index: start }, _) => Place::Elements {
+        (
+            Place::Elements {
+                array,
+                block,
+                index: start,
+            },
+            _,
+        ) => Place::Elements {
             array,
             block,
             index: Expr::op(I::I32Add, [start, index]),
@@ -408,7 +419,12 @@ pub fn at(
 }
 
 /// New memory for as many values.
-pub fn new_memory(emitter: &mut Emitter, code: &mut Code, var: Var, count: Expr) -> Result<Vec<Expr>> {
+pub fn new_memory(
+    emitter: &mut Emitter,
+    code: &mut Code,
+    var: Var,
+    count: Expr,
+) -> Result<Vec<Expr>> {
     let (shape, _, inner) = emitter.cell(var).ok_or("memory of nothing known")?;
     match emitter.lead(var)? {
         Lead::Elements(array) => {
@@ -432,4 +448,60 @@ pub fn value_of(emitter: &mut Emitter, ty: Id, vars: &[Var], given: Vec<Expr>) -
         parts.push(Val::code(given.by_ref().take(count).collect()));
     }
     Ok(Value::new(ty, vars.to_vec(), parts))
+}
+
+/// Functions for a host to make an array that it lends to a pure module, and to read one, for each type of numbers in those: such as
+/// `$new_u8`, `$set_u8` and `$get_u8`. JavaScript has no other way into one.
+pub fn arrays(emitter: &mut Emitter, entries: &[Entry]) -> Result<Vec<Export>> {
+    let mut all: BTreeMap<String, (Id, Var)> = BTreeMap::new();
+    for it in entries {
+        for (&ty, vars) in it.parameters.iter().zip(&it.vars) {
+            if let (Some((element, _)), [var]) = (lent(emitter, ty)?, &vars[..]) {
+                all.insert(emitter.types.name(element), (element, *var));
+            }
+        }
+    }
+    let mut exports = Vec::new();
+    for (name, (element, var)) in all {
+        let (Lead::Elements(array), Some(shape)) =
+            (emitter.lead(var)?, emitter.form(element)?.shape)
+        else {
+            continue;
+        };
+        let own = emitter.locals_of(element, &[])?;
+        let int = ValType::I32;
+        let place = |given: &[Expr]| Place::Elements {
+            array,
+            block: given[0].clone(),
+            index: given[1].clone(),
+        };
+        let new = emitter.support(
+            &format!("$new_{name}"),
+            &[int],
+            &[reference(array)],
+            |_, _, given| Ok(vec![Expr::op(I::ArrayNewDefault(array), given)]),
+        )?;
+        let set = emitter.support(
+            &format!("$set_{name}"),
+            &[&[reference(array), int], &own[..]].concat(),
+            &[],
+            |emitter, code, given| {
+                emitter.store(code, &place(&given), shape, &[], vec![given[2..].to_vec()])?;
+                Ok(vec![])
+            },
+        )?;
+        let get = emitter.support(
+            &format!("$get_{name}"),
+            &[reference(array), int],
+            &own,
+            |emitter, code, given| Ok(emitter.load(code, &place(&given), shape, &[])?.concat()),
+        )?;
+        for (what, function) in [("new", new), ("set", set), ("get", get)] {
+            exports.push(Export {
+                name: format!("${what}_{name}"),
+                function,
+            });
+        }
+    }
+    Ok(exports)
 }

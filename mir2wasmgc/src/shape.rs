@@ -315,7 +315,8 @@ impl Shapes {
                             let more = part.pointers.iter().map(|it| it + pointers);
                             parts[place].pointers.extend(more);
                             let more = part.arrays.iter();
-                            let more = more.map(|&(it, count, first)| (it, count, first + pointers));
+                            let more =
+                                more.map(|&(it, count, first)| (it, count, first + pointers));
                             parts[place].arrays.extend(more);
                             at.push(place);
                         }
@@ -402,7 +403,10 @@ impl Shapes {
                 let leaf = leaf.filter(|_| matches!(size, 16 | 32 | 64) && count > 1);
                 let name = types.name(id);
                 let leaf = leaf.ok_or_else(|| format!("no translation for the type {name}"))?;
-                let one = self.intern(Shape::Simd(leaf), format!("a vector of {}", types.name(lane)));
+                let one = self.intern(
+                    Shape::Simd(leaf),
+                    format!("a vector of {}", types.name(lane)),
+                );
                 form.shape = Some(match size {
                     16 => one,
                     _ => {

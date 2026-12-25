@@ -4,7 +4,7 @@
 
 Update the `snek_status` documentation contract in [`snek-std/include/snek/std.h`](/snek-std/include/snek/std.h) so it matches what `rattle/ffi_runtime/src/call.rt` actually guarantees — stating that callers must ignore the return value when a call reports a nonzero status (rather than promising zeroed output) and that passing a null status pointer aborts the process without printing a message — fix [`snek-ffi/src/header.rs`](/snek-ffi/src/header.rs) `Own::View` / `Own::ViewMut` so empty `(NULL, 0)` views use a properly aligned non-null sentinel instead of 1-byte `""` and invalid `(NULL, len > 0)` views leave `ptr == NULL` instead of fabricating `.rodata` slices, and regenerate and re-prove the checked-in FFI glue crates once.
 
-Non-goals: adding abort messages or guaranteed zero-initialization in `rattle/ffi_runtime/src/call.rt`, fixing Go's empty-span pointer (owned by [`ffi-go-nocallback-and-python-abi3t.md`](/quest/m13/ffi-go-nocallback-and-python-abi3t.md)), or modifying `quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md` (already reconciled alongside planning this quest).
+Non-goals: adding abort messages or guaranteed zero-initialization in `rattle/ffi_runtime/src/call.rt`, fixing Go's empty-span pointer (fixed by [PR #377](https://github.com/kixel-ai/rattle2/pull/377)), or modifying `quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md` (already reconciled alongside planning this quest).
 
 ## Plan
 
@@ -40,7 +40,6 @@ Implementation:
 
 - [Break Cargo and snek-ffi lock convoys with prebuilt snek setup and per-task target dirs](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md) - changes the scripts of `snek-ffi` too
 - [Fix mir2llvm allocator elision, target-blind scalar ABI extensions, C crossing null slices, and checked funnel shifts](/quest/m12/mir2llvm-alloc-abi-and-crossing-soundness.md) - adds the matching `mir2llvm/src/crossing.rs` abort on `{ NULL, len > 0, NULL, 0 }` `Option` borrows
-- [Gate Go #cgo nocallback, fix Go empty-span pointer, and fix snek-python abi3t UB and init race](/quest/m13/ffi-go-nocallback-and-python-abi3t.md) - fixes Go's empty-span pointer separately
 
 ## Hosts
 

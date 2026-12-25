@@ -198,7 +198,7 @@ fn rust(
 ) -> Result<(cache::Files, Digest)> {
     let mir = mir::committed(folder)?;
     // Any other build of `snek` may translate otherwise.
-    let snek = Digest::of(&fs::read(std::env::current_exe()?)?);
+    let snek = Digest::of(&own_bytes()?);
     let key = || -> Result<Digest> {
         let manifest = folder.join("snek.toml");
         let manifest =
@@ -233,6 +233,17 @@ fn rust(
     cache.put(before, &files)?;
     cache.collect(limits, SystemTime::now(), false)?;
     Ok((files, mir))
+}
+
+/// The bytes of the program that runs. A build may have put another in its place since it started, or none yet, so on Linux it is
+/// the kernel that knows it.
+fn own_bytes() -> Result<Vec<u8>> {
+    let path = if cfg!(target_os = "linux") {
+        PathBuf::from("/proc/self/exe")
+    } else {
+        std::env::current_exe()?
+    };
+    fs::read(&path).with_context(|| format!("can't read {}", path.display()))
 }
 
 fn shown(path: &Path, root: &Path) -> String {

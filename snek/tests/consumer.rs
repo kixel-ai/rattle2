@@ -292,6 +292,18 @@ fn the_cache_has_what_the_same_inputs_made() {
     fs::remove_file(cache.join(&mir)).unwrap();
     emit(&[], true);
     assert_eq!(read(), first);
+    // As when a build replaces the `snek` that runs.
+    if cfg!(target_os = "linux") {
+        let script = "cp \"$(readlink -f \"$1\")\" gone; exec 3<gone; rm gone; exec /proc/self/fd/3 rs emit \"$2\" --out \"$3\"";
+        let mut shell = Command::new("sh");
+        shell.args(["-euc", script, "sh"]);
+        shell
+            .arg(it.folder.path().join("bin/snek"))
+            .arg(it.name)
+            .arg(&out);
+        it.run(shell.env("XDG_CACHE_HOME", &cache), true);
+        assert_eq!(read(), first);
+    }
     emit(&["--size"], true);
     assert_eq!(read(), small);
     let lacks = "which `snek fetch kodecs_h265` gets";

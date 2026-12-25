@@ -1,0 +1,122 @@
+//! The types of private fields, which the compiler's interface of a crate leaves out. MIR has each, but of a reference and a
+//! `NonNull` only that it is an address, and no lifetimes.
+
+use crate::json::{list, string, tagged};
+use crate::names::Names;
+use crate::print::snake;
+use crate::tree::other;
+use base::ItemId;
+use codegen::Unit;
+use mir::{Declaration, Format, Term, TermIndex, Ty, TypeDefinition};
+
+pub struct Private<'u> {
+    pub units: &'u [Unit],
+}
+
+impl Private<'_> {
+    /// The JSON of the type of each field that this variant has in MIR, or nothing if the program has no such type.
+    pub fn fields(&self, names: &Names, ty: ItemId, variant: usize) -> Option<Vec<String>> {
+        for unit in self.units {
+            if let Some(it) = unit.declaration(ty)
+                && let Declaration::Type(definition) = it.item().get()
+            {
+                for (index, own) in definition.variants.clone().enumerate() {
+                    if index == variant {
+                        let mut fields = Vec::new();
+                        for ty in own {
+                            fields.push(self.ty(names, &definition, ty));
+                        }
+                        return Some(fields);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn ty(&self, names: &Names, of: &TypeDefinition<'_>, ty: Ty) -> String {
+        let scalar = |name: &str| tagged("scalar", &string(name));
+        match ty {
+            Ty::Unit => string("unit"),
+            Ty::Bool => scalar("bool"),
+            Ty::Usize => scalar("usize"),
+            Ty::Isize => scalar("isize"),
+            Ty::RawPointer => other("a raw pointer"),
+            Ty::NonNull => other("an address"),
+            Ty::Int(it) => scalar(&snake(&it)),
+            Ty::Float(it) => tagged("float", format_json(it)),
+            Ty::MaybeNan(it) => tagged("maybe_nan", format_json(it)),
+            Ty::Term(it) => self.term(names, of, it),
+        }
+    }
+
+    fn term(&self, names: &Names, of: &TypeDefinition<'_>, index: TermIndex) -> String {
+        let first = of.generics.parameter_count;
+        if index < first {
+            return other("a parameter");
+        }
+        let Some(term) = of.generics.terms.clone().nth((index - first) as usize) else { return other("nothing") };
+        match term {
+            Term::Type(ty) => self.ty(names, of, ty),
+            Term::MaybeUninit(ty) => tagged("maybe_uninit", &self.ty(names, of, ty)),
+            Term::FixedArray(ty, len) => tagged("array", &list(&[self.ty(names, of, ty), number(len)])),
+            Term::Array(element, len) => tagged("array", &list(&[self.term(names, of, element), self.term(names, of, len)])),
+            Term::Const(it) => number(it),
+            Term::Named(id, arguments) => {
+                let mut types = Vec::new();
+                for it in arguments {
+                    if !self.is_witness(of, it) {
+                        types.push(self.term(names, of, it));
+                    }
+                }
+                if self.is_tuple(names, id) {
+                    return tagged("tuple", &list(&types));
+                }
+                let path = string(&names.get(id));
+                tagged("named", &format!("{{\"arguments\":{},\"lifetimes\":[],\"path\":{path}}}", list(&types)))
+            }
+            Term::FixedSimd(..) | Term::Simd(..) => other("a vector"),
+            Term::Impl(..) | Term::Part(..) | Term::Apply(..) => other("an associated type"),
+        }
+    }
+
+    fn is_witness(&self, of: &TypeDefinition<'_>, index: TermIndex) -> bool {
+        let first = of.generics.parameter_count;
+        index >= first && matches!(of.generics.terms.clone().nth((index - first) as usize), Some(Term::Impl(..) | Term::Apply(..)))
+    }
+
+    /// Whether the compiler made this type, and it just has its arguments.
+    fn is_tuple(&self, names: &Names, id: ItemId) -> bool {
+        if !names.get(id).starts_with("generated_") {
+            return false;
+        }
+        for unit in self.units {
+            if let Some(it) = unit.declaration(id)
+                && let Declaration::Type(own) = it.item().get()
+            {
+                let mut variants = own.variants.clone();
+                let (Some(fields), None) = (variants.next(), variants.next()) else { return false };
+                let mut count = 0;
+                for it in fields {
+                    if !matches!(it, Ty::Term(it) if it == count) {
+                        return false;
+                    }
+                    count += 1;
+                }
+                return count > 0 && count == own.generics.parameter_count;
+            }
+        }
+        false
+    }
+}
+
+fn number(it: u64) -> String {
+    tagged("number", &format!("{it}"))
+}
+
+fn format_json(it: Format) -> &'static str {
+    match it {
+        Format::Binary32 => "\"f32\"",
+        Format::Binary64 => "\"f64\"",
+    }
+}

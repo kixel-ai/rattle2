@@ -3,7 +3,7 @@
 use crate::api;
 use crate::emit::{Dispatch, Emitter, Purpose, number, short};
 use crate::fold;
-use crate::interface::{Form, Impl, Interface, Shape, Signature, Variant, Written, refuse_alias};
+use crate::interface::{self, Form, Impl, Interface, Shape, Signature, Variant};
 use crate::surface::{Callback, Kind, Part, Surface, Traits, Value};
 use crate::types::{Id, Type};
 use std::collections::BTreeSet;
@@ -65,7 +65,9 @@ impl Emitter<'_, '_> {
                     .and_then(|it| it.owner.as_ref());
                 // Two types may each have a method of this name.
                 let name = match owner {
-                    Some(owner) => format!("{}::{}", owner.ty.paths.concat(), short(path)),
+                    Some(owner) => {
+                        format!("{}::{}", owner.ty.path().unwrap_or_default(), short(path))
+                    }
                     None => short(path),
                 };
                 if !own.insert(name) {
@@ -138,7 +140,8 @@ impl Emitter<'_, '_> {
             .get(path)
             .ok_or("it isn't a public function of the crate")?;
         check_contract(signature)?;
-        refuse_alias(&signature.aliases)?;
+        signature.check_elided()?;
+        let own_type = signature.owner.as_ref().map(|it| &it.ty);
         let owner = match &signature.owner {
             Some(it) => {
                 let surface = Surface::read(&it.ty, None)?;
@@ -163,8 +166,8 @@ impl Emitter<'_, '_> {
         // What MIR only has for the call, and what Rust gets back after it.
         let (mut before, mut after) = (String::new(), String::new());
         if let Some(receiver) = &signature.receiver {
-            let surface = receiver_surface(receiver, owner.as_ref())?;
-            parameters.push(receiver.text.clone());
+            let surface = Surface::read(receiver, own_type)?;
+            parameters.push(receiver_text(&surface)?);
             values.push(match self.lent(&surface, own[0], "self")? {
                 Some(it) => it.add(&mut before, &mut after),
                 None => self.incoming(&surface, own[0], "self")?,
@@ -178,7 +181,7 @@ impl Emitter<'_, '_> {
             .enumerate()
         {
             check_name(index, &parameter.name)?;
-            let surface = Surface::read(&parameter.ty, owner.as_ref())?;
+            let surface = Surface::read(&parameter.ty, own_type)?;
             let name = format!("a{index}");
             let is_callback = matches!(surface, Surface::Callback(_));
             has_callback |= is_callback;
@@ -195,10 +198,7 @@ impl Emitter<'_, '_> {
             });
             surfaces.push((parameter.name.clone(), surface));
         }
-        let result = match &signature.result {
-            Some(written) => Surface::read(written, owner.as_ref())?,
-            None => Surface::Unit,
-        };
+        let result = Surface::read(&signature.result, own_type)?;
         // The callback is only there until the function returns.
         if self.may_borrow(&result) {
             if has_callback {
@@ -327,7 +327,7 @@ impl Emitter<'_, '_> {
         self.api.types.push(described);
         let reason = match &*kind {
             Kind::Value(it) => {
-                return Ok(self.value_text(name, id, it)? + &self.conversions(name, id)?);
+                return Ok(self.value_text(name, id, it)? + &self.conversions(id)?);
             }
             Kind::Opaque(Some(it)) => format!(" It is opaque, since {it}."),
             Kind::Opaque(None) => String::new(),
@@ -378,7 +378,7 @@ impl Emitter<'_, '_> {
         if self.is_eq(id)? {
             text += &self.equal_text(name, &generics, id)?;
         }
-        Ok(text + &self.conversions(name, id)?)
+        Ok(text + &self.conversions(id)?)
     }
 
     /// The `==` that Rattle derives for a type of numbers, and a hash of the same ones.
@@ -407,52 +407,19 @@ impl Emitter<'_, '_> {
     }
 
     /// The conversions from and to a type, unless another type's text already has them.
-    fn conversions(&mut self, name: &str, id: Id) -> Result<String> {
+    fn conversions(&mut self, id: Id) -> Result<String> {
         let interface: &Interface = self.interface;
+        let path = self.path_of(id)?;
+        let is_own = |it: &interface::Type| it.path() == Some(&path);
         let mut text = String::new();
         for (index, it) in interface.impls.iter().enumerate() {
-            let mentions = |text: &str| {
-                text.split(|it: char| !it.is_ascii_alphanumeric() && it != '_')
-                    .any(|it| it == name)
-            };
+            let mut types = it.arguments.iter().chain([&it.ty]);
             // One may be between two of the crate's types.
-            if (mentions(&it.trait_text) || mentions(&it.type_text))
-                && self.is_about(it, id)?
-                && self.converted.insert(index)
-            {
+            if types.any(|it| it.any(&is_own)) && self.converted.insert(index) {
                 text += &self.conversion(it)?;
             }
         }
         Ok(text)
-    }
-
-    /// Whether an impl that has the name of this type means it, and not another crate's type of that name.
-    fn is_about(&mut self, it: &Impl, id: Id) -> Result<bool> {
-        let path = self.path_of(id)?;
-        let interface: &Interface = self.interface;
-        let mut paths = interface.types.keys();
-        if !paths.any(|it| *it != path && short(it) == short(&path)) {
-            return Ok(true);
-        }
-        let start = format!("{}::impl-", it.module);
-        let program = self.types.program;
-        for (path, function) in &program.functions {
-            let is_own = path
-                .strip_prefix(&start)
-                .is_some_and(|it| it.ends_with("::from") || it.ends_with("::try_from"));
-            if is_own && function.generics.parameters == 0 {
-                let (mut all, result) = self.signature(path, &[])?;
-                all.push(result);
-                // A `TryFrom` gives a `Result`.
-                if let Type::Named(_, arguments) = self.types.get(result) {
-                    all.extend(arguments);
-                }
-                if all.contains(&id) {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
     }
 
     /// What a public type of the crate is in Rust, or why it can't be anything.
@@ -522,7 +489,6 @@ impl Emitter<'_, '_> {
         if shape.has_owns {
             return Err("its own `Owns` can be an invariant, which safe Rust could break".into());
         }
-        refuse_alias(&shape.aliases)?;
         for variant in variants {
             if let Some(ghost) = variant.ghosts.first() {
                 return Err(format!(
@@ -563,7 +529,7 @@ impl Emitter<'_, '_> {
                 let (ty, docs) = (&field.ty, field.docs.clone());
                 let field = &field.name;
                 let refused = |error: String| format!("{}: {error}", part(&variant.name, field));
-                let mut surface = Surface::parse(ty).map_err(refused)?;
+                let surface = Surface::read(ty, None).map_err(refused)?;
                 if surface.has_reference() || matches!(surface, Surface::Callback(_)) {
                     let place = if shape.variants.is_some() {
                         "an enum"
@@ -573,7 +539,6 @@ impl Emitter<'_, '_> {
                     return Err(refused(format!("no translation for `{ty}` in {place}")));
                 }
                 self.check(&surface, own).map_err(refused)?;
-                self.find(&mut surface, own)?;
                 markers[0] &= self.is_marked(&surface, own, true)?;
                 markers[1] &= self.is_marked(&surface, own, false)?;
                 // This also finds what a type in it can't be.
@@ -833,24 +798,17 @@ impl Emitter<'_, '_> {
         self.function(path, &[])
     }
 
-    /// `TryFrom` or `From`. Other traits aren't safe Rust's to call, so they don't matter.
+    /// `TryFrom` or `From`. An interface has no other, as they aren't safe Rust's to call.
     fn conversion(&mut self, it: &Impl) -> Result<String> {
-        let trait_text = it.trait_text.trim();
-        let (trait_name, method) = if trait_text.starts_with("TryFrom") {
-            ("TryFrom", "try_from")
-        } else if trait_text.starts_with("From") {
-            ("From", "from")
-        } else {
-            return Ok(String::new());
+        let method = match it.trait_name.as_str() {
+            "TryFrom" => "try_from",
+            "From" => "from",
+            _ => return Err(format!("no rule for its `{}`", it.trait_name)),
         };
-        let whole = format!("{trait_text} for {}", it.type_text);
-        let argument = trait_text[trait_name.len()..]
-            .trim()
-            .strip_prefix('<')
-            .and_then(|it| it.strip_suffix('>'));
-        let Some(argument) = argument else {
-            return Ok(String::new());
+        let [argument] = &it.arguments[..] else {
+            return Err(format!("its `{}` isn't of one type", it.trait_name));
         };
+        let whole = format!("{}<{argument}> for {}", it.trait_name, it.ty);
         let refused = |error: String| format!("its `{whole}`: {error}");
         if self.is_internal(argument) {
             return Ok(String::new());
@@ -858,20 +816,22 @@ impl Emitter<'_, '_> {
         if it.is_bounded {
             return Err(refused("no translation for its bounds".into()));
         }
-        let from = Surface::parse(argument).map_err(refused)?;
-        let to = Surface::parse(&it.type_text).map_err(refused)?;
-        self.conversion_text(it, trait_name, method, &from, &to)
+        let from = Surface::read(argument, None).map_err(refused)?;
+        let to = Surface::read(&it.ty, None).map_err(refused)?;
+        self.conversion_text(it, method, &from, &to)
             .map_err(refused)
     }
 
-    /// Whether a path is of another crate's type that nothing which is exported has. Rust has no such type to convert.
-    fn is_internal(&self, path: &str) -> bool {
-        let Some((of, _)) = path.split_once("::") else {
+    /// Whether it is another crate's type that nothing which is exported has. Rust has no such type to convert.
+    fn is_internal(&self, ty: &interface::Type) -> bool {
+        let Some((of, _)) = ty.path().and_then(|it| it.split_once("::")) else {
             return false;
         };
         let start = format!("{of}::");
-        !self.interface.types.contains_key(path)
+        !ty.path()
+            .is_some_and(|it| self.interface.types.contains_key(it))
             && !self.modules.is_own(of)
+            && !LIBRARY.contains(&of)
             && self
                 .types
                 .program
@@ -883,11 +843,11 @@ impl Emitter<'_, '_> {
     fn conversion_text(
         &mut self,
         it: &Impl,
-        trait_name: &str,
         method: &str,
         from: &Surface,
         to: &Surface,
     ) -> Result<String> {
+        let trait_name = it.trait_name.as_str();
         let start = format!("{}::impl-{trait_name}-", it.module);
         let end = format!("::{method}");
         let program = self.types.program;
@@ -918,21 +878,10 @@ impl Emitter<'_, '_> {
         let [(path, parameter, result, error)] = found[..] else {
             return Err(format!("its MIR has {} functions for it", found.len()));
         };
-        let own = error.map_or(result, |_| self.argument(result, 0).unwrap_or(result));
-        let (mut from, mut to) = (from.clone(), to.clone());
-        self.find(&mut from, parameter)?;
-        self.find(&mut to, own)?;
-        let (from, to) = (&from, &to);
-
-        let mut names = BTreeSet::new();
-        for text in [&it.trait_text, &it.type_text] {
-            for part in text.split('\'').skip(1) {
-                let end = part.find(|it: char| !it.is_ascii_alphanumeric() && it != '_');
-                names.insert(format!("'{}", &part[..end.unwrap_or(part.len())]));
-            }
-        }
-        names.retain(|it| it != "'_" && it != "'static");
-        let generics = lifetimes(&names.into_iter().collect::<Vec<_>>());
+        let names = it.arguments.iter().chain([&it.ty]);
+        let mut names: BTreeSet<&str> = names.flat_map(interface::Type::lifetimes).collect();
+        names.retain(|it| !interface::is_elided(it) && *it != "'static");
+        let generics = lifetimes(&names.into_iter().map(str::to_owned).collect::<Vec<_>>());
 
         let argument = self.incoming(from, parameter, "value")?;
         let name = self.function(path, &[])?;
@@ -977,15 +926,14 @@ impl Emitter<'_, '_> {
 
     /// The table that stands for a closure of this type, whatever it is.
     pub fn external(&mut self, callback: &Callback) -> Result<String> {
-        let own = callback.alone();
-        for surface in own.named() {
+        for surface in callback.named() {
             let id = self.target(surface)?;
             self.wrap(surface, id);
         }
-        let index = self.modules.external(&own);
+        let index = self.modules.external(callback);
         Ok(format!(
             "rt::table_for::<{}, {}>()",
-            self.modules.callback(&own),
+            self.modules.callback(callback),
             external_number(index)
         ))
     }
@@ -1131,16 +1079,13 @@ impl Emitter<'_, '_> {
     }
 }
 
-/// The type of `self`, `&self` or `&mut self`.
-fn receiver_surface(receiver: &Written, owner: Option<&Surface>) -> Result<Surface> {
-    let text = &receiver.text;
-    let refused = || format!("no translation for its receiver `{text}`");
-    let start = text.strip_suffix("self").ok_or_else(refused)?;
-    let written = Written {
-        text: format!("{start}Self"),
-        paths: receiver.paths.clone(),
-    };
-    Surface::read(&written, owner).map_err(|_| refused())
+/// How Rust declares a `self`, `&self` or `&mut self`.
+fn receiver_text(surface: &Surface) -> Result<String> {
+    let text = surface.rust();
+    match text.strip_suffix("Self") {
+        Some(start) => Ok(format!("{start}self")),
+        None => Err(format!("no translation for its receiver `{text}`")),
+    }
 }
 
 fn check_contract(signature: &Signature) -> Result<()> {

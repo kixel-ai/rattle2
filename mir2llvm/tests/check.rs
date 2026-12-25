@@ -14,7 +14,8 @@ use mir2llvm::library::{self, Built, Library};
 use mir2llvm::{Facts, Options, Request, Target};
 use rattle_ir::interface::Interface;
 use rattle_ir::lines::{Lines, Parameter, Written};
-use rattle_ir::{interface, proof};
+use rattle_ir::pkg::Package;
+use rattle_ir::proof;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -590,7 +591,7 @@ fn bound(
     changes: impl Fn(&mut Foreign),
 ) -> Result<(String, Interface, Foreign)> {
     let mut foreign = kit::foreign(own)?;
-    let interface = interface::parse("the interface", &proof::interface(own)?)?;
+    let Package { program, interface } = proof::package(own)?;
     library::check_axioms(own, &foreign.binding, &interface)?;
     changes(&mut foreign);
     let request = Request {
@@ -598,7 +599,7 @@ fn bound(
         interface: Some(&interface),
         ..Request::default()
     };
-    let module = mir2llvm::translate(&proof::mir(own)?, &request, options)?;
+    let module = mir2llvm::translate(&program, &request, options)?;
     Ok((module, interface, foreign))
 }
 
@@ -770,7 +771,7 @@ fn crossings(folder: &Path) -> Result<String> {
             interface: Some(&interface),
             ..Request::default()
         };
-        mir2llvm::translate(&mir, &request, options)
+        kit::translate(&mir, &request, options)
     };
     let mut wrong = Vec::new();
     for target in Target::ALL {
@@ -858,7 +859,7 @@ fn small(folder: &Path, has_debug: bool) -> Result<()> {
         ..Request::default()
     };
     let module = folder.join("module.ll");
-    let text = mir2llvm::translate(include_str!("small.mir"), &request, &options)?;
+    let text = kit::translate(include_str!("small.mir"), &request, &options)?;
     std::fs::write(&module, text).map_err(|it| it.to_string())?;
     let (source, program) = (folder.join("small.c"), folder.join("small"));
     std::fs::write(&source, include_str!("small.c")).map_err(|it| it.to_string())?;

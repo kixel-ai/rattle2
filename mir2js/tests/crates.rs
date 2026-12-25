@@ -258,6 +258,7 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
         "boundary",
         "a call through a `dyn`",
         &[
+            "boundary::aliases::asked",
             "boundary::count_if",
             "boundary::values::chosen",
             "boundary::values::piped",

@@ -1,5 +1,5 @@
-//! The MIR of our programs and the lines of some, which Git has only by their hashes: `~/.cache/snek/mir` has them for all checkouts of this host, and
-//! releases of this repository for others.
+//! The packages of our programs, each with its MIR and its interface, and the lines of some, which Git has only by their hashes:
+//! `~/.cache/snek/mir` has them for all checkouts of this host, and releases of this repository for others.
 //!
 //! What is here has the bytes that some host proved. It never makes anything `proven` on this one, whose own proofs are in
 //! the rest of the cache.
@@ -7,6 +7,7 @@
 use crate::repo::place;
 use crate::store::copy;
 use anyhow::{Context, Result, bail, ensure};
+use rattle_ir::proof::PACKAGE;
 use serde::Deserialize;
 use snek::Digest;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,14 +22,18 @@ use std::time::SystemTime;
 #[cfg(test)]
 mod test;
 
-/// The file with the hash, and those of all files beside it, which `sha256sum` can read. So no merge can put together the
-/// files of two proofs.
-pub const HASH_FILE: &str = "program.sha256";
+/// The file with the hash of the package before compression, and those of all files beside it, which `sha256sum` can read. So no
+/// merge can put together the files of two proofs.
+pub const HASH_FILE: &str = "rpkg.sha256";
 
-/// What that file says for this MIR and the files beside it.
+/// How far zstd compresses a package on this host, and what it uploads once for all others.
+const LEVEL: i32 = 3;
+const RELEASE_LEVEL: i32 = 19;
+
+/// What that file says for this package and the files beside it.
 pub fn hash_file(digest: Digest, beside: &BTreeMap<String, Digest>) -> String {
     let beside = beside.iter().map(|(name, it)| format!("{it}  {name}\n"));
-    [format!("{digest}  program.mir\n")]
+    [format!("{digest}  {PACKAGE}\n")]
         .into_iter()
         .chain(beside)
         .collect()
@@ -43,7 +48,7 @@ pub fn committed(folder: &Path) -> Result<Digest> {
     let digest = text
         .lines()
         .next()
-        .and_then(|it| it.strip_suffix("  program.mir")?.parse().ok());
+        .and_then(|it| it.strip_suffix(PACKAGE)?.strip_suffix("  ")?.parse().ok());
     let digest = digest.with_context(|| format!("{} isn't what snek wrote", path.display()))?;
     let mut beside = BTreeMap::new();
     for name in files(&folder)? {
@@ -87,7 +92,7 @@ pub fn files(folder: &Path) -> Result<Vec<String>> {
 /// What Git has only by its hash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// The MIR of a program.
+    /// The MIR of a program and its interface, which are one package.
     Mir,
     /// Where each of its statements is written, of the few programs that have a [`rattle_ir::lines::LINES`].
     Lines,
@@ -96,8 +101,16 @@ pub enum Kind {
 impl Kind {
     pub const ALL: [Kind; 2] = [Kind::Mir, Kind::Lines];
 
-    /// The end of its files' names.
-    pub fn extension(self) -> &'static str {
+    /// The end of its files' names on this host. A package is compressed here too.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Kind::Mir => ".rpkg.zst",
+            Kind::Lines => ".lines",
+        }
+    }
+
+    /// The recipe of the `justfile` that makes it.
+    fn recipe(self) -> &'static str {
         match self {
             Kind::Mir => "mir",
             Kind::Lines => "lines",
@@ -114,7 +127,10 @@ impl Kind {
 
     /// The program's file in a release.
     fn asset(self, digest: Digest) -> String {
-        format!("{digest}.{}.zst", self.extension())
+        match self {
+            Kind::Mir => format!("{digest}{}", self.suffix()),
+            Kind::Lines => format!("{digest}{}.zst", self.suffix()),
+        }
     }
 }
 
@@ -135,15 +151,16 @@ impl Mirs {
 
     /// Where the one with this hash is, if it is there.
     pub fn path(&self, digest: Digest) -> PathBuf {
-        self.folder
-            .join(format!("{digest}.{}", self.kind.extension()))
+        self.folder.join(format!("{digest}{}", self.kind.suffix()))
     }
 
-    /// The same, if all of its bytes are.
+    /// What is in it, if all of that is there.
     pub fn read(&self, digest: Digest) -> Option<Vec<u8>> {
-        fs::read(self.path(digest))
-            .ok()
-            .filter(|it| Digest::of(it) == digest)
+        let bytes = fs::read(self.path(digest)).ok()?;
+        match self.kind {
+            Kind::Mir => unpack(&bytes, digest).ok(),
+            Kind::Lines => (Digest::of(&bytes) == digest).then_some(bytes),
+        }
     }
 
     /// Whether it is here. If so, `snek cache prune` takes it for used now.
@@ -161,7 +178,11 @@ impl Mirs {
     pub fn add(&self, bytes: &[u8]) -> Result<Digest> {
         let digest = Digest::of(bytes);
         if !self.renew(digest) {
-            place(&self.path(digest), |file| Ok(file.write_all(bytes)?))?;
+            let packed = match self.kind {
+                Kind::Mir => &zstd::encode_all(bytes, LEVEL)?,
+                Kind::Lines => bytes,
+            };
+            place(&self.path(digest), |file| Ok(file.write_all(packed)?))?;
         }
         Ok(digest)
     }
@@ -340,7 +361,7 @@ impl Releases<'_> {
                 errors.concat(),
                 self.repository,
                 mirs.kind.shown(),
-                mirs.kind.extension(),
+                mirs.kind.recipe(),
             );
         }
         Ok(missing.into_keys().collect())
@@ -383,7 +404,7 @@ impl Releases<'_> {
                 return Ok(Vec::new());
             }
             if there.is_none() {
-                let notes = "The MIR of our programs, which Rattle proved on the host that uploaded it, and where it was written, each file named by the SHA-256 hash of its content. `just fetch` gets what a checkout needs, and accepts only the hashes that Git has. No file is ever replaced.";
+                let notes = "The MIR of our programs, which Rattle proved on the host that uploaded it, and where it was written, each file named by the SHA-256 hash of its content before compression. `just fetch` gets what a checkout needs, and accepts only the hashes that Git has. No file is ever replaced.";
                 let words = [
                     "release",
                     "create",
@@ -406,7 +427,7 @@ impl Releases<'_> {
                     format!("this host lacks the {} {digest}", mirs.kind.shown())
                 })?;
                 let path = folder.path().join(mirs.kind.asset(**digest));
-                let bytes = zstd::encode_all(&bytes[..], 19)?;
+                let bytes = zstd::encode_all(&bytes[..], RELEASE_LEVEL)?;
                 fs::write(&path, &bytes)?;
                 packed.insert(
                     mirs.kind.asset(**digest),

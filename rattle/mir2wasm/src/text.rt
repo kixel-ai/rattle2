@@ -1,4 +1,4 @@
-//! The words of the text that `mirtext program` writes.
+//! The words of the text that `snek inspect mir` writes.
 
 use crate::layout::TooLarge;
 use wasm::Invalid;

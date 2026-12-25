@@ -1,7 +1,7 @@
 """answers.py JOBS CASES PACKAGE...
 
 Runs in the sandbox. Compiles each program below these packages, and CASES random ones of each kind, with no proof. Runs
-each in Rattle's interpreter, and prints a line of JSON for each, with its MIR as `mirtext` prints it, how it ended and
+each in Rattle's interpreter, and prints a line of JSON for each, with its MIR as the JSON of `mirtext program`, how it ended and
 what it wrote. It does with Rattle's command line what `program_test` in tests/defs.bzl does. A package is as in a label,
 such as `//tests/library`, or `@rattle_pki//` for one of the repositories in third_party.tsv, which are at /third_party.
 """

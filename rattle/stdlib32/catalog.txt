@@ -94,6 +94,7 @@ kongest: 1130 functions, 682 of the library, 0 only for 64 bits
 kuic_base: 940 functions, 794 of the library, 0 only for 64 bits
 kuic_buffer: 993 functions, 837 of the library, 0 only for 64 bits
 kuic_connection: 4042 functions, 1438 of the library, 0 only for 64 bits
+kuic_endpoint: 4417 functions, 1606 of the library, 0 only for 64 bits
 kuic_ids: 832 functions, 613 of the library, 0 only for 64 bits
 kuic_recovery: 2096 functions, 1133 of the library, 0 only for 64 bits
 kuic_streams: 2070 functions, 1141 of the library, 0 only for 64 bits

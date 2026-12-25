@@ -19,10 +19,6 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
   - Measure instructions per frame and throughput on `moq`'s `chat` benchmark against `moq-relay` (~150k instructions/frame today) and against the same cores compiled via `mir2rs` + `rustc`, with native PGO/LTO findings from [the guide](/rattle/GUIDE.md#native-builds).
   - State clearly what is proven (MIR + syscall allowlist modulo foreign axioms) and what is only tested (foreign `rustls`/`rind`/UDP axioms, interop, performance).
 
-## Required
-
-- [Port and prove kuic's endpoint](/quest/m10/kuic-endpoint.md) - completes the sans-IO QUIC stack
-
 ## Related
 
 - [What to do about memory](/rattle/GUIDE.md) - says who bounds what a peer grows, and how to rule out an abort

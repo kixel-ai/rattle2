@@ -20,7 +20,6 @@ members = [
   "slab",
   "snek",
   "snek-ffi",
-  "snek-ffi/rattle2_spike",
   "snek-ffi/replay",
   "snek-ffi/waits",
   "snek-python",

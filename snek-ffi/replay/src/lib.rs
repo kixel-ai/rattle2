@@ -10,5 +10,5 @@ include!(concat!(env!("OUT_DIR"), "/slab/glue.rs"));
 extern crate self as lent;
 #[path = "lent.rs"]
 mod by_hand;
-pub use by_hand::{Mark, Marks, Page, Tail, Tally, Word, sum_after};
+pub use by_hand::{Mark, Marks, Page, Tail, Tally, sum_after};
 include!(concat!(env!("OUT_DIR"), "/lent/glue.rs"));

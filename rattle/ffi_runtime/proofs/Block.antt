@@ -50,7 +50,7 @@ from RattleSep.Places.Laws {𝓁} use points_join, points_place, points_split
 from RattleSep.Statements.Accesses {𝓁} use loading_from
 from RattleSep.Statements.Copies {𝓁} use past_copies
 from RattleSep.Statements.Effects {𝓁} use addressing, known_variant
-from RattleSep.Statements.Scalars use as_raw
+from RattleSep.Statements.Scalars use as_raw, typed_raw
 from RattleSep.Statements.Steps {𝓁} use typing, assigning, returning, rewriting
 from RattleSpecs.Contract {𝓁} use the_logic
 from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, along, assoc, assoc', at_mono, at_objective, at_split, comm, emp_objective, first, forget, itself, mono, second, under, ◌⨾◌
@@ -66,7 +66,7 @@ from RattleSep.Statements.Known use Known
 use Rattle.alloc.contracts {𝓁} as alloc
 from Rattle.alloc.specs.Heap use allocation
 from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
-    asking_only, calls_down, naming_latest_pointer, passing_in, starred_part, with_plain
+    asking_nothing, asking_only, calls_down, naming_latest_pointer, passing_in, rewriting_latest, starred_part, typing_latest, with_plain
 from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
 from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
 from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
@@ -519,9 +519,12 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       let all = goals.block-impl-Hull-A-B-shelve-uses in
       let K = known_by G B.callees all uses in
       let has = use_among G B.callees all uses in
-      implementing src.block-impl-Hull-A-B-shelve [ concrete_of x.A.name, concrete_of x.B.name ]
-        (goal_contract contracts.block-impl-Hull-A-B-shelve-contract none B x) K refl refl
-        λ (g, _) τ t lasts _. do
+      let not_null = core.ptr-impl-NonNull-T-new_unchecked-contract in
+      implementing_plain src.block-impl-Hull-A-B-shelve [ concrete_of x.A.name, concrete_of x.B.name ]
+        contracts.block-impl-Hull-A-B-shelve-contract none B x K refl refl
+        λ no_limit (g, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
           let instance builtins = G.runtime.builtins
           let A = x.A.name
           let C = x.B.name
@@ -559,6 +562,18 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           rewriting 0 refl (sym z.2)
           past_copies refl
           assigning refl
+          assigning refl
+          called ←
+              invoking τ t
+                (bounded_callee G B not_null (record { T = core.cell-UnsafeCell-source S.declarations (contracts.block-Both-source S.declarations x.A x.B) }) (has (calls_function not_null) refl)
+                  (tt, (record { satisfied = by_fact (⊑_append (⊑_append (fact_of met.0.satisfied) (⊑_append (fact_of met.1.0.satisfied) ⊑_static)) ⊑_static) }, tt)))
+                (passing_in [] [ pointer_model p ] [ ptr p ]) [] "called" refl
+                (⊑_trans lasts (meet_right _ _))
+                (passed_on B t _ suits) (calls_down B 1)
+                (only_starred (and_scalar G _ (ptr p) itself) λ _. asking_only B.wanted (record { lower = z.1.0.not_null }))
+          typed ← typing_latest refl
+          same ← obtain "called" (starred_part _ _ (λ q. truth (q ≡ p)) called)
+          rewriting_latest refl ((typed_raw (as_raw typed)).0 ∙ ap ptr same)
           assigning refl
           returning refl
           let made = pair (number atom) (pair (right_of m) a)
@@ -668,10 +683,13 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   block-impl-Shelf-A-B-get-by_hand G B x uses met _ =
       let all = goals.block-impl-Shelf-A-B-get-uses in
       let K = known_by G B.callees all uses in
+      let as_raw_pointer = core.ptr-impl-NonNull-T-as_ptr-contract in
       let has = use_among G B.callees all uses in
-      implementing src.block-impl-Shelf-A-B-get [ concrete_of x.A.name, concrete_of x.B.name ]
-        (goal_contract contracts.block-impl-Shelf-A-B-get-contract none B x) K refl refl
-        λ (a, _) τ t lasts _. do
+      implementing_plain src.block-impl-Shelf-A-B-get [ concrete_of x.A.name, concrete_of x.B.name ]
+        contracts.block-impl-Shelf-A-B-get-contract none B x K refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
           let instance builtins = G.runtime.builtins
           let m = left_of a.models
           let κ = a.ghost.0 0
@@ -700,6 +718,18 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           have [ "included" ] [ "included" ] (first _ ⨾ along (λ atom. included κ (lasting atom)) facts.1.0)
           have [ "included", "shared" ] [ "shared" ] (shared_included _ _ _ _ _)
           assigning refl
+          called ←
+              invoking τ t
+                (bounded_callee G B as_raw_pointer (record { T = core.cell-UnsafeCell-source S.declarations (contracts.block-Both-source S.declarations x.A x.B) }) (has (calls_function as_raw_pointer) refl)
+                  (tt, (record { satisfied = by_fact (⊑_append (⊑_append (⊑_trans (fact_of met.0.satisfied) (fact_of met.1.0.satisfied)) (⊑_append (fact_of met.1.1.0.satisfied) ⊑_static)) ⊑_static) }, tt)))
+                (passing_in [] [ pointer_model p ] [ ptr p ]) [] "called" refl
+                (⊑_trans lasts (meet_right _ _))
+                (passed_on B t _ suits) (calls_down B 1)
+                (only_starred (and_scalar G _ (ptr p) itself) λ _. asking_nothing B.wanted tt)
+          typed ← typing_latest refl
+          same ← obtain "called" (starred_part _ _ (λ q. truth (q ≡ p)) called)
+          rewriting_latest refl ((typed_raw typed).0 ∙ ap ptr same)
+          assigning refl
           addressing refl z.1.0
           returning refl
           leaving [ "shared" ] refl (
@@ -710,10 +740,13 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
   block-impl-Shelf-A-B-end-by_hand G B x uses met _ =
       let all = goals.block-impl-Shelf-A-B-end-uses in
       let K = known_by G B.callees all uses in
+      let as_raw_pointer = core.ptr-impl-NonNull-T-as_ptr-contract in
       let has = use_among G B.callees all uses in
-      implementing src.block-impl-Shelf-A-B-end [ concrete_of x.A.name, concrete_of x.B.name ]
-        (goal_contract contracts.block-impl-Shelf-A-B-end-contract none B x) K refl refl
-        λ (a, _) τ t lasts _. do
+      implementing_plain src.block-impl-Shelf-A-B-end [ concrete_of x.A.name, concrete_of x.B.name ]
+        contracts.block-impl-Shelf-A-B-end-contract none B x K refl refl
+        λ no_limit (a, _) τ t lasts suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
           let instance builtins = G.runtime.builtins
           let m = left_of a.models
           let atom = name_in m
@@ -739,6 +772,18 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           have [ "back" ] [ "lender", "hull" ] itself
           update [ "lender", "dead" ] [ "head", "_" ] (shared_back emp (lasting atom) A (right_of (right_of m)) h)
           past_copies refl
+          assigning refl
+          called ←
+              invoking τ t
+                (bounded_callee G B as_raw_pointer (record { T = core.cell-UnsafeCell-source S.declarations (contracts.block-Both-source S.declarations x.A x.B) }) (has (calls_function as_raw_pointer) refl)
+                  (tt, (record { satisfied = by_fact (⊑_append (⊑_append (fact_of met.0.satisfied) (⊑_append (fact_of met.1.0.satisfied) ⊑_static)) ⊑_static) }, tt)))
+                (passing_in [] [ pointer_model p ] [ ptr p ]) [] "called" refl
+                lasts
+                (passed_on B t _ suits) (calls_down B 1)
+                (only_starred (and_scalar G _ (ptr p) itself) λ _. asking_nothing B.wanted tt)
+          typed ← typing_latest refl
+          same ← obtain "called" (starred_part _ _ (λ q. truth (q ≡ p)) called)
+          rewriting_latest refl ((typed_raw typed).0 ∙ ap ptr same)
           assigning refl
           addressing refl z.1.0
           assigning refl

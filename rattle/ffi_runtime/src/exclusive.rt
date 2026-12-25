@@ -3,7 +3,8 @@
 use std::cell::UnsafeCell;
 use std::marker::{Owns, PhantomData};
 
-/// A `&` of it leads nowhere, so any thread may have one. It costs nothing at run time.
+/// A `&` of it leads nowhere, so any thread may have one. It costs nothing at run time. To drop
+/// one, take the value out.
 pub struct Exclusive<T>(T, PhantomData<UnsafeCell<T>>);
 
 unsafe impl<T> Owns for Exclusive<T> {

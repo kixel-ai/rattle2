@@ -8,7 +8,9 @@ ghost { use Rattle.core.specs.Unsafe.Slot as slot };
 
 use crate::life::{Ended, Idle, Piece};
 use std::boxed::Box;
+use std::cell::UnsafeCell;
 use std::marker::{Owns, PhantomData};
+use std::ptr::NonNull;
 use std::slot::{Slot, empty_array};
 
 /// What one block holds.
@@ -43,8 +45,9 @@ unsafe impl<A, B> Send for Hull<A, B> {}
 unsafe impl<A, B> Sync for Hull<A, B> {}
 
 /// A block whose first part is lent for a lifetime. Each of its owners has a copy, and a piece of the lifetime. Whoever has all
-/// of it may end it, and gets the first part back, and the right to free the block.
-pub struct Shelf<A, B>(*mut Both<A, B>);
+/// of it may end it, and gets the first part back, and the right to free the block. It is never null, so an `Option` of one is as large.
+/// The cell only keeps its parameters from varying.
+pub struct Shelf<A, B>(NonNull<UnsafeCell<Both<A, B>>>);
 
 unsafe impl<A, B> Owns for Shelf<A, B> {
     ghost Value = { specs.block.Shelf A };
@@ -121,7 +124,8 @@ impl<A, B> Shelf<A, B> {
         requires { piece.now.atom ≡ self.atom }
         ensures { result.now ≡ self.value }
     {
-        unsafe { &(*self.0).head }
+        let block = self.0.as_ptr() as *mut Both<A, B>;
+        unsafe { &(*block).head }
     }
 
     #[inline]
@@ -132,7 +136,7 @@ impl<A, B> Shelf<A, B> {
         ensures room { result.1.room ≡ self.room }
     {
         let Idle(_) = idle;
-        let Shelf(block) = self;
+        let block = self.0.as_ptr() as *mut Both<A, B>;
         (Spot(unsafe { &raw mut (*block).head }), Hull(block))
     }
 }
@@ -157,7 +161,7 @@ impl<A, B> Hull<A, B> {
     {
         let Spot(_) = head;
         let Hull(block) = self;
-        Shelf(block)
+        Shelf(unsafe { NonNull::new_unchecked(block as *mut UnsafeCell<Both<A, B>>) })
     }
 
     #[inline]

@@ -430,6 +430,163 @@ fn an_opaque_type_is_only_an_address() {
     }
 }
 
+/// What C makes of functions with a `t::Handle`, which is one address and is listed as that.
+fn pointer(function: &str, types: &str, shapes: &str, written: &str) -> Result<String, String> {
+    let interface = interface::parse("t", &format!("public_fn t::f {{\n{written}\n}}\n{shapes}"))?;
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        pointers: ["t::Handle".to_string()].into(),
+        ..Binding::default()
+    };
+    let request = Request {
+        binding: Some(&binding),
+        interface: Some(&interface),
+        ..Request::default()
+    };
+    mir2llvm::translate(
+        &format!("{function} {types}"),
+        &request,
+        &Options::default(),
+    )
+}
+
+/// C has the address in a handle. It gives that back, and lends it.
+#[test]
+fn a_pointer_is_the_address_in_it() {
+    let types = "type t::Handle { term t0 = t::Shelf variant(t0, unit) } type t::Shelf { variant(raw_pointer) }";
+    let shape = |lines: &str| {
+        format!("public_type t::Handle {{\n{lines}field \"shelf\" \"Shelf\" private\n}}\n")
+    };
+    let plain = shape("");
+    let f = |ty: &str, result: &str, body: &str| {
+        format!("fn t::f(_0: {ty}) -> {result} {{ term t0 = t::Handle {body} }}")
+    };
+    let given = f("t0", "t0", "return _0");
+    let lent = f("non_null", "u32", "return 0:u32");
+    let handle = "\"t::Handle\"";
+    let text = pointer(
+        &given,
+        types,
+        &plain,
+        &format!("parameter it \"Handle\" {handle}\nresult \"Handle\" {handle}"),
+    )
+    .expect("it goes both ways");
+    assert!(text.contains("define ptr @f(ptr %a0)"), "{text}");
+    for written in ["&Handle", "&'_ Handle"] {
+        let written = format!("parameter it \"{written}\" {handle}\nresult \"u32\"");
+        let text = pointer(&lent, types, &plain, &written).expect("a `&` of one");
+        let own = text
+            .split("define i32 @f(ptr %a0)")
+            .nth(1)
+            .expect("C's own");
+        assert!(
+            own.contains("alloca ptr") && own.contains("store ptr %a0, ptr "),
+            "{text}"
+        );
+    }
+    // Null is the one that is missing, if Rattle has no such address either.
+    let option = "type core::option::Option<t0> { variant() variant(t0) }";
+    let some = "fn t::f(_0: usize) -> t1 { term t0 = t::Handle term t1 = core::option::Option<t0> let _1: t1 _1 = construct t1.0() return _1 }";
+    let written = format!("parameter it \"usize\"\nresult \"Option<Handle>\" {handle}");
+    let there = "type t::Handle { variant(non_null) }";
+    let text = pointer(some, &format!("{there} {option}"), &plain, &written).expect("one or null");
+    assert!(text.contains("define ptr @f(i64 %a0)"), "{text}");
+    let error =
+        pointer(some, &format!("{types} {option}"), &plain, &written).expect_err("null may be one");
+    assert!(error.contains("only an address can be missing"), "{error}");
+    // C's own memory for one has just the address too.
+    let written = format!("parameter it \"&mut MaybeUninit<Handle>\" {handle}\nresult \"u32\"");
+    let text = pointer(&lent, types, &plain, &written).expect("room for one");
+    let own = text
+        .split("define i32 @f(ptr %a0)")
+        .nth(1)
+        .expect("C's own");
+    assert!(!own.contains("alloca ptr"), "{text}");
+
+    for (written, message) in [
+        (
+            "&mut Handle",
+            "C has the address in it, which goes by itself",
+        ),
+        ("&&Handle", "C has the address in it, which goes by itself"),
+        (
+            "&[Handle; 2]",
+            "C has the address in it, which goes by itself",
+        ),
+        ("&'a Handle", "Leave its lifetime out"),
+    ] {
+        let written = format!("parameter it \"{written}\" {handle}\nresult \"u32\"");
+        let error = pointer(&lent, types, &plain, &written).expect_err(message);
+        assert!(error.contains(message), "{written}: {error}");
+    }
+    let back = f("non_null", "non_null", "return _0");
+    let kept = "public_type t::Kept {\nlifetime \"'a\"\nrepr \"transparent\"\nfield \"it\" \"&'a u8\" public\n}\n";
+    for result in ["\"&u8\"", "\"Kept\" \"t::Kept\""] {
+        let written = format!("parameter it \"&Handle\" {handle}\nresult {result}");
+        let kept_types = format!("{types} type t::Kept {{ variant(non_null) }}");
+        let error =
+            pointer(&back, &kept_types, &format!("{plain}{kept}"), &written).expect_err(result);
+        assert!(
+            error.contains("it may lead to the copy of an address"),
+            "{result}: {error}"
+        );
+    }
+    let cell = "type core::cell::UnsafeCell<t0> { variant(t0) }";
+    for (types, shapes, message) in [
+        (
+            "type t::Handle { variant(raw_pointer, u8) }".to_string(),
+            &plain,
+            "it isn't one address, and nothing more",
+        ),
+        (
+            "type t::Handle { variant(usize) }".to_string(),
+            &plain,
+            "it isn't one address, and nothing more",
+        ),
+        (
+            format!(
+                "type t::Handle {{ term t0 = raw_pointer term t1 = core::cell::UnsafeCell<t0> variant(t1) }} {cell}"
+            ),
+            &plain,
+            "it may change where a `&` leads to it",
+        ),
+        (
+            types.to_string(),
+            &shape("lifetime \"'a\"\n"),
+            "C has no generic types",
+        ),
+        (
+            types.to_string(),
+            &String::new(),
+            "it isn't a public type of our crates",
+        ),
+    ] {
+        let written = format!("parameter it \"Handle\" {handle}\nresult \"u32\"");
+        let taken = f("t0", "u32", "return 0:u32");
+        let error = pointer(&taken, &types, shapes, &written).expect_err(message);
+        assert!(error.contains(message), "{types}: {error}");
+    }
+}
+
+/// Only one side knows how long such a thing is, so the other can't find the second one.
+#[test]
+fn no_slice_of_what_one_side_knows() {
+    let types = "type t::Object { variant(u64) }
+        type core::slice::RefSlice<t0> { variant(non_null, usize) }";
+    let shapes = "public_type t::Object {\nfield \"a\" \"u64\" private\n}\n";
+    for (ty, written) in [
+        ("non_null", "&[Object; 2]"),
+        ("non_null", "&mut [Object; 2]"),
+    ] {
+        let written = format!("\"{written}\" \"t::Object\"");
+        let error = to_c(ty, &written, types, shapes).expect_err(&written);
+        assert!(
+            error.contains("only one side knows the size of a `Object`"),
+            "{written}: {error}"
+        );
+    }
+}
+
 /// The proven crate's own idea of an opaque type isn't C's, so no code may use it.
 #[test]
 fn nothing_looks_into_an_opaque_type() {
@@ -478,6 +635,10 @@ fn nothing_looks_into_an_opaque_type() {
         error.contains("t::Other can't be opaque: this program has no such type"),
         "{error}"
     );
+    let pointer = |it: &str, other: Binding| Binding {
+        pointers: [it.to_string()].into(),
+        ..other
+    };
     let both = Binding {
         handles: handle("t::Object").handles,
         ..opaque("t::Object")
@@ -485,6 +646,14 @@ fn nothing_looks_into_an_opaque_type() {
     for (binding, message) in [
         (handle("t::Other"), "t::Other can't be a handle"),
         (both, "t::Object is opaque, so it can't be a handle"),
+        (
+            pointer("t::Other", Binding::default()),
+            "t::Other can't be a pointer",
+        ),
+        (
+            pointer("t::Object", handle("t::Object")),
+            "t::Object is a pointer, so it can't be opaque or a handle too",
+        ),
     ] {
         let error = bound("", binding).expect_err(message);
         assert!(error.contains(message), "{error}");

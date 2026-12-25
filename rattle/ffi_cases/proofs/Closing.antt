@@ -1,16 +1,16 @@
--- What `close` and `end` of a walk give.
+-- What `close` of a walk gives.
 from RattleGenerated.Prelude use ThisTarget
 mod Closing ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.ffi_cases.crate.proofs.Steps use Answered, goes, to, went
-from Rattle.ffi_cases.specs.Walks use Answers, At, Closing, Goes, IsStrange, IsWalk, gave, left, steps_for
+from Rattle.ffi_cases.specs.Walks use Answers, At, Closing, Goes, IsStrange, IsWalk, gave, steps_for
 from Rattle.ffi_cases.types use walks-Walk
 from Rattle.ffi_runtime.specs.Gate use empties, encode, is_moved, State, after, is_loan, lent, moved, next, refuses, refuses_alone, replay, taken, takes, unless
 from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, Names, Refuses
-from Rattle.ffi_runtime.specs.Objects use Closes, End, Ends, FindsGone, TakesTurn
-from Rattle.ffi_runtime.types use gate-Status, object-End
+from Rattle.ffi_runtime.specs.Objects use Closes, FindsGone, TakesTurn
+from Rattle.ffi_runtime.types use gate-Status
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Result, inl, inr, min, ◌⊎◌
 from RattleOwnership.Model use Model
@@ -53,22 +53,6 @@ closes {of} (Ok (some _)) walk named first (between, took, emptied) steps = two 
 closes {of} (Ok none) walk named first (past, is, before, gone) steps =
     goes {of = of} {event = takes} walk named first steps (past, is, before, found gone)
 closes {of} (Err _) walk named first (past, is, before, refused, _) steps =
-    goes {of = of} {event = takes} walk named first steps (past, is, before, refused)
-
-pub ends : {of : Names} {T : Type 0} {old new : walks-Walk} (end : End T)
-    → IsWalk old.first old.last old.steps
-    → old.last.name ≡ of.log
-    → new.first ≡ old.first
-    → Ends of old.last end new.last
-    → new.steps ≡ old.steps + steps_for (left end)
-    → Closing old (left end) new
-ends {of} (object-End.Gone (some _)) walk named first (past, is, before, free) steps =
-    let first_two = past ++ [ encode takes ] in
-    two {of = of} {between = record { name = of.log; items = first_two }} walk named first steps
-      (past, refl, before, free) (first_two, is, λ _. sym (take-length first_two))
-ends {of} (object-End.Gone none) walk named first (past, is, before, gone) steps =
-    goes {of = of} {event = takes} walk named first steps (past, is, before, found gone)
-ends {of} (object-End.Busy _ _) walk named first ((past, is, before, refused, _), _) steps =
     goes {of = of} {event = takes} walk named first steps (past, is, before, refused)
 
 takes_free : (now : State) → now.phase ≡ lent false 0

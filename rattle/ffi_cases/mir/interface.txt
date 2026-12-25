@@ -5,11 +5,9 @@ public_type ffi_cases::bytes::BytesRef {
     drop "ffi_cases::bytes::BytesRef::impl-Drop::drop"
 }
 public_type ffi_cases::bytes::BytesMut {
-    doc A loan. C has the bytes' address beside it, and may write there until something else uses what lent it.
+    doc A loan. C may write to its bytes until something else uses what lent it.
     derive "Drop"
     field "lend" "Lend" private
-    send
-    sync
     drop "ffi_cases::bytes::BytesMut::impl-Drop::drop"
 }
 public_type ffi_cases::bytes::Hold {
@@ -80,6 +78,15 @@ public_fn ffi_cases::bytes::enter {
     result "u32"
     clause "requires"
 }
+public_fn ffi_cases::bytes::bytes {
+    doc Where the bytes are of the loan that C holds here, unless the hold is of none. C may write there until it releases the hold.
+    unsafe
+    parameter hold "&mut Hold" "ffi_cases::bytes::Hold"
+    parameter place "&mut *mut u8"
+    parameter len "&mut usize"
+    result "bool"
+    clause "requires"
+}
 public_fn ffi_cases::bytes::release {
     doc On any thread. There is a hold in the room, which C didn't release before.
     unsafe
@@ -114,6 +121,9 @@ public_type ffi_cases::claims::Change {
     variant "Writes" tuple
     field "0" "u8" private
     variant "LendsAsMut" unit
+    variant "WritesAndLends" tuple
+    doc Adds a byte, and lends them all.
+    field "0" "u8" private
     variant "MovesOut" unit
     variant "Closes" unit
     send
@@ -139,23 +149,19 @@ public_fn ffi_cases::claims::a_free_ends_borrows {
 }
 public_type ffi_cases::journal::Journal {
     field "handle" "Handle<Vec<u8>>" private
-    send
-    sync
 }
 public_type ffi_cases::journal::Reader {
-    field "object" "Object<Reading>" private
-    send
-    sync
+    field "handle" "Handle<Reading>" private
 }
 public_fn ffi_cases::journal::new {
     unsafe
-    result "Box<Journal>" "ffi_cases::journal::Journal"
+    result "Journal" "ffi_cases::journal::Journal"
     clause "requires"
 }
 public_fn ffi_cases::journal::free {
     doc Drops the bytes, or lets a reader do that which still has them. If C holds them itself, they are never freed.
     unsafe
-    parameter journal "Box<Journal>" "ffi_cases::journal::Journal"
+    parameter journal "Journal" "ffi_cases::journal::Journal"
     result "u32"
     clause "requires"
 }
@@ -203,13 +209,19 @@ public_fn ffi_cases::journal::as_ref {
     clause "requires"
 }
 public_fn ffi_cases::journal::as_mut {
-    doc C may write to these bytes until something else uses the journal. That is proven, but not that the address leads to them: a raw
-    doc one stands in for a loan with a type, which `ffi_runtime` lacks.
+    doc Lends the bytes as a `&mut`, until something else uses the journal.
     unsafe
     parameter journal "&Journal" "ffi_cases::journal::Journal"
-    parameter place "&mut *mut u8"
-    parameter len "&mut usize"
     parameter out "&mut MaybeUninit<BytesMut>" "ffi_cases::bytes::BytesMut"
+    result "u32"
+    clause "requires"
+}
+public_fn ffi_cases::journal::pushed {
+    doc Adds a byte, and lends them all: a call with a `&mut` that returns a borrow.
+    unsafe
+    parameter journal "&Journal" "ffi_cases::journal::Journal"
+    parameter byte "u8"
+    parameter out "&mut MaybeUninit<BytesRef>" "ffi_cases::bytes::BytesRef"
     result "u32"
     clause "requires"
 }
@@ -218,7 +230,7 @@ public_fn ffi_cases::journal::reader {
     unsafe
     parameter journal "&Journal" "ffi_cases::journal::Journal"
     parameter status "&mut u32"
-    result "Option<Box<Reader>>" "ffi_cases::journal::Reader"
+    result "Option<Reader>" "ffi_cases::journal::Reader"
     clause "requires"
 }
 public_fn ffi_cases::journal::reader_next {
@@ -240,22 +252,20 @@ public_fn ffi_cases::journal::reader_rest {
 public_fn ffi_cases::journal::reader_free {
     doc Its borrow of the journal ends after its own value is gone.
     unsafe
-    parameter reader "Box<Reader>" "ffi_cases::journal::Reader"
+    parameter reader "Reader" "ffi_cases::journal::Reader"
     result "u32"
     clause "requires"
 }
 public_type ffi_cases::tally::Tally {
-    field "object" "Object<Lone<Cell<u64>>>" private
-    send
-    sync
+    field "handle" "Handle<Exclusive<Counts>>" private
 }
 public_fn ffi_cases::tally::new {
     unsafe
-    result "Box<Tally>" "ffi_cases::tally::Tally"
+    result "Tally" "ffi_cases::tally::Tally"
     clause "requires"
 }
 public_fn ffi_cases::tally::add {
-    doc It only needs a `&` of the value, and still has it alone. So it lends nothing, and ends no borrow but a `&mut` one.
+    doc It would only need a `&` of the count, and still has it alone. So it ends what the tally lent.
     unsafe
     parameter tally "&Tally" "ffi_cases::tally::Tally"
     parameter by "u64"
@@ -263,8 +273,16 @@ public_fn ffi_cases::tally::add {
     result "u32"
     clause "requires"
 }
+public_fn ffi_cases::tally::as_ref {
+    doc Lends a part that is `Sync` of the value that isn't, to any thread.
+    unsafe
+    parameter tally "&Tally" "ffi_cases::tally::Tally"
+    parameter out "&mut MaybeUninit<BytesRef>" "ffi_cases::bytes::BytesRef"
+    result "u32"
+    clause "requires"
+}
 public_fn ffi_cases::tally::as_mut {
-    doc Lends the count as a `&mut`, and C gets no address of it. The next use of the tally ends that.
+    doc The same as a `&mut`.
     unsafe
     parameter tally "&Tally" "ffi_cases::tally::Tally"
     parameter out "&mut MaybeUninit<BytesMut>" "ffi_cases::bytes::BytesMut"
@@ -273,7 +291,7 @@ public_fn ffi_cases::tally::as_mut {
 }
 public_fn ffi_cases::tally::free {
     unsafe
-    parameter tally "Box<Tally>" "ffi_cases::tally::Tally"
+    parameter tally "Tally" "ffi_cases::tally::Tally"
     result "u32"
     clause "requires"
 }
@@ -300,9 +318,8 @@ public_fn ffi_cases::walks::a_loan {
     result "Option<Walk>" "ffi_cases::walks::Walk"
     clause "ensures"
 }
-public_fn ffi_cases::walks::a_look {
-    doc The same for a direct use that has the value alone, but only as a `&`, such as of one that isn't `Sync`. It may still move what a
-    doc `&mut` leads to, so it ends that, and lets a `&` stand.
+public_fn ffi_cases::walks::a_view {
+    doc The same for a value that is lent as a `&` by a use that has it alone, such as one with a `&mut`.
     parameter bytes "Vec<u8>" "alloc::vec::Vec"
     result "Option<Walk>" "ffi_cases::walks::Walk"
     clause "ensures"
@@ -352,13 +369,16 @@ public_type ffi_runtime::gate::Status {
 public_type ffi_runtime::handle::Handle {
     doc It is linear, so C frees it once. Whatever C does with it meanwhile is a use of `object`.
     generic "T"
-    field "object" "Arc<Object<T>>" private
+    field "shelf" "Shelf<Slot<Object<T>>, Slot<T>>" private invariant
+    field "piece" "Piece" private invariant
+    ghost "fits"
 }
 public_type ffi_runtime::object::Object {
-    doc It is linear: only `end` takes it apart, which gives the value back.
+    doc It is linear: a handle takes it apart with its block.
     generic "T"
     field "node" "&'static Node" private
     field "content" "KeyedMutex<Content<T>>" private
     field "life" "Idle" private invariant
+    field "at" "Of<Spot<T>>" private invariant
     ghost "linked"
 }

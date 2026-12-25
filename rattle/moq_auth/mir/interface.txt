@@ -949,42 +949,6 @@ public_fn "moq_auth::grant::impl-Grant::validate" {
     clause "ensures"
     clause "ensures"
 }
-public_fn moq_auth::leaf::asked {
-    doc Which of two grants is asked for a role, by numbers that stand for them.
-    total
-    parameter subscribes "bool"
-    parameter publish "u64"
-    parameter subscribe "u64"
-    result "u64"
-    clause "ensures"
-}
-public_fn moq_auth::leaf::ends {
-    doc Whether a prefix ends at a segment of the path that starts with its bytes. `more` is whether the path goes on, and then
-    doc `next` is its next byte.
-    total
-    parameter more "bool"
-    parameter next "u8"
-    parameter escaped "bool"
-    result "bool"
-}
-public_fn moq_auth::leaf::due {
-    doc What a lease has to do at `now`: 0 for nothing, 1 to ask again and 2 to end. It asks again at `next` if it `asks`. It
-    doc never ends if `ends` is 0, does at `expires` if it is 1, and does at a time past the clock's range otherwise.
-    total
-    parameter asks "bool"
-    parameter next "u64"
-    parameter ends "u8"
-    parameter expires "u64"
-    parameter now "u64"
-    parameter requested "bool"
-    result "u8"
-}
-public_fn moq_auth::leaf::leaf_cases {
-    doc A hash of what all three give for the numbers in a case. They are small, so that times are often the same.
-    total
-    parameter bytes "&[u8]"
-    result "u64"
-}
 public_type moq_auth::lease::Reason {
     doc Why a lease ended.
     derive "Debug"

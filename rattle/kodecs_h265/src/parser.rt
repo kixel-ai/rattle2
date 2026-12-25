@@ -3,7 +3,7 @@
 use std::clone::ExactClone;
 use std::collections::BTreeMap;
 
-use rbsp::bits::BitReader;
+use rbsp::bits::{BitReader, MAX_BYTES};
 use rbsp::escape::unescape;
 use crate::error::ParseError;
 use crate::nal::{self, Nalu};
@@ -11,6 +11,9 @@ use crate::pps::Pps;
 use crate::slice::SliceHeader;
 use crate::sps::Sps;
 use crate::vps::Vps;
+
+/// How much of a slice we unescape at first. Most headers take far less, and any PPS's id at most 14 bytes with its escapes.
+const PREFIX: usize = 256;
 
 /// A VPS that was read, so its values are within the limits.
 #[derive(Drop)]
@@ -207,21 +210,38 @@ impl Parser {
             return Err(ParseError::NalType(nalu.kind()));
         }
         self.admit(nalu)?;
-        let (payload, _) = unescape(nalu.payload());
-        let mut r = BitReader::new(&payload)?;
+        let whole = nalu.payload();
+        let most = whole.len().min(MAX_BYTES);
+        let mut limit = most.min(PREFIX);
+        let (mut payload, mut valid) = unescape(&whole[..limit]);
         // The PPS comes after a flag or two.
-        let mut ahead = r;
+        let mut ahead = BitReader::new(&payload)?;
         ahead.skip(if nalu.is_irap() { 2 } else { 1 })?;
         let id = ahead.upto8(63)?;
         self.refresh(id)?;
         let Some(stored) = self.pps.get(&id) else { return Err(ParseError::MissingPps(id)) };
         let sps = stored.pps.seq_parameter_set_id;
         let Some(named) = self.sps.get(&sps) else { return Err(ParseError::MissingSps(sps)) };
-        let header = SliceHeader::read(&mut r, nalu, id, &named.sps, &stored.pps)?;
-        if !r.has_more() {
-            return Err(ParseError::Invalid("slice segment header without slice data"));
+        // What a prefix unescapes to starts what the whole does, so only the end of a cut one can be wrong.
+        'prefix: loop {
+            let mut r = BitReader::new(&payload)?;
+            let cut = valid && limit < whole.len();
+            match SliceHeader::read(&mut r, nalu, id, &named.sps, &stored.pps) {
+                Ok(header) => {
+                    if r.has_more() || cut && nal::data_follows(whole, limit, !r.has_bits()) {
+                        return Ok(header);
+                    }
+                    return Err(ParseError::Invalid("slice segment header without slice data"));
+                }
+                Err(ParseError::Eof) if cut => {}
+                Err(error) => return Err(error),
+            }
+            if limit == most {
+                return Err(ParseError::Budget);
+            }
+            limit = (2 * limit).min(most);
+            (payload, valid) = unescape(&whole[..limit]);
         }
-        Ok(header)
     }
 }
 

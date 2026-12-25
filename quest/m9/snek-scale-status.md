@@ -36,6 +36,5 @@ Decided 2026-12-25: ✅ use a verified-object stat-cache (`(dev, ino, size, mtim
 
 ## Related
 
-- [Direct bwrap sandbox launcher and decoupled sealed-spec cache key](/quest/m9/snek-direct-bwrap.md) - companion scaling work for race-free parallel sandboxes
 - [Eliminate quadratic and cubic loops in proven rattle/snek_* crates](/quest/m12/snek-rattle-scale.md) - brings the same `O(V + E)` weighted scheduler to the proven Rattle core
 - [Move snek's core to a native Rattle binary](/quest/m12/snek-native-rattle.md) - switches default execution once native core matches both semantics and speed

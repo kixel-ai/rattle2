@@ -6,50 +6,54 @@ license: Apache-2.0
 
 # Writing and proving Rattle
 
-> **Changed by rattle2.** Vendored from [`anthropics/rattle`](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/skills/rattle/SKILL.md) @ `3237c1496bb7566637d2bacf51c67d8c984d4e56`, Apache-2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Only this note is ours.
->
-> **There is no Bazel here**, so where this skill says `bazel`, `BUILD.bazel` or `.dev`, use these. Each enters `rattle/sandbox.sh` by itself. Run the compiler and AnTT only in it. Our own programs may run outside.
->
-> | Upstream | Here |
-> |---|---|
-> | `bazel run ..dev`, `-- --only PREFIX` | `just check path/to/crate`, `--only PREFIX`: a trial, in seconds, which prints open goals and proves nothing. It doesn't look at what those functions call. |
-> | `bazel build` | `just prove path/to/crate`, which is the verdict. A crate in `rattle/` has a `snek.toml` with its `deps`. One elsewhere needs those below it named first: `path/to/dep path/to/crate`. `just status` says what is proven, and `just explain` why a step ran again. |
-> | `bazel test`, `.tests.dev` | `just prove --tests path/to/lib` |
-> | `proved = False`, `o3 = True` | `just prove --unproved path/to/bin`, then `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved` |
-> | `deps`, `const_eval`, a crate's name | `deps` in `snek.toml`, always on, and the folder's name |
-> | A verdict | A program's proven MIR in `.tmp/proofs/NAME.mir`. `just mir NAME` proves one that we translate, keeps its MIR and writes the MIR's hash, and `just upload NAME` uploads it for other hosts. Each build makes Rust of it, which `just rs NAME` writes to `.tmp/generated/NAME` to read. |
->
-> Upstream paths such as `rattle/docs/GUIDE.md` and `antt/lib` start at `~/.cache/rattle2/3237c1496bb7566637d2bacf51c67d8c984d4e56/src/`, which `just toolchain` fills, and not at this repository. Read our [`rattle/GUIDE.md`](../../../rattle/GUIDE.md) next.
->
-> **Low-level & non-advertised features:** read [references/features.md](references/features.md) before adding a `Mutex`, `unsafe`, or foreign glue — it is the single reference for atomics (`Atomic<T>`, `KeyedOnce`/`SetOnce`/`TakeOnce`, `AtomicInvariant`), `specs/Allows.antt` OOM-abort freedom, allocators, slice/bulk/math helpers, proof modularity, and native-only `asm fn`/linear `Future`s/`std::os::linux`, with exact paths, caveats, and `mir2rs` support.
->
-> **No proof-contract mutant runners here:** ignore the vendored "break the body on purpose" line below; rely on Rattle's proofs and differential parity tests instead.
+Rattle looks like Rust, but contracts and proofs are written in AnTT, a proof assistant like Agda: use the [`antt`](../antt/SKILL.md) skill for its syntax and tactics. Then read [`rattle/GUIDE.md`](../../../rattle/GUIDE.md) for the primitives to use here. Adapted from Rattle's own skill ([NOTICE](NOTICE)).
 
-Rattle looks like Rust, but contracts and proofs are written in AnTT, a proof assistant like Agda. Paths here start at the root of Rattle's repository, which holds `rattle/` and `antt/`. From another Bazel module, the `local_path_override` in `MODULE.bazel` names the `rattle/` folder.
+`$R` is `~/.cache/rattle2/3237c1496bb7566637d2bacf51c67d8c984d4e56/src/rattle`, which `just toolchain` fills on x86-64 Linux, and `$A` is `$R/../antt`. In `references/`, they are written `rattle/` and `antt/`.
 
-Read `rattle/docs/GUIDE.md` once (5,000 tokens). This page adds what the guide leaves you to find out. For AnTT's syntax and tactics, use the `antt` skill. Search the long documents by heading, and don't read them whole.
+## The errors you will hit first
+
+| Seen | Fix |
+|---|---|
+| `a value that can't be dropped is lost here` | Values are linear. Consume it, or put `#[derive(Drop)]` on the type, `T: Drop` or `impl Fn(u8) + Drop` on a parameter. |
+| `` `ℕ` is not in scope ``, `` `+` is not in scope `` | An AnTT file imports nothing by itself. Paste the [import block](#a-whole-crate) into every one. |
+| `expected type List …`, but found `RefValue (List ℕ)` or `RefSlice-Value` | A `&` parameter needs `.now`: `length xs.now`. For a `&mut`, `.old` or `.new`. |
+| `` has no field `zzz` ``, `its fields are value, unnamed-2` | With several unnamed `ensures`, the first is `known.g.ensures.value` and the second `.unnamed-2`. Several unnamed `requires` are `known.requires.unnamed-1`, `.unnamed-2`. Better, name each clause. |
+| `this tuple has 2 components but its type has 3`, or the reverse | `A × B × C` is flat: `(a, b, c)`, `.0 .1 .2`. Only `A × (B × C)` takes `(a, (b, c))`. |
+| `is for whatever some types hide, so a definition that cites it has to take those too` | Bind just the instances that it lists, before the generics, and import them: `pub f {𝓁} : ⦃h : string-String-read-Hidden {𝓁}⦄ → needs.f-needs {𝓁}`. |
+| `` `f` is not in scope inside its own `where` block `` | A `where` helper can't call its parent. Call `f` in the clause's right-hand side and pass the result: `f (x ∷ xs) = go (f xs)`. |
+| ``expected an expression, found `)` `` at `Ok ()`; `the marks are written in the order …` | `Ok tt` in AnTT and clauses, `Ok(())` only in code. `unfoldable pub f` and `abbrev pub f`, never `pub` first. |
+
+[references/errors.md](references/errors.md) has the rest.
 
 ## The loop
 
+Rattle runs only on x86-64 Linux, and only in the sandbox that these recipes enter. From another host, `just on azure-x64 check CRATE` runs there on a copy of your files, and so does `prove`. What `mir` writes would stay in that copy, so run it and `upload` in a checkout there.
+
+| For | Run |
+|---|---|
+| A trial in seconds, which prints open goals and proves nothing | `just check CRATE`, with `--only PREFIX` for some functions, but not what they call |
+| The verdict | `just prove CRATE`, and `just prove --tests CRATE` with a library's `#[test]`s |
+| A run or timing before any proof | `just prove --unproved CRATE`, then `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. It checks no index or overflow. |
+| A crate with `[rs]` or `[c]`, once proven | `just mir NAME` writes what git has of its MIR, then `just upload NAME` |
+| What is proven, and why a step ran again | `just status`, `just explain CRATE` |
+
 1. Write the spec, the code and its contracts. Put the default tactic's line in `proofs/Lib.antt`.
-2. From your Bazel module's root, run `bazel run //PACKAGE:NAME.dev`, adding `-- --only PREFIX` for some functions. A small crate takes seconds, so run it after each edit.
-3. The output names each open goal, the facts that it may use, and the text to paste. Never guess a name: copy it. For long output, first filter with `grep -E '^error|^    goal'`.
+2. Run `just check` after each edit.
+3. The output names each open goal, the facts that it may use, and the text to paste. Never guess a name: copy it.
 4. Give every loop its invariant first. Then see what the tactic leaves.
 5. For each goal that is left, ask whether it is true from the printed facts. If not, strengthen an invariant or a callee's `ensures`, since a caller never sees a body. If so, add a lemma to the tactic's rule set, or answer that one goal.
-6. You are done when `bazel build` exits with 0. `.dev` gives no verdict, and leaves tests to `NAME.tests.dev`.
+6. You are done when `just prove` passes.
 
-Open goals are normal, and most proofs come to a few short lemmas by induction. A missing library lemma is no dead end: state it and prove it. Close goals one at a time, and expect twenty runs or more. Under a time limit, read the clock with `date` instead of guessing, and use the time that is left.
+Open goals are normal, and most proofs come to a few short lemmas by induction. A missing library lemma is no dead end: state it and prove it. Close goals one at a time, and expect twenty runs or more.
 
-Never get a pass by weakening a contract, strengthening a `requires`, or adding `proved = False`, `unproved` or `axioms`, unless you were asked to. If a claim can't be proved, say which goal is open and why.
+Never get a pass by weakening a contract, strengthening a `requires`, or adding `unproved` or an axiom, unless you were asked to. If a claim can't be proved, say which goal is open and why.
 
 ## A whole crate
 
-`BUILD.bazel`. `Vec` and `Box` come with `std`.
+`rattle/sift/snek.toml` names the crates that it uses, as in `deps = ["wait"]`, and a crate's name is its folder's. `std` is always there. [`[rs]`](../../../README.md#a-crates-snektoml) makes Rust of it. A crate without this file needs those below it named first: `just check path/to/dep path/to/crate`.
 
-```
-load("@rattle//bazel:rules.bzl", "rattle_library")
-
-rattle_library(name = "sift", deps = ["@rattle//library/std"])
+```toml
+deps = []
 ```
 
 `src/lib.rt`. Without the first line, each goal also has to hold for a 32-bit `usize`.
@@ -88,7 +92,7 @@ pub fn find(items: &[u32], key: u32) -> Option<usize>
 }
 ```
 
-An AnTT file imports nothing by itself, not even `ℕ`, `≡` or `<`. Missing imports are the most common error and unused ones are harmless, so paste this whole block into each file below, above all definitions. Drop or rename (`as`) a name that clashes with yours. `×`, `→`, `⊥`, `¬`, `tt` and `absurd` are built in.
+Paste this whole block into each AnTT file below, above all definitions, as unused imports are harmless. Drop or rename (`as`) a name that clashes with yours. `×`, `→`, `⊥`, `¬`, `tt` and `absurd` are built in.
 
 ```antt
 from Prim.Native.Nat use suc, zero
@@ -182,13 +186,13 @@ The guide's `pub from .. use auto as default_tactic` is the same as a rule set o
 - A `&` variable is `now.xs.now` in an invariant, but `now.xs` in a measure. For a `&mut`, `now.v.old` is its current value, `now.args.v.old` its value on entry to the function, and a measure sees `now.v`.
 - A loop keeps only what its invariant says. Include bounds such as `now.low ≤ now.high`, lengths that stay the same, and a changed struct's own invariant.
 - If `self`'s type has a `Model`, its fields are `now.fields_of-self.n`. The model's `λ` names every field, in order. A method's names start with `impl-TYPE-`.
-- A total recursive `f` needs `abbrev pub f-size` here. To drop a recursive type in total code, mark it `#[derive(Drop)] #[total]` and give `T-impl-Drop-drop-size`. Copy `rattle/tests/programs/separate/c`.
+- A total recursive `f` needs `abbrev pub f-size` here. To drop a recursive type in total code, mark it `#[derive(Drop)] #[total]` and give `T-impl-Drop-drop-size`. Copy `$R/tests/programs/separate/c`.
 - A generic function takes its generics first: `abbrev pub f {𝓁} : (g : _) → f-given {𝓁, _} g`.
 
 ## Answering goals
 
 - Answer only what the tactic leaves, one `f-GOAL` at a time. A record for `f-needs` has to fill every field.
-- Facts are `known.STEP.FIELD`, as printed: `known.requires` (with several clauses, `.NAME` or `.unnamed-2`), `known.loop-i.invariant`, `known.push.ensures.value` (or the clause's name), `known.element-xs.is`, `known.i.is`.
+- Facts are `known.STEP.FIELD`, as printed: `known.requires` (with several clauses, `.NAME`), `known.loop-i.invariant`, `known.push.ensures.value` (or the clause's name), `known.element-xs.is`, `known.i.is`.
 - In the output, a goal may use the facts that are printed above it. A wrong field, such as `known.zzz`, lists them all.
 - The modules `needs`, `given`, `goals`, `contracts` and `types` are generated, and no file has their text, so don't search for it. Errors show their names: `record { zzz = tt }` lists a record's fields, and importing `f-zzz` lists names that begin alike.
 - A `pub` lemma with a function's name counts as its answer, so name lemmas apart.
@@ -223,14 +227,14 @@ below-append limit (x ∷ xs) ys = grind (append_assoc, below-append limit xs ys
 Look for a lemma before you prove one. [references/lemmas.md](references/lemmas.md) lists those on lists, bits and floats, and this finds others:
 
 ```sh
-grep -RnE -A2 '^ *((abbrev|unfoldable) )?pub [^ ]*WORD' antt/lib/native/src antt/lib/src/List* rattle/library/*/specs rattle/logic/{floats,sep}/src/Proofs
+grep -RnE -A2 '^ *((abbrev|unfoldable) )?pub [^ ]*WORD' $A/lib/native/src $A/lib/src/List* $R/library/*/specs $R/logic/{floats,sep}/src/Proofs
 ```
 
-A library function's contract is in its source, as in `grep -Rn -A6 'fn swap' rattle/library/core/src/slice`. Many rarer methods have none yet. `Rattle.core.specs.X` is `rattle/library/core/specs/X.antt`, `native` is `antt/lib/native/src`, `std` is `antt/lib/src`, and a name like `RattleSep` is a folder of `rattle/logic`, with `RattleIeee` and `RattleIntegers` under `semantics`. Search only there, and with `grep -R` or `rg -L`, since many files are links.
+A library function's contract is in its source, as in `grep -Rn -A6 'fn swap' $R/library/core/src/slice`. Many rarer methods have none yet. `Rattle.core.specs.X` is `$R/library/core/specs/X.antt`, `native` is `$A/lib/native/src`, `std` is `$A/lib/src`, and a name like `RattleSep` is a folder of `$R/logic`, with `RattleIeee` and `RattleIntegers` under `semantics`. Search only there, and with `grep -R` or `rg -L`, since many files are links.
 
 ## Rust habits that fail
 
-- A struct, an enum, a type parameter, a closure parameter or a `dyn` can't go out of scope unless it is `Drop` or `Copy`. Write `#[derive(Drop)]`, `T: Drop`, `impl Fn(u8) + Drop` and `Box<dyn S + Drop>`.
+- A `dyn` is linear too: `Box<dyn S + Drop>`.
 - `+`, `[i]`, `as` and float operators are goals, and nothing checks them at run time.
 - Iterator chains, closures that capture `&mut`, `dyn`, `Cell` and match guards are hard to prove things about. Use `for` loops, generics, `&mut` and plain arms.
 - Raw pointers need a proof by hand, which is much more work. Where you can choose, use indices, `split_at_mut`, `Simd`, `std::slot` (`Slot`, and `Slots` on the heap) or the library's collections. Where you can't, label one block and give `f-LABEL` in `Invariants.antt`, since a label alone does nothing.
@@ -238,30 +242,33 @@ A library function's contract is in its source, as in `grep -Rn -A6 'fn swap' ra
 - `println!` needs `#[unconfined]`, and then `main` can promise nothing. Put the contract on a function that it calls, or copy `cat` below.
 - A name in a clause's pattern binds a variable, so `Some LIMIT ↦ ..` matches anything. Write `result ≡ Some types.LIMIT`.
 
-A contract can be too weak and still prove. Cover each case of the result and the new state, then break the body on purpose and check that the build refuses it.
+A contract can be too weak and still prove. Cover each case of the result and the new state, and compare a port with its original by `just parity CRATE`.
 
 ## What to copy
 
 | Task | Start from |
 |---|---|
-| Claims about standard input and output | `rattle/tests/programs/cat`, and `cp` or `save` beside it for files |
-| Recursive enums, parsers, compilers | `rattle/examples/exprc`, `rattle/tests/programs/set` |
-| A type with an invariant and a model | `rattle/tests/programs/set`, `rattle/tests/programs/by_hand/slots` |
-| Searching and sorting in place | `rattle/library/core/src/slice` and `rattle/library/core/proofs/Sequences` |
-| Floats | `rattle/tests/programs/quadratic/roots`, and Floats in [references/lemmas.md](references/lemmas.md) |
-| SIMD | `rattle/tests/prover/vectors`, `rattle/tests/library/simd` |
-| Threads and locks | `rattle/tests/programs/counter`, `rattle/tests/programs/forks` |
-| Trait laws | `rattle/tests/programs/orders`, `rattle/tests/dialect/earliest` |
-| Raw pointers | `rattle/docs/BY_HAND.md`, then the nearest folder of `rattle/tests/programs/by_hand`. For writes through a `&mut [T]`, `rattle/library/core/proofs/Sequences/Sort/Swapping.antt`. |
-| Existing Rust code | `rattle/tests/dialect/README.md` |
+| Claims about standard input and output | `$R/tests/programs/cat`, and `cp` or `save` beside it for files |
+| Recursive enums, parsers, compilers | `$R/examples/exprc`, `$R/tests/programs/set` |
+| A type with an invariant and a model | `$R/tests/programs/set`, `$R/tests/programs/by_hand/slots` |
+| Searching and sorting in place | `$R/library/core/src/slice` and `$R/library/core/proofs/Sequences` |
+| Floats | `$R/tests/programs/quadratic/roots`, and Floats in [references/lemmas.md](references/lemmas.md) |
+| SIMD | `$R/tests/prover/vectors`, `$R/tests/library/simd` |
+| Threads and locks | `$R/tests/programs/counter`, `$R/tests/programs/forks` |
+| Trait laws | `$R/tests/programs/orders`, `$R/tests/dialect/earliest` |
+| Raw pointers | `$R/docs/BY_HAND.md`, then the nearest folder of `$R/tests/programs/by_hand`. For writes through a `&mut [T]`, `$R/library/core/proofs/Sequences/Sort/Swapping.antt`. |
+| Existing Rust code | `$R/tests/dialect/README.md` |
 
 ## Where to read more
+
+Read `$R/docs/GUIDE.md` once (5,000 tokens). Search the other long documents by heading.
 
 | For | Read |
 |---|---|
 | A message that you don't understand | [references/errors.md](references/errors.md) |
+| Atomics, one-shot cells, allocators, SIMD and bulk helpers, `asm fn`, system calls, OOM-abort freedom | [references/features.md](references/features.md), before you add a `Mutex`, `unsafe` or foreign code |
 | A large program, or fast code under a simple spec | [references/large.md](references/large.md), before you write code |
-| How goals and facts are named | `rattle/compiler/proving/derivation/README.md`: Goals, Answers, What a goal knows |
-| Each clause, traits, hidden parts, levels | `rattle/docs/REFERENCE.md`, then `rattle/compiler/proving/statements/README.md` |
-| "no proof can be generated yet" | `rattle/compiler/proving/proof-terms/README.md`: What is unsupported |
-| What a verdict claims, and contracts that mislead | `rattle/docs/THREAT_MODEL.md`, `rattle/docs/THREAT_MODEL_DETAILS.md` |
+| How goals and facts are named | `$R/compiler/proving/derivation/README.md`: Goals, Answers, What a goal knows |
+| Each clause, traits, hidden parts, levels | `$R/docs/REFERENCE.md`, then `$R/compiler/proving/statements/README.md` |
+| "no proof can be generated yet" | `$R/compiler/proving/proof-terms/README.md`: What is unsupported |
+| What a verdict claims, and contracts that mislead | `$R/docs/THREAT_MODEL.md`, `$R/docs/THREAT_MODEL_DETAILS.md` |

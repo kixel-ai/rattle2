@@ -126,7 +126,6 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
 | [`ffi_runtime`](#who-may-use-a-handle), rules for values that C has a handle of, gives each value one exclusive user or any number that share it, and refuses a borrow whose value changed, moved or was freed. No binding uses it yet | **Proven** by Rattle, about its MIR, for any number of threads, [as below](#who-may-use-a-handle), but not that the address of a `&mut` leads to its value |
 | A C program gets the right answers of it, and each value is dropped once | **Tested**, [as below](#who-may-use-a-handle) |
-| The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
@@ -137,7 +136,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
-**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
+**Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, `mir2llvm`, `mir2js`, the safe functions, the stand-ins, `rustc` and LLVM, is only tested. [A quest](quest/m12/mir2llvm-tv.md) plans to have an SMT solver check what `mir2llvm` writes against the MIR. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
 
 `tally` and [`boundary`](rattle/boundary) only exist to test the translator. The inputs are short, so no test sees a sum above 32 bits. Nothing compares the printed MIR of `width` and `route` with anything, since we don't translate them.
 
@@ -2351,7 +2350,7 @@ From C++:
 | Write one | 205 / 3,559 | 94 / 2,735 | 87 / 2,668 |
 | Read one, and write it again | 210 / 3,803 | 157 / 3,960 | 134 / 3,754 |
 
-Both languages copy the payload once for a push, a copied frame and a datagram read, twice for one written, and never for a borrow or a `GROUP`, as before and as rust2. These are medians of nine rounds of CPU time on a shared Core Ultra 7 270K, all with fat LTO, and each row frees what it made. The programs aren't in Git. Most of a handle's cost is its allocation and the atomic operations of its checks, which [the runtime in Rattle](quest/m13/ffi-runtime.md) is to replace.
+Both languages copy the payload once for a push, a copied frame and a datagram read, twice for one written, and never for a borrow or a `GROUP`, as before and as rust2. These are medians of nine rounds of CPU time on a shared Core Ultra 7 270K, all with fat LTO, and each row frees what it made. The programs aren't in Git. Most of a handle's cost is its allocation and the atomic operations of its checks, which [the runtime in Rattle](#who-may-use-a-handle) is to replace.
 
 ### A library of several crates
 
@@ -4213,76 +4212,6 @@ And the CPU time of one when threads do nothing else to one handle, as the media
 - **Apple's systems before macOS 14.4 and iOS 17.4**, which need another wait on an address.
 - **Less C.** Its runtime is 238 lines that only tests cover, and the numbers of 128 bits are 104 more. The goal is Rattle there too.
 
-## A proof of compiled bytes
-
-[`wasm2lean`](wasm2lean) has proofs in Lean 4 about the `.wasm` that `mir2rs`, `rustc` and LLVM made of four small functions without loops. **Nothing ships these modules.** Rattle's proofs end at its MIR, and these start at the bytes. They share no step, so neither makes the other stronger.
-
-`just wasm2lean` compiles each module, whose hash is [pinned](wasm2lean/leaves.sh), has [`wasm2lean`](https://github.com/ANRGUSC/wasm2lean) lift it to equations that Lean's kernel checks against the bytes, and checks the proofs, all in one run. `just ci` does none of that.
-
-**What is proven**, for every input, also an empty one and one that ends early:
-
-| Leaf | The code | What its exports do, by a definition that knows nothing of the code |
-|---|---|---|
-| [`varint`](wasm2lean/varint/Statement.lean) | [`rattle/varint`](rattle/varint), over `moq_coding` | `value` gives the number, or 0 if there is none, and `rest` how many bytes are left and one more. [Both forms](wasm2lean/Varints.lean) are [RFC 9000's](https://www.rfc-editor.org/rfc/rfc9000#section-16) and [moq-transport's](https://www.ietf.org/archive/id/draft-ietf-moq-transport-19.html#section-1.4.1) |
-| [`packet`](wasm2lean/packet/Statement.lean) | `read_layout` of [`kuic_packet`](rattle/kuic_packet/src/decode.rt) | `header` gives the kind, version, Length and where the connection IDs and the token are, for a short header and each long one, by [RFC 8999 and RFC 9000](wasm2lean/packet/Spec.lean), or nothing if the header ends early or is [refused](#what-packet-refuses) |
-| [`auth`](wasm2lean/auth/Statement.lean) | `Role::of`, `lease::due` and `paths::ends_segment` of [`moq_auth`](rattle/moq_auth) | `asked` gives the grant of the role that asks, `ends` whether a segment ends where a prefix did, and `due` what a lease has to do, by [their rules](wasm2lean/auth/Spec.lean) |
-| [`lite`](wasm2lean/lite/Statement.lean) | `Group` and `Datagram` of [`moq_lite`](rattle/moq_lite) | `group` and `datagram` give the fields before the frames and the payload, in each version from 1 to 7, by [its drafts](wasm2lean/lite/Spec.lean), or nothing if they end early |
-
-- None of them traps, and all end. They are all the functions that the modules export.
-- They call nothing outside, put the stack pointer back, and change only the numbers that they return in memory and a few bytes below the stack pointer: 16, 128, none and 48.
-
-<a id="what-packet-refuses"></a>`packet` refuses more than the RFCs do, as `kuic` does, and its definition says so:
-
-- A connection ID of more than 20 bytes in any version. That is version 1's limit, and other versions may have longer ones.
-- A fixed bit of 0 in any version, unless the caller allows it. A client should ignore that bit in a Version Negotiation.
-
-**What stays out**, so only Rattle's proof speaks of it, on MIR:
-
-- `packet`: the loop over the 0-RTT packets of a datagram, copying connection IDs, and whether an Initial or a Handshake has as many bytes as its Length says. A short header's own ID isn't in the claim, as only the receiver knows its length.
-- `auth`: the walk along a path and a prefix, which is a loop. `ends` takes what that found: the byte behind the prefix, and whether the prefix escapes it.
-- `lite`: a datagram's payload is only said to be all the rest.
-
-**What a caller promises**, as each `Allowed` says. `auth` needs nothing, as it only takes numbers.
-
-- The input is in memory, and ends before address 2^32. Code compiled for a slice that ends exactly there would trap, but Rust has no such slice. For `packet` and `lite` it also isn't at address 0.
-- What is returned in memory has room there: 88 bytes for `packet`, and 32 or 40 for `lite`. It may be where the input is.
-- The bytes below the stack pointer are there, in memory, and hold neither. A new instance has that room, for anything above its stack.
-
-**What it trusts**: Lean's kernel, `wasm2lean`'s decoder and semantics of WebAssembly, and that our definitions say what the standards and rules do. The axioms are Lean's own `propext`, `Classical.choice` and `Quot.sound`, with no proof by evaluation. For these functions it no longer matters whether `mirtext`, `mir2rs`, `rustc` and LLVM are right. An engine still has to run the bytes as WebAssembly says.
-
-**What is only tested**: the definitions give Rattle's answers on all 531, 462, 2,137 and 2,486 cases, and on examples of the standards. The leaves call the functions that ship, but a crate that has them inlined elsewhere gets other bytes, of which nothing here speaks.
-
-**It sees what Rattle can't.** `just wasm2lean-bugs` makes `mir2rs` get one comparison wrong. Rattle proves the same MIR as before, but each proof fails, and Lean accepts a proof that the claim is wrong:
-
-| Leaf | `mir2rs` writes | What the broken module does |
-|---|---|---|
-| [`varint`](wasm2lean/varint/Planted.lean) | `<=` for `<` | Reads 64 from `00 40`, where `40` is half of a QUIC varint |
-| [`packet`](wasm2lean/packet/Planted.lean) | `<=` for `<` | Refuses every packet of one byte, also a short header |
-| [`auth`](wasm2lean/auth/Planted.lean) | `>=` for `>`, as it has no `<` | Lets a lease go on in the instant that its grant ends |
-| [`lite`](wasm2lean/lite/Planted.lean) | `<=` for `<` | Takes `40 25`, which is one number, for a group's two |
-
-**What it costs**, on `azure-arm`, with all four at once:
-
-| | `varint` | `packet` | `auth` | `lite` |
-|---|---|---|---|---|
-| The module, in bytes | 16,213 | 16,755 | 177 | 16,914 |
-| The functions that the proof is about | 1,574 | 2,023 | 85 | 2,275 |
-| Our Lean: definition, statement, proof, in lines | 26, 37, 239 | 104, 57, 762 | 45, 48, 81 | 70, 56, 535 |
-| Lines of [`Leaf.lean`](wasm2lean/Leaf.lean) that it uses, of 523 without its tactics | 122 | 315 | 26 | 261 |
-| Lean that `wasm2lean` wrote | 321 KB | 409 KB | 18 KB | 383 KB |
-| Checking the equations | 8 s | 8 s | 1 s | 8 s |
-| Checking our proof | 22 s | 29 s | 1 s | 50 s |
-
-None costs far more than the varint did: at most 3.2 times the lines, and 2.3 times the time. Most of `lite`'s time is its varint reader, which LLVM gave a path for each length of both forms.
-
-**What an update of `rustc` breaks**: each hash, and so each proof until someone looks. A proof names the functions by number and the parts that `wasm2lean` made of them, and some steps are about tricks of LLVM, such as how `packet` keeps a length that may not fit in 32 bits. Those need changing if the code does. The definitions and `Leaf.lean` don't, and of a statement only the room that it asks for on the stack may. `auth` names one part of each function, so it is the most likely to survive.
-
-**Is it worth doing for more?** Yes for small functions without loops that read a peer's bytes or guard access, where a wrong compiler would matter. The bytes there have a definition that a standard or a rule gives, and Lean follows each path by itself. Not for the codecs or anything that allocates or loops: each loop needs an invariant again, which Rattle already has at the MIR, and each new compiler may break the proof. There, tests of the translation stay the better deal.
-
-- The varint reader takes a varint of 7 bytes, whose first byte is `fc` or `fd`. moq-transport has that form since draft 18, and draft 17 doesn't.
-- Lean's kernel may never return from a step that is true by definition, if it is about a variable of 32 bits. So the proofs have `simp` write out each step, with `-implicitDefEqProofs`.
-- `omega` doesn't get through words that are shifted and masked more than once, so [`Word`](wasm2lean/Leaf.lean) follows the 8 bytes of a word apart.
-
 ## Archive core
 
 [`moq_archive`](rattle/moq_archive) is what [`moq-archive`](https://github.com/moq-dev/moq/tree/08e77e1a5f8dee13f6a28269257566b5fcecfb88/rs/moq-archive) decides without touching a store. Each part has one owner, and nothing in it reads, writes or waits, so a caller in Rust does that. It and [`moq_archive_objects`](#what-a-recorder-and-a-reader-decide) are one crate in Rust, [`moq_archive`](generated/moq_archive), so that they share their types.
@@ -4345,11 +4274,12 @@ Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`17f1035`](https:
 | Both read the same as kodecs' own, errors included | **Tested** by [`just parity kodecs_h265 kodecs_rtmp_wire`](parity/kodecs/src): once 63 million RTMP inputs and a million H.265 streams, and 100,000 of each in every run, both mutated from kodecs' own fixtures and made up |
 | AMF0 that was decoded once reads again without an error, and the distances between pictures fit in 32 bits | **Tested.** If not, it is an error and no panic |
 
-**The Rust is tested** on 488 recorded inputs, with kodecs' H.265 fixtures and RTMP captures among them: it, Rattle's interpreter and kodecs' own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
+**The Rust is tested** on 504 recorded inputs, with kodecs' H.265 fixtures and RTMP captures among them: it, Rattle's interpreter and kodecs' own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
 
 A few things differ from kodecs:
 
-- An H.264 or H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits.
+- An H.264 or H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits. Only an H.265 slice may be longer.
+- An H.265 slice has its first 256 bytes unescaped, and twice as many each time that its header goes on. So a header's length, and not its slice's, bounds what is allocated. Finding slice data after the header reads on in place, up to the first byte that isn't zero.
 - An SPS that comes again always has its PPSs read again, where kodecs compares it first. The result is the same.
 - RTMP's decoder waits for a whole chunk header, so an unfinished one counts towards the 64 MiB that can wait to be read.
 - A caller passes in the handshake's random numbers, and a message copies its data.
@@ -4677,7 +4607,7 @@ let found = includes.look_up(name, token, key); // Wait, Refused, Ended, Unknown
 
 **The Rust is tested** on [3,106 recorded scripts](rattle/hls_export/moq.txt), whose 2,809 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, one with parts and one with a recording. The interpreter also answers [a script](rattle/hls_export/src/listing.rt) of the includes, the offers and the names, which moq-hls has no such calls for. Of 239 mistakes in their translation, one for each boolean and constant, the answers or AddressSanitizer show all but 31, which only change when memory is freed. On those scripts it runs 0.50 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.16 times for those with parts to 0.96 for the grid alone. That is measured, scripts included, and not proven.
 
-**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is what moq-hls's driver decides: the order that its tasks run in, and when it is done. In the live broadcasts, the port left 151 of 4,110 playlists before their end: 42 because a replaced track of moq-hls set the part target, 31 because the publisher started another run after the catalog had failed, 33 because moq-hls may not read the track, 21 because it stopped before the track ended, 14 because of another rendition of the same name, and 10 because a test ended or emptied it by hand, nothing read it for a while, or the broadcast that its track is in closed first.
+**What isn't here yet:** what moq-hls's driver decides: the order that its tasks run in, and when it is done. In the live broadcasts, the port left 151 of 4,110 playlists before their end: 42 because a replaced track of moq-hls set the part target, 31 because the publisher started another run after the catalog had failed, 33 because moq-hls may not read the track, 21 because it stopped before the track ended, 14 because of another rendition of the same name, and 10 because a test ended or emptied it by hand, nothing read it for a while, or the broadcast that its track is in closed first.
 
 **What a server asks for.** With these crates it can say what each request that moq-hls answers gets. This is still up to the caller:
 
@@ -5114,4 +5044,4 @@ just bootstrap                  # build the compiler from source instead, which 
 just on azure-x64 bootstrap     # run one on a copy on another host, where its results stay
 ```
 
-Rattle is [pinned](snek.toml) to one commit, and only ever runs in [a sandbox](rattle/sandbox.sh) that can't see your home directory. It stays in `~/.cache/rattle2`.
+Rattle is [pinned](snek.toml) to one commit, and only ever runs in a sandbox that can't see your home directory: [`snek`'s](snek/src/sandbox.rs) for each step of a proof, and [our scripts'](rattle/sandbox.sh) for the rest. It stays in `~/.cache/rattle2`.

@@ -27,10 +27,9 @@ Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing 
 - **Refusals:** test every named refusal on unsupported MIR constructs.
 - **Benchmark variants:** measure gzipped size (including JS glue) and speed across Node, Bun, and Chromium against `mir2js` and `mir2rs` wasm32 (`-Oz` and `-O3`) for:
   - **V0:** raw `mir2wasmgc` (with `flow.rs` SROA + `fold.rs` dedup).
-  - **V1:** V0 on MIR optimized by a quick MIR opt prototype or [`rattle/miropt`](/quest/m14/miropt/README.md) if available.
-  - **V2:** V0/V1 post-processed with `wasm-opt --enable-gc -Oz` and `-O3` (from `nix shell nixpkgs#binaryen`) to bound the theoretical ceiling.
+  - **V1:** V0 post-processed with `wasm-opt --enable-gc -Oz` and `-O3` (from `nix shell nixpkgs#binaryen`) to bound the theoretical ceiling.
 - Measure `Uint8Array` copy tax at 10 B, 200 B, 3.8 kB, and 64 kB (pure WasmGC vs hybrid linear window), and isolate Bun/JSC vs V8 ratios on `ref.cast`, `array.copy`, and `BTreeMap`.
-- Document in [`README.md`](/README.md) what is proven (Rattle MIR only) vs tested (`mir2wasmgc`, `instead.mir`, `wasm-opt`, engines), refused constructs, and a clear go/no-go verdict for the web-backend pick in [Optimize and wrap mir2js for MoQ's cores](/quest/m14/mir2js/README.md).
+- Document in [`README.md`](/README.md) what is proven (Rattle MIR only) vs tested (`mir2wasmgc`, `instead.mir`, `wasm-opt`, engines), refused constructs, and a clear go/no-go verdict for the web-backend pick in [Wrap and verify MoQ's proven cores for the web](/quest/m14/mir2js-collections-and-moq.md).
 
 **Decisions**
 
@@ -40,10 +39,8 @@ Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing 
 
 ## Related
 
-- [Optimize and wrap mir2js for MoQ's cores](/quest/m14/mir2js/README.md) - holds the web-backend pick waiting on this spike's results
 - [MoQ's cores in TypeScript](/quest/m14/mir2js-collections-and-moq.md) - shares typed-MIR frontend (`flow.rs`, `vars.rs`, `facts.rs`, `instead.mir`, `fold.rs`) and runs final parity/reporting after the web-backend pick
 - [Retire moq_auth shadow port](/quest/m14/retire-moq-auth.md) - `moq_auth` web graduation depends on the web-backend pick
-- [Verified MIR optimizer](/quest/m14/miropt/README.md) - feeds optimized MIR into `mir2wasmgc` as well as `mir2js`, `mir2wasm`, and `mir2llvm`
 
 ## Hosts
 

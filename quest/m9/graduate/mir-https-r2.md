@@ -12,7 +12,7 @@ Decided 2026-12-25: ✅ fetch committed-hash MIR and stdlib artifacts over unaut
 
 - **Unauthenticated HTTPS reads ([`snek/src/mir.rs`](/snek/src/mir.rs), `snek toolchain`):**
   - Add a `mir_url` (or `[store]` `url`) field to root `snek.toml` (and `snek_manifest`) naming the base HTTPS URL for content-addressed `<sha256>.mir.zst` and `stdlib-<sha256>.tar.zst`.
-  - Replace `gh release download` with direct HTTPS GET (with parallel per-object downloads, atomic temp-file writes, zstd decompression, and strict SHA-256 verification before moving into `~/.cache/snek/mir/` or `~/.cache/rattle2/`). Refuse corrupted, truncated, or mismatched digests loudly.
+  - Replace `gh release download` with direct HTTPS GET (sending an explicit `User-Agent: snek/<version>` header so Cloudflare does not 403 default script user-agents, with parallel per-object downloads, atomic temp-file writes, zstd decompression, and strict SHA-256 verification before moving into `~/.cache/snek/mir/` or `~/.cache/rattle2/`). Refuse corrupted, truncated, or mismatched digests loudly.
   - Keep `repository` / public GitHub Release HTTPS download URL (`https://github.com/<owner>/<repo>/releases/download/mir-<h>/<sha256>.mir.zst`) working cleanly until [the R2 bucket cutover](/quest/m9/graduate/r2-bucket-cutover.md) migrates `rattle2`'s `snek.toml` to `https://mir.moq.dev`, then drop the `gh release` MIR path in that cutover.
 - **Cloudflare R2 upload (`snek upload`, `snek upload --check`, `snek upload --backfill`):**
   - Check presence via unauthenticated HTTPS `HEAD <mir_url>/<sha256>.mir.zst` (`snek upload --check` needs zero credentials!).

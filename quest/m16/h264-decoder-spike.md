@@ -18,11 +18,11 @@ Decided 2026-12-24 (`/quest-plan`):
 **Prototype scope (~700–1,000 LOC `.rt`, zero `unsafe`, `#![total]`, `#![never_panics]`):**
 
 1. **`rattle/h264_mc_spike`** (`avx2 = true`, `targets = ["host", "asan", "wasm32", "armv7", "simd"]`):
-   - Luma 6-tap FIR half-pel/quarter-pel interpolation (`(a - 5b + 20c + 20d - 5e + f + 16) >> 5`, horizontal, vertical, diagonal, and averaged) and chroma bilinear interpolation (plain and averaged) using pure Rattle `Simd<i16, 16>` / `Simd<u8, 16>` beside scalar reference functions.
+   - Luma 6-tap FIR half-pel/quarter-pel interpolation—1D horizontal/vertical `clip((tap6 + 16) >> 5)` and 2D diagonal center half-pel `clip((j1 + 512) >> 10)` over unrounded intermediates (using `Simd<i32, N>` for the second pass, since `j1` spans roughly `-2550..10710` per tap and reaches ~475,000, overflowing `i16`), plus quarter-pel averaging and chroma bilinear interpolation (plain and averaged) using pure Rattle `Simd<u8, N>` / `Simd<i16, N>` / `Simd<i32, N>` beside scalar reference functions (`clip` to `0..=255`).
    - **Prove (MIR only, 64-bit `core`/`alloc`):** every kernel ends, never panics, never overflows, stays strictly in bounds of its reference/destination slices, and produces the exact value of the ITU-T H.264 Section 8.4.2.2 scalar formula (SIMD ≡ scalar).
 2. **`rattle/h264_cabac_spike`:**
-   - Core CABAC arithmetic decoding engine from `kodecs-h264/src/decode/cabac.rs` (`decode_decision`, `decode_bypass`, `decode_terminate`, renormalization loop, and context-model transitions) with no `#![targets(..)]`.
-   - **Prove (MIR only, 64-bit `core`/`alloc`):** `#![total]` and `#![never_panics]` on arbitrary hostile bytes, maintaining `codIRange >= 256` after every call and bounded renormalization iterations per bin.
+   - Core CABAC arithmetic decoding engine from `kodecs-h264/src/decode/cabac.rs` (`decode_decision`, `decode_bypass`, `terminate`, renormalization loop, and context-model transitions) with no `#![targets(..)]`.
+   - **Prove (MIR only, 64-bit `core`/`alloc`):** `#![total]` and `#![never_panics]` on arbitrary hostile bytes, maintaining `codIRange >= 256` after `decode_decision`, `decode_bypass`, and a `terminate` returning `false` (`0`), while a `terminate` returning `true` (`1`) ends the arithmetic engine without renormalizing (preventing further bin reads until re-initialized, as in `I_PCM`), with bounded renormalization iterations per bin.
 
 **Verify and benchmark (tested only: `mir2rs` SIMD lowering, `rustc`, LLVM, and conformance runs):**
 

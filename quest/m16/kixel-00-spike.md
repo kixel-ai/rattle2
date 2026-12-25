@@ -29,7 +29,7 @@ Decided 2026-12-24 (`/quest-plan`):
 
 - Record call transcripts (`calls.txt`) and verify identical results across Rattle's interpreter, `snek rs` (`mir2rs` in debug, release, ASan, `wasm32`, `armv7`), `snek js` (Node, Bun, headless Chromium), and `snek ffi` (C and Python smoke calls).
 - Measure and document in `README.md` (separating proven MIR claims from tested backends):
-  1. **Edit-to-proof turnaround:** incremental `snek check` wall time for adding or modifying a `SETUP` / `AUTH` wire field, testing whether Rattle-first iteration is viable during active draft design.
+  1. **Edit-to-proof turnaround:** incremental `just prove` (`snek prove`) wall time for adding or modifying a `SETUP` / `AUTH` wire field, testing whether Rattle-first iteration is viable during active draft design; report `snek check` separately as trial turnaround (not proof time).
   2. **TypeScript bundle size:** full and tree-shaken gzipped output of `snek js` for `kixel_link_spike` beside `moq/js/net`'s equivalent framing/session footprint (for `@kixel/net`).
   3. **Direct Rust consumption ergonomics:** wrap the generated `mir2rs` API in a small throwaway Rust driver matching `rs/kixel-net`'s link-driver call shape, noting any friction in types, slices, or `snek` workflow.
 - End with a clear go/no-go recommendation. If `go`, file a follow-up issue in `moq-dev/moq` (citing the observed measurements and [`m9/graduate`](/quest/m9/graduate/README.md)) to author `kixel-00-wip` and `moq-lite-08-wip` Rattle-first when `0.23` opens `phase = "breaking"`.

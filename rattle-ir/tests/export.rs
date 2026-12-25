@@ -42,6 +42,14 @@ derive "Copy"
 field "guard" "Guard" public
 field "1" "u64" public
 }
+public_type c::Closed {
+derive "Drop"
+field "secrets" "Vec<c::Secret>" private
+}
+public_type c::Open {
+derive "Drop"
+field "secrets" "Vec<c::Secret>" public
+}
 "#;
 
 const MIR: &str = r#"
@@ -49,6 +57,10 @@ type c::Level { variant() variant(u8) variant() discriminants [-3, 7, 8] tag i8 
 type c::Guard { variant(u32) }
 type c::Secret { variant(u32) }
 type c::Buffer { term t0 = u8 term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }
+type c::Closed { term t0 = c::Secret term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }
+type c::Open { term t0 = c::Secret term t1 = alloc::alloc::Global
     term t2 = impl "alloc::alloc::impl-Allocator-for-Global" term t3 = alloc::vec::Vec<t0, t1, t2> variant(t3) }
 type c::Pair { term t0 = c::Guard variant(t0, u64) }
 type alloc::alloc::Global { variant() }
@@ -300,19 +312,24 @@ fn a_linear_type() {
     }
 }
 
-/// Without a word of the crate that has it, a type may be linear.
+/// Without a word of the crate that has it, a type may be linear. Whoever has it in a private field answers for it.
 #[test]
 fn a_type_without_a_shape() {
     for it in [
         ("c::Secret", r#""Secret" "c::Secret""#),
         ("non_null", r#""&Secret" "c::Secret""#),
+        ("c::Open", r#""Open" "c::Open""#),
     ] {
         let error = checked(&[it], "").expect_err(it.1);
         let message = "no translation for its `Secret`: nothing says what it is";
         assert!(error.contains(message), "{it:?}: {error}");
     }
-    // One that hides its fields has a shape.
-    assert_eq!(checked(&[BUFFER], ""), Ok(()));
+    let closed = ("c::Closed", r#""Closed" "c::Closed""#);
+    assert_eq!(checked(&[BUFFER, closed], ""), Ok(()));
+    // The same type is still refused where a caller can reach it too.
+    let reached = ("c::Secret", r#""Secret" "c::Secret""#);
+    checked(&[reached, closed], "").expect_err("the first");
+    checked(&[closed, reached], "").expect_err("the second");
 }
 
 /// What no other language can have is an error where it is, and the rest of the function is still there.

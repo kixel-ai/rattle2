@@ -701,14 +701,14 @@ impl<'p> ExportSchema<'p> {
         check(signature, !own.arguments.is_empty())?;
         let mut open = Vec::new();
         for it in own.parameters.iter().chain([&own.result]) {
-            open.push(it.described.clone()?);
+            open.push((it.described.clone()?, false));
         }
         let mut seen = BTreeSet::new();
-        while let Some(it) = open.pop() {
-            if !seen.insert(it) {
+        while let Some((id, is_private)) = open.pop() {
+            if !seen.insert((id, is_private)) {
                 continue;
             }
-            let it = self.ty(it);
+            let it = self.ty(id);
             if it.is_linear() {
                 return Err(format!(
                     "no translation for its `{}`: {LINEAR}",
@@ -716,8 +716,9 @@ impl<'p> ExportSchema<'p> {
                 ));
             }
             match it.structure.clone()? {
-                // Its crate would say that it is linear, or what else to know of it.
-                Structure::Hidden if it.shape.is_none() => {
+                // Its crate would say if it is linear. The interface has no private types, which only a private field can have,
+                // and whoever has that field drops what is in it.
+                Structure::Hidden if it.shape.is_none() && !is_private => {
                     return Err(format!(
                         "no translation for its `{}`: nothing says what it is",
                         it.written.rust()
@@ -726,11 +727,17 @@ impl<'p> ExportSchema<'p> {
                 Structure::Slice(it)
                 | Structure::Vec(it)
                 | Structure::Array(it, _)
-                | Structure::Reference(it) => open.push(it),
-                Structure::Struct(fields) => open.extend(fields.iter().map(|it| it.of)),
+                | Structure::Reference(it) => open.push((it, is_private)),
+                Structure::Struct(fields) => {
+                    let source = it.shape.map_or(&[][..], |it| &it.fields);
+                    open.extend(fields.iter().enumerate().map(|(at, field)| {
+                        let is_hidden = source.get(at).is_some_and(|it| !it.is_public);
+                        (field.of, is_private || is_hidden)
+                    }));
+                }
                 Structure::Enum(variants) => {
                     let fields = variants.iter().flat_map(|it| &it.fields);
-                    open.extend(fields.map(|it| it.of));
+                    open.extend(fields.map(|it| (it.of, is_private)));
                 }
                 _ => {}
             }

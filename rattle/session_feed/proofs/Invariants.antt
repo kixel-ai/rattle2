@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.session_feed.crate.given use
     feed-impl-Feed-forgo-given, feed-impl-Feed-give_up-given, feed-impl-Feed-known-given, feed-impl-Feed-owed-given,
-    feed-impl-Feed-sift-given, judge-judge-given
+    feed-impl-Feed-sift-given, judge-judge-given, judge-wanted-given
 from Rattle.session_feed.specs use by_any, by_one
 from RattleGenerated.Prelude use ◌||◌, ◌≡◌
 
@@ -22,6 +22,9 @@ judge-judge = record {
   fills = λ now. (now.key < 2 ^ 64 - 1 → now.key < now.until)
       × ((it : ℕ) → now.key ≤ it → it < now.until → by_any now.args.fills.now it ≡ by_any now.fills-iterator it);
 }
+
+abbrev pub judge-wanted {𝓁} : judge-wanted-given {𝓁, _}
+judge-wanted = record { wants = λ now. now.key < 2 ^ 64 - 1 → now.key < now.until; }
 
 abbrev pub feed-impl-Feed-sift {𝓁} : feed-impl-Feed-sift-given {𝓁, _}
 feed-impl-Feed-sift = record { holes = λ _. 0 ≤ 0; holes-measure = λ now. 2 ^ 64 - now.key; }

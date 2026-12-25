@@ -37,6 +37,13 @@ impl Engine {
             return;
         }
         let track = it.track;
+        it.since = match self.tracks.get(track) {
+            Some(track) => match track.line.next() {
+                0 => None,
+                next => Some((next - 1).max(it.next)),
+            },
+            None => None,
+        };
         let Some(it) = self.tracks.get_mut(track) else { return };
         let had_moved = it.demand.has_moved();
         if let Some(range) = range {

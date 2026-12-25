@@ -1,0 +1,541 @@
+//! An endpoint that follows a track for its readers, against a publisher as the draft has it: random readers come, change and
+//! leave while groups come, get lost and never were.
+
+mod publisher;
+mod world;
+
+use moq_session::Limits;
+use publisher::Group;
+use std::collections::BTreeMap;
+use world::{At, Follower, From, Input, Want, World};
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self) -> u64 {
+        // SplitMix64
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut it = self.0;
+        it = (it ^ (it >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        it = (it ^ (it >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        it ^ (it >> 31)
+    }
+
+    fn below(&mut self, most: u64) -> u64 {
+        self.next() % most
+    }
+
+    fn one_in(&mut self, count: u64) -> bool {
+        self.below(count) == 0
+    }
+
+    fn pick<T: Copy>(&mut self, all: &[T]) -> Option<T> {
+        (!all.is_empty()).then(|| all[self.below(all.len() as u64) as usize])
+    }
+}
+
+const DROP: u8 = 2;
+const SKIP: u8 = 3;
+const OLD: u8 = 5;
+
+/// What a publisher gives up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Loses {
+    Nothing,
+    /// Anything, but for what is asked for again.
+    Once,
+    Anything,
+}
+
+struct Run {
+    random: Random,
+    world: World,
+    follower: Follower,
+    loses: Loses,
+    now: u64,
+    /// For each reader, the newest group when all that it wants was last on its way.
+    live: Vec<Option<u64>>,
+    /// The groups that were called too old, and for how long a time.
+    olds: BTreeMap<u64, u64>,
+    says: bool,
+}
+
+impl Run {
+    fn new(seed: u64, loses: Loses, capacity: u64) -> Run {
+        let limits = Limits { streams: if seed.is_multiple_of(3) { 24 } else { 256 }, groups: 32 };
+        let mut follower = Follower::new(capacity, limits);
+        let mut world = World::default();
+        world.drive(&mut follower);
+        let says = std::env::var("SEED").is_ok();
+        Run { random: Random(seed), world, follower, loses, now: 0, live: Vec::new(), olds: BTreeMap::new(), says }
+    }
+
+    fn tell(&mut self, input: Input) {
+        if self.says {
+            println!("{input:?}");
+        }
+        self.world.tell(&mut self.follower, input);
+    }
+
+    fn say(&self, what: impl FnOnce() -> String) {
+        if self.says {
+            println!("  {}", what());
+        }
+    }
+
+    /// After all groups.
+    fn next_key(&self) -> u64 {
+        let groups = &self.world.publisher.groups;
+        let newest = groups.iter().next_back().map_or(0, |(_, it)| it.end);
+        let never = self.world.publisher.never.last().map_or(0, |it| it + 1);
+        newest.max(never)
+    }
+
+    fn want(&mut self) -> Want {
+        let near = self.next_key() + 3;
+        let ages = [None, None, Some(0), Some(500), Some(2000)];
+        let from = match self.random.below(8) {
+            0..=2 => From::Oldest,
+            3 | 4 => From::Time(self.random.below(near)),
+            5 => From::Live(None, self.random.pick(&ages).unwrap()),
+            6 => From::Live(Some(0), self.random.pick(&ages).unwrap()),
+            _ => From::Live(Some(300), self.random.pick(&ages).unwrap()),
+        };
+        let end = self.random.one_in(4).then(|| self.random.below(near + 4));
+        let priority = self.random.below(2) as i8;
+        Want { from, end, priority, is_ascending: self.random.one_in(4) }
+    }
+
+    /// Whether the publisher may lose what this subscription asks for.
+    fn may_lose(&self, at: usize) -> bool {
+        let sub = &self.world.publisher.subs[at];
+        match self.loses {
+            Loses::Nothing => false,
+            Loses::Once => !sub.is_final && !self.world.publisher.has_ended(sub.stream),
+            Loses::Anything => true,
+        }
+    }
+
+    fn step(&mut self) {
+        match self.random.below(50) {
+            0..=2 => self.publish(),
+            3 => {
+                let open: Vec<u64> = self.open_groups();
+                if let Some(key) = self.random.pick(&open) {
+                    let end = self.end_of(key);
+                    let group = self.world.publisher.groups.get_mut(&key).unwrap();
+                    if self.random.one_in(2) {
+                        group.size += 1;
+                    } else {
+                        group.is_whole = true;
+                        group.end = key + 1 + self.random.below(end - key);
+                    }
+                    let group = *group;
+                    self.say(|| format!("group {key} is {group:?}"));
+                }
+            }
+            4 => {
+                // Nothing will ever be there, or no more.
+                let next = self.next_key();
+                let key = self.random.below(next + 1);
+                let group = self.world.publisher.groups.get(&key).copied();
+                if group.is_some_and(|it| it.is_whole) || group.is_none() && self.world.publisher.is_settled(key) {
+                    return;
+                }
+                self.retract(key);
+            }
+            5 | 6 => {
+                let is_here = self.follower.readers.iter().filter(|it| !it.has_left).count();
+                if is_here < 4 {
+                    let start = match self.random.below(6) {
+                        0 => None,
+                        1 => Some(self.random.below(self.next_key() + 2)),
+                        _ => Some(0),
+                    };
+                    let want = (!self.random.one_in(8)).then(|| self.want());
+                    self.tell(Input::Come(start, want));
+                    self.live.push(None);
+                }
+            }
+            7 => {
+                if let Some(at) = self.reader() {
+                    let want = (!self.random.one_in(5)).then(|| self.want());
+                    self.live[at] = None;
+                    self.tell(Input::Change(at, want));
+                }
+            }
+            8 => {
+                if let Some(at) = self.reader() {
+                    self.tell(Input::Leave(at));
+                }
+            }
+            9 => {
+                if let Some(at) = self.reader() {
+                    self.tell(Input::Read(at));
+                }
+            }
+            10..=15 => {
+                let unread = self.world.publisher.unread();
+                if let Some(stream) = self.random.pick(&unread) {
+                    self.read(stream);
+                }
+            }
+            16..=20 => self.answer(),
+            21..=27 => self.serve(),
+            28 => {
+                if let Some(at) = self.lane() {
+                    self.world.publisher.grow(at);
+                }
+            }
+            29 => {
+                let Some(at) = self.lane() else { return };
+                let (id, key) = self.world.publisher.sent[at].group.unwrap();
+                let sub = self.world.publisher.subs.iter().position(|it| it.id == id).unwrap();
+                if self.may_lose(sub) && !self.world.publisher.subs[sub].is_over {
+                    // Its head may be gone by now or not, and it says so either way.
+                    self.say(|| format!("cuts group {key} on {id}"));
+                    self.world.publisher.cut(at, 0x35, true);
+                }
+            }
+            30..=44 => {
+                let full = self.world.full();
+                if let Some(at) = self.random.pick(&full) {
+                    let most = if self.random.one_in(2) { usize::MAX } else { 1 + self.random.below(20) as usize };
+                    self.deliver(at, most);
+                }
+            }
+            45 => {
+                self.world.is_stuck = !self.world.is_stuck;
+                self.world.write(&mut self.follower);
+                self.world.drive(&mut self.follower);
+            }
+            _ => {
+                // A stream that a subscription still has may come much later than its end.
+                if self.loses == Loses::Anything || self.world.full().is_empty() {
+                    self.now += self.random.below(1500);
+                    self.tell(Input::Advance(self.now));
+                }
+            }
+        }
+    }
+
+    fn deliver(&mut self, at: At, most: usize) -> bool {
+        self.say(|| format!("{at:?} up to {most}"));
+        self.world.deliver(&mut self.follower, at, most)
+    }
+
+    fn read(&mut self, stream: u64) {
+        let is_known = self.world.publisher.subs.len();
+        if let Err(wrong) = self.world.publisher.read(stream) {
+            panic!("{wrong}");
+        }
+        if let Some(it) = self.world.publisher.subs.iter().find(|it| it.stream == stream) {
+            let is_new = self.world.publisher.subs.len() > is_known;
+            self.say(|| format!("{} {} asks for {:?}{}", if is_new { "new" } else { "sub" }, it.id, it.ranges, if it.is_final { ", and no more" } else { "" }));
+        }
+    }
+
+    fn reader(&mut self) -> Option<usize> {
+        let readers = self.follower.readers.iter().enumerate();
+        let all: Vec<usize> = readers.filter(|it| !it.1.has_left).map(|it| it.0).collect();
+        self.random.pick(&all)
+    }
+
+    /// A group's stream that isn't over.
+    fn lane(&mut self) -> Option<usize> {
+        let is_open = |it: &publisher::Lane| !it.is_over && it.reset.is_none() && !(it.fin && it.bytes.is_empty());
+        let lanes = self.world.publisher.sent.iter().enumerate();
+        let all: Vec<usize> = lanes.filter(|it| is_open(it.1)).map(|it| it.0).collect();
+        self.random.pick(&all)
+    }
+
+    fn open_groups(&self) -> Vec<u64> {
+        self.world.publisher.groups.iter().filter(|it| !it.1.is_whole).map(|it| *it.0).collect()
+    }
+
+    /// Up to where a group may go.
+    fn end_of(&self, key: u64) -> u64 {
+        let publisher = &self.world.publisher;
+        let mut end = key + 1;
+        while end < key + 4 && !publisher.groups.contains_key(&end) && !publisher.never.contains(&end) {
+            end += 1;
+        }
+        end
+    }
+
+    fn publish(&mut self) {
+        let publisher = &self.world.publisher;
+        let first = publisher.groups.keys().next().copied().unwrap_or(0);
+        let next = self.next_key();
+        let mut key = next + if self.random.one_in(3) { self.random.below(4) } else { 0 };
+        if self.random.one_in(5) && next > first {
+            // One that comes late.
+            let late = first + self.random.below(next - first);
+            if !self.world.publisher.is_settled(late) {
+                key = late;
+            }
+        }
+        if key > 60 {
+            return;
+        }
+        let is_whole = !self.random.one_in(3);
+        self.world.publisher.groups.insert(key, Group { size: 1 + self.random.below(3) as usize, is_whole: false, end: key + 1 });
+        let end = self.end_of(key);
+        let end = if is_whole { key + 1 + self.random.below(end - key) } else { key + 1 };
+        let group = self.world.publisher.groups.get_mut(&key).unwrap();
+        (group.is_whole, group.end) = (is_whole, end);
+        let group = *group;
+        self.say(|| format!("group {key} is new: {group:?}"));
+    }
+
+    fn retract(&mut self, key: u64) {
+        self.say(|| format!("nothing is at {key}"));
+        let publisher = &mut self.world.publisher;
+        publisher.groups.remove(&key);
+        publisher.never.insert(key);
+        for at in 0..publisher.sent.len() {
+            let lane = &publisher.sent[at];
+            if lane.group.unwrap().1 == key && !lane.fin && lane.reset.is_none() && !lane.is_over {
+                publisher.cut(at, 0x3a, true);
+            }
+        }
+    }
+
+    /// Answers a range, if one can be.
+    fn answer(&mut self) {
+        let mut all = Vec::new();
+        for (at, sub) in self.world.publisher.subs.iter().enumerate().filter(|it| !it.1.is_over) {
+            let live = self.now % 40;
+            for (index, it) in sub.ranges.iter().enumerate().filter(|it| it.1.from.is_none()) {
+                if let Some(from) = self.world.publisher.place(&it.range, live) {
+                    all.push((at, index, from));
+                }
+            }
+        }
+        if let Some((at, index, from)) = self.random.pick(&all) {
+            self.say(|| format!("sub {at} range {index} starts at {from:?}"));
+            self.world.publisher.start(at, index, from);
+        }
+    }
+
+    /// Does the next thing for a start that is asked for.
+    fn serve(&mut self) {
+        let mut all = Vec::new();
+        for (at, sub) in self.world.publisher.subs.iter().enumerate() {
+            all.extend((0..self.next_key()).filter(|key| sub.is_owed(*key)).map(|key| (at, key)));
+        }
+        let Some((at, key)) = self.random.pick(&all) else { return self.finish() };
+        self.serve_one(at, key, true);
+    }
+
+    fn finish(&mut self) {
+        for at in 0..self.world.publisher.subs.len() {
+            let sub = &self.world.publisher.subs[at];
+            if sub.is_over {
+                continue;
+            }
+            if self.world.publisher.end.is_some() && !sub.has_end {
+                self.say(|| format!("sub {at} hears the end"));
+                self.world.publisher.say_end(at);
+            }
+            if self.world.publisher.is_through(at) {
+                self.say(|| format!("sub {at} is through"));
+                self.world.publisher.finish(at);
+            }
+        }
+    }
+
+    fn serve_one(&mut self, at: usize, key: u64, may_lose: bool) {
+        let may_lose = may_lose && self.may_lose(at) && self.random.one_in(4);
+        let publisher = &self.world.publisher;
+        let Some(group) = publisher.groups.get(&key).copied() else {
+            if publisher.is_settled(key) || publisher.end.is_some() {
+                self.say(|| format!("sub {at} skips {key}"));
+                self.world.publisher.lose(at, SKIP, key, key + 1, 0);
+            }
+            return;
+        };
+        if !may_lose {
+            self.say(|| format!("sub {at} gets {key}"));
+            self.world.publisher.send(at, key);
+            return;
+        }
+        let to = if group.is_whole { group.end } else { key + 1 };
+        let is_newest = publisher.groups.keys().next_back() == Some(&key);
+        match publisher.subs[at].stale(key) {
+            Some(max) if !is_newest => {
+                self.say(|| format!("sub {at} finds {key} older than {max}"));
+                self.world.publisher.lose(at, OLD, key, to, max);
+                let old = self.olds.entry(key).or_insert(max);
+                *old = max.max(*old);
+            }
+            _ => {
+                self.say(|| format!("sub {at} drops {key}"));
+                self.world.publisher.lose(at, DROP, key, to, 0);
+            }
+        }
+    }
+
+    /// Everything arrives, and the publisher serves all that is asked for.
+    fn rest(&mut self) {
+        self.say(|| "rest".into());
+        self.world.is_stuck = false;
+        self.world.write(&mut self.follower);
+        self.world.drive(&mut self.follower);
+        for key in self.open_groups() {
+            self.world.publisher.groups.get_mut(&key).unwrap().is_whole = true;
+        }
+        for key in 0..self.next_key() {
+            if !self.world.publisher.is_settled(key) {
+                self.world.publisher.never.insert(key);
+            }
+        }
+        for round in 0.. {
+            assert!(round < 500, "it never comes to rest");
+            let mut is_moving = false;
+            for stream in self.world.publisher.unread() {
+                self.read(stream);
+                is_moving = true;
+            }
+            for at in 0..self.world.publisher.sent.len() {
+                self.world.publisher.grow(at);
+            }
+            for at in 0..self.world.publisher.subs.len() {
+                for index in 0..self.world.publisher.subs[at].ranges.len() {
+                    let sub = &self.world.publisher.subs[at];
+                    if sub.is_over || sub.ranges[index].from.is_some() {
+                        continue;
+                    }
+                    if let Some(from) = self.world.publisher.place(&sub.ranges[index].range, 0) {
+                        self.say(|| format!("sub {at} range {index} starts at {from:?}"));
+                        self.world.publisher.start(at, index, from);
+                        is_moving = true;
+                    }
+                }
+                for key in 0..self.next_key() {
+                    if self.world.publisher.subs[at].is_owed(key) {
+                        self.serve_one(at, key, false);
+                    }
+                }
+            }
+            self.finish();
+            for at in self.world.full() {
+                is_moving |= self.deliver(at, usize::MAX);
+            }
+            for at in 0..self.follower.readers.len() {
+                self.tell(Input::Read(at));
+            }
+            if !is_moving && self.world.is_quiet() {
+                break;
+            }
+        }
+        assert_eq!((self.world.closed, self.world.over), (None, None));
+        let open = self.world.publisher.subs.iter().filter(|it| !it.is_over).count();
+        assert!(open <= 1, "{open} subscriptions stay");
+    }
+
+    /// The first group that a reader has to get by what it wants, if that can be told.
+    fn first(&self, want: &Want, live: Option<u64>) -> Option<u64> {
+        let groups = &self.world.publisher.groups;
+        match want.from {
+            From::Oldest | From::Live(None, _) => Some(self.world.publisher.oldest),
+            // It has none.
+            From::Time(at) if want.end.is_some_and(|end| end < at) => None,
+            From::Time(at) => {
+                let has = groups.range(..=at).next_back().filter(|it| at < it.1.end);
+                Some(has.map_or(at, |it| *it.0))
+            }
+            From::Live(Some(_), _) => live,
+        }
+    }
+
+    /// Whether every reader has what it wants.
+    fn check(&self) {
+        for (at, it) in self.follower.readers.iter().enumerate() {
+            let Some(want) = it.want.filter(|_| !it.has_left) else { continue };
+            let (Some(first), Some(since)) = (self.first(&want, self.live[at]), it.since) else { continue };
+            for (key, _) in self.world.publisher.groups.range(first.max(since)..) {
+                let is_cut = self.loses != Loses::Nothing && (it.cut.contains(key) || it.inside == Some((*key, None)));
+                if want.end.is_some_and(|end| *key > end) || it.whole.contains(key) || is_cut {
+                    continue;
+                }
+                let may_be_late = want.max().is_some_and(|max| {
+                    self.now > 0 || max == 0 || want.end.is_none() && self.olds.get(key).is_some_and(|old| max <= *old)
+                });
+                assert!(may_be_late, "reader {at} wants {want:?} and lacks {key}: it has {:?} and {:?} of {:?}", it.whole, it.cut, self.world.publisher.groups);
+            }
+        }
+    }
+
+    fn end(&mut self) {
+        self.world.publisher.end = Some(self.next_key());
+        self.rest();
+        let next = self.next_key();
+        for (at, it) in self.follower.readers.iter().enumerate() {
+            if !it.has_left && it.want.is_some() && !it.is_over {
+                let (want, whole) = (it.want, it.whole.clone());
+                panic!("reader {at} waits for a track that ended: {want:?} after {whole:?}, for there is {}", self.follower.finds(0..next));
+            }
+        }
+        if self.loses != Loses::Anything {
+            self.check();
+        }
+        self.tell(Input::Unfollow);
+        self.rest();
+        assert!(self.follower.end.is_quiet(), "a stream stays");
+    }
+}
+
+fn run(seed: u64, loses: Loses, capacity: u64) {
+    let mut run = Run::new(seed, loses, capacity);
+    for _ in 0..3 {
+        for _ in 0..run.random.below(150) {
+            run.step();
+        }
+        run.rest();
+        if loses != Loses::Anything {
+            run.check();
+        }
+        // Before the first group nobody knows yet where a range of the newest ones starts.
+        let newest = (!run.world.publisher.groups.is_empty()).then(|| run.next_key());
+        run.live.fill(newest);
+    }
+    run.end();
+}
+
+/// So many random runs, each of which says its seed if it fails. `SEED` picks one, and has it say all that happens.
+fn runs(loses: Loses, capacity: u64) {
+    if let Ok(seed) = std::env::var("SEED") {
+        return run(seed.parse().unwrap(), loses, capacity);
+    }
+    let count = std::env::var("RUNS").map_or(if cfg!(miri) { 3 } else { 2000 }, |it| it.parse().unwrap());
+    for seed in 0..count {
+        let found = std::panic::catch_unwind(|| run(seed, loses, capacity));
+        assert!(found.is_ok(), "SEED={seed}");
+    }
+}
+
+/// More than all groups need.
+const LARGE: u64 = 1 << 20;
+
+#[test]
+fn readers_get_what_they_want() {
+    runs(Loses::Nothing, LARGE);
+}
+
+/// What a subscription doesn't bring, another does.
+#[test]
+fn readers_get_what_was_lost() {
+    runs(Loses::Once, LARGE);
+}
+
+#[test]
+fn nobody_waits_for_what_is_lost_for_good() {
+    runs(Loses::Anything, LARGE);
+}
+
+/// The engine keeps less than all, so that it has to ask again.
+#[test]
+fn readers_get_on_with_little_room() {
+    runs(Loses::Anything, 1 << 11);
+}

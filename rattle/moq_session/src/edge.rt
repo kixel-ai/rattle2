@@ -788,9 +788,15 @@ impl Endpoint {
                     Since::Time(time) => (Begin::Time(time), None),
                     Since::Live { min, max } => (Begin::Live { min: ticks(min), max: ticks(max) }, ticks(max)),
                 };
+                let end = match (it.start, it.end) {
+                    // It has none.
+                    (Since::Time(start), Some(end)) if end < start => 0,
+                    (_, Some(end)) => end.saturating_add(1),
+                    (_, None) => u64::MAX,
+                };
                 let order = if it.is_ascending { Sorted::Ascending } else { Sorted::Descending };
                 let range = Wants { start, end: it.end, priority: it.priority, order };
-                (Some(range), budget(max), it.end.map_or(u64::MAX, |end| end.saturating_add(1)))
+                (Some(range), budget(max), end)
             }
         };
         it.engine.set_budget(reader.id(), Moment::at(budget));

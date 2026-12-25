@@ -82,8 +82,6 @@ pub struct Asker {
     pub asks: Asks,
     /// By its number among the session's.
     pub feed: u64,
-    /// Our name for the subscription: its Subscribe ID.
-    pub name: u64,
 }
 
 /// What a stream sends of a broadcast.
@@ -251,7 +249,7 @@ impl Role {
                 Some(it.into_answers().into_pipe())
             }
             Role::Subscription(it) => {
-                let Asker { asks, feed: _, name: _ } = it;
+                let Asker { asks, feed: _ } = it;
                 Some(asks.into_pipe())
             }
             Role::GroupOut(it, _) => Some(it.close(engine).into_pipe()),

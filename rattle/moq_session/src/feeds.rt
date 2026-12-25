@@ -58,6 +58,7 @@ impl Session {
             return false;
         }
         engine.receive(track);
+        engine.expect(track, 0);
         engine.set_answers(track, true);
         self.feeds.insert(key, Feed::follow(track, broadcast, identity, String::from(name), resume));
         self.turns.insert(key);
@@ -86,16 +87,21 @@ impl Session {
 
     /// Ends a subscription. What came stays in the engine.
     pub fn unsubscribe(&mut self, engine: &mut Engine, stream: Id) {
-        let Some(asker) = self.asker(stream) else { return };
-        let key = asker.feed;
-        if self.feeds.get(&key).is_some_and(|it| !it.is_followed) {
+        let Some((key, feed)) = self.feed_of(stream) else { return };
+        if !feed.is_followed {
             self.conclude(engine, key, Outcome::Unsubscribed);
         }
     }
 
     /// The readers of a track want something else.
     pub fn asked(&mut self, track: Id) {
-        self.go_on(track.serial());
+        let key = track.serial();
+        if let Some(feed) = self.feeds.get_mut(&key) {
+            if feed.is_followed {
+                feed.asked();
+                self.turns.insert(key);
+            }
+        }
     }
 
     /// One of them waits for a group that came once. It hears so if the peer isn't asked for that any more.
@@ -121,9 +127,10 @@ impl Session {
         }
     }
 
-    /// The feed of a Subscribe Stream, unless that is over.
+    /// The feed of a Subscribe Stream, unless that is over. The stream may be gone already, and its last groups still on their
+    /// way.
     pub(crate) fn feed_of(&mut self, stream: Id) -> Option<(u64, &mut Feed)> {
-        let key = self.asker(stream)?.feed;
+        let (key, _) = *self.fed.get(&stream.serial())?;
         Some((key, self.feeds.get_mut(&key)?))
     }
 
@@ -260,7 +267,7 @@ impl Session {
         if is_fill && asks.is_asked() {
             asks.finish();
         }
-        let Some(stream) = self.keep(engine, Stream::ours(Role::Subscription(Asker { asks, feed: key, name }), CONTROLS)) else {
+        let Some(stream) = self.keep(engine, Stream::ours(Role::Subscription(Asker { asks, feed: key }), CONTROLS)) else {
             if let Some(info) = info {
                 info.into_pipe().abandon(0);
             }
@@ -281,6 +288,7 @@ impl Session {
         self.streams.mark(stream);
         self.subscribe = name.saturating_add(1);
         self.subscriptions.insert(name, stream);
+        self.fed.insert(stream.serial(), (key, name));
         if let Some(feed) = self.feeds.get_mut(&key) {
             feed.opened(stream, asked, is_fill);
         }
@@ -302,15 +310,16 @@ impl Session {
     fn end_asker(&mut self, engine: &mut Engine, stream: Id, is_cut: bool)
         ensures keeps { specs.Keeps self.old self.new }
     {
-        let Some(it) = self.asker(stream) else { return };
-        let name = it.name;
+        let Some((_, name)) = self.fed.remove(&stream.serial()) else { return };
+        self.subscriptions.remove(&name);
         if is_cut {
             self.cut(stream, StreamError::Cancel);
-        } else if it.asks.is_asked() && it.asks.pipe().is_open() {
-            it.asks.finish();
+        } else if let Some(it) = self.asker(stream) {
+            if it.asks.is_asked() && it.asks.pipe().is_open() {
+                it.asks.finish();
+            }
         }
         self.streams.touch(stream);
-        self.subscriptions.remove(&name);
         'streams: for slot in 0..self.streams.slots() {
             let Some(at) = self.streams.at(slot) else { continue };
             let is_its = match self.streams.get(at) {

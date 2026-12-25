@@ -30,6 +30,11 @@ impl Ask {
         if self.is_over { (false, u64::MAX) } else { self.asked.look(key) }
     }
 
+    /// The first groups from this one on that may still come by it.
+    pub fn owed(&self, from: u64) -> Option<(u64, u64)> {
+        if self.is_over { None } else { self.asked.owed(from) }
+    }
+
     /// Whether nothing more may come by it.
     pub fn is_done(&self) -> bool
         ensures { result ≡ true → (key : ℕ) → key < 2 ^ 64 - 1 → specs.owes self.now key ≡ false }

@@ -33,7 +33,6 @@ from Rattle.track_parts.crate.needs use
     timeline-impl-Timeline-reopen-invariant_of-self-goal,
     timeline-impl-Timeline-pass-invariant_of-self-goal,
     timeline-impl-Timeline-skip-invariant_of-self-goal,
-    timeline-impl-Timeline-start_after-invariant_of-self-goal,
     timeline-impl-Timeline-wake_late-gaps-preserved-goal,
     timeline-impl-Timeline-wake_late-invariant_of-self-then-first-to-goal
 from Rattle.core.specs.Sequences.Slice use GetsOr, LendsAt
@@ -535,25 +534,7 @@ timeline-impl-Timeline-skip-invariant_of-self known =
       | inr way ↦ rw way.self-tail-is (record { landed = held.landed; behind = held.behind; apart = held.apart; above = held.above; })
       ]
 
--- ---- `start_after` and `reopen`
-
-pub timeline-impl-Timeline-start_after-invariant_of-self {𝓁} : timeline-impl-Timeline-start_after-invariant_of-self-goal {𝓁}
-timeline-impl-Timeline-start_after-invariant_of-self known =
-    let old = known.args.self.old in
-    let held = known.ranges.self-invariant in
-    elim known.after-if-newest-eq0.branch [
-      | inl way ↦
-        let next : ℕ = way.borrow-land-then-next-end.new.next in
-        let more : old.tail.next ≤ next = omega way.land.ensures.next in
-        rw (way.self-tail-is, way.self-first-is) (record {
-          landed = below_more old.tail.next next old.groups more held.landed;
-          behind = behind_more old.tail.next next old.gaps more held.behind;
-          apart = held.apart;
-          above = tt;
-        })
-      | inr way ↦ rw (way.self-tail-is, way.self-first-is)
-          (record { landed = held.landed; behind = held.behind; apart = held.apart; above = held.above; })
-      ]
+-- ---- `reopen`
 
 pub timeline-impl-Timeline-pass-invariant_of-self {𝓁} : timeline-impl-Timeline-pass-invariant_of-self-goal {𝓁}
 timeline-impl-Timeline-pass-invariant_of-self known =

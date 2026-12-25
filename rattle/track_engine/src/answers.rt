@@ -10,6 +10,15 @@ use track_ledger::table::Id;
 use track_parts::owed::Moment;
 use track_parts::timeline::{Hole, Spot};
 
+/// What readers of a track's newest groups want.
+#[derive(Clone, Copy)]
+#[total]
+pub struct Since {
+    /// They want all from this group on.
+    pub from: u64,
+    pub range: Range,
+}
+
 impl Engine {
     /// Whether the source of this track answers from now on, and for evicted groups too.
     #[total]
@@ -31,14 +40,6 @@ impl Engine {
         Some(Hole { first: hole.first.max(from), ..hole })
     }
 
-    /// Nothing before `end` comes to a track that had no group yet.
-    #[total]
-    pub fn start_after(&mut self, track: Id, end: u64) {
-        if let Some(it) = self.tracks.get_mut(track) {
-            it.line.start_after(end, &mut self.woken);
-        }
-    }
-
     /// The track goes on at `end`, whatever its source has before. What isn't here of that is late.
     #[total]
     pub fn pass(&mut self, track: Id, end: u64) {
@@ -55,6 +56,33 @@ impl Engine {
         let Some(it) = self.tracks.get_mut(track) else { return };
         it.line.close(&mut self.woken);
         self.wind_down(track);
+    }
+
+    /// What the readers of the newest groups want by now, each kind of them once. They may have got that by a wider range of
+    /// others, which nobody asks for any more.
+    #[total]
+    pub fn since(&self, track: Id) -> Vec<Since> {
+        let mut found: Vec<Since> = Vec::new();
+        'readers: for slot in 0..self.readers.slots() {
+            let Some(reader) = self.readers.at(slot) else { continue };
+            let Some(it) = self.readers.get(reader) else { continue };
+            let (Some(range), Some(since)) = (it.asks, it.since) else { continue };
+            if it.track != track || !matches!(range.start, Start::Live { .. }) {
+                continue;
+            }
+            let from = since.max(it.next);
+            let mut is_known = false;
+            'found: for other in found.iter_mut() {
+                if other.range == range {
+                    other.from = other.from.min(from);
+                    is_known = true;
+                }
+            }
+            if !is_known {
+                found.push(Since { from, range });
+            }
+        }
+        found
     }
 
     /// For how many ticks some reader waits for a late group. `None` if one always does.

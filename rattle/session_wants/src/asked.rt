@@ -56,12 +56,14 @@ struct Span {
     low: u64,
     /// Where it starts, once the peer said so.
     from: Option<u64>,
+    /// The group that is there, if the peer said that there is one.
+    found: Option<u64>,
     high: u64,
 }
 
 impl Span {
     fn new(id: u64, it: &Wanted) -> Span {
-        Span { id, wish: it.wish, base: it.base, low: it.low, from: None, high: it.high }
+        Span { id, wish: it.wish, base: it.base, low: it.low, from: None, found: None, high: it.high }
     }
 
     /// None before this comes by it, as far as is known.
@@ -85,6 +87,19 @@ impl Span {
         let until = next(self.low, key, until);
         let until = next(opens, key, until);
         (is_in, next(self.high, key, until))
+    }
+
+    /// The track has this group. So a range from a later time on starts there at the earliest. Gives where it might have before.
+    fn learn(&mut self, key: u64) -> Option<u64> {
+        let low = self.low;
+        match self.wish.start {
+            Some(Anchor::Time(time)) if self.from.is_none() && self.base == low && low < key && key <= time => {
+                self.base = key;
+                self.low = key;
+                Some(low)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -311,6 +326,17 @@ impl Asked {
         self.cover.insert(start, end)
     }
 
+    /// The track has this group, whichever way that is known. Gives from where on fewer groups are owed for it, if they are.
+    pub fn learn(&mut self, key: u64) -> Option<u64> {
+        let mut lowest: Option<u64> = None;
+        'spans: for span in self.spans.iter_mut() {
+            if let Some(low) = span.learn(key) {
+                lowest = Some(low.min(lowest.unwrap_or(low)));
+            }
+        }
+        lowest
+    }
+
     /// Reads an answer. An error closes the session.
     pub fn hear(&mut self, answer: SubscribeResponse) -> Result<Said, DecodeError> {
         match answer {
@@ -319,11 +345,17 @@ impl Asked {
                     return Err(DecodeError::InvalidValue);
                 }
                 // Where it ends for the peer, which may be before its readers do.
-                let (follows, ends) = match self.ranges.get(it.id) {
-                    Some(range) => (range.follows_live(), high(range)),
-                    None => (false, 0),
+                let (follows, ends, asks_oldest) = match self.ranges.get(it.id) {
+                    Some(range) => {
+                        (range.follows_live(), high(range), matches!(range.start, None | Some(Anchor::Live { min: None, .. })))
+                    }
+                    None => (false, 0, false),
                 };
                 self.is_started = true;
+                let learned = match it.start {
+                    Some(from) => self.learn(from),
+                    None => None,
+                };
                 'spans: for span in self.spans.iter_mut() {
                     if span.id != it.id {
                         continue;
@@ -333,11 +365,15 @@ impl Asked {
                     }
                     let from = it.start.unwrap_or(ends);
                     span.from = Some(from);
-                    let is_oldest = it.start.is_some() && matches!(span.wish.start, None | Some(Anchor::Live { min: None, .. }));
-                    return Ok(Said::Start { low: span.low, from, is_oldest });
+                    span.found = it.start;
+                    let is_oldest = it.start.is_some() && asks_oldest;
+                    return Ok(Said::Start { low: span.low.min(learned.unwrap_or(from)), from, is_oldest });
                 }
-                // We took it back meanwhile.
-                Ok(Said::Nothing)
+                // We took it back meanwhile. It still says that there is such a group.
+                Ok(match (learned, it.start) {
+                    (Some(low), Some(from)) => Said::Start { low, from, is_oldest: false },
+                    _ => Said::Nothing,
+                })
             }
             SubscribeResponse::End(it) => {
                 if self.end.is_some() {
@@ -366,8 +402,13 @@ impl Asked {
     // ---- Changes
 
     /// Where a range started that the peer resolved before. It wouldn't go back.
-    fn began(&self, range: &Range) -> Option<u64> {
+    fn began(&self, range: &Range, met: &[Want]) -> Option<u64> {
         let start = bare(range).start;
+        'met: for want in met {
+            if bare(&want.range).start == start {
+                return want.base;
+            }
+        }
         'spans: for span in self.spans.iter() {
             if span.wish.start == start && span.from.is_some() {
                 return if span.base < span.low { Some(span.base) } else { span.from };
@@ -395,7 +436,9 @@ impl Asked {
     /// Asks for these from now on. The caller says so, or nothing changed.
     ///
     /// A range that the peer has already stays as it is. Others are placed after what came, as the peer sends no group again.
-    pub fn edit(&mut self, wants: &[Want]) -> Result<Edit, TooLarge> {
+    /// `met` are those that have nothing left to come, from the last time and then from this one.
+    pub fn edit(&mut self, wants: &[Want], met: &mut Vec<Want>) -> Result<Edit, TooLarge> {
+        let before = std::mem::replace(met, Vec::new());
         let mut taken = Vec::new();
         'spans: for _ in self.spans.iter() {
             taken.push(false);
@@ -429,9 +472,10 @@ impl Asked {
                     }
                 }
             }
-            let base = want.base.or(self.began(&want.range));
-            if let Some(it) = place(&want.range, base, &self.cover) {
-                placed.push((None, it));
+            let base = want.base.or(self.began(&want.range, before.as_slice()));
+            match place(&want.range, base, &self.cover) {
+                Some(it) => placed.push((None, it)),
+                None => met.push(Want { range: want.range, base: Some(base.unwrap_or(low(&want.range))) }),
             }
         }
         if placed.len() > RANGES_MAX {
@@ -511,7 +555,13 @@ impl Asked {
         }
         'added: for (id, key) in added.iter() {
             if let Some(it) = news.get(key) {
-                spans.push(Span::new(*id, it));
+                let mut span = Span::new(*id, it);
+                'known: for known in self.spans.iter() {
+                    if let Some(group) = known.found {
+                        let _ = span.learn(group);
+                    }
+                }
+                spans.push(span);
             }
         }
         let policy = ranges.top();

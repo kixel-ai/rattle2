@@ -107,6 +107,8 @@ pub struct Session {
     pub(crate) me: Option<NodeName>,
     /// The streams of our subscriptions by their Subscribe IDs, and the next one.
     pub(crate) subscriptions: BTreeMap<u64, Id>,
+    /// For each of those streams, by its serial number, the feed that it is for and its Subscribe ID.
+    pub(crate) fed: BTreeMap<u64, (u64, u64)>,
     pub(crate) subscribe: u64,
     /// The tracks that come from the peer, by the serial number of the engine's.
     pub(crate) feeds: BTreeMap<u64, Feed>,
@@ -167,6 +169,7 @@ impl Session {
             shelves: Shelves::new(VERSION),
             me: None,
             subscriptions: BTreeMap::new(),
+            fed: BTreeMap::new(),
             subscribe: 0,
             feeds: BTreeMap::new(),
             turns: BTreeSet::new(),
@@ -426,6 +429,7 @@ impl Session {
             shelves: _,
             me: _,
             subscriptions: _,
+            fed: _,
             subscribe: _,
             feeds: _,
             turns: _,

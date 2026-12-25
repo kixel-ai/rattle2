@@ -2,15 +2,17 @@
 
 use crate::ask::Ask;
 use session_parts::cover::Cover;
-use session_wants::asked::Wish;
-use session_wants::range::late;
+use session_wants::asked::{Want, Wish};
+use session_wants::range::{high, late, longer, max_age, urgent};
 
 #[derive(Clone, Copy)]
 pub enum Fate {
     /// The peer still has to say something about it.
     Owed,
-    /// Nobody waits for it any more: there is none, or nobody here wants it.
+    /// Nobody waits for it any more: there is none, or it is too late.
     Gone,
+    /// No range that the peer has, has it.
+    Unasked,
     /// The peer won't send it by the subscription that its readers have. It has to be asked for again.
     Lost(Wish),
 }
@@ -38,7 +40,7 @@ pub fn judge(gone: &Cover, main: &Option<Ask>, fills: &[Ask], key: u64, stale: O
         }
         until = until.min(next);
     }
-    let Some(main) = main else { return (Fate::Gone, until) };
+    let Some(main) = main else { return (Fate::Unasked, until) };
     let (is_owed, next) = main.look(key);
     until = until.min(next);
     if is_owed {
@@ -48,6 +50,40 @@ pub fn judge(gone: &Cover, main: &Option<Ask>, fills: &[Ask], key: u64, stale: O
     until = until.min(next);
     match wish {
         Some(wish) if wish.is_bounded || !late(wish.max, stale) => (Fate::Lost(wish), until),
-        _ => (Fate::Gone, until),
+        Some(_) => (Fate::Gone, until),
+        None => (Fate::Unasked, until),
     }
+}
+
+/// What is wanted of a missing group, and up to before which one that is the same for all. None if it is too late for everyone.
+pub fn wanted(wants: &[Want], key: u64, stale: Option<u64>) -> (Option<Wish>, u64)
+    ensures { key < 2 ^ 64 - 1 → key < result.1 }
+{
+    let mut until = u64::MAX;
+    let mut wish: Option<Wish> = None;
+    'wants: for want in wants {
+        let Some(base) = want.base else { continue };
+        if key < base {
+            until = until.min(base);
+            continue;
+        }
+        let end = high(&want.range);
+        if key >= end {
+            continue;
+        }
+        until = until.min(end);
+        let (max, is_bounded, policy) = (max_age(&want.range), end != u64::MAX, want.range.policy());
+        if !is_bounded && late(max, stale) {
+            continue;
+        }
+        wish = Some(match wish {
+            None => Wish { max, is_bounded, policy },
+            Some(it) => Wish {
+                max: longer(it.max, max),
+                is_bounded: it.is_bounded || is_bounded,
+                policy: urgent(it.policy, policy),
+            },
+        });
+    }
+    (wish, until)
 }

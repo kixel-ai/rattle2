@@ -197,17 +197,6 @@ impl Timeline {
         Landed::Newest { leaves_gap }
     }
 
-    /// None before `end` comes to a track that had none yet. Those who wait for one are woken.
-    #[total]
-    pub fn start_after(&mut self, end: u64, woken: &mut Vec<u64>)
-        ensures { self.new.groups ≡ self.old.groups }
-    {
-        if self.newest == 0 && self.tail.next() < end {
-            self.first = None;
-            self.tail.land(end, woken);
-        }
-    }
-
     /// The track goes on at `end`, whatever is there before. What isn't here of that is late.
     #[total]
     pub fn pass(&mut self, end: u64, now: u64, woken: &mut Vec<u64>)

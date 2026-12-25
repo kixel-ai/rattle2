@@ -76,7 +76,7 @@ impl Engine {
         let next = start.unwrap_or(it.line.next().saturating_sub(1));
         let record = self.ledger.open(Entry::new(0, RECORDED, 0))?;
         let budget = Moment::at(budget);
-        let reader = Reader { track, next, end, budget, group: None, position: 0, parked: None, asks: None, record };
+        let reader = Reader { track, next, end, budget, group: None, position: 0, parked: None, asks: None, since: None, record };
         match self.readers.insert(reader) {
             Ok(id) => {
                 if let Some(it) = self.tracks.get_mut(track) {
@@ -95,7 +95,7 @@ impl Engine {
     pub(crate) fn end_reader(&mut self, reader: Reader)
         ensures { specs.SameTables self.old self.new }
     {
-        let Reader { track: _, next: _, end: _, budget: _, group: _, position: _, parked: _, asks: _, record } = reader;
+        let Reader { track: _, next: _, end: _, budget: _, group: _, position: _, parked: _, asks: _, since: _, record } = reader;
         self.ledger.close(record);
     }
 
@@ -340,6 +340,9 @@ impl Engine {
         if let Some(it) = self.readers.get_mut(reader) {
             it.group = Some(id);
             it.position = 0;
+            if it.since.is_none() {
+                it.since = Some(it.next);
+            }
         }
         if let Some(cached) = self.groups.get_mut(id) {
             cached.was_read = true;

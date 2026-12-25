@@ -197,12 +197,17 @@ impl GroupIn {
         }
     }
 
-    /// The stream ended between two frames. Only GROUP_END says that there are no others.
-    pub fn finish(&mut self, engine: &mut Engine) {
+    /// The stream ended between two frames. Only GROUP_END says that there are no others. False if the group can't end where
+    /// that says, for another one starts before.
+    pub fn finish(&mut self, engine: &mut Engine) -> bool {
         self.is_finished = true;
-        if let Some(group) = self.group {
-            if self.at == At::Over { engine.finish(group) } else { engine.cut(group) };
+        let Some(group) = self.group else { return true };
+        if self.at != At::Over {
+            engine.cut(group);
+            return true;
         }
+        // One that was evicted meanwhile ends there all the same.
+        engine.came(group).is_none() || engine.finish_at(group, self.key.saturating_add(self.span))
     }
 
     /// The stream ended. False if that was in the middle of something.

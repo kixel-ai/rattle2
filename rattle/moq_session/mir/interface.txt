@@ -1172,6 +1172,8 @@ public_type moq_session::session::Session {
     doc The name of this side's node, if its SETUP says it.
     field "subscriptions" "BTreeMap<u64, Id>" private
     doc The streams of our subscriptions by their Subscribe IDs, and the next one.
+    field "fed" "BTreeMap<u64, (u64, u64)>" private
+    doc For each of those streams, by its serial number, the feed that it is for and its Subscribe ID.
     field "subscribe" "u64" private
     field "feeds" "BTreeMap<u64, Feed>" private
     doc The tracks that come from the peer, by the serial number of the engine's.

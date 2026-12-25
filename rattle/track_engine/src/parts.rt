@@ -240,6 +240,9 @@ pub(crate) struct Reader {
     pub parked: Option<Parked>,
     /// What it asks its publisher for.
     pub asks: Option<Range>,
+    /// If it asks for the newest groups, it wants all from this one on, whatever others ask for meanwhile. `None` as long as
+    /// that isn't known.
+    pub since: Option<u64>,
     /// What it has on record elsewhere.
     pub record: Bill,
 }

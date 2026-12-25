@@ -5,167 +5,17 @@
 //! another one doesn't load.
 
 use crate::config::{HEAD, manifest};
-use crate::describe::id_of;
-use crate::emit::{Emitter, Shared, array_type};
-use crate::form::{Leaf, OBJECT};
+use crate::element::Element;
+use crate::emit::{Emitter, Shared};
 use crate::runtime;
-use crate::shell::{Elements, element_name};
-use rattle_ir::interface::Interface;
 use rattle_ir::plant;
 use rattle_ir::proof::hash_of;
-use rattle_ir::surface::{STRING, Surface};
-use rattle_ir::syntax::{Definition, Generics, Int, Program, Repr, Ty};
-use rattle_ir::types::{Id, Result, Type};
+use rattle_ir::types::Result;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-/// The witnesses that a generic function gets for its `T: Copy`, after `T`.
-const COPY: [&str; 2] = [
-    "core::ops::impl-Drop-for-T",
-    "core::clone::impl-Clone-for-T",
-];
-
-/// Adds the type for a value of JavaScript's own to a program. The library's functions have it only for some `T`, which the MIR of
-/// a generic function doesn't name, so its definition is in no more than the crate's interface.
-pub fn define(program: &mut Program, interface: &Interface) -> Result<()> {
-    let shape = interface.types.get(OBJECT);
-    let shape = shape.ok_or_else(|| format!("{OBJECT} isn't in the interface"))?;
-    let is_number = shape.variants.is_none()
-        && shape.generics.is_empty()
-        && matches!(&shape.fields[..], [it] if it.ty == "u32");
-    if !is_number {
-        return Err(format!("{OBJECT} isn't a struct of one `u32`"));
-    }
-    let own = Definition {
-        generics: Generics::default(),
-        variants: vec![vec![Ty::Int(Int::U32)]],
-        repr: Repr {
-            align: 1,
-            ..Repr::default()
-        },
-    };
-    match program.definitions.get(OBJECT) {
-        Some(it) if *it != own => Err(format!("{OBJECT} is another type in the MIR")),
-        _ => {
-            program.definitions.insert(OBJECT.into(), own);
-            Ok(())
-        }
-    }
-}
-
 /// What every other package takes from the library, by a name that only this version has.
 const VERSION: &str = "VERSION";
-
-/// What a `Vec` can be of.
-pub struct Element {
-    pub id: Id,
-    pub surface: Surface,
-    /// Its name in `mir/calls.txt`, and in the names of the functions for it.
-    pub name: String,
-    pub js_name: String,
-    pub is_copy: bool,
-    /// What a slot has of it, if it takes one.
-    leaf: Option<Leaf>,
-}
-
-impl Element {
-    /// The element that `snek.toml` names.
-    pub fn read(emitter: &mut Emitter, text: &str, is_copy: bool) -> Result<Element> {
-        let surface = match text.rsplit_once("::") {
-            _ if text == STRING => Surface::String,
-            Some((_, name)) => Surface::Named {
-                name: name.into(),
-                lifetimes: Vec::new(),
-                is_self: false,
-                path: Some(text.into()),
-            },
-            None => Surface::parse(text)?,
-        };
-        let id = id_of(emitter, &surface)?;
-        Ok(Element::new(emitter, id, surface, is_copy))
-    }
-
-    fn new(emitter: &Emitter, id: Id, surface: Surface, is_copy: bool) -> Element {
-        let (name, js_name) = element_name(&surface);
-        Element {
-            id,
-            surface,
-            name,
-            js_name,
-            is_copy,
-            leaf: Leaf::of(emitter.types.get(id)),
-        }
-    }
-
-    /// The crate's own types that its exports have a `Vec` of.
-    pub fn own(
-        emitter: &Emitter,
-        elements: &Elements,
-        interface: &Interface,
-    ) -> Result<Vec<Element>> {
-        let all = elements.own.iter();
-        all.map(|(path, (id, surface))| {
-            let shape = interface.types.get(path);
-            let shape = shape.ok_or_else(|| format!("{path} isn't in the interface"))?;
-            let is_copy = shape.derives.iter().any(|it| it == "Copy");
-            Ok(Element::new(emitter, *id, surface.clone(), is_copy))
-        })
-        .collect()
-    }
-
-    /// The generic arguments of a function for it.
-    pub fn arguments(&self, emitter: &mut Emitter, path: &str) -> Result<Vec<Id>> {
-        let count = emitter.function_of(path)?.generics.parameters;
-        let mut arguments = vec![self.id];
-        if count == 1 {
-            return Ok(arguments);
-        }
-        // `Copy` has no functions of its own, but what drops and clones a value that has it.
-        if count != 1 + COPY.len() || !self.is_copy {
-            return Err(format!("{path} asks more of an element than `Copy`"));
-        }
-        for it in COPY {
-            let witness = Type::Witness(it.into(), vec![self.id]);
-            arguments.push(emitter.types.intern(witness));
-        }
-        Ok(arguments)
-    }
-
-    /// The functions between a `Vec` of these and JavaScript's own arrays.
-    fn conversions(&self) -> String {
-        let (own, name) = (&self.name, &self.js_name);
-        if self.leaf == Some(Leaf::Object) {
-            return format!(
-                "/** A `Vec` of the same objects as the array. */\n\
-                 export const Vec_{name}_from_js: (array: readonly unknown[]) => rs.Vec<{OBJECT:?}> = rs.fromObjects;\n\n\
-                 /** An array of the same objects as the `Vec`. */\n\
-                 export const Vec_{name}_to_js: (items: rs.VecRef<{OBJECT:?}>) => unknown[] = rs.toObjects;\n\n"
-            );
-        }
-        let Some(array) = self.leaf.and_then(array_type) else {
-            return String::new();
-        };
-        let (ty, borrowed) = (format!("rs.Vec<{own:?}>"), format!("rs.VecRef<{own:?}>"));
-        let (given, nan, own_nan) = match self.leaf {
-            Some(Leaf::Float(_)) => (
-                "rs.withoutNan(array)",
-                " It throws for a NaN, which no float of Rattle's is.",
-                ", and nothing there looks for a NaN",
-            ),
-            _ => ("array", "", ""),
-        };
-        format!(
-            "/** A `Vec` with a copy of the array.{nan} */\n\
-             export const Vec_{name}_from_js = (array: {array}): {ty} => rs.fromTyped({array}, {given});\n\n\
-             /** The array itself as a `Vec`, without a copy. Nothing else may use the array from then on.{nan} */\n\
-             export const Vec_{name}_from_js_owned = (array: {array}): {ty} => rs.fromTypedOwned({array}, {given});\n\n\
-             /** A copy of the `Vec`. */\n\
-             export const Vec_{name}_to_js = (items: {borrowed}): {array} => rs.toTyped({array}, items);\n\n\
-             /** What the `Vec` has now, without a copy. It is valid until the `Vec` changes. Writing there changes the `Vec`{own_nan}. */\n\
-             export const Vec_{name}_view_js = (items: {borrowed}): {array} => rs.viewTyped({array}, items);\n\n"
-        )
-    }
-}
 
 /// Those that aren't of a `Vec`.
 const CONVERSIONS: &str = "\

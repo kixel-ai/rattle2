@@ -585,7 +585,9 @@ fn unaligned_integers() {
 /// `moved` copies bytes over each other, and `swept` structs with padding, by their size in bytes. `copied` copies a struct
 /// with an array out, changes the original, and puts the copy back. `left` has two ways out of three scopes.
 /// `repeated` repeats a struct of two fields, `sized` copies a size that an earlier branch looked at, and `kept` reads an
-/// array and then changes the bytes that it came from.
+/// array and then changes the bytes that it came from. `ordered_bytes` compares two runs of bytes, `placed` looks at whether two
+/// addresses are null or the same, and `rows` changes one of an array's arrays. `alike` calls two functions that differ only in
+/// what those call.
 #[test]
 fn memory_and_control() {
     let main = r#"
@@ -594,6 +596,7 @@ fn memory_and_control() {
             let place = random.next() as usize % 3;
             println!("copied {} {} {} {}", a.shown(), b.shown(), place.shown(), mir::copied(a, b, place).shown());
             println!("left {} {}", a.shown(), mir::left(a).shown());
+            println!("alike {} {}", a.shown(), mir::alike(a).shown());
             let tag = random.next() as u32 % 3;
             println!("chosen {} {} {}", tag.shown(), b.shown(), mir::chosen(tag, b).shown());
             let count = random.next() as usize % 16;
@@ -613,14 +616,113 @@ fn memory_and_control() {
             let mut bytes = b.to_le_bytes();
             let before = hex(&bytes);
             println!("kept at:{before}:0 {} {}", one.shown(), mir::kept(bytes.as_mut_ptr(), one).shown());
+            // Often the same, and often in all but one byte.
+            let other = if random.next() % 4 == 0 { it } else { it ^ (1 << (random.next() % 128)) };
+            let count = random.next() as usize % 17;
+            let start = random.next() as usize % (17 - count);
+            let to = if random.next() % 4 == 0 { random.next() as usize % (17 - count) } else { start };
+            let got = mir::ordered_bytes(it, other, start, to, count);
+            println!("ordered_bytes {} {} {} {} {} {}", it.shown(), other.shown(), start.shown(), to.shown(), count.shown(), got.shown());
+            let [i, j] = [0; 2].map(|_| random.next() as usize % 4);
+            println!("placed {} {} {} {}", a.shown(), i.shown(), j.shown(), mir::placed(a, i, j).shown());
+            let k = random.next() as usize % 3;
+            println!("rows {} {} {} {} {} {}", one.shown(), two.shown(), i.shown(), k.shown(), j.shown(), mir::rows(one, two, i, k, j).shown());
         }"#;
     compare(
         include_str!("run/memory.mir"),
         &[
-            "moved", "copied", "swept", "chosen", "left", "repeated", "sized", "kept",
+            "moved",
+            "copied",
+            "swept",
+            "chosen",
+            "left",
+            "repeated",
+            "sized",
+            "kept",
+            "ordered_bytes",
+            "placed",
+            "rows",
+            "alike",
         ],
         main,
     );
+}
+
+/// Operators on each lane of a vector, and masks of them. `lane_` gives one lane, and `mask_` a bit for each.
+#[test]
+fn lanes_of_vectors() {
+    let (mut mir, mut names, mut main) = (String::new(), Vec::new(), String::new());
+    let integers = ["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64"];
+    for ty in integers {
+        // Two arrays, of which many lanes are the same.
+        let vectors = |count: usize| {
+            let lanes = |of: [&'static str; 4]| (0..count).map(|it| of[it % 4]).collect::<Vec<_>>();
+            let (a, b) = (
+                lanes(["_0", "_1", "_2", "_0"]),
+                lanes(["_1", "_1", "_0", "_2"]),
+            );
+            format!(
+                "_4 = construct t0.0({}) _5 = construct t0.0({}) _6 = vector from_array _4 _7 = vector from_array _5",
+                a.join(", "),
+                b.join(", ")
+            )
+        };
+        let mut add = |name: String, count: usize, result: &str, body: &str| {
+            let _ = writeln!(
+                mir,
+                "fn {name}(_0: {ty}, _1: {ty}, _2: {ty}, _3: usize) -> {result} {{
+                    term t0 = [{ty}; {count}] term t1 = simd [{ty}; {count}]
+                    let _4: t0 let _5: t0 let _6: t1 let _7: t1 let _8: {result} let _9: non_null
+                    {} {body} return _8
+                }}",
+                vectors(count)
+            );
+            let _ = writeln!(
+                main,
+                "for _ in 0..COUNT {{
+                    let [a, b, c]: [{ty}; 3] = [random.give(), random.give(), random.give()];
+                    let at = random.next() as usize % {count};
+                    println!(\"{name} {{}} {{}} {{}} {{}} {{}}\", a.shown(), b.shown(), c.shown(), at.shown(), mir::{name}(a, b, c, at).shown());
+                }}"
+            );
+            names.push(name);
+        };
+        let one = "_4 = vector to_array _6 with_storage _9: t0 { store *(_9: t0) = _4 _8 = load *(_9: t0)[_3] }";
+        for op in [
+            "add.wrapping",
+            "sub.wrapping",
+            "sub.saturating",
+            "bit_and",
+            "bit_or",
+            "bit_xor",
+        ] {
+            let name = format!("lane_{}_{ty}", op.replace('.', "_"));
+            // The last operand is one number for all lanes.
+            let body = format!(
+                "_7 = vector each_lane {op} {ty} _6, _7 _6 = vector each_lane {op} {ty} _7, _2 {one}"
+            );
+            add(name, 4, ty, &body);
+        }
+        add(
+            format!("lane_splat_{ty}"),
+            4,
+            ty,
+            &format!("_6 = vector each_lane _1 {one}"),
+        );
+        for op in ["eq", "ne", "lt", "ge"] {
+            let test = format!("_6 = vector all_ones_if {op} {ty} _6, _7");
+            add(format!("lane_{op}_{ty}"), 4, ty, &format!("{test} {one}"));
+            if !ty.ends_with("64") {
+                let mask = format!("{test} _8 = vector to_bitmask _6");
+                add(format!("mask_{op}_{ty}"), 32, "u64", &mask);
+            }
+        }
+        if !ty.ends_with("64") {
+            add(format!("mask_{ty}"), 8, "u64", "_8 = vector to_bitmask _6");
+        }
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    compare(&mir, &names, &main);
 }
 
 /// Where the range of a wide integer comes from, with numbers that would be past a range which claimed too much. `units` has a

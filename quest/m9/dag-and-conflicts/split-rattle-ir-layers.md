@@ -35,6 +35,7 @@ Implementation:
   - `[tests.mir2js]`: watch `rattle-ir/**`, `rattle-typed/**`, and `rattle-lower/**`.
   - `[tests.tools]`: add `-p rattle-typed -p rattle-lower` alongside `-p rattle-ir` and include both in `paths`.
   - If `[setup.snek]` already exists from [`cargo-lock-convoy-and-setup`](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md), include `rattle-typed/**` and `rattle-lower/**` in `[setup.snek]` `inputs` (for `snek` + `mir2js` + `mir2llvm` + `snek-ffi`).
+  - If `snek/build.rs`'s `SNEK_TRANSLATOR_DIGEST` already exists from [`packaging-and-rpkg-compat`](/quest/m9/consumer-seams/packaging-and-rpkg-compat.md), ensure it walks `../rattle-lower/{Cargo.toml,src}` alongside `../rattle-ir/{Cargo.toml,src}` (leaving `rattle-typed` out since `mir2rs` does not depend on it).
 - **Verification (tested, not proven):**
   - Confirm `cargo tree -p mir2rs` contains neither `rattle-typed` nor `rattle-lower`, and `cargo tree -p rattle-lower` and `cargo tree -p mir2llvm-tv` do not contain `rattle-typed`.
   - Confirm via `quest test --explain-key` that touching a file in `rattle-typed/src/` invalidates only `tools`, `clippy`, `mir2js`, and `mir2wasmgc` (never `crates`, `emit`, `mir2llvm`, `mir2llvm-tv`, or `snek-ffi*`), and touching `rattle-lower/src/` still invalidates `mir2llvm` and `mir2llvm-tv` while never invalidating `crates`, `emit`, `ffi`, or `mir2wasmgc`.
@@ -44,4 +45,5 @@ Implementation:
 
 - [Migrate mir2rs onto rattle-ir's shared middle-end and sever snek-ffi from mir2rs](/quest/m13/mir2rs-on-rattle-ir.md) - later switches `mir2rs` onto `rattle-lower` while remaining isolated from `rattle-typed`
 - [Break Cargo and snek-ffi lock convoys with prebuilt snek setup and per-task target dirs](/quest/m9/ci-speedup/cargo-lock-convoy-and-setup.md) - shares `[setup.snek]` input list in `quest.toml`
+- [Harden crates.io materialization, translator cache keys, and rpkg metadata envelope](/quest/m9/consumer-seams/packaging-and-rpkg-compat.md) - shares `snek/build.rs`'s `SNEK_TRANSLATOR_DIGEST` walk
 - [Decouple snek registries, backend builds, and flake.nix modules](/quest/m9/dag-and-conflicts/decouple-snek-and-flake-hotspots.md) - replaces hardcoded `TOOLS` array in `snek/src/testing/targets.rs`

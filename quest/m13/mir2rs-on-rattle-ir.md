@@ -27,6 +27,10 @@ Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `
 
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - waits until Slice #1 `m9/graduate` settles `crates.io` materialization before refactoring `mir2rs`
 
+## Related
+
+- [Split rattle-ir into core, rattle-typed, and rattle-lower crates](/quest/m9/dag-and-conflicts/split-rattle-ir-layers.md) - moves `mono/*`, `export`, `binding`, and `lines` into `rattle-lower` if landed first (keeping `mir2rs` isolated from `rattle-typed`)
+
 ## Hosts
 
 - linux - runs from fetched MIR on `azure-arm`, `fedora`, or `desktop`

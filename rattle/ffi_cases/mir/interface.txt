@@ -87,6 +87,56 @@ public_fn ffi_cases::bytes::release {
     clause "requires"
     clause "ensures"
 }
+public_fn ffi_cases::claims::reads_what_was_lent {
+    doc Whatever any thread does between, a borrow reads what was lent, or a use of it is refused. It never says that the value moved,
+    doc which only the lender does.
+    parameter object "&Object<Vec<u8>>" "ffi_runtime::object::Object" "alloc::vec::Vec"
+    parameter since "Seen" "history::Seen"
+    result "Option<(Vec<u8>, Result<Vec<u8>, Status>)>" "alloc::vec::Vec" "alloc::vec::Vec" "ffi_runtime::gate::Status"
+    clause "ensures"
+}
+public_fn ffi_cases::claims::take_both {
+    doc Takes the bytes of the second one, or leaves both as they were: then the last that it did to each was to be refused, or to give it
+    doc back as it was.
+    parameter object "&Object<Vec<u8>>" "ffi_runtime::object::Object" "alloc::vec::Vec"
+    parameter from "&Object<Vec<u8>>" "ffi_runtime::object::Object" "alloc::vec::Vec"
+    parameter since "Seen" "history::Seen"
+    parameter since_from "Seen" "history::Seen"
+    result "(Result<(), Status>, Seen, Seen)" "ffi_runtime::gate::Status" "history::Seen" "history::Seen"
+    clause "ensures"
+}
+public_type ffi_cases::claims::Change {
+    doc What a call may do to a value that it has alone.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Writes" tuple
+    field "0" "u8" private
+    variant "LendsAsMut" unit
+    variant "MovesOut" unit
+    variant "Closes" unit
+    send
+    sync
+    implements "Clone"
+    drop "ffi_cases::claims::Change::impl-Drop::drop"
+}
+public_fn ffi_cases::claims::a_change_ends_borrows {
+    doc Whatever other threads do between, once a call changed the value, lent it as a `&mut`, moved it out or closed it, a use of what it
+    doc lent before is refused, and says that the borrow is over. The answer is why it was refused.
+    parameter object "&Object<Vec<u8>>" "ffi_runtime::object::Object" "alloc::vec::Vec"
+    parameter how "Change" "ffi_cases::claims::Change"
+    parameter since "Seen" "history::Seen"
+    result "Option<Option<Status>>" "ffi_runtime::gate::Status"
+    clause "ensures"
+}
+public_fn ffi_cases::claims::a_free_ends_borrows {
+    doc The same once C freed the handle, even while a value keeps that borrows from it.
+    parameter handle "Handle<Vec<u8>>" "ffi_runtime::handle::Handle" "alloc::vec::Vec"
+    parameter since "Seen" "history::Seen"
+    result "Option<Option<Status>>" "ffi_runtime::gate::Status"
+    clause "ensures"
+}
 public_type ffi_cases::journal::Journal {
     field "handle" "Handle<Vec<u8>>" private
     send
@@ -218,5 +268,81 @@ public_fn ffi_cases::tally::free {
     result "u32"
     clause "requires"
 }
+public_type ffi_cases::walks::Walk {
+    doc What was seen of the value at first, what was seen last, and how many things this walk did to it in between.
+    derive "Drop"
+    field "first" "Seen" private invariant
+    field "last" "Seen" private invariant
+    field "steps" "u64" private invariant
+    ghost "fits"
+    send
+    sync
+    drop "ffi_cases::walks::Walk::impl-Drop::drop"
+}
+public_fn ffi_cases::walks::a_borrow {
+    doc A value is lent, used, changed and closed. If this gives a `Walk`, something else used the value in between.
+    parameter bytes "Vec<u8>" "alloc::vec::Vec"
+    result "Option<Walk>" "ffi_cases::walks::Walk"
+    clause "ensures"
+}
+public_fn ffi_cases::walks::a_loan {
+    doc The same for a value that is lent as a `&mut`.
+    parameter bytes "Vec<u8>" "alloc::vec::Vec"
+    result "Option<Walk>" "ffi_cases::walks::Walk"
+    clause "ensures"
+}
+public_fn ffi_cases::walks::run {
+    doc For `test.c`, in which nobody else uses these values: at which step a walk stopped, or 0 if none did. No contract says that it is 0.
+    unsafe
+    result "u64"
+    clause "requires"
+}
 crate history
+public_type history::Seen {
+    doc The log as it was at some time.
+    derive "Drop"
+    field "prefix" "Element<Appends>" private
+    ghost "keeps"
+    send
+    sync
+    drop "history::Seen::impl-Drop::drop"
+}
 crate ffi_runtime
+public_type ffi_runtime::gate::Status {
+    doc Why a use is refused, before any code that it was for runs.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Moved" unit
+    doc The value was moved out or closed.
+    variant "Exclusive" unit
+    doc Another use has it alone.
+    variant "Borrowed" unit
+    doc Another use has it.
+    variant "Outlived" unit
+    doc What lent the borrow changed, moved or was dropped.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "ffi_runtime::gate::Status::impl-Drop::drop"
+}
+public_type ffi_runtime::handle::Handle {
+    doc It is linear, so C frees it once. Whatever C does with it meanwhile is a use of `object`.
+    generic "T"
+    field "object" "Arc<Object<T>>" private
+}
+public_type ffi_runtime::object::Object {
+    doc It is linear: only `end` takes it apart, which gives the value back.
+    generic "T"
+    field "node" "&'static Node" private
+    field "content" "KeyedMutex<Content<T>>" private
+    field "life" "Idle" private invariant
+    ghost "linked"
+}

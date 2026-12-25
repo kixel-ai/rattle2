@@ -188,49 +188,57 @@ pub fn a_borrow(bytes: Bytes) -> Option<Walk>
     let (shared, mut borrow) = shared.lend(all);
     let walk = end_shared(shared, walk);
     prove! { At walk 2 0 (lent false 0) borrow.lend.epoch 0 };
-    // It can be read, and nobody changes the value meanwhile.
-    let (held, walk) = hold(borrow.again(), walk);
-    prove! { At walk 3 0 (lent false 1) borrow.lend.epoch 0 × Answers walk (why held) went };
-    let Ok(held) = held else {
+    // It can be read while others share the value, and nobody changes the value meanwhile.
+    let (shared, walk) = share(&object, walk);
+    prove! { At walk 3 0 (lent false 1) borrow.lend.epoch 0 × Answers walk (why shared) went };
+    let Ok(shared) = shared else {
         leak(object);
         return Some(walk);
     };
+    let (held, walk) = hold(borrow.again(), walk);
+    prove! { At walk 4 0 (lent false 2) borrow.lend.epoch 0 × Answers walk (why held) went };
+    let Ok(held) = held else {
+        leak((object, shared));
+        return Some(walk);
+    };
+    let walk = end_shared(shared, walk);
+    prove! { At walk 5 0 (lent false 1) borrow.lend.epoch 0 };
     let (turn, walk) = take(&object, walk);
-    prove! { At walk 4 0 (lent false 1) borrow.lend.epoch 0 × Answers walk (why turn) borrowed };
+    prove! { At walk 6 0 (lent false 1) borrow.lend.epoch 0 × Answers walk (why turn) borrowed };
     if !refuses(turn, Status::Borrowed) {
         leak((object, held));
         return Some(walk);
     }
     let walk = end_using(held, walk);
-    prove! { At walk 5 0 (lent false 0) borrow.lend.epoch 0 };
+    prove! { At walk 7 0 (lent false 0) borrow.lend.epoch 0 };
     // A use that left the value as it was ends no borrow.
     let (turn, walk) = take(&object, walk);
-    prove! { At walk 6 0 (taken false) borrow.lend.epoch 0 × Answers walk (why turn) went };
+    prove! { At walk 8 0 (taken false) borrow.lend.epoch 0 × Answers walk (why turn) went };
     let Ok(turn) = turn else {
         leak(object);
         return Some(walk);
     };
     let walk = give_back(turn, walk);
-    prove! { At walk 7 0 (lent false 0) borrow.lend.epoch 0 };
+    prove! { At walk 9 0 (lent false 0) borrow.lend.epoch 0 };
     let (held, walk) = hold(borrow.again(), walk);
-    prove! { At walk 8 0 (lent false 1) borrow.lend.epoch 0 × Answers walk (why held) went };
+    prove! { At walk 10 0 (lent false 1) borrow.lend.epoch 0 × Answers walk (why held) went };
     let Ok(held) = held else {
         leak(object);
         return Some(walk);
     };
     let walk = end_using(held, walk);
-    prove! { At walk 9 0 (lent false 0) borrow.lend.epoch 0 };
+    prove! { At walk 11 0 (lent false 0) borrow.lend.epoch 0 };
     // One that may have changed it does.
     let (turn, walk) = take(&object, walk);
-    prove! { At walk 10 0 (taken false) borrow.lend.epoch 0 × Answers walk (why turn) went };
+    prove! { At walk 12 0 (taken false) borrow.lend.epoch 0 × Answers walk (why turn) went };
     let Ok(turn) = turn else {
         leak(object);
         return Some(walk);
     };
     let (_, walk) = put_back(&object, object.own(turn), false, walk);
-    prove! { At walk 11 1 (lent false 0) borrow.lend.epoch 0 };
+    prove! { At walk 13 1 (lent false 0) borrow.lend.epoch 0 };
     let (held, walk) = hold(borrow.again(), walk);
-    prove! { At walk 12 1 (lent false 0) borrow.lend.epoch 0 × Answers walk (why held) outlived };
+    prove! { At walk 14 1 (lent false 0) borrow.lend.epoch 0 × Answers walk (why held) outlived };
     if !refuses(held, Status::Outlived) {
         leak(object);
         return Some(walk);
@@ -241,7 +249,7 @@ pub fn a_borrow(bytes: Bytes) -> Option<Walk>
 /// The rest of that walk: closing the value gives it back, and then it is gone.
 fn is_closed(object: Object<Bytes>, borrow: Ref<u8>, walk: Walk) -> Option<Walk>
     requires names { (walk.last.name ≡ object.node.now.log) × (borrow.lend.node.now ≡ object.node.now) }
-    requires here { At walk 12 1 (lent false 0) borrow.lend.epoch 0 }
+    requires here { At walk 14 1 (lent false 0) borrow.lend.epoch 0 }
     ensures { IsStopped result }
 {
     let (closed, walk) = close(&object, walk);
@@ -250,21 +258,21 @@ fn is_closed(object: Object<Bytes>, borrow: Ref<u8>, walk: Walk) -> Option<Walk>
         leak(object);
         return Some(walk);
     };
-    prove! { At walk 14 2 moved borrow.lend.epoch 0 };
+    prove! { At walk 16 2 moved borrow.lend.epoch 0 };
     let (shared, walk) = share(&object, walk);
-    prove! { At walk 15 2 moved borrow.lend.epoch 0 × Answers walk (why shared) gone };
+    prove! { At walk 17 2 moved borrow.lend.epoch 0 × Answers walk (why shared) gone };
     if !refuses(shared, Status::Moved) {
         leak(object);
         return Some(walk);
     }
     let (turn, walk) = take(&object, walk);
-    prove! { At walk 16 2 moved borrow.lend.epoch 0 × Answers walk (why turn) gone };
+    prove! { At walk 18 2 moved borrow.lend.epoch 0 × Answers walk (why turn) gone };
     if !refuses(turn, Status::Moved) {
         leak(object);
         return Some(walk);
     }
     let (held, walk) = hold(borrow, walk);
-    prove! { At walk 17 2 moved borrow.lend.epoch 0 × Answers walk (why held) outlived };
+    prove! { At walk 19 2 moved borrow.lend.epoch 0 × Answers walk (why held) outlived };
     if !refuses(held, Status::Outlived) {
         leak(object);
         return Some(walk);

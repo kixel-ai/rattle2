@@ -5,7 +5,7 @@ mod Walks ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.ffi_cases.crate.needs use
-    walks-a_borrow-prove-12-goal, walks-is_closed-prove-2-goal, walks-a_borrow-prove-goal, walks-a_loan-prove-11-goal,
+    walks-a_borrow-prove-14-goal, walks-is_closed-prove-2-goal, walks-a_borrow-prove-goal, walks-a_loan-prove-11-goal,
     walks-a_loan-prove-3-goal, walks-a_loan-prove-goal, walks-close-returns-goal, walks-end-returns-goal, walks-end_entered-returns-goal, walks-end_shared-returns-goal, walks-end_using-returns-goal, walks-enter-returns-clause-goes-goal,
     walks-give_back-returns-goal, walks-hold-returns-clause-goes-goal, walks-put_back-returns-clause-goes-goal,
     walks-share-returns-clause-goes-goal, walks-take-returns-clause-goes-goal
@@ -85,10 +85,10 @@ pub walks-a_loan-prove {𝓁} : walks-a_loan-prove-goal {𝓁}
 walks-a_loan-prove known =
     at_start {of = known.new-object.result.0.node.now} known.new-object.ensures.value known.start-walk.ensures.value.0 known.start-walk.ensures.value.1 known.start-walk.ensures.value.2
 
-pub walks-a_borrow-prove-12 {𝓁} : walks-a_borrow-prove-12-goal {𝓁}
-walks-a_borrow-prove-12 known =
+pub walks-a_borrow-prove-14 {𝓁} : walks-a_borrow-prove-14-goal {𝓁}
+walks-a_borrow-prove-14 known =
     let (fresh, goes) = known.put_back-walk.ensures.goes in
-    (to {old = known.take-turn-3.result.1} {new = known.put_back-walk.result.1} {event = renews false fresh} {expected = none} 1 known.prove-11.0 goes (λ _ _ _ _ _ _. (refl, refl, refl))).0
+    (to {old = known.take-turn-3.result.1} {new = known.put_back-walk.result.1} {event = renews false fresh} {expected = none} 1 known.prove-13.0 goes (λ _ _ _ _ _ _. (refl, refl, refl))).0
 
 pub walks-is_closed-prove-2 {𝓁} : walks-is_closed-prove-2-goal {𝓁}
 walks-is_closed-prove-2 known =

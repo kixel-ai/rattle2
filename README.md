@@ -3449,7 +3449,7 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
   - [twelve functions of MIR](mir2js/src/instead.mir) in place of Rattle's own. A block has slots of one type, so a map's node gets one for its keys and one for its values. Its entries shift in one move, as JavaScript has no vector registers. Each function has to keep the contract of Rattle's, and only tests say that it does. `mir2js` refuses a program in which Rattle's own has changed.
 - **An atomic is a plain slot,** since a module has one thread. Whatever waits for another thread is refused.
 - **A vector is an array of its lanes, and an operator a loop over them.** That is 10 to 20 times slower than a loop over the bytes, so nothing is won by it here. Up to 16 lanes are an array literal, which is 1.5 times as fast as a typed array in V8 and half as fast in Bun. More are a typed array.
-- **Functions with the same text become one,** also those that call themselves or each other. Rattle's generic code has many, and `moq_route` shrinks from some 24,600 functions to 10,471 by that.
+- **Functions with the same text become one,** also those that call themselves or each other. Rattle's generic code has many, and `moq_route` shrinks from some 24,600 functions to 10,490 by that.
 - **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's. An operator on two of them has to look at both, unless [the MIR says](mir2js/src/bounds.rs) that they are always plain. Then it is JavaScript's own:
   - Integers of up to 32 bits and constants, whatever they are cast to.
   - The length of a slice or a `Vec`, since no JavaScript array has more. One of a type without size, such as `()`, can be longer. The output looks at each length that a caller gives or that it reads from memory, and throws past 2^48.
@@ -3469,21 +3469,21 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
 ### Rattle's values in JavaScript
 
 - **A `Vec<u8>` is a `Vec<"u8">`, and a `String` is a `RattleString`.** Each is a class of its own, which TypeScript tells from an array, a string and a `Vec` of anything else. A reference to one, which only functions give, is a `VecRef` or a `RattleStringRef`, or a `VecRefMut` or a `RattleStringRefMut` if Rattle's is a `&mut`. TypeScript refuses a change through one of the first two. In an `Option` or a `Result` it is `undefined` unless the variant's number, which comes before it, says that it is there.
-- **The functions are named after the type:** `Vec_u8_push`, `Vec_f32_len`, `RattleString_push_str`. `js_std` has those of a `Vec` for each number, for `String`, and for an `Object`, which is any value of JavaScript's own. Rattle can move and copy an `Object` but not look into it. If an export takes or gives a `Vec` of a struct or an enum of its own crate, its package has the functions for that, such as `Vec_Shelf_push`. For an element that is `Copy` there is `get`, which gives its fields, and for any other one `at`, which gives a reference.
-- **Nobody has those of any other `Vec`,** so `snek js` refuses the export: ``no package has the functions of a `Vec<(u16, bool)>` ``. It also refuses a `Vec` of another crate's struct: ``only the package of `track_demand` can have the functions of a `Vec<track_demand::Range>` ``. [Whether that stays so](quest/m14/mir2js-collections-and-moq.md) isn't decided.
+- **The functions are named after the type:** `Vec_u8_push`, `Vec_f32_len`, `RattleString_push_str`. `js_std` has those of a `Vec` for each number and for `String`. For an element that is `Copy` there is `get`, which gives its fields, and for any other one `at`, which gives a reference.
+- **Each package has those of any other `Vec` that its exports take or give,** translated from Rattle's own like the rest: `Vec_Shelf_push`, `Vec_Tuple2_u16_bool_push`, `Vec_Vec_u8_push`. The struct may be another crate's. If two packages have a `Vec` of the same one, it goes from one into the other. Each has its own copy of the functions, 240 to 1,260 gzipped bytes of a whole package. TypeScript tells two structs of one name apart by their whole path, as in `Vec<"track_demand::demand::Range">`, and so do the functions' names in a package that has both. A `Vec` of anything but numbers, `String`, structs, enums, and an `Option`, a `Result`, a tuple, an array or a `Vec` of those is refused, by name. So is one of a generic struct.
 - **A call that takes a value by value empties it.** Any later use throws. **A stale reference isn't seen:** a `VecRef`, a slice or a view is only valid until the `Vec` changes, as in Rattle, but here nothing checks it.
 - **Each conversion is a call that you write:**
 
 | Call | What it costs |
 |---|---|
-| `Vec_u8_from_js(array)`, `Vec_u8_to_js(vec)` | A copy. Also for the other types that have a typed array, and for `Object` |
+| `Vec_u8_from_js(array)`, `Vec_u8_to_js(vec)` | A copy. Also for the other types that have a typed array |
 | `Vec_u8_from_js_owned(array)` | Nothing. The array is the `Vec`'s from then on |
 | `Vec_u8_view_js(vec)` | Nothing. It is what the `Vec` has now, and writing there changes that |
 | `RattleString_from_js(text)`, `RattleString_to_js(string)` | An encoding or a decoding. The first throws for half of a surrogate pair |
 | `u64_from_js(bigint)`, `u64_to_js(integer)` | A `BigInt`. The first throws for one that isn't a `u64`. Also for `usize`, `i64`, `isize`, `u128` and `i128` |
 
 - A `Vec` of floats takes no NaN, since a float of Rattle's is never one. Nothing looks at what you write to a view.
-- **One version of `js_std` for all.** The names in its `link.ts` end in a hash of everything in there, and each package takes at least one, so a page that has packages of two versions doesn't load, instead of mixing them. Generate all packages with one commit.
+- **One version of `js_std` for all.** The names in its `link.ts` end in a hash of everything in there, and each package takes at least one, so a page that has packages of two versions doesn't load, instead of mixing them. Generate all packages with one commit: if two of them share a third crate's struct, nothing checks that both have the same version of it.
 - A `Vec` of 64-bit integers has no call for a whole array, and none for its slice as a `BigUint64Array`, since its block is a plain array.
 
 ### MoQ's cores and their maps
@@ -3492,15 +3492,14 @@ These are whole packages, minified and gzipped, with the runtime and `js_std`. A
 
 | | Exports | Calls and inputs that are compared | Bytes | without its maps |
 |---|---|---|---|---|
-| `slab` | 37 | 53 and 406 | 29,795 | |
-| `moq_mux_core` | 74 | 138 and 4,720 | 54,854 | 41,359 |
-| `moq_auth` | 47 | 106 and 12,930 | 107,816 | 98,670 |
-| `moq_track` | 81 of 82 | 73 and 4,470 | 238,510 | 184,935 |
-| `qmux` | 54 | 924 inputs of 2 exports | 275,135 | 191,156 |
-| `moq_wire` | 44 | 467 and 39,776 | 602,252 | 538,504 |
-| `moq_route` | 59 of 60 | 157 and 1,000 | 782,110 | 366,709 |
+| `slab` | 37 | 53 and 406 | 29,793 | |
+| `moq_mux_core` | 74 | 138 and 4,720 | 54,856 | 41,367 |
+| `moq_auth` | 47 | 106 and 12,930 | 107,807 | 98,666 |
+| `moq_track` | 82 | 108 and 4,470 | 239,837 | 187,400 |
+| `qmux` | 54 | 924 inputs of 2 exports | 275,137 | 191,162 |
+| `moq_wire` | 44 | 467 and 39,776 | 602,271 | 538,507 |
+| `moq_route` | 60 | 235 and 1,000 | 782,692 | 367,283 |
 
-- **Two exports are refused,** as each gives a `Vec` of another crate's struct: `Engine::demand` and `Node::reports`. Both change their object, so the later calls on that one can't be compared either: 33 of `moq_track` and 77 of `moq_route`, which count above no more.
 - **The interpreter recorded no single calls of `qmux`,** only two scripts. The other 52 exports pass `tsc`, and nothing has called them yet.
 - **Not compared with `moq/js` yet,** nor timed.
 - **We kept Rattle's own `BTreeMap`,** and didn't replace it by the B-tree that rust2 has for TypeScript. [`collections`](rattle/collections/src/maps.rt) has the same scripts on both. With 1,000 entries, `mir2js/bench/maps.py` gives, in nanoseconds for each entry:
@@ -3543,11 +3542,11 @@ These are whole packages, minified and gzipped, with the runtime and `js_std`. A
 | `varint` without the function that hashes | 3,408 | | 1,065 |
 | `comb` | 2,641 | 14,562 | |
 | `spike` | 1,340 | refused | |
-| what `boundary` exports | 28,750 | | |
-| what `kuic_base` exports, with a `BTreeMap` | 37,977 | | |
-| those five on one page | 66,440 | | |
-| `js_std`: bytes and text, from JavaScript and back | 1,017 | | |
-| all of `js_std` | 9,518 | | |
+| what `boundary` exports | 29,237 | | |
+| what `kuic_base` exports, with a `BTreeMap` | 37,972 | | |
+| those five on one page | 66,944 | | |
+| `js_std`: bytes and text, from JavaScript and back | 1,018 | | |
+| all of `js_std` | 9,070 | | |
 
 - Most of the WebAssembly is the part of Rust's `std` that reports a panic, and it still needs JavaScript to call it, which isn't counted. Nor is what a friendlier API would add to `mir2js`.
 - `moq/js` returns a `bigint` for a number that it reads, and only reads QUIC's form here, where ours looks at a byte for the form first.

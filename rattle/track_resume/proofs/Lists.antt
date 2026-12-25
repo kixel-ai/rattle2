@@ -1,0 +1,57 @@
+-- One more at the end of a list.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lists ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_resume.specs use All, Grows, any, asks, is_asked, is_told, tells
+from Rattle.track_resume.types use command-Command as Command
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use [], Bool, List, Some, false, true, ℕ, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌
+from native.List use get_elem?, set
+from std.Path use refl, subst, sym
+
+pub by_bool : {A : Type 0} (is : Bool) → (is ≡ true → A) → (is ≡ false → A) → A
+by_bool true one _ = one refl
+by_bool false _ other = other refl
+
+mod _ {A : Type 0} where
+  pub any-app : (is : A → Bool) (some more : List A) → any is (some ++ more) ≡ (any is some || any is more)
+  any-app _ [] _ = refl
+  any-app is (one ∷ rest) more = grind_qf only (any-app is rest more)
+
+  pub all-app : (Is : A → Type 0) (some more : List A) → All Is some → All Is more → All Is (some ++ more)
+  all-app _ [] _ _ others = others
+  all-app Is (_ ∷ rest) more (one, each) others = (one, all-app Is rest more each others)
+
+  -- One that is there, one that is put in its place, and all of them by another question with the same answers.
+  pub any-at : (is : A → Bool) (list : List A) (index : ℕ) (it : A) → get_elem? list index ≡ Some it → is it ≡ true → any is list ≡ true
+  any-at _ [] _ _ at _ = absurd (grind_qf only at)
+  any-at _ (_ ∷ _) zero _ at good = grind only (at, good)
+  any-at is (_ ∷ rest) (suc index) it at good = grind only (any-at is rest index it at good)
+
+  pub any-put : (is : A → Bool) (list : List A) (index : ℕ) (old new : A) → get_elem? list index ≡ Some old → is new ≡ true
+      → any is (set list index new) ≡ true
+  any-put _ [] _ _ _ at _ = absurd (grind_qf only at)
+  any-put _ (_ ∷ _) zero _ _ _ good = grind good
+  any-put is (_ ∷ rest) (suc index) old new at good = grind (any-put is rest index old new at good)
+
+  pub any-set : (is : A → Bool) (list : List A) (index : ℕ) (old new : A) → get_elem? list index ≡ Some old → is new ≡ is old
+      → any is (set list index new) ≡ any is list
+  any-set _ [] _ _ _ at _ = absurd (grind_qf only at)
+  any-set _ (_ ∷ _) zero _ _ at same = grind (at, same)
+  any-set is (_ ∷ rest) (suc index) old new at same = grind (any-set is rest index old new at same)
+
+  pub any-same : (is it : A → Bool) → ((one : A) → is one ≡ it one) → (list : List A) → any is list ≡ any it list
+  any-same _ _ _ [] = refl
+  any-same is it same (one ∷ rest) = grind only (same one, any-same is it same rest)
+
+pub stays : (out : List Command) → Grows out out
+stays _ = (λ _ is. is, λ _ _ is. is)
+
+pub grows-app : (old now more : List Command) → Grows old now → Grows old (now ++ more)
+grows-app _ now more (told, asked) =
+    ( λ key was. grind_qf only (any-app (tells key) now more, told key was)
+    , λ source key was. grind_qf only (any-app (asks source key) now more, asked source key was) )
+
+pub grows-on : (old now new : List Command) → Grows old now → Grows now new → Grows old new
+grows-on _ _ _ one other = (λ key was. other.0 key (one.0 key was), λ source key was. other.1 source key (one.1 source key was))

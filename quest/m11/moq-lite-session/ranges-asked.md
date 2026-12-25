@@ -11,7 +11,7 @@
 - **Too many ranges** for one message are joined across the narrowest gap. If the peer refuses that many, the readers hear why.
 - **What a loss settles:** DROP speaks for this subscription alone, OLD only for readers whose max age is no larger than its own, and SKIP for good, in the engine too. END ends those that wait past it. A stream that is reset before its GROUP came is accounted for by its name.
 - **Frames that come before TRACK_INFO** wait, within a limit, or stay in the stream.
-- Which route a reader goes on with belongs to [origins](/quest/m11/moq-origin-resume.md). This only offers a `Joined` start for it.
+- Which route a reader goes on with belongs to [the resume](/README.md#resuming-a-track). This only offers a `Joined` start for it.
 - **Prove** besides: what is asked covers what the readers want and wasn't given up, no group is asked for twice in one subscription, and nobody who waits is forgotten, by the engine's linear `Owed`.
 - **Compare** what goes on the wire with `moq-net` in `just parity`, for random readers that come, change and leave.
 - **Run both sides** against each other, in `klaw` and by random scripts: [`session_serve`](/rattle/session_serve) already answers for any ranges.

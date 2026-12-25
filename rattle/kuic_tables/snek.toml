@@ -10,3 +10,5 @@ deps = [
 
 # What it is a port of.
 [oracle.files."moq.quic-recovery"]
+"rs/kuic/src/endpoint.rs" = "53f1784fe008931caca7fee75ebef498b297a88f"
+"rs/kuic/src/token_memory_cache.rs" = "c8b8270bc3ee1eb085c9aa09a15033d4bf2849f8"

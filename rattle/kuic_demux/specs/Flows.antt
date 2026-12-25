@@ -1,0 +1,55 @@
+-- Which stack an address is pinned to.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌-◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.kuic_demux.types use flows-Addr as Addr, flows-Flows as Flows, flows-Holder as Holder, flows-Pins as Pins, flows-Route as Route
+from Rattle.moq_dial.specs.Names use at as value_at, size as table_size
+from Rattle.moq_dial.specs.Targets use same_bytes as alike
+from Rattle.moq_dial.types use names-Names as Names
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub at : {V : Type 0} → Names V → List ℕ → Option V
+at names name = value_at names name
+
+abbrev pub size : {V : Type 0} → Names V → ℕ
+size names = table_size names
+
+abbrev pub same_bytes : List ℕ → List ℕ → Bool
+same_bytes x y = alike x y
+
+abbrev pub name_of : Addr → List ℕ
+name_of addr = big_endian 16 addr.ip ++ big_endian 2 addr.port
+
+abbrev pub starts_quic : List ℕ → Bool
+starts_quic [] = false
+starts_quic (first ∷ _) = (leb 64 first && ltb first 128) || leb 192 first
+
+abbrev pub is : ℕ → Option ℕ → Bool
+is _ none = false
+is id (some own) = is_eq (nat_cmp own id)
+
+abbrev pub stack : (current : Option ℕ) → Option Pins → Option Route
+stack _ none = none
+stack current (some it) =
+    cond (ltb 0 it.webrtc) (some Route.WebRtc) (cond (ltb 0 it.srt && is it.owner current) (some Route.Srt) none)
+
+abbrev pub stack_of : Flows → Addr → Option Route
+stack_of flows addr = stack flows.current (at flows.pins (name_of addr))
+
+abbrev pub has_pin : Option Pins → Type 0
+has_pin none = Unit {0}
+has_pin (some it) = 0 < it.webrtc + it.srt
+
+abbrev pub fewer : Holder → Pins → Pins
+fewer Holder.WebRtc it = record { webrtc = it.webrtc - 1; owner = it.owner; srt = it.srt }
+fewer (Holder.Srt owner) it = record { webrtc = it.webrtc; owner = it.owner; srt = it.srt - cond (is_eq (nat_cmp it.owner owner)) 1 0 }
+
+abbrev pub if_any : Pins → Option Pins
+if_any it = cond (ltb 0 (it.webrtc + it.srt)) (some it) none
+
+abbrev pub released : Holder → Option Pins → Option Pins
+released _ none = none
+released holder (some it) = if_any (fewer holder it)

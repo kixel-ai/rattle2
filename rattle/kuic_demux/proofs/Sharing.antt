@@ -1,0 +1,195 @@
+-- The goals of `queue.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Sharing ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_demux.crate.needs as needs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.kuic_demux.specs.Flows use at, name_of, same_bytes
+from Rattle.kuic_demux.specs.Queues use Shared, cost_of, held, sent, share
+from Rattle.kuic_demux.types use queue-Queued as Queued
+from Rattle.moq_dial.specs.Lemmas use equal, itself
+from Rattle.moq_dial.specs.Names use among
+from Rattle.moq_dial.types use names-Names as Names
+from Rattle.std.contracts use collections-hash_map-map-HashMap-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from Rattle.std.specs.Collections.Hashed use is_some
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {T : Type 0} where
+  symm : (x y : List ℕ) → same_bytes x y ≡ same_bytes y x
+  symm x y = by_bool (same_bytes x y)
+      (λ e. e ∙ sym (ap (same_bytes y) (equal x y e) ∙ itself y))
+      λ e. by_bool (same_bytes y x)
+        (λ o. absurd (grind only (e, ap (same_bytes x) (equal y x o), itself x)))
+        λ o. e ∙ sym o
+
+  names : List (Queued T) → List (List ℕ)
+  names [] = []
+  names (first ∷ rest) = name_of first.source ∷ names rest
+
+  names_length : (items : List (Queued T)) → length (names items) ≡ length items
+  unfolding names
+  names_length [] = refl
+  names_length (first ∷ rest) = grind only (names_length rest)
+
+  sent_among : (items : List (Queued T)) (name : List ℕ) → among (names items) name ≡ sent items name
+  unfolding names
+  sent_among [] _ = refl
+  sent_among (first ∷ rest) name = ap (λ b. b || among (names rest) name) (symm name (name_of first.source))
+      ∙ ap (λ b. same_bytes (name_of first.source) name || b) (sent_among rest name)
+
+  cost_more : (items : List (Queued T)) (last : Queued T) → cost_of (items ++ [ last ]) ≡ cost_of items + last.cost
+  cost_more [] last = grind
+  cost_more (first ∷ rest) last = omega only (cost_more rest last)
+
+  share_more : (name : List ℕ) (items : List (Queued T)) (last : Queued T)
+      → share name (items ++ [ last ]) ≡ share name items + cond (same_bytes (name_of last.source) name) last.cost 0
+  share_more name [] last = grind
+  share_more name (first ∷ rest) last =
+      let more = share_more name rest last in
+      omega only more
+
+  sent_more : (items : List (Queued T)) (last : Queued T) (name : List ℕ)
+      → sent (items ++ [ last ]) name ≡ (sent items name || same_bytes (name_of last.source) name)
+  sent_more [] last name = grind_qf
+  sent_more (first ∷ rest) last name =
+      ap (λ b. same_bytes (name_of first.source) name || b) (sent_more rest last name)
+        ∙ apart (same_bytes (name_of first.source) name) (sent rest name) (same_bytes (name_of last.source) name)
+    where
+      apart : (a b c : Bool) → (a || (b || c)) ≡ ((a || b) || c)
+      apart true _ _ = refl
+      apart false _ _ = refl
+
+  -- Whoever has a share has an item.
+  sent_some : (items : List (Queued T)) (name : List ℕ) → sent items name ≡ false → share name items ≡ 0
+  sent_some [] _ _ = refl
+  sent_some (first ∷ rest) name e = by_bool (same_bytes (name_of first.source) name)
+      (λ here. absurd (grind only (here, e)))
+      λ here. grind only (here, sent_some rest name (grind only (here, e)))
+
+  part_of : (name : List ℕ) (items : List (Queued T)) → share name items ≤ cost_of items
+  part_of _ [] = omega
+  part_of name (first ∷ rest) = by_bool (same_bytes (name_of first.source) name)
+      (λ here. grind only (here, part_of name rest))
+      λ here. grind only (here, part_of name rest)
+
+  pushed : {items : List (Queued T)} {sources more : Names ℕ} {cost capacity : ℕ} → Shared items sources cost capacity
+      → (last : Queued T) (name : List ℕ) → name_of last.source ≡ name
+      → last.cost ≤ capacity - cost → last.cost ≤ capacity / 8 - share name items
+      → ((other : List ℕ) → at more other ≡ cond (same_bytes name other) (some (share name items + last.cost)) (at sources other))
+      → Shared (items ++ [ last ]) more (cost + last.cost) capacity
+  pushed {items} {sources} {more} {cost} {capacity} it last name is fits fair each = record {
+      all = omega only (cost_more items last, it.all);
+      total = omega only (fits, it.total);
+      each = λ other. by_bool (same_bytes name other)
+        (λ e. ap held (each other ∙ ap (λ b. cond b (some (share name items + last.cost)) (at sources other)) e)
+          ∙ ap (λ n. share n items + last.cost) (equal name other e)
+          ∙ sym (share_more other items last ∙ ap (λ b. share other items + cond b last.cost 0) (ap (λ n. same_bytes n other) is ∙ e)))
+        λ e.
+          let no_more = share_more other items last ∙ ap (λ b. share other items + cond b last.cost 0) (ap (λ n. same_bytes n other) is ∙ e) in
+          ap held (each other ∙ ap (λ b. cond b (some (share name items + last.cost)) (at sources other)) e) ∙ it.each other ∙ omega only no_more;
+      fair = λ other. by_bool (same_bytes name other)
+        (λ e.
+          let more_of = share_more other items last ∙ ap (λ b. share other items + cond b last.cost 0) (ap (λ n. same_bytes n other) is ∙ e) in
+          let same = ap (λ n. share n items) (equal name other e) in
+          omega only (more_of, same, fair, it.fair other))
+        λ e.
+          let no_more = share_more other items last ∙ ap (λ b. share other items + cond b last.cost 0) (ap (λ n. same_bytes n other) is ∙ e) in
+          omega only (no_more, it.fair other);
+      known = λ other there. sent_more items last other ∙ by_bool (same_bytes name other)
+        (λ e. right (sent items other) _ (ap (λ n. same_bytes n other) is ∙ e))
+        λ e. ap (λ b. b || same_bytes (name_of last.source) other)
+          (it.known other (ap is_some (sym (each other ∙ ap (λ b. cond b (some (share name items + last.cost)) (at sources other)) e)) ∙ there));
+    }
+    where
+      right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+      right true _ _ = refl
+      right false _ e = e
+
+  popped : {first : Queued T} {rest : List (Queued T)} {sources left : Names ℕ} {cost capacity : ℕ} (value : Option ℕ)
+      → Shared (first ∷ rest) sources cost capacity
+      → held value ≡ share (name_of first.source) rest
+      → (is_some value ≡ true → share (name_of first.source) rest ≡ 0 → ⊥)
+      → ((other : List ℕ) → at left other ≡ cond (same_bytes (name_of first.source) other) value (at sources other))
+      → Shared rest left (cost - first.cost) capacity
+  popped {first} {rest} {sources} {left} {cost} {capacity} value it has some_left each = record {
+      all = omega only it.all;
+      total = omega only it.total;
+      each = λ other. by_bool (same_bytes name other)
+        (λ e. ap held (each other ∙ ap (λ b. cond b value (at sources other)) e) ∙ has ∙ ap (λ n. share n rest) (equal name other e))
+        λ e. ap held (each other ∙ ap (λ b. cond b value (at sources other)) e) ∙ it.each other ∙ ap (λ b. cond b first.cost 0 + share other rest) e ∙ omega;
+      fair = λ other.
+        let was = it.fair other in
+        by_bool (same_bytes name other) (λ e. grind only (was, e)) λ e. grind only (was, e);
+      known = λ other there. by_bool (same_bytes name other)
+        (λ e.
+          let some_value = sym (ap is_some (each other ∙ ap (λ b. cond b value (at sources other)) e)) ∙ there in
+          by_bool (sent rest other) (λ yes_. yes_) λ none_.
+            absurd (some_left some_value (ap (λ n. share n rest) (equal name other e) ∙ sent_some rest other none_)))
+        λ e. ap (λ b. b || sent rest other) (sym e)
+          ∙ it.known other (sym (ap is_some (each other ∙ ap (λ b. cond b value (at sources other)) e)) ∙ there);
+    }
+    where
+      name : List ℕ
+      name = name_of first.source
+
+  parted : (items rest : List (Queued T)) (first : Queued T) → get_elem? items 0 ≡ some first → rest ≡ drop 1 items → items ≡ first ∷ rest
+  parted [] _ _ e _ = absurd (grind only e)
+  parted (own ∷ more) rest first e is = grind only (e, is)
+
+mod _ {𝓁} ⦃the-deque : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃the-map : collections-hash_map-map-HashMap-read-Hidden {𝓁}⦄ where
+  pub queue-impl-Queue-T-sources-returns : needs.queue-impl-Queue-T-sources-returns-goal {𝓁}
+  queue-impl-Queue-T-sources-returns _ known =
+      let items = known.args.self.now.items in
+      let few = known.len.ensures.covered (names items) λ name there. sent_among items name ∙ known.ranges.self-invariant.valid.known name there in
+      omega only (few, names_length items)
+
+  pub queue-impl-Queue-T-push-invariant_of-self : needs.queue-impl-Queue-T-push-invariant_of-self-goal {𝓁}
+  queue-impl-Queue-T-push-invariant_of-self _ known =
+      let old = known.args.self.old in
+      let name = name_of known.args.source in
+      let put : known.to_vec.result ≡ name = grind only (equal_clones, known.to_vec.ensures.value, known.name.ensures.value) in
+      let last : Queued _ = record { source = known.args.source; cost = known.args.cost; item = known.args.item } in
+      let has : known.held-held.result ≡ share name old.items = known.held-held.ensures.value in
+      let after = pushed known.ranges.self-invariant.valid last name refl known.if-cost-capacity.is
+        (omega only (known.if-cost-capacity-else-cost-capacity.is, has))
+        λ other. known.put.ensures.is other ∙ ap (λ n. cond (same_bytes n other) (some (known.held-held.result + known.args.cost)) (at old.sources other)) put
+          ∙ ap (λ n. cond (same_bytes name other) (some (n + known.args.cost)) (at old.sources other)) has in
+      record { valid = subst (λ l. Shared l known.borrow-put.new (old.cost + known.args.cost) old.capacity) (sym known.push_back.ensures.value) after }
+
+  pub queue-impl-Queue-T-pop-returns-clause-some : needs.queue-impl-Queue-T-pop-returns-clause-some-goal {𝓁}
+  queue-impl-Queue-T-pop-returns-clause-some _ known item is =
+      let first = known.in-Some.field-0 in
+      let shape = parted known.args.self.old.items known.borrow-pop_front.new first (sym known.pop_front-cost.ensures.first ∙ known.in-Some.is) known.pop_front-cost.ensures.rest in
+      (first, grind only is, shape ∙ ap (λ q. first ∷ q.items) (sym known.end-self))
+
+  pub queue-impl-Queue-T-pop-invariant_of-self : needs.queue-impl-Queue-T-pop-invariant_of-self-goal {𝓁}
+  queue-impl-Queue-T-pop-invariant_of-self _ known =
+      let old = known.args.self.old in
+      let first = known.in-Some.field-0 in
+      let rest = known.borrow-pop_front.new in
+      let shape = parted old.items rest first (sym known.pop_front-cost.ensures.first ∙ known.in-Some.is) known.pop_front-cost.ensures.rest in
+      let seen : known.in_ok-source.field-0.now ≡ first =
+        grind only (known.front-source.ensures.value, known.in_ok-source.is, known.pop_front-cost.ensures.first, known.in-Some.is) in
+      let name = name_of first.source in
+      let named : known.name-name.result ≡ name = known.name-name.ensures.value ∙ ap (λ i. name_of i.source) seen in
+      let has : known.held-held.result ≡ first.cost + share name rest =
+        known.held-held.ensures.value ∙ ap (λ i. share (name_of i.source) old.items) seen ∙ ap (share name) shape
+          ∙ ap (λ b. cond b first.cost 0 + share name rest) (itself name) in
+      let valid = subst (λ l. Shared l old.sources old.cost old.capacity) shape known.ranges.self-invariant.valid in
+      record { valid = elim known.if-held-cost.branch [
+          | inl way ↦ popped none valid (omega only (has, way.if-held-cost.is)) (λ e. absurd (grind only e))
+              λ other. ap (λ n. at n other) way.self-sources-is ∙ way.take.ensures.is other ∙ ap (λ n. cond (same_bytes n other) none (at old.sources other)) named
+          | inr way ↦
+            let put : way.to_vec.result ≡ name = grind only (equal_clones, way.to_vec.ensures.value, named) in
+            popped (some (known.held-held.result - first.cost)) valid (omega only has)
+              (λ _ nothing. absurd (way.if-held-cost.is (omega only (has, nothing))))
+              λ other. ap (λ n. at n other) way.self-sources-is ∙ way.put.ensures.is other
+                ∙ ap (λ n. cond (same_bytes n other) (some (known.held-held.result - first.cost)) (at old.sources other)) put
+        ] }

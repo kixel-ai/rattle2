@@ -1,0 +1,38 @@
+-- What a queue's items cost, in all and by source.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌≤◌
+from Rattle.kuic_demux.specs.Flows use at, name_of, same_bytes
+from Rattle.kuic_demux.types use queue-Queued as Queued
+from Rattle.moq_dial.types use names-Names as Names
+from Rattle.std.specs.Collections.Hashed use is_some
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub held : Option ℕ → ℕ
+held none = 0
+held (some it) = it
+
+mod _ {T : Type 0} where
+  abbrev pub cost_of : List (Queued T) → ℕ
+  cost_of [] = 0
+  cost_of (first ∷ rest) = first.cost + cost_of rest
+
+  abbrev pub share : List ℕ → List (Queued T) → ℕ
+  share _ [] = 0
+  share name (first ∷ rest) = cond (same_bytes (name_of first.source) name) first.cost 0 + share name rest
+
+  abbrev pub sent : List (Queued T) → List ℕ → Bool
+  sent [] _ = false
+  sent (first ∷ rest) name = same_bytes (name_of first.source) name || sent rest name
+
+  abbrev pub Popped : T → (old new : List (Queued T)) → Type 0
+  Popped item old new = (first : Queued T) × (first.item ≡ item) × (old ≡ first ∷ new)
+
+  pub record Shared (items : List (Queued T)) (sources : Names ℕ) (cost capacity : ℕ) : Type 0 where
+    pub all : cost ≡ cost_of items
+    pub total : cost ≤ capacity
+    pub each : (name : List ℕ) → held (at sources name) ≡ share name items
+    pub fair : (name : List ℕ) → share name items ≤ capacity / 8
+    -- A source is known only while it has an item here.
+    pub known : (name : List ℕ) → is_some (at sources name) ≡ true → sent items name ≡ true

@@ -5,21 +5,22 @@
 pub struct Budget {
     pub ranges: usize,
     pub bytes: usize,
-    most: Limits,
+    most: RangeLimits,
     ghost within: { (ranges ≤ most.ranges) × (bytes ≤ most.bytes) },
 }
 
+/// How many ranges the peer's subscriptions may have together, beyond the first of each.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Limits {
+pub struct RangeLimits {
     pub ranges: usize,
     /// As they are on the wire.
     pub bytes: usize,
 }
 
-impl Limits {
+impl RangeLimits {
     /// Plenty for a relay's readers. `moq-net` has no limit unless one is set, and proposes 1,000 ranges.
-    pub fn new() -> Limits {
-        Limits { ranges: 256, bytes: 16 * 1024 }
+    pub fn new() -> RangeLimits {
+        RangeLimits { ranges: 256, bytes: 16 * 1024 }
     }
 }
 
@@ -38,13 +39,13 @@ impl Share {
 }
 
 impl Budget {
-    pub fn new(most: Limits) -> Budget
+    pub fn new(most: RangeLimits) -> Budget
         ensures { (result.ranges ≡ 0) × (result.bytes ≡ 0) × (result.most ≡ most) }
     {
         Budget { ranges: 0, bytes: 0, most }
     }
 
-    pub fn most(&self) -> Limits
+    pub fn most(&self) -> RangeLimits
         ensures { result ≡ self.now.most }
     {
         self.most

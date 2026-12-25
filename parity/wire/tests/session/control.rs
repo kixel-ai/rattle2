@@ -16,7 +16,7 @@ use moq_net::{
     Client, Error, Prefix, Prefixes, Server, Session, SessionError, StreamError, Version,
 };
 use moq_session::{
-    Config, Endpoint, Estimate, Event, Info, Limits, Origin, Probing, Rights, Start, Stream, Token,
+    Config, Endpoint, Estimate, Event, Info, Limits, Origin, Probing, RangeLimits, Rights, Start, Stream, Token,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -177,6 +177,7 @@ fn endpoint(is_client: bool, rights: Rights) -> Endpoint {
             streams: 256,
             groups: 32,
         },
+        ranges: RangeLimits::new(),
         is_client,
         takes_tokens: true,
         probing: Probing::Increase,

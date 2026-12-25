@@ -145,6 +145,8 @@ public_type moq_session::edge::Config {
     derive "PartialEq"
     derive "Eq"
     field "limits" "Limits" public
+    field "ranges" "RangeLimits" public
+    doc How many ranges the peer's subscriptions may have together, beyond the first of each.
     field "is_client" "bool" public
     doc This side opened the connection.
     field "takes_tokens" "bool" public
@@ -182,10 +184,16 @@ public_type moq_session::edge::Event {
     derive "Eq"
     enum
     variant "Open" named
-    doc Open a stream, and call it so. Higher priorities go first.
+    doc Open a stream, and call it so. Higher priorities go first, and of those with the same one a higher order.
     field "stream" "Stream" private
     field "is_bidi" "bool" private
     field "priority" "i8" private
+    field "order" "i64" private
+    variant "Priority" named
+    doc Send it with this priority and order from now on.
+    field "stream" "Stream" private
+    field "priority" "i8" private
+    field "order" "i64" private
     variant "Write" tuple
     doc Write `bytes`, and say with `wrote` how many went, until there are none. This comes once for that.
     field "0" "Stream" private
@@ -213,6 +221,11 @@ public_type moq_session::edge::Event {
     doc The peer refused or broke it, with this code.
     field "0" "Stream" private
     field "1" "u32" private
+    variant "Wanted" named
+    doc A subscriber of this track wants a new group, with this key or a later one. The track's `refresh_ratio` and
+    doc `refresh_interval` say if it gets one, which is up to the application. Only tracks that have one of them hear of that.
+    field "track" "Track" private
+    field "group" "u64" private
     variant "Setup" tuple
     doc The peer's SETUP came, so its path and its credential are known.
     field "0" "Stream" private
@@ -534,7 +547,7 @@ public_fn "moq_session::edge::impl-Endpoint::is_quiet" {
 }
 public_fn "moq_session::edge::impl-Endpoint::publish" {
     doc Offers a track of a broadcast to the peer. False if the path isn't one, the broadcast has a track of that name or 256
-    doc already, or what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
+    doc already, or what `info` says can't be sent, or isn't so: this side has no maximum age, times or compression yet.
     doc
     doc A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path that
     doc is announced, even if that has no track yet, so publish the tracks of a new run before announcing it. If none is
@@ -932,8 +945,17 @@ public_fn "moq_session::edge::impl-Endpoint::finish_track" {
     receiver "&mut self" "moq_session::edge::Endpoint"
     parameter track "Track" "session_edge::Track"
 }
+public_fn "moq_session::edge::impl-Endpoint::declare_gap" {
+    doc Says that the groups from `from` to before `end` never come. Those that did stay.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter track "Track" "session_edge::Track"
+    parameter from "u64"
+    parameter end "u64"
+}
 public_fn "moq_session::edge::impl-Endpoint::close_track" {
-    doc Drops a track with its groups, and offers it no more.
+    doc Drops a track with its groups, and offers it no more. The peer's subscriptions to it end too.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -992,6 +1014,14 @@ public_fn moq_session::naming::list_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn moq_session::serving::serve_cases {
+    doc A peer asks for some ranges of a track, and changes them while groups come, end, get lost or never come, as the script says. It may
+    doc read slowly, and stop the streams of groups. Each group of its ranges gets one stream, and that at the most urgent of those
+    doc that want it, or the peer hears once why not. In the end it was told of each, and nothing is left. 0 if that isn't so.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_type moq_session::session::Action {
     doc What the driver does.
     derive "Clone"
@@ -1004,6 +1034,12 @@ public_type moq_session::session::Action {
     field "stream" "Id" private
     field "is_bidi" "bool" private
     field "priority" "i8" private
+    field "order" "i64" private
+    variant "Prefer" named
+    doc Send it with this priority and order from now on.
+    field "stream" "Id" private
+    field "priority" "i8" private
+    field "order" "i64" private
     variant "Write" tuple
     doc Write `bytes`, and say with `wrote` how many went. Once, until all of them did.
     field "0" "Id" private
@@ -1029,6 +1065,10 @@ public_type moq_session::session::Action {
     doc Something else came on a stream.
     field "0" "Id" private
     field "1" "Notice" private
+    variant "Wanted" tuple
+    doc A subscriber of this track wants a new group, of this key or a later one.
+    field "0" "Id" private
+    field "1" "u64" private
     variant "Verdict" tuple
     doc The peer said something else of one of our tokens, by its number.
     field "0" "u64" private
@@ -1065,6 +1105,8 @@ public_type moq_session::session::Options {
     field "streams" "u32" public
     doc About how many streams there are at most, and how many groups of one subscription of the peer's.
     field "groups" "usize" public
+    field "ranges" "RangeLimits" public
+    doc How many ranges the peer's subscriptions may have together, beyond the first of each.
     field "is_client" "bool" public
     doc We opened the connection.
     field "rights" "Rights" public
@@ -1085,6 +1127,8 @@ public_type moq_session::session::Session {
     field "streams" "Streams<Role, News>" private
     field "groups" "usize" private
     doc How many groups of a subscription are open at once.
+    field "budget" "Budget" private
+    doc What the ranges of the peer's subscriptions take.
     field "shelves" "Shelves" private
     doc The tracks that the peer can subscribe to.
     field "me" "Option<NodeName>" private
@@ -1164,7 +1208,7 @@ public_fn "moq_session::session::impl-Session::due" {
     clause "ensures"
 }
 public_fn "moq_session::session::impl-Session::due_group" {
-    doc When a group's time is up, whose stream may be stuck, in the engine's ticks.
+    doc When a group's time is up, whose stream may be stuck or which has none yet, in the engine's ticks.
     on "Session" "moq_session::session::Session"
     total
     receiver "&self" "moq_session::session::Session"
@@ -1263,6 +1307,19 @@ public_fn "session_edge::impl-Stream::serial" {
     total
     receiver "self" "session_edge::Stream"
     result "u64"
+}
+public_fn "session_edge::impl-Track::serial" {
+    doc What tells it from any other that this endpoint has or had.
+    on "Track" "session_edge::Track"
+    total
+    receiver "self" "session_edge::Track"
+    result "u64"
+}
+public_fn "session_ranges::budget::impl-RangeLimits::new" {
+    doc Plenty for a relay's readers. `moq-net` has no limit unless one is set, and proposes 1,000 ranges.
+    on "RangeLimits" "session_ranges::budget::RangeLimits"
+    total
+    result "RangeLimits" "session_ranges::budget::RangeLimits"
 }
 crate kio
 public_type kio::clock::Instant {
@@ -1643,6 +1700,7 @@ public_type session_edge::Limits {
     implements "Eq"
 }
 crate session_checks
+crate range_checks
 crate session_streams
 crate session_tracks
 public_type session_tracks::subscribe::Outcome {
@@ -1684,6 +1742,23 @@ public_type session_control::access::Rights {
     implements "Eq"
     drop "session_control::access::Rights::impl-Drop::drop"
 }
+crate session_ranges
+public_type session_ranges::budget::RangeLimits {
+    doc How many ranges the peer's subscriptions may have together, beyond the first of each.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "ranges" "usize" public
+    field "bytes" "usize" public
+    doc As they are on the wire.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+crate session_serve
 crate kixel_route
 crate kixel_relay
 crate kixel_node

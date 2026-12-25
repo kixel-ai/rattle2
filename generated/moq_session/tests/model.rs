@@ -18,8 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use moq_session as session;
 use moq_session::{
-    Announced, Config, Endpoint, Event, Identity, Info, Limits, Listed, Origin, Probing, Reader,
-    Rights, Start, Stream, Token, Track,
+    Announced, Config, Endpoint, Event, Identity, Info, Limits, Listed, Origin, Probing,
+    RangeLimits, Reader, Rights, Start, Stream, Token, Track,
 };
 
 #[path = "../../session_model.rs"]
@@ -364,6 +364,7 @@ impl End {
         let has_tokens = matches!(scene.life, Life::Expires | Life::Retries);
         let config = Config {
             limits,
+            ranges: RangeLimits::new(),
             is_client: side == SUBSCRIBER,
             takes_tokens: has_tokens,
             probing: Probing::None,

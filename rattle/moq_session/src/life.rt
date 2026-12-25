@@ -1,7 +1,7 @@
 //! Two endpoints whose rights, estimates and time change while a track goes from one to the other, for Rattle's interpreter
 //! and the translation. What the peer may have is kept here a second time, to check each byte that is sent.
 
-use crate::edge::{Announced, Config, Endpoint, Estimate, Event, Identity, Info, Limits, Origin, Probing, Ranges, Rights, Start, Stream, Token};
+use crate::edge::{Announced, Config, Endpoint, Estimate, Event, Identity, Info, Limits, Origin, Probing, RangeLimits, Rights, Start, Stream, Token};
 use session_checks::pair::{Pair, write};
 use crate::cases::FIRST_GROUP;
 use session_checks::script::{Script, fold};
@@ -48,7 +48,7 @@ impl Ledger {
 
 fn config(is_client: bool, streams: u32) -> Config {
     let origin = Origin::new(if is_client { 9 } else { 7 });
-    Config { limits: Limits { streams, groups: 2 }, ranges: Ranges::new(), is_client, takes_tokens: !is_client, probing: Probing::Increase, origin }
+    Config { limits: Limits { streams, groups: 2 }, ranges: RangeLimits::new(), is_client, takes_tokens: !is_client, probing: Probing::Increase, origin }
 }
 
 /// The rights to the track, or to something that is spelled much like it.

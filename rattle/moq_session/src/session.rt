@@ -7,7 +7,7 @@ ghost { use Rattle.session_control.specs as control };
 ghost { use Rattle.session_parts.types as parts };
 ghost { use Rattle.session_streams.types as table };
 
-use session_ranges::budget::{Budget, Limits};
+use session_ranges::budget::{Budget, RangeLimits};
 use session_serve::publish::Publication;
 use crate::stream::{News, Notice, Role, Stream};
 use session_control::access::{Access, Rights};
@@ -85,7 +85,7 @@ pub struct Options {
     pub streams: u32,
     pub groups: usize,
     /// How many ranges the peer's subscriptions may have together, beyond the first of each.
-    pub ranges: Limits,
+    pub ranges: RangeLimits,
     /// We opened the connection.
     pub is_client: bool,
     /// What the peer may do by the connection itself, without another token.

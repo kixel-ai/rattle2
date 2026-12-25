@@ -1,7 +1,7 @@
 //! What Rattle's interpreter and the translation both run of a peer that asks for many ranges of a track and changes them,
 //! beside a model of what it may expect.
 
-use crate::edge::{Config, Endpoint, Event, Group, Identity, Info, Limits, Origin, Probing, Ranges, Rights, Stream, Track};
+use crate::edge::{Config, Endpoint, Event, Group, Identity, Info, Limits, Origin, Probing, RangeLimits, Rights, Stream, Track};
 use moq_coding::coding::{Decoder, Encoder};
 use moq_coding::{Order, Path, StreamError};
 use moq_lite::message::{decode, encode, encode_typed};
@@ -484,7 +484,7 @@ pub(crate) fn serve(bytes: &[u8]) -> Result<u64, u64> {
         _ => Limits { streams: 4 + (how / 4 % 4) as u32, groups: 32 },
     };
     let is_lossy = how / 16 % 4 == 0;
-    let config = Config { limits, ranges: Ranges::new(), is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(7) };
+    let config = Config { limits, ranges: RangeLimits::new(), is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(7) };
     let (capacity, slabs) = if is_lossy { (1 << 11, 40) } else { (1 << 30, 1000) };
     let mut end = Endpoint::with_config(capacity, 48, slabs, config, Rights::all(), None, None);
     let Some(source) = end.open_track() else { return Err(110) };

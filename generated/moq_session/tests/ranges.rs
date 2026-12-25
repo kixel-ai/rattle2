@@ -1,0 +1,596 @@
+//! A peer that asks for several ranges of our track, and changes them. `serve_cases` has any script of that, beside a model of what
+//! it may expect. These are the limits, which no script gets to, and what an application sees.
+
+use moq_session::{
+    Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, RangeLimits, Rights, Stream,
+    Track, serve_cases,
+};
+
+#[path = "../../session_wire.rs"]
+mod session_wire;
+
+use session_wire::{
+    Anchor, Answer, Asked, Edge, Edit, Fate, Slice, Why, answers, fates, slice, subscribe, update,
+};
+
+const INTERNAL: u32 = 0x0;
+const TOO_FAR_BEHIND: u32 = 0x5;
+const NOT_SUPPORTED: u32 = 0x30;
+const UNROUTABLE: u32 = 0x36;
+
+/// How a stream ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Over {
+    Fin,
+    Reset(u32),
+}
+
+/// A stream that the publisher opened.
+struct Given {
+    stream: Stream,
+    bytes: Vec<u8>,
+    rank: (i8, i64),
+    over: Option<Over>,
+}
+
+/// One subscription of the peer's.
+struct Talk {
+    stream: Stream,
+    bytes: Vec<u8>,
+    over: Option<Over>,
+}
+
+struct Peer {
+    end: Endpoint,
+    talks: Vec<Talk>,
+    given: Vec<Given>,
+    others: Vec<Event>,
+    /// It doesn't read the groups' streams.
+    is_stuck: bool,
+}
+
+fn config(limits: Limits, ranges: RangeLimits) -> Config {
+    Config {
+        limits,
+        ranges,
+        is_client: false,
+        takes_tokens: false,
+        probing: Probing::None,
+        origin: Origin::new(7),
+    }
+}
+
+const MANY: Limits = Limits {
+    streams: 256,
+    groups: 32,
+};
+
+impl Peer {
+    fn new(config: Config) -> Peer {
+        let mut end = Endpoint::with_config(1 << 24, 64, 10_000, config, Rights::all(), None, None);
+        // Its SETUP, which says nothing.
+        let setup = end.accept(false).unwrap();
+        assert_eq!(end.recv(setup, &[1, 1, 0]), 3);
+        let mut peer = Peer {
+            end,
+            talks: Vec::new(),
+            given: Vec::new(),
+            others: Vec::new(),
+            is_stuck: false,
+        };
+        peer.drive();
+        peer
+    }
+
+    /// A track of the broadcast `a`, with a frame in each of these groups.
+    fn track(&mut self, name: &str, info: Info, keys: impl Iterator<Item = u64>) -> Track {
+        let track = self.end.open_track().unwrap();
+        let identity = Identity::named("i").unwrap();
+        assert!(self.end.publish("a", &identity, name, info, track));
+        for key in keys {
+            self.put(track, key);
+        }
+        track
+    }
+
+    fn put(&mut self, track: Track, key: u64) {
+        let group = self.end.begin(track, key).unwrap();
+        assert_eq!(self.end.write(group, &key.to_be_bytes(), 0), Some(8));
+        assert!(self.end.finish(group));
+    }
+
+    fn ask(&mut self, track: &str, ranges: &[Asked]) -> usize {
+        let stream = self.end.accept(true).unwrap();
+        self.talks.push(Talk {
+            stream,
+            bytes: Vec::new(),
+            over: None,
+        });
+        let at = self.talks.len() - 1;
+        self.say(at, &subscribe(at as u64, "a", track, ranges));
+        at
+    }
+
+    fn change(&mut self, at: usize, edit: &Edit) {
+        self.say(at, &update(edit));
+    }
+
+    fn say(&mut self, at: usize, bytes: &[u8]) {
+        assert_eq!(self.end.recv(self.talks[at].stream, bytes), bytes.len());
+        self.drive();
+    }
+
+    fn fin(&mut self, at: usize) {
+        self.end.fin(self.talks[at].stream);
+        self.drive();
+    }
+
+    fn take(end: &mut Endpoint, stream: Stream, into: &mut Vec<u8>) {
+        loop {
+            let bytes = end.bytes(stream);
+            let count = bytes.len();
+            into.extend(bytes);
+            end.wrote(stream, count);
+            if count == 0 {
+                return;
+            }
+        }
+    }
+
+    fn drive(&mut self) {
+        loop {
+            match self.end.next() {
+                Event::Idle => return,
+                Event::Busy => {}
+                Event::Open {
+                    stream,
+                    is_bidi: false,
+                    priority,
+                    order,
+                } => self.given.push(Given {
+                    stream,
+                    bytes: Vec::new(),
+                    rank: (priority, order),
+                    over: None,
+                }),
+                Event::Priority {
+                    stream,
+                    priority,
+                    order,
+                } => {
+                    let rank = &mut self.given(stream).unwrap().rank;
+                    assert_ne!(*rank, (priority, order), "it says no news");
+                    *rank = (priority, order);
+                }
+                Event::Write(stream) => {
+                    let serial = stream.serial();
+                    let talk = self
+                        .talks
+                        .iter_mut()
+                        .find(|it| it.stream.serial() == serial);
+                    if let Some(it) = talk {
+                        Peer::take(&mut self.end, stream, &mut it.bytes);
+                        continue;
+                    }
+                    let given = self
+                        .given
+                        .iter_mut()
+                        .find(|it| it.stream.serial() == serial);
+                    if let Some(it) = given.filter(|_| !self.is_stuck) {
+                        Peer::take(&mut self.end, stream, &mut it.bytes);
+                    }
+                }
+                Event::Finish(stream) => self.over(stream, Over::Fin),
+                Event::Reset(stream, code) => self.over(stream, Over::Reset(code)),
+                event => self.others.push(event),
+            }
+        }
+    }
+
+    fn given(&mut self, stream: Stream) -> Option<&mut Given> {
+        self.given
+            .iter_mut()
+            .find(|it| it.stream.serial() == stream.serial())
+    }
+
+    fn over(&mut self, stream: Stream, how: Over) {
+        if let Some(it) = self.given(stream) {
+            it.over = Some(how);
+        }
+        let serial = stream.serial();
+        for it in &mut self.talks {
+            if it.stream.serial() == serial {
+                it.over = Some(how);
+            }
+        }
+    }
+
+    /// The groups that a subscription got, in the order of their streams.
+    fn slices(&self, at: usize) -> Vec<Slice> {
+        self.given
+            .iter()
+            .filter(|it| it.bytes.first() == Some(&0))
+            .filter_map(|it| slice(&it.bytes))
+            .filter(|it| it.subscription == at as u64)
+            .collect()
+    }
+
+    fn keys(&self, at: usize) -> Vec<u64> {
+        self.slices(at).iter().map(|it| it.key).collect()
+    }
+
+    fn answers(&self, at: usize) -> Vec<Answer> {
+        answers(&self.talks[at].bytes)
+    }
+
+    fn over_of(&self, at: usize) -> Option<Over> {
+        self.talks[at].over
+    }
+}
+
+/// So many random scripts, whose length is below `most`.
+fn scripts(count: u32, most: u64) {
+    let mut state = 7u64;
+    let mut next = || {
+        // SplitMix64
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut it = state;
+        it = (it ^ (it >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        it = (it ^ (it >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        it ^ (it >> 31)
+    };
+    let count = std::env::var("SCRIPTS").map_or(count, |it| it.parse().expect("a number"));
+    for _ in 0..count {
+        let script: Vec<u8> = (0..next() % most).map(|_| next() as u8).collect();
+        assert_ne!(serve_cases(&script), 0, "{script:?}");
+    }
+}
+
+/// Whatever is asked, changed, published and lost, each group gets one stream or one word, at the right time.
+#[test]
+fn any_script_is_served() {
+    let (count, most) = if cfg!(miri) { (6, 40) } else { (5000, 120) };
+    scripts(count, most);
+}
+
+/// Every script of a few steps, of those that matter most, after these first bytes.
+fn short_scripts(first: &[u8]) {
+    // A new group, a gap before one, a late one, an end, an abort, a declared gap, more time, updates, and a slow reader.
+    let steps: [&[u8]; 11] = [
+        &[0, 1],
+        &[0, 8],
+        &[5, 1],
+        &[4, 1],
+        &[4, 0],
+        &[6, 0x2c],
+        &[7, 5],
+        &[8, 1, 0, 33],
+        &[8, 0x21, 9, 5, 0x14, 3, 0x22],
+        &[10, 0],
+        &[12, 8],
+    ];
+    let depth = 4;
+    for number in 0..steps.len().pow(depth) {
+        let mut script = first.to_vec();
+        let mut number = number;
+        for _ in 0..depth {
+            script.extend(steps[number % steps.len()]);
+            number /= steps.len();
+        }
+        assert_ne!(serve_cases(&script), 0, "{script:?}");
+    }
+}
+
+/// A history range and a live join that overlap, with few streams.
+#[test]
+#[cfg_attr(miri, ignore = "random scripts are enough")]
+fn every_short_script_with_few_streams() {
+    short_scripts(&[3, 0x23, 1, 6, 0, 4, 0x11, 0]);
+}
+
+/// The same with few groups at once.
+#[test]
+#[cfg_attr(miri, ignore = "random scripts are enough")]
+fn every_short_script_with_few_groups() {
+    short_scripts(&[2, 0x23, 1, 6, 0, 4, 0x11, 0]);
+}
+
+/// More ranges, and enough room for all.
+#[test]
+#[cfg_attr(miri, ignore = "random scripts are enough")]
+fn every_short_script_with_room() {
+    short_scripts(&[0, 0x43, 4, 0x12, 0, 9, 3, 3, 14, 0x35, 2]);
+}
+
+/// The peer asks for three ranges in its first bytes and for nothing more, so one round trip is enough for all.
+#[test]
+fn a_request_with_a_fin_gets_each_group_once() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", Info::new(), 0..10);
+    let ranges = [
+        Asked::groups(0, 3),
+        Asked::groups(2, 5),
+        Asked::groups(8, 20),
+    ];
+    let at = peer.ask("v", &ranges);
+    peer.fin(at);
+    let edge = Edge::Largest(9, 0, true);
+    let starts = [(0, 0), (1, 2), (2, 8)].map(|(id, key)| Answer::Start(id, Some(key), edge));
+    assert_eq!(peer.answers(at), starts);
+    assert_eq!(peer.keys(at), [0, 1, 2, 3, 4, 8, 9]);
+    // The last one still wants what comes.
+    assert_eq!(peer.over_of(at), None);
+    peer.put(track, 10);
+    peer.end.finish_track(track);
+    peer.drive();
+    assert_eq!(peer.keys(at), [0, 1, 2, 3, 4, 8, 9, 10]);
+    assert_eq!(peer.answers(at)[3..], [Answer::End(11)]);
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+}
+
+/// An update changes what is still to come, and says no START again.
+#[test]
+fn an_update_answers_what_it_adds() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", Info::new(), 0..10);
+    let at = peer.ask("v", &[Asked::groups(0, 2), Asked::groups(7, 9)]);
+    assert_eq!(peer.keys(at), [0, 1, 7, 8]);
+    let edit = Edit {
+        remove: vec![0],
+        add: vec![Asked::groups(1, 5)],
+        retune: vec![(1, 5, false, None)],
+        wanted: None,
+    };
+    peer.change(at, &edit);
+    assert_eq!(peer.keys(at), [0, 1, 7, 8, 2, 3, 4]);
+    let ids: Vec<u64> = peer
+        .answers(at)
+        .iter()
+        .map(|it| match it {
+            Answer::Start(id, _, _) => *id,
+            it => panic!("{it:?}"),
+        })
+        .collect();
+    assert_eq!(ids, [0, 1, 2]);
+    // A group that got a stream gets no other one, also if its range comes again.
+    let edit = Edit {
+        remove: vec![1, 2],
+        add: vec![Asked::ALL],
+        ..Edit::default()
+    };
+    peer.change(at, &edit);
+    peer.end.finish_track(track);
+    peer.fin(at);
+    let mut keys = peer.keys(at);
+    keys.sort_unstable();
+    assert_eq!(keys, Vec::from_iter(0..10));
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+}
+
+fn live(max: Option<u64>) -> Asked {
+    Asked {
+        start: Anchor::Live(Some(0), max),
+        ..Asked::ALL
+    }
+}
+
+/// However a subscription ends, its ranges count no more.
+#[test]
+fn a_peer_has_so_many_ranges_at_once() {
+    let ranges = |count: usize| vec![live(None); count];
+    let ends = if cfg!(miri) { 1 } else { 20 };
+    for limits in [
+        RangeLimits {
+            ranges: 4,
+            bytes: 10_000,
+        },
+        // A live join takes 6 bytes.
+        RangeLimits {
+            ranges: 1000,
+            bytes: 35,
+        },
+    ] {
+        let mut peer = Peer::new(config(MANY, limits));
+        peer.track("v", Info::new(), 0..1);
+        // One range is always fine.
+        for _ in 0..10 {
+            let one = peer.ask("v", &ranges(1));
+            assert_eq!(peer.answers(one).len(), 1);
+        }
+        for how in 0..ends * 4 {
+            let gone = peer.track("gone", Info::new(), 0..1);
+            let at = peer.ask("gone", &ranges(5));
+            assert_eq!((peer.over_of(at), peer.answers(at).len()), (None, 5));
+            let other = peer.ask("v", &ranges(3));
+            assert_eq!(peer.over_of(other), Some(Over::Reset(NOT_SUPPORTED)));
+            assert_eq!(peer.answers(other), []);
+            match how % 4 {
+                0 => peer.end.reset(peer.talks[at].stream, 1),
+                1 => {
+                    peer.end.finish_track(gone);
+                    peer.fin(at);
+                    assert_eq!(peer.over_of(at), Some(Over::Fin));
+                }
+                2 => {
+                    // One more is too many.
+                    let edit = Edit {
+                        add: vec![live(None)],
+                        ..Edit::default()
+                    };
+                    peer.change(at, &edit);
+                    assert_eq!(peer.over_of(at), Some(Over::Reset(NOT_SUPPORTED)));
+                }
+                _ => {}
+            }
+            peer.end.close_track(gone);
+            peer.drive();
+            assert!(peer.over_of(at).is_some() || how % 4 == 0);
+            peer.end.unpublish(gone);
+        }
+        // Fewer make room as well.
+        let at = peer.ask("v", &ranges(5));
+        let edit = Edit {
+            remove: vec![0, 1, 2],
+            ..Edit::default()
+        };
+        peer.change(at, &edit);
+        let other = peer.ask("v", &ranges(3));
+        assert_eq!((peer.over_of(at), peer.over_of(other)), (None, None));
+    }
+}
+
+/// Where groups are far apart, and nobody says that none is between them, a subscription remembers less than 4,096 runs of what it
+/// told. Then it gives up the lowest gap, and says so.
+#[test]
+#[cfg_attr(miri, ignore = "it takes many groups")]
+fn a_subscription_forgets_no_gap() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", Info::new(), (0..5000).map(|it| 3 * it));
+    let at = peer.ask("v", &[Asked::ALL]);
+    assert_eq!(peer.keys(at).len(), 5000);
+    let lost: Vec<Answer> = peer.answers(at)[1..].to_vec();
+    let gaps = |count: u64| (0..count).map(|it| Answer::Lost(Why::Drop, 3 * it + 1, 3 * it + 3));
+    assert_eq!(lost, Vec::from_iter(gaps(5000 - 4095)));
+    // A group that comes there after all isn't sent.
+    assert!(peer.end.begin(track, 1).is_none_or(|it| {
+        peer.end.finish(it);
+        peer.drive();
+        !peer.keys(at).contains(&1)
+    }));
+    peer.end.finish_track(track);
+    peer.fin(at);
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+    let told = fates(&peer.answers(at), peer.slices(at).iter());
+    assert_eq!(told.len(), 3 * 4999 + 1);
+    let is_right = |(key, fate): (&u64, &Fate)| match key % 3 {
+        0 => *fate == Fate::Stream,
+        _ => *fate == Fate::Lost(Why::Drop),
+    };
+    assert!(told.iter().all(is_right));
+    // Without a gap in any range, it ends, and the peer may ask again.
+    let track = peer.track("w", Info::new(), (0..4096).map(|it| 3 * it));
+    let at = peer.ask("w", &[Asked::ALL]);
+    assert_eq!(peer.over_of(at), None);
+    let edit = Edit {
+        remove: vec![0],
+        add: vec![Asked::groups(20_000, 20_001)],
+        ..Edit::default()
+    };
+    peer.change(at, &edit);
+    peer.put(track, 20_000);
+    peer.drive();
+    assert_eq!(peer.over_of(at), Some(Over::Reset(TOO_FAR_BEHIND)));
+    let at = peer.ask("w", &[Asked::groups(20_000, 20_001)]);
+    assert_eq!(peer.keys(at), [20_000]);
+}
+
+/// A group that waits for a stream and one that has it are ranked by one rule, so none of them ever wants the place of another
+/// that went first. moq-net had two, by which two groups could trade places for good: https://github.com/moq-dev/moq/pull/13488
+#[test]
+fn one_rule_ranks_all_groups() {
+    let asked = |priority, is_ascending, from, end| Asked {
+        priority,
+        is_ascending,
+        ..Asked::groups(from, end)
+    };
+    let cases = [
+        vec![asked(0, true, 0, 12), asked(0, false, 4, 20)],
+        vec![asked(1, false, 0, 12), asked(0, true, 4, 20)],
+        vec![
+            asked(-3, true, 8, 20),
+            asked(-3, true, 0, 10),
+            asked(-4, false, 0, 20),
+        ],
+        vec![
+            asked(0, false, 0, 6),
+            asked(0, false, 3, 20),
+            asked(5, true, 7, 9),
+        ],
+    ];
+    for ranges in cases {
+        for groups in [1, 2, 5] {
+            let mut peer = Peer::new(config(Limits { groups, ..MANY }, RangeLimits::new()));
+            peer.track("v", Info::new(), 0..20);
+            peer.drive();
+            peer.is_stuck = true;
+            // What isn't a group's.
+            let others = peer.given.len();
+            let at = peer.ask("v", &ranges);
+            let mut last = None;
+            for done in 0.. {
+                let next = others + done;
+                if next == peer.given.len() {
+                    assert_eq!(done, 20, "{ranges:?} {groups}");
+                    break;
+                }
+                assert!(peer.given.len() <= next + groups as usize);
+                let rank = peer.given[next].rank;
+                assert!(last.is_none_or(|it| rank < it), "{ranges:?} {groups}");
+                last = Some(rank);
+                let it = &mut peer.given[next];
+                Peer::take(&mut peer.end, it.stream, &mut it.bytes);
+                peer.drive();
+            }
+            let mut keys = peer.keys(at);
+            keys.sort_unstable();
+            assert_eq!(keys, Vec::from_iter(0..20));
+        }
+    }
+}
+
+/// The application hears that a subscriber wants a new group, unless its track never makes one for that.
+#[test]
+fn a_subscriber_asks_for_a_new_group() {
+    for makes_one in [true, false] {
+        let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+        let info = Info {
+            refresh_ratio: makes_one.then_some(1),
+            ..Info::new()
+        };
+        let track = peer.track("v", info, 0..3);
+        let wanted = |peer: &mut Peer| -> Vec<u64> {
+            let mut all = Vec::new();
+            for it in std::mem::take(&mut peer.others) {
+                if let Event::Wanted { track: it, group } = it {
+                    assert_eq!(it.serial(), track.serial());
+                    all.push(group);
+                }
+            }
+            all
+        };
+        // Whoever has the history needs none.
+        let at = peer.ask("v", &[Asked::ALL]);
+        assert_eq!(wanted(&mut peer), [0; 0]);
+        for (group, is_new) in [(1, false), (2, false), (3, true), (9, true)] {
+            let edit = Edit {
+                wanted: Some(group),
+                ..Edit::default()
+            };
+            peer.change(at, &edit);
+            let expected = vec![group; usize::from(is_new && makes_one)];
+            assert_eq!(wanted(&mut peer), expected, "{group}");
+        }
+        // Whoever joins now, does.
+        peer.ask("v", &[live(Some(0))]);
+        assert_eq!(wanted(&mut peer), vec![3; usize::from(makes_one)]);
+    }
+}
+
+/// A subscription of a track that the application drops ends with a code that says if the broadcast went with it.
+#[test]
+fn a_dropped_track_says_if_its_broadcast_is_there() {
+    for (has_other, code) in [(true, INTERNAL), (false, UNROUTABLE)] {
+        let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+        let track = peer.track("v", Info::new(), 0..3);
+        if has_other {
+            peer.track("w", Info::new(), 0..1);
+        }
+        let at = peer.ask("v", &[Asked::groups(1, 2), live(None)]);
+        assert_eq!(peer.over_of(at), None);
+        peer.end.close_track(track);
+        peer.drive();
+        assert_eq!(peer.over_of(at), Some(Over::Reset(code)));
+        let again = peer.ask("v", &[Asked::ALL]);
+        assert!(matches!(peer.over_of(again), Some(Over::Reset(_))));
+    }
+}

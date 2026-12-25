@@ -2,7 +2,8 @@
 //! protocol.
 
 use moq_session::{
-    Config, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, Rights, Stream,
+    Config, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing, RangeLimits,
+    Rights, Stream,
 };
 
 /// Why the endpoint closes the connection.
@@ -91,6 +92,7 @@ fn endpoint(origin: Origin, rights: Rights) -> Endpoint {
             streams: 256,
             groups: 32,
         },
+        ranges: RangeLimits::new(),
         is_client: true,
         takes_tokens: false,
         probing: Probing::None,
@@ -871,14 +873,6 @@ fn some_tracks_cannot_be_offered() {
         },
         Info {
             is_compressed: true,
-            ..plain()
-        },
-        Info {
-            refresh_ratio: Some(1),
-            ..plain()
-        },
-        Info {
-            refresh_interval: Some(1),
             ..plain()
         },
     ];

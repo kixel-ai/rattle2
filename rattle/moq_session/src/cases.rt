@@ -1,6 +1,6 @@
 //! What Rattle's interpreter and the translation both run, to compare them. Each says 0 as soon as something is wrong.
 
-use crate::edge::{Announced, Config, Endpoint, Estimate, Event, Group, Identity, Info, Limits, Origin, Probing, Ranges, Reader, Rights, Start, Step, Stream, Track};
+use crate::edge::{Announced, Config, Endpoint, Estimate, Event, Group, Identity, Info, Limits, Origin, Probing, RangeLimits, Reader, Rights, Start, Step, Stream, Track};
 use session_checks::pair::{End, Event as Happened, Pair, write};
 use session_checks::script::{self, Script, Talk, fold, groups, limits};
 
@@ -202,7 +202,7 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
     let origin = Origin { forwards: script.byte() % 2 == 1, claims: 4, bytes: 60, ..Origin::new(7) };
     let config = Config {
         limits: Limits { streams: 256, groups: 32 },
-        ranges: Ranges::new(),
+        ranges: RangeLimits::new(),
         is_client: false,
         takes_tokens: true,
         probing: Probing::Report,

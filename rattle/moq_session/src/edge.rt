@@ -21,7 +21,7 @@ use moq_lite::{Anchor, Compression, DatagramsInfo, Kind as Sort, Listed as Offer
 use track_engine::config::Config as Slabs;
 use track_engine::engine::{Engine, Event as Told, Taken};
 pub use session_asks::Announced;
-pub use session_ranges::budget::Limits as Ranges;
+pub use session_ranges::budget::RangeLimits;
 use session_asks::Limits as Caps;
 use session_lists::{Limits as Most, News};
 use session_routes::Link;
@@ -138,7 +138,7 @@ pub enum Probing {
 pub struct Config {
     pub limits: Limits,
     /// How many ranges the peer's subscriptions may have together, beyond the first of each.
-    pub ranges: Ranges,
+    pub ranges: RangeLimits,
     /// This side opened the connection.
     pub is_client: bool,
     /// The application decides on the peer's tokens. Otherwise none is taken.
@@ -399,7 +399,7 @@ impl Endpoint {
 
     /// The same with lower limits. Each works with fewer streams at once, and gets all the same groups.
     pub fn with_limits(capacity: u64, slab: u32, slabs: u32, limits: Limits) -> Endpoint {
-        let config = Config { limits, ranges: Ranges::new(), is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(UNNAMED) };
+        let config = Config { limits, ranges: RangeLimits::new(), is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(UNNAMED) };
         Endpoint::with_config(capacity, slab, slabs, config, Rights::all(), None, None)
     }
 

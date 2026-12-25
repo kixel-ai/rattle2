@@ -4,13 +4,13 @@ use crate::api::Api;
 use crate::config::{self, Config};
 use crate::emit::{self, Goal, Output, Request};
 use crate::interface::{self, Interface};
-use crate::modules::Module;
+use crate::modules::{Module, crate_of, twice};
 use crate::parse;
 use crate::syntax::Program;
 use crate::types::Types;
 use rattle_ir::proof::{self, HASH, read};
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 #[cfg(test)]
@@ -40,8 +40,8 @@ struct Listed {
     of: String,
     /// What its module is called, if not as the crate.
     module: Option<String>,
-    /// The `[rs] exports` that it has here, where `a::b::*` is all of those below `a::b`. Without this it has all but the
-    /// `interpreted` ones, which are for tests.
+    /// The `[rs] exports` that it has here, where `a::b::*` is all of those below `a::b` but the `interpreted` ones, which are for
+    /// tests. Without this it has all but those.
     exports: Option<Vec<String>>,
 }
 
@@ -111,7 +111,8 @@ impl Library {
             let own = config::of(&folder)?;
             if folder.join(HASH).exists() {
                 let failed = |error| format!("{}: {error}", it.of);
-                let one = Library::of_crate(&folder, &proof::mir(&folder)?, None).map_err(failed)?;
+                let one =
+                    Library::of_crate(&folder, &proof::mir(&folder)?, None).map_err(failed)?;
                 library = Some(match library {
                     None => one,
                     Some(all) => all.join(one).map_err(failed)?,
@@ -120,7 +121,7 @@ impl Library {
             configs.push(own);
         }
         let mut library = library.ok_or("none of its crates has a proof")?;
-        library.modules = modules(&manifest.crates, &configs)?;
+        library.modules = modules(&manifest.name, &manifest.crates, &configs)?;
         for it in &library.modules {
             let start = format!("{}::", it.of);
             let interface = &library.interface;
@@ -147,7 +148,9 @@ impl Library {
                 !Types::new(&it.program).has_own_heap(),
                 "library-allocator" => false,
             ) {
-                return Err("no library of several crates for one with a `#[global_allocator]`".into());
+                return Err(
+                    "no library of several crates for one with a `#[global_allocator]`".into(),
+                );
             }
         }
         self.program.join(more.program)?;
@@ -187,13 +190,15 @@ impl Library {
 }
 
 /// What each module exports. A function is in the module of its own crate, whichever crate's exports it is one of.
-fn modules(listed: &[Listed], configs: &[Option<Config>]) -> Result<Vec<Module>> {
+fn modules(library: &str, listed: &[Listed], configs: &[Option<Config>]) -> Result<Vec<Module>> {
     let mut modules: Vec<Module> = Vec::new();
     for it in listed {
         let name = it.module.as_ref().unwrap_or(&it.of).clone();
         is_name(&name)?;
-        if TAKEN.contains(&name.as_str()) {
-            return Err(format!("no module can be called `{name}`, as mir2rs has one"));
+        if TAKEN.contains(&name.as_str()) || name == library {
+            return Err(format!(
+                "no module can be called `{name}`, as the library has that name for something else"
+            ));
         }
         for other in &modules {
             if other.name.as_ref() == Some(&name) {
@@ -210,15 +215,16 @@ fn modules(listed: &[Listed], configs: &[Option<Config>]) -> Result<Vec<Module>>
         });
     }
     // Each crate's own tests cover its exports, and nothing else.
-    let tested: BTreeSet<&String> = (configs.iter().flatten())
-        .flat_map(|it| &it.exports)
-        .collect();
+    let mut tested: BTreeMap<&String, bool> = BTreeMap::new();
+    for config in configs.iter().flatten() {
+        let all = config.exports.iter();
+        tested.extend(all.map(|it| (it, config.interpreted.contains(it))));
+    }
     // The functions of crates that aren't listed, with the module that has each.
     let mut others: BTreeMap<String, usize> = BTreeMap::new();
     for (at, (it, config)) in listed.iter().zip(configs).enumerate() {
         for path in chosen(it, config.as_ref(), &tested)? {
-            let of = path.split("::").next().unwrap_or_default();
-            match modules.iter().position(|it| it.of == of) {
+            match modules.iter().position(|it| it.of == crate_of(&path)) {
                 Some(home) => {
                     let exports = &mut modules[home].exports;
                     if !exports.contains(&path) {
@@ -226,12 +232,9 @@ fn modules(listed: &[Listed], configs: &[Option<Config>]) -> Result<Vec<Module>>
                     }
                 }
                 None => {
-                    if let Some(other) = others.insert(path.clone(), at) {
-                        let names = [other, at].map(|it| modules[it].name.clone().unwrap_or_default());
-                        return Err(format!(
-                            "the modules `{}` and `{}` would each define {path}. List its crate `{of}` too, whose module then has it",
-                            names[0], names[1]
-                        ));
+                    if let Some(other) = others.insert(path.clone(), at).filter(|it| *it != at) {
+                        let names = [other, at].map(|it| modules[it].name.as_deref());
+                        return Err(twice(&path, names.map(Option::unwrap_or_default)));
                     }
                     modules[at].exports.push(path);
                 }
@@ -242,7 +245,11 @@ fn modules(listed: &[Listed], configs: &[Option<Config>]) -> Result<Vec<Module>>
 }
 
 /// The exports that the manifest gives a crate.
-fn chosen(it: &Listed, config: Option<&Config>, tested: &BTreeSet<&String>) -> Result<Vec<String>> {
+fn chosen(
+    it: &Listed,
+    config: Option<&Config>,
+    tested: &BTreeMap<&String, bool>,
+) -> Result<Vec<String>> {
     let Some(exports) = &it.exports else {
         let all = config.into_iter().flat_map(|config| {
             let is_test = |path: &&String| !config.interpreted.contains(path);
@@ -255,8 +262,11 @@ fn chosen(it: &Listed, config: Option<&Config>, tested: &BTreeSet<&String>) -> R
         let start = path.strip_suffix('*').filter(|it| it.ends_with("::"));
         let before = found.len();
         match start {
-            Some(start) => found.extend((tested.iter()).filter(|it| it.starts_with(start)).copied().cloned()),
-            None => found.extend(tested.get(path).copied().cloned()),
+            Some(start) => {
+                let all = tested.iter().filter(|it| it.0.starts_with(start) && !it.1);
+                found.extend(all.map(|it| (*it.0).clone()));
+            }
+            None => found.extend(tested.contains_key(path).then(|| path.clone())),
         }
         if found.len() == before {
             return Err(format!(
@@ -275,6 +285,8 @@ fn is_name(name: &str) -> Result<()> {
             .all(|it| it.is_ascii_lowercase() || it.is_ascii_digit() || it == '_');
     match is_plain {
         true => Ok(()),
-        false => Err(format!("`{name}` isn't a name of lowercase letters, digits and `_`")),
+        false => Err(format!(
+            "`{name}` isn't a name of lowercase letters, digits and `_`"
+        )),
     }
 }

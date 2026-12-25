@@ -411,7 +411,7 @@ impl Emitter<'_, '_> {
         let (item, items) = match plant!(is_exact, "vec-elements" => true) {
             true => {
                 self.wrap(element, own);
-                (element.rust(), value.to_string())
+                (self.modules.rust(element), value.to_string())
             }
             false => {
                 let it = self.incoming(element, own, "it")?;
@@ -437,7 +437,7 @@ impl Emitter<'_, '_> {
         let (ty, rest) = match self.is_exact(element, own)? {
             true => {
                 self.wrap(element, own);
-                (element.rust(), String::new())
+                (self.modules.rust(element), String::new())
             }
             false => {
                 let value = self.outgoing(element, own, "it")?;
@@ -543,6 +543,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
+                let name = self.modules.named(name, Some(&self.path_of(id)?));
                 if self.is_value(id) {
                     return Ok(format!("{name}__into_mir({place})"));
                 }
@@ -589,7 +590,7 @@ impl Emitter<'_, '_> {
                 let own = self.argument(id, 0)?;
                 self.wrap(element, own);
                 let end = if *is_mut { "_mut" } else { "" };
-                let element = element.rust();
+                let element = self.modules.rust(element);
                 let len = plant!(
                     "it.f1",
                     "slice-length" => "it.f1 + 1",
@@ -647,6 +648,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
+                let name = self.modules.named(name, Some(&self.path_of(id)?));
                 if self.is_value(id) {
                     return Ok(format!("{name}__from_mir({value})"));
                 }
@@ -660,7 +662,9 @@ impl Emitter<'_, '_> {
                 let own = self.target(target)?;
                 self.wrap(target, own);
                 let name = match &**target {
-                    Surface::Named { name, .. } if !self.is_lent(target, own)? => name,
+                    Surface::Named { name, .. } if !self.is_lent(target, own)? => {
+                        self.modules.named(name, Some(&self.path_of(own)?))
+                    }
                     _ => return Err(only_a_parameter(surface)),
                 };
                 match is_mut {
@@ -849,11 +853,11 @@ impl Emitter<'_, '_> {
         let Surface::Named { name, .. } = surface else {
             return;
         };
-        let of = match self.types.get(id) {
-            Type::Named(path, _) => path.split("::").next().unwrap_or_default(),
+        let path = match self.types.get(id) {
+            Type::Named(path, _) => path,
             _ => "",
         };
-        self.modules.wrap(name, id, of);
+        self.modules.wrap(name, id, path);
     }
 }
 

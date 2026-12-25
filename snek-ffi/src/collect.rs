@@ -462,7 +462,10 @@ impl<'a> Collector<'a> {
         let owner = (it.owner.as_ref())
             .map(|it| match self.types.get(path_of(it)) {
                 Some(ty) => Ok(ty.clone()),
-                None => Err(format!("`{}` has it, which isn't one of the crate's types", it.rust())),
+                None => Err(format!(
+                    "`{}` has it, which isn't one of the crate's types",
+                    it.rust()
+                )),
             })
             .transpose()?;
         let owner = owner.as_ref();
@@ -757,7 +760,8 @@ impl<'a> Collector<'a> {
             Surface::Vec(it) if !self.is_exact(it) => true,
             Surface::Named { .. } if !seen.iter().any(|it| it == path_of(surface)) => {
                 seen.push(path_of(surface).to_string());
-                let Some(Kind::Value(value)) = self.made(path_of(surface)).map(|it| &*it.kind) else {
+                let Some(Kind::Value(value)) = self.made(path_of(surface)).map(|it| &*it.kind)
+                else {
                     return false;
                 };
                 let mut parts = value.variants.iter().flat_map(|(.., parts)| parts);
@@ -772,7 +776,10 @@ impl<'a> Collector<'a> {
             Surface::Unit | Surface::Float(_) | Surface::MaybeNan(_) | Surface::Scalar(_) => true,
             Surface::Array { element, .. } => self.is_exact(element),
             Surface::Named { .. } => {
-                match self.made(path_of(surface)).map(|it| (it.is_enum, &*it.kind)) {
+                match self
+                    .made(path_of(surface))
+                    .map(|it| (it.is_enum, &*it.kind))
+                {
                     Some((false, Kind::Opaque(_))) => true,
                     Some((false, Kind::Value(it))) => it.order.is_some(),
                     _ => false,

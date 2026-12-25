@@ -1,11 +1,11 @@
-//! `snek ffi`: bindings that `snek-ffi` writes for a proven crate. Only this module uses `snek-ffi`, so no edit to it makes a
+//! `snek ffi`: bindings that `snek-ffi` writes for a proven crate, or for a library of several. Only this module uses `snek-ffi`, so no edit to it makes a
 //! proof stale.
 
 use crate::repo::Repo;
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Args, ValueEnum};
 use snek_ffi::lock::Lock;
-use snek_ffi::{Files, Library};
+use snek_ffi::{Files, Goal, Library};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -23,6 +23,7 @@ enum Language {
 
 #[derive(Args)]
 pub struct Task {
+    /// A proven crate, or the folder of a library of several, which has a library.toml
     #[arg(value_name = "CRATE")]
     program: String,
     /// What to write bindings for
@@ -38,12 +39,25 @@ pub struct Task {
     /// Let it break them
     #[arg(long, requires = "lock")]
     breaking: bool,
+    /// Have the Rust of a library of several crates be for size
+    #[arg(long)]
+    size: bool,
 }
 
 pub fn run(task: Task) -> Result<()> {
     let repo = Repo::find()?;
-    let folder = repo.manifest()?.folder(&task.program)?.to_owned();
-    let folder = repo.root.join("rattle").join(folder);
+    let several = repo.root.join(&task.program);
+    let is_several = several.join(snek_ffi::MANIFEST).exists();
+    ensure!(
+        is_several || !task.size,
+        "only a library of several crates has its Rust written here: `snek rs emit --size` writes that of one"
+    );
+    let manifest = repo.manifest()?;
+    let folder = match (is_several, manifest.folder(&task.program)) {
+        (true, Ok(_)) => bail!("both a crate and a library are called {}", task.program),
+        (true, Err(_)) => several,
+        (false, it) => repo.root.join("rattle").join(it?),
+    };
     let out = (task.out).unwrap_or_else(|| repo.root.join(".tmp/ffi").join(&task.program));
     let library = snek_ffi::read(&folder).map_err(|it| anyhow!(it))?;
     locked(
@@ -52,6 +66,11 @@ pub fn run(task: Task) -> Result<()> {
         task.lock,
         task.breaking,
     )?;
+    if is_several {
+        let runtime = repo.root.join("snek-std").display().to_string();
+        let goal = if task.size { Goal::Size } else { Goal::Speed };
+        write(&out, snek_ffi::cargo(&folder, &runtime, goal))?;
+    }
     for lang in task.lang {
         match lang {
             Language::C => write(&out, snek_ffi::files(&library))?,
@@ -64,6 +83,7 @@ pub fn run(task: Task) -> Result<()> {
                 write(&out, snek_ffi::go::files(&library))?;
             }
             Language::Python => {
+                ensure!(!is_several, "no Python yet for a library of several crates");
                 let paths = snek_ffi::python::Paths {
                     runtime: repo.root.join("snek-python").display().to_string(),
                     crates: repo.root.join("generated").display().to_string(),

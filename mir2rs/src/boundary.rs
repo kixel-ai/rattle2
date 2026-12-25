@@ -185,7 +185,11 @@ impl Emitter<'_, '_> {
             places.push(format!("{}{name}", if is_callback { "mut " } else { "" }));
             let at = plant!(names.len(), "name-order" => 0);
             names.insert(at, parameter.name.clone());
-            parameters.push(format!("{}: {}", parameter.name, surface.rust()));
+            parameters.push(format!(
+                "{}: {}",
+                parameter.name,
+                self.modules.rust(&surface)
+            ));
             values.push(match self.lent(&surface, id, &name)? {
                 Some(it) => it.add(&mut before, &mut after),
                 None => self.incoming(&surface, id, &name)?,
@@ -236,7 +240,11 @@ impl Emitter<'_, '_> {
         let generics = lifetimes(&signature.lifetimes);
         let (start, end) = match (&signature.owner, &owner) {
             (Some(it), Some(surface)) => (
-                format!("impl{} {} {{\n", lifetimes(&it.lifetimes), surface.rust()),
+                format!(
+                    "impl{} {} {{\n",
+                    lifetimes(&it.lifetimes),
+                    self.modules.rust(surface)
+                ),
                 "}\n",
             ),
             _ => (String::new(), ""),
@@ -246,7 +254,7 @@ impl Emitter<'_, '_> {
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
             short(path),
             parameters.join(", "),
-            result.rust(),
+            self.modules.rust(&result),
         );
         self.api.functions.push(api::Function {
             path: path.to_string(),
@@ -322,7 +330,9 @@ impl Emitter<'_, '_> {
         let described = self.describe(name, &path, id)?;
         self.api.types.push(described);
         let reason = match &*kind {
-            Kind::Value(it) => return Ok(self.value_text(name, id, it)? + &self.conversions(name, id)?),
+            Kind::Value(it) => {
+                return Ok(self.value_text(name, id, it)? + &self.conversions(name, id)?);
+            }
             Kind::Opaque(Some(it)) => format!(" It is opaque, since {it}."),
             Kind::Opaque(None) => String::new(),
         };
@@ -439,9 +449,9 @@ impl Emitter<'_, '_> {
         let start = format!("{}::impl-", it.module);
         let program = self.types.program;
         for (path, function) in &program.functions {
-            let is_own = path.strip_prefix(&start).is_some_and(|it| {
-                it.ends_with("::from") || it.ends_with("::try_from")
-            });
+            let is_own = path
+                .strip_prefix(&start)
+                .is_some_and(|it| it.ends_with("::from") || it.ends_with("::try_from"));
             if is_own && function.generics.parameters == 0 {
                 let (mut all, result) = self.signature(path, &[])?;
                 all.push(result);
@@ -663,7 +673,7 @@ impl Emitter<'_, '_> {
             let (mut types, mut incoming, mut outgoing) = (Vec::new(), Vec::new(), Vec::new());
             for (at, part) in parts.iter().enumerate() {
                 let (surface, own) = (&part.surface, part.id);
-                types.push(surface.rust());
+                types.push(self.modules.rust(surface));
                 let value = self.incoming(surface, own, &format!("f{at}"));
                 incoming.push(value.map_err(|it| refused(part, it))?);
                 let value = match is_struct {
@@ -967,7 +977,7 @@ impl Emitter<'_, '_> {
                 let error = self
                     .surface_of(error)
                     .map_err(|it| format!("its error: {it}"))?;
-                let line = format!("    type Error = {};\n\n", error.rust());
+                let line = format!("    type Error = {};\n\n", self.modules.rust(&error));
                 given_error = Some(error.clone());
                 (Surface::Result(Box::new(to.clone()), Box::new(error)), line)
             }
@@ -981,10 +991,10 @@ impl Emitter<'_, '_> {
         Ok(format!(
             "impl{generics} {trait_name}<{}> for {} {{\n{error_line}    #[inline]\n    fn {method}(value: {}) -> {} {{\n        \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n        unsafe {{ {value} }}\n    }}\n}}\n\n",
-            from.rust(),
-            to.rust(),
-            from.rust(),
-            given.rust()
+            self.modules.rust(from),
+            self.modules.rust(to),
+            self.modules.rust(from),
+            self.modules.rust(&given)
         ))
     }
 
@@ -1007,7 +1017,7 @@ impl Emitter<'_, '_> {
         let index = self.modules.external(&own);
         Ok(format!(
             "rt::table_for::<{}, {}>()",
-            own.rust(),
+            self.modules.callback(&own),
             external_number(index)
         ))
     }
@@ -1066,12 +1076,16 @@ impl Emitter<'_, '_> {
                     "/// Calls Rust's closure for MIR.\n///\n/// # Safety\n/// `a0` has to lead to a `{0}`.\n#[inline]\n\
                      pub(crate) unsafe fn call{index}(a0: *mut u8, a1: {tuple}) -> {given} {{\n    \
                      rt::no_unwind(|| {{ let result = (*a0.cast::<{0}>())({1}); {result} }})\n}}\n\n",
-                    callback.rust(),
+                    self.modules.callback(&callback),
                     arguments.join(", "),
                 ),
             );
             let number = external_number(index);
-            let _ = writeln!(arms, "        {number} => {}::call{index}(a0, a1),", self.modules.path(module));
+            let _ = writeln!(
+                arms,
+                "        {number} => {}::call{index}(a0, a1),",
+                self.modules.path(module)
+            );
         }
         Ok(arms)
     }

@@ -1,9 +1,9 @@
 //! Which module of the library each of its items is in. That of a single crate has only its root.
 
 use crate::emit::Emitter;
-use crate::surface::Callback;
+use crate::surface::{Callback, Surface};
 use crate::types::Id;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, String>;
@@ -81,14 +81,41 @@ impl<'t> Modules<'t> {
         name.map_or("crate::api".into(), |it| format!("crate::api::{it}"))
     }
 
-    /// Notes that this module uses a type of the crate `of`. It is in the module of that crate, or else in the first that uses it.
-    pub fn wrap(&mut self, name: &str, id: Id, of: &str) {
+    /// The module of the crate that declares the item at this path, if the library lists it.
+    pub fn home(&self, path: &str) -> Option<usize> {
+        self.all.iter().position(|it| it.of == crate_of(path))
+    }
+
+    fn name_of(&self, module: usize) -> &str {
+        let name = self.all.get(module).and_then(|it| it.name.as_deref());
+        name.unwrap_or("the crate")
+    }
+
+    /// What the module that the emitter writes in calls a type.
+    pub fn named(&self, name: &str, path: Option<&str>) -> String {
+        let home = path.and_then(|it| self.home(it));
+        match home.filter(|it| *it != self.at) {
+            Some(home) => format!("super::{}::{name}", self.name_of(home)),
+            None => name.to_string(),
+        }
+    }
+
+    pub fn rust(&self, surface: &Surface) -> String {
+        surface.rust_with(&|name, path| self.named(name, path))
+    }
+
+    /// The Rust type of a pointer to a closure.
+    pub fn callback(&self, callback: &Callback) -> String {
+        callback.rust_with(&|name, path| self.named(name, path))
+    }
+
+    /// Notes that this module uses the type at a path. It is in the module of its crate, or else in the first that uses it.
+    pub fn wrap(&mut self, name: &str, id: Id, path: &str) {
         let known = self.wrapped.iter().find(|it| it.id == id);
         let module = match known.map(|it| it.module) {
             Some(it) => it,
             None => {
-                let own = self.all.iter().position(|it| it.of == of);
-                let module = own.unwrap_or(self.at);
+                let module = self.home(path).unwrap_or(self.at);
                 self.wrapped.push(Wrapped {
                     name: name.to_string(),
                     id,
@@ -115,20 +142,20 @@ impl<'t> Modules<'t> {
 impl Emitter<'_, '_> {
     /// The library's text, once all of its modules are written.
     pub fn modules_text(&mut self) -> Result<String> {
-        let uses = self.uses()?;
+        self.check_imports()?;
         let mut texts = std::mem::take(&mut self.modules.texts);
         for (index, text) in &self.modules.callers {
             texts[self.modules.externals[*index].0] += text;
         }
         let mut library = String::new();
-        for ((module, uses), text) in self.modules.all.iter().zip(uses).zip(texts) {
+        for (module, text) in self.modules.all.iter().zip(texts) {
             let Some(name) = &module.name else {
                 library += &text;
                 continue;
             };
             let _ = write!(
                 library,
-                "/// The crate `{}`.\npub mod {name} {{\nuse crate::mir::{{self, *}};\nuse crate::rt;\n{uses}\n{}\n}}\n\n",
+                "/// The crate `{}`.\npub mod {name} {{\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}\n}}\n\n",
                 module.of,
                 text.trim_end()
             );
@@ -136,49 +163,33 @@ impl Emitter<'_, '_> {
         Ok(library)
     }
 
-    /// What each module takes from the others.
-    fn uses(&mut self) -> Result<Vec<String>> {
-        let mut uses = vec![String::new(); self.modules.all.len()];
-        let mut names: Vec<BTreeSet<String>> = Vec::new();
-        for module in self.modules.all {
-            // A function's name can't hide a type's, but nobody could tell the two apart in another language.
-            let functions = module.exports.iter();
-            let functions = functions.filter(|it| self.interface.functions[*it].owner.is_none());
-            names.push(functions.map(|it| crate::emit::short(it)).collect());
-        }
-        for (at, id) in std::mem::take(&mut self.modules.imports) {
+    /// Checks that no module has a type which nothing but the order of the manifest gives it.
+    fn check_imports(&self) -> Result<()> {
+        let all = &self.modules;
+        for &(at, id) in &all.imports {
             let path = self.path_of(id)?;
-            let name = crate::emit::short(&path);
-            let all = &self.modules;
-            let home = all.wrapped.iter().find(|it| it.id == id);
-            let home = &all.all[home.map_or(0, |it| it.module)];
-            let own = &all.all[at];
-            if !path.starts_with(&format!("{}::", home.of)) {
-                let of = path.split("::").next().unwrap_or_default();
-                let names = [home, own].map(|it| it.name.clone().unwrap_or_default());
+            if all.home(&path).is_none() {
+                let first = all.wrapped.iter().find(|it| it.id == id);
+                let names = [first.map_or(at, |it| it.module), at];
                 plant!(
-                    return Err(format!(
-                        "the modules `{}` and `{}` would each define {path}. List its crate `{of}` too, whose module then has it",
-                        names[0], names[1]
-                    )),
-                    "library-twice" => {}
+                    return Err(twice(&path, names.map(|it| all.name_of(it)))),
+                    "library-twice" => drop(names)
                 );
             }
-            let mut others = all.wrapped.iter().filter(|it| it.module == at);
-            if let Some(other) = others.find(|it| it.name == name).map(|it| it.id) {
-                return Err(self.one_name(other, id, at)?);
-            }
-            if !names[at].insert(name.clone()) {
-                let of = self.modules.of(at);
-                return Err(format!("two items{of} are called {name}, of which one is {path}"));
-            }
-            let conversions = match self.is_value(id) {
-                true => format!("{name}, {name}__from_mir, {name}__into_mir"),
-                false => name,
-            };
-            let from = home.name.clone().unwrap_or_default();
-            let _ = writeln!(uses[at], "use super::{from}::{{{conversions}}};");
         }
-        Ok(uses)
+        Ok(())
     }
+}
+
+/// Why two modules can't both have an item of a crate that the library doesn't list.
+pub fn twice(path: &str, modules: [&str; 2]) -> String {
+    let ([one, two], of) = (modules, crate_of(path));
+    format!(
+        "the modules `{one}` and `{two}` would each define {path}. List its crate `{of}` too, whose module then has it"
+    )
+}
+
+/// The crate of an item, as its path starts.
+pub fn crate_of(path: &str) -> &str {
+    path.split("::").next().unwrap_or_default()
 }

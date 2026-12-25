@@ -6,7 +6,7 @@ from Rattle.kuic_ack.specs.Timestamps use Earlier
 from Rattle.kuic_base.specs.Sets use All, Apart, covers
 from Rattle.kuic_numbers.crate.given use
     acks-impl-PendingAcks-insert-given, arrivals-impl-Arrivals-any-given, arrivals-impl-Arrivals-received-given, arrivals-impl-Arrivals-write-given
-from Rattle.kuic_numbers.specs.Acks use Small
+from Rattle.kuic_numbers.specs.Acks use Queued, Small
 from Rattle.kuic_numbers.specs.Arrivals use Rising, units, up_to
 from RattleGenerated.Prelude use length, take, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
 
@@ -14,7 +14,9 @@ abbrev pub acks-impl-PendingAcks-insert {𝓁} : acks-impl-PendingAcks-insert-gi
 acks-impl-PendingAcks-insert = record {
   trim = λ now.
       Apart now.self.old.ranges × Small now.self.old.ranges
-      × ((key : ℕ) → covers now.self.old.ranges key ≡ true → key ≡ now.packet ⊎ covers now.args.self.old.ranges key ≡ true);
+      × ((key : ℕ) → covers now.self.old.ranges key ≡ true → key ≡ now.packet ⊎ covers now.args.self.old.ranges key ≡ true)
+      × ((key : ℕ) → (key ≡ now.packet ⊎ covers now.args.self.old.ranges key ≡ true) → Queued key now.self.old.ranges)
+      × (now.self.old.is_due ≡ now.args.self.old.is_due) × (now.self.old.since ≡ now.args.self.old.since);
   trim-measure = λ now. length now.self.ranges;
 }
 

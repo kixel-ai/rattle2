@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.session_datagrams.crate.needs use body-impl-Body-write-returns-clause-tells-goal
+from Rattle.session_datagrams.specs use tells
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub body-impl-Body-write-returns-clause-tells {𝓁} : body-impl-Body-write-returns-clause-tells-goal {𝓁}
+body-impl-Body-write-returns-clause-tells known is = tells known.args.timestamp known.args.payload.now (grind (known, is))

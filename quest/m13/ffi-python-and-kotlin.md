@@ -10,7 +10,7 @@
 
 **Kotlin and Java**
 
-- Write it on [`direct.rs`](/snek-ffi/src/direct.rs), as Python is: that borrows handles, moves values out of them and lends bytes, and refuses by name what neither has.
+- Write it on [`call.rs`](/snek-ffi/src/call.rs), as Python is: that borrows handles, moves values out of them and lends bytes. Take [Python's types](/README.md#python) over: a class for each of Rattle's, one for a borrow of it, and a call for each copy.
 - Port `ffi/kt` for the JVM and Android, with Java as a caller and the nursery that holds the last 64 returned handles of a thread.
 - rust2's Kotlin still goes through the C ABI. Its [plan to call Rust directly](https://github.com/kixel-ai/rust2/blob/4c9ccf9ea9084dae84224e42905ab7071a5cb441/quest/m1/ffi-boundary/kotlin-direct-glue.md) was never built, so build it here: flat JNI arguments and one direct buffer for each thread, with no call back into Java for a result.
 - ART's collector waits for a `@FastNative` call, so only a leaf gets it.

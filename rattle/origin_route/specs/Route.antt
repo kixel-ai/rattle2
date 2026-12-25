@@ -1,0 +1,124 @@
+-- Whom a route may serve, and who may see it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.core.specs.Traits.Cmp use Ordering, is_eq
+from Rattle.kixel_net.specs.Path use text_cmp, within
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.kixel_route.types use offer-NodeName as NodeName
+from Rattle.origin_route.types use
+    Any, Broadcast, Handler, Local, Nobody, One, Own, Peer, Session, Upstream, route-Grant as Grant, route-Horizon as Horizon,
+    route-Link as Link, route-Nodes as Nodes, route-Route as Route, route-Server as Server
+from Rattle.paths.specs use bare, escapes
+from Rattle.std.specs.Collections.BTree use has
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, leb, ltb
+from native.List use drop, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub is_text : (one other : List ℕ) → Bool
+is_text one other = is_eq (text_cmp one other)
+
+-- ---- Segments
+
+abbrev pub cuts : (escaping : Bool) → List ℕ → ℕ
+cuts _ [] = 0
+cuts escaping (byte ∷ rest) = cond (bare escaping byte) 1 0 + cuts (escapes escaping byte) rest
+
+-- How many segments a path has.
+abbrev pub depth : List ℕ → ℕ
+depth [] = 0
+depth (byte ∷ rest) = 1 + cuts false (byte ∷ rest)
+
+-- Whether one starts with a dot.
+abbrev pub is_dotted : (first escaping : Bool) → List ℕ → Bool
+is_dotted _ _ [] = false
+is_dotted first escaping (byte ∷ rest) =
+    (first && eqb byte 46) || is_dotted (bare escaping byte) (escapes escaping byte) rest
+
+abbrev pub hides : (head text : List ℕ) → Bool
+hides head text = within head text && is_dotted (eqb (length head) 0) false (drop (length head) text)
+
+-- ---- A grant
+
+abbrev pub any_above : List Path → (text : List ℕ) → Bool
+any_above [] _ = false
+any_above (first ∷ rest) text = within first.text text || any_above rest text
+
+abbrev pub any_hides : List Path → (text : List ℕ) → Bool
+any_hides [] _ = false
+any_hides (first ∷ rest) text = hides first.text text || any_hides rest text
+
+abbrev pub looks_up : (text : List ℕ) → Path → Ordering
+looks_up text it = text_cmp text it.text
+
+abbrev pub is_exact : Grant → (text : List ℕ) → Bool
+is_exact grant text = elim grant.exact [ None ↦ true | Some set ↦ has (looks_up text) set ]
+
+abbrev pub opens : Grant → (text : List ℕ) → Bool
+opens grant text = not (any_above grant.closed text) && not (any_hides grant.veiled text)
+
+abbrev pub permits : Grant → (text : List ℕ) → Bool
+permits grant text = opens grant text && is_exact grant text
+
+-- ---- A route
+
+abbrev pub tier : Route → ℕ
+tier it = depth it.prefix.text - it.says.above
+
+abbrev pub stands : Route → Bool
+stands it = (it.is_shown && not it.is_stale) && not it.is_retired
+
+abbrev pub is_single : Route → Bool
+is_single it = elim it.grant.exact [ None ↦ false | Some _ ↦ it.grant.is_alone || ltb 0 it.says.above ]
+
+abbrev pub authorizes : Route → (text : List ℕ) → Bool
+authorizes it text = permits it.grant text && (not (is_single it) || is_text text it.prefix.text)
+
+abbrev pub serves : Route → (text : List ℕ) → Bool
+serves it text = elim it.server [ Nobody ↦ false | Broadcast ↦ is_text text it.prefix.text | Session ↦ true | Handler ↦ true ]
+
+-- ---- A reader
+
+abbrev pub any_is : ℕ → List ℕ → Bool
+any_is _ [] = false
+any_is it (first ∷ rest) = eqb first it || any_is it rest
+
+abbrev pub links : Horizon → Link → Bool
+links it link =
+    elim link [
+      | Local ↦ true
+      | Peer ↦ not it.is_local
+      | Upstream ↦ not it.is_local && not it.is_upstream
+    ]
+
+abbrev pub is_apart : Option ℕ → Route → Bool
+is_apart None _ = true
+is_apart (Some peer) it = eqb peer 0 || (not (eqb it.says.via peer) && not (any_is peer it.says.hops))
+
+abbrev pub is_short : Option ℕ → Route → Bool
+is_short None _ = true
+is_short (Some max) it = ltb (length it.says.hops) max
+
+abbrev pub is_alike : Bool → Bool → Bool
+is_alike true it = it
+is_alike false it = not it
+
+abbrev pub is_node : NodeName → NodeName → Bool
+is_node one other = eqb one.relay.id other.relay.id && is_alike one.marked other.marked
+
+abbrev pub is_among : Nodes → Option NodeName → Bool
+is_among Any _ = true
+is_among Own None = true
+is_among Own (Some _) = false
+is_among (One _) None = false
+is_among (One node) (Some it) = is_node it node
+
+abbrev pub admits : Horizon → Route → Bool
+admits reader it =
+    ((links reader it.link && not (reader.is_upstream && it.says.is_marked)) && is_apart reader.exclude it)
+      && (is_short reader.max_hops it && is_among reader.nodes it.says.node)
+
+-- Asking it only for headers costs its publisher no more than that.
+abbrev pub is_probeable : Route → Bool
+is_probeable it = it.is_local || not it.says.identity.minted

@@ -39,7 +39,8 @@ pub(crate) fn is_hash(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|it| it.is_ascii_hexdigit())
 }
 
-pub(crate) fn hash_of(bytes: &[u8]) -> String {
+/// The SHA-256 of a text, in hexadecimal digits.
+pub fn hash_of(bytes: &[u8]) -> String {
     let hash = Sha256::digest(bytes);
     hash.iter().map(|it| format!("{it:02x}")).collect()
 }

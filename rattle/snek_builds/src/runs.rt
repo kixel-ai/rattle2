@@ -1,0 +1,83 @@
+//! The steps that run a crate's tests, and the one that tries its proofs.
+
+use crate::words::{all, bash, find, in_order, rattle, read_step, say_all};
+use snek_ledger::command::RATTLE;
+use snek_ledger::ledger::Source;
+use snek_plan::crates::{Crate, File, Logic, Part, stem};
+use snek_plan::draft::Draft;
+use snek_plan::steps::{Planned, common, in_library, in_proofs, name, name_specs, named, option, root, see, see_specs, sources};
+
+/// Reports what is unproved, starting from AnTT's cache of the last trial. It writes nothing that another step could read.
+pub fn trial(it: &Crate, as_program: bool, logics: &Logic, made: &[Planned], only: &[Vec<u8>]) -> Draft {
+    let mut draft = Draft::new();
+    say_all(&mut draft, &[&RATTLE, b"theorem", b"--output", &trial_of(it), b"--threads", b"12", b"--trial"]);
+    if only.len() > 0 {
+        'only: for prefix in only {
+            option(&mut draft, b"--only", prefix);
+        }
+        draft.say(b"--no-callees");
+    }
+    named(&mut draft, it);
+    common(&mut draft, it, logics, made);
+    records(&mut draft, made);
+    name_specs(&mut draft, it, as_program, b"--spec");
+    name(&mut draft, it, as_program, Part::Proofs, b"--antt");
+    root(&mut draft, it, as_program);
+    see(&mut draft, it, as_program, Part::Proofs);
+    see_specs(&mut draft, it, as_program);
+    draft
+}
+
+/// What the contracts below say of records, and the standard library's crates too.
+fn records(draft: &mut Draft, made: &[Planned]) {
+    'library: for name in in_order() {
+        option(draft, b"--records", &in_library(name, b".contracts.records"));
+    }
+    'crates: for other in made {
+        let path = in_proofs(&other.stem, b".contracts.records");
+        option(draft, b"--records", &path);
+        read_step(draft, &path, other.contracts);
+    }
+}
+
+fn trial_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&it.name, b".trial")
+}
+
+/// The file that a trial leaves for the next one, which is in no key.
+pub fn kept_by_trial(it: &Crate) -> Vec<u8> {
+    in_proofs(&it.name, b".trial.cache")
+}
+
+/// Lists the tests of a crate.
+pub fn test_list(it: &Crate, made: &[Planned]) -> Draft {
+    let mut draft = rattle(b"test-list", &test_list_of(it));
+    named(&mut draft, it);
+    sources(&mut draft, it, made);
+    root(&mut draft, it, false);
+    draft
+}
+
+pub fn test_list_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&stem(it), b".test-list")
+}
+
+/// What a run of the tests writes.
+pub fn report_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&stem(it), b".report")
+}
+
+/// Runs the tests on this list with the program that has them.
+pub fn test(it: &Crate, executable: &[u8], compiled: usize, listed: usize, harness: &[File]) -> Draft {
+    let (list, report) = (test_list_of(it), report_of(it));
+    // The second program is for tests with `io` clauses, which we don't support. An empty one fails them.
+    let script = all(&[b"touch /tmp/none; bash /tests/run_tests.sh ", executable, b" /tmp/none ", &list, b" | tee ", &report]);
+    let mut draft = bash(&script, &[]);
+    if let Some(digest) = find(harness, b"run_tests.sh") {
+        draft.read(b"/tests/run_tests.sh", Source::File(digest));
+    }
+    read_step(&mut draft, executable, compiled);
+    read_step(&mut draft, &list, listed);
+    draft.write(&report);
+    draft
+}

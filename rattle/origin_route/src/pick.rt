@@ -1,0 +1,236 @@
+//! The best of the routes that cover a path.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kixel_net::{Identity, Path};
+
+use crate::rank::{Place, is_before, place};
+use crate::route::{Horizon, Route};
+
+/// A claim, among those that cover one path: how long it is, and the stream that it names.
+type Claim = (usize, Identity);
+
+/// A route that covers the path may serve this reader there.
+pub fn is_open(route: &Route, path: &Path, horizon: &Horizon, excluded: &BTreeSet<u64>) -> bool
+    ensures { result ≡ specs.is_open path.now.text horizon.now excluded.now route.now }
+{
+    route.stands() && route.authorizes(path) && horizon.admits(route) && !excluded.contains(&route.id)
+}
+
+/// The latest run of each claim's publisher, but for those that have only the first.
+fn epochs(all: &[&Route]) -> BTreeMap<Claim, u64>
+    ensures { result ≡ specs.epochs [] all.now }
+{
+    let mut latest = BTreeMap::new();
+    'all: for route in all {
+        let says = &route.says;
+        if says.epoch > 0 {
+            let claim = (route.tier(), says.identity.clone());
+            let epoch = match latest.get(&claim) {
+                Some(epoch) => if *epoch < says.epoch { says.epoch } else { *epoch },
+                None => says.epoch,
+            };
+            latest.insert(claim, epoch);
+        }
+    }
+    latest
+}
+
+/// A later run of its publisher has replaced it.
+fn is_old(latest: &BTreeMap<Claim, u64>, route: &Route) -> bool
+    ensures { result ≡ specs.is_old latest.now route.now }
+{
+    if latest.is_empty() {
+        return false;
+    }
+    match latest.get(&(route.tier(), route.says.identity.clone())) {
+        Some(epoch) => route.says.epoch < *epoch,
+        None => false,
+    }
+}
+
+/// The claims that are here by their closest way.
+fn closest(all: &[&Route], latest: &BTreeMap<Claim, u64>) -> BTreeSet<(u64, Identity)>
+    ensures { result ≡ specs.closest latest.now [] all.now }
+{
+    let mut found = BTreeSet::new();
+    'all: for route in all {
+        let says = &route.says;
+        if says.is_primary && says.node.is_some() && !is_old(latest, route) {
+            found.insert((says.showing, says.identity.clone()));
+        }
+    }
+    found
+}
+
+/// The closest way to its claim is here too. A change reaches one way after the other, so for a moment another one may look better.
+fn is_detour(closest: &BTreeSet<(u64, Identity)>, route: &Route) -> bool
+    ensures { result ≡ specs.is_detour closest.now route.now }
+{
+    let says = &route.says;
+    !says.is_primary && says.node.is_some() && closest.contains(&(says.showing, says.identity.clone()))
+}
+
+/// Those of these that no later run of their publisher has replaced, and that aren't a longer way to a claim whose closest way is here.
+pub fn current<'a>(all: &[&'a Route]) -> Vec<&'a Route>
+    ensures { result ≡ specs.current all.now }
+{
+    let latest = epochs(all);
+    let closest = closest(all, &latest);
+    let mut found = Vec::new();
+    'all: for &route in all {
+        if !is_old(&latest, route) && !is_detour(&closest, route) {
+            found.push(route);
+        }
+    }
+    found
+}
+
+/// The first of these, which all may serve the path. It need not serve it, and then hides the others.
+pub fn first<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route>
+    ensures { result ≡ specs.first path.now.text all.now }
+{
+    let mut first: Option<(&'a Route, Place)> = None;
+    let all = current(all);
+    'all: for &route in &all {
+        let at = place(path, route);
+        let is_first = match &first {
+            Some((_, best)) => is_before(&at, best),
+            None => true,
+        };
+        if is_first {
+            first = Some((route, at));
+        }
+    }
+    let (route, _) = first?;
+    Some(route)
+}
+
+/// The one of these that serves the path. None does if the first only hides the others.
+pub fn best<'a>(path: &Path, all: &[&'a Route]) -> Option<&'a Route>
+    ensures { result ≡ specs.best path.now.text all.now }
+{
+    let route = first(path, all)?;
+    if route.serves(path) { Some(route) } else { None }
+}
+
+/// Those of one identity.
+pub fn of<'a>(all: &[&'a Route], identity: &Identity) -> Vec<&'a Route>
+    ensures { result ≡ specs.of all.now identity.now }
+{
+    let mut found = Vec::new();
+    'all: for &route in all {
+        if route.says.identity == *identity {
+            found.push(route);
+        }
+    }
+    found
+}
+
+/// Those that could take the place of the best one if they were alone, the first one first. These are all of one identity.
+pub fn others<'a>(path: &Path, all: &[&'a Route], best: Option<u64>) -> Vec<&'a Route>
+    ensures { length result ≤ length all.now }
+{
+    let mut top = 0;
+    'top: for route in all {
+        let tier = route.tier();
+        if tier > top {
+            top = tier;
+        }
+    }
+    let latest = epochs(all);
+    let mut found: Vec<(Place, &'a Route)> = Vec::new();
+    'all: for &route in all {
+        if route.tier() == top && route.serves(path) && !is_old(&latest, route) && Some(route.id) != best {
+            found.push((place(path, route), route));
+        }
+    }
+    found.sort_unstable_by_key(|it| it.0);
+    let mut routes = Vec::with_capacity(found.len());
+    'found: for (_, route) in found {
+        routes.push(route);
+    }
+    routes
+}
+
+/// What a judge found at a path: one stream there is silent, and another goes on.
+#[derive(Clone, Drop, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    pub silent: Identity,
+    pub live: Identity,
+    /// The run of the silent one's publisher.
+    pub epoch: u64,
+}
+
+fn is_silent(verdicts: &[Verdict], identity: &Identity) -> bool
+    ensures { result ≡ specs.is_silent verdicts.now identity.now }
+{
+    'verdicts: for verdict in verdicts {
+        if verdict.silent == *identity {
+            return true;
+        }
+    }
+    false
+}
+
+/// The verdict against this identity.
+pub fn against<'a>(verdicts: &'a [Verdict], identity: &Identity) -> Option<&'a Verdict>
+    ensures { specs.seen result ≡ specs.against verdicts.now identity.now }
+{
+    'verdicts: for verdict in verdicts {
+        if verdict.silent == *identity {
+            return Some(verdict);
+        }
+    }
+    None
+}
+
+/// Which one a reader gets.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Want {
+    /// The one that a listing shows, whether or not it serves the path.
+    Shown,
+    /// The one that serves a request.
+    Serving,
+}
+
+/// The first of these for that reader.
+fn wanted<'a>(path: &Path, all: &[&'a Route], want: Want) -> Option<&'a Route>
+    ensures { result ≡ specs.wanted path.now.text all.now want }
+{
+    match want {
+        Want::Shown => first(path, all),
+        Want::Serving => best(path, all),
+    }
+}
+
+/// The first of these, but that a silent stream gives way to the one that goes on, or else to any that isn't silent.
+pub fn heard<'a>(path: &Path, all: &[&'a Route], verdicts: &[Verdict], want: Want) -> Option<&'a Route>
+    ensures { result ≡ specs.heard path.now.text all.now verdicts.now want }
+{
+    let winner = wanted(path, all, want)?;
+    let mut instead = &winner.says.identity;
+    // Each names one that isn't silent for the next, so this ends.
+    'verdicts: for _ in 0..verdicts.len() {
+        match against(verdicts, instead) {
+            Some(verdict) => instead = &verdict.live,
+            None => break,
+        }
+    }
+    if *instead == winner.says.identity {
+        return Some(winner);
+    }
+    if let Some(route) = wanted(path, &of(all, instead), want) {
+        return Some(route);
+    }
+    let mut rest = Vec::new();
+    'all: for &route in all {
+        if !is_silent(verdicts, &route.says.identity) {
+            rest.push(route);
+        }
+    }
+    match wanted(path, &rest, want) {
+        Some(route) => Some(route),
+        None => Some(winner),
+    }
+}

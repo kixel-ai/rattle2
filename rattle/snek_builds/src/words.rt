@@ -1,0 +1,141 @@
+//! What several of these steps have.
+
+use snek_key::request::Digest;
+use snek_ledger::command::RATTLE;
+use snek_ledger::ledger::{Source, copy};
+use snek_plan::crates::File;
+use snek_plan::draft::Draft;
+use snek_plan::steps::{ACCESS, ALL_OF_LIBRARY, ALLOC, CORE, GLOBAL, HEAP, OS, STD, in_library, option};
+
+/// Where a step has the result of linking the foreign code.
+pub const IMAGE: [u8; 6] = *b"/image";
+
+/// All of these words, in this order.
+pub fn say_all(draft: &mut Draft, words: &[&[u8]]) {
+    'words: for &word in words {
+        draft.say(word);
+    }
+}
+
+/// A script with its name, whose words come after this.
+pub fn bash(script: &[u8], name: &[u8]) -> Draft {
+    let mut draft = Draft::new();
+    say_all(&mut draft, &[b"bash", b"-euo", b"pipefail", b"-c", script]);
+    if !name.is_empty() {
+        draft.say(name);
+    }
+    draft
+}
+
+/// A step of Rattle's that writes this and no proof.
+pub fn rattle(step: &[u8], output: &[u8]) -> Draft {
+    let mut draft = Draft::new();
+    say_all(&mut draft, &[&RATTLE, step, b"--output", output]);
+    draft.write(output);
+    draft
+}
+
+/// All of these one after the other.
+pub fn all(parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    'parts: for &part in parts {
+        out.extend_from_copies(part);
+    }
+    out
+}
+
+/// Reads these files where the sandbox has them.
+pub fn read_all(draft: &mut Draft, files: &[File]) {
+    'files: for file in files {
+        draft.read(&file.path, Source::File(file.digest));
+    }
+}
+
+/// Reads what an earlier step wrote.
+pub fn read_step(draft: &mut Draft, path: &[u8], step: usize) {
+    draft.read(path, Source::Step(step));
+}
+
+/// Reads this file of ours, if it is there.
+pub fn read_if(draft: &mut Draft, path: &[u8], files: &[File]) {
+    if let Some(digest) = find(files, path) {
+        draft.read(path, Source::File(digest));
+    }
+}
+
+/// What this file is, if it is there.
+pub fn find(files: &[File], path: &[u8]) -> Option<Digest> {
+    'files: for file in files {
+        if file.path.as_slice() == path {
+            return Some(file.digest);
+        }
+    }
+    None
+}
+
+/// The files at one path, or below a folder, whose name ends in `/`.
+pub fn chosen(files: &[File], path: &[u8], folder: &[u8]) -> Vec<File> {
+    let mut out = Vec::new();
+    'files: for file in files {
+        if file.path.as_slice() == path || file.path.starts_with(folder) {
+            out.push(File { path: copy(&file.path), digest: file.digest, is_of_program: false });
+        }
+    }
+    out
+}
+
+/// These with this between them.
+pub fn join(parts: &[&[u8]], between: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut is_first = true;
+    'parts: for &part in parts {
+        if !is_first {
+            out.extend_from_copies(between);
+        }
+        out.extend_from_copies(part);
+        is_first = false;
+    }
+    out
+}
+
+/// What the file with a function's answers is called, without the extension: what comes after its last `::`.
+pub fn short<'a>(function: &'a [u8]) -> &'a [u8] {
+    let mut at = function.len();
+    'letters: while at >= 2 {
+        if function[at - 1] == b':' && function[at - 2] == b':' {
+            return &function[at..];
+        }
+        at -= 1;
+    }
+    function
+}
+
+/// A number in decimal digits.
+pub fn decimal(number: u64) -> Vec<u8>
+    ensures { result ≡ specs.decimal number }
+{
+    let mut out = Vec::new();
+    // One of 64 bits has 20 at most.
+    digits(19, number, &mut out);
+    out
+}
+
+/// The last digit, and up to so many before it.
+fn digits(more: usize, number: u64, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.digits more number }
+{
+    if more > 0 && number >= 10 {
+        digits(more - 1, number / 10, out);
+    }
+    out.push(b'0' + (number % 10) as u8);
+}
+
+/// The crates of the standard library, each after those that it uses.
+pub fn in_order() -> [&'static [u8]; 7] {
+    [b"core", b"os", b"access", b"global", b"alloc", b"heap", b"std"]
+}
+
+/// Names the crates that Rattle takes for its own.
+pub fn library_crates(draft: &mut Draft) {
+    option(draft, b"--library-crates", &ALL_OF_LIBRARY);
+}

@@ -1,6 +1,6 @@
 //! Whether the steps of a plan are those of a proof of these crates, and what may be called `proven` then.
 
-use crate::crates::{Crate, Logic, is_one_of, is_same};
+use crate::crates::{Crate, Logic, is_one_of, is_same, stem};
 use crate::draft::Draft;
 use crate::steps::{
     ACCESS, ALLOC, CORE, GLOBAL, HEAP, Making, OS, Planned, STD, bodies, contracts, interface, made_by, theorem, theorem_of_program, typing,
@@ -72,7 +72,7 @@ pub fn covers(it: &Ledger, aim: &Aim, of: &Subject) -> bool
 
 /// Takes the steps that a claim needs for those of each library, five at a time, in the order in which `snek` names them. Nothing
 /// relies on this: what it says is checked.
-fn split(chain: &[Crate], needs: &[usize], has_program: bool) -> Vec<Planned> {
+pub fn split(chain: &[Crate], needs: &[usize], has_program: bool) -> Vec<Planned> {
     let mut made = Vec::new();
     let mut at = 0;
     'crates: for i in 0..chain.len() {
@@ -81,6 +81,7 @@ fn split(chain: &[Crate], needs: &[usize], has_program: bool) -> Vec<Planned> {
         }
         made.push(Planned {
             name: copy(&chain[i].name),
+            stem: stem(&chain[i]),
             interface: needs[at],
             bodies: needs[at + 1],
             contracts: needs[at + 2],
@@ -93,7 +94,7 @@ fn split(chain: &[Crate], needs: &[usize], has_program: bool) -> Vec<Planned> {
 }
 
 /// Whether these are the steps of the first crates, each as a library.
-fn are_libraries(it: &Ledger, needs: &[usize], of: &Subject, made: &[Planned]) -> bool
+pub fn are_libraries(it: &Ledger, needs: &[usize], of: &Subject, made: &[Planned]) -> bool
     ensures { result ≡ true → specs.AreLibraries it.now.steps needs.now of.now.logic of.now.chain made.now }
 {
     let mut i = 0;
@@ -111,6 +112,10 @@ fn is_library(it: &Ledger, needs: &[usize], of: &Subject, one: &Crate, made: &[P
 {
     let is_named = is_same(&own.name, &one.name);
     if !is_named {
+        return false;
+    }
+    let has_stem = is_same(&own.stem, &stem(one));
+    if !has_stem {
         return false;
     }
     let has_interface = is(it, needs, own.interface, &interface(one, false, made));
@@ -177,7 +182,7 @@ fn is_program(it: &Ledger, aim: &Aim, of: &Subject, one: &Crate, made: &[Planned
 }
 
 /// Whether the claim needs this step, which runs, reads and writes just what this one does.
-fn is(it: &Ledger, needs: &[usize], id: usize, wanted: &Draft) -> bool
+pub fn is(it: &Ledger, needs: &[usize], id: usize, wanted: &Draft) -> bool
     ensures { result ≡ true → specs.Is it.now.steps needs.now id wanted.now }
 {
     if !has(needs, id) || id >= it.steps.len() {
@@ -193,7 +198,7 @@ fn is(it: &Ledger, needs: &[usize], id: usize, wanted: &Draft) -> bool
 }
 
 /// Whether these are the same words.
-fn are_same(some: &[Vec<u8>], others: &[Vec<u8>]) -> bool
+pub fn are_same(some: &[Vec<u8>], others: &[Vec<u8>]) -> bool
     ensures { result ≡ true → some.now ≡ others.now }
 {
     if some.len() != others.len() {
@@ -275,8 +280,8 @@ fn is_before(inputs: &[Input], at: usize) -> bool
     false
 }
 
-/// Whether each crate has a name of its own and comes after all that it uses, and the last uses all others.
-fn is_chain(chain: &[Crate]) -> bool
+/// Whether each crate has a name of its own, lacks its tests and comes after all that it uses, and the last uses all others.
+pub fn is_chain(chain: &[Crate]) -> bool
     ensures { result ≡ true → specs.IsChain chain.now }
 {
     if chain.len() == 0 {
@@ -286,7 +291,7 @@ fn is_chain(chain: &[Crate]) -> bool
     let mut i = 0;
     'crates: while i < chain.len() {
         let one = &chain[i];
-        if is_of_library(&one.name) || !is_name(&one.name) || comes_before(chain, i, &one.name) {
+        if one.is_tested || is_of_library(&one.name) || !is_name(&one.name) || comes_before(chain, i, &one.name) {
             return false;
         }
         if i + 1 < chain.len() && !is_one_of(&last.below, &one.name) || !all_before(chain, i, &one.below) {
@@ -298,7 +303,7 @@ fn is_chain(chain: &[Crate]) -> bool
 }
 
 /// Whether none declares a foreign function.
-fn are_ours(chain: &[Crate]) -> bool
+pub fn are_ours(chain: &[Crate]) -> bool
     ensures { result ≡ true → specs.AreOurs chain.now }
 {
     let mut i = 0;

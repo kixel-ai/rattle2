@@ -1,0 +1,156 @@
+//! The subscriber's half: one subscription of ours to a track of datagrams, which go to a track of this side.
+
+use crate::body::is_time;
+use lite_parts::write::message;
+use moq_lite::{Datagrams as Asked, DatagramsInfo, DatagramsUpdate, Version};
+use session_parts::pipe::{Pen, Pipe};
+use session_tracks::subscribe::Outcome;
+use session_tracks::wire::VERSION;
+use track_datagrams::tracks::Datagrams;
+use track_ledger::table::Id;
+
+/// What a subscriber says on a Datagrams Stream: DATAGRAMS, then updates, then the end.
+pub struct Wants {
+    pen: Pen,
+    asked: bool,
+}
+
+impl Wants {
+    pub fn new(pipe: Pipe) -> Wants
+        ensures { (result.asked ≡ false) × (result.pen.pipe ≡ pipe) }
+    {
+        Wants { pen: Pen::new(pipe), asked: false }
+    }
+
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pen.pipe }
+    {
+        self.pen.pipe()
+    }
+
+    pub fn ask(&mut self, kind: u64, msg: &Asked<'_>, version: Version) -> bool
+        requires { (self.old.asked ≡ false) × (self.old.pen.pipe.ends ≡ false) }
+        ensures { self.new.asked ≡ result }
+    {
+        self.asked = message(&mut self.pen, Some(kind), msg, version);
+        self.asked
+    }
+
+    fn update(&mut self, priority: i8) -> bool
+        requires { (self.old.asked ≡ true) × (self.old.pen.pipe.ends ≡ false) }
+        ensures { self.new.asked ≡ true }
+    {
+        message(&mut self.pen, None, &DatagramsUpdate { priority }, VERSION)
+    }
+
+    fn finish(&mut self)
+        requires { self.old.asked ≡ true }
+    {
+        self.pen.finish();
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pen.pipe }
+    {
+        let Wants { pen, asked: _ } = self;
+        pen.into_pipe()
+    }
+}
+
+pub struct Taking {
+    wants: Wants,
+    /// Our name for it.
+    id: u64,
+    /// Where its datagrams go.
+    track: Id,
+    /// The peer's DATAGRAMS_INFO, once it came.
+    info: Option<DatagramsInfo>,
+    outcome: Option<Outcome>,
+    /// The track hasn't heard that it is over.
+    is_open: bool,
+}
+
+impl Taking {
+    /// The caller said DATAGRAMS.
+    pub fn new(wants: Wants, id: u64, track: Id) -> Taking {
+        Taking { wants, id, track, info: None, outcome: None, is_open: true }
+    }
+
+    pub fn pipe(&self) -> &Pipe {
+        self.wants.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.wants.pen.pipe_mut()
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let Taking { wants, id: _, track: _, info: _, outcome: _, is_open: _ } = self;
+        wants.into_pipe()
+    }
+
+    /// Whether the track heard how it ended, so the stream may go.
+    pub fn is_over(&self) -> bool {
+        !self.is_open
+    }
+
+    pub fn info(&self) -> Option<DatagramsInfo> {
+        self.info
+    }
+
+    /// Where a datagram of this time goes that comes now. `None` if it has to be dropped: DATAGRAMS_INFO didn't come yet, it is
+    /// over, or no datagram of the track has that time.
+    pub fn track(&self, time: u64) -> Option<Id>
+        ensures { result ≢ None → specs.Takes self.now }
+    {
+        let info = self.info?;
+        if self.outcome.is_none() && is_time(time, info.timescale) { Some(self.track) } else { None }
+    }
+
+    /// DATAGRAMS_INFO came. False if it did before.
+    pub fn hear(&mut self, info: DatagramsInfo) -> bool {
+        if self.info.is_some() {
+            return false;
+        }
+        self.info = Some(info);
+        true
+    }
+
+    /// Asks for another priority. False if it is over, or there is no room to say so.
+    pub fn update(&mut self, priority: i8) -> bool {
+        if self.outcome.is_some() || !self.wants.asked || !self.wants.pipe().is_open() {
+            return false;
+        }
+        self.wants.update(priority)
+    }
+
+    /// It is over, and only the first time counts. Gives its ID then.
+    pub fn conclude(&mut self, outcome: Outcome) -> Option<u64> {
+        if self.outcome.is_some() {
+            return None;
+        }
+        self.outcome = Some(outcome);
+        if outcome == Outcome::Complete && self.wants.asked && self.wants.pipe().is_open() {
+            self.wants.finish();
+        }
+        Some(self.id)
+    }
+
+    /// Ends the track once it is over, which the application then has to hear.
+    pub fn pump(&mut self, all: &mut Datagrams) -> Option<Outcome> {
+        if !self.is_open {
+            return None;
+        }
+        let outcome = self.outcome?;
+        self.close(all);
+        Some(outcome)
+    }
+
+    /// Ends the track. Its readers still get what came.
+    pub fn close(&mut self, all: &mut Datagrams) {
+        if self.is_open {
+            self.is_open = false;
+            all.finish(self.track);
+        }
+    }
+}

@@ -18,7 +18,7 @@ pub const NAME_MAX: usize = 4096;
 pub struct Shown {
     pub name: String,
     pub info: Listed,
-    /// Where the engine has it. None if it isn't there, as for one of datagrams.
+    /// Where the engine of its kind has it. Tracks of two kinds may have the same ID.
     pub track: Option<Id>,
 }
 
@@ -128,7 +128,7 @@ pub struct Shelves {
     all: BTreeMap<Path, Vec<Shelf>>,
     /// The number of the next.
     next: u64,
-    /// The tracks of the engine that nothing more comes in, by their serial numbers.
+    /// The tracks of groups that nothing more comes in, by their serial numbers.
     finished: BTreeSet<u64>,
     version: Version,
 }
@@ -230,7 +230,7 @@ impl Shelves {
         false
     }
 
-    /// Nothing more comes in this track of the engine, which may be in a broadcast or not. [`Shelves::forget`] has to follow at
+    /// Nothing more comes in this track of groups, which may be in a broadcast or not. [`Shelves::forget`] has to follow at
     /// some time.
     pub fn finish(&mut self, track: Id) {
         self.finished.insert(track.serial());
@@ -241,19 +241,28 @@ impl Shelves {
         self.finished.remove(&track.serial());
     }
 
-    /// Takes a track of the engine out of all broadcasts that have it. The listings have to hear of each, in this order.
+    /// Takes a track of groups out of all broadcasts that have it. The listings have to hear of each, in this order.
     pub fn remove(&mut self, track: Id) -> Vec<Gone> {
+        let is_finished = self.finished.contains(&track.serial());
+        self.remove_all(Kind::Track, track, is_finished)
+    }
+
+    /// The same for one of datagrams, which may have finished.
+    pub fn remove_datagrams(&mut self, track: Id, is_finished: bool) -> Vec<Gone> {
+        self.remove_all(Kind::Datagrams, track, is_finished)
+    }
+
+    fn remove_all(&mut self, kind: Kind, track: Id, is_finished: bool) -> Vec<Gone> {
         let mut found = Vec::new();
         'paths: for (path, shelves) in self.all.iter() {
             'shelves: for shelf in shelves.iter() {
                 'tracks: for at in 0..shelf.tracks.len() {
-                    if matches!(shelf.tracks.get(at), Some(it) if it.track == Some(track)) {
+                    if matches!(shelf.tracks.get(at), Some(it) if it.track == Some(track) && it.info.kind() == kind) {
                         found.push((path.clone(), shelf.number, at));
                     }
                 }
             }
         }
-        let is_finished = self.finished.contains(&track.serial());
         let mut all = Vec::new();
         // The last first, so that the others stay where they are.
         'found: for (path, number, at) in found.iter().rev() {
@@ -263,15 +272,6 @@ impl Shelves {
             }
         }
         all
-    }
-
-    /// Takes a track out of one broadcast by its name.
-    pub fn remove_named(&mut self, path: &Path, identity: &Identity, kind: Kind, name: &str, is_finished: bool) -> Option<Gone> {
-        let shelf = self.find(path, Some(identity))?;
-        let (number, at) = (shelf.number, shelf.place(kind, name)?);
-        let mut gone = self.remove_at(path, number, at)?;
-        gone.is_finished = is_finished;
-        Some(gone)
     }
 
     fn remove_at(&mut self, path: &Path, number: u64, at: usize) -> Option<Gone> {

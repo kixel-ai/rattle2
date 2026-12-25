@@ -1,0 +1,54 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Some, drop, length, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+from Rattle.snek_standing.crate.given use assumes-written-given, names-before-given, names-names_in-given, records-changes-given,
+    records-recorded_run-given, records-recorded-given, records-with_record-given
+from Rattle.snek_standing.specs.Earlier use IsStale, edited, recorded, removed, steps_of
+from Rattle.snek_standing.specs.Given use AreWritten
+from Rattle.snek_standing.specs.Names use before, names_after, names_in
+
+abbrev pub assumes-written {𝓁} : assumes-written-given {𝓁, _}
+assumes-written = record {
+  crates = λ now.
+    AreWritten now.args.it.now.steps now.args.needs.now now.args.of.now.chain now.args.made.now now.args.listed now.i now.files
+    × (now.i ≤ length now.args.of.now.chain);
+  crates-measure = λ now. length now.args.of.chain - now.i;
+}
+
+abbrev pub names-names_in {𝓁} : names-names_in-given {𝓁, _}
+names-names_in = record { loop-byte = λ now. names_in now.args.text.now ≡ now.out ++ names_after now.line now.byte-iterator }
+
+abbrev pub names-before {𝓁} : names-before-given {𝓁, _}
+names-before = record {
+  letters = λ now. (before now.args.line.now ≡ now.out ++ before (drop now.i now.args.line.now)) × (now.i ≤ length now.args.line.now);
+  letters-measure = λ now. length now.args.line - now.i;
+}
+
+abbrev pub records-with_record {𝓁} : records-with_record-given {𝓁, _}
+records-with_record = record {
+  needs = λ now.
+    ((stale : _) → now.first ≡ Some stale → IsStale now.args.it.now now.args.aim.now now.args.called.now now.args.earlier.now stale)
+    × (now.i ≤ length now.args.aim.now.needs);
+  needs-measure = λ now. length now.args.aim.needs - now.i;
+}
+
+abbrev pub records-recorded {𝓁} : records-recorded-given {𝓁, _}
+records-recorded = record {
+  loop-it = λ now. recorded now.args.steps.now now.args.name.now ≡ recorded now.it-iterator now.args.name.now
+}
+
+abbrev pub records-changes {𝓁} : records-changes-given {𝓁, _}
+records-changes = record {
+  files = λ now.
+    now.out-initial ++ edited now.args.one.now.files now.args.files.now ≡ now.out ++ edited now.args.one.now.files now.files-iterator;
+  before = λ now.
+    now.out-initial ++ removed now.args.one.now.files now.args.files.now ≡ now.out ++ removed now.before-iterator now.args.files.now
+}
+
+abbrev pub records-recorded_run {𝓁} : records-recorded_run-given {𝓁, _}
+records-recorded_run = record {
+  needs = λ now.
+    steps_of now.args.it.now now.args.run now.args.last.now now.args.aim.now.needs
+    ≡ now.steps ++ steps_of now.args.it.now now.args.run now.args.last.now now.needs-iterator
+}

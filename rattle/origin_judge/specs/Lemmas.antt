@@ -1,0 +1,31 @@
+-- Lists that lose some of what they had.
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.origin_judge.specs.Judge use here, watchable
+from Rattle.origin_route.specs.Pick use current, is_current, only
+from Rattle.kixel_net.types use identity-Identity as Identity
+from Rattle.origin_judge.specs.Judge use is_watchable
+from Rattle.origin_route.types use route-Horizon as Horizon, route-Route as Route
+from Rattle.origin_table.specs.Table use at
+from Rattle.origin_table.types use table-Table as Table
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use length
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub only-fewer : (is : Route → Bool) (all : List (RefValue Route)) → length (only is all) ≤ length all
+only-fewer is [] = omega
+only-fewer is (first ∷ rest) = by (is first.now) (only-fewer is rest)
+  where
+    by : (it : Bool) → length (only is rest) ≤ length rest → length (cond it (first ∷ only is rest) (only is rest)) ≤ length (first ∷ rest)
+    by true fewer = omega fewer
+    by false fewer = omega fewer
+
+-- What a judge may watch is at the path.
+pub few-streams : (table : Table) (text : List ℕ) (horizons : List Horizon) (serving : Identity)
+    → length (current (watchable table.nodes text horizons serving)) ≤ here table text
+few-streams table text horizons serving =
+    let all = watchable table.nodes text horizons serving in
+    omega (only-fewer (is_current all) all, only-fewer (is_watchable text horizons serving) (at table.nodes text))

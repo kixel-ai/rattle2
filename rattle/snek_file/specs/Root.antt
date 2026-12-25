@@ -1,6 +1,7 @@
 -- What the file at the root says.
 from Prim.Native.Nat use ℕ, ◌+◌
-from Rattle.snek_file.specs.Checks use Fine, is_commit, is_set
+from Rattle.snek_file.specs.Checks use Fine, is_commit
+from Rattle.snek_file.specs.Sources use is_set
 from Rattle.snek_file.specs.Entry use and_then, find, is_there, need, ref, rows_of, said, unless
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, is, is_hex
 from Rattle.snek_tables.specs.Sections use IsRead

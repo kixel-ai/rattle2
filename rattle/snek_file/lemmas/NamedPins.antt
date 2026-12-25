@@ -11,7 +11,7 @@ from Rattle.snek_tables.specs.Lemmas.Places use Fits, Whole
 from Rattle.snek_tables.specs.Places use Heads, Sets, names_of, ref
 from Rattle.snek_tables.specs.Sections use Apart, keys
 from Rattle.snek_tables.types use
-    AText, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pins, Prover, Rs, SomeTexts, StandIns, Stdlib, Top, Upstream, Upstreams,
+    AText, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, JsExports, JsVec, Oracle, Pins, Prover, Rs, SomeTexts, StandIns, Stdlib, Top, Upstream, Upstreams,
     Wrappers, keys-Of as Of, keys-Table as Table, sections-Row as Row, sections-Section as Section
 from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Line as Line, lines-Value as Value
 from RattleGenerated.Prelude use None, Option, Some, ⊤
@@ -109,7 +109,7 @@ oracle_ours = inr (refl, tt)
 bench_ours : OfFile Crate Bench
 unfolding is
 bench_ours = inr (refl, tt)
-files_ours : (pin : Ref) → OfFile Crate (FilesOf pin)
+pub files_ours : (pin : Ref) → OfFile Crate (FilesOf pin)
 unfolding is
 files_ours pin = inr (refl, tt)
 
@@ -135,6 +135,8 @@ one_pin_to _ _ C _ _ _ never = absurd never
 one_pin_to _ _ Exports _ _ _ never = absurd never
 one_pin_to _ _ Imports _ _ _ never = absurd never
 one_pin_to _ _ Js _ _ _ never = absurd never
+one_pin_to _ _ JsExports _ _ _ never = absurd never
+one_pin_to _ _ JsVec _ _ _ never = absurd never
 one_pin_to _ _ Foreign _ _ _ never = absurd never
 one_pin_to _ _ Files _ _ _ never = absurd never
 one_pin_to _ _ Prover _ _ _ never = absurd never

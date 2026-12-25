@@ -1,0 +1,302 @@
+//! The steps that compile a program with no proof, and those that print or run what was proven.
+
+use crate::words::{all, bash, chosen, in_order, join, library_crates, rattle, read_all, read_if, read_step, say_all, short};
+use snek_key::request::Digest;
+use snek_ledger::command::RATTLE;
+use snek_ledger::ledger::{Source, copy};
+use snek_plan::crates::{Crate, File, Part};
+use snek_plan::draft::Draft;
+use snek_plan::steps::{Planned, at, in_library, in_proofs, named, root, see, sources};
+
+/// What to print of a proven program, and to run in the interpreter.
+#[derive(Drop)]
+pub struct Wanted {
+    pub shown: Vec<Vec<u8>>,
+    /// What other languages can call. Those of C have to be sorted.
+    pub exports: Vec<Vec<u8>>,
+    pub interpreted: Vec<Vec<u8>>,
+    /// The function that calls each export and prints a line for each call.
+    pub calls: Option<Vec<u8>>,
+    /// The inputs for the interpreter.
+    pub cases: Digest,
+}
+
+/// The files of ours that print what we translate and that join crates' MIR, by their paths in the sandbox, and Rattle's own that run a
+/// crate's tests, by theirs in the harness.
+#[derive(Drop)]
+pub struct Tools {
+    pub harness: Vec<File>,
+    pub printing: Vec<File>,
+    pub joining: Vec<File>,
+    /// Those of the compiler that marks its MIR.
+    pub marking: Vec<File>,
+}
+
+/// A program of ours, which Rattle's checkout compiles, and which no proof covers.
+#[derive(Clone, Copy)]
+pub enum Tool {
+    MirText,
+    Interpret,
+    /// It joins the MIR of crates.
+    Join,
+    /// The compiler that marks its MIR.
+    Lines,
+}
+
+pub fn name_of_tool(tool: Tool) -> &'static [u8] {
+    match tool {
+        Tool::MirText => b"mirtext",
+        Tool::Interpret => b"interpret",
+        Tool::Join => b"join",
+        Tool::Lines => b"lines",
+    }
+}
+
+pub fn path_of_tool(tool: Tool) -> Vec<u8> {
+    in_proofs(name_of_tool(tool), &[])
+}
+
+/// Compiles it.
+pub fn compile_tool(tool: Tool, tools: &Tools) -> Draft {
+    let mut draft = Draft::new();
+    let script: &[u8] = match tool {
+        Tool::MirText => b"cd /rattle/rattle && exec python3 -I /ours/steps.py mirtext",
+        Tool::Interpret => b"cd /rattle/rattle && exec python3 -I /ours/steps.py interpret",
+        // `steps.py corpus` makes Rattle's generator of random programs too, which nothing here needs.
+        Tool::Join => b"cd /rattle/rattle && exec python3 -Ic 'import sys; sys.path.insert(0, \"/ours\"); import steps; steps.make_on_compiler(\"join\", \"/ours/corpus/join/src/main.rt\")'",
+        Tool::Lines => b"cd /rattle/rattle && exec python3 -I /ours/lines/make.py",
+    };
+    say_all(&mut draft, &[b"bash", b"-euc", script]);
+    match tool {
+        Tool::MirText => read_all(&mut draft, &chosen(&tools.printing, b"/ours/steps.py", b"/ours/mirtext/")),
+        Tool::Interpret => read_all(&mut draft, &chosen(&tools.printing, b"/ours/steps.py", b"/ours/interpret/")),
+        Tool::Join => read_all(&mut draft, &tools.joining),
+        Tool::Lines => read_all(&mut draft, &tools.marking),
+    }
+    draft.write(&path_of_tool(tool));
+    draft
+}
+
+fn read_tool(draft: &mut Draft, tool: Tool, step: usize) {
+    read_step(draft, &path_of_tool(tool), step);
+}
+
+/// Compiles a program with no proof. The last of these crates is that.
+pub fn build(crates: &[Crate]) -> Draft {
+    let Some(last) = crates.last() else {
+        return Draft::new();
+    };
+    let mut draft = rattle(b"build", &in_proofs(&last.name, b"-unproved"));
+    say_all(
+        &mut draft,
+        &[b"--unproved", b"-O3", b"--crate-name", &last.name, b"--library-crates", b"core,os,access,heap,global,alloc,std"],
+    );
+    in_the_library(&mut draft, b"core", b"");
+    in_the_library(&mut draft, b"os", b",core");
+    in_the_library(&mut draft, b"access", b",core,os");
+    in_the_library(&mut draft, b"heap", b",core,access,os");
+    in_the_library(&mut draft, b"global", b",core");
+    in_the_library(&mut draft, b"alloc", b",core,global");
+    in_the_library(&mut draft, b"std", b",core,access,alloc,global,heap,os");
+    'crates: for i in 0..crates.len() {
+        let it = &crates[i];
+        let is_last = i + 1 == crates.len();
+        let mut word = all(&[&it.name, b"=", &root_of(it, is_last), b",core,std"]);
+        'below: for name in &it.below {
+            word.push(b',');
+            word.extend_from_copies(name);
+        }
+        draft.say(&word);
+        see(&mut draft, it, is_last, Part::Src);
+    }
+    draft
+}
+
+/// Names a crate of the standard library with those that it uses.
+fn in_the_library(draft: &mut Draft, name: &[u8], uses: &[u8]) {
+    draft.say(&all(&[name, b"=", &in_library(name, b".rti"), uses]));
+}
+
+fn root_of(it: &Crate, as_program: bool) -> Vec<u8> {
+    let root: &[u8] = if as_program { b"src/main.rt" } else { b"src/lib.rt" };
+    at(it, root)
+}
+
+/// What `entry` writes.
+fn entry_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&it.name, b".entry.mir")
+}
+
+/// Prints the MIR of the function with this path and of all that it calls, with no proof.
+pub fn entry(it: &Crate, made: &[Planned], path: &[u8], joiner: usize, mirtext: usize) -> Draft {
+    let printed = entry_of(it);
+    let script = all(&[
+        b"/proofs/join /tmp/whole \"$1\" \"${@:3}\" && /proofs/mirtext program /tmp/whole \"$2\" >",
+        &printed,
+    ]);
+    let mut draft = bash(&script, b"entry");
+    say_all(&mut draft, &[&it.name, path]);
+    crate::foreign::library_bodies(&mut draft);
+    read_tool(&mut draft, Tool::Join, joiner);
+    read_tool(&mut draft, Tool::MirText, mirtext);
+    'crates: for other in made {
+        let body = in_proofs(&other.stem, b".rtb");
+        draft.say(&body);
+        read_step(&mut draft, &body, other.bodies);
+    }
+    draft.write(&printed);
+    draft
+}
+
+/// Prints the MIR of the functions in this file, with marks, and the line of each mark. The last of the crates is the program.
+pub fn marks(crates: &[Crate], functions: Digest, lines: usize, mirtext: usize) -> Draft {
+    let Some(last) = crates.last() else {
+        return Draft::new();
+    };
+    let (marked, places) = (in_proofs(&last.name, b".marked.mir"), in_proofs(&last.name, b".lines"));
+    let script = all(&[
+        b"/proofs/lines /tmp/marked ",
+        &places,
+        b" \"$@\" && mapfile -t functions </functions && /proofs/mirtext program /tmp/marked \"${functions[@]}\" >",
+        &marked,
+    ]);
+    let mut draft = bash(&script, b"marks");
+    draft.read(b"/functions", Source::File(functions));
+    read_tool(&mut draft, Tool::Lines, lines);
+    read_tool(&mut draft, Tool::MirText, mirtext);
+    'library: for name in in_order() {
+        say_all(&mut draft, &[name, &all(&[b"/rattle/rattle/library/", name, b"/src/lib.rt"])]);
+    }
+    'crates: for i in 0..crates.len() {
+        let it = &crates[i];
+        let is_last = i + 1 == crates.len();
+        say_all(&mut draft, &[&it.name, &root_of(it, is_last)]);
+        see(&mut draft, it, is_last, Part::Src);
+    }
+    draft.write(&marked);
+    draft.write(&places);
+    draft
+}
+
+/// Lists what the macros of a program wrote.
+pub fn expand(it: &Crate, made: &[Planned]) -> Draft {
+    let mut draft = rattle(b"expand", &expansion_of(it));
+    named(&mut draft, it);
+    sources(&mut draft, it, made);
+    root(&mut draft, it, true);
+    draft
+}
+
+fn expansion_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&it.name, b".expansion")
+}
+
+/// What `print` writes for the user.
+pub fn printed_of(it: &Crate) -> Vec<u8> {
+    in_proofs(&it.name, b".printed")
+}
+
+/// The steps that `print` reads from, by their numbers.
+#[derive(Clone, Copy)]
+pub struct Printed {
+    /// The verdict that wrote the MIR.
+    pub mir: usize,
+    /// The one that wrote the executable.
+    pub executable: usize,
+    pub interface: usize,
+    pub expanded: usize,
+    pub mirtext: usize,
+}
+
+/// Prints what we translate of a proven program, and the MIR that each function for the interpreter reaches. Each folder is that of the
+/// crate at its place.
+pub fn print(crates: &[Crate], folders: &[&[u8]], made: &[Planned], wanted: &Wanted, of: Printed, tools: &Tools) -> Draft {
+    let Some(it) = crates.last() else {
+        return Draft::new();
+    };
+    let printed = printed_of(it);
+    let mut draft = bash(&all(&[b"bash /ours/print.sh \"$@\" >", &printed]), b"print");
+    match folders.split_last() {
+        Some((last, others)) => say_all(&mut draft, &[*last, &join(others, b" ")]),
+        None => {}
+    }
+    say_list(&mut draft, &wanted.shown);
+    say_list(&mut draft, &wanted.exports);
+    say_list(&mut draft, &wanted.interpreted);
+    match &wanted.calls {
+        Some(calls) => draft.say(calls),
+        None => draft.say(b""),
+    }
+    'crates: for i in 0..crates.len() {
+        if i < folders.len() {
+            see_ours(&mut draft, &crates[i], i + 1 == crates.len(), folders[i]);
+        }
+    }
+    read_if(&mut draft, b"/ours/print.sh", &tools.printing);
+    read_step(&mut draft, &in_proofs(&it.name, b".mir"), of.mir);
+    read_step(&mut draft, &in_proofs(&it.name, b""), of.executable);
+    read_step(&mut draft, &in_proofs(&it.name, b".rti"), of.interface);
+    read_step(&mut draft, &expansion_of(it), of.expanded);
+    read_tool(&mut draft, Tool::MirText, of.mirtext);
+    // `mirtext` says what the public types of those are too.
+    'below: for other in made {
+        read_step(&mut draft, &in_proofs(&other.stem, b".rti"), other.interface);
+    }
+    draft.write(&printed);
+    'interpreted: for function in &wanted.interpreted {
+        draft.write(&slice_of(it, function));
+    }
+    if let Some(calls) = &wanted.calls {
+        draft.write(&slice_of(it, calls));
+    }
+    draft
+}
+
+fn say_list(draft: &mut Draft, words: &[Vec<u8>]) {
+    let mut list: Vec<&[u8]> = Vec::new();
+    'words: for word in words {
+        list.push(word);
+    }
+    draft.say(&join(&list, b" "));
+}
+
+/// Reads a crate's source where our script looks for it.
+fn see_ours(draft: &mut Draft, it: &Crate, as_program: bool, folder: &[u8]) {
+    'files: for file in &it.files {
+        if (as_program || !file.is_of_program) && file.path.starts_with(b"src/") {
+            draft.read(&all(&[b"/ours/", folder, b"/", &file.path]), Source::File(file.digest));
+        }
+    }
+}
+
+/// The MIR that one function reaches.
+fn slice_of(it: &Crate, function: &[u8]) -> Vec<u8> {
+    all(&[b"/proofs/", &it.name, b".", short(function), b".slice"])
+}
+
+/// What a crate's step about one of its functions is called.
+pub fn name_of_answers(it: &Crate, function: &[u8]) -> Vec<u8> {
+    all(&[&it.name, b".", short(function)])
+}
+
+/// The file with what the interpreter answers.
+pub fn answers_of(it: &Crate, function: &[u8], is_calls: bool) -> Vec<u8> {
+    if is_calls { in_proofs(&it.name, b".calls.txt") } else { all(&[b"/proofs/", &it.name, b".", short(function), b".txt"]) }
+}
+
+/// Runs one function in the interpreter. It sees nothing else of the program, so an edit that the function doesn't reach leaves its
+/// answers as they were. One that makes its own calls has no cases.
+pub fn answers(it: &Crate, function: &[u8], output: &[u8], has_cases: bool, cases: Digest, printed: usize, interpret: usize, tools: &Tools) -> Draft {
+    let slice = slice_of(it, function);
+    let given: &[u8] = if has_cases { b" /proofs/cases.txt" } else { b"" };
+    let mut draft = bash(&all(&[b"bash /ours/interpret.sh \"$@\"", given, b" >", output]), b"interpret");
+    say_all(&mut draft, &[&slice, function]);
+    read_if(&mut draft, b"/ours/interpret.sh", &tools.printing);
+    if has_cases {
+        draft.read(b"/proofs/cases.txt", Source::File(cases));
+    }
+    read_step(&mut draft, &slice, printed);
+    read_tool(&mut draft, Tool::Interpret, interpret);
+    draft.write(output);
+    draft
+}

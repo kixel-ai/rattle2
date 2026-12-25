@@ -503,13 +503,9 @@ impl Host {
             }
             let mut it = known.get(folder).cloned().context("it was just read")?;
             let before: Vec<_> = read.iter().map(|it| it.name().to_owned()).collect();
-            // A crate sees just those that it uses, so that an edit to another makes no proof of it stale. A list of folders
-            // can lack one of them, or have more for the last.
             let is_last = index.saturating_add(1) == chain.folders.len();
             let used = self.ours(folder).filter(|_| !is_last);
-            let used = used.and_then(|it| self.manifest.below(it));
-            let used = used.filter(|it| it.iter().all(|it| before.contains(it)));
-            it.below = used.unwrap_or(before);
+            it.below = self.manifest.seen(used, before);
             read.push(it);
         }
         Ok(read)
@@ -939,9 +935,10 @@ fn programs(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
     picked(manifest, manifest.programs(), words, "no [rs]")
 }
 
-/// Those of the programs whose MIR we keep, for Rust or for LLVM.
+/// Those of the programs whose MIR we keep, for Rust, LLVM or TypeScript.
 fn kept(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
-    picked(manifest, manifest.kept(), words, "neither [rs] nor [c]")
+    let lack = format!("no {}", repo::TRANSLATED);
+    picked(manifest, manifest.kept(), words, &lack)
 }
 
 fn picked<'m>(
@@ -1172,7 +1169,8 @@ fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
     for (name, chain) in names.iter().zip(&chains) {
         ensure!(
             chain.program.is_some(),
-            "`{name}` has neither [rs] nor [c] in its snek.toml, so no answers"
+            "`{name}` has no {} in its snek.toml, so no answers",
+            repo::TRANSLATED
         );
     }
     let policy = if words.no_cache {
@@ -1262,7 +1260,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 let chains = host.chains(&chosen.crates)?;
                 ensure!(
                     answers == Answers::Skip || chains.iter().all(|it| it.program.is_some()),
-                    "--write and --check need programs that we translate, and one of these has neither [rs] nor [c] in its snek.toml"
+                    "--write and --check need programs that we translate, and one of these has no {} in its snek.toml",
+                    repo::TRANSLATED
                 );
                 chains
             };

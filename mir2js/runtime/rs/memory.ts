@@ -1,7 +1,7 @@
 // Memory. A block is a flat array of which each slot holds one scalar, and a pointer is a block and an index into it.
 
 import { DEBUG, Panic, fail } from "./debug.ts";
-import { type Limbs, type Wide, join, u128FromWords, i128FromWords, word } from "./wide.ts";
+import { type Limbs, type Wide, join, length, u128FromWords, i128FromWords, word } from "./wide.ts";
 
 export { Panic } from "./debug.ts";
 
@@ -41,7 +41,7 @@ export function units(bytes: Wide, size: number): number {
 	return count;
 }
 
-function slot(block: Block, i: number): Slot {
+export function slot(block: Block, i: number): Slot {
 	return block[DEBUG ? at(block, i) : i];
 }
 
@@ -65,6 +65,10 @@ export function wide(block: Block, i: number): Wide {
 	const it = slot(block, i);
 	if (DEBUG && (typeof it === "boolean" || isBlock(it))) wrong("an integer", it);
 	return it as Wide;
+}
+
+export function lengthAt(block: Block, i: number): number {
+	return length(wide(block, i));
 }
 
 export function blockAt(block: Block, i: number): Block {

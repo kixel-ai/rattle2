@@ -1,0 +1,89 @@
+-- How routes rank for a path.
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, and_then, bool_cmp, int_cmp, nat_cmp
+from Rattle.core.types use cmp-Reverse as Reverse
+from Rattle.origin_route.specs.Route use any_is, is_text, serves, tier
+from Rattle.origin_route.types use Local, Peer, Upstream, rank-Place as Place, rank-Rank as Rank, route-Link as Link, route-Route as Route
+from RattleGenerated.Prelude use None, Option, Some
+from RattleIntegers.Integer use ltb_ℤ, ℤ
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- Hashes, which every relay has to compute alike
+
+abbrev pub fnv : (seed : ℕ) → List ℕ → ℕ
+fnv hash [] = hash
+fnv hash (byte ∷ rest) = fnv ((bit_xor hash byte * 1099511628211) % 18446744073709551616) rest
+
+abbrev pub rendezvous : (path identity : List ℕ) → ℕ
+rendezvous path identity = fnv 14695981039346656037 (path ++ identity)
+
+abbrev pub spread : (path identity : List ℕ) → ℕ
+spread path identity = fnv 72619540656139 (path ++ identity)
+
+-- ---- A route's place
+
+abbrev pub priority : Route → ℤ
+priority it = elim it.says.lowest [ None ↦ it.priority | Some lowest ↦ cond (ltb_ℤ lowest it.priority) lowest it.priority ]
+
+abbrev pub is_claim : Route → Bool
+is_claim it = elim it.says.node [ None ↦ false | Some _ ↦ true ]
+
+abbrev pub rank : Route → Rank
+rank it = record {
+  is_unavailable = not it.says.is_available;
+  is_draining = it.says.is_draining;
+  is_detour = not it.says.is_primary;
+  priority = record { field-0 = priority it };
+  is_anonymous = not (is_claim it) && any_is 0 it.says.hops;
+  cost = it.says.cost;
+  is_remote = not it.is_local;
+  hops = cond (is_claim it) 1 (length it.says.hops);
+}
+
+abbrev pub is_here : Link → Bool
+is_here link = elim link [ Local ↦ true | Peer ↦ false | Upstream ↦ false ]
+
+abbrev pub tie : (text : List ℕ) → Route → ℕ × ℕ
+tie text it =
+    cond (is_here it.link && is_text it.prefix.text text) (0, 0)
+      (elim it.says.node [
+        | Some node ↦ (rendezvous text it.says.identity.text, node.relay.id)
+        | None ↦ cond it.says.identity.minted (0, it.since) (spread text it.says.identity.text, it.since)
+      ])
+
+abbrev pub place : (text : List ℕ) → Route → Place
+place text it = record {
+  tier = record { field-0 = tier it };
+  is_mute = not (serves it text);
+  rank = rank it;
+  tie = tie text it;
+  id = record { field-0 = it.id };
+}
+
+-- ---- The order of places, field by field
+
+abbrev pub rank_cmp : Rank → Rank → Ordering
+rank_cmp one other =
+    and_then (bool_cmp one.is_unavailable other.is_unavailable)
+      (and_then (bool_cmp one.is_draining other.is_draining)
+        (and_then (bool_cmp one.is_detour other.is_detour)
+          (and_then (int_cmp other.priority.field-0 one.priority.field-0)
+            (and_then (bool_cmp one.is_anonymous other.is_anonymous)
+              (and_then (nat_cmp one.cost other.cost)
+                (and_then (bool_cmp one.is_remote other.is_remote) (and_then (nat_cmp one.hops other.hops) Equal)))))))
+
+abbrev pub place_cmp : Place → Place → Ordering
+place_cmp one other =
+    and_then (nat_cmp other.tier.field-0 one.tier.field-0)
+      (and_then (bool_cmp one.is_mute other.is_mute)
+        (and_then (rank_cmp one.rank other.rank)
+          (and_then (and_then (nat_cmp one.tie.0 other.tie.0) (and_then (nat_cmp one.tie.1 other.tie.1) Equal))
+            (and_then (nat_cmp other.id.field-0 one.id.field-0) Equal))))
+
+abbrev pub is_less : Ordering → Bool
+is_less Less = true
+is_less Equal = false
+is_less Greater = false

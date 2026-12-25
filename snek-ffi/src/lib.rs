@@ -12,9 +12,9 @@
 )]
 
 pub mod abi;
+pub mod call;
 pub mod collect;
 pub mod cpp;
-pub mod direct;
 pub mod glue;
 pub mod go;
 pub mod header;

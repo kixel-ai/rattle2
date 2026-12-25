@@ -1,0 +1,13 @@
+//! The steps of a plan that prove nothing: those that compile, print, link and test crates, and the one that tries a proof. The steps
+//! of a proof are in [`snek_plan::steps`](../../snek_plan/src/steps.rt).
+//!
+//! Each is what `snek`'s plan has (`snek/src/plan.rs`). No contract says so, and nothing checks one of them later: only the test in
+//! `parity` compares them. A step sees nothing but its inputs, so one that lacks a file fails, and can't be taken for one that had it.
+
+#![never_panics]
+#![total]
+
+pub mod foreign;
+pub mod programs;
+pub mod runs;
+pub mod words;

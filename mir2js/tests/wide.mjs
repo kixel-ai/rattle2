@@ -77,6 +77,14 @@ for (const [ty, bits, signed] of [["u64", 64, false], ["i64", 64, true], ["u128"
 		}
 	}
 }
+// No block has more slots, and the translator counts on it.
+for (const [it, fits] of [[0, true], [2 ** 48, true], [2 ** 48 + 1, false], [wide(1n << 60n, 64, false), false]]) {
+	let got = false;
+	try {
+		got = rs.length(it) === it;
+	} catch {}
+	same("length", [it], got, fits);
+}
 for (const it of wrong.slice(0, 20)) console.error(it);
 if (wrong.length > 0) process.exitCode = 1;
 console.log(count);

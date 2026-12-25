@@ -98,7 +98,7 @@ upload *programs: toolchain
 fetch *programs:
     rattle/snek.sh fetch {{ programs }}
 
-# Write the TypeScript that `mir2js` makes of a program's MIR to .tmp/typescript/PROGRAM.
+# Write the TypeScript that `mir2js` makes of a program's MIR to .tmp/typescript/PROGRAM, with the js_std that it imports beside it.
 js program *options:
     rattle/snek.sh js {{ program }} {{ options }}
 
@@ -344,7 +344,7 @@ paths: toolchain
 kongest: toolchain
     quest gate rattle/kongest.sh
 
-# Run rattle/kuic_packets_out through what a connection asks of it, unproved and in Rattle's interpreter, and then that many random connections. `record` writes down what the first two print, and `bulk` times packets.
+# Run rattle/kuic_packets_out and rattle/kuic_packets_in through what a connection asks of them, unproved and in Rattle's interpreter, and that many random connections. `record` writes down what the first two print, and `bulk` times packets.
 kuic-packets *args: toolchain
     quest gate rattle/kuic_packets.sh {{ args }}
 

@@ -1,7 +1,7 @@
 //! What a change of a library breaks for its callers in C, and what it doesn't.
 
 use super::*;
-use crate::ir::{Access, Arg, Function, Int, Loan, Object, Param, Receiver, Traits, Type};
+use crate::ir::{Access, Form, Function, Int, Mutability, Object, Param, Receiver, Type};
 
 fn function(path: &[&str], params: &[Type], ok: Type) -> Function {
     Function {
@@ -17,27 +17,27 @@ fn function(path: &[&str], params: &[Type], ok: Type) -> Function {
         ok,
         err: None,
         holds: false,
+        rebuilds: false,
         total: true,
         no_foreign_callback: true,
         no_block: true,
-        loans: vec![Loan::default()],
+        loans: vec![None],
         access: Access::Call,
     }
 }
 
 /// A page with one method, and a function.
 fn api() -> Api {
-    let mut size = function(&["c", "Page", "size"], &[], Type::Int(Int::U64));
+    let pages = Type::Ref(Mutability::Not, Box::new(Type::Slice(0)));
+    let mut size = function(&["c", "Page", "size"], &[pages], Type::Int(Int::U64));
     size.receiver = Some(Receiver::Ref);
     let page = Object {
         path: vec!["c".into(), "Page".into()],
         docs: "Docs.".into(),
+        form: Form::Hidden,
         sync: true,
-        copy: false,
         lifetimes: 0,
-        variants: Vec::new(),
         methods: vec![function(&["c", "Page", "new"], &[], Type::Object(0)), size],
-        traits: Traits::default(),
     };
     Api {
         objects: vec![page],
@@ -82,7 +82,7 @@ fn what_is_gone_or_changed() {
     );
     let failing = breaks(|it| {
         it.functions[0].err = Some(Type::Int(Int::U8));
-        it.functions[0].loans.push(Loan::default());
+        it.functions[0].loans.push(None);
     });
     assert!(failing.contains("`c_sum` was"), "{failing}");
 }
@@ -96,14 +96,6 @@ fn what_c_does_not_show() {
         made.starts_with("`c::Page::new` had the types") && made.contains("c::Page\""),
         "{made}"
     );
-    let taken = breaks(|it| it.objects[0].methods[1].receiver = Some(Receiver::Owned));
-    assert!(taken.contains("`c::Page::size` had the types"), "{taken}");
-    let mut api = api();
-    api.functions[0].params[0].ty = Type::Vec;
-    let old = Lock::new(&api, "c");
-    api.functions[0].params[0].ty = Type::String;
-    let text = old.breaks(&Lock::new(&api, "c")).unwrap().join("\n");
-    assert!(text.starts_with("`c::sum` had the types"), "{text}");
 }
 
 /// A new type takes the number of an old one.
@@ -115,6 +107,8 @@ fn types_with_other_numbers() {
         other.methods.clear();
         it.objects.insert(0, other);
         it.objects[1].methods[0].ok = Type::Object(1);
+        let pages = Type::Ref(Mutability::Not, Box::new(Type::Slice(1)));
+        it.objects[1].methods[1].params[0].ty = pages;
     });
     assert_eq!(moved, "");
 }
@@ -127,19 +121,6 @@ fn a_handle_that_one_call_at_a_time_uses() {
     );
 }
 
-/// The first function that returns a page which holds a borrow takes away the `_ref` functions of every page.
-#[test]
-fn a_new_function_that_changes_others() {
-    let mut part = function(&["c", "Page", "part"], &[], Type::Object(0));
-    part.receiver = Some(Receiver::Ref);
-    let push = |part: Function| breaks(|it| it.objects[0].methods.push(part));
-    assert_eq!(push(part.clone()), "");
-    part.holds = true;
-    part.loans[0].lender = Some(Arg::Receiver);
-    let broken = push(part);
-    assert!(broken.contains("`c_Page_as_ref` is gone"), "{broken}");
-}
-
 #[test]
 fn other_rules() {
     let mut old = Lock::new(&api(), "c");
@@ -147,7 +128,7 @@ fn other_rules() {
     let breaks = old.breaks(&Lock::new(&api(), "c")).unwrap();
     assert_eq!(
         breaks,
-        ["the C ABI of everything: its rules were 0 and are 1"]
+        ["the C ABI of everything: its rules were 0 and are 2"]
     );
 }
 

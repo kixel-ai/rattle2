@@ -1,10 +1,10 @@
 //! The types of an [interface](crate::interface) that can cross to another language. Whether MIR has the same type there is for
 //! its user to check.
 
-pub use crate::interface::{STRING, VEC};
 use crate::interface::{
     Access, Bound, DYN, MUT_DYN, MUT_SLICE, OPTION, RESULT, SLICE, STR, Type, is_elided,
 };
+pub use crate::interface::{STRING, VEC};
 use crate::syntax::Format;
 
 type Result<T> = std::result::Result<T, String>;
@@ -86,10 +86,7 @@ impl Callback {
         } else {
             ("", "Fn")
         };
-        format!(
-            "&{access}dyn {name}({}){result}",
-            parameters.join(", ")
-        )
+        format!("&{access}dyn {name}({}){result}", parameters.join(", "))
     }
 }
 
@@ -354,10 +351,8 @@ fn callback(ty: &Type) -> Option<Result<Surface>> {
         }
         let expected = if is_mut { FN_MUT } else { FN };
         let of = |it: &&Bound| it.path == expected;
-        let (Some(closure), None) = (
-            bounds.iter().find(of),
-            bounds.iter().filter(of).nth(1),
-        ) else {
+        let (Some(closure), None) = (bounds.iter().find(of), bounds.iter().filter(of).nth(1))
+        else {
             let name = expected.rsplit("::").next().unwrap_or_default();
             return Err(format!("it isn't an `{name}`"));
         };
@@ -368,7 +363,10 @@ fn callback(ty: &Type) -> Option<Result<Surface>> {
                 _ => return Err(format!("Rust's closure may not be `{it}`")),
             }
         }
-        if !bounds.iter().any(|it| it.path == "core::marker::Unconditional") {
+        if !bounds
+            .iter()
+            .any(|it| it.path == "core::marker::Unconditional")
+        {
             return Err("the closure may have a `requires`, as it isn't `Unconditional`".into());
         }
         let (Some(takes), [(_, gives)]) = (closure.closure(), &closure.bindings[..]) else {

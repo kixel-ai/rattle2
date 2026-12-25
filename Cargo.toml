@@ -14,6 +14,7 @@ members = [
   "parity",
   "priority",
   "rattle-ir",
+  "rattle-ir/fixtures",
   "record",
   "record/chosen",
   "record/marks",
@@ -51,6 +52,7 @@ kio = "0.7.3"
 mir2js = { path = "mir2js" }
 mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
+rattle-fixtures = { path = "rattle-ir/fixtures" }
 rattle-ir = { path = "rattle-ir" }
 record = { path = "record" }
 serde = { version = "1", features = ["derive"] }

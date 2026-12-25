@@ -55,8 +55,7 @@ pub fn library_without_exports() -> Source {
     let all = library();
     Source {
         name: all.name.clone(),
-        mir: all.mir.clone(),
-        interface: all.interface.clone(),
+        package: all.package.clone(),
         exports: Exports::default(),
     }
 }

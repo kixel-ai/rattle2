@@ -29,7 +29,10 @@ pub fn program(items: &[wire::Item]) -> std::result::Result<Program, String> {
         let (name, done) = match item {
             wire::Item::Function(it) => {
                 let own = function(it);
-                (it.name, own.map(|own| add(&mut program.functions, it.name, own)))
+                (
+                    it.name,
+                    own.map(|own| add(&mut program.functions, it.name, own)),
+                )
             }
             wire::Item::Type(it) => {
                 let own = definition(it);
@@ -38,11 +41,17 @@ pub fn program(items: &[wire::Item]) -> std::result::Result<Program, String> {
             }
             wire::Item::Impl(it) => {
                 let own = implementation(it);
-                (it.name, own.map(|own| add(&mut program.impls, it.name, own)))
+                (
+                    it.name,
+                    own.map(|own| add(&mut program.impls, it.name, own)),
+                )
             }
             wire::Item::Static(it) => {
                 let own = static_item(it);
-                (it.name, own.map(|own| add(&mut program.statics, it.name, own)))
+                (
+                    it.name,
+                    own.map(|own| add(&mut program.statics, it.name, own)),
+                )
             }
             wire::Item::ThreadLocal(it) => {
                 let own = thread_local(it);
@@ -146,9 +155,7 @@ fn implementation(it: &wire::Impl) -> Result<Impl> {
         generics: generics(&it.generics)?,
         parts: it.parts.clone(),
         constants: constants.collect(),
-        methods: methods
-            .map(|it| (it.0.to_owned(), it.1.clone()))
-            .collect(),
+        methods: methods.map(|it| (it.0.to_owned(), it.1.clone())).collect(),
     })
 }
 
@@ -230,7 +237,12 @@ fn hint(words: &[&str]) -> Result<Hint> {
         ["inline"] => Some(Inline::Hint),
         ["inline_always"] => Some(Inline::Always),
         ["inline_never"] => Some(Inline::Never),
-        _ => return Err(damaged(format!("no rule for the hint `{}`", words.join(" ")))),
+        _ => {
+            return Err(damaged(format!(
+                "no rule for the hint `{}`",
+                words.join(" ")
+            )));
+        }
     };
     Ok(Hint { inline, is_cold })
 }

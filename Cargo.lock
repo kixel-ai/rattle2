@@ -822,6 +822,7 @@ dependencies = [
  "comb",
  "kuic_base",
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "record",
  "serde",
@@ -838,6 +839,7 @@ version = "0.0.0"
 dependencies = [
  "mir2llvm",
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde_json",
  "tempfile",
@@ -848,6 +850,7 @@ dependencies = [
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "tempfile",
@@ -1263,9 +1266,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
 
 [[package]]
+name = "rattle-fixtures"
+version = "0.0.0"
+dependencies = [
+ "rattle-ir",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "rattle-ir"
 version = "0.0.0"
 dependencies = [
+ "rattle-fixtures",
  "serde",
  "serde_json",
  "sha2",
@@ -1749,6 +1761,7 @@ name = "snek-ffi"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "serde_json",

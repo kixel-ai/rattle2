@@ -54,10 +54,10 @@ impl Repo {
     fn proven(&self, name: &str, rs: &str, interface: &str, mir: &str) {
         self.write(&format!("rattle/{name}/snek.toml"), &format!("[rs]\n{rs}"));
         let interface = interface.to_string() + SHARED;
-        self.write(&format!("rattle/{name}/mir/interface.txt"), &interface);
+        self.write(&format!("rattle/{name}/interface"), &interface);
         let mir = mir.to_string() + SHARED_MIR;
-        self.write(&format!("rattle/{name}/mir/program.mir"), &mir);
-        self.write(&format!("rattle/{name}/mir/program.sha256"), "");
+        self.write(&format!("rattle/{name}/program"), &mir);
+        self.write(&format!("rattle/{name}/mir/rpkg.sha256"), "");
     }
 
     /// A crate that makes a `d::T` and takes one, and has a type `Own` that no other has.
@@ -95,7 +95,13 @@ impl Repo {
     fn library(&self, crates: &str) -> Result<Library> {
         self.write("lib/library.toml", &format!("name = \"lib\"\n{crates}"));
         Library::of_several(&self.0.path().join("lib"), &|folder| {
-            std::fs::read_to_string(folder.join("mir/program.mir")).map_err(|it| it.to_string())
+            let name = folder.file_name().and_then(|it| it.to_str());
+            let read = |file: &str| rattle_ir::proof::read(&folder.join(file));
+            rattle_fixtures::package(
+                name.ok_or("no name")?,
+                &read("interface")?,
+                &read("program")?,
+            )
         })
     }
 
@@ -321,14 +327,14 @@ fn crates_that_no_library_can_have() {
     repo.refuses(BOTH, "for one with a `#[global_allocator]`");
     // An item of the same path that isn't the same.
     repo.write(
-        "rattle/b/mir/program.mir",
+        "rattle/b/program",
         "fn b::f() -> u32 { return 0:u32 } fn a::take() -> u32 { return 0:u32 }",
     );
     repo.refuses(BOTH, "b: a::take isn't the same in both programs");
     add("", "");
     let interface = SHARED.replace("result \"u32\"", "result \"u8\"");
     repo.write(
-        "rattle/b/mir/interface.txt",
+        "rattle/b/interface",
         &format!("public_fn b::f {{\nresult \"u32\"\n}}\n{interface}"),
     );
     repo.refuses(BOTH, "b: d::impl-T::get isn't the same in both programs");

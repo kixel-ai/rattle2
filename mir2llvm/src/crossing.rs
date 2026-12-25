@@ -167,9 +167,7 @@ impl<'t> Emitter<'t, '_> {
     /// The type of a slice's elements.
     fn slice_of(&self, ty: Id) -> Option<Id> {
         match self.types.get(ty) {
-            Type::Named(path, arguments)
-                if [SLICE, MUT_SLICE].contains(&path.as_str()) =>
-            {
+            Type::Named(path, arguments) if [SLICE, MUT_SLICE].contains(&path.as_str()) => {
                 arguments.first().copied()
             }
             _ => None,
@@ -290,12 +288,7 @@ impl<'t> Emitter<'t, '_> {
 
     /// Refuses a reference to what C may lay out in another way. MIR has no more of one than that it is an address, so the source
     /// has to say where it leads. A raw pointer is only an address to both sides, and nobody promised what it leads to.
-    fn check_address(
-        &mut self,
-        ty: Id,
-        written: &interface::Type,
-        is_field: bool,
-    ) -> Result<()> {
+    fn check_address(&mut self, ty: Id, written: &interface::Type, is_field: bool) -> Result<()> {
         if !self.has_address(ty) {
             return Ok(());
         }

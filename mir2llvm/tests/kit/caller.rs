@@ -3,7 +3,8 @@
 //! The declarations come from the crate's interface, as a person would write them for C. `rattle/record` says what a line has.
 
 use mir2llvm::Binding;
-use rattle_ir::interface::{Field, Interface, Shape, Written};
+use rattle_ir::interface::{Field, Interface, OPTION, SLICE, Shape, Type};
+use rattle_ir::syntax::Format;
 use serde_json::Value;
 use std::fmt::Write;
 
@@ -27,50 +28,38 @@ struct Caller<'t> {
 }
 
 impl<'t> Caller<'t> {
-    fn ty(&mut self, text: &str) -> Result<Ty<'t>> {
+    fn ty(&mut self, ty: &Type) -> Result<Ty<'t>> {
         let number = |it| Ok(Ty::Number(it));
-        match text {
-            "bool" => return number("bool"),
-            "u8" => return number("uint8_t"),
-            "i8" => return number("int8_t"),
-            "u16" => return number("uint16_t"),
-            "i16" => return number("int16_t"),
-            "u32" => return number("uint32_t"),
-            "i32" => return number("int32_t"),
-            "u64" => return number("uint64_t"),
-            "i64" => return number("int64_t"),
-            "usize" => return number("uintptr_t"),
-            "f32" => return Ok(Ty::Float("float")),
-            "f64" => return Ok(Ty::Float("double")),
-            _ => {}
-        }
-        // What it leads to is only C's.
-        if text.starts_with("*mut ") {
-            return number("void *");
-        }
-        if text.starts_with("*const ") {
-            return number("const void *");
-        }
-        let text = text.strip_suffix("<'_>").unwrap_or(text);
-        if let Some(inner) = text.strip_prefix("&[").and_then(|it| it.strip_suffix(']')) {
-            return Ok(Ty::Slice(Box::new(self.ty(inner)?)));
-        }
-        if let Some(inner) = text
-            .strip_prefix("Option<&")
-            .and_then(|it| it.strip_suffix('>'))
-        {
-            return Ok(Ty::Optional(Box::new(self.ty(inner)?)));
-        }
+        let path = match ty {
+            Type::Scalar(it) => return self.scalar(it),
+            Type::Float(Format::F32) => return Ok(Ty::Float("float")),
+            Type::Float(Format::F64) => return Ok(Ty::Float("double")),
+            // What it leads to is only C's.
+            Type::Pointer {
+                is_mutable: true, ..
+            } => return number("void *"),
+            Type::Pointer { .. } => return number("const void *"),
+            Type::Named {
+                arguments, path, ..
+            } => match (path.as_str(), &arguments[..]) {
+                (SLICE, [it]) => return Ok(Ty::Slice(Box::new(self.ty(it)?))),
+                (OPTION, [Type::Reference { target, .. }]) => {
+                    return Ok(Ty::Optional(Box::new(self.ty(target)?)));
+                }
+                _ => path,
+            },
+            _ => return Err(format!("the test has no type of C's for {ty}")),
+        };
         let mut all = self.interface.types.iter();
         let (path, shape) = all
-            .find(|it| it.0.rsplit("::").next() == Some(text))
-            .ok_or(format!("the test has no type of C's for {text}"))?;
+            .find(|it| it.0 == path)
+            .ok_or(format!("the test has no type of C's for {ty}"))?;
         let name = path.rsplit("::").next().unwrap_or(path);
         if !self.known.contains(&name) {
             let mut own = String::new();
             match &shape.variants {
                 Some(variants) => {
-                    let number = self.ty(&shape.reprs.join(" "))?;
+                    let number = self.scalar(&shape.reprs.join(" "))?;
                     let names = variants.iter().map(|it| format!("{name}_{}", it.name));
                     let _ = writeln!(
                         own,
@@ -81,7 +70,7 @@ impl<'t> Caller<'t> {
                 }
                 None => {
                     own += "typedef struct {\n";
-                    let is_there = |it: &&Field| !it.ty.starts_with("PhantomData<");
+                    let is_there = |it: &&Field| it.ty.path() != Some("core::marker::PhantomData");
                     for it in shape.fields.iter().filter(is_there) {
                         let _ = writeln!(own, "  {} {};", self.ty(&it.ty)?.name(), it.name);
                     }
@@ -98,8 +87,20 @@ impl<'t> Caller<'t> {
         })
     }
 
-    fn of(&mut self, written: &Written) -> Result<Ty<'t>> {
-        self.ty(&written.text)
+    fn scalar(&self, name: &str) -> Result<Ty<'t>> {
+        Ok(Ty::Number(match name {
+            "bool" => "bool",
+            "u8" => "uint8_t",
+            "i8" => "int8_t",
+            "u16" => "uint16_t",
+            "i16" => "int16_t",
+            "u32" => "uint32_t",
+            "i32" => "int32_t",
+            "u64" => "uint64_t",
+            "i64" => "int64_t",
+            "usize" => "uintptr_t",
+            _ => return Err(format!("the test has no type of C's for {name}")),
+        }))
     }
 
     /// The value as C writes it.
@@ -210,11 +211,11 @@ pub fn program(interface: &Interface, binding: &Binding, calls: &str) -> Result<
         let own = &interface.functions[path];
         let mut parameters = Vec::new();
         for it in &own.parameters {
-            parameters.push(caller.of(&it.ty)?.name());
+            parameters.push(caller.ty(&it.ty)?.name());
         }
         let result = match &own.result {
-            Some(it) => caller.of(it)?.name(),
-            None => "void".into(),
+            Type::Unit => "void".into(),
+            it => caller.ty(it)?.name(),
         };
         let _ = writeln!(declared, "{result} {symbol}({});", parameters.join(", "));
     }
@@ -231,20 +232,20 @@ pub fn program(interface: &Interface, binding: &Binding, calls: &str) -> Result<
         let values = call["args"].as_array().ok_or("a call without arguments")?;
         let mut given = Vec::new();
         for (it, value) in own.parameters.iter().zip(values) {
-            let ty = caller.of(&it.ty)?;
+            let ty = caller.ty(&it.ty)?;
             given.push(caller.literal(&ty, value)?);
         }
         let mut conditions = vec![format!("calls == {}", callbacks(values))];
         let given = given.join(", ");
         let _ = writeln!(main, "  {{\n    calls = 0;");
         match &own.result {
-            Some(it) => {
-                let ty = caller.of(it)?;
+            Type::Unit => {
+                let _ = writeln!(main, "    {symbol}({given});");
+            }
+            it => {
+                let ty = caller.ty(it)?;
                 let _ = writeln!(main, "    {} result = {symbol}({given});", ty.name());
                 caller.compare(&ty, "result", &call["result"], &mut conditions)?;
-            }
-            None => {
-                let _ = writeln!(main, "    {symbol}({given});");
             }
         }
         for it in conditions {

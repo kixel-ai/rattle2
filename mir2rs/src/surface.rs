@@ -152,13 +152,8 @@ impl Emitter<'_, '_> {
                 }
                 _ => false,
             },
-            (
-                Surface::Named { path: known, .. },
-                Type::Named(path, arguments),
-            ) => {
-                arguments.is_empty()
-                    && self.interface.types.contains_key(&path)
-                    && *known == path
+            (Surface::Named { path: known, .. }, Type::Named(path, arguments)) => {
+                arguments.is_empty() && self.interface.types.contains_key(&path) && *known == path
             }
             (Surface::Reference { target, .. }, Type::NonNull) => {
                 let own = self.target(target)?;
@@ -696,7 +691,9 @@ impl Emitter<'_, '_> {
                 let element = self.target(element)?;
                 Ok(self.types.intern(Type::Array(element, *len)))
             }
-            Surface::Named { path, .. } => Ok(self.types.intern(Type::Named(path.clone(), Vec::new()))),
+            Surface::Named { path, .. } => {
+                Ok(self.types.intern(Type::Named(path.clone(), Vec::new())))
+            }
             _ => Err(format!(
                 "no translation for a reference to `{}` here",
                 target.rust()

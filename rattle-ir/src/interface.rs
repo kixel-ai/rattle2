@@ -247,7 +247,10 @@ impl Signature {
             let own = it.lifetimes().into_iter().filter(is_free);
             own.map(str::to_owned).collect()
         };
-        let all = self.receiver.iter().chain(self.parameters.iter().map(|it| &it.ty));
+        let all = self
+            .receiver
+            .iter()
+            .chain(self.parameters.iter().map(|it| &it.ty));
         let all: Vec<String> = all.flat_map(taken).collect();
         let of_rust = match (&self.receiver, &all[..]) {
             (Some(Type::Reference { lifetime, .. }), _) => Some(lifetime),
@@ -367,7 +370,10 @@ impl Display for Type {
             }
             Type::Array(element, len) => write!(to, "[{element}; {len}]"),
             Type::MaybeUninit(it) => write!(to, "MaybeUninit<{it}>"),
-            Type::Tuple(all) => write!(to, "({})", joined(all)),
+            Type::Tuple(all) => match &all[..] {
+                [it] => write!(to, "({it},)"),
+                _ => write!(to, "({})", joined(all)),
+            },
             Type::Number(it) => write!(to, "{it}"),
             Type::Named {
                 arguments,

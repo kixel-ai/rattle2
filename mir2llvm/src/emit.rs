@@ -458,8 +458,13 @@ impl<'t, 'p> Emitter<'t, 'p> {
         };
         use interface::{Access, MUT_SLICE, SLICE, Type as Of};
         let is_mut = |it: &Of| {
-            matches!(it, Of::Reference { access: Access::Unique, .. })
-                || it.path() == Some(MUT_SLICE)
+            matches!(
+                it,
+                Of::Reference {
+                    access: Access::Unique,
+                    ..
+                }
+            ) || it.path() == Some(MUT_SLICE)
         };
         // Only where each parameter before it takes one register or two, as references do.
         let mut at = 0;

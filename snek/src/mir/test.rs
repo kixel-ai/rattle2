@@ -152,8 +152,12 @@ fn an_upload_that_was_cut_off_counts_as_none() {
 #[test]
 fn a_damaged_file_here_is_as_good_as_none() {
     let ([first, _], named, _folder) = hosts(&["p"]);
-    fs::write(first.path(named["p"]), "the MIR of q").unwrap();
-    assert!(first.read(named["p"]).is_none());
+    let other = zstd::encode_all(&b"the MIR of q"[..], 1).unwrap();
+    // Another package, and no package.
+    for bytes in [&other[..], b"the MIR of p"] {
+        fs::write(first.path(named["p"]), bytes).unwrap();
+        assert!(first.read(named["p"]).is_none());
+    }
     first.add(b"the MIR of p").unwrap();
     assert!(first.read(named["p"]).is_some());
 }
@@ -167,7 +171,7 @@ fn a_hash_that_was_cut_off_is_refused() {
     let alone = hash_file(digest, &BTreeMap::new());
     fs::write(&path, &alone).unwrap();
     assert_eq!(committed(folder.path()).unwrap(), digest);
-    for text in ["", "e3b0  program.mir\n", &digest.to_string()] {
+    for text in ["", "e3b0  rpkg.json\n", &digest.to_string()] {
         fs::write(&path, text).unwrap();
         assert!(committed(folder.path()).is_err(), "{text}");
     }
@@ -180,7 +184,7 @@ fn files_of_two_proofs_are_refused() {
     fs::create_dir(&mir).unwrap();
     let write = |name: &str, text: &str| fs::write(mir.join(name), text).unwrap();
     let digest = Digest::of(b"");
-    let names = ["interface.txt", "sources.sha256", "f_cases.txt"];
+    let names = ["shown.mir", "sources.sha256", "f_cases.txt"];
     let beside = names.map(|it| (it.to_owned(), Digest::of(it.as_bytes())));
     write(HASH_FILE, &hash_file(digest, &beside.into()));
     for name in names {

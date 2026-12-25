@@ -3,6 +3,7 @@
 mod run;
 
 use mir2js::{Exports, Source};
+use rattle_ir::parse::parse;
 
 /// Puts a statement in a function with a few locals, and translates it.
 fn translate(statement: &str) -> Result<(), String> {
@@ -20,7 +21,7 @@ fn translate(statement: &str) -> Result<(), String> {
          type A::Choice {{ variant() variant(u32) }}
          thread_local A::KEPT: usize {{ }}"
     );
-    mir2js::translate(&mir, &["f"], false).map(|_| ())
+    mir2js::translate(&parse(&mir)?, &["f"], false).map(|_| ())
 }
 
 #[track_caller]
@@ -220,7 +221,7 @@ fn text_that_no_compiler_would_print() {
         ("_4 = construct t0.0(_10)", "another number of fields"),
         ("cond _2 { }", "a condition isn't a `bool`"),
     ]);
-    let error = mir2js::translate("fn f(_0: usize", &[], false).expect_err("half a function");
+    let error = parse("fn f(_0: usize").expect_err("half a function");
     assert!(error.contains("the text ends early"), "{error}");
 }
 
@@ -231,7 +232,8 @@ fn a_function_that_calls_itself_with_ever_larger_types() {
         fn f(_0: usize) -> usize { term t0 = u8 let _1: usize _1 = call g<t0>(_0) return _1 }
         fn g<t0>(_0: usize) -> usize { term t1 = A::One<t0> let _1: usize _1 = call g<t1>(_0) return _1 }
         type A::One<t0> { variant(t0) }";
-    let error = mir2js::translate(mir, &["f"], false).expect_err("it has no end");
+    let error =
+        mir2js::translate(&parse(mir).expect("MIR"), &["f"], false).expect_err("it has no end");
     let message = "no translation for g, which needs a copy for each of endless types";
     assert!(error.contains(message), "{error}");
 }
@@ -240,8 +242,7 @@ fn a_function_that_calls_itself_with_ever_larger_types() {
 fn export(mir: &str, interface: &str) -> Result<(), String> {
     let own = Source {
         name: "c".into(),
-        mir: mir.into(),
-        interface: interface.into(),
+        package: rattle_fixtures::package("c", interface, mir)?,
         exports: Exports {
             plain: vec!["c::f".into()],
             ..Exports::default()

@@ -130,7 +130,10 @@ impl Text {
         }
         self.terms(1, it.generics.parameters, &it.generics.terms);
         if let Some((state, local, labels)) = &it.entry {
-            self.line(1, format!("entry resume {} _{local} {labels}", place(state)));
+            self.line(
+                1,
+                format!("entry resume {} _{local} {labels}", place(state)),
+            );
         }
         self.variables(1, it.parameters.len(), &it.variables);
         self.body(1, &it.body);
@@ -353,7 +356,11 @@ fn vector(it: &Vector) -> String {
         }
         Vector::Fold(op, start, it) => format!("fold {op} {}", operands(&[*start, *it])),
         Vector::Shuffle(left, right, lanes) => {
-            format!("shuffle {}, [{}]", operands(&[*left, *right]), joined(lanes))
+            format!(
+                "shuffle {}, [{}]",
+                operands(&[*left, *right]),
+                joined(lanes)
+            )
         }
         Vector::Swizzle(table, indices) => format!("swizzle {}", operands(&[*table, *indices])),
         Vector::Other(name) => format!("other {name}"),

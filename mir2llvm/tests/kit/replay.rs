@@ -214,7 +214,7 @@ pub fn benchmark(root: &Path, name: &str) -> Result<String, String> {
 /// The files of `mir2rs`, by name. Our object has one copy of each function, so nothing picks between two, but the tests can still
 /// ask for either.
 fn rust(own: &Crate) -> Result<BTreeMap<&'static str, String>, String> {
-    let files = mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)?;
+    let files = mir2rs::generate(&own.folder, own.package.clone(), mir2rs::Goal::Speed, None)?;
     let mut texts: BTreeMap<&str, String> = files.into_iter().collect();
     for (file, from, to) in [
         ("api.rs", "mir::pick!(f", "(mir::f"),

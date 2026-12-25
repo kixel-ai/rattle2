@@ -363,7 +363,8 @@ fn compare(mir: &str, entries: &[&str], main: &str) {
     let folder = tempfile::tempdir().expect("a folder");
     let folder = folder.path();
     let own: Vec<String> = entries.iter().map(|it| it.to_string()).collect();
-    let translated = mir2rs::translate(mir, &own).expect("Rust");
+    let program = rattle_ir::parse::parse(mir).expect("MIR");
+    let translated = mir2rs::translate(&program, &own).expect("Rust");
     let main = format!(
         "#[allow(warnings)] mod mir;\n#[allow(warnings)] mod rt;\n#[allow(warnings)] mod simd;\n{SUPPORT}\n\
          fn main() {{ const COUNT: usize = 60; let mut random = Random(1); unsafe {{ {main} }} }}\n"
@@ -371,23 +372,23 @@ fn compare(mir: &str, entries: &[&str], main: &str) {
     let mut files = vec![("mir.rs".into(), translated), ("main.rs".into(), main)];
     files.extend(mir2rs::runtime().map(|(name, text)| (name.to_string(), text)));
     run::write(folder, &files);
-    let program = folder.join("main");
+    let binary = folder.join("main");
     let compiler = ["--edition", "2024", "-Copt-level=0", "-Awarnings", "-o"];
     let source = folder.join("main.rs");
     run::succeeds(
         Command::new("rustc")
             .args(compiler)
-            .arg(&program)
+            .arg(&binary)
             .arg(source),
     );
     let answers = folder.join("answers.txt");
-    std::fs::write(&answers, run::succeeds(&mut Command::new(program))).expect("a file");
+    std::fs::write(&answers, run::succeeds(&mut Command::new(binary))).expect("a file");
 
     for is_debug in [false, true] {
         let module = folder.join(is_debug.to_string());
         run::write(
             &module,
-            &mir2js::translate(mir, entries, is_debug).expect("TypeScript"),
+            &mir2js::translate(&program, entries, is_debug).expect("TypeScript"),
         );
         run::check_types(&module, "index.ts");
         for engine in run::ENGINES {
@@ -468,7 +469,8 @@ fn operators_within_ranges() {
 #[test]
 fn the_methods_of_each_integer() {
     let folder = run::here().join("../rattle/boundary");
-    let mut mir = rattle_ir::proof::mir(&folder).expect("the MIR of boundary");
+    let json = rattle_ir::proof::json(&folder).expect("the package of boundary");
+    let mut mir = rattle_ir::pkg::text(&json, &[]).expect("its MIR");
     let (mut names, mut main) = (Vec::new(), String::new());
     for ty in INTEGERS.into_iter().filter(|it| !it.ends_with("size")) {
         let name = format!("try_{ty}");
@@ -769,11 +771,12 @@ fn ranges_of_wide_integers() {
 fn wide_integers_at_their_edges() {
     let folder = tempfile::tempdir().expect("a folder");
     let mir = "fn f(_0: u64) -> u64 { return _0 }";
+    let program = rattle_ir::parse::parse(mir).expect("MIR");
     for is_debug in [false, true] {
         let module = folder.path().join(is_debug.to_string());
         run::write(
             &module,
-            &mir2js::translate(mir, &["f"], is_debug).expect("TypeScript"),
+            &mir2js::translate(&program, &["f"], is_debug).expect("TypeScript"),
         );
         for engine in run::ENGINES {
             let printed = run::script(engine, "wide.mjs", &[&module]);

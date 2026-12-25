@@ -65,7 +65,9 @@ impl Emitter<'_, '_> {
                     .and_then(|it| it.owner.as_ref());
                 // Two types may each have a method of this name.
                 let name = match owner {
-                    Some(owner) => format!("{}::{}", owner.ty.path().unwrap_or_default(), short(path)),
+                    Some(owner) => {
+                        format!("{}::{}", owner.ty.path().unwrap_or_default(), short(path))
+                    }
                     None => short(path),
                 };
                 if !own.insert(name) {
@@ -858,7 +860,8 @@ impl Emitter<'_, '_> {
             return false;
         };
         let start = format!("{of}::");
-        !ty.path().is_some_and(|it| self.interface.types.contains_key(it))
+        !ty.path()
+            .is_some_and(|it| self.interface.types.contains_key(it))
             && !self.modules.is_own(of)
             && !LIBRARY.contains(&of)
             && self

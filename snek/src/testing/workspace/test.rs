@@ -32,7 +32,7 @@ const METADATA: &str = r#"{
   ]}
 }"#;
 
-const FILES: [&str; 33] = [
+const FILES: [&str; 32] = [
     "app/Cargo.toml",
     "app/benches/fast.rs",
     "app/run.sh",
@@ -54,8 +54,7 @@ const FILES: [&str; 33] = [
     "rattle-ir/src/proof.rs",
     "rattle/deep/low/answers.txt",
     "rattle/deep/low/mir/calls.txt",
-    "rattle/deep/low/mir/interface.txt",
-    "rattle/deep/low/mir/program.sha256",
+    "rattle/deep/low/mir/rpkg.sha256",
     "rattle/deep/low/snek.toml",
     "rattle/deep/low/src/cases.rt",
     "rattle/deep/low/src/lib.rt",

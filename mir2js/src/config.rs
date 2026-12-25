@@ -281,11 +281,7 @@ pub fn translate(
     on_a_deep_stack(|| module_of(program, entries, is_debug))
 }
 
-fn module_of(
-    program: &Program,
-    entries: &[&str],
-    is_debug: bool,
-) -> Result<Vec<(String, String)>> {
+fn module_of(program: &Program, entries: &[&str], is_debug: bool) -> Result<Vec<(String, String)>> {
     let mut types = Types::new(program);
     let mut emitter = Emitter::new(&mut types, is_debug);
     for path in entries {

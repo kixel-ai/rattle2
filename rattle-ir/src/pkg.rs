@@ -16,8 +16,6 @@
 //! reaches it, and anything else that isn't as this says fails here.
 
 mod decode;
-#[cfg(test)]
-mod test;
 mod text;
 pub(crate) mod wire;
 
@@ -32,7 +30,7 @@ type Result<T> = std::result::Result<T, String>;
 pub const SCHEMA_VERSION: u32 = 1;
 
 /// The MIR of a proven crate, and its public items.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Package {
     pub program: Program,
     pub interface: Interface,

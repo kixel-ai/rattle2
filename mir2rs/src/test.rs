@@ -103,7 +103,7 @@ fn a_futex_wakes_as_many_as_asked_and_only_of_its_word() {
     fn reaches(count: u8, wake: impl Fn(u32) -> std::ffi::c_long) -> bool {
         loop {
             let woken = wake(count.into());
-            if woken == count.into() {
+            if woken == std::ffi::c_long::from(count) {
                 return true;
             }
             if !(0..count.into()).contains(&woken) {

@@ -1,5 +1,5 @@
-//! The packages of our programs, each with its MIR and interface, and the lines of some, which Git has only by their hashes: `~/.cache/snek/mir` has them for all checkouts of this host, and
-//! releases of this repository for others.
+//! The packages of our programs, each with its MIR and its interface, and the lines of some, which Git has only by their hashes:
+//! `~/.cache/snek/mir` has them for all checkouts of this host, and releases of this repository for others.
 //!
 //! What is here has the bytes that some host proved. It never makes anything `proven` on this one, whose own proofs are in
 //! the rest of the cache.
@@ -22,8 +22,8 @@ use std::time::SystemTime;
 #[cfg(test)]
 mod test;
 
-/// The file with the hash of the package before compression, and those of all files beside it, which `sha256sum` can read. So no merge can put together the
-/// files of two proofs.
+/// The file with the hash of the package before compression, and those of all files beside it, which `sha256sum` can read. So no
+/// merge can put together the files of two proofs.
 pub const HASH_FILE: &str = "rpkg.sha256";
 
 /// How far zstd compresses a package on this host, and what it uploads once for all others.
@@ -151,8 +151,7 @@ impl Mirs {
 
     /// Where the one with this hash is, if it is there.
     pub fn path(&self, digest: Digest) -> PathBuf {
-        self.folder
-            .join(format!("{digest}{}", self.kind.suffix()))
+        self.folder.join(format!("{digest}{}", self.kind.suffix()))
     }
 
     /// What is in it, if all of that is there.

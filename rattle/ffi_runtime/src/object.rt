@@ -398,15 +398,15 @@ impl<T> Object<T> {
     /// A direct use begins that shares the value.
     #[inline]
     #[partial]
-    pub fn share(&self) -> (Result<Shared<T>, Status>, Seen)
-        ensures { Began self.now.node.now result.0 result.1 }
+    pub fn share(&self, since: Seen) -> (Result<Shared<T>, Status>, Seen)
+        ensures { Began self.now.node.now since result.0 result.1 }
     {
         let node = self.node;
         node.step(move |gate|
             requires { (names gate ≡ node.now) × (names gate ≡ self.now.node.now) }
-            ensures { (names result.0 ≡ names gate) × Began (names gate) result.1.0 result.1.1 }
+            ensures { (names result.0 ≡ names gate) × Began (names gate) since result.1.0 result.1.1 }
         {
-            match gate.share(Idle::new()) {
+            match gate.follows(since).share(Idle::new()) {
                 Start::Refused(gate, status) => {
                     let mut gate = gate;
                     let seen = gate.witness();

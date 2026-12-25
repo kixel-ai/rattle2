@@ -160,6 +160,18 @@ impl Gate {
         self.log.witness()
     }
 
+    /// Whatever its caller has seen of it happened before.
+    #[inline]
+    #[total]
+    pub fn follows(self, since: Seen) -> Gate
+        ensures { (result ≡ self) × specs.nodes.Extends since self.log }
+    {
+        let mut since = since;
+        let Gate { epoch, phase, own, link, mut log } = self;
+        log.compare(&mut since);
+        Gate { epoch, phase, own, link, log }
+    }
+
     /// The epoch at which a borrow is lent now.
     #[inline]
     #[total]

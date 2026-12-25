@@ -164,13 +164,13 @@ impl Node {
     /// A use of the lender itself begins that has the value alone.
     #[inline]
     #[partial]
-    pub fn take(&'static self) -> (Result<Reserved, Status>, Seen)
-        ensures { Took self.now result.0 result.1 }
+    pub fn take(&'static self, since: Seen) -> (Result<Reserved, Status>, Seen)
+        ensures { Took self.now since result.0 result.1 }
     {
         let (taken, seen) = self.step(move |gate|
-            ensures { (names result.0 ≡ names gate) × specs.nodes.TookTurn (names gate) result.1.0 result.1.1 }
+            ensures { (names result.0 ≡ names gate) × specs.nodes.TookTurn (names gate) since result.1.0 result.1.1 }
         {
-            match gate.take() {
+            match gate.follows(since).take() {
                 Take::Refused(gate, status) => {
                     let mut gate = gate;
                     let seen = gate.witness();
@@ -227,13 +227,13 @@ impl Node {
     /// value until it ends.
     #[inline]
     #[partial]
-    pub fn hold(&self, epoch: u64, exclusive: bool) -> (Result<Held, Status>, Seen)
-        ensures { Held self.now epoch exclusive result.0 result.1 }
+    pub fn hold(&self, epoch: u64, exclusive: bool, since: Seen) -> (Result<Held, Status>, Seen)
+        ensures { Held self.now since epoch exclusive result.0 result.1 }
     {
         self.step(move |gate|
-            ensures { (names result.0 ≡ names gate) × Held (names gate) epoch exclusive result.1.0 result.1.1 }
+            ensures { (names result.0 ≡ names gate) × Held (names gate) since epoch exclusive result.1.0 result.1.1 }
         {
-            match gate.hold(epoch, exclusive) {
+            match gate.follows(since).hold(epoch, exclusive) {
                 Hold::Refused(gate, status) => {
                     let mut gate = gate;
                     let seen = gate.witness();

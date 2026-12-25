@@ -100,7 +100,7 @@ kept-Lent-threads-by_hand D _ _ =
       λ is_sync. hlevel (by_shape, is_sync, in_core, in_std),
       λ is_sync _. hlevel (by_shape, is_sync, in_core, in_std))
 
-right_is_smaller : (m : Model) → model_size (right_of m) ≤ model_size m
+pub right_is_smaller : (m : Model) → model_size (right_of m) ≤ model_size m
 right_is_smaller (number _) = omega
 right_is_smaller (pair _ _) = omega
 
@@ -139,7 +139,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
     abbrev lent_name : Name
     lent_name = item lent_self types.kept-Lent-head.id a
 
-    lent_means : Means types.kept-Lent-head.id a (lent_definition lent_self lent_of)
+    pub lent_means : Means types.kept-Lent-head.id a (lent_definition lent_self lent_of)
     lent_means = record {
       family = λ b. lent_definition (fixed_in b).self (parameter_in types.kept-Lent-head b 0);
       defines = defines;
@@ -330,7 +330,7 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
               choosing _ o.0 (with_clause λ _. ap (x.T.decode _) is_value))
 
   -- Whoever may read a piece knows that its life lasts as long.
-  piece_shares : (m : Model) (l : Pointer) (ϝ κ : Lifetime) (b : Name) (β : Lifetime)
+  pub piece_shares : (m : Model) (l : Pointer) (ϝ κ : Lifetime) (b : Name) (β : Lifetime)
       → Means types.life-Piece-head.id b piece_definition
       → Shares (item (concrete_of types.life-Piece-name) types.life-Piece-head.id b) piece_definition ϝ κ β m l
           (included κ (lasting (atom_in (now_in m))))

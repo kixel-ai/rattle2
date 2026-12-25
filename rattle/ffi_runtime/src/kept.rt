@@ -23,7 +23,7 @@ unsafe impl<T: Send + Sync> Send for Kept<T> {}
 unsafe impl<T: Sync> Sync for Kept<T> {}
 
 /// A part of a kept value, or all of it. Anyone may have a copy, for any time, but it takes a `Piece` to read it.
-pub struct Lent<U>(*mut U);
+pub struct Lent<U>(pub(crate) *mut U);
 
 unsafe impl<U> Owns for Lent<U> {
     ghost Value = { specs.kept.Term U };

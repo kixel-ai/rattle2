@@ -13,6 +13,7 @@ from Rattle.ffi_runtime.types use
 from Rattle.history.specs use Log
 from RattleOwnership.Model use Model
 from RattleGenerated.Prelude use Err, Ok, Result, min, ◌≢◌
+from native.List use length, take
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -91,6 +92,10 @@ abbrev pub IsRest : (epoch : ℕ) → (own : Owned) → Log → Type 0
 IsRest epoch own log = Counts epoch (replay log.items) × (count own ≡ 0)
 
 -- ---- What a step promises
+
+-- What was seen of it is how it starts, if it was this one.
+abbrev pub Extends : (since now : Log) → Type 0
+Extends since now = since.name ≡ now.name → since.items ≡ take (length since.items) now.items
 
 -- They never change, so whoever has a part of what goes with a node knows that it is of that node.
 pub record Names : Type 0 where
@@ -217,9 +222,10 @@ release_of (node-Held.Shares _) = leaves
 release_of (node-Held.Alone _ _) = releases
 
 -- The answer is the machine's, after all that happened before. If it is no refusal, the use gets what it needs.
-abbrev pub TookTurn : Names → Result (Turn × ℕ) Status → Log → Type 0
-TookTurn of answer seen =
-    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] }) × by past answer
+abbrev pub TookTurn : Names → (since : Log) → Result (Turn × ℕ) Status → Log → Type 0
+TookTurn of since answer seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+      × Extends since (record { name = of.log; items = past }) × by past answer
   where
     by : List Model → Result (Turn × ℕ) Status → Type 0
     by past (Err status) = Refuses (refuses (replay past) takes) (some status)
@@ -237,12 +243,13 @@ abbrev pub IsBy : Names → Result Reserved Status → Type 0
 IsBy of (Ok it) = it.node.now ≡ of
 IsBy _ (Err _) = Unit {0}
 
-abbrev pub Took : Names → Result Reserved Status → Log → Type 0
-Took of answer seen = TookTurn of (as_turn answer) seen × IsBy of answer
+abbrev pub Took : Names → (since : Log) → Result Reserved Status → Log → Type 0
+Took of since answer seen = TookTurn of since (as_turn answer) seen × IsBy of answer
 
-abbrev pub Held : Names → (at : ℕ) (exclusive : Bool) → Result Held-Value Status → Log → Type 0
-Held of at exclusive answer seen =
-    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode (holds at exclusive) ] }) × by past answer
+abbrev pub Held : Names → (since : Log) → (at : ℕ) (exclusive : Bool) → Result Held-Value Status → Log → Type 0
+Held of since at exclusive answer seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode (holds at exclusive) ] })
+      × Extends since (record { name = of.log; items = past }) × by past answer
   where
     by : List Model → Result Held-Value Status → Type 0
     by past (Err status) = Refuses (refuses (replay past) (holds at exclusive)) (some status)

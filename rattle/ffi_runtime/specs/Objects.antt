@@ -5,7 +5,7 @@ from Rattle.ffi_runtime.specs.Kept use Term
 from Rattle.ffi_runtime.specs.Life use Piece
 from Rattle.ffi_runtime.specs.Gate use
     Event, empties, encode, fills, is_moved, lent, moved, refuses, replay, shares, takes
-from Rattle.ffi_runtime.specs.Nodes use Happened, IsTurn, Names, Refuses, count, link_code
+from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, IsTurn, Names, Refuses, count, link_code
 from Rattle.ffi_runtime.types use
     Empty, gate-Rest, gate-Turn as Turn, object-Content, object-End, object-Inner, object-Object, object-Out, object-Owned, object-Place, object-Shared
 from Rattle.ffi_runtime.types use gate-Status, gate-Status as Status
@@ -74,10 +74,10 @@ mod _ {T : Type 0} where
   IsObject node first life = keys first ≡ record { link = node.link; life = life }
 
   -- A direct use that shares the value began, or was refused for what the machine says. It reads what the value is lent as now.
-  abbrev pub Began : Names → Result (Shared T) Status → Log → Type 0
-  Began of answer seen =
+  abbrev pub Began : Names → (since : Log) → Result (Shared T) Status → Log → Type 0
+  Began of since answer seen =
       (past : List Model) × (fresh : ℕ) × (seen ≡ record { name = of.log; items = past ++ [ encode (shares fresh) ] })
-        × by past fresh answer
+        × Extends since (record { name = of.log; items = past }) × by past fresh answer
     where
       by : List Model → ℕ → Result (Shared T) Status → Type 0
       by past fresh (Err status) = Refuses (refuses (replay past) (shares fresh)) (some status)

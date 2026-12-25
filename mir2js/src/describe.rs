@@ -4,17 +4,19 @@
 //! value.
 
 use crate::emit::Emitter;
-use crate::form::{Form, Leaf, OBJECT, Part};
+use crate::form::{Form, Leaf, Part};
 use crate::shell::Piece;
 use rattle_ir::interface::{Field, Interface};
 use rattle_ir::surface::{STRING, Surface, VEC};
-use rattle_ir::syntax::{Format, Int};
+use rattle_ir::syntax::{Format, Int, Ty};
 use rattle_ir::types::{Id, Result, Type};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
 const GLOBAL: &str = "alloc::alloc::Global";
 const GLOBAL_ALLOCATOR: &str = "alloc::alloc::impl-Allocator-for-Global";
+const OPTION: &str = "core::option::Option";
+const RESULT: &str = "core::result::Result";
 
 /// The exports of a module, and the types in them.
 #[derive(Debug, Default, Serialize)]
@@ -62,7 +64,6 @@ pub struct Place {
 pub enum Holds {
     Boolean,
     Number,
-    Object,
     Block,
     /// A block with a copy of this many slots.
     Copy(u64),
@@ -83,8 +84,6 @@ pub enum Is {
     String,
     Slice(usize),
     Vec(usize),
-    /// A value of JavaScript's own.
-    Object,
     Array(usize, u64),
     Reference(usize),
     /// A tuple is a struct whose fields have no names.
@@ -171,7 +170,7 @@ impl<'i> Describer<'i> {
                     Leaf::Small(int) | Leaf::Wide(int) => Is::Integer(int.bits(), int.is_signed()),
                     Leaf::Float(Format::F32) => Is::Single,
                     Leaf::Float(Format::F64) => Is::Double,
-                    Leaf::Tag(_) | Leaf::Object => return Err(differs(surface)),
+                    Leaf::Tag(_) => return Err(differs(surface)),
                 }
             }
             (Surface::Str { .. }, _) => Is::Text,
@@ -208,7 +207,6 @@ impl<'i> Describer<'i> {
                     self.members(emitter, id, 1, vec![(None, (**err).clone())])?,
                 ),
             ]),
-            (Surface::Named { .. }, Type::Named(path, _)) if path == OBJECT => Is::Object,
             (Surface::Named { .. }, Type::Named(path, _)) => {
                 let shape = self.interface.types.get(path);
                 let Some(shape) = shape else {
@@ -318,9 +316,33 @@ pub fn id_of(emitter: &mut Emitter, surface: &Surface) -> Result<Id> {
             let witness = emitter.types.intern(witness);
             named(VEC, vec![element, global, witness])
         }
+        Surface::Option(it) => named(OPTION, vec![id_of(emitter, it)?]),
+        Surface::Result(ok, err) => named(RESULT, vec![id_of(emitter, ok)?, id_of(emitter, err)?]),
+        Surface::Tuple(fields) => {
+            let path = tuple(emitter, fields.len()).ok_or_else(refused)?;
+            let fields = fields.iter().map(|it| id_of(emitter, it));
+            Type::Named(path, fields.collect::<Result<_>>()?)
+        }
+        Surface::Array { element, len } => Type::Array(id_of(emitter, element)?, *len),
         _ => return Err(refused()),
     };
     Ok(emitter.types.intern(ty))
+}
+
+/// The path of a tuple with this many fields, if the program has one: the one type that the compiler made and that just has its
+/// generic arguments.
+fn tuple(emitter: &Emitter, count: usize) -> Option<String> {
+    let fields: Vec<Ty> = (0..count).map(Ty::Term).collect();
+    let all = emitter.types.program.definitions.iter();
+    let mut all = all.filter(|(path, it)| {
+        path.starts_with("generated_")
+            && it.generics.parameters == count
+            && it.variants == [fields.clone()]
+    });
+    match (all.next(), all.next()) {
+        (Some((path, _)), None) => Some(path.clone()),
+        _ => None,
+    }
 }
 
 fn places(emitter: &mut Emitter, form: &Form) -> Result<Vec<Place>> {
@@ -328,7 +350,6 @@ fn places(emitter: &mut Emitter, form: &Form) -> Result<Vec<Place>> {
     for (part, &slot) in form.parts.iter().zip(&form.starts) {
         let holds = match *part {
             Part::Leaf(Leaf::Bool) => Holds::Boolean,
-            Part::Leaf(Leaf::Object) => Holds::Object,
             Part::Leaf(_) | Part::Index => Holds::Number,
             Part::Block(_) => Holds::Block,
             Part::Array(element, count, _) => Holds::Copy(emitter.form(element)?.slots * count),

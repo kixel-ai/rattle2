@@ -68,6 +68,9 @@ pairs = [
   ],
 ]
 
+# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]`.
+[js]
+
 # What it is a port of.
 [oracle.files."moq.net"]
 "rs/moq-net/src/model/cache.rs" = "60b9830ee1a4ca522dd69307b91b7f9ae61ffa49"

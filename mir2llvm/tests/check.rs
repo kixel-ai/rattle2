@@ -9,10 +9,11 @@ mod kit;
 
 use kit::platforms::{self, Programs};
 use kit::replay::{self, SUBJECTS, Subject};
-use kit::{Crate, Foreign, caller, cases, packaged, tools};
+use kit::{Crate, Foreign, caller, cases, lines, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::{Facts, Mistake, Options, Request, Target};
 use rattle_ir::interface::Interface;
+use rattle_ir::lines::{Lines, Parameter, Written};
 use rattle_ir::{interface, proof};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -71,7 +72,7 @@ fn check() -> Result<()> {
     if let Some(("platforms", wanted)) = words.split_first().map(|it| (it.0.as_str(), it.1)) {
         return run_platforms(root, wanted);
     }
-    let parts = ["gate", "c", "answers", "sanitizers", "targets"];
+    let parts = ["gate", "c", "lines", "answers", "sanitizers", "targets"];
     let unknown = |it: &&String| {
         !parts.contains(&it.as_str()) && !SUBJECTS.iter().any(|own| own.name == it.as_str())
     };
@@ -84,7 +85,7 @@ fn check() -> Result<()> {
     let names = SUBJECTS.each_ref().map(|it| it.name);
     let mut picked: Vec<&'static Subject> =
         SUBJECTS.iter().filter(|it| has(&names, it.name)).collect();
-    if words == ["c"] {
+    if words == ["c"] || words == ["lines"] {
         // It has none of them.
         picked.clear();
     }
@@ -94,6 +95,9 @@ fn check() -> Result<()> {
     if has(&parts, "c") || has(&parts, "gate") {
         jobs.extend(foreign(root));
         jobs.extend(ships(root));
+    }
+    if ["lines", "c", "gate"].iter().any(|it| has(&parts, it)) {
+        jobs.extend(traces(root));
     }
     if has(&parts, "gate") {
         jobs.extend(gate(&replays));
@@ -133,7 +137,7 @@ fn run_platforms(root: &Path, wanted: &[String]) -> Result<()> {
         run: Box::new(move |folder| {
             let programs = Programs::build(root, folder, target)?;
             match programs.place(host)? {
-                Some(place) => Ok(format!(" ({} programs)", programs.run(&place)?)),
+                Some(place) => Ok(format!(" ({})", programs.run(root, &place)?)),
                 None => Ok(" (only compiled)".into()),
             }
         }),
@@ -331,7 +335,10 @@ fn job<'t>(it: &'t Replay, variant: Variant) -> Job<'t> {
 fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
     let mut jobs = vec![Job {
         name: "small".into(),
-        run: Box::new(|folder| small(folder, None).map(|_| String::new())),
+        run: Box::new(|folder| {
+            small(folder, None, false)?;
+            small(&folder.join("debug"), None, true).map(|_| String::new())
+        }),
     }];
     for it in replays {
         jobs.push(job(it, tested()));
@@ -463,7 +470,7 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
         run: Box::new(move |folder| {
             let programs = Programs::of_library(root, folder, tools::host())?;
             let place = programs.place(None)?.ok_or("this host runs nothing")?;
-            Ok(format!(" ({} programs)", programs.run(&place)?))
+            Ok(format!(" ({})", programs.run(root, &place)?))
         }),
     }];
     let package = move |folder: &Path, target, mistake| {
@@ -490,6 +497,25 @@ fn ships(root: &Path) -> Vec<Job<'_>> {
     jobs.push(seen("package-SmallPage", "16 KiB", move |folder| {
         package(folder, Target::AndroidArm64, Some(Mistake::SmallPage))
     }));
+    jobs
+}
+
+/// Debug information on each target, and with a line or a file that is wrong.
+fn traces(root: &Path) -> Vec<Job<'_>> {
+    let mut jobs = Vec::new();
+    for target in Target::ALL {
+        let name = format!("lines-{}", target.name());
+        for (mistake, message) in lines::MISTAKES {
+            let name = format!("{name}-{mistake:?}");
+            jobs.push(seen(&name, message, move |folder| {
+                lines::check(root, folder, target, Some(mistake))
+            }));
+        }
+        jobs.push(Job {
+            name,
+            run: Box::new(move |folder| lines::check(root, folder, target, None)),
+        });
+    }
     jobs
 }
 
@@ -580,6 +606,7 @@ fn library(
     let (module, interface, foreign) = bound(own, options, changes)?;
     let library = Library {
         name,
+        root: root_of(own),
         modules: vec![module],
         sources: foreign.sources.clone(),
         exports: foreign.binding.exports.values().cloned().collect(),
@@ -589,6 +616,11 @@ fn library(
     };
     let built = library.build(options, folder)?;
     Ok((built, interface, foreign))
+}
+
+/// The checkout that a crate's folder in rattle/ is in.
+fn root_of(own: &Path) -> &Path {
+    own.ancestors().nth(2).unwrap_or(own)
 }
 
 /// The module of a crate with a `[c]`, as it is after these changes.
@@ -841,17 +873,30 @@ fn crossings(folder: &Path, mistake: Option<Mistake>) -> Result<String> {
 }
 
 /// Runs what `small.c` has to say about `small.mir`.
-fn small(folder: &Path, mistake: Option<Mistake>) -> Result<()> {
+fn small(folder: &Path, mistake: Option<Mistake>, has_debug: bool) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let options = Options {
         target: tools::host(),
         facts: Facts::ALL,
         mistake,
+        has_debug,
         ..Options::default()
     };
     let exports = ["small::exclusive", "small::steps"].map(String::from);
+    // The table that this function gets last has it written twice, and with debug information its parameters too.
+    let steps = Written {
+        file: "small.rt".into(),
+        line: Some(1),
+        parameters: vec![Parameter {
+            name: "count".into(),
+            is_mutable: false,
+        }],
+        statements: Vec::new(),
+    };
+    let lines = Lines([("small::steps".to_owned(), steps)].into());
     let request = Request {
         exports: &exports,
+        lines: has_debug.then_some(&lines),
         ..Request::default()
     };
     let module = folder.join("module.ll");
@@ -887,10 +932,12 @@ fn mistakes(replays: &[Replay]) -> Vec<Job<'_>> {
     ];
     let mut jobs = vec![Job {
         name: "small-NoAlias".into(),
-        run: Box::new(|folder| match small(folder, Some(Mistake::NoAlias)) {
-            Err(error) if error.contains("exit status: 2") => Ok(" (seen)".into()),
-            outcome => Err(format!("no test sees it: {outcome:?}")),
-        }),
+        run: Box::new(
+            |folder| match small(folder, Some(Mistake::NoAlias), false) {
+                Err(error) if error.contains("exit status: 2") => Ok(" (seen)".into()),
+                outcome => Err(format!("no test sees it: {outcome:?}")),
+            },
+        ),
     }];
     for (mistake, name, mut variant, message) in all {
         let Some(it) = replays.iter().find(|it| it.subject.name == name) else {

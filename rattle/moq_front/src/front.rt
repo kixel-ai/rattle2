@@ -103,8 +103,18 @@ impl Front {
     }
 
     /// Whether it has ended. Then no event changes anything.
-    pub fn is_over(&self) -> bool {
+    pub fn is_over(&self) -> bool
+        ensures { result ≡ self.now.is_over }
+    {
         self.is_over
+    }
+
+    /// The source that serves it.
+    pub fn serving(&self) -> Option<u64> {
+        match &self.serving {
+            Some(it) => Some(it.source.id()),
+            None => None,
+        }
     }
 
     /// How often the table was read, and left the route in place that serves.
@@ -115,6 +125,13 @@ impl Front {
     /// Whether no route may serve now because its source has closed.
     pub fn is_excluded(&self, route: u64) -> bool {
         self.excluded.contains(&route)
+    }
+
+    /// The routes that may not, for the table to be read without them.
+    pub fn excluded(&self) -> &BTreeSet<u64>
+        ensures { result.now ≡ self.now.excluded }
+    {
+        &self.excluded
     }
 
     /// The routes that a track's standby takes turns on.

@@ -64,3 +64,28 @@ fn takes_the_first_of_two_that_nothing_tells_apart() {
         assert_eq!(joined(right).map(|it| it.len()), Ok(5), "{right}");
     }
 }
+
+/// Which public items two interfaces have together, or why they aren't of one program.
+fn joined_interfaces(right: &str) -> Result<(usize, usize, usize), String> {
+    let left = "crate a\npublic_fn a::f {\nresult \"u32\"\n}\npublic_type a::T {\nsend\n}\npublic_impl a \"From<u8>\" for \"T\"\n";
+    let read = |text: &str| crate::interface::parse("a", text).expect("an interface");
+    let mut left = read(left);
+    left.join(read(right))?;
+    Ok((left.functions.len(), left.types.len(), left.impls.len()))
+}
+
+#[test]
+fn public_items_join_as_the_program_does() {
+    let same = "public_fn a::f {\nresult \"u32\"\n}\npublic_impl a \"From<u8>\" for \"T\"\n";
+    assert_eq!(joined_interfaces(same), Ok((1, 1, 1)));
+    let more = "public_fn b::f {\n}\npublic_type b::T {\n}\npublic_impl b \"From<u8>\" for \"T\"\n";
+    assert_eq!(joined_interfaces(more), Ok((2, 2, 2)));
+    for (right, name) in [
+        ("public_fn a::f {\nresult \"u8\"\n}\n", "a::f"),
+        ("public_type a::T {\nsync\n}\n", "a::T"),
+        ("crate a \"x86_64\"\n", "a"),
+    ] {
+        let error = format!("{name} isn't the same in both programs");
+        assert_eq!(joined_interfaces(right), Err(error), "{right}");
+    }
+}

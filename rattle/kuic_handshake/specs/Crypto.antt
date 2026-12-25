@@ -1,0 +1,8 @@
+-- The levels of the handshake.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packet.types use SpaceId
+
+abbrev pub place : SpaceId → ℕ
+place SpaceId.Initial = 0
+place SpaceId.Handshake = 1
+place SpaceId.Data = 2

@@ -1,0 +1,236 @@
+//! Runs scripts of bytes over what a broadcast lists: its includes, its own renditions, and what it calls them.
+//!
+//! moq-hls decides these inside of its tasks and its server, so `parity/hls` has no such calls. Its own tests compare what the port
+//! says there, and here Rattle's interpreter says what the translation has to give.
+
+use hls_include::{Event, Included, Includes, Listing, Lookup, Reading, Share};
+use hls_mpd::Span;
+use hls_playlist::Kind;
+use hls_rendition::Standing;
+use hls_window::Phase;
+
+use crate::cases::{Script, put, put_all};
+use crate::export::{audio_name, bit_rate, has_our_rules, include_uri, report};
+use crate::offer::{Binding, Offer, Offers, Outline, Presentation};
+
+/// So few that most events are of something that is there.
+const TOKENS: [&[u8]; 2] = [b"p", b"q"];
+const KEYS: [&[u8]; 2] = [b"v", b"w"];
+
+fn copy(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(text);
+    out
+}
+
+fn put_flags(flags: &[bool], out: &mut Vec<u8>) {
+    for &flag in flags {
+        out.push(flag as u8);
+    }
+}
+
+fn phase(bits: u8) -> Phase {
+    match bits % 4 {
+        0 | 1 => Phase::Live,
+        2 => Phase::Ended,
+        _ => Phase::Failed,
+    }
+}
+
+fn catalog(script: &mut Script<'_>) -> Listing {
+    // The last three can't be in a URL.
+    let names: [&[u8]; 6] = [b"a", b"b", b"c", b".", b"..", b""];
+    let mut listing = Listing::new();
+    for _ in 0..script.byte() % 6 {
+        let bits = script.byte();
+        let reference: &[u8] = if bits / 6 % 4 == 0 { b"other" } else { b"one" };
+        listing.add(copy(names[(bits % 6) as usize]), copy(reference));
+    }
+    listing
+}
+
+fn event(script: &mut Script<'_>) -> Event {
+    let bits = script.byte();
+    let rest = bits / 16;
+    match bits % 16 {
+        0 => Event::Unannounced,
+        1 => Event::Asked,
+        2 => Event::Unrouted,
+        3 => Event::Offline,
+        4 => Event::Refused,
+        5 | 6 | 7 => Event::Online { token: copy(TOKENS[(rest % 2) as usize]), is_minted: rest / 2 % 4 == 1 },
+        8 | 9 | 10 => Event::Reads(match rest % 4 {
+            0 => Reading::Unread,
+            1 => Reading::Listed,
+            _ => Reading::Known,
+        }),
+        _ => Event::Offers {
+            key: copy(KEYS[(rest % 2) as usize]),
+            share: match rest / 2 % 4 {
+                0 => None,
+                1 => Some(Share::Out),
+                2 => Some(Share::Asked),
+                _ => Some(Share::In),
+            },
+        },
+    }
+}
+
+/// All that a server can ask of the includes.
+fn put_includes(includes: &Includes, out: &mut Vec<u8>) {
+    let counts = includes.counts();
+    for count in [counts.all, counts.pending, counts.offline, counts.listable] {
+        put(count as u128, out);
+    }
+    put_flags(&[counts.is_awaited(false), counts.is_awaited(true)], out);
+    let names: [&[u8]; 3] = [b"a", b"b", b"c"];
+    for name in names {
+        for key in KEYS {
+            out.push(includes.lists(name, key) as u8);
+            for token in TOKENS {
+                out.push(match includes.look_up(name, token, key) {
+                    Lookup::Wait => 0,
+                    Lookup::Refused => 1,
+                    Lookup::Ended => 2,
+                    Lookup::Unknown => 3,
+                    Lookup::Found => 4,
+                });
+            }
+        }
+    }
+}
+
+fn offer(script: &mut Script<'_>) -> Offer {
+    let bits = script.byte();
+    let more = script.byte();
+    Offer {
+        kind: if bits % 2 == 0 { Kind::Video } else { Kind::Audio },
+        is_enabled: bits / 2 % 4 != 1,
+        binding: match bits / 8 % 8 {
+            0 => Binding::Unannounced,
+            1 => Binding::Unserved,
+            2 => Binding::Denied,
+            3 => Binding::Unnamed,
+            _ => Binding::Open,
+        },
+        standing: Standing {
+            phase: phase(bits / 64),
+            has_rows: more % 2 == 1,
+            has_older: more / 2 % 4 == 1,
+            has_init: more / 8 % 4 != 1,
+        },
+    }
+}
+
+fn put_offers(offers: Offers, included: Included, out: &mut Vec<u8>) {
+    put_flags(
+        &[
+            offers.is_ready(), offers.is_settled(), offers.has_all(included), offers.is_listable(), offers.is_started(), offers.has_video(),
+        ],
+        out,
+    );
+}
+
+fn put_outline(outline: Outline, catalog: Phase, out: &mut Vec<u8>) {
+    for has_start in [false, true] {
+        match outline.end(catalog, 7, has_start) {
+            Presentation::Nothing => out.push(0),
+            Presentation::Refused => out.push(1),
+            Presentation::Of { window, is_finished } => {
+                out.push(2 + is_finished as u8);
+                put(window, out);
+            }
+        }
+    }
+}
+
+/// The broadcast's own renditions, one after the other.
+fn renditions(script: &mut Script<'_>, included: Included, out: &mut Vec<u8>) {
+    let bits = script.byte();
+    let catalog = phase(bits);
+    let mut offers = Offers::new(catalog);
+    let mut outline = Outline::new();
+    put_offers(offers, included, out);
+    put_outline(outline, catalog, out);
+    for _ in 0..bits / 4 % 5 {
+        let offer = offer(script);
+        put_flags(
+            &[offer.is_refused(), offer.is_awaited(), offer.is_playable(), offer.is_represented(), offer.is_listed(catalog)],
+            out,
+        );
+        for has_media in [None, Some(false), Some(true)] {
+            out.push(match offer.share(has_media) {
+                Share::Out => 0,
+                Share::Asked => 1,
+                Share::In => 2,
+            });
+        }
+        offers.add(offer);
+        put_offers(offers, included, out);
+        let more = script.byte();
+        let span = [Span { start: 0, duration: 1 }];
+        let timeline: &[Span] = if more % 2 == 0 { &span } else { &[] };
+        out.push(outline.add(offer, more / 2 % 4 == 1, timeline, (more / 8) as u128) as u8);
+        put_outline(outline, catalog, out);
+    }
+}
+
+fn slice(text: &Option<Vec<u8>>) -> Option<&[u8]> {
+    match text {
+        Some(text) => Some(text.as_slice()),
+        None => None,
+    }
+}
+
+/// What playlists and URLs call a rendition, and what is said of its segments.
+fn names(script: &mut Script<'_>, out: &mut Vec<u8>) {
+    let tags: [&[u8]; 12] =
+        [b"r8-01234567", b"r8-", b"r+8-0", b"r08-0", b"r8", b"r7-0", b"r-8-0", b"r-", b"x8-0", b"r8x-0", b"r18446744073709551624-0", b""];
+    out.push(has_our_rules(tags[(script.byte() % 12) as usize]) as u8);
+    let label = script.query();
+    let include = if script.flag(2) { Some(script.name()) } else { None };
+    let name = script.name();
+    put_all(&audio_name(slice(&label), slice(&include), &name), out);
+    out.push(b'\n');
+    let kind = if script.flag(2) { Kind::Video } else { Kind::Audio };
+    let query = script.query();
+    let uri = include_uri(&script.name(), &script.name(), &script.name(), kind, &name, slice(&query));
+    put_all(&uri, out);
+    out.push(b'\n');
+    report(script.flag(2), &uri, script.number(), script.number(), out);
+    put(bit_rate(script.number(), script.duration() as u128, script.duration() as u128) as u128, out);
+}
+
+pub fn listing(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let mut includes = Includes::new(script.flag(2));
+    for _ in 0..60 {
+        if script.rest.is_empty() {
+            break;
+        }
+        let bits = script.byte();
+        match bits % 16 {
+            0 | 1 => {
+                for name in includes.sync(catalog(&mut script)) {
+                    put_all(&name, &mut out);
+                    out.push(b'\n');
+                }
+            }
+            2 => renditions(&mut script, includes.counts(), &mut out),
+            3 => names(&mut script, &mut out),
+            // Rare, as nothing comes after it.
+            4 if bits >= 240 => includes.end(),
+            _ => {
+                let name: &[u8] = match bits / 16 % 4 {
+                    0 | 1 => b"a",
+                    2 => b"b",
+                    _ => b"c",
+                };
+                includes.on(name, event(&mut script));
+            }
+        }
+        put_includes(&includes, &mut out);
+    }
+    out
+}

@@ -1,0 +1,30 @@
+-- What no call undoes.
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_fields.types use id-PathId, stream-Side
+from Rattle.kuic_keys.specs use Keys, sent
+from Rattle.kuic_life.specs use Stays
+from Rattle.kuic_life.types use life-Life
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs use Remembers
+from Rattle.kuic_spaces.specs use next_of
+from Rattle.kuic_spaces.types use spaces-Spaces
+from Rattle.kuic_timing.specs use rank
+from Rattle.kuic_timing.types use state-Phase
+from RattleGenerated.Prelude use Bool, leb, ◌≤◌
+
+abbrev pub context : (now : clock-Instant) → (path : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) → timer-Context
+context now path side phase confirmed highest =
+    record { now = now; path = path; side = side; closed = leb 2 (rank phase); confirmed = confirmed; highest = highest }
+
+-- No key sealed a number that the path is still to send.
+unfoldable pub Fresh : {O : Type 0} → (path : ℕ) → Keys O → spaces-Spaces → Type 0
+Fresh path keys spaces = (space : SpaceId) → next (sent keys space) path ≤ next_of spaces space
+
+-- What lasts:
+-- 1. A connection that is closed stays so, for the same reason.
+-- 2. A number of the peer's that came isn't taken again.
+unfoldable pub Lasts : (old new : life-Life) (before after : spaces-Spaces) → Type 0
+Lasts old new before after = Stays old new × Remembers before after

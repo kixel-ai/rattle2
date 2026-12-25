@@ -28,7 +28,7 @@ impl GitHub {
 
     fn asset(&self, digest: Digest) -> PathBuf {
         let release = self.folder.path().join(release_of(digest));
-        release.join(asset_of(digest))
+        release.join(Kind::Mir.asset(digest))
     }
 
     fn calls(&self) -> usize {
@@ -40,7 +40,7 @@ impl GitHub {
 /// The caches of two hosts, the first with the MIR of these programs.
 fn hosts(programs: &[&str]) -> ([Mirs; 2], Named, TempDir) {
     let folder = TempDir::new().unwrap();
-    let [first, second] = ["a", "b"].map(|it| Mirs::new(&folder.path().join(it)));
+    let [first, second] = ["a", "b"].map(|it| Mirs::new(&folder.path().join(it), Kind::Mir));
     let named = programs.iter().map(|it| {
         let mir = format!("the MIR of {it}");
         ((*it).to_owned(), first.add(mir.as_bytes()).unwrap())
@@ -59,11 +59,11 @@ fn another_host_gets_what_one_uploads() {
         "{refused}"
     );
     assert!(refused.contains("`just upload p q r`"), "{refused}");
-    let refused = releases.check(&named).unwrap_err().to_string();
+    let refused = releases.check(&named, Kind::Mir).unwrap_err().to_string();
     assert!(refused.contains("the MIR of p q r"), "{refused}");
 
     assert_eq!(releases.upload(&named, &first).unwrap(), ["p", "q", "r"]);
-    releases.check(&named).unwrap();
+    releases.check(&named, Kind::Mir).unwrap();
     assert_eq!(releases.fetch(&named, &second).unwrap(), ["p", "q", "r"]);
     assert_eq!(second.read(named["q"]).unwrap(), b"the MIR of q");
     let before = github.calls();
@@ -73,6 +73,26 @@ fn another_host_gets_what_one_uploads() {
         before,
         "a host that has all needs no network"
     );
+}
+
+#[test]
+fn lines_are_no_mir_even_with_the_same_hash() {
+    let (github, ([first, second], named, folder)) = (GitHub::new(), hosts(&["p"]));
+    let releases = github.releases();
+    releases.upload(&named, &first).unwrap();
+    let [ours, theirs] = ["a", "b"].map(|it| Mirs::new(&folder.path().join(it), Kind::Lines));
+    assert!(ours.read(named["p"]).is_none());
+    let refused = releases.check(&named, Kind::Lines).unwrap_err().to_string();
+    assert!(refused.contains("has the lines of p, which"), "{refused}");
+    let refused = releases.fetch(&named, &theirs).unwrap_err().to_string();
+    assert!(refused.contains("`just lines p` makes"), "{refused}");
+
+    ours.add(b"the MIR of p").unwrap();
+    assert_eq!(releases.upload(&named, &ours).unwrap(), ["p"]);
+    releases.check(&named, Kind::Lines).unwrap();
+    assert_eq!(releases.fetch(&named, &theirs).unwrap(), ["p"]);
+    assert!(theirs.read(named["p"]).is_some());
+    assert!(second.read(named["p"]).is_none());
 }
 
 #[test]
@@ -123,7 +143,7 @@ fn an_upload_that_was_cut_off_counts_as_none() {
         refused.contains("isn't whole in the release mir-"),
         "{refused}"
     );
-    assert!(releases.check(&named).is_err());
+    assert!(releases.check(&named, Kind::Mir).is_err());
     // Nor does the next one take what that left for whole.
     let refused = format!("{:#}", releases.upload(&named, &first).unwrap_err());
     assert!(refused.contains("delete it there"), "{refused}");

@@ -716,7 +716,7 @@ public_type session_edge::Step {
     doc The group ends, but its publisher may have had more of it.
     field "0" "u64" private
     variant "Lost" unit
-    doc The group's front, the group, or some groups are gone.
+    doc The group's front, the group, or some groups are gone. On a track with times this also comes where no group ever was.
     variant "End" unit
     send
     sync
@@ -743,6 +743,17 @@ public_type session_edge::Limits {
 crate session_checks
 crate session_streams
 crate moq_lite
+crate format
+crate lemmas
+crate flate_flush
+crate bytes
+crate common
+crate flate_blocks
+crate flate_deflate
+crate moq_data
+crate inflate
+crate flate_inflate
+crate session_frames
 crate lite_parts
 crate session_tracks
 public_type session_tracks::subscribe::Outcome {

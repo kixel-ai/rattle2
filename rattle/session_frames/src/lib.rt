@@ -1,0 +1,18 @@
+//! What a moq-lite group says of its frames beside their bytes: when each is, and how large it is once it is inflated.
+//!
+//! The engine keeps a frame as it was on the wire. One of a compressed track starts there with its inflated size, a varint, and
+//! then has the slice of the group's DEFLATE stream. So a relay passes it on as it is. One that came as its header alone has
+//! nothing but that size.
+#![total]
+#![never_panics]
+
+pub mod coders;
+pub mod inflate;
+pub mod kind;
+pub mod pack;
+pub mod times;
+
+use moq_lite::Version;
+
+/// The one version that a session speaks.
+pub const VERSION: Version = Version::Lite07;

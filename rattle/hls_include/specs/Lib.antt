@@ -1,0 +1,157 @@
+-- How far the includes of a broadcast are, by a full look at each of them and at all of its renditions.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.core.specs.Traits.Cmp use is_eq, list_cmp, list_eq, nat_cmp
+from Rattle.hls_include.types use
+    Asked, Ended, Found, In, Include, Included, Includes, Known, Listable, Listed, Listing, Lookup, Offline, Online, Out, Pending, Place, Publisher,
+    Reading, Refused, Settled, Share, Standing, Unannounced, Unknown, Unread, Wait
+from Rattle.std.specs.Collections.BTree use BTreeMap, entries, lookup
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌
+
+-- ---- What a map has
+
+abbrev pub Named : (V : Type 0) → Type 0
+Named V = BTreeMap (List ℕ) V
+
+abbrev pub is_same : (one other : List ℕ) → Bool
+is_same one other = is_eq (list_cmp nat_cmp one other)
+
+abbrev pub at : {V : Type 0} → Named V → (name : List ℕ) → Option V
+at all name = lookup (list_cmp nat_cmp name) (entries all)
+
+abbrev pub bit : Bool → ℕ
+bit true = 1
+bit false = 0
+
+abbrev pub bit_of : {V : Type 0} → (V → Bool) → Option V → ℕ
+bit_of _ None = 0
+bit_of is (Some it) = bit (is it)
+
+-- How many are that, and whether any is.
+abbrev pub tally : {V : Type 0} → (V → Bool) → List (List ℕ × V) → ℕ
+tally _ [] = 0
+tally is (entry ∷ rest) = bit (is entry.1) + tally is rest
+
+abbrev pub some_is : {V : Type 0} → (V → Bool) → List (List ℕ × V) → Bool
+some_is _ [] = false
+some_is is (entry ∷ rest) = is entry.1 || some_is is rest
+
+-- The name has this value now, and any other what it had.
+abbrev pub Puts : {V : Type 0} (old new : Named V) (name : List ℕ) (value : Option V) → Type 0
+Puts {V} old new name value = ((other : List ℕ) → at new other ≡ cond (is_same other name) value (at old other))
+    × ((is : V → Bool) → tally is (entries new) + bit_of is (at old name) ≡ tally is (entries old) + bit_of is value)
+
+-- ---- One include
+
+abbrev pub is_share : (which : Share) → Share → Bool
+is_share Out Out = true
+is_share Asked Asked = true
+is_share In In = true
+is_share _ _ = false
+
+-- What the renditions that its publisher's catalog has say of it. They all have to be known, and one that can be listed is enough.
+abbrev pub have_shares : List (List ℕ × Share) → Standing
+have_shares renditions = cond (some_is (is_share Asked) renditions) Pending (cond (some_is (is_share In) renditions) Listable Settled)
+
+abbrev pub publisher_stands : Publisher → Standing
+publisher_stands it = elim it.reading [ Unread ↦ Pending | Listed ↦ Pending | Known ↦ have_shares it.renditions ]
+
+abbrev pub stands : Include → Standing
+stands it = elim it.place [
+  | Pending ↦ Pending
+  | Unannounced ↦ Offline
+  | Offline ↦ Offline
+  | Refused ↦ Settled
+  | Online publisher ↦ publisher_stands publisher
+]
+
+abbrev pub share_of : Publisher → (key : List ℕ) → Option Share
+share_of it key = at it.renditions key
+
+-- ---- All of them
+
+abbrev pub is_pending : Standing → Bool
+is_pending Pending = true
+is_pending _ = false
+
+abbrev pub is_offline : Standing → Bool
+is_offline Offline = true
+is_offline _ = false
+
+abbrev pub can_list : Standing → Bool
+can_list Listable = true
+can_list _ = false
+
+abbrev pub recount : Named Include → Included
+recount all = record {
+  all = tally (λ _. true) (entries all);
+  pending = tally (λ it. is_pending (stands it)) (entries all);
+  offline = tally (λ it. is_offline (stands it)) (entries all);
+  listable = tally (λ it. can_list (stands it)) (entries all);
+}
+
+abbrev pub one_more : Standing → Included → Included
+one_more standing it = record {
+  all = 1 + it.all;
+  pending = bit (is_pending standing) + it.pending;
+  offline = bit (is_offline standing) + it.offline;
+  listable = bit (can_list standing) + it.listable;
+}
+
+-- The multivariant playlist waits for them: it isn't known what one of them has, or one that has no publisher may get the only
+-- rendition that can be listed.
+abbrev pub waits : (is_listable : Bool) → Named Include → Bool
+waits is_listable all = some_is (λ it. is_pending (stands it)) (entries all)
+    || ((some_is (λ it. is_offline (stands it)) (entries all) && not is_listable) && not (some_is (λ it. can_list (stands it)) (entries all)))
+
+abbrev pub is_empty : Named Include → Bool
+is_empty all = elim (entries all) [ [] ↦ true | _ ∷ _ ↦ false ]
+
+-- ---- Steps
+
+abbrev pub include_of : Includes → (name : List ℕ) → Option Include
+include_of it name = at it.all name
+
+abbrev pub reference_of : Listing → (name : List ℕ) → Option (List ℕ)
+reference_of it name = at it.field-0 name
+
+-- What becomes of one that the catalog refers to by this.
+abbrev pub goes_on : Option Include → Option (List ℕ) → Option Include
+goes_on _ None = None
+goes_on None (Some reference) = Some (record { reference = reference; place = Pending; })
+goes_on (Some it) (Some reference) = Some (cond (list_eq eqb it.reference reference) it (record { reference = reference; place = Pending; }))
+
+abbrev pub finds : Reading → Option Share → Lookup
+finds Unread _ = Wait
+finds _ None = Unknown
+finds _ (Some _) = Found
+
+abbrev pub is_in : Option Share → Bool
+is_in None = false
+is_in (Some it) = is_share In it
+
+abbrev pub lists : Includes → (name key : List ℕ) → Bool
+lists it name key = elim (include_of it name) [
+  | None ↦ false
+  | Some include ↦ elim include.place [
+    | Pending ↦ false
+    | Unannounced ↦ false
+    | Offline ↦ false
+    | Refused ↦ false
+    | Online publisher ↦ is_in (share_of publisher key)
+  ]
+]
+
+abbrev pub looks_up : Includes → (name token key : List ℕ) → Lookup
+looks_up it name token key = elim (include_of it name) [
+  | None ↦ cond it.is_over Ended Unknown
+  | Some include ↦ elim include.place [
+    | Pending ↦ Wait
+    | Unannounced ↦ Wait
+    | Offline ↦ Ended
+    | Refused ↦ Refused
+    | Online publisher ↦ cond (list_eq eqb publisher.token token) (finds publisher.reading (share_of publisher key)) Ended
+  ]
+]

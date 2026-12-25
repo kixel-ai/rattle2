@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.session_frames.crate.given use coders-impl-Coders-find-given, coders-impl-Coders-sweep-given
+from RattleGenerated.Prelude use length, ◌-◌, ◌≤◌
+
+abbrev pub coders-impl-Coders-find {𝓁} : coders-impl-Coders-find-given {𝓁, _}
+coders-impl-Coders-find = record {
+  live = λ now. now.at ≤ length now.self.now.live;
+  live-measure = λ now. length now.self.live - now.at;
+}
+
+abbrev pub coders-impl-Coders-sweep {𝓁} : coders-impl-Coders-sweep-given {𝓁, _}
+coders-impl-Coders-sweep = record {
+  live = λ _. 0 ≤ 0;
+  live-measure = λ now. length now.live;
+  spare = λ _. 0 ≤ 0;
+  spare-measure = λ now. length now.self.spare;
+}

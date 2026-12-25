@@ -1,0 +1,32 @@
+//! Reads a script byte by byte. After its end, each one is 0.
+
+#[derive(Drop)]
+pub struct Reader {
+    at: usize,
+}
+
+impl Reader {
+    pub fn new() -> Reader {
+        Reader { at: 0 }
+    }
+
+    pub fn is_done(&self, script: &[u8]) -> bool {
+        self.at >= script.len()
+    }
+
+    pub fn byte(&mut self, script: &[u8]) -> u8 {
+        if self.at < script.len() {
+            let it = script[self.at];
+            self.at += 1;
+            it
+        } else {
+            0
+        }
+    }
+
+    pub fn number(&mut self, script: &[u8]) -> u64
+        ensures { result < 256 }
+    {
+        self.byte(script) as u64
+    }
+}

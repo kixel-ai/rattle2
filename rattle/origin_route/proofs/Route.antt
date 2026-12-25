@@ -1,0 +1,9 @@
+-- The goals of `route.rt` and `rank.rt`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Route ⦃this_target : ThisTarget⦄ where
+
+from Rattle.origin_route.crate.needs use rank-is_before-returns-goal
+
+pub rank-is_before-returns {𝓁} : rank-is_before-returns-goal {𝓁}
+rank-is_before-returns known = grind

@@ -1,0 +1,152 @@
+-- One call after the other.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_conn.specs.Steps use Acts, Heard, Tells, Whole
+from Rattle.kuic_core.specs.Calls use Lasts
+from Rattle.kuic_life.specs use Waits, is_theirs
+from Rattle.kuic_life.specs.Lemmas.Life use waits_refl, waits_then
+from Rattle.kuic_life.types use life-Life, lost-Lost as Lost
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs.Once use Gives, Remembers, TakesNew, is_gone
+from Rattle.kuic_packets_in.types use open-Plain, open-Step as Step, packet-DataPacket, packet-HandshakePacket
+from Rattle.kuic_spaces.types use spaces-Spaces
+from Rattle.kuic_timing.specs use rank
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, false, inl, inr, refl, true, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+not_yet : (before after : spaces-Spaces) (space : SpaceId) (n : ℕ) → Remembers before after → is_gone after space n ≡ false → is_gone before space n ≡ false
+not_yet before after space n kept is = by (is_gone before space n) refl
+  where
+    by : (it : Bool) → is_gone before space n ≡ it → it ≡ false
+    by false _ = refl
+    by true was = absurd (grind only (kept space n was, is))
+
+never : (a b : Option (List ℕ)) → (a ≢ None → b ≢ None) → b ≡ None → a ≡ None
+never None b kept is = refl
+never (Some it) b kept is = absurd (kept (λ no. grind only (no)) is)
+
+mod _ (old new : life-Life) (before after : spaces-Spaces) (retried retried_ : Option (List ℕ)) where
+  pub heard_waits : Lasts old new before after → Waits old new → retried_ ≡ retried → Heard old new before after retried retried_
+  unfolding Heard Lasts
+  heard_waits (_, kept) waits same = (kept, λ some. subst (λ it. it ≢ None) (sym same) some, inl waits)
+
+  pub heard_retry : Lasts old new before after → retried ≡ None → retried_ ≢ None → Heard old new before after retried retried_
+  unfolding Heard Lasts
+  heard_retry (_, kept) none some = (kept, λ _. some, inr (inr (none, some)))
+
+pub heard_refl : (life : life-Life) (spaces : spaces-Spaces) (retried : Option (List ℕ)) → Heard life life spaces spaces retried retried
+unfolding Heard
+heard_refl life spaces retried = (λ space n was. was, λ some. some, inl (waits_refl life))
+
+-- A packet with a new number came, and then what it did.
+pub heard_new : (old mid new : life-Life) (before between after : spaces-Spaces) (retried retried_ : Option (List ℕ)) → Lasts old mid before between
+    → TakesNew before between → Lasts mid new between after → retried_ ≡ retried → Heard old new before after retried retried_
+unfolding Heard Lasts
+heard_new old mid new before between after retried retried_ (_, first) (space, n, was, is) (_, second) same =
+    (λ any m gone. second any m (first any m gone), λ some. subst (λ it. it ≢ None) (sym same) some, inr (inl (space, n, was, second space n is)))
+
+pub heard_then : (one two three : life-Life) (before between after : spaces-Spaces) (first second third : Option (List ℕ))
+    → Heard one two before between first second → Heard two three between after second third → Heard one three before after first third
+unfolding Heard
+heard_then one two three before between after first second third (kept, chose, how) (kept_, chose_, how_) =
+    (λ space n was. kept_ space n (kept space n was), λ some. chose_ (chose some), elim how [
+      inl waits ↦ elim how_ [
+        inl waits_ ↦ inl (waits_then one two three waits waits_)
+        | inr (inl (space, n, was, is)) ↦ inr (inl (space, n, not_yet before between space n kept was, is))
+        | inr (inr (none, some)) ↦ inr (inr (never first second chose none, some))
+      ]
+      | inr (inl (space, n, was, is)) ↦ inr (inl (space, n, was, kept_ space n is))
+      | inr (inr (none, some)) ↦ inr (inr (none, chose_ some))
+    ])
+
+-- What a step comes to.
+mod _ (old new : life-Life) (before after : spaces-Spaces) (retried retried_ : Option (List ℕ)) where
+  pub acts_plain : (it : open-Plain) → Heard old new before after retried retried_ → rank new.state.phase ≡ rank old.state.phase
+      → Acts (Step.Plain it) old new before after retried retried_
+  unfolding Acts
+  acts_plain it heard same = (heard, same)
+
+  pub acts_handshake : (it : packet-HandshakePacket) → retried_ ≡ retried → Acts (Step.Handshake it) old new before after retried retried_
+  unfolding Acts
+  acts_handshake it same = same
+
+  pub acts_data : (it : packet-DataPacket) → retried_ ≡ retried → Acts (Step.Data it) old new before after retried retried_
+  unfolding Acts
+  acts_data it same = same
+
+  pub acts_still : (step : Step) → Lasts old new before after → new ≡ old → retried_ ≡ retried → Acts step old new before after retried retried_
+  unfolding Acts
+  acts_still step lasts is same = by step
+    where
+      nothing : Heard old new before after retried retried_ × (rank new.state.phase ≡ rank old.state.phase)
+      nothing = (heard_waits old new before after retried retried_ lasts (subst (λ it. Waits old it) (sym is) (waits_refl old)) same, ap (λ it. rank it.state.phase) is)
+      by : (step : Step) → Acts step old new before after retried retried_
+      by (Step.Dropped _) = nothing
+      by (Step.Locked _) = nothing
+      by Step.Early = nothing
+      by Step.Reset = nothing
+      by (Step.Plain _) = nothing
+      by (Step.Handshake _) = same
+      by (Step.Data _) = same
+      by (Step.Fault _) = nothing
+
+pub gives_whole : (old new : spaces-Spaces) (step : Step) → Gives old new step → Whole step
+gives_whole old new (Step.Dropped _) gives = tt
+gives_whole old new (Step.Locked _) gives = tt
+gives_whole old new Step.Early gives = tt
+gives_whole old new Step.Reset gives = tt
+gives_whole old new (Step.Plain _) gives = tt
+gives_whole old new (Step.Handshake packet) (_, whole) = whole
+gives_whole old new (Step.Data packet) (_, whole) = whole
+gives_whole old new (Step.Fault _) gives = tt
+
+-- A packet is opened, which leaves the connection's life as it is, and does what it does.
+mod _ (old new : life-Life) (before between after : spaces-Spaces) (retried retried_ : Option (List ℕ)) (opens : Lasts old old before between) (lasts : Lasts old new between after) where
+  mine : TakesNew before between → retried_ ≡ retried → Heard old new before after retried retried_
+  mine takes same = heard_new old old new before between after retried retried_ opens takes lasts same
+
+  theirs : Heard old new between after retried retried_ → Heard old new before after retried retried_
+  theirs heard = heard_then old old new before between after retried retried retried_ (heard_waits old old before between retried retried opens (waits_refl old) refl) heard
+
+  pub acts_heard : (step : Step) → Gives before between step → Acts step old new between after retried retried_ → Heard old new before after retried retried_
+  unfolding Acts
+  acts_heard (Step.Dropped _) gives acts = theirs acts.0
+  acts_heard (Step.Locked _) gives acts = theirs acts.0
+  acts_heard Step.Early gives acts = theirs acts.0
+  acts_heard Step.Reset gives acts = theirs acts.0
+  acts_heard (Step.Plain _) gives acts = theirs acts.0
+  acts_heard (Step.Handshake _) (takes, _) acts = mine takes acts
+  acts_heard (Step.Data _) (takes, _) acts = mine takes acts
+  acts_heard (Step.Fault _) gives acts = theirs acts.0
+
+  -- Only a new packet completes the handshake, so what follows from that is its doing.
+  pub acts_early : (step : Step) → Gives before between step → Acts step old new between after retried retried_ → rank old.state.phase ≡ 0 → rank new.state.phase ≡ 1
+      → (later : life-Life) (last : spaces-Spaces) (retried__ : Option (List ℕ)) → Lasts new later after last → retried__ ≡ retried_ → Heard old later before last retried retried__
+  unfolding Acts Heard Lasts
+  acts_early step gives acts was is later last retried__ more same = by step gives acts
+    where
+      on : TakesNew before between → retried_ ≡ retried → Heard old later before last retried retried__
+      on (space, n, before_, there) kept =
+          (λ any m gone. more.1 any m (lasts.1 any m (opens.1 any m gone)), λ some. subst (λ it. it ≢ None) (sym (same ∙ kept)) some,
+           inr (inl (space, n, before_, more.1 space n (lasts.1 space n there))))
+      never : rank new.state.phase ≡ rank old.state.phase → ⊥
+      never stays = omega (stays, was, is)
+      by : (step : Step) → Gives before between step → Acts step old new between after retried retried_ → Heard old later before last retried retried__
+      by (Step.Dropped _) gives acts = absurd (never acts.1)
+      by (Step.Locked _) gives acts = absurd (never acts.1)
+      by Step.Early gives acts = absurd (never acts.1)
+      by Step.Reset gives acts = absurd (never acts.1)
+      by (Step.Plain _) gives acts = absurd (never acts.1)
+      by (Step.Handshake _) (takes, _) acts = on takes acts
+      by (Step.Data _) (takes, _) acts = on takes acts
+      by (Step.Fault _) gives acts = absurd (never acts.1)
+
+pub tells_theirs : (lost : Lost) → is_theirs lost ≡ true → Tells (Some lost)
+tells_theirs (Lost.ApplicationClosed _ _) is = is
+tells_theirs (Lost.ConnectionClosed _ _ _) is = is
+tells_theirs (Lost.Fault _) is = tt
+tells_theirs (Lost.Closed _ _) is = is
+tells_theirs Lost.Reset is = is
+tells_theirs Lost.VersionMismatch is = is
+tells_theirs Lost.HandshakeTimeout is = is
+tells_theirs Lost.TimedOut is = is
+tells_theirs Lost.Unreachable is = is

@@ -1,0 +1,11 @@
+//! What an origin tells its readers of the routes there are: `announced`, `routes` and `follow` in moq-net.
+//!
+//! The table is `origin_table`. Whoever changes it says at which prefix, and each listing works out what is new for its reader.
+
+#![total]
+#![never_panics]
+
+pub mod buffer;
+pub mod follow;
+pub mod list;
+pub mod scope;

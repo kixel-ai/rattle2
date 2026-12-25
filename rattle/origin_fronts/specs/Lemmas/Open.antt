@@ -1,0 +1,99 @@
+-- Each front that a new request may join is there, and has the key that it is kept by.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, nat_total, tied
+from Rattle.core.specs.Traits.Cmp use Equal, IsTotalOrder, Ordering, is_eq, nat_cmp
+from Rattle.origin_fronts.specs.Fronts use Entries, IsOpen, Open, Opens
+from Rattle.origin_fronts.specs.Lemmas.Index use entry-now
+from Rattle.origin_fronts.types use fronts-Entry as Entry, fronts-Key as Key
+from Rattle.origin_table.specs.Lemmas.Counts use each-found, fewer-each
+from Rattle.origin_table.specs.Lemmas.Filed use each-altered, each-lookup, same-id
+from Rattle.std.specs.Collections.BTree use Alters, Ascends, Each, Lends, lookup
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted, lookup-removed
+from RattleGenerated.Prelude use None, Option, Some, length
+from RattleOwnership.References use MutValue
+from std.Bool use cond, false, true
+from std.List use [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+some-is : {A : Type 0} (one other : A) → Some one ≡ Some other → one ≡ other
+some-is one other is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+-- The entries change, and each that is open stays with its key.
+opens-more : (old new : Entries) (seats : Open) → ((key : Key) (id : ℕ) → IsOpen old key id → IsOpen new key id) → Opens old seats → Opens new seats
+opens-more old new [] _ _ = tt
+opens-more old new (first ∷ rest) stays (is, more) = (stays first.0 first.1 is, opens-more old new rest stays more)
+
+pub opens-lent : (old new : Entries) (seats : Open) (id : ℕ) (entry : MutValue Entry) → Lends nat_cmp old new (nat_cmp id) (Some entry)
+    → entry.new.key ≡ entry.old.key → Opens old seats → Opens new seats
+opens-lent old new seats id entry lent keeps =
+    opens-more old new seats (λ key other (it, found, same). by_bool (is_eq (nat_cmp other id))
+      (λ one. (entry.new, entry-now old new id entry other lent ∙ ap (λ on. cond on (Some entry.new) (lookup (nat_cmp other) old)) one,
+        keeps ∙ ap (λ (it : Entry). it.key) (some-is entry.old it
+          (sym lent.0 ∙ ap (λ (id : ℕ). lookup (nat_cmp id) old) (sym (same-id other id (tied (nat_cmp other id) one))) ∙ found)) ∙ same))
+      (λ apart. (it, entry-now old new id entry other lent ∙ ap (λ on. cond on (Some entry.new) (lookup (nat_cmp other) old)) apart ∙ found, same)))
+
+mod _ {cmp : Key → Key → Ordering} (order : IsTotalOrder cmp) (same-key : (x y : Key) → is_eq (cmp x y) ≡ true → x ≡ y) where
+  pub opens-start : (old new : Entries) (seats then : Open) (id : ℕ) (key : Key) (entry : Entry) → lookup (nat_cmp id) old ≡ None
+      → Alters nat_cmp old new (nat_cmp id) (Some (id, entry)) (Some entry) → entry.key ≡ key
+      → Alters cmp seats then (cmp key) (Some (key, id)) (Some id) → Opens old seats → Opens new then
+  opens-start old new seats then id key entry none alters same gets opens =
+      subst (Opens new) (sym gets.1)
+        (each-altered (λ (it : Key × ℕ). IsOpen new it.0 it.1) (cmp key) (Some (key, id)) (Some id) seats
+          (λ it is. subst (λ (it : Key × ℕ). IsOpen new it.0 it.1) (some-is (key, id) it is) here)
+          (λ other new-id ties is. subst (IsOpen new other) (some-is id new-id is)
+            (subst (λ (key : Key). IsOpen new key id) (same-key key other (ap is_eq ties)) here))
+          (opens-more old new seats (λ key other (it, found, same). (it, now other ∙ by_bool (is_eq (nat_cmp other id))
+              (λ one. absurd (grind only (sym none ∙ ap (λ (id : ℕ). lookup (nat_cmp id) old) (sym (same-id other id (tied (nat_cmp other id) one))) ∙ found)))
+              (λ apart. ap (λ on. cond on (Some entry) (lookup (nat_cmp other) old)) apart ∙ found), same)) opens))
+    where
+      now : (other : ℕ) → lookup (nat_cmp other) new ≡ cond (is_eq (nat_cmp other id)) (Some entry) (lookup (nat_cmp other) old)
+      now other = ap (lookup (nat_cmp other)) alters.1 ∙ lookup-inserted nat_total id entry other old alters.0.0.ascends
+      here : IsOpen new key id
+      here = (entry, now id ∙ ap (λ it. cond (is_eq it) (Some entry) (lookup (nat_cmp id) old)) (equals_itself nat_total id), same)
+
+  -- What an open one is, by what a look-up finds.
+  found-open : (entries : Entries) (seats : Open) (key : Key) (id : ℕ) → Opens entries seats → lookup (cmp key) seats ≡ Some id → IsOpen entries key id
+  found-open entries seats key id opens is =
+      let (other, ties, it) = each-lookup (cmp key) (λ (it : Key × ℕ). IsOpen entries it.0 it.1) seats id opens is in
+      subst (λ (key : Key). IsOpen entries key id) (sym (same-key key other (ap is_eq ties))) it
+
+  pub joins : (entries : Entries) (seats : Open) (key : Key) (id : ℕ) (entry : Entry) → Opens entries seats → lookup (cmp key) seats ≡ Some id
+      → lookup (nat_cmp id) entries ≡ Some entry → entry.key ≡ key
+  joins entries seats key id entry opens is there =
+      let (it, found, same) = found-open entries seats key id opens is in
+      ap (λ (it : Entry). it.key) (some-is entry it (sym there ∙ found)) ∙ same
+
+  -- A front ends, and no key has it any more.
+  pub opens-ended : (old new : Entries) (seats then : Open) (id : ℕ) (entry : Entry) → lookup (nat_cmp id) old ≡ Some entry
+      → Alters nat_cmp old new (nat_cmp id) None None → Ascends cmp then
+      → ((key : Key) (other : ℕ) → lookup (cmp key) then ≡ Some other → (lookup (cmp key) seats ≡ Some other) × ((key ≡ entry.key) → other ≡ id → ⊥))
+      → Opens old seats → Opens new then
+  opens-ended old new seats then id entry there alters sorted left opens =
+      each-found order (IsOpen new) then sorted (λ key other is.
+        let (was, never) = left key other is in
+        let (it, found, same) = found-open old seats key other opens was in
+        (it, ap (lookup (nat_cmp other)) alters.1 ∙ lookup-removed nat_total id other old alters.0.0.ascends ∙ by_bool (is_eq (nat_cmp other id))
+          (λ one. let ids = same-id other id (tied (nat_cmp other id) one) in
+            absurd (never (sym same ∙ ap (λ (it : Entry). it.key) (some-is it entry (sym found ∙ ap (λ (id : ℕ). lookup (nat_cmp id) old) ids ∙ there))) ids))
+          (λ apart. ap (λ on. cond on None (lookup (nat_cmp other) old)) apart ∙ found), same))
+
+  -- Its key is taken.
+  pub taken : (seats then : Open) (at : Key) (id : ℕ) → Alters cmp seats then (cmp at) None None
+      → (key : Key) (other : ℕ) → lookup (cmp key) then ≡ Some other → (lookup (cmp key) seats ≡ Some other) × ((key ≡ at) → other ≡ id → ⊥)
+  taken seats then at id gives key other is = by_bool (is_eq (cmp key at))
+      (λ one. absurd (grind only (sym (now ∙ ap (λ on. cond on None (lookup (cmp key) seats)) one) ∙ is)))
+      (λ apart. (sym (now ∙ ap (λ on. cond on None (lookup (cmp key) seats)) apart) ∙ is,
+        λ same _. grind only (sym (ap is_eq (ap (cmp key) (sym same) ∙ equals_itself order key)) ∙ apart)))
+    where
+      now : lookup (cmp key) then ≡ cond (is_eq (cmp key at)) None (lookup (cmp key) seats)
+      now = ap (lookup (cmp key)) gives.1 ∙ lookup-removed order at key seats gives.0.0.ascends
+
+  pub open-fits : (entries : Entries) (seats : Open) → Ascends nat_cmp entries → Ascends cmp seats → Opens entries seats → length seats ≤ length entries
+  open-fits entries seats sorted in-order opens =
+      fewer-each order nat_total (λ id. id) (λ (it : Entry). it.key) seats entries in-order sorted (points seats opens)
+    where
+      points : (seats : Open) → Opens entries seats
+          → Each (λ (it : Key × ℕ). (value : Entry) × (lookup (nat_cmp it.1) entries ≡ Some value) × (cmp it.0 value.key ≡ Equal)) seats
+      points [] _ = tt
+      points (first ∷ rest) ((it, found, same), more) = ((it, found, ap (cmp first.0) same ∙ equals_itself order first.0), points rest more)

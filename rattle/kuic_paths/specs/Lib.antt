@@ -1,4 +1,8 @@
 -- The names that the crate's clauses use.
+mod specs {𝓁} where
+
 pub mod Lemmas
 pub mod Map
+pub mod Moves
 pub from Map use *
+pub from Moves {𝓁} use Keeps, Left, Stays

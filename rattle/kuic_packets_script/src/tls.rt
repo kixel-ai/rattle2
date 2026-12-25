@@ -1,0 +1,235 @@
+//! A stand-in for TLS: messages that have a length, and in them what each end says of itself. Its keys hide nothing.
+//!
+//! Each direction has a secret of its own, so that a packet which comes back to who sent it is forged. A Retry and the rest of what no
+//! key protects are made here too.
+
+use crate::node::{SERVER, reset};
+use crate::toys::{Mask, Opener, Seal, check, tag};
+use kuic_base::varint::VarInt;
+use kuic_fields::{ConnectionId, PathId, ResetToken, Side};
+use kuic_frame::{Code, TransportError};
+use kuic_handshake::Session;
+use kuic_keys::{LevelKeys, Limits, NextKeys, PacketKeys};
+use kuic_packet::{Sent, SpaceId};
+use kuic_params::{AddressDiscovery, Order, TransportParameters};
+use kuic_settings::Config;
+use std::time::Duration;
+
+/// How many bytes each message has: a client's first, a server's two, and a client's last.
+const HELLO: usize = 1500;
+const ANSWER: usize = 90;
+const PROOF: usize = 4000;
+const FINISHED: usize = 40;
+
+/// What both ends make their secrets of. A phase of 1-RTT adds one.
+const HANDSHAKE: u8 = 100;
+const DATA: u8 = 10;
+
+#[derive(Drop)]
+pub struct Toy {
+    side: Side,
+    /// What it says of itself.
+    says: Vec<u8>,
+    /// What came, by level.
+    came: [Vec<u8>; 3],
+    /// How many times it had something to write.
+    step: u8,
+    phase: u8,
+    limits: Limits,
+    /// How often the handshake was confirmed.
+    pub confirmed: u8,
+}
+
+impl Toy {
+    pub fn new(side: Side, params: &TransportParameters, limits: Limits) -> Toy {
+        let mut says = Vec::new();
+        params.write(&mut says, &Order::ascending(), None);
+        Toy { side, says, came: [Vec::new(), Vec::new(), Vec::new()], step: 0, phase: DATA, limits, confirmed: 0 }
+    }
+
+    fn keys(&self, secret: u8) -> PacketKeys<Seal, Opener> {
+        let ours = if self.side == Side::Client { 0 } else { 0x80 };
+        PacketKeys { seal: Seal::new(secret ^ ours), open: Opener::new(secret ^ ours ^ 0x80), limits: self.limits }
+    }
+
+    fn level(&self, secret: u8) -> LevelKeys<Mask, Seal, Opener> {
+        LevelKeys { hide: Mask, show: Mask, packet: self.keys(secret) }
+    }
+
+    /// A message with what this end says of itself.
+    fn letter(&self, len: usize, out: &mut Vec<u8>) {
+        let end = out.len() + len;
+        out.extend_from_slice(&(self.says.len() as u16).to_be_bytes());
+        out.extend_from_slice(&self.says);
+        out.resize(end, 5);
+    }
+
+    /// The message that has what the peer says of itself.
+    fn heard(&self) -> &[u8] {
+        if self.side == Side::Client { &self.came[1] } else { &self.came[0] }
+    }
+
+    fn knows(&self) -> bool {
+        match self.heard() {
+            [a, b, rest @ ..] => rest.len() >= u16::from_be_bytes([*a, *b]) as usize,
+            _ => false,
+        }
+    }
+}
+
+impl NextKeys<Seal, Opener> for Toy {
+    fn next_keys(&mut self) -> PacketKeys<Seal, Opener> {
+        self.phase = (self.phase + 1) % 0x80;
+        self.keys(self.phase)
+    }
+}
+
+impl Session<Mask, Seal, Opener> for Toy {
+    fn initial_keys(&mut self, dst_cid: &ConnectionId, side: Side) -> LevelKeys<Mask, Seal, Opener> {
+        check(side == self.side, "keys for the other side");
+        let mut secret = 0;
+        for &byte in dst_cid.as_slice() {
+            secret = (secret ^ byte).rotate_left(3);
+        }
+        self.level(secret & 0x7f)
+    }
+
+    fn read(&mut self, space: SpaceId, bytes: &[u8]) -> Result<bool, TransportError> {
+        let knew = self.knows();
+        let at = match space {
+            SpaceId::Initial => 0,
+            SpaceId::Handshake => 1,
+            SpaceId::Data => 2,
+        };
+        self.came[at].extend_from_slice(bytes);
+        let most = match (self.side, space) {
+            (Side::Server, SpaceId::Initial) => HELLO,
+            (Side::Server, SpaceId::Handshake) => FINISHED,
+            (Side::Client, SpaceId::Initial) => ANSWER,
+            (Side::Client, SpaceId::Handshake) => PROOF,
+            // The ticket of TLS 1.3, which has any length.
+            (Side::Client, SpaceId::Data) => usize::MAX,
+            _ => 0,
+        };
+        if self.came[at].len() > most {
+            return Err(TransportError::new(Code::crypto(10), "unexpected message"));
+        }
+        Ok(!knew && self.knows())
+    }
+
+    fn write(&mut self, out: &mut Vec<u8>) -> Option<LevelKeys<Mask, Seal, Opener>> {
+        let (initial, handshake) = (self.came[0].len(), self.came[1].len());
+        match (self.side, self.step) {
+            (Side::Client, 0) => {
+                self.step = 1;
+                self.letter(HELLO, out);
+                None
+            }
+            (Side::Client, 1) if initial == ANSWER => {
+                self.step = 2;
+                Some(self.level(HANDSHAKE))
+            }
+            (Side::Client, 2) if handshake == PROOF => {
+                self.step = 3;
+                out.resize(out.len() + FINISHED, 5);
+                Some(self.level(DATA))
+            }
+            (Side::Server, 0) if initial == HELLO => {
+                self.step = 1;
+                out.resize(out.len() + ANSWER, 5);
+                Some(self.level(HANDSHAKE))
+            }
+            (Side::Server, 1) => {
+                self.step = 2;
+                self.letter(PROOF, out);
+                Some(self.level(DATA))
+            }
+            _ => None,
+        }
+    }
+
+    fn is_handshaking(&self) -> bool {
+        self.came[1].len() < if self.side == Side::Client { PROOF } else { FINISHED }
+    }
+
+    fn params(&self) -> Result<Option<TransportParameters>, TransportError> {
+        if !self.knows() {
+            return Ok(None);
+        }
+        let heard = self.heard();
+        let len = u16::from_be_bytes([heard[0], heard[1]]) as usize;
+        match TransportParameters::read(self.side, &heard[2..2 + len]) {
+            Ok(params) => Ok(Some(params)),
+            Err(error) => Err(error.error()),
+        }
+    }
+
+    fn is_retry(&self, dst_cid: &ConnectionId, packet: &[u8]) -> bool {
+        let Some(at) = packet.len().checked_sub(16) else { return false };
+        packet[at..] == retry_tag(dst_cid, &packet[..at])
+    }
+
+    fn confirmed(&mut self) {
+        self.confirmed += 1;
+    }
+}
+
+/// What an end says of itself. A client's `ids` is only the ID that it chose. A server also says where the client's first Initial went, and what
+/// its Retry chose.
+pub fn params(config: &Config, ours: ConnectionId, asked: Option<(ConnectionId, Option<ConnectionId>)>) -> TransportParameters {
+    let mut it = TransportParameters::new();
+    if let Some(timeout) = config.max_idle_timeout() {
+        it.set_max_idle_timeout(timeout);
+    }
+    it.set_initial_max_data(config.receive_window());
+    it.set_initial_max_stream_data_bidi_local(config.stream_receive_window());
+    it.set_initial_max_stream_data_bidi_remote(config.stream_receive_window());
+    it.set_initial_max_stream_data_uni(config.stream_receive_window());
+    it.set_initial_max_streams_bidi(config.max_streams());
+    it.set_initial_max_streams_uni(config.max_streams());
+    it.set_max_ack_delay(config.max_ack_delay_millis());
+    it.set_min_ack_delay(Some(VarInt::from_u32(1000)));
+    it.set_active_connection_id_limit(VarInt::from_u32(5));
+    it.set_max_datagram_frame_size(Some(VarInt::from_u32(65_535)));
+    it.set_reset_stream_at(true);
+    it.set_address_discovery(Some(AddressDiscovery::Both));
+    it.set_initial_source_connection_id(Some(ours));
+    if let Some((first, retry)) = asked {
+        it.set_original_destination_connection_id(Some(first));
+        it.set_retry_source_connection_id(retry);
+        it.set_stateless_reset_token(Some(ResetToken(reset(SERVER))));
+    }
+    it
+}
+
+fn retry_tag(dst_cid: &ConnectionId, packet: &[u8]) -> [u8; 16] {
+    let mut bytes = packet.to_vec();
+    bytes.extend_from_slice(dst_cid.as_slice());
+    tag(0xff, PathId(0), 0, &bytes)
+}
+
+fn long(first: u8, version: u32, dst_cid: ConnectionId, src_cid: ConnectionId) -> Vec<u8> {
+    let mut out = [first].to_vec();
+    out.extend_from_slice(&version.to_be_bytes());
+    for cid in [dst_cid, src_cid] {
+        out.push(cid.as_slice().len() as u8);
+        out.extend_from_slice(cid.as_slice());
+    }
+    out
+}
+
+/// A Retry to who sent an Initial to `asked`.
+pub fn retry(asked: ConnectionId, dst_cid: ConnectionId, src_cid: ConnectionId, token: &[u8]) -> Vec<u8> {
+    let mut out = long(0xf0, 1, dst_cid, src_cid);
+    out.extend_from_slice(token);
+    let tag = retry_tag(&asked, &out);
+    out.extend_from_slice(&tag);
+    out
+}
+
+/// A Version Negotiation packet, with this list.
+pub fn versions(dst_cid: ConnectionId, src_cid: ConnectionId, list: &[u8]) -> Vec<u8> {
+    let mut out = long(0xc0, 0, dst_cid, src_cid);
+    out.extend_from_slice(list);
+    out
+}

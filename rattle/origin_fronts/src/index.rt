@@ -1,0 +1,35 @@
+//! The fronts by path, for what a change concerns.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kixel_net::Path;
+
+/// This front is for that path.
+pub fn enlist(paths: &mut BTreeMap<Path, BTreeSet<u64>>, path: &Path, id: u64)
+    ensures lists { specs.is_listed paths.new path.now id ≡ true }
+    ensures stays { specs.StaysListed paths.old paths.new }
+    ensures keeps { (ok : List ℕ → ℕ → Bool) → specs.Kept ok paths.old → ok path.now.text id ≡ true → specs.Kept ok paths.new }
+{
+    match paths.get_mut(path) {
+        Some(ids) => {
+            ids.insert(id);
+        }
+        None => {
+            let mut ids = BTreeSet::new();
+            ids.insert(id);
+            paths.insert(path.clone(), ids);
+        }
+    }
+}
+
+/// It was, and is over.
+pub fn unlist(paths: &mut BTreeMap<Path, BTreeSet<u64>>, path: &Path, id: u64)
+    ensures stays { specs.StaysBut id paths.old paths.new }
+    ensures keeps { (ok then : List ℕ → ℕ → Bool) → specs.Kept ok paths.old → specs.Loses ok then path.now.text id → specs.Kept then paths.new }
+{
+    let Some(ids) = paths.get_mut(path) else { return; };
+    ids.remove(&id);
+    if ids.is_empty() {
+        paths.remove(path);
+    }
+}

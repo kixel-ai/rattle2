@@ -1,0 +1,241 @@
+-- Which routes the table has where.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
+from Rattle.kixel_net.specs.Path use heads, text_cmp
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_route.specs.Pick use against, any, best, heard, is_open, is_same_identity, of, only
+from Rattle.origin_route.specs.Route use any_is, depth, looks_up, stands, tier
+from Rattle.origin_route.types use
+    Any, One, Own, Serving, pick-Verdict as Verdict, route-Horizon as Horizon, route-Nodes as Whose, route-Route as Route, route-Says as Says
+from Rattle.origin_table.types use table-Filed as Filed, table-New as New, table-Table as Table, verdicts-Verdicts as Verdicts
+from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, lookup
+from RattleGenerated.Prelude use None, Option, Some, min
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub Node : Type 0
+Node = BTreeMap ℕ Filed
+
+abbrev pub Nodes : Type 0
+Nodes = BTreeMap Path Node
+
+-- Each route is filed by its own id at its own prefix.
+abbrev pub IsRight : Path → ℕ × Filed → Type 0
+IsRight prefix it = (it.1.route.id ≡ it.0) × (it.1.route.prefix.text ≡ prefix.text)
+
+abbrev pub IsNode : Path → Node → Type 0
+IsNode prefix node = Ascends nat_cmp node × Each (IsRight prefix) node
+
+abbrev pub IsFiled : Nodes → Type 0
+IsFiled nodes = Each (λ (it : Path × Node). IsNode it.0 it.1) nodes
+
+abbrev pub routes : List (ℕ × Filed) → List (RefValue Route)
+routes [] = []
+routes (first ∷ rest) = record { now = first.1.route } ∷ routes rest
+
+abbrev pub or_empty : Option Node → Node
+or_empty None = []
+or_empty (Some node) = node
+
+abbrev pub at : Nodes → (text : List ℕ) → List (RefValue Route)
+at nodes text = routes (or_empty (lookup (looks_up text) nodes))
+
+abbrev pub gather : Nodes → List (List ℕ) → List (RefValue Route)
+gather nodes [] = []
+gather nodes (head ∷ rest) = at nodes head ++ gather nodes rest
+
+-- Every route at the path or above it.
+abbrev pub covering : Nodes → (text : List ℕ) → List (RefValue Route)
+covering nodes text = gather nodes (heads text)
+
+abbrev pub open_at : Nodes → (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → List (RefValue Route)
+open_at nodes text reader excluded = only (is_open text reader excluded) (covering nodes text)
+
+abbrev pub does_stand : Option Filed → Bool
+does_stand None = false
+does_stand (Some filed) = stands filed.route
+
+abbrev pub stands_in : Nodes → List (List ℕ) → (id : ℕ) → Bool
+stands_in nodes [] _ = false
+stands_in nodes (head ∷ rest) id = does_stand (lookup (nat_cmp id) (or_empty (lookup (looks_up head) nodes))) || stands_in nodes rest id
+
+-- Whether the route of this id stands at the path or above it.
+abbrev pub covers : Nodes → (text : List ℕ) → (id : ℕ) → Bool
+covers nodes text id = stands_in nodes (heads text) id
+
+abbrev pub is_through : (peer : ℕ) → Route → Bool
+is_through peer it = eqb it.says.via peer || any_is peer it.says.hops
+
+-- Whether a route there leads through this relay.
+abbrev pub is_hidden_from : Nodes → (text : List ℕ) → (peer : ℕ) → Bool
+is_hidden_from nodes text peer = any (is_through peer) (covering nodes text)
+
+-- ---- A change at one prefix
+
+abbrev pub path_cmp : Path → Path → Ordering
+path_cmp one other = and_then (text_cmp one.text other.text) Equal
+
+-- What a map has at any other path is what it had.
+abbrev pub OnlyAt : {V : Type 0} → (text : List ℕ) (old new : BTreeMap Path V) → Type 0
+OnlyAt text old new = (other : Path) → is_eq (path_cmp other (record { text = text })) ≡ false
+    → lookup (path_cmp other) new ≡ lookup (path_cmp other) old
+
+-- So is all that the table has.
+abbrev pub IsKept : (text : List ℕ) (old new : Table) → Type 0
+IsKept text old new = OnlyAt text old.nodes new.nodes × OnlyAt text old.verdicts.by_path new.verdicts.by_path
+
+-- What is filed at a prefix by an id.
+abbrev pub filed_at : Nodes → (text : List ℕ) → (id : ℕ) → Option Filed
+filed_at nodes text id = lookup (nat_cmp id) (or_empty (lookup (looks_up text) nodes))
+
+-- The same by the id alone, at the prefix that the table has for it.
+abbrev pub filed_as : Table → (id : ℕ) → Option Filed
+filed_as table id = elim (lookup (nat_cmp id) table.prefixes) [ None ↦ None | Some prefix ↦ filed_at table.nodes prefix.text id ]
+
+abbrev pub route_of : Option Filed → Option Route
+route_of None = None
+route_of (Some filed) = Some filed.route
+
+abbrev pub route_seen : Option (RefValue Route) → Option Route
+route_seen None = None
+route_seen (Some it) = Some it.now
+
+-- One id at the prefix has this now, and every other what it had.
+abbrev pub Sets : (text : List ℕ) (id : ℕ) → Option Filed → (old new : Nodes) → Type 0
+Sets text id now old new =
+    (filed_at new text id ≡ now) × ((other : ℕ) → is_eq (nat_cmp other id) ≡ false → filed_at new text other ≡ filed_at old text other)
+
+abbrev pub Takes : (id : ℕ) (old new : Table) → Option (Path × Filed) → Type 0
+Takes id old new None = filed_as old id ≡ None
+Takes id old new (Some it) =
+    (new.prefixes ≡ old.prefixes) × (lookup (nat_cmp id) old.prefixes ≡ Some it.0) × (filed_at old.nodes it.0.text id ≡ Some it.1)
+      × Sets it.0.text id None old.nodes new.nodes
+
+-- How a route says it, that much below the prefix that was announced.
+abbrev pub above_too : (most : ℕ) → Says → (below : ℕ) → Says
+above_too most says below = record says { above = min (says.above + below) most }
+
+-- What is filed for a new route. Only a relay that took the prefix back makes it stale.
+abbrev pub filed_new : (most : ℕ) → New → (id : ℕ) (is_stale : Bool) → Filed
+filed_new most new id is_stale = record {
+  route = record {
+    id = id; since = id; prefix = new.prefix; says = above_too most new.says new.below; grant = new.grant; server = new.server; link = new.link;
+    priority = new.priority; is_local = new.is_local; is_shown = new.is_shown; is_stale = is_stale; is_retired = false;
+  };
+  below = new.below;
+}
+
+abbrev pub filed_again : (most : ℕ) → Filed → Says → (since : ℕ) (is_stale : Bool) → Filed
+filed_again most was says since is_stale =
+    record was { route = record was.route { says = above_too most says was.below; is_shown = true; since = since; is_stale = is_stale } }
+
+-- The route that is filed as this id says what it is told to, and is seen.
+abbrev pub Updates : (most id : ℕ) → Says → (old new : Table) → Option Path → Type 0
+Updates most id says old new None = filed_as old id ≡ None
+Updates most id says old new (Some at) =
+    (was : Filed) × (since : ℕ) × (is_stale : Bool) × (filed_as old id ≡ Some was)
+      × Sets at.text id (Some (filed_again most was says since is_stale)) old.nodes new.nodes
+
+-- It is seen no more, and nothing else about it changes.
+abbrev pub filed_hidden : Filed → Filed
+filed_hidden was = record was { route = record was.route { is_shown = false } }
+
+abbrev pub Withdraws : (id : ℕ) (old new : Table) → Option (Path × Bool) → Type 0
+Withdraws id old new None = filed_as old id ≡ None
+Withdraws id old new (Some it) =
+    (was : Filed) × (filed_as old id ≡ Some was) × (it.1 ≡ was.route.is_shown) × Sets it.0.text id (Some (filed_hidden was)) old.nodes new.nodes
+
+-- The same route, but for whether it may serve and since when.
+abbrev pub flagged : Filed → (since : ℕ) (is_stale is_retired : Bool) → Filed
+flagged was since is_stale is_retired =
+    record was { route = record was.route { since = since; is_stale = is_stale; is_retired = is_retired } }
+
+abbrev pub IsFlagged : (old new : Option Filed) → Type 0
+IsFlagged None new = new ≡ None
+IsFlagged (Some was) new = (since : ℕ) × (is_stale : Bool) × (is_retired : Bool) × (new ≡ Some (flagged was since is_stale is_retired))
+
+abbrev pub OnlyFlags : (text : List ℕ) (old new : Nodes) → Type 0
+OnlyFlags text old new = (id : ℕ) → IsFlagged (filed_at old text id) (filed_at new text id)
+
+-- It is filed nowhere at its prefix any more, and the others there are the same but for that.
+abbrev pub Retracts : (id : ℕ) (old new : Table) → Option Route → Type 0
+Retracts id old new None = filed_as old id ≡ None
+Retracts id old new (Some gone) =
+    (route_of (filed_as old id) ≡ Some gone) × (lookup (nat_cmp id) new.prefixes ≡ None) × (filed_at new.nodes gone.prefix.text id ≡ None)
+      × ((other : ℕ) → is_eq (nat_cmp other id) ≡ false → IsFlagged (filed_at old.nodes gone.prefix.text other) (filed_at new.nodes gone.prefix.text other))
+
+-- ---- What relays took back
+
+abbrev pub hops_in : List (RefValue Route) → ℕ
+hops_in [] = 0
+hops_in (first ∷ rest) = length first.now.says.hops + hops_in rest
+
+-- The relays that took a prefix back.
+abbrev pub kept_at : Table → (text : List ℕ) → Option (BTreeMap ℕ (Unit {0}))
+kept_at table text = lookup (looks_up text) table.withdrawn
+
+-- If it keeps any there, they are no more than the hops of the routes there. So it keeps none for a prefix without routes.
+abbrev pub IsFew : (here : List (RefValue Route)) → Option (BTreeMap ℕ (Unit {0})) → Type 0
+IsFew _ None = Unit {0}
+IsFew here (Some peers) = (1 ≤ length peers) × (length peers ≤ hops_in here)
+
+abbrev pub IsPruned : Table → Type 0
+IsPruned table = (path : Path) → IsFew (at table.nodes path.text) (kept_at table path.text)
+
+-- ---- What judges found
+
+abbrev pub or_nothing : Option (List Verdict) → List Verdict
+or_nothing None = []
+or_nothing (Some found) = found
+
+abbrev pub verdicts_at : Verdicts → (text : List ℕ) → List Verdict
+verdicts_at it text = or_nothing (lookup (looks_up text) it.by_path)
+
+abbrev pub leads : (depth : ℕ) → Identity → (is_available : Bool) → Route → Bool
+leads depth identity is_available it =
+    (is_same_identity it.says.identity identity && stands it) && (eqb (tier it) depth && (not is_available || it.says.is_available))
+
+-- Whether a route of this identity stands at the path itself, and if asked, leads to its publisher. `here` is what is filed there.
+abbrev pub leads_in : (here : List (RefValue Route)) (depth : ℕ) → Identity → (is_available : Bool) → Bool
+leads_in here depth identity is_available = any (leads depth identity is_available) here
+
+abbrev pub is_exact : Nodes → (text : List ℕ) → Identity → (is_available : Bool) → Bool
+is_exact nodes text identity is_available = leads_in (at nodes text) (depth text) identity is_available
+
+abbrev pub if_leads : (here : List (RefValue Route)) (depth : ℕ) → Identity → Option Identity → Option Identity
+if_leads here depth live other = cond (leads_in here depth live true) (Some live) other
+
+-- The last stream after this one that leads to its publisher, within so many verdicts.
+abbrev pub last_after : (here : List (RefValue Route)) (depth : ℕ) → List Verdict → (left : ℕ) → (live : Identity) → Option Identity
+    → Option Identity
+last_after _ _ _ zero _ last = last
+last_after here depth all (suc left) live last =
+    elim (against all live) [ None ↦ last | Some next ↦ last_after here depth all left next.live (if_leads here depth next.live last) ]
+
+abbrev pub goes_on : Verdict → Option Identity → List Verdict
+goes_on _ None = []
+goes_on it (Some live) = [ record { silent = it.silent; live = live; epoch = it.epoch } ]
+
+abbrev pub counting : (here : List (RefValue Route)) (depth : ℕ) → (all : List Verdict) → List Verdict → List Verdict
+counting _ _ _ [] = []
+counting here depth all (first ∷ rest) =
+    goes_on first (last_after here depth all (length all) first.live (if_leads here depth first.live None)) ++ counting here depth all rest
+
+-- The verdicts that count at a path, for a reader who sees the routes of any node.
+abbrev pub in_force : Table → (text : List ℕ) → Whose → List Verdict
+in_force table text Any = counting (at table.nodes text) (depth text) (verdicts_at table.verdicts text) (verdicts_at table.verdicts text)
+in_force _ _ Own = []
+in_force _ _ (One _) = []
+
+-- ---- Picks
+
+abbrev pub best_at : Table → (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → Option (RefValue Route)
+best_at table text reader excluded = heard text (open_at table.nodes text reader excluded) (in_force table text reader.nodes) Serving
+
+abbrev pub best_of_at : Table → (text : List ℕ) → Horizon → BTreeMap ℕ (Unit {0}) → Identity → Option (RefValue Route)
+best_of_at table text reader excluded identity = best text (of (open_at table.nodes text reader excluded) identity)

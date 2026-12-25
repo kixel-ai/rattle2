@@ -86,6 +86,10 @@ bootstrap:
 mir *programs: toolchain
     quest gate rattle/snek.sh prove --write {{ programs }}
 
+# Find where each statement of these programs is written, which `just c --debug` needs on any host, and write the hash of that to their lines.sha256. Rattle compiles them again for that, so it needs x86-64 Linux. `just mir` does it again for those that have one, and `just upload` uploads the lines too.
+lines +programs: toolchain
+    quest gate rattle/snek.sh lines {{ programs }}
+
 # Upload the MIR that this host proved, for hosts that can't run Rattle. `just ci` on x86-64 Linux fails if a release lacks some.
 upload *programs: toolchain
     quest gate rattle/snek.sh upload {{ programs }}
@@ -279,7 +283,7 @@ cancellation-sim: toolchain
 ffi-measure:
     quest gate ffi/measure.sh
 
-# Check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant.
+# Check that TypeScript and Python each notice a swapped parameter name and a wrong discriminant.
 ffi-bugs:
     quest gate ffi/planted.sh
 
@@ -340,7 +344,7 @@ paths: toolchain
 kongest: toolchain
     quest gate rattle/kongest.sh
 
-# Run rattle/kuic_packets_out and rattle/kuic_packets_in through what a connection asks of them, unproved and in Rattle's interpreter, and that many random connections. `record` writes down what the first two print, and `bulk` times packets.
+# Run rattle/kuic_conn and what it sends and reads with, unproved and in Rattle's interpreter, and that many random connections. `record` writes down what the first two print, and `bulk` times packets.
 kuic-packets *args: toolchain
     quest gate rattle/kuic_packets.sh {{ args }}
 
@@ -387,7 +391,7 @@ mux-tests:
     rattle/snek.sh upstream parity/mux
     quest gate cargo test --manifest-path .tmp/mux/moq/rs/moq-mux/Cargo.toml --lib -- jitter::
 
-# Run moq-hls's own tests of its export, and this many random broadcasts through it, with rattle/hls_export beside each rendition: both have to list the same groups and write the same text. Prints what they compared, and why some renditions left the port behind.
+# Run moq-hls's own tests of its export, and this many random broadcasts through it, and as many that include others, with rattle/hls_export beside each: both have to list the same groups, write the same text and give a server's requests the same answers. Prints what they compared, and why some renditions left the port behind.
 hls-export-tests broadcasts="1000":
     rattle/snek.sh upstream parity/hls
     rm -f .tmp/hls/lockstep.tsv

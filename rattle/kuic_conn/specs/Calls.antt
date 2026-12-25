@@ -1,0 +1,13 @@
+-- `Steps`, of a whole connection.
+mod Calls {𝓁} where
+
+from Rattle.kuic_conn.specs.Steps use Acts, Heard
+from Rattle.kuic_conn.types {𝓁} use conn-Connection
+from Rattle.kuic_packets_in.types use open-Step
+
+mod _ {C H S O N R T F : Type 0} where
+  abbrev pub Hears : (old new : conn-Connection C H S O N R T F) → Type 0
+  Hears old new = Heard old.core.life new.core.life old.core.route.path.spaces new.core.route.path.spaces old.names.ids.retry new.names.ids.retry
+
+  abbrev pub Does : open-Step → (old new : conn-Connection C H S O N R T F) → Type 0
+  Does step old new = Acts step old.core.life new.core.life old.core.route.path.spaces new.core.route.path.spaces old.names.ids.retry new.names.ids.retry

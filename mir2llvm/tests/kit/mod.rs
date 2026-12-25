@@ -2,6 +2,7 @@
 
 pub mod caller;
 pub mod cases;
+pub mod lines;
 pub mod packaged;
 pub mod platforms;
 pub mod replay;
@@ -9,6 +10,7 @@ pub mod tools;
 
 use mir2llvm::{Binding, Options, Request};
 use rattle_ir::interface::{self, Interface};
+use rattle_ir::lines::Lines;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -111,10 +113,13 @@ impl Crate {
     }
 
     pub fn translate(&self, exports: &[String], options: &Options) -> Result<String, String> {
+        let lines = options.has_debug.then(|| Lines::read(&self.folder));
+        let lines = lines.transpose()?;
         let request = Request {
             exports,
             interface: Some(&self.interface),
             stand_ins: &self.stand_ins,
+            lines: lines.as_ref(),
             ..Request::default()
         };
         mir2llvm::translate(&self.mir, &request, options)

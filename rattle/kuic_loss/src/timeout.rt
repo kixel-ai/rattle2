@@ -62,7 +62,7 @@ pub fn on_sent<C: Controller>(path: &mut Path<C>, context: Context, space: Space
 
 /// Owes this many probes in a space.
 fn owe(spaces: &mut Spaces, space: SpaceId, probes: u32)
-    ensures { space_specs.SameDates spaces.old spaces.new }
+    ensures { space_specs.SameDates spaces.old spaces.new × space_specs.SameNumbers spaces.old spaces.new }
 {
     if let Some(numbers) = spaces.get_mut(space) {
         numbers.loss_probes = numbers.loss_probes.saturating_add(probes);
@@ -127,6 +127,7 @@ pub fn discard<C: Controller>(path: &mut Path<C>, context: Context, space: Space
 pub fn end_handshake<C: Controller>(path: &mut Path<C>, context: Context, frequency: &AckFrequencyState)
     requires { specs.Timed path.old }
     ensures { sent_specs.OnlyData path.old.tracked path.new.tracked }
+    ensures spaces { (path.new.spaces.«data» ≡ path.old.spaces.«data») × (path.new.spaces.handshake ≡ None) }
     ensures drains { sent_specs.Drains path.old.tracked path.new.tracked }
     ensures timed { specs.Timed path.new }
     ensures armed { specs.Armed context path.new }

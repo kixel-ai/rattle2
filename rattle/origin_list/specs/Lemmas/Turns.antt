@@ -168,9 +168,9 @@ none-waits (first ∷ rest) [] none (has-its, _) =
 
 -- The first turn is that of something that waits.
 pub first-waits : (pending : Queue) (order : Order) (turn : Turn) → Some turn ≡ get_elem? (keys order) 0 → IsOrdered pending order
-    → mode_at pending turn.name ≡ None → ⊥
+    → (mode_at pending turn.name).0 ≡ None → ⊥
 first-waits pending [] turn is _ _ = grind only is
 first-waits pending (first ∷ rest) turn is (_, only) none =
     let (it, there, _) = only turn (subst (λ (it : Turn). has (turn_cmp it) (first ∷ rest) ≡ true) (sym (some-is turn first.0 is))
           (ap (λ it. is_some (pick it None (Some first.1) (lookup (turn_cmp first.0) rest))) (equals_itself turn-total first.0))) in
-    grind only (sym (ap mode there) ∙ none)
+    grind only (sym (ap (λ found. (mode found).0) there) ∙ none)

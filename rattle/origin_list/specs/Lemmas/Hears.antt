@@ -4,107 +4,145 @@ from Prim.Native.Nat use ◌+◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, flipped, tied
 from Rattle.core.specs.Traits.Cmp use Less, is_eq
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
-from Rattle.origin_list.specs.Buffer use Elsewhere, IsHeard, Mode, Names, Queue, Reads, Says, is_right, knows, mode, mode_at
+from Rattle.origin_list.specs.Buffer use
+    Elsewhere, Fits, IsHeard, IsRight, IsSo, Mode, Names, Queue, Reads, Says, Turns, ended_as, knows, latest, mode, mode_at, showing, shows_at, stream_of
 from Rattle.origin_list.specs.Lemmas.Turns use found-now
-from Rattle.origin_list.types use buffer-Buffer as Buffer, buffer-Current as Current, buffer-Pending as Pending
+from Rattle.origin_list.types use
+    Announce, Ended, Offline, Renew, Restart, Retract, Start, Update as Changed, buffer-Buffer as Buffer, buffer-Current as Current, buffer-Gone as Gone, buffer-Pending as Pending,
+    buffer-Phase as Phase, buffer-Shown as Shown, buffer-Update as Update
 from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
 from Rattle.origin_table.specs.Lemmas.Counts use Apart, each-found, pigeon
 from Rattle.origin_table.specs.Lemmas.Filed use path-total
 from Rattle.origin_table.specs.Table use path_cmp
 from Rattle.std.specs.Collections.BTree use Alters, Ascends, BTreeMap, Each, has, is_some, keyed, keys, lookup
-from RattleGenerated.Prelude use None, Option, Some, length
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, length, ◌⊎◌
 from std.Bool use Bool, cond, false, not, true
 from std.List use List, [], ◌∷◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- ---- What the reader knows
 
--- It knows one name more or less, and nothing else changes.
-pub known-now : (old new : BTreeMap Path Identity) (name : Path) (value : Option Identity) → Alters path_cmp old new (path_cmp name) (keyed name value) value
-    → (path : Path) → is_some (lookup (path_cmp path) new) ≡ is_some (cond (is_eq (path_cmp path name)) value (lookup (path_cmp path) old))
-known-now old new name value alters path = ap is_some (found-now old new name (keyed name value) value (λ _. refl) alters path)
-
+-- It knows another stream by one name, or none, and nothing else changes.
 pub known-says : (old new : Buffer) (name : Path) (value : Option Identity) → new.pending ≡ old.pending
-    → Alters path_cmp old.known new.known (path_cmp name) (keyed name value) value → Says old new name (mode_at old.pending name) (is_some value)
-known-says old new name value same alters = (
-    ap (λ (pending : _). mode_at pending name) same,
-    known-now old.known new.known name value alters name
-      ∙ ap (λ it. is_some (cond (is_eq it) value (lookup (path_cmp name) old.known))) (equals_itself path-total name),
-    λ path apart. (ap (λ (pending : _). mode_at pending path) same,
-      known-now old.known new.known name value alters path ∙ ap (λ on. is_some (cond on value (lookup (path_cmp path) old.known))) apart))
+    → Alters path_cmp old.known new.known (path_cmp name) (keyed name value) value → Says old new name (mode_at old.pending name) value
+known-says old new name value same alters =
+    let now = found-now old.known new.known name (keyed name value) value (λ _. refl) alters in (
+      ap (λ (pending : _). mode_at pending name) same,
+      now name ∙ ap (λ it. cond (is_eq it) value (lookup (path_cmp name) old.known)) (equals_itself path-total name),
+      λ path apart. (ap (λ (pending : _). mode_at pending path) same,
+        now path ∙ ap (λ on. cond on value (lookup (path_cmp path) old.known)) apart))
 
 -- ---- Steps at one name
 
 pub chain : (one two three : Buffer) (name : Path) → Elsewhere one two name → Elsewhere two three name → Elsewhere one three name
 chain one two three name first second path apart = ((second path apart).0 ∙ (first path apart).0, (second path apart).1 ∙ (first path apart).1)
 
-abbrev pub Goes : (was_known : Bool) → Mode → (is_known : Bool) → Mode → Type 0
-Goes was_known was is_known now = (is_shown : Bool) → is_right is_shown was_known was ≡ true → is_right is_shown is_known now ≡ true
+pub right-by : (shown : Option Shown) (was_known is_known : Option Identity) (was now : Mode) → was_known ≡ is_known → was ≡ now
+    → IsRight shown was_known was → IsRight shown is_known now
+right-by shown was_known is_known was now known mode right =
+    subst (λ (it : Mode). IsRight shown is_known it) mode (subst (λ (it : Option Identity). IsRight shown it was) known right)
+
+abbrev pub Goes : (was_known : Option Identity) → Mode → (is_known : Option Identity) → Mode → Type 0
+Goes was_known was is_known now = (shown : Option Shown) → IsRight shown was_known was → IsRight shown is_known now
+
+-- What a tie of names leaves the same.
+known-tied : (buffer : Buffer) (path name : Path) → is_eq (path_cmp path name) ≡ true → knows buffer path ≡ knows buffer name
+known-tied buffer path name same = same-lookup path-total path name buffer.known (tied (path_cmp path name) same)
+
+mode-tied : (buffer : Buffer) (path name : Path) → is_eq (path_cmp path name) ≡ true → mode_at buffer.pending path ≡ mode_at buffer.pending name
+mode-tied buffer path name same = ap mode (same-lookup path-total path name buffer.pending (tied (path_cmp path name) same))
 
 pub reads-by : (old new : Buffer) (name : Path) → Elsewhere old new name → Goes (knows old name) (mode_at old.pending name) (knows new name) (mode_at new.pending name)
     → Reads old new
-reads-by old new name others here path is_shown right = by_bool (is_eq (path_cmp path name))
-    (λ same. let tie = tied (path_cmp path name) same in
-      ap (λ it. is_right is_shown (is_some it) (mode_at new.pending path)) (same-lookup path-total path name new.known tie)
-        ∙ ap (λ it. is_right is_shown (knows new name) (mode it)) (same-lookup path-total path name new.pending tie)
-        ∙ here is_shown (sym (ap (λ it. is_right is_shown (is_some it) (mode_at old.pending path)) (same-lookup path-total path name old.known tie)
-          ∙ ap (λ it. is_right is_shown (knows old name) (mode it)) (same-lookup path-total path name old.pending tie)) ∙ right))
-    (λ apart. let (mode, known) = others path apart in
-      ap (λ it. is_right is_shown it (mode_at new.pending path)) known ∙ ap (is_right is_shown (knows old path)) mode ∙ right)
+reads-by old new name others here path shown right = by_bool (is_eq (path_cmp path name))
+    (λ same. right-by shown (knows new name) (knows new path) (mode_at new.pending name) (mode_at new.pending path)
+      (sym (known-tied new path name same)) (sym (mode-tied new path name same))
+      (here shown (right-by shown (knows old path) (knows old name) (mode_at old.pending path) (mode_at old.pending name)
+        (known-tied old path name same) (mode-tied old path name same) right)))
+    (λ apart. right-by shown (knows old path) (knows new path) (mode_at old.pending path) (mode_at new.pending path)
+      (sym (others path apart).1) (sym (others path apart).0) right)
 
 -- It hears of what is there, and knows it.
-pub hears-start : (known before : Bool) → Goes known (Some (false, before)) true None
-hears-start _ _ true _ = refl
-hears-start _ _ false is = absurd (grind only is)
+pub hears-start : (known : Option Identity) (before : Option Current) (new : Shown) → Goes known (Some (Announce new), before) (Some new.identity) (None, None)
+hears-start _ _ new shown right = (ap stream_of right.0.0, tt)
+
+pub hears-restart : (known : Option Identity) (before : Option Current) (old new : Shown) (is_lost : Bool)
+    → Goes known (Some (Restart old is_lost new), before) (Some new.identity) (None, None)
+hears-restart _ _ _ new _ shown right = (ap stream_of right.0.0, tt)
 
 -- It hears of an end.
-pub hears-end : (known before : Bool) → Goes known (Some (true, before)) false None
-hears-end _ _ false _ = refl
-hears-end _ _ true is = absurd (grind only is)
+pub hears-end : (known : Option Identity) (before : Option Current) (old : Shown) (gone : Gone) → Goes known (Some (Retract old gone), before) None (None, None)
+hears-end _ _ _ _ shown right = (ap stream_of right.0.0, tt)
 
 -- It hears of the end of what it knew, and what is there now still waits.
-pub hears-renew : (known before : Bool) → Goes known (Some (false, before)) false (Some (false, false))
-hears-renew _ _ true _ = refl
-hears-renew _ _ false is = absurd (grind only is)
+pub hears-renew : (known : Option Identity) (before : Option Current) (old new : Shown) (gone : Gone)
+    → Goes known (Some (Renew old gone new), before) None (Some (Announce new), None)
+hears-renew _ _ _ _ _ shown right = ((right.0.0, inl refl), tt)
 
 -- What waited is taken, and then the reader knows something else.
-pub reads-two : (old mid new : Buffer) (name : Path) (is_known : Bool) (now : Mode) → Says old mid name None (knows old name) → Says mid new name now is_known
-    → Goes (knows old name) (mode_at old.pending name) is_known now → Reads old new
+pub reads-two : (old mid new : Buffer) (name : Path) (is_known : Option Identity) (now : Mode) → Says old mid name (None, None) (knows old name)
+    → Says mid new name now is_known → Goes (knows old name) (mode_at old.pending name) is_known now → Reads old new
 reads-two old mid new name is_known now (_, _, first) (mode, known, second) goes =
-    reads-by old new name (chain old mid new name first second) (λ is_shown right.
-      ap (λ it. is_right is_shown it (mode_at new.pending name)) known ∙ ap (is_right is_shown is_known) mode ∙ goes is_shown right)
+    reads-by old new name (chain old mid new name first second) (λ shown right.
+      right-by shown is_known (knows new name) now (mode_at new.pending name) (sym known) (sym mode) (goes shown right))
+
+-- ---- What an event says
+
+pub so-by : (kind it : Phase) (event new : Shown) (shown : Option Shown) (was is_known now : Option Identity) → kind ≡ it → event ≡ new → now ≡ is_known
+    → IsSo it new shown was is_known → IsSo kind event shown was now
+so-by kind it event new shown was is_known now kinds events knowns so =
+    subst (λ (kind : Phase). IsSo kind event shown was now) (sym kinds) (subst (λ (event : Shown). IsSo it event shown was now) (sym events)
+      (subst (λ (now : Option Identity). IsSo it new shown was now) (sym knowns) so))
+
+-- It says that a route started, or changed, by whether the reader knew the name.
+pub so-start : (known : Option Identity) (shown : Option Shown) (new : Shown) (before : Option Current) → is_some known ≡ false
+    → IsRight shown known (Some (Announce new), before) → IsSo Start new shown known (Some new.identity)
+so-start None _ _ _ _ right = (sym right.0.0, refl, refl)
+so-start (Some _) _ _ _ none _ = absurd (grind only none)
+
+pub so-changed : (known : Option Identity) (shown : Option Shown) (new : Shown) (before : Option Current) → is_some known ≡ true
+    → IsRight shown known (Some (Announce new), before) → IsSo Changed new shown known (Some new.identity)
+so-changed None _ _ _ some _ = absurd (grind only some)
+so-changed (Some known) _ new _ _ right = (sym right.0.0, fits right.0.1, refl)
+  where
+    fits : (Some known ≡ None) ⊎ (Some known ≡ Some new.identity) → Some known ≡ Some new.identity
+    fits (inl none) = absurd (grind only none)
+    fits (inr same) = same
+
+pub so-restarted : (known : Option Identity) (shown : Option Shown) (old new : Shown) (is_lost : Bool) (before : Option Current)
+    → IsRight shown known (Some (Restart old is_lost new), before) → IsSo Restart new shown known (Some new.identity)
+so-restarted _ _ old _ _ _ right = (sym right.0.0, (old.identity, right.0.1.0, right.0.1.1), refl)
+
+pub so-ended : (gone : Gone) (known : Option Identity) (shown : Option Shown) (old : Shown) → known ≡ Some old.identity
+    → IsSo (ended_as gone) old shown known None
+so-ended Ended _ _ _ is = (is, refl)
+so-ended Offline _ _ _ is = (is, refl)
 
 -- ---- A listing
-
--- What a tie of names leaves the same.
-right-tied : (buffer : Buffer) (path name : Path) (is_shown : Bool) → is_eq (path_cmp path name) ≡ true
-    → is_right is_shown (knows buffer path) (mode_at buffer.pending path) ≡ is_right is_shown (knows buffer name) (mode_at buffer.pending name)
-right-tied buffer path name is_shown same =
-    ap (λ it. is_right is_shown (is_some it) (mode_at buffer.pending path)) (same-lookup path-total path name buffer.known (tied (path_cmp path name) same))
-      ∙ ap (λ it. is_right is_shown (knows buffer name) (mode it)) (same-lookup path-total path name buffer.pending (tied (path_cmp path name) same))
 
 -- It shows something by a name now, or nothing any more, and its reader has yet to hear so.
 pub heard-turns : (shown new : Names) (old buffer : Buffer) (name : Path) (value : Option Current)
     → Alters path_cmp shown new (path_cmp name) (keyed name value) value → Elsewhere old buffer name
-    → ((was : Bool) → is_right was (knows old name) (mode_at old.pending name) ≡ true → is_right (is_some value) (knows buffer name) (mode_at buffer.pending name) ≡ true)
-    → IsHeard shown old → IsHeard new buffer
+    → Turns old buffer name (shows_at shown name) (showing value) → IsHeard shown old → IsHeard new buffer
 heard-turns shown new old buffer name value alters others here heard path =
-    ap (λ it. is_right (is_some it) (knows buffer path) (mode_at buffer.pending path)) (found-now shown new name (keyed name value) value (λ _. refl) alters path)
-      ∙ by_bool (is_eq (path_cmp path name))
-          (λ same. ap (λ on. is_right (is_some (cond on value (lookup (path_cmp path) shown))) (knows buffer path) (mode_at buffer.pending path)) same
-            ∙ right-tied buffer path name (is_some value) same ∙ here (is_some (lookup (path_cmp name) shown)) (heard name))
-          (λ apart. let (mode, known) = others path apart in
-            ap (λ on. is_right (is_some (cond on value (lookup (path_cmp path) shown))) (knows buffer path) (mode_at buffer.pending path)) apart
-              ∙ ap (λ it. is_right (is_some (lookup (path_cmp path) shown)) it (mode_at buffer.pending path)) known
-              ∙ ap (is_right (is_some (lookup (path_cmp path) shown)) (knows old path)) mode ∙ heard path)
+    let now : shows_at new path ≡ showing (cond (is_eq (path_cmp path name)) value (lookup (path_cmp path) shown)) =
+          ap showing (found-now shown new name (keyed name value) value (λ _. refl) alters path) in
+    subst (λ (it : Option Shown). IsRight it (knows buffer path) (mode_at buffer.pending path)) (sym now)
+      (by_bool (is_eq (path_cmp path name))
+          (λ same. subst (λ (on : Bool). IsRight (showing (cond on value (lookup (path_cmp path) shown))) (knows buffer path) (mode_at buffer.pending path)) (sym same)
+            (right-by (showing value) (knows buffer name) (knows buffer path) (mode_at buffer.pending name) (mode_at buffer.pending path)
+              (sym (known-tied buffer path name same)) (sym (mode-tied buffer path name same)) (here (heard name))))
+          (λ apart. subst (λ (on : Bool). IsRight (showing (cond on value (lookup (path_cmp path) shown))) (knows buffer path) (mode_at buffer.pending path)) (sym apart)
+            (right-by (shows_at shown path) (knows old path) (knows buffer path) (mode_at old.pending path) (mode_at buffer.pending path)
+              (sym (others path apart).1) (sym (others path apart).0) (heard path))))
 
--- It shows the same name, and there is nothing to say of it. Or it showed nothing, and still doesn't.
+-- It shows the same by the name, and there is nothing to say of it. Or it showed nothing, and still doesn't.
 pub heard-stays : (shown new : Names) (buffer : Buffer) (name : Path) (value : Option Current)
-    → Alters path_cmp shown new (path_cmp name) (keyed name value) value → is_some (lookup (path_cmp name) shown) ≡ is_some value
+    → Alters path_cmp shown new (path_cmp name) (keyed name value) value → shows_at shown name ≡ showing value
     → IsHeard shown buffer → IsHeard new buffer
 heard-stays shown new buffer name value alters same-shown heard =
     heard-turns shown new buffer buffer name value alters (λ _ _. (refl, refl))
-      (λ _ _. ap (λ on. is_right on (knows buffer name) (mode_at buffer.pending name)) (sym same-shown) ∙ heard name) heard
+      (λ right. subst (λ (it : Option Shown). IsRight it (knows buffer name) (mode_at buffer.pending name)) same-shown right) heard
 
 -- ---- How much waits
 
@@ -186,23 +224,26 @@ waits-little shown buffer shown-sorted sorted known-sorted heard =
         → Each (λ (it : Path). is_some (lookup (path_cmp it) buffer.pending) ≡ true) names → Each (λ (it : Path). is_some (lookup (path_cmp it) buffer.known) ≡ true) names
     known [] _ _ = tt
     known (first ∷ rest) (off, more) (is, others) =
-        (by (has (path_cmp first) shown) (knows buffer first) (lookup (path_cmp first) buffer.pending) off is (heard first), known rest more others)
+        (by (lookup (path_cmp first) shown) (knows buffer first) (lookup (path_cmp first) buffer.pending) off is (heard first), known rest more others)
       where
-        by : (is_shown is_known : Bool) (found : Option Pending) → not is_shown ≡ true → is_some found ≡ true → is_right is_shown is_known (mode found) ≡ true
-            → is_known ≡ true
-        by _ true _ _ _ _ = refl
-        by true false _ off _ _ = absurd (grind only off)
-        by false false None _ is _ = absurd (grind only is)
-        by false false (Some it) _ _ right = absurd (grind only right)
+        by : (it : Option Current) (stream : Option Identity) (found : Option Pending) → not (is_some it) ≡ true → is_some found ≡ true
+            → IsRight (showing it) stream (mode found) → is_some stream ≡ true
+        by (Some _) _ _ off _ _ = absurd (grind only off)
+        by None _ None _ is _ = absurd (grind only is)
+        by None stream (Some it) _ _ right = ends stream it.update right.0.0 right.0.1
+          where
+            ends : (stream : Option Identity) (it : Update) → latest it ≡ None → Fits stream it → is_some stream ≡ true
+            ends _ (Announce _) none _ = absurd (grind only none)
+            ends _ (Restart _ _ _) none _ = absurd (grind only none)
+            ends _ (Renew _ _ _) none _ = absurd (grind only none)
+            ends _ (Retract _ _) _ is = ap is_some is
 
--- A reader that has read all knows just the names that are shown.
+-- A reader that has read all knows just the streams that are shown.
 pub knows-shown : (shown : Names) (buffer : Buffer) → length buffer.pending ≡ 0 → IsHeard shown buffer
-    → (name : Path) → knows buffer name ≡ has (path_cmp name) shown
-knows-shown shown buffer none heard name = by (has (path_cmp name) shown) (knows buffer name) buffer.pending none (heard name)
+    → (name : Path) → knows buffer name ≡ stream_of (shows_at shown name)
+knows-shown shown buffer none heard name = by buffer.pending none (heard name)
   where
-    by : (is_shown is_known : Bool) (pending : Queue) → length pending ≡ 0 → is_right is_shown is_known (mode_at pending name) ≡ true → is_known ≡ is_shown
-    by _ _ (_ ∷ _) none _ = absurd (grind only none)
-    by true true [] _ _ = refl
-    by false false [] _ _ = refl
-    by true false [] _ right = absurd (grind only right)
-    by false true [] _ right = absurd (grind only right)
+    by : (pending : Queue) → length pending ≡ 0 → IsRight (shows_at shown name) (knows buffer name) (mode_at pending name)
+        → knows buffer name ≡ stream_of (shows_at shown name)
+    by (_ ∷ _) none _ = absurd (grind only none)
+    by [] _ right = right.0

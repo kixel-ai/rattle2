@@ -3,15 +3,23 @@
 from RattleGenerated.Prelude use ThisTarget
 mod List ⦃this_target : ThisTarget⦄ where
 
+from Rattle.core.specs.Traits.Cmp use nat_cmp
 from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_list.contracts use buffer-Current-impl-Clone-members
 use Rattle.origin_list.crate.needs as needs
-from Rattle.origin_list.specs.Buffer use IsHeard, Names
+from Rattle.origin_list.crate.proofs.Buffer use law
+from Rattle.origin_list.crate.proofs.Same use same-identity, same-shown
+from Rattle.origin_list.specs.Buffer use
+    Hears, HearsOf, IsHeard, IsRight, IsSo, IsTold, Names, Tells, Turns, knows, listing, mode_at, showing, shows_at
 from Rattle.origin_list.specs.Lemmas.Hears use heard-stays, heard-turns
-from Rattle.origin_list.types use buffer-Buffer as Buffer, buffer-Current as Current
+from Rattle.origin_list.types use buffer-Buffer as Buffer, buffer-Current as Current, buffer-Event as Event, buffer-Shown as Shown, list-List as List
 from Rattle.origin_table.specs.Table use path_cmp
-from Rattle.std.specs.Collections.BTree use Alters, is_some
-from RattleGenerated.Prelude use None, Some, inl, inr, refl, ◌≡◌
+from Rattle.std.specs.Collections.BTree use Alters, Lends, lookup
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, length, refl, ◌≡◌
 from std.Path use ap, subst, sym, ◌∙◌
+
+cloned-current {𝓁} : (it clone : Current) → (buffer-Current-impl-Clone-members {𝓁}).is_clone it clone → clone ≡ it
+cloned-current it clone is = law (buffer-Current-impl-Clone-members {𝓁}).is_clone (buffer-Current-impl-Clone-members {𝓁}).exact refl it clone is
 
 same-name : (name clone : Path) → clone.text ≡ name.text → clone ≡ name
 same-name name clone is = λ i. record { text = is i }
@@ -23,11 +31,13 @@ list-impl-List-look-invariant_of-self known =
     let gives = known.remove.ensures.removes.1 in
     record { heard = elim known.after-match-remove.branch [
       | inl way ↦ subst (IsHeard known.borrow-remove.new) (sym way.self-buffer-is)
-          (heard-turns old.shown known.borrow-remove.new old.buffer way.borrow-retract.new name None gives way.retract.ensures.stays way.retract.ensures.hides
+          (heard-turns old.shown known.borrow-remove.new old.buffer way.borrow-retract.new name None gives way.retract.ensures.stays
+            (λ right. way.retract.ensures.hides (subst (λ (it : Option Shown). IsRight it (knows old.buffer name) (mode_at old.buffer.pending name))
+              (ap showing (sym known.remove.ensures.removes.0 ∙ way.in-Some-remove.is)) right))
             known.ranges.self-invariant.heard)
       | inr way ↦ subst (IsHeard known.borrow-remove.new) (sym way.self-buffer-is)
           (heard-stays old.shown known.borrow-remove.new old.buffer name None gives
-            (ap is_some (sym known.remove.ensures.removes.0 ∙ way.in-None-remove.is)) known.ranges.self-invariant.heard)
+            (ap showing (sym known.remove.ensures.removes.0 ∙ way.in-None-remove.is)) known.ranges.self-invariant.heard)
     ] }
 
 pub list-impl-List-look-invariant_of-self-2 {𝓁} : needs.list-impl-List-look-invariant_of-self-2-goal {𝓁}
@@ -39,20 +49,78 @@ list-impl-List-look-invariant_of-self-2 known =
     let gets = subst (λ (key : Path). Alters path_cmp old.shown new (path_cmp key) (Some (key, it)) (Some it))
           (same-name name known.clone.result (grind only (known.clone.ensures.value))) known.insert.ensures.value.1 in
     let heard = known.ranges.self-invariant.heard in
+    let found : lookup (path_cmp name) old.shown ≡ known.insert.result =
+          ap (λ (key : Path). lookup (path_cmp key) old.shown) (sym (same-name name known.clone.result (grind only (known.clone.ensures.value)))) ∙ sym known.insert.ensures.value.0 in
+    let copy = cloned-current {𝓁} known.current-new.result it known.clone-2.ensures.value in
+    let showed : (buffer : Buffer) (was : Option Current) → known.insert.result ≡ was → Turns old.buffer buffer name (showing was) (Some known.current-new.result.shown)
+          → Turns old.buffer buffer name (shows_at old.shown name) (showing (Some it)) =
+      λ buffer was is turns.
+        subst (λ (now : Option Shown). Turns old.buffer buffer name (shows_at old.shown name) now) (ap (λ (it : Current). Some it.shown) (sym copy))
+          (subst (λ (was : Option Shown). Turns old.buffer buffer name was (Some known.current-new.result.shown)) (ap showing (sym is ∙ sym found)) turns) in
     record { heard = elim known.match-insert.branch [
       | inl way ↦ subst (IsHeard new) (sym way.self-buffer-is)
-          (heard-turns old.shown new old.buffer way.borrow-announce.new name (Some it) gets way.announce.ensures.stays way.announce.ensures.shows heard)
+          (heard-turns old.shown new old.buffer way.borrow-announce.new name (Some it) gets way.announce.ensures.stays
+            (showed way.borrow-announce.new None way.in-None-insert.is (way.announce.ensures.shows None (inl refl))) heard)
       | inr way ↦ subst (IsHeard new) (sym way.self-buffer-is) (elim way.if-not-eq.branch [
           | inl other ↦ subst (IsHeard new) (sym other.self-buffer-is)
-              (heard-turns old.shown new old.buffer other.borrow-restart.new name (Some it) gets other.restart.ensures.stays other.restart.ensures.shows heard)
-          | inr same ↦ subst (IsHeard new) (sym same.self-buffer-is) (elim same.after-if-not-eq.branch [
-              | inl changed ↦ subst (IsHeard new) (sym changed.self-buffer-is)
-                  (heard-turns old.shown new old.buffer changed.borrow-change.new name (Some it) gets changed.change.ensures.stays changed.change.ensures.shows heard)
-              | inr alike ↦ subst (IsHeard new) (sym alike.self-buffer-is)
-                  (heard-stays old.shown new old.buffer name (Some it) gets
-                    (ap (λ (key : Path). is_some (Rattle.std.specs.Collections.BTree.lookup (path_cmp key) old.shown))
-                        (sym (same-name name known.clone.result (grind only (known.clone.ensures.value))))
-                      ∙ ap is_some (sym known.insert.ensures.value.0 ∙ way.in-Some-insert.is)) heard)
-            ])
+              (heard-turns old.shown new old.buffer other.borrow-restart.new name (Some it) gets other.restart.ensures.stays
+                (showed other.borrow-restart.new (Some way.in-Some-insert.field-0) way.in-Some-insert.is other.restart.ensures.shows) heard)
+          | inr same ↦
+              let one = same-identity {𝓁} way.in-Some-insert.field-0.shown.identity known.current-new.result.shown.identity (sym way.eq.ensures.value ∙ same.if-not-eq.is) in
+              subst (IsHeard new) (sym same.self-buffer-is) (elim same.after-if-not-eq.branch [
+                | inl changed ↦ subst (IsHeard new) (sym changed.self-buffer-is)
+                    (heard-turns old.shown new old.buffer changed.borrow-change.new name (Some it) gets changed.change.ensures.stays
+                      (showed changed.borrow-change.new (Some way.in-Some-insert.field-0) way.in-Some-insert.is (changed.change.ensures.shows one)) heard)
+                | inr alike ↦ subst (IsHeard new) (sym alike.self-buffer-is)
+                    (heard-stays old.shown new old.buffer name (Some it) gets
+                      (ap showing (found ∙ way.in-Some-insert.is)
+                        ∙ ap Some (same-shown {𝓁} way.in-Some-insert.field-0.shown known.current-new.result.shown (sym same.eq-else-not-eq.ensures.value ∙ alike.if-not-eq-else-not-eq.is))
+                        ∙ ap (λ (it : Current). Some it.shown) (sym copy)) heard)
+              ])
         ])
     ] }
+
+-- ---- Reading
+
+pub list-impl-Lists-next-invariant_of-get_mut {𝓁} : needs.list-impl-Lists-next-invariant_of-get_mut-goal {𝓁}
+list-impl-Lists-next-invariant_of-get_mut known = record {
+    heard = λ path. known.next.ensures.value path (shows_at known.in_ok-get_mut.field-0.old.shown path) (known.ranges-value-field-0.value-invariant.heard path) }
+
+pub list-impl-Lists-take-invariant_of-get_mut {𝓁} : needs.list-impl-Lists-take-invariant_of-get_mut-goal {𝓁}
+list-impl-Lists-take-invariant_of-get_mut known = record {
+    heard = λ path. known.take.ensures.value path (shows_at known.in_ok-get_mut.field-0.old.shown path) (known.ranges-value-field-0.value-invariant.heard path) }
+
+-- What the listing's buffer tells is so of what the listing shows.
+told : (list : List) (new : Buffer) (name : Path) (event : Event) → IsHeard list.shown list.buffer → event.name ≡ name → Tells list.buffer new event → IsTold list name event
+told list new name event heard named tells =
+    (named, (knows new event.name,
+      subst (λ (name : Path). IsSo event.kind event.shown (shows_at list.shown name) (knows list.buffer name) (knows new event.name)) named
+        (tells (shows_at list.shown event.name) (heard event.name))))
+
+pub list-impl-Lists-next-returns {𝓁} : needs.list-impl-Lists-next-returns-goal {𝓁}
+list-impl-Lists-next-returns known =
+    let list = known.in_ok-get_mut.field-0.old in
+    let there : listing known.args.self.old known.args.id ≡ Some list =
+      (subst (Lends nat_cmp known.args.self.old.lists known.borrow-get_mut.new (nat_cmp known.args.id)) known.in_ok-get_mut.is known.get_mut.ensures.value).0 in
+    subst (λ (it : Option List). Hears it known.next.result) (sym there) (by list known.next.result known.next.ensures.ends
+      (λ event is. told list known.borrow-next.new event.name event known.ranges-value-field-0.value-invariant.heard refl (known.next.ensures.tells event is)))
+  where
+    by : (list : List) (event : Option Event) → (event ≡ None → length list.buffer.pending ≡ 0) → ((it : Event) → event ≡ Some it → IsTold list it.name it)
+        → Hears (Some list) event
+    by _ None ends _ = ends refl
+    by _ (Some it) _ tells = tells it refl
+
+pub list-impl-Lists-take-returns {𝓁} : needs.list-impl-Lists-take-returns-goal {𝓁}
+list-impl-Lists-take-returns known =
+    let list = known.in_ok-get_mut.field-0.old in
+    let name = known.args.name.now in
+    let there : listing known.args.self.old known.args.id ≡ Some list =
+      (subst (Lends nat_cmp known.args.self.old.lists known.borrow-get_mut.new (nat_cmp known.args.id)) known.in_ok-get_mut.is known.get_mut.ensures.value).0 in
+    subst (λ (it : Option List). HearsOf it name known.take.result) (sym there) (by list name known.take.result known.take.ensures.gives
+      (λ event is. let (named, tells) = known.take.ensures.tells event is in
+        told list known.borrow-take.new name event known.ranges-value-field-0.value-invariant.heard named tells))
+  where
+    by : (list : List) (name : Path) (event : Option Event) → (event ≡ None → (mode_at list.buffer.pending name).0 ≡ None)
+        → ((it : Event) → event ≡ Some it → IsTold list name it) → HearsOf (Some list) name event
+    by _ _ None ends _ = ends refl
+    by _ _ (Some it) _ tells = tells it refl

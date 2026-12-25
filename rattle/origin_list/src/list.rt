@@ -269,12 +269,16 @@ impl Lists {
     // ---- Reading
 
     /// The next change that the reader of this one hasn't read.
-    pub fn next(&mut self, id: u64) -> Option<Event> {
+    pub fn next(&mut self, id: u64) -> Option<Event>
+        ensures { specs.Hears (specs.listing self.old id) result }
+    {
         self.lists.get_mut(&id)?.buffer.next()
     }
 
     /// The change by this name, before its turn.
-    pub fn take(&mut self, id: u64, name: &Path) -> Option<Event> {
+    pub fn take(&mut self, id: u64, name: &Path) -> Option<Event>
+        ensures { specs.HearsOf (specs.listing self.old id) name.now result }
+    {
         self.lists.get_mut(&id)?.buffer.take(name)
     }
 

@@ -16,7 +16,7 @@ pub enum Event<A> {
     Duplicate { from: usize, to: usize, nth: usize },
     /// The clock of a node jumps to its deadline, unless it is there, and the timer fires.
     FireTimer(usize),
-    /// Time passes for all, but no deadline. Only [`Seeded`](crate::Seeded) does it.
+    /// Time passes for all, but no deadline. To come to one while something goes on takes [`Faults::early`]. Only [`Seeded`](crate::Seeded) does it.
     Pass(u64),
     /// A link is cut.
     Cut(usize, usize),
@@ -179,9 +179,10 @@ impl<N: Node> World<N> {
             || nodes.clone().any(|it| {
                 self.is_starved[it] || !self.processes.is_up(it) && self.has_successor(it)
             })
-            || nodes
-                .clone()
-                .any(|it| self.fires(it).is_some() && self.nodes[it].is_timer_owed())
+            // Another may fire before it.
+            || nodes.zip(self.deadlines()).any(|(it, deadline)| {
+                deadline.is_some() && self.nodes[it].is_timer_owed()
+            })
             || (self.links.iter()).any(|(a, b)| !self.fabric.is_up(*a, *b))
     }
 
@@ -287,7 +288,13 @@ impl<N: Node> World<N> {
                 self.rebase();
             }
             Event::Pass(by) => {
-                need(by > 0 && self.until_next().is_none_or(|it| by <= it))?;
+                let next = self.until_next();
+                need(by > 0 && next.is_none_or(|it| by <= it))?;
+                let is_early = next == Some(by) && !self.is_still();
+                need(!is_early || self.faults.early.is_left())?;
+                if is_early {
+                    self.faults.early.spend();
+                }
                 self.clock.pass(by);
                 self.rebase();
             }
@@ -330,6 +337,10 @@ impl<N: Node> World<N> {
                 self.processes.kill(node);
                 self.is_starved[node] = false;
                 self.fabric.lose_to(node);
+                if self.fabric.order() == Order::Reliable {
+                    // Datagrams outlive who sent them, and a connection doesn't.
+                    (0..self.nodes.len()).for_each(|it| self.fabric.lose(it, node));
+                }
                 for other in self.peers(node) {
                     self.told_of_peer(other, node, Input::Disconnected);
                 }
@@ -382,7 +393,6 @@ impl<N: Node> World<N> {
         input: fn(usize) -> Input<N::Action, N::Packet>,
     ) {
         if self.fabric.order() == Order::Reliable {
-            self.fabric.lose(node, peer);
             // A node that doesn't care refuses it.
             let _ = self.tell(node, input(peer));
         }

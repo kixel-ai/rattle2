@@ -298,7 +298,7 @@ fn seeds_find_what_is_planted_and_say_it_shortly() {
 
     let twice = planted(Bug::TakesTwice, ONCE);
     assert_eq!(twice.rule, TWICE);
-    assert!(twice.trace.len() <= 3, "{twice}");
+    assert!(twice.trace.len() <= 4, "{twice}");
 }
 
 #[cfg(panic = "unwind")]
@@ -306,7 +306,33 @@ fn seeds_find_what_is_planted_and_say_it_shortly() {
 fn a_panic_has_a_trace_too() {
     let failure = planted(Bug::Panics, ONCE);
     assert_eq!(failure.rule, "it panicked");
-    assert!(failure.trace.len() <= 3, "{failure}");
+    assert!(failure.trace.len() <= 4, "{failure}");
+}
+
+/// Time alone makes no timer early that the faults don't allow.
+#[test]
+fn time_stops_before_a_timer_while_something_is_on_its_way() {
+    let mut world = pair(Bug::None, 1, Order::Any, Faults::NONE);
+    assert!(world.step(Event::Act(0, ())).is_ok());
+    assert!(world.step(Event::Pass(WAIT)).is_err());
+    assert!(world.step(Event::Pass(WAIT - 1)).is_ok());
+    assert!(world.step(Event::FireTimer(0)).is_err());
+}
+
+/// One that only keeps a connection alive fires first, and hides no other.
+#[test]
+fn a_timer_that_is_owed_is_waited_for() {
+    let make = |_| {
+        let mut nodes = [End::new(Bug::None, Some((1, 1))), End::new(Bug::None, None)];
+        nodes[0].is_started = true;
+        nodes[0].deadline = Some(10 * WAIT);
+        nodes[1].keeps_alive = true;
+        nodes[1].deadline = Some(WAIT);
+        World::new(nodes.into(), Order::Any, Faults::NONE)
+    };
+    assert!(make(0).goes_on());
+    let world = Seeded::new(SCHEDULE, make).run(0);
+    assert!(world.unwrap_or_else(|it| panic!("{it}")).is_settled());
 }
 
 /// Every schedule of two items, with these faults.
@@ -407,6 +433,21 @@ mod exhaustive {
             .check();
         covered.unwrap_or_else(|it| panic!("{it}"));
         holds(world);
+    }
+
+    /// Without a timer, what an end sends as it hears of the connection has to arrive.
+    #[test]
+    fn a_new_connection_loses_nothing() {
+        let faults = Faults {
+            cuts: Budget::Times(1),
+            ..Faults::NONE
+        };
+        holds(pair(Bug::Forgets, 2, Order::Reliable, faults));
+        let faults = Faults {
+            kills: Budget::Times(1),
+            ..Faults::NONE
+        };
+        holds(pair(Bug::Forgets, 2, Order::Reliable, faults));
     }
 
     #[test]

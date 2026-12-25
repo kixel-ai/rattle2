@@ -148,7 +148,9 @@ fn settle<N: Node>(world: &mut World<N>, steps: usize) -> Result<(), &'static st
         world.others(&mut others);
         others.retain(|it| world.is_owed(it));
         for it in others.drain(..) {
-            let _ = world.step(it);
+            if world.step(it).is_ok() {
+                world.rules()?;
+            }
         }
         let picked = picker.pick(world).filter(|it| world.is_owed(it));
         if picked.is_some_and(|it| world.step(it).is_ok()) {

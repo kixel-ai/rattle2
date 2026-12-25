@@ -1,4 +1,4 @@
-//! The MIR of our programs, which Git has only by its hash: `~/.cache/snek/mir` has it for all checkouts of this host, and
+//! The MIR of our programs and the lines of some, which Git has only by their hashes: `~/.cache/snek/mir` has them for all checkouts of this host, and
 //! releases of this repository for others.
 //!
 //! What is here has the bytes that some host proved. It never makes anything `proven` on this one, whose own proofs are in
@@ -84,22 +84,59 @@ pub fn files(folder: &Path) -> Result<Vec<String>> {
     entries.map(name).collect()
 }
 
-/// The MIR on this host.
+/// What Git has only by its hash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// The MIR of a program.
+    Mir,
+    /// Where each of its statements is written, of the few programs that have a [`rattle_ir::lines::LINES`].
+    Lines,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 2] = [Kind::Mir, Kind::Lines];
+
+    /// The end of its files' names.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Kind::Mir => "mir",
+            Kind::Lines => "lines",
+        }
+    }
+
+    /// What we call it.
+    pub fn shown(self) -> &'static str {
+        match self {
+            Kind::Mir => "MIR",
+            Kind::Lines => "lines",
+        }
+    }
+
+    /// The program's file in a release.
+    fn asset(self, digest: Digest) -> String {
+        format!("{digest}.{}.zst", self.extension())
+    }
+}
+
+/// All of one kind on this host.
 pub struct Mirs {
     folder: PathBuf,
+    kind: Kind,
 }
 
 impl Mirs {
     /// In the folder of `snek`'s cache.
-    pub fn new(cache: &Path) -> Self {
+    pub fn new(cache: &Path, kind: Kind) -> Self {
         Mirs {
             folder: cache.join("mir"),
+            kind,
         }
     }
 
-    /// Where the MIR with this hash is, if it is there.
+    /// Where the one with this hash is, if it is there.
     pub fn path(&self, digest: Digest) -> PathBuf {
-        self.folder.join(format!("{digest}.mir"))
+        self.folder
+            .join(format!("{digest}.{}", self.kind.extension()))
     }
 
     /// The same, if all of its bytes are.
@@ -113,14 +150,14 @@ impl Mirs {
     fn renew(&self, digest: Digest) -> bool {
         let is_there = self.read(digest).is_some();
         if is_there {
-            // Without it, the MIR is only deleted earlier.
+            // Without it, the file is only deleted earlier.
             let file = fs::File::options().write(true).open(self.path(digest));
             let _ = file.and_then(|it| it.set_modified(SystemTime::now()));
         }
         is_there
     }
 
-    /// Adds a program's MIR.
+    /// Adds a program's.
     pub fn add(&self, bytes: &[u8]) -> Result<Digest> {
         let digest = Digest::of(bytes);
         if !self.renew(digest) {
@@ -161,10 +198,6 @@ impl<'a> Releases<'a> {
 fn release_of(digest: Digest) -> String {
     let name = digest.to_string();
     format!("mir-{}", name.get(..1).unwrap_or_default())
-}
-
-fn asset_of(digest: Digest) -> String {
-    format!("{digest}.mir.zst")
 }
 
 fn unpack(packed: &[u8], digest: Digest) -> Result<Vec<u8>> {
@@ -272,7 +305,7 @@ impl Releases<'_> {
                 .path()
                 .to_str()
                 .context("the temporary folder isn't UTF-8")?;
-            let names: Vec<_> = digests.iter().map(|it| asset_of(*it)).collect();
+            let names: Vec<_> = digests.iter().map(|it| mirs.kind.asset(*it)).collect();
             let mut words = vec![
                 "release",
                 "download",
@@ -303,16 +336,18 @@ impl Releases<'_> {
         if !lacking.is_empty() {
             let names = lacking.join(" ");
             bail!(
-                "{}no release of {} has the MIR of {names}. On x86-64 Linux, `just mir {names}` proves it, and `just upload {names}` uploads it",
+                "{}no release of {} has the {} of {names}. On x86-64 Linux, `just {} {names}` makes that, and `just upload {names}` uploads it",
                 errors.concat(),
-                self.repository
+                self.repository,
+                mirs.kind.shown(),
+                mirs.kind.extension(),
             );
         }
         Ok(missing.into_keys().collect())
     }
 
     /// Fails if a release lacks any of these.
-    pub fn check(&self, wanted: &Named) -> Result<()> {
+    pub fn check(&self, wanted: &Named, kind: Kind) -> Result<()> {
         let found = each_release(wanted, |release, _| self.assets(release))?;
         let there: BTreeSet<_> = found
             .into_iter()
@@ -321,11 +356,12 @@ impl Releases<'_> {
             .filter(|it| it.state == "uploaded")
             .map(|it| it.name)
             .collect();
-        let lacking = lacking(wanted, |it| there.contains(&asset_of(it)));
+        let lacking = lacking(wanted, |it| there.contains(&kind.asset(it)));
         ensure!(
             lacking.is_empty(),
-            "no release of {} has the MIR of {names}, which other hosts need; `just upload {names}` uploads it",
+            "no release of {} has the {} of {names}, which other hosts need; `just upload {names}` uploads it",
             self.repository,
+            kind.shown(),
             names = lacking.join(" ")
         );
         Ok(())
@@ -341,13 +377,13 @@ impl Releases<'_> {
             let names: BTreeSet<_> = whole.map(|it| it.name.clone()).collect();
             let new: Vec<_> = digests
                 .iter()
-                .filter(|it| !names.contains(&asset_of(**it)))
+                .filter(|it| !names.contains(&mirs.kind.asset(**it)))
                 .collect();
             if new.is_empty() {
                 return Ok(Vec::new());
             }
             if there.is_none() {
-                let notes = "The MIR of our programs, which Rattle proved on the host that uploaded it, each file named by the SHA-256 hash of its content. `just fetch` gets what a checkout needs, and accepts only the hashes that Git has. No file is ever replaced.";
+                let notes = "The MIR of our programs, which Rattle proved on the host that uploaded it, and where it was written, each file named by the SHA-256 hash of its content. `just fetch` gets what a checkout needs, and accepts only the hashes that Git has. No file is ever replaced.";
                 let words = [
                     "release",
                     "create",
@@ -366,14 +402,14 @@ impl Releases<'_> {
             let folder = tempfile::tempdir()?;
             let mut packed = BTreeMap::new();
             for digest in &new {
-                let bytes = mirs
-                    .read(**digest)
-                    .with_context(|| format!("this host lacks the MIR {digest}"))?;
-                let path = folder.path().join(asset_of(**digest));
+                let bytes = mirs.read(**digest).with_context(|| {
+                    format!("this host lacks the {} {digest}", mirs.kind.shown())
+                })?;
+                let path = folder.path().join(mirs.kind.asset(**digest));
                 let bytes = zstd::encode_all(&bytes[..], 19)?;
                 fs::write(&path, &bytes)?;
                 packed.insert(
-                    asset_of(**digest),
+                    mirs.kind.asset(**digest),
                     (path, format!("sha256:{}", Digest::of(&bytes))),
                 );
             }

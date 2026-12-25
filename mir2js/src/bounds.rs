@@ -19,7 +19,7 @@
 //! build looks at each range that the output relies on.
 
 use crate::emit::Emitter;
-use crate::flow::Flow;
+use crate::flow::{Flow, in_vector};
 use crate::form::{Form, Leaf, Part};
 use crate::range::{self, Range, SAFE};
 use rattle_ir::plant;
@@ -612,9 +612,26 @@ impl Walk<'_, '_, '_, '_> {
                 for it in operands {
                     self.operand(&state, it)?;
                 }
-                self.set(&mut state, statement, *local, Vec::new())?;
+                // Only a comparison gives something.
+                let ranges = self.any_local(*local);
+                let values = self.all_new(&mut state, statement, &ranges);
+                self.set(&mut state, statement, *local, values)?;
             }
-            Statement::Vector(..) => return Err("no translation for a vector".into()),
+            Statement::Vector(local, vector) => {
+                let mut read = Vec::new();
+                in_vector(vector, &mut read);
+                let mut ranges = self.any_local(*local);
+                for it in read {
+                    self.operand(&state, it)?;
+                }
+                if let Vector::ToBitmask(it) = vector
+                    && let Type::Simd(_, count @ ..53) = self.operand_type(it)?
+                {
+                    ranges = vec![Range::new(0, (1 << count) - 1)];
+                }
+                let values = self.all_new(&mut state, statement, &ranges);
+                self.set(&mut state, statement, *local, values)?;
+            }
             Statement::WithWitness(_) => return Err("no translation for a `dyn`".into()),
             Statement::Call(local, callee, operands) => {
                 let mut given = Vec::new();

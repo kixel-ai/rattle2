@@ -1,6 +1,8 @@
 //! What has no C form and is refused by name, and which facts the glue takes away. The replay checks what crosses.
 
 use super::*;
+use rattle_ir::interface::Written;
+use rattle_ir::surface::{STRING, VEC};
 use std::rc::Rc;
 
 /// A type that hides its fields, with these marks.
@@ -9,6 +11,7 @@ fn opaque(name: &str, marks: &str) -> Named {
     let is_borrowing = has("borrows");
     Named {
         path: format!("c::{name}"),
+        module: None,
         name: name.into(),
         docs: Vec::new(),
         variant_docs: Vec::new(),
@@ -60,9 +63,24 @@ fn a_struct_without_fields() {
     );
 }
 
+/// A type as a signature has it, where MIR has each that has a name in `c`.
+fn read(text: &str) -> Surface {
+    let words = text.split(|it: char| !it.is_ascii_alphanumeric());
+    let paths = words.filter_map(|it| match it {
+        "Vec" => Some(VEC.to_string()),
+        "String" => Some(STRING.to_string()),
+        "Option" | "Result" | "MaybeNan" | "Fn" | "FnMut" | "Unconditional" | "Drop" => None,
+        it => (it.starts_with(char::is_uppercase)).then(|| format!("c::{it}")),
+    });
+    let written = Written {
+        text: text.into(),
+        paths: paths.collect(),
+    };
+    Surface::read(&written, None).unwrap_or_else(|error| panic!("{text}: {error}"))
+}
+
 /// The API of one function, `on TYPE RECEIVER; NAME: TYPE, ...; RESULT`, whose MIR never waits.
 fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
-    let read = |text: &str| Surface::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"));
     let receiver = (!receiver.is_empty()).then(|| read(receiver));
     let owner = receiver.as_ref().map(|it| match it {
         Surface::Reference { target, .. } => (**target).clone(),
@@ -71,6 +89,7 @@ fn api_of(receiver: &str, params: &[&str], result: &str) -> Result<Api> {
     let made = api::Api {
         functions: vec![api::Function {
             path: "c::f".into(),
+            module: None,
             name: "f".into(),
             docs: Vec::new(),
             owner,

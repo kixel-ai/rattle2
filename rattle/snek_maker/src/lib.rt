@@ -1,7 +1,17 @@
 //! What makes a plan: from the manifest, the crates as they were read and a mode, each step that it takes and what those show.
 //!
 //! [`asked`](front::asked) says what the shell has to read. [`Plan::add`](plan::Plan::add) gives the steps that `snek`'s plan has
-//! (`snek/src/plan.rs`), with the same keys. `snek_plan::covers::settle` checks those of a proof before anything is called `proven`.
+//! (`snek/src/plan.rs`), with the same keys.
+//!
+//! Proven of any plan, whatever is added to it (`specs/Puts.antt`):
+//!
+//! - A step that is there is another's only if its command, its inputs, what it writes and what it may see are the same (`made`), and it
+//!   stays what it is (`kept`).
+//! - A step reads of another only what that writes, and that comes before it (`linked`).
+//! - A mode that proves claims something of each crate that it was given (`claimed`), and any mode of the last (`about`).
+//!
+//! That the commands and inputs are the right ones is only compared with `snek`'s. `snek_plan::covers::settle` checks those of a proof
+//! before anything is called `proven`.
 
 #![never_panics]
 #![total]

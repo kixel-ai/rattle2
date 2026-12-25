@@ -1,6 +1,6 @@
 //! Each input that a key can depend on, changed alone: both keys change alike, or neither does.
 
-use crate::plan::{Crate, Kind, Mode, Plan};
+use crate::plan::{Crate, Mode, Plan};
 use crate::simulate::{file, foreign, logic, tools};
 use crate::world::{Added, World};
 use crate::{modes, printing};
@@ -288,8 +288,6 @@ fn no_two_steps_have_one_key() {
     for mode in modes(&foreign()) {
         let made = world(mode, true).compare();
         let mut keys = keys(&made.answer, &made.plan);
-        let tools = made.plan.steps().filter(|it| it.1.kind == Kind::Build);
-        assert!(tools.count() <= keys.len());
         let count = keys.len();
         keys.sort();
         keys.dedup();

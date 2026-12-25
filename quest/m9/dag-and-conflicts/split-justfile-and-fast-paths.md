@@ -32,7 +32,7 @@ Implementation:
   - `just clippy *pkgs`: runs `cargo clippy --all-targets -- -D warnings` scoped to explicit `-p` packages, or when omitted, automatically resolves changed workspace packages from `git diff --name-only origin/main` (falling back to `--workspace` if root manifests changed).
   - `just emit *crates`: runs `snek rs emit` for specified crates (or all `[rs]` crates in parallel when omitted).
   - `just fmt-check *files`: checks formatting on changed files (or given paths) without copying the entire repo.
-  - `just check-changed` and `just prove-changed`: derive touched `rattle/<crate>` folders from `git diff --name-only origin/main -- rattle/` and run `snek check` / `snek prove --check --affected` on only those crates.
+  - `just check-changed` and `just prove-changed`: derive touched Rattle crate names (by finding each changed file's owning `rattle/**/snek.toml` and taking its crate name without `/`, so `Host::chains` resolves each crate's own declared dependency chain cleanly) from `git diff --name-only origin/main -- rattle/` and run `rattle/snek.sh check <crates...>` / `rattle/snek.sh prove <crates...>` (using plain `snek prove`, which accepts both libraries and programs, rather than `snek prove --check --affected`, which clap rejects because `--affected` requires `--write`).
 - **Add crate/language selectors to FFI test scripts:**
   - [`snek-ffi/test.sh`](/snek-ffi/test.sh): accept optional crate/target names (e.g. `boundary`, `slab`, `moq_wire`, `handles`, `messages`, `go`) matching [`snek-ffi/python/test.sh`](/snek-ffi/python/test.sh)'s selector convention, running all when omitted.
   - [`snek-ffi/libraries.sh`](/snek-ffi/libraries.sh): accept optional target names (`moq`, `sessions`, `python`), running all when omitted.

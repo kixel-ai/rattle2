@@ -811,6 +811,10 @@ public_type snek_file::checks::Checked {
     doc The crates that it has a stand-in for, which it has to use.
     field "pins" "Vec<&'a [u8]>" public
     doc The pins that it names, which the root's file has to have.
+    field "builds" "Vec<Build<'a>>" public
+    doc What it says of folders in parity/, its `[oracle]` first.
+    field "ported" "Vec<File<'a>>" public
+    doc The files that it ports.
     send
     sync
     drop "snek_file::checks::Checked::impl-Drop::drop"
@@ -915,6 +919,35 @@ public_type snek_file::root::Pin {
     derive "Copy"
     field "upstream" "&'a [u8]" public
     field "name" "&'a [u8]" public
+    send
+    sync
+    implements "Clone"
+}
+public_type snek_file::sources::Build {
+    doc What a crate says that a folder in parity/ has to have before it builds.
+    lifetime "'a"
+    derive "Drop"
+    field "harness" "&'a [u8]" public
+    doc That folder.
+    field "checkout" "Option<&'a [u8]>" public
+    doc The pin whose commit it has, all of it.
+    field "ported" "Vec<&'a [u8]>" public
+    doc If it has none, the pins whose files it has that our crates port.
+    send
+    sync
+    drop "snek_file::sources::Build::impl-Drop::drop"
+}
+public_type snek_file::sources::File {
+    doc A file that a crate ports.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    field "pin" "&'a [u8]" public
+    doc The commit that it was ported from.
+    field "path" "&'a [u8]" public
+    doc Where it was there.
+    field "hash" "&'a [u8]" public
+    doc The hash that Git had for it.
     send
     sync
     implements "Clone"

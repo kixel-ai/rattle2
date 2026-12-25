@@ -136,7 +136,12 @@ fn replay(files: &Files) -> Result<Whole, Wrong> {
                 let cycle = way.iter().skip_while(|it| *it != last);
                 wrong("cycle", &cycle.map(|it| folder(*it)).collect::<Vec<_>>())
             }
-            _ => wrong("no stand-in", &[folder(answer.count()), &answer.text()]),
+            6 => wrong("no stand-in", &[folder(answer.count()), &answer.text()]),
+            7 => wrong("two commits", &[folder(answer.count()), &answer.text()]),
+            _ => {
+                let (it, harness) = (answer.count(), answer.text());
+                wrong("sources", &[folder(it), folder(answer.count()), &harness])
+            }
         }),
         _ => Ok(whole(files, &mut answer)),
     };
@@ -268,9 +273,17 @@ fn refused(why: &Error) -> Wrong {
         Error::NoStandIn(it, name) => wrong("no stand-in", &[it, name]),
         Error::BadPath(..) => wrong("path", &[]),
         Error::ForeignRs(_) | Error::OtherThanC(..) | Error::BadJs(_) => wrong("roles", &[]),
-        // What a folder in parity/ is built from is for the comparisons alone, and `snek_manifest` leaves it to Rust.
-        Error::BadOracle(_, why) if why.starts_with("wants") => wrong("only theirs", &[]),
-        Error::BadOracle(..) => wrong("oracle", &[]),
+        Error::BadOracle(it, why) => {
+            let words: Vec<&str> = why.split(' ').collect();
+            match words[..] {
+                ["wants", path, "of", "two", "commits"] => wrong("two commits", &[it, path]),
+                ["wants", "other", "sources", "for", harness, "than", other] => {
+                    let other = other.strip_prefix("rattle/").expect("a folder");
+                    wrong("sources", &[other, it, harness])
+                }
+                _ => wrong("oracle", &[]),
+            }
+        }
         Error::NoPin(it, _) => wrong("no pin", &[it]),
         other => panic!("{other}"),
     }
@@ -373,15 +386,18 @@ fn is_by_place(text: &str) -> bool {
 
 /// One change can put two things wrong, such as a key with another name, which is unknown and which the table lacks. Each says the one
 /// that it comes to first.
-const BOTH: [(&str, &str); 9] = [
+const BOTH: [(&str, &str); 12] = [
     ("unknown", "toml"),
     ("unknown", "lacks"),
     ("unknown", "twice"),
     ("unknown", "value"),
     ("value", "twice"),
     ("path", "lacks"),
-    ("no pin", "only theirs"),
-    ("oracle", "only theirs"),
+    ("no pin", "sources"),
+    ("no pin", "two commits"),
+    ("oracle", "sources"),
+    ("sources", "two commits"),
+    ("two commits", "sources"),
     ("oracle", "no pin"),
 ];
 
@@ -419,7 +435,6 @@ pub fn compare(files: &Files, faults: Faults, known: &mut Known, seen: &mut Seen
         {
             "by place"
         }
-        (Ok(_), Err(it)) if it.kind == "only theirs" => "only theirs",
         (Err(ours), Err(theirs)) => {
             // More than one crate can use what isn't there, or have a stand-in that is for nothing.
             let is_any = ["no dep", "no stand-in"].contains(&ours.kind) || faults != Faults::One;
@@ -572,11 +587,11 @@ const ORACLES: [Table; 5] = [
     ("[oracle]\nchecks = 1", &[]),
 ];
 
-fn one_of<'a, T: ?Sized>(random: &mut Random, all: &[&'a T]) -> &'a T {
+pub fn one_of<'a, T: ?Sized>(random: &mut Random, all: &[&'a T]) -> &'a T {
     all[random.below(all.len())]
 }
 
-fn is_some(random: &mut Random, percent: usize) -> bool {
+pub fn is_some(random: &mut Random, percent: usize) -> bool {
     random.below(100) < percent
 }
 
@@ -853,7 +868,7 @@ fn random(seed: u64) {
             ("no pin", 300),
             ("no stand-in", 5),
             ("only ours", 30),
-            ("only theirs", 2),
+            ("sources", 2),
             ("oracle", 70),
             ("path", 200),
             ("read", 3_000),

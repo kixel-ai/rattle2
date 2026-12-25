@@ -9,11 +9,13 @@ from Rattle.snek_manifest.specs.Chains use IsChain, IsCycle
 from Rattle.snek_manifest.specs.Crates use
     Found, IsWhole, IsWrong, Places, Used, Uses, astray, chains_from, found_or, has_name, has_slash, if_placed, is_below, name_of, no_pin, no_stand_in, place_from, placed,
     places, unnamed, unpinned, uses_from, uses_of
+from Rattle.snek_manifest.specs.Lemmas.Found use From, from_start, next_from, this_from, which
 from Rattle.snek_manifest.specs.Lemmas.Orders use AreChains, InRange, chains_are, cycle_is
+from Rattle.snek_manifest.specs.Lemmas.Sources use other_sources, sources_fit, two_commits
 from Rattle.snek_manifest.specs.Together use
     AreAt, AreUses, ChainsAre, GoTogether, IsAt, IsBelow, IsReason, Names, NamesFine, One, PinsThere
 from Rattle.snek_manifest.types use
-    BadName, Cycle, NameTwice, NoDep, NoPin, NoStandIn, PackageTwice, crates-Crate as Crate, crates-Manifest as Manifest,
+    BadName, Cycle, NameTwice, NoDep, NoPin, NoStandIn, OtherSources, PackageTwice, TwoCommits, crates-Crate as Crate, crates-Manifest as Manifest,
     crates-Refused as Refused
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, is
 from Rattle.snek_tables.specs.Lemmas.Places use both
@@ -36,11 +38,6 @@ isnt_the_same a b differ same = grind_qf only (sym differ ∙ ap (λ a. is a b) 
 abbrev is_ : Bytes → Bytes → Bool
 is_ = is
 
--- What one of two gave, and which it was.
-which : {A : Type 0} (holds : Bool) (one other it : A) → cond holds one other ≡ it → ((holds ≡ true) × (one ≡ it)) ⊎ ((holds ≡ false) × (other ≡ it))
-which true _ _ _ is = inl (refl, is)
-which false _ _ _ is = inr (refl, is)
-
 -- ---- Names
 
 names_fine : (at : ℕ) (crates : List Crate) → unnamed at crates ≡ None → NamesFine crates
@@ -50,20 +47,6 @@ names_fine at (it ∷ rest) nothing =
       | inl (fine, after) ↦ (fine, names_fine (at + 1) rest after)
       | inr (_, never) ↦ absurd (grind_qf only never)
     ]
-
--- The one that was found, from this place on.
-abbrev pub From : ℕ → List Crate → ℕ → (Crate → Type 0) → Type 0
-From at rest found P = (more : ℕ) × (found ≡ at + more) × One rest more P
-
-next_from : (at found : ℕ) (it : Crate) (rest : List Crate) (P : Crate → Type 0) → From (at + 1) rest found P → From at (it ∷ rest) found P
-next_from _ _ _ _ _ (more, is, one) = (suc more, omega (is), one)
-
-this_from : (at found : ℕ) (it : Crate) (rest : List Crate) (P : Crate → Type 0) → at ≡ found → P it → From at (it ∷ rest) found P
-this_from at found it rest P is holds = (zero, omega (is), (it, refl, holds))
-
-from_start : (crates : List Crate) (found : ℕ) (P : Crate → Type 0) → From 0 crates found P → One crates found P
-from_start crates found P (more, is, one) =
-    let same : more ≡ found = omega (is) in subst (λ at. One crates at P) same one
 
 bad_name : (at found : ℕ) (crates : List Crate) → unnamed at crates ≡ Some found
     → From at crates found (λ it. is_name (name_of it.folder.now) ≡ false)
@@ -386,12 +369,12 @@ is_astray crates uses at (it ∷ rest) (chain ∷ chains) found name (is_chain, 
 
 -- What `manifest` gives goes together, and says no more or less than the files.
 pub whole_goes_together : (root : Root) (crates : List Crate) (it : Manifest) → IsWhole root crates it → GoTogether root crates it
-whole_goes_together root crates it (root_is, crates_are, named, names, packages, pinned, uses, uses_are, chains, fine) =
+whole_goes_together root crates it (root_is, crates_are, named, names, packages, pinned, whole, alike, uses, uses_are, chains, fine) =
     let (more, more_is, are) = are_used crates [] 0 crates uses uses_are in
     let used : AreUses crates crates uses = subst (AreUses crates crates) (sym more_is) are in
     let (own, own_is, is_chains, long) = chains_are uses [] 0 uses it.chains chains in
     let same : length own ≡ length crates = long ∙ as_many crates crates uses used in
-    (root_is, crates_are, names_fine 0 crates named, names, packages, all_pins_there root 0 crates pinned,
+    (root_is, crates_are, names_fine 0 crates named, names, packages, all_pins_there root 0 crates pinned, sources_fit crates whole alike,
       (uses, used, chains_fine crates uses 0 crates it.chains (ap length own_is ∙ same) (subst (AreChains uses 0) (sym own_is) is_chains) fine))
 
 -- And what it refuses them for is there.
@@ -400,6 +383,8 @@ wrong_is_there _ crates (BadName at) is = from_start crates at _ (bad_name 0 at 
 wrong_is_there _ _ (NameTwice _) again = again
 wrong_is_there _ _ (PackageTwice _) again = again
 wrong_is_there root crates (NoPin at name) is = from_start crates at _ (one_lacks_pin root 0 crates at name is)
+wrong_is_there _ crates (TwoCommits at path) is = two_commits crates at path is
+wrong_is_there _ crates (OtherSources at other harness) is = other_sources crates at other harness is
 wrong_is_there _ crates (NoDep at dep) is = from_start crates at _ (isnt_used crates [] 0 crates at dep is)
 wrong_is_there _ crates (Cycle way) (uses, uses_are, is) =
     let (more, more_is, are) = are_used crates [] 0 crates uses uses_are in

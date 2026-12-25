@@ -4,7 +4,7 @@
 
 `rattle-ir` owns one frozen, dense-indexed `LoweredUnit` (`MonoProgram` + `LayoutTable` + `EffectTable` + canonical `ExportSchema`), replacing `snek-ffi/src/leaf.rs` (and its second MIR parse) and `rattle/stdlib32/reach.py` regexes with one bottom-up `EffectTable`, and unifying `mir2llvm::Binding` and `mir2js::describe::Description` onto `ExportSchema` without touching `mir2rs` during `m9/graduate`.
 
-Non-goals: editing `mir2rs` (including `mir2rs/src/api.rs`) or dropping `snek-ffi`'s legacy Rust-glue dependency on `mir2rs` (`package.rs::cargo()` / `glue.rs` / `collect.rs`) during `m9/graduate` (completed together in [Migrate mir2rs onto rattle-ir's shared middle-end and sever snek-ffi from mir2rs](/quest/m13/mir2rs-on-rattle-ir.md)), replacing target-specific `body.rs` codegen or local analyses (`mir2rs` definite assignment, `mir2js/src/flow.rs`, `mir2llvm/src/once.rs`), merging separate backend Cargo crates into one crate, or adding MIR optimization passes (such as SROA, inlining, or range narrowing).
+Non-goals: editing `mir2rs` (including `mir2rs/src/api.rs`) or dropping `snek-ffi`'s legacy Rust-glue dependency on `mir2rs` (`package.rs::cargo()` / `glue.rs` / `collect.rs`) during `m9/graduate` (completed together in [Migrate mir2rs onto rattle-ir's shared middle-end and sever snek-ffi from mir2rs](/quest/m13/mir2rs-on-rattle-ir.md)), replacing target-specific `body.rs` codegen or local analyses (`mir2rs` definite assignment, `rattle-ir/src/typed/flow.rs`, `mir2llvm/src/once.rs`), merging separate backend Cargo crates into one crate, or adding MIR optimization passes (such as SROA, inlining, or range narrowing).
 
 ## Plan
 

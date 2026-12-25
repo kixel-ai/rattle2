@@ -5,8 +5,9 @@ use crate::describe::{Describer, Description, Function};
 use crate::element::{Element, Elements};
 use crate::emit::Emitter;
 use crate::shell::{self, Parameter, Shell};
-use rattle_ir::interface::{self, Access, Interface, Signature};
-use rattle_ir::surface::{STRING, Surface, VEC};
+use rattle_ir::interface::{self, Interface};
+use rattle_ir::surface::Surface;
+use rattle_ir::typed::written::{check, whole};
 use rattle_ir::types::{Result, Type};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -269,49 +270,4 @@ fn filled(ty: &interface::Type, element: &Surface) -> Result<Surface> {
     let mut surface = whole(&named(ty), |it| Surface::read(it, None))?;
     fill(&mut surface, element)?;
     Ok(surface)
-}
-
-/// A type in a signature, as `read` gives it. That has no rule for a `&Vec` or a `&String`, since Rust has a slice for either, but
-/// JavaScript has the whole value.
-fn whole(
-    ty: &interface::Type,
-    read: impl Fn(&interface::Type) -> Result<Surface>,
-) -> Result<Surface> {
-    match ty {
-        interface::Type::Reference {
-            access: Access::Shared,
-            target,
-            ..
-        } if [Some(VEC), Some(STRING)].contains(&target.path()) => Ok(Surface::Reference {
-            lifetime: None,
-            is_mut: false,
-            target: Box::new(read(target)?),
-        }),
-        _ => read(ty),
-    }
-}
-
-/// Refuses what a caller would have to prove.
-fn check(signature: &Signature, is_of_vec: bool) -> Result<()> {
-    if signature.is_unsafe {
-        return Err("it is `unsafe`".into());
-    }
-    match (&signature.generics[..], is_of_vec) {
-        ([], false) => {}
-        ([it], true) if it == "T" => {}
-        ([], true) => return Err("it isn't generic, and so not for a `Vec` of anything".into()),
-        ([it, ..], _) => {
-            return Err(format!(
-                "no translation for its generic parameter or bound `{it}`"
-            ));
-        }
-    }
-    for clause in &signature.clauses {
-        match clause.as_str() {
-            // Rattle proved that the function keeps to these.
-            "ensures" | "total_if" | "panics_only_if" => {}
-            _ => return Err(format!("it has a `{clause}`, which nothing here checks")),
-        }
-    }
-    Ok(())
 }

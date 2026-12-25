@@ -6,6 +6,7 @@
 //! - [`proof`] finds the package for a crate's folder, and [`pkg`] reads it to the [`syntax`] of MIR and the [`interface`].
 //! - [`parse`] reads MIR that somebody wrote by hand.
 //! - [`types`] fills in every generic argument, and [`layout`] says where a type's parts lie in memory.
+//! - [`typed`] finds what the pointers of a program lead to, for a target whose memory has types.
 //! - [`join`] makes one program of two that share crates.
 //! - [`arms`] says which arms of a `with_witness` can be reached.
 //! - [`marks`] says which statement each mark of `rattle/lines` is of, and [`lines`] where that is written.
@@ -30,5 +31,6 @@ pub mod pkg;
 pub mod proof;
 pub mod surface;
 pub mod syntax;
+pub mod typed;
 pub mod types;
 mod words;

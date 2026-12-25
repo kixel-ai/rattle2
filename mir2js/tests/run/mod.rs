@@ -1,6 +1,8 @@
 //! Runs what `mir2js` writes.
 #![allow(dead_code, reason = "no test uses all of it")]
 
+pub mod oracle;
+
 use mir2js::{Exports, Output, Source, generate};
 use std::path::{Path, PathBuf};
 use std::process::Command;

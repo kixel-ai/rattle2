@@ -2,43 +2,56 @@
 //!
 //! Each pointer has a variable, and two that meet become one. A variable that has to lead to two types is refused.
 
-use crate::form::Unit;
-use rattle_ir::types::Result;
+use crate::types::Result;
 use std::cell::Cell;
-use std::collections::HashMap;
-use std::fmt::Write;
+use std::collections::{HashMap, HashSet};
+use std::fmt::{Debug, Write};
+use std::hash::Hash;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Var(usize);
 
+/// What a block has over and over from where a pointer leads.
+pub trait Unit: Clone + Debug + Eq + Hash {
+    /// Whether two pointers of which only one counts by its target are of two kinds, and so in need of two functions.
+    const COUNTS_TELL: bool;
+    /// How much of it there is, to find the larger of two.
+    fn slots(&self) -> u64;
+    /// Whether this is what the other one starts with.
+    fn starts(&self, other: &Self) -> bool;
+    /// For people.
+    fn shown(&self) -> String;
+}
+
 /// What is where a pointer leads, and what the pointers in there lead to, in the order of its slots.
 #[derive(Clone, Debug)]
-pub struct Target {
-    pub unit: Unit,
+pub struct Target<U> {
+    pub unit: U,
     pub vars: Vec<Var>,
 }
 
 #[derive(Clone, Debug)]
-struct Node {
-    target: Option<Target>,
+struct Node<U> {
+    target: Option<Target<U>>,
     /// Something counts memory in units of the target, so that can't turn out to be the start of a larger one.
     is_counted: bool,
+    /// The pointers that this one was made from. Whoever counts from here needs those to be what can be counted, too.
+    from: Vec<Var>,
     /// The program has one, whoever calls the function that uses it.
     is_static: bool,
 }
 
 #[derive(Clone, Debug)]
-enum Entry {
+enum Entry<U> {
     /// Another one stands for it, or yet another for that.
     Same(Cell<Var>),
-    Root(Node),
+    Root(Node<U>),
 }
 
-#[derive(Default)]
-pub struct Vars {
-    entries: Vec<Entry>,
+pub struct Vars<U> {
+    entries: Vec<Entry<U>>,
     /// A number for each unit, and for what a pointer to it leads to on from there.
-    units: HashMap<Unit, usize>,
+    units: HashMap<U, usize>,
     shapes: HashMap<(usize, Vec<usize>), usize>,
     /// The number of all that each variable that the program has one of leads to, once that is settled.
     settled: HashMap<Var, usize>,
@@ -50,7 +63,18 @@ type Shape = (usize, Vec<Var>);
 /// How many pointers one after another tell two types apart. No type nests as deeply as this.
 const DEPTH: usize = 2 * 128;
 
-impl Vars {
+impl<U> Default for Vars<U> {
+    fn default() -> Self {
+        Vars {
+            entries: Vec::new(),
+            units: HashMap::new(),
+            shapes: HashMap::new(),
+            settled: HashMap::new(),
+        }
+    }
+}
+
+impl<U: Unit> Vars<U> {
     pub fn fresh(&mut self) -> Var {
         self.add(false)
     }
@@ -63,6 +87,7 @@ impl Vars {
         self.entries.push(Entry::Root(Node {
             target: None,
             is_counted: false,
+            from: Vec::new(),
             is_static,
         }));
         Var(self.entries.len() - 1)
@@ -79,14 +104,14 @@ impl Vars {
         var
     }
 
-    fn node(&self, var: Var) -> &Node {
+    fn node(&self, var: Var) -> &Node<U> {
         match &self.entries[self.find(var).0] {
             Entry::Root(node) => node,
             Entry::Same(_) => unreachable!("`find` gives a root"),
         }
     }
 
-    pub fn target(&self, var: Var) -> Option<&Target> {
+    pub fn target(&self, var: Var) -> Option<&Target<U>> {
         self.node(var).target.as_ref()
     }
 
@@ -102,10 +127,15 @@ impl Vars {
         let (first, second) = (self.node(a).clone(), self.node(b).clone());
         self.entries[b.0] = Entry::Same(Cell::new(a));
         let is_counted = first.is_counted || second.is_counted;
+        let from = [first.from, second.from].concat();
+        let bases = match is_counted && !(first.is_counted && second.is_counted) {
+            true => from.clone(),
+            false => Vec::new(),
+        };
         let (target, pairs) = match (first.target, second.target) {
             (Some(x), Some(y)) => {
                 // The longer one has all that the other has. What counts by the shorter one would then be wrong.
-                let (long, short, short_counts) = if x.unit.slots >= y.unit.slots {
+                let (long, short, short_counts) = if x.unit.slots() >= y.unit.slots() {
                     (x, y, second.is_counted)
                 } else {
                     (y, x, first.is_counted)
@@ -114,8 +144,8 @@ impl Vars {
                 if !is_equal && (short_counts || !short.unit.starts(&long.unit)) {
                     return Err(format!(
                         "a pointer leads to two types, {} and {}",
-                        shown(&long.unit),
-                        shown(&short.unit)
+                        long.unit.shown(),
+                        short.unit.shown()
                     ));
                 }
                 let pairs: Vec<_> = long.vars.iter().copied().zip(short.vars).collect();
@@ -126,8 +156,10 @@ impl Vars {
         self.entries[a.0] = Entry::Root(Node {
             target,
             is_counted,
+            from,
             is_static: first.is_static || second.is_static,
         });
+        bases.into_iter().for_each(|it| self.count(it));
         for (a, b) in pairs {
             self.unify(a, b)?;
         }
@@ -135,11 +167,12 @@ impl Vars {
     }
 
     /// Says that a pointer leads to this.
-    pub fn leads_to(&mut self, var: Var, target: Target) -> Result<()> {
+    pub fn leads_to(&mut self, var: Var, target: Target<U>) -> Result<()> {
         let other = self.fresh();
         self.entries[other.0] = Entry::Root(Node {
             target: Some(target),
             is_counted: false,
+            from: Vec::new(),
             is_static: false,
         });
         self.unify(var, other)
@@ -147,19 +180,40 @@ impl Vars {
 
     /// Says that something counts memory in units of what this leads to.
     pub fn count(&mut self, var: Var) {
+        let mut open = vec![var];
+        while let Some(var) = open.pop() {
+            let root = self.find(var);
+            if let Entry::Root(node) = &mut self.entries[root.0]
+                && !node.is_counted
+            {
+                node.is_counted = true;
+                open.extend(&node.from);
+            }
+        }
+    }
+
+    pub fn is_counted(&self, var: Var) -> bool {
+        self.node(var).is_counted
+    }
+
+    /// Says that a pointer was made from another one, which has to be one that counts if this does.
+    pub fn derive(&mut self, var: Var, from: Var) {
         let root = self.find(var);
+        if self.is_counted(root) {
+            self.count(from);
+        }
         if let Entry::Root(node) = &mut self.entries[root.0] {
-            node.is_counted = true;
+            node.from.push(from);
         }
     }
 
     /// Says that something goes on from there by values of this, so what this leads to has to be just that, over and over.
-    pub fn count_by(&mut self, var: Var, unit: &Unit) -> Result<()> {
+    pub fn count_by(&mut self, var: Var, unit: &U) -> Result<()> {
         if let Some(it) = self.target(var).filter(|it| it.unit != *unit) {
             return Err(format!(
                 "a pointer to {} goes on by {}",
-                shown(&it.unit),
-                shown(unit)
+                it.unit.shown(),
+                unit.shown()
             ));
         }
         self.count(var);
@@ -188,7 +242,9 @@ impl Vars {
                 target.map(|it| {
                     open.extend(&it.vars);
                     let next = self.units.len() + 1;
-                    (*self.units.entry(it.unit).or_insert(next), it.vars)
+                    let unit = *self.units.entry(it.unit).or_insert(next);
+                    let is_told = U::COUNTS_TELL && self.is_counted(root);
+                    (2 * unit + usize::from(is_told), it.vars)
                 }),
             ));
         }
@@ -246,7 +302,31 @@ impl Vars {
     /// The same variables for another call, which may lead to other types where these are still open.
     pub fn copy(&mut self, vars: &[Var]) -> Vec<Var> {
         let mut known = HashMap::new();
-        vars.iter().map(|&it| self.copied(it, &mut known)).collect()
+        let copies = vars.iter().map(|&it| self.copied(it, &mut known)).collect();
+        for (&own, &copy) in &known {
+            if self.node(own).is_counted {
+                continue;
+            }
+            // Those in between are of no matter to the other call.
+            let mut seen = HashSet::from([own]);
+            let mut open = self.node(own).from.clone();
+            let mut from = Vec::new();
+            while let Some(it) = open.pop() {
+                let root = self.find(it);
+                if !seen.insert(root) || self.node(root).is_counted {
+                    continue;
+                }
+                match known.get(&root) {
+                    Some(&it) => from.push(it),
+                    None if self.node(root).is_static => from.push(root),
+                    None => open.extend(&self.node(root).from),
+                }
+            }
+            if let Entry::Root(node) = &mut self.entries[copy.0] {
+                node.from = from;
+            }
+        }
+        copies
     }
 
     fn copied(&mut self, var: Var, known: &mut HashMap<Var, Var>) -> Var {
@@ -264,7 +344,11 @@ impl Vars {
             vars: it.vars.iter().map(|&it| self.copied(it, known)).collect(),
             unit: it.unit,
         });
-        self.entries[new.0] = Entry::Root(Node { target, ..node });
+        self.entries[new.0] = Entry::Root(Node {
+            target,
+            from: Vec::new(),
+            ..node
+        });
         new
     }
 
@@ -296,7 +380,9 @@ impl Vars {
             None => *text += "?;",
             Some(target) => {
                 seen.insert(root, next);
-                let _ = write!(text, "{:?}(", target.unit);
+                let is_told = U::COUNTS_TELL && self.node(root).is_counted;
+                let count = if is_told { "+" } else { "" };
+                let _ = write!(text, "{count}{:?}(", target.unit);
                 for &it in &target.vars {
                     self.write(it, seen, text);
                 }
@@ -304,29 +390,4 @@ impl Vars {
             }
         }
     }
-}
-
-fn shown(unit: &Unit) -> String {
-    use crate::form::{Item, Leaf};
-    fn item(it: &Item) -> String {
-        match it {
-            Item::Leaf(Leaf::Bool) => "bool".into(),
-            Item::Leaf(Leaf::Small(int) | Leaf::Wide(int)) => int.rust().into(),
-            Item::Leaf(Leaf::Float(format)) => format!("{format:?}").to_lowercase(),
-            Item::Leaf(Leaf::Tag(_)) => "an enum's tag".into(),
-            Item::Pointer => "pointer".into(),
-            Item::Repeat(count, inner) => format!("[{}; {count}]", items(inner)),
-        }
-    }
-    fn items(it: &[Item]) -> String {
-        let mut names: Vec<String> = it.iter().take(9).map(item).collect();
-        if it.len() > 8 {
-            names[8] = "..".into();
-        }
-        match &names[..] {
-            [one] => one.clone(),
-            _ => format!("({})", names.join(", ")),
-        }
-    }
-    items(&unit.items)
 }

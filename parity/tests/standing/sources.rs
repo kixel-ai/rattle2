@@ -107,7 +107,7 @@ const PATHS: [&str; 17] = [
     "src/lib.rt/a.rt",
 ];
 /// What stands before, between and after the words that count.
-const AROUND: [&str; 32] = [
+const AROUND: [&str; 33] = [
     "", " ", "\n", "\t", ";", "/", "//", "// ", "\u{e9}", "_", "x", "9", "\r\n", "\u{b}", "\u{c}",
     "\u{a0}", "\"", "\"", "\"//\"", "'", "'\"'", "'\\''", "'\u{e9}'", "'a", "\\", "/*", "*/",
     "/*/", "*", "r\"", "r#\"", "\"#", "#",

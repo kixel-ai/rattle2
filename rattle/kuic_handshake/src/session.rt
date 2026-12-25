@@ -1,0 +1,39 @@
+//! What a connection asks of TLS.
+
+use kuic_fields::{ConnectionId, Side};
+use kuic_frame::TransportError;
+use kuic_keys::{LevelKeys, NextKeys};
+use kuic_packet::{PacketKey, SpaceId};
+use kuic_params::TransportParameters;
+
+/// The TLS session of a connection. A proof takes no more from it than that each key which it gives to seal with has sealed nothing.
+pub trait Session<H, S: PacketKey, O>: NextKeys<S, O> {
+    /// Whether the tag of a Retry is right, of the ID that the client's first Initial went to and all of the packet.
+    ghost is_right: { Self → List ℕ → List ℕ → Bool };
+
+    /// The keys of Initial packets, which follow from the ID that a client's first one was sent to, or that of a Retry.
+    fn initial_keys(&mut self, dst_cid: &ConnectionId, side: Side) -> LevelKeys<H, S, O>
+        ensures { S-PacketKey.sent result.packet.seal ≡ [] };
+
+    /// Takes what came of the peer's TLS at a level, in order. Says whether it's known since this call what was negotiated.
+    fn read(&mut self, space: SpaceId, bytes: &[u8]) -> Result<bool, TransportError>;
+
+    /// Appends all that the peer is to get at the highest level that has keys. Gives the keys of the next level once that takes more, or
+    /// once they are ready.
+    fn write(&mut self, out: &mut Vec<u8>) -> Option<LevelKeys<H, S, O>>
+        ensures { elim result [ Some it ↦ S-PacketKey.sent it.packet.seal ≡ [] | None ↦ ⊤ ] };
+
+    /// Whether it still waits for the peer.
+    fn is_handshaking(&self) -> bool;
+
+    /// What the peer says of itself, once that came.
+    fn params(&self) -> Result<Option<TransportParameters>, TransportError>;
+
+    /// Whether the last 16 bytes of a Retry are the tag of all before, for a client that sent its first Initial to `dst_cid` (RFC 9001,
+    /// section 5.8). That keeps out those who didn't see the Initial, and damage.
+    fn is_retry(&self, dst_cid: &ConnectionId, packet: &[u8]) -> bool
+        ensures { result ≡ is_right self.now dst_cid.now packet.now };
+
+    /// The handshake is confirmed, so whatever only it needs can go.
+    fn confirmed(&mut self);
+}

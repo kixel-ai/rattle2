@@ -1,0 +1,123 @@
+-- What a packet leaves as it was, whatever becomes of it.
+mod Still {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packet.specs use space_of
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs.Contents use AcksLater
+from Rattle.kuic_packets_in.specs.Lemmas.Numbers use at_dates, at_each, at_numbers
+from Rattle.kuic_packets_in.specs.Numbers use Accepts, At, Hears, HearsAt, Repeats
+from Rattle.kuic_packets_in.specs.Open {𝓁} use Accepted, Comes, Judged, State, Stops, Takes
+from Rattle.kuic_packets_in.specs.Shown use Shown
+from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Mark as Mark, datagram-Sealed, open-Reading, open-Step as Step, open-Why as Why
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_refl
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_refl
+from Rattle.kuic_spaces.specs.Spaces use SameDates, SameNumbers, SameSent, numbers_at
+from Rattle.kuic_spaces.types use spaces-Spaces as Spaces
+from Rattle.kuic_timing.specs use at, path_timer
+from Rattle.kuic_timing.types use timer-PathTimer
+from Rattle.kio.types use clock-Instant
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], inl, inr, refl, ◌≡◌, ◌∷◌
+from native.List use set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- A packet that is opened
+
+-- All of the path is as before, but for the numbers that came.
+abbrev pub Rests : {C O : Type 0} → (old new : State C O) → Type 0
+Rests old new =
+    (new.path ≡ record old.path { spaces = new.path.spaces }) × SameDates old.path.spaces new.path.spaces × SameSent old.path.spaces new.path.spaces
+
+accepts_sent : (old new : Spaces) (space : SpaceId) (number : ℕ) → At old new space (Accepts number) → SameSent old new
+unfolding SameSent
+accepts_sent old new space number there =
+    at_each (λ it. elim it [ Some it ↦ Some it.sent | None ↦ None ]) (λ before after. after ≡ before) old new space (Accepts number)
+      (λ before after changes. ap (λ it. Some it.sent) changes.1) (λ it. refl) there
+
+repeats_sent : (old new : Spaces) (space : SpaceId) (number : ℕ) → At old new space (Repeats number) → SameSent old new
+unfolding SameSent
+repeats_sent old new space number there =
+    at_each (λ it. elim it [ Some it ↦ Some it.sent | None ↦ None ]) (λ before after. after ≡ before) old new space (Repeats number)
+      (λ before after changes. ap (λ it. Some it.sent) changes.1) (λ it. refl) there
+
+mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (reading : open-Reading) (arrived : datagram-Arrived) where
+  rests_same : (old new : State C O) → new.path ≡ old.path → Rests old new
+  unfolding SameDates SameSent
+  rests_same old new same =
+      subst (λ path. (path ≡ record old.path { spaces = path.spaces }) × SameDates old.path.spaces path.spaces × SameSent old.path.spaces path.spaces) (sym same)
+        (refl, λ space. refl, λ space. refl)
+
+  accepted : (old new : State C O) (it : Shown) (about : _) → Accepted opens reading arrived old new it about → Rests old new
+  accepted old new it about (takes, _, _, _, _, there) =
+      (takes.2, at_dates old.path.spaces new.path.spaces (space_of it.header) (Accepts about.number) (λ before after changes. ap (λ it. it.time_of_last_ack_eliciting) changes.1) there,
+       accepts_sent old.path.spaces new.path.spaces (space_of it.header) about.number there)
+
+  repeated : (old new : State C O) (it : Shown) (number : ℕ) → Takes opens reading arrived old new it
+      → At old.path.spaces new.path.spaces (space_of it.header) (Repeats number) → Rests old new
+  repeated old new it number takes there =
+      (takes.2, at_dates old.path.spaces new.path.spaces (space_of it.header) (Repeats number) (λ before after changes. ap (λ it. it.time_of_last_ack_eliciting) changes.1) there,
+       repeats_sent old.path.spaces new.path.spaces (space_of it.header) number there)
+
+  stops_rests : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Stops opens reading arrived old new sealed step → Rests old new
+  stops_rests old new sealed (Step.Dropped Why.Elsewhere) stops = rests_same old new (ap (λ it. it.path) stops.0)
+  stops_rests old new sealed (Step.Dropped Why.Unreadable) stops = rests_same old new (ap (λ it. it.path) stops.0)
+  stops_rests old new sealed (Step.Dropped Why.Draining) stops = rests_same old new (ap (λ it. it.path) stops.0)
+  stops_rests old new sealed (Step.Dropped Why.Unwanted) stops = elim stops [ ]
+  stops_rests old new sealed (Step.Dropped Why.Token) stops = elim stops [ ]
+  stops_rests old new sealed (Step.Dropped Why.Forged) stops = elim stops [ ]
+  stops_rests old new sealed (Step.Dropped Why.Repeated) stops = elim stops [ ]
+  stops_rests old new sealed (Step.Dropped Why.Full) stops = elim stops [ ]
+  stops_rests old new sealed (Step.Locked _) stops = rests_same old new (ap (λ it. it.path) stops.0)
+  stops_rests old new sealed Step.Early stops = elim stops [ ]
+  stops_rests old new sealed Step.Reset stops = rests_same old new (ap (λ it. it.path) stops.0)
+  stops_rests old new sealed (Step.Plain _) stops = elim stops [ ]
+  stops_rests old new sealed (Step.Handshake _) stops = elim stops [ ]
+  stops_rests old new sealed (Step.Data _) stops = elim stops [ ]
+  stops_rests old new sealed (Step.Fault _) stops = elim stops [ ]
+
+  judged_rests : (old new : State C O) (it : Shown) (step : Step) → Judged opens reading arrived old new it step → Rests old new
+  judged_rests old new it (Step.Dropped Why.Elsewhere) judged = elim judged [ ]
+  judged_rests old new it (Step.Dropped Why.Draining) judged = elim judged [ ]
+  judged_rests old new it (Step.Dropped Why.Unwanted) judged = rests_same old new (ap (λ it. it.path) judged.0)
+  judged_rests old new it (Step.Dropped Why.Token) judged = rests_same old new (ap (λ it. it.path) judged.0)
+  judged_rests old new it (Step.Dropped Why.Unreadable) judged = rests_same old new (ap (λ it. it.path) judged.0)
+  judged_rests old new it (Step.Dropped Why.Forged) judged = rests_same old new (ap (λ it. it.path) judged.0)
+  judged_rests old new it (Step.Dropped Why.Repeated) (takes, _, (number, _, _, there)) = repeated old new it number takes there
+  judged_rests old new it (Step.Dropped Why.Full) (_, _, (about, _, taken, _)) = accepted old new it about taken
+  judged_rests old new it Step.Early (_, _, (about, _, taken, _)) = accepted old new it about taken
+  judged_rests old new it (Step.Locked _) judged = elim judged [ ]
+  judged_rests old new it Step.Reset judged = elim judged [ ]
+  judged_rests old new it (Step.Plain _) judged = rests_same old new (ap (λ it. it.path) judged.0)
+  judged_rests old new it (Step.Handshake packet) (taken, _, _, _, _) = accepted old new it packet.contents.about taken
+  judged_rests old new it (Step.Data packet) (taken, _, _, _, _) = accepted old new it packet.contents.about taken
+  judged_rests old new it (Step.Fault _) (inl (same, _)) = rests_same old new (ap (λ it. it.path) same)
+  judged_rests old new it (Step.Fault _) (inr (_, (about, taken, _))) = accepted old new it about taken
+
+  -- By what `open` says.
+  pub comes_rests : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Comes opens reading arrived old new sealed step → Rests old new
+  comes_rests old new sealed step (inl stops) = stops_rests old new sealed step stops
+  comes_rests old new sealed step (inr (_, _, it, _, _, _, judged)) = judged_rests old new it step judged
+
+-- ---- A packet that was read
+
+-- No space took a number, and it's known as before when each last asked for an ACK.
+pub hears_still : (old new : Spaces) (space : SpaceId) (number : ℕ) (asks is_urgent : Bool) (mark : Option Mark) → HearsAt old new space number asks is_urgent mark
+    → SameDates old new × SameNumbers old new
+hears_still old new space number asks is_urgent mark hears = by (numbers_at old space) refl hears
+  where
+    by : (it : _) → numbers_at old space ≡ it → elim it [ Some _ ↦ At old new space (Hears number asks is_urgent mark) | None ↦ new ≡ old ] → SameDates old new × SameNumbers old new
+    by (Some _) is there =
+        (at_dates old new space (Hears number asks is_urgent mark) (λ before after changes. ap (λ it. it.time_of_last_ack_eliciting) changes.0) there,
+         at_numbers old new space (Hears number asks is_urgent mark) (λ before after changes. ap (λ it. it.sent.next) changes.0) (λ before after changes. ap (λ it. it.dedup) changes.0) there)
+    by None is same = subst (λ it. SameDates old it × SameNumbers old it) (sym same) (same_dates_refl old, same_numbers_refl old)
+
+set_apart : (old : List (Option clock-Instant)) (deadline : Option clock-Instant)
+    → at (set old (path_timer timer-PathTimer.MaxAckDelay) deadline) (path_timer timer-PathTimer.LossDetection) ≡ at old (path_timer timer-PathTimer.LossDetection)
+set_apart [] deadline = grind
+set_apart (it ∷ rest) deadline = grind
+
+-- The timer of loss detection is as before.
+pub acks_later : (old new : List (Option clock-Instant)) → AcksLater old new
+    → at new (path_timer timer-PathTimer.LossDetection) ≡ at old (path_timer timer-PathTimer.LossDetection)
+acks_later old new (inl same) = ap (λ it. at it (path_timer timer-PathTimer.LossDetection)) same
+acks_later old new (inr is) = ap (λ it. at it (path_timer timer-PathTimer.LossDetection)) is ∙ set_apart old (at new (path_timer timer-PathTimer.MaxAckDelay))

@@ -5,7 +5,7 @@ from Rattle.kuic_spaces.specs.Spaces use Lends, SameDates, SameNumbers, numbers_
 from Rattle.kuic_spaces.types use numbers-NumberSpace as NumberSpace, spaces-Spaces as Spaces
 from RattleGenerated.Prelude use None, Option, Some, inl, inr, refl, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleOwnership.References use MutValue
-from std.Path use subst, sym
+from std.Path use ap, subst, sym
 
 same : (a b : SpaceId) → (a ≡ b) ⊎ (a ≢ b)
 same a b = grind_qf
@@ -41,10 +41,13 @@ at_dates old new space Changes keeps there =
     at_each (λ it. elim it [ Some it ↦ it.time_of_last_ack_eliciting | None ↦ None ]) (λ before after. after ≡ before) old new space Changes keeps (λ it. refl) there
 
 pub at_numbers : (old new : Spaces) (space : SpaceId) (Changes : (before after : NumberSpace) → Type 0)
-    → ((before after : NumberSpace) → Changes before after → after.sent.next ≡ before.sent.next) → At old new space Changes → SameNumbers old new
+    → ((before after : NumberSpace) → Changes before after → after.sent.next ≡ before.sent.next)
+    → ((before after : NumberSpace) → Changes before after → after.dedup ≡ before.dedup) → At old new space Changes → SameNumbers old new
 unfolding SameNumbers
-at_numbers old new space Changes keeps there =
-    at_each (λ it. elim it [ Some it ↦ it.sent.next | None ↦ 0 ]) (λ before after. after ≡ before) old new space Changes keeps (λ it. refl) there
+at_numbers old new space Changes keeps heard there =
+    (at_each (λ it. elim it [ Some it ↦ it.sent.next | None ↦ 0 ]) (λ before after. after ≡ before) old new space Changes keeps (λ it. refl) there,
+     at_each (λ it. elim it [ Some it ↦ Some it.dedup | None ↦ None ]) (λ before after. after ≡ before) old new space Changes
+       (λ before after is. ap Some (heard before after is)) (λ it. refl) there)
 
 pub at_of : (old new : Spaces) (space of : SpaceId) (lent : Option (MutValue NumberSpace)) (it : MutValue NumberSpace) (Changes : (before after : NumberSpace) → Type 0)
     → Lends old new of lent → lent ≡ Some it → of ≡ space → Changes it.old it.new → At old new space Changes

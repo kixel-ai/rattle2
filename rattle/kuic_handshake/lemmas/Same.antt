@@ -1,0 +1,14 @@
+-- IDs that compare as the same are.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Traits.Cmp use list_eq
+from RattleGenerated.Prelude use Bool, List, refl, true, ◌↔◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- By what a comparison of their bytes says.
+pub same_bytes : (eq : ℕ → ℕ → Bool) → ((x y : ℕ) → eq x y ≡ true ↔ x ≡ y) → (a b one two : List ℕ) (result : Bool) → one ≡ a → two ≡ b
+    → result ≡ list_eq eq one two → result ≡ true ↔ a ≡ b
+same_bytes eq each a b one two result is_a is_b is =
+    let same : result ≡ list_eq eq a b = is ∙ ap (λ it. list_eq eq it two) is_a ∙ ap (list_eq eq a) is_b in
+    (λ holds. same_if_list_eq eq a b (sym same ∙ holds) (λ x y. (each x y).0),
+     λ holds. same ∙ subst (λ it. list_eq eq a it ≡ true) holds (list_eq_itself eq a (λ x. (each x x).1 refl)))

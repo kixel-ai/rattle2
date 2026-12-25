@@ -1,7 +1,7 @@
 -- Which number a packet has.
 from Prim.Native.Nat use ℕ
 from Rattle.kuic_packet.types use SpaceId
-from Rattle.kuic_spaces.specs use SameDates, next_of, numbers_at
+from Rattle.kuic_spaces.specs use SameDates, came, next_of, numbers_at
 from Rattle.kuic_spaces.types use spaces-Spaces
 from RattleGenerated.Prelude use Bool, None, Option, Some, false, true, ⊤, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌
 
@@ -11,10 +11,11 @@ is SpaceId.Handshake SpaceId.Handshake = true
 is SpaceId.Data SpaceId.Data = true
 is _ _ = false
 
--- The space took numbers, and this one last, if any is to be used.
+-- The space took numbers for packets of ours, and this one last, if any is to be used.
 unfoldable pub Took : (old new : spaces-Spaces) → SpaceId → Option ℕ → Type 0
 Took old new space number =
     SameDates old new × (next_of old space ≤ next_of new space) × ((other : SpaceId) → other ≢ space → next_of new other ≡ next_of old other)
+    × ((space : SpaceId) → came new space ≡ came old space)
     × elim number [ Some it ↦ (next_of old space ≤ it) × (it < next_of new space) | None ↦ ⊤ ]
 
 -- The packet that isn't sealed yet.

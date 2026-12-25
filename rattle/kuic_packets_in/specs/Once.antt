@@ -3,9 +3,10 @@ from Prim.Native.Nat use ℕ
 from Rattle.kuic_numbers.specs use seen
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.specs.Numbers use Accepts, At
+from Rattle.kuic_packets_in.types use open-Step as Step
 from Rattle.kuic_spaces.specs use numbers_at
 from Rattle.kuic_spaces.types use spaces-Spaces as Spaces
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ◌&&◌, ◌+◌, ◌≡◌, ◌∷◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, true, ⊤, ◌&&◌, ◌+◌, ◌≡◌, ◌∷◌
 
 -- The number can't be taken: it came, it's too old to tell, or its space ended.
 abbrev pub is_gone : Spaces → SpaceId → ℕ → Bool
@@ -19,6 +20,16 @@ Remembers old new = (space : SpaceId) (n : ℕ) → is_gone old space n ≡ true
 abbrev pub Went : (old new : Spaces) → Option (SpaceId × ℕ) → Type 0
 Went old new None = Remembers old new
 Went old new (Some it) = At old new it.0 (Accepts it.1)
+
+-- A number that never came before did.
+abbrev pub TakesNew : (old new : Spaces) → Type 0
+TakesNew old new = (space : SpaceId) × (n : ℕ) × (is_gone old space n ≡ false) × (is_gone new space n ≡ true)
+
+-- A packet whose frames are to be read has a new number, and none of its frames was refused yet.
+abbrev pub Gives : (old new : Spaces) → Step → Type 0
+Gives old new (Step.Handshake packet) = TakesNew old new × (packet.contents.is_refused ≡ false)
+Gives old new (Step.Data packet) = TakesNew old new × (packet.contents.is_refused ≡ false)
+Gives old new _ = ⊤
 
 -- What each packet took, one after another. Between two of them, anything may change that forgets no number.
 abbrev pub Runs : (old : Spaces) → List (Option (SpaceId × ℕ)) → (new : Spaces) → Type 0

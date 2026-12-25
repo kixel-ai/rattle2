@@ -148,7 +148,8 @@ fn program() -> (TempDir, Repo) {
         ("rattle/p/Cargo.toml", ""),
         ("rattle/p/build.rs", ""),
         ("rattle/p/src/generated/lib.rs", ""),
-        ("rattle/p/tests/answers.txt", ""),
+        // What `cargo package` leaves, whose name no crate can have.
+        ("rattle/a/target/package/a-0.1.0/snek.toml", ""),
         ("rattle/other/snek.toml", ""),
         ("rattle/other/src/lib.rt", ""),
         ("rattle/cases.py", ""),

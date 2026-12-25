@@ -59,7 +59,7 @@ impl Consumer {
         let root = it.root();
         fs::create_dir_all(root.join("rattle")).unwrap();
         fs::copy(ours.join("snek.toml"), root.join("snek.toml")).unwrap();
-        fs::write(root.join(".gitignore"), "**/src/generated/\n").unwrap();
+        fs::write(root.join(".gitignore"), "target/\n**/src/generated/\n").unwrap();
         for used in uses {
             let folder = root.join("rattle").join(used);
             fs::create_dir(&folder).unwrap();
@@ -113,7 +113,7 @@ impl Consumer {
             .env("PATH", path)
             .env("ANSWERS", self.package().join("mir"))
             .env_remove("CARGO_MANIFEST_DIR")
-            .env("CARGO_TARGET_DIR", self.folder.path().join("target"))
+            .env_remove("CARGO_TARGET_DIR")
             .current_dir(self.package())
             .output()
             .unwrap();
@@ -192,6 +192,12 @@ impl Consumer {
         assert!(said.contains("test answers ... ok"), "{said}");
         let size = said.lines().find(|it| it.starts_with("tested the package"));
         println!("{}", size.expect("it says what it did"));
+
+        // As `cargo publish` does before it uploads. It leaves a copy of the crate, which is none of the repository's.
+        let mut cargo = Command::new("cargo");
+        self.run(cargo.args(["package", "--allow-dirty"]), true);
+        assert!(self.package().join("target/package").exists());
+        self.snek(&["rs", "materialize"], true);
     }
 }
 

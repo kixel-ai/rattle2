@@ -3687,7 +3687,7 @@ The compiler itself decides what is covered, and its answer is **proven** too. [
 **What it rests on**, each only tested:
 
 - **The parser**, which reads the MIR, makes the generic types concrete and lays them out. The theorem assumes that its table has the sizes, offsets, tags and niches that Rattle's types have. Of these, only the rule that places a struct's fields is **proven**, by Rattle's own `place_in_order`.
-- **[Our semantics of WebAssembly](rattle/wasm/specs/Run.antt)**, which [`random_modules.py`](rattle/wasm/tests/random_modules.py) compares with wasmtime and V8 on random modules, and sees each of ten wrong definitions.
+- **[Our semantics of WebAssembly](rattle/wasm/specs/Run.antt)**, which [`random_modules.py`](rattle/wasm/tests/random_modules.py) compares with wasmtime and V8 on random modules.
 - **[How a single thread runs](rattle/mir2wasm/specs/Runs.antt)** what Rattle's semantics gives. It isn't tied to Rattle's own proof that its contracts hold of such runs.
 
 **The proof doesn't see a mistake in the parser**, such as `lt` read as `<=`, or an enum's fields over its tag. Only the comparison with Rattle's interpreter does.

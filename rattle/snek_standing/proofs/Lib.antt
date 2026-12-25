@@ -3,10 +3,16 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Assumes
 pub from Assumes use *
+pub mod Foreign
+pub from Foreign use *
+pub mod Modules
+pub from Modules use *
 pub mod Names
 pub from Names use *
 pub mod Records
 pub from Records use *
+pub mod Words
+pub from Words use *
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc

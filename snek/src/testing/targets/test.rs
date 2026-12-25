@@ -121,6 +121,35 @@ fn a_crate_that_only_a_file_knows_is_an_error() {
 }
 
 #[test]
+fn few_crates_run_on_32_bits_and_the_others_have_to_build() {
+    let crates = members(&RUN_ON_32_BITS);
+    for target in all(&host("x86_64", "linux")) {
+        let built = target.only_built(&crates).unwrap();
+        if ["wasm32", "armv7"].contains(&target.name) {
+            assert_eq!(built, members(&[]), "{}", target.name);
+            // One that isn't tested there can't be among those that run.
+            let error = target.only_built(&members(&[])).unwrap_err();
+            assert!(error.to_string().contains("`boundary`"), "{error}");
+        } else {
+            assert_eq!(built, BTreeSet::new(), "{}", target.name);
+        }
+    }
+}
+
+#[test]
+fn only_slow_builds_have_few_random_inputs() {
+    let all = all(&host("x86_64", "linux"));
+    let smoked = all
+        .iter()
+        .filter(|it| it.environment.contains_key("SNEK_SMOKE"));
+    let smoked: Vec<_> = smoked.map(|it| it.name).collect();
+    assert_eq!(smoked, ["debug", "wasm32", "armv7"]);
+    let documented = all.iter().filter(|it| it.has_docs);
+    let documented: Vec<_> = documented.map(|it| it.name).collect();
+    assert_eq!(documented, ["debug"]);
+}
+
+#[test]
 fn a_target_that_no_crate_has_is_an_error() {
     let mut all = all(&host("x86_64", "linux")).into_iter();
     let tsan = all.find(|it| it.name == "tsan").unwrap();
@@ -138,6 +167,7 @@ fn a_key_has_how_a_target_tests_and_not_which_crates() {
     same.is_chosen = true;
     same.without = &["plain"];
     same.only = &["plain"];
+    same.run = &["plain"];
     same.refuses = Some("plain");
     assert_eq!(same.settings(), settings);
     let others: [fn(&mut Target); 11] = [

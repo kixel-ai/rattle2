@@ -3,3 +3,7 @@
 pub mod Axioms
 pub mod Current
 pub mod Records
+pub mod Words
+pub mod Modules
+pub mod Named
+pub mod Foreign

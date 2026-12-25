@@ -152,6 +152,8 @@ fn packages(checkout: &Checkout, words: &[String]) -> Result<BTreeSet<String>> {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Part {
     Crate(String),
+    /// A crate that only has to build where the tests of others run.
+    Build(String),
     Runtime,
     Refusal(&'static str),
 }
@@ -160,13 +162,14 @@ impl std::fmt::Display for Part {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Part::Crate(it) => f.write_str(it),
+            Part::Build(it) => write!(f, "{it} (only built)"),
             Part::Runtime => f.write_str(TRANSLATOR),
             Part::Refusal(it) => write!(f, "no {it}"),
         }
     }
 }
 
-/// All that a target tests, of these packages, or of all if there are none.
+/// All that a target tests, of these packages, or of all if there are none. The tests of a package that someone names always run.
 fn parts(
     checkout: &Checkout,
     target: &Target,
@@ -174,10 +177,17 @@ fn parts(
 ) -> Result<BTreeSet<Part>> {
     let is_chosen = |it: &str| packages.is_empty() || packages.contains(it);
     let crates = target.crates(&checkout.manifest, &checkout.workspace.members())?;
+    let only_built = target.only_built(&crates)?;
     let mut parts: BTreeSet<_> = crates
         .into_iter()
         .filter(|it| is_chosen(it))
-        .map(Part::Crate)
+        .map(|it| {
+            if packages.is_empty() && only_built.contains(&it) {
+                Part::Build(it)
+            } else {
+                Part::Crate(it)
+            }
+        })
         .collect();
     if target.runtime.is_some() && is_chosen(TRANSLATOR) {
         parts.insert(Part::Runtime);
@@ -202,6 +212,7 @@ fn gate(
     for part in parts {
         let key = match &part {
             Part::Crate(it) => passes.of_crate(checkout, it, own, &how, &[])?,
+            Part::Build(it) => passes.of_crate(checkout, it, own, &how, &["built"])?,
             Part::Runtime => passes.of_runtime(checkout, &how)?,
             Part::Refusal(it) => passes.of_crate(checkout, it, own, &how, &["refused"])?,
         };
@@ -220,6 +231,9 @@ fn gate(
             Part::Crate(it) => {
                 tried.crates.insert(it.clone());
             }
+            Part::Build(it) => {
+                tried.only_built.insert(it.clone());
+            }
             Part::Runtime => tried.has_runtime = true,
             Part::Refusal(it) => tried.refused = Some(it),
         }
@@ -236,6 +250,7 @@ fn gate(
             }
         })
         .collect();
+    passed.extend(outcome.built.into_iter().map(Part::Build));
     let refused = tried.refused.filter(|_| outcome.has_refused);
     passed.extend(refused.map(Part::Refusal));
     if checkout.is_unchanged() {

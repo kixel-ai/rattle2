@@ -16,6 +16,8 @@ use std::process::Command;
 #[derive(Debug, Default)]
 pub struct Tried {
     pub crates: BTreeSet<String>,
+    /// The crates that only have to build.
+    pub only_built: BTreeSet<String>,
     /// The runtime's own tests, whose crate is `mir2rs`.
     pub has_runtime: bool,
     /// The crate that the target has to refuse.
@@ -27,6 +29,8 @@ pub struct Tried {
 pub struct Outcome {
     /// The crates that passed, with `mir2rs` for the runtime.
     pub passed: Vec<String>,
+    /// The crates that built, of those that only have to.
+    pub built: BTreeSet<String>,
     /// Whether the target refused what it has to.
     pub has_refused: bool,
     /// How many tests ran.
@@ -218,6 +222,9 @@ impl Tester<'_> {
         outcome.passed = passed;
         outcome.problems.extend(problems);
         outcome.count = ended.counts.values().sum();
+        if !tried.only_built.is_empty() {
+            self.only_build(target, &into, &tried.only_built, written, &mut outcome)?;
+        }
         if let Some(name) = tried.refused {
             self.refuse(target, &into, name, written, &mut outcome)?;
         }
@@ -309,6 +316,32 @@ impl Tester<'_> {
             outcome.problems.push(tail(&done.output).to_owned());
             ended.failed.extend(documented);
         }
+        Ok(())
+    }
+
+    /// Builds these crates without their tests.
+    fn only_build(
+        &self,
+        target: &Target,
+        into: &Path,
+        names: &BTreeSet<String>,
+        written: &Written,
+        outcome: &mut Outcome,
+    ) -> Result<()> {
+        let how = Building {
+            is_only_crates: true,
+            ..Building::default()
+        };
+        let built = self.build(target, into, names, &how)?;
+        if !built.is_whole {
+            outcome.problems.push(said(&built));
+            return Ok(());
+        }
+        for name in names {
+            let own = self.checkout.workspace.below(name)?;
+            self.checkout.check_written(&own, &built, written)?;
+        }
+        outcome.built.clone_from(names);
         Ok(())
     }
 

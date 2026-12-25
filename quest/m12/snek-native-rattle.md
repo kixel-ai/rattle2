@@ -7,7 +7,7 @@ The part of `snek` that decides what is `proven` or `conditional` runs as a nati
 ## Plan
 
 Decided 2026-12-25:
-- ✅ Trim the verified native-Rattle TCB to ONLY the 6 proven kernel crates (`snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing`) plus the proven `declares_foreign` and `modules::of_program` checks (cherry-picked from `94d15b46`), keeping TOML parsing, DAG planning, goal formatting, and external Git dep resolution in the untrusted Rust `snek` shell (rejected: keeping `snek_toml`/`snek_tables`/`snek_file`/`snek_manifest`/`snek_maker`/`snek_goals`/`snek_reads`; writing a brand-new `verdict-check` crate from scratch).
+- ✅ Trim the verified native-Rattle TCB to ONLY the 6 proven kernel crates (`snek_key`, `snek_ledger`, `snek_plan`, `snek_schedule`, `snek_builds`, `snek_standing`) with the proven `declares_foreign` and `modules::of_program` checks in [`snek_standing`](/rattle/snek_standing), keeping TOML parsing, DAG planning, goal formatting, and external Git dep resolution in the untrusted Rust `snek` shell (rejected: keeping `snek_toml`/`snek_tables`/`snek_file`/`snek_manifest`/`snek_maker`/`snek_goals`/`snek_reads`; writing a brand-new `verdict-check` crate from scratch).
 - ✅ Have the verified native Rattle `snek-runner` itself hash disk files, compute `is_foreign` and `is_of_program`, build `Subject` and `Role`, execute `bwrap` sandboxes, record step receipts in `snek_ledger`, and settle verdicts via `snek_plan` + `snek_standing` (rejected: trusting the untrusted Rust shell to execute `bwrap` and supply step receipts to a read-only verifier).
 - ✅ Run `snek-runner` outside the sandbox and spawn `bwrap` directly for each step (mirroring [`snek/src/sandbox.rs`](/snek/src/sandbox.rs) so native and Rust `snek` share identical canonical sealed-spec digests and cache entries, using ~40 lines of C around `posix_spawn` and `waitpid` until Rattle has `std::process`, since [the pinned Rattle is trusted](/AGENTS.md)) (rejected: running a native decider inside a sandbox beside a Rust runner outside; running through `mir2rs`).
 - ✅ Upgrade the kept kernel crates (`snek_schedule`, `snek_plan`, `snek_ledger`) off quadratic scans and deep clones in [snek-rattle-scale.md](/quest/m12/snek-rattle-scale.md) before switching the default binary so native `snek` scales cleanly to 500+ crates (rejected: switching the default first with `O(S^2)`/`O(C^2 * I^2)` loops intact).
@@ -27,7 +27,6 @@ Decided 2026-12-25:
 
 ## Required
 
-- [Trim m12 native Rattle TCB to the 6 proven kernel crates](/quest/m12/snek-kernel-trim.md) - retires the 6 non-TCB `snek_*` crates and folds proven `declares_foreign` + `modules::of_program` into the 6-crate kernel
 - [Eliminate quadratic loops in proven snek kernel crates](/quest/m12/snek-rattle-scale.md) - removes `O(S^2)`/`O(C^2 * I^2)` bottlenecks and adds weighted budgets before switching the default binary
 
 ## Related

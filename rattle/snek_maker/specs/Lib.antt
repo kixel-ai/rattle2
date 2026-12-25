@@ -1,6 +1,0 @@
--- The names that the crate's clauses use.
-
-pub mod Lemmas
-pub mod Puts
-unfoldable pub from Puts use AreLinked, HasAim, AreClaimed, IsAbout, IsAboutLast, IsLinked, IsMade, IsNewest, Kept, SameInputs, proves
-unfoldable pub from Rattle.snek_ledger.specs.Steps use Has, at

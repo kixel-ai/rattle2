@@ -4,6 +4,7 @@ use crate::engine::{Newest, READ_BOOST};
 use crate::stall::{Queued, Stall};
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::Group;
+use track_parts::holes::Holes;
 use track_demand::demand::{Demand, Range};
 use track_late::arrivals::Arrivals;
 use track_ledger::ledger::{Bill, Entry, FLOATING, FREE, HELD, Ledger, PINNED, PINS};
@@ -143,6 +144,8 @@ pub(crate) struct Track {
     /// Whether evicted groups can be asked for again.
     pub fills: bool,
     pub line: Timeline,
+    /// Which keys have no group for good.
+    pub holes: Holes,
     /// When its groups came, and at what time each starts.
     pub came: Arrivals,
     /// How old a group may get for anyone, which its publisher says.

@@ -6,6 +6,7 @@
 #![never_panics]
 
 pub mod group;
+pub mod holes;
 pub mod owed;
 pub mod tail;
 pub mod timeline;

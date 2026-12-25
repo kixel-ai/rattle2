@@ -1,0 +1,199 @@
+//! Which of a track's keys have no group for good, and what changed last. Whoever has to say what became of each key looks
+//! here, and doesn't wait for any.
+
+use rangemap::set::RangeInclusiveSet;
+use std::collections::VecDeque;
+
+/// How many runs of each kind it tells apart.
+pub const RUNS_MAX: usize = 64;
+
+/// How many changes it remembers.
+pub const CHANGES_MAX: usize = 16;
+
+/// Some keys that changed: they have no group for good, or got one after a later one had come.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Change {
+    pub from: u64,
+    /// The last of them.
+    pub to: u64,
+    /// The group of this one key came late.
+    pub came: bool,
+}
+
+/// Keys without a group, from the first to before the end.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Hole {
+    pub from: u64,
+    pub end: u64,
+    /// The publisher said that they never get one.
+    pub is_skip: bool,
+}
+
+/// A run of `lost` that isn't in there yet, as a track mostly loses one group after the other.
+#[derive(Clone, Copy)]
+struct Run {
+    from: u64,
+    to: u64,
+}
+
+#[derive(Drop)]
+pub struct Holes {
+    /// What the publisher said that it never makes.
+    skips: RangeInclusiveSet,
+    /// What was evicted, dropped or given up.
+    lost: RangeInclusiveSet,
+    run: Option<Run>,
+    changes: VecDeque<Change>,
+    /// How many changes there were.
+    count: u64,
+    ghost few: {
+        (length skips ≤ types.holes-RUNS_MAX) × (length lost ≤ types.holes-RUNS_MAX) × (length changes ≤ types.holes-CHANGES_MAX)
+    },
+}
+
+/// The first run at or after a key, cut to start there.
+#[total]
+fn next_of(set: &RangeInclusiveSet, key: u64) -> Option<(u64, u64)> {
+    let run = set.overlapping(&(key..=u64::MAX)).next()?;
+    Some(((*run.start()).max(key), *run.end()))
+}
+
+/// Adds a run. Where that makes too many, the two lowest become one, and what was between them comes out.
+#[total]
+fn add(set: &mut RangeInclusiveSet, from: u64, to: u64) -> Option<(u64, u64)>
+    requires { length set.old ≤ types.holes-RUNS_MAX }
+    ensures { length set.new ≤ types.holes-RUNS_MAX }
+{
+    let mut runs = std::mem::replace(set, RangeInclusiveSet::new());
+    runs.insert(&(from..=to));
+    let mut between = None;
+    if runs.len() > RUNS_MAX {
+        if let Some(first) = runs.first() {
+            let after = (*first.end()).saturating_add(1);
+            if let Some((next, _)) = next_of(&runs, after) {
+                let before = next.saturating_sub(1).max(after);
+                runs.insert(&(after..=before));
+                between = Some((after, before));
+            }
+        }
+    }
+    // Each addition adds one run at most, so this never forgets any.
+    if runs.len() <= RUNS_MAX {
+        *set = runs;
+    }
+    between
+}
+
+impl Holes {
+    #[total]
+    pub fn new() -> Holes {
+        Holes { skips: RangeInclusiveSet::new(), lost: RangeInclusiveSet::new(), run: None, changes: VecDeque::new(), count: 0 }
+    }
+
+    #[total]
+    fn change(&mut self, change: Change) {
+        self.count = self.count.saturating_add(1);
+        if self.changes.len() >= CHANGES_MAX {
+            self.changes.pop_front();
+        }
+        self.changes.push_back(change);
+    }
+
+    /// A group came after a later one had.
+    #[total]
+    pub fn came(&mut self, key: u64) {
+        self.change(Change { from: key, to: key, came: true });
+    }
+
+    /// These keys, up to the last one, get no group any more. Too many runs of them become fewer, with what is between them.
+    #[inline]
+    #[total]
+    pub fn lose(&mut self, from: u64, to: u64) {
+        if let Some(run) = &mut self.run {
+            if run.from <= from && from.checked_sub(1).is_some_and(|before| before <= run.to) {
+                if to > run.to {
+                    run.to = to;
+                    self.change(Change { from, to, came: false });
+                }
+                return;
+            }
+        }
+        self.lose_elsewhere(from, to);
+    }
+
+    #[cold]
+    #[total]
+    fn lose_elsewhere(&mut self, from: u64, to: u64) {
+        if let Some(run) = self.run {
+            if let Some((from, to)) = add(&mut self.lost, run.from, run.to) {
+                self.change(Change { from, to, came: false });
+            }
+        }
+        self.run = Some(Run { from, to: to.max(from) });
+        self.change(Change { from, to: to.max(from), came: false });
+    }
+
+    /// The publisher never makes these groups. Of too many runs the lowest only counts as lost.
+    #[total]
+    pub fn skip(&mut self, from: u64, to: u64) {
+        let mut skips = std::mem::replace(&mut self.skips, RangeInclusiveSet::new());
+        skips.insert(&(from..=to.max(from)));
+        let mut lost = None;
+        if skips.len() > RUNS_MAX {
+            if let Some(first) = skips.first() {
+                skips.remove(&first);
+                lost = Some((*first.start(), *first.end()));
+            }
+        }
+        if skips.len() <= RUNS_MAX {
+            self.skips = skips;
+        }
+        if let Some((from, to)) = lost {
+            self.lose_elsewhere(from, to);
+        }
+        self.change(Change { from, to: to.max(from), came: false });
+    }
+
+    /// The first keys from this one on that have no group for good. All of a kind: another may follow at once.
+    #[total]
+    pub fn next(&self, key: u64) -> Option<Hole> {
+        let skip = next_of(&self.skips, key);
+        let mut lost = next_of(&self.lost, key);
+        if let Some(run) = self.run {
+            if run.to >= key && lost.is_none_or(|it| run.from < it.0) {
+                lost = Some((run.from.max(key), run.to));
+            }
+        }
+        match (skip, lost) {
+            (Some((from, to)), Some((start, _))) if from <= start => {
+                Some(Hole { from, end: to.saturating_add(1), is_skip: true })
+            }
+            (Some((next, _)), Some((from, to))) => {
+                Some(Hole { from, end: to.saturating_add(1).min(next), is_skip: false })
+            }
+            (Some((from, to)), None) => Some(Hole { from, end: to.saturating_add(1), is_skip: true }),
+            (None, Some((from, to))) => Some(Hole { from, end: to.saturating_add(1), is_skip: false }),
+            (None, None) => None,
+        }
+    }
+
+    /// How many changes there were.
+    #[inline]
+    #[total]
+    pub fn count(&self) -> u64
+        ensures { result ≡ self.now.count }
+    {
+        self.count
+    }
+
+    /// The change after so many. `None` if it is forgotten, or if there is none yet.
+    #[total]
+    pub fn after(&self, count: u64) -> Option<Change> {
+        let behind = self.count.checked_sub(count)?;
+        if behind == 0 {
+            return None;
+        }
+        let at = (self.changes.len() as u64).checked_sub(behind)?;
+        self.changes.get(at as usize).copied()
+    }
+}

@@ -6,7 +6,7 @@
 
 ghost { from Rattle.ffi_runtime.specs.Gate use alone, empties, holds, leaves, lent, moved, releases, renews, returns, shares, taken, takes };
 ghost { from Rattle.ffi_runtime.specs.Nodes use Happened, IsLend };
-ghost { from Rattle.ffi_cases.specs.Walks use Answers, At, Goes, IsStopped, IsWalk, at_first, borrowed, exclusive, gone, outlived, went, why };
+ghost { from Rattle.ffi_cases.specs.Walks use Answers, At, Closing, Goes, IsStopped, IsWalk, at_first, borrowed, exclusive, gave, gone, left, outlived, steps_for, went, why };
 
 use crate::claims::leak;
 use crate::journal::all;
@@ -121,13 +121,27 @@ fn put_back(object: &Object<Bytes>, owned: Owned<Bytes>, loan: bool, walk: Walk)
     (lend, Walk { first, last, steps: steps + 1 })
 }
 
-fn move_out(owned: Owned<Bytes>, walk: Walk) -> (Box<Bytes>, Walk)
-    requires { (walk.last.name ≡ owned.node.now.log) × (walk.steps < 1000) }
-    ensures { Goes walk empties None result.1 }
+/// It takes two steps if the value comes out: its owner takes it, and then moves it out.
+fn close(object: &Object<Bytes>, walk: Walk) -> (Result<Option<Box<Bytes>>, Status>, Walk)
+    requires { (walk.last.name ≡ object.now.node.now.log) × (walk.steps < 1000) }
+    ensures { Closing walk (gave result.0) result.1 }
 {
     let Walk { first, last, steps } = walk;
-    let (bytes, last) = owned.move_out(last);
-    (bytes, Walk { first, last, steps: steps + 1 })
+    let (closed, last) = object.close(last);
+    let took = if let Ok(Some(_)) = &closed { 2 } else { 1 };
+    prove! { took ≡ steps_for (gave closed) };
+    (closed, Walk { first, last, steps: steps + took })
+}
+
+fn end(object: Object<Bytes>, walk: Walk) -> (End<Bytes>, Walk)
+    requires { (walk.last.name ≡ object.node.now.log) × (walk.steps < 1000) }
+    ensures { Closing walk (left result.0) result.1 }
+{
+    let Walk { first, last, steps } = walk;
+    let (end, last) = object.end(last);
+    let took = if let End::Gone(Some(_)) = &end { 2 } else { 1 };
+    prove! { took ≡ steps_for (left end) };
+    (end, Walk { first, last, steps: steps + took })
 }
 
 /// Whether it was refused, for this reason.
@@ -143,7 +157,22 @@ fn refuses<T>(answer: Result<T, Status>, status: Status) -> bool
     }
 }
 
-/// A value is lent, used, changed and moved out. If this gives a `Walk`, something else used the value in between.
+/// Whether this became of it: `None` if a value came out.
+fn left_as(end: End<Bytes>, expected: Option<Status>) -> bool
+    ensures { result ≡ false → left end ≢ expected }
+{
+    let found = match end {
+        End::Gone(Some(_bytes)) => None,
+        End::Gone(None) => Some(Status::Moved),
+        End::Busy(object, status) => {
+            object.leak();
+            Some(status)
+        }
+    };
+    found == expected
+}
+
+/// A value is lent, used, changed and closed. If this gives a `Walk`, something else used the value in between.
 pub fn a_borrow(bytes: Bytes) -> Option<Walk>
     ensures { IsStopped result }
 {
@@ -206,14 +235,21 @@ pub fn a_borrow(bytes: Bytes) -> Option<Walk>
         leak(object);
         return Some(walk);
     }
-    // Then it moves out, and is gone.
-    let (turn, walk) = take(&object, walk);
-    prove! { At walk 13 1 (taken false) borrow.lend.epoch 0 × Answers walk (why turn) went };
-    let Ok(turn) = turn else {
+    is_closed(object, borrow, walk)
+}
+
+/// The rest of that walk: closing the value gives it back, and then it is gone.
+fn is_closed(object: Object<Bytes>, borrow: Ref<u8>, walk: Walk) -> Option<Walk>
+    requires names { (walk.last.name ≡ object.node.now.log) × (borrow.lend.node.now ≡ object.node.now) }
+    requires here { At walk 12 1 (lent false 0) borrow.lend.epoch 0 }
+    ensures { IsStopped result }
+{
+    let (closed, walk) = close(&object, walk);
+    prove! { Answers walk (gave closed) went };
+    let Ok(Some(_bytes)) = closed else {
         leak(object);
         return Some(walk);
     };
-    let (_, walk) = move_out(object.own(turn), walk);
     prove! { At walk 14 2 moved borrow.lend.epoch 0 };
     let (shared, walk) = share(&object, walk);
     prove! { At walk 15 2 moved borrow.lend.epoch 0 × Answers walk (why shared) gone };
@@ -233,7 +269,11 @@ pub fn a_borrow(bytes: Bytes) -> Option<Walk>
         leak(object);
         return Some(walk);
     }
-    finish(object, walk.last);
+    let (end, walk) = end(object, walk);
+    prove! { Answers walk (left end) gone };
+    if !left_as(end, Some(Status::Moved)) {
+        return Some(walk);
+    }
     None
 }
 
@@ -302,16 +342,13 @@ pub fn a_loan(bytes: Bytes) -> Option<Walk>
     }
     let walk = end_shared(shared, walk);
     prove! { At walk 12 2 (lent false 0) loan.epoch 1 };
-    finish(object, walk.last);
-    None
-}
-
-fn finish(object: Object<Bytes>, since: Seen) {
-    let (end, _) = object.end(since);
-    match end {
-        End::Gone(_bytes) => {}
-        End::Busy(object, _) => object.leak(),
+    // Its end gives the value back.
+    let (end, walk) = end(object, walk);
+    prove! { Answers walk (left end) went };
+    if !left_as(end, None) {
+        return Some(walk);
     }
+    None
 }
 
 /// For `test.c`, in which nobody else uses these values: at which step a walk stopped, or 0 if none did. No contract says that it is 0.

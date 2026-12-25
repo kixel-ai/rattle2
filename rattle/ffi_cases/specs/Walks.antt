@@ -1,9 +1,10 @@
 -- How far a walk of `walks.rt` is. What it promises is `IsStrange` alone, and the rest is how its proof goes.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.ffi_cases.types use walks-Walk
-from Rattle.ffi_runtime.specs.Gate use Event, Phase, State, limit, next, refuses, replay
+from Rattle.ffi_runtime.specs.Gate use Event, Phase, State, empties, limit, next, refuses, replay, takes
 from Rattle.ffi_runtime.specs.Nodes use Refuses
-from Rattle.ffi_runtime.types use gate-Status
+from Rattle.ffi_runtime.specs.Objects use End
+from Rattle.ffi_runtime.types use gate-Status, object-End
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Result, ◌⊎◌
 from native.List use length
@@ -31,6 +32,25 @@ Goes old event answer new =
     (new.first ≡ old.first) × (new.steps ≡ old.steps + 1) × (IsStrange old → IsStrange new)
       × (IsStrange new
         ⊎ ((replay new.last.items ≡ next (replay old.last.items) event) × Refuses (refuses (replay old.last.items) event) answer))
+
+-- What closing it or ending it gave: `none` stands for its value, which takes two steps.
+abbrev pub gave : {T : Type 0} → Result (Option T) gate-Status → Option gate-Status
+gave (Ok (some _)) = none
+gave (Ok none) = some gate-Status.Moved
+gave (Err status) = some status
+
+abbrev pub left : {T : Type 0} → End T → Option gate-Status
+left (object-End.Gone (some _)) = none
+left (object-End.Gone none) = some gate-Status.Moved
+left (object-End.Busy _ status) = some status
+
+abbrev pub steps_for : Option gate-Status → ℕ
+steps_for none = 2
+steps_for (some _) = 1
+
+abbrev pub Closing : walks-Walk → Option gate-Status → walks-Walk → Type 0
+Closing old none new = (between : walks-Walk) × Goes old takes none between × Goes between empties none new
+Closing old (some status) new = Goes old takes (some status) new
 
 -- Where it is after so many steps, unless something else happened. A borrow of epoch `at` was lent when the epoch had moved on `lent` times.
 abbrev pub At : walks-Walk → (steps moved : ℕ) → Phase → (at lent : ℕ) → Type 0

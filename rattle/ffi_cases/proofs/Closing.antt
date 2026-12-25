@@ -1,0 +1,117 @@
+-- What `close` and `end` of a walk give.
+from RattleGenerated.Prelude use ThisTarget
+mod Closing ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.ffi_cases.crate.proofs.Steps use Answered, goes, to, went
+from Rattle.ffi_cases.specs.Walks use Answers, At, Closing, Goes, IsStrange, IsWalk, gave, left, steps_for
+from Rattle.ffi_cases.types use walks-Walk
+from Rattle.ffi_runtime.specs.Gate use empties, encode, is_moved, State, after, is_loan, lent, moved, next, refuses, refuses_alone, replay, taken, takes, unless
+from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, Names, Refuses
+from Rattle.ffi_runtime.specs.Objects use Closes, End, Ends, FindsGone, TakesTurn
+from Rattle.ffi_runtime.types use gate-Status, object-End
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Err, Ok, Result, inl, inr, min, ◌⊎◌
+from RattleOwnership.Model use Model
+from native.List use length, length-append, length-take, take, take-length
+from std.Bool use Bool, false
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+found : {past : List Model} → (replay past).phase ≡ moved → Refuses (refuses (replay past) takes) (some gate-Status.Moved)
+found gone = subst (λ it. Refuses (refuses_alone it) (some gate-Status.Moved)) (sym gone) refl
+
+-- Its value came out, in two steps.
+two : {of : Names} {old new : walks-Walk} {between : Log}
+    → IsWalk old.first old.last old.steps
+    → old.last.name ≡ of.log
+    → new.first ≡ old.first
+    → new.steps ≡ old.steps + 2
+    → TakesTurn of old.last between
+    → Happened of between empties new.last
+    → Closing old none new
+two {of} {old} {new} {between} (name, least) named first steps (past, is, before, free) (past_two, is_two, before_two) =
+    let middle : walks-Walk = record { first = old.first; last = between; steps = old.steps + 1 } in
+    let named_then : between.name ≡ of.log = ap (λ (it : Log). it.name) is in
+    let short : length old.last.items ≤ length past =
+        omega (ap length (before named) ∙ length-take (length old.last.items) past) in
+    let long : length between.items ≡ length past + 1 = ap (λ (it : Log). length it.items) is ∙ length-append past [ encode takes ] in
+    (middle, goes {of = of} {old = old} {new = middle} {event = takes} (name, least) named refl refl (past, is, before, went free),
+      goes {of = of} {old = middle} {new = new} {event = empties} {answer = none}
+        (named_then ∙ sym named ∙ name, omega (least, short, long)) named_then first (steps ∙ omega) (past_two, is_two, before_two, refl))
+
+pub closes : {of : Names} {T : Type 0} {old new : walks-Walk} (answer : Result (Option T) gate-Status)
+    → IsWalk old.first old.last old.steps
+    → old.last.name ≡ of.log
+    → new.first ≡ old.first
+    → Closes of old.last answer new.last
+    → new.steps ≡ old.steps + steps_for (gave answer)
+    → Closing old (gave answer) new
+closes {of} (Ok (some _)) walk named first (between, took, emptied) steps = two {of = of} walk named first steps took emptied
+closes {of} (Ok none) walk named first (past, is, before, gone) steps =
+    goes {of = of} {event = takes} walk named first steps (past, is, before, found gone)
+closes {of} (Err _) walk named first (past, is, before, refused, _) steps =
+    goes {of = of} {event = takes} walk named first steps (past, is, before, refused)
+
+pub ends : {of : Names} {T : Type 0} {old new : walks-Walk} (end : End T)
+    → IsWalk old.first old.last old.steps
+    → old.last.name ≡ of.log
+    → new.first ≡ old.first
+    → Ends of old.last end new.last
+    → new.steps ≡ old.steps + steps_for (left end)
+    → Closing old (left end) new
+ends {of} (object-End.Gone (some _)) walk named first (past, is, before, free) steps =
+    let first_two = past ++ [ encode takes ] in
+    two {of = of} {between = record { name = of.log; items = first_two }} walk named first steps
+      (past, refl, before, free) (first_two, is, λ _. sym (take-length first_two))
+ends {of} (object-End.Gone none) walk named first (past, is, before, gone) steps =
+    goes {of = of} {event = takes} walk named first steps (past, is, before, found gone)
+ends {of} (object-End.Busy _ _) walk named first ((past, is, before, refused, _), _) steps =
+    goes {of = of} {event = takes} walk named first steps (past, is, before, refused)
+
+takes_free : (now : State) → now.phase ≡ lent false 0
+    → (refuses now takes ≡ none) × ((next now takes).phase ≡ taken false) × ((next now takes).epoch ≡ now.epoch + 0)
+takes_free now phase =
+    let free : refuses now takes ≡ none = ap refuses_alone phase in
+    let then : next now takes ≡ after now takes = ap (λ it. unless it now (after now takes)) free in
+    (free, ap (λ (it : State). it.phase) then ∙ ap (λ it. taken (is_loan it)) phase, ap (λ (it : State). it.epoch) then ∙ omega)
+
+takes_gone : (now : State) → now.phase ≡ moved
+    → (refuses now takes ≡ some is_moved) × ((next now takes).phase ≡ moved) × ((next now takes).epoch ≡ now.epoch + 0)
+takes_gone now phase =
+    let gone : refuses now takes ≡ some is_moved = ap refuses_alone phase in
+    let then : next now takes ≡ now = ap (λ it. unless it now (after now takes)) gone in
+    (gone, ap (λ (it : State). it.phase) then ∙ phase, ap (λ (it : State). it.epoch) then ∙ omega)
+
+-- With nobody else, it comes out from here.
+pub comes_out : {old new : walks-Walk} {steps moved at lend : ℕ} (answer : Option gate-Status)
+    → At old steps moved (lent false 0) at lend
+    → Closing old answer new
+    → Answers new answer none
+comes_out none _ _ = inr refl
+comes_out {old} {new} (some status) here one =
+    (to {old = old} {new = new} {event = takes} {expected = none} 0 here one (λ now _ phase _ _ _. takes_free now phase)).1
+
+-- And then none is here.
+pub is_gone : {old new : walks-Walk} {steps up at lend : ℕ}
+    → At old steps up (lent false 0) at lend
+    → Closing old none new
+    → At new (steps + 1 + 1) (up + 0 + 1) moved at lend
+is_gone {old} {new} here (between, one, other) =
+    let there = (to {old = old} {new = between} {event = takes} {expected = none} 0 here one (λ now _ phase _ _ _. takes_free now phase)).0 in
+    (to {old = between} {new = new} {event = empties} {expected = none} 1 there other (λ _ _ _ _ _ _. (refl, refl, refl))).0
+
+-- Nor does anything come out twice.
+pub stays_gone : {old new : walks-Walk} {steps up at lend : ℕ} (answer : Option gate-Status)
+    → At old steps up moved at lend
+    → Closing old answer new
+    → Answers new answer (some gate-Status.Moved)
+stays_gone {old} {new} (some status) here one =
+    (to {old = old} {new = new} {event = takes} {expected = some is_moved} 0 here one (λ now _ phase _ _ _. takes_gone now phase)).1
+stays_gone {old} {new} none here (between, one, (_, _, still, _)) =
+    elim (to {old = old} {new = between} {event = takes} {expected = some is_moved} 0 here one (λ now _ phase _ _ _. takes_gone now phase)).1 [
+      inl odd ↦ inl (still odd)
+      | inr never ↦ absurd (grind (auto, never))
+    ]

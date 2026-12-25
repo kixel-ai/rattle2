@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Claims
+pub mod Closing
 pub mod Over
 pub mod Steps
 pub mod Walks

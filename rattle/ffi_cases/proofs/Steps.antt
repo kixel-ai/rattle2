@@ -96,7 +96,7 @@ Answered of since event answer seen =
       × Extends since (record { name = of.log; items = past }) × Refuses (refuses (replay past) event) answer
 
 -- A use that went wasn't refused.
-went : {why : Option Refusal} → why ≡ none → Refuses why none
+pub went : {why : Option Refusal} → why ≡ none → Refuses why none
 went is = subst (λ it. Refuses it none) (sym is) refl
 
 pub began : {T : Type 0} {of : Names} {since seen : Log} (answer : Result (Shared T) gate-Status)

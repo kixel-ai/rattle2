@@ -55,6 +55,30 @@ Settles rest turn fresh link =
     IsTurn turn rest.own.name rest.link.1.name 0 × (link.name ≡ rest.link.1.name)
       × ((replay rest.log.items).phase ≡ lent false 0) × ((replay rest.log.items).atom ≡ fresh)
 
+-- After all that was before, its owner took the value and moved it out, at once.
+abbrev pub TakesOut : Names → (since : Log) → Log → Type 0
+TakesOut of since seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = (past ++ [ encode takes ]) ++ [ encode empties ] })
+      × Extends since (record { name = of.log; items = past }) × (refuses (replay past) takes ≡ none)
+
+-- The same, before it moved it out.
+abbrev pub TakesTurn : Names → (since : Log) → Log → Type 0
+TakesTurn of since seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+      × Extends since (record { name = of.log; items = past }) × (refuses (replay past) takes ≡ none)
+
+-- None was there.
+abbrev pub FindsGone : Names → (since : Log) → Log → Type 0
+FindsGone of since seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+      × Extends since (record { name = of.log; items = past }) × ((replay past).phase ≡ moved)
+
+abbrev pub IsBusy : Names → (since : Log) → Status → Log → Type 0
+IsBusy of since status seen =
+    (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
+      × Extends since (record { name = of.log; items = past })
+      × Refuses (refuses (replay past) takes) (some status) × (status ≡ gate-Status.Moved → ⊥)
+
 mod _ {T : Type 0} where
   -- What the turn's half counts says what is here.
   abbrev pub IsPlace : Place T → (lends : ℕ) → Type 0
@@ -92,23 +116,6 @@ mod _ {T : Type 0} where
   Settled _ (Err _) = Unit {0}
   Settled of (Ok (inner, seen)) = Filled of seen × (inner.link.name ≡ of.link)
 
-  -- After all that was before, its owner took the value and moved it out, at once.
-  abbrev pub TakesOut : Names → (since : Log) → Log → Type 0
-  TakesOut of since seen =
-      (past : List Model) × (seen ≡ record { name = of.log; items = (past ++ [ encode takes ]) ++ [ encode empties ] })
-        × Extends since (record { name = of.log; items = past }) × (refuses (replay past) takes ≡ none)
-
-  abbrev pub FindsGone : Names → (since : Log) → Log → Type 0
-  FindsGone of since seen =
-      (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
-        × Extends since (record { name = of.log; items = past }) × ((replay past).phase ≡ moved)
-
-  abbrev pub IsBusy : Names → (since : Log) → Status → Log → Type 0
-  IsBusy of since status seen =
-      (past : List Model) × (seen ≡ record { name = of.log; items = past ++ [ encode takes ] })
-        × Extends since (record { name = of.log; items = past })
-        × Refuses (refuses (replay past) takes) (some status) × (status ≡ gate-Status.Moved → ⊥)
-
   abbrev pub Outs : Names → (since : Log) → Out T → Log → Type 0
   Outs of since (object-Out.Gone (some _) link) seen = TakesOut of since seen × (link.name ≡ of.link) × (count link ≡ 0)
   Outs of since (object-Out.Gone none link) seen = FindsGone of since seen × (link.name ≡ of.link) × (count link ≡ 0)
@@ -120,9 +127,9 @@ mod _ {T : Type 0} where
   Ends of since (object-End.Gone none) seen = FindsGone of since seen
   Ends of since (object-End.Busy it status) seen = IsBusy of since status seen × (it.node.now ≡ of)
 
-  -- A value came out, or none was there, or it was refused for what the machine says.
+  -- A value came out, which nobody else used then, or none was there, or it was refused for what the machine says.
   abbrev pub Closes : Names → (since : Log) → Result (Option T) Status → Log → Type 0
-  Closes of since (Ok (some _)) seen = Happened of since empties seen
+  Closes of since (Ok (some _)) seen = (between : Log) × TakesTurn of since between × Happened of between empties seen
   Closes of since (Ok none) seen = FindsGone of since seen
   Closes of since (Err status) seen = IsBusy of since status seen
 

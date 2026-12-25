@@ -71,9 +71,10 @@ claims-change-returns-in-Closes known =
     let of = known.args.object.now.node.now in
     elim known.after-match-closed.branch [
       inl way ↦
-        let closed : Happened of known.args.since empties known.close-closed.result.1 =
+        let (between, (past, is, before, _), emptied) =
             subst (λ it. Closes of known.args.since it known.close-closed.result.1) (way.in-Ok.is ∙ ap Ok way.in-Some.is) known.close-closed.ensures.value in
-        subst (HasChanged of known.args.since) (sym way.value-is) (empties, (λ _. refl), closed)
+        subst (HasChanged of known.args.since) (sym way.value-is)
+            (empties, (λ _. refl), happened_later {of = of} {one = takes} {other = empties} (past, is, before) emptied)
       | inr way ↦ subst (HasChanged of known.args.since) (sym way.value-is) tt
     ]
 

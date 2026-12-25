@@ -2,19 +2,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Walks ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.ffi_cases.crate.needs use
-    walks-a_borrow-prove-12-goal, walks-a_borrow-prove-15-goal, walks-a_borrow-prove-goal, walks-a_loan-prove-11-goal,
-    walks-a_loan-prove-3-goal, walks-a_loan-prove-goal, walks-end_entered-returns-goal, walks-end_shared-returns-goal, walks-end_using-returns-goal, walks-enter-returns-clause-goes-goal,
-    walks-give_back-returns-goal, walks-hold-returns-clause-goes-goal, walks-move_out-returns-goal, walks-put_back-returns-clause-goes-goal,
+    walks-a_borrow-prove-12-goal, walks-is_closed-prove-2-goal, walks-a_borrow-prove-goal, walks-a_loan-prove-11-goal,
+    walks-a_loan-prove-3-goal, walks-a_loan-prove-goal, walks-close-returns-goal, walks-end-returns-goal, walks-end_entered-returns-goal, walks-end_shared-returns-goal, walks-end_using-returns-goal, walks-enter-returns-clause-goes-goal,
+    walks-give_back-returns-goal, walks-hold-returns-clause-goes-goal, walks-put_back-returns-clause-goes-goal,
     walks-share-returns-clause-goes-goal, walks-take-returns-clause-goes-goal
 from Rattle.ffi_runtime.specs.Gate use empties, holds, leaves, lent, refuses_shared, releases, renews, returns, shares, takes
 from Rattle.ffi_runtime.specs.Nodes use Lend
+from Rattle.ffi_cases.crate.proofs.Closing use closes, comes_out, ends, is_gone, stays_gone
 from Rattle.ffi_cases.crate.proofs.Steps use at_start, began, entered, goes, lends, to, took_it, used
+from Rattle.ffi_cases.specs.Walks use Closing, gave
+from RattleGenerated.Prelude use Ok
 from std.Bool use false, true
 from std.Option use none
-from std.Path use ap, refl, sym, ◌∙◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
 
 pub walks-share-returns-clause-goes {𝓁} : walks-share-returns-clause-goes-goal {𝓁}
 walks-share-returns-clause-goes known =
@@ -64,10 +67,15 @@ walks-put_back-returns-clause-goes known =
     (fresh, goes {of = known.args.object.now.node.now} {event = renews known.args.loan fresh} known.ranges.walk-invariant.fits known.requires.unnamed-2.0 refl refl
         (past, seen ∙ is, before, refl))
 
-pub walks-move_out-returns {𝓁} : walks-move_out-returns-goal {𝓁}
-walks-move_out-returns known =
-    let (past, is, before) = known.move_out-bytes.ensures.moves in
-    goes {of = known.args.owned.node.now} {event = empties} known.ranges.walk-invariant.fits known.requires.0 refl refl (past, is, before, refl)
+pub walks-close-returns {𝓁} : walks-close-returns-goal {𝓁}
+walks-close-returns known =
+    closes {of = known.args.object.now.node.now} known.close-closed.result.0 known.ranges.walk-invariant.fits known.requires.0 refl
+      known.close-closed.ensures.value (ap (λ n. known.args.walk.steps + n) known.prove)
+
+pub walks-end-returns {𝓁} : walks-end-returns-goal {𝓁}
+walks-end-returns known =
+    ends {of = known.args.object.node.now} known.end-end.result.0 known.ranges.walk-invariant.fits known.requires.0 refl
+      known.end-end.ensures.value (ap (λ n. known.args.walk.steps + n) known.prove)
 
 pub walks-a_borrow-prove {𝓁} : walks-a_borrow-prove-goal {𝓁}
 walks-a_borrow-prove known =
@@ -82,9 +90,11 @@ walks-a_borrow-prove-12 known =
     let (fresh, goes) = known.put_back-walk.ensures.goes in
     (to {old = known.take-turn-3.result.1} {new = known.put_back-walk.result.1} {event = renews false fresh} {expected = none} 1 known.prove-11.0 goes (λ _ _ _ _ _ _. (refl, refl, refl))).0
 
-pub walks-a_borrow-prove-15 {𝓁} : walks-a_borrow-prove-15-goal {𝓁}
-walks-a_borrow-prove-15 known =
-    (to {old = known.take-turn-4.result.1} {new = known.move_out-walk.result.1} {event = empties} {expected = none} 1 known.prove-14.0 known.move_out-walk.ensures.value (λ _ _ _ _ _ _. (refl, refl, refl))).0
+pub walks-is_closed-prove-2 {𝓁} : walks-is_closed-prove-2-goal {𝓁}
+walks-is_closed-prove-2 known =
+    let closed = known.close-closed.result.1 in
+    is_gone {old = known.args.walk} {new = closed} known.requires.here
+      (subst (λ it. Closing known.args.walk (gave it) closed) (known.in-Ok.is ∙ ap Ok known.in-Some.is) known.close-closed.ensures.value)
 
 pub walks-a_loan-prove-3 {𝓁} : walks-a_loan-prove-3-goal {𝓁}
 walks-a_loan-prove-3 known =

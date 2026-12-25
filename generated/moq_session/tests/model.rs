@@ -19,8 +19,8 @@ use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use moq_session as session;
 use moq_session::{
     Announced, Config, DatagramReader, DatagramTrack, Endpoint, Event, Found, Head, HeadersReader,
-    Identity, Inflated, Inflater, Info, Limits, Listed, Origin, Probing, RangeLimits, Reader, Rights, Sending,
-    Start, Step, Stream, Token, Track, Written,
+    Identity, Inflated, Inflater, Info, Limits, Listed, Origin, Probing, RangeLimits, Reader,
+    Rights, Sending, Start, Step, Stream, Token, Track, Written,
 };
 
 #[path = "../../session_model.rs"]

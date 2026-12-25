@@ -2,8 +2,8 @@
 //! it may expect. These are the limits, which no script gets to, and what an application sees.
 
 use moq_session::{
-    Config, Endpoint, Event, Identity, Info, Limits, Origin, Probing, RangeLimits, Rights, Stream,
-    Track, serve_cases,
+    Config, Endpoint, Event, Group, Identity, Info, Limits, Origin, Probing, RangeLimits, Rights,
+    Stream, Track, serve_cases, time_cases,
 };
 
 #[expect(dead_code, reason = "the comparison with moq-net uses the rest")]
@@ -235,7 +235,7 @@ impl Peer {
 }
 
 /// So many random scripts, whose length is below `most`.
-fn scripts(count: u32, most: u64) {
+fn scripts(run: fn(&[u8]) -> u64, count: u32, most: u64) {
     let mut state = 7u64;
     let mut next = || {
         // SplitMix64
@@ -248,7 +248,7 @@ fn scripts(count: u32, most: u64) {
     let count = std::env::var("SCRIPTS").map_or(count, |it| it.parse().expect("a number"));
     for _ in 0..count {
         let script: Vec<u8> = (0..next() % most).map(|_| next() as u8).collect();
-        assert_ne!(serve_cases(&script), 0, "{script:?}");
+        assert_ne!(run(&script), 0, "{script:?}");
     }
 }
 
@@ -256,7 +256,14 @@ fn scripts(count: u32, most: u64) {
 #[test]
 fn any_script_is_served() {
     let (count, most) = if cfg!(miri) { (6, 40) } else { (5000, 120) };
-    scripts(count, most);
+    scripts(serve_cases, count, most);
+}
+
+/// The same on a track with times.
+#[test]
+fn any_script_with_times_is_served() {
+    let (count, most) = if cfg!(miri) { (6, 40) } else { (5000, 120) };
+    scripts(time_cases, count, most);
 }
 
 /// Every script of a few steps, of those that matter most, after these first bytes.
@@ -738,4 +745,146 @@ fn a_dropped_track_says_if_its_broadcast_is_there() {
         let again = peer.ask("v", &[Asked::ALL]);
         assert!(matches!(peer.over_of(again), Some(Over::Reset(_))));
     }
+}
+
+/// A track with times, whose publisher keeps groups for so many milliseconds.
+fn timed(max_age: Option<u64>) -> Info {
+    Info {
+        timescale: Some(1000),
+        max_age,
+        ..Info::new()
+    }
+}
+
+/// A group with one frame that goes until `end`, if that is known yet.
+fn put_until(peer: &mut Peer, track: Track, key: u64, end: Option<u64>) -> Group {
+    let group = peer.end.append(track, key).unwrap();
+    assert_eq!(peer.end.write_at(group, key, &[7], 0), Some(1));
+    if let Some(end) = end {
+        assert!(peer.end.finish_at(group, end));
+    }
+    group
+}
+
+/// The keys of the groups that have a stream. Their frames have times, which `slices` doesn't read.
+fn heads(peer: &Peer) -> Vec<u64> {
+    let head = |it: &Given| {
+        slice(&it.bytes[..2 + usize::from(it.bytes[1])])
+            .unwrap()
+            .key
+    };
+    peer.given
+        .iter()
+        .filter(|it| it.bytes.first() == Some(&0))
+        .map(head)
+        .collect()
+}
+
+/// A group may say with its end that no other one starts in its time. If it is lost before it has a stream, nobody says so any more,
+/// and the subscription ends only once those keys have a name.
+#[test]
+fn the_time_of_a_lost_group_is_named() {
+    let limits = Limits { groups: 1, ..MANY };
+    let mut peer = Peer::new(config(limits, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    let first = put_until(&mut peer, track, 0, None);
+    let at = peer.ask("v", &[Asked::groups(0, 60)]);
+    assert_eq!(heads(&peer), [0]);
+    // It waits for the first one's stream.
+    let lost = put_until(&mut peer, track, 20, None);
+    put_until(&mut peer, track, 60, Some(90));
+    peer.drive();
+    peer.fin(at);
+    let gaps = |it: &Answer| matches!(it, Answer::Lost(..));
+    let named = |peer: &Peer| Vec::from_iter(peer.answers(at).into_iter().filter(gaps));
+    assert_eq!(named(&peer), []);
+    peer.end.abort(lost);
+    assert!(peer.end.finish_at(first, 20));
+    peer.drive();
+    // `append` had said that no group is behind the lost one.
+    let lost = [
+        Answer::Lost(Why::Drop, 20, 21),
+        Answer::Lost(Why::Skip, 21, 60),
+    ];
+    assert_eq!(named(&peer), lost);
+    assert_eq!(heads(&peer), [0]);
+    assert_eq!(peer.over_of(at), Some(Over::Fin));
+}
+
+/// A subscriber tells only so many runs of keys apart, so it hears of a gap no sooner than of the group before that.
+#[test]
+fn a_gap_is_named_after_the_group_before_it() {
+    for info in [Info::new(), timed(None)] {
+        let limits = Limits { groups: 4, ..MANY };
+        let mut peer = Peer::new(config(limits, RangeLimits::new()));
+        let is_timed = info.timescale.is_some();
+        let track = peer.track("v", info, 0..0);
+        for key in (0..100).map(|it| 3 * it) {
+            if is_timed {
+                let group = put_until(&mut peer, track, key, None);
+                assert!(peer.end.finish(group));
+            } else {
+                peer.put(track, key);
+                peer.end.declare_gap(track, key + 1, key + 3);
+            }
+        }
+        peer.is_stuck = true;
+        let at = peer.ask("v", &[Asked::ALL]);
+        let named = |peer: &Peer| peer.answers(at).len() - 1;
+        assert!(named(&peer) <= 4, "{}", named(&peer));
+        peer.is_stuck = false;
+        for it in &mut peer.given {
+            Peer::take(&mut peer.end, it.stream, &mut it.bytes);
+        }
+        peer.drive();
+        assert_eq!(heads(&peer).len(), 100);
+        assert!(named(&peer) >= 99, "{}", named(&peer));
+    }
+}
+
+/// `append` says that no group is between the newest one and the new one, which isn't a loss.
+#[test]
+fn an_appended_group_declares_the_gap() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", timed(None), 0..0);
+    put_until(&mut peer, track, 0, Some(10));
+    let at = peer.ask("v", &[Asked::ALL]);
+    put_until(&mut peer, track, 30, Some(40));
+    peer.drive();
+    assert_eq!(heads(&peer), [0, 30]);
+    assert_eq!(peer.answers(at)[1..], [Answer::Lost(Why::Skip, 10, 30)]);
+}
+
+/// A live join goes back by the media, and not by when that came.
+#[test]
+fn a_live_join_goes_back_by_the_media() {
+    for (min, start) in [(0, 200), (10, 200), (50, 100), (150, 0), (1000, 0)] {
+        let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+        let track = peer.track("v", timed(None), 0..0);
+        // All come at once. The newest frame is at 215.
+        for key in [0, 100] {
+            put_until(&mut peer, track, key, Some(key + 100));
+        }
+        let last = put_until(&mut peer, track, 200, None);
+        assert_eq!(peer.end.write_at(last, 215, &[7], 0), Some(1));
+        let join = Asked {
+            start: Anchor::Live(Some(min), None),
+            ..Asked::ALL
+        };
+        let at = peer.ask("v", &[join]);
+        let Answer::Start(0, Some(first), _) = peer.answers(at)[0] else {
+            panic!("{:?}", peer.answers(at));
+        };
+        assert_eq!(first, start, "{min}");
+    }
+}
+
+/// A group whose publisher keeps nothing behind the newest is evicted, and its stream goes on as urgently as the rest.
+#[test]
+fn an_evicted_group_gets_too_old_as_well() {
+    let script = [
+        223, 56, 0, 0, 0, 0, 0, 234, 0, 78, 0, 85, 105, 0, 200, 0, 0, 0, 0, 0, 66, 0, 144, 0, 67,
+        168, 69, 245, 0, 0, 27, 0, 0, 148, 0, 0, 0, 57, 0, 178, 0, 0, 0, 223, 95, 0, 0, 0,
+    ];
+    assert_ne!(time_cases(&script), 0);
 }

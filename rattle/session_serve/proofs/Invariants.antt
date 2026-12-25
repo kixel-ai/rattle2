@@ -74,7 +74,7 @@ sweep-impl-Publication-heed = record {
 
 abbrev pub sweep-impl-Publication-name_holes {𝓁} : sweep-impl-Publication-name_holes-given {𝓁, _}
 sweep-impl-Publication-name_holes = record {
-  holes = λ now. Goes now.args.self.old now.self.old;
+  holes = λ now. Goes now.args.self.old now.self.old × Few now.self.old;
   holes-measure = λ now. now.steps;
 }
 

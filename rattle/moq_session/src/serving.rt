@@ -209,7 +209,7 @@ impl Scene {
                 // It started in the time of another one.
                 return;
             }
-            self.write(at, how / 4 + frame);
+            self.write(at, (how / 4).saturating_add(frame));
         }
         if is_finished || self.making.len() > 6 {
             self.finish(at, how / 4);
@@ -221,7 +221,7 @@ impl Scene {
         let Some(it) = self.making.get(which) else { return };
         let (key, frame, group) = (it.key, it.frames, it.group);
         let above = self.audit.above(key);
-        let time = if self.is_timed && frame > 0 { it.time.saturating_add(how as u64 % 3).min(above - 1) } else { it.time };
+        let time = if self.is_timed && frame > 0 { it.time.saturating_add(how as u64 % 3).min(above.saturating_sub(1)) } else { it.time };
         let len = length(key, frame);
         let mut bytes = Vec::new();
         'bytes: for at in 0..len {
@@ -595,7 +595,7 @@ pub(crate) fn serve(bytes: &[u8], is_timed: bool) -> Result<u64, u64> {
         refresh_ratio: if refreshes { Some(1) } else { None },
         timescale: if is_timed { Some(10) } else { None },
         max_age: match keeps {
-            Some(it) => Some(it.as_millis() as u64),
+            Some(it) => Some(u64::try_from(it.as_millis()).unwrap_or(u64::MAX)),
             None => None,
         },
         ..Info::new()

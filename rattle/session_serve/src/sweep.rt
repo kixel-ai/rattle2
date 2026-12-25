@@ -40,6 +40,7 @@ impl Publication {
             } else {
                 self.holes = hull(self.holes, change.from, change.to);
             }
+            self.look_behind(engine, change.to);
         }
     }
 
@@ -66,6 +67,21 @@ impl Publication {
                         at = end;
                         continue;
                     }
+                }
+                // A subscriber can't tell more than a few runs of keys apart, so the gaps come no sooner than the groups before them.
+                if self.is_waiting_before(engine, first) {
+                    self.has_waiting = true;
+                    let Some(next) = engine.group_in(self.track, first, last, demand::Order::Ascending) else {
+                        self.holes = None;
+                        return Ok(true);
+                    };
+                    at = next.max(first);
+                    if at >= last {
+                        self.holes = None;
+                        return Ok(true);
+                    }
+                    at += 1;
+                    continue;
                 }
                 // One that is still here goes out, or is lost later.
                 let here = engine.group_in(self.track, first, to, demand::Order::Ascending);
@@ -183,9 +199,11 @@ impl Publication {
             };
             left = to.checked_add(1);
             self.name(first, to, self.why_late(engine, limit))?;
+            self.look_behind(engine, to);
         }
         self.stale = None;
-        Ok(true)
+        // Naming those may have been all that some gaps waited for.
+        Ok(!self.has_waiting || self.holes.is_none())
     }
 
     /// Names a group that is here, with all of its time.
@@ -197,7 +215,32 @@ impl Publication {
             // Some of that may have a name, and more behind it none.
             self.look_after(engine, key.saturating_add(1), key);
         }
-        self.name(key, last, cause)
+        self.name(key, last, cause)?;
+        self.look_behind(engine, last);
+        Ok(())
+    }
+
+    /// The gap behind this group may have waited for it.
+    pub(crate) fn look_behind(&mut self, engine: &Engine, key: u64)
+        ensures { self.new ≡ record self.old { holes = self.new.holes } }
+    {
+        if !self.has_waiting || key == u64::MAX {
+            return;
+        }
+        let to = match engine.group_in(self.track, key + 1, u64::MAX, demand::Order::Ascending) {
+            Some(group) => group.saturating_sub(1),
+            None => u64::MAX,
+        };
+        if to > key {
+            self.holes = hull(self.holes, key + 1, to);
+        }
+    }
+
+    /// Whether the last group before this key still waits for a stream.
+    fn is_waiting_before(&self, engine: &Engine, key: u64) -> bool {
+        let Some(last) = key.checked_sub(1) else { return false };
+        let Some(group) = engine.group_in(self.track, 0, last, demand::Order::Descending) else { return false };
+        self.account.run(group).is_none() && self.ranges.covered(group, group).is_some()
     }
 
     /// Looks again at these keys, and at those after them up to the next group. They may have waited for what the group before them

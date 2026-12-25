@@ -1,1 +1,8 @@
-deps = ["moq_coding", "moq_lite", "rangemap", "track_parts", "track_engine", "session_tracks"]
+deps = [
+  "moq_coding",
+  "moq_lite",
+  "rangemap",
+  "track_parts",
+  "track_engine",
+  "session_tracks",
+]

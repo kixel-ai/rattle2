@@ -71,6 +71,8 @@ pub struct Publication {
     /// Between which keys groups may be gone, and which ones may be too late.
     pub(crate) holes: Option<(u64, u64)>,
     pub(crate) stale: Option<(u64, u64)>,
+    /// Some keys without a group had to wait for a group before them.
+    pub(crate) has_waiting: bool,
     /// When something gets too late, in the engine's ticks.
     pub(crate) due: u64,
     /// The groups whose streams are open, and how many there may be.
@@ -116,6 +118,7 @@ impl Publication {
             changes: engine.changes(track),
             holes: None,
             stale: None,
+            has_waiting: false,
             due: u64::MAX,
             opened: Vec::new(),
             most: most.min(GROUPS_MAX),
@@ -263,7 +266,7 @@ impl Publication {
             return Ok(Pumped::Idle);
         }
         if self.account.is_full() {
-            return self.make_room();
+            return self.make_room(engine);
         }
         let (Some(is_over), Some(next)) = (engine.is_over(self.track), engine.next_key(self.track)) else { return Ok(Pumped::Gone) };
         let pumped = self.look(engine, waker, has_room, is_over, next)?;
@@ -304,7 +307,7 @@ impl Publication {
         }
         if let Some(key) = self.find(engine, next) {
             if self.account.is_full() {
-                return self.make_room();
+                return self.make_room(engine);
             }
             return self.open(engine, waker, key, has_room);
         }
@@ -343,7 +346,7 @@ impl Publication {
                 self.is_through = false;
                 // Some may wait only for groups now that the others didn't give up.
                 self.stale = Some((0, u64::MAX));
-                if self.kind.is_timed {
+                if self.kind.is_timed || self.has_waiting {
                     self.holes = Some((0, u64::MAX));
                 }
             }
@@ -461,7 +464,7 @@ impl Publication {
 
     /// One more group may be a run too many, so the lowest gap between groups of a range is given up, with a word. Without one,
     /// the subscription ends, and the subscriber may ask again.
-    fn make_room(&mut self) -> Result<Pumped, StreamError>
+    fn make_room(&mut self, engine: &Engine) -> Result<Pumped, StreamError>
         ensures { elim result [ Ok it ↦ specs.Opens self.old it self.new | Err _ ↦ specs.Goes self.old self.new ] }
     {
         if self.account.is_closed() {
@@ -469,6 +472,7 @@ impl Publication {
         }
         let Some((first, to)) = self.ranges.lowest_gap(&self.account) else { return Err(StreamError::TooFarBehind) };
         self.name(first, to, Cause::Drop)?;
+        self.look_behind(engine, to);
         Ok(Pumped::Again)
     }
 
@@ -535,6 +539,7 @@ impl Publication {
         }
         self.ranges.pass(key);
         self.opened.push(key);
+        self.look_behind(engine, key);
         let slice = self.slice(key).unwrap_or(Slice { first: 0, end: None });
         Ok(Pumped::Open { reader, key, slice, wanted })
     }
@@ -564,6 +569,7 @@ impl Publication {
             changes: _,
             holes: _,
             stale: _,
+            has_waiting: _,
             due: _,
             opened: _,
             most: _,

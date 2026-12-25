@@ -1,7 +1,7 @@
 //! What the manifest says of a crate that is asked for: what the shell has to read, and what each crate then sees of the others.
 
 use crate::crates::Given;
-use snek_file::entry::{Foreign, Wanted as Listed};
+use snek_file::entry::{Foreign, Js, Wanted as Listed};
 use snek_ledger::ledger::copy;
 use snek_manifest::crates::{Manifest, name_of, place};
 
@@ -18,7 +18,7 @@ pub struct Asked<'a> {
 #[derive(Drop)]
 pub struct Kept<'a> {
     pub shown: Vec<&'a [u8]>,
-    /// Those of C are sorted, whatever the file's order is, as `snek` in Rust has them.
+    /// The names in `[c.exports]` or `[js.exports]` are sorted, whatever the file's order is, as `snek` in Rust has them.
     pub exports: Vec<&'a [u8]>,
     pub interpreted: Vec<&'a [u8]>,
     pub calls: Option<&'a [u8]>,
@@ -36,10 +36,11 @@ pub fn asked<'a>(manifest: &Manifest<'a>, at: usize) -> Option<Asked<'a>> {
         }
     }
     let entry = &manifest.crates[at].file.entry;
-    let kept = match (&entry.c, &entry.rs) {
-        (Some(it), _) => Some(kept(it, true)),
-        (None, Some(it)) => Some(kept(&it.wanted, false)),
-        (None, None) => None,
+    let kept = match (&entry.c, &entry.rs, &entry.js) {
+        (Some(it), _, _) => Some(kept(it, true)),
+        (None, Some(it), _) => Some(kept(&it.wanted, false)),
+        (None, None, Some(it)) => Some(of_js(it)),
+        (None, None, None) => None,
     };
     Some(Asked { folders, kept })
 }
@@ -50,6 +51,23 @@ fn kept<'a>(of: &Listed<'a>, is_c: bool) -> Kept<'a> {
         exports.sort_unstable();
     }
     Kept { shown: same(&of.shown), exports, interpreted: same(&of.interpreted), calls: of.calls }
+}
+
+/// What is printed for JavaScript alone.
+fn of_js<'a>(of: &Js<'a>) -> Kept<'a> {
+    let mut exports = Vec::new();
+    'names: for i in 0..of.exports.len() {
+        if i < of.named {
+            exports.push(of.exports[i]);
+        }
+    }
+    exports.sort_unstable();
+    'others: for i in 0..of.exports.len() {
+        if i >= of.named {
+            exports.push(of.exports[i]);
+        }
+    }
+    Kept { shown: Vec::new(), exports, interpreted: Vec::new(), calls: of.calls }
 }
 
 fn same<'a>(list: &[&'a [u8]]) -> Vec<&'a [u8]> {

@@ -1,0 +1,472 @@
+//! What an end makes of one packet after another. Each line of the log has a datagram of a peer, or of a stranger, and what came of it.
+
+use crate::end::{End, address, at, params};
+use crate::scenes::Log;
+use crate::toys::{Draw, Mask, Opener, Seal, Session, Steady, check, fail, millis};
+use kuic_fields::{ConnectionId, PathId, Side};
+use kuic_frame::Frame;
+use kuic_keys::Keyring;
+use kuic_numbers::Arrivals;
+use kuic_packet::{FixedLength, Header, PacketNumber, SpaceId};
+use kuic_packets_in::{Arrived, Datagram, HandshakeFrame, Kept, Mark, Reader, Reading, Rules, Sealed, Step, Why, open};
+use kuic_settings::{AddressDiscovery, Config};
+use kuic_timing::stats::FrameStats;
+use kuic_timing::{PathTimer, Timer};
+
+const TOKEN: &[u8] = b"token";
+
+/// An end, and what seals packets for it.
+struct Scene {
+    end: End,
+    /// The peer's keys. They seal whatever they are told to.
+    peer: Keyring<Mask, Seal, Opener>,
+    session: Session,
+    kept: Kept,
+    handshaking: bool,
+    draining: bool,
+    /// The bits that the peer turns in the first byte.
+    bits: u8,
+    log: Arrivals,
+    name: &'static str,
+}
+
+fn space_letter(space: SpaceId) -> char {
+    ['I', 'H', 'D'][at(space)]
+}
+
+fn why(it: Why) -> &'static str {
+    match it {
+        Why::Elsewhere => "elsewhere",
+        Why::Unreadable => "unreadable",
+        Why::Draining => "draining",
+        Why::Unwanted => "unwanted",
+        Why::Token => "another token",
+        Why::Forged => "forged",
+        Why::Repeated => "repeated",
+        Why::Full => "one too many",
+    }
+}
+
+impl Scene {
+    /// An end with the keys of all levels up to `highest`, whose handshake is complete if it has those of 1-RTT and `is_done`.
+    fn new(name: &'static str, side: Side, highest: SpaceId, is_done: bool) -> Scene {
+        let session = Session { secret: 9, seals: 1 << 23 };
+        let mut it = Scene {
+            end: End::new(side, Config::default(), 1 << 20, 1),
+            peer: Keyring::new(1 << 20),
+            session,
+            kept: Kept::new(),
+            handshaking: !is_done,
+            draining: false,
+            bits: 0,
+            log: Arrivals::new(8, 0),
+            name,
+        };
+        for space in [SpaceId::Initial, SpaceId::Handshake, SpaceId::Data] {
+            let keys = it.session.level(3 * at(space) as u8 + 1);
+            it.peer.install(space, keys, &mut it.session);
+            if space != SpaceId::Initial && at(space) <= at(highest) {
+                it.end.install(space);
+            }
+        }
+        if is_done {
+            it.end.streams.set_params(params());
+            it.end.established = true;
+        }
+        it
+    }
+
+    /// A packet with these bytes as its frames, and what PADDING it takes to hide its header, sealed by the peer.
+    fn seal(&mut self, space: SpaceId, number: u64, token: &[u8], frames: &[u8]) -> Vec<u8> {
+        let (dst_cid, src_cid) = (ConnectionId::new(&[8; 8]), ConnectionId::new(&[7; 8]));
+        // Without a frame, only a number of four bytes leaves enough to hide.
+        let Some(short) = PacketNumber::new(number, if frames.is_empty() { 0 } else { number.saturating_sub(1) }) else { fail("no such number") };
+        let header = match space {
+            SpaceId::Initial => Header::Initial { dst_cid, src_cid, token_at: 0, token_len: token.len(), number: short, version: 1 },
+            SpaceId::Handshake => Header::Handshake { dst_cid, src_cid, number: short, version: 1 },
+            SpaceId::Data => Header::Short { spin: true, key_phase: self.peer.phase(), dst_cid, number: short },
+        };
+        let mut out = Vec::new();
+        let header = header.write(&mut out, token, 1200);
+        out[0] ^= self.bits;
+        out.extend_from_slice(frames);
+        out.resize(out.len() + 16 + if frames.is_empty() { 0 } else { 3usize.saturating_sub(frames.len()) }, 0);
+        self.peer.seal(space, PathId(0), number, 0, header, &mut out);
+        out
+    }
+
+    /// Hears a packet of the peer with these frames.
+    fn frames(&mut self, log: &mut Log, what: &str, space: SpaceId, number: u64, frames: &[u8]) {
+        let packet = self.seal(space, number, TOKEN, frames);
+        self.hear(log, what, packet, 1, None);
+    }
+
+    fn hear(&mut self, log: &mut Log, what: &str, mut bytes: Vec<u8>, from: u8, mark: Option<Mark>) {
+        let now = self.end.now;
+        let arrived = Arrived { remote: address(from), local: None, mark, at: now, stamp: Some(now) };
+        let mut text = String::new();
+        let (mut datagram, credit) = Datagram::new(&mut bytes);
+        while let Some(sealed) = datagram.next(&FixedLength::new(8), false) {
+            self.packet(sealed, arrived, &mut text);
+        }
+        let context = self.end.context();
+        credit.count(&mut self.end.path, &arrived, None, context, &self.end.frequency);
+        if text.is_empty() {
+            text.push_str(" no packet");
+        }
+        log.0.push_str(self.name);
+        log.0.push('/');
+        log.0.push_str(what);
+        log.0.push(':');
+        log.0.push_str(&text);
+        log.0.push('\n');
+    }
+
+    /// Whether an ACK is due, or a time is set for one.
+    fn acks(&self, space: SpaceId) -> &'static str {
+        let Some(numbers) = self.end.path.spaces.get(space) else { return "" };
+        if numbers.acks.can_send() {
+            "ACK"
+        } else if self.end.path.timers.get(PathTimer::MaxAckDelay).is_some() {
+            "ACK later"
+        } else {
+            "no ACK"
+        }
+    }
+
+    fn packet(&mut self, sealed: Sealed<'_>, arrived: Arrived, text: &mut String) {
+        let context = self.end.context();
+        let reading = Reading {
+            context,
+            handshaking: self.handshaking,
+            draining: self.draining,
+            may_move: self.end.side == Side::Server,
+            token: TOKEN,
+            reset_token: Some(&[0xee; 16]),
+            phase_start: None,
+            frequency: &self.end.frequency,
+        };
+        let reader = Reader { session: &mut self.end.session, timers: &mut self.end.timers, kept: &mut self.kept };
+        let step = open(&mut self.end.path, &mut self.end.ring, &reading, reader, arrived, sealed);
+        let mut stats = FrameStats::ZERO;
+        text.push(' ');
+        match step {
+            Step::Dropped(it) => text.push_str(why(it)),
+            Step::Locked { kept } => text.push_str(if kept { "kept" } else { "not kept" }),
+            Step::Early => text.push_str("early"),
+            Step::Reset => text.push_str("reset"),
+            Step::Plain(it) => {
+                text.push_str(if matches!(it.header, Header::Retry { .. }) { "Retry " } else { "versions " });
+                text.push_str(&(it.bytes.len() - it.header_len).to_string());
+            }
+            Step::Handshake(mut packet) => {
+                let space = packet.space();
+                text.push(space_letter(space));
+                text.push_str(&packet.number().to_string());
+                text.push('[');
+                while let Some(frame) = packet.next(&mut stats) {
+                    match frame {
+                        Ok(HandshakeFrame::Padding | HandshakeFrame::Ping) => text.push('.'),
+                        Ok(HandshakeFrame::Ack(_)) => text.push('a'),
+                        Ok(HandshakeFrame::Crypto(_)) => text.push('c'),
+                        Ok(HandshakeFrame::Close(_)) => text.push('x'),
+                        Err(error) => {
+                            fault(&error, text);
+                            return packet.give_up();
+                        }
+                    }
+                }
+                text.push_str("] ");
+                packet.finish(&mut self.end.path, context.side);
+                text.push_str(self.acks(space));
+            }
+            Step::Data(packet) => self.data(packet, &mut stats, text),
+            Step::Fault(error) => fault(&error, text),
+        }
+    }
+
+    fn data(&mut self, mut packet: kuic_packets_in::DataPacket<'_>, stats: &mut FrameStats, text: &mut String) {
+        let context = self.end.context();
+        text.push('D');
+        text.push_str(&packet.number().to_string());
+        text.push('[');
+        let rules = Rules::new(context.side, &self.end.config);
+        while let Some(frame) = packet.next(&rules, stats) {
+            match frame {
+                Ok(Frame::PathChallenge(_)) => {
+                    text.push('q');
+                    text.push_str(&packet.take_size().to_string());
+                }
+                Ok(frame) => text.push(crate::end::letter(&frame)),
+                Err(error) => {
+                    fault(&error, text);
+                    return packet.give_up();
+                }
+            }
+        }
+        text.push_str("] ");
+        let read = packet.finish(&mut self.end.path, context, millis(25), Some(&mut self.log));
+        text.push_str(self.acks(SpaceId::Data));
+        if read.probes {
+            text.push_str(" probe");
+        }
+        if !read.is_newest {
+            text.push_str(" late");
+        }
+    }
+
+    fn finish(self) {
+        let Scene { end, peer, kept: _, log: _, .. } = self;
+        end.finish();
+        peer.retire();
+    }
+}
+
+fn fault(error: &kuic_frame::TransportError, text: &mut String) {
+    text.push_str("FAULT ");
+    text.push_str(match error.code.known() {
+        Some((name, _)) => name,
+        None => "?",
+    });
+    if let Some(frame) = error.frame {
+        text.push_str(" at ");
+        text.push_str(&frame.0.into_inner().to_string());
+    }
+    text.push_str(": ");
+    text.push_str(&error.reason);
+}
+
+/// Frames as bytes. All but the last three may go in no Initial and no Handshake packet, but in 1-RTT.
+const EACH: [(&str, &[u8]); 25] = [
+    ("RESET_STREAM", &[0x04, 2, 0, 0]),
+    ("STOP_SENDING", &[0x05, 1, 0]),
+    ("NEW_TOKEN", &[0x07, 1, 9]),
+    ("STREAM", &[0x0a, 2, 1, 3]),
+    ("MAX_DATA", &[0x10, 1]),
+    ("MAX_STREAM_DATA", &[0x11, 1, 1]),
+    ("MAX_STREAMS", &[0x12, 1]),
+    ("DATA_BLOCKED", &[0x14, 1]),
+    ("STREAM_DATA_BLOCKED", &[0x15, 2, 1]),
+    ("STREAMS_BLOCKED", &[0x16, 1]),
+    ("NEW_CONNECTION_ID", &[0x18, 1, 0, 4, 1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    ("RETIRE_CONNECTION_ID", &[0x19, 0]),
+    ("PATH_CHALLENGE", &[0x1a, 1, 2, 3, 4, 5, 6, 7, 8]),
+    ("PATH_RESPONSE", &[0x1b, 1, 2, 3, 4, 5, 6, 7, 8]),
+    ("CONNECTION_CLOSE of the application", &[0x1d, 1, 0]),
+    ("HANDSHAKE_DONE", &[0x1e]),
+    ("IMMEDIATE_ACK", &[0x1f]),
+    ("RESET_STREAM_AT", &[0x24, 2, 0, 0, 0]),
+    ("DATAGRAM", &[0x31, 1, 1]),
+    ("ACK_FREQUENCY", &[0x40, 0xaf, 1, 1, 0x54, 0, 1]),
+    ("a type that no frame has", &[0x3f]),
+    ("a frame that breaks off", &[0x10, 0x80, 1]),
+    ("PING", &[0x01]),
+    ("CRYPTO", &[0x06, 0, 1, 5]),
+    ("CONNECTION_CLOSE", &[0x1c, 1, 0, 0]),
+];
+
+/// Each frame at each level, to each side.
+fn table(log: &mut Log) {
+    let mut number = 0;
+    let mut server = Scene::new("table/to a server", Side::Server, SpaceId::Data, false);
+    for (name, bytes) in EACH {
+        number += 1;
+        server.frames(log, name, if number % 2 == 0 { SpaceId::Initial } else { SpaceId::Handshake }, number, bytes);
+    }
+    server.handshaking = false;
+    for (name, bytes) in EACH {
+        number += 1;
+        server.frames(log, name, SpaceId::Data, number, bytes);
+    }
+    server.frames(log, "no frame", SpaceId::Data, 1 << 25, &[]);
+    server.finish();
+    let mut client = Scene::new("table/to a client", Side::Client, SpaceId::Data, true);
+    client.end.config.reset_stream_at = false;
+    client.end.config.datagram.receive_buffer = None;
+    client.end.config.address_discovery = AddressDiscovery::Off;
+    let more: [(&str, &[u8]); 7] = [
+        ("NEW_TOKEN", &[0x07, 1, 9]),
+        ("NEW_TOKEN without one", &[0x07, 0]),
+        ("HANDSHAKE_DONE", &[0x1e]),
+        ("RESET_STREAM_AT that we don't know", &[0x24, 3, 0, 0, 0]),
+        ("DATAGRAM that we don't take", &[0x31, 1, 1]),
+        ("OBSERVED_ADDRESS that we didn't ask for", &[0x80, 0x9f, 0x81, 0xa6, 1, 1, 2, 3, 4, 0, 9]),
+        ("ACK_RECEIVE_TIMESTAMPS that we didn't ask for", &[0x83, 0x17, 0x83, 0x07, 0, 0, 0, 0, 0]),
+    ];
+    for (index, (name, bytes)) in more.into_iter().enumerate() {
+        client.frames(log, name, SpaceId::Data, index as u64, bytes);
+    }
+    client.end.config.datagram.receive_buffer = Some(8);
+    client.end.config.address_discovery = AddressDiscovery::Auto;
+    client.frames(log, "DATAGRAM that is too large", SpaceId::Data, 10, &[0x31, 7, 1, 1, 1, 1, 1, 1, 1]);
+    client.frames(log, "OBSERVED_ADDRESS", SpaceId::Data, 11, more[5].1);
+    client.finish();
+}
+
+/// Packets that come too early, and in what order they are read.
+fn early(log: &mut Log) {
+    let mut client = Scene::new("early/to a client", Side::Client, SpaceId::Initial, false);
+    for number in 0..6 {
+        client.frames(log, "no keys yet", if number % 2 == 0 { SpaceId::Data } else { SpaceId::Handshake }, number, &[1]);
+    }
+    client.end.install(SpaceId::Handshake);
+    client.end.install(SpaceId::Data);
+    let mut text = String::new();
+    while let Some(mut it) = client.kept.unlock(SpaceId::Handshake) {
+        let arrived = it.arrived;
+        client.packet(it.sealed(), arrived, &mut text);
+    }
+    while let Some(mut it) = client.kept.unlock(SpaceId::Data) {
+        let arrived = it.arrived;
+        client.packet(it.sealed(), arrived, &mut text);
+    }
+    check(!client.kept.is_empty(), "no packet waits for the end of the handshake");
+    client.handshaking = false;
+    replay(&mut client, &mut text);
+    log.0.push_str("early/all that was kept:");
+    log.0.push_str(&text);
+    log.0.push('\n');
+    client.finish();
+
+    let mut server = Scene::new("early/to a server", Side::Server, SpaceId::Data, false);
+    for number in 0..18 {
+        server.frames(log, "before the client's last message", SpaceId::Data, number, &[1]);
+    }
+    server.frames(log, "a repeated one", SpaceId::Data, 3, &[1]);
+    server.handshaking = false;
+    let mut text = String::new();
+    replay(&mut server, &mut text);
+    log.0.push_str("early/after that message:");
+    log.0.push_str(&text);
+    log.0.push('\n');
+    server.frames(log, "again a repeated one", SpaceId::Data, 3, &[1]);
+    server.frames(log, "one that had no room", SpaceId::Data, 17, &[1]);
+    server.finish();
+}
+
+fn replay(scene: &mut Scene, text: &mut String) {
+    let mut stats = FrameStats::ZERO;
+    for early in scene.kept.take_early() {
+        text.push(' ');
+        match early.read() {
+            Ok(packet) => scene.data(packet, &mut stats, text),
+            Err(error) => fault(&error, text),
+        }
+    }
+}
+
+/// A stranger, and a network that isn't kind.
+fn strangers(log: &mut Log) {
+    let mut server = Scene::new("strangers/to a server", Side::Server, SpaceId::Data, false);
+    let initial = server.seal(SpaceId::Initial, 0, b"other", &[1]);
+    server.hear(log, "an Initial with another token", initial, 1, None);
+    let genuine = server.seal(SpaceId::Initial, 0, TOKEN, &[1]);
+    server.hear(log, "from elsewhere in the handshake", genuine.clone(), 2, None);
+    let mut forged = genuine.clone();
+    let last = forged.len() - 1;
+    forged[last] ^= 1;
+    server.hear(log, "a changed one", forged, 1, None);
+    server.hear(log, "the genuine one", genuine.clone(), 1, Some(Mark::Ce));
+    server.hear(log, "the genuine one again", genuine.clone(), 1, None);
+    let mut retry = vec![0xf0, 0, 0, 0, 1, 8];
+    retry.extend_from_slice(&[8; 8]);
+    retry.extend_from_slice(&[0; 24]);
+    server.hear(log, "a Retry", retry.clone(), 1, None);
+    let mut versions = vec![0xc0, 0, 0, 0, 0, 8];
+    versions.extend_from_slice(&[8; 8]);
+    versions.extend_from_slice(&[0, 0, 0, 0, 2]);
+    server.hear(log, "other versions", versions.clone(), 1, None);
+    server.hear(log, "no header", vec![0x40, 1, 2], 1, None);
+    let mut both = server.seal(SpaceId::Initial, 1, TOKEN, &[1]);
+    both.extend_from_slice(&server.seal(SpaceId::Handshake, 0, TOKEN, &[6, 0, 1, 5]));
+    both.extend_from_slice(&server.seal(SpaceId::Data, 0, TOKEN, &[1]));
+    server.hear(log, "one of each level", both, 1, None);
+    check(server.end.path.data.total_recvd > 0, "nothing was counted");
+    let counted = server.end.path.data.total_recvd;
+    server.hear(log, "from elsewhere again", genuine, 3, None);
+    check(server.end.path.data.total_recvd == counted, "another address raised the limit");
+    server.finish();
+
+    let mut client = Scene::new("strangers/to a client", Side::Client, SpaceId::Initial, false);
+    client.hear(log, "a Retry", retry.clone(), 1, None);
+    client.hear(log, "other versions", versions, 1, None);
+    let mut reset = vec![0x40; 30];
+    reset.extend_from_slice(&[0xee; 16]);
+    client.end.install(SpaceId::Handshake);
+    client.end.install(SpaceId::Data);
+    client.handshaking = false;
+    client.hear(log, "a late Retry", retry, 1, None);
+    client.draining = true;
+    client.frames(log, "a packet while draining", SpaceId::Data, 0, &[1]);
+    client.hear(log, "a stateless reset while draining", reset, 1, None);
+    client.finish();
+}
+
+/// What a 1-RTT packet does, and that forged ones end the connection.
+fn data(log: &mut Log) {
+    let mut client = Scene::new("data/to a client", Side::Client, SpaceId::Data, true);
+    for (number, what, frame) in [(0, "PADDING through a full router", 0), (1, "a PING through a full router", 1)] {
+        let packet = client.seal(SpaceId::Data, number, TOKEN, &[frame]);
+        client.hear(log, what, packet, 1, Some(Mark::Ce));
+    }
+    client.finish();
+    let mut server = Scene::new("data/to a server", Side::Server, SpaceId::Data, true);
+    server.frames(log, "a PING", SpaceId::Data, 0, &[1]);
+    server.frames(log, "PADDING", SpaceId::Data, 1, &[0; 9]);
+    server.frames(log, "a second PING", SpaceId::Data, 3, &[1]);
+    server.frames(log, "one that was overtaken", SpaceId::Data, 2, &[1]);
+    let mut challenges = Vec::new();
+    for _ in 0..3 {
+        challenges.extend_from_slice(&[0x1a, 1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+    let probe = server.seal(SpaceId::Data, 4, TOKEN, &challenges);
+    server.hear(log, "three challenges from elsewhere", probe, 2, None);
+    check(server.end.path.spin, "a server returns the spin bit");
+    let _ = server.peer.on_acked(PathId(0), 4);
+    server.peer.confirm();
+    let mut session = server.session;
+    check(server.peer.update(&mut session), "no key phase starts");
+    server.frames(log, "the next key phase", SpaceId::Data, 5, &[1]);
+    check(server.end.timers.get(Timer::KeyDiscard).is_some(), "the keys before are never dropped");
+    check(server.end.ring.phase(), "the key phase isn't followed");
+    let mut turned = server.seal(SpaceId::Data, 6, TOKEN, &[1]);
+    turned[0] ^= 0x08;
+    server.hear(log, "reserved bits that the network turned", turned, 1, None);
+    server.bits = 0x08;
+    server.frames(log, "reserved bits of the peer", SpaceId::Data, 6, &[1]);
+    let mut limited = 0;
+    let mut draw = Draw(3);
+    for _ in 0..1009 {
+        let mut text = String::new();
+        let mut bytes = vec![0x40];
+        bytes.extend_from_slice(&[8; 8]);
+        for _ in 0..30 {
+            bytes.push(draw.below(256) as u8);
+        }
+        let now = server.end.now;
+        let arrived = Arrived { remote: address(1), local: None, mark: None, at: now, stamp: None };
+        let (mut datagram, credit) = Datagram::new(&mut bytes);
+        while let Some(sealed) = datagram.next(&FixedLength::new(8), false) {
+            server.packet(sealed, arrived, &mut text);
+        }
+        let context = server.end.context();
+        credit.count(&mut server.end.path, &arrived, None, context, &server.end.frequency);
+        if text == " forged" {
+            check(limited == 0, "a forged packet after the limit");
+        } else {
+            limited += 1;
+            check(text == " FAULT AEAD_LIMIT_REACHED: integrity limit violated", &text);
+        }
+    }
+    log.0.push_str("data/1,010 forged ones, refused after the limit: ");
+    log.0.push_str(&limited.to_string());
+    log.0.push('\n');
+    server.finish();
+}
+
+pub fn all(log: &mut Log) {
+    table(log);
+    early(log);
+    strangers(log);
+    data(log);
+}

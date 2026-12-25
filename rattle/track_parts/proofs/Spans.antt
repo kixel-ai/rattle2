@@ -225,6 +225,23 @@ taken_out next gaps rest gap keys behind apart at is =
     let out = apart_split gap rest keys (subst (λ it. KeysOutside it keys) all apart) in
     ((there.0, there.1, there.2), there.3, out.0, out.1)
 
+-- A gap that goes from those that are left to those that are kept changes nothing about both together.
+pub still_all : (kept more gaps rest all : Gaps) (gap : tail-Gap) → more ≡ kept ++ [ gap ] → get_elem? gaps 0 ≡ Some gap
+    → rest ≡ drop 1 gaps → kept ++ gaps ≡ all → more ++ rest ≡ all
+still_all kept more gaps rest all gap is at left whole =
+    ap (λ it. it ++ rest) is ∙ append_assoc kept [ gap ] rest ∙ sym (ap (λ it. kept ++ it) (popped gaps rest gap at left)) ∙ whole
+
+pub past_in : (from to : ℕ) (kept : Gaps) (gap : tail-Gap) (rest : Gaps) → Past from to (kept ++ (gap ∷ rest))
+    → (to < gap.first) ⊎ (gap.last < from)
+past_in _ _ [] _ _ all = all.0
+past_in from to (_ ∷ kept) gap rest all = past_in from to kept gap rest all.1
+
+pub past_next : (from to : ℕ) (kept gaps rest all : Gaps) (gap : tail-Gap) → get_elem? gaps 0 ≡ Some gap → rest ≡ drop 1 gaps
+    → kept ++ gaps ≡ all → Past from to all → (to < gap.first) ⊎ (gap.last < from)
+past_next from to kept gaps rest all gap at left whole past =
+    past_in from to kept gap rest
+      (subst (λ it. Past from to (kept ++ it)) (popped gaps rest gap at left) (subst (Past from to) (sym whole) past))
+
 pub put_in : (next : ℕ) (gaps more : Gaps) (gap : tail-Gap) (keys : Keys) → more ≡ gaps ++ [ gap ]
     → GapsBelow next gaps → KeysOutside gaps keys → Behind next gap → KeysOutside [ gap ] keys
     → GapsBelow next more × KeysOutside more keys

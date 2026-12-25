@@ -374,8 +374,8 @@ done
 exit $failed
 '''
 
-# The TypeScript of `mir2js`, in Node and Bun, against what Rattle's interpreter recorded and what `mir2rs`'s Rust gives. Then
-# that these tests would see a mistake in it.
+# The TypeScript of `mir2js`, in Node, Bun and headless Chromium, against what Rattle's interpreter recorded and what `mir2rs`'s
+# Rust gives, and that a value goes from one package into another. Then that these tests would see a mistake in it.
 [tests.mir2js]
 tier = "gate"
 paths = [

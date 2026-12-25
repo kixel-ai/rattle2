@@ -1157,6 +1157,63 @@ if let Some(it) = sent.transmit {
 - An Initial or Handshake packet with nothing else to ask gets a PING too, so a probe always asks for an ACK.
 - `qlog`, several paths and the counters that nothing reads yet aren't ported.
 
+## QUIC receiving
+
+[`kuic_packets_in`](rattle/kuic_packets_in) takes a datagram of one path apart: into packets, and each into frames. It ports `connection/mod.rs` from `handle_datagram` to where `process_payload` acts on a frame, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic). It is the first code to read what a stranger sends:
+
+```rust
+let (mut datagram, credit) = Datagram::new(&mut bytes);
+'packets: while let Some(sealed) = datagram.next(&ids, grease) {
+    let reader = Reader { session: &mut session, timers: &mut timers, kept: &mut kept };
+    if let Step::Data(mut packet) = open(&mut path, &mut ring, &reading, reader, arrived, sealed) {
+        while let Some(frame) = packet.next(&rules, &mut stats) {
+            match frame {
+                Ok(it) => act(it),
+                Err(error) => { packet.give_up(); close(error); break 'packets; }
+            }
+        }
+        let read = packet.finish(&mut path, context, max_ack_delay, None);
+    }
+}
+credit.count(&mut path, &arrived, local, context, &frequency);
+```
+
+What comes back can't be ignored by accident. `Step` lists all that a packet may be. A packet that opened and the `Credit` of a datagram are linear, so the program compiles only if each is read to its end or given up by name, and counted. Handshake packets give a `HandshakeFrame`, which has no variant for a frame that isn't allowed there.
+
+| | |
+|---|---|
+| **No panic, overflow or index out of bounds** (`#![never_panics]`) on any bytes at all, and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any congestion controller and cipher that do so | **Proven** |
+| **What no key opens changes nothing but the count for the integrity limit** ([`Judged`](rattle/kuic_packets_in/specs/Open.antt)). What is dropped for its address, its token or its header changes nothing at all. A client's packet without keys changes only what is kept | **Proven** |
+| **No packet number is taken twice** ([`at_most_once`](rattle/kuic_packets_in/lemmas/Once.antt)), over any number of packets, whatever happens between them that forgets no number | **Proven** for `open`. That the rest of a connection forgets none is for [the next crate](quest/m10/kuic-connection.md) |
+| **What is kept is bounded:** 4 packets without keys and 16 of 1-RTT before the handshake ended, each of at most 65,535 bytes ([`Kept`](rattle/kuic_packets_in/src/kept.rt)). One that is kept comes back as it was, and in order | **Proven** |
+| **Only the frames of [RFC 9000's table 3](https://www.rfc-editor.org/rfc/rfc9000#section-12.4) are read at each level** ([`in_handshake`](rattle/kuic_packets_in/specs/Frames.antt), [`may_send`](rattle/kuic_packets_in/specs/Frames.antt)), and in 1-RTT only those that this peer may send by its side and by what we told it. Each that is allowed is read as it was written | **Proven** |
+| **A datagram counts once,** and to an address that isn't validated only if it came from there ([`Credit::count`](rattle/kuic_packets_in/src/datagram.rt)) | **Proven** |
+| **A packet is acknowledged only once all its frames were read,** and then it waits for its ACK. If it asks for one, that is due at once in the handshake or after a CE mark, and else a timer runs. If it doesn't, no ACK is due, so ACKs aren't answered with ACKs ([`Hears`](rattle/kuic_packets_in/specs/Numbers.antt)). It can only go unacknowledged if 64 ranges of later packets are | **Proven**, up to the queue of ACKs. That [`transmit`](#quic-sending) sends them in time is tested |
+| During the handshake, and from a peer that may not move, only packets from the path's address are read. No 1-RTT packet is before the handshake ended (RFC 9001, section 5.7). A server's Initials all need the token of the first. Packets without protection go only to a client in its handshake, as `Plain`, and change nothing | **Proven** |
+| Two ends finish a handshake and deliver their streams while a stranger sends too, over a network that loses, repeats, reorders and damages datagrams | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh) on random connections, with toy keys, in an unproved build and, some of them, in Rattle's interpreter. It also reads [made-up packets](rattle/kuic_packets_script/expected.txt), with each frame at each level, that we checked one by one |
+| The header is read right, and a key opens only what the peer sealed | [As for the wire](#quic-wire), and trusted to the crypto provider |
+| It does what `kuic` does with the same packets | **Not tested** yet. That, and the translation to Rust, come with [the connection](quest/m10/kuic-connection.md) |
+
+**What a stranger or a peer can make it do** is bounded for each datagram:
+
+| It sends | The bound |
+|---|---|
+| Many packets in one datagram | Each takes at least a byte, and `next` never sees one twice. **Proven** |
+| Garbage that has to be decrypted | One key for each packet, or two while the phase before may still come. It's as much work as the datagram has bytes, and each counts to the integrity limit, which ends the connection. The limit is **proven** |
+| Packets whose keys never come | 4 copies, only for a client in its handshake. **Proven** |
+| 1-RTT packets before the handshake ended | 16 copies, only of what the peer's key opened. **Proven** |
+| Many tiny frames | Each takes at least a byte, which is **proven**, and a run of PADDING is one |
+| ACK ranges without end | At least 2 bytes each, read once as an iterator. Of the peer's packets we keep 64 ranges, and none is kept of its ACK here. **Proven** for the 64 |
+| Many PATH_CHALLENGEs in a packet | Only the first counts bytes to its address, so the answers stay under 3 times what came. [`take_size`](rattle/kuic_packets_in/src/packet.rt) gives them once |
+
+**It differs from `kuic`:**
+
+- **A server compares an Initial's token before it decrypts it,** and before the packet's number is taken.
+- **A datagram counts to its address after its packets were read,** and not before, so one that moves the path counts there.
+- **A packet is noted for its ACK after its frames were read,** and not before. One of the handshake that the connection drops, as its source ID is wrong, isn't acknowledged.
+- A frame that isn't allowed is reported by the type that came, also for one of a family, such as `0x1d`.
+- `qlog`, several paths and 0-RTT aren't ported. 0-RTT packets are skipped.
+
 ## QMux
 
 [`rattle/qmux`](rattle/qmux) is `kuic`'s `connection::mux`: QUIC's streams and datagrams, with credit, priorities, keep-alives and a close, over a transport that keeps the order, such as TCP or a WebSocket. It is a port of moq's [`mux`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/mux) and [`streams`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/streams), on drafts 00, 01 and 02. It does no IO, has one owner and takes the time as an argument:
@@ -1789,7 +1846,7 @@ What `std` has beside that, and whether it could replace the C and Rust that [`n
 
 ## Slabs
 
-[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, unless `set_size` changes it for new ones, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock and no atomic, and one `unsafe` block, which takes zeroed memory from the allocator and is [proven by hand](rattle/slab/proofs/Zeroed.antt). [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
+[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, unless `set_size` changes it for new ones, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock and no atomic, and one `unsafe` block, which takes zeroed memory from the allocator and is [proven by hand](rattle/slab/proofs/Zeroed.antt). [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/1331ffec0200ceedb86f5d3b18cac7afc527f69e/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
 
 ```rust
 let mut store = StreamSlab::new(64 * 1024, 16);
@@ -1881,7 +1938,7 @@ Another worker is a reader whose transport is a queue. If that queue is full, no
 | ring | 91 | 93 | 102 |
 | lent | 50 | 52 | 61 |
 
-`swole sim` counts these on one thread, all workers in turn, so moq's locks are never contended here. It now fetches [a later moq](parity/wire/patch.sh), with the probes that `just parity moq_track` patches into it, and counts 0.6% less for that one. The other three stay the same.
+`swole sim` counts these on one thread, all workers in turn, so moq's locks are never contended here. It now fetches [a later moq](snek.toml), and counted 0.6% less for that one with the probes that the harness of `moq_track` patched into it then. The other three stay the same.
 
 | Time for a message to 2,048 readers | 1 worker | 4 | 16, on 8 cores |
 |---|---|---|---|
@@ -2492,7 +2549,7 @@ These are `swole`'s, which counts what clears memory byte by byte, so they are h
 
 ## Tracks
 
-What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock and no reference count, and no `unsafe` but for [the slabs' one](#slabs). [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped. Only Rattle can call its datagrams, its pace and `track_subscriber` so far.
+What `moq-net`'s tracks, groups, readers, datagrams and cache do, for one worker, at [`1331ffe`](https://github.com/moq-dev/moq/tree/1331ffec0200ceedb86f5d3b18cac7afc527f69e), but for [what differs](#beside-moq-net). It has one owner. Commands go in by `&mut`, and `pop_woken` and `pop_event` give what they cause. There is no lock and no reference count, and no `unsafe` but for [the slabs' one](#slabs). [`rattle-track`](track) wraps it in safe Rust with the tasks' `Waker`s, and wakes all of them when it is dropped. Only Rattle can call its datagrams, its pace and `track_subscriber` so far.
 
 | Crate | What it has |
 |---|---|
@@ -2521,10 +2578,13 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 | The newest group up to a key isn't after it | **Proven** ([`newest`](rattle/track_engine/src/engine.rt)). That there is none between them, how many frames it has and whether it is over is **tested** |
 | A subscription is given no group twice, also after its ranges changed | **Proven** ([`poll`](rattle/track_subscriber/src/subscriber.rt)): what it is given it didn't have, and has from then on, and no call takes a group from what it had |
 | The group that it is given is there and in one of its ranges, and goes before every other one that is there, in a range, not had, and not found too late: the newest first, or the oldest. So a missing group holds nothing up, and if it is given none, then none is left | **Proven** ([`poll`](rattle/track_subscriber/src/subscriber.rt)), but for the answer that there is no room for a reader. Which groups are too late, and where a range by time starts, is **tested** |
-| It passes over no group as had that is there and that it wasn't given, unless that is from before its `floor` | **Proven** ([`Takes`](rattle/track_subscriber/specs/Unread.antt)), for those that are there at the time. That a group that failed is still given if it comes again is **tested** by `wanted`. That the floor only rises once it would tell apart more than 4,096 runs of groups, as in `moq-net`, or is asked to free some, is **tested** by [our own script](generated/moq_track/tests/folded.rs), as is that late groups count too |
+| It passes over no group as had that is there and that it wasn't given, unless that is from before its `floor` | **Proven** ([`Takes`](rattle/track_subscriber/specs/Unread.antt)), for those that are there at the time. That a group that failed is still given if it comes again is **tested** by `wanted`. That the floor only rises once it would tell apart more than 4,096 runs of groups, or is asked to free some, is **tested** by [our own script](generated/moq_track/tests/folded.rs), as is that late groups count too. `moq-net` ends the subscription instead, [as below](#beside-moq-net) |
 | In a range that asks for order, keys only go up | **Not so**, and not in `moq-net` either: a group that comes late is given after a later one. [`track_engine`](rattle/track_engine)'s own reader keeps the order. What is **proven** is that the oldest one there goes first |
 | The frame that a reader goes on with after some are gone is the first one there | **Proven** that a group counts each whole frame that it dropped ([`Group`](rattle/track_parts/src/group.rt)). That the reader is told of that count is **tested** |
 | Everyone who waits for a datagram is woken once the next one or the end comes | **Proven** ([`Held`](rattle/track_datagrams/src/held.rt)) |
+| If a session has too much, what pays next is the first of these: a floor, frames that readers took and that the source can give again, a live edge that nobody reads and nothing brings back, frames that readers took and nothing brings back, any live edge. Of each kind it is the lowest rank, and of that the oldest | **Proven** ([`next`](rattle/track_engine/src/turns.rt)). That each track is filed as the kind that it is, and that paying in this order sheds what `moq-net` sheds, is **tested** by `heads` |
+| A track has at most 4,096 gaps between its groups once it counted them, as many runs as `moq-net` keeps. A peer says how many there are, and a late group or a skip looks at all | **Proven** ([`trim`](rattle/track_parts/src/timeline.rt)). That the engine counts them after each group and skip is **tested** by [our own script](generated/moq_track/tests/gaps.rs) |
+| A peer that says a skip again changes nothing and wakes nobody | **Proven** ([`skip`](rattle/track_parts/src/timeline.rt)), if the skip ends before the newest group and no gap opened there since |
 | What is billed is never more than the maximum. It is the sum of all bills, and each account has the sum of its own | **Proven** ([`Ledger`](rattle/track_ledger/src/ledger.rt)) |
 | When a write or an eviction changes a group's content, its bill becomes what the group costs then | **Proven**. For which accounts it counts then is only **tested** |
 | A quiet group that moves to the heap keeps no byte in a slab, and nothing else about it changes. If the engine says that this was enough, a slab is free | **Proven** ([`move_out`](rattle/track_parts/src/group.rt), [of the engine](rattle/track_engine/src/policy.rt)). That its bytes stay the same, and that a write is only cut short while more than half of the slabs' room is in use, is **tested** by [our own script](rattle/moq_track/src/quiet.rt) |
@@ -2538,14 +2598,14 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 
 | Script | What it does |
 |---|---|
-| [`cache`](parity/wire/moq-net/cached.rs) | Writes to three tracks until groups go. Compares the bytes of every recent group, what is used, pinned and floating, what readers have on record, parked encoders, and groups that are asked for again |
-| [`late`](parity/wire/moq-net/late.rs) | Groups come late or never, with frames of any time, and four readers in order change their budgets and where they stop. Compares why a group was dropped too: too late, or gone |
-| [`ahead`](parity/wire/moq-net/ahead.rs) | Writers wait while they are a window ahead of their group's fastest reader |
-| [`moves`](parity/wire/moq-net/moves.rs) | Readers ask for groups, from a route that breaks off or that another one replaces |
-| [`heads`](parity/wire/moq-net/heads.rs) | A session is over its budget, so that live groups lose their middle, and keep their first frames for new readers. Compares the newest group, its newest frame, and whether it is over |
-| [`asked`](parity/wire/moq-net/asked.rs) | Readers change their ranges, priorities and orders, and the publisher sees what they add up to |
-| [`wanted`](parity/wire/moq-net/wanted.rs) | One subscriber has up to four ranges, which overlap, change and end, in both orders, over groups that come late, end, fail, come again and expire. Compares which groups it is given, in which order, when it has to wait, whether it was woken before each, and when its ranges are over |
-| [`datagrams`](parity/wire/moq-net/datagrams.rs) | Datagrams of up to 64 KiB, and readers with priorities, some of whom come too late |
+| [`cache`](parity/net/moq-net/cached.rs) | Writes to three tracks until groups go. Compares the bytes of every recent group, what is used, pinned and floating, what readers have on record, parked encoders, and groups that are asked for again |
+| [`late`](parity/net/moq-net/late.rs) | Groups come late or never, with frames of any time, and four readers in order change their budgets and where they stop. In half of them the groups come from a session, so that their frames may be as late as the next one's start. Compares why a group was dropped too: too late, or gone |
+| [`ahead`](parity/net/moq-net/ahead.rs) | Writers wait while they are a window ahead of their group's fastest reader |
+| [`moves`](parity/net/moq-net/moves.rs) | Readers ask for groups, from a route that breaks off or that another one replaces |
+| [`heads`](parity/net/moq-net/heads.rs) | A session is over its budget, so that live groups of three tracks lose their middle, or all, and keep their first frames for new readers. Some tracks have readers, or a source that gives groups again. Compares the newest group, its newest frame, and whether it is over |
+| [`asked`](parity/net/moq-net/asked.rs) | Readers change their ranges, priorities and orders, and the publisher sees what they add up to |
+| [`wanted`](parity/net/moq-net/wanted.rs) | One subscriber has up to four ranges, which overlap, change and end, in both orders, over groups that come late, end, fail, come again and expire. Compares which groups it is given, in which order, when it has to wait, whether it was woken before each, and when its ranges are over |
+| [`datagrams`](parity/net/moq-net/datagrams.rs) | Datagrams of up to 64 KiB, and readers with priorities, some of whom come too late |
 
 What differs from `moq-net`, which the scripts leave out:
 
@@ -2561,22 +2621,24 @@ What differs from `moq-net`, which the scripts leave out:
   - If a group that was too late fails and comes again, and what made it late failed too, `moq-net` gives it. Ours remembers that it was late.
 - **Batches.** `moq-net` takes frames in batches, counts them as read before it gives them, and still gives them once their group is aborted. The scripts' readers take whole batches, or all that is there, where both count the same.
 - **Gaps.** `moq-net`'s reader decides that a missing group is too late when it takes the group before it, and ours when it comes to the gap. So ours still gives one that lands in between, in order. That shows only if the reader's range ends before the next group. A group whose reader has more time again is waited for again in ours, if nobody passed it yet.
-- **A group that comes again.** `moq-net`'s reader in order still knows that it was dropped, if that was after the reader took the group before it. If the new one is too late when the reader comes to it, it isn't given any more. [Ours gives it](https://github.com/kixel-ai/rattle2/issues/221) if the group that made it late is dropped.
+- **A group that comes again.** `moq-net`'s reader in order still knows that it was dropped, if that was after the reader took the group before it. If the new one is too late when the reader comes to it, it isn't given any more. [Ours gives it](https://github.com/kixel-ai/rattle2/issues/221) if the group that made it late is dropped. `moq-net` also still counts the times that the group had before, and ours starts over.
+- **Groups from a session.** `moq-cli` 0.22.0 to 0.22.4 ends each group with a frame at the time of the next one, so `moq-net` allows that in what a session receives, until 0.23. Ours does for a track that its session called [`receive`](rattle/track_engine/src/engine.rt) for, and [none of ours does yet](quest/m9/moq-drift-and-cleanup.md).
 - **Who is told when.** The most patient reader says how long all of them wait for a missing group. If that one's budget shrinks, `moq-net` wakes the others when the old time is up, and ours at once.
+- **Too many gaps.** A publisher that leaves more than 4,096 gaps between its groups, and doesn't say that nothing comes there, ends each of its subscriptions in `moq-net`, with an error after which it may subscribe again. Ours goes on: the engine closes the gap that is there for the longest, and `track_subscriber` its lowest, so a group that comes there later isn't given, and nobody is told. [`moq_record`](rattle/moq_record) does as `moq-net`, and whoever serves a session's ranges [has to choose](quest/m11/moq-lite-session/ranges-served.md).
 - **Skips.** `moq-net` drops the unfinished groups in a range that a publisher skips, and refuses those that come later. Ours leaves them alone, and the publisher aborts them.
 - **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller.
 - **Asking again.** Ours remembers, and bills, which groups can be asked for again, and in `moq-net` that is any key. An answer stays in ours while its reader is in it, and in `moq-net` until the reader took it.
 - **Once a track ended,** ours forgets its gaps, makes room for what its readers have on record, and can still be asked for groups that it lost. `moq-net` bills those gaps until the track is gone, and makes no room. The scripts have no broadcast, so in them `moq-net`'s can't be asked any more, and [our own script](rattle/moq_track/src/cases.rt) tests that alone.
 - **Short of memory.** If all tracks together have too much, `moq-net` drops what readers took of live groups before it drops cold ones, and asks for the middle again if somebody wants it. Ours drops cold groups first, and a reader that fell off the front goes on where the group still has frames, and is told which frame that is.
 
-**What moq's TypeScript does.** `just track-js` gives three of the scripts to [`js/net`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net), at that commit, on 20,000 random inputs and the recorded ones. `asked` and `datagrams` always give what `moq-net` gives, but for the bytes that are kept in the end, which it has no name for. `late` does so for 99% of its inputs, if we don't count the frames that `js/net` still gives of a group before it says that it was dropped. We looked at a few of the other 1%, which most often have a dropped group or one without a frame:
+**What moq's TypeScript does.** `just track-js` gives three of the scripts to [`js/net`](https://github.com/moq-dev/moq/tree/1331ffec0200ceedb86f5d3b18cac7afc527f69e/js/net), at that commit, on 20,000 random inputs and the recorded ones. `asked` and `datagrams` always give what `moq-net` gives, but for the bytes that are kept in the end, which it has no name for. `late` does so for 99% of its inputs, if we don't count the frames that `js/net` still gives of a group before it says that it was dropped. We looked at a few of the other 1%, which most often have a dropped group or one without a frame:
 
 - A dropped group still limits the times of those before it.
 - A reader gives a late group up for good when it first looks. So it doesn't come back to it if the group that made it late is dropped.
 
 `cache`, `ahead`, `moves` and `heads` ask about costs, windows and routes, for which `js/net` has its own rules, so we didn't compare those.
 
-**What the scripts see.** We planted 18 mistakes in the engine by hand, such as three asks where two are allowed, a deadline one tick late, or a shorter budget that wakes nobody. The scripts saw 16, and the proof refused another. `<` for `<=` at the edge of the pacing window stays unseen. In `track_subscriber` we planted four: a group that two ranges get twice, a wait for a missing group, a range that starts one group late, and a group that isn't given if it failed and comes again. Of 20,000 inputs, `wanted` saw the first three in 7% to 44%, and the last in 6. The proof refused the first two.
+**What the scripts see.** We planted 18 mistakes in the engine by hand, such as three asks where two are allowed, a deadline one tick late, or a shorter budget that wakes nobody. The scripts saw 16, and the proof refused another. `<` for `<=` at the edge of the pacing window stays unseen. In `track_subscriber` we planted four: a group that two ranges get twice, a wait for a missing group, a range that starts one group late, and a group that isn't given if it failed and comes again. Of 20,000 inputs, `wanted` saw the first three in 7% to 44%, and the last in 6. The proof refused the first two. Since the engine sheds in the order above, we planted three more: no edge counts as unread, one that a reader has yet to take does, and a session's frames may not be as late as the next start. `heads` saw the first two and `late` the third, each in 20,000 inputs. Of the contracts above, each refused a planted mistake: unread edges after taken frames, one gap too many, and a skip or a late group that wakes others.
 
 **The Rust is tested** on [1,284 recorded scripts](rattle/moq_track/moq.txt) with the answers of `moq-net`, and on 447 inputs to each of ten functions that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes about one in 24.
 
@@ -2584,19 +2646,19 @@ What differs from `moq-net`, which the scripts leave out:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 1 | 55,046 | 10,349 | −81% |
-| 1 of 64 B | 64 | 1,413,129 | 81,759 | −94% |
-| 1 of 64 B | 512 | 13,872,437 | 575,257 | −96% |
-| 30 of 64 B | 1 | 188,526 | 40,819 | −78% |
-| 30 of 64 B | 64 | 5,210,323 | 742,758 | −86% |
-| 30 of 64 B | 512 | 43,101,442 | 5,726,367 | −87% |
-| 30 of 1200 B | 1 | 176,250 | 40,289 | −77% |
-| 30 of 1200 B | 64 | 5,190,988 | 740,599 | −86% |
-| 30 of 1200 B | 512 | 42,881,561 | 5,710,053 | −87% |
+| 1 of 64 B | 1 | 56,150 | 10,413 | −81% |
+| 1 of 64 B | 64 | 1,463,366 | 86,649 | −94% |
+| 1 of 64 B | 512 | 14,268,353 | 609,089 | −96% |
+| 30 of 64 B | 1 | 189,255 | 40,883 | −78% |
+| 30 of 64 B | 64 | 5,330,478 | 746,980 | −86% |
+| 30 of 64 B | 512 | 44,022,715 | 5,760,155 | −87% |
+| 30 of 1200 B | 1 | 176,878 | 40,343 | −77% |
+| 30 of 1200 B | 64 | 5,310,177 | 744,811 | −86% |
+| 30 of 1200 B | 512 | 43,836,601 | 5,743,835 | −87% |
 
 Timestamps, budgets that change and the pace cost the engine 16% to 40% more for a group of one frame, 12% to 15% more for 30 frames and one reader, and nothing for 30 frames and more readers.
 
-These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 2.2 times as much for the recorded `ahead`, 1.8 times for `datagrams` and 1.1 times for `heads`. `memcpy` and `memset` are 98% of `ahead`. `memset` clears slabs whose memory was used before, and [counts for more than it costs](#what-a-count-of-instructions-misses). For threads there would be [one engine each](#workers).
+These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 2.2 times as much for the recorded `ahead` and 1.9 times for `datagrams`. `heads` takes the same. `memcpy` and `memset` are 98% of `ahead`. `memset` clears slabs whose memory was used before, and [counts for more than it costs](#what-a-count-of-instructions-misses). For threads there would be [one engine each](#workers).
 
 [moq#13065](https://github.com/moq-dev/moq/pull/13065) made a group dearer for one reader, from 242,000 instructions to 375,000, through a relay's whole front. The engine has no such layer, so that number isn't compared here.
 
@@ -2604,8 +2666,8 @@ These don't do the same work. `moq-net` locks, since its readers may be on other
 
 | The groups are read | `moq-net` | `track_subscriber` | The engine's reader, as `session_tracks` uses it |
 |---|---:|---:|---:|
-| as they come | 17,291 | 5,480 | 1,550 |
-| in the end | 14,389 | 5,316 | 2,166 |
+| as they come | 17,610 | 5,507 | 1,576 |
+| in the end | 14,494 | 5,343 | 2,192 |
 
 This is for groups with nothing missing between them. Where one may still come between any two, each is a run of its own until the engine gives those up. Each group that is given then takes about 1,200 instructions more for every such run whose groups are still in the cache.
 
@@ -3322,65 +3384,110 @@ So the question of whether a compiler in Rattle can be proven right is answered:
 
 `just js varint` has [`mir2js`](mir2js/src/lib.rs) translate a crate's MIR to strict TypeScript, with no WebAssembly. It is a spike, on `spike`, `varint`, `comb` and most of `boundary` and `kuic_base`. **Nothing ships it.**
 
+It writes two packages side by side: the crate's, and `js_std`, which every crate's package imports. That one has the runtime and what [`rattle/js_std`](rattle/js_std/src/main.rt) exports of Rattle's `Vec` and `String`.
+
+```ts
+import { cut } from "./boundary/index.ts";
+import { type Vec, Vec_u8_from_js, Vec_u8_push, Vec_u8_to_js } from "./js_std/index.ts";
+
+const all: Vec<"u8"> = Vec_u8_from_js(Uint8Array.of(1, 2)); // a copy, which you ask for
+Vec_u8_push(all, 3);
+const [isCut, rest] = cut(all, 1); // boundary takes js_std's Vec as it is, and gives one
+if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)); // 1, [1], [2, 3]
+```
+
 | | How we know |
 |---|---|
-| The MIR does what its contracts say | **Proven** by Rattle |
-| The TypeScript does what the MIR says | **Tested**, in Node and in Bun, in a plain and in a debug build. For each export that isn't refused, it gives what Rattle's interpreter gave on [each call that it recorded](rattle/boundary/mir/calls.txt) and each input, and what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on [every operator with every type](mir2js/tests/programs.rs), and on [programs about memory](mir2js/tests/run/memory.mir) |
+| The MIR does what its contracts say, `js_std`'s too | **Proven** by Rattle |
+| The TypeScript does what the MIR says | **Tested**, in Node, Bun and headless Chromium, and in the first two also in a debug build. For each export that isn't refused, it gives what Rattle's interpreter gave on [each call that it recorded](rattle/js_std/mir/calls.txt) and each input. In Node and Bun it also gives what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on [every operator with every type](mir2js/tests/programs.rs), and on [programs about memory](mir2js/tests/run/memory.mir) and [about ranges](mir2js/tests/run/bounds.mir) |
+| A `Vec` and a `String` go between two packages of one bundle, and to JavaScript's own values and back | **Tested**, by [one program](mir2js/tests/packages.ts) in all three engines. No proof is about the conversions |
 | Integers past 2^53 | **Tested** against `BigInt`, on [every pair of numbers where a limb or a type ends](mir2js/tests/wide.mjs) |
-| Those tests would see a mistake in it | **Tested**, on [16 that we planted](mir2js/tests/planted.py), such as `<=` for `<`, a lost carry and an array that is shared where MIR copies it |
+| Those tests would see a mistake in it | **Tested**, on [37 that we planted](mir2js/tests/planted.py), such as `<=` for `<`, a sum taken for a plain number, a `Vec` that two owners have, and a link to another version of `js_std` |
 | It refuses what it can't translate | **Tested**, [each construct by its name](mir2js/tests/refuse.rs) |
 | `tsc --strict` accepts it, and only its [runtime](mir2js/runtime/rs.ts) has a cast | **Tested** |
 | `mirtext`, TypeScript, the bundler and the engine | Trusted |
 
 - **Memory:** a block is a JavaScript array with a number, a boolean or another block in each slot, and a pointer is a block and an index. MIR's pointers have no type, so `mir2js` finds what each leads to, and refuses one that leads to two types or steps by another type than its memory has. It trusts that a pointer to a field never goes on to the next field.
-- **Rattle's `Vec`, `String`, `Box` and `Rc` are translated too,** as `mir2rs` does it, so their proofs count here as well. Only the heap below them is ours, and so is one function that skips ahead in ASCII text, which answers that it skipped nothing. Each generated folder still has its own copy of `Vec` and `String`, until [the next quest](quest/m14/mir2js-collections-and-moq.md) has them shared.
-- **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's.
-- **An export trusts its caller.** It takes a slice as its array, start and length, and gives the parts of a struct as a list. Nothing checks a number's range, or that a value isn't used after it moved. There is no `.d.ts` in a caller's terms yet, and [the quest for Node](quest/m13/ffi-node-and-react-native.md) writes it.
+- **Rattle's `Vec`, `String`, `Box` and `Rc` are translated too,** as `mir2rs` does it, so their proofs count here as well. Only the heap below them is ours, and so is one function that skips ahead in ASCII text, which answers that it skipped nothing.
+- **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's. An operator on two of them has to look at both, unless [the MIR says](mir2js/src/bounds.rs) that they are always plain. Then it is JavaScript's own:
+  - Integers of up to 32 bits and constants, whatever they are cast to.
+  - The length of a slice or a `Vec`, since no JavaScript array has more. One of a type without size, such as `()`, can be longer. The output looks at each length that a caller gives or that it reads from memory, and throws past 2^48.
+  - An index that the program has used, since Rattle proved that it is in the block.
+  - A difference that Rattle proved not to wrap, and what a test leaves, such as `i` where `i < n` holds.
+  - The result of an operator on those, if their ranges leave it no room for 2^53, and what every caller gives a function.
+  - Anything else goes to the runtime. A debug build checks each range.
+- **An export trusts its caller.** It takes a slice as its array, start and length, and gives the parts of a struct as a list. Nothing checks a number's range. There is no `.d.ts` in a caller's terms yet, and [the quest for Node](quest/m13/ffi-node-and-react-native.md) writes it.
 - **An export converts nothing, and its types don't say where that matters:**
-  - Text is its UTF-8 bytes and not a JavaScript string. `TextEncoder` makes U+FFFD of a lone surrogate, so a wrapper has to look for one first.
-  - An integer of 2^53 or more has to be the object of limbs. A plain number that large is accepted too, and then compares as less than every such object.
+  - Text in a `&str` is its UTF-8 bytes, which `RattleString_as_str` gives.
+  - An integer of 2^53 or more has to be the object of limbs, which `u64_from_js` makes of a `bigint`. A plain number that large is accepted too, and then compares as less than every such object.
   - An array that Rattle takes or gives by value is shared and not copied, so whoever changes it later changes the other's too.
-  - Any typed array is accepted as memory, and one of a narrower type cuts what is stored there.
+  - Any typed array is accepted as a slice, and one of a narrower type cuts what is stored there.
 - **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
 - **It refuses** vectors, `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons of memory, fills with anything but bytes, floats made of their bits, and addresses as numbers. So `kuic_base` has no `BTreeMap`. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why.
 
-`just js-bench` compares it with the WebAssembly of `mir2rs` at `opt-level = 3`, and with the varints that people wrote for [`moq/js`](https://github.com/moq-dev/moq/blob/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net/src/varint.ts). **The host wasn't quiet**, with a load of 25 to 37 on 32 threads, so these are the ranges of five short runs, each of which gives its fastest sample.
+### Rattle's values in JavaScript
+
+- **A `Vec<u8>` is a `Vec<"u8">`, and a `String` is a `RattleString`.** Each is a class of its own, which TypeScript tells from an array, a string and a `Vec` of anything else. A reference to one, which only functions give, is a `VecRef` or a `RattleStringRef`, or a `VecRefMut` or a `RattleStringRefMut` if Rattle's is a `&mut`. TypeScript refuses a change through one of the first two. In an `Option` or a `Result` it is `undefined` unless the variant's number, which comes before it, says that it is there.
+- **The functions are named after the type:** `Vec_u8_push`, `Vec_f32_len`, `RattleString_push_str`. `js_std` has those of a `Vec` for each number, for `String`, and for an `Object`, which is any value of JavaScript's own. Rattle can move and copy an `Object` but not look into it. If an export takes or gives a `Vec` of a struct or an enum of its own crate, its package has the functions for that, such as `Vec_Shelf_push`. For an element that is `Copy` there is `get`, which gives its fields, and for any other one `at`, which gives a reference.
+- **Nobody has those of any other `Vec`,** so `snek js` refuses the export: ``no package has the functions of a `Vec<(u16, bool)>` ``. It also refuses a `Vec` of another crate's struct: ``only the package of `track_demand` can have the functions of a `Vec<track_demand::Range>` ``. [Whether that stays so](quest/m14/mir2js-collections-and-moq.md) isn't decided.
+- **A call that takes a value by value empties it.** Any later use throws. **A stale reference isn't seen:** a `VecRef`, a slice or a view is only valid until the `Vec` changes, as in Rattle, but here nothing checks it.
+- **Each conversion is a call that you write:**
+
+| Call | What it costs |
+|---|---|
+| `Vec_u8_from_js(array)`, `Vec_u8_to_js(vec)` | A copy. Also for the other types that have a typed array, and for `Object` |
+| `Vec_u8_from_js_owned(array)` | Nothing. The array is the `Vec`'s from then on |
+| `Vec_u8_view_js(vec)` | Nothing. It is what the `Vec` has now, and writing there changes that |
+| `RattleString_from_js(text)`, `RattleString_to_js(string)` | An encoding or a decoding. The first throws for half of a surrogate pair |
+| `u64_from_js(bigint)`, `u64_to_js(integer)` | A `BigInt`. The first throws for one that isn't a `u64`. Also for `usize`, `i64`, `isize`, `u128` and `i128` |
+
+- A `Vec` of floats takes no NaN, since a float of Rattle's is never one. Nothing looks at what you write to a view.
+- **One version of `js_std` for all.** The names in its `link.ts` end in a hash of everything in there, and each package takes at least one, so a page that has packages of two versions doesn't load, instead of mixing them. Generate all packages with one commit.
+- A `Vec` of 64-bit integers has no call for a whole array, and none for its slice as a `BigUint64Array`, since its block is a plain array.
+
+### How fast and how large
+
+`just js-bench` compares it with the WebAssembly of `mir2rs` at `opt-level = 3`, and with the varints that people wrote for [`moq/js`](https://github.com/moq-dev/moq/blob/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net/src/varint.ts). These are the ranges of five short runs, each of which gives its fastest sample, with a load of 5 on 24 threads.
 
 | In V8 (Node) | `mir2js` | WebAssembly | `moq/js` |
 |---|---|---|---|
-| `varint` reads a number | 60 to 63 ns | 11 to 12 ns | 38 to 39 ns |
-| `varint` reads one and gives what is left | 61 to 69 ns | 13 to 19 ns | 37 to 51 ns |
-| `varint` says how long a number is | 45 to 50 ns | 10 to 11 ns | 7 to 8 ns |
-| `varint` writes a number, and hashes the bytes with 64-bit products | 368 to 406 ns | 13 to 14 ns | |
-| `comb` filters 960 samples | 16.2 to 18.2 µs | 0.79 to 0.86 µs | |
+| `varint` reads a number | 28 to 29 ns | 10 ns | 34 ns |
+| `varint` reads one and gives what is left | 26 to 29 ns | 11 to 12 ns | 32 to 35 ns |
+| `varint` says how long a number is | 22 to 23 ns | 9 ns | 6 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 278 to 286 ns | 11 to 12 ns | |
+| `comb` filters 960 samples | 4.7 µs | 0.86 µs | |
 
 | In Bun | `mir2js` | WebAssembly | `moq/js` |
 |---|---|---|---|
-| `varint` reads a number | 39 to 54 ns | 13 ns | 55 to 72 ns |
-| `varint` reads one and gives what is left | 42 to 50 ns | 14 ns | 55 to 60 ns |
-| `varint` says how long a number is | 41 to 43 ns | 12 to 13 ns | 6 to 7 ns |
-| `varint` writes a number, and hashes the bytes with 64-bit products | 409 to 428 ns | 14 ns | |
-| `comb` filters 960 samples | 7.9 to 8.1 µs | 0.88 to 0.91 µs | |
+| `varint` reads a number | 27 to 31 ns | 12 ns | 48 to 52 ns |
+| `varint` reads one and gives what is left | 28 to 32 ns | 12 to 13 ns | 48 to 52 ns |
+| `varint` says how long a number is | 23 to 25 ns | 10 to 11 ns | 5 to 6 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 306 to 321 ns | 12 ns | |
+| `comb` filters 960 samples | 5.9 to 6.6 µs | 0.89 to 0.90 µs | |
 
 | Bytes, minified and gzipped | `mir2js` | WebAssembly, `opt-level = "z"` | `moq/js` |
 |---|---|---|---|
-| `varint` | 5,209 | 14,255 | |
-| `varint` without the function that hashes | 3,483 | | 1,065 |
-| `comb` | 2,583 | 14,562 | |
-| `spike` | 1,493 | refused | |
-| what `boundary` exports | 27,747 | | |
-| what `kuic_base` exports | 15,016 | | |
+| `varint` | 5,208 | 14,255 | |
+| `varint` without the function that hashes | 3,408 | | 1,065 |
+| `comb` | 2,640 | 14,562 | |
+| `spike` | 1,340 | refused | |
+| what `boundary` exports | 30,328 | | |
+| what `kuic_base` exports | 15,995 | | |
+| those five on one page | 46,168 | | |
+| `js_std`: bytes and text, from JavaScript and back | 1,018 | | |
+| all of `js_std` | 13,076 | | |
 
 - Most of the WebAssembly is the part of Rust's `std` that reports a panic, and it still needs JavaScript to call it, which isn't counted. Nor is what a friendlier API would add to `mir2js`.
 - `moq/js` returns a `bigint` for a number that it reads, and only reads QUIC's form here, where ours looks at a byte for the form first.
-- **What costs is `usize`.** Each sum of an index is a call that looks whether both numbers are plain. V8 stops inlining those at a budget for each function, and with a larger one `comb` takes 8.6 µs instead of 20.
+- **What ranges won,** timed side by side with [the spike](https://github.com/kixel-ai/rattle2/pull/185): in V8, `comb` takes 4.7 µs instead of 16.5, reading a varint 26 ns instead of 54, and hashing 280 instead of 338. Bun gains 13 to 36%. Nothing got slower. What is left in `varint` is real 64-bit arithmetic.
+- **What sharing costs a page with one crate:** `boundary` grew by 2,718 bytes (10%) and `kuic_base` by 1,004 (7%). Of that, 2,003 and 834 bytes are the functions for a `Vec` of their structs, which a bundler drops if the page doesn't call them. The rest is what makes and opens the classes. `comb` grew by 49 bytes for its ranges, and `varint` and `spike` shrank. It costs no time.
+- **What it saves:** the five crates together take 6% less than before, as they have one `Vec`.
 
 **Is it worth going on?** Yes for protocol code, and no for loops over samples:
 
 - **Size** is why. `varint` takes 37% of what it does as WebAssembly and `comb` 18%, and both load like any other module.
-- **Speed** is enough for messages and headers. Reading a varint takes 1.6 times what handwritten JavaScript does in V8, and no longer than it in Bun. WebAssembly is five times faster still.
-- `comb` is 20 times slower than WebAssembly in V8, so a codec stays there.
-- First, `mir2js` should find out which `usize`s are plain numbers, such as lengths and indexes, and leave their checks out.
+- **Speed** is enough for messages and headers. Reading a varint is no slower than handwritten JavaScript, in V8 and in Bun. WebAssembly is three times faster still.
+- `comb` is 5 times slower than WebAssembly in V8, so a codec stays there.
 
 ## Straight to LLVM
 
@@ -4272,7 +4379,7 @@ Four crates read the root's `snek.toml` and each crate's, and say what the plan 
 |---|---|
 | [`reads_what_it_says`, `says_one_thing`](rattle/snek_toml/lemmas/Meaning.antt) | The lines that are read of a text are those that [the grammar](rattle/snek_toml/specs/Grammar.antt) has for it, which are never two different lists. A text that isn't in the grammar is refused, and none that is, if it is UTF-8 |
 | [`nothing_is_lost`, `all_known`](rattle/snek_tables/lemmas/Places.antt) | The tables, written down again, are exactly those lines in their order. Each key is one that its table has, with a value of its kind |
-| [`crate_says`](rattle/snek_file/lemmas/Says.antt), [`root_says`](rattle/snek_file/lemmas/SaysRoot.antt) | Each thing that is read of a file is [what a line sets](rattle/snek_file/specs/Meaning.antt), below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
+| [`crate_says`](rattle/snek_file/lemmas/Says.antt), [`root_says`](rattle/snek_file/lemmas/SaysRoot.antt) | Each thing that is read of a file is [what a line sets](rattle/snek_file/specs/Meaning.antt), below which header, and what is said to be missing isn't set anywhere. So a file with `[foreign]` can't come to one without it, or to another list of axioms. One whose `[js]` has exports of its own has no `[rs]`, `[c]` or `[foreign]`. No key has two values, no path of `[foreign]` or of `answers` leads out of its folder, and each pin is a commit |
 | [`whole_goes_together`](rattle/snek_manifest/lemmas/Together.antt) | If all is well, then each name can be one and is there once, each pin and each crate that a file names is there, and each chain has [what its crate uses, all of it, each once and after what it uses itself](rattle/snek_manifest/specs/Chains.antt). Each stand-in is for a crate in that chain |
 | [`wrong_is_there`](rattle/snek_manifest/lemmas/Together.antt) | If something is refused, then just that is wrong. A cycle is one |
 
@@ -4360,6 +4467,8 @@ If a count rises and `memset` or `memcpy` is why, look at `--wall` too.
 `snek` finds the crates by these files, so a new one edits no shared list. A port also pins its commit in the [root's](snek.toml), unless it is there already. The file has what the crate uses, and `[rs]` if Rust is made of its MIR: [what Rust can call, what Rattle's interpreter runs, and where that Rust is tested](rattle/worker/snek.toml), and whether it [picks AVX2 as it runs](#avx2-and-fma-in-a-build-for-any-x86-64). An unknown key is an error, and so are proofs without the file. Keep to [the TOML that the reader in Rattle takes](#the-manifest-in-rattle), or `just ci` fails. The root's pins Rattle, its standard library and each commit that we ported from. A crate sees only what it names and what those use in turn, so an edit to any other makes no proof of it stale. Of one that is a program too, it sees only the library: a file that `lib.rt` doesn't reach is that program's own. `snek` doesn't complain if a crate uses one that it only has through another.
 
 **`[c]` is for a program of which `just c` makes [a library that C calls](#a-library-that-c-calls)**, [such as `c_abi_models`](rattle/c_abi_models/snek.toml). It has the functions that C can call, what a crate below declares, each with its name in C, the C files that are part of the library, the names that [only its host has](#cpythons-rules-as-types), and the types that only C knows what is in. A program has only one of `[c]`, `[rs]` and `[foreign]`. Its MIR is kept, uploaded and fetched like that of `[rs]`.
+
+**`[js]` is for a crate of which `just js` makes [TypeScript](#straight-to-typescript)**. It exports what `[rs]` does but for what `refused` lists. Only [the shared `js_std`](rattle/js_std/snek.toml) has `[js]` without `[rs]`. Its `exports` have a function each, with its name in JavaScript, and `[js.vec]` has the generic functions of a `Vec` and the elements to translate them for.
 
 **`[foreign]` is for a program that calls [foreign code](#foreign-calls)**, [such as `native_ffi`](rattle/native_ffi/snek.toml). It names the script that links that code with what Rattle writes, all files that this comes from, the committed list of axioms, and the stack that the code gets. `just prove` then links the image, proves the program with it, and fails if the verdict took other axioms than the list has. Both are steps like any other, so they run only after an edit, and one of the code, the script, the list or a declaration makes the proof `stale`. That script runs outside of `snek`'s sandbox, so it could read a file that `[foreign]` doesn't name, and nobody would notice an edit of that one. For a program without a `snek.toml`, there are `--foreign`, `--image` and `--axiom`.
 
@@ -4453,7 +4562,7 @@ just hls-export-tests           # run moq-hls's own tests and random broadcasts 
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
-just js spike                   # write the TypeScript of a crate to .tmp/typescript/spike (--debug adds checks)
+just js spike                   # write the TypeScript of a crate to .tmp/typescript/spike, with js_std beside it (--debug adds checks)
 just js-bench                   # compare that with the WebAssembly of mir2rs and with moq's own JavaScript
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bugs              # check that Rattle refuses planted bugs, and that its tests see them

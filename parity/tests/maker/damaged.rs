@@ -98,7 +98,9 @@ fn world(random: &mut Random) -> World {
             "",
             "[c.exports]\n\"z::f\" = \"f\"\n\"a::f\" = \"g\"\n\"m::f\" = \"a\"\n",
             "[rs]\nexports = [\"z::f\", \"a::f\"]\ncalls = \"z::calls\"\n",
-        ][random.below(3)];
+            "[js]\ncalls = \"z::calls\"\n[js.exports]\n\"z::f\" = \"f\"\n\"a::f\" = \"g\"\n[js.vec]\nany = [\"z::g\", \"a::g\"]\nother = [\"b::g\"]\n",
+            "[js.vec]\ncopy = [\"z::g\", \"a::g\"]\n",
+        ][random.below(5)];
         let text = format!("deps = [{}]\n{kept}", deps.join(", "));
         entries.insert((*name).to_owned(), text);
     }

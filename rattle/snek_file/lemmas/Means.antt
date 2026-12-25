@@ -10,7 +10,7 @@ from Rattle.snek_tables.specs.Lemmas.Places use Fits, Good, Whole
 from Rattle.snek_tables.specs.Places use Heads, Sets, names_of, ref, written
 from Rattle.snek_tables.specs.Sections use Apart, keys, tables
 from Rattle.snek_tables.types use
-    ADigest, ANumber, ASize, AText, ATruth, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pairs, Pins, Prover, Rs, Runners, SomeTexts, StandIns,
+    ADigest, ANumber, ASize, AText, ATruth, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, JsExports, JsVec, Oracle, Pairs, Pins, Prover, Rs, Runners, SomeTexts, StandIns,
     Stdlib, Top, Upstream, Upstreams, Wrappers, keys-Kind as Kind, keys-Of as Of, keys-Table as Table, sections-Row as Row,
     sections-Section as Section
 from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Line as Line, lines-Value as Value

@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ, ◌^◌
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.snek_tables.types use
-    ADigest, ANumber, ASize, AText, ATruth, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pairs, Pins,
+    ADigest, ANumber, ASize, AText, ATruth, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, JsExports, JsVec, Oracle, Pairs, Pins,
     Prover, Rs, Runners, SomeTexts, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers, keys-Kind as Kind, keys-Of as Of,
     keys-Table as Table
 from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Value as Value
@@ -50,7 +50,9 @@ in_crate first second =
       (cond (is first.now (bytes "rs") && is second.now (bytes "wrappers")) (Some Wrappers)
         (cond (is first.now (bytes "c") && is second.now (bytes "exports")) (Some Exports)
           (cond (is first.now (bytes "c") && is second.now (bytes "imports")) (Some Imports)
-            (cond (is first.now (bytes "oracle") && is second.now (bytes "files")) (Some Files) None))))
+            (cond (is first.now (bytes "js") && is second.now (bytes "exports")) (Some JsExports)
+              (cond (is first.now (bytes "js") && is second.now (bytes "vec")) (Some JsVec)
+                (cond (is first.now (bytes "oracle") && is second.now (bytes "files")) (Some Files) None))))))
 
 abbrev pub below_that : Of → Ref → Ref → Ref → Option Table
 below_that All first name third = cond (is first.now (bytes "upstream") && is third.now (bytes "pins")) (Some (Pins name)) None
@@ -109,6 +111,12 @@ of_c =
       [ (bytes "opaque", SomeTexts), (bytes "sources", SomeTexts), (bytes "host", SomeTexts), (bytes "interpreted", SomeTexts),
         (bytes "calls", AText), (bytes "shown", SomeTexts) ]
 
+abbrev pub of_js_vec : Bytes → Option Kind
+of_js_vec =
+    among
+      [ (bytes "any", SomeTexts), (bytes "copy", SomeTexts), (bytes "other", SomeTexts), (bytes "copied", SomeTexts),
+        (bytes "moved", SomeTexts) ]
+
 abbrev pub of_foreign : Bytes → Option Kind
 of_foreign = among [ (bytes "image", AText), (bytes "sources", SomeTexts), (bytes "axioms", AText), (bytes "stack", ASize) ]
 
@@ -131,7 +139,9 @@ kind_of _ Bench = of_bench
 kind_of _ C = of_c
 kind_of _ Exports = λ _. Some AText
 kind_of _ Imports = λ _. Some AText
-kind_of _ Js = among [ (bytes "refused", SomeTexts) ]
+kind_of _ Js = among [ (bytes "refused", SomeTexts), (bytes "calls", AText) ]
+kind_of _ JsExports = λ _. Some AText
+kind_of _ JsVec = of_js_vec
 kind_of _ Foreign = of_foreign
 kind_of _ Oracle = of_oracle
 kind_of _ Files = λ _. None

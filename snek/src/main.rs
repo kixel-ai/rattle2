@@ -918,9 +918,10 @@ fn programs(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
     picked(manifest, manifest.programs(), words, "no [rs]")
 }
 
-/// Those of the programs whose MIR we keep, for Rust or for LLVM.
+/// Those of the programs whose MIR we keep, for Rust, LLVM or TypeScript.
 fn kept(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
-    picked(manifest, manifest.kept(), words, "neither [rs] nor [c]")
+    let lack = format!("no {}", repo::TRANSLATED);
+    picked(manifest, manifest.kept(), words, &lack)
 }
 
 fn picked<'m>(
@@ -1128,7 +1129,8 @@ fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
     for (name, chain) in names.iter().zip(&chains) {
         ensure!(
             chain.program.is_some(),
-            "`{name}` has neither [rs] nor [c] in its snek.toml, so no answers"
+            "`{name}` has no {} in its snek.toml, so no answers",
+            repo::TRANSLATED
         );
     }
     let policy = if words.no_cache {
@@ -1218,7 +1220,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 let chains = host.chains(&chosen.crates)?;
                 ensure!(
                     answers == Answers::Skip || chains.iter().all(|it| it.program.is_some()),
-                    "--write and --check need programs that we translate, and one of these has neither [rs] nor [c] in its snek.toml"
+                    "--write and --check need programs that we translate, and one of these has no {} in its snek.toml",
+                    repo::TRANSLATED
                 );
                 chains
             };

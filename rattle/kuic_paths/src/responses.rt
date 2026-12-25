@@ -48,9 +48,12 @@ pub fn canonical(ip: IpAddr) -> IpAddr {
 }
 
 /// Whether two of our addresses may be one. A socket may not say its own, or say an IPv4 address as IPv6.
-pub fn same_local(a: Option<IpAddr>, b: Option<IpAddr>) -> bool {
+pub fn same_local(a: Option<IpAddr>, b: Option<IpAddr>) -> bool
+    ensures { a ≡ b → result ≡ true }
+    ensures unknown { (a ≡ None) ⊎ (b ≡ None) → result ≡ true }
+{
     match (a, b) {
-        (Some(a), Some(b)) => canonical(a) == canonical(b),
+        (Some(a), Some(b)) => a == b || canonical(a) == canonical(b),
         _ => true,
     }
 }

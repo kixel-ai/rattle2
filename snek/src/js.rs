@@ -9,7 +9,7 @@ use std::path::PathBuf;
 pub struct Emit {
     #[arg(value_name = "CRATE")]
     program: String,
-    /// Write it there instead of .tmp/typescript/CRATE
+    /// Write both packages there instead of in .tmp/typescript, the crate's in CRATE and the shared one in js_std
     #[arg(long, value_name = "FOLDER")]
     out: Option<PathBuf>,
     /// Also check what Rattle proved as it runs, which is slow
@@ -17,15 +17,22 @@ pub struct Emit {
     debug: bool,
 }
 
+/// The crate whose package all others import.
+const LIBRARY: &str = "js_std";
+
 pub fn run(it: Emit) -> Result<()> {
     let repo = Repo::find()?;
-    let folder = repo.manifest()?.folder(&it.program)?.to_owned();
-    let folder = repo.root.join("rattle").join(folder);
-    let out = it
-        .out
-        .unwrap_or_else(|| repo.root.join(".tmp/typescript").join(&it.program));
-    mir2js::write(&folder, &out, it.debug).map_err(|it| anyhow!(it))?;
+    let manifest = repo.manifest()?;
+    let folder = |name: &str| -> Result<PathBuf> {
+        Ok(repo.root.join("rattle").join(manifest.folder(name)?))
+    };
+    let out = it.out.unwrap_or_else(|| repo.root.join(".tmp/typescript"));
+    let [own, library] = [folder(&it.program)?, folder(LIBRARY)?];
+    mir2js::write(&own, &library, &out, it.debug).map_err(|it| anyhow!(it))?;
     let shown = out.strip_prefix(&repo.root).unwrap_or(&out);
-    println!("wrote {}", shown.display());
+    println!("wrote {}", shown.join(&it.program).display());
+    if it.program != LIBRARY {
+        println!("wrote {}", shown.join(LIBRARY).display());
+    }
     Ok(())
 }

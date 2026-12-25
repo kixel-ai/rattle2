@@ -58,7 +58,7 @@ public_type snek_maker::front::Kept {
     derive "Drop"
     field "shown" "Vec<&'a [u8]>" public
     field "exports" "Vec<&'a [u8]>" public
-    doc Those of C are sorted, whatever the file's order is, as `snek` in Rust has them.
+    doc The names in `[c.exports]` or `[js.exports]` are sorted, whatever the file's order is, as `snek` in Rust has them.
     field "interpreted" "Vec<&'a [u8]>" public
     field "calls" "Option<&'a [u8]>" public
     send
@@ -850,6 +850,20 @@ public_type snek_file::entry::Foreign {
     sync
     drop "snek_file::entry::Foreign::impl-Drop::drop"
 }
+public_type snek_file::entry::Js {
+    doc What JavaScript can call, if that isn't what Rust can.
+    lifetime "'a"
+    derive "Drop"
+    field "exports" "Vec<&'a [u8]>" public
+    doc The names in `[js.exports]`, and then the functions of a `Vec` in `[js.vec]`. There are none beside `[rs]`.
+    field "named" "usize" public
+    doc How many of those are names in `[js.exports]`, which have no order there. The others keep that of their lists.
+    field "calls" "Option<&'a [u8]>" public
+    doc The function that calls each of them and prints a line for each call.
+    send
+    sync
+    drop "snek_file::entry::Js::impl-Drop::drop"
+}
 public_type snek_file::entry::Entry {
     doc What the file of a crate says, as far as others need it.
     lifetime "'a"
@@ -859,6 +873,8 @@ public_type snek_file::entry::Entry {
     field "rs" "Option<Rs<'a>>" public
     field "c" "Option<Wanted<'a>>" public
     doc The same for C, if LLVM makes a library of it.
+    field "js" "Option<Js<'a>>" public
+    doc If TypeScript is made of it, whether or not Rust is.
     field "foreign" "Option<Foreign<'a>>" public
     field "answers" "Option<&'a [u8]>" public
     doc The file in its folder with what the original answers.

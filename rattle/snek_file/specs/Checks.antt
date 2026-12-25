@@ -4,9 +4,9 @@ from Rattle.snek_file.specs.Entry use and_then, entry, find, is_there, listed, n
 from Rattle.snek_tables.specs.Keys use Bytes, Ref, all, is_hex, is_none
 from Rattle.snek_tables.specs.Sections use IsRead
 from Rattle.snek_tables.specs.Words use is_name, is_path
-from Rattle.snek_file.types use checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as Foreign, entry-Rs as Rs
+from Rattle.snek_file.types use checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as Foreign, entry-Js as Js, entry-Rs as Rs
 from Rattle.snek_tables.types use
-    Bench, C, Crate, FilesOf, ForeignRs, Lacks, NoCommit, NoHarness, NoName, NoPath, NoSources, Oracle, OtherThanC, StandIns,
+    BadJs, Bench, C, Crate, FilesOf, ForeignRs, Lacks, NoCommit, NoHarness, NoName, NoPath, NoSources, Oracle, OtherThanC, StandIns,
     keys-Table as Table, sections-Fault as Fault, sections-Row as Row, sections-Section as Section
 from Rattle.snek_toml.types use Text, lines-Value as Value
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
@@ -19,10 +19,18 @@ from package.text.TextBytes use bytes
 abbrev pub Fine : Type 0
 Fine = Result (Unit {0}) Fault
 
+-- JavaScript has just what Rust has, or something of its own where nothing else is made of the crate.
+abbrev pub fits_js : Entry → Option Js → Bool
+fits_js _ None = true
+fits_js it (Some js) =
+    cond (is_none js.exports) (is_there it.rs && not (is_there js.calls))
+      (not (is_there it.rs) && (not (is_there it.c) && not (is_there it.foreign)))
+
 abbrev pub roles : Entry → Fine
 roles it =
     and_then (unless (not (is_there it.rs) || not (is_there it.foreign)) 0 ForeignRs) (λ _.
-      unless (not (is_there it.c) || (not (is_there it.rs) && not (is_there it.foreign))) 0 OtherThanC)
+    and_then (unless (not (is_there it.c) || (not (is_there it.rs) && not (is_there it.foreign))) 0 OtherThanC) (λ _.
+      unless (fits_js it it.js) 0 BadJs))
 
 abbrev pub is_path_ref : Ref → Bool
 is_path_ref it = is_path it.now

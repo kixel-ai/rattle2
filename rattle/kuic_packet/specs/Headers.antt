@@ -1,9 +1,10 @@
 -- Where a header's parts are.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Sequences.Slice use between
 from Rattle.kuic_base.specs.Varints use varint
 from Rattle.kuic_packet.types use
-    decode-Kind as Kind, decode-Layout as Layout, decode-Protected as Protected, encode-Header as Header, number-PacketNumber as PacketNumber
+    SpaceId, decode-Kind as Kind, decode-Layout as Layout, decode-Protected as Protected, encode-Header as Header, number-PacketNumber as PacketNumber
 from native.Bool use ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true
@@ -18,6 +19,14 @@ has_number (Protected.Handshake _ _ _ _) = true
 has_number (Protected.Retry _ _ _) = false
 has_number (Protected.Short _ _) = true
 has_number (Protected.VersionNegotiate _ _ _) = false
+
+-- The level whose keys it takes to read on, or none if it takes no key.
+abbrev pub needs : Protected → Option SpaceId
+needs (Protected.Initial _ _ _ _ _ _) = some SpaceId.Initial
+needs (Protected.Handshake _ _ _ _) = some SpaceId.Handshake
+needs (Protected.Retry _ _ _) = none
+needs (Protected.Short _ _) = some SpaceId.Data
+needs (Protected.VersionNegotiate _ _ _) = none
 
 -- The token is among what was read.
 abbrev pub token_end : Protected → ℕ
@@ -47,6 +56,14 @@ Within (Layout.Long it) size =
     × (it.dst_cid.at + it.dst_cid.len ≤ it.read) × (it.src_cid.at + it.src_cid.len ≤ it.read)
     × (kind_token_end it.kind ≤ it.read)
 
+-- The token of an Initial packet, from its bytes, or none.
+abbrev pub token_of : Header → (packet : List ℕ) → List ℕ
+token_of (Header.Initial _ _ at len _ _) packet = between packet at (at + len)
+token_of (Header.Handshake _ _ _ _) packet = []
+token_of (Header.Retry _ _ _) packet = []
+token_of (Header.Short _ _ _ _) packet = []
+token_of (Header.VersionNegotiate _ _ _) packet = []
+
 abbrev pub header_token_end : Header → ℕ
 header_token_end (Header.Initial _ _ at len _ _) = at + len
 header_token_end (Header.Handshake _ _ _ _) = 0
@@ -60,6 +77,37 @@ number_of (Header.Handshake _ _ number _) = some number
 number_of (Header.Retry _ _ _) = none
 number_of (Header.Short _ _ _ number) = some number
 number_of (Header.VersionNegotiate _ _ _) = none
+
+-- The level whose keys it takes, or Initial if it takes none.
+abbrev pub space_of : Header → SpaceId
+space_of (Header.Initial _ _ _ _ _ _) = SpaceId.Initial
+space_of (Header.Handshake _ _ _ _) = SpaceId.Handshake
+space_of (Header.Retry _ _ _) = SpaceId.Initial
+space_of (Header.Short _ _ _ _) = SpaceId.Data
+space_of (Header.VersionNegotiate _ _ _) = SpaceId.Initial
+
+-- The bit that tells the key phase, which only a short header has.
+abbrev pub phase_of : Header → Bool
+phase_of (Header.Initial _ _ _ _ _ _) = false
+phase_of (Header.Handshake _ _ _ _) = false
+phase_of (Header.Retry _ _ _) = false
+phase_of (Header.Short _ phase _ _) = phase
+phase_of (Header.VersionNegotiate _ _ _) = false
+
+-- The whole header says what the part of it says that needs no key.
+abbrev pub Shows : Protected → Header → Type 0
+Shows (Protected.Initial dst src at len _ version) header =
+    (number : PacketNumber) × (header ≡ Header.Initial dst src at len number version)
+Shows (Protected.Handshake dst src _ version) header = (number : PacketNumber) × (header ≡ Header.Handshake dst src number version)
+Shows (Protected.Retry dst src version) header = header ≡ Header.Retry dst src version
+Shows (Protected.Short spin dst) header = (phase : Bool) × (number : PacketNumber) × (header ≡ Header.Short spin phase dst number)
+Shows (Protected.VersionNegotiate random dst src) header = header ≡ Header.VersionNegotiate random dst src
+
+-- The bytes of a number stand for this one, which is less than half of what they can say from the expected one (RFC 9000, appendix A.3).
+abbrev pub StandsFor : PacketNumber → (expected number : ℕ) → Type 0
+StandsFor it expected number =
+    (number < 2 ^ 62) × (expected ≤ 2 ^ 62) × (it.low ≡ number % 256 ^ it.len) × (2 * expected < 2 * number + 256 ^ it.len)
+    × (2 * number ≤ 2 * expected + 256 ^ it.len)
 
 -- How many bytes the Length takes, which a short header doesn't have.
 abbrev pub length_size : Header → (most : ℕ) → ℕ

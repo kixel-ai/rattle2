@@ -129,11 +129,15 @@ fn teach(engine: &Engine, track: Id, wants: &[Want], asked: &mut Asked) {
     }
 }
 
-/// Tells the engine where the newest groups are, for who came after the peer had said so.
-fn join(engine: &mut Engine, track: Id, wants: &[Want], asked: &Asked) {
+/// Tells the engine where the newest groups are, for who came after the peer had said so, and for whom it won't say so.
+fn join(engine: &mut Engine, track: Id, wants: &[Want], main: &Option<Ask>) {
     'wants: for want in wants {
         if let Some(Anchor::Live { min: Some(back), .. }) = want.range.start {
-            if let Some(Some(from)) = asked.has(&want.range) {
+            let said = match main {
+                Some(main) => main.asked.has(&want.range).unwrap_or(None),
+                None => None,
+            };
+            if let Some(from) = said.or(want.base) {
                 engine.start_live(track, ticks(back), high(&want.range), from, true);
             }
         }
@@ -353,7 +357,7 @@ impl Feed {
     // ---- What to say
 
     /// The next thing to do. `name` is for another subscription, if there is room for its stream. If there `is_room` for more, it
-    /// may be the main one, whose stream `is_clear` once it has nothing left to write.
+    /// may be the first or the main one, whose stream `is_clear` once it has nothing left to write.
     pub fn turn(&mut self, engine: &mut Engine, name: Option<u64>, is_room: bool, is_clear: bool) -> Turn {
         if let Some(outcome) = self.outcome {
             return Turn::Over(outcome);
@@ -381,7 +385,7 @@ impl Feed {
             }
         }
         self.refuse_fetches(engine);
-        if let Some(turn) = self.ask_again(engine, name) {
+        if let Some(turn) = self.ask_again(engine, name, is_room) {
             return turn;
         }
         if self.lack.runs() > 0 || !self.main.as_ref().is_some_and(|it| it.is_done()) {
@@ -458,8 +462,8 @@ impl Feed {
         }
         if let Some(main) = &mut self.main {
             teach(engine, self.track, wants.as_slice(), &mut main.asked);
-            join(engine, self.track, wants.as_slice(), &main.asked);
         }
+        join(engine, self.track, wants.as_slice(), &self.main);
         self.is_behind = false;
         // Any group may be wanted now that wasn't, or the other way round.
         let _ = self.look.insert(0, u64::MAX);
@@ -568,11 +572,12 @@ impl Feed {
 
     /// Asks again for what the peer didn't send, or for what is gone here. `None` if there is no such thing, or once enough of it
     /// is under way.
-    fn ask_again(&mut self, engine: &mut Engine, name: Option<u64>) -> Option<Turn> {
+    fn ask_again(&mut self, engine: &mut Engine, name: Option<u64>, is_room: bool) -> Option<Turn> {
         if self.fills.len() >= FILLS_MAX || self.lack.runs() == 0 && self.fetches.is_empty() {
             return None;
         }
-        let Some(name) = name else { return Some(Turn::Wait { is_new: false }) };
+        let is_new = self.info.is_none();
+        let Some(name) = if is_new && !is_room { None } else { name } else { return Some(Turn::Wait { is_new }) };
         let mut ranges = Vec::new();
         self.gather_fetches(&mut ranges);
         let lack = std::mem::replace(&mut self.lack, Cover::new());

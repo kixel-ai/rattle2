@@ -64,7 +64,7 @@ impl Engine {
         }
         self.regrace(track);
         if let Some(range) = range {
-            has_news = answers && self.reopen(track, range, since) || has_news;
+            has_news = answers && self.reopen(track, range, since, next) || has_news;
             // The source says where that starts, even if others want the same.
             has_news = has_news || answers && matches!(range.start, Start::Live { min: Some(_), .. });
         }

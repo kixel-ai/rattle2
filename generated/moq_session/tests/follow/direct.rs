@@ -3,7 +3,7 @@
 use super::publisher::{Anchor, Group};
 use super::world::{At, Follower, From, Input, Want, World};
 use super::{DROP, LARGE, OLD, SKIP};
-use moq_session::{Endpoint, Event, Limits, Since, Stream, Track, Wish};
+use moq_session::{Endpoint, Event, Limits, Since, Step, Stream, Track, Wish};
 
 const LIMITS: Limits = Limits {
     streams: 256,
@@ -122,6 +122,11 @@ impl Talk {
         self.tell(Input::Read(reader));
         self.settle();
         self.follower.readers[reader].whole.clone()
+    }
+
+    /// Whether a group is in the cache. If not, it isn't asked for any more.
+    fn is_here(&mut self, key: u64) -> bool {
+        self.follower.finds(key..key + 1).contains("Group")
     }
 
     fn is_over(&self, reader: usize) -> bool {
@@ -736,16 +741,116 @@ fn a_live_reader_keeps_its_place_if_it_wants_no_other() {
     assert_eq!(talk.read(reader), [0, 1, 2, 3, 4]);
 }
 
-/// It needn't wait until the peer says where it starts, but takes none from before the newest group that is here.
+/// Nor are the groups wanted again that it had already and that are gone here.
 #[test]
-fn a_live_reader_gets_no_older_group_at_first() {
+fn another_priority_brings_nothing_back() {
+    for from in [From::Live(Some(0), None), From::Live(Some(300), None), From::Oldest, From::Time(0)] {
+        let keys: Vec<u64> = (0..40).collect();
+        // Not all of these fit.
+        let mut talk = Talk::with(1 << 12, LIMITS);
+        for key in &keys {
+            let group = Group {
+                size: 1000,
+                is_whole: true,
+                end: key + 1,
+            };
+            talk.world.publisher.groups.insert(*key, group);
+        }
+        let want = Want {
+            from,
+            is_ascending: true,
+            ..Want::ALL
+        };
+        let reader = talk.come(0, want);
+        talk.start(0, 0, 0);
+        for key in &keys {
+            talk.send(0, &[*key]);
+            talk.read(reader);
+        }
+        assert_eq!(talk.follower.readers[reader].whole, keys);
+        talk.change(reader, Some(Want { priority: 9, ..want }));
+        assert_eq!(talk.subs(), 1, "{from:?} {:?}", talk.asks(talk.subs() - 1));
+        assert!(!talk.is_here(0), "{from:?}");
+    }
+}
+
+/// Only the peer knows which group is the newest. The one that is here may be much older.
+#[test]
+fn a_live_reader_waits_until_the_peer_says_where_it_starts() {
+    for back in [0, 300] {
+        let mut talk = Talk::new();
+        talk.has(&[0]);
+        let ends = Want {
+            end: Some(0),
+            ..Want::ALL
+        };
+        talk.come(0, ends);
+        talk.answer();
+        talk.serve();
+        talk.has(&[99]);
+        let live = Want {
+            from: From::Live(Some(back), None),
+            ..Want::ALL
+        };
+        let reader = talk.come(0, live);
+        assert_eq!(talk.read(reader), [], "{back}");
+        let range = talk.asks(0).len() - 1;
+        talk.start(0, range, 99);
+        talk.send(0, &[99]);
+        assert_eq!(talk.read(reader), [99], "{back}");
+    }
+}
+
+/// Nobody says it any more once the track isn't followed, so it takes what is here.
+#[test]
+fn a_live_reader_waits_for_no_answer_that_never_comes() {
     let mut talk = Talk::new();
-    talk.has(&[0, 1, 2]);
+    talk.has(&[0]);
     talk.come(0, Want::ALL);
     talk.start(0, 0, 0);
-    talk.send(0, &[0, 1, 2]);
+    talk.send(0, &[0]);
     let reader = talk.come(0, NEWEST);
-    assert_eq!(talk.read(reader), [2]);
+    assert_eq!(talk.read(reader), []);
+    let end = &mut talk.follower.end;
+    while end.pop_woken().is_some() {}
+    end.unfollow(talk.follower.track);
+    events(end);
+    assert!(end.pop_woken().is_some());
+    assert_eq!(talk.read(reader), [0]);
+}
+
+/// The first subscription for a track needs a stream more, for what the track is. That is also so if it only brings back a group for
+/// a reader that wants nothing else.
+#[test]
+fn a_first_fill_waits_for_room_too() {
+    // Three streams of ours at once.
+    let limits = Limits {
+        streams: 12,
+        groups: 32,
+    };
+    let mut talk = Talk::with(LARGE, limits);
+    talk.has(&[0, 1]);
+    talk.world.publisher.groups.get_mut(&0).unwrap().is_whole = false;
+    talk.come(0, Want::ALL);
+    talk.start(0, 0, 0);
+    // The first breaks off, and nobody wants it any more before it comes again.
+    talk.send(0, &[0, 1]);
+    talk.world.publisher.cut(0, 0x35, false);
+    talk.settle();
+    talk.leave(0);
+    talk.tell(Input::Unfollow);
+    talk.settle();
+    let (end, track) = (&mut talk.follower.end, talk.follower.track);
+    let other = follow(end, "w");
+    assert_eq!(opened(&events(end)).len(), 2);
+    assert!(end.follow("a", None, "v", track, None));
+    let reader = end.open_reader(track, Some(0)).expect("room");
+    assert_eq!(end.poll(reader, 0), Step::Group(0));
+    assert_eq!(end.poll(reader, 0), Step::Wait);
+    let waits = events(end);
+    assert_eq!((opened(&waits).len(), ends(&waits)), (0, (0, 0)));
+    end.unfollow(other);
+    assert_eq!(opened(&events(end)).len(), 2);
 }
 
 /// What came isn't asked for again, so the range that is left starts after it. That isn't where the newest groups start.

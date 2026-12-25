@@ -361,8 +361,14 @@ impl Engine {
         if from >= end {
             return Step::End(Ended::Range);
         }
+        let is_live = matches!(it.asks, Some(Range { start: Start::Live { min: Some(_), .. }, .. }));
+        // Only the source knows where the newest groups start. Whatever is here may be much older.
+        let is_unsure = is_live && !it.is_sure && self.tracks.get(track).is_some_and(|it| it.answers && it.line.is_open());
+        if is_unsure {
+            return self.wait_tail(reader, track, u64::MAX, waker);
+        }
         if let Some(since) = it.since {
-            // As long as the source hasn't said where the newest groups start, the newest one that was here is as good.
+            // Once the track ended, the newest one that was here is as good.
             let is_newest = matches!(it.asks, Some(Range { start: Start::Live { min: Some(0), .. }, .. }));
             let answers = || self.tracks.get(track).is_some_and(|it| it.answers);
             if from < since && (it.is_sure || is_newest && answers()) {
@@ -391,13 +397,10 @@ impl Engine {
                 }
                 Look::Tail | Look::Gap(_) if settled > from => return self.skip_to(reader, settled),
                 Look::Tail => {
-                    let Some(it) = self.tracks.get_mut(track) else { return Step::End(Ended::Closed) };
-                    let Some(ticket) = it.line.park(key, reader.slot(), waker) else { return Step::End(Ended::Closed) };
-                    it.looks_back = it.looks_back || key > from;
-                    if let Some(it) = self.readers.get_mut(reader) {
-                        it.parked = Some(Parked { place: Place::Tail, ticket, waker });
+                    if let Some(it) = self.tracks.get_mut(track) {
+                        it.looks_back = it.looks_back || key > from;
                     }
-                    return Step::Wait(ticket);
+                    return self.wait_tail(reader, track, key, waker);
                 }
                 Look::Gap(until) => return self.wait_gap(reader, track, key, waker, until),
                 _ if key > from => break,
@@ -465,6 +468,17 @@ impl Engine {
             }
         }
         Look::Past { next: found, is_late: false }
+    }
+
+    /// The track isn't at this key yet.
+    #[total]
+    fn wait_tail(&mut self, reader: Id, track: Id, key: u64, waker: u64) -> Step {
+        let Some(it) = self.tracks.get_mut(track) else { return Step::End(Ended::Closed) };
+        let Some(ticket) = it.line.park(key, reader.slot(), waker) else { return Step::End(Ended::Closed) };
+        if let Some(it) = self.readers.get_mut(reader) {
+            it.parked = Some(Parked { place: Place::Tail, ticket, waker });
+        }
+        Step::Wait(ticket)
     }
 
     #[total]

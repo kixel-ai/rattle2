@@ -3099,7 +3099,7 @@ These don't do the same work. `moq-net` also has statistics, and works across th
 
 - **One subscription** has all that the readers want, and changes with them. A range whose groups all came isn't asked for, and one that starts or ends with some that came is trimmed. It is never split, so groups in its middle may come again after a new subscription.
 - **What was lost is asked for once more,** by a SUBSCRIBE of its own that ends with a FIN at once, as an update can't bring a group back. That goes for a DROP, for an OLD that was too hasty for some reader, for a group that broke off, and for one that was evicted here. After that its readers hear that it won't come. A SKIP is for good, and asked for by nobody.
-- **A live reader starts where the peer says,** even beside a range that has those groups, since only the peer knows its newest one. Until it says so, a reader of the newest group starts at the newest one that is here. Another priority or end leaves its start alone.
+- **A live reader starts where the peer says,** even beside a range that has those groups, since only the peer knows its newest one. Until it says so, the reader waits, as in `moq-net`, also if older groups are here. Another priority or end leaves its start alone.
 - **An OLD** settles only readers that would wait no longer than it says, and END those that wait past it.
 - **After a FIN** the peer has a second to open the streams of what it still owes. A group whose stream is open may take longer.
 - **Our Track Stream** stays open until the peer has answered the SUBSCRIBE, so the demand never lapses between the two.
@@ -3125,14 +3125,17 @@ Both of our sides together found seven more. Each rule that fixes one was taken 
 - Groups before the oldest one were asked for.
 - A reader that started within a group waited for the rest of its keys.
 
-A review found six more, and its fixes the last. They have such tests too:
+Reviews found nine more, and their fixes the last. They have such tests too:
 
 - **Whoever changed only its priority went on at the newest group**, past those that it hadn't read yet.
-- A new reader of the newest group got all that was here before it.
+- A new reader of the newest group got old ones that were here, before the peer said where it starts.
 - With as many tracks as streams, a lost group was never asked for again. Now a new subscription leaves one stream for that.
 - A track that was followed no more could use up the wake-up of the next one that waited for room.
 - If the connection ended right after the peer had refused a track, nobody heard of the refusal.
 - An old refusal ended a track that was followed again.
+- Another priority brought groups back that the reader had already.
+- Without room for two streams, the first subscription of a track that was only asked for a lost group ended the session.
+- A reader of the newest groups whose range had nothing left to ask for was never told where it starts.
 - Who joined a reader of the newest groups started after those that had come, and so missed the newest one.
 
 **More ranges cost more, for each of them.** In instructions, for a session that publishes to a scripted peer, with its transport. In the first two rows all ranges are live joins, and each group goes to all of them at once. In the last they are of older groups:

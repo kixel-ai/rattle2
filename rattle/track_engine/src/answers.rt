@@ -31,6 +31,10 @@ impl Engine {
         it.answers = answers;
         it.fills = answers;
         it.demand.renew();
+        if !answers {
+            // Nobody waits any more for what the source would say.
+            it.line.wake(&mut self.woken);
+        }
         self.regrace(track);
         if is_new {
             // What was given up without such a source may come after all.
@@ -41,7 +45,7 @@ impl Engine {
     /// Whatever isn't here of what readers ask for may still come.
     #[total]
     fn reopen_all(&mut self, track: Id) {
-        let mut wants: Vec<(Range, Option<u64>)> = Vec::new();
+        let mut wants: Vec<(Range, Option<u64>, u64)> = Vec::new();
         'readers: for slot in 0..self.readers.slots() {
             let Some(reader) = self.readers.at(slot) else { continue };
             let Some(it) = self.readers.get(reader) else { continue };
@@ -50,21 +54,22 @@ impl Engine {
                 continue;
             }
             let mut is_known = false;
-            'wants: for (other, since) in wants.iter_mut() {
+            'wants: for (other, since, next) in wants.iter_mut() {
                 if *other == range {
                     *since = match (*since, it.since) {
                         (Some(one), Some(other)) => Some(one.min(other)),
                         (one, other) => one.or(other),
                     };
+                    *next = (*next).min(it.next);
                     is_known = true;
                 }
             }
             if !is_known {
-                wants.push((range, it.since));
+                wants.push((range, it.since, it.next));
             }
         }
-        'wants: for (range, since) in wants {
-            self.reopen(track, range, since);
+        'wants: for (range, since, next) in wants {
+            self.reopen(track, range, since, next);
         }
     }
 
@@ -132,7 +137,7 @@ impl Engine {
     }
 
     /// The source starts here for readers of the newest groups that go back for so many ticks. It said so of a range that has none
-    /// from `high` on, which says nothing of the others if that is where it starts. If it said so `before` they came, they start at
+    /// from `high` on, which says nothing of those that end later if that is where it starts. If it said so `before` they came, they start at
     /// the newest group that was here then, but not before that, unless nothing can come between the two.
     #[total]
     pub fn start_live(&mut self, track: Id, back: u64, high: u64, from: u64, before: bool) {
@@ -141,7 +146,7 @@ impl Engine {
             let Some(it) = self.readers.get_mut(reader) else { continue };
             let Some(Range { start: Start::Live { min: Some(min), max: _ }, end, .. }) = it.asks else { continue };
             let ends = end.map_or(u64::MAX, |last| last.saturating_add(1));
-            if it.track == track && min == back && (ends == high || from < high) && !it.is_sure {
+            if it.track == track && min == back && (ends <= high || from < high) && !it.is_sure {
                 let newest = it.since;
                 let since = match newest {
                     Some(newest) if before => if self.is_next(track, newest, from) { newest } else { newest.max(from) },
@@ -246,9 +251,9 @@ impl Engine {
     }
 
     /// Whatever isn't here of a range that a reader asks for may still come, or come again. If it is for the newest groups, that
-    /// is `since` this one. Whether there is any such group.
+    /// is `since` this one. No reader of it goes back to before `next`. Whether there is any such group.
     #[total]
-    pub(crate) fn reopen(&mut self, id: Id, range: Range, since: Option<u64>) -> bool {
+    pub(crate) fn reopen(&mut self, id: Id, range: Range, since: Option<u64>, next: u64) -> bool {
         let (first, patience) = match range.start {
             Start::Oldest => (0, u64::MAX),
             Start::Time(time) => (self.group_in(id, 0, time, Order::Descending).unwrap_or(0), u64::MAX),
@@ -257,6 +262,7 @@ impl Engine {
             // Only the source says where that is.
             Start::Live { min: _, max } => (0, max.unwrap_or(u64::MAX)),
         };
+        let first = first.max(next);
         // As `session_tracks::wire::ticks` has it, for the tick in which the next one came may just have begun.
         let budget = Moment::at(patience.saturating_add(1));
         let end = range.end.map_or(u64::MAX, |last| last.saturating_add(1));

@@ -121,6 +121,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`mir2llvm`](#straight-to-llvm) writes LLVM's IR without `rustc`, and its objects compute what the MIR says | **Tested**, [as below](#straight-to-llvm) |
 | [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](rattle/c_abi_models/imports.axioms), and if its callers keep each `requires` |
 | `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls), on [each platform](#every-platform) but iPhones and ARM64 Windows |
+| With `--debug`, debuggers and crash reports show the lines of the `.rt` source in it, and the names of parameters | **Tested**, [as below](#lines-for-a-debugger). No proof covers a line |
 | [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](rattle/cpython_models/imports.axioms) |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
@@ -3829,7 +3830,7 @@ Rattle's own compiler, from the source of the benchmark and all crates below it,
 | `moq_track` | 6.01, 723–740 ms |
 
 - **Optimized, it takes a third of `rustc`'s time on small crates, and a bit more than half on large ones.** There LLVM is what costs: `opt` and `llc` are 96% of `mir2llvm`'s time on `moq_wire`.
-- **Not optimized, it is 7 to 15 times faster from nothing.** After an edit `rustc` builds only what changed, and that is 6 times on `moq_wire` and 1.7 times on `moq_track`. Some of it is debug information, which we don't write: that is 40% of the instructions of `rustc`'s debug build of `moq_wire`.
+- **Not optimized, it is 7 to 15 times faster from nothing.** After an edit `rustc` builds only what changed, and that is 6 times on `moq_wire` and 1.7 times on `moq_track`. Some of it is debug information, which we write [only with `--debug`](#lines-for-a-debugger): that is 40% of the instructions of `rustc`'s debug build of `moq_wire`.
 - The instructions leave out the kernel, where `rustc` spends a third of its time or more on `moq_wire`, on 3 million page faults. So the times differ more than the instructions.
 - **Rattle's own compiler takes a third to a half of `mir2llvm`'s time on the large crates**, from source and with better code.
 
@@ -3991,13 +3992,14 @@ Bytes of `c_abi`'s libraries at `-O3`, and the processor's time over 5 runs on A
 
 **What a packager gets:** parts that keep to pages of 16 KiB on Android, as Google Play wants them, `@rpath/libNAME.dylib` as the install name on Apple with room for a longer one, a `soname` on Linux and Android, and a DLL that needs no C runtime of Visual Studio's. `just ci` reads all of that from the file for each target, with what the library needs and exports.
 
-**`just platforms` makes 25 C programs for each target, and runs those that this host can**, by the same lists. `just platforms windows-x64@HOST:/d/src` sends them to another host. `just android` starts an Android with pages of 16 KiB in the SDK's emulator, and is the one recipe that needs something of that SDK, 5.6 GB. Its shell in the flake accepts the licence. All of them pass wherever the table says that something ran:
+**`just platforms` makes 30 C programs for each target, and runs those that this host can**, by the same lists. `just platforms windows-x64@HOST:/d/src` sends them to another host. `just android` starts an Android with pages of 16 KiB in the SDK's emulator, and is the one recipe that needs something of that SDK, 5.6 GB. Its shell in the flake accepts the licence. All of them pass wherever the table says that something ran:
 
 - **The runtime:** threads that sleep and are woken, one or all, a timeout, an aligned block that grows and shrinks, a function with a large stack, and output. Every block is counted. Three planted mistakes are seen: a sleeper that loses its wake, a wake that wakes nobody, and a block that isn't freed.
 - **The random functions** that go to C and back, 800 of them, and the recorded calls of `c_abi` through the shared and the static library.
 - **What the interpreter recorded** for `spike`, `varint`, `boundary`, `moq_wire` and `moq_track`, by those of their functions that take bytes and give a number. A planted leak is seen. The replays of [the other three hosts](#straight-to-llvm) call every export, and `h264_transform` and `wire_simd` run only there.
 - **Numbers of 128 bits.** LLVM calls a function for a division and for a float of one, which most systems leave to each compiler, so [104 lines of C](mir2llvm/src/wide.c) come with a library that has one. 25 rows of Python's answers check them, and 20 million random divisions once gave what the compiler's own do. A float to such a number is refused by name.
 - **Pages:** a library whose parts are only 4 KiB apart is planted, and Android refuses to load it in the emulator. On Linux it loads, so only the emulator shows that.
+- **Lines:** each system's own backtrace through a library, and a session of GDB, [as below](#lines-for-a-debugger).
 
 **Limits:**
 
@@ -4005,6 +4007,69 @@ Bytes of `c_abi`'s libraries at `-O3`, and the processor's time over 5 runs on A
 - **Android on Linux** has Android's own loader and C library, from AOSP, but Linux's kernel. The emulator has all of Android on ARM64.
 - **A crate with a thread-local** gets a library for Linux and Apple only. On Windows and Android it is refused by the name that LLVM calls.
 - **A library for Windows can't take a name from its process**, as `host` says it for CPython. A DLL has to name the file that has it.
+
+### Lines for a debugger
+
+**`just c c_abi_models --debug` also writes what a debugger and a crash report need**, for any target on any host. Without it, a library is the same as before, byte for byte. This is GDB in the callback of a C program, at `-O0`:
+
+```
+#1  mir2llvm_call (it=0x7fffffffe808) at ./mir2llvm/src/runtime.c:227
+#2  c_abi_raw::extern-call () from libc_abi_models.so
+#3  c_abi::nth (values=..., index=1, visit=...) at rattle/c_abi/src/lib.rt:40
+#4  c_abi_nth () from libc_abi_models.so
+```
+
+At `-O3` LLVM puts the last three into one, and `llvm-symbolizer` shows each with an `(inlined by)`.
+
+**A line is right or isn't there.** What nobody wrote, such as `c_abi_nth`, says that it has none. That goes for 19% to 28% of the instructions of `c_abi`'s library with its runtime.
+
+**Where lines come from.** MIR has none, so `just lines CRATE` finds them by [the marks](#how-fast-a-crate-is) of `just rs-inspect`. That runs Rattle's compiler, so only x86-64 Linux can. Git has their hash in [`lines.sha256`](rattle/spike/lines.sha256), below those of the MIR and of the sources that they are of, and other hosts [get them as they do the MIR](#mir-for-hosts-without-rattle). `--debug` refuses those of another MIR or other sources, also if only a comment changed. For a crate that has them, `just mir` finds them again, and so does `just ci` on x86-64 Linux, which fails if they differ. `spike` and `c_abi_models` have them.
+
+| Target | What users get | What stays with you | How the two belong together |
+|---|---|---|---|
+| Linux, Android | `libNAME.so` | `libNAME.so.debug`, DWARF 5 | a build ID, and `.gnu_debuglink` |
+| Apple | `libNAME.dylib` | `libNAME.dylib.dSYM`, DWARF 5 | the UUID |
+| Windows | `NAME.dll` | `NAME.pdb`, CodeView | the PDB's GUID and name |
+
+The static library keeps its own debug information, as a program that takes it in gets that. `strip` removes it there.
+
+**The same input gives the same files on each host**, also these. We compared all ten targets, at `-O0` and `-O3`, between ARM64 macOS, x86-64 Linux and ARM64 Linux. No format makes that impossible. Paths start at this repository, or with `library/` in Rattle's own folder, and `just ci` refuses a library that names the folder it was made in. So a debugger needs to know where both are, as by GDB's `set substitute-path rattle /…/rattle`.
+
+**What it costs**, only with `--debug`:
+
+| To build, on ARM64 macOS | `-O0` | with `--debug` | `-O3` | with `--debug` |
+|---|---:|---:|---:|---:|
+| `moq_track` | 8.31, 422–432 ms | 13.56, 719–720 ms | 39.84, 2.6–2.7 s | 50.53, 3.3 s |
+| `moq_wire` | 14.16, 700–701 ms | 21.67, 1,131–1,134 ms | 76.08, 5.0 s | 95.07, 6.1 s |
+
+Billions of instructions, and the processor's time over 1 to 3 runs, of `mir2llvm`, `opt` and `llc`. So it is 53% to 63% more at `-O0` and 25% to 27% at `-O3`. Lines alone were 32% and 9%, and the names and types of parameters are the rest. The object of `moq_wire` grows from 0.6 to 3.7 MB at `-O3`, nearly all of which stays with you.
+
+| What users get is larger by | `moq_track` | `moq_wire` |
+|---|---:|---:|
+| x86-64 Linux | 9.6% | 7.5% |
+| ARM64 Android | 9.5% | 8.3% |
+| ARM64 macOS | 10.3% | 8.5% |
+| x86-64 macOS | 0.0% | 0.0% |
+| x86-64 Windows | 3.9% | 3.0% |
+
+That is a library at `-O3` after stripping, and **all of it is tables for a way up the stack**, which each function gets as `clang` has them. On Windows and macOS the system's own backtrace loses its way without them, or leaves our function out. On Apple's systems each function also sets its frame pointer, as Apple's rules want. The code is otherwise the same, but for 8 and 100 bytes in two of ten builds.
+
+| | How we know |
+|---|---|
+| The line of each call to C is one that has that call in the source, also where LLVM put the function into another | **Tested** for all ten targets at `-O0` and `-O3`, by `llvm-symbolizer` in `just ci`. It gets only the library, and has to find the rest |
+| Every other instruction has a line of its own function, or none | **Tested** there too. In `spike` each statement also has its line at `-O0` |
+| A system's own `backtrace`, called from C below ours, goes through the library to `main`, and its addresses have the right lines | **Tested** by `just platforms` on x86-64 and ARM64 Linux, both of Android, x86-64 Windows, ARM64 macOS and the iOS simulator |
+| Parameters have the names of the source | **Tested** for all ten targets, from the file |
+| A debugger goes from line to line, and shows the right values | **Tested** with GDB on x86-64 Linux alone. LLDB reads the macOS library, but can't run it where macOS's Developer Mode is off, and no debugger of Windows' has seen a `.pdb` |
+
+We planted the line after each, another file and the name of the next parameter. `just ci` sees all three on each target, and `just platforms` the first two on each system, and all three with GDB.
+
+**Limits:**
+
+- **A value that no register has any more is `<optimized out>`**, also at `-O0`, as nothing is written to memory for a debugger.
+- **A `mut` parameter that something points to has a name and no value**, as `visit` above. MIR doesn't tell it from a `let mut` that it was copied to.
+- **Types are as poor as in MIR.** Fields are `_0` and `_1`, a pointer leads nowhere, and an enum is only as large as it is. Local variables aren't there.
+- **GDB shows the line before it for an instruction without one** in the middle of a function, as it does with `clang`'s. LLVM's tools and LLDB say that there is none.
 
 ### CPython's rules as types
 
@@ -4055,7 +4120,7 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
 
 - **Strings, lists and objects of ours.** C calls functions whose types it has too. [The C functions of `snek ffi`](quest/m13/ffi-glue-c.md) have to be written over those.
 - **A rule for closures**, and for what a module of Rust stands in for. It refuses both.
-- **[Debug information](quest/m13/llvm-platforms.md).** It writes none, so a debugger and a crash report have only the names of functions.
+- **[Debug information](#lines-for-a-debugger) of local variables**, of enums and of what a pointer leads to.
 - **Runs on an iPhone and on ARM64 Windows.** It is [only compiled](#every-platform) for them.
 - **Apple's systems before macOS 14.4 and iOS 17.4**, which need another wait on an address.
 - **Less C.** Its runtime is 238 lines that only tests cover, and the numbers of 128 bits are 104 more. The goal is Rattle there too.
@@ -4815,7 +4880,7 @@ If a count rises and `memset` or `memcpy` is why, look at `--wall` too.
 
 ### MIR for hosts without Rattle
 
-Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it.
+Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MIR itself. [Beside it](rattle/spike/mir/program.sha256) are the hashes of the interface, the answers and the sources that came with that MIR, so files of two proofs, which a merge can leave side by side, are refused on every host and by every build. On x86-64 Linux, `just ci` proves what changed and fails if a hash, an interface or an answer differs from what Git has. `just mir` writes these files, and `just upload` uploads the MIR to [a release](https://github.com/kixel-ai/rattle2/releases) of this repository, where nothing is ever replaced. That is a normal part of a push, and as public as the branch: only a maintainer can delete it. `just ci` there also fails if no release has it. [The lines of a crate for a debugger](#lines-for-a-debugger) go the same way.
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
@@ -4905,7 +4970,8 @@ just mir2wasm                   # prove the compiler to WebAssembly, and rewrite
 just mir2wasm-bugs              # check that Rattle refuses planted bugs, and that its tests see them
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just llvm                       # compare the objects of mir2llvm with Rattle's interpreter
-just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust. `--target all` makes it for each platform
+just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust. `--target all` makes it for each platform, and `--debug` writes what debuggers need
+just lines c_abi_models         # write where each statement of its MIR is in the source, for `--debug`. Only on x86-64 Linux
 just platforms                  # run C programs with it on each platform that this host has
 just android                    # run them on Android in the SDK's emulator, a download of some GB
 just c cpython_models           # do that for a library that CPython loads

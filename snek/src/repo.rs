@@ -398,6 +398,7 @@ impl Sources<'_> {
                 "snek.toml",
                 "LICENSE",
                 mir2llvm::AXIOMS,
+                rattle_ir::lines::LINES,
             ]
             .contains(&part)
                 || [".md", ".c"].iter().any(|it| part.ends_with(it));

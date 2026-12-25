@@ -5,7 +5,7 @@
 
 use super::replay::{SUBJECTS, Subject};
 use super::tools::{self, LIMIT, run};
-use super::{Crate, caller, cases, foreign};
+use super::{Crate, caller, cases, foreign, lines};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::system::{self, Part};
 use mir2llvm::{Facts, Mistake, Options, Request, Target, WIDE, WINDOWS};
@@ -31,6 +31,7 @@ fn more(target: Target) -> &'static [Part] {
                 &[
                     "CloseHandle",
                     "CreateThread",
+                    "RtlCaptureStackBackTrace",
                     "Sleep",
                     "WaitForSingleObject",
                 ],
@@ -38,12 +39,20 @@ fn more(target: Target) -> &'static [Part] {
         ],
         _ if target.is_apple() => &[(
             "/usr/lib/libSystem.B.dylib",
-            &["exit", "pthread_create", "pthread_join", "puts", "sleep"],
+            &[
+                "backtrace",
+                "exit",
+                "pthread_create",
+                "pthread_join",
+                "puts",
+                "sleep",
+            ],
         )],
         _ if target.is_android() => &[(
             "libc.so",
             &[
                 "__libc_init",
+                "backtrace",
                 "exit",
                 "pthread_create",
                 "pthread_join",
@@ -55,6 +64,7 @@ fn more(target: Target) -> &'static [Part] {
             "libc.so.6",
             &[
                 "__libc_start_main",
+                "backtrace",
                 "exit",
                 "pthread_create",
                 "pthread_join",
@@ -69,6 +79,16 @@ fn more(target: Target) -> &'static [Part] {
 pub struct Program {
     name: String,
     mistake: Option<&'static str>,
+    says: Says,
+}
+
+/// What a program says, beside how it ends.
+enum Says {
+    Nothing,
+    /// Addresses in this library.
+    Trace(PathBuf),
+    /// What GDB sees in a library that LLVM optimized this far.
+    Debugger(u32),
 }
 
 /// The programs of a target.
@@ -114,6 +134,7 @@ impl Programs {
         programs.runtime(root)?;
         programs.crossings()?;
         programs.library(root)?;
+        programs.traces(root)?;
         if target.is_android() {
             let mut options = programs.options(0);
             options.mistake = Some(Mistake::SmallPage);
@@ -143,6 +164,7 @@ impl Programs {
         let mut programs = Programs::new(folder, target)?;
         programs.runtime(root)?;
         programs.library(root)?;
+        programs.traces(root)?;
         programs.list()
     }
 
@@ -255,10 +277,14 @@ impl Programs {
                 Target::LinuxX64 => "/lib64/ld-linux-x86-64.so.2",
                 _ => "/lib/ld-linux-aarch64.so.1",
             };
-            linker.args(["-pie", "-dynamic-linker", loader]);
+            linker.args(["-pie", "--eh-frame-hdr", "-dynamic-linker", loader]);
         }
         run(&mut linker)?;
-        self.all.push(Program { name, mistake });
+        self.all.push(Program {
+            name,
+            mistake,
+            says: Says::Nothing,
+        });
         Ok(())
     }
 
@@ -335,6 +361,56 @@ impl Programs {
         Ok(())
     }
 
+    /// Programs that ask the system who called a library with debug information, and what [`lines`] has to say of it.
+    fn traces(&mut self, root: &Path) -> Result<()> {
+        let caller = root.join("mir2llvm/tests/programs/lines.c");
+        let caller = self.c(&caller, &["-O1", "-fasynchronous-unwind-tables"])?;
+        let good = [(0, None), (3, None)];
+        let mistakes = lines::MISTAKES.map(|it| (0, Some(it)));
+        for (level, mistake) in good.into_iter().chain(mistakes) {
+            let mut options = self.options(level);
+            options.has_debug = true;
+            options.mistake = mistake.map(|it| it.0);
+            let end = mistake.map_or(format!("O{level}"), |it| format!("{:?}", it.0));
+            let own = self.work.join(format!("traced-{end}"));
+            let (built, _) = shipped(root, &format!("traced{end}"), &own, level, &options)?;
+            self.adds(&built.shared)?;
+            let library = built.import.unwrap_or(built.shared.clone());
+            // No backtrace has names of parameters.
+            let seen = mistake.filter(|it| it.0 != Mistake::NextName);
+            let inputs = [caller.clone(), library];
+            self.link(format!("lines-{end}"), &inputs, seen.map(|it| it.1))?;
+            if let Some(it) = self.all.last_mut() {
+                it.says = Says::Trace(built.shared);
+            }
+            if self.has_debugger() {
+                self.adds(built.symbols.as_ref().ok_or("a library without symbols")?)?;
+                let name = format!("gdb-{end}");
+                let script = lines::DEBUGGER.replace("PROGRAM", &format!("lines-{end}"));
+                tools::save(self.run.join(&name), &script)?;
+                self.all.push(Program {
+                    name,
+                    mistake: mistake.map(|it| it.1),
+                    says: Says::Debugger(level),
+                });
+            }
+        }
+        tools::save(self.run.join("debugger.gdb"), lines::DEBUGGED)?;
+        Ok(())
+    }
+
+    /// Whether it is a system that may have GDB. No program on macOS may debug another unless a person turned that on.
+    fn has_debugger(&self) -> bool {
+        matches!(self.target, Target::LinuxX64 | Target::LinuxArm64)
+    }
+
+    /// Has this file go along to where the programs run.
+    fn adds(&self, file: &Path) -> Result<()> {
+        let name = file.file_name().ok_or("a file without a name")?;
+        std::fs::copy(file, self.run.join(name)).map_err(|it| it.to_string())?;
+        Ok(())
+    }
+
     /// Makes one of these libraries, and links each caller with it, shared and static. With a mistake it is only shared.
     fn called(
         &mut self,
@@ -346,8 +422,7 @@ impl Programs {
         mistake: Option<&'static str>,
     ) -> Result<()> {
         let (built, _) = shipped(root, library, &self.work, level, options)?;
-        let file = built.shared.file_name().ok_or("a library without a name")?;
-        std::fs::copy(&built.shared, self.run.join(file)).map_err(|it| it.to_string())?;
+        self.adds(&built.shared)?;
         let shared = built.import.unwrap_or(built.shared);
         for (kind, library) in [("shared", shared), ("static", built.archive)] {
             if mistake.is_some() && kind == "static" {
@@ -417,8 +492,8 @@ impl Programs {
         self.link(name, &inputs, mistake.map(|it| it.1))
     }
 
-    /// Runs them all there, and gives how many ended as they have to.
-    pub fn run(&self, place: &Place) -> Result<usize> {
+    /// Runs them all there, and says how many ended as they have to.
+    pub fn run(&self, root: &Path, place: &Place) -> Result<String> {
         let mut command = match place {
             Place::Here(prefix) => {
                 let mut command = Command::new("bash");
@@ -439,7 +514,7 @@ impl Programs {
             } => {
                 // It gets a folder of its own, which is gone after that.
                 let there = format!(
-                    "it=$(mktemp -d {folder}/mir2llvm.XXXXXX) && trap 'cd / && rm -rf \"$it\"' EXIT && cd \"$it\" && tar xf - && chmod +x ./* && bash run.sh {prefix}"
+                    "it=$(mktemp -d {folder}/mir2llvm.XXXXXX) && trap 'cd / && rm -rf \"$it\"' EXIT && cd \"$it\" && tar xf - && bash run.sh {prefix}"
                 );
                 let mut command = Command::new("bash");
                 command.args([
@@ -454,7 +529,7 @@ impl Programs {
             }
         };
         let said = tools::run_within(&mut command, ALL)?;
-        let mut wrong = String::new();
+        let (mut wrong, mut skipped) = (String::new(), 0);
         let mut rest = said.as_str();
         for it in &self.all {
             let mark = format!("\n= {} ", it.name);
@@ -463,18 +538,32 @@ impl Programs {
                 .ok_or(format!("{} didn't run: {rest}", it.name))?;
             let (code, after) = after.split_once('\n').ok_or("a program without a code")?;
             rest = after;
-            let is_right = match it.mistake {
-                // Only there does a page have 16 KiB.
-                Some(SMALL_PAGE) if !matches!(place, Place::Emulator) => code.trim() == "0",
-                None => code.trim() == "0",
-                Some(message) => code.trim() != "0" && own.contains(message),
+            let outcome = match (code.trim(), &it.says) {
+                ("0", Says::Nothing) => Ok(()),
+                ("0", Says::Trace(library)) => lines::check_trace(root, library, own),
+                ("0", Says::Debugger(_)) if own.trim() == lines::NO_DEBUGGER => {
+                    skipped += 1;
+                    continue;
+                }
+                ("0", Says::Debugger(level)) => lines::check_debugger(root, own, *level),
+                _ => Err(format!("it ended with {code}:\n{own}")),
             };
-            if !is_right {
-                let _ = writeln!(wrong, "{} ended with {code}:\n{own}", it.name);
-            }
+            let error = match (outcome, it.mistake) {
+                // Only there does a page have 16 KiB.
+                (Ok(()), Some(SMALL_PAGE)) if !matches!(place, Place::Emulator) => continue,
+                (Ok(()), None) => continue,
+                (Ok(()), Some(_)) => "nothing sees its mistake".into(),
+                (Err(error), Some(message)) if error.contains(message) => continue,
+                (Err(error), _) => error,
+            };
+            let _ = writeln!(wrong, "{}: {error}", it.name);
         }
         match wrong.is_empty() {
-            true => Ok(self.all.len()),
+            true if skipped > 0 => Ok(format!(
+                "{} programs, and {skipped} more need GDB",
+                self.all.len() - skipped
+            )),
+            true => Ok(format!("{} programs", self.all.len())),
             false => Err(wrong),
         }
     }
@@ -575,6 +664,7 @@ pub fn shipped(
     }
     let library = Library {
         name,
+        root,
         modules,
         sources: foreign.sources,
         exports: exports.clone(),

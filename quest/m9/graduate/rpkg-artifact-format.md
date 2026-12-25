@@ -22,7 +22,7 @@ Decided 2026-12-25:
   - **Keep** [`rattle-ir/src/parse.rs`](/rattle-ir/src/parse.rs) strictly for hand-written MIR text fixtures embedded or tested in-repo ([`mir2js/src/instead.rs`](/mir2js/src/instead.rs)'s `instead.mir`, `mir2llvm/tests/{small,local,wide}.mir`, `snek-ffi/src/leaf/test.rs`) — never on the production crate-loading path.
   - Because `resolve::Interface` expands type aliases directly into resolved `ItemId` `TyTree`s, eliminate string-based source-to-MIR name re-alignment across `mir2rs`, `mir2llvm`, `mir2js`, and `snek-ffi`.
 - **Single committed hash per crate (`mir/rpkg.sha256`):**
-  - Replace committed `rattle/*/mir/program.sha256` and `rattle/*/mir/interface.txt` with one content-addressed `mir/rpkg.sha256` (zstd-compressed as `<sha256>.rpkg.zst` in `~/.cache/snek/mir/` and release storage; keep `api.json` where FFI lock checks exist).
+  - Replace committed `rattle/*/mir/program.sha256` and `rattle/*/mir/interface.txt` with one content-addressed `mir/rpkg.sha256` (zstd-compressed as `<sha256>.rpkg.zst` in `~/.cache/snek/mir/` and release storage; keep `api.json` where FFI lock checks exist and optional `lines.sha256` where debug line maps exist).
   - Update `snek` (`mir.rs`, `repo.rs`, `plan.rs`), `mir2rs/src/config.rs`, `mir2llvm/src/library.rs`, `mir2js/src/config.rs`, and `snek-ffi` to load `.rpkg.zst` via `rattle-ir`.
 - **Proven vs tested & verification:**
   - **Proven** by Rattle (64-bit MIR): each crate's proven MIR remains unchanged.

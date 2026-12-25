@@ -86,6 +86,10 @@ bootstrap:
 mir *programs: toolchain
     quest gate rattle/snek.sh prove --write {{ programs }}
 
+# Find where each statement of these programs is written, which `just c --debug` needs on any host, and write the hash of that to their lines.sha256. Rattle compiles them again for that, so it needs x86-64 Linux. `just mir` does it again for those that have one, and `just upload` uploads the lines too.
+lines +programs: toolchain
+    quest gate rattle/snek.sh lines {{ programs }}
+
 # Upload the MIR that this host proved, for hosts that can't run Rattle. `just ci` on x86-64 Linux fails if a release lacks some.
 upload *programs: toolchain
     quest gate rattle/snek.sh upload {{ programs }}

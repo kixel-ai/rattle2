@@ -22,6 +22,7 @@ mod binding;
 mod body;
 mod code;
 mod crossing;
+mod debug;
 mod emit;
 mod form;
 mod intrinsic;
@@ -34,6 +35,7 @@ mod value;
 mod vector;
 
 use rattle_ir::interface::Interface;
+use rattle_ir::lines::Lines;
 use rattle_ir::{parse, types::Types};
 use std::collections::BTreeSet;
 
@@ -102,6 +104,12 @@ pub enum Mistake {
     NotHidden,
     /// A library for Android is only for pages of 4 KiB.
     SmallPage,
+    /// Debug information has the line after each.
+    NextLine,
+    /// Debug information has another file for each function.
+    OtherFile,
+    /// Debuggers call each parameter like the one after it.
+    NextName,
 }
 
 /// How to translate.
@@ -115,6 +123,9 @@ pub struct Options {
     pub is_checked: bool,
     /// Has AddressSanitizer look at each access. `opt` needs its pass for that.
     pub is_sanitized: bool,
+    /// Writes what debuggers and crash reports ask for, and the tables that go up the stack where a system needs them. The code is the
+    /// same.
+    pub has_debug: bool,
     #[cfg(feature = "planted")]
     pub mistake: Option<Mistake>,
 }
@@ -146,6 +157,8 @@ pub struct Request<'t> {
     pub interface: Option<&'t Interface>,
     /// The crates that Rust's modules stand in for. There is no Rust here, so what reaches one is refused.
     pub stand_ins: &'t [String],
+    /// Where the functions are written, for `has_debug`. Without it, a debugger sees only their names.
+    pub lines: Option<&'t Lines>,
 }
 
 /// The name that C has for an export: `wire_simd::impl-Read::count` is `wire_simd_Read_count`.

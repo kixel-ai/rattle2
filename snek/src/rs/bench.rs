@@ -3,7 +3,7 @@
 //! `swole` counts or times it. This says which benchmarks belong to which crate, and which to compare.
 
 use crate::measure::{Unit, change, clock, columns, mean_ratio, row, shown};
-use crate::mir::Releases;
+use crate::mir::{Kind, Mirs, Releases};
 use crate::repo::{Repo, Tree, output};
 use crate::store::Store;
 use crate::upstream;
@@ -282,8 +282,11 @@ pub(super) fn fetch_mir(repo: &Repo) -> Result<()> {
     let manifest = repo.manifest()?;
     let folders = crate::programs(&manifest, &[])?;
     let releases = Releases::of(&manifest.root().repository);
-    let mirs = crate::mir::Mirs::new(&crate::cache()?);
-    releases.fetch(&crate::committed(repo, &manifest, &folders)?, &mirs)?;
+    let mirs = Mirs::new(&crate::cache()?, Kind::Mir);
+    releases.fetch(
+        &crate::committed(repo, &manifest, &folders, Kind::Mir)?,
+        &mirs,
+    )?;
     Ok(())
 }
 

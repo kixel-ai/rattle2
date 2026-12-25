@@ -24,10 +24,6 @@ Non-goals: changing `mir2rs`, linking Rust crates directly via Cross-Language LT
   - Verify bit-for-bit identical `.so`/`.dylib`/`.dll`/`.a`/`.lib` outputs between cold builds, warm incremental builds, and across hosts (`x86_64-linux`, `aarch64-linux`, `aarch64-macos`), both with and without `--debug`, and verify a C program linking two static archives sharing stdlib functions has zero duplicate-symbol errors and resolves every exported symbol on ELF, Mach-O, and Windows COFF.
   - Plant cache-key mistakes (omitting `target`/`cpu`, `facts`, or `has_debug` from the CGU key, and omitting `-internalize-public-api-list` or skipping internalization on static archives) and confirm tests catch each one.
 
-## Required
-
-- [Show a debugger the lines of what mir2llvm builds](/quest/m13/llvm-platforms.md) - introduces `--debug` / `Options::has_debug` so CGU caching keys and verifies debug outputs too
-
 ## Related
 
 - [Shared range analysis and verified scalar-peer selection in rattle-ir](/quest/m13/rattle-ir-ranges-and-peers.md) - feeds tighter range metadata and dead-arm pruning into `mir2llvm`

@@ -99,7 +99,7 @@ pub fn text(random: &mut impl Rng) -> Vec<u8> {
 fn event(random: &mut impl Rng, out: &mut Vec<u8>) {
     let any: u8 = random.random();
     let few = random.random_range(0..4);
-    match random.random_range(0..104) {
+    match random.random_range(0..112) {
         // The catalog has another config, mostly with the size that keyframes have by now.
         0..45 => {
             let change = (any & 0xf8) + if random.random_bool(0.8) { 0 } else { few + 4 };
@@ -119,7 +119,17 @@ fn event(random: &mut impl Rng, out: &mut Vec<u8>) {
         86..94 => out.extend([29, few, any]),
         94..97 => out.push(30),
         97 => out.extend([28, [1, 2, 7, 1][usize::from(few)]]),
-        98 => out.extend([28, 3]),
+        // It fails. Then the publisher may restart, and the next track have the size that the picture changed to.
+        98 => {
+            if random.random_bool(0.3) {
+                // Its first group is the last one's newest again, whose picture changed.
+                out.extend([0, 5, 0, 0, 17, 22, 6 + any % 2, 0, 0, 1, 1, 28, 5, 1, 1]);
+            }
+            out.extend([28, 3]);
+            if random.random_bool(0.7) {
+                out.extend([27, 1, any, 22, 0, 0, 0, few, random.random_range(0..12)]);
+            }
+        }
         // The catalog drops it, and has it once more.
         99..103 => {
             out.extend([28, 1]);
@@ -131,8 +141,17 @@ fn event(random: &mut impl Rng, out: &mut Vec<u8>) {
             }
             out.extend([22, 0, 0, 0, few, random.random(), random.random(), any]);
         }
-        _ => out.extend([28, 5, 0, 0]),
+        103 => out.extend([28, 5, 0, 0]),
+        // Another recording, or the same reads more or less at once.
+        104..107 => out.extend([28, 8, pace(random)]),
+        _ => out.extend([28, 12, pace(random)]),
     }
+}
+
+/// How many segments a recording reads after each step, and seldom that the track no longer serves them.
+fn pace(random: &mut impl Rng) -> u8 {
+    let count = [0, 1, 2, 7][random.random_range(0..4)];
+    count + if random.random_bool(0.1) { 8 } else { 0 }
 }
 
 /// What becomes of the parts: mostly a few more of the newest segments that wait for them, or all.
@@ -186,6 +205,9 @@ fn tracks(random: &mut impl Rng, has_parts: bool) -> Vec<u8> {
     let mut out = bytes(random, 8);
     if has_parts {
         out.push(random.random_range(0..8));
+    }
+    if random.random_bool(0.5) {
+        out.extend([28, 8, pace(random)]);
     }
     let step: u8 = random.random();
     let is_ended = random.random_bool(0.5);

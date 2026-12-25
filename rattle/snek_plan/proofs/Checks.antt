@@ -23,6 +23,9 @@ covers-is_library-returns known yes_it_is = record {
   named =
     sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same-is_named.ensures.value ∙ known.if-not-is_named.is)
     ∙ known.deref-2.ensures.value;
+  stemmed =
+    sym known.deref-3.ensures.value ∙ same_text _ _ (sym known.is_same-has_stem.ensures.value ∙ known.if-not-has_stem.is)
+    ∙ known.deref-4.ensures.value ∙ known.stem.ensures.value;
   has_interface = is_that known.interface.ensures.value (known.is-has_interface.ensures.value known.if-not-has_interface.is);
   has_bodies = is_that known.bodies.ensures.value (known.is-has_bodies.ensures.value known.if-not-has_bodies.is);
   has_contracts = is_that known.contracts.ensures.value (known.is-has_contracts.ensures.value known.if-not-has_contracts.is);

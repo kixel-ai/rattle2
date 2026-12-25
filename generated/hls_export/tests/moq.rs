@@ -31,22 +31,31 @@ fn moq_hls_agrees() {
     }
 }
 
-/// A short script whose playlists have parts, so that Miri runs it too: the others with parts are long.
+/// Compares a script that Miri runs too, as the others of its kind are long.
+#[track_caller]
+fn agrees(kind: &str, hex: &str, function: fn(&[u8]) -> u64) {
+    let answer = function(&bytes(hex)).to_string();
+    let mut lines = RECORDED.lines().map(|it| it.split(' ').collect::<Vec<_>>());
+    let recorded = lines.find(|it| it[..2] == [kind, hex]);
+    assert_eq!(recorded, Some(vec![kind, hex, &answer]));
+}
+
 #[test]
 fn moq_hls_agrees_about_parts() {
-    let hex = "2dbc2d5568cd7ba00500d8000000c5010d398700d8000000b80001223aa002057c6ee4000f22a400d8000000e0000fd15a8300007c0da9c70f7cc700d8000000a70111226b00d800ff6a0099f93399";
-    let script = bytes(hex);
+    let hex = "efc511ef0779d61101004e000031169800000202ee004e00000016601300000301004e000000a1000f22fb004e0000008800112258004e00000016900000030816d5f90000010b8d517fc5";
     if !cfg!(miri) {
-        let output = hls_export::low_latency(&script);
+        let output = hls_export::low_latency(&bytes(hex));
         let text = String::from_utf8_lossy(&output);
         for tag in ["#EXT-X-PART:", "#EXT-X-PRELOAD-HINT:", "#EXT-X-SKIP:"] {
             assert!(text.contains(tag), "no playlist has {tag}");
         }
     }
-    let answer = hls_export::low_latency_cases(&script).to_string();
-    let mut lines = RECORDED
-        .lines()
-        .filter_map(|it| it.strip_prefix("low_latency "));
-    let recorded = lines.find_map(|it| it.strip_prefix(hex)?.strip_prefix(' '));
-    assert_eq!(Some(answer.as_str()), recorded);
+    agrees("low_latency", hex, hls_export::low_latency_cases);
+}
+
+/// It reads 23 segments of two tracks, and then hears that there are no more.
+#[test]
+fn moq_hls_agrees_about_a_recording() {
+    let hex = "efff30ff309eb09e1c080000f600000000f600001100f600000000f6000000160c0000000500f600004100f600007100f600000000f6000000f032ea28";
+    agrees("replace", hex, hls_export::replace_cases);
 }

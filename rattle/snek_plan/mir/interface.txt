@@ -29,6 +29,14 @@ public_fn snek_plan::covers::covers {
     result "bool"
     clause "ensures"
 }
+public_fn snek_plan::covers::are_same {
+    doc Whether these are the same words.
+    total
+    parameter some "&[Vec<u8>]" "alloc::vec::Vec"
+    parameter others "&[Vec<u8>]" "alloc::vec::Vec"
+    result "bool"
+    clause "ensures"
+}
 public_type snek_plan::crates::File {
     doc A file of a crate, by its path in the crate's folder.
     derive "Drop"
@@ -50,6 +58,8 @@ public_type snek_plan::crates::Crate {
     doc The names of the crates that it can use, and of all that those use.
     field "is_foreign" "bool" public
     doc Whether it may declare functions of C or Rust, whose contracts nothing proves.
+    field "is_tested" "bool" public
+    doc Whether it keeps its tests, which only a program that runs them needs. Nothing calls that `Proven`.
     send
     sync
     drop "snek_plan::crates::Crate::impl-Drop::drop"
@@ -79,6 +89,13 @@ public_type snek_plan::crates::Part {
     send
     sync
     implements "Clone"
+}
+public_fn snek_plan::crates::stem {
+    doc What a crate's files are called in the sandbox, so that none is taken for that of the same crate without its tests.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
 }
 public_fn snek_plan::crates::is_in {
     doc Whether this path is in this part.
@@ -181,6 +198,8 @@ public_type snek_plan::steps::Planned {
     doc The steps that others need of a crate that is proved as a library, by their numbers in the plan.
     derive "Drop"
     field "name" "Vec<u8>" public
+    field "stem" "Vec<u8>" public
+    doc What its files are called.
     field "interface" "usize" public
     field "bodies" "usize" public
     field "contracts" "usize" public
@@ -219,6 +238,121 @@ public_fn snek_plan::steps::at {
     parameter it "&Crate" "snek_plan::crates::Crate"
     parameter path "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_plan::steps::option {
+    doc An option and its value.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter option "&[u8]"
+    parameter value "&[u8]"
+    clause "ensures"
+}
+public_fn snek_plan::steps::start {
+    doc Starts a step of Rattle's for a crate, whose first output is this.
+    total
+    parameter step "&[u8]"
+    parameter output "&[u8]"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::start_proof {
+    doc The same for one that uses AnTT.
+    total
+    parameter step "&[u8]"
+    parameter output "&[u8]"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::in_library {
+    total
+    parameter name "&[u8]"
+    parameter end "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_plan::steps::library {
+    doc This file of each crate of the standard library, after this option.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter with "&[u8]"
+    parameter end "&[u8]"
+    clause "ensures"
+}
+public_fn snek_plan::steps::logic {
+    doc The logic that a step may import.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter checked "&[u8]"
+    parameter hashes "&[u8]"
+    parameter libraries "&[Vec<u8>]" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn snek_plan::steps::sources {
+    doc The interfaces, and the layouts that go with them.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    clause "ensures"
+}
+public_fn snek_plan::steps::common {
+    doc What the contracts and the theorem of a crate both take.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter logics "&Logic" "snek_plan::crates::Logic"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    clause "ensures"
+}
+public_fn snek_plan::steps::see {
+    doc Reads this part of a crate's files.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter as_program "bool"
+    parameter part "Part" "snek_plan::crates::Part"
+    clause "ensures"
+}
+public_fn snek_plan::steps::name {
+    doc Names the AnTT in this part.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter as_program "bool"
+    parameter part "Part" "snek_plan::crates::Part"
+    parameter with "&[u8]"
+    clause "ensures"
+}
+public_fn snek_plan::steps::name_specs {
+    doc Names what states the contracts.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter as_program "bool"
+    parameter with "&[u8]"
+    clause "ensures"
+}
+public_fn snek_plan::steps::see_specs {
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter as_program "bool"
+    clause "ensures"
+}
+public_fn snek_plan::steps::root {
+    doc Names the crate's root, and reads its source.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter as_program "bool"
+    clause "ensures"
+}
+public_fn snek_plan::steps::named {
+    doc Which crate a step is about, and whether it keeps its tests.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter it "&Crate" "snek_plan::crates::Crate"
     clause "ensures"
 }
 public_fn snek_plan::steps::interface {
@@ -277,6 +411,15 @@ public_fn snek_plan::steps::typing {
     result "Draft" "snek_plan::draft::Draft"
     clause "ensures"
 }
+public_fn snek_plan::steps::opens_verdict {
+    doc Starts the step that links a program, and writes this.
+    total
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter logics "&Logic" "snek_plan::crates::Logic"
+    parameter output "&[u8]"
+    result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
 public_fn snek_plan::steps::verdict {
     doc Links the theorems of a program and of all that it uses, and writes what that covers.
     total
@@ -286,6 +429,15 @@ public_fn snek_plan::steps::verdict {
     parameter own "(usize, usize)"
     parameter making "Making" "snek_plan::steps::Making"
     result "Draft" "snek_plan::draft::Draft"
+    clause "ensures"
+}
+public_fn snek_plan::steps::links {
+    doc Names and reads the MIR and the proofs of a program and of all that it uses.
+    total
+    parameter draft "&mut Draft" "snek_plan::draft::Draft"
+    parameter it "&Crate" "snek_plan::crates::Crate"
+    parameter made "&[Planned]" "snek_plan::steps::Planned"
+    parameter own "(usize, usize)"
     clause "ensures"
 }
 public_fn snek_plan::steps::made_by {

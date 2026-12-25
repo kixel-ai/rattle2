@@ -1,1 +1,14 @@
 pub mod Allows
+
+-- What a track keeps.
+
+from Rattle.track_datagrams.types use held-Limits, held-Stored
+from RattleGenerated.Prelude use List, [], min, ℕ, ◌+◌, ◌-◌, ◌^◌, ◌∷◌
+
+-- What a payload of so many bytes counts for.
+abbrev pub cost : held-Limits → ℕ → ℕ
+cost limits len = min (len + limits.cost) (2 ^ 64 - 1)
+
+abbrev pub weight : held-Limits → List held-Stored → ℕ
+weight _ [] = 0
+weight limits (it ∷ rest) = cost limits it.piece.len + weight limits rest

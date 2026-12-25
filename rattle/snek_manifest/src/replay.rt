@@ -171,6 +171,7 @@ fn entry(it: &Entry<'_>, out: &mut Vec<u8>) {
         Some(js) => {
             out.push(1);
             texts(&js.exports, out);
+            texts(&js.of_vec, out);
             maybe(js.calls, out);
         }
         None => out.push(0),

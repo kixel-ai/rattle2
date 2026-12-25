@@ -79,6 +79,7 @@ fn in_chromium() {
     let names = [
         "js_std",
         "boundary",
+        "collections",
         "comb",
         "kuic_base",
         "moq_auth",

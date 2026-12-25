@@ -32,6 +32,8 @@ ELSEWHERE = "library::a_function_with_a_caller_elsewhere"
 ANOTHER = "library::another_library_is_refused"
 NOBODY = "library::a_vec_that_nobody_has"
 OTHERS = "library::a_vec_of_another_crates_type"
+# Of crates.rs, which says for which call the first answer was another one.
+MAPS = "crates::interpreted::collections"
 # Seconds of CPU time for each program that a test starts, of which a right one takes about one. An endless loop ends there, and
 # isn't what any mistake here is to be seen by.
 MOST = 20
@@ -70,6 +72,16 @@ MISTAKES = {
     # A lane too few, and a mask with the last lane first.
     "js-lane": (LANES, "lane_add_wrapping_u8"),
     "js-order-of-lanes": (LANES, "mask_eq_u8"),
+    # A map whose node splits its children one early, and so its keys one late, one that gives a node's entries from the end, two
+    # values under one key, a key on the wrong side of its neighbor, and entries that move over each other as one goes between.
+    "js-split": (MAPS, "Numbers::fill"),
+    "js-order": (MAPS, "Numbers::forth"),
+    "js-shared-key": (MAPS, "Numbers::find"),
+    "js-place": (MAPS, "Numbers::forth"),
+    "js-shift": (MAPS, "Numbers::forth"),
+    # An `Arc` that counts an owner too few, and one that finds itself the only owner of a shared value.
+    "js-count": (MAPS, "owners"),
+    "js-exchange": (MAPS, "owners"),
     "js-endian": (UNALIGNED, "load_u16"),
     "js-store-word": (UNALIGNED, "store_u64"),
     # A plain number that is one too large to be one.
@@ -126,7 +138,7 @@ def run(programs, test, mistake):
     if mistake:
         environment["MIR2RS_PLANTED"] = mistake
     limit = lambda: resource.setrlimit(resource.RLIMIT_CPU, (MOST, MOST))
-    file, name = test.split("::")
+    file, name = test.split("::", 1)
     command = [programs[file], "--exact", name]
     done = subprocess.run(command, cwd=REPO / "mir2js", env=environment, capture_output=True, text=True, preexec_fn=limit)
     output = done.stdout + done.stderr

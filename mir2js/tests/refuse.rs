@@ -103,10 +103,9 @@ fn constructs_without_a_rule() {
             "_7 = intrinsic fence.seq_cst()",
             "`intrinsic fence.seq_cst`",
         ),
-        (
-            "_0 = intrinsic compare_exchange.seq_cst<usize>(_1, _0, _0)",
-            "the intrinsic `CompareExchange",
-        ),
+        ("_7 = intrinsic wait(_1, _2)", "the intrinsic `Wait`"),
+        ("_7 = intrinsic wake(_1)", "the intrinsic `Wake`"),
+        ("_7 = intrinsic spin_loop()", "the intrinsic `SpinLoop`"),
         // Foreign code has only a number from `mirtext`.
         ("_0 = call #7d1(_0)", "a call of foreign code"),
         ("_7 = intrinsic made_up.u32(_2)", "`intrinsic made_up"),

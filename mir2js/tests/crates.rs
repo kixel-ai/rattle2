@@ -125,7 +125,7 @@ macro_rules! interpreted {
     };
 }
 interpreted! {
-    boundary comb kuic_base moq_auth moq_mux_core moq_route moq_track moq_wire qmux slab spike varint
+    boundary collections comb kuic_base moq_auth moq_mux_core moq_route moq_track moq_wire qmux slab spike varint
 }
 
 mod random {
@@ -265,7 +265,7 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
     ),
     (
         "boundary",
-        "the intrinsic `CompareExchange",
+        "the intrinsic `SpinLoop`",
         &[
             "boundary::deposit",
             "boundary::levels",

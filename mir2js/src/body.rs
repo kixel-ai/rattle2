@@ -1088,15 +1088,15 @@ impl Body<'_, '_, '_> {
             return Err("a vector has no lanes".into());
         };
         self.facts.sets(&names, &[], None);
-        let count = plant!(count, "js-lane" => count - 1);
+        let lanes = plant!(count, "js-lane" => count - 1);
         // What it had before may be an operand.
         if crate::lines::mentions(&each, &names) {
             let next = self.lines.temporary();
             self.declare(&next, form.parts[0], &[], false)?;
-            self.lines.push(Line::Lanes(next.clone(), new, count, each));
+            self.lines.push(Line::Lanes(next.clone(), new, lanes, each));
             self.lines.push(Line::Set(name.clone(), next));
         } else {
-            self.lines.push(Line::Lanes(name.clone(), new, count, each));
+            self.lines.push(Line::Lanes(name.clone(), new, lanes, each));
         }
         Ok(())
     }
@@ -1777,15 +1777,15 @@ impl Body<'_, '_, '_> {
                 let new = match intrinsic {
                     Intrinsic::Fetch(op, _) => {
                         let [a, b] = [&old, &value.parts[0]].map(|it| atom(it));
-                        let b = plant!(b, "js-count" => "0".into());
-                        ops::binary(*op, leaf, leaf, &a, &b, self.emitter.is_debug)?
+                        let more = plant!(b, "js-count" => "0".into());
+                        ops::binary(*op, leaf, leaf, &a, &more, self.emitter.is_debug)?
                     }
                     Intrinsic::CompareExchange(_) => {
                         let [a, b] = [&old, &values[1].parts[0]].map(|it| atom(it));
                         let is_debug = self.emitter.is_debug;
                         let test = ops::binary(Binary::Eq, leaf, leaf, &a, &b, is_debug)?;
-                        let test = plant!(test, "js-exchange" => "true".into());
-                        format!("{} ? {} : {old}", atom(&test), atom(&value.parts[0]))
+                        let is_same = plant!(test, "js-exchange" => "true".into());
+                        format!("{} ? {} : {old}", atom(&is_same), atom(&value.parts[0]))
                     }
                     _ => value.parts[0].clone(),
                 };

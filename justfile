@@ -92,6 +92,11 @@ rs-inspect *args:
 test-prove: toolchain
     quest gate rattle/test.sh
 
+# Test `snek` with Rattle on a crate that uses those of other repositories, which stand on this host.
+[group('test')]
+test-external: toolchain
+    quest gate rattle/test_external.sh
+
 # Test `just migrate` on small crates of Rust, and rattle/thiserror.
 [group('test')]
 test-migrate: toolchain
@@ -203,7 +208,7 @@ test *args:
 [group('test')]
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude mir2wasmgc --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude mir2wasmgc --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
 [group('test')]
@@ -356,6 +361,11 @@ ffi-bench:
 [group('bench')]
 thread-costs: toolchain
     nix develop .#bench --command quest gate rattle/thread_costs/run.sh
+
+# Time what the schedule, the ledger and the plan in Rattle decide of 500 crates, as Rust and as Rattle's own executable.
+[group('bench')]
+snek-bench: toolchain
+    quest gate rattle/snek_bench/run.sh
 
 # Print how old each message is when a reader has it (`latency MESSAGES_PER_SECOND SECONDS READERS`), or what all of it holds (`heap READERS`), with an engine per worker, moq-net's shared track and the least of a shared ring.
 [group('bench')]

@@ -5,15 +5,15 @@ from Rattle.snek_ledger.specs.Commands use Text
 from Rattle.snek_ledger.specs.Runs use Grounded, Run
 from Rattle.snek_ledger.specs.Steps use Has, asked, at, read, written
 from Rattle.snek_ledger.types use
-    File, ledger-Input as Input, ledger-Ledger as Ledger, ledger-State as State, ledger-Step as Step
+    File, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Source as Source, ledger-State as State, ledger-Step as Step
 use Rattle.snek_ledger.types as ledger
-use Rattle.snek_schedule.types as types
 from Rattle.snek_schedule.types use
-    Blocked, Broken, Lacking, Later, Look, Looking, Missing, Never, Nothing, OnlyLook, Passed, Refused, Reused,
-    Running, Waiting, Whole, schedule-Mark as Mark, schedule-Need as Need, schedule-Policy as Policy, schedule-Schedule as Schedule,
-    schedule-Turn as Turn
-from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, true
-from native.List use length, set
+    Blocked, Broken, Lacking, Later, Looking, Missing, Never, OnlyLook, Passed, Refused, Reused, Running, Waiting, Whole,
+    schedule-Kind as Kind, schedule-Mark as Mark, schedule-Need as Need, schedule-Policy as Policy, schedule-Schedule as Schedule
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, ltb, true, ◌||◌
+from Rattle.core.types use cmp-Reverse as Reverse
+pub from native.List use set
+from native.List use length
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌≢◌, ◌⊎◌
 from std.Path use ◌≡◌
@@ -74,15 +74,9 @@ to_come Lacking = 2
 to_come Running = 1
 to_come _ = 0
 
-abbrev pub one_if : Bool → ℕ
-one_if it = cond it 1 0
-
 abbrev pub sum : (Mark → ℕ) → List Mark → ℕ
 sum _ [] = 0
 sum of (first ∷ rest) = of first + sum of rest
-
-abbrev pub how_many_run : List Mark → ℕ
-how_many_run = sum (λ it. one_if (is_running it))
 
 -- ---- What a step waits for
 
@@ -104,10 +98,10 @@ abbrev pub AllThere : List Step → List Mark → ℕ → Type 0
 AllThere steps marks id = (from : ℕ) → Reads steps id from → Marked marks from is_there true
 
 -- All that a step reads from are there, and so is what it asks for.
-pub record IsReady (it : Schedule) (id : ℕ) : Type 0 where
-  pub all : AllThere it.ledger.steps it.marks id
+pub record IsReady (it : Ledger) (marks : List Mark) (id : ℕ) : Type 0 where
+  pub all : AllThere it.steps marks id
   pub request : Request
-  pub asks : asked it.ledger id ≡ Some request
+  pub asks : asked it id ≡ Some request
 
 abbrev pub Waits : List Step → List Mark → ℕ → Type 0
 Waits steps marks id = (from : ℕ) × Reads steps id from × Marked marks from is_over false
@@ -135,38 +129,141 @@ HasInput _ marks input Later = (from : ℕ) × (input.source ≡ ledger.Step fro
 HasInput states marks input Never =
     (from : ℕ) × (input.source ≡ ledger.Step from) × (from < length marks → IsLost states marks input.path from)
 
--- ---- A schedule
+-- ---- Weights
 
-pub record IsSound (it : Ledger) (marks : List Mark) (policy : Policy) (jobs running : ℕ) : Type 0 where
+-- How much of the budget a step takes: one at least, and all of it at most.
+abbrev pub weighs : ℕ → ℕ → ℕ
+weighs budget weight =
+    let most = cond (ltb budget weight) budget weight in
+    cond (eqb most 0) 1 most
+
+-- How much the steps that run take together.
+abbrev pub load : ℕ → List Kind → List Mark → ℕ
+load budget (kind ∷ kinds) (mark ∷ marks) = cond (is_running mark) (weighs budget kind.weight) 0 + load budget kinds marks
+load _ _ _ = 0
+
+pub record IsSound (it : Ledger) (marks : List Mark) (kinds : List Kind) (policy : Policy) (budget running : ℕ) : Type 0 where
   pub marked : length marks ≡ length it.steps
+  pub kinds_too : length kinds ≡ length marks
   pub ordered : IsOrdered it.steps
-  pub counted : running ≡ how_many_run marks
-  pub few : running ≤ jobs
-  pub some : 0 < jobs
+  pub counted : running ≡ load budget kinds marks
+  pub few : running ≤ budget
+  pub some : 0 < budget
   -- None is given up without a cause.
   pub blocked : (id : ℕ) → at marks id ≡ Some Blocked → HasCause it marks id
   pub missing : (id : ℕ) → at marks id ≡ Some Missing → policy ≡ OnlyLook
 
+-- ---- Queues
+
+-- One for a file from a step that more may come of.
+abbrev pub pends : List Mark → Source → ℕ
+pends marks (File _) = 0
+pends marks (ledger.Step from) = elim (at marks from) [ None ↦ 1 | Some mark ↦ cond (is_over mark) 0 1 ]
+
+-- How many files are still to come.
+abbrev pub left : List Mark → List Input → ℕ
+left marks [] = 0
+left marks (input ∷ rest) = pends marks input.source + left marks rest
+
+abbrev pub is_step : Source → ℕ
+is_step (File _) = 0
+is_step (ledger.Step _) = 1
+
+-- How many files come from steps.
+abbrev pub count : List Input → ℕ
+count [] = 0
+count (input ∷ rest) = is_step input.source + count rest
+
+abbrev pub is_from : ℕ → Source → ℕ
+is_from id (File _) = 0
+is_from id (ledger.Step from) = cond (eqb from id) 1 0
+
+-- How many come from this one.
+abbrev pub times : ℕ → List Input → ℕ
+times id [] = 0
+times id (input ∷ rest) = is_from id input.source + times id rest
+
+-- How many files step `id` reads from step `from`.
+abbrev pub reads_from : List Step → ℕ → ℕ → ℕ
+reads_from steps from id = elim (at steps id) [ None ↦ 0 | Some step ↦ times from step.inputs ]
+
+-- How often a step is in a list.
+abbrev pub told : ℕ → List ℕ → ℕ
+told id [] = 0
+told id (first ∷ rest) = cond (eqb first id) 1 0 + told id rest
+
+abbrev pub any : {A : Type 0} → (A → Bool) → List A → Bool
+any is [] = false
+any is (first ∷ rest) = is first || any is rest
+
+abbrev pub is_turn : ℕ → Reverse ℕ → Bool
+is_turn id it = eqb it.field-0 id
+
+abbrev pub is_choice : ℕ → Reverse (ℕ × ℕ) → Bool
+is_choice id it = eqb it.field-0.1 id
+
+abbrev pub in_turn : ℕ → List (Reverse ℕ) → Bool
+in_turn id = any (is_turn id)
+
+abbrev pub is_among : ℕ → List (Reverse (ℕ × ℕ)) → Bool
+is_among id = any (is_choice id)
+
+-- What the counts and queues say of each step. So none that could start is forgotten, and none that couldn't is started.
+pub record IsQueued (it : Ledger) (marks : List Mark) (waiters : List (List ℕ)) (remaining : List ℕ) (turns : List (Reverse ℕ))
+    (ready : List (Reverse (ℕ × ℕ))) : Type 0 where
+  pub waits : length waiters ≡ length marks
+  pub known : (id : ℕ) (step : Step) → at it.steps id ≡ Some step → at remaining id ≡ Some (left marks step.inputs)
+  pub tells : (from id : ℕ) (them : List ℕ) → at waiters from ≡ Some them → told id them ≡ reads_from it.steps from id
+  pub due : (id : ℕ) → Marked marks id is_open true
+    → (in_turn id turns ≡ true) ⊎ (is_among id ready ≡ true) ⊎ Waits it.steps marks id
+  pub fit : (id : ℕ) → is_among id ready ≡ true → IsReady it marks id
+
+-- Entering a step's files changes nothing but how often it is there.
+abbrev pub Entered : List Input → ℕ → List (List ℕ) → List (List ℕ) → Type 0
+Entered inputs id old new =
+    (length new ≡ length old)
+    × ((from : ℕ) (now : List ℕ) → at new from ≡ Some now
+        → (before : List ℕ) × (at old from ≡ Some before)
+            × ((one : ℕ) → told one now ≡ told one before + cond (eqb id one) (times from inputs) 0))
+
+abbrev pub less_by : ℕ → Option ℕ → Option ℕ
+less_by by None = None
+less_by by (Some it) = Some (it - by)
+
+-- Each waiter's count is lower by how often it was told, it is in turn if none is left, and none lost its turn.
+pub record AreTold (waiters old new : List ℕ) (turns now : List (Reverse ℕ)) : Type 0 where
+  pub counts : (id : ℕ) → at new id ≡ less_by (told id waiters) (at old id)
+  pub woken : (id : ℕ) → 0 < told id waiters → at new id ≡ Some 0 → in_turn id now ≡ true
+  pub kept : (id : ℕ) → in_turn id turns ≡ true → in_turn id now ≡ true
+  pub few : length now ≤ length turns + length waiters
+
+-- What is left of those that could run once one was taken, or none did.
+pub record IsTaken (marks : List Mark) (old : List (Reverse (ℕ × ℕ))) (one : Option (ℕ × ℕ)) (new : List (Reverse (ℕ × ℕ))) : Type 0 where
+  pub was : (it : ℕ × ℕ) → one ≡ Some it → (is_among it.1 old ≡ true) × Marked marks it.1 is_open true
+  pub fewer : (id : ℕ) → is_among id new ≡ true → is_among id old ≡ true
+  pub others : (id : ℕ) → Marked marks id is_open true → is_among id old ≡ true
+    → (is_among id new ≡ true) ⊎ ((it : ℕ × ℕ) × (one ≡ Some it) × (it.1 ≡ id))
+  pub none : one ≡ None → new ≡ []
+
+-- How often steps may still be told of others.
+abbrev pub owed : List (List ℕ) → List Mark → ℕ
+owed (them ∷ rest) (mark ∷ marks) = cond (is_over mark) 0 (length them) + owed rest marks
+owed _ _ = 0
+
+-- How many turns there can be until something ends.
+abbrev pub to_turn : Schedule → ℕ
+to_turn it = length it.turns + owed it.waiters it.marks
+
+-- ---- A schedule
+
 abbrev pub Sound : Schedule → Type 0
-Sound it = IsSound it.ledger it.marks it.policy it.jobs it.running
+Sound it = IsSound it.ledger it.marks it.kinds it.policy it.budget it.running
 
 -- What no call changes.
 abbrev pub IsSame : Schedule → Schedule → Type 0
 IsSame old new =
     (new.ledger.toolchain ≡ old.ledger.toolchain) × (new.ledger.steps ≡ old.ledger.steps) × (new.kinds ≡ old.kinds)
-    × (new.policy ≡ old.policy) × (new.jobs ≡ old.jobs)
-
-abbrev pub now_running : Bool → Option Mark → ℕ → ℕ
-now_running true _ running = running + 1
-now_running false (Some Running) running = running - 1
-now_running false _ running = running
-
-abbrev pub moved : Schedule → ℕ → Mark → Schedule
-moved it id to = record it { marks = set it.marks id to; running = now_running (is_running to) (at it.marks id) it.running }
-
--- A step that has its turn, and no use for it: it is over or on its way, or it waits for one before it.
-abbrev pub IsIdleAt : List Step → List Mark → ℕ → Type 0
-IsIdleAt steps marks id = (mark : Mark) → at marks id ≡ Some mark → (is_open mark ≡ false) ⊎ Waits steps marks id
+    × (new.policy ≡ old.policy) × (new.budget ≡ old.budget)
 
 -- What a step can come to at its turn if it can't start.
 abbrev pub gives_up : Mark → Bool
@@ -174,25 +271,11 @@ gives_up Missing = true
 gives_up Blocked = true
 gives_up _ = false
 
-pub record Starts (it : Schedule) (id : ℕ) : Type 0 where
-  pub waits : Marked it.marks id is_open true
-  pub ready : IsReady it id
-
--- A ledger that heard of this step, and still holds what it held for any history of runs.
+-- A ledger that heard of this step alone.
 pub record Told (id : ℕ) (old new : Ledger) : Type 0 where
   pub steps : new.steps ≡ old.steps
   pub others : (k : ℕ) → (k ≡ id → ⊥) → at new.states k ≡ at old.states k
   pub toolchain : new.toolchain ≡ old.toolchain
-  pub grounded : (h : List Run) → Grounded h old → Grounded h new
-
--- What a step's turn does.
-abbrev pub Turned : Schedule → ℕ → Turn → Schedule → Type 0
-Turned old id Nothing new =
-    ((new ≡ old) × IsIdleAt old.ledger.steps old.marks id)
-    ⊎ ((to : Mark) × (book : Ledger) × (new ≡ moved (record old { ledger = book }) id to) × Told id old.ledger book
-        × (gives_up to ≡ true) × Marked old.marks id is_open true × (to ≡ Missing → IsReady old id))
-Turned old id Look new = (new ≡ moved old id Looking) × (at old.marks id ≡ Some Waiting) × IsReady old id
-Turned old id types.Run new = (new ≡ old) × Starts old id
 
 -- Nothing is on its way.
 abbrev pub IsIdle : List Mark → Type 0

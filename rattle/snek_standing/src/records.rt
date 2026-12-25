@@ -8,6 +8,7 @@ use snek_ledger::ledger::{Ledger, State, copy, find};
 use snek_ledger::settle::{Aim, Claim};
 use snek_plan::covers::Subject;
 use snek_plan::crates::is_same;
+use snek_plan::memo::Checked;
 use snek_schedule::schedule::{Mark, Schedule};
 
 /// What a crate was at the end of an earlier run.
@@ -93,19 +94,20 @@ pub const THE_TOOLCHAIN: [u8; 13] = *b"the toolchain";
 pub const THE_COMMAND: [u8; 11] = *b"the command";
 
 /// What this run shows of a crate, or else what the last one did. The record can't make it `Proven`, nor hide that it is.
-pub fn status(it: &Ledger, aim: &Aim, of: &Subject, role: &Role<'_>, called: &[Called], earlier: &Option<Record>) -> Status
+pub fn status(plan: &mut Checked<'_>, aim: &Aim, of: &Subject, role: &Role<'_>, called: &[Called], earlier: &Option<Record>) -> Status
+    ensures same { plan.new.it ≡ plan.old.it }
     ensures proven {
         (mir : _) → result ≡ types.Now (types.Proven mir)
-        → specs.Covers it.now.steps aim.now of.now
-        × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsProven h it.now aim.now mir)
+        → specs.Covers plan.old.it.now.steps aim.now of.now
+        × ((h : List specs.Run) → specs.Grounded h plan.old.it.now → specs.IsProven h plan.old.it.now aim.now mir)
     }
     ensures conditional {
         (given : _) → result ≡ types.Now (types.Conditional given)
-        → specs.Assumes it.now.steps aim.now of.now role.now × (given.foreign ≡ specs.foreign_of of.now.chain)
-        × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsConditional h it.now aim.now given.list)
+        → specs.Assumes plan.old.it.now.steps aim.now of.now role.now × (given.foreign ≡ specs.foreign_of of.now.chain)
+        × ((h : List specs.Run) → specs.Grounded h plan.old.it.now → specs.IsConditional h plan.old.it.now aim.now given.list)
     }
 {
-    with_record(settle(it, aim, of, role), it, aim, called, earlier)
+    with_record(settle(plan, aim, of, role), plan.it, aim, called, earlier)
 }
 
 /// The same, once this run is settled. Only what isn't known yet is looked for in the record.

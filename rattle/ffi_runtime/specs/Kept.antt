@@ -1,16 +1,16 @@
 -- What a `Kept` and a `Lent` own. Both speak of a place that is lent for as long as their `Life` lasts.
 from Prim.Native.Nat use ℕ
-from Rattle.alloc.specs.Heap use allocation
 from Rattle.ffi_runtime.specs.Life use lasting, name_in
 from RattleAssertions.Shares use whole
 from RattleLanguage.Types use Concrete, Declarations
 from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
 from RattleOwnership.Builtin use freadable
 from RattleOwnership.Formula use Definition, Formula, flender, fshared, ◌⋆◌
-from RattleOwnership.Formula.Binders use fsome
+from RattleOwnership.Formula.Binders use fsome, ftruth
 from RattleOwnership.Formula.Forms use ffalse, flent_place
 from RattleOwnership.Model use Model, left_of, right_of
 from RattleOwnership.Name use Name
+from RattleOwnership.References use pointer_from, pointer_model
 from RattleOwnership.Values use HasType, non_null_type
 from std.List use [], ◌∷◌
 from std.Option use none
@@ -23,6 +23,19 @@ pub record Term (T : Type 0) : Type 0 where
 
 abbrev pub read : {T : Type 0} (decode : Model → T) (model : Model) → Term T
 read decode model = record { atom = name_in model; value = decode (right_of model) }
+
+-- The same for what has the way to get it back, and which place it is.
+pub record Stays (T : Type 0) : Type 0 where
+  pub atom : ℕ
+  pub at : Pointer
+  pub value : T
+
+abbrev pub stays : {T : Type 0} (decode : Model → T) (model : Model) → Stays T
+stays decode model = record {
+  atom = name_in model;
+  at = pointer_from (left_of (right_of model));
+  value = decode (right_of (right_of model));
+}
 
 abbrev pub holding : Concrete → Pointer → Value
 holding self p = aggregate self 0 (to_values [ ptr p ])
@@ -39,9 +52,11 @@ mod _ ⦃D : Declarations⦄ where
   HoldsPlace self v = (z : Place) × (holding self z.0 ≡ v)
 
 mod _ {𝓁} ⦃D : Declarations⦄ where
-  -- The way to get the value back once its life is over, and its memory.
+  -- The way to get the value back once its life is over.
   abbrev pub keeps : Name {𝓁} → Model → Pointer → Formula {𝓁}
-  keeps T m p = flender 0 (lasting (name_in m)) (flent_place T whole (right_of m) p) ⋆ allocation T p 1
+  keeps T m p =
+      ftruth (left_of (right_of m) ≡ pointer_model p)
+      ⋆ flender 0 (lasting (name_in m)) (flent_place T whole (right_of (right_of m)) p)
 
   abbrev pub kept_definition : Concrete → Name {𝓁} → Definition {𝓁}
   kept_definition self T = record {

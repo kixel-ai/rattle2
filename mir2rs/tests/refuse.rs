@@ -1,12 +1,16 @@
 //! That each construct with no translation is refused, by name.
 
+fn translated(mir: &str, entry: &str) -> Result<String, String> {
+    mir2rs::translate(&rattle_ir::parse::parse(mir)?, &[entry.to_string()])
+}
+
 /// Puts a statement in a function with a few locals, and translates it.
 fn translate(statement: &str) -> Result<String, String> {
     let mir = format!(
         "fn f(_0: usize, _1: non_null) -> usize {{ term t0 = Pair::P let _2: u32 let _3: bool let _4: t0 let _5: f32 {statement} return _0 }}
          type Pair::P {{ variant(u8, u32) }}"
     );
-    mir2rs::translate(&mir, &["f".to_string()])
+    translated(&mir, "f")
 }
 
 #[track_caller]
@@ -63,7 +67,7 @@ fn a_witness_of_another_trait() {
             r#"fn f(_0: u32) -> u32 {{ term t0 = u32 term t1 = impl "A::other" _0 = {body} return _0 }}
             impl "A::other" {{ trait A::Other term t0 = u32 part t0 }}"#
         );
-        let error = mir2rs::translate(&mir, &["f".to_string()]).expect_err(body);
+        let error = translated(&mir, "f").expect_err(body);
         assert!(error.contains("is of another trait"), "{body}: {error}");
     }
 }
@@ -75,7 +79,7 @@ fn a_function_that_calls_itself_with_ever_larger_types() {
         fn f(_0: usize) -> usize { term t0 = u8 let _1: usize _1 = call g<t0>(_0) return _1 }
         fn g<t0>(_0: usize) -> usize { term t1 = A::One<t0> let _1: usize _1 = call g<t1>(_0) return _1 }
         type A::One<t0> { variant(t0) }";
-    let error = mir2rs::translate(mir, &["f".to_string()]).expect_err("it has no end");
+    let error = translated(mir, "f").expect_err("it has no end");
     let message = "no translation for g, which needs a copy for each of endless types";
     assert!(error.contains(message), "{error}");
 }
@@ -90,7 +94,7 @@ fn vectors_that_do_not_fit() {
                  {statement} return _0
              }}"
         );
-        mir2rs::translate(&mir, &["f".to_string()])
+        translated(&mir, "f")
     };
     for statement in [
         "_1 = vector shuffle _2, _2, [31, 0, 1, 2, 3, 4, 5, 6]",
@@ -149,7 +153,7 @@ fn text_that_no_compiler_would_print() {
     refuses("_2 = extract _4.0.7", "no field");
     refuses("_0 = call g(_0)", "the function g isn't in the input");
     refuses("exit 0", "leaves the function");
-    let error = mir2rs::translate("fn f(_0: usize", &[]).expect_err("half a function");
+    let error = rattle_ir::parse::parse("fn f(_0: usize").expect_err("half a function");
     assert!(error.contains("the text ends early"), "{error}");
 }
 
@@ -159,7 +163,7 @@ fn layouts_without_a_rule() {
         let mir = format!(
             "fn f(_0: usize) -> usize {{ term t0 = T::T let _1: t0 return _0 }} type T::T {{ {item} }}"
         );
-        mir2rs::translate(&mir, &["f".to_string()]).expect_err(item)
+        translated(&mir, "f").expect_err(item)
     };
     let error = with("variant(u8, u8) order [0, 0]");
     assert!(error.contains("each field once"), "{error}");
@@ -188,10 +192,9 @@ fn export_all(
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
-    std::fs::create_dir(folder.path().join("mir")).expect("a folder");
     write("snek.toml", &format!("[rs]\nexports = [\"c::f\"]\n{extra}"));
-    write("mir/interface.txt", interface);
-    mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed, None)
+    let package = rattle_fixtures::package("c", interface, mir)?;
+    mir2rs::generate(folder.path(), package, mir2rs::Goal::Speed, None)
 }
 
 /// Each thread of Rattle's walks this list as it ends, and so does a whole program. Rust's threads don't know of it.
@@ -210,7 +213,7 @@ fn a_thread_local_that_is_dropped() {
     }
     let error = export(&interface, &dropped, "").expect_err("it is never dropped");
     assert!(error.contains("a thread local with a drop"), "{error}");
-    if let Err(error) = mir2rs::translate(&dropped, &["c::f".to_string()]) {
+    if let Err(error) = translated(&dropped, "c::f") {
         panic!("{error}");
     }
 }
@@ -289,16 +292,6 @@ fn types_that_safe_rust_cannot_give() {
         "`Vec<u8>` in the source is u32 in its MIR",
     );
     cannot_export(
-        &takes("Vec<u64>"),
-        &mir("u32"),
-        "its `Vec` isn't the library's",
-    );
-    cannot_export(
-        &takes("String"),
-        &mir("u32"),
-        "its `String` isn't the library's",
-    );
-    cannot_export(
         &takes("&[u8; 4]"),
         &mir("non_null"),
         "a reference to an array should be to a slice",
@@ -306,12 +299,12 @@ fn types_that_safe_rust_cannot_give() {
     cannot_export(
         &takes("[u8; KEY]"),
         &mir("u32"),
-        "the length `KEY` isn't written as a decimal number",
+        "no rule for the length `KEY`",
     );
     cannot_export(
         &takes("(u8,)"),
         &mir("u32"),
-        "it has parentheses, or a tuple of one",
+        "no safe Rust type for `(u8,)`: it has a tuple of one",
     );
     cannot_export(
         &takes("(u8, u8)"),
@@ -321,12 +314,12 @@ fn types_that_safe_rust_cannot_give() {
     cannot_export(
         &takes("Box<u8>"),
         &mir("non_null"),
-        "it has generic arguments",
+        "`alloc::boxed::Box` isn't the name of a public type",
     );
     cannot_export(
         &takes("fn(u8)"),
         &mir("non_null"),
-        "no safe Rust type for `fn(u8)`",
+        "no safe Rust type for `a function pointer`",
     );
     cannot_export(
         &takes("&mut (dyn FnMut(u8) -> bool + Drop)"),
@@ -399,7 +392,7 @@ fn types_whose_invariant_safe_rust_could_break() {
     cannot_export(
         &of("m::Error"),
         &mir,
-        "its `From<m::Error> for T`: its MIR has 0 functions for it",
+        "its `From<Error> for T`: its MIR has 0 functions for it",
     );
 }
 
@@ -459,11 +452,17 @@ fn owned_types_and_their_markers() {
 fn methods_and_references_without_a_rule() {
     let drop = "drop \"c::drop\"";
     let method = |lines: &str| owned(&format!("on \"T\" \"c::T\"\n{lines}"), drop);
-    for receiver in ["&pin mut self", "self: Box<Self>"] {
+    for (receiver, why) in [
+        ("&pin mut self", "no rule for its `&pin mut T`"),
+        (
+            "self: Box<Self>",
+            "`alloc::boxed::Box` isn't the name of a public type",
+        ),
+    ] {
         let text = method(&format!(
-            "receiver \"{receiver}\" \"c::T\"\nresult \"&T\" \"c::T\""
+            "receiver \"{receiver}\" \"c::T\"\nresult \"&'a T\" \"c::T\""
         ));
-        cannot_export(&text, OWNED, "no translation for its receiver");
+        cannot_export(&text, OWNED, why);
     }
     let bad = |clause: &str| {
         method(&format!(
@@ -480,11 +479,10 @@ fn methods_and_references_without_a_rule() {
     // MIR has only an address, so where it leads has to come from the compiler.
     let takes = |ty: &str| owned(&format!("parameter x {ty}\nresult \"&T\" \"c::T\""), drop);
     assert!(export(&takes("\"&T\" \"c::T\""), OWNED, "").is_ok());
-    cannot_export(&takes("\"&T\""), OWNED, "isn't the name of a public type");
     cannot_export(
         &takes("\"&T\" \"c::Other\""),
         OWNED,
-        "isn't the name of a public type",
+        "`Other` in the source is c::Other in its MIR",
     );
     cannot_export(
         &takes("\"&T\" \"c::m::T\""),
@@ -492,22 +490,18 @@ fn methods_and_references_without_a_rule() {
         "`T` in the source is c::m::T",
     );
     cannot_export(
-        &takes("\"&T\" \"c::T\" \"c::T\""),
-        OWNED,
-        "doesn't name c::T",
-    );
-    cannot_export(
-        &takes("\"&Self\" \"c::T\""),
+        &owned(
+            "parameter x \"&'a &'a T\" \"c::T\"\nresult \"&'a T\" \"c::T\"",
+            drop,
+        ),
         OWNED,
         "no rule for what its reference leads to",
     );
     cannot_export(
-        &takes("\"&&T\" \"c::T\""),
-        OWNED,
-        "no rule for what its reference leads to",
-    );
-    cannot_export(
-        &takes("\"T\" \"c::T\""),
+        &owned(
+            "parameter x \"T\" \"c::T\"\nresult \"&'static T\" \"c::T\"",
+            drop,
+        ),
         OWNED,
         "`T` in the source is non_null",
     );
@@ -550,7 +544,7 @@ fn a_borrow_cannot_carry_a_callback_away() {
     for callback in [
         "&mut (dyn FnMut(&T) + Unconditional)",
         "&mut (dyn FnMut(Option<&Self>) + Unconditional)",
-        "&(dyn Fn() -> &T + Unconditional)",
+        "&(dyn Fn(&T) -> &T + Unconditional)",
         "&mut (dyn FnMut(&mut Vec<u8>) + Unconditional)",
         "&mut (dyn FnMut((u8, &mut String)) + Unconditional)",
     ] {
@@ -576,10 +570,6 @@ fn callbacks_with_types_of_the_crate() {
     // Rust's closure could forget it.
     let linear = "can't export the type T: it is linear";
     cannot_export(&with("\"c::T\"", "send"), mir, linear);
-    let unnamed = "isn't the name of a public type";
-    cannot_export(&with("", "derive \"Copy\""), mir, unnamed);
-    let more = "doesn't name c::T";
-    cannot_export(&with("\"c::T\" \"c::T\"", "send"), mir, more);
 }
 
 /// Only a call in MIR shows what a callback takes, and none may be left to abort.
@@ -880,29 +870,34 @@ fn references_to_structs_that_rust_lays_out_itself() {
 /// What Rattle's compiler found of types in `rattle/boundary`, so that each of these is refused for what it really is.
 #[test]
 fn real_types_that_safe_rust_cannot_have() {
-    let interface = include_str!("../../rattle/boundary/mir/interface.txt");
-    let vec = VEC;
-    let refused = |module: &str, name: &str, mir: &str, message: &str| {
-        let start = interface.find(&format!("public_type boundary::{module}::{name} {{"));
-        let ty = &interface[start.expect("the type")..];
-        let ty = &ty[..ty.find("\n}").expect("its end")];
-        let text = function(&format!(
-            "parameter x \"{name}\" \"c::{name}\"\nresult \"u32\""
-        )) + &ty.replace(&format!("boundary::{module}"), "c")
-            + "\n}\n";
+    let folder = std::path::Path::new("../rattle/boundary");
+    let refused = |path: &str, own: &str, message: &str| {
+        let mut package = rattle_ir::proof::package(folder).expect("its package");
+        let name = path.rsplit("::").next().expect("its name");
+        let one = format!("public_fn c::f {{\nparameter x \"{name}\" \"{path}\"\n}}\n");
+        let one = rattle_fixtures::interface("boundary", &one).expect("a function");
         let mir = format!(
-            "fn c::f(_0: t0) -> u32 {{ term t0 = c::{name} return 0:u32 }} type c::{name} {{ {mir} }} {vec}"
+            "fn boundary::f(_0: t0) -> unit {{ term t0 = {path} return 0:unit }}
+             type {path} {{ {own} }}"
         );
-        cannot_export(&text, &mir, message);
+        let mir = rattle_ir::parse::parse(&mir).expect("a function");
+        package
+            .program
+            .join(mir)
+            .expect("nothing else is called so");
+        let function = one.functions.into_values().next().expect("a function");
+        let export = "boundary::f".to_string();
+        package.interface.functions.insert(export.clone(), function);
+        let error = mir2rs::generate(folder, package, mir2rs::Goal::Speed, Some(&[export]));
+        let error = error.expect_err(message);
+        assert!(error.contains(message), "{error}");
     };
-    refused("owned", "Ticket", "variant(u32)", "it is linear");
+    refused("boundary::owned::Ticket", "variant(u32)", "it is linear");
     let small = "its variant `Below` has the invariant `below`";
-    refused("crossing", "Small", "variant(u32) variant()", small);
-    let loud = "term t0 = u8 term t1 = alloc::alloc::Global \
-                term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\" \
-                term t3 = alloc::vec::Vec<t0, t1, t2> variant() variant(t3)";
+    refused("boundary::crossing::Small", "variant(u32) variant()", small);
+    let loud = format!("{BYTES} variant() variant(t3)");
     let own_drop = "it has a destructor of its own";
-    refused("crossing", "Loud", loud, own_drop);
+    refused("boundary::crossing::Loud", &loud, own_drop);
 }
 
 /// `Vec` as Rattle has it.
@@ -1000,7 +995,7 @@ fn enums_that_rust_cannot_have() {
             "a `&Vec<u8>` should be a `&[u8]`",
         ),
         ("Vec<u32>", "u32", "`Vec<u32>` in the source is u32"),
-        ("Box<T>", "non_null", "it has generic arguments"),
+        ("Box<T>", "non_null", "`alloc::boxed::Box` isn't the name"),
         ("(u8, u8)", "u32", "`(u8, u8)` in the source is u32"),
         ("[u8; 4]", "u32", "`[u8; 4]` in the source is u32"),
         ("[u8; 4]", "t3", "`[u8; 4]` in the source is [u8; 5]"),
@@ -1070,7 +1065,7 @@ fn references_to_what_rust_lays_out_itself() {
         ),
         (
             "u32",
-            "\"&mut Vec<u8>\"",
+            "\"&'static mut Vec<u8>\"",
             "non_null",
             "`u32` in the source is non_null",
         ),
@@ -1159,11 +1154,6 @@ fn references_to_what_rust_lays_out_itself() {
         "variant(usize, non_null, usize)",
     );
     cannot_export(&other, &mir, "its `Vec` isn't the one that mir2rs knows");
-
-    // A `Vec` of another crate, of which `mirtext` gives no path.
-    let mir = "fn c::f(_0: non_null) -> unit { return 0:unit }";
-    let message = "its `Vec` isn't the library's";
-    cannot_export(&function("parameter x \"&mut Vec<u8>\""), mir, message);
 
     // An enum, by reference and in a slice.
     let on_enum = |ty: &str, lines: &str, mir: &str| {
@@ -1412,7 +1402,7 @@ fn coroutines() {
             }}
             type task::future {{ variant(u32, u32) hides_niche }}"
         );
-        mir2rs::translate(&mir, &["poll".to_string()])
+        translated(&mir, "poll")
     };
     let entry = "entry resume *(_0: t0).0.0 _2 2";
     // It is the coroutine alone that has no rule.

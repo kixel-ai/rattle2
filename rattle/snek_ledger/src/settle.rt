@@ -1,6 +1,6 @@
 //! What a plan that has run shows of a crate.
 
-use crate::command::{BODIES, TYPING, VERDICT, proves, runs};
+use crate::command::{BODIES, TYPING, VERDICT, runs};
 use crate::ledger::{Input, Ledger, Source, State, Step, written};
 use snek_key::request::Digest;
 
@@ -153,7 +153,7 @@ fn rests(it: &Ledger, needs: &[usize], assumes: bool) -> bool
     let marks = marked(needs, it.steps.len());
     let mut i = 0;
     'needs: while i < needs.len() {
-        if !is_sound(it, needs, &marks, needs[i], assumes) {
+        if !is_sound(it, needs, &marks, i, assumes) {
             return false;
         }
         i += 1;
@@ -161,9 +161,17 @@ fn rests(it: &Ledger, needs: &[usize], assumes: bool) -> bool
     true
 }
 
-fn is_sound(it: &Ledger, needs: &[usize], marks: &[bool], id: usize, assumes: bool) -> bool
-    ensures { result ≡ true → specs.IsMarked needs.now marks.now → specs.IsSound assumes it.now needs.now id }
+/// Whether that holds of the step at this place among them.
+fn is_sound(it: &Ledger, needs: &[usize], marks: &[bool], place: usize, assumes: bool) -> bool
+    ensures {
+        result ≡ true → specs.IsMarked needs.now marks.now
+        → (id : _) → specs.at needs.now place ≡ Some id → specs.IsSound assumes it.now needs.now id
+    }
 {
+    if place >= needs.len() {
+        return false;
+    }
+    let id = needs[place];
     if id >= it.steps.len() || id >= it.states.len() {
         return false;
     }
@@ -172,14 +180,18 @@ fn is_sound(it: &Ledger, needs: &[usize], marks: &[bool], id: usize, assumes: bo
         State::Done(_) => true,
         _ => false,
     };
-    is_done && is_fine(step, assumes) && is_closed(&step.inputs, marks) && is_whole(it, needs, step.about, assumes)
+    is_done && is_fine(it, id, assumes) && is_closed(&step.inputs, marks) && is_whole(it, needs, place, step.about, assumes)
 }
 
 /// Whether this step proves something, or a proof that `assumes` may wait for it.
-fn is_fine(step: &Step, assumes: bool) -> bool
-    ensures { result ≡ specs.is_fine assumes step.now }
+fn is_fine(it: &Ledger, id: usize, assumes: bool) -> bool
+    ensures { result ≡ true → (step : _) → specs.at it.now.steps id ≡ Some step → specs.is_fine assumes step ≡ true }
 {
-    !step.is_kept && (proves(&step.command, assumes) || assumes && step.is_foreign)
+    if id >= it.steps.len() {
+        return false;
+    }
+    let step = &it.steps[id];
+    !step.is_kept && (it.is_proof(id, assumes) || assumes && step.is_foreign)
 }
 
 /// Whether each step that these come from is marked.
@@ -201,21 +213,29 @@ fn is_closed(inputs: &[Input], marks: &[bool]) -> bool
     true
 }
 
-/// Whether these have the steps of this crate without which nothing of it is proven. Either of the last two reads its theorem.
-fn is_whole(it: &Ledger, needs: &[usize], about: usize, assumes: bool) -> bool
+/// Whether these have the steps of this crate without which nothing of it is proven. Either of the last two reads its theorem. A plan
+/// names the steps of one crate one after the other, so they are looked for from just before the step at this place.
+fn is_whole(it: &Ledger, needs: &[usize], place: usize, about: usize, assumes: bool) -> bool
     ensures { result ≡ true → specs.IsWhole assumes it.now needs.now about }
 {
-    has_run(it, needs, about, &BODIES, assumes) && (has_run(it, needs, about, &TYPING, assumes) || has_run(it, needs, about, &VERDICT, assumes))
+    let first = place.saturating_sub(4);
+    has_run(it, needs, first, about, &BODIES, assumes)
+        && (has_run(it, needs, first, about, &TYPING, assumes) || has_run(it, needs, first, about, &VERDICT, assumes))
 }
 
-/// Whether Rattle ran this step for the crate. Foreign code may have any command, so its name alone says nothing.
-fn has_run(it: &Ledger, needs: &[usize], about: usize, step: &[u8], assumes: bool) -> bool
+/// Whether Rattle ran this step for the crate. Foreign code may have any command, so its name alone says nothing. It looks from this
+/// place on, and then at those before it.
+fn has_run(it: &Ledger, needs: &[usize], first: usize, about: usize, step: &[u8], assumes: bool) -> bool
     ensures { result ≡ true → specs.HasRun assumes it.now needs.now about step.now }
 {
+    if first >= needs.len() {
+        return false;
+    }
+    let after = needs.len() - first;
     let mut i = 0;
     'needs: while i < needs.len() {
-        let id = needs[i];
-        if id < it.steps.len() && it.steps[id].about == about && is_run(&it.steps[id].command, step, assumes) {
+        let place = if i < after { first + i } else { i - after };
+        if is_run(it, needs[place], about, step, assumes) {
             return true;
         }
         i += 1;
@@ -223,10 +243,14 @@ fn has_run(it: &Ledger, needs: &[usize], about: usize, step: &[u8], assumes: boo
     false
 }
 
-fn is_run(command: &[Vec<u8>], step: &[u8], assumes: bool) -> bool
-    ensures { result ≡ specs.is_run assumes command.now step.now }
+/// Whether this is that step of Rattle's, for this crate.
+fn is_run(it: &Ledger, id: usize, about: usize, step: &[u8], assumes: bool) -> bool
+    ensures {
+        result ≡ true
+        → (own : _) × (specs.at it.now.steps id ≡ Some own) × (own.about ≡ about) × (specs.is_run assumes own.command step.now ≡ true)
+    }
 {
-    proves(command, assumes) && runs(command, step)
+    id < it.steps.len() && it.steps[id].about == about && runs(&it.steps[id].command, step) && it.is_proof(id, assumes)
 }
 
 /// For each of so many steps, whether it is one of these.
@@ -234,11 +258,7 @@ fn marked(needs: &[usize], count: usize) -> Vec<bool>
     ensures { specs.IsMarked needs.now result }
 {
     let mut marks = Vec::new();
-    let mut i = 0;
-    'steps: while i < count {
-        marks.push(false);
-        i += 1;
-    }
+    marks.resize_with_copies(count, false);
     let mut i = 0;
     'needs: while i < needs.len() {
         let id = needs[i];

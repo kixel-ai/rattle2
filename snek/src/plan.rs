@@ -1154,7 +1154,7 @@ impl Plan {
         let planned = self.compiled(crates, last);
         let join = self.join_tool(tools);
         let mirtext = self.tool("mirtext", tools);
-        let printed = format!("/proofs/{}.entry.mir", last.name());
+        let printed = format!("/proofs/{}.entry.json", last.name());
         let script = format!(
             "/proofs/join /tmp/whole \"$1\" \"${{@:3}}\" && /proofs/mirtext program /tmp/whole \"$2\" >{printed}"
         );
@@ -1185,7 +1185,7 @@ impl Plan {
         let lines = self.tool_from("lines", script, tools.marking.iter());
         let mirtext = self.tool("mirtext", tools);
         let [marked, places] =
-            ["marked.mir", "lines"].map(|it| format!("/proofs/{}.{it}", last.name()));
+            ["marked.json", "lines"].map(|it| format!("/proofs/{}.{it}", last.name()));
         let script = format!(
             "/proofs/lines /tmp/marked {places} \"$@\" && mapfile -t functions </functions \
              && /proofs/mirtext program /tmp/marked \"${{functions[@]}}\" >{marked}"
@@ -1392,7 +1392,7 @@ impl Plan {
         command.push(folders.last().map_or(String::new(), ToString::to_string));
         command.push(libraries);
         command
-            .extend([&wanted.shown, &wanted.exports, &wanted.interpreted].map(|it| it.join(" ")));
+            .extend([&wanted.exports, &wanted.shown, &wanted.interpreted].map(|it| it.join(" ")));
         command.push(wanted.calls.clone().unwrap_or_default());
         let mut draft = Draft {
             kind: Kind::Print,

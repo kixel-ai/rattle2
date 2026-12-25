@@ -242,7 +242,7 @@ impl<'i> Describer<'i> {
         for it in fields {
             let is_number = it.name.bytes().all(|it| it.is_ascii_digit());
             let name = (!is_number).then(|| it.name.clone());
-            all.push((name, Surface::parse(&it.ty)?));
+            all.push((name, Surface::read(&it.ty, None)?));
         }
         self.members(emitter, id, variant, all)
     }

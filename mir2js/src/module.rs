@@ -5,8 +5,8 @@ use crate::describe::{Describer, Description, Function};
 use crate::element::{Element, Elements};
 use crate::emit::Emitter;
 use crate::shell::{self, Parameter, Shell};
-use rattle_ir::interface::{Interface, Written};
-use rattle_ir::surface::{STRING, Surface, VEC};
+use rattle_ir::interface::{self, Interface};
+use rattle_ir::surface::Surface;
 use rattle_ir::typed::written::{check, whole};
 use rattle_ir::types::{Result, Type};
 use std::collections::{BTreeMap, BTreeSet};
@@ -80,8 +80,9 @@ impl<'i> Module<'i> {
             signature.ok_or_else(|| format!("{path} isn't a public function of the crate"))?;
         check(signature, element.is_some()).map_err(|error| format!("in {path}: {error}"))?;
         let last = path.rsplit("::").next().unwrap_or(path);
-        let owner = match &signature.owner {
-            Some(it) => Some(Surface::read(&it.ty, None)?),
+        let own_type = signature.owner.as_ref().map(|it| &it.ty);
+        let owner = match own_type {
+            Some(it) => Some(Surface::read(it, None)?),
             None => None,
         };
         let (call, own) = match (&owner, element) {
@@ -112,19 +113,13 @@ impl<'i> Module<'i> {
                 })?;
         let number = self.count;
         self.count += 1;
-        let read = |written: &Written| match element {
-            Some(it) => filled(written, &it.surface),
-            None => whole(written, |it| Surface::read(it, owner.as_ref())),
+        let read = |ty: &interface::Type| match element {
+            Some(it) => filled(ty, &it.surface),
+            None => whole(ty, |it| Surface::read(it, own_type)),
         };
         let mut surfaces = Vec::new();
         if let Some(it) = &signature.receiver {
-            let refused = || format!("no translation for its receiver `{}`", it.text);
-            let start = it.text.strip_suffix("self").ok_or_else(refused)?;
-            let written = Written {
-                text: format!("{start}Self"),
-                paths: it.paths.clone(),
-            };
-            surfaces.push(("self_", Surface::read(&written, owner.as_ref())?));
+            surfaces.push(("self_", Surface::read(it, own_type)?));
         }
         for it in &signature.parameters {
             surfaces.push((&it.name, read(&it.ty)?));
@@ -155,10 +150,7 @@ impl<'i> Module<'i> {
             });
             parameters.push(self.describer.number(emitter, surface, id)?);
         }
-        let result = match &signature.result {
-            Some(it) => read(it)?,
-            None => Surface::Unit,
-        };
+        let result = read(&signature.result)?;
         let gives = self
             .elements
             .pieces(emitter, &result, own_result, rest, (0, &[]));
@@ -238,22 +230,44 @@ impl<'i> Module<'i> {
     }
 }
 
+/// The parameter of each function of a `Vec`, until its element takes its place. No crate has a type at this path.
+const ELEMENT: &str = "T";
+
 /// A type in the signature of a function of a `Vec`, with this element for its `T`.
-fn filled(written: &Written, element: &Surface) -> Result<Surface> {
-    fn fill(surface: &mut Surface, element: &Surface) {
+fn filled(ty: &interface::Type, element: &Surface) -> Result<Surface> {
+    fn named(ty: &interface::Type) -> interface::Type {
+        let mut ty = ty.clone();
+        match &mut ty {
+            interface::Type::Parameter(name) if name == ELEMENT => {
+                ty = interface::Type::Named {
+                    arguments: Vec::new(),
+                    lifetimes: Vec::new(),
+                    path: ELEMENT.into(),
+                };
+            }
+            interface::Type::Named { arguments, .. } => {
+                arguments.iter_mut().for_each(|it| *it = named(it));
+            }
+            interface::Type::Reference { target, .. } => **target = named(target),
+            _ => {}
+        }
+        ty
+    }
+    fn fill(surface: &mut Surface, element: &Surface) -> Result<()> {
         match surface {
-            Surface::Named { name, .. } if name == "T" => *surface = element.clone(),
+            Surface::Named { path, .. } if path == ELEMENT => *surface = element.clone(),
+            Surface::Named { path, .. } => {
+                return Err(format!("no rule for the type {path} in what a `Vec` has"));
+            }
             Surface::Vec(it)
             | Surface::Option(it)
             | Surface::Slice { element: it, .. }
-            | Surface::Reference { target: it, .. } => fill(it, element),
+            | Surface::Reference { target: it, .. } => fill(it, element)?,
             _ => {}
         }
+        Ok(())
     }
-    if let Some(it) = written.paths.iter().find(|it| *it != VEC && *it != STRING) {
-        return Err(format!("no rule for the type {it} in what a `Vec` has"));
-    }
-    let mut surface = whole(written, |it| Surface::parse(&it.text))?;
-    fill(&mut surface, element);
+    let mut surface = whole(&named(ty), |it| Surface::read(it, None))?;
+    fill(&mut surface, element)?;
     Ok(surface)
 }

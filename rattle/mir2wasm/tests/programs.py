@@ -31,7 +31,7 @@ class Program:
         return MODULES / f"{self.name}.wasm"
 
     def mir(self):
-        return subprocess.run([RATTLE / "snek.sh", "mir", self.name], check=True, stdout=subprocess.PIPE).stdout
+        return subprocess.run([RATTLE / "snek.sh", "inspect", "mir", self.name], check=True, stdout=subprocess.PIPE).stdout
 
     def cases(self):
         return [bytes.fromhex(it) for it in (self.folder / "cases.txt").read_text().splitlines()]

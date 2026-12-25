@@ -1,0 +1,499 @@
+-- `KeptMut` and `PartMut`, by hand.
+from RattleGenerated.Prelude use ThisTarget
+mod Loans {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, suc, ◌≤◌
+from Rattle.core.specs.Cells.Counting {𝓁} use halved_times
+from RattleContracts.Threads.Keys {𝓁} use key
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
+    passing_in, rewriting_latest, the_partial, typing_latest, with_plain
+from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
+from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
+from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use
+    Means, as_tuple, look_at, owned_in, owned_out, tuple_in, tuple_parts, with_a_parameter, without_parameters
+from Rattle.core.specs.Lemmas.Unsafe.Slices {𝓁} use slice_parts, slices_used
+from Rattle.core.specs.Lemmas.Written use asked_possible, to_clause, with_clause
+use Rattle.core.types {𝓁} as core
+use Rattle.ffi_runtime.contracts {𝓁} as contracts
+use Rattle.ffi_runtime.crate.contracts {𝓁} as private_contracts
+use Rattle.ffi_runtime.crate.goals {𝓁} as goals
+from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use right_is_smaller, spot_means
+from Rattle.ffi_runtime.crate.proofs.Lasting {𝓁} use idle_shares
+use Rattle.ffi_runtime.crate.src
+from Rattle.ffi_runtime.specs.Life use ended_definition, idle_definition, is_going_on, lasting, name_in
+from Rattle.ffi_runtime.specs.Kept use Holds, holding as holding_kept
+from Rattle.ffi_runtime.specs.Loans use keeps, kept_definition, lends, part_definition, slice_to
+from Rattle.ffi_runtime.specs.Parts use HoldsSlice, holding
+use Rattle.ffi_runtime.types {𝓁} as types
+from Rattle.ffi_runtime.crate.proofs.Parts {𝓁} use slice_defining
+use Rattle.ffi_runtime.crate.proofs.Parts {𝓁} as Parts
+from RattleOwnership.References use decode_mut, decode_mut_slice
+from RattleTypes.Slice.References {𝓁} use mut_slice_out, mut_slice_in
+from Rattle.core.specs.Lemmas.Written use implies
+from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌-∗◌, ◌⊢◌
+from RattleAssertions.Shares use Share, whole
+from RattleContracts.Steps use implementing
+from RattleContracts.Steps {𝓁, 𝓁} use leaving
+from RattleDescriptions.DataType {𝓁} use fields_use, fixed_in, parameter_in, structure_in
+from RattleDescriptions.Derived {𝓁} use arguments_of
+from RattleGenerated.Logic.Types.Markers {𝓁} use HasHead
+from RattleLanguage.Types use Concrete, instance_of, to_args
+from RattleLanguage.Value use Pointer, Value, aggregate, ptr, to_values
+from RattleOwnership.Alive {𝓁} use alive
+from RattleOwnership.Atom {𝓁} use is_atom_alive
+from RattleOwnership.Formula {𝓁} use Definition, fatom, fdead, fown, fpoints
+from RattleOwnership.Lifetime use Lifetime
+from RattleOwnership.Meaning {𝓁} use defining, mean, own, shared
+from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of
+from RattleOwnership.Name {𝓁} use Name, concrete_of, elastic, item
+from RattleOwnership.Proofs.Lifetime use ⊑_parent, ⊑_static, ⊑_trans
+from RattleOwnership.References use variant
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleOwnership.Slice {𝓁} use Array, RefSlice, fshared_slice
+from RattleOwnership.Stored.Setting {𝓁} use Defines, included
+from RattleOwnership.Tokens use Token, halved, with_atom
+from RattleOwnership.Values use first_value, other_values, a_usize, pointer_of, slice_length, slice_start, slice_value
+from RattleSep.Obtaining use learn
+from RattleSep.Places.Laws {𝓁} use points_place
+from RattleSep.Places.Fields {𝓁} use points_field
+from RattleOwnership.Place {𝓁} use points
+from RattleSep.Statements.Accesses {𝓁} use loading_from
+from RattleOwnership.Values use field_pointer
+from RattleSep.Places.Typing use declared_variants, the_variant
+from RattleSep.Script {𝓁} use resuming
+from RattleSep.Statements.Copies {𝓁} use past_copies
+from RattleSep.Statements.Effects {𝓁} use addressing_part
+from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting, typing
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Markers {𝓁} use CopyLaws
+from RattleSpecs.Proofs.SepAssertion {𝓁} use add_emp, alone, applied, assuming, along, assoc, assoc', comm, first, itself, mono, same, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside, give, picking
+from RattleOwnership.Builtin {𝓁} use Mut, freferent
+from RattleTypes.Builtin.Nested {𝓁} use reborrow_nested
+from RattleTypes.Rules.Inclusion {𝓁} use extend
+from RattleTypes.World {𝓁} use on_borrows
+from RattleTypes.Tracking {𝓁} use follows_ends
+from RattleTypes.Builtin.Owned {𝓁} use place_in
+from RattleOwnership.References use mut, mut_name, mut_now
+from RattleTypes.Builtin.Mutable {𝓁} use included_both, lend_mut, only_part, mut_included, mut_open, mut_shape
+from RattleTypes.Rules.Borrows {𝓁} use take_back
+from RattleTypes.Rules.Inclusion {𝓁} use included_twice
+from RattleTypes.Alive {𝓁} use alive_join, alive_split
+from RattleSep.Statements.Effects {𝓁} use known_variant
+from RattleTypes.Rules.Threadless {𝓁} use by_shape
+from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use in_core
+from Rattle.std.specs.Lemmas.Threadless {𝓁} use in_std
+from RattleSep.Statements.Scalars use as_non_null
+from RattleDescriptions.Reader use model_size
+from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, exact, finish, from, have, update, ◌>>=◌, ◌>>◌
+from RattleStatements.Proofs.Calls {𝓁} use all_met_above, goal_contract, known_by
+from RattleStatements.Proofs.Floors {𝓁} use may_call_at, to_height
+from RattleStatements.Proofs.DataType {𝓁} use parameters_vary, same_fixed_part
+from RattleStatements.Proofs.Reader {𝓁} use lists_agree
+from RattleStatements.Proofs.Variance {𝓁} use as_equal
+from RattleStatements.Use {𝓁} use calls_function, calls_partially
+from RattleContracts.Copy {𝓁} use start_reading
+from RattleTypes.Builtin.Owned {𝓁} use data_in
+from RattleTypes.Builtin.Shared {𝓁} use borrow_peek, both_included, freeze_bytes, readable, ref_in, ref_out
+from RattleTypes.Lifetime use meet_left, meet_right, ⊑_child, ⊑_meet, ⊑_refl
+from RattleTypes.Observing use observed_mono, observed_possible, observed_twice
+from RattleTypes.Pin {𝓁} use never_pinned
+from RattleTypes.Rules.Borrows {𝓁} use fractured_included, fractured_twice
+from RattleTypes.Rules.Ownership {𝓁} use Shares
+from RattleTypes.Slice.Elements {𝓁} use shared_places_defining, shared_places_included
+from RattleTypes.Slice.References {𝓁} use ref_slice_in, ref_slice_out, shared_slice_twice
+from RattleTyping.Givens {𝓁} use use_among
+from std.Bool use true
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+pub loan-KeptMut-threads-by_hand : goals.loan-KeptMut-threads
+loan-KeptMut-threads-by_hand D _ _ =
+    let instance declarations = D in
+    (λ is_send. hlevel (by_shape, is_send, in_core, in_std),
+      λ is_send. hlevel (by_shape, is_send, in_core, in_std),
+      λ is_send _. hlevel (by_shape, is_send, in_core, in_std))
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  abbrev atom_share : (ν : ℕ) → Share → Assertion
+  atom_share ν r = mean (fatom (is_atom_alive ν λ _. r))
+
+  abbrev with_share : (ν : ℕ) → Share → Token → Token
+  with_share ν r = with_atom ν λ _. r
+
+  joined : (ν : ℕ) (r : Share) (τ : Token) → atom_share ν r ∗ alive τ ⊢ alive (with_share ν r τ)
+  unfolding alive
+  joined _ _ _ = itself
+
+  parted : (ν : ℕ) (r : Share) (τ : Token) → alive (with_share ν r τ) ⊢ atom_share ν r ∗ alive τ
+  unfolding alive
+  parted _ _ _ = itself
+
+  kept_means : Defines types.loan-KeptMut-head.id
+        (λ a. kept_definition (fixed_in a).self (parameter_in types.loan-KeptMut-head a 0))
+      → (T : Name)
+      → Means types.loan-KeptMut-head.id (arguments_of (types.loan-KeptMut-name T))
+          (kept_definition (concrete_of (types.loan-KeptMut-name T)) T)
+  kept_means defines T = with_a_parameter types.loan-KeptMut-head.id kept_definition T defines
+
+  part_means : Defines types.loan-PartMut-head.id
+        (λ a. part_definition (fixed_in a).self (parameter_in types.loan-PartMut-head a 0))
+      → (U : Name)
+      → Means types.loan-PartMut-head.id (arguments_of (types.loan-PartMut-name U))
+          (part_definition (concrete_of (types.loan-PartMut-name U)) U)
+  part_means defines U = with_a_parameter types.loan-PartMut-head.id part_definition U defines
+
+  -- A field of a field can be read, and then the rest gives the whole back.
+  within_field : {P A B : Assertion} → P ⊢ A ∗ (A -∗ P) → A ⊢ B ∗ (B -∗ A) → P ⊢ B ∗ (B -∗ P)
+  within_field {P} {A} {B} outer inner =
+      outer ⨾ mono inner itself ⨾ assoc _ _ _
+      ⨾ mono itself (assuming _ _ _ (by do
+        from [ "both", "field" ]
+        have [ "both" ] [ "inner", "outer" ] itself
+        have [ "inner", "field" ] [ "field" ] (applied _)
+        exact [ "outer", "field" ] (applied _)))
+
+  pub loan-impl-KeptMut-T-lend-by_hand : goals.loan-impl-KeptMut-T-lend
+  loan-impl-KeptMut-T-lend-by_hand G B x uses met _ =
+      let f = contracts.loan-impl-KeptMut-T-lend-contract in
+      let all = goals.loan-impl-KeptMut-T-lend-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      implementing_plain src.loan-impl-KeptMut-T-lend
+        (f.at_generics S.declarations x).generic_args f none B x K refl refl
+        λ no_limit (a, _) τ t during suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let instance slices = slices_used G B.callees all uses refl
+          let T = x.T.name
+          let V = x.U.name
+          let ϝ = B.witnesses.during
+          let s = left_of a.models
+          let m = right_of s
+          let i = left_of (right_of a.models)
+          let ν = number_of i
+          let d = instance_of core.slice-MutSlice-head.id (to_args [ concrete_of V ])
+          let idle_is = without_parameters types.life-Idle-head (λ _. idle_definition) (has contracts.life-Idle-ownership refl)
+          have [ "pre" ] [ "spot", "idle", "f", "clauses", "copy" ]
+              (mono itself (observed_twice _) ⨾ assoc _ _ _ ⨾ mono itself (assoc _ _ _))
+          facts ← learn [ "copy" ] (observed_possible _)
+          let is_partial : B.wanted.is_total ≡ true → ⊥ = implies (facts.1).1
+          z ← obtain "spot" (
+                owned_out (spot_means (has contracts.block-Spot-ownership refl) T) (concrete_of (types.block-Spot-name T)) s
+                  (first_value a.values))
+          let p = z.0
+          have [ "spot" ] [ "is", "place" ] itself
+          is_at ← obtain "is" itself
+          is_place ← learn [ "place" ] (for_each λ w. first _ ⨾ points_place _ whole _ w)
+          have [ "idle" ] [ "atom" ] (owned_out idle_is (concrete_of types.life-Idle-name) i _)
+          have [ "atom", "alive" ] [ "alive" ] (joined ν whole τ)
+          update [ "place" ] [ "both" ] (lend_mut emp m p (lasting ν) T)
+          γ ← obtain "both" itself
+          have [ "both" ] [ "reference", "lender" ] itself
+          rewriting 0 refl (sym z.1)
+          past_copies refl
+          assigning refl
+          typed ← typing 4 refl
+          assigning refl
+          addressing_part refl refl (as_non_null {v = ptr p} is_place.not_null typed)
+          let bounds =
+              all_met_above G B.wanted.is_total (f.at_generics S.declarations x).constraints
+                (to_height B ϝ 1 ⊑_refl) met
+          picked ←
+              invoking (with_share ν whole τ) t
+                (the_partial G B ϝ private_contracts.loan-pick-contract
+                  (record {
+                    T = x.T;
+                    U = x.U;
+                    F = x.F;
+                    F-FnOnce-witness = x.F-FnOnce-witness;
+                    F-FnOnce = x.F-FnOnce;
+                    F-FnOnce-unconditional = x.F-FnOnce-unconditional;
+                  })
+                  (has (calls_partially private_contracts.loan-pick-contract) refl) is_partial (tt, bounds))
+                (passing_in (lasting ν) [ mut γ m, left_of (right_of (right_of a.models)) ]
+                  [ ptr p, first_value (other_values (other_values a.values)) ])
+                [ "reference", "f", "clauses" ] "result" refl
+                (⊑_meet {α = lasting ν} (⊑_child ⊑_static) (⊑_trans ⊑_parent during))
+                (passed_on B t _ suits) (may_call_at B ϝ B.witnesses.level 1)
+                (assoc' _ _ _ ⨾ mono itself (observed_mono λ _ it. (tt, it.1, it.2, tt)))
+          y ← obtain "result" itself
+          have [ "result" ] [ "result", "says" ] (
+              mono (mut_slice_out ⦃B = G.runtime.builtins⦄ ⦃A = slices⦄ d (lasting ν) V y picked) itself)
+          have [ "alive" ] [ "atom", "alive" ] (parted ν whole τ)
+          got ← typing_latest refl
+          let its =
+              slice_parts
+                (declared_variants (K.has_types core.slice-MutSlice-head.id _ refl) (to_args [ concrete_of V ]) refl) got
+          rewriting_latest refl its.0
+          have [ "result" ] [ "result" ] (along (λ v. own (Mut (lasting ν) (Array V (slice_length v))) y (slice_start v)) its.0)
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          returning refl
+          let Result = ((f.at_generics S.declarations x).callable.stated a.ghost).result
+          let Whole = concrete_of (types.loan-PartMut-name V)
+          let Keeper = concrete_of (types.loan-KeptMut-name T)
+          let one = pair i (left_of s)
+          let two = pair i y
+          let three = variant 0 [ one, two, i ]
+          let narrowed = slice_value d (ptr (pointer_of (slice_start picked))) (a_usize (slice_length picked))
+          leaving [ "lender", "result", "atom", "says" ] refl (
+              choosing _ three (
+                mono itself (assoc' _ _ _) ⨾ assoc' _ _ _
+                ⨾ mono
+                    (mono
+                        (choosing _ γ itself ⨾ add_emp ⨾ mono (give is_at) itself ⨾ choosing _ (p, refl) itself
+                          ⨾ owned_in (kept_means (has contracts.loan-KeptMut-ownership refl) T) Keeper one (holding_kept Keeper p))
+                        (mono
+                          (choosing _ ((pointer_of (slice_start picked), slice_length picked, _), refl) itself
+                            ⨾ owned_in (part_means (has contracts.loan-PartMut-ownership refl) V) Whole two _)
+                          (owned_in idle_is (concrete_of types.life-Idle-name) i _ ⨾ alone))
+                      ⨾ data_in
+                          (structure_in (as_tuple Result 3) S.declarations (tuple_parts Result).1) three _ refl
+                      ⨾ tuple_in Result 3 (has (fields_use (as_tuple Result 3)) refl) three _)
+                    (observed_mono λ π it. record { lower = record { keeps = refl; lends = (refl, refl); part = ((decode_mut x.T.decode π (mut γ m)).new, _, it.lower) } })))
+
+  pub loan-impl-KeptMut-T-lend_shared-by_hand : goals.loan-impl-KeptMut-T-lend_shared
+  loan-impl-KeptMut-T-lend_shared-by_hand G B x uses met _ =
+      let f = contracts.loan-impl-KeptMut-T-lend_shared-contract in
+      let all = goals.loan-impl-KeptMut-T-lend_shared-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      implementing_plain src.loan-impl-KeptMut-T-lend_shared
+        (f.at_generics S.declarations x).generic_args f none B x K refl refl
+        λ no_limit (a, _) τ t during suits. do
+          let instance unlimited = no_limit
+          let instance calm = entered B t suits
+          let instance builtins = G.runtime.builtins
+          let instance slices = slices_used G B.callees all uses refl
+          let T = x.T.name
+          let V = x.U.name
+          let ϝ = B.witnesses.during
+          let s = left_of a.models
+          let m = right_of s
+          let i = left_of (right_of a.models)
+          let ν = number_of i
+          let d = instance_of core.slice-RefSlice-head.id (to_args [ concrete_of V ])
+          let idle_is = without_parameters types.life-Idle-head (λ _. idle_definition) (has contracts.life-Idle-ownership refl)
+          have [ "pre" ] [ "spot", "idle", "f", "clauses", "copy" ]
+              (mono itself (observed_twice _) ⨾ assoc _ _ _ ⨾ mono itself (assoc _ _ _))
+          facts ← learn [ "copy" ] (observed_possible _)
+          let is_partial : B.wanted.is_total ≡ true → ⊥ = implies (facts.1).1
+          z ← obtain "spot" (
+                owned_out (spot_means (has contracts.block-Spot-ownership refl) T) (concrete_of (types.block-Spot-name T)) s
+                  (first_value a.values))
+          let p = z.0
+          have [ "spot" ] [ "is", "place" ] itself
+          is_at ← obtain "is" itself
+          is_place ← learn [ "place" ] (for_each λ w. first _ ⨾ points_place _ whole _ w)
+          have [ "idle" ] [ "atom" ] (owned_out idle_is (concrete_of types.life-Idle-name) i _)
+          have [ "atom", "alive" ] [ "alive" ] (joined ν whole τ)
+          update [ "place" ] [ "both" ] (lend_mut emp m p (lasting ν) T)
+          γ ← obtain "both" itself
+          have [ "both" ] [ "reference", "lender" ] itself
+          rewriting 0 refl (sym z.1)
+          past_copies refl
+          assigning refl
+          typed ← typing 4 refl
+          assigning refl
+          addressing_part refl refl (as_non_null {v = ptr p} is_place.not_null typed)
+          let bounds =
+              all_met_above G B.wanted.is_total (f.at_generics S.declarations x).constraints
+                (to_height B ϝ 1 ⊑_refl) met
+          picked ←
+              invoking (with_share ν whole τ) t
+                (the_partial G B ϝ private_contracts.loan-view-contract
+                  (record {
+                    T = x.T;
+                    U = x.U;
+                    F = x.F;
+                    F-FnOnce-witness = x.F-FnOnce-witness;
+                    F-FnOnce = x.F-FnOnce;
+                    F-FnOnce-unconditional = x.F-FnOnce-unconditional;
+                  })
+                  (has (calls_partially private_contracts.loan-view-contract) refl) is_partial (tt, bounds))
+                (passing_in (lasting ν) [ mut γ m, left_of (right_of (right_of a.models)) ]
+                  [ ptr p, first_value (other_values (other_values a.values)) ])
+                [ "reference", "f", "clauses" ] "result" refl
+                (⊑_meet {α = lasting ν} (⊑_child ⊑_static) (⊑_trans ⊑_parent during))
+                (passed_on B t _ suits) (may_call_at B ϝ B.witnesses.level 1)
+                (assoc' _ _ _ ⨾ mono itself (observed_mono λ _ it. (tt, it.1, it.2, tt)))
+          y ← obtain "result" itself
+          have [ "result" ] [ "result", "says" ] (mono (ref_slice_out d (lasting ν) V y picked) itself)
+          have [ "alive" ] [ "atom", "alive" ] (parted ν whole τ)
+          got ← typing_latest refl
+          let its =
+              slice_parts
+                (declared_variants (K.has_types core.slice-RefSlice-head.id _ refl) (to_args [ concrete_of V ]) refl) got
+          rewriting_latest refl its.0
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          returning refl
+          let Result = ((f.at_generics S.declarations x).callable.stated a.ghost).result
+          let Whole = concrete_of (types.part-Part-name V)
+          let Keeper = concrete_of (types.loan-KeptMut-name T)
+          let one = pair i (left_of s)
+          let two = pair i y
+          let three = variant 0 [ one, two, i ]
+          let narrowed = slice_value d (ptr (pointer_of (slice_start picked))) (a_usize (slice_length picked))
+          leaving [ "lender", "result", "atom", "says" ] refl (
+              choosing _ three (
+                mono itself (assoc' _ _ _) ⨾ assoc' _ _ _
+                ⨾ mono
+                    (mono
+                        (choosing _ γ itself ⨾ add_emp ⨾ mono (give is_at) itself ⨾ choosing _ (p, refl) itself
+                          ⨾ owned_in (kept_means (has contracts.loan-KeptMut-ownership refl) T) Keeper one (holding_kept Keeper p))
+                        (mono
+                          (slice_defining V (lasting ν) y narrowed
+                            ⨾ choosing _ (narrowed, _, refl) itself
+                            ⨾ owned_in (Parts.part_means (has contracts.part-Part-ownership refl) (arguments_of (types.part-Part-name V)))
+                                Whole two _)
+                          (owned_in idle_is (concrete_of types.life-Idle-name) i _ ⨾ alone))
+                      ⨾ data_in
+                          (structure_in (as_tuple Result 3) S.declarations (tuple_parts Result).1) three _ refl
+                      ⨾ tuple_in Result 3 (has (fields_use (as_tuple Result 3)) refl) three _)
+                    (observed_mono λ π it. record { lower = record { keeps = refl; lends = (refl, refl); part = ((decode_mut x.T.decode π (mut γ m)).new, it.lower) } })))
+
+  pub loan-impl-KeptMut-T-2-end-by_hand : goals.loan-impl-KeptMut-T-2-end
+  loan-impl-KeptMut-T-2-end-by_hand G B x uses met _ =
+      let all = goals.loan-impl-KeptMut-T-2-end-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      implementing src.loan-impl-KeptMut-T-2-end [ concrete_of x.T.name ]
+        (goal_contract contracts.loan-impl-KeptMut-T-2-end-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let T = x.T.name
+          let m = left_of a.models
+          let Spots = concrete_of (types.block-Spot-name T)
+          let ended_is = without_parameters types.life-Ended-head (λ _. ended_definition)
+              (has contracts.life-Ended-ownership refl)
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "kept", "dead" ] (
+              first _
+              ⨾ mono
+                  (owned_out (kept_means (has contracts.loan-KeptMut-ownership refl) T) (concrete_of (types.loan-KeptMut-name T)) m
+                    (first_value a.values))
+                  (first _ ⨾ owned_out ended_is _ _ _ ⨾ along (λ atom. mean (fdead (lasting atom))) facts.1.0))
+          z ← obtain "kept" itself
+          let p = z.0
+          rewriting 0 refl (sym z.1)
+          have [ "kept" ] [ "is", "lender" ] itself
+          is_at ← obtain "is" itself
+          γ ← obtain "lender" itself
+          update [ "lender", "dead" ] [ "place", "_" ] (take_back emp 0 (lasting (name_in m)) (freferent T γ p))
+          y ← obtain "place" itself
+          have [ "place" ] [ "place", "_" ] itself
+          past_copies refl
+          assigning refl
+          assigning refl
+          returning refl
+          let made = pair (right_of m) y
+          leaving [ "place" ] refl (
+              choosing _ made (
+                add_emp ⨾ mono (give is_at) itself ⨾ choosing _ (p, refl) itself
+                ⨾ owned_in (spot_means (has contracts.block-Spot-ownership refl) T) Spots made (holding_kept Spots p)
+                ⨾ with_clause λ _. refl))
+
+  pub loan-impl-PartMut-U-get_mut-by_hand : goals.loan-impl-PartMut-U-get_mut
+  loan-impl-PartMut-U-get_mut-by_hand G B x uses met _ =
+      let all = goals.loan-impl-PartMut-U-get_mut-uses in
+      let K = known_by G B.callees all uses in
+      let has = use_among G B.callees all uses in
+      implementing src.loan-impl-PartMut-U-get_mut [ concrete_of x.U.name ]
+        (goal_contract contracts.loan-impl-PartMut-U-get_mut-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
+          let instance slices = slices_used G B.callees all uses refl
+          let U = x.U.name
+          let κ = a.ghost.0 0
+          let T = types.loan-PartMut-name U
+          let Self = concrete_of T
+          let parts = part_means (has contracts.loan-PartMut-ownership refl) U
+          let c = instance_of core.slice-MutSlice-head.id (to_args [ concrete_of U ])
+          let m = left_of a.models
+          let now = mut_now m
+          let self = first_value a.values
+          let l = pointer_of self
+          let i = left_of (right_of a.models)
+          let q = first_value (other_values a.values)
+          let idle_is = without_parameters types.life-Idle-head (λ _. idle_definition) (has contracts.life-Idle-ownership refl)
+          let live = ⊑_trans lasts (meet_left κ _)
+          facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
+          have [ "pre" ] [ "self", "idle" ] (first _ ⨾ mono itself (first _ ⨾ ref_out κ types.life-Idle-name i q))
+          is_mut ← learn [ "self" ] (mut_shape κ T m self)
+          have [ "self" ] [ "self" ] (along (λ y. own (Mut κ T) y self) is_mut)
+          update [ "idle", "alive" ] [ "included", "alive" ] (
+              look_at idle_is (concrete_of types.life-Idle-name) τ i (pointer_of q) (included κ (lasting (number_of i))) live
+                (idle_shares i (pointer_of q) τ.lifetime κ))
+          have [ "alive" ] [ "alive", "spare" ] (alive_split τ)
+          update [ "self", "alive" ] [ "opened", "self" ] (mut_open emp (halved τ) T (mut_name m) now self live)
+          v ← obtain "self" itself
+          have [ "self" ] [ "cell", "part" ] (mono itself (owned_out parts Self now v))
+          z ← obtain "part" itself
+          let p = z.0.0
+          let n = z.0.1
+          let ν = lasting (name_in now)
+          let Items = Array U n
+          let is = holding Self (slice_to (concrete_of U) p n) z.0.2
+          is_inner ← learn [ "part" ] (mut_shape ν Items (right_of now) (ptr p))
+          let δ = mut_name (right_of now)
+          let y = mut_now (right_of now)
+          have [ "part" ] [ "part" ] (along (λ k. own (Mut ν Items) k (ptr p)) is_inner)
+          have [ "cell" ] [ "cell" ] (along (points Self whole l) (sym z.1))
+          have [ "included" ] [ "included" ] (along (λ atom. included κ (lasting atom)) facts.1.0)
+          have [ "included" ] [ "included", "copy" ] (included_twice _ _)
+          let outer = known_variant {types = [ c, _ ]} K Self 0 refl
+          let inner = the_variant (declared_variants (K.has_types core.slice-MutSlice-head.id _ refl) (to_args [ concrete_of U ]) refl) 0 refl
+          let at_slice : points Self whole l is ⊢ _ =
+              points_field whole l outer (slice_to (concrete_of U) p n, (z.0.2, tt)) 0 refl
+              ⨾ mono itself (picking _ (slice_to (concrete_of U) p n))
+          let r = field_pointer Self 0 0 l
+          loading_from _ _ _ "cell" refl (
+              within_field at_slice
+                (points_field whole r inner (ptr p, (a_usize n, tt)) 1 refl ⨾ mono itself (picking _ (a_usize n))))
+          loading_from _ _ _ "cell" refl (
+              within_field at_slice
+                (points_field whole r inner (ptr p, (a_usize n, tt)) 0 refl ⨾ mono itself (picking _ (ptr p))))
+          update [ "copy", "spare" ] [ "spare" ] (on_borrows _ (extend ν (halved τ) live))
+          σ ← obtain "spare" itself
+          have [ "spare" ] [ "spare", "back" ] itself
+          update [ "opened", "part", "cell", "spare" ] [ "all" ] (
+              reborrow_nested emp (points Self whole l is) (halved τ) σ.0 T Items (mut_name m) δ y self (ptr p)
+                (λ w. pair (left_of now) w) (meet_right ν κ) (meet_left ν κ) σ.1
+                λ w. comm _ _
+                  ⨾ mono itself (choosing _ ((p, n, z.0.2), refl) itself ⨾ owned_in parts Self (pair (left_of now) (mut δ w)) is)
+                  ⨾ place_in (pair (left_of now) (mut δ w)) l is T)
+          ε ← obtain "all" itself
+          have [ "all" ] [ "result", "outer", "spare" ] itself
+          have [ "outer" ] [ "ends", "_", "alive" ] itself
+          update [ "back", "spare" ] [ "spare" ] (on_borrows _ (resuming _))
+          have [ "alive", "spare" ] [ "alive" ] (alive_join τ)
+          have [ "included", "result" ] [ "result" ] (mono (included_both _ ⊑_refl) itself ⨾ mut_included _ _ _ _ _)
+          have [ "ends" ] [ "ends" ] (
+              follows_ends (mut_name m) [ ε.0 ] (λ xs. pair (left_of now) (mut δ (only_part xs)))
+                λ π ρ agree. ap (λ w. pair (left_of now) (mut δ w)) (agree ε.0 ε.1))
+          have [ "result" ] [ "result" ] (
+              mut_slice_in ⦃B = G.runtime.builtins⦄ ⦃A = slices⦄ c κ U (mut ε.0 y) (slice_to (concrete_of U) p n))
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          assigning refl
+          returning refl
+          leaving [ "result", "ends" ] refl (
+              choosing _ (mut ε.0 y) (mono itself (to_clause λ π e. ap name_in e)))

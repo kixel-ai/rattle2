@@ -20,6 +20,9 @@ pub struct Binding {
     /// The types of ours that C only has the address of, which are the reverse: only we know what is in one. C gets a `Box` of it to
     /// give back, and lends a reference.
     pub handles: BTreeSet<String>,
+    /// The types of ours that are one address, and that C has as this address. It gives the value back with that, and also lends it so:
+    /// for a `&` of one, C passes the address itself. Only we know what is there.
+    pub pointers: BTreeSet<String>,
 }
 
 /// The file in a crate's folder with the contracts that its imports are trusted to keep.

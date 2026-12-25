@@ -15,11 +15,8 @@ A peer may ask `moq_session` for any number of ranges of a track, and add, remov
 - **Wanted Start** goes to the application, which makes a new group if the track's refresh allows it.
 - **Limits:** the ranges and their bytes for each session. A peer that wants more hears NOT_SUPPORTED on that stream, and what the draft calls a violation closes the session.
 - **Prove** besides, for any ranges and edits: no group gets two streams, none is named twice, and each that was passed got a stream, a cover or a name.
+- **Run both sides against each other:** `Endpoint::follow` [asks for any ranges](/README.md#sessions), and is tested only against a script and beside `moq-net`'s subscriber. Give its random readers one of our publishers.
 - **Plant** a group that two ranges get twice, a loss without a name, a history group that gets too old, and an update that resolves a range again.
-
-## Related
-
-- [Ask for what readers want](/quest/m11/moq-lite-session/ranges-asked.md) - the other side. Whichever lands second runs both against each other
 
 ## Hosts
 

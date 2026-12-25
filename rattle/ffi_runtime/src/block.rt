@@ -1,0 +1,125 @@
+//! One allocation for a value and all that says who may use it. Its two parts are lent apart from each other: the first one to
+//! whoever owns the block, and the room for as long as each use of the value lasts.
+//!
+//! All that these functions do at run time is to pass a pointer on.
+
+ghost { use Rattle.core.specs.Traits.Clone as clone };
+
+use crate::life::{Ended, Idle, Piece};
+use std::boxed::Box;
+use std::marker::{Owns, PhantomData};
+
+/// What one block holds.
+pub struct Both<A, B> {
+    pub head: A,
+    pub room: B,
+}
+
+/// A place, with what is in it, inside a block that something else frees. It is linear, so the block can't go before it is back.
+pub struct Spot<X>(pub(crate) *mut X);
+
+unsafe impl<X> Owns for Spot<X> {
+    ghost Value = { specs.block.Spot X };
+    ghost decode = { λ ends model. specs.block.spot_of (X-decode ends) model };
+    ghost agrees = { true };
+    ghost definition = { specs.block.spot_definition Self-mir X-name };
+}
+
+unsafe impl<X: Send> Send for Spot<X> {}
+unsafe impl<X: Sync> Sync for Spot<X> {}
+
+/// The right to free a block, once both of its places are back.
+pub struct Hull<A, B>(*mut Both<A, B>);
+
+unsafe impl<A, B> Owns for Hull<A, B> {
+    ghost Value = { specs.block.Hull };
+    ghost decode = { λ _. specs.block.hull_of };
+    ghost definition = { specs.block.hull_definition Self-mir A-name B-name };
+}
+
+unsafe impl<A, B> Send for Hull<A, B> {}
+unsafe impl<A, B> Sync for Hull<A, B> {}
+
+/// A block whose first part is lent for a lifetime. Each of its owners has a copy, and a piece of the lifetime. Whoever has all
+/// of it may end it, and gets the first part back, and the right to free the block.
+pub struct Shelf<A, B>(*mut Both<A, B>);
+
+unsafe impl<A, B> Owns for Shelf<A, B> {
+    ghost Value = { specs.block.Shelf A };
+    ghost decode = { λ ends model. specs.block.shelf_of (A-decode ends) model };
+    ghost agrees = { true };
+    ghost definition = { specs.block.shelf_definition Self-mir A-name B-name };
+}
+
+unsafe impl<A: Send + Sync, B> Send for Shelf<A, B> {}
+unsafe impl<A: Send + Sync, B> Sync for Shelf<A, B> {}
+
+impl<A, B> Copy for Shelf<A, B> {}
+
+impl<A, B> Clone for Shelf<A, B> {
+    ghost is_clone = { clone.Equal };
+    ghost exact = { clone.always };
+
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<X> Spot<X> {
+    #[inline]
+    #[total]
+    pub fn as_mut(&mut self) -> &mut X
+        ensures now { result.old ≡ self.old.value }
+        ensures then { self.new ≡ record self.old { value = result.new } }
+    {
+        unsafe { &mut *self.0 }
+    }
+}
+
+impl<A, B> Shelf<A, B> {
+    #[inline]
+    #[total]
+    pub fn new(both: Box<Both<A, B>>, idle: &Idle) -> (Shelf<A, B>, Spot<B>)
+        ensures lends { (result.0.atom ≡ idle.now) × (result.0.value ≡ both.head) }
+        ensures room { (result.1.value ≡ both.room) × (result.1.at ≡ result.0.room) }
+    {
+        let block = unsafe { Box::into_raw_linear(both) };
+        (Shelf(block), Spot(unsafe { &raw mut (*block).room }))
+    }
+
+    #[inline]
+    #[total]
+    pub fn get<'a>(self, piece: &'a Piece) -> &'a A
+        requires { piece.now.atom ≡ self.atom }
+        ensures { result.now ≡ self.value }
+    {
+        unsafe { &(*self.0).head }
+    }
+
+    #[inline]
+    #[total]
+    pub fn end(self, idle: Idle) -> (Spot<A>, Hull<A, B>)
+        requires { idle ≡ self.atom }
+        ensures head { (result.0.value ≡ self.value) × (result.0.at ≡ result.1.head) }
+        ensures room { result.1.room ≡ self.room }
+    {
+        let Idle(_) = idle;
+        let Shelf(block) = self;
+        (Spot(unsafe { &raw mut (*block).head }), Hull(block))
+    }
+}
+
+impl<A, B> Hull<A, B> {
+    #[inline]
+    #[total]
+    pub fn join(self, head: Spot<A>, room: Spot<B>) -> Box<Both<A, B>>
+        requires { (head.at ≡ self.head) × (room.at ≡ self.room) }
+        ensures { result ≡ record { head = head.value; room = room.value } }
+    {
+        let Spot(_) = head;
+        let Spot(_) = room;
+        let Hull(block) = self;
+        unsafe { Box::from_raw(block) }
+    }
+}

@@ -1,5 +1,6 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Block
 pub mod Gates
 pub mod Kept
 pub mod Lasting
@@ -7,6 +8,10 @@ pub mod Lends
 pub mod Life
 pub mod Lones
 pub mod Parts
+pub from Rattle.ffi_runtime.crate.proofs.Block {𝓁} use
+    block-Hull-threads-by_hand, block-Shelf-threads-by_hand, block-impl-Copy-for-Shelf-A-B-by_hand,
+    block-impl-Shelf-A-B-get-by_hand, block-impl-Shelf-A-B-end-by_hand, block-impl-Hull-A-B-join-by_hand,
+    block-Shelf-agrees-by_hand, block-Spot-agrees-by_hand, block-impl-Shelf-A-B-new-by_hand, block-impl-Spot-X-as_mut-by_hand
 pub from Rattle.ffi_runtime.crate.proofs.Kept {𝓁} use
     kept-Kept-agrees-by_hand, kept-Kept-threads-by_hand, kept-Lent-agrees-by_hand, kept-Lent-threads-by_hand,
     kept-impl-Kept-T-new-by_hand, kept-impl-Copy-for-Lent-U-by_hand, kept-impl-Lent-U-get-by_hand, kept-impl-Lent-U-get_alone-by_hand, kept-impl-Kept-T-end-by_hand

@@ -1,3 +1,4 @@
+pub mod Block
 pub mod Gate
 pub mod Handles
 pub mod Kept
@@ -7,6 +8,7 @@ pub mod Nodes
 pub mod Objects
 pub mod Parts
 pub mod Refs
+pub use Rattle.ffi_runtime.specs.Block as block
 pub use Rattle.ffi_runtime.specs.Gate as gate
 pub use Rattle.ffi_runtime.specs.Handles as handles
 pub use Rattle.ffi_runtime.specs.Kept as kept

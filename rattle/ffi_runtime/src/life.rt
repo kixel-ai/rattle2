@@ -21,7 +21,7 @@ unsafe impl Owns for Vacant {
 
 /// A lifetime that goes on, and of which there are no pieces yet. A contract sees which it is.
 #[derive(Drop)]
-pub struct Idle(PhantomData<()>);
+pub struct Idle(pub(crate) PhantomData<()>);
 
 unsafe impl Owns for Idle {
     ghost Value = { ℕ };

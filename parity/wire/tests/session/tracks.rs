@@ -385,7 +385,14 @@ fn a_listing_has_a_limit_on_both_sides() {
             let mut endpoint = endpoint(7, false);
             assert!(endpoint.announce("a/b", &named("one"), 1));
             for it in 0..tracks {
-                feed(&mut endpoint, "a/b", &named("one"), &it.to_string(), 0, None);
+                feed(
+                    &mut endpoint,
+                    "a/b",
+                    &named("one"),
+                    &it.to_string(),
+                    0,
+                    None,
+                );
             }
             let mut limits = session::Limits::default();
             limits.tracks = MOST;

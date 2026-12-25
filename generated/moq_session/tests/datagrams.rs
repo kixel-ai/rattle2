@@ -425,9 +425,12 @@ fn a_datagram_needs_the_rights_as_they_are_now() {
     assert_eq!(peer.end.datagram(), b"");
 }
 
+/// How a subscription ends.
+type End = fn(&mut Endpoint, Stream);
+
 #[test]
 fn nothing_leaves_after_a_subscription() {
-    let ends: [(fn(&mut Endpoint, Stream), Option<u32>); 3] = [
+    let ends: [(End, Option<u32>); 3] = [
         (|end, it| end.fin(it), Some(0)),
         (|end, it| end.reset(it, 9), Some(CANCEL)),
         (|end, it| end.stopped(it, 9), Some(CANCEL)),

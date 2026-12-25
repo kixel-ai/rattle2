@@ -77,8 +77,7 @@ fn we_get_their_datagrams() {
             let mut feed = route.broadcast().create_datagrams("v", info).unwrap();
             write(&mut feed, 1, b"early".to_vec());
             let theirs = serves(&origin, forwards);
-            let (_session, mut driver) =
-                link(theirs, is_client, room, endpoint(7, forwards)).await;
+            let (_session, mut driver) = link(theirs, is_client, room, endpoint(7, forwards)).await;
             let (stream, reader) = subscribed(&mut driver, "v", 3).await;
             let said = DatagramsInfo {
                 priority: -2,
@@ -90,7 +89,11 @@ fn we_get_their_datagrams() {
             let time = 1 << 50;
             let before = BEFORE + 8;
             for size in [LIMIT - 1, LIMIT, LIMIT + 1, 5000] {
-                write(&mut feed, time + size as u64, vec![size as u8; size - before]);
+                write(
+                    &mut feed,
+                    time + size as u64,
+                    vec![size as u8; size - before],
+                );
             }
             write(&mut feed, 3, Vec::new());
             for size in [LIMIT - 1, LIMIT] {
@@ -129,7 +132,10 @@ fn they_get_our_datagrams() {
             let remote = found(&mut driver, &origin, "a/b").await;
             let mut consumer = remote.datagrams("v").unwrap();
             let info = during(&mut driver, consumer.info()).await.unwrap();
-            assert_eq!((info.priority, info.timescale), (-2, Some(Timescale::MILLI)));
+            assert_eq!(
+                (info.priority, info.timescale),
+                (-2, Some(Timescale::MILLI))
+            );
             let time = 1 << 50;
             let before = BEFORE + 8;
             for size in [LIMIT - 1, LIMIT, LIMIT + 1, 5000] {
@@ -142,7 +148,10 @@ fn they_get_our_datagrams() {
                 let wanted = (millis(time + size as u64), vec![size as u8; size - before]);
                 assert_eq!(theirs(&mut driver, &mut consumer).await, Some(wanted));
             }
-            assert_eq!(theirs(&mut driver, &mut consumer).await, Some((millis(3), vec![])));
+            assert_eq!(
+                theirs(&mut driver, &mut consumer).await,
+                Some((millis(3), vec![]))
+            );
             // It says that it cares more, and nothing breaks.
             for priority in [-128, 127, 5] {
                 consumer.set_priority(priority);
@@ -193,8 +202,7 @@ fn both_can_end_early() {
         let one = named("one");
         let track = feed(&mut endpoint, "a/b", &one, "v", 0, Some(1000));
         assert!(endpoint.announce("a/b", &one, 1));
-        let (_session, mut driver) =
-            link(serves(&origin, false), true, 1 << 20, endpoint).await;
+        let (_session, mut driver) = link(serves(&origin, false), true, 1 << 20, endpoint).await;
         let remote = found(&mut driver, &origin, "a/b").await;
         let consumer = remote.datagrams("v").unwrap();
         during(&mut driver, consumer.info()).await.unwrap();
@@ -218,19 +226,24 @@ fn both_refuse_a_track_that_is_not_there() {
         let origin = producer(false);
         let mut endpoint = endpoint(7, false);
         assert!(endpoint.announce("a/b", &named("one"), 1));
-        let (_session, mut driver) =
-            link(serves(&origin, false), true, 1 << 20, endpoint).await;
+        let (_session, mut driver) = link(serves(&origin, false), true, 1 << 20, endpoint).await;
         let remote = found(&mut driver, &origin, "a/b").await;
         let consumer = remote.datagrams("v").unwrap();
         let error = during(&mut driver, consumer.info()).await.unwrap_err();
-        assert!(matches!(error, Error::Stream(StreamError::NotFound)), "{error}");
+        assert!(
+            matches!(error, Error::Stream(StreamError::NotFound)),
+            "{error}"
+        );
         let sink = driver.endpoint.open_datagrams().unwrap();
         for path in ["a/b", "a/c"] {
             driver.outcome = None;
             let asked = (driver.endpoint).subscribe_datagrams(path, None, "v", 0, sink);
             assert!(asked.is_some());
             let outcome = until(&mut driver, |it| it.outcome).await;
-            assert!(matches!(outcome, Outcome::Refused(_)), "{path}: {outcome:?}");
+            assert!(
+                matches!(outcome, Outcome::Refused(_)),
+                "{path}: {outcome:?}"
+            );
         }
         assert_eq!(driver.closed, None);
     });
@@ -245,8 +258,7 @@ fn their_relay_carries_our_datagrams_to_us() {
             let theirs = || serves(&relay, forwards);
             let (_first, mut publisher) =
                 link(theirs(), false, 1 << 20, endpoint(7, forwards)).await;
-            let (_second, mut reader) =
-                link(theirs(), false, 1 << 20, endpoint(8, forwards)).await;
+            let (_second, mut reader) = link(theirs(), false, 1 << 20, endpoint(8, forwards)).await;
             let one = named("one");
             assert!(reader.endpoint.want("a"));
             assert!(publisher.endpoint.announce("a/b", &one, 1));
@@ -265,9 +277,7 @@ fn their_relay_carries_our_datagrams_to_us() {
             .await;
             for time in 0..100 {
                 let payload = vec![time as u8; 10 * time as usize];
-                assert!(
-                    publisher.endpoint.write_datagram(track, time, &payload) == Written::Held
-                );
+                assert!(publisher.endpoint.write_datagram(track, time, &payload) == Written::Held);
                 let mut got = Vec::new();
                 both(&mut publisher, &mut reader, |it| {
                     match it.endpoint.poll_datagram(input, 0) {

@@ -488,6 +488,31 @@ cargo test -p mir2js
 mir2js/tests/planted.py
 """
 
+# The WebAssembly of `mir2wasmgc`, in Node, Bun and headless Chromium, against what Rattle's interpreter recorded and what `mir2rs`'s
+# Rust gives, and that it refuses the rest by name.
+[tests.mir2wasmgc]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "mir2js/tests/run/**",
+  "mir2rs/**",
+  "mir2wasmgc/**",
+  "rattle-ir/**",
+  "rattle/**/snek.toml",
+  "rattle/collections/mir/**",
+  "rattle/comb/mir/**",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_model/mir/**",
+  "rattle/moq_wire/mir/**",
+  "rattle/varint/mir/**",
+  "rust-toolchain.toml",
+]
+after = ["mir"]
+run = "cargo test -p mir2wasmgc"
+
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]
 tier = "gate"

@@ -402,13 +402,21 @@ static void threads(void) {
 	for (int n = 0; n < THREADS; n++) CHECK(pthread_join(all[n], NULL) == 0);
 }
 
+// On a thread of its own, or a register or the stack of `main` may still have the address, and LeakSanitizer takes that for a use.
+static void *leaks(void *data) {
+	CHECK(journal_new());
+	return data;
+}
+
 int main(int argc, char **argv) {
 	const char *mode = argc == 2 ? argv[1] : "";
 	Rooms need;
 	rooms(&need);
 	CHECK(need.bytes_ref <= sizeof(BytesRef) && need.bytes_mut <= sizeof(BytesMut) && need.hold <= sizeof(Hold));
 	if (strcmp(mode, "leak") == 0) {
-		CHECK(journal_new());
+		pthread_t thread;
+		CHECK(pthread_create(&thread, NULL, leaks, NULL) == 0);
+		CHECK(pthread_join(thread, NULL) == 0);
 	} else if (strcmp(mode, "double") == 0) {
 		Journal *journal = journal_new();
 		SAYS(journal_free(journal), OK);

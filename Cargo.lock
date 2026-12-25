@@ -1814,9 +1814,6 @@ dependencies = [
 [[package]]
 name = "snek-std"
 version = "0.0.0"
-dependencies = [
- "loom",
-]
 
 [[package]]
 name = "snek_ledger"

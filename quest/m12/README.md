@@ -2,7 +2,7 @@
 
 ## Goal
 
-Fewer things to trust between a contract and what runs: move `snek`'s proof core to a native Rattle binary, retire the unshipped `wasm2lean` leaf proofs (#255) in favor of automated translation validation on the shipping `mir2llvm` backend, recover zero-patch AnTT-checked 32-bit (`wasm32`/`armv7`) overflow proofs for `mir2rs`, and verify multi-endpoint protocol liveness across `kuic` and `moq` sans-IO cores with `klaw` and adversarial simulation. `mir2wasm` soundness is done for functions without floats, in [`m17`](/quest/m17/README.md).
+Fewer things to trust between a contract and what runs: move `snek`'s proof core to a native Rattle binary, plan to retire the unshipped `wasm2lean` leaf proofs (#255) in favor of automated translation validation on the shipping `mir2llvm` backend, recover zero-patch AnTT-checked 32-bit (`wasm32`/`armv7`) overflow proofs for `mir2rs`, and verify multi-endpoint protocol liveness across `kuic` and `moq` sans-IO cores with `klaw` and adversarial simulation. `mir2wasm` soundness is done for functions without floats, in [`m17`](/quest/m17/README.md).
 
 ## Plan
 

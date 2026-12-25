@@ -2,7 +2,7 @@
 
 ## Goal
 
-Obtain genuine, unpatched-AnTT-kernel-checked 32-bit (`wasm32` and `armv7`) verdicts for every `rattle2` crate that avoids 64-bit-only `core` functions (52 of 56 crates once 4 inclusive range loops are rewritten) without patching Anthropic's `core`, `alloc`, `std`, or compiler, and unlock per-crate unchecked 32-bit arithmetic in [`mir2rs`](/mir2rs) to reclaim ~1/6 of `moq_wire`'s `wasm32` size.
+Obtain genuine, unpatched-AnTT-kernel-checked 32-bit (`wasm32` and `armv7`) verdicts for every `rattle2` crate that avoids 64-bit-only `core` functions (all translated crates except the five with intentional 64-bit atomics/constants once inclusive range loops are rewritten) without patching Anthropic's `core`, `alloc`, `std`, or compiler, and unlock per-crate unchecked 32-bit arithmetic in [`mir2rs`](/mir2rs) to reclaim ~1/6 of `moq_wire`'s `wasm32` size.
 
 Non-goals: patching Anthropic's pinned Rattle or stdlib, proving 64-bit atomic crates (`fanout`, `lock_free`) on 32-bit without host support, or emitting unchecked 32-bit arithmetic for crates without a verified 32-bit verdict.
 

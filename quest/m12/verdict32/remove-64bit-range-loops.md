@@ -6,14 +6,14 @@ Eliminate the single 64-bit-only `core` dependency (`core::iter::step::integers:
 
 ## Plan
 
-Decided 2026-12-24: ✅ rewrite the 4 `RangeInclusive<usize>` loops that pull in `Step::greatest` so `moq_wire`, `moq_model`, and `moq_session` join the 49 already-clean crates at zero 64-bit-only functions (rejected: leaving those crates stuck on checked 32-bit arithmetic).
+Decided 2026-12-24: ✅ rewrite the `RangeInclusive<usize>` loops that pull in `Step::greatest` so `moq_wire`, `moq_model`, and `moq_session` join the other already-clean crates at `0 only for 64 bits` (rejected: leaving those crates stuck on checked 32-bit arithmetic).
 
 - Replace `usize` inclusive-range loops (`0..=n`, which desugar through `Step::greatest` → `usize::MAX` 64-bit literal) with exclusive ranges (`0..n + 1` or a `while` loop) while preserving identical semantics and proofs:
   - [`rattle/moq_wire/src/ledger.rt`](/rattle/moq_wire/src/ledger.rt) (lines 55, 64: `for _ in 0..=ledger.len()`).
   - [`rattle/moq_model/src/facade.rt`](/rattle/moq_model/src/facade.rt) (line 304: `for _ in 0..=self.map.len()`, plus line 35 if `usize`).
   - [`rattle/moq_session/src/frames.rt`](/rattle/moq_session/src/frames.rt) (line 190: `'chunks: for _ in 0..=SIZE_MAX`) and [`rattle/session_tracks/src/publish.rt`](/rattle/session_tracks/src/publish.rt) (line 313: `'runs: for _ in 0..=RUNS_MAX`), plus any other `Step::greatest` call site `reach.py` reports in those three programs.
 - Re-prove and upload updated MIR (`just mir` + `just upload`) for affected programs.
-- Run `just stdlib32-programs moq_wire moq_model moq_session` and verify [`rattle/stdlib32/catalog.txt`](/rattle/stdlib32/catalog.txt) reports `0 only for 64 bits` for all three (52/56 translated programs clean).
+- Run `just stdlib32-programs moq_wire moq_model moq_session` and verify [`rattle/stdlib32/catalog.txt`](/rattle/stdlib32/catalog.txt) reports `0 only for 64 bits` for `moq_wire`, `moq_model`, and `moq_session`.
 - Run `just ci` to confirm parity, proofs, and catalog checks pass.
 
 ## Related

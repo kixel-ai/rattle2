@@ -1,0 +1,5 @@
+{"crates": ["cut"], "enums": [], "records": [], "functions": [
+  {"path": ["cut", "after"], "docs": "The bytes from `count` on.", "receiver": null, "params": [{"name": "bytes", "ty": {"Ref": ["Not", {"Slice": 0}]}}, {"name": "count", "ty": {"Int": "Usize"}}], "ok": {"Ref": ["Not", {"Slice": 0}]}, "err": null, "holds": false, "rebuilds": false, "total": true, "no_foreign_callback": true, "no_block": true, "loans": [{"Param": 0}], "access": "Call"}
+], "objects": [
+  {"path": ["cut", "Bytes"], "docs": "A `Vec<u8>`.", "form": {"List": {"Int": "U8"}}, "sync": true, "lifetimes": 0, "methods": []}
+]}

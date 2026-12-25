@@ -6,11 +6,9 @@
 use crate::emit::Emitter;
 use crate::form::{Form, Leaf, Part};
 use crate::shell::Piece;
-use rattle_ir::interface::{Field, Interface};
-use rattle_ir::surface::Surface;
+use rattle_ir::export::{ExportedField, ExportedTypeId, Structure};
 use rattle_ir::syntax::Format;
-use rattle_ir::typed::written::id_of;
-use rattle_ir::types::{Id, Result, Type};
+use rattle_ir::types::Result;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
@@ -98,175 +96,77 @@ pub struct Member {
     pub part: usize,
 }
 
-pub struct Describer<'i> {
-    pub interface: &'i Interface,
+#[derive(Default)]
+pub struct Describer<'t> {
     pub description: Description,
-    known: HashMap<(String, Id), usize>,
+    known: HashMap<ExportedTypeId, usize>,
     /// The path of each destructor, and the numbers of its type, which is there again for each way to write it.
-    pub drops: BTreeMap<String, Vec<usize>>,
+    pub drops: BTreeMap<&'t str, Vec<usize>>,
 }
 
-pub fn differs(surface: &Surface) -> String {
-    format!(
-        "`{}` in the source is another type in its MIR",
-        surface.rust()
-    )
-}
-
-impl<'i> Describer<'i> {
-    pub fn new(interface: &'i Interface) -> Self {
-        Describer {
-            interface,
-            description: Description::default(),
-            known: HashMap::new(),
-            drops: BTreeMap::new(),
-        }
-    }
-
+impl<'t> Describer<'t> {
     /// The number of a type, which it describes if nothing did.
-    pub fn number(&mut self, emitter: &mut Emitter, surface: &Surface, id: Id) -> Result<usize> {
-        // `Self` is another type in each `impl`, and a reference doesn't say in MIR what it leads to.
-        let key = (format!("{surface:?}"), id);
-        if let Some(&it) = self.known.get(&key) {
+    pub fn number(&mut self, emitter: &mut Emitter<'t>, of: ExportedTypeId) -> Result<usize> {
+        if let Some(&it) = self.known.get(&of) {
             return Ok(it);
         }
         let number = self.description.types.len();
-        self.known.insert(key, number);
-        let form = emitter.form(id)?;
+        self.known.insert(of, number);
+        let own = emitter.unit.exports.ty(of);
+        let form = emitter.form(own.ty)?;
         self.description.types.push(Described {
             is: Is::Hidden,
             parts: places(emitter, &form)?,
             slots: form.slots,
             has_tag: form.has_tag,
         });
-        let is = self.is(emitter, surface, id, number)?;
-        self.description.types[number].is = is;
-        Ok(number)
-    }
-
-    fn is(
-        &mut self,
-        emitter: &mut Emitter,
-        surface: &Surface,
-        id: Id,
-        number: usize,
-    ) -> Result<Is> {
-        let own = emitter.types.get(id).clone();
-        let arguments = match &own {
-            Type::Named(_, arguments) => arguments.clone(),
-            _ => Vec::new(),
-        };
-        let argument = |at: usize| arguments.get(at).copied().ok_or_else(|| differs(surface));
-        Ok(match (surface, &own) {
-            (Surface::Unit, _) => Is::Unit,
-            (Surface::Scalar(name), _) if name == "char" => Is::Character,
-            (Surface::Scalar(_) | Surface::Float(_) | Surface::MaybeNan(_), _) => {
-                match Leaf::of(&own).ok_or_else(|| differs(surface))? {
-                    Leaf::Bool => Is::Boolean,
-                    Leaf::Small(int) | Leaf::Wide(int) => Is::Integer(int.bits(), int.is_signed()),
-                    Leaf::Float(Format::F32) => Is::Single,
-                    Leaf::Float(Format::F64) => Is::Double,
-                    Leaf::Tag(_) => return Err(differs(surface)),
-                }
-            }
-            (Surface::Str { .. }, _) => Is::Text,
-            (Surface::String, _) => Is::String,
-            (Surface::Slice { element, .. }, _) => {
-                Is::Slice(self.number(emitter, element, argument(0)?)?)
-            }
-            (Surface::Vec(element), _) => Is::Vec(self.number(emitter, element, argument(0)?)?),
-            (Surface::Array { element, len }, &Type::Array(own, _)) => {
-                Is::Array(self.number(emitter, element, own)?, *len)
-            }
-            (Surface::Reference { target, .. }, _) => {
-                let own = id_of(emitter.types, target)?;
-                Is::Reference(self.number(emitter, target, own)?)
-            }
-            (Surface::Tuple(surfaces), _) => {
-                let fields = surfaces.iter().map(|it| (None, it.clone())).collect();
-                Is::Struct(self.members(emitter, id, 0, fields)?)
-            }
-            (Surface::Option(inner), _) => Is::Enum(vec![
-                ("None".into(), Vec::new()),
-                (
-                    "Some".into(),
-                    self.members(emitter, id, 1, vec![(None, (**inner).clone())])?,
-                ),
-            ]),
-            (Surface::Result(ok, err), _) => Is::Enum(vec![
-                (
-                    "Ok".into(),
-                    self.members(emitter, id, 0, vec![(None, (**ok).clone())])?,
-                ),
-                (
-                    "Err".into(),
-                    self.members(emitter, id, 1, vec![(None, (**err).clone())])?,
-                ),
-            ]),
-            (Surface::Named { .. }, Type::Named(path, _)) => {
-                let shape = self.interface.types.get(path);
-                let Some(shape) = shape else {
-                    return Ok(Is::Hidden);
-                };
-                if let Some(it) = &shape.drop {
-                    self.drops.entry(it.clone()).or_default().push(number);
-                }
-                match &shape.variants {
-                    None => match self.source(emitter, id, 0, &shape.fields) {
-                        Ok(it) => Is::Struct(it),
-                        // Only its crate makes one and looks into it.
-                        Err(_) => Is::Hidden,
-                    },
-                    Some(variants) => {
-                        let mut all = Vec::new();
-                        for (at, it) in variants.iter().enumerate() {
-                            all.push((it.name.clone(), self.source(emitter, id, at, &it.fields)?));
-                        }
-                        Is::Enum(all)
-                    }
-                }
-            }
-            _ => return Err(differs(surface)),
-        })
-    }
-
-    /// The fields of a variant as the source writes them.
-    fn source(
-        &mut self,
-        emitter: &mut Emitter,
-        id: Id,
-        variant: usize,
-        fields: &[Field],
-    ) -> Result<Vec<Member>> {
-        let mut all = Vec::new();
-        for it in fields {
-            let is_number = it.name.bytes().all(|it| it.is_ascii_digit());
-            let name = (!is_number).then(|| it.name.clone());
-            all.push((name, Surface::parse(&it.ty)?));
+        if let Some(it) = own.shape.and_then(|it| it.drop.as_deref()) {
+            self.drops.entry(it).or_default().push(number);
         }
-        self.members(emitter, id, variant, all)
+        let structure = own.structure.as_ref().map_err(Clone::clone)?;
+        self.description.types[number].is = match structure {
+            Structure::Unit => Is::Unit,
+            Structure::Boolean => Is::Boolean,
+            Structure::Character => Is::Character,
+            &Structure::Integer { bits, is_signed } => Is::Integer(bits, is_signed),
+            Structure::Float(Format::F32) | Structure::MaybeNan(Format::F32) => Is::Single,
+            Structure::Float(Format::F64) | Structure::MaybeNan(Format::F64) => Is::Double,
+            Structure::Text => Is::Text,
+            Structure::String => Is::String,
+            Structure::Slice(it) => Is::Slice(self.number(emitter, *it)?),
+            Structure::Vec(it) => Is::Vec(self.number(emitter, *it)?),
+            Structure::Array(it, count) => Is::Array(self.number(emitter, *it)?, *count),
+            Structure::Reference(it) => Is::Reference(self.number(emitter, *it)?),
+            Structure::Struct(fields) => Is::Struct(self.members(emitter, &form, 0, fields)?),
+            Structure::Enum(variants) => {
+                let mut all = Vec::new();
+                for (at, it) in variants.iter().enumerate() {
+                    let members = self.members(emitter, &form, at, &it.fields)?;
+                    all.push((it.name.clone(), members));
+                }
+                Is::Enum(all)
+            }
+            Structure::Hidden => Is::Hidden,
+        };
+        Ok(number)
     }
 
     fn members(
         &mut self,
-        emitter: &mut Emitter,
-        id: Id,
+        emitter: &mut Emitter<'t>,
+        form: &Form,
         variant: usize,
-        fields: Vec<(Option<String>, Surface)>,
+        fields: &[ExportedField],
     ) -> Result<Vec<Member>> {
-        let form = emitter.form(id)?;
-        let own = form
-            .fields
-            .get(variant)
-            .filter(|it| it.len() == fields.len());
+        let own = form.fields.get(variant);
+        let own = own.filter(|it| it.len() == fields.len());
         let own = own.ok_or("its MIR has other fields")?;
         let mut members = Vec::new();
-        for (field, (name, surface)) in own.iter().zip(fields) {
-            let of = self.number(emitter, &surface, field.ty)?;
+        for (place, field) in own.iter().zip(fields) {
             members.push(Member {
-                name,
-                of,
-                part: field.part,
+                name: field.name.clone(),
+                of: self.number(emitter, field.of)?,
+                part: place.part,
             });
         }
         Ok(members)

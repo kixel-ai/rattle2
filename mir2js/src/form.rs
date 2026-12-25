@@ -5,9 +5,10 @@
 //! that never moves, and a store changes just what the MIR's store changes.
 
 use rattle_ir::layout::Width;
+use rattle_ir::mono::{COUNTED, INNER, LoweredUnit};
 use rattle_ir::syntax::{Format, Int};
 use rattle_ir::typed::vars;
-use rattle_ir::types::{Id, Result, Type, Types};
+use rattle_ir::types::{Id, Result, Type};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -122,16 +123,6 @@ const HOLDERS: [(&str, usize); 6] = [
     ("std::collections::btree_map::block::Block", 2),
 ];
 
-/// Those that lead to an [`INNER`] of their argument.
-const COUNTED: [&str; 3] = [
-    "std::sync::arc::Arc",
-    "std::sync::arc::counts::Counts",
-    "std::sync::arc::counts::Observer",
-];
-
-/// What an `Arc` leads to: its counts, and then its value.
-const INNER: &str = "std::sync::arc::ArcInner";
-
 /// The library's types that say how long a block of their first argument is, and the fields that do. A block has a slot or more
 /// for each element, so none is longer than `range::LENGTH`, unless an element takes no slot or no byte. Of those, there can be
 /// as many as a `usize` holds.
@@ -142,35 +133,35 @@ const LENGTHS: [(&str, &[usize]); 3] = [
     ("alloc::vec::Header", &[1, 2]),
 ];
 
-fn length_fields(types: &mut Types, path: &str, arguments: &[Id]) -> Result<&'static [usize]> {
+fn length_fields(unit: &LoweredUnit, path: &str, arguments: &[Id]) -> Result<&'static [usize]> {
     let found = LENGTHS.iter().find(|it| it.0 == path);
     let (Some((_, fields)), [element, ..]) = (found, arguments) else {
         return Ok(&[]);
     };
-    let has_size = types
-        .layout(*element, Width::Bits64)
-        .is_ok_and(|it| it.size > 0);
-    Ok(match has_size && has_slots(types, *element)? {
+    let layout = unit.layouts.get(*element, Width::Bits64);
+    let has_size = layout.is_ok_and(|it| it.size > 0);
+    Ok(match has_size && has_slots(unit, *element)? {
         true => fields,
         false => &[],
     })
 }
 
 /// Whether a value takes a slot. The form says so too, but that of a type that holds a `Vec` of itself never ends.
-fn has_slots(types: &mut Types, id: Id) -> Result<bool> {
-    Ok(match types.get(id).clone() {
+fn has_slots(unit: &LoweredUnit, id: Id) -> Result<bool> {
+    let types = &unit.program.types;
+    Ok(match *types.get(id) {
         Type::Unit => false,
-        Type::MaybeUninit(inner) => has_slots(types, inner)?,
+        Type::MaybeUninit(inner) => has_slots(unit, inner)?,
         Type::Array(element, count) | Type::Simd(element, count) => {
-            count > 0 && has_slots(types, element)?
+            count > 0 && has_slots(unit, element)?
         }
-        Type::Named(path, arguments) => {
-            let variants = types.variants(&path, &arguments)?;
+        Type::Named(..) => {
+            let variants = types.variants(id)?;
             if variants.len() != 1 {
                 return Ok(true);
             }
-            for ty in variants.into_iter().flatten() {
-                if has_slots(types, ty)? {
+            for &ty in variants.iter().flatten() {
+                if has_slots(unit, ty)? {
                     return Ok(true);
                 }
             }
@@ -191,19 +182,20 @@ impl Form {
 }
 
 impl Forms {
-    pub fn of(&mut self, types: &mut Types, id: Id) -> Result<Rc<Form>> {
+    pub fn of(&mut self, unit: &LoweredUnit, id: Id) -> Result<Rc<Form>> {
         if let Some(it) = self.0.get(&id) {
             return Ok(it.clone());
         }
         // This refuses a type without a layout, or whose layout never ends.
-        types.layout(id, Width::Bits64)?;
-        let form = Rc::new(self.make(types, id)?);
+        unit.layouts.get(id, Width::Bits64)?;
+        let form = Rc::new(self.make(unit, id)?);
         self.0.insert(id, form.clone());
         Ok(form)
     }
 
-    fn make(&mut self, types: &mut Types, id: Id) -> Result<Form> {
-        let own = types.get(id).clone();
+    fn make(&mut self, unit: &LoweredUnit, id: Id) -> Result<Form> {
+        let types = &unit.program.types;
+        let own = types.get(id);
         let mut form = Form {
             parts: Vec::new(),
             starts: Vec::new(),
@@ -215,7 +207,7 @@ impl Forms {
             lengths: Vec::new(),
             holds: Vec::new(),
         };
-        if let Some(leaf) = Leaf::of(&own) {
+        if let Some(leaf) = Leaf::of(own) {
             form.parts.push(Part::Leaf(leaf));
             form.starts.push(0);
             form.items.push(Item::Leaf(leaf));
@@ -223,7 +215,7 @@ impl Forms {
             form.lengths.push(false);
             return Ok(form);
         }
-        match own {
+        match *own {
             Type::Unit => {}
             Type::RawPointer | Type::NonNull => {
                 form.parts = vec![Part::Block(0), Part::Index];
@@ -235,7 +227,7 @@ impl Forms {
                 form.holds = vec![None];
             }
             Type::MaybeUninit(inner) => {
-                let inner = self.of(types, inner)?;
+                let inner = self.of(unit, inner)?;
                 form = Form {
                     parts: inner.parts.clone(),
                     starts: inner.starts.clone(),
@@ -250,27 +242,13 @@ impl Forms {
             }
             // A vector is an array of its lanes, in memory too.
             Type::Array(element, count) | Type::Simd(element, count) => {
-                let inner = self.of(types, element)?;
-                form.pointers = inner.pointers;
-                form.holds = inner.holds.clone();
-                form.slots = inner
-                    .slots
-                    .checked_mul(count)
-                    .filter(|&it| it < 1 << 31)
-                    .ok_or_else(|| format!("no translation for so large a {}", types.name(id)))?;
-                if form.slots > 0 {
-                    form.parts.push(Part::Array(element, count, 0));
-                    form.starts.push(0);
-                    form.lengths.push(false);
-                    form.items = match count {
-                        1 => inner.items.clone(),
-                        _ => vec![Item::Repeat(count, inner.items.clone())],
-                    };
-                }
+                let own = self.array(unit, element, count)?;
+                form =
+                    own.ok_or_else(|| format!("no translation for so large a {}", types.name(id)))?;
             }
-            Type::Named(path, arguments) => {
-                let variants = types.variants(&path, &arguments)?;
-                let lengths = length_fields(types, &path, &arguments)?;
+            Type::Named(ref path, ref arguments) => {
+                let variants = types.variants(id)?;
+                let lengths = length_fields(unit, path, arguments)?;
                 if variants.len() != 1 {
                     let tag = Leaf::Tag(id);
                     form.has_tag = true;
@@ -282,8 +260,8 @@ impl Forms {
                 }
                 for types_of in variants {
                     let mut fields = Vec::new();
-                    for (number, ty) in types_of.into_iter().enumerate() {
-                        let inner = self.of(types, ty)?;
+                    for (number, &ty) in types_of.iter().enumerate() {
+                        let inner = self.of(unit, ty)?;
                         fields.push(Field {
                             ty,
                             part: form.parts.len(),
@@ -309,14 +287,15 @@ impl Forms {
                     }
                     form.fields.push(fields);
                 }
-                if let Some((_, count)) = HOLDERS.iter().find(|it| it.0 == path) {
-                    for (held, &ty) in form.holds.iter_mut().zip(&arguments).take(*count) {
+                if let Some((_, count)) = HOLDERS.iter().find(|it| it.0 == *path) {
+                    for (held, &ty) in form.holds.iter_mut().zip(arguments).take(*count) {
                         *held = Some(ty);
                     }
                 }
-                if COUNTED.contains(&&*path) && types.program.definitions.contains_key(INNER) {
+                if COUNTED.contains(&&**path) && unit.program.source.definitions.contains_key(INNER)
+                {
                     let inner = Type::Named(INNER.into(), arguments.clone());
-                    form.holds[0] = Some(types.intern(inner));
+                    form.holds[0] = Some(types.find(&inner)?);
                 }
             }
             Type::Const(_) | Type::Witness(..) => {
@@ -325,6 +304,36 @@ impl Forms {
             _ => return Err(format!("no translation for the type {}", types.name(id))),
         }
         Ok(form)
+    }
+
+    /// The form of an array of this many, whether the program has one or not. `None` if it is too large.
+    pub fn array(&mut self, unit: &LoweredUnit, element: Id, count: u64) -> Result<Option<Form>> {
+        let inner = self.of(unit, element)?;
+        let slots = inner.slots.checked_mul(count);
+        let Some(slots) = slots.filter(|&it| it < 1 << 31) else {
+            return Ok(None);
+        };
+        let mut form = Form {
+            parts: Vec::new(),
+            starts: Vec::new(),
+            items: Vec::new(),
+            slots,
+            pointers: inner.pointers,
+            fields: Vec::new(),
+            has_tag: false,
+            lengths: Vec::new(),
+            holds: inner.holds.clone(),
+        };
+        if slots > 0 {
+            form.parts.push(Part::Array(element, count, 0));
+            form.starts.push(0);
+            form.lengths.push(false);
+            form.items = match count {
+                1 => inner.items.clone(),
+                _ => vec![Item::Repeat(count, inner.items.clone())],
+            };
+        }
+        Ok(Some(form))
     }
 }
 

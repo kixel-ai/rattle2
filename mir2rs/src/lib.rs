@@ -1,4 +1,4 @@
-//! Translates the MIR that `rattle/mirtext` prints to a crate of Rust: `unsafe` functions that do what the MIR does,
+//! Translates the MIR of a crate's package to a crate of Rust: `unsafe` functions that do what the MIR does,
 //! and safe ones over them.
 //!
 //! Only tests check this. It refuses what it has no rule for, and names it.
@@ -36,8 +36,10 @@ pub use emit::Goal;
 pub use library::{Library, MANIFEST};
 pub use map::Map;
 pub use modules::Module;
-pub use rattle_ir::proof::{mir, store};
-use rattle_ir::{arms, interface, layout, parse, syntax, types};
+pub use rattle_ir::pkg::Package;
+pub use rattle_ir::proof::{package, store};
+pub use rattle_ir::syntax::Program;
+use rattle_ir::{arms, interface, layout, syntax, types};
 
 /// The names and the text of the files of support code that each translation has a copy of.
 pub fn runtime() -> [(&'static str, String); 2] {
@@ -68,10 +70,9 @@ fn module(items: &str) -> String {
 /// Translates the functions at these paths, and all that they call, to one Rust module beside the files of
 /// [`runtime`].
 /// Its functions are `unsafe`, and nothing says what they ask of a caller.
-pub fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
-    let program = parse::parse(mir)?;
+pub fn translate(program: &Program, entries: &[String]) -> Result<String, String> {
     let output = emit::emit(
-        &mut types::Types::new(&program),
+        &mut types::Types::new(program),
         &emit::Request {
             interface: &interface::Interface::default(),
             stand_ins: &Default::default(),

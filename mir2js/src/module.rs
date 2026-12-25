@@ -1,75 +1,97 @@
 //! What a crate's package exports, by the signatures that its interface has.
 
-use crate::config::OfVec;
+use crate::config::{Exports, OfVec};
 use crate::describe::{Describer, Description, Function};
 use crate::element::{Element, Elements};
-use crate::emit::Emitter;
+use crate::emit::{Emitter, Scheme};
 use crate::shell::{self, Parameter, Shell};
-use rattle_ir::interface::{Interface, Written};
-use rattle_ir::surface::{STRING, Surface, VEC};
-use rattle_ir::typed::written::{check, whole};
-use rattle_ir::types::{Result, Type};
+use rattle_ir::export::{Crossing, ExportId, ExportSchema};
+use rattle_ir::interface::Interface;
+use rattle_ir::surface::Surface;
+use rattle_ir::types::{Result, Type, Types};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub struct Module<'i> {
-    describer: Describer<'i>,
+/// The exports of a package, in order.
+pub struct Plan {
+    exports: Vec<Export>,
     elements: Elements,
-    /// The shells, by the numbers of the exports that they call.
-    shells: BTreeMap<usize, Shell>,
-    /// How many exports there are.
-    count: usize,
 }
 
-impl<'i> Module<'i> {
+struct Export {
+    id: ExportId,
+    /// Its name in `mir/calls.txt`, and in JavaScript.
+    call: String,
+    name: String,
+    /// The name of its element, if it is a function of a `Vec`.
+    element: Option<String>,
+}
+
+impl Plan {
     /// `library` has the elements that the library has functions for.
-    pub fn new(interface: &'i Interface, library: &[Element]) -> Self {
-        Module {
-            describer: Describer::new(interface),
+    pub fn new(library: &[Element]) -> Plan {
+        Plan {
+            exports: Vec::new(),
             elements: Elements::new(library),
-            shells: BTreeMap::new(),
-            count: 0,
         }
+    }
+}
+
+/// Finds what each package exports, before anything is translated.
+pub struct Planner<'t, 'p> {
+    pub types: &'t mut Types<'p>,
+    pub schema: ExportSchema<'p>,
+}
+
+impl Planner<'_, '_> {
+    /// Adds what a crate's `snek.toml` names, but for the functions of a `Vec`.
+    pub fn exports(&mut self, plan: &mut Plan, interface: &Interface, all: &Exports) -> Result<()> {
+        for path in &all.plain {
+            self.export(plan, interface, path, None, None)?;
+        }
+        for (path, name) in &all.named {
+            self.export(plan, interface, path, Some(name), None)?;
+        }
+        Ok(())
     }
 
     /// Exports the functions of a `Vec` of this element.
     pub fn export_vec(
         &mut self,
-        emitter: &mut Emitter,
+        plan: &mut Plan,
         interface: &Interface,
         of: &OfVec,
         element: &Element,
     ) -> Result<()> {
         for path in element.functions(of) {
-            self.export(emitter, interface, path, None, Some(element))?;
+            self.export(plan, interface, path, None, Some(element))?;
         }
         Ok(())
     }
 
-    /// Exports the functions of each `Vec` that an export has and that the library, whose interface this is, hasn't.
+    /// Exports the functions of each `Vec` that an export has and that the library, whose interface comes with them, hasn't.
     pub fn export_vecs(
         &mut self,
-        emitter: &mut Emitter,
+        plan: &mut Plan,
+        interface: &Interface,
         (library, of): (&Interface, &OfVec),
     ) -> Result<()> {
         let mut done = BTreeSet::new();
         loop {
-            let others = self
-                .elements
-                .others(emitter, self.describer.interface, &done)?;
+            let others = plan.elements.others(self.types, interface, &done)?;
             if others.is_empty() {
                 return Ok(());
             }
             for it in others {
-                self.export_vec(emitter, library, of, &it)?;
+                self.export_vec(plan, library, of, &it)?;
                 done.insert(it.ty);
             }
         }
     }
 
     /// Exports the function at a path, whose signature is in `interface`. A generic one is of a `Vec`, and is for one element.
-    pub fn export(
+    fn export(
         &mut self,
-        emitter: &mut Emitter,
+        plan: &mut Plan,
         interface: &Interface,
         path: &str,
         name: Option<&str>,
@@ -78,7 +100,22 @@ impl<'i> Module<'i> {
         let signature = interface.functions.get(path);
         let signature =
             signature.ok_or_else(|| format!("{path} isn't a public function of the crate"))?;
-        check(signature, element.is_some()).map_err(|error| format!("in {path}: {error}"))?;
+        let within = |error| format!("in {path}: {error}");
+        let arguments = match element {
+            Some(it) => it.arguments(self.types, path)?,
+            None => Vec::new(),
+        };
+        let surface = element.map(|it| &it.surface);
+        let id = self.schema.add(self.types, path, &arguments, surface)?;
+        // JavaScript proves nothing.
+        self.schema.check_safe(id).map_err(within)?;
+        let own = self.schema.function(id);
+        for it in own.parameters.iter().chain([&own.result]) {
+            let found = it.described.clone();
+            let found = found.and_then(|it| plan.elements.find(self.types, &self.schema, it));
+            found.map_err(within)?;
+        }
+
         let last = path.rsplit("::").next().unwrap_or(path);
         let owner = match &signature.owner {
             Some(it) => Some(Surface::read(&it.ty, None)?),
@@ -97,98 +134,96 @@ impl<'i> Module<'i> {
             ),
             (None, None) => (last.to_string(), last.to_string()),
         };
-        let name = name.map_or(own, str::to_string);
-        let arguments = match element {
-            Some(it) => it.arguments(emitter, path)?,
-            None => Vec::new(),
-        };
+        plan.exports.push(Export {
+            id,
+            call,
+            name: name.map_or(own, str::to_string),
+            element: element.map(|it| it.name.clone()),
+        });
+        Ok(())
+    }
+}
 
-        let (own, own_result, vars) =
-            emitter
-                .export(path, &arguments, &name)
-                .map_err(|error| match element {
-                    Some(it) => format!("in what a `Vec<{}>` needs: {error}", it.name),
-                    None => error,
-                })?;
-        let number = self.count;
-        self.count += 1;
-        let read = |written: &Written| match element {
-            Some(it) => filled(written, &it.surface),
-            None => whole(written, |it| Surface::read(it, owner.as_ref())),
-        };
-        let mut surfaces = Vec::new();
-        if let Some(it) = &signature.receiver {
-            let refused = || format!("no translation for its receiver `{}`", it.text);
-            let start = it.text.strip_suffix("self").ok_or_else(refused)?;
-            let written = Written {
-                text: format!("{start}Self"),
-                paths: it.paths.clone(),
-            };
-            surfaces.push(("self_", Surface::read(&written, owner.as_ref())?));
+/// A package on its way.
+#[derive(Default)]
+pub struct Module<'t> {
+    describer: Describer<'t>,
+    /// The shells, by the numbers of the exports that they call.
+    shells: BTreeMap<usize, Shell>,
+}
+
+impl<'t> Module<'t> {
+    /// Writes all exports with the emitter, and gives the text of the shells.
+    pub fn write(emitter: &mut Emitter<'t>, plan: &Plan) -> Result<(String, Description)> {
+        let mut module = Module::default();
+        for (number, it) in plan.exports.iter().enumerate() {
+            module.export(emitter, plan, number, it)?;
         }
-        for it in &signature.parameters {
-            surfaces.push((&it.name, read(&it.ty)?));
-        }
-        if surfaces.len() != own.len() {
-            return Err(format!("{path} has {} parameters in its MIR", own.len()));
-        }
-        let within = |error| format!("in {path}: {error}");
+        module.finish(emitter)
+    }
+
+    fn export(
+        &mut self,
+        emitter: &mut Emitter<'t>,
+        plan: &Plan,
+        number: usize,
+        export: &Export,
+    ) -> Result<()> {
+        let own = emitter.unit.exports.function(export.id);
+        let instance = emitter.unit.program.function(&own.path, &own.arguments);
+        let found = instance.and_then(|it| emitter.export(it, &export.name));
+        let Scheme { vars, .. } = found.map_err(|error| match &export.element {
+            Some(it) => format!("in what a `Vec<{it}>` needs: {error}"),
+            None => error,
+        })?;
+        let within = |error| format!("in {}: {error}", own.path);
         let (mut given, mut parameters, mut changes) = (Vec::new(), Vec::new(), Vec::new());
         let mut rest = &vars[..];
-        for (at, ((name, surface), id)) in surfaces.iter().zip(own).enumerate() {
-            if let Surface::Reference { is_mut: true, .. } | Surface::Slice { is_mut: true, .. } =
-                surface
+        for (at, it) in own.parameters.iter().enumerate() {
+            if let Crossing::Borrow { is_mut: true } | Crossing::Slice { is_mut: true } =
+                it.crossing
             {
                 changes.push(at);
             }
-            let vars;
-            (vars, rest) = rest.split_at(emitter.form(id)?.pointers);
-            let pieces = self.elements.pieces(emitter, surface, id, vars, (0, &[]));
+            let leads;
+            (leads, rest) = rest.split_at(emitter.form(it.ty)?.pointers);
+            let of = it.described.clone()?;
+            let pieces = shell::pieces(emitter, &plan.elements.names, of, leads, (0, &[]));
             given.push(Parameter {
-                name: match *name {
+                name: match it.name {
                     "_" => format!("_{at}"),
+                    "self" => "self_".into(),
                     name => name.to_string(),
                 },
-                is_slice: matches!(surface, Surface::Slice { .. } | Surface::Str { .. }),
-                id,
+                is_slice: matches!(it.crossing, Crossing::Slice { .. }),
+                id: it.ty,
                 pieces: pieces.map_err(within)?,
             });
-            parameters.push(self.describer.number(emitter, surface, id)?);
+            parameters.push(self.describer.number(emitter, of)?);
         }
-        let result = match &signature.result {
-            Some(it) => read(it)?,
-            None => Surface::Unit,
-        };
-        let gives = self
-            .elements
-            .pieces(emitter, &result, own_result, rest, (0, &[]));
+        let of = own.result.described.clone()?;
+        let gives = shell::pieces(emitter, &plan.elements.names, of, rest, (0, &[]));
         let gives = gives.map_err(within)?;
-        let result = self.describer.number(emitter, &result, own_result)?;
+        let result = self.describer.number(emitter, of)?;
         self.describer.description.functions.push(Function {
-            call,
-            export: name.clone(),
+            call: export.call.clone(),
+            export: export.name.clone(),
             parameters,
             takes: given.iter().map(|it| it.pieces.clone()).collect(),
             result,
             gives: gives.clone(),
             changes,
         });
-        if given
-            .iter()
-            .map(|it| &it.pieces)
-            .chain([&gives])
-            .any(|it| shell::is_needed(it))
-        {
+        if shell::is_needed(&gives) || given.iter().any(|it| shell::is_needed(&it.pieces)) {
             emitter.hide();
+            let element = export.element.as_ref();
+            let element = element.map_or(String::new(), |it| format!("<{it}>"));
             let shell = Shell {
-                name,
-                path: format!(
-                    "{path}{}",
-                    element.map_or(String::new(), |it| format!("<{}>", it.name))
-                ),
-                docs: signature.docs.clone(),
+                name: export.name.clone(),
+                path: format!("{}{element}", own.path),
+                docs: own.signature.map_or(Vec::new(), |it| it.docs.clone()),
                 parameters: given,
-                result: own_result,
+                result: own.result.ty,
                 gives,
                 vars,
             };
@@ -197,8 +232,7 @@ impl<'i> Module<'i> {
         Ok(())
     }
 
-    /// Writes all of them with the emitter, and gives the text of the shells.
-    pub fn finish(mut self, emitter: &mut Emitter) -> Result<(String, Description)> {
+    fn finish(mut self, emitter: &mut Emitter<'t>) -> Result<(String, Description)> {
         let drops = std::mem::take(&mut self.describer.drops);
         // The path of a type, by that of its destructor.
         let mut owners = Vec::new();
@@ -217,7 +251,8 @@ impl<'i> Module<'i> {
         };
         let names: Vec<String> = owners.iter().map(|it| name_of(it)).collect();
         for ((path, numbers), name) in drops.iter().zip(names) {
-            let (parameters, ..) = emitter.export(path, &[], &name)?;
+            let own = emitter.unit.program.function(path, &[])?;
+            let parameters = &emitter.export(own, &name)?.signature.parameters;
             let is_address =
                 |it: &_| matches!(emitter.types.get(*it), Type::NonNull | Type::RawPointer);
             if parameters.len() != 1 || !parameters.iter().all(is_address) {
@@ -236,24 +271,4 @@ impl<'i> Module<'i> {
         }
         Ok((text, self.describer.description))
     }
-}
-
-/// A type in the signature of a function of a `Vec`, with this element for its `T`.
-fn filled(written: &Written, element: &Surface) -> Result<Surface> {
-    fn fill(surface: &mut Surface, element: &Surface) {
-        match surface {
-            Surface::Named { name, .. } if name == "T" => *surface = element.clone(),
-            Surface::Vec(it)
-            | Surface::Option(it)
-            | Surface::Slice { element: it, .. }
-            | Surface::Reference { target: it, .. } => fill(it, element),
-            _ => {}
-        }
-    }
-    if let Some(it) = written.paths.iter().find(|it| *it != VEC && *it != STRING) {
-        return Err(format!("no rule for the type {it} in what a `Vec` has"));
-    }
-    let mut surface = whole(written, |it| Surface::parse(&it.text))?;
-    fill(&mut surface, element);
-    Ok(surface)
 }

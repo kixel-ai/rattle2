@@ -1,0 +1,54 @@
+//! JSON, whose objects have their keys in order, so that one program has one text.
+
+/// A string, with its quotes.
+pub fn string(text: &str) -> String {
+    let mut json = String::from("\"");
+    for it in text.chars() {
+        match it {
+            '"' => json.push_str("\\\""),
+            '\\' => json.push_str("\\\\"),
+            it if (it as u32) < 0x20 => json.push_str(&format!("\\u{:04x}", it as u32)),
+            it => json.push(it),
+        }
+    }
+    json.push('"');
+    json
+}
+
+pub fn strings(all: &[String]) -> String {
+    let mut texts = Vec::new();
+    for it in all {
+        texts.push(string(it));
+    }
+    list(&texts)
+}
+
+/// Of values that are JSON already.
+pub fn list(all: &[String]) -> String {
+    format!("[{}]", all.join(","))
+}
+
+pub fn optional(it: Option<String>) -> String {
+    it.unwrap_or(String::from("null"))
+}
+
+/// Of values that are JSON already, by their keys. It sorts them, and fails if two are the same.
+pub fn object(all: &[(String, String)]) -> Result<String, String> {
+    let mut sorted: Vec<&(String, String)> = all.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut fields = Vec::new();
+    let mut last: Option<&String> = None;
+    for (key, value) in sorted {
+        if last == Some(key) {
+            return Err(format!("{key} is there twice"));
+        }
+        last = Some(key);
+        fields.push(format!("{}:{value}", string(key)));
+    }
+    Ok(format!("{{{}}}", fields.join(",")))
+}
+
+/// One key and its value, as `rattle-ir` reads a variant of an enum.
+pub fn tagged(tag: &str, value: &str) -> String {
+    format!("{{\"{tag}\":{value}}}")
+}

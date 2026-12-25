@@ -392,6 +392,11 @@ typedef struct boundary_result_usize_usize {
 	size_t error;
 } boundary_result_usize_usize;
 
+typedef struct boundary_tuple_bool_bool {
+	bool _0;
+	bool _1;
+} boundary_tuple_bool_bool;
+
 typedef struct boundary_tuple_u8_array_u8_2 {
 	uint8_t _0;
 	boundary_array_u8_2 _1;
@@ -796,9 +801,9 @@ boundary_Wide boundary_Vec_Wide_get(boundary_Vec_Wide_ref self, size_t index, sn
 
 BOUNDARY_MUST_USE boundary_Vec_Wide *boundary_Vec_Wide_clone(boundary_Vec_Wide_ref self, snek_status *status);
 
-BOUNDARY_MUST_USE bool boundary_Column_try_from_u32(uint32_t value, boundary_Column *out);
-
 uint32_t boundary_Column_into_u32(boundary_Column self);
+
+BOUNDARY_MUST_USE bool boundary_Column_try_from_u32(uint32_t value, boundary_Column *out);
 
 boundary_option_Acked boundary_Acked_new(uint64_t packet, uint16_t size);
 
@@ -840,9 +845,9 @@ uint8_t boundary_Code_gap(boundary_Code self);
 
 BOUNDARY_MUST_USE bool boundary_Code_try_from_array_u8_2(boundary_array_u8_2 value, boundary_Code *out, boundary_NoCode *err);
 
-BOUNDARY_MUST_USE bool boundary_Code_try_from_bytes(boundary_Bytes_ref value, boundary_Code *out, boundary_NoCode *err, snek_status *status);
-
 boundary_tuple_u8_u8 boundary_Code_into_tuple_u8_u8(boundary_Code self);
+
+BOUNDARY_MUST_USE bool boundary_Code_try_from_bytes(boundary_Bytes_ref value, boundary_Code *out, boundary_NoCode *err, snek_status *status);
 
 size_t boundary_Signal_size(boundary_Signal self);
 
@@ -877,6 +882,8 @@ uint64_t boundary_vectors(boundary_Bytes_ref bytes, snek_status *status);
 uint64_t boundary_zoo(boundary_Bytes_ref bytes, snek_status *status);
 
 uint64_t boundary_levels(boundary_Bytes_ref bytes, snek_status *status);
+
+boundary_tuple_bool_bool boundary_asked(boundary_tuple_u16_bool first, boundary_tuple_u16_bool second, bool (*ask)(void *data, boundary_tuple_u16_bool), void *ask_data);
 
 uint32_t boundary_halvings(uint64_t number);
 

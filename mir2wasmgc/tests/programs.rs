@@ -2,10 +2,15 @@
 
 mod run;
 
-use mir2wasmgc::{Source, translate};
+use mir2wasmgc::{Options, Source};
+use rattle_ir::parse::parse;
 use run::KINDS;
 use run::oracle::{CALLS_OF_MEMORY, Case, IN_MEMORY, MEMORY, answers, caller, operators};
 use serde_json::json;
+
+fn translate(mir: &str, entries: &[&str], options: Options) -> Result<Vec<u8>, String> {
+    mir2wasmgc::translate(&parse(mir)?, entries, options)
+}
 
 /// Compares each line that Rust's `main` prints with what every kind of module gives in every engine.
 #[track_caller]

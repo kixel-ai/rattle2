@@ -1,0 +1,25 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.origin_index.crate.given use index-impl-Ranks-add-given, index-impl-Ranks-remove-given
+from Rattle.origin_index.specs use is_linked, is_through
+from Rattle.origin_route.specs.Route use any_is
+from RattleGenerated.Prelude use not, ℕ, ◌&&◌, ◌||◌, ◌≡◌
+
+-- The hops that are left make up for what is missing.
+abbrev pub index-impl-Ranks-add {𝓁} : index-impl-Ranks-add-given {𝓁, _}
+index-impl-Ranks-add = record {
+  hops = λ now. (relay id : ℕ) →
+    ((any_is relay now.hops-iterator && is_eq (nat_cmp id now.route.now.id)) || is_linked now.self.old relay id)
+    ≡ ((is_through relay now.args.route.now && is_eq (nat_cmp id now.args.route.now.id)) || is_linked now.args.self.old relay id);
+}
+
+abbrev pub index-impl-Ranks-remove {𝓁} : index-impl-Ranks-remove-given {𝓁, _}
+index-impl-Ranks-remove = record {
+  hops = λ now. (relay id : ℕ) →
+    (not (any_is relay now.hops-iterator && is_eq (nat_cmp id now.route.now.id)) && is_linked now.self.old relay id)
+    ≡ (not (is_through relay now.args.route.now && is_eq (nat_cmp id now.args.route.now.id)) && is_linked now.args.self.old relay id);
+}

@@ -13,6 +13,9 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
+/// The end of the names that an older snek gave the MIR, which this one has no use for.
+const OLD_MIR: &str = ".mir";
+
 #[cfg(test)]
 mod test;
 
@@ -32,7 +35,7 @@ pub struct Collected {
     pub entries: usize,
     /// How many objects it deleted.
     pub objects: usize,
-    /// How many unpacked copies of objects it deleted, whose loss costs least.
+    /// How many files it deleted that are quick to make again: unpacked copies of objects, and the Rust of `snek rs emit`.
     pub copies: usize,
     /// How many bytes all of those had.
     pub freed: u64,
@@ -134,9 +137,9 @@ pub fn collect(root: &Path, limits: Limits, now: SystemTime, is_dry: bool) -> Re
     }
     // Whoever needs such a file again makes or fetches it.
     let mirs = root.join("mir");
-    let kinds = Kind::ALL.into_iter().filter(|_| mirs.exists());
-    for suffix in kinds.map(|it| format!(".{}", it.extension())) {
-        for (digest, meta) in files(&mirs, &suffix)? {
+    let kinds = Kind::ALL.map(Kind::suffix).into_iter().chain([OLD_MIR]);
+    for suffix in kinds.filter(|_| mirs.exists()) {
+        for (digest, meta) in files(&mirs, suffix)? {
             if is_old(meta.modified()?, limits, now) {
                 fs::remove_file(mirs.join(format!("{digest}{suffix}")))?;
             }

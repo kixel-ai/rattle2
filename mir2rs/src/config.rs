@@ -4,11 +4,15 @@ use crate::emit::Goal;
 use crate::library::Library;
 use crate::modules::Module;
 use crate::{DOC_LINTS, LINTS, runtime};
-use rattle_ir::proof::{self, HASH, INTERFACE, read};
+use rattle_ir::pkg::Package;
+use rattle_ir::proof::{self, HASH, read};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+#[cfg(test)]
+mod test;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -36,6 +40,26 @@ pub struct Config {
     pub avx2: bool,
 }
 
+const CARGO: &str = "Cargo.toml";
+
+/// What we read of the `Cargo.toml` of a package whose build script calls [`build`].
+#[derive(Deserialize)]
+struct Cargo {
+    package: CargoPackage,
+}
+
+#[derive(Deserialize)]
+struct CargoPackage {
+    #[serde(default)]
+    metadata: Metadata,
+}
+
+#[derive(Default, Deserialize)]
+struct Metadata {
+    /// The folder in rattle/ of its crate, if that isn't the package's name.
+    rattle: Option<String>,
+}
+
 /// Has the build script of a package in this repository write the crate of that name to `OUT_DIR`, whose `lib.rs` the package
 /// includes.
 pub fn build() -> ExitCode {
@@ -44,12 +68,14 @@ pub fn build() -> ExitCode {
         let package = variable("CARGO_PKG_NAME")?;
         let package = package.to_str().ok_or("the package's name isn't UTF-8")?;
         let here = PathBuf::from(variable("CARGO_MANIFEST_DIR")?);
-        let folder = find(&rattle(&here)?, package)?;
+        let folder = find(&here, package)?;
+        // It may name the folder.
+        println!("cargo::rerun-if-changed={}", here.join(CARGO).display());
         // Cargo itself runs a build script again when the translator changes.
-        for input in ["snek.toml", HASH, INTERFACE] {
+        for input in ["snek.toml", HASH] {
             println!("cargo::rerun-if-changed={}", folder.join(input).display());
         }
-        // The MIR isn't one of them: its hash is in `HASH`, and `snek` gives it a new time whenever it is used.
+        // The package isn't one of them: its hash is in `HASH`, and `snek` gives it a new time whenever it is used.
         println!("cargo::rerun-if-env-changed=XDG_CACHE_HOME");
         // The crate's own level, not that of its build script.
         let goal = match variable("OPT_LEVEL")?.to_str() {
@@ -105,24 +131,29 @@ pub fn named(rattle: &Path, name: &str) -> Result<PathBuf> {
     }
 }
 
-/// The folder of the crate whose Rust is this package.
-fn find(rattle: &Path, package: &str) -> Result<PathBuf> {
-    let mut found = Vec::new();
-    for folder in crates(rattle)? {
-        if let Some(rs) = of(&folder)? {
-            let own = folder.file_name().and_then(|it| it.to_str());
-            if rs.package.as_deref().or(own) == Some(package) {
-                found.push(folder);
-            }
-        }
-    }
-    match <[PathBuf; 1]>::try_from(found) {
-        Ok([it]) => Ok(it),
-        Err(found) => Err(format!(
-            "{} crates in {} have a snek.toml whose [rs] is for the package `{package}`",
-            found.len(),
-            rattle.display()
-        )),
+/// The folder of the crate whose Rust is this package, which is in the folder `here`. It has the package's name, or the package
+/// says which it is. This reads no other crate: `snek` refuses two for one package.
+fn find(here: &Path, package: &str) -> Result<PathBuf> {
+    let cargo = here.join(CARGO);
+    let own: Cargo =
+        toml::from_str(&read(&cargo)?).map_err(|error| format!("{}: {error}", cargo.display()))?;
+    let name = own.package.metadata.rattle;
+    let folder = rattle(here)?.join(name.as_deref().unwrap_or(package));
+    let failed = |error: String| {
+        format!(
+            "{error}: `package.metadata.rattle` in {} has to name the folder in rattle/ whose [rs] is for `{package}`, if that isn't the package's name",
+            cargo.display()
+        )
+    };
+    let rs = of(&folder).map_err(failed)?;
+    let rs = rs.ok_or_else(|| failed(format!("{} has no [rs]", folder.display())))?;
+    let its = rs.package.as_deref();
+    match its.or(folder.file_name().and_then(|it| it.to_str())) {
+        Some(it) if it == package => Ok(folder),
+        _ => Err(failed(format!(
+            "{} is for another package",
+            folder.display()
+        ))),
     }
 }
 
@@ -141,11 +172,9 @@ fn subfolders(folder: &Path) -> Result<Vec<PathBuf>> {
 /// Beside `mir.rs`, where each of its lines is from, as [`crate::Map`] reads it.
 pub const MAP: &str = "mir.map";
 
-/// Writes the files of [`generate`] for the crate in this folder, whose MIR [`proof::mir`] has.
+/// Writes the files of [`generate`] for the crate in this folder, whose package [`proof::package`] has.
 pub fn write(folder: &Path, out: &Path, goal: Goal, exports: Option<&[String]>) -> Result<()> {
-    let files = proof::interface(folder)
-        .and_then(|_| proof::mir(folder))
-        .and_then(|it| generate(folder, &it, goal, exports));
+    let files = proof::package(folder).and_then(|it| generate(folder, it, goal, exports));
     for (name, text) in files.map_err(|error| format!("{}: {error}", folder.display()))? {
         let path = out.join(name);
         std::fs::write(&path, text)
@@ -158,15 +187,15 @@ fn parse_config(config: &Path) -> Result<Manifest> {
     toml::from_str(&read(config)?).map_err(|error| format!("{}: {error}", config.display()))
 }
 
-/// The names and the text of the files that the Rust of this folder's crate has, if this is its MIR. Safe Rust can call these
+/// The names and the text of the files that the Rust of this folder's crate has, if this is its package. Safe Rust can call these
 /// exports, or those of its `snek.toml`.
 pub fn generate(
     folder: &Path,
-    mir: &str,
+    package: Package,
     goal: Goal,
     exports: Option<&[String]>,
 ) -> Result<[(&'static str, String); 6]> {
-    files(&Library::of_crate(folder, mir, exports)?, goal)
+    files(&Library::of_crate(folder, package, exports)?, goal)
 }
 
 /// The names and the text of the files of a library's Rust.
@@ -178,6 +207,7 @@ pub fn files(own: &Library, goal: Goal) -> Result<[(&'static str, String); 6]> {
         false => "",
     };
     let library = "// Written by mir2rs. Don't edit it.\n\
+         // Rattle proved the MIR that this is made of, for a 64-bit `core` and `alloc`. mir2rs and rustc are only tested.\n\
          mod api;\nmod mir;\n\
          #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = \"no crate needs all of it\")]\n\
          mod rt;\n\

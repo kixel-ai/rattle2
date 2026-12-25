@@ -416,7 +416,8 @@ pub const CALLS_OF_MEMORY: &str = r#"
 #[track_caller]
 pub fn answers(mir: &str, entries: &[&str], main: &str, folder: &Path) -> PathBuf {
     let own: Vec<String> = entries.iter().map(|it| it.to_string()).collect();
-    let translated = mir2rs::translate(mir, &own).expect("Rust");
+    let program = rattle_ir::parse::parse(mir).expect("MIR");
+    let translated = mir2rs::translate(&program, &own).expect("Rust");
     let main = format!(
         "#[allow(warnings)] mod mir;\n#[allow(warnings)] mod rt;\n#[allow(warnings)] mod simd;\n{SUPPORT}\n\
          fn main() {{ const COUNT: usize = 60; let mut random = Random(1); unsafe {{ {main} }} }}\n"

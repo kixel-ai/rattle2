@@ -2,15 +2,15 @@
 
 use crate::code::{BOOL, Code, Kind, POINTER, Scalar, U8, U32, U64, literal};
 use crate::debug::{self, Scope as Written};
-use crate::emit::{Dispatch, Emitter, Method, Purpose};
+use crate::emit::Emitter;
 use crate::form::Form;
 use crate::once;
 use crate::value::{self, Value};
-use rattle_ir::arms;
 use rattle_ir::layout::Layout;
 use rattle_ir::marks;
+use rattle_ir::mono::{self, Arm, CallTarget, ConstantTarget, MonoFunc};
 use rattle_ir::syntax::*;
-use rattle_ir::types::{Environment, Id, Result, Type, lookup};
+use rattle_ir::types::{Id, Result, Type, lookup};
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::rc::Rc;
@@ -35,12 +35,13 @@ struct Local {
     rooms: Vec<String>,
 }
 
-pub struct Body<'e, 't, 'p> {
-    pub emitter: &'e mut Emitter<'t, 'p>,
+pub struct Body<'e, 't> {
+    pub emitter: &'e mut Emitter<'t>,
     pub code: Code<'t>,
     /// They go first in the entry block, so that LLVM makes room for each only once.
     allocas: String,
-    environment: Environment,
+    /// What the generic parts are here.
+    known: &'t mono::Scope,
     locals: Vec<Local>,
     result: Id,
     scopes: Vec<Scope>,
@@ -63,27 +64,21 @@ pub struct Address {
     pub is_unaligned: bool,
 }
 
-pub enum Witness {
-    Known(Id),
-    /// A pointer to its table, and which part of that it is.
-    Table(String, Option<usize>),
-}
-
 pub fn text<'t>(
-    emitter: &mut Emitter<'t, '_>,
-    function: &Function,
-    environment: Environment,
+    emitter: &mut Emitter<'t>,
+    function: &'t MonoFunc,
     parameters: &[Id],
+    result: Id,
     written: Option<Written<'t>>,
 ) -> Result<String> {
+    let (own, function) = (&function.scope, function.source);
     let statements = function.body.as_ref().map_err(Clone::clone)?;
-    let result = emitter.types.resolve(function.result, &environment)?;
-    let mut body = Body::new(emitter, environment, result);
+    let mut body = Body::new(emitter, own, result);
     body.written = written.map(|it| (it, marks::numbers(statements)));
-    body.check_terms()?;
+    own.check_terms()?;
     let count = function.locals.len();
     let once = once::find(statements, 0..count, function.parameters);
-    body.add_locals(&function.locals, once)?;
+    body.add_locals(&own.locals, once)?;
 
     let is_large = body.emitter.form(result)?.registers().is_none();
     let mut next = usize::from(is_large);
@@ -132,14 +127,15 @@ pub fn text<'t>(
 }
 
 /// What the allocator gives for a size, as its own `Result`.
-pub fn allocated(
-    emitter: &mut Emitter,
+pub fn allocated<'t>(
+    emitter: &mut Emitter<'t>,
+    known: &'t mono::Scope,
     size: &str,
     align: &str,
     call: &str,
     result: Id,
 ) -> Result<String> {
-    let mut body = Body::new(emitter, Vec::new(), result);
+    let mut body = Body::new(emitter, known, result);
     let [empty, some, works, fails] = ["empty", "some", "works", "fails"].map(|it| body.label(it));
     let is_empty = body.code.value(format_args!("icmp eq i64 {size}, 0"));
     let line = format!("br i1 {is_empty}, label %{empty}, label %{some}");
@@ -169,14 +165,14 @@ pub fn allocated(
     Ok(body.allocas + &body.code.text)
 }
 
-impl<'e, 't, 'p> Body<'e, 't, 'p> {
-    fn new(emitter: &'e mut Emitter<'t, 'p>, environment: Environment, result: Id) -> Self {
+impl<'e, 't> Body<'e, 't> {
+    fn new(emitter: &'e mut Emitter<'t>, known: &'t mono::Scope, result: Id) -> Self {
         let options = emitter.options;
         Body {
             emitter,
             code: Code::new(options),
             allocas: String::new(),
-            environment,
+            known,
             locals: Vec::new(),
             result,
             scopes: Vec::new(),
@@ -186,16 +182,6 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             goal: None,
             written: None,
         }
-    }
-
-    /// Rattle aborts on entry if a term has no value or a local no layout. We refuse the program instead.
-    fn check_terms(&self) -> Result<()> {
-        for (index, term) in self.environment.iter().enumerate() {
-            if let Err(error) = term {
-                return Err(format!("the term t{index} has no value: {error}"));
-            }
-        }
-        Ok(())
     }
 
     /// Tells debuggers what the parameters are called, and where the value of each is.
@@ -255,9 +241,9 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
         Ok(())
     }
 
-    fn add_locals(&mut self, types: &[Ty], once: Vec<bool>) -> Result<()> {
-        for (&ty, is_once) in types.iter().zip(once) {
-            let ty = self.resolve(ty)?;
+    fn add_locals(&mut self, types: &[Result<Id>], once: Vec<bool>) -> Result<()> {
+        for (ty, is_once) in types.iter().zip(once) {
+            let ty = ty.clone()?;
             self.locals.push(Local {
                 ty,
                 form: self.emitter.form(ty)?,
@@ -269,12 +255,12 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
         Ok(())
     }
 
-    pub fn resolve(&mut self, ty: Ty) -> Result<Id> {
-        self.emitter.types.resolve(ty, &self.environment)
+    pub fn resolve(&self, ty: Ty) -> Result<Id> {
+        self.emitter.types.resolve(ty, &self.known.environment)
     }
 
     pub fn term(&self, index: usize) -> Result<Id> {
-        lookup(&self.environment, index)
+        lookup(&self.known.environment, index)
     }
 
     pub fn label(&mut self, name: &str) -> String {
@@ -282,8 +268,8 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
     }
 
     /// Two types have to be the same. A pointer that isn't null is a pointer.
-    pub fn same(&mut self, found: Id, expected: Id) -> Result<()> {
-        if self.emitter.are_same(&[found], &[expected]) {
+    pub fn same(&self, found: Id, expected: Id) -> Result<()> {
+        if self.emitter.types.are_same(&[found], &[expected]) {
             return Ok(());
         }
         let names = &self.emitter.types;
@@ -442,7 +428,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
     }
 
     pub fn unit(&mut self) -> Id {
-        self.emitter.types.intern(Type::Unit)
+        self.emitter.types.known.unit
     }
 
     // ---- Statements
@@ -502,21 +488,15 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
                 let value = self.call(callee, operands, result)?;
                 self.set(*local, value);
             }
-            Statement::ReadConstant(local, witness, trait_name, index) => {
-                let ty = self.type_of(*local)?;
-                let value = match self.generic(witness)? {
-                    Witness::Known(witness) => {
-                        self.emitter
-                            .constant(&mut self.code, witness, trait_name, *index, ty)?
-                    }
-                    Witness::Table(pointer, part) => {
-                        let name = self.emitter.dispatch(Dispatch {
-                            trait_name: trait_name.clone(),
-                            part,
-                            purpose: Purpose::Constant(*index, ty),
-                        });
+            Statement::ReadConstant(local, witness, ..) => {
+                let value = match self.known.constant(statement)? {
+                    ConstantTarget::Dispatch(id) => {
+                        let ty = self.type_of(*local)?;
+                        let pointer = self.table(witness)?;
+                        let name = self.emitter.dispatch(id);
                         self.call_named(&name, vec![format!("ptr {pointer}")], Vec::new(), ty)?
                     }
+                    it => self.emitter.constant(&mut self.code, it)?,
                 };
                 self.set(*local, value);
             }
@@ -603,7 +583,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
         self.code.line(format_args!(
             "call void @llvm.lifetime.start.p0(ptr {room})"
         ));
-        let pointer = self.emitter.types.intern(Type::RawPointer);
+        let pointer = self.emitter.types.known.pointer;
         self.assign(local, Value::one(room.clone()), pointer)?;
         self.storages.push(room);
         self.statements(body)?;
@@ -680,43 +660,24 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
     /// Writes the body once for each type that the `dyn` can hide.
     fn with_witness(&mut self, opened: &Opened) -> Result<()> {
         let (table, _) = self.scalar_operand(&opened.table)?;
-        let (outer_terms, outer_locals) = (self.environment.len(), self.locals.len());
-        if opened.witness != outer_terms {
-            return Err("a witness's number isn't the next term's".into());
-        }
-        let (first, variables) = &opened.variables;
-        if !variables.is_empty() && *first != outer_locals {
-            return Err("a scope's variables aren't the next locals".into());
-        }
-        let own = outer_locals..outer_locals + variables.len();
-        let once = once::find(&opened.body, own, 0);
+        let (outer, outer_locals) = (self.known, self.locals.len());
+        let count = opened.variables.1.len();
+        let once = once::find(&opened.body, outer_locals..outer_locals + count, 0);
         let id = self.table_field(&table, 0, U32);
         let (other, end) = (self.label("other"), self.label("end"));
         // Which arms there are is only known after each.
         let before = std::mem::take(&mut self.code.text);
         let mut cases = String::new();
         let mut is_live = false;
-        for (number, witness) in self.emitter.candidates(&opened.trait_name, None)? {
-            self.environment.push(Ok(witness));
-            self.emitter
-                .types
-                .add_terms(&opened.terms, &mut self.environment, 0);
-            let fits = arms::fits(
-                self.emitter.types,
-                &mut self.emitter.fits,
-                &opened.body,
-                &self.environment,
-            );
-            if fits {
-                self.check_terms()?;
-                self.add_locals(variables, once.clone())?;
-                let label = self.label("table");
-                let _ = write!(cases, " i32 {number}, label %{label}");
-                is_live |= self.arm(label, &opened.body, &end)?;
-                self.locals.truncate(outer_locals);
-            }
-            self.environment.truncate(outer_terms);
+        for Arm { table, scope } in outer.arms(opened)? {
+            self.known = scope;
+            self.add_locals(&scope.locals[outer_locals..], once.clone())?;
+            let label = self.label("table");
+            let _ = write!(cases, " i32 {}, label %{label}", table.index());
+            is_live |= self.arm(label, &opened.body, &end)?;
+            self.locals.truncate(outer_locals);
         }
+        self.known = outer;
         let arms = std::mem::replace(&mut self.code.text, before);
         self.code
             .line(format_args!("switch i32 {id}, label %{other} [{cases} ]"));
@@ -758,7 +719,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
                     "call i32 @memcmp(ptr {first}, ptr {second}, i64 {size})"
                 ));
                 let order = code.three_way(Scalar::integer(32, true), &order, "0");
-                let ty = self.emitter.types.intern(Type::Int(Int::I8));
+                let ty = self.emitter.types.known.i8;
                 return Ok((Value::one(order), ty));
             }
         }
@@ -767,25 +728,12 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
 
     // ---- What code a call runs
 
-    fn generic(&mut self, generic: &Generic) -> Result<Witness> {
-        Ok(match generic {
-            Generic::Known(term) => Witness::Known(self.term(*term)?),
-            Generic::Table(operand) => Witness::Table(self.scalar_operand(operand)?.0, None),
-            Generic::TablePart(operand, part) => {
-                Witness::Table(self.scalar_operand(operand)?.0, Some(*part))
-            }
-        })
-    }
-
-    /// Rattle gives a table no generic arguments, so only a `with_witness` opens one.
-    fn known(&self, generics: &[Generic]) -> Result<Vec<Id>> {
-        generics
-            .iter()
-            .map(|generic| match generic {
-                Generic::Known(term) => self.term(*term),
-                _ => Err("a table is a generic argument".into()),
-            })
-            .collect()
+    /// The address of the table that a generic argument is, or is a part of.
+    fn table(&mut self, generic: &Generic) -> Result<String> {
+        match generic {
+            Generic::Known(_) => Err("a witness that is known is in no table".into()),
+            Generic::Table(it) | Generic::TablePart(it, _) => Ok(self.scalar_operand(it)?.0),
+        }
     }
 
     fn call(&mut self, callee: &Callee, operands: &[Operand], result: Id) -> Result<Value> {
@@ -796,7 +744,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             values.push(value);
             types.push(ty);
         }
-        let (name, first) = self.callee(callee, &types, result)?;
+        let (name, first) = self.callee(callee)?;
         let mut arguments = Vec::new();
         for (value, &ty) in values.iter().zip(&types) {
             let form = self.emitter.form(ty)?;
@@ -862,78 +810,26 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
     }
 
     /// What to call, and a table to give it first.
-    fn callee(
-        &mut self,
-        callee: &Callee,
-        parameters: &[Id],
-        result: Id,
-    ) -> Result<(String, Option<String>)> {
-        let (path, arguments) = match callee {
-            Callee::Function(path, arguments) => (path.clone(), self.known(arguments)?),
-            Callee::Method(witness, trait_name, index, more) => {
-                let more = self.known(more)?;
-                match self.generic(witness)? {
-                    Witness::Known(witness) => self
-                        .emitter
-                        .types
-                        .method(witness, trait_name, *index, &more)?,
-                    Witness::Table(pointer, part) => {
-                        let name = self.emitter.dispatch(Dispatch {
-                            trait_name: trait_name.clone(),
-                            part,
-                            purpose: Purpose::Call(Method {
-                                index: *index,
-                                more,
-                                parameters: parameters.to_vec(),
-                                result,
-                            }),
-                        });
-                        return Ok((name, Some(pointer)));
-                    }
-                }
+    fn callee(&mut self, callee: &Callee) -> Result<(String, Option<String>)> {
+        Ok(match (self.known.call(callee)?, callee) {
+            (CallTarget::Direct(id), _) => (self.emitter.function(id), None),
+            (CallTarget::Dispatch(id), Callee::Method(witness, ..)) => {
+                let pointer = self.table(witness)?;
+                (self.emitter.dispatch(id), Some(pointer))
             }
             // Its type is what the call says, as in Rattle.
-            Callee::Indirect(operand) => return Ok((self.scalar_operand(operand)?.0, None)),
-        };
-        let (own, own_result) = self.emitter.types_of(&path, &arguments)?;
-        if !self.emitter.are_same(&own, parameters) {
-            return Err(format!("a call of {path} has other arguments"));
-        }
-        self.same(result, own_result)?;
-        Ok((self.emitter.function(&path, &arguments)?, None))
+            (CallTarget::Indirect, Callee::Indirect(it)) => (self.scalar_operand(it)?.0, None),
+            _ => return Err("a call has another target".into()),
+        })
     }
 
     fn function_pointer(&mut self, callee: &Callee) -> Result<String> {
-        let (path, arguments) = match callee {
-            Callee::Indirect(operand) => return Ok(self.scalar_operand(operand)?.0),
-            Callee::Function(path, arguments) => (path.clone(), self.known(arguments)?),
-            Callee::Method(witness, trait_name, index, more) => {
-                let more = self.known(more)?;
-                match self.generic(witness)? {
-                    Witness::Known(witness) => self
-                        .emitter
-                        .types
-                        .method(witness, trait_name, *index, &more)?,
-                    Witness::Table(pointer, part) => {
-                        let result = self.unit();
-                        let name = self.emitter.dispatch(Dispatch {
-                            trait_name: trait_name.clone(),
-                            part,
-                            purpose: Purpose::Pointer(Method {
-                                index: *index,
-                                more,
-                                parameters: Vec::new(),
-                                result,
-                            }),
-                        });
-                        return Ok(self
-                            .code
-                            .value(format_args!("call fastcc ptr {name}(ptr {pointer})")));
-                    }
-                }
-            }
-        };
-        self.emitter.function(&path, &arguments)
+        Ok(match self.callee(callee)? {
+            (name, None) => name,
+            (name, Some(pointer)) => self
+                .code
+                .value(format_args!("call fastcc ptr {name}(ptr {pointer})")),
+        })
     }
 
     /// The number at an offset of a table.
@@ -1033,10 +929,10 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
 
     /// `hint` is the type of the local that it goes to, which the operators with one possible result don't need.
     pub fn rvalue(&mut self, rvalue: &Rvalue, hint: Id) -> Result<(Value, Id)> {
-        let usize = self.emitter.types.intern(Type::Usize);
-        let u32 = self.emitter.types.intern(Type::Int(Int::U32));
-        let bool = self.emitter.types.intern(Type::Bool);
-        let pointer = self.emitter.types.intern(Type::RawPointer);
+        let usize = self.emitter.types.known.usize;
+        let u32 = self.emitter.types.known.u32;
+        let bool = self.emitter.types.known.bool;
+        let pointer = self.emitter.types.known.pointer;
         let (value, ty) = match rvalue {
             Rvalue::Unary(op, ty, operand) => {
                 let (value, scalar) = self.operand_as(*ty, operand)?;
@@ -1056,7 +952,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
                     Binary::Eq | Binary::Ne | Binary::Lt | Binary::Le | Binary::Gt | Binary::Ge => {
                         bool
                     }
-                    Binary::ThreeWay => self.emitter.types.intern(Type::Int(Int::I8)),
+                    Binary::ThreeWay => self.emitter.types.known.i8,
                     _ => self.float_or(*ty, hint)?,
                 };
                 (value, result)
@@ -1157,7 +1053,6 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             }
             Rvalue::IsSame(left, right) => {
                 let (left, right) = (self.table_of(left)?, self.table_of(right)?);
-                self.emitter.compares_tables();
                 let left = self.table_field(&left, 0, U32);
                 let right = self.table_field(&right, 0, U32);
                 let value = self.code.value(format_args!("icmp eq i32 {left}, {right}"));
@@ -1168,9 +1063,13 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
                 let witness = self.term(*term)?;
                 (self.emitter.table_pointer(witness)?, pointer)
             }
-            Rvalue::StaticPointer(path) => (self.emitter.static_name(path)?, pointer),
+            Rvalue::StaticPointer(path) => {
+                let id = self.emitter.unit.program.static_id(path)?;
+                (self.emitter.static_name(id), pointer)
+            }
             Rvalue::ThreadLocalPointer(path) => {
-                let name = self.emitter.thread_local_name(path)?;
+                let id = self.emitter.unit.program.thread_local_id(path)?;
+                let name = self.emitter.thread_local_name(id);
                 let value = self.code.value(format_args!(
                     "call ptr @llvm.threadlocal.address.p0(ptr {name})"
                 ));
@@ -1217,10 +1116,10 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
     }
 
     fn table_of(&mut self, generic: &Generic) -> Result<String> {
-        match self.generic(generic)? {
-            Witness::Known(witness) => self.emitter.table_pointer(witness),
-            Witness::Table(pointer, None) => Ok(pointer),
-            Witness::Table(..) => Err("no translation for `is_same` on a table's part".into()),
+        match generic {
+            Generic::Known(term) => self.emitter.table_pointer(self.term(*term)?),
+            Generic::Table(_) => self.table(generic),
+            Generic::TablePart(..) => Err("no translation for `is_same` on a table's part".into()),
         }
     }
 

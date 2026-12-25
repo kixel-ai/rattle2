@@ -568,6 +568,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jni-sys"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c6377a88cb3910bee9b0fa88d4f42e1d2da8e79915598f65fb0c7ee14c878af2"
+dependencies = [
+ "jni-sys-macros",
+]
+
+[[package]]
+name = "jni-sys-macros"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
+dependencies = [
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "jobserver"
 version = "0.1.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -857,6 +876,7 @@ dependencies = [
  "comb",
  "kuic_base",
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "record",
  "serde",
@@ -872,6 +892,7 @@ name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde_json",
  "tempfile",
@@ -879,9 +900,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2llvm-tv"
+version = "0.0.0"
+dependencies = [
+ "mir2llvm",
+ "rattle-ir",
+ "toml",
+]
+
+[[package]]
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "tempfile",
@@ -893,6 +924,7 @@ name = "mir2wasmgc"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "serde_json",
@@ -1306,11 +1338,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
 
 [[package]]
+name = "rattle-fixtures"
+version = "0.0.0"
+dependencies = [
+ "rattle-ir",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "rattle-ir"
 version = "0.0.0"
 dependencies = [
+ "rattle-fixtures",
+ "ruzstd",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
+ "zstd",
 ]
 
 [[package]]
@@ -1406,11 +1451,13 @@ name = "rattle2-moq"
 version = "0.0.0"
 dependencies = [
  "chosen",
+ "jni-sys",
  "moq_auth",
  "moq_mux_core",
  "moq_wire",
  "rand",
  "rand_pcg",
+ "rust2-std",
  "serde_json",
  "slab",
  "swole",
@@ -1539,6 +1586,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rust2-std"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9de68b74b063eca8338ef99226ae2ac57e8649a4280e427a78f254f22df9df71"
+dependencies = [
+ "bytes",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1618,6 +1674,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "ruzstd"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1685,6 +1747,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]
@@ -1776,6 +1849,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "signal-hook",
  "snek-ffi",
@@ -1789,6 +1863,7 @@ name = "snek-ffi"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "serde_json",

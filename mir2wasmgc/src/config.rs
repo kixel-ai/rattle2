@@ -5,8 +5,8 @@ use crate::emit::Emitter;
 use crate::host::{self, Entry, Shared};
 use crate::ir;
 use crate::module::{self, Export};
-use rattle_ir::interface::{self, Interface, Written};
-use rattle_ir::parse;
+use rattle_ir::interface::{self, Interface};
+use rattle_ir::pkg::Package;
 use rattle_ir::proof::{self, read};
 use rattle_ir::surface::Surface;
 use rattle_ir::syntax::Program;
@@ -41,8 +41,7 @@ struct Js {
 #[derive(Clone, Debug)]
 pub struct Source {
     pub name: String,
-    pub mir: String,
-    pub interface: String,
+    pub package: Package,
     /// The functions that a host can call.
     pub exports: Vec<String>,
 }
@@ -63,14 +62,13 @@ impl Source {
         Ok(Source {
             name: name.ok_or("a crate's folder has no name")?.into(),
             exports,
-            mir: proof::mir(folder)?,
-            interface: proof::interface(folder)?,
+            package: proof::package(folder)?,
         })
     }
 
     /// Its MIR, whose heap has to be Rattle's own.
     fn program(&self) -> Result<Program> {
-        let mut program = parse::parse(&self.mir)?;
+        let mut program = self.package.program.clone();
         if !Types::new(&program).has_own_heap() {
             return Err("no translation for a program with an allocator of its own".into());
         }
@@ -80,9 +78,13 @@ impl Source {
 
     fn module(&self, options: Options, is_described: bool) -> Result<(Vec<u8>, Description)> {
         let program = self.program()?;
-        let interface = interface::parse(&self.name, &self.interface)?;
         let paths: Vec<&str> = self.exports.iter().map(|it| &**it).collect();
-        module_of(&program, &paths, options, Some((&interface, is_described)))
+        module_of(
+            &program,
+            &paths,
+            options,
+            Some((&self.package.interface, is_described)),
+        )
     }
 }
 
@@ -125,11 +127,8 @@ pub fn describe(source: &Source, options: Options) -> Result<(Vec<u8>, String)> 
 }
 
 /// Translates the functions at these paths. Tests want this, for MIR of their own.
-pub fn translate(mir: &str, entries: &[&str], options: Options) -> Result<Vec<u8>> {
-    on_a_deep_stack(|| {
-        let program = parse::parse(mir)?;
-        Ok(module_of(&program, entries, options, None)?.0)
-    })
+pub fn translate(program: &Program, entries: &[&str], options: Options) -> Result<Vec<u8>> {
+    on_a_deep_stack(|| Ok(module_of(program, entries, options, None)?.0))
 }
 
 /// The owner of the function at a path, if it is a method, and its name.
@@ -154,30 +153,16 @@ fn surfaces(interface: &Interface, path: &str) -> Result<Vec<Surface>> {
     let signature =
         signature.ok_or_else(|| format!("{path} isn't a public function of the crate"))?;
     check(signature, false)?;
-    let owner = signature
-        .owner
-        .as_ref()
-        .map(|it| Surface::read(&it.ty, None));
-    let owner = owner.transpose()?;
+    let owner = signature.owner.as_ref().map(|it| &it.ty);
     let mut all = Vec::new();
     if let Some(it) = &signature.receiver {
-        let start = it.text.strip_suffix("self");
-        let start =
-            start.ok_or_else(|| format!("no translation for its receiver `{}`", it.text))?;
-        let written = Written {
-            text: format!("{start}Self"),
-            paths: it.paths.clone(),
-        };
-        all.push(Surface::read(&written, owner.as_ref())?);
+        all.push(Surface::read(it, owner)?);
     }
-    let read = |it: &Written| whole(it, |it| Surface::read(it, owner.as_ref()));
+    let read = |it: &interface::Type| whole(it, |it| Surface::read(it, owner));
     for it in &signature.parameters {
         all.push(read(&it.ty)?);
     }
-    all.push(match &signature.result {
-        Some(it) => read(it)?,
-        None => Surface::Unit,
-    });
+    all.push(read(&signature.result)?);
     Ok(all)
 }
 

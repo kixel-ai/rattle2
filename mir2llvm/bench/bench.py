@@ -296,7 +296,7 @@ def compile_all(crates, runs):
     for crate in crates:
         folder, options = prepare(crate)
         mirs = [folder / "first.mir", folder / "edited.mir"]
-        mirs[0].write_text(output("rattle/snek.sh", "mir", crate))
+        mirs[0].write_text(output("rattle/snek.sh", "inspect", "mir", crate))
         mirs[1].write_text(edited(mirs[0].read_text()))
         module, code, result = (folder / f"timed.{it}" for it in ("ll", "bc", "o"))
         rust = folder / "timed"

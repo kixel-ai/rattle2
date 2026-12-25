@@ -5,7 +5,7 @@ use crate::mir::{Kind, Mirs};
 fn a_build_reads_what_snek_keeps() {
     let mirs = Mirs::new(&crate::caches().unwrap().join("snek"), Kind::Mir);
     let digest = snek::Digest::of(b"");
-    let theirs = mir2rs::store().unwrap().join(format!("{digest}.mir"));
+    let theirs = mir2rs::store().unwrap().join(format!("{digest}.rpkg.zst"));
     assert_eq!(mirs.path(digest), theirs);
 }
 

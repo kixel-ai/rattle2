@@ -21,14 +21,12 @@
 use crate::emit::Emitter;
 use crate::form::{Form, Leaf, Part};
 use crate::range::{self, Range, SAFE};
+use rattle_ir::mono::{ConstantTarget, FuncKind, MonoFuncId, Scope};
 use rattle_ir::syntax::*;
 use rattle_ir::typed::flow::{Flow, in_vector};
-use rattle_ir::types::{Environment, Held, Id, Result, Type, lookup};
+use rattle_ir::types::{Id, Result, Type, lookup};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
-
-/// A function with its generic arguments.
-pub type Instance = (String, Vec<Id>);
 
 /// How many calls of one function each have ranges of their own. All others are any call.
 const MOST_CALLS: usize = 8;
@@ -50,7 +48,7 @@ pub struct Known {
     /// The parts of the flow's variables, and those of storages, that are always plain.
     variables: HashMap<(usize, usize), bool>,
     storages: HashMap<(usize, usize), bool>,
-    calls: Vec<(Instance, Vec<Range>)>,
+    calls: Vec<(MonoFuncId, Vec<Range>)>,
 }
 
 impl Known {
@@ -95,34 +93,34 @@ fn join_all(all: &mut Vec<Range>, more: &[Range]) {
 /// `is_any` says.
 pub fn find(
     emitter: &mut Emitter,
-    exports: &[Instance],
+    exports: &[MonoFuncId],
     is_any: impl Fn(&str) -> bool,
-) -> Result<HashMap<Instance, Rc<Known>>> {
+) -> Result<HashMap<MonoFuncId, Rc<Known>>> {
     let mut bounds = Bounds {
         emitter,
         found: HashMap::new(),
         calls: HashMap::new(),
     };
-    let mut given: HashMap<Instance, (Vec<Range>, usize)> = HashMap::new();
+    let mut given: HashMap<MonoFuncId, (Vec<Range>, usize)> = HashMap::new();
     let mut queue = VecDeque::new();
     for it in exports {
-        given.insert(it.clone(), (bounds.any_call(it)?, 0));
-        queue.push_back(it.clone());
+        given.insert(*it, (bounds.any_call(*it)?, 0));
+        queue.push_back(*it);
     }
     let mut known = HashMap::new();
     while let Some(instance) = queue.pop_front() {
         let own = given[&instance].0.clone();
-        let mut found = bounds.walk(&instance, &own, true)?;
+        let mut found = bounds.walk(instance, &own, true)?;
         for (callee, ranges) in std::mem::take(&mut found.calls) {
             let is_new = !given.contains_key(&callee);
-            if is_any(&callee.0) {
+            if is_any(bounds.emitter.path(callee)) {
                 if is_new {
-                    given.insert(callee.clone(), (bounds.any_call(&callee)?, 0));
+                    given.insert(callee, (bounds.any_call(callee)?, 0));
                     queue.push_back(callee);
                 }
                 continue;
             }
-            let (all, times) = given.entry(callee.clone()).or_default();
+            let (all, times) = given.entry(callee).or_default();
             let mut next = all.clone();
             join_all(&mut next, &ranges);
             if *times > PATIENCE {
@@ -143,14 +141,14 @@ pub fn find(
     Ok(known)
 }
 
-struct Bounds<'e, 't, 'p> {
-    emitter: &'e mut Emitter<'t, 'p>,
+struct Bounds<'e, 't> {
+    emitter: &'e mut Emitter<'t>,
     /// What a function gives for parameters of these ranges, or nothing while it is being found.
-    found: HashMap<(Instance, Vec<Range>), Option<Vec<Range>>>,
-    calls: HashMap<Instance, usize>,
+    found: HashMap<(MonoFuncId, Vec<Range>), Option<Vec<Range>>>,
+    calls: HashMap<MonoFuncId, usize>,
 }
 
-impl Bounds<'_, '_, '_> {
+impl Bounds<'_, '_> {
     /// The range of each part of any value of a type.
     fn any(&mut self, ty: Id) -> Result<Vec<Range>> {
         let form = self.emitter.form(ty)?;
@@ -160,25 +158,24 @@ impl Bounds<'_, '_, '_> {
             .collect())
     }
 
-    fn any_call(&mut self, (path, arguments): &Instance) -> Result<Vec<Range>> {
-        let (parameters, _) = self.emitter.signature(path, arguments)?;
+    fn any_call(&mut self, instance: MonoFuncId) -> Result<Vec<Range>> {
         let mut all = Vec::new();
-        for ty in parameters {
+        for &ty in &self.emitter.signature(instance)?.parameters {
             all.extend(self.any(ty)?);
         }
         Ok(all)
     }
 
     /// What a call with these ranges gives.
-    fn call(&mut self, instance: &Instance, given: Vec<Range>) -> Result<Vec<Range>> {
-        let key = (instance.clone(), given);
+    fn call(&mut self, instance: MonoFuncId, given: Vec<Range>) -> Result<Vec<Range>> {
+        let key = (instance, given);
         match self.found.get(&key) {
             Some(Some(it)) => return Ok(it.clone()),
             Some(None) => return self.any_result(instance),
             None => {}
         }
         let any = self.any_call(instance)?;
-        let calls = self.calls.entry(instance.clone()).or_default();
+        let calls = self.calls.entry(instance).or_default();
         *calls += 1;
         if *calls > MOST_CALLS && key.1 != any {
             return self.call(instance, any);
@@ -189,35 +186,29 @@ impl Bounds<'_, '_, '_> {
         Ok(result)
     }
 
-    fn any_result(&mut self, (path, arguments): &Instance) -> Result<Vec<Range>> {
-        let (_, result) = self.emitter.signature(path, arguments)?;
-        self.any(result)
+    fn any_result(&mut self, instance: MonoFuncId) -> Result<Vec<Range>> {
+        self.any(self.emitter.signature(instance)?.result)
     }
 
-    fn walk(&mut self, instance: &Instance, given: &[Range], is_kept: bool) -> Result<Known> {
-        let (path, arguments) = instance;
+    fn walk(&mut self, instance: MonoFuncId, given: &[Range], is_kept: bool) -> Result<Known> {
         let mut known = Known {
             parameters: given.to_vec(),
             ..Known::default()
         };
-        if crate::emit::is_special(path) {
+        let own = self.emitter.function_of(instance)?;
+        if own.kind != FuncKind::Body {
             known.result = self.any_result(instance)?;
-            let flow = self.emitter.flow(path)?;
-            let forms = self.forms(instance)?;
-            known.note_parameters(&flow, &forms, given);
             return Ok(known);
         }
-        let function = self.emitter.function_of(path)?;
-        let environment = self
-            .emitter
-            .types
-            .instantiate(&function.generics, arguments, 0)?;
-        let flow = self.emitter.flow(path)?;
-        let forms = self.forms(instance)?;
-        let statements = function.body.as_ref().map_err(Clone::clone)?;
+        let flow = self.emitter.flow(own)?;
+        let mut forms = Vec::new();
+        for ty in &own.scope.locals {
+            forms.push(self.emitter.form(ty.clone()?)?);
+        }
+        let statements = own.source.body.as_ref().map_err(Clone::clone)?;
         let mut walk = Walk {
             bounds: self,
-            environment,
+            scope: &own.scope,
             forms: forms.clone(),
             flow: flow.clone(),
             values: HashMap::new(),
@@ -231,7 +222,7 @@ impl Bounds<'_, '_, '_> {
         let mut slots = Vec::new();
         let mut given_to = given.iter();
         for (local, form) in forms.iter().enumerate() {
-            let is_parameter = local < function.parameters;
+            let is_parameter = local < own.source.parameters;
             let own = (0..form.parts.len()).map(|part| {
                 let range = match is_parameter {
                     true => given_to.next().copied().unwrap_or(Range::ANY),
@@ -257,21 +248,6 @@ impl Bounds<'_, '_, '_> {
             known.note_writes(&flow);
         }
         Ok(known)
-    }
-
-    /// The form of each local.
-    fn forms(&mut self, (path, arguments): &Instance) -> Result<Vec<Rc<Form>>> {
-        let function = self.emitter.function_of(path)?;
-        let environment = self
-            .emitter
-            .types
-            .instantiate(&function.generics, arguments, 0)?;
-        let mut forms = Vec::new();
-        for &ty in &function.locals {
-            let ty = self.emitter.types.resolve(ty, &environment)?;
-            forms.push(self.emitter.form(ty)?);
-        }
-        Ok(forms)
     }
 }
 
@@ -365,9 +341,9 @@ struct State {
     tighter: BTreeMap<Value, Range>,
 }
 
-struct Walk<'a, 'e, 't, 'p> {
-    bounds: &'a mut Bounds<'e, 't, 'p>,
-    environment: Environment,
+struct Walk<'a, 'e, 't> {
+    bounds: &'a mut Bounds<'e, 't>,
+    scope: &'t Scope,
     forms: Vec<Rc<Form>>,
     flow: Rc<Flow>,
     values: HashMap<Key, Value>,
@@ -390,7 +366,7 @@ fn next_to(end: i128, by: i128) -> i128 {
     }
 }
 
-impl Walk<'_, '_, '_, '_> {
+impl Walk<'_, '_, '_> {
     // ---- Values
 
     fn define(&mut self, key: Key, range: Range) -> Value {
@@ -636,26 +612,18 @@ impl Walk<'_, '_, '_, '_> {
                         given.push(self.range(&state, value));
                     }
                 }
-                let instance = self.bounds.emitter.callee(callee, &self.environment)?;
-                let ranges = self.bounds.call(&instance, given.clone())?;
+                let instance = self.bounds.emitter.callee(callee, self.scope)?;
+                let ranges = self.bounds.call(instance, given.clone())?;
                 if self.is_kept {
                     self.known.calls.push((instance, given));
                 }
                 let values = self.all_new(&mut state, statement, &ranges);
                 self.set(&mut state, statement, *local, values)?;
             }
-            Statement::ReadConstant(local, witness, trait_name, index) => {
-                let mut value = None;
-                if let Generic::Known(term) = witness {
-                    let witness = lookup(&self.environment, *term)?;
-                    let types = &mut self.bounds.emitter.types;
-                    if let Held::Number(it) = types.constant(witness, trait_name, *index)? {
-                        value = Some(i128::from(it));
-                    }
-                }
-                let values = match value {
-                    Some(it) => vec![self.constant(it)],
-                    None => {
+            Statement::ReadConstant(local, ..) => {
+                let values = match self.scope.constant(statement)? {
+                    ConstantTarget::Number(it) => vec![self.constant(it.into())],
+                    _ => {
                         let ranges = self.any_local(*local);
                         self.all_new(&mut state, statement, &ranges)
                     }
@@ -797,7 +765,10 @@ impl Walk<'_, '_, '_, '_> {
     // ---- Types
 
     fn resolve(&mut self, ty: Ty) -> Result<Id> {
-        self.bounds.emitter.types.resolve(ty, &self.environment)
+        self.bounds
+            .emitter
+            .types
+            .resolve(ty, &self.scope.environment)
     }
 
     fn form_of(&mut self, ty: Ty) -> Result<Rc<Form>> {
@@ -1089,17 +1060,17 @@ impl Walk<'_, '_, '_, '_> {
                 vec![self.constant(align.into())]
             }
             Rvalue::SizeFrom(Generic::Known(term)) => {
-                let ty = lookup(&self.environment, *term)?;
+                let ty = lookup(&self.scope.environment, *term)?;
                 let size = self.bounds.emitter.layout(ty)?.size;
                 vec![self.constant(size.into())]
             }
             Rvalue::AlignFrom(Generic::Known(term)) => {
-                let ty = lookup(&self.environment, *term)?;
+                let ty = lookup(&self.scope.environment, *term)?;
                 let align = self.bounds.emitter.layout(ty)?.align;
                 vec![self.constant(align.into())]
             }
             Rvalue::ConstValue(term) => {
-                let number = lookup(&self.environment, *term)?;
+                let number = lookup(&self.scope.environment, *term)?;
                 let number = self.bounds.emitter.types.number(number)?;
                 vec![self.constant(number.into())]
             }

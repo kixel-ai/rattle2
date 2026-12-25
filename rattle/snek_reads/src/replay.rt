@@ -84,7 +84,7 @@ fn one(reader: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
 
 fn long(reader: &mut Reader<'_>) -> Option<Vec<u8>> {
     let low = reader.number()?;
-    let count = low + reader.number()? * 65536;
+    let count = reader.number()?.checked_mul(65536)?.checked_add(low)?;
     let end = reader.at.checked_add(count)?;
     if end > reader.bytes.len() {
         return None;

@@ -2546,6 +2546,7 @@ sent, err := moqwire.Write(moqwire.Version_Lite07, parts.V0) // and into the nex
 
 - Go makes each call that Rattle's interpreter recorded of `boundary`, `moq_wire` and `slab`, and gets the same, through 1,422 functions. One that no test calls fails them.
 - [Others](snek-ffi/go/uses_test.go) use values and borrows after and while another goroutine frees them, take them twice, panic in a `Read`, and leave them to the garbage collector.
+- [One](snek-ffi/go/cut_test.go) has [a library written by hand](snek-ffi/cut/cut.c) cut a borrow of nothing from the end of Go's own bytes, as no proven crate has such a function yet. Go gets the address of a constant for it, as its garbage collector stops the program for one behind the bytes.
 - On a Mac, where Go has no AddressSanitizer, they run without it. So nothing there finds a leak or a use after free.
 
 **A borrow costs less than by rust2, and a message more**, as each message is a handle: about 190 ns with its memory in Go, the finalizer that ends it if nobody does, and the call that frees it. The CPU time of the whole process for each call and the `Free` of what it returned, with a payload of 1,200 bytes, by [the same benchmark](snek-ffi/go/bench_test.go) in the words of each:
@@ -2593,7 +2594,7 @@ cache.push(group, slab.Bytes.view(b"next"))  # ends the borrow: each later use o
 | The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle, and nothing after that is |
 | Each function of `moq_wire`, `slab` and `boundary` does what Rattle's interpreter does, but for the [eight of `boundary`](snek-ffi/replay/by_language.rs) that Python refuses | **Tested** by [`snek-ffi/python/test.sh`](snek-ffi/python/test.sh) on CPython 3.15: each recorded call, by position and by name, and 1,590 other inputs. CPython 3.11 and 3.15 without a GIL make only `boundary`'s, by position. AddressSanitizer checks the Rust and finds what leaks. It fails if nothing calls a function |
 | A string, a list, a message and bytes go from one call into another with no copy, and no call allocates without saying so | **Tested** [there](snek-ffi/python/test.py), by [counting](snek-ffi/python/allocations.c) each allocation |
-| Threads may use one value, free it and read what it lent, all at once | **Tested** there too, with eight threads |
+| Threads may use one value, free it and read what it lent, all at once, and load the extension at once | **Tested** there too, with eight threads. That each use of a class's data names the class that has it, as CPython asks where there is no GIL, is only by reading |
 | A call or a drop that waits for another thread lets that one have the GIL, and a value that isn't `Sync` has one user at a time | **Tested** with [a library written by hand](snek-ffi/waits/src/lib.rs), as no proven crate has either yet |
 | The types fit | **Tested**: `mypy --strict` checks each recorded call, and `stubtest` the names |
 
@@ -2627,7 +2628,7 @@ These are medians of nine rounds of CPU time on a shared Core Ultra 7 270K, with
 
 ### Leaf calls
 
-Python's GIL or a garbage collector may wait for a call that never waits itself. So each function in `api.json` has two facts, for the languages that need them. C only has them in the file, and Python keeps the GIL across a call that has both:
+Python's GIL or a garbage collector may wait for a call that never waits itself. So each function in `api.json` has two facts, for the languages that need them. C only has them in the file. Python keeps the GIL across a call that has both, and Go gets `#cgo nocallback` for one with the first, and for a `Free` that only frees memory: Go panics if a call that is marked so calls back.
 
 | Fact | What the crate's function never does, with all that it calls |
 |---|---|

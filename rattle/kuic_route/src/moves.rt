@@ -68,17 +68,30 @@ fn patience<C: Controller>(path: &Path<C>, delay: Duration) -> Duration {
 
 impl<C: Controller> Route<C> {
     /// Whether a datagram came to and from where the path is.
-    pub fn is_at(&self, remote: SocketAddr, local: Option<IpAddr>) -> bool {
+    pub fn is_at(&self, remote: SocketAddr, local: Option<IpAddr>) -> bool
+        ensures { result ≡ true → self.now.path.«data».remote ≡ remote }
+    {
         self.path.data.remote == remote && same_local(local, self.local)
     }
 
     /// Whether the path tells the peer its address next, with this number.
-    pub fn report(&mut self, sequence: VarInt) {
+    pub fn report(&mut self, sequence: VarInt)
+        ensures { self.new ≡ record self.old { path = record self.old.path { «data» = record self.old.path.«data» { report = self.new.path.«data».report } } } }
+    {
         self.path.data.report = Report::Pending(sequence);
     }
 
     /// A PATH_RESPONSE came.
-    pub fn on_response<R: Random>(&mut self, answer: u64, remote: SocketAddr, local: Option<IpAddr>, context: Context, shared: &mut Shared<'_>, random: &mut R) -> Answer {
+    pub fn on_response<R: Random>(&mut self, answer: u64, remote: SocketAddr, local: Option<IpAddr>, context: Context, shared: &mut Shared<'_>, random: &mut R) -> Answer
+        requires { specs.Timed self.old.path }
+        requires armed { specs.Armed context self.old.path }
+        ensures { specs.Keeps self.old.path self.new.path }
+        ensures armed { specs.Armed context self.new.path }
+        ensures id { self.new.id ≡ self.old.id }
+        ensures proves {
+            (self.new.path.«data».validated ≡ self.old.path.«data».validated) ⊎ ((self.old.path.«data».remote ≡ remote) × specs.Proves self.old.path.«data».challenge answer)
+        }
+    {
         let is_at = self.is_at(remote, local);
         let answers = |challenge: Option<Challenge>| match challenge {
             Some(it) => it.token == answer,
@@ -118,14 +131,25 @@ impl<C: Controller> Route<C> {
     }
 
     /// The path stays where it is. What went to the address before is still tracked: its ACKs come here.
-    fn settle(&mut self) {
+    fn settle(&mut self)
+        requires { specs.Timed self.old.path }
+        ensures { specs.Keeps self.old.path self.new.path }
+        ensures same { (self.new.id ≡ self.old.id) × (self.new.path.«data».validated ≡ self.old.path.«data».validated) }
+        ensures armed { (context : _) → specs.Armed context self.old.path → specs.Armed context self.new.path }
+    {
         self.path.timers.stop(PathTimer::PathValidation);
         self.path.data.challenge = None;
         let _ = self.path.stay();
     }
 
     /// The address didn't answer in time. Says whether it's validated, though it carries only the least that it has to.
-    pub fn on_silence<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> bool {
+    pub fn on_silence<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> bool
+        requires { specs.Timed self.old.path }
+        requires armed { specs.Armed context self.old.path }
+        ensures { specs.Keeps self.old.path self.new.path }
+        ensures armed { specs.Armed context self.new.path }
+        ensures id { self.new.id ≡ self.old.id }
+    {
         // A server asks an address that is validated only whether it carries the full size.
         if context.side == Side::Server && self.path.data.validated {
             let least = shared.config.min_mtu;
@@ -147,7 +171,13 @@ impl<C: Controller> Route<C> {
     }
 
     /// The peer moved, as its newest packet came from elsewhere (RFC 9000, section 9.3).
-    pub fn migrate<R: Random, F: Controllers<C>>(&mut self, remote: SocketAddr, local: Option<IpAddr>, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) {
+    pub fn migrate<R: Random, F: Controllers<C>>(&mut self, remote: SocketAddr, local: Option<IpAddr>, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>)
+        requires { specs.Timed self.old.path }
+        requires armed { specs.Armed context self.old.path }
+        ensures { specs.Keeps self.old.path self.new.path }
+        ensures armed { specs.Armed context self.new.path }
+        ensures id { self.new.id ≡ self.old.id }
+    {
         // It's back where it was, so it never left, as when someone sent a copy of its packet from elsewhere (section 9.3.3).
         let is_back = match self.path.previous() {
             Some(it) => it.data.remote == remote && same_local(local, it.local),
@@ -188,7 +218,14 @@ impl<C: Controller> Route<C> {
     }
 
     /// Goes back to the address before, if there is one, and gives up all since. Says whether it did.
-    fn go_back<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> bool {
+    fn go_back<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> bool
+        requires { specs.Timed self.old.path }
+        requires armed { specs.Armed context self.old.path }
+        ensures { specs.Keeps self.old.path self.new.path }
+        ensures armed { specs.Armed context self.new.path }
+        ensures id { self.new.id ≡ self.old.id }
+        ensures back { result ≡ false → self.new ≡ self.old }
+    {
         let Some((first, local)) = self.path.fall_back(context.now, self.local) else { return false };
         self.local = local;
         self.moved(context, shared, around);
@@ -200,7 +237,7 @@ impl<C: Controller> Route<C> {
 
     /// What is measured at a new address. If only the port changed, that is likely a new binding of a NAT, and the network the same
     /// (RFC 9000, section 9.4).
-    fn address<R: Random, F: Controllers<C>>(&mut self, remote: SocketAddr, now: Instant, config: &Config, around: &mut Around<'_, R, F>) -> PathData<C> {
+    fn address<R: Random, F: Controllers<C>>(&self, remote: SocketAddr, now: Instant, config: &Config, around: &mut Around<'_, R, F>) -> PathData<C> {
         let data = &self.path.data;
         if canonical(remote.ip()) == canonical(data.remote.ip()) {
             let congestion = around.controllers.copy(&data.congestion);
@@ -213,7 +250,10 @@ impl<C: Controller> Route<C> {
     }
 
     /// The path is at another address, which has another controller.
-    fn moved<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) {
+    fn moved<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>)
+        ensures { specs.Keeps self.old.path self.new.path }
+        ensures id { self.new.id ≡ self.old.id }
+    {
         if let Some(request) = shared.frequency.latest() {
             self.path.data.congestion.on_ack_frequency_update(request.ack_eliciting_threshold, request.max_ack_delay);
         }
@@ -224,7 +264,10 @@ impl<C: Controller> Route<C> {
     }
 
     /// Forgets the packets with these numbers, and sends again what they carried.
-    fn give_up(&mut self, low: u64, high: u64, shared: &mut Shared<'_>) {
+    fn give_up(&mut self, low: u64, high: u64, shared: &mut Shared<'_>)
+        ensures { specs.Keeps self.old.path self.new.path }
+        ensures rest { self.new ≡ record self.old { path = self.new.path } }
+    {
         'packets: while let Some((number, packet)) = self.path.give_up(low, high) {
             // The data of a probe is that of other packets, which are lost by themselves.
             if !packet.bandwidth_probe {

@@ -19,6 +19,7 @@ use std::time::Duration;
 use crate::address::{PathData, Report};
 use crate::responses::{PathResponses};
 
+ghost { from Rattle.kuic_packet.types use SpaceId as Space };
 ghost { use Rattle.kuic_sent.specs as sent_specs };
 ghost { use Rattle.kuic_spaces.specs as space_specs };
 ghost { use Rattle.kuic_timing.specs as timing_specs };
@@ -245,6 +246,9 @@ impl<C: Controller> Path<C> {
         ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
         ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
+        ensures fewer {
+            result ≢ None → length (sent_specs.sent self.new.tracked Space.Data) < length (sent_specs.sent self.old.tracked Space.Data)
+        }
     {
         let (number, packet) = self.tracked.pop(SpaceId::Data, low, high)?;
         self.spaces.data.marks.on_forgotten(packet.ecn as u64);
@@ -321,6 +325,8 @@ impl<C: Controller> Path<C> {
     pub fn migrate(&mut self, now: Instant, data: PathData<C>, local: Option<IpAddr>, keep: Option<ConnectionId>) -> bool
         ensures { (space : _) → sent_specs.sent self.new.tracked space ≡ sent_specs.sent self.old.tracked space }
         ensures timely { self.new.spaces ≡ self.old.spaces }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures none { result ≡ false → self.new ≡ self.old }
     {
         if self.tracked.migrate(keep.is_some()).is_none() {
             return false;
@@ -337,6 +343,8 @@ impl<C: Controller> Path<C> {
     pub fn fall_back(&mut self, now: Instant, local: Option<IpAddr>) -> Option<(u64, Option<IpAddr>)>
         ensures { (space : _) → sent_specs.sent self.new.tracked space ≡ sent_specs.sent self.old.tracked space }
         ensures timely { self.new.spaces ≡ self.old.spaces }
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures none { result ≡ None → self.new ≡ self.old }
     {
         let Previous { data, local: before, .. } = *self.prev.take()?;
         let _ = self.tracked.fall_back();
@@ -348,8 +356,8 @@ impl<C: Controller> Path<C> {
 
     /// Stays where it is, and forgets the address before.
     pub fn stay(&mut self) -> Option<Box<Previous<C>>>
-        ensures { (space : _) → sent_specs.sent self.new.tracked space ≡ sent_specs.sent self.old.tracked space }
-        ensures timely { self.new.spaces ≡ self.old.spaces }
+        ensures { sent_specs.Drains self.old.tracked self.new.tracked }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; prev = None } }
     {
         self.tracked.forget_previous();
         self.prev.take()

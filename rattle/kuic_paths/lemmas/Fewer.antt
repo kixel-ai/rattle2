@@ -1,0 +1,24 @@
+-- A packet that leaves makes the list shorter.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_sent.specs.Entries use find, without
+from Rattle.kuic_sent.specs.Lemmas.Listed use eq_false, eq_true, same
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, length, refl, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from std.Path use ap
+
+mod _ {T : Type 0} where
+  no_more : (number : ℕ) (all : List (ℕ × T)) → length (without number all) ≤ length all
+  no_more number [] = omega
+  no_more number (it ∷ rest) = elim (same it.0 number) [
+      inl is ↦ rw (eq_true it.0 number is) (omega (no_more number rest))
+      | inr other ↦ rw (eq_false it.0 number other) (omega (no_more number rest))
+    ]
+
+  fewer : (number : ℕ) (all : List (ℕ × T)) → find number all ≢ None → length (without number all) < length all
+  fewer number [] there = absurd (there refl)
+  fewer number (it ∷ rest) there = elim (same it.0 number) [
+      inl is ↦ rw (eq_true it.0 number is) (omega (no_more number rest))
+      | inr other ↦ rw (eq_false it.0 number other) (omega (fewer number rest (λ none. there (rw (eq_false it.0 number other) none))))
+    ]
+
+  pub takes_fewer : (number : ℕ) (value : T) (old new : List (ℕ × T)) → find number old ≡ Some value → new ≡ without number old → length new < length old
+  takes_fewer number value old new found is = omega (ap length is, fewer number old (grind (found)))

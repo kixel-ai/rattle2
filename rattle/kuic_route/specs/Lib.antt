@@ -1,0 +1,8 @@
+-- The names that the crate's clauses use.
+mod specs {𝓁} where
+
+pub mod Answers
+pub mod Lemmas
+pub from Answers use Proves
+pub from Rattle.kuic_loss.specs {𝓁} use Armed, Timed
+pub from Rattle.kuic_paths.specs {𝓁} use Keeps

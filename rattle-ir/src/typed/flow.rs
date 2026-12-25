@@ -389,6 +389,36 @@ impl Walk {
     }
 }
 
+/// The operands that a statement reads itself, and not those of the statements inside of it.
+pub fn operands(statement: &Statement) -> Vec<&Operand> {
+    let mut read = Vec::new();
+    match statement {
+        Statement::Assign(_, rvalue) => in_rvalue(rvalue, &mut read),
+        Statement::Store(place, operand) => {
+            in_place(place, &mut read);
+            read.push(operand);
+        }
+        Statement::Bulk(_, _, operands) => read.extend(operands),
+        Statement::Vector(_, vector) => in_vector(vector, &mut read),
+        Statement::Call(_, callee, operands) => {
+            in_callee(callee, &mut read);
+            read.extend(operands);
+        }
+        Statement::Cond(it, ..) | Statement::Switch(it, ..) | Statement::Return(it) => {
+            read.push(it);
+        }
+        Statement::WithWitness(opened) => read.push(&opened.table),
+        Statement::ReadConstant(..)
+        | Statement::Storage(..)
+        | Statement::Block(_)
+        | Statement::Loop(_)
+        | Statement::Exit(_)
+        | Statement::Abort
+        | Statement::Unreachable => {}
+    }
+    read
+}
+
 fn in_place<'a>(place: &'a Place, read: &mut Vec<&'a Operand>) {
     read.push(&place.pointer);
     for projection in &place.projections {

@@ -10,6 +10,7 @@ fn a_trial_takes_more_than_one_prefix() {
         ("snek check a", &[][..]),
         ("snek check a --only f", &["f"]),
         ("snek check --only f a --only g-h", &["f", "g-h"]),
+        ("snek check a --only f,g-h --only i", &["f", "g-h", "i"]),
     ] {
         let Task::Check { chosen, only, .. } = parse(words).command else {
             panic!("{words}")
@@ -21,6 +22,14 @@ fn a_trial_takes_more_than_one_prefix() {
                 expected.iter().map(|it| (*it).to_owned()).collect()
             )
         );
+    }
+}
+
+/// Every name starts with an empty prefix, so it would try the whole crate.
+#[test]
+fn a_trial_takes_no_empty_prefix() {
+    for words in ["snek check a --only f,", "snek check a --only f,,g"] {
+        assert!(Cli::try_parse_from(words.split(' ')).is_err(), "{words}");
     }
 }
 

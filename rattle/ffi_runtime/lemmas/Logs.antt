@@ -3,9 +3,8 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.ffi_runtime.specs.Gate use Event, State, empties, encode, holds, is_outlived, next, refuses, replay, takes
 from Rattle.ffi_runtime.specs.Lemmas.Machine use outlasts, replay_next
 from Rattle.ffi_runtime.specs.Nodes use Counts, Extends, Happened, Names, Reserved, Took
-from Rattle.ffi_runtime.specs.Handles use Last
-from Rattle.ffi_runtime.specs.Objects use End
-from Rattle.ffi_runtime.types use gate-Status as Status, object-End
+from Rattle.ffi_runtime.specs.Handles use End, Last
+from Rattle.ffi_runtime.types use gate-Status as Status, handle-End
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Result, min, ◌<◌
 from RattleOwnership.Model use Model
@@ -82,12 +81,12 @@ pub last_goes_on : {T : Type 0} {of : Names} {then seen : Log} {now : List Model
     → Extends seen (record { name = of.log; items = now })
     → Extends then (record { name = of.log; items = now })
 last_goes_on {of} {now = now} none is goes_on named = subst (λ (it : Log). Extends it (record { name = of.log; items = now })) is goes_on named
-last_goes_on {of} {then} {seen} {now} (some (object-End.Gone (some _))) (past, is, before, _) goes_on named =
+last_goes_on {of} {then} {seen} {now} (some (handle-End.Gone (some _))) (past, is, before, _) goes_on named =
     let taken = past ++ [ encode takes ] in
     let both : taken ++ [ encode empties ] ≡ take (length (taken ++ [ encode empties ])) now =
         subst (λ (it : Log). it.name ≡ of.log → it.items ≡ take (length it.items) now) is goes_on refl in
     starts_on then.items past now (encode takes) (before named)
       (starts_on taken taken now (encode empties) (sym (take-length taken)) both)
-last_goes_on {of} (some (object-End.Gone none)) (past, is, before, _) goes_on named = after_both {of = of} {event = takes} (past, is, before) goes_on named
-last_goes_on {of} (some (object-End.Busy _ _)) ((past, is, before, _, _), _) goes_on named =
+last_goes_on {of} (some (handle-End.Gone none)) (past, is, before, _) goes_on named = after_both {of = of} {event = takes} (past, is, before) goes_on named
+last_goes_on {of} (some (handle-End.Busy _ _)) ((past, is, before, _, _), _) goes_on named =
     after_both {of = of} {event = takes} (past, is, before) goes_on named

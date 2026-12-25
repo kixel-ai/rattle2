@@ -2,12 +2,16 @@
 
 use snek_key::request::Entry;
 use snek_ledger::ledger::{Input, Ledger, Source, State, Step, Toolchain, written};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 /// What the order of steps goes by.
 #[derive(Clone, Copy)]
 pub struct Kind {
     /// Of those that could start, one with a lower rank does so first.
     pub rank: usize,
+    /// How much of the budget it takes while it runs. It takes one at least, and all of it at most.
+    pub weight: usize,
     /// Whether another run may use what it made.
     pub is_reusable: bool,
 }
@@ -88,12 +92,15 @@ enum Need {
     Never,
 }
 
-/// What a step that waits can do.
+/// What came of the lowest step in turn.
 #[derive(Clone, Copy)]
 enum Turn {
+    /// None is in turn.
     Nothing,
-    Look,
-    Run,
+    /// It is settled, or could run, or has to wait. Another may be in turn.
+    Next,
+    /// It is to be looked up.
+    Look(usize),
 }
 
 /// A plan on its way. What came of its steps is in the ledger, which says what that proves.
@@ -104,34 +111,62 @@ pub struct Schedule {
     pub kinds: Vec<Kind>,
     pub marks: Vec<Mark>,
     pub policy: Policy,
-    /// How many steps may run at once.
-    pub jobs: usize,
+    /// How much may run at once, by weight.
+    pub budget: usize,
+    /// How much does.
     pub running: usize,
-    ghost sound: { specs.IsSound ledger marks policy jobs running },
+    /// For each step, those that read from it, once for each file.
+    waiters: Vec<Vec<usize>>,
+    /// For each step, how many of its files are still to come.
+    remaining: Vec<usize>,
+    /// For each step, whether it reads a file that its producer doesn't declare, and so never can run once that ends. It only decides how
+    /// soon that is noticed, so nothing is proven of it.
+    strays: Vec<bool>,
+    /// The steps to look at, the lowest first.
+    turns: BinaryHeap<Reverse<usize>>,
+    /// Those that could run, by rank and then number.
+    ready: BinaryHeap<Reverse<(usize, usize)>>,
+    ghost sound: { specs.IsSound ledger marks kinds policy budget running },
+    ghost queued: { specs.IsQueued ledger marks waiters remaining turns ready },
 }
 
 impl Schedule {
-    /// Starts a plan, unless a step reads from one that isn't before it, or none may run.
-    pub fn new(toolchain: Toolchain, steps: Vec<Step>, kinds: Vec<Kind>, policy: Policy, jobs: usize) -> Option<Self>
+    /// Starts a plan, unless a step reads from one that isn't before it, or nothing may run.
+    pub fn new(toolchain: Toolchain, steps: Vec<Step>, kinds: Vec<Kind>, policy: Policy, budget: usize) -> Option<Self>
         ensures story { (it : _) → result ≡ Some it → specs.Held [] it }
         ensures ledger { (it : _) → result ≡ Some it → (h : List specs.Run) → specs.Grounded h it.ledger }
         ensures plan {
             (it : _) → result ≡ Some it
-            → (it.ledger.toolchain ≡ toolchain) × (it.ledger.steps ≡ steps) × (it.kinds ≡ kinds) × (it.policy ≡ policy) × (it.jobs ≡ jobs)
+            → (it.ledger.toolchain ≡ toolchain) × (it.ledger.steps ≡ steps) × (it.kinds ≡ kinds) × (it.policy ≡ policy) × (it.budget ≡ budget)
         }
         ensures kinds { (it : _) → result ≡ Some it → length kinds ≡ length steps }
     {
-        if jobs == 0 || kinds.len() != steps.len() || !is_ordered(&steps) {
+        if budget == 0 || kinds.len() != steps.len() || !is_ordered(&steps) {
             return None;
         }
+        let waiters = enlist(&steps);
+        let mut strays = Vec::new();
         let mut marks = Vec::new();
+        let mut remaining = Vec::new();
+        let mut turns = BinaryHeap::new();
         'steps: while marks.len() < steps.len() {
+            let id = marks.len();
+            let left = count(&steps[id].inputs);
+            if left == 0 {
+                turns.push(Reverse(id));
+            }
+            remaining.push(left);
+            strays.push(is_stray(&steps[id].inputs, &steps));
             marks.push(Mark::Waiting);
         }
-        Some(Schedule { ledger: Ledger::new(toolchain, steps), kinds, marks, policy, jobs, running: 0 })
+        let ledger = Ledger::new(toolchain, steps);
+        let ready = BinaryHeap::new();
+        Some(Schedule { ledger, kinds, marks, policy, budget, running: 0, waiters, remaining, strays, turns, ready })
     }
 
     /// What can start now, or nothing until something ends. If nothing is on its way either, the plan is over.
+    ///
+    /// The first of those that could run waits until it fits the budget, and none overtakes it.
     pub fn next(&mut self) -> Option<Order>
         ensures story { (h : List specs.Event) → specs.Held h self.old → specs.Held (specs.ordered result h) self.new }
         ensures asked { (id : ℕ) → specs.is_for result id ≡ true → (r : specs.Request) × (specs.asked self.new.ledger id ≡ Some r) }
@@ -139,25 +174,14 @@ impl Schedule {
         ensures kept { specs.IsSame self.old self.new }
         ensures ledger { (h : List specs.Run) → specs.Grounded h self.old.ledger → specs.Grounded h self.new.ledger }
     {
-        let mut best: Option<usize> = None;
-        let mut id = 0;
-        'steps: while id < self.marks.len() {
-            match self.turn(id) {
-                Turn::Nothing => {}
-                Turn::Look => return Some(Order::Look(id)),
-                Turn::Run => {
-                    if self.is_before(id, best) {
-                        best = Some(id);
-                    }
-                }
+        'turns: loop {
+            match self.turn() {
+                Turn::Nothing => break,
+                Turn::Next => {}
+                Turn::Look(id) => return Some(Order::Look(id)),
             }
-            id += 1;
         }
-        let id = best?;
-        if self.running >= self.jobs {
-            return None;
-        }
-        self.put(id, Mark::Running);
+        let id = self.start()?;
         Some(Order::Run(id))
     }
 
@@ -225,120 +249,263 @@ impl Schedule {
         Some(mark)
     }
 
-    /// Starts to look a step up if it may be there, or says that it could run. If it never can, that is settled.
-    fn turn(&mut self, id: usize) -> Turn
-        ensures { specs.Turned self.old id result self.new }
+    /// Starts to look the lowest step in turn up if it may be there, or settles it if it never can run, or puts it with those that could.
+    fn turn(&mut self) -> Turn
+        ensures story { (h : List specs.Event) → specs.Held h self.old → specs.Held (specs.turned result h) self.new }
+        ensures asked { (id : ℕ) → result ≡ types.Look id → (r : specs.Request) × (specs.asked self.new.ledger id ≡ Some r) }
+        ensures kept { specs.IsSame self.old self.new }
+        ensures ledger { (h : List specs.Run) → specs.Grounded h self.old.ledger → specs.Grounded h self.new.ledger }
+        ensures none { result ≡ types.Nothing → self.new.turns ≡ [] }
+        ensures less { result ≡ types.Next → specs.to_turn self.new < specs.to_turn self.old }
     {
-        if id >= self.marks.len() {
+        let Some(Reverse(id)) = self.turns.pop() else {
             return Turn::Nothing;
+        };
+        if id >= self.marks.len() {
+            return Turn::Next;
         }
         let mark = self.marks[id];
         if !is_open(mark) {
-            return Turn::Nothing;
+            return Turn::Next;
         }
-        match self.need(id) {
-            Need::Later => return Turn::Nothing,
-            Need::Never => {
-                self.put(id, Mark::Blocked);
-                return Turn::Nothing;
+        let kind = self.kinds[id];
+        let to = match need(&self.ledger, &self.marks, id) {
+            Need::Later => return Turn::Next,
+            Need::Never => Mark::Blocked,
+            Need::Whole => {
+                if may_look(kind, mark, self.policy) {
+                    self.marks[id] = Mark::Looking;
+                    return Turn::Look(id);
+                }
+                if !is_only_look(self.policy) {
+                    self.ready.push(Reverse((kind.rank, id)));
+                    return Turn::Next;
+                }
+                self.ledger.missed(id);
+                Mark::Missing
             }
-            Need::Whole => {}
-        }
-        if self.may_look(id, mark) {
-            self.put(id, Mark::Looking);
-            return Turn::Look;
-        }
-        if is_only_look(self.policy) {
-            self.ledger.missed(id);
-            self.put(id, Mark::Missing);
-            return Turn::Nothing;
-        }
-        Turn::Run
+        };
+        self.marks[id] = to;
+        tell(&self.waiters[id], true, &self.strays, &mut self.remaining, &mut self.turns);
+        Turn::Next
     }
 
-    /// Moves a step on.
-    fn put(&mut self, id: usize, to: Mark)
-        requires is_there { id < length self.old.marks }
-        requires goes { (from : _) → specs.at self.old.marks id ≡ Some from → specs.goes from to ≡ true }
-        requires few { specs.is_running to ≡ true → self.old.running < self.old.jobs }
-        requires blocked { to ≡ types.Blocked → specs.HasCause self.old.ledger self.old.marks id }
-        requires missing { to ≡ types.Missing → self.old.policy ≡ types.OnlyLook }
-        ensures { self.new ≡ specs.moved self.old id to }
+    /// Starts the first of those that could run, if it fits.
+    fn start(&mut self) -> Option<usize>
+        requires { self.old.turns ≡ [] }
+        ensures story { (h : List specs.Event) → specs.Held h self.old → specs.Held (specs.begun result h) self.new }
+        ensures asked { (id : ℕ) → result ≡ Some id → (r : specs.Request) × (specs.asked self.new.ledger id ≡ Some r) }
+        ensures over { result ≡ None → specs.IsIdle self.new.marks → specs.IsOver self.new.marks }
+        ensures ledger { self.new.ledger ≡ self.old.ledger }
+        ensures kept { specs.IsSame self.old self.new }
     {
-        if is_running(to) {
-            self.running += 1;
-        } else if is_running(self.marks[id]) {
-            self.running -= 1;
+        let (rank, id) = take(&mut self.ready, &self.marks)?;
+        let weight = weigh(self.kinds[id].weight, self.budget);
+        if weight > self.budget - self.running {
+            self.ready.push(Reverse((rank, id)));
+            return None;
+        }
+        self.running += weight;
+        self.marks[id] = Mark::Running;
+        Some(id)
+    }
+
+    /// Takes a step on from where it was on its way.
+    fn put(&mut self, id: usize, to: Mark)
+        requires { (from : _) × (specs.at self.old.marks id ≡ Some from) × (specs.goes from to ≡ true) × (specs.is_open from ≡ false) }
+        ensures marks { self.new.marks ≡ specs.set self.old.marks id to }
+        ensures ledger { self.new.ledger ≡ self.old.ledger }
+        ensures kept { specs.IsSame self.old self.new }
+    {
+        if is_running(self.marks[id]) {
+            self.running -= weigh(self.kinds[id].weight, self.budget);
         }
         self.marks[id] = to;
-    }
-
-    /// Whether to look for what this step made before.
-    fn may_look(&self, id: usize, mark: Mark) -> bool
-        ensures { result ≡ true → mark ≡ types.Waiting }
-    {
-        let is_new = match mark {
-            Mark::Waiting => true,
-            _ => false,
-        };
-        let may_reuse = match self.policy {
-            Policy::Afresh => false,
-            _ => true,
-        };
-        is_new && may_reuse && id < self.kinds.len() && self.kinds[id].is_reusable
-    }
-
-    /// Whether this step goes before the best so far. The first of a rank does.
-    fn is_before(&self, id: usize, best: Option<usize>) -> bool
-        ensures { best ≡ None → result ≡ true }
-    {
-        match best {
-            None => true,
-            Some(best) => id < self.kinds.len() && best < self.kinds.len() && self.kinds[id].rank < self.kinds[best].rank,
+        if is_over(to) {
+            tell(&self.waiters[id], !is_there(to), &self.strays, &mut self.remaining, &mut self.turns);
+        } else {
+            self.turns.push(Reverse(id));
         }
     }
+}
 
-    /// Whether all that a step reads is there.
-    fn need(&self, id: usize) -> Need
-        ensures whole { result ≡ types.Whole → specs.IsReady self.now id }
-        ensures later { result ≡ types.Later → specs.Waits self.now.ledger.steps self.now.marks id }
-        ensures never { result ≡ types.Never → id < length self.now.marks → specs.HasCause self.now.ledger self.now.marks id }
-    {
-        if id >= self.ledger.steps.len() {
-            return Need::Never;
-        }
-        let step = &self.ledger.steps[id];
-        let mut is_whole = true;
-        let mut i = 0;
-        'inputs: while i < step.inputs.len() {
-            match self.has(&step.inputs[i]) {
-                Need::Whole => {}
-                Need::Later => is_whole = false,
-                Need::Never => return Need::Never,
-            }
-            i += 1;
-        }
-        if is_whole { Need::Whole } else { Need::Later }
+/// How much of the budget a step takes. One that weighs more than all of it runs alone.
+fn weigh(weight: usize, budget: usize) -> usize
+    ensures { result ≡ specs.weighs budget weight }
+{
+    let weight = if weight > budget { budget } else { weight };
+    if weight == 0 { 1 } else { weight }
+}
+
+/// Which steps read from each, once for each file.
+fn enlist(steps: &[Step]) -> Vec<Vec<usize>>
+    ensures length { length result ≡ length steps.now }
+    ensures tells { (from id : ℕ) (them : List ℕ) → specs.at result from ≡ Some them → specs.told id them ≡ specs.reads_from steps.now from id }
+{
+    let mut waiters: Vec<Vec<usize>> = Vec::new();
+    'empty: while waiters.len() < steps.len() {
+        waiters.push(Vec::new());
     }
+    let mut id = 0;
+    'steps: while id < steps.len() {
+        enter(&steps[id].inputs, id, &mut waiters);
+        id += 1;
+    }
+    waiters
+}
 
-    /// The same of one file.
-    fn has(&self, input: &Input) -> Need
-        ensures { specs.HasInput self.now.ledger.states self.now.marks input.now result }
-    {
-        match input.source {
-            Source::File(_) => Need::Whole,
+/// Enters one step with those that it reads from.
+fn enter(inputs: &[Input], id: usize, waiters: &mut Vec<Vec<usize>>)
+    ensures { specs.Entered inputs.now id waiters.old waiters.new }
+{
+    let mut i = 0;
+    'inputs: while i < inputs.len() {
+        match inputs[i].source {
+            Source::File(_) => {}
             Source::Step(from) => {
-                if from >= self.marks.len() {
-                    return Need::Never;
+                if from < waiters.len() {
+                    waiters[from].push(id);
                 }
-                if !is_over(self.marks[from]) {
-                    return Need::Later;
+            }
+        }
+        i += 1;
+    }
+}
+
+/// How many files come from steps.
+fn count(inputs: &[Input]) -> usize
+    ensures { result ≡ specs.count inputs.now }
+{
+    let mut count = 0;
+    let mut i = 0;
+    'inputs: while i < inputs.len() {
+        match inputs[i].source {
+            Source::File(_) => {}
+            Source::Step(_) => count += 1,
+        }
+        i += 1;
+    }
+    count
+}
+
+/// Whether one of these files is none that its producer declares.
+fn is_stray(inputs: &[Input], steps: &[Step]) -> bool {
+    let mut i = 0;
+    'inputs: while i < inputs.len() {
+        match inputs[i].source {
+            Source::File(_) => {}
+            Source::Step(from) => {
+                if from >= steps.len() || !declares(&steps[from].outputs, &inputs[i].path) {
+                    return true;
                 }
-                if is_there(self.marks[from]) && written(&self.ledger.states, from, &input.path).is_some() {
-                    Need::Whole
-                } else {
-                    Need::Never
-                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether a step declares this output.
+fn declares(outputs: &[Vec<u8>], path: &[u8]) -> bool {
+    let mut i = 0;
+    'outputs: while i < outputs.len() {
+        if outputs[i] == *path {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Tells those that read from a step that nothing more comes of it. Each that has all its files is in turn, and so is one
+/// that may never run now, as the step is gone or lacks a file.
+fn tell(waiters: &[usize], is_gone: bool, strays: &[bool], remaining: &mut Vec<usize>, turns: &mut BinaryHeap<Reverse<usize>>)
+    ensures { specs.AreTold waiters.now remaining.old remaining.new turns.old turns.new }
+{
+    let mut i = 0;
+    'waiters: while i < waiters.len() {
+        let id = waiters[i];
+        if id < remaining.len() {
+            let left = remaining[id].saturating_sub(1);
+            remaining[id] = left;
+            if is_gone || left == 0 || (id < strays.len() && strays[id]) {
+                turns.push(Reverse(id));
+            }
+        }
+        i += 1;
+    }
+}
+
+/// Takes the first that could run and still waits to.
+fn take(ready: &mut BinaryHeap<Reverse<(usize, usize)>>, marks: &[Mark]) -> Option<(usize, usize)>
+    ensures { specs.IsTaken marks.now ready.old result ready.new }
+{
+    'ready: while let Some(Reverse((rank, id))) = ready.pop() {
+        if id < marks.len() && is_open(marks[id]) {
+            return Some((rank, id));
+        }
+    }
+    None
+}
+
+/// Whether to look for what a step made before.
+fn may_look(kind: Kind, mark: Mark, policy: Policy) -> bool
+    ensures { result ≡ true → mark ≡ types.Waiting }
+{
+    let is_new = match mark {
+        Mark::Waiting => true,
+        _ => false,
+    };
+    let may_reuse = match policy {
+        Policy::Afresh => false,
+        _ => true,
+    };
+    is_new && may_reuse && kind.is_reusable
+}
+
+/// Whether all that a step reads is there.
+fn need(ledger: &Ledger, marks: &[Mark], id: usize) -> Need
+    ensures whole { result ≡ types.Whole → specs.IsReady ledger.now marks.now id }
+    ensures later { result ≡ types.Later → specs.Waits ledger.now.steps marks.now id }
+    ensures never {
+        result ≡ types.Never → specs.IsOrdered ledger.now.steps → length marks.now ≡ length ledger.now.steps → id < length marks.now
+        → specs.HasCause ledger.now marks.now id
+    }
+{
+    if id >= ledger.steps.len() {
+        return Need::Never;
+    }
+    let step = &ledger.steps[id];
+    let mut is_whole = true;
+    let mut i = 0;
+    'inputs: while i < step.inputs.len() {
+        match has(ledger, marks, &step.inputs[i]) {
+            Need::Whole => {}
+            Need::Later => is_whole = false,
+            Need::Never => return Need::Never,
+        }
+        i += 1;
+    }
+    if is_whole { Need::Whole } else { Need::Later }
+}
+
+/// The same of one file.
+fn has(ledger: &Ledger, marks: &[Mark], input: &Input) -> Need
+    ensures { specs.HasInput ledger.now.states marks.now input.now result }
+{
+    match input.source {
+        Source::File(_) => Need::Whole,
+        Source::Step(from) => {
+            if from >= marks.len() {
+                return Need::Never;
+            }
+            if !is_over(marks[from]) {
+                return Need::Later;
+            }
+            if is_there(marks[from]) && written(&ledger.states, from, &input.path).is_some() {
+                Need::Whole
+            } else {
+                Need::Never
             }
         }
     }

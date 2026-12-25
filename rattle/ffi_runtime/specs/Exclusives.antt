@@ -1,0 +1,22 @@
+-- What an `Exclusive` owns: its value, of which it lends nothing.
+from RattleLanguage.Types use Concrete
+from RattleLanguage.Value use Value, aggregate, to_values
+from RattleOwnership.Formula use Definition, fown
+from RattleOwnership.Formula.Binders use fsome
+from RattleOwnership.Formula.Forms use ffalse
+from RattleOwnership.Name use Name
+from std.List use [], ◌∷◌
+from std.Option use none
+from std.Path use ◌≡◌
+
+-- The second field is a marker of no size, which only keeps the parameter from varying.
+abbrev pub around : Concrete → Value × Value → Value
+around self v = aggregate self 0 (to_values [ v.0, v.1 ])
+
+mod _ {𝓁} where
+  abbrev pub definition : Concrete → Name {𝓁} → Definition {𝓁}
+  definition self T = record {
+    owned = λ m v. fsome ((w : Value × Value) × (around self w ≡ v)) λ z. fown T m z.0.0;
+    lent = λ _ _ _. ffalse;
+    pinned = none;
+  }

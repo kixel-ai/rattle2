@@ -7,6 +7,9 @@ handles = [
   "ffi_cases::bytes::BytesMut",
   "ffi_cases::bytes::BytesRef",
   "ffi_cases::bytes::Hold",
+]
+# What C has as the one address in it.
+pointers = [
   "ffi_cases::journal::Journal",
   "ffi_cases::journal::Reader",
   "ffi_cases::tally::Tally",
@@ -14,6 +17,7 @@ handles = [
 
 [c.exports]
 "ffi_cases::bytes::again" = "bytes_ref_copy"
+"ffi_cases::bytes::bytes" = "hold_bytes"
 "ffi_cases::bytes::empty" = "hold_empty"
 "ffi_cases::bytes::enter" = "bytes_mut_enter"
 "ffi_cases::bytes::hold" = "bytes_ref_hold"
@@ -29,6 +33,7 @@ handles = [
 "ffi_cases::journal::finish" = "journal_finish"
 "ffi_cases::journal::new" = "journal_new"
 "ffi_cases::journal::push" = "journal_push"
+"ffi_cases::journal::pushed" = "journal_pushed"
 "ffi_cases::journal::reader" = "journal_reader"
 "ffi_cases::journal::reader_free" = "reader_free"
 "ffi_cases::journal::reader_next" = "reader_next"
@@ -36,6 +41,7 @@ handles = [
 "ffi_cases::journal::sum" = "journal_sum"
 "ffi_cases::tally::add" = "tally_add"
 "ffi_cases::tally::as_mut" = "tally_as_mut"
+"ffi_cases::tally::as_ref" = "tally_as_ref"
 "ffi_cases::tally::free" = "tally_free"
 "ffi_cases::tally::new" = "tally_new"
 "ffi_cases::walks::run" = "walks"

@@ -1,6 +1,6 @@
 //! The calls in `mir/calls.txt`. The tests in `generated/boundary` compile this same file as Rust.
 
-use crate::aliases::{Route, halvings, logged, longest, opened};
+use crate::aliases::{Route, asked, halvings, logged, longest, opened};
 use crate::crossing::{
     Acked, Event, Only, Part, Refused, Signal, after, after_mut, cut, decode, encode, extended, halve, part, swapped, turned, unused, weight,
 };
@@ -282,6 +282,19 @@ fn callbacks(log: &mut Log<Here>) {
     log.argument(&bytes);
     log.callback(&calls.into_text());
     log.returned(count);
+    log.end();
+
+    let mut calls: Log<Here> = Log::empty();
+    let answers = asked((7, true), (9, false), &mut |it: (u16, bool)| {
+        let is_odd = it.0 % 2 == 1 && it.1;
+        calls.item(&(it, is_odd));
+        is_odd
+    });
+    log.call("asked");
+    log.argument(&(7u16, true));
+    log.argument(&(9u16, false));
+    log.callback(&calls.into_text());
+    log.returned(answers);
     log.end();
 
     let mut samples = Vec::new();

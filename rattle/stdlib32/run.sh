@@ -7,8 +7,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-# reach.py reads it at the end.
-rattle/snek.sh fetch
+# `snek inspect wide` reads it at the end.
+rattle/snek.sh fetch >&2
 pins=$(rattle/snek.sh pins)
 eval "$pins"
 ours=$PWD/rattle/stdlib32
@@ -100,7 +100,6 @@ grep -E '^(any|left-out|word|atomic|static|async)[a-z+]* ' "$work/64-bit.txt" >"
 	awk '{ sub("::.*", "", $2); print $2, $1 }' "$work/census.txt" | LC_ALL=C sort | uniq -c
 	printf '\n# Those that hold only at 64 bits\n'
 	grep -Ev '^(any|left-out) ' "$work/census.txt" | LC_ALL=C sort
-	printf '\n# What our programs have of those, and of their own\n'
 	printf '\n# 32 bits, with the library as it is\n'
 	results "$work/unpatched.txt"
 	printf '\n# 32 bits, with atomics.patch\n'
@@ -112,5 +111,6 @@ grep -E '^(any|left-out|word|atomic|static|async)[a-z+]* ' "$work/64-bit.txt" >"
 	printf '\n# The controls, at 32 bits with both patches\n'
 	results "$work/controls-32.txt"
 } >"$work/catalog.txt"
-python3 -I rattle/stdlib32/reach.py --catalog "$work/catalog.txt"
+# It fails if it finds other functions of the library in our programs than the new catalog has.
+rattle/snek.sh inspect wide --catalog "$work/catalog.txt" >&2
 cp "$work/catalog.txt" "$ours/catalog.txt"

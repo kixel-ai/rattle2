@@ -1,0 +1,30 @@
+//! How long the schedule, the ledger and the plan take in Rattle's own executable, for `rattle/snek_bench/run.sh`: `snek_bench NAME
+//! ROUNDS READ ALL` does what the file ALL says so many times, by turns with READ, which has nearly as much to read and nothing to decide.
+//! It prints the least microseconds of both. It is only compiled, and nothing here is proven.
+
+use std::hint::black_box;
+use std::time::Instant;
+use std::{env, fs};
+
+fn once(is_schedule: bool, bytes: &[u8]) -> u128 {
+    let start = Instant::now();
+    let out = if is_schedule { snek_schedule::replay::replay(bytes) } else { snek_plan::replay::replay(bytes) };
+    black_box(out.len());
+    start.elapsed().as_micros()
+}
+
+fn main() -> u8 {
+    let mut words = env::args();
+    words.next();
+    let (Some(name), Some(rounds), Some(read), Some(all)) = (words.next(), words.next(), words.next(), words.next()) else { return 2 };
+    let Ok(rounds) = rounds.parse::<usize>() else { return 2 };
+    let (Ok(read), Ok(all)) = (fs::read(&read), fs::read(&all)) else { return 2 };
+    let is_schedule = name.starts_with("schedule");
+    let (mut reads, mut whole) = (u128::MAX, u128::MAX);
+    for _ in 0..rounds {
+        reads = reads.min(once(is_schedule, &read));
+        whole = whole.min(once(is_schedule, &all));
+    }
+    println!("{name} {reads} {whole}");
+    0
+}

@@ -31,10 +31,11 @@ Rattle runs only on x86-64 Linux, and only in the sandbox that these recipes ent
 
 | For | Run |
 |---|---|
-| A trial in seconds, which prints open goals and proves nothing | `just check CRATE`, with `--only PREFIX` for some functions, but not what they call |
+| A trial in seconds, which prints open goals and proves nothing | `just check CRATE`, with `--only PREFIX,PREFIX` for some functions, but not what they call |
+| Find a lemma or a contract, with its import | `just lookup WORD...` |
 | The verdict | `just prove CRATE`, and `just prove --tests CRATE` with a library's `#[test]`s |
 | A run or timing before any proof | `just prove --unproved CRATE`, then `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. It checks no index or overflow. |
-| A crate with `[rs]` or `[c]`, once proven | `just mir NAME` writes what git has of its MIR, then `just upload NAME` |
+| A crate with `[rs]` or `[c]`, once proven | `just mir --upload NAME` writes what git has of its MIR and uploads that, also for each program that uses it and went stale |
 | What is proven, and why a step ran again | `just status`, `just explain CRATE` |
 
 1. Write the spec, the code and its contracts. Put the default tactic's line in `proofs/Lib.antt`.
@@ -224,13 +225,14 @@ below-append limit (x ∷ xs) ys = grind (append_assoc, below-append limit xs ys
 | SIMD lanes | `lanes` | `Rattle.core.specs.Lemmas.Numbers.Simd` |
 | Signed division | `signed` | `Rattle.core.specs.Lemmas.Numbers.Integers.Signed` |
 
-Look for a lemma before you prove one. [references/lemmas.md](references/lemmas.md) lists those on lists, bits and floats, and this finds others:
+Look for a lemma before you prove one. [references/lemmas.md](references/lemmas.md) lists those on lists, bits and floats, and this finds others, each with the line that imports it, and the contracts of library functions:
 
 ```sh
-grep -RnE -A2 '^ *((abbrev|unfoldable) )?pub [^ ]*WORD' $A/lib/native/src $A/lib/src/List* $R/library/*/specs $R/logic/{floats,sep}/src/Proofs
+just lookup length append       # names with both words, as `-` or `_`, in any order
+just lookup slice split_at      # the module or the `impl` counts too
 ```
 
-A library function's contract is in its source, as in `grep -Rn -A6 'fn swap' $R/library/core/src/slice`. Many rarer methods have none yet. `Rattle.core.specs.X` is `$R/library/core/specs/X.antt`, `native` is `$A/lib/native/src`, `std` is `$A/lib/src`, and a name like `RattleSep` is a folder of `$R/logic`, with `RattleIeee` and `RattleIntegers` under `semantics`. Search only there, and with `grep -R` or `rg -L`, since many files are links.
+A library function's contract is in its source. Many rarer methods have none yet. `Rattle.core.specs.X` is `$R/library/core/specs/X.antt`, `native` is `$A/lib/native/src`, `std` is `$A/lib/src`, and a name like `RattleSep` is a folder of `$R/logic`, with `RattleIeee` and `RattleIntegers` under `semantics`. Search only there, and with `grep -R` or `rg -L`, since many files are links.
 
 ## Rust habits that fail
 

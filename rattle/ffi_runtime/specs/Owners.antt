@@ -1,0 +1,36 @@
+-- What a node's count of a block's owners promises.
+from Prim.Native.Nat use ℕ
+from Rattle.ffi_runtime.specs.Gate use limit
+from Rattle.ffi_runtime.specs.Life use Life, Piece
+from Rattle.ffi_runtime.types use Nobody, Several, owners-Begun, owners-By, owners-Owners
+from RattleGenerated.Prelude use ◌≢◌
+from std.Path use ◌≡◌
+
+abbrev pub By : Type 0
+By = owners-By Life ℕ
+
+abbrev pub Owners : Type 0
+Owners = owners-Owners Life ℕ
+
+abbrev pub IsCount : By → Type 0
+IsCount (Nobody _) = Unit {0}
+IsCount (Several count life) = count ≢ limit → life.out ≡ count
+
+abbrev pub name_by : By → ℕ
+name_by (Nobody name) = name
+name_by (Several _ life) = life.name
+
+-- No step changes it.
+abbrev pub name_of : Owners → ℕ
+name_of owners = name_by owners.by
+
+abbrev pub is_nobody : By → Type 0
+is_nobody (Nobody _) = Unit {0}
+is_nobody (Several _ _) = ⊥
+
+abbrev pub IsNobody : Owners → Type 0
+IsNobody owners = is_nobody owners.by
+
+abbrev pub Begins : Owners → (idle : ℕ) → owners-Begun ℕ Life Piece ℕ → Type 0
+Begins old idle (owners-Begun.Full new again) = (new ≡ old) × (again ≡ idle) × (IsNobody old → ⊥)
+Begins old idle (owners-Begun.Goes new piece) = (name_of new ≡ name_of old) × (piece ≡ record { name = name_of old; atom = idle })

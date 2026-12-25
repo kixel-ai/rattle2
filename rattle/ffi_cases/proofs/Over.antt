@@ -9,12 +9,12 @@ from Rattle.ffi_cases.crate.needs use
 from Rattle.ffi_cases.specs.Claims use HasChanged, IsOver
 from Prim.Native.Nat use ℕ
 from Rattle.ffi_runtime.specs.Gate use Event, empties, encode, holds, is_outlived, leaves, refuses, renews, replay, retires, takes
-from Rattle.ffi_runtime.specs.Handles use Last
+from Rattle.ffi_runtime.specs.Handles use Last, names_of
 from Rattle.ffi_runtime.specs.Lemmas.Logs use EndsBorrows, happened_later, last_goes_on, outlived, took
 from Rattle.ffi_runtime.specs.Nodes use Extends, Happened, IsLend, Lend, Names, Refuses
 from Rattle.ffi_runtime.specs.Objects use Began, Closes, Object, Shared
 from Rattle.ffi_runtime.specs.Refs use Ref, Using, UsesPart
-from Rattle.ffi_runtime.types use gate-Status, object-End
+from Rattle.ffi_runtime.types use gate-Status
 from Rattle.history.specs use Log
 from RattleGenerated.Prelude use Err, Ok, Option, Result, inl, inr, None, Some
 from RattleOwnership.Model use Model
@@ -83,15 +83,22 @@ claims-change-returns known =
     let of = known.args.object.now.node.now in
     let first = took {of = of} known.take-taken.ensures.value in
     let seen = known.take-taken.result.1 in
+    let its = known.own-owned.ensures.value in
     elim known.match-how-2.branch [
       inl way ↦
         let (_, fresh, put) = way.put_back.ensures.value in
-        changed_by {of = of} (renews false fresh) (λ _. refl) first put (way.value-is ∙ ap some way.seen.ensures.value)
+        let put_of = subst (λ it. Happened it.now.node.now seen (renews false fresh) way.put_back.result.seen) (way.get_mut.ensures.same.0 ∙ its) put in
+        changed_by {of = of} (renews false fresh) (λ _. refl) first put_of (way.value-is ∙ ap some way.seen.ensures.value)
       | inr (inl way) ↦
-        let (_, fresh, put) = way.put_back-in-LendsAsMut.ensures.value in
-        changed_by {of = of} (renews true fresh) (λ _. refl) first put (way.value-is ∙ ap some way.seen-in-LendsAsMut.ensures.value)
-      | inr (inr way) ↦
-        let moved = subst (λ it. Happened it seen empties way.move_out-_bytes.result.1) known.own-owned.ensures.value way.move_out-_bytes.ensures.moves in
+        let (_, fresh, put) = way.lend_mut.ensures.value in
+        let put_of = subst (λ it. Happened it.now.node.now seen (renews true fresh) way.lend_mut.result.seen) its put in
+        changed_by {of = of} (renews true fresh) (λ _. refl) first put_of (way.value-is ∙ ap some way.seen-in-LendsAsMut.ensures.value)
+      | inr (inr (inl way)) ↦
+        let (_, fresh, put) = way.lend-lent.ensures.value in
+        let put_of = subst (λ it. Happened it.now.node.now seen (renews true fresh) way.lend-lent.result.lend.seen) its put in
+        changed_by {of = of} (renews true fresh) (λ _. refl) first put_of (way.value-is ∙ ap some way.seen-in-WritesAndLends.ensures.value)
+      | inr (inr (inr way)) ↦
+        let moved = subst (λ it. Happened it.now.node.now seen empties way.move_out-_bytes.result.1) its way.move_out-_bytes.ensures.moves in
         changed_by {of = of} empties (λ _. refl) first moved way.value-is
     ]
 
@@ -111,11 +118,11 @@ claims-a_change_ends_borrows-returns known =
 
 pub claims-a_free_ends_borrows-returns {𝓁} : claims-a_free_ends_borrows-returns-goal {𝓁}
 claims-a_free_ends_borrows-returns known =
-    let of = known.args.handle.object.node.now in
+    let of = (names_of known.args.handle.shelf.value) in
     let first = known.share-shared.result.1 in
     let lent = known.lend-shared.result.1 in
     let (then, freed, last) = known.free-end.ensures.value in
-    let began = subst (λ (it : Object (List ℕ)). Began it.node.now known.args.since known.share-shared.result.0 first) known.object.ensures.value known.share-shared.ensures.value in
+    let began = subst (λ it. Began it known.args.since known.share-shared.result.0 first) (sym (ap names_of known.object.ensures.value)) known.share-shared.ensures.value in
     let began_ok = subst (λ it. Began of known.args.since it first) known.in-Ok.is began in
     let left = subst (λ (it : Shared (List ℕ)). Happened it.of.lend.node.now first leaves known.end-seen.result) known.lend-shared.ensures.same known.end-seen.ensures.value in
     let happened = lent_before {shared = known.in-Ok.field-0} {lent = lent} {event = retires} began_ok known.lend-shared.ensures.lender left freed in

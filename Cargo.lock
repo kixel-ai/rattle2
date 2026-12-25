@@ -860,6 +860,7 @@ dependencies = [
  "comb",
  "kuic_base",
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "record",
  "serde",
@@ -875,6 +876,7 @@ name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde_json",
  "tempfile",
@@ -882,9 +884,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2llvm-tv"
+version = "0.0.0"
+dependencies = [
+ "mir2llvm",
+ "rattle-ir",
+ "toml",
+]
+
+[[package]]
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "tempfile",
@@ -896,6 +908,7 @@ name = "mir2wasmgc"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "serde_json",
@@ -1309,11 +1322,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
 
 [[package]]
+name = "rattle-fixtures"
+version = "0.0.0"
+dependencies = [
+ "rattle-ir",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "rattle-ir"
 version = "0.0.0"
 dependencies = [
+ "rattle-fixtures",
+ "ruzstd",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
+ "zstd",
 ]
 
 [[package]]
@@ -1632,6 +1658,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "ruzstd"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1699,6 +1731,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "sha1"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]
@@ -1790,6 +1833,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha1",
  "sha2",
  "signal-hook",
  "snek-ffi",
@@ -1803,6 +1847,7 @@ name = "snek-ffi"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "rattle-fixtures",
  "rattle-ir",
  "serde",
  "serde_json",

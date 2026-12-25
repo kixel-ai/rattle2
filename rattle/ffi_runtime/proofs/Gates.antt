@@ -7,7 +7,7 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Threads.Algebra.Parts use Owned
 from Rattle.ffi_runtime.crate.needs use
     gate-impl-Gate-empty-invariant_of-result-goal,
-    gate-impl-Gate-fill-invariant_of-result-2-goal,
+    gate-impl-Gate-fill-invariant_of-result-in-Goes-goal,
     gate-impl-Gate-give_back-invariant_of-result-goal,
     gate-impl-Gate-hold-invariant_of-result-goal,
     gate-impl-Gate-hold-invariant_of-result-2-goal,
@@ -26,7 +26,7 @@ from Rattle.ffi_runtime.specs.Lemmas.Machine use allowed, refused, replay_next
 from Rattle.ffi_runtime.specs.Gate use
     Event, Refusal, State, after, alone, empties, encode, fills, holds, is_loan, is_outlived, leaves, lent, moved, next, refuses,
     refuses_alone, refuses_held, refuses_shared, releases, renews, replay, retires, returns, shares, taken, takes
-from Rattle.ffi_runtime.specs.Nodes use Holds, IsState, Refuses, link_code, phase_of, status_of, turn_code
+from Rattle.ffi_runtime.specs.Nodes use Holds, IsState, Refuses, Views, count, link_code, phase_of, status_of, turn_code
 from Rattle.ffi_runtime.types use Alone, Lent, Moved, Taken, gate-Status as Status
 from Rattle.history.specs use Log, appended
 from std.Bool use false, true
@@ -131,9 +131,10 @@ gate-impl-Gate-give_back-invariant_of-result = λ known.
     let now = replay known.args.self.log.items in
     let (counts, is, own, _) = found known.args.self.own known.in-Taken.is known.ranges.self-invariant.fits in
     let goes : next now returns ≡ record { epoch = now.epoch; atom = now.atom; phase = lent known.in-Taken.loan 0 } = grind (auto, is) in
+    let lends : count known.args.turn.link ≡ link_code now.atom known.in-Taken.loan = grind (auto, is, own) in
     record {
-      fits = stands_for (Lent known.in-Taken.loan 0 known.new.result (record { mine = known.borrow-update.new; link = known.args.turn.link })) known.borrow-update-2.new known.args.self.link.1.name (now_is returns known.append.ensures.value goes)
-          (grind, refl, grind (auto, is, own), ((grind, grind, grind (auto, is, own)), grind (auto, is, own), grind));
+      fits = stands_for (Lent known.in-Taken.loan 0 known.new.result (record { mine = known.borrow-update.new; link = known.args.turn.link; view = known.args.turn.view })) known.borrow-update-2.new known.args.self.link.1.name (now_is returns known.append.ensures.value goes)
+          (grind, refl, grind (auto, is, own), ((grind, grind, lends, subst (Views known.args.turn.view) (sym known.requires.1.0.2 ∙ lends) known.requires.1.0.3), grind (auto, is, own), grind));
     }
 
 pub gate-impl-Gate-renew-invariant_of-result {𝓁} : gate-impl-Gate-renew-invariant_of-result-goal {𝓁}
@@ -142,8 +143,8 @@ gate-impl-Gate-renew-invariant_of-result = λ known.
     let (counts, is, own, _) = found known.args.self.own known.in-Taken.is known.ranges.self-invariant.fits in
     let goes : next now (renews known.args.loan known.args.fresh) ≡ record { epoch = now.epoch + 1; atom = known.args.fresh; phase = lent known.args.loan 0 } = grind (auto, is) in
     record {
-      fits = stands_for (Lent known.args.loan 0 known.new.result (record { mine = known.borrow-update.new; link = known.args.turn.link })) known.borrow-update-2.new known.args.self.link.1.name (now_is (renews known.args.loan known.args.fresh) known.append.ensures.value goes)
-          (grind, refl, grind (auto, is, own), ((grind, grind, grind (auto, is, own)), grind (auto, is, own), grind));
+      fits = stands_for (Lent known.args.loan 0 known.new.result (record { mine = known.borrow-update.new; link = known.args.turn.link; view = known.args.turn.view })) known.borrow-update-2.new known.args.self.link.1.name (now_is (renews known.args.loan known.args.fresh) known.append.ensures.value goes)
+          (grind, refl, grind (auto, is, own), ((grind, grind, grind (auto, is, own), known.requires.2.0.3), grind (auto, is, own), grind));
     }
 
 pub gate-impl-Gate-empty-invariant_of-result {𝓁} : gate-impl-Gate-empty-invariant_of-result-goal {𝓁}
@@ -152,12 +153,12 @@ gate-impl-Gate-empty-invariant_of-result = λ known.
     let (counts, is, own, _) = found known.args.self.own known.in-Taken.is known.ranges.self-invariant.fits in
     let goes : next now empties ≡ record { epoch = now.epoch + 1; atom = now.atom; phase = moved } = grind (auto, is) in
     record {
-      fits = stands_for (Moved known.in-Taken.name (record { mine = known.borrow-update.new; link = known.args.turn.link })) known.borrow-update-2.new known.args.self.link.1.name (now_is empties known.append.ensures.value goes)
-          (grind, refl, grind (auto, is, own), (grind, grind, grind));
+      fits = stands_for (Moved known.in-Taken.name (record { mine = known.borrow-update.new; link = known.args.turn.link; view = known.args.turn.view })) known.borrow-update-2.new known.args.self.link.1.name (now_is empties known.append.ensures.value goes)
+          (grind, refl, grind (auto, is, own), (grind, grind, grind, known.requires.2.0.3));
     }
 
-pub gate-impl-Gate-fill-invariant_of-result-2 {𝓁} : gate-impl-Gate-fill-invariant_of-result-2-goal {𝓁}
-gate-impl-Gate-fill-invariant_of-result-2 = λ known.
+pub gate-impl-Gate-fill-invariant_of-result-in-Goes {𝓁} : gate-impl-Gate-fill-invariant_of-result-in-Goes-goal {𝓁}
+gate-impl-Gate-fill-invariant_of-result-in-Goes = λ known.
     let now = replay known.args.self.log.items in
     let (counts, is, own, _) = found known.args.self.own known.in-Moved.is known.ranges.self-invariant.fits in
     let goes : next now (fills known.args.fresh) ≡ record { epoch = now.epoch; atom = known.args.fresh; phase = lent false 0 } =
@@ -212,9 +213,10 @@ gate-impl-Gate-release-invariant_of-result = λ known.
     let now = replay known.args.self.log.items in
     let (counts, is, own, _) = found known.args.self.own known.in-Alone.is known.ranges.self-invariant.fits in
     let goes : next now releases ≡ record { epoch = now.epoch; atom = now.atom; phase = lent true 0 } = grind (auto, is) in
+    let lends : count known.args.turn.link ≡ link_code now.atom true = grind (auto, is, own) in
     record {
-      fits = stands_for (Lent true 0 known.new.result (record { mine = known.borrow-update.new; link = known.args.turn.link })) known.borrow-update-2.new known.args.self.link.1.name (now_is releases known.append.ensures.value goes)
-          (grind, refl, grind (auto, is, own), ((grind, grind, grind (auto, is, own)), grind (auto, is, own), grind));
+      fits = stands_for (Lent true 0 known.new.result (record { mine = known.borrow-update.new; link = known.args.turn.link; view = known.args.turn.view })) known.borrow-update-2.new known.args.self.link.1.name (now_is releases known.append.ensures.value goes)
+          (grind, refl, grind (auto, is, own), ((grind, grind, lends, subst (Views known.args.turn.view) (sym known.requires.0.2 ∙ lends) known.requires.0.3), grind (auto, is, own), grind));
     }
 
 pub gate-impl-Gate-retire-invariant_of-result {𝓁} : gate-impl-Gate-retire-invariant_of-result-goal {𝓁}

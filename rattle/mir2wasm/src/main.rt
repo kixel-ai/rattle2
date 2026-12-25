@@ -1,4 +1,4 @@
-//! `mir2wasm EXPORT... <program.mir >module.wasm` compiles the MIR that `mirtext program` prints to WebAssembly.
+//! `mir2wasm EXPORT... <program.mir >module.wasm` compiles the MIR that `snek inspect mir` prints to WebAssembly.
 //! `mir2wasm --covered EXPORT...` says for which of these functions the module is proven to do what the MIR says.
 //!
 //! It takes only what `rattle/spike`, `rattle/comb` and the varints of `rattle/moq_coding` need, and refuses the rest by

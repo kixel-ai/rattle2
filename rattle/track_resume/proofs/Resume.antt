@@ -1,0 +1,203 @@
+-- What the loops of the state keep true, and what its steps ask for and give up.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Resume ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_resume.crate.needs use
+    resume-impl-Resume-ask-returns-clause-asked-goal, resume-impl-Resume-ask-returns-clause-grows-goal,
+    resume-impl-Resume-ask-returns-clause-still-goal, resume-impl-Resume-ask-returns-clause-under-goal,
+    resume-impl-Resume-find-open-preserved-goal, resume-impl-Resume-lose-runs-preserved-goal, resume-impl-Resume-new-returns-goal,
+    resume-impl-Resume-reap-open-preserved-goal, resume-impl-Resume-supply-returns-clause-asked-goal,
+    resume-impl-Resume-subscribe-returns-clause-asked-goal, resume-impl-Resume-subscribe-returns-clause-grows-goal,
+    resume-impl-Resume-subscribe-returns-clause-under-goal, resume-impl-Resume-tidy-returns-clause-grows-goal, resume-impl-Resume-tidy-returns-clause-well-goal,
+    resume-impl-Resume-unroute-returns-clause-under-goal
+from Rattle.rangemap.specs.Ranges use Runs
+from Rattle.track_resume.crate.proofs.Lists use all-app, any-app, by_bool, grows-app, grows-on, stays
+from Rattle.track_resume.specs use
+    AreKept, AreUnder, Grows, IsBelow, IsUnder, Waits, among, asks, covers, is_asked, is_brought, is_open, is_owed, is_owed_by, is_owed_of, is_told, is_written, owes_of, tells, Well
+from Rattle.track_resume.types use feeds-Feed as Feed, resume-Open as Open, resume-Resume as State
+from Rattle.track_resume.types.command-Command use Fill, Lose, Subscribe
+from RattleGenerated.Prelude use None, Option, Some, [], drop, eqb, false, inl, inr, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌++◌, ◌⊎◌, ◌+◌, ◌||◌, ◌≡◌, ◌∷◌
+from Prim.Native.Nat use suc, zero
+from native.List use get_elem?
+from std.List use List
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+one-less : {A : Type 0} (list : List A) (index : ℕ) (it : A) → get_elem? list index ≡ Some it → drop index list ≡ it ∷ drop (index + 1) list
+one-less [] _ _ is = absurd (grind_qf only is)
+one-less (_ ∷ _) zero _ is = grind is
+one-less (_ ∷ rest) (suc index) it is = grind only (one-less rest index it is)
+
+pub resume-impl-Resume-find-open-preserved {𝓁} : resume-impl-Resume-find-open-preserved-goal {𝓁}
+resume-impl-Resume-find-open-preserved known =
+    let all = known.args.self.now.«open» in
+    let less = one-less all known.«open».index known.element-value.value (grind (known.element-value.is, known.deref.ensures.value)) in
+    (grind, grind (known.«open».invariant.1, less))
+
+pub resume-impl-Resume-lose-runs-preserved {𝓁} : resume-impl-Resume-lose-runs-preserved-goal {𝓁}
+resume-impl-Resume-lose-runs-preserved known =
+    let run = known.in-Some.field-0 in
+    let out = known.runs.out in
+    let covered : (key : ℕ) → covers known.runs.runs-iterator key ≡ (among run key || covers known.borrow-next.new key) = λ key. grind in
+    let told : (key : ℕ) → is_told key known.borrow-push.new ≡ (is_told key out || among run key) =
+      λ key. grind only (known.push.ensures.value, any-app (tells key) out [ Lose run.start run.end ]) in
+    ( λ key is. elim (known.runs.invariant.0 key is) [
+        | inl left ↦ grind only (left, covered key, told key)
+        | inr was ↦ inr (grind only (was, told key)) ]
+    , subst (Grows known.args.out.old) (sym known.push.ensures.value) (grows-app known.args.out.old out _ known.runs.invariant.1)
+    )
+
+pub resume-impl-Resume-reap-open-preserved {𝓁} : resume-impl-Resume-reap-open-preserved-goal {𝓁}
+resume-impl-Resume-reap-open-preserved known =
+    let it = known.in-Some.field-0 in
+    let feeds = known.args.self.old.feeds in
+    let missing = known.args.missing.now in
+    let (kept, grows) = known.«open».invariant in
+    let key : known.group-key.result ≡ it.owed.group = known.group-key.ensures.value in
+    elim known.after-if-contains.branch [
+      | inl way ↦
+          ( subst (AreKept missing feeds) (sym (way.self-open-is ∙ way.push.ensures.value))
+              (all-app _ known.«open».self-open [ it ] kept
+                (elim way.after-if-contains-in-Some.branch [
+                  | inl of ↦ inr (grind only (of.if-contains.is, known.contains.ensures.value, key))
+                  | inr of ↦ inl (grind only (of.if-writes.is, of.writes.ensures.value, key)) ], _))
+          , subst (Grows known.args.out.old) (sym way.out-is) grows )
+      | inr way ↦
+          ( subst (AreKept missing feeds) (sym way.self-open-is) kept
+          , subst (Grows known.args.out.old) (sym (way.out-is ∙ way.push-else-writes.ensures.value))
+              (grows-app known.args.out.old known.«open».out _ grows) )
+    ]
+
+pub resume-impl-Resume-new-returns {𝓁} : resume-impl-Resume-new-returns-goal {𝓁}
+resume-impl-Resume-new-returns known = record {
+    under = subst (AreUnder None 0) (sym known.new-6.ensures.value) _;
+    asked = λ _ _ _. inl (refl, refl);
+    awaited = λ key is. absurd (grind only (is, known.new-5.ensures.value))
+  }
+
+pub free : (from : ℕ) (feeds : List Feed) → AreUnder None from feeds
+free _ [] = _
+free from (_ ∷ rest) = (_, free from rest)
+
+pub resume-impl-Resume-unroute-returns-clause-under {𝓁} : resume-impl-Resume-unroute-returns-clause-under-goal {𝓁}
+resume-impl-Resume-unroute-returns-clause-under known = subst IsUnder (sym known.end-self) (free known.args.self.old.from known.args.self.old.feeds)
+
+-- ---- What is asked
+
+-- One more feed of the route's own source may bring anything.
+own-more : (it : State) (source : ℕ) (feed : Feed) → it.route ≡ Some source → IsUnder it → feed.source ≡ source
+    → AreUnder it.route it.from (it.feeds ++ [ feed ])
+own-more it source feed is under own = all-app (IsBelow it.route it.from) it.feeds [ feed ] under
+    (subst (λ (route : Option ℕ). IsBelow route it.from feed) (sym is) (λ other. absurd (other own)), _)
+
+pub resume-impl-Resume-subscribe-returns-clause-under {𝓁} : resume-impl-Resume-subscribe-returns-clause-under-goal {𝓁}
+resume-impl-Resume-subscribe-returns-clause-under known =
+    let new = known.borrow-feed.new in
+    let under : IsUnder new = subst IsUnder (sym known.feed-feed.ensures.value)
+      (own-more known.args.self.old known.args.source _ known.requires.0 known.requires.1 refl) in
+    subst IsUnder (sym known.end-self) under
+
+pub resume-impl-Resume-subscribe-returns-clause-asked {𝓁} : resume-impl-Resume-subscribe-returns-clause-asked-goal {𝓁}
+resume-impl-Resume-subscribe-returns-clause-asked known key is =
+    let source = known.args.source in
+    let old = known.args.self.old in
+    let from = old.from in
+    let one : Feed = record { id = known.feed-feed.result; source = source; owes = known.borrow-insert.new } in
+    let feeds : known.args.self.new.feeds ≡ old.feeds ++ [ one ] =
+      ap (λ (it : State). it.feeds) known.end-self ∙ ap (λ (it : State). it.feeds) known.feed-feed.ensures.value in
+    let has = any-app (owes_of (Some source) key) old.feeds [ one ] in
+    let owes : covers one.owes key ≡ true → ltb key from ≡ false =
+      λ is. grind (known.insert.ensures.value key, known.new-owes.ensures.value, is) in
+    by_bool (is_owed_by source key old.feeds) (λ was. inl was)
+      (λ wasn't. inr (grind only (known.push.ensures.value, has, feeds, is, wasn't, owes,
+        any-app (asks source key) known.args.out.old [ Subscribe known.feed-feed.result source from ])))
+
+pub resume-impl-Resume-subscribe-returns-clause-grows {𝓁} : resume-impl-Resume-subscribe-returns-clause-grows-goal {𝓁}
+resume-impl-Resume-subscribe-returns-clause-grows known = subst (Grows known.args.out.old) (sym known.push.ensures.value)
+    (grows-app known.args.out.old known.args.out.old _ (stays known.args.out.old))
+
+owed-by-one : (of : Option ℕ) (key : ℕ) (feeds : List Feed) → is_owed_of of key feeds ≡ true → is_owed key feeds ≡ true
+owed-by-one _ _ [] is = is
+owed-by-one of key (feed ∷ rest) is =
+    by_bool (owes_of of key feed) (λ this. grind only this) (λ this. grind only (owed-by-one of key rest (grind only (is, this))))
+
+pub resume-impl-Resume-ask-returns-clause-asked {𝓁} : resume-impl-Resume-ask-returns-clause-asked-goal {𝓁}
+resume-impl-Resume-ask-returns-clause-asked known key is = elim known.after-match-hull.branch [
+    | inl way ↦
+        let run = way.in-Some.field-0 in
+        let one : Feed = record { id = way.feed-feed.result; source = known.args.source; owes = known.args.groups } in
+        let feeds : known.args.self.new.feeds ≡ known.args.self.old.feeds ++ [ one ] = ap (λ it. it.feeds) way.feed-feed.ensures.value in
+        let inside : among run key ≡ true = grind (way.in-Some.is, known.hull.ensures.value, is) in
+        ( grind only (feeds, is, any-app (owes_of (Some known.args.source) key) known.args.self.old.feeds [ one ])
+        , grind only (way.push.ensures.value, inside, any-app (asks known.args.source key) known.args.out.old
+            [ Fill way.feed-feed.result known.args.source run.start run.end ]) )
+    | inr way ↦ absurd (grind (way.in-None.is, known.hull.ensures.value, is))
+  ]
+
+pub resume-impl-Resume-ask-returns-clause-still {𝓁} : resume-impl-Resume-ask-returns-clause-still-goal {𝓁}
+resume-impl-Resume-ask-returns-clause-still known of key is = elim known.after-match-hull.branch [
+    | inl way ↦ grind only (ap (λ it. it.feeds) way.feed-feed.ensures.value, is, any-app (owes_of of key) known.args.self.old.feeds
+        [ record { id = way.feed-feed.result; source = known.args.source; owes = known.args.groups } ])
+    | inr way ↦ grind only (way.end-self, is)
+  ]
+
+pub resume-impl-Resume-ask-returns-clause-under {𝓁} : resume-impl-Resume-ask-returns-clause-under-goal {𝓁}
+resume-impl-Resume-ask-returns-clause-under known under = elim known.after-match-hull.branch [
+    | inl way ↦ subst IsUnder (sym way.feed-feed.ensures.value) (own-more known.args.self.old known.args.source _ known.requires under refl)
+    | inr way ↦ subst IsUnder (sym way.end-self) under
+  ]
+
+pub resume-impl-Resume-ask-returns-clause-grows {𝓁} : resume-impl-Resume-ask-returns-clause-grows-goal {𝓁}
+resume-impl-Resume-ask-returns-clause-grows known = elim known.after-match-hull.branch [
+    | inl way ↦ subst (Grows known.args.out.old) (sym way.push.ensures.value)
+        (grows-app known.args.out.old known.args.out.old _ (stays known.args.out.old))
+    | inr way ↦ subst (Grows known.args.out.old) (sym way.end-out) (stays known.args.out.old)
+  ]
+
+pub resume-impl-Resume-supply-returns-clause-asked {𝓁} : resume-impl-Resume-supply-returns-clause-asked-goal {𝓁}
+resume-impl-Resume-supply-returns-clause-asked known key wanted open' =
+    let old = known.args.self.old in
+    let source = known.args.source in
+    by_bool (is_owed key old.feeds)
+      (λ is. grind (known.ask.ensures.still None key is))
+      (λ isn't.
+        let by : is_owed_by source key old.feeds ≡ false =
+          by_bool (is_owed_by source key old.feeds) (λ is. absurd (grind only (owed-by-one (Some source) key old.feeds is, isn't))) (λ is. is) in
+        let needed : covers known.borrow-take.new key ≡ true = grind in
+        grind (owed-by-one (Some source) key known.borrow-ask-2.new.feeds (known.ask.ensures.asked key needed).0))
+
+-- ---- What is left
+
+brought : (missing : Runs ⊤) (feeds : List Feed) («open» : List Open) (key : ℕ) → AreKept missing feeds «open» → is_open key «open» ≡ true
+    → (is_brought key feeds «open» || covers missing key) ≡ true
+brought _ _ [] _ _ is = absurd (grind_qf only is)
+brought missing feeds (it ∷ rest) key (this, each) is =
+    by_bool (eqb it.owed.group key)
+      (λ same. elim this [ | inl way ↦ grind only (same, way) | inr way ↦ grind only (same, way) ])
+      (λ other. grind only (brought missing feeds rest key each (grind only (is, other)), other))
+
+pub resume-impl-Resume-tidy-returns-clause-well {𝓁} : resume-impl-Resume-tidy-returns-clause-well-goal {𝓁}
+resume-impl-Resume-tidy-returns-clause-well known =
+    let old = known.args.self.old in
+    let feeds = known.retire-feeds.result in
+    let «open» = known.borrow-reap-2.new.«open» in
+    let missing : (key : ℕ) → covers known.borrow-take.new key ≡ (not (covers old.settled key) && covers old.wanted key) = λ key. grind in
+    let held : AreKept known.borrow-take.new feeds «open» =
+      subst (λ (feeds : List Feed). AreKept known.borrow-take.new feeds «open») (ap (λ it. it.feeds) known.reap.ensures.rest) known.reap.ensures.held in
+    subst Well (sym (known.end-self ∙ ap (λ (it : State). record it { is_over = known.after-if-is_ended.self-is_over }) known.reap.ensures.rest)) (record {
+      under = known.retire-feeds.ensures.under old.route old.from (subst (AreUnder old.route old.from) (sym known.replace.ensures.value) known.requires.0);
+      asked = λ key wanted settled. elim (known.requires.1 key wanted settled) [
+        | inl waits ↦ inl waits
+        | inr owed ↦ inr (known.retire-feeds.ensures.owed None key (grind only (missing key, wanted, settled))
+            (subst (λ feeds. is_owed key feeds ≡ true) (sym known.replace.ensures.value) owed)) ];
+      awaited = λ key is. grind only (brought known.borrow-take.new feeds «open» key held is, missing key)
+    })
+
+pub resume-impl-Resume-tidy-returns-clause-grows {𝓁} : resume-impl-Resume-tidy-returns-clause-grows-goal {𝓁}
+resume-impl-Resume-tidy-returns-clause-grows known =
+    let out = known.args.out.old in
+    let now = grows-on out known.borrow-retire.new known.borrow-reap.new known.retire-feeds.ensures.told known.reap.ensures.grows in
+    elim known.after-if-is_ended.branch [
+      | inl way ↦ subst (Grows out) (sym way.push.ensures.value) (grows-app out known.borrow-reap.new _ now)
+      | inr way ↦ subst (Grows out) (sym way.end-out) now
+    ]

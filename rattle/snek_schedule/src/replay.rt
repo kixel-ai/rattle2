@@ -4,15 +4,15 @@
 
 use crate::schedule::{Ended, Found, Kind, Mark, Order, Policy, Schedule};
 use snek_key::request::Entry;
-use snek_ledger::ledger::{Ledger, State};
+use snek_ledger::ledger::State;
 use snek_ledger::replay::{Reader, hashed};
 
-/// Reads a plan, what a schedule has to know of each step, the policy and how many may run at once. None inside if that has no end.
+/// Reads a plan, what a schedule has to know of each step, the policy and the budget. None inside if that has no end.
 pub fn schedule(reader: &mut Reader<'_>) -> Option<Option<Schedule>> {
-    let Ledger { toolchain, steps, states: _ } = reader.ledger()?;
+    let (toolchain, steps) = reader.plan()?;
     let mut kinds = Vec::new();
     'kinds: for _ in 0..steps.len() {
-        kinds.push(Kind { rank: reader.number()?, is_reusable: reader.flag()? });
+        kinds.push(Kind { rank: reader.number()?, weight: reader.number()?, is_reusable: reader.flag()? });
     }
     let policy = match reader.byte()? {
         0 => Policy::Reuse,
@@ -34,7 +34,7 @@ fn files(reader: &mut Reader<'_>) -> Option<Vec<Entry>> {
 }
 
 /// Does all that the bytes say to one schedule, up to the first thing that they don't say whole. After the plan come each step's rank
-/// and whether it is reusable, the policy and how many may run at once. Then each is
+/// and weight and whether it is reusable, the policy and the budget. Then each is
 ///
 /// - 0, for what is next,
 /// - 1 or 2 and a step, for what the cache has, with files for 1,

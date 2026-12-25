@@ -96,10 +96,10 @@ test-migrate: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove the programs we translate with the pinned Rattle, or only these, keep their MIR, and rewrite its hash and the interpreter's answers.
+# Prove the programs we translate with the pinned Rattle, keep their MIR, and rewrite its hash and the interpreter's answers. With crates, do so for these and each program that uses one and has the MIR of other sources. `--upload` then uploads that MIR.
 [group('core')]
-mir *programs: toolchain
-    quest gate rattle/snek.sh prove --write {{ programs }}
+mir *arguments: toolchain
+    quest gate rattle/snek.sh prove --write --affected {{ arguments }}
 
 # Find where each statement of these programs is written, which `just c --debug` needs on any host, and write the hash of that to their lines.sha256. Rattle compiles them again for that, so it needs x86-64 Linux. `just mir` does it again for those that have one, and `just upload` uploads the lines too.
 [group('core')]
@@ -246,10 +246,10 @@ stdlib:
 stdlib32: toolchain
     quest gate --timeout 2h rattle/stdlib32/run.sh
 
-# Rewrite just what the catalog says of these programs, or of all that we translate, from their MIR. Takes a second for each.
+# Print which functions of these programs, or of all that we translate, are proved only for pointers of 64 bits. Takes a second for each.
 [group('spikes')]
 stdlib32-programs *programs:
-    rattle/snek.sh fetch {{ programs }}
+    rattle/snek.sh fetch {{ programs }} >&2
     quest gate python3 -I rattle/stdlib32/reach.py {{ programs }}
 
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.

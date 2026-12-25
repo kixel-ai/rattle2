@@ -5,7 +5,7 @@
 //!
 //! Only what proves or prints a program needs them. What only builds from MIR that Git has the hash of never gets them.
 
-use crate::repo::{PARTS, crate_of, output};
+use crate::repo::{PARTS, crate_of, is_of_cargo, output};
 use crate::store::{Store, set_mode};
 use crate::upstream::{Blobs, git, listed};
 use anyhow::{Context, Result, anyhow, ensure};
@@ -97,6 +97,9 @@ impl Tree {
             let Some(inside) = inside.filter(|_| part.is_some_and(|it| PARTS.contains(&it))) else {
                 continue;
             };
+            if is_of_cargo(inside) {
+                continue;
+            }
             // It would be more than a line of `sources.sha256`.
             ensure!(
                 !path.contains('\n'),

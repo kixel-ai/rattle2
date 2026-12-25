@@ -26,7 +26,6 @@ Steps once [moq-dev/kodecs#539](https://github.com/moq-dev/kodecs/issues/539) la
 ## Required
 
 - [Cut rattle2 over from GitHub Releases to mir.moq.dev](/quest/m9/graduate/r2-bucket-cutover.md) - provides `mir.moq.dev` for `kodecs` MIR fetch/upload
-- [Zero-build-dep Rust generation and crates.io .rs materialization](/quest/m9/graduate/crates-io-materialize.md) - supplies `snek rs emit` and `snek rs materialize` for `kodecs`
 
 ## Hosts
 

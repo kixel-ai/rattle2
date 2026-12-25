@@ -1388,7 +1388,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             dry_run,
             json: is_json,
         }) => {
-            let done = store::collect(&cache()?, limits, SystemTime::now(), dry_run)?;
+            let now = SystemTime::now();
+            let mut done = store::collect(&cache()?, limits, now, dry_run)?;
+            let rust = rs::cache::Cache::new(&cache()?).collect(limits, now, dry_run)?;
+            done.copies = done.copies.saturating_add(rust.files);
+            done.freed = done.freed.saturating_add(rust.freed);
+            done.left = done.left.saturating_add(rust.left);
             if is_json {
                 println!("{}", json(&done)?);
             } else {
@@ -1564,7 +1569,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Task::Rs { task } => rs::run(task).map(|()| ExitCode::SUCCESS),
+        Task::Rs { task } => rs::run(task, limits).map(|()| ExitCode::SUCCESS),
         Task::C(task) => c::run(task).map(|()| ExitCode::SUCCESS),
         Task::Js(it) => js::run(it).map(|()| ExitCode::SUCCESS),
         Task::Ffi(task) => ffi::run(task).map(|()| ExitCode::SUCCESS),

@@ -17,6 +17,13 @@ Not in scope: publishing, and replacing a package of `moq`.
 - A map is a value of `js_std` too. Give it a class in the runtime's `values.ts` and a rule in `mir2js/src/shell.rs`, as a `Vec` has. `js_std` can only have the functions for keys and values that it knows, so a crate with others has its own, as with a `Vec` of its structs.
 - Only functions of `alloc`, `std`, `heap` and `js_std` are shared, with the same generic arguments and the same memory. Those of `core` stay in each package, as they are small and get faster with what is known of one caller.
 
+**The standard library**
+
+Two points wait for the maintainer, and neither holds up a crate of today:
+
+- May a package have the functions for a `Vec` of another crate's struct? `snek js` refuses such an export by name, as only the struct's own crate can have them. Recommended: yes. `moq_track` gives a `Vec<track_demand::Range>` and `moq_route` a `Vec<kixel_node::Report>`, and neither of those two crates has a package. It means dropping one condition in `Elements::check` of [`shell.rs`](/mir2js/src/shell.rs), and a page with two such packages gets some 800 gzipped bytes twice.
+- Does `js_std::Object` stay, a value of JavaScript's own that Rattle can only move and copy? Recommended: drop it, as no crate in Rattle can take or give one, so only JavaScript would use a `Vec` of them, and it has arrays.
+
 **What the core spike leaves out**
 
 - **`BTreeMap`:** replace calls to Rattle's by the B-tree in rust2's `nightly/ts/runtime/rs/collections.ts`, with nodes of up to 11 keys.

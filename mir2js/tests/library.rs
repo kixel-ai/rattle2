@@ -152,50 +152,50 @@ fn a_function_with_a_caller_elsewhere() {
     assert_eq!(left, run::Left::default());
 }
 
-/// Two packages have a `Vec` of the same struct, and each has the functions for it.
+/// A package has the functions for a `Vec` of its crate's own struct, and no other package can export one.
 #[test]
 fn a_vec_of_another_crates_type() {
     const ONE: &str = "public_type a::One {\nlifetime \"'a\"\nderive \"Clone\"\nderive \"Copy\"\nfield \"it\" \"u32\" public\n}\n";
-    const SAME: &str = "
-        type a::One { variant(u32) }
-        fn NAME {
-            term t0 = a::One term t1 = alloc::alloc::Global term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\"
-            term t3 = alloc::vec::Vec<t0, t1, t2>";
-    let source = |name: &str, function: &str, types: &str, body: &str, interface: &str| {
-        let head = format!("{name}::{function}{types}");
+    let source = |name: &str| {
         Source {
-            name: name.into(),
-            mir: format!("{} {body} }}", SAME.replace("NAME", &head)),
-            interface: format!(
-                "crate {name} \"x86_64-linux\"\npublic_fn {name}::{function} {{\n{interface}}}\n{ONE}"
-            ),
-            exports: Exports {
-                plain: vec![format!("{name}::{function}")],
-                ..Exports::default()
-            },
-        }
+        name: name.into(),
+        mir: format!(
+            "type a::One {{ variant(u32) }}
+             fn {name}::made() -> t3 {{
+                 term t0 = a::One term t1 = alloc::alloc::Global term t2 = impl \"alloc::alloc::impl-Allocator-for-Global\"
+                 term t3 = alloc::vec::Vec<t0, t1, t2>
+                 let _0: t3 _0 = call js_std::vec::new<t0>() return _0
+             }}"
+        ),
+        interface: format!(
+            "crate {name} \"x86_64-linux\"\npublic_fn {name}::made {{\n\
+             result \"Vec<One<'_>>\" \"alloc::vec::Vec\" \"a::One\"\n}}\n{ONE}"
+        ),
+        exports: Exports {
+            plain: vec![format!("{name}::made")],
+            ..Exports::default()
+        },
+    }
     };
-    let vec = "\"Vec<One<'_>>\" \"alloc::vec::Vec\" \"a::One\"\n";
-    let made = "let _0: t3 _0 = call js_std::vec::new<t0>() return _0";
-    let own = source("a", "made", "() -> t3", made, &format!("result {vec}"));
-    let count = "let _1: usize _1 = call js_std::vec::len<t0>(_0) return _1";
-    let taken = format!("parameter all \"&{}result \"usize\"\n", &vec[1..]);
-    let other = source("b", "count", "(_0: non_null) -> usize", count, &taken);
 
     let folder = tempfile::tempdir().expect("a folder");
-    for own in [own, other] {
-        run::packages(Some(&own), false, folder.path());
-    }
+    run::packages(Some(&source("a")), false, folder.path());
     let text = "\
-        import * as a from \"./a/index.ts\";\nimport * as b from \"./b/index.ts\";\n\
-        const all = a.made();\nb.Vec_One_push(all, 7);\na.Vec_One_push(all, 8);\n\
+        import * as a from \"./a/index.ts\";\nconst all = a.made();\na.Vec_One_push(all, 7);\na.Vec_One_push(all, 8);\n\
         const [, last]: [number, number] = a.Vec_One_pop(all);\n\
-        console.log(b.count(all), last, b.Vec_One_get(all, 0)[1]);\n";
-    std::fs::write(folder.path().join("both.ts"), text).expect("a file");
-    run::check_types(folder.path(), "both.ts");
-    let program = folder.path().join("both.ts");
+        console.log(a.Vec_One_len(all), last, a.Vec_One_get(all, 0)[1]);\n";
+    std::fs::write(folder.path().join("own.ts"), text).expect("a file");
+    run::check_types(folder.path(), "own.ts");
+    let program = folder.path().join("own.ts");
     let printed = run::script(run::ENGINES[0], program.to_str().expect("UTF-8"), &[]);
     assert_eq!(printed, "1 8 7\n");
+
+    let error = generate(run::library(), Some(&source("b")), false).map(|_| ());
+    assert_eq!(
+        error.err().as_deref(),
+        Some("in b::made: only the package of `a` can have the functions of a `Vec<a::One>`"),
+        "a `Vec` of another crate's type"
+    );
 }
 
 /// Two crates have to have been proven with the same library, and their packages written with the same one.

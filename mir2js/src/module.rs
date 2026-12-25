@@ -27,6 +27,7 @@ impl<'i> Module<'i> {
             elements: Elements {
                 library,
                 own: BTreeMap::new(),
+                crate_name: interface.name.clone(),
             },
             shells: BTreeMap::new(),
             count: 0,

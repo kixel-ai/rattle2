@@ -67,9 +67,10 @@ impl Place {
 pub struct Elements {
     /// Those that the library has.
     pub library: Vec<Id>,
-    /// Those that this package has to have: each struct and enum that its exports have a `Vec` of. Another package can have them
-    /// too, and either one's functions take the other's `Vec`.
+    /// Those that this package has to have: each struct and enum of its crate that an export has a `Vec` of.
     pub own: BTreeMap<String, (Id, Surface)>,
+    /// The crate that the package is for.
+    pub crate_name: String,
 }
 
 impl Elements {
@@ -82,6 +83,13 @@ impl Elements {
             Type::Named(path, arguments)
                 if arguments.is_empty() && matches!(surface, Surface::Named { .. }) =>
             {
+                // Whether other packages may have them too is still to be decided.
+                let of = path.split("::").next().unwrap_or_default();
+                if plant!(of != self.crate_name, "js-any-crate" => false) {
+                    return Err(format!(
+                        "only the package of `{of}` can have the functions of a `Vec<{path}>`"
+                    ));
+                }
                 self.own.insert(path.clone(), (id, surface.clone()));
                 Ok(())
             }

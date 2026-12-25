@@ -28,6 +28,7 @@ PACKAGES = "library::between_packages"
 ELSEWHERE = "library::a_function_with_a_caller_elsewhere"
 ANOTHER = "library::another_library_is_refused"
 NOBODY = "library::a_vec_that_nobody_has"
+OTHERS = "library::a_vec_of_another_crates_type"
 # Seconds of CPU time for each program that a test starts, of which a right one takes about one. An endless loop ends there, and
 # isn't what any mistake here is to be seen by.
 MOST = 20
@@ -77,6 +78,7 @@ MISTAKES = {
     "js-join": (ANOTHER, "the two aren't one program"),
     "js-same-hash": (ANOTHER, "a package loads with another library"),
     "js-any-vec": (NOBODY, "a `Vec` that nobody has"),
+    "js-any-crate": (OTHERS, "a `Vec` of another crate's type"),
     # A function that changes a `Vec` through a reference that may not.
     "js-any-reference": (PACKAGES, "error TS2578: Unused '@ts-expect-error' directive"),
     # The length and the capacity of a `Vec` the other way around.

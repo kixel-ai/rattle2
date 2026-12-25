@@ -97,7 +97,7 @@ impl Element {
         }
     }
 
-    /// The types that the library has no functions for, and that a crate's exports have a `Vec` of.
+    /// The crate's own types that its exports have a `Vec` of.
     pub fn own(
         emitter: &Emitter,
         elements: &Elements,

@@ -11,6 +11,7 @@ Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`, or r
 [The README](/README.md#moqs-cores-and-their-maps) covers what already landed in PRs #257 and #272 (`snek js` compiles every export of all seven crates with Rattle's `Vec`, `String`, `Arc`, and `BTreeMap`). Once the maintainer picks the web backend below, finish the caller-facing API, parity, and report card:
 
 - **Caller-facing TypeScript `Api` & `.d.ts`:** emit a typed caller-facing wrapper and `.d.ts` for the picked web backend (`mir2wasmgc` or `mir2js`) over a shared `.d.ts` generator in `snek-ffi` (whichever of this quest or [Node and React Native](/quest/m13/ffi-node-and-react-native.md) lands first builds the shared generator and the other consumes it): zero-cost `[Symbol.dispose]()` on owned handles, branded `U53` (proven `<= 2^53 - 1` via `Repr::valid`) vs `U64`/`I64`/`U128`/`I128`, explicit zero-copy `Uint8Array` views for `&[u8]`, and typed handle/struct/enum wrappers in a caller's terms (replacing raw array/start/length and positional-list exports).
+- **Close `mir2js` slice/`&str` boundary holes (if `mir2js` is picked):** if the pick below keeps `mir2js`, close [#370](https://github.com/kixel-ai/rattle2/issues/370) by checking slice backing blocks against every `&mut` `Vec`/`String` block in [`mir2js/src/shell.rs`](/mir2js/src/shell.rs) and [`mir2js/runtime/rs/values.ts`](/mir2js/runtime/rs/values.ts), walking nested headers in `overlaps` past depth 1, typing `&str` blocks read-only so `RattleString_as_str` cannot mutate UTF-8 bytes, and updating [`mir2js/tests/packages.ts`](/mir2js/tests/packages.ts) (`Vec_Sample_extend` self-aliasing test). If `mir2wasmgc` is picked and `mir2js` is not shipped for the web, close [#370](https://github.com/kixel-ai/rattle2/issues/370) as moot (or spin it back out only if `mir2js` stays supported).
 - **Record `qmux` single calls:** [`qmux`](/README.md#qmux) has whole scripts recorded but no single calls; record them first with `rattle/on.sh fedora`.
 - **Differential `moq/js` and Chromium parity:** extend [`compare.ts`](/parity/js/compare.ts) and [`browser.mjs`](/ffi/browser.mjs) to compare against `moq/js` at a pinned commit on recorded and random inputs in Node, Bun, and Chromium.
 - **Whole-script stepping:** run whole scripts through `moq_track` and `moq_route`, checking state after each step so aliasing bugs on copied MIR values show up.
@@ -30,6 +31,10 @@ Not in scope: publishing npm packages, replacing packages in `moq-dev/moq`, or r
 ## Required
 
 - [Benchmark mir2wasmgc and mir2js across real web APIs](/quest/m14/mir2wasmgc-web-api-bench.md) - gives the go or no-go that the pick waits for
+
+## Closes
+
+- [#370](https://github.com/kixel-ai/rattle2/issues/370)
 
 ## Related
 

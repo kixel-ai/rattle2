@@ -147,7 +147,13 @@ fn claim(origin: &origin::Producer, path: &str, random: &mut StdRng) -> origin::
 }
 
 fn include(value: &mut Catalog, random: &mut StdRng) {
-    let name = NAMES[..].choose_weighted(random, |it| if it.contains('.') || it.is_empty() { 1 } else { 4 });
+    let name = NAMES[..].choose_weighted(random, |it| {
+        if it.contains('.') || it.is_empty() {
+            1
+        } else {
+            4
+        }
+    });
     let name = name.expect("some").to_string();
     value.include.remove(&name);
     if random.random_bool(0.8) {
@@ -205,8 +211,7 @@ async fn includes(seed: u64) {
         origin: references,
         named: random.random_bool(0.3),
     };
-    let broadcaster =
-        Broadcaster::start(source, Config::default(), Some(sources), None, &spawner);
+    let broadcaster = Broadcaster::start(source, Config::default(), Some(sources), None, &spawner);
     if random.random_bool(0.5) {
         root.value.sync.interval = Some(Duration::from_secs(2));
     }
@@ -331,7 +336,11 @@ async fn includes(seed: u64) {
 
 #[test]
 fn random_includes() {
-    let number = |name: &str| std::env::var(name).ok().map(|it| it.parse::<u64>().expect("a number"));
+    let number = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .map(|it| it.parse::<u64>().expect("a number"))
+    };
     let first = number("SEED").unwrap_or(0);
     for seed in first..first + number("STREAMS").unwrap_or(100) {
         let runtime = tokio::runtime::Builder::new_current_thread()

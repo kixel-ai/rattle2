@@ -539,9 +539,7 @@ impl Rendition {
         if !self.media.sibling || !self.live.window().ended {
             return;
         }
-        let has_ended = self
-            .port_as_newest()
-            .is_none_or(|it| it.port.is_finished());
+        let has_ended = self.port_as_newest().is_none_or(|it| it.port.is_finished());
         if has_ended {
             return;
         }

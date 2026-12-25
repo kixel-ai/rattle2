@@ -145,7 +145,11 @@ impl Beside {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(super) fn sync(&self, includes: &BTreeMap<String, Include>, entries: &BTreeMap<String, Entry>) {
+    pub(super) fn sync(
+        &self,
+        includes: &BTreeMap<String, Include>,
+        entries: &BTreeMap<String, Entry>,
+    ) {
         let mut listing = port::Listing::new();
         let mut kept = BTreeSet::new();
         for (name, include) in includes {

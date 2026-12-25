@@ -1293,6 +1293,7 @@ public_type origin_route::route::Server {
     implements "Eq"
     drop "origin_route::route::Server::impl-Drop::drop"
 }
+crate origin_index
 crate origin_table
 public_type origin_table::table::End {
     doc End a route goes.

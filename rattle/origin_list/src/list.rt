@@ -3,7 +3,7 @@
 
 ghost { use Rattle.kixel_net.specs as net };
 ghost { use Rattle.origin_route.specs as pick };
-ghost { use Rattle.origin_table.specs as table };
+ghost { use Rattle.origin_table.specs as tables };
 ghost { from Rattle.origin_route.types use Serving, Shown };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,10 +85,10 @@ impl List {
     fn best<'a>(&self, table: &'a Table, name: &Path, prefix: &Path) -> Option<&'a Route>
         ensures {
             result ≡ pick.heard prefix.now.text
-                (table.seen_at table.now.nodes
+                (tables.seen_at table.now.nodes
                     (cond (self.now.scope.is_lookup || (eqb (length name.now.text) 0 && self.now.scope.is_covering)) (net.heads prefix.now.text) [ prefix.now.text ])
                     (specs.shows (record { scope = record { now = self.now.scope }; prefix = prefix })))
-                (table.in_force table.now prefix.now.text self.now.scope.horizon.nodes)
+                (tables.in_force table.now prefix.now.text self.now.scope.horizon.nodes)
                 (cond self.now.scope.is_lookup Serving Shown)
         }
     {

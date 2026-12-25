@@ -2,7 +2,8 @@
 
 pub mod Lemmas
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.hls_grid.specs use UpTo, all_counted, listings, slot_segment
 from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
 from Rattle.hls_escape.types use text-Token as Token
@@ -12,13 +13,14 @@ use Rattle.hls_rendition.types as types
 from Rattle.hls_rendition.types use All, Nothing, Part, Through, Whole, lister-Lister as Lister, share-At as At,
     share-Share as Share, share-Taken as Taken, track-Claim as Claim, track-Open as Open, track-Source as Source, track-Track as Track,
     listed-Listed as Listed, listed-Playlist as Playlist, recording-Lost as Lost, recording-Next as Next,
-    recording-Past as Past, recording-Recording as Recording, Done, Pending, Ready, tracks-Epoch as Epoch, tracks-Tracks as Tracks, tracks-Waiting as Waiting
+    recording-Past as Past, recording-Recording as Recording, Done, Pending, Ready, Millis, Number, tracks-By as By, tracks-Epoch as Epoch,
+    tracks-Standing as Standing, tracks-Tracks as Tracks, tracks-Waiting as Waiting
 from Rattle.hls_window.specs use Consecutive, Follows, upcoming
 from RattleOwnership.References use RefValue
 pub from std.List use map
 from Rattle.hls_window.types use Ended, Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, inl, inr, max, min, not, true, ⊤, ◌&&◌, ◌||◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, inl, inr, leb, ltb, max, min, not, true, ⊤, ◌&&◌, ◌||◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 pub from Rattle.hls_grid.specs use Count, empty, held, state
 pub from Rattle.hls_window.specs use
     Climbs, Each, FindsFrom, GoesOn, IsOneOf, IsSurplus, Serves, all_of, drop, ends, get_elem?, is_gap, length, raised, slot_groups, starts_at
@@ -557,6 +559,51 @@ FindsOpen _ _ _ None = ⊤
 FindsOpen tag segment it (Some (source, groups)) = (one : Open) × HasOpen it.now (Some one) × (one.segment ≡ segment)
     × (it.now.source.tag.text ≡ tag) × (source.now ≡ it.now.source) × (groups.now ≡ one.groups.now)
 
+-- What a URL of either kind asks for isn't there.
+abbrev pub IsMissing : (tag : List ℕ) → By → List Entry → Type 0
+IsMissing tag (Number segment) rows = Each (Unserved tag segment) rows
+IsMissing tag (Millis millis) rows = Each (UnservedAt tag millis) rows
+
+-- Whether a row is what it asks for, or after that.
+abbrev pub reaches : By → Row → Bool
+reaches (Number segment) row = leb segment row.segment
+reaches (Millis millis) row = not (is_gap row) && leb millis (row.media / 1000000)
+
+abbrev pub HasReached : (tag : List ℕ) → By → List Entry → Type 0
+HasReached tag by rows = (index : ℕ) × (it : Entry) × (get_elem? rows index ≡ Some it) × (reaches by it.row ≡ true) × ((tag_of it).text ≡ tag)
+
+-- What it asks for is there, or something after it: a row, one that had that tag until it was cut short, or the one that isn't
+-- complete.
+abbrev pub IsThere : Tracks → (tag : List ℕ) → By → Type 0
+IsThere it tag by = HasReached tag by (entries it) ⊎ elim by [
+  | Number segment ↦ ((one : _) × FindsCut tag segment (entries it) (Some one)) ⊎ ((one : _) × FindsOpen tag segment it (Some one))
+  | Millis _ ↦ ⊥
+]
+
+abbrev pub is_named : (name : List ℕ) → Option Token → Bool
+is_named _ None = false
+is_named name (Some init) = list_eq eqb init.text name
+
+-- Each track that the playlist has rows of, and the newest, with its init segment.
+abbrev pub inits_of : List Track → List (ℕ × Option Token)
+inits_of [] = []
+inits_of (it ∷ rest) = (it.source.id, it.init) ∷ inits_of rest
+
+abbrev pub next_init : Option Waiting → List (ℕ × Option Token)
+next_init None = []
+next_init (Some next) = [ (next.source.id, next.init) ]
+
+abbrev pub newer_inits : Tracks → List (ℕ × Option Token)
+newer_inits it = cond it.is_stale [] (inits_of [ it.now ]) ++ next_init it.next
+
+abbrev pub inits : Tracks → List (ℕ × Option Token)
+inits it = inits_of it.before ++ newer_inits it
+
+-- The first of these whose init segment has this name.
+abbrev pub named : (name : List ℕ) → List (ℕ × Option Token) → Option ℕ
+named _ [] = None
+named name ((id, init) ∷ rest) = cond (is_named name init) (Some id) (named name rest)
+
 -- ---- What a playlist is as a whole
 
 abbrev pub is_live : Window → Bool
@@ -572,9 +619,21 @@ phase_of it = elim it.over [
   ]
 ]
 
+-- More rows arrive.
+abbrev pub IsGoing : Tracks → Type 0
+IsGoing it = phase_of it ≡ Live
+
 -- The init segment of the newest track, once that is built.
 abbrev pub init_of : Tracks → Option Token
 init_of it = elim it.next [ Some next ↦ next.init | None ↦ it.now.init ]
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some it = elim it [ Some _ ↦ true | None ↦ false ]
+
+-- How far it is. What `has_older` leaves out is that tracks before the newest may have rows that already left the playlist.
+abbrev pub IsStanding : Tracks → Standing → Type 0
+IsStanding it result = (result.phase ≡ phase_of it) × (result.has_init ≡ is_some (init_of it))
+    × (result.has_rows ≡ ltb (inherited it) (length (entries it))) × (result.has_older ≡ true → 0 < inherited it)
 
 -- It changes whenever the playlist starts anew.
 abbrev pub epoch_of : Tracks → Epoch

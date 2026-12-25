@@ -21,7 +21,7 @@ pub use export::{
 pub use query::{Reload, child_query, reload, takes_delta};
 pub use range::Range;
 pub use rendition::{Found, LowLatency, Rendition, Served};
-pub use route::{At, File, Include, Place, Route, SegmentName, route};
+pub use route::{File, Include, Place, Route, SegmentName, route};
 
 /// Folds bytes into a hash.
 fn mix(bytes: &[u8]) -> u64 {

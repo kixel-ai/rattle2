@@ -5,7 +5,7 @@ use hls_grid::{self as grid, Slot};
 use hls_mpd::{self as mpd, Manifest, Representation, Span};
 use hls_parts::Answer;
 use hls_playlist::{self as playlist, Kind, master, media};
-use hls_rendition::{Epoch, Recording, Source};
+use hls_rendition::{By, Epoch, Recording, Source};
 
 use crate::cases::{put, put_all, put_option};
 use crate::clock::Clock;
@@ -14,7 +14,7 @@ use crate::export;
 use crate::query::{self, Reload};
 use crate::range::Range;
 use crate::rendition::{Found, LowLatency, Rendition, Served};
-use crate::route::{At, File, Place, route};
+use crate::route::{File, Place, route};
 
 pub use hls_grid::Timestamp;
 pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
@@ -759,12 +759,12 @@ pub fn put_route(path: &[u8], out: &mut Vec<u8>) {
                 out.push(b'.');
             }
             put_all(&name.tag, out);
-            match name.at {
-                At::Number(number) => {
+            match name.by {
+                By::Number(number) => {
                     out.push(b'.');
                     put(number as u128, out);
                 }
-                At::Millis(millis) => {
+                By::Millis(millis) => {
                     put_all(b".t", out);
                     put(millis as u128, out);
                 }

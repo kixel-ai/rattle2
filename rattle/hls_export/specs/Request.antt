@@ -4,11 +4,11 @@ from Prim.Native.Nat use ℕ, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌,
 from Rattle.core.specs.Traits.Cmp use text_eq
 from Rattle.hls_escape.specs use between
 from Rattle.hls_export.types use
-    range-Span as Span, route-At as At, route-File as File, route-Place as Place, route-Route as Route,
-    route-SegmentName as SegmentName, query-Reload as Reload, Closed, For, From, Init, Invalid, Manifest, Master, Media, Millis, Now, Number,
+    range-Span as Span, route-File as File, route-Place as Place, route-Route as Route,
+    route-SegmentName as SegmentName, query-Reload as Reload, Closed, For, From, Init, Invalid, Manifest, Master, Media, Now,
     Segment, Suffix
 from Rattle.hls_playlist.types use master-Kind as Kind, Audio, Video
-from Rattle.hls_rendition.specs use map
+from Rattle.hls_rendition.types use tracks-By as By, Millis, Number
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, min, not, true, ⊤, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌
 from RattleOwnership.References use RefValue
 from native.List use length
@@ -173,13 +173,13 @@ place_parts it = (64 ∷ it.identity) ∷ elim it.include [
 ]
 
 -- `NUMBER`, or `tMILLISECONDS`.
-abbrev pub IsAt : (text : List ℕ) → At → Type 0
+abbrev pub IsAt : (text : List ℕ) → By → Type 0
 IsAt text (Number number) = signed text ≡ Some number
 IsAt text (Millis millis) = (rest : List ℕ) × (text ≡ 116 ∷ rest) × (signed rest ≡ Some millis)
 
 -- `RUN.TAG.AT`, or without a run.
 abbrev pub IsSegmentName : (fields : List (List ℕ)) → SegmentName → Type 0
-IsSegmentName fields it = (at : List ℕ) × IsAt at it.at
+IsSegmentName fields it = (at : List ℕ) × IsAt at it.by
     × (fields ≡ elim it.generation [ None ↦ [ it.tag, at ] | Some generation ↦ [ generation, it.tag, at ] ])
 
 abbrev pub NamesFile : (parts : List (List ℕ)) → File → Type 0

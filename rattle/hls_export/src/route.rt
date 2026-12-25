@@ -1,6 +1,7 @@
 //! The path of a request's URL, which names a file of a broadcast.
 
 use hls_playlist::Kind;
+use hls_rendition::By;
 
 use crate::query::{cut, number};
 
@@ -23,22 +24,13 @@ pub struct Place {
     pub name: Vec<u8>,
 }
 
-/// How a URL names a segment.
-#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
-pub enum At {
-    /// By its number, as media playlists do.
-    Number(u64),
-    /// By the start of its media in milliseconds, as manifests do.
-    Millis(u64),
-}
-
 /// `seg/RUN.TAG.AT.m4s`, or without a run.
 #[derive(Drop)]
 pub struct SegmentName {
     /// The run of the publisher, as `Rendition::label` got it.
     pub generation: Option<Vec<u8>>,
     pub tag: Vec<u8>,
-    pub at: At,
+    pub by: By,
 }
 
 /// What a URL names.
@@ -173,11 +165,11 @@ fn segment(name: &[u8]) -> Option<SegmentName>
         None => (None, one, two),
     };
     let tag = copy(tag);
-    let at = match at.split_first() {
-        Some((b't', millis)) => At::Millis(signed(millis)?),
-        _ => At::Number(signed(at)?),
+    let by = match at.split_first() {
+        Some((b't', millis)) => By::Millis(signed(millis)?),
+        _ => By::Number(signed(at)?),
     };
-    Some(SegmentName { generation, tag, at })
+    Some(SegmentName { generation, tag, by })
 }
 
 /// Whether the parts of a path end with `@IDENTITY/include/ID/KIND/NAME`.

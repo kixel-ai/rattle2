@@ -5,10 +5,11 @@ use hls_grid::Timestamp;
 use hls_mpd::Span;
 use hls_parts::{Answer, Index, Request, Shown};
 use hls_playlist::{Part, Segment, Snapshot, media};
-use hls_rendition::{Epoch, Listed, Next, Recording, Size, Source, Tracks};
+use hls_rendition::{By, Epoch, Listed, Next, Recording, Size, Source, Standing, Tracks};
 use hls_window::{Phase, Window};
 
 use crate::clock::Clock;
+use crate::route::SegmentName;
 
 /// What a request for a playlist with parts says.
 #[derive(Clone, Copy, Drop)]
@@ -429,6 +430,56 @@ impl Rendition {
         }
         let (source, groups) = self.tracks.find_open(tag, segment)?;
         Some((source.id, groups, Served::SoFar))
+    }
+
+    /// Whether a URL is of the run that is under way. One of another run would get other media, as each starts its numbers anew.
+    fn is_current(&self, name: &SegmentName) -> bool
+        ensures { result ≡ true → name.now.generation ≡ specs.run_of self.now.tracks }
+        ensures not { result ≡ false → name.now.generation ≢ specs.run_of self.now.tracks }
+    {
+        match (self.tracks.generation(), &name.generation) {
+            (Some(own), Some(other)) => own.bytes() == other,
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    /// The source and the groups of the segment that a URL names, and which of its parts that URL has. `None` if there is none, or for
+    /// a URL of another run.
+    pub fn fetch(&self, name: &SegmentName) -> Option<(u64, &[u64], Served)>
+        ensures { specs.FetchesNamed self.now name.now result }
+    {
+        if !self.is_current(name) {
+            return None;
+        }
+        match name.by {
+            By::Number(segment) => self.part_groups(&name.tag, segment),
+            By::Millis(millis) => {
+                let it = self.tracks.find_at(&name.tag, millis)?;
+                Some((it.source().id, it.row.groups.starts(), Served::Whole))
+            }
+        }
+    }
+
+    /// Whether the segment that a URL names may still come, so that a request for it waits. A URL of another run never does.
+    pub fn awaits(&self, name: &SegmentName) -> bool
+        ensures { result ≡ true → specs.Awaits self.now.tracks name.now }
+    {
+        self.is_current(name) && self.tracks.awaits(&name.tag, name.by)
+    }
+
+    /// The `id` of the source whose init segment has this name, for its URL. `None` if there is none, or the newest's isn't built yet.
+    pub fn init_source(&self, name: &[u8]) -> Option<u64>
+        ensures { result ≡ specs.named_init name.now (specs.inits self.now.tracks) }
+    {
+        self.tracks.init_source(name)
+    }
+
+    /// How far it is, for `Offer`.
+    pub fn standing(&self) -> Standing
+        ensures { specs.IsStanding self.now.tracks result }
+    {
+        self.tracks.standing()
     }
 
     /// The next part of a segment that waits for it: how long it is, in nanoseconds and bytes, and whether a player can start there.

@@ -28,10 +28,6 @@ Implementation:
 
 - [#383](https://github.com/kixel-ai/rattle2/issues/383)
 
-## Related
-
-- [Run snek alone in any repository, from Nix or a release](/quest/m9/graduate/snek-standalone.md) - PR #332 surfaced this failure when testing standalone `snek ffi` on a plain-value crate
-
 ## Hosts
 
 - linux - verifying generated `<crate>_c` proofs with `snek prove` requires Rattle on x86-64 Linux

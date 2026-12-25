@@ -24,7 +24,7 @@
 - Test `suspend` and `Flow` on `moq_track`, with a cancelled reader and one that is woken before it waits.
 - Plant a `@FastNative` on a function with a loop, a handle freed twice, and a lost wake. See each caught.
 - Measure the calls in the README's table of [other languages](/README.md#other-languages) against rust2's, on HotSpot and ART.
-- [`ffi/test.py`](/ffi/test.py) uses `snek ffi` once [`ffi` is one library of several crates](/quest/m13/rattle-ir-and-ffi-core.md), so whichever of the two quests lands second moves it. Python already binds the four crates that it calls.
+- **Python for [a library of several crates](/README.md#a-library-of-several-crates)**, which `snek ffi` refuses until then, as the extension takes each function from its crate's package in `generated/`. Such a library has one package of its own, with a module for each crate. Then move [`ffi/test.py`](/ffi/test.py) to it.
 
 **Decisions**
 

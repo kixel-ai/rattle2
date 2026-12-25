@@ -1,7 +1,6 @@
 //! The Go that replays the calls of one crate.
 
-use crate::walk::{Answer, Language, Part, Reply, Result, Shape, Text, Walk};
-use serde_json::Value;
+use crate::walk::{Answer, Language, Part, Recorded, Reply, Result, Shape, Text, Walk};
 use snek_ffi::abi::{Abi, Ty};
 use snek_ffi::go::{Go as Names, constant, field, package, pascal, variant};
 use snek_ffi::ir::{Access, Closure, Function, Type};
@@ -10,11 +9,11 @@ use std::fmt::Write;
 struct Go<'a>(Names<'a>);
 
 /// `answered` has the functions whose answer to each line of `cases.txt` the interpreter wrote down.
-pub fn program(abi: &Abi, calls: &[Value], answered: &[&Function]) -> Result<String> {
+pub fn program(abi: &Abi, calls: &[Recorded], answered: &[&Function]) -> Result<String> {
     let (lib, package) = (&abi.prefix, package(abi));
     let of = format!("{package}.");
     let names = Names { abi, package: &of };
-    let blocks = Walk::new(abi.api, Go(names)).blocks(calls, lib)?;
+    let blocks = Walk::new(abi.api, Go(names)).blocks(calls)?;
     let (mut functions, mut steps) = (String::new(), String::new());
     for (n, it) in blocks.iter().enumerate() {
         let lines: String = it.lines.iter().map(|it| format!("\t{it}\n")).collect();

@@ -25,7 +25,7 @@
 - **What the runtime can't do yet**, so refuse it by name, or add it there if an export needs it:
   - A closure that lends gives a slice. A borrow of one value, or one in an `Option` or a `Result`, needs a counterpart.
   - C writes only to lent bytes, as with today's glue.
-- **A view of a value that isn't `Sync` ends with the next use of that value**, also one that only needs a `&`. Today it stands: [`handles.c`](/snek-ffi/replay/handles.c) reads `lent_Tally_page` after `lent_Tally_add`, so that replay and the docs of the header change with this.
+- **A view of a value that isn't `Sync` ends with the next use of that value**, also one that only needs a `&`. Today it stands: [`handles.c`](/snek-ffi/replay/handles.c) and [`handles.cpp`](/snek-ffi/replay/handles.cpp) read `lent_Tally_page` after `lent_Tally_add`, so these replays and the docs of the header change with this.
 - An `Exclusive` has no `Drop`, so whoever ends such a handle takes the value out with `into_inner`.
 - **Proven of each function:** the `requires` of the crate's function holds when it is called, and nothing panics. That each argument it takes is dropped once and a result is C's to free is its types'. `snek ffi` still refuses an export with a `requires` at once, by its rule, and the proof shows that the rule let none through.
 - **Not proven:** that C keeps its side, what a callback in another language does, and all that is written in that language.

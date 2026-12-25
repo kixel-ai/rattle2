@@ -80,6 +80,16 @@ fn rustdoc_tests_what_is_fenced_or_indented() {
         "///     let a = 1;",
         "///\tlet a = 1;",
         "///   ~~~",
+        "/// ```no_run",
+        "/// ```compile_fail,E0594",
+        "/// ```text,should_panic",
+        "/// ```{.wide}",
+        // What comes after another language, with an end that only ends its own.
+        "/// ```text\n/// a\n/// ```\n/// ```\n/// b();\n/// ```",
+        "/// ~~~sh\n/// ```\n/// ~~~\n/// ```\n/// b();",
+        // A comment ends its fences.
+        "/// ```text\nfn f() {}\n/// ```\n/// b();\n/// ```",
+        "//! ```text\n/// ```\n/// b();",
     ] {
         assert!(has_example(text), "{text}");
     }
@@ -88,6 +98,15 @@ fn rustdoc_tests_what_is_fenced_or_indented() {
         "/// A `word`.",
         "///    three more",
         "let a = \"``` \";",
+        "/// ```text\n///     a -> b\n/// ```\n/// more",
+        "/// ````text\n/// ```\n/// a\n/// ````",
+        "/// ~~~plain\n/// ```\n/// ~~~",
+        "//! ```sh\n//! ls\n//! ```\n\n/// ```toml\n/// a = 1\n/// ```",
+        "/// ```json\n/// {}\n/// ```",
+        "/// ```ignore\n/// a();\n/// ```",
+        "/// ```rust,ignore\n/// a();\n/// ```",
+        "/// ```a``` is code.",
+        "/// é",
     ] {
         assert!(!has_example(text), "{text}");
     }

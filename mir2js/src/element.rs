@@ -1,12 +1,13 @@
 //! What a `Vec` that JavaScript has can be of, and how that is called there.
 
 use crate::config::OfVec;
-use crate::describe::{differs, id_of};
+use crate::describe::differs;
 use crate::emit::{Emitter, array_type};
 use crate::form::Leaf;
 use rattle_ir::interface::Interface;
 use rattle_ir::plant;
 use rattle_ir::surface::{STRING, Surface};
+use rattle_ir::typed::written::id_of;
 use rattle_ir::types::{Id, Result, Type};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -240,7 +241,7 @@ impl Element {
             STRING => Surface::String,
             _ => Surface::parse(text)?,
         };
-        let id = id_of(emitter, &surface)?;
+        let id = id_of(emitter.types, &surface)?;
         let shape = Shape::read(emitter, &surface, id)?;
         Ok(Element {
             id,

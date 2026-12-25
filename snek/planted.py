@@ -69,11 +69,15 @@ UNIT = [
     ("plan.rs", "!self.of_program.contains(path)", "true || !self.of_program.contains(path)"),
     ("plan.rs", "index == last_at && *mode != Mode::Tests", "index == last_at"),
     ("repo.rs", "&& !of_program.is_some_and(|it| it.contains(part))", "&& !of_program.is_some_and(|_| false)"),
-    ("repo.rs", "of_program: modules::of_program(&sources)", "of_program: modules::of_program(&sources.into_iter().take(0).collect())"),
-    ("modules.rs", '.filter(|it| it.0 == "mod")', '.filter(|_| true)'),
-    ("modules.rs", " || text.contains(file)", ""),
-    ("modules.rs", "it.split(\"//\").next().unwrap_or(it)", "it"),
+    ("repo.rs", "of_program: of_program(&sources)", "of_program: of_program(&sources.into_iter().take(0).collect())"),
+    ("modules.rs", '.filter(|it| it.0 == b"mod")', '.filter(|_| true)'),
+    ("modules.rs", " || has(text, file)", ""),
+    ("modules.rs", "line.get(..comment.unwrap_or(line.len())).unwrap_or(line)", "line.get(..comment.unwrap_or(0).max(line.len())).unwrap_or(line)"),
     ("modules.rs", "                reached.push(*own);\n", ""),
+    ("modules.rs", "it.first().is_some_and(|it| is_letter(*it))", "it.first().is_some_and(|it| is_letter(*it) || !it.is_ascii())"),
+    # A file that went away while it was read.
+    ("repo.rs", "Digest::of(&self.repo.bytes(&file)?)", "Digest::of(&self.repo.bytes(&file).unwrap_or_default())"),
+    ("repo.rs", "own.to_owned(), self.repo.bytes(file)?)", "own.to_owned(), self.repo.bytes(file).unwrap_or_default())"),
     # What Rattle prints.
     ("goals.rs", "            reader.take(at, line);", "            if line.len() < 200 {\n                reader.take(at, line);\n            }"),
     ("goals.rs", "count.min(MOST_PRINTED) == report.problems.len()", "count.min(MOST_PRINTED) <= report.problems.len()"),
@@ -131,7 +135,7 @@ UNIT = [
     ("store.rs", "digest.parse() == Ok(Digest::of(text.as_bytes()))", "digest.len() == 64"),
     ("repo.rs", "    let kind = fs::symlink_metadata(&whole)", "    let kind = fs::metadata(&whole)"),
     # What decides whether a program's files are of these sources.
-    ("repo.rs", "        parts.extend([&rs.exports, &rs.interpreted, &rs.shown]", "        parts.extend([&rs.interpreted, &rs.interpreted, &rs.shown]"),
+    ("repo.rs", "        parts.extend([&it.exports, &it.interpreted, &it.shown]", "        parts.extend([&it.interpreted, &it.interpreted, &it.shown]"),
     ("repo.rs", "        parts.push(manifest.chain(it).unwrap_or_default().join(\" \"));\n", ""),
     ("repo.rs", "            owners.max_by_key(|it| it.len())", "            owners.min_by_key(|it| it.len())"),
     ("repo.rs", "file.exists() || !folder.join(\"proofs\").exists()", "true"),

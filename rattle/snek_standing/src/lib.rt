@@ -3,11 +3,17 @@
 //! [`settle`](standing::settle) takes a claim for `Conditional` only if the plan has the steps of that proof for these crates, as
 //! [`snek_plan`](../../snek_plan/src/covers.rt) does for `Proven`. [`with_record`](records::with_record) adds what a record of an
 //! earlier run says, which is never that something is proven now.
+//!
+//! Two things of a crate decide what a proof of it may leave out: whether it [declares foreign code](foreign::declares_foreign), and
+//! which files [only its program has](modules::of_program). Both come from the text of its files, and never from who planned it.
 
 #![never_panics]
 #![total]
 
 pub mod assumes;
+pub mod foreign;
+pub mod modules;
 pub mod names;
 pub mod records;
 pub mod standing;
+pub mod words;

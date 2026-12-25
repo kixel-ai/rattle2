@@ -19,11 +19,11 @@
 //! build looks at each range that the output relies on.
 
 use crate::emit::Emitter;
-use crate::flow::{Flow, in_vector};
 use crate::form::{Form, Leaf, Part};
 use crate::range::{self, Range, SAFE};
 use rattle_ir::plant;
 use rattle_ir::syntax::*;
+use rattle_ir::typed::flow::{Flow, in_vector};
 use rattle_ir::types::{Environment, Held, Id, Result, Type, lookup};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::rc::Rc;
@@ -668,7 +668,7 @@ impl Walk<'_, '_, '_, '_> {
             }
             Statement::Storage(local, ty, body) => {
                 let form = self.form_of(*ty)?;
-                if !self.flow.is_plain(*local, &form) {
+                if !(self.flow.is_plain(*local) && form.is_scalars()) {
                     let pointer = vec![self.other(); 2];
                     self.set(&mut state, statement, *local, pointer)?;
                     return self.statements(body, Some(state));
@@ -886,7 +886,7 @@ impl Walk<'_, '_, '_, '_> {
         };
         let slot = self.forms.len() + local;
         let whole = self.form_of(place.ty)?;
-        if !self.flow.is_plain(local, &whole) {
+        if !(self.flow.is_plain(local) && whole.is_scalars()) {
             return Ok(None);
         }
         if state.slots[slot].len() != whole.parts.len() {

@@ -1,0 +1,144 @@
+//! Translates MIR of our own to WebAssembly and, with `mir2rs`, to Rust, and compares what both give for the same inputs.
+
+mod run;
+
+use mir2wasmgc::{Source, translate};
+use run::KINDS;
+use run::oracle::{CALLS_OF_MEMORY, Case, IN_MEMORY, MEMORY, answers, caller, operators};
+use serde_json::json;
+
+/// Compares each line that Rust's `main` prints with what every kind of module gives in every engine.
+#[track_caller]
+fn compare(mir: &str, entries: &[&str], calls: &str, own: &[&str]) {
+    let folder = tempfile::tempdir().expect("a folder");
+    let answers = answers(mir, entries, calls, folder.path());
+    let mut modules = Vec::new();
+    for (at, options) in KINDS.into_iter().enumerate() {
+        let file = folder.path().join(format!("{at}.wasm"));
+        std::fs::write(&file, translate(mir, own, options).expect("a module")).expect("a file");
+        modules.push(file);
+    }
+    let given = json!({ "modules": modules, "answers": answers }).to_string();
+    for (engine, seen) in run::ENGINES
+        .iter()
+        .zip(run::everywhere("compare.mjs", &given))
+    {
+        let seen = seen.as_array().expect("one for each module");
+        assert_eq!(seen.len(), KINDS.len());
+        for (options, seen) in KINDS.iter().zip(seen) {
+            assert_eq!(seen["wrong"], 0, "{options:?} in {engine:?}: {seen:#}");
+            for it in own {
+                assert!(!seen["called"][it].is_null(), "nothing calls {it}");
+            }
+        }
+    }
+}
+
+/// Every operator on each type that it is for. Some on 128 bits are refused, and what
+/// WebAssembly has no instruction for: a float's remainder and `mul_add`.
+#[test]
+fn each_operator_on_each_type() {
+    let mut cases = operators();
+    let mut refused = Vec::new();
+    cases.retain(|it| {
+        let error = translate(&it.mir(), &[&it.name], KINDS[0]).err();
+        refused.extend(error.map(|error| (it.name.clone(), error)));
+        refused.last().is_none_or(|last| last.0 != it.name)
+    });
+    let is_known = |(name, error): &&(String, String)| {
+        let is_named = error.contains("no translation for");
+        is_named
+            && (name.contains("128")
+                || name.starts_with("mul_add")
+                || name.starts_with("rem_any_nan"))
+    };
+    let unknown: Vec<_> = refused.iter().filter(|it| !is_known(it)).collect();
+    assert!(unknown.is_empty(), "{unknown:#?}");
+    let mir: String = cases.iter().map(Case::mir).collect();
+    let entries: Vec<&str> = cases.iter().map(|it| it.name.as_str()).collect();
+    compare(&mir, &entries, &caller(&cases), &entries);
+}
+
+#[test]
+fn memory_and_control() {
+    let mut own = IN_MEMORY.to_vec();
+    for it in ["moved", "ordered_bytes"] {
+        let error = translate(MEMORY, &[it], KINDS[0]).expect_err("bytes as a `u128`");
+        assert!(
+            error.contains("a pointer leads to two types, u8 and u128"),
+            "{error}"
+        );
+    }
+    // Only an interface says what a pointer from a host leads to.
+    own.retain(|it| !["moved", "ordered_bytes", "kept"].contains(it));
+    compare(MEMORY, &IN_MEMORY, CALLS_OF_MEMORY, &own);
+}
+
+/// Rattle proves an index less than a length of 64 bits. That stays so in 32 bits, as nothing here is longer than those count.
+#[test]
+fn no_length_is_cut_short() {
+    let mir = r#"
+        fn asks(_0: usize) -> u32 {
+            term t0 = raw_pointer term t1 = core::alloc::AllocError term t2 = core::result::Result<t0, t1>
+            let _1: non_null let _2: t2 let _3: u32 let _4: raw_pointer let _5: u8
+            with_storage _1: t1 {
+                _2 = call "heap::alloc::impl-Allocator-for-Heap::allocate"(_1, _0, 1:usize)
+            }
+            with_storage _1: t2 {
+                store *(_1: t2) = _2
+                _3 = variant_at *(_1: t2)
+                switch _3 {
+                    0 => {
+                        _4 = load *(_1: t2).0.0
+                        store *(_4: u8) = 7:u8
+                        _5 = load *(_4: u8)
+                        _3 = cast u8 -> u32 _5
+                        return _3
+                    }
+                    otherwise => { return 1:u32 }
+                }
+            }
+        }
+        fn "heap::alloc::impl-Allocator-for-Heap::allocate"(_0: non_null, _1: usize, _2: usize) -> t2 {
+            term t0 = raw_pointer term t1 = core::alloc::AllocError term t2 = core::result::Result<t0, t1>
+            unreachable
+        }
+        type core::alloc::AllocError { variant() }
+        type core::result::Result<t0, t1> { variant(t0) variant(t1) }"#;
+    let own = Source::read(&run::source("varint")).expect("its proof");
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut given = Vec::new();
+    for (at, options) in KINDS.into_iter().enumerate() {
+        let files = ["asks", "slices"].map(|it| folder.path().join(format!("{it}{at}.wasm")));
+        let modules = [
+            translate(mir, &["asks"], options),
+            mir2wasmgc::generate(&own, options),
+        ];
+        for (file, module) in files.iter().zip(modules) {
+            std::fs::write(file, module.expect("a module")).expect("a file");
+        }
+        given.push(files);
+    }
+    let wanted = json!({
+        // A block of 8 bytes, the first too long, and one whose length has the 32 low bits of 8.
+        "asked": [7, 1, 1],
+        "lent": ["fine", "unreachable", "unreachable"],
+    });
+    for seen in run::everywhere("lengths.mjs", &json!(given).to_string()) {
+        assert_eq!(seen, json!([wanted, wanted, wanted, wanted]));
+    }
+}
+
+/// So many arms become a table, and MIR has the bits of a negative number as a key.
+#[test]
+fn a_dense_switch_on_a_signed_number() {
+    let arms: String = (0..=40)
+        .chain(160..=192)
+        .map(|it| format!("{it} => {{ return {}:u32 }} ", it + 1000))
+        .collect();
+    let mir = format!(
+        "fn arm(_0: i8) -> u32 {{ switch _0 {{ {arms} otherwise => {{ return 7:u32 }} }} }}"
+    );
+    let calls = r#"for it in i8::MIN..=i8::MAX { println!("arm {} {}", it.shown(), mir::arm(it).shown()); }"#;
+    compare(&mir, &["arm"], calls, &["arm"]);
+}

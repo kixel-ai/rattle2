@@ -1,0 +1,329 @@
+//! The crates of other repositories, at the commits that the root's `snek.toml` pins, and all that those use.
+//!
+//! `~/.cache/snek/git/COMMIT` has all files of a commit for all checkouts of this host, and nothing writes there once it has that
+//! name. Each file is checked against the hash that the commit has for it whenever it is read, so an edited one is refused.
+//!
+//! Only what proves or prints a program needs them. What only builds from MIR that Git has the hash of never gets them.
+
+use crate::repo::{PARTS, crate_of, output};
+use crate::store::{Store, set_mode};
+use crate::upstream::{Blobs, git, listed};
+use anyhow::{Context, Result, anyhow, ensure};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use sha1::{Digest as _, Sha1};
+use snek::Digest;
+use snek::manifest::{External, Manifest, Outside, name_of, outside_folder};
+use snek::plan::Crate;
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+
+#[cfg(test)]
+mod test;
+
+/// What we need of another repository's root `snek.toml`. It may be for another version of `snek`, so the rest can be anything.
+#[derive(Deserialize)]
+struct Root {
+    #[serde(default)]
+    external: BTreeMap<String, External>,
+    /// The folder with its crates.
+    #[serde(default = "crates_dir")]
+    crates_dir: String,
+}
+
+fn crates_dir() -> String {
+    "rattle".to_owned()
+}
+
+/// The same of a crate's.
+#[derive(Deserialize)]
+struct Entry {
+    #[serde(default)]
+    deps: Vec<String>,
+}
+
+/// A commit of another repository.
+struct Tree {
+    rev: String,
+    folder: PathBuf,
+    /// The hash that Git has for each file.
+    blobs: Blobs,
+}
+
+impl Tree {
+    /// Gets the commit if this host lacks it. `config` is more of Git's configuration.
+    fn open(cache: &Path, from: &External, config: &[String]) -> Result<Self> {
+        let folder = cache.join("git").join(&from.rev);
+        if !folder.exists() {
+            fetch(&folder, from, config)
+                .with_context(|| format!("can't get {} of {}", from.rev, from.git))?;
+        }
+        let blobs = output(git(&folder).args(["ls-tree", "-r", "-z", &from.rev]));
+        let blobs = blobs.with_context(|| damaged(&folder))?;
+        Ok(Tree {
+            rev: from.rev.clone(),
+            blobs: listed(&blobs)?,
+            folder,
+        })
+    }
+
+    /// What the commit has in this file.
+    fn read(&self, path: &str) -> Result<Vec<u8>> {
+        let blob = self.blobs.get(path);
+        let blob = blob.with_context(|| format!("the commit {} has no {path}", self.rev))?;
+        let whole = self.folder.join(path);
+        let kind = fs::symlink_metadata(&whole).with_context(|| damaged(&self.folder))?;
+        ensure!(kind.is_file(), "{} is no file", whole.display());
+        let bytes = fs::read(&whole).with_context(|| damaged(&self.folder))?;
+        ensure!(
+            blob_of(&bytes) == *blob,
+            "{path} isn't what that commit has: {}",
+            damaged(&self.folder)
+        );
+        Ok(bytes)
+    }
+
+    fn toml<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
+        let text = String::from_utf8(self.read(path)?);
+        let text = text.with_context(|| format!("{}:{path} isn't UTF-8", self.rev))?;
+        toml::from_str(&text).map_err(|it| anyhow!("{}:{path}: {it}", self.rev))
+    }
+
+    /// The files of the crate in this folder that Rattle sees, by their paths in it.
+    fn files(&self, folder: &str) -> Result<BTreeMap<String, Vec<u8>>> {
+        let mut found = BTreeMap::new();
+        for path in self.blobs.keys() {
+            let inside = path
+                .strip_prefix(folder)
+                .and_then(|it| it.strip_prefix('/'));
+            let part = inside.and_then(|it| it.split_once('/')).map(|it| it.0);
+            let Some(inside) = inside.filter(|_| part.is_some_and(|it| PARTS.contains(&it))) else {
+                continue;
+            };
+            // It would be more than a line of `sources.sha256`.
+            ensure!(
+                !path.contains('\n'),
+                "{path:?} of {} can't be listed",
+                self.rev
+            );
+            found.insert(inside.to_owned(), self.read(path)?);
+        }
+        Ok(found)
+    }
+}
+
+fn damaged(folder: &Path) -> String {
+    let folder = folder.display();
+    format!(
+        "{folder} was changed since it was fetched; `chmod -R u+w {folder} && rm -r {folder}` has the next run fetch it again"
+    )
+}
+
+/// The name that Git has for a file with these bytes.
+fn blob_of(bytes: &[u8]) -> String {
+    let mut hasher = Sha1::new();
+    hasher.update(format!("blob {}\0", bytes.len()));
+    hasher.update(bytes);
+    let hash = hasher.finalize();
+    hash.iter().map(|it| format!("{it:02x}")).collect()
+}
+
+/// Gets all files of the commit into this folder, which is there whole or not at all.
+fn fetch(folder: &Path, from: &External, config: &[String]) -> Result<()> {
+    fs::create_dir_all(folder.parent().context("it is in the cache")?)?;
+    let lock = File::create(folder.with_extension("lock"))?;
+    lock.lock()?;
+    if folder.exists() {
+        return Ok(());
+    }
+    let new = folder.with_extension("part");
+    if new.exists() {
+        // A run that was killed left it.
+        set_modes(&new, true)?;
+        fs::remove_dir_all(&new)?;
+    }
+    fs::create_dir(&new)?;
+    let run = |words: &[&str]| {
+        let mut git = git(&new);
+        // It fails where it would ask for a password, and runs nothing of the user's or the repository's.
+        git.env("GIT_TERMINAL_PROMPT", "0");
+        git.args(["-c", "core.hooksPath=/dev/null", "-c", "gc.auto=0"]);
+        git.args(["-c", "maintenance.auto=false"]);
+        for it in config {
+            git.args(["-c", it]);
+        }
+        output(git.args(words))
+    };
+    run(&["init", "-q", "--template="])?;
+    // The files are the commit's bytes, whatever its own attributes or the user's configuration say.
+    fs::create_dir_all(new.join(".git/info"))?;
+    let attributes = "* -text -ident -filter -working-tree-encoding\n";
+    fs::write(new.join(".git/info/attributes"), attributes)?;
+    run(&[
+        "fetch",
+        "-q",
+        "--depth=1",
+        "--no-tags",
+        "--",
+        &from.git,
+        &from.rev,
+    ])?;
+    run(&["checkout", "-q", "--detach", "FETCH_HEAD"])?;
+    let head = run(&["rev-parse", "HEAD"])?;
+    ensure!(head.trim() == from.rev, "Git gave {} instead", head.trim());
+    set_modes(&new, false)?;
+    fs::rename(&new, folder)?;
+    Ok(())
+}
+
+/// Lets nobody write to anything in a folder, or lets its owner again.
+fn set_modes(folder: &Path, is_writable: bool) -> Result<()> {
+    let (own, file) = if is_writable {
+        (0o755, 0o644)
+    } else {
+        (0o555, 0o444)
+    };
+    if is_writable {
+        set_mode(folder, own)?;
+    }
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            set_modes(&entry.path(), is_writable)?;
+        } else if kind.is_file() {
+            set_mode(&entry.path(), file)?;
+        }
+    }
+    set_mode(folder, own)?;
+    Ok(())
+}
+
+/// Where the crates of other repositories are on this host, by what stands for their folders in rattle/.
+#[derive(Default)]
+pub struct Externals {
+    trees: BTreeMap<String, Tree>,
+    crates: BTreeMap<String, (PathBuf, External)>,
+}
+
+impl Externals {
+    /// The folder of the crate that this stands for.
+    pub fn place(&self, folder: &str) -> Option<&Path> {
+        self.crates.get(folder).map(|it| it.0.as_path())
+    }
+
+    /// What stands for the crate in this folder.
+    pub fn at(&self, place: &Path) -> Option<&str> {
+        let found = self.crates.iter().find(|it| it.1.0 == place);
+        found.map(|it| it.0.as_str())
+    }
+
+    /// Reads the crate that this stands for, as `Repo::read` does one of ours.
+    pub fn read(&self, folder: &str, store: &Store) -> Result<Crate> {
+        let (_, from) = self.crates.get(folder).context("it was resolved")?;
+        let tree = self.trees.get(&from.rev).context("it was fetched")?;
+        let mut files = BTreeMap::new();
+        for (path, bytes) in tree.files(&from.path)? {
+            files.insert(path, store.add_bytes(&bytes)?);
+        }
+        crate_of(folder, files, store)
+    }
+}
+
+/// Finds all crates of other repositories that the root's `[external]` brings, and gets their commits into `snek`'s cache if
+/// this host lacks them. Without an `[external]`, it does nothing.
+pub fn resolve(
+    manifest: Manifest,
+    cache: &Path,
+    config: &[String],
+) -> Result<(Manifest, Externals)> {
+    let (mut all, mut found) = (Externals::default(), BTreeMap::<String, Outside>::new());
+    if manifest.is_resolved() {
+        return Ok((manifest, all));
+    }
+    let mut wanted: Vec<_> = manifest.root().external.clone().into_iter().collect();
+    while let Some((name, from)) = wanted.pop() {
+        from.check(&name)?;
+        if let Some(before) = found.get(&name) {
+            let places = [before.from.place(), from.place()];
+            ensure!(
+                places[0] == places[1],
+                "{} and {} are both `{name}`, and all that use it have to pin the same",
+                places[0],
+                places[1]
+            );
+            continue;
+        }
+        if !all.trees.contains_key(&from.rev) {
+            let tree = Tree::open(cache, &from, config)?;
+            all.trees.insert(from.rev.clone(), tree);
+        }
+        let tree = all.trees.get(&from.rev).context("it was just opened")?;
+        let failed = || format!("can't read [external.{name}] of {}", from.git);
+        let (it, deps) = outside(tree, &from).with_context(failed)?;
+        wanted.extend(deps);
+        let place = tree.folder.join(&from.path);
+        all.crates.insert(outside_folder(&name), (place, from));
+        found.insert(name, it);
+    }
+    Ok((manifest.resolve(found)?, all))
+}
+
+/// What the commit has of a crate, and where the crates are that it uses.
+fn outside(tree: &Tree, from: &External) -> Result<(Outside, Vec<(String, External)>)> {
+    let own = format!("{}/snek.toml", from.path);
+    let (entry, root): (Entry, Root) = (tree.toml(&own)?, tree.toml("snek.toml")?);
+    let mut deps = Vec::new();
+    for dep in &entry.deps {
+        let path = format!("{}/{dep}", root.crates_dir);
+        let beside = External {
+            path,
+            ..from.clone()
+        };
+        let is_beside = tree
+            .blobs
+            .contains_key(&format!("{}/snek.toml", beside.path));
+        let place = match root.external.get(dep) {
+            Some(it) => {
+                ensure!(
+                    !is_beside,
+                    "`{dep}` is both {} and in its [external]",
+                    beside.place()
+                );
+                it.clone()
+            }
+            None => {
+                ensure!(
+                    is_beside,
+                    "it uses `{dep}`, and {}/snek.toml isn't there",
+                    beside.place()
+                );
+                beside
+            }
+        };
+        deps.push((name_of(dep).to_owned(), place));
+    }
+    let mut files = BTreeMap::new();
+    for path in [own.as_str(), "snek.toml"] {
+        files.insert(
+            format!("{}:{path}", from.rev),
+            Digest::of(&tree.read(path)?),
+        );
+    }
+    for (path, bytes) in tree.files(&from.path)? {
+        files.insert(format!("{}/{path}", from.place()), Digest::of(&bytes));
+    }
+    let it = Outside {
+        from: from.clone(),
+        deps: deps.iter().map(|it| it.0.clone()).collect(),
+        files,
+    };
+    Ok((it, deps))
+}
+
+/// Whether a line of a `sources.sha256` is of a file of another repository.
+pub fn is_outside(line: &str) -> bool {
+    let commit = line.split_once("  ").and_then(|it| it.1.split_once(':'));
+    commit.is_some_and(|(it, _)| it.len() == 40 && it.bytes().all(|it| it.is_ascii_hexdigit()))
+}

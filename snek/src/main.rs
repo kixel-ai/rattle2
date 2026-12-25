@@ -15,6 +15,7 @@ mod affected;
 mod c;
 mod cores;
 mod drive;
+mod external;
 mod ffi;
 mod image;
 mod js;
@@ -36,6 +37,7 @@ mod upstream;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
+use external::Externals;
 use mir::{Mirs, Named, Releases};
 use older::Older;
 use rattle_ir::pkg::{self, Package};
@@ -359,6 +361,7 @@ struct Host {
     /// Where programs and MIR go.
     out: PathBuf,
     manifest: Manifest,
+    externals: Externals,
     mirs: Mirs,
     lines: Mirs,
     store: Store,
@@ -386,6 +389,7 @@ impl Host {
             pins.stdlib.exists() && pins.checkout.exists(),
             "the pinned Rattle isn't here; run `just toolchain`"
         );
+        let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         let store = Store::open(&caches.join("snek"), SystemTime::now())?;
         let sandbox = Sandbox::new(&repo.root, &caches, &pins, &store)?;
         let compiler = hash(&pins.stdlib.join("rattle"))?;
@@ -402,6 +406,7 @@ impl Host {
         };
         Ok(Host {
             manifest,
+            externals,
             mirs: Mirs::new(&caches.join("snek"), mir::Kind::Mir),
             lines: Mirs::new(&caches.join("snek"), mir::Kind::Lines),
             logic: repo::logic(&pins)?,
@@ -419,9 +424,13 @@ impl Host {
         let chain = self.manifest.chain(folder);
         let chain = chain.with_context(|| format!("rattle/{folder} has no snek.toml"))?;
         let ours = self.repo.root.join("rattle");
+        let place = |it: &String| match self.externals.place(it) {
+            Some(place) => place.to_owned(),
+            None => ours.join(it),
+        };
         Ok(Chain {
             program: self.manifest.kept_in(folder).map(|_| folder.to_owned()),
-            folders: chain.iter().map(|it| ours.join(it)).collect(),
+            folders: chain.iter().map(place).collect(),
         })
     }
 
@@ -509,8 +518,11 @@ impl Host {
         .into())
     }
 
-    /// The folder in rattle/ of a crate that has a manifest.
-    fn ours<'a>(&self, folder: &'a Path) -> Option<&'a str> {
+    /// The folder in rattle/ of a crate that has a manifest, or what stands for that.
+    fn ours<'a>(&'a self, folder: &'a Path) -> Option<&'a str> {
+        if let Some(it) = self.externals.at(folder) {
+            return Some(it);
+        }
         let inside = folder.strip_prefix(self.repo.root.join("rattle")).ok()?;
         inside.to_str().filter(|it| self.manifest.has(it))
     }
@@ -519,7 +531,11 @@ impl Host {
         let mut read: Vec<Crate> = Vec::new();
         for (index, folder) in chain.folders.iter().enumerate() {
             if !known.contains_key(folder) {
-                known.insert(folder.clone(), self.repo.read(folder, &self.store)?);
+                let read = match self.externals.at(folder) {
+                    Some(it) => self.externals.read(it, &self.store)?,
+                    None => self.repo.read(folder, &self.store)?,
+                };
+                known.insert(folder.clone(), read);
             }
             let mut it = known.get(folder).cloned().context("it was just read")?;
             let before: Vec<_> = read.iter().map(|it| it.name().to_owned()).collect();

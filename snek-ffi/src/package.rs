@@ -17,6 +17,8 @@ pub struct Library {
     pub name: String,
     pub api: Api,
     pub sources: Sources,
+    /// Whether some export may panic. The proof of the glue shows of any other library that none does.
+    pub may_panic: bool,
 }
 
 /// What calls a library.
@@ -42,6 +44,8 @@ struct Ffi {
     refused: Vec<String>,
     #[serde(default)]
     refused_by_c: Vec<String>,
+    #[serde(default)]
+    may_panic: bool,
 }
 
 /// The API of the library in this folder: a proven crate of `rattle/`, or several that a `library.toml` lists. A crate of examples has
@@ -50,23 +54,25 @@ pub fn read(folder: &Path, caller: Caller) -> Result<Library> {
     read_with(folder, caller, None)
 }
 
-/// The exports that this crate's `snek.toml` says the caller doesn't get.
-pub fn refused(folder: &Path, caller: Caller) -> Result<Vec<String>> {
+/// What the `snek.toml` of a crate says of its bindings, if it is one and not a library.
+fn manifest(folder: &Path) -> Result<Ffi> {
     let path = folder.join("snek.toml");
     if !path.exists() {
-        return Ok(Vec::new());
+        return Ok(Ffi::default());
     }
     let failed = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
     let text = std::fs::read_to_string(&path).map_err(|error| failed(&error))?;
     let manifest: Manifest = toml::from_str(&text).map_err(|error| failed(&error))?;
-    let Ffi {
-        mut refused,
-        refused_by_c,
-    } = manifest.ffi;
+    Ok(manifest.ffi)
+}
+
+/// The exports that this crate's `snek.toml` says the caller doesn't get.
+pub fn refused(folder: &Path, caller: Caller) -> Result<Vec<String>> {
+    let mut all = manifest(folder)?;
     if caller == Caller::C {
-        refused.extend(refused_by_c);
+        all.refused.extend(all.refused_by_c);
     }
-    Ok(refused)
+    Ok(all.refused)
 }
 
 /// As [`read`], but with this one of what the caller doesn't get, for a test of why.
@@ -91,6 +97,7 @@ pub fn read_with(folder: &Path, caller: Caller, put_back: Option<&str>) -> Resul
             name: source.name.clone(),
             api,
             sources,
+            may_panic: manifest(folder)?.may_panic,
         })
     };
     own().map_err(|error: String| format!("{}: {error}", folder.display()))
@@ -125,7 +132,13 @@ pub fn files(library: &Library) -> Result<Files> {
 /// The crate of Rattle with the C functions that the header of [`files`] declares, for a folder [`crate_of`](crate::rattle::crate_of) it.
 pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
     let abi = Abi::new(&library.api, &library.name)?;
-    rattle::files(&abi, &library.sources, names, header::header(&abi).contract)
+    rattle::files(
+        &abi,
+        &library.sources,
+        names,
+        header::header(&abi).contract,
+        library.may_panic,
+    )
 }
 
 /// The Cargo package of a library of several crates, beside its [`files`]: the Rust that `mir2rs` makes of all of them, which no

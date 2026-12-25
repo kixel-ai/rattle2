@@ -32,10 +32,16 @@ pub fn raw_of(library: &str) -> String {
 }
 
 /// The crates with the C functions of a library whose header has the hash `contract`: the files, each from the folder of all crates.
-pub fn files(abi: &Abi, sources: &Sources, names: &Names, contract: u64) -> Result<Files> {
-    let mut crates = abi.api.crates.iter();
+/// `may_panic` says that some function of the library's may.
+pub fn files(
+    abi: &Abi,
+    sources: &Sources,
+    names: &Names,
+    contract: u64,
+    may_panic: bool,
+) -> Result<Files> {
     let mut writer = Writer {
-        never_panics: crates.all(|it| names.never_panics(it)),
+        never_panics: !may_panic,
         abi,
         sources,
         names,
@@ -1298,11 +1304,8 @@ pub(crate) fn lift_i128(it: snek_u128) -> i128 {
                 let c = raw(&parameter(&function.params[*n].name));
                 let name = format!("{}_{}", sig.name, parameter(&function.params[*n].name));
                 let value = self.closure(&name, closure)?;
-                // C may give no handle, or one that is still in use, where one is needed.
-                panics.push(match value.contains("missing()") {
-                    true => "⊤".into(),
-                    false => format!("({c} ≡ None)"),
-                });
+                // Its type in Rattle lets it panic.
+                panics.push("⊤".into());
                 let ready = format!(
                     "let function = match {c} {{ None => missing(), Some(it) => it }};\n    let data = {};\n    let a{n} = {value};",
                     raw(&Abi::data(&function.params[*n]))

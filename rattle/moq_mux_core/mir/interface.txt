@@ -6,6 +6,7 @@ public_type moq_mux_core::annexb::NalError {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "MissingStartCode" unit
     doc The buffer doesn't begin with a start code.
@@ -165,6 +166,7 @@ public_type moq_mux_core::annexb::Codec {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "H264" unit
     variant "H265" unit
@@ -284,6 +286,7 @@ public_type moq_mux_core::av1::ObuError {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "SizeTooLarge" unit
     doc The size has more than 8 bytes, or is above 32 bits.
@@ -625,6 +628,7 @@ public_type moq_mux_core::fmp4::FragmentError {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Malformed" unit
     doc A box is cut off, too short, too long, twice there, out of place or of an unknown version.
@@ -718,6 +722,7 @@ public_type moq_mux_core::fmp4::Defaults {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "size" "u32" private
     field "duration" "u32" private
     field "flags" "u32" private
@@ -747,6 +752,7 @@ public_type moq_mux_core::fmp4::Track {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "timescale" "Timescale" private
     field "is_video" "bool" private
     doc Each sample of an audio track is a sync sample, so none counts as a keyframe.
@@ -866,6 +872,7 @@ public_type moq_mux_core::time::Timescale {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "units" "u64" private invariant
     ghost "fits"
     send
@@ -900,6 +907,7 @@ public_type moq_mux_core::time::Timestamp {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "value" "u64" private invariant
     field "scale" "Timescale" private
     ghost "fits"
@@ -919,6 +927,7 @@ public_type moq_mux_core::time::DurationError {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "TooSmall" unit
     doc It is shorter than one tick.
@@ -985,6 +994,7 @@ public_type moq_mux_core::time::Offset {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "micros" "i64" private
     send
     sync
@@ -1002,6 +1012,7 @@ public_type moq_mux_core::time::ShiftError {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Unmappable" unit
     doc It lands before the clock's zero, or above 64 bits.
@@ -1042,6 +1053,7 @@ public_type moq_mux_core::whole::Range {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "start" "usize" public
     doc Of the first byte.
     field "end" "usize" public
@@ -1061,6 +1073,7 @@ public_type moq_mux_core::whole::Units {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "all" "Vec<Range>" public
     doc Where each is, up to the first that is malformed.
     field "error" "Option<NalError>" public
@@ -1098,6 +1111,7 @@ public_type moq_mux_core::whole::Sei {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "kind" "u32" public
     doc Its type.
     field "payload" "Range" public
@@ -1132,6 +1146,7 @@ public_type moq_mux_core::whole::Frame {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "payload" "Range" public
     doc Where its bytes are.
     field "at" "u64" public

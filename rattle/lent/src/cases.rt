@@ -1,0 +1,95 @@
+//! See `snek-ffi/replay/handles.c`, which calls each of these.
+
+use std::cell::Cell;
+
+/// Bytes that others borrow.
+#[derive(Drop)]
+pub struct Page {
+    bytes: Vec<u8>,
+}
+
+impl Page {
+    pub fn new(bytes: &[u8]) -> Page {
+        Page { bytes: bytes.to_vec() }
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.as_slice()
+    }
+
+    pub fn push(&mut self, byte: u8) {
+        self.bytes.push(byte);
+    }
+}
+
+/// It isn't `Sync`, so one call at a time uses it, or what it lends.
+#[derive(Drop)]
+pub struct Tally {
+    count: Cell<u32>,
+    page: Page,
+}
+
+impl Tally {
+    pub fn new(page: Page) -> Tally {
+        Tally { count: Cell::new(0), page }
+    }
+
+    /// Counts the call after it called `then`, which no other call of this may overlap.
+    pub fn add(&self, then: &mut (dyn FnMut() + Unconditional + Drop)) -> u32
+        panics_only_if { ⊤ }
+    {
+        let count = self.count.get().wrapping_add(1);
+        then();
+        self.count.set(count);
+        count
+    }
+
+    pub fn page(&self) -> &Page {
+        &self.page
+    }
+
+    /// The page, with nothing in it.
+    pub fn renewed(&mut self) -> &Page {
+        self.page.bytes.clear();
+        &self.page
+    }
+}
+
+/// It has padding, and crosses by value.
+#[derive(Clone, Copy)]
+pub struct Mark {
+    number: u32,
+    is_zero: bool,
+}
+
+impl Mark {
+    pub fn new(number: u32) -> Mark {
+        Mark { number, is_zero: number == 0 }
+    }
+}
+
+/// The sum of a list that it only looks at.
+pub fn marked(marks: &[Mark]) -> u32 {
+    let mut sum: u32 = 0;
+    for it in marks.iter() {
+        sum = sum.wrapping_add(it.number).wrapping_add(it.is_zero as u32);
+    }
+    sum
+}
+
+/// The same of one that it gets.
+pub fn taken(marks: Vec<Mark>) -> u32 {
+    marked(&marks)
+}
+
+/// Reads the page's bytes after it called `then`, which may free every handle that C has.
+pub fn sum_after(page: &Page, then: &mut (dyn FnMut() + Unconditional + Drop)) -> u64
+    panics_only_if { ⊤ }
+{
+    then();
+    let mut sum: u64 = 0;
+    for it in page.bytes.iter() {
+        sum = sum.wrapping_add(*it as u64);
+    }
+    sum
+}

@@ -602,6 +602,7 @@ public_type track_ledger::table::Id {
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "slot" "u32" private
     field "serial" "u64" private
     send
@@ -648,6 +649,7 @@ public_type session_edge::Stream {
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "0" "Id" private
     send
     sync

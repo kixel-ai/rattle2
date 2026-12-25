@@ -224,6 +224,7 @@ public_type moq_auth::decide::Code {
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "UselessToken" unit
     doc The token grants neither publish nor subscribe.
@@ -281,6 +282,7 @@ public_type moq_auth::decide::Refused {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "code" "Code" public
     doc Which rule it broke.
     field "message" "String" public
@@ -304,6 +306,7 @@ public_type moq_auth::decide::Scope {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "root" "String" public
     doc The path that the prefixes are relative to.
     field "publish" "Vec<String>" public
@@ -326,6 +329,7 @@ public_type moq_auth::decide::Claims {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "root" "String" public
     doc The path that the prefixes are relative to.
     field "publish" "Vec<String>" public
@@ -348,6 +352,7 @@ public_type moq_auth::decide::Permissions {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "publish" "Vec<String>" public
     doc What it may publish.
     field "subscribe" "Vec<String>" public
@@ -418,6 +423,7 @@ public_type moq_auth::decide::Grant {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "publish" "Vec<String>" public
     doc The prefixes that the session may publish.
     field "subscribe" "Vec<String>" public
@@ -524,6 +530,7 @@ public_type moq_auth::decide::Fields {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "put" "Option<Vec<String>>" public
     doc What a release before 0.22 wrote for `publish`.
     field "get" "Option<Vec<String>>" public
@@ -591,6 +598,7 @@ public_type moq_auth::decide::Closed {
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     field "reason" "String" public
     doc Why, as the wire spells it.
     field "sent" "u64" public
@@ -1058,6 +1066,7 @@ public_type moq_auth::lease::Due {
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Revalidate" unit
     doc Ask the auth server again.
@@ -1352,6 +1361,7 @@ public_type moq_auth::refusal::Reason {
     derive "Default"
     derive "PartialEq"
     derive "Eq"
+    derive "Hash"
     enum
     variant "Forbidden" unit
     doc The credential is good, but does not grant this.

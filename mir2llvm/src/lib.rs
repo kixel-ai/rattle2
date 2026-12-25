@@ -24,6 +24,7 @@ mod code;
 mod crossing;
 mod debug;
 mod emit;
+mod entering;
 mod form;
 mod intrinsic;
 pub mod library;

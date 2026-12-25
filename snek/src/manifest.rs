@@ -320,6 +320,9 @@ pub struct Ffi {
     /// Those that C, C++ and Go don't get either, as Rattle has no way to write their C function.
     #[serde(default)]
     pub refused_by_c: Vec<String>,
+    /// Whether some export may panic. If not, the proof of the C functions shows that none does.
+    #[serde(default)]
+    pub may_panic: bool,
 }
 
 /// The TypeScript of a program, which has the exports of its `[rs]`, or its own if there is no Rust of it. The `mir2js`

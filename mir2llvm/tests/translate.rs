@@ -693,7 +693,7 @@ fn nothing_looks_into_an_opaque_type() {
         ),
         (
             pointer("t::Object", handle("t::Object")),
-            "t::Object is a pointer, so it can't be opaque or a handle too",
+            "t::Object is a handle, so it can't be a pointer too",
         ),
     ] {
         let error = bound("", binding).expect_err(message);
@@ -864,11 +864,11 @@ fn rust_is_refused_by_name() {
     let folder = folder("boundary");
     let own = kit::Crate::read(&folder).expect("its files");
     for (export, message) in [
-        ("count_if", "the callback `&mut (dyn FnMut(u8) -> bool"),
+        ("cases::count_if", "the callback `&mut (dyn FnMut(u8) -> bool"),
         ("values::chosen", "the callback `&mut (dyn FnMut(Sample,"),
         ("values::piped", "the callback `&mut (dyn FnMut(Vec<u8>)"),
         ("values::sent", "the callback `&(dyn Fn(Message,"),
-        ("remaining", "`clock`, which a module of Rust stands in for"),
+        ("cases::remaining", "`clock`, which a module of Rust stands in for"),
         (
             "values::coded",
             "`codec`, which a module of Rust stands in for",

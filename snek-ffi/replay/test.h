@@ -43,6 +43,15 @@ extern "C"
 #endif
 int __sanitizer_install_malloc_and_free_hooks(
 	void (*)(const volatile void *, size_t), void (*)(const volatile void *));
+// Between these, what this thread allocates may leak.
+#ifdef __cplusplus
+extern "C" {
+#endif
+void __lsan_disable(void);
+void __lsan_enable(void);
+#ifdef __cplusplus
+}
+#endif
 // How many times anyone allocated, and how many of those were for `least` bytes or more.
 static size_t allocations, larges, least_large;
 HELPER void allocates(const volatile void *place, size_t size) {

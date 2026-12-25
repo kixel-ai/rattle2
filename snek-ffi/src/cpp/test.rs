@@ -12,6 +12,7 @@ fn text(test: &str, change: impl FnOnce(&mut Api)) -> String {
     let name = "lent".into();
     let library = Library {
         name,
+        may_panic: false,
         api,
         sources: Default::default(),
     };

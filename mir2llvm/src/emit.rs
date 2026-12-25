@@ -11,6 +11,7 @@ use crate::form::Form;
 use crate::value::{self, Value};
 use crate::{Binding, Options, Request, symbol};
 use rattle_ir::arms::Instance;
+use rattle_ir::interface::Interface;
 use rattle_ir::surface::Surface;
 use rattle_ir::syntax::{Constant, Function, Inline, Term};
 use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup, pick};
@@ -115,6 +116,40 @@ pub struct Emitter<'t, 'p> {
     firsts: HashMap<String, usize>,
 }
 
+/// Refuses a type that C is said to have in two ways, or that the program and its crates lack.
+fn check_types<T>(
+    binding: &Binding,
+    definitions: &BTreeMap<String, T>,
+    interface: Option<&Interface>,
+) -> Result<()> {
+    let values = binding.values.keys().collect();
+    let kinds: [(&str, Vec<&String>); 5] = [
+        ("opaque", binding.opaque.iter().collect()),
+        ("a handle", binding.handles.iter().collect()),
+        ("a pointer", binding.pointers.iter().collect()),
+        ("a borrow", binding.borrows.iter().collect()),
+        ("a value", values),
+    ];
+    let mut seen: HashMap<&str, &str> = HashMap::new();
+    for (kind, paths) in kinds {
+        for it in paths {
+            let is_public = interface.is_some_and(|all| all.types.contains_key(it));
+            if !is_public && !definitions.contains_key(it) {
+                return Err(format!(
+                    "{it} can't be {kind}: this program has no such type"
+                ));
+            }
+            if let Some(other) = seen.insert(it, kind) {
+                return Err(format!("{it} is {other}, so it can't be {kind} too"));
+            }
+        }
+    }
+    for (it, text) in &binding.values {
+        numbers(text).map_err(|error| format!("{it} can't be a value: {error}"))?;
+    }
+    Ok(())
+}
+
 pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<String> {
     let mut emitter = Emitter {
         types,
@@ -137,72 +172,18 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
             .then(|| Debug::new(options, request.lines)),
         firsts: HashMap::new(),
     };
-    for it in request.binding.iter().flat_map(|it| &it.opaque) {
-        if !emitter.types.program.definitions.contains_key(it) {
-            // MIR has no type that nothing makes or looks into, as what a callback is.
-            if (request.interface).is_some_and(|all| all.types.contains_key(it)) {
-                continue;
+    if let Some(binding) = request.binding {
+        check_types(
+            binding,
+            &emitter.types.program.definitions,
+            request.interface,
+        )?;
+        for it in &binding.opaque {
+            // MIR has no type that nothing makes or looks into, as that of a callback.
+            if emitter.types.program.definitions.contains_key(it) {
+                emitter.types.hide(it);
             }
-            return Err(format!(
-                "{it} can't be opaque: this program has no such type"
-            ));
         }
-        emitter.types.hide(it);
-    }
-    for it in request.binding.iter().flat_map(|it| &it.handles) {
-        if !emitter.types.program.definitions.contains_key(it) {
-            return Err(format!(
-                "{it} can't be a handle: this program has no such type"
-            ));
-        }
-        if request.binding.is_some_and(|all| all.opaque.contains(it)) {
-            return Err(format!("{it} is opaque, so it can't be a handle of ours"));
-        }
-    }
-    for it in request.binding.iter().flat_map(|it| &it.pointers) {
-        if !emitter.types.program.definitions.contains_key(it) {
-            return Err(format!(
-                "{it} can't be a pointer: this program has no such type"
-            ));
-        }
-        let has_other = |all: &Binding| all.opaque.contains(it) || all.handles.contains(it);
-        if request.binding.is_some_and(has_other) {
-            return Err(format!(
-                "{it} is a pointer, so it can't be opaque or a handle too"
-            ));
-        }
-    }
-    for it in request.binding.iter().flat_map(|it| &it.borrows) {
-        if !emitter.types.program.definitions.contains_key(it) {
-            return Err(format!(
-                "{it} can't be a borrow: this program has no such type"
-            ));
-        }
-        let has_other = |all: &Binding| {
-            all.opaque.contains(it) || all.handles.contains(it) || all.pointers.contains(it)
-        };
-        if request.binding.is_some_and(has_other) {
-            return Err(format!(
-                "{it} is a borrow, so it can't be opaque, a handle or a pointer too"
-            ));
-        }
-    }
-    for (it, text) in request.binding.iter().flat_map(|it| &it.values) {
-        if !emitter.types.program.definitions.contains_key(it) {
-            return Err(format!(
-                "{it} can't be a value: this program has no such type"
-            ));
-        }
-        let has_other = |all: &Binding| {
-            let has = [&all.opaque, &all.handles, &all.pointers, &all.borrows];
-            has.iter().any(|all| all.contains(it))
-        };
-        if request.binding.is_some_and(has_other) {
-            return Err(format!(
-                "{it} is a value, so it can't be opaque, a handle, a pointer or a borrow too"
-            ));
-        }
-        numbers(text).map_err(|error| format!("{it} can't be a value: {error}"))?;
     }
     let mut exports = String::new();
     for path in request.exports {

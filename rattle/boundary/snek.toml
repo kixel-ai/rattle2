@@ -141,6 +141,8 @@ codec = "stand_ins::codec"
 # What `snek ffi` leaves out, as no language gets it. A test in `snek-ffi` says why it refuses each. The last only counts what a `Loan`
 # dropped, of which nobody has one then.
 [ffi]
+# Some of its exports panic, so the proof of its glue doesn't say that no function does.
+may-panic = true
 refused = [
   "boundary::owned::impl-Loan::new",
   "boundary::owned::impl-Loan::notes",

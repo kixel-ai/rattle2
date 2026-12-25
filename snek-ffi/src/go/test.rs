@@ -11,6 +11,7 @@ fn text(change: impl FnOnce(&mut Api)) -> Result<String> {
     let name = "lent".into();
     Ok(files(&crate::Library {
         name,
+        may_panic: false,
         api,
         sources: Default::default(),
     })?

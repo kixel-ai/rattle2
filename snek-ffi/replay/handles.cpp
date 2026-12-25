@@ -60,9 +60,18 @@ static void moves() {
 	// A call that is refused takes nothing.
 	Journal one = Journal::new_(), other = Journal::new_();
 	{
-		boundary::Reader reader = one.reader();
+		const Bytes_ref none = one.as_ref().bytes();
+		const uintptr_t held = boundary_hold(none.node, none.epoch, false, &status);
+		CHECK(status == 0);
 		THROWS(one.append(std::move(other)), SNEK_STATUS_BORROWED);
 		THROWS(std::move(one).finish(), SNEK_STATUS_BORROWED);
+		try {
+			one.push(9);
+			CHECK(!"it was refused");
+		} catch (const snek::error &it) {
+			CHECK(std::string_view(it.what()).starts_with("boundary::Journal::push: "));
+		}
+		boundary_release(none.node, none.epoch, false, held);
 	}
 	other.push(7);
 	one.append(std::move(other));
@@ -139,56 +148,25 @@ static void stays() {
 	count_allocations(SIZE_MAX);
 }
 
-// A reader keeps its journal borrowed until it drops, and alive even if C++ drops that first.
-static void holds() {
-	std::optional<Journal> journal = journal_of(7);
-	journal->push(8);
-	std::optional<boundary::Reader> reader = journal->reader();
-	try {
-		journal->push(9);
-		CHECK(!"it was refused");
-	} catch (const snek::error &it) {
-		const std::string_view what = it.what();
-		CHECK(it.status() == SNEK_STATUS_BORROWED);
-		CHECK(what.starts_with("boundary::Journal::push: ") && what.ends_with(", held by boundary_Journal_reader"));
-	}
-	CHECK(SAYS(journal->as_ref().bytes(), "\7\10"));
-	reader.reset();
-	journal->push(9);
-	reader = journal->reader();
-	journal.reset();
-	const boundary_option_u8 next = reader->next();
-	CHECK(next.some && next.value == 7);
-	const Bytes_ref rest = reader->as_ref().rest();
-	CHECK(SAYS(rest, "\10\11"));
-	reader.reset();
-	THROWS(boundary::hash(rest), SNEK_STATUS_OUTLIVED);
-}
-
-// What borrows from a page that C++ drops first, and from a list.
+// What a call borrows from a page, and from a list.
 static void lends() {
-	std::optional<lent::Page> page = lent::Page::new_(BYTES(lent, "\1\2\3"));
-	page->push(4);
-	CHECK(!page->tail(5) && SAYS(page->as_ref().bytes(), "\1\2\3\4"));
-	page->push(5);
-	std::optional<lent::Tail> tail = page->tail(1);
-	const lent::Tail other = tail->as_ref().clone();
+	lent::Page page = lent::Page::new_(BYTES(lent, "\1\2\3"));
+	page.push(4);
+	CHECK(SAYS(page.as_ref().bytes(), "\1\2\3\4"));
 	int count = 0;
-	CHECK(lent::sum_after(std::move(*tail), [&] {
-		// The call has the tail, and the tail has the page.
-		THROWS(tail->as_ref().rest(), SNEK_STATUS_MOVED);
-		THROWS(page->push(1), SNEK_STATUS_BORROWED);
-		page.reset();
+	CHECK(lent::sum_after(page.as_ref(), [&] {
+		// The call has the page.
+		THROWS(page.push(1), SNEK_STATUS_BORROWED);
 		count++;
-	}) == 14 && count == 1);
-	tail.reset();
-	CHECK(SAYS(other.as_ref().rest(), "\2\3\4\5"));
+	}) == 10 && count == 1);
+	page.push(5);
 
 	lent::Vec_Mark marks = lent::Vec_Mark::new_(1);
 	marks.push(lent::Mark_new(3)), marks.push(lent::Mark_new(4));
-	const lent::Marks all = lent::Marks::of(marks);
-	THROWS(marks.push(lent::Mark_new(5)), SNEK_STATUS_BORROWED);
-	CHECK(all.as_ref().sum() == 7 && marks.as_ref().len == 2);
+	const lent::Vec_Mark_ref all = marks.as_ref();
+	CHECK(lent::marked(all) == 7 && all.len == 2);
+	CHECK(lent::taken(std::move(marks)) == 7);
+	THROWS(lent::marked(all), SNEK_STATUS_OUTLIVED);
 	lent::Bytes bytes = lent::Bytes::zeroed(2);
 	bytes.as_mut().ptr[0] = 1;
 	CHECK(SAYS(bytes.as_ref(), "\1\0"));
@@ -244,9 +222,10 @@ static void alone() {
 	};
 	CHECK(tally->as_ref().add(beside) == 1);
 	const lent::Page_ref page = tally->as_ref().page();
-	CHECK(tally->as_ref().add(nothing) == 2 && SAYS(page.bytes(), "page"));
-	const lent::Page_ref renewed = tally->renewed();
+	CHECK(SAYS(page.bytes(), "page"));
+	CHECK(tally->as_ref().add(nothing) == 2);
 	THROWS(page.bytes(), SNEK_STATUS_OUTLIVED);
+	const lent::Page_ref renewed = tally->renewed();
 	CHECK(renewed.bytes().len == 0);
 	tally.reset();
 	THROWS(renewed.bytes(), SNEK_STATUS_OUTLIVED);
@@ -307,7 +286,6 @@ static void threads() {
 int main(void) {
 	at = "moves", moves();
 	at = "stays", stays();
-	at = "holds", holds();
 	at = "lends", lends();
 	at = "borrows", borrows();
 	at = "alone", alone();

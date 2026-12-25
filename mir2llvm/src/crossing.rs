@@ -22,6 +22,8 @@ struct Crossing {
     slice: Option<u64>,
     /// How C passes a reference that it passes the value of.
     lent: Option<Lent>,
+    /// The type of the value that a reference leads to, in memory of C's.
+    target: Option<Id>,
 }
 
 /// What ours gets a reference to, where C passes a value.
@@ -60,8 +62,9 @@ impl<'t> Emitter<'t, '_> {
         if written.len() != parameters.len() {
             return Err("its interface has other parameters".into());
         }
-        let mut lent = Vec::new();
+        let (mut lent, mut targets) = (Vec::new(), Vec::new());
         for (&ty, it) in parameters.iter().zip(written) {
+            targets.push(self.target_of(it));
             lent.push(self.lent(it)?);
             if lent.last() == Some(&None) {
                 self.check_address(ty, it)?;
@@ -74,16 +77,18 @@ impl<'t> Emitter<'t, '_> {
             self.check_address(result, it)?;
         }
         let mut crossings = Vec::new();
-        for (&ty, lent) in parameters.iter().zip(lent) {
+        for ((&ty, lent), target) in parameters.iter().zip(lent).zip(targets) {
             crossings.push(match lent {
                 Some(Lent::Borrow) => Crossing {
                     ty,
                     values: vec![borrow()],
                     slice: None,
                     lent,
+                    target: None,
                 },
                 _ => Crossing {
                     lent,
+                    target,
                     ..self.crossing(ty)?
                 },
             });
@@ -114,6 +119,7 @@ impl<'t> Emitter<'t, '_> {
                 values: Vec::new(),
                 slice: None,
                 lent: None,
+                target: None,
             });
         }
         let Some(element) = self.slice_of(ty) else {
@@ -122,6 +128,7 @@ impl<'t> Emitter<'t, '_> {
                 values: vec![self.c_value(ty)?],
                 slice: None,
                 lent: None,
+                target: None,
             });
         };
         let one = |scalar: Scalar| Value {
@@ -135,6 +142,7 @@ impl<'t> Emitter<'t, '_> {
             values: vec![one(POINTER), one(U64)],
             slice: Some(self.layout(element)?.align),
             lent: None,
+            target: None,
         })
     }
 
@@ -165,6 +173,31 @@ impl<'t> Emitter<'t, '_> {
         };
         let binding = self.request.binding;
         self.is_opaque(ty) || binding.is_some_and(|it| it.handles.contains(path))
+    }
+
+    /// Whether C has nothing to say of what is in one: it is an address, room, or what it only copies.
+    pub(crate) fn is_whole(&self, ty: Id) -> bool {
+        const OTHERS: [&str; 5] = [OPTION, RESULT, BOX, MAYBE_UNINIT, PHANTOM];
+        let Type::Named(path, _) = self.types.get(ty) else {
+            return false;
+        };
+        let is_known = self.types.program.definitions.contains_key(path);
+        !is_known
+            || self.is_known_by_one(ty)
+            || self.is_pointer_path(path)
+            || self.is_borrow_path(path)
+            || self.numbers_of(path).is_some()
+            || OTHERS.contains(&path.as_str())
+    }
+
+    /// The type of the value that C has where this leads, if it is one that C can make.
+    fn target_of(&mut self, written: &Written) -> Option<Id> {
+        let it = written.text.strip_prefix('&')?.trim_start();
+        let it = it.strip_prefix("mut ").unwrap_or(it);
+        match &written.paths[..] {
+            [path] if is_name(it) => Some(self.types.intern(Type::Named(path.clone(), Vec::new()))),
+            _ => None,
+        }
     }
 
     /// Whether C has one as the address in it.
@@ -775,8 +808,11 @@ impl<'t> Emitter<'t, '_> {
             arguments.push(format!("ptr {returned}"));
         }
         let mut ways = boundary.convention.parameters.iter();
+        // Where C's values with an enum are.
+        let mut entering: Vec<(Id, String)> = Vec::new();
         for it in &boundary.parameters {
             let form = self.form(it.ty)?;
+            let first = arguments.len();
             let mut taken = Vec::new();
             for way in ways.by_ref().take(it.values.len()) {
                 let mut registers = Vec::new();
@@ -816,6 +852,21 @@ impl<'t> Emitter<'t, '_> {
                 ));
                 arguments.extend([format!("ptr {address}"), format!("i64 {len}")]);
             }
+            if it.lent.is_none() && it.slice.is_none() {
+                let bare = |it: &String| it.rsplit(' ').next().unwrap_or_default().to_string();
+                let registers: Vec<String> = arguments[first..].iter().map(bare).collect();
+                match it.target {
+                    Some(target) => entering.push((target, registers[0].clone())),
+                    None if self.has_variant(it.ty)? => {
+                        let at = located(&mut code, &form, &registers);
+                        entering.push((it.ty, at));
+                    }
+                    None => {}
+                }
+            }
+        }
+        for (ty, at) in entering {
+            self.check_variants(&mut code, ty, &at)?;
         }
         let call = format!(
             "call fastcc {} {name}({})",
@@ -916,11 +967,16 @@ impl<'t> Emitter<'t, '_> {
         };
         next += usize::from(is_called);
         let mut ways = boundary.convention.parameters.iter();
+        // Where C may have written a value.
+        let mut written: Vec<(Id, String)> = Vec::new();
         for it in boundary.parameters.iter().skip(usize::from(is_called)) {
             let form = self.form(it.ty)?;
             let count = form.registers().map_or(1, |it| it.len());
             let registers: Vec<_> = (next..next + count).map(|it| format!("%a{it}")).collect();
             next += count;
+            if let Some(target) = it.target {
+                written.push((target, registers[0].clone()));
+            }
             for (index, way) in ways.by_ref().take(it.values.len()).enumerate() {
                 let values = match it.slice {
                     Some(_) => vec![registers[index].clone()],
@@ -945,14 +1001,28 @@ impl<'t> Emitter<'t, '_> {
                 let values = value::split(&mut code, &ty, parts.len(), value);
                 if signature.is_result_in_memory {
                     put(&mut code, parts, &values, &returned);
+                    written.push((result, returned));
+                    self.check_written(&mut code, written)?;
                     code.line(format_args!("ret void"));
                 } else {
                     let typed = ours(&mut code, &form, way, &values);
+                    if self.has_variant(result)? {
+                        let bare =
+                            |it: &String| it.rsplit(' ').next().unwrap_or_default().to_string();
+                        let registers: Vec<String> = typed.iter().map(bare).collect();
+                        let at = located(&mut code, &form, &registers);
+                        written.push((result, at));
+                    }
+                    self.check_written(&mut code, written)?;
                     value::returns(&mut code, &typed);
                 }
             }
             _ => {
                 code.line(format_args!("{call}"));
+                if matches!(way, Way::Address(_)) {
+                    written.push((result, returned.clone()));
+                }
+                self.check_written(&mut code, written)?;
                 let typed = match (way, signature.is_result_in_memory) {
                     (Way::Address(_), false) => value::passed(&mut code, &form, &returned),
                     _ => Vec::new(),
@@ -968,6 +1038,13 @@ impl<'t> Emitter<'t, '_> {
             ));
         }
         Ok(code.text)
+    }
+
+    fn check_written(&mut self, code: &mut Code, written: Vec<(Id, String)>) -> Result<()> {
+        for (ty, at) in written {
+            self.check_variants(code, ty, &at)?;
+        }
+        Ok(())
     }
 }
 
@@ -1130,6 +1207,16 @@ fn room(code: &mut Code, layout: &Layout, bytes: u64, align: u64) -> String {
         layout.size.max(bytes),
         layout.align.max(align)
     ))
+}
+
+/// Where a value is that ours has in these registers, or at the address in the only one.
+fn located(code: &mut Code, form: &Form, registers: &[String]) -> String {
+    if form.registers().is_none() {
+        return registers[0].clone();
+    }
+    let at = room(code, &form.layout, 0, 1);
+    value::put(code, form, registers, &at);
+    at
 }
 
 /// Where a value is that our own call passes, with at least this many bytes there, and this alignment. Our caller may use it again, so

@@ -60,12 +60,14 @@ static void moves(void) {
 
 	// A call that is refused takes nothing.
 	boundary_Journal *one = boundary_Journal_new(), *other = boundary_Journal_new();
-	boundary_Reader *reader = boundary_Journal_reader(one, &status);
+	boundary_Bytes_ref none = boundary_Journal_bytes(boundary_Journal_as_ref(one), &status);
+	const uintptr_t held = boundary_hold(none.node, none.epoch, false, &status);
+	CHECK(status == 0);
 	FAILS(boundary_Journal_append(one, other, &status), SNEK_STATUS_BORROWED);
 	FAILS(boundary_Journal_append(other, other, &status), SNEK_STATUS_BORROWED);
 	boundary_Journal_push(other, 7, &status);
 	CHECK(status == 0);
-	boundary_Reader_free(reader);
+	boundary_release(none.node, none.epoch, false, held);
 	boundary_Journal_free(one);
 	boundary_Journal_free(other);
 
@@ -154,78 +156,59 @@ static void stays(void) {
 	free(own), free(numbers);
 }
 
-// A reader keeps its journal borrowed until it drops, and alive even if C frees its handle.
+// What C holds stays borrowed until it lets go of it. If C frees its handle before that, which it shouldn't, nothing ever frees the
+// value, so what C still holds is there.
 static void holds(void) {
 	boundary_Journal *journal = journal_of(7);
-	boundary_Journal_push(journal, 8, &status);
-	boundary_Reader *reader = boundary_Journal_reader(journal, &status);
+	boundary_Bytes_ref bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
+	uintptr_t held = boundary_hold(bytes.node, bytes.epoch, false, &status);
 	CHECK(status == 0);
-	boundary_Journal_push(journal, 9, &status);
-	CHECK(status == SNEK_STATUS_BORROWED && strcmp(boundary_status_holder(), "boundary_Journal_reader") == 0);
+	FAILS(boundary_Journal_push(journal, 9, &status), SNEK_STATUS_BORROWED);
 	FAILS(boundary_Journal_finish(journal, &status), SNEK_STATUS_BORROWED);
-	CHECK(SAYS(boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status), "\7\10"));
-	boundary_Reader_free(reader);
+	CHECK(SAYS(boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status), "\7"));
+	// Others may hold it too.
+	const uintptr_t other = boundary_hold(bytes.node, bytes.epoch, false, &status);
+	CHECK(status == 0);
+	boundary_release(bytes.node, bytes.epoch, false, held);
+	FAILS(boundary_Journal_push(journal, 9, &status), SNEK_STATUS_BORROWED);
+	boundary_release(bytes.node, bytes.epoch, false, other);
 	boundary_Journal_push(journal, 9, &status);
 	CHECK(status == 0);
-
-	reader = boundary_Journal_reader(journal, &status);
 	boundary_Journal_free(journal);
-	boundary_option_u8 next = boundary_Reader_next(reader, &status);
-	CHECK(status == 0 && next.some && next.value == 7);
-	boundary_Bytes_ref rest = boundary_Reader_rest(boundary_Reader_as_ref(reader), &status);
-	CHECK(status == 0 && SAYS(rest, "\10\11"));
-	boundary_Reader_free(reader);
-	FAILS(boundary_hash(rest, &status), SNEK_STATUS_OUTLIVED);
 
-	// As a slip does the bytes that it is made of, and so does its clone.
-	boundary_Bytes *bytes = boundary_Bytes_clone(BYTES(boundary, "\6day"), &status);
-	boundary_Slip *slip = boundary_slip(bytes, &status), *clone = boundary_Slip_clone(boundary_Slip_as_ref(slip), &status);
-	CHECK(status == 0);
-	boundary_Slip_free(slip);
-	FAILS(boundary_Bytes_as_mut(bytes, &status), SNEK_STATUS_BORROWED);
-	CHECK(SAYS(boundary_Slip_get_written_to(boundary_Slip_as_ref(clone), &status), "day"));
-	// The call that takes it ends the borrow, though C still has its handle.
-	(void)boundary_slip_number(clone, &status);
-	boundary_reverse(boundary_Bytes_as_mut(bytes, &status), &status);
-	CHECK(status == 0 && SAYS(boundary_Bytes_as_ref(bytes, &status), "yad\6"));
-	boundary_Slip_free(clone);
-	boundary_Bytes_free(bytes);
+	__lsan_disable();
+	journal = journal_of(8);
+	__lsan_enable();
+	bytes = boundary_Journal_bytes(boundary_Journal_as_ref(journal), &status);
+	held = boundary_hold(bytes.node, bytes.epoch, false, &status);
+	boundary_Journal_free(journal);
+	CHECK(status == 0 && SAYS(bytes, "\10"));
+	boundary_release(bytes.node, bytes.epoch, false, held);
+	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
 }
 
 static lent_Page *page;
-static lent_Tail *tail;
-static void let_go(void *data) {
+static void changes(void *data) {
 	snek_status status = 0;
-	// The call has the tail, and the tail has the page.
-	(void)lent_Tail_rest(lent_Tail_as_ref(tail), &status);
-	CHECK(status == SNEK_STATUS_MOVED);
-	status = 0;
+	// The call has the page.
 	lent_Page_push(page, 1, &status);
 	CHECK(status == SNEK_STATUS_BORROWED);
-	lent_Page_free(page);
 	++*(int *)data;
 }
-// What borrows from a page that C frees first.
+// A page that a call reads after it called C can't change before that.
 static void lends(void) {
 	page = lent_Page_new(BYTES(lent, "\1\2\3"), &status);
 	lent_Page_push(page, 4, &status);
-	CHECK(!lent_Page_tail(page, 5, &status) && status == 0);
-	// One that wasn't made holds nothing.
-	lent_Page_push(page, 5, &status);
 	CHECK(status == 0);
-	tail = lent_Page_tail(page, 1, &status);
-	lent_Tail *other = lent_Tail_clone(lent_Tail_as_ref(tail), &status);
+	const lent_Page_ref own = lent_Page_as_ref(page);
+	const lent_Bytes_ref bytes = lent_Page_bytes(own, &status);
+	CHECK(SAYS(bytes, "\1\2\3\4"));
 	int count = 0;
-	CHECK(SAYS(lent_Page_bytes(lent_Page_as_ref(page), &status), "\1\2\3\4\5"));
-	CHECK(lent_sum_after(tail, let_go, &count, &status) == 14 && status == 0 && count == 1);
-	lent_Tail_free(tail);
-	// Alone, it lasts as long as the call.
-	page = lent_Page_new(BYTES(lent, "\1\2\3"), &status);
-	tail = lent_Page_tail(page, 1, &status);
-	CHECK(lent_sum_after(tail, let_go, &count, &status) == 5 && status == 0 && count == 2);
-	lent_Tail_free(tail);
-	CHECK(SAYS(lent_Tail_rest(lent_Tail_as_ref(other), &status), "\2\3\4\5"));
-	lent_Tail_free(other);
+	CHECK(lent_sum_after(own, changes, &count, &status) == 10 && status == 0 && count == 1);
+	lent_Page_push(page, 5, &status);
+	FAILS(lent_Page_bytes(own, &status), 0);
+	FAILS(lent_Page_new(bytes, &status), SNEK_STATUS_OUTLIVED);
+	lent_Page_free(page);
 }
 
 // A call that has a borrow holds what lent it, until it is over.
@@ -260,15 +243,16 @@ static void borrows(void) {
 	CHECK(SAYS(bytes, "\11\7"));
 	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
 	FAILS((void)boundary_hold(place.node, place.epoch, true, &status), SNEK_STATUS_OUTLIVED);
-	ABORTS(boundary_hold(bytes.node, bytes.epoch, true, &status));
+	// A shared borrow is no `&mut`.
+	FAILS((void)boundary_hold(bytes.node, bytes.epoch, true, &status), SNEK_STATUS_BORROWED);
 	boundary_Journal_free(journal);
 	FAILS(boundary_hash(bytes, &status), SNEK_STATUS_OUTLIVED);
 	FAILS(boundary_reverse(place, &status), SNEK_STATUS_OUTLIVED);
-	// A shared borrow is no `&mut`.
+	// Neither is one of a list.
 	boundary_Bytes *own = boundary_Bytes_zeroed(2);
 	bytes = boundary_Bytes_as_ref(own, &status);
 	place = (boundary_Bytes_mut){(uint8_t *)own, 2, bytes.node, bytes.epoch};
-	ABORTS(boundary_reverse(place, &status));
+	FAILS(boundary_reverse(place, &status), SNEK_STATUS_BORROWED);
 	ABORTS(boundary_hash((boundary_Bytes_ref){0}, &status));
 	boundary_Bytes_free(own);
 
@@ -329,11 +313,13 @@ static void alone(void) {
 	const lent_Tally_ref own = lent_Tally_as_ref(tally);
 	CHECK(lent_Tally_add(own, beside, &count, &status) == 1 && status == 0 && count == 1);
 
+	// What it lends lasts until the next use of the tally.
 	lent_Page_ref lent = lent_Tally_page(own, &status);
-	CHECK(lent_Tally_add(own, nothing, &count, &status) == 2 && status == 0 && count == 2);
 	lent_Bytes_ref bytes = lent_Page_bytes(lent, &status);
 	CHECK(status == 0 && SAYS(bytes, "page"));
-	// This one lasts until the next use of the tally, and ends the one before.
+	CHECK(lent_Tally_add(own, nothing, &count, &status) == 2 && status == 0 && count == 2);
+	FAILS(lent_Page_bytes(lent, &status), SNEK_STATUS_OUTLIVED);
+	lent = lent_Tally_page(own, &status);
 	lent_Page_ref renewed = lent_Tally_renewed(tally, &status);
 	FAILS(lent_Page_bytes(lent, &status), SNEK_STATUS_OUTLIVED);
 	bytes = lent_Page_bytes(renewed, &status);
@@ -380,18 +366,16 @@ static void values(void) {
 	CHECK(!boundary_Vec_u32_eq(numbers, boundary_Vec_u32_view((const uint32_t[]){1, 3}, 2), &status) && status == 0);
 }
 
-// A list that goes by value, and one that another value keeps.
+// A list that a call only looks at, and one that goes into it.
 static void lists(void) {
 	lent_Vec_Mark *marks = lent_Vec_Mark_new(0);
 	lent_Vec_Mark_push(marks, lent_Mark_new(3), &status);
 	lent_Vec_Mark_push(marks, lent_Mark_new(4), &status);
-	CHECK(status == 0 && lent_Vec_Mark_as_ref(marks, &status).len == 2);
-	lent_Marks *all = lent_Marks_of(marks, &status);
-	CHECK(status == 0);
-	FAILS(lent_Vec_Mark_push(marks, lent_Mark_new(5), &status), SNEK_STATUS_BORROWED);
+	const lent_Vec_Mark_ref all = lent_Vec_Mark_as_ref(marks, &status);
+	CHECK(status == 0 && all.len == 2 && lent_marked(all, &status) == 7);
+	CHECK(lent_taken(marks, &status) == 7 && status == 0);
+	FAILS(lent_marked(all, &status), SNEK_STATUS_OUTLIVED);
 	lent_Vec_Mark_free(marks);
-	CHECK(lent_Marks_sum(lent_Marks_as_ref(all), &status) == 7 && status == 0);
-	lent_Marks_free(all);
 	lent_Bytes *bytes = lent_Bytes_zeroed(2);
 	lent_Bytes_mut place = lent_Bytes_as_mut(bytes, &status);
 	place.ptr[0] = 1;

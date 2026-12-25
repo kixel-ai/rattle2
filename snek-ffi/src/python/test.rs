@@ -9,6 +9,7 @@ fn renamed(at: &str, name: &str) -> String {
     *path.last_mut().unwrap() = json!(name);
     let library = Library {
         name: "waits".into(),
+        may_panic: false,
         api: serde_json::from_value(api).unwrap(),
         sources: Default::default(),
     };

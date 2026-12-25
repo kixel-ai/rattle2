@@ -1,0 +1,114 @@
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`. The tests in `generated/aac_dsp_spike` compile this same file
+//! as Rust, against the translation, so it has to mean the same in both languages.
+
+use crate::filterbank::{Scratch, Sequence, Shape, analyze, synthesize};
+use crate::planes::interleave;
+use crate::qmf::{QmfScratch, join, split};
+
+fn mixed(hash: u64, value: u64) -> u64 {
+    (hash ^ value).wrapping_mul(0x100000001b3).rotate_left(5)
+}
+
+/// Which NaN it is may differ from run to run.
+fn hashed(hash: u64, numbers: &[f32]) -> u64 {
+    let mut hash = hash;
+    for it in numbers {
+        hash = mixed(hash, if it.is_nan() { 1 } else { it.to_bits() as u64 });
+    }
+    hash
+}
+
+/// Fills it with numbers of about the size that a decoder has, or with any floats at all.
+fn fill(numbers: &mut [f32], bytes: &[u8], any: bool, seed: u64) -> u64 {
+    let mut state = seed;
+    for &byte in bytes {
+        state = mixed(state, byte as u64);
+    }
+    for it in numbers.iter_mut() {
+        state = mixed(state, 0x9e3779b97f4a7c15);
+        let bits = (state >> 32) as u32;
+        // From 256 to 512, or from -512 to -256.
+        let bits = if any { bits } else { bits & 0x807f_ffff | 0x4380_0000 };
+        *it = f32::from_bits(bits);
+    }
+    state
+}
+
+fn sequence(number: u8) -> Sequence {
+    match number & 3 {
+        0 => Sequence::OnlyLong,
+        1 => Sequence::LongStart,
+        2 => Sequence::EightShort,
+        _ => Sequence::LongStop,
+    }
+}
+
+fn shape(number: u8) -> Shape {
+    if number & 1 == 0 { Shape::Sine } else { Shape::Kaiser }
+}
+
+/// A frame for each byte after the first, whose lowest bit says whether to take any floats.
+pub fn filterbank_cases(bytes: &[u8]) -> u64 {
+    let mut scratch = Scratch::new();
+    let mut numbers = [0.0; 1024];
+    let (mut first, mut second) = ([0.0; 1024], [0.0; 1024]);
+    let (mut overlap, mut pairs) = ([0.0; 1024], [0.0; 2048]);
+    let any = bytes.len() > 0 && bytes[0] & 1 == 1;
+    let mut state = 7;
+    let mut hash = 7;
+    for &it in bytes {
+        state = fill(&mut numbers, bytes, any, state);
+        let (sequence, before, shape) = (sequence(it >> 1), shape(it >> 3), shape(it >> 4));
+        first = second;
+        hash = mixed(hash, synthesize(&numbers, sequence, before, shape, &mut overlap, &mut second, &mut scratch).is_ok() as u64);
+        hash = mixed(hash, interleave(&first, &second, &mut pairs).is_ok() as u64);
+        hash = hashed(hash, &pairs);
+        hash = mixed(hash, analyze(&first, &second, sequence, before, shape, &mut numbers, &mut scratch).is_ok() as u64);
+        hash = hashed(hash, &numbers);
+    }
+    // One sample too few, in each place.
+    let mut refused = 0;
+    refused += analyze(&first[1..], &second, Sequence::OnlyLong, Shape::Sine, Shape::Sine, &mut numbers, &mut scratch).is_err() as u64;
+    refused += analyze(&first, &second[1..], Sequence::OnlyLong, Shape::Sine, Shape::Sine, &mut numbers, &mut scratch).is_err() as u64;
+    refused += analyze(&first, &second, Sequence::OnlyLong, Shape::Sine, Shape::Sine, &mut numbers[1..], &mut scratch).is_err() as u64;
+    refused += synthesize(&numbers[1..], Sequence::OnlyLong, Shape::Sine, Shape::Sine, &mut overlap, &mut second, &mut scratch).is_err() as u64;
+    refused += synthesize(&numbers, Sequence::OnlyLong, Shape::Sine, Shape::Sine, &mut overlap[1..], &mut second, &mut scratch).is_err() as u64;
+    refused += synthesize(&numbers, Sequence::OnlyLong, Shape::Sine, Shape::Sine, &mut overlap, &mut second[1..], &mut scratch).is_err() as u64;
+    refused += interleave(&first[1..], &second, &mut pairs).is_err() as u64;
+    refused += interleave(&first, &second[1..], &mut pairs).is_err() as u64;
+    refused += interleave(&first, &second, &mut pairs[1..]).is_err() as u64;
+    hashed(hashed(mixed(hash, refused), &overlap), &numbers)
+}
+
+/// A frame for each byte, both ways, whose five bits above the lowest say how many slots it has less than 32.
+pub fn qmf_cases(bytes: &[u8]) -> u64 {
+    let mut scratch = QmfScratch::new();
+    let mut numbers = [0.0; 1024];
+    let (mut re, mut im) = ([0.0; 1024], [0.0; 1024]);
+    let (mut all_re, mut all_im) = ([0.0; 2048], [0.0; 2048]);
+    let (mut past, mut joined_past) = ([0.0; 288], [0.0; 1152]);
+    let mut samples = [0.0; 2048];
+    let any = bytes.len() > 0 && bytes[0] & 1 == 1;
+    let mut state = 11;
+    let mut hash = 11;
+    for &it in bytes {
+        let slots = 32 - (it >> 1 & 31) as usize;
+        state = fill(&mut numbers, bytes, any, state);
+        hash = mixed(hash, split(&numbers[..32 * slots], &mut past, &mut re[..32 * slots], &mut im[..32 * slots], &mut scratch).is_ok() as u64);
+        hash = hashed(hashed(hash, &re), &im);
+        state = fill(&mut all_re, bytes, any, state);
+        state = fill(&mut all_im, bytes, any, state);
+        hash = mixed(hash, join(&all_re[..64 * slots], &all_im[..64 * slots], &mut joined_past, &mut samples[..64 * slots], &mut scratch).is_ok() as u64);
+        hash = hashed(hash, &samples);
+    }
+    let mut refused = 0;
+    refused += split(&numbers[1..], &mut past, &mut re, &mut im, &mut scratch).is_err() as u64;
+    refused += split(&numbers, &mut past[1..], &mut re, &mut im, &mut scratch).is_err() as u64;
+    refused += split(&numbers, &mut past, &mut re[1..], &mut im, &mut scratch).is_err() as u64;
+    refused += split(&numbers, &mut past, &mut re, &mut im[1..], &mut scratch).is_err() as u64;
+    refused += join(&all_re[1..], &all_im, &mut joined_past, &mut samples, &mut scratch).is_err() as u64;
+    refused += join(&all_re, &all_im[1..], &mut joined_past, &mut samples, &mut scratch).is_err() as u64;
+    refused += join(&all_re, &all_im, &mut joined_past[1..], &mut samples, &mut scratch).is_err() as u64;
+    refused += join(&all_re, &all_im, &mut joined_past, &mut samples[1..], &mut scratch).is_err() as u64;
+    hashed(hashed(mixed(hash, refused), &past), &joined_past)
+}

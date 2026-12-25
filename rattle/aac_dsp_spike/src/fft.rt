@@ -1,0 +1,229 @@
+//! Complex FFTs of 16 to 512 points, in Stockham's order, which needs no pass to put the points back in place. Real and imaginary
+//! parts are in slices of their own.
+
+use crate::lanes::{load, store};
+use crate::tables::{TURNS_4, TURNS_8, TURNS_16, TURNS_32, TURNS_64, TURNS_128, TURNS_512};
+use std::simd::{LaneCount, Simd, SupportedLaneCount, prelude::*};
+
+/// Two buffers for the points, which each pass reads from one of and writes to the other.
+#[derive(Clone, Copy, Drop)]
+pub struct Points<const N: usize> {
+    pub re: [f32; N],
+    pub im: [f32; N],
+    pub next_re: [f32; N],
+    pub next_im: [f32; N],
+}
+
+#[derive(Clone, Copy)]
+struct Complex<const W: usize>
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    re: Simd<f32, W>,
+    im: Simd<f32, W>,
+}
+
+#[inline(always)]
+fn sum<const W: usize>(a: Complex<W>, b: Complex<W>) -> Complex<W>
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    Complex { re: a.re + b.re, im: a.im + b.im }
+}
+
+#[inline(always)]
+fn difference<const W: usize>(a: Complex<W>, b: Complex<W>) -> Complex<W>
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    Complex { re: a.re - b.re, im: a.im - b.im }
+}
+
+#[inline(always)]
+fn product<const W: usize>(a: Complex<W>, b: Complex<W>) -> Complex<W>
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    Complex { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re }
+}
+
+/// The transform of four points, before their turns.
+#[inline(always)]
+fn four<const W: usize>(points: [Complex<W>; 4]) -> [Complex<W>; 4]
+where
+    LaneCount<W>: SupportedLaneCount,
+{
+    let [a, b, c, d] = points;
+    let (even, odd) = (sum(a, c), sum(b, d));
+    let (rest, turned) = (difference(a, c), difference(b, d));
+    // The last two are `rest ± i·turned`.
+    [
+        sum(even, odd),
+        Complex { re: rest.re + turned.im, im: rest.im - turned.re },
+        difference(even, odd),
+        Complex { re: rest.re - turned.im, im: rest.im + turned.re },
+    ]
+}
+
+#[inline(always)]
+fn read<const W: usize>(re: &[f32], im: &[f32], at: usize) -> Complex<W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (at + W ≤ length re.now) × (at + W ≤ length im.now) }
+{
+    Complex { re: load(re, at), im: load(im, at) }
+}
+
+/// The points a quarter apart from `at` on.
+#[inline(always)]
+fn read_four<const W: usize>(re: &[f32], im: &[f32], at: usize, quarter: usize) -> [Complex<W>; 4]
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (at + W ≤ quarter) × (4 * quarter ≤ length re.now) × (4 * quarter ≤ length im.now) }
+{
+    [read(re, im, at), read(re, im, at + quarter), read(re, im, at + 2 * quarter), read(re, im, at + 3 * quarter)]
+}
+
+/// The first pass, over four neighbors at a time. It writes the four results of each beside each other.
+#[inline]
+fn first(turns: &[[f32; 6]], re: &[f32], im: &[f32], to_re: &mut [f32], to_im: &mut [f32])
+    requires {
+        (length re.now ≡ 4 * length turns.now) × (length im.now ≡ 4 * length turns.now)
+        × (length to_re.old ≡ 4 * length turns.now) × (length to_im.old ≡ 4 * length turns.now)
+    }
+    ensures { (length to_re.new ≡ length to_re.old) × (length to_im.new ≡ length to_im.old) }
+{
+    let quarter = turns.len();
+    let mut at = 0;
+    'points: while quarter - at >= 4 {
+        let [a, b, c, d] = four(read_four::<4>(re, im, at, quarter));
+        let (s, t, u, v) = (turns[at], turns[at + 1], turns[at + 2], turns[at + 3]);
+        let b = product(b, Complex { re: lanes(s, t, u, v, 0), im: lanes(s, t, u, v, 1) });
+        let c = product(c, Complex { re: lanes(s, t, u, v, 2), im: lanes(s, t, u, v, 3) });
+        let d = product(d, Complex { re: lanes(s, t, u, v, 4), im: lanes(s, t, u, v, 5) });
+        store_turned(to_re, 4 * at, a.re, b.re, c.re, d.re);
+        store_turned(to_im, 4 * at, a.im, b.im, c.im, d.im);
+        at += 4;
+    }
+}
+
+#[inline(always)]
+fn lanes(s: [f32; 6], t: [f32; 6], u: [f32; 6], v: [f32; 6], at: usize) -> f32x4
+    requires { at < 6 }
+{
+    f32x4::from_array([s[at], t[at], u[at], v[at]])
+}
+
+/// Stores the first lanes of all, then the second, and so on.
+#[inline(always)]
+fn store_turned(to: &mut [f32], at: usize, a: f32x4, b: f32x4, c: f32x4, d: f32x4)
+    requires { at + 16 ≤ length to.old }
+    ensures { length to.new ≡ length to.old }
+{
+    let (low, high) = (a.shuffle(b, [0, 4, 1, 5]), a.shuffle(b, [2, 6, 3, 7]));
+    let (next_low, next_high) = (c.shuffle(d, [0, 4, 1, 5]), c.shuffle(d, [2, 6, 3, 7]));
+    store(to, at, low.shuffle(next_low, [0, 1, 4, 5]));
+    store(to, at + 4, low.shuffle(next_low, [2, 3, 6, 7]));
+    store(to, at + 8, high.shuffle(next_high, [0, 1, 4, 5]));
+    store(to, at + 12, high.shuffle(next_high, [2, 3, 6, 7]));
+}
+
+/// A later pass, of `span` points for each of the turns, which it takes `W` at a time.
+#[inline]
+fn pass<const W: usize>(
+    turns: &[[f32; 6]],
+    span: usize,
+    re: &[f32],
+    im: &[f32],
+    to_re: &mut [f32],
+    to_im: &mut [f32],
+)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires {
+        (0 < W) × (4 * length re.now < 2 ^ 32) × (length im.now ≡ length re.now)
+        × (length to_re.old ≡ length re.now) × (length to_im.old ≡ length re.now)
+    }
+    ensures { (length to_re.new ≡ length to_re.old) × (length to_im.new ≡ length to_im.old) }
+{
+    let quarter = re.len() / 4;
+    // The first point of this turn.
+    let mut from = 0;
+    'turns: for turn in turns {
+        if quarter - from < span {
+            return;
+        }
+        let [b_re, b_im, c_re, c_im, d_re, d_im] = *turn;
+        let b_turn = Complex { re: Simd::splat(b_re), im: Simd::splat(b_im) };
+        let c_turn = Complex { re: Simd::splat(c_re), im: Simd::splat(c_im) };
+        let d_turn = Complex { re: Simd::splat(d_re), im: Simd::splat(d_im) };
+        let mut at = 0;
+        'points: while span - at >= W {
+            let [a, b, c, d] = four(read_four::<W>(re, im, from + at, quarter));
+            let (b, c, d) = (product(b, b_turn), product(c, c_turn), product(d, d_turn));
+            let to = 4 * from + at;
+            store(to_re, to, a.re);
+            store(to_im, to, a.im);
+            store(to_re, to + span, b.re);
+            store(to_im, to + span, b.im);
+            store(to_re, to + 2 * span, c.re);
+            store(to_im, to + 2 * span, c.im);
+            store(to_re, to + 3 * span, d.re);
+            store(to_im, to + 3 * span, d.im);
+            at += W;
+        }
+        from += span;
+    }
+}
+
+/// The last pass of a size that is no power of 4.
+#[inline]
+fn last(re: &[f32], im: &[f32], to_re: &mut [f32], to_im: &mut [f32])
+    requires {
+        (length im.now ≡ length re.now) × (length to_re.old ≡ length re.now) × (length to_im.old ≡ length re.now)
+    }
+    ensures { (length to_re.new ≡ length to_re.old) × (length to_im.new ≡ length to_im.old) }
+{
+    let half = re.len() / 2;
+    let mut at = 0;
+    'points: while half - at >= 8 {
+        let (a, b) = (read::<8>(re, im, at), read::<8>(re, im, at + half));
+        let (sum, difference) = (sum(a, b), difference(a, b));
+        store(to_re, at, sum.re);
+        store(to_im, at, sum.im);
+        store(to_re, at + half, difference.re);
+        store(to_im, at + half, difference.im);
+        at += 8;
+    }
+}
+
+/// Each leaves the transform of `re` and `im` in `next_re` and `next_im`, and anything in the former.
+pub fn fft512(points: &mut Points<512>) {
+    let Points { re, im, next_re, next_im } = points;
+    first(&TURNS_512, re, im, next_re, next_im);
+    pass::<4>(&TURNS_128, 4, next_re, next_im, re, im);
+    pass::<8>(&TURNS_32, 16, re, im, next_re, next_im);
+    pass::<8>(&TURNS_8, 64, next_re, next_im, re, im);
+    last(re, im, next_re, next_im);
+}
+
+pub fn fft64(points: &mut Points<64>) {
+    let Points { re, im, next_re, next_im } = points;
+    first(&TURNS_64, re, im, next_re, next_im);
+    pass::<4>(&TURNS_16, 4, next_re, next_im, re, im);
+    pass::<8>(&TURNS_4, 16, re, im, next_re, next_im);
+}
+
+pub fn fft32(points: &mut Points<32>) {
+    let Points { re, im, next_re, next_im } = points;
+    first(&TURNS_32, re, im, next_re, next_im);
+    pass::<4>(&TURNS_8, 4, next_re, next_im, re, im);
+    last(re, im, next_re, next_im);
+}
+
+/// Unlike the others, it leaves the transform in `re` and `im`.
+pub fn fft16(points: &mut Points<16>) {
+    let Points { re, im, next_re, next_im } = points;
+    first(&TURNS_16, re, im, next_re, next_im);
+    pass::<4>(&TURNS_4, 4, next_re, next_im, re, im);
+}

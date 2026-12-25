@@ -1,0 +1,78 @@
+deps = []
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "simd"]
+# Whether each export that reaches a vector is compiled a second time for AVX2 and FMA, with all that it calls. A program then
+# picks one as it runs.
+avx2 = true
+# What safe Rust can call.
+exports = [
+  "aac_dsp_spike::filterbank::impl-Scratch::new",
+  "aac_dsp_spike::filterbank::synthesize",
+  "aac_dsp_spike::filterbank::analyze",
+  "aac_dsp_spike::qmf::impl-QmfScratch::new",
+  "aac_dsp_spike::qmf::split",
+  "aac_dsp_spike::qmf::join",
+  "aac_dsp_spike::planes::interleave",
+]
+
+# What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
+interpreted = [
+  "aac_dsp_spike::cases::filterbank_cases",
+  "aac_dsp_spike::cases::qmf_cases",
+]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/aac"
+name = "filterbanks"
+# On x86-64, `port` has AVX2 and `plain` has SSE2.
+pairs = [
+  [
+    "*synthesize/port]",
+    "*synthesize/oxideav]",
+  ],
+  [
+    "*synthesize_short/port]",
+    "*synthesize_short/oxideav]",
+  ],
+  [
+    "*analyze/port]",
+    "*analyze/oxideav]",
+  ],
+  [
+    "*split/port]",
+    "*split/oxideav]",
+  ],
+  [
+    "*join/port]",
+    "*join/oxideav]",
+  ],
+  [
+    "*synthesize/plain]",
+    "*synthesize/oxideav]",
+  ],
+  [
+    "*synthesize_short/plain]",
+    "*synthesize_short/oxideav]",
+  ],
+  [
+    "*analyze/plain]",
+    "*analyze/oxideav]",
+  ],
+  [
+    "*split/plain]",
+    "*split/oxideav]",
+  ],
+  [
+    "*join/plain]",
+    "*join/oxideav]",
+  ],
+]
+
+# What it is compared with. It is no port of that.
+[oracle]
+harness = "parity/aac"
+checkout = "oxideav.aac"
+count = 20000

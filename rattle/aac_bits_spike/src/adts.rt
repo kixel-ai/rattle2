@@ -1,0 +1,75 @@
+//! The header that ADTS has before each frame.
+
+use rbsp::bits::BitReader;
+
+use crate::error::Error;
+use crate::config::{Config, Signal, finished, layout_of, rate_of};
+
+/// The header of a frame.
+#[derive(Clone, Copy)]
+pub struct Header {
+    /// Samples a second of the core.
+    pub core_rate: u32,
+    /// The `channel_configuration`. It is 0 if the frame has a program config element.
+    pub channels: u8,
+    /// How many bytes come before the first block. That is with the checksums and with where the other blocks start.
+    pub header_bytes: u8,
+    /// How many the frame has with its header, which the bytes that it was read from may lack.
+    pub frame_bytes: u16,
+    /// How many blocks of 1024 samples it has: 1 to 4.
+    pub blocks: u8,
+}
+
+/// Reads the header of a frame of AAC-LC, at the start of `data`.
+pub fn parse_adts(data: &[u8]) -> Result<Header, Error>
+    ensures inside {
+        (it : _) → result ≡ Ok it
+        → (7 ≤ it.header_bytes) × (it.header_bytes ≤ it.frame_bytes) × (it.header_bytes ≤ length data.now) × (it.frame_bytes < 8192)
+    }
+    ensures blocks { (it : _) → result ≡ Ok it → (1 ≤ it.blocks) × (it.blocks ≤ 4) × (it.channels < 8) }
+{
+    if data.len() < 7 {
+        return Err(Error::Truncated);
+    }
+    let mut bits = BitReader::new(&data[..7])?;
+    if bits.bits(12)? != 0xfff {
+        return Err(Error::Invalid);
+    }
+    // The version, of which the header is the same in MPEG-2.
+    bits.skip(1)?;
+    if bits.bits(2)? != 0 {
+        return Err(Error::Invalid);
+    }
+    let has_checksum = !bits.flag()?;
+    if bits.bits(2)? != 1 {
+        return Err(Error::Unsupported);
+    }
+    let core_rate = rate_of(bits.bits(4)?)?;
+    bits.skip(1)?;
+    let channels = bits.bits8(3)?;
+    // Four bits on who made it.
+    bits.skip(4)?;
+    let frame_bytes = bits.bits16(13)?;
+    bits.skip(11)?;
+    let more = bits.bits8(2)?;
+    let header_bytes = if has_checksum { 9 + 2 * more } else { 7 };
+    if header_bytes as u16 > frame_bytes {
+        return Err(Error::Invalid);
+    }
+    if header_bytes as usize > data.len() {
+        return Err(Error::Truncated);
+    }
+    Ok(Header { core_rate, channels, header_bytes, frame_bytes, blocks: more + 1 })
+}
+
+impl Header {
+    /// What a decoder gives for a stream of such frames. ADTS says nothing of spectral band replication or parametric stereo.
+    pub fn config(self) -> Result<Config, Error>
+        ensures { (config : _) → result ≡ Ok config → specs.IsConfig config }
+    {
+        if self.core_rate == 0 || self.core_rate > 96_000 {
+            return Err(Error::Invalid);
+        }
+        finished(self.core_rate, None, Signal::Possible, Signal::Possible, layout_of(self.channels as u32)?)
+    }
+}

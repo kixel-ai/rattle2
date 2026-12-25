@@ -1,0 +1,56 @@
+//! Loads, stores, and lanes in another order.
+
+use core::slice::{chunk_at_mut, copy_chunk_at};
+use std::simd::{LaneCount, Simd, SupportedLaneCount, prelude::*};
+
+#[inline(always)]
+pub fn load<const W: usize>(from: &[f32], at: usize) -> Simd<f32, W>
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { at + W ≤ length from.now }
+{
+    Simd::from_array(copy_chunk_at::<f32, W>(from, at))
+}
+
+#[inline(always)]
+pub fn store<const W: usize>(to: &mut [f32], at: usize, lanes: Simd<f32, W>)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { at + W ≤ length to.old }
+    ensures { length to.new ≡ length to.old }
+{
+    *chunk_at_mut::<f32, W>(to, at) = lanes.to_array();
+}
+
+/// Adds to what is there.
+#[inline(always)]
+pub fn add(to: &mut [f32], at: usize, lanes: f32x8)
+    requires { at + 8 ≤ length to.old }
+    ensures { length to.new ≡ length to.old }
+{
+    let sum = load(to, at) + lanes;
+    store(to, at, sum);
+}
+
+#[inline(always)]
+pub fn reversed(it: f32x8) -> f32x8 {
+    it.swizzle([7, 6, 5, 4, 3, 2, 1, 0])
+}
+
+/// The lanes of both in turns.
+#[inline(always)]
+pub fn woven(a: f32x8, b: f32x8) -> (f32x8, f32x8) {
+    (a.shuffle(b, [0, 8, 1, 9, 2, 10, 3, 11]), a.shuffle(b, [4, 12, 5, 13, 6, 14, 7, 15]))
+}
+
+/// Every other lane of `a` and then of `b`, from the first on.
+#[inline(always)]
+pub fn evens(a: f32x8, b: f32x8) -> f32x8 {
+    a.shuffle(b, [0, 2, 4, 6, 8, 10, 12, 14])
+}
+
+/// Every other lane of `b` and then of `a`, from the last one back.
+#[inline(always)]
+pub fn odds_reversed(a: f32x8, b: f32x8) -> f32x8 {
+    b.shuffle(a, [7, 5, 3, 1, 15, 13, 11, 9])
+}

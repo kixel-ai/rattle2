@@ -10,9 +10,10 @@ Non-goals: writing the native I/O shell or switching the default binary (handled
 
 Decided 2026-12-25: ✅ upgrade `rattle/snek_*` off quadratic/cubic loops and re-prove their theorems as a prerequisite to `m12`'s default native cutover (rejected: cutting `m12` over with `O(S^2)`/`O(C^3)` scans intact and deferring re-proofs).
 
-- **`rattle/snek_schedule` (`O(S^2)` -> `O(V + E)`):**
+- **`rattle/snek_schedule` (`O(S^2)` -> `O(V + E)` + weighted concurrency budget):**
   - Replace the full `0..self.marks.len()` scan in [`Schedule::next`](/rattle/snek_schedule/src/schedule.rt) with precomputed producer-to-consumer `waiters`, per-step unresolved input counters (`remaining`), and rank-bucketed ready queues.
-  - Keep every soundness theorem in `rattle/snek_schedule/specs/Story.antt` and `Ledger` proven by Rattle (tying `remaining` and queue membership to `marks` via a ghost invariant so an invalid queue entry is ruled out by proof).
+  - Extend `Schedule` and its `IsSound` invariant from a flat `running <= jobs` count to a step-weighted budget (`running_weight <= budget`, matching the heavy vs light step weights in [snek-scale-status.md](/quest/m9/snek-scale-status.md) so `m12` keeps weighted parallelism after cutover), and extend `parity/tests/schedule` to compare both uniform and weighted schedules step-for-step against Rust `Session`.
+  - Keep every soundness theorem in `rattle/snek_schedule/specs/Story.antt` and `Ledger` proven by Rattle (tying `remaining`, `running_weight`, and queue membership to `marks` via a ghost invariant so an invalid queue entry or budget overrun is ruled out by proof).
 - **`rattle/snek_maker` (`O(S^2)` -> `O(S log S)` / `O(1)` amortized):**
   - Replace linear scans in [`Plan::same`, `Plan::number`, and `Plan::aim`](/rattle/snek_maker/src/plan.rt) with indexed lookups (Rattle `BTreeMap` or hash-bucketed index verified against `steps[id]`), keeping `IsMade`, `Kept`, and `IsLinked` proven.
 - **`rattle/snek_manifest` (`O(C^3)` -> `O(C + E)`):**

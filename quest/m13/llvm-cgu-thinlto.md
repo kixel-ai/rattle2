@@ -14,13 +14,18 @@ Non-goals: changing `mir2rs`, linking Rust crates directly via Cross-Language LT
 - **Per-crate CGU partitioning and content-addressed cache ([`mir2llvm/src/library.rs`](/mir2llvm/src/library.rs), [`mir2llvm/src/tools.rs`](/mir2llvm/src/tools.rs)):**
   - Split monomorphized functions by origin crate (putting Rattle stdlib crates `core`, `alloc`, `std`, `heap`, `os`, `global` into shared stdlib CGUs reused across `moq_wire`, `moq_track`, `flate`, and multi-crate `snek ffi` libraries, and bucketing large crates deterministically into ~64-function CGUs).
   - Cache compiled CGU artifacts under `~/.cache/snek/llvm/` keyed by `sha256(target_triple, cpu, opt_level, facts, is_checked, is_sanitized, has_debug, llvm_version, normalized_cgu_ir)`.
-- **Fast `-O0` and `-O3` ThinLTO pipelines:**
-  - **`-O0`:** run parallel `llc -O0` only on dirty CGUs, linking cached `.o` files directly via `ld.lld`/`ld64.lld`/`lld-link` and archiving with `llvm-ar rcsD`.
-  - **`-O3`:** run per-CGU `opt -passes="thinlto-pre-link<O3>" --thinlto-bc` (cached per CGU), then run ThinLTO internalization + cross-CGU inlining + parallel codegen (`ld.lld --thinlto-cache-dir=... --thinlto-jobs=...` for shared libraries; `llvm-lto2` or ThinLTO backend `.o` outputs archived deterministically via `llvm-ar rcsD` for portable static `.a`/`.lib` archives) so cross-crate inlining (`core::slice::len`, `moq_coding` into `moq_wire`) stays intact and export-list hiding (`internalize-public-api-list`) still passes `check_names` and `check_calls`.
+- **Fast `-O0` and `-O3` ThinLTO pipelines (preserving strict archive symbol hiding):**
+  - **`-O0`:** run parallel `llc -O0` only on dirty CGUs, linking cached `.o` files directly into shared libraries via `ld.lld`/`ld64.lld`/`lld-link` with the export list.
+  - **`-O3`:** run per-CGU `opt -passes="thinlto-pre-link<O3>" --thinlto-bc` (cached per CGU), then run ThinLTO internalization + cross-CGU inlining + parallel codegen (`ld.lld`/`ld64.lld`/`lld-link` `--thinlto-cache-dir=... --thinlto-jobs=...`) for shared libraries so cross-crate inlining (`core::slice::len`, `moq_coding` into `moq_wire`) stays intact.
+  - **Static archives (`.a`/`.lib`) without leaking cross-CGU globals:** cross-CGU calls require global symbols across separate `.o` files, which would fail `check_names` (`mir2llvm/src/library.rs`) and cause duplicate-symbol collisions when a C caller links two archives. Merge and localize every static archive into one object that exposes only `self.exports`: on ELF, partial-link `ld.lld -r` + `llvm-objcopy --keep-global-symbols=<exports>` (or `--localize-hidden`) before `llvm-ar rcsD`; on Mach-O, `ld64.lld -r -exported_symbols_list <exports>` before `llvm-ar rcsD`; on Windows COFF (which has no `-r` localization), link the cached pre-link `.bc` modules via `llvm-link` + `opt -passes=internalize,globaldce` into a single object for `.lib` so `check_names` and `check_calls` stay strict on every target.
 - **Verification (tested, not proven):**
   - Benchmark `moq_wire` and `moq_track` cold and single-function-edit builds at `-O0` and `-O3`, plus runtime instructions/cycles (`just llvm-bench`) confirming no runtime regression vs monolithic `-O3`.
-  - Verify bit-for-bit identical `.so`/`.dylib`/`.dll`/`.a`/`.lib` outputs between cold builds, warm incremental builds, and across hosts (`x86_64-linux`, `aarch64-linux`, `aarch64-macos`), both with and without `--debug`.
-  - Plant cache-key mistakes (omitting `target`/`cpu`, `facts`, or `has_debug` from the CGU key, and leaving an internal symbol visible) and confirm tests catch each one.
+  - Verify bit-for-bit identical `.so`/`.dylib`/`.dll`/`.a`/`.lib` outputs between cold builds, warm incremental builds, and across hosts (`x86_64-linux`, `aarch64-linux`, `aarch64-macos`), both with and without `--debug`, and verify a C program linking two static archives sharing stdlib functions has zero duplicate-symbol errors.
+  - Plant cache-key mistakes (omitting `target`/`cpu`, `facts`, or `has_debug` from the CGU key, and skipping archive symbol localization so an internal cross-CGU symbol remains global) and confirm tests catch each one.
+
+## Required
+
+- [Show a debugger the lines of what mir2llvm builds](/quest/m13/llvm-platforms.md) - introduces `--debug` / `Options::has_debug` so CGU caching keys and verifies debug outputs too
 
 ## Related
 

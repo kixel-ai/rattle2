@@ -10,6 +10,6 @@ Turn what is already proven into something other languages can use, and pay back
 - Give the H.265, AV1 and archive ports the parts that a caller needs to replace the original (done).
 - Make our vector kernels at least as fast as the hand-written ones, or say why not.
 - Keep our remaining ungraduated copies in step with `moq`.
-- Package `snek` for external repositories (`mir.moq.dev` HTTPS MIR store, zero-`build-dep` `crates.io` `.rs` materialization, pinned external Git Rattle deps), scale `snek` to 500+ crates (sub-second `status`, `O(V + E)` scheduler, direct `bwrap` with decoupled cache key and weighted parallel sandboxes), and graduate `kodecs_h265` + `rbsp` into `moq-dev/kodecs` as Vertical Slice #1.
+- Package `snek` for external repositories (`mir.moq.dev` HTTPS MIR store, zero-`build-dep` `crates.io` `.rs` materialization, pinned external Git Rattle deps), scale `snek` to 500+ crates (sub-second `status`, `O(V + E)` weighted scheduler, direct `bwrap` with decoupled canonical sealed-spec cache key), and graduate `kodecs_h265` + `rbsp` into `moq-dev/kodecs` as Vertical Slice #1.
 
 Decided 2026-12-23: ✅ drop the port of `moq-e2ee`, since `moq` [plans to delete it](https://github.com/moq-dev/moq/blob/main/quest/0.23/delete-e2ee.md) in 0.23 and [PR 38](https://github.com/kixel-ai/rattle2/pull/38) had dropped it already (rejected: porting it).

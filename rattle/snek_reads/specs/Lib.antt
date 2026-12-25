@@ -4,10 +4,13 @@ pub mod Foreign
 pub mod Lemmas
 pub mod Listing
 pub mod Modules
+pub mod Sources
 pub mod Words
 unfoldable pub from Foreign use *
 unfoldable pub from Listing use *
 unfoldable pub from Modules use *
+unfoldable pub from Sources use *
+pub from Rattle.snek_key.specs.Requests use AllFit
 unfoldable pub from Words use *
 pub from Rattle.snek_plan.types use steps-MAIN_ROOT as MAIN
 pub from Rattle.snek_reads.types use listing-SLASH as SLASH

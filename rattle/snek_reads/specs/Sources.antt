@@ -1,0 +1,161 @@
+-- Which files the MIR and the answers of a program come from, and the text that says so.
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌/◌
+from Rattle.sha256.specs use sha256
+from Rattle.snek_key.specs.Requests use frame
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_maker.types use front-Kept as Kept
+from Rattle.snek_manifest.types use crates-Crate as Crate, crates-Manifest as Manifest
+from Rattle.snek_reads.specs.Listing use Ref, is_in, ref
+from Rattle.snek_reads.specs.Modules use ends
+from Rattle.snek_reads.types use
+    listing-Listed as Listed, listing-Part as Part, sources-C as C, sources-Hashed as Hashed, sources-MD as MD, sources-Only as Only
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb, ltb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, not, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from text.TextBytes use bytes
+
+-- ---- Which files count
+
+-- The script that prints the inputs of each program that has none of its own, and the name of one that a crate has.
+abbrev pub CASES : Bytes
+CASES = bytes "rattle/cases.py"
+
+abbrev pub OWN_CASES : Bytes
+OWN_CASES = bytes "cases.py"
+
+-- Our own files and folders that print a program, and run the interpreter.
+abbrev pub PRINTING : List Ref
+PRINTING = [
+  ref (bytes "rattle/print.sh"), ref (bytes "rattle/interpret.sh"), ref (bytes "rattle/steps.py"), ref (bytes "rattle/mirtext"),
+  ref (bytes "rattle/interpret")
+]
+
+-- What Rattle sees of a library.
+abbrev pub PARTS : List Ref
+PARTS = [ ref (bytes "src"), ref (bytes "specs"), ref (bytes "lemmas"), ref (bytes "proofs") ]
+
+-- What of a crate its proof, its inputs and its MIR don't come from, and where its MIR is.
+abbrev pub OTHERS : List Ref
+OTHERS = [
+  ref (bytes "api.json"), ref (bytes "bugs.py"), ref (bytes "snek.toml"), ref (bytes "LICENSE"), ref (bytes "imports.axioms"),
+  ref (bytes "mir")
+]
+
+abbrev pub is_one : List ℕ → ℕ → Bool
+is_one [] _ = false
+is_one (first ∷ rest) at = eqb first at || is_one rest at
+
+abbrev pub is_only : ℕ → Bytes → List Only → Bool
+is_only _ _ [] = false
+is_only at path (first ∷ rest) = (eqb first.at at && is_same first.path.now path) || is_only at path rest
+
+abbrev pub with_mark : List Only → Option Part → Option Part
+with_mark _ None = None
+with_mark only (Some part) = Some (record { at = part.at; path = part.path; is_of_program = is_only part.at part.path.now only })
+
+abbrev pub with_marks : List Listed → List Only → List Listed
+with_marks [] _ = []
+with_marks (first ∷ rest) only = record { path = first.path; of = with_mark only first.of } ∷ with_marks rest only
+
+abbrev pub is_own_cases : ℕ → Option Part → Bool
+is_own_cases _ None = false
+is_own_cases own (Some part) = eqb part.at own && is_same part.path.now OWN_CASES
+
+abbrev pub has_own_cases : List Listed → ℕ → Bool
+has_own_cases [] _ = false
+has_own_cases (first ∷ rest) own = is_own_cases own first.of || has_own_cases rest own
+
+-- Of the program's own crate all but what is known not to matter, and of a crate below it only what a step sees of a library.
+abbrev pub counts_in : List ℕ → ℕ → Option Part → Bool
+counts_in _ _ None = false
+counts_in chain own (Some part) =
+    cond (eqb part.at own) (not (is_in part.path.now OTHERS) && (not (ends part.path.now MD) && not (ends part.path.now C)))
+      (is_one chain part.at && (is_in part.path.now PARTS && not part.is_of_program))
+
+abbrev pub counts : List ℕ → ℕ → Bool → Listed → Bool
+counts chain own has_cases it =
+    cond (is_same it.path.now CASES) (not has_cases) (is_in it.path.now PRINTING || counts_in chain own it.of)
+
+abbrev pub counted : List ℕ → ℕ → Bool → List Listed → List Listed
+counted _ _ _ [] = []
+counted chain own has_cases (first ∷ rest) =
+    cond (counts chain own has_cases first) [ first ] [] ++ counted chain own has_cases rest
+
+abbrev pub comes_from : List Listed → List ℕ → ℕ → List Listed
+comes_from files chain own = counted chain own (has_own_cases files own) files
+
+-- ---- What of the manifests counts
+
+abbrev pub spaced : List Ref → Bytes
+spaced [] = []
+spaced (first ∷ rest) = 32 ∷ first.now ++ spaced rest
+
+-- These with a space between them.
+abbrev pub joined : List Ref → Bytes
+joined [] = []
+joined (first ∷ rest) = first.now ++ spaced rest
+
+abbrev pub or_none : Option (List ℕ) → List ℕ
+or_none None = []
+or_none (Some them) = them
+
+abbrev pub chain_of : Manifest → ℕ → List ℕ
+chain_of it at = or_none (get_elem? it.chains at)
+
+abbrev pub if_folder : Option Crate → List Ref
+if_folder None = []
+if_folder (Some it) = [ it.folder ]
+
+abbrev pub folders_of : List Crate → List ℕ → List Ref
+folders_of _ [] = []
+folders_of crates (at ∷ rest) = if_folder (get_elem? crates at) ++ folders_of crates rest
+
+-- The folders of the crates that the one at this place is proved with, and its own.
+abbrev pub folders : Manifest → ℕ → List Ref
+folders it at = folders_of it.crates (chain_of it at)
+
+abbrev pub crate_parts : Manifest → ℕ → Option Crate → List Bytes
+crate_parts _ _ None = []
+crate_parts it at (Some one) = [ one.folder.now, joined (folders it at) ]
+
+abbrev pub chain_parts : Manifest → List ℕ → List Bytes
+chain_parts _ [] = []
+chain_parts it (at ∷ rest) = crate_parts it at (get_elem? it.crates at) ++ chain_parts it rest
+
+abbrev pub if_calls : Option Ref → List Bytes
+if_calls None = []
+if_calls (Some it) = [ it.now ]
+
+abbrev pub kept_parts : Option Kept → List Bytes
+kept_parts None = []
+kept_parts (Some it) = [ joined it.exports, joined it.interpreted, joined it.shown ] ++ if_calls it.calls
+
+-- Rattle's commit, its compiler and its library, each crate in the chain with those that it uses, and what is kept of the program.
+abbrev pub setting_parts : Manifest → ℕ → Option Kept → List Bytes
+setting_parts it own kept =
+    [ it.root.commit.now, it.root.compiler.now, it.root.sha256.now ] ++ chain_parts it (chain_of it own) ++ kept_parts kept
+
+abbrev pub settings : Manifest → ℕ → Option Kept → Bytes
+settings it own kept = sha256 (frame (setting_parts it own kept))
+
+-- ---- The text
+
+abbrev pub digit : ℕ → ℕ
+digit it = cond (ltb it 10) (48 + it) (87 + it)
+
+abbrev pub hexed : Bytes → Bytes
+hexed [] = []
+hexed (first ∷ rest) = digit (first / 16) ∷ digit (first % 16) ∷ hexed rest
+
+abbrev pub line : Bytes → Bytes → Bytes
+line digest path = hexed digest ++ (32 ∷ 32 ∷ path) ++ [ 10 ]
+
+abbrev pub lines : List Hashed → Bytes
+lines [] = []
+lines (first ∷ rest) = line first.digest first.path.now ++ lines rest
+
+abbrev pub sources_text : Bytes → List Hashed → Bytes
+sources_text settings files = line settings (bytes "snek.toml") ++ lines files

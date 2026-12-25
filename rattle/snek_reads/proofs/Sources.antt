@@ -1,0 +1,209 @@
+-- The goals of `src/sources.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Sources ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.snek_ledger.specs.Commands use is_same
+from Rattle.snek_maker.types use front-Kept as Kept
+from Rattle.snek_manifest.types use crates-Crate as Crate
+use Rattle.snek_reads.crate.needs as needs
+from Rattle.snek_reads.specs.Listing use Ref, is_in
+from Rattle.snek_reads.specs.Modules use ends
+from Rattle.snek_reads.specs.Sources use
+    CASES, OTHERS, PARTS, PRINTING, chain_of, chain_parts, counts, counts_in, crate_parts, folders, folders_of, if_calls, if_folder, is_one, joined,
+    kept_parts, or_none, setting_parts
+from Rattle.snek_reads.types use sources-C as C, sources-MD as MD
+from Rattle.snek_tables.specs.Keys use Bytes
+from RattleGenerated.Prelude use None, Option, Some
+from native.Bool use eqb
+from native.List use get_elem?, get_elem?-eq-none, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+and-false : (it : Bool) → it && false ≡ false
+and-false true = refl
+and-false false = refl
+
+pub sources-counts-returns {𝓁} : needs.sources-counts-returns-goal {𝓁}
+sources-counts-returns known =
+    let it = known.args.file.now in let chain = known.args.chain.now in let own = known.args.own in let has_cases = known.args.has_cases in
+    let is_cases : is_same it.path.now CASES ≡ false = grind_qf only (known.eq.ensures.value, known.if-eq.is) in
+    let prints : is_in it.path.now PRINTING ≡ false = sym known.is_in.ensures.value ∙ known.if-is_in.is in
+    let same : counts chain own has_cases it ≡ counts_in chain own it.of =
+      ap (λ is. cond is (not has_cases) (is_in it.path.now PRINTING || counts_in chain own it.of)) is_cases
+        ∙ ap (λ is. is || counts_in chain own it.of) prints in
+    sym (same ∙ elim known.match-of.branch [
+      | inl way ↦ ap (counts_in chain own) way.in-None.is ∙ sym way.value-is
+      | inr way ↦
+        let part = way.in-Some.field-0 in
+        let of_own = not (is_in part.path.now OTHERS) && (not (ends part.path.now MD) && not (ends part.path.now C)) in
+        let of_other = is_one chain part.at && (is_in part.path.now PARTS && not part.is_of_program) in
+        ap (counts_in chain own) way.in-Some.is
+          ∙ (elim way.if-at-own.branch [
+            | inl here ↦
+              let is : eqb part.at own ≡ true = grind only here.if-at-own.is in
+              ap (λ is. cond is of_own of_other) is ∙ (elim here.after-if-not-is_in.branch [
+                | inl all ↦
+                  let other : is_in part.path.now OTHERS ≡ false = sym here.is_in-then-at-own.ensures.value ∙ all.if-not-is_in.is in
+                  let md : ends part.path.now MD ≡ false = grind_qf only (all.ends_with.ensures.value, all.if-not-ends_with.is) in
+                  let c : ends part.path.now C ≡ false =
+                    grind_qf only (all.ends_with-then-not-ends_with.ensures.value, all.if-not-ends_with-then-not-ends_with.is) in
+                  ap (λ is. not is && (not (ends part.path.now MD) && not (ends part.path.now C))) other
+                    ∙ ap (λ is. not is && not (ends part.path.now C)) md ∙ ap not c ∙ sym all.value-is
+                | inr some ↦
+                  (elim some.not-then-not-is_in.branch [
+                    | inl one ↦
+                      ap (λ is. not is && (not (ends part.path.now MD) && not (ends part.path.now C)))
+                        (sym here.is_in-then-at-own.ensures.value ∙ one.if-not-is_in.is)
+                    | inr (inl one) ↦
+                      let md : ends part.path.now MD ≡ true = grind_qf only (one.ends_with.ensures.value, one.if-not-ends_with.is) in
+                      ap (λ is. not (is_in part.path.now OTHERS) && (not is && not (ends part.path.now C))) md
+                        ∙ and-false (not (is_in part.path.now OTHERS))
+                    | inr (inr one) ↦
+                      let c : ends part.path.now C ≡ true =
+                        grind_qf only (one.ends_with-then-not-ends_with.ensures.value, one.if-not-ends_with-then-not-ends_with.is) in
+                      ap (λ is. not (is_in part.path.now OTHERS) && (not (ends part.path.now MD) && not is)) c
+                        ∙ ap (λ is. not (is_in part.path.now OTHERS) && is) (and-false (not (ends part.path.now MD)))
+                        ∙ and-false (not (is_in part.path.now OTHERS))
+                  ]) ∙ sym some.value-is
+              ]) ∙ sym here.value-is
+            | inr there ↦
+              let isnt : eqb part.at own ≡ false = grind only there.if-at-own.is in
+              ap (λ is. cond is of_own of_other) isnt ∙ (elim there.after-if-has.branch [
+                | inl all ↦
+                  ap (λ is. is && (is_in part.path.now PARTS && not part.is_of_program)) (sym there.has.ensures.value ∙ all.if-has.is)
+                    ∙ ap (λ is. is && not part.is_of_program) (sym all.is_in-then-has.ensures.value ∙ all.if-is_in-then-has.is)
+                    ∙ ap not all.if-not-is_of_program.is ∙ sym all.value-is
+                | inr some ↦
+                  (elim some.not-then-has.branch [
+                    | inl one ↦
+                      ap (λ is. is && (is_in part.path.now PARTS && not part.is_of_program)) (sym there.has.ensures.value ∙ one.if-has.is)
+                    | inr (inl one) ↦
+                      ap (λ is. is_one chain part.at && (is && not part.is_of_program))
+                          (sym one.is_in-then-has.ensures.value ∙ one.if-is_in-then-has.is)
+                        ∙ and-false (is_one chain part.at)
+                    | inr (inr one) ↦
+                      ap (λ is. is_one chain part.at && (is_in part.path.now PARTS && not is)) one.if-not-is_of_program.is
+                        ∙ ap (λ is. is_one chain part.at && is) (and-false (is_in part.path.now PARTS)) ∙ and-false (is_one chain part.at)
+                  ]) ∙ sym some.value-is
+              ]) ∙ sym there.value-is
+          ]) ∙ sym way.value-is
+    ])
+
+-- ---- What of the manifests counts
+
+pub sources-folders-chain-preserved {𝓁} : needs.sources-folders-chain-preserved-goal {𝓁}
+sources-folders-chain-preserved known =
+    let crates = known.args.manifest.now.crates in let at = known.in-Some.field-0.now in let rest = known.borrow-next.new in
+    let next : known.chain.chain-iterator ≡ at ∷ rest = grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let out : known.if-it-len.out ≡ known.chain.out ++ if_folder (get_elem? crates at) = elim known.if-it-len.branch [
+      | inl way ↦
+        let same : known.args.manifest.now.crates ≡ way.deref-then-it-len.result.now = grind_qf only way.deref-then-it-len.ensures.value in
+        way.out-is ∙ way.push.ensures.value
+          ∙ ap (λ it. known.chain.out ++ if_folder it) (sym (ap (λ it. get_elem? it at) same ∙ way.element-value-2.is))
+      | inr way ↦
+        let short : length crates ≤ at = omega (way.if-it-len.is, known.len-then-at-len.ensures.value) in
+        way.out-is ∙ sym (append-nil known.chain.out) ∙ ap (λ it. known.chain.out ++ if_folder it) (sym (get_elem?-eq-none crates short))
+    ] in
+    known.chain.invariant ∙ ap (λ it. known.chain.out ++ folders_of crates it) next
+      ∙ sym (append_assoc known.chain.out (if_folder (get_elem? crates at)) (folders_of crates rest))
+      ∙ ap (λ it. it ++ folders_of crates rest) (sym out)
+
+pub sources-folders-returns {𝓁} : needs.sources-folders-returns-goal {𝓁}
+sources-folders-returns known =
+    let it = known.args.manifest.now in
+    sym (elim known.if-at-len.branch [
+      | inl way ↦
+        let none : way.chain.chain-iterator ≡ [] = grind_qf only (way.next.ensures.value, way.in-None.is) in
+        way.chain.invariant ∙ ap (λ list. way.chain.out ++ folders_of it.crates list) none ∙ append-nil way.chain.out ∙ sym way.out-is
+      | inr way ↦
+        let short : length it.chains ≤ known.args.at = omega (way.if-at-len.is, known.len.ensures.value) in
+        ap (λ chain. folders_of it.crates (or_none chain)) (get_elem?-eq-none it.chains short)
+          ∙ sym (way.out-is ∙ known.new-out.ensures.value)
+    ])
+
+-- Two and three that are pushed after others.
+push_two : {A : Type 0} (out one two : List A) (a b : A) → one ≡ out ++ [ a ] → two ≡ one ++ [ b ] → two ≡ out ++ [ a, b ]
+push_two out _ _ a b first second = second ∙ ap (λ it. it ++ [ b ]) first ∙ append_assoc out [ a ] [ b ]
+
+push_three : {A : Type 0} (out one two three : List A) (a b c : A) → one ≡ out ++ [ a ] → two ≡ one ++ [ b ] → three ≡ two ++ [ c ]
+    → three ≡ out ++ [ a, b, c ]
+push_three out one two _ a b c first second third =
+    third ∙ ap (λ it. it ++ [ c ]) (push_two out one two a b first second) ∙ append_assoc out [ a, b ] [ c ]
+
+pub sources-parts-chain-preserved {𝓁} : needs.sources-parts-chain-preserved-goal {𝓁}
+sources-parts-chain-preserved known =
+    let it = known.args.manifest.now in let at = known.in-Some.field-0.now in let rest = known.borrow-next.new in
+    let next : known.chain.chain-iterator ≡ at ∷ rest = grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let out : known.if-at-len.out ≡ known.chain.out ++ crate_parts it at (get_elem? it.crates at) = elim known.if-at-len.branch [
+      | inl way ↦
+        let same : it.crates ≡ way.deref-then-at-len.result.now = grind_qf only way.deref-then-at-len.ensures.value in
+        let named : way.deref-then-at-len-2.result.now ≡ way.folders.result = grind_qf only way.deref-then-at-len-2.ensures.value in
+        let words : way.joined.result ≡ joined (folders it at) =
+          way.joined.ensures.value ∙ ap joined (named ∙ way.folders.ensures.value) in
+        way.out-is
+          ∙ push_two known.chain.out way.borrow-push-then-at-len.new way.borrow-push-then-at-len-2.new way.copy-then-at-len.result
+            way.joined.result way.push-then-at-len.ensures.value way.push-then-at-len-2.ensures.value
+          ∙ ap (λ folder. known.chain.out ++ [ folder, way.joined.result ]) way.copy-then-at-len.ensures.value
+          ∙ ap (λ list. known.chain.out ++ [ way.element-value-2.value.folder.now, list ]) words
+          ∙ ap (λ one. known.chain.out ++ crate_parts it at one) (sym (ap (λ list. get_elem? list at) same ∙ way.element-value-2.is))
+      | inr way ↦
+        let short : length it.crates ≤ at = omega (way.if-at-len.is, known.len-then-own-len.ensures.value) in
+        way.out-is ∙ sym (append-nil known.chain.out)
+          ∙ ap (λ one. known.chain.out ++ crate_parts it at one) (sym (get_elem?-eq-none it.crates short))
+    ] in
+    known.chain.invariant ∙ ap (λ list. known.chain.out ++ chain_parts it list) next
+      ∙ sym (append_assoc known.chain.out (crate_parts it at (get_elem? it.crates at)) (chain_parts it rest))
+      ∙ ap (λ list. list ++ chain_parts it rest) (sym out)
+
+pub sources-parts-returns {𝓁} : needs.sources-parts-returns-goal {𝓁}
+sources-parts-returns known =
+    let it = known.args.manifest.now in let own = known.args.own in let kept = known.args.kept.now in
+    let heads : List Bytes = [ it.root.commit.now, it.root.compiler.now, it.root.sha256.now ] in
+    let chain = chain_parts it (chain_of it own) in let before = known.if-own-len.out in
+    let first : known.borrow-push-3.new ≡ heads =
+      push_three [] known.borrow-push.new known.borrow-push-2.new known.borrow-push-3.new known.copy.result known.copy-2.result
+          known.copy-3.result (known.push.ensures.value ∙ ap (λ it. it ++ [ known.copy.result ]) known.new-out.ensures.value)
+          known.push-2.ensures.value known.push-3.ensures.value
+        ∙ ap (λ one. [ one, known.copy-2.result, known.copy-3.result ]) known.copy.ensures.value
+        ∙ ap (λ one. [ it.root.commit.now, one, known.copy-3.result ]) known.copy-2.ensures.value
+        ∙ ap (λ one. [ it.root.commit.now, it.root.compiler.now, one ]) known.copy-3.ensures.value in
+    let of_chain : heads ++ chain ≡ before = elim known.if-own-len.branch [
+      | inl way ↦
+        let none : way.chain.chain-iterator ≡ [] = grind_qf only (way.next.ensures.value, way.in-None.is) in
+        way.chain.invariant ∙ ap (λ list. way.chain.out ++ chain_parts it list) none ∙ append-nil way.chain.out ∙ sym way.out-is
+      | inr way ↦
+        let short : length it.chains ≤ own = omega (way.if-own-len.is, known.len.ensures.value) in
+        ap (λ chain. heads ++ chain_parts it (or_none chain)) (get_elem?-eq-none it.chains short) ∙ sym first ∙ sym way.out-is
+    ] in
+    let last : known.after-match-kept.out ≡ before ++ kept_parts kept = elim known.after-match-kept.branch [
+      | inl way ↦
+        let of = way.in-Some-kept.field-0 in
+        let one : way.joined-in-Some.result ≡ joined of.exports =
+          way.joined-in-Some.ensures.value ∙ ap joined (grind_qf only way.deref-in-Some.ensures.value) in
+        let two : way.joined-in-Some-2.result ≡ joined of.interpreted =
+          way.joined-in-Some-2.ensures.value ∙ ap joined (grind_qf only way.deref-in-Some-2.ensures.value) in
+        let three : way.joined-in-Some-3.result ≡ joined of.shown =
+          way.joined-in-Some-3.ensures.value ∙ ap joined (grind_qf only way.deref-in-Some-3.ensures.value) in
+        let words = [ joined of.exports, joined of.interpreted, joined of.shown ] in
+        let all : way.borrow-push-in-Some-3.new ≡ before ++ words =
+          push_three before way.borrow-push-in-Some.new way.borrow-push-in-Some-2.new way.borrow-push-in-Some-3.new way.joined-in-Some.result
+              way.joined-in-Some-2.result way.joined-in-Some-3.result way.push-in-Some.ensures.value way.push-in-Some-2.ensures.value
+              way.push-in-Some-3.ensures.value
+            ∙ ap (λ it. before ++ [ it, way.joined-in-Some-2.result, way.joined-in-Some-3.result ]) one
+            ∙ ap (λ it. before ++ [ joined of.exports, it, way.joined-in-Some-3.result ]) two
+            ∙ ap (λ it. before ++ [ joined of.exports, joined of.interpreted, it ]) three in
+        way.out-is ∙ (elim way.after-match-calls.branch [
+          | inl more ↦
+            more.out-is ∙ more.push-in-Some-4.ensures.value ∙ ap (λ it. it ++ [ more.copy-in-Some.result ]) all
+              ∙ append_assoc before words [ more.copy-in-Some.result ]
+              ∙ ap (λ it. before ++ (words ++ [ it ])) more.copy-in-Some.ensures.value
+              ∙ ap (λ it. before ++ (words ++ if_calls it)) (sym more.in-Some-calls.is)
+          | inr more ↦ more.out-is ∙ all ∙ ap (λ it. before ++ (words ++ if_calls it)) (sym more.in-None-calls.is)
+        ]) ∙ ap (λ it. before ++ kept_parts it) (sym way.in-Some-kept.is)
+      | inr way ↦ way.out-is ∙ sym (append-nil before) ∙ ap (λ it. before ++ kept_parts it) (sym way.in-None-kept.is)
+    ] in
+    last ∙ ap (λ it. it ++ kept_parts kept) (sym of_chain) ∙ append_assoc heads chain (kept_parts kept)

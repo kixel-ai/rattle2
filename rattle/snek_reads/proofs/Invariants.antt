@@ -6,17 +6,21 @@ from Rattle.snek_reads.crate.given use
     foreign-calls_foreign-given, foreign-declares_foreign-given, foreign-has_any-given, foreign-has_main-given, foreign-missing-given,
     foreign-of_image-given, listing-is_in-given, listing-listed-given, listing-once-given, listing-part-given, listing-parts-given,
     modules-code-given, modules-find-given, modules-follow-given, modules-given-given, modules-lefts-given, modules-names-given,
-    modules-none-given, modules-of_program-given, modules-open-given, modules-start-given, words-from_word-given, words-trimmed-given
+    modules-none-given, modules-of_program-given, modules-open-given, modules-start-given, sources-comes_from-given, sources-folders-given,
+    sources-has-given, sources-has_own_cases-given, sources-is_only-given, sources-joined-given, sources-line-given, sources-marked-given,
+    sources-parts-given, sources-text-given, words-from_word-given, words-trimmed-given
 from Rattle.snek_reads.specs.Foreign use calls_foreign, declares_foreign, has_any, has_file, missing, of_image
 from Rattle.snek_reads.specs.Lemmas.Listing use IsBest
 from Rattle.snek_reads.specs.Listing use AreListed, Ref, is_in, once, once_after, printed_after, printed_paths
 from Rattle.snek_reads.specs.Lemmas.Modules use IsSearch, pending
 from Rattle.snek_reads.specs.Modules use calls, code, code_from, find, find_from, first_mark, followed, lefts, marked, names, names_from, nones
+from Rattle.snek_reads.specs.Sources use
+    chain_of, chain_parts, counted, folders, folders_of, has_own_cases, hexed, is_one, is_only, joined, lines, sources_text, spaced, with_marks
 from Rattle.snek_reads.specs.Words use from_word, trimmed
 from Rattle.snek_reads.types use Open, modules-Mark as Mark, modules-Read as Read
 from native.List use drop, get_elem?, length, take
 from std.Bool use cond, ◌||◌
-from std.List use List, [], ◌++◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
 from RattleGenerated.Prelude use Some
 from native.Bool use ltb
@@ -146,6 +150,58 @@ modules-names = record {
     × (now.i ≤ length now.args.code.now);
   bytes-measure = λ now. length now.args.code - now.i;
 }
+
+-- ---- sources.rt
+
+abbrev pub sources-marked {𝓁} : sources-marked-given {𝓁, _}
+sources-marked = record {
+  files = λ now. with_marks now.args.files.now now.args.only.now ≡ now.out ++ with_marks now.files-iterator now.args.only.now
+}
+
+abbrev pub sources-is_only {𝓁} : sources-is_only-given {𝓁, _}
+sources-is_only = record {
+  only = λ now. is_only now.args.at now.args.path.now now.args.only.now ≡ is_only now.args.at now.args.path.now now.only-iterator
+}
+
+abbrev pub sources-comes_from {𝓁} : sources-comes_from-given {𝓁, _}
+sources-comes_from = record {
+  files = λ now.
+    counted now.args.chain.now now.args.own now.has_cases now.args.files.now
+      ≡ now.out ++ counted now.args.chain.now now.args.own now.has_cases now.files-iterator
+}
+
+abbrev pub sources-has_own_cases {𝓁} : sources-has_own_cases-given {𝓁, _}
+sources-has_own_cases = record {
+  files = λ now. has_own_cases now.args.files.now now.args.own ≡ has_own_cases now.files-iterator now.args.own
+}
+
+abbrev pub sources-has {𝓁} : sources-has-given {𝓁, _}
+sources-has = record { chain = λ now. is_one now.args.chain.now now.args.at ≡ is_one now.chain-iterator now.args.at }
+
+abbrev pub sources-parts {𝓁} : sources-parts-given {𝓁, _}
+sources-parts = record {
+  chain = λ now.
+    let it = now.args.manifest.now in
+    [ it.root.commit.now, it.root.compiler.now, it.root.sha256.now ] ++ chain_parts it (chain_of it now.args.own)
+      ≡ now.out ++ chain_parts it now.chain-iterator
+}
+
+abbrev pub sources-folders {𝓁} : sources-folders-given {𝓁, _}
+sources-folders = record {
+  chain = λ now.
+    folders now.args.manifest.now now.args.at ≡ now.out ++ folders_of now.args.manifest.now.crates now.chain-iterator
+}
+
+abbrev pub sources-joined {𝓁} : sources-joined-given {𝓁, _}
+sources-joined = record {
+  words = λ now. joined now.args.words.now ≡ now.out ++ cond now.is_first (joined now.words-iterator) (spaced now.words-iterator)
+}
+
+abbrev pub sources-text {𝓁} : sources-text-given {𝓁, _}
+sources-text = record { files = λ now. sources_text now.args.settings.now now.args.files.now ≡ now.out ++ lines now.files-iterator }
+
+abbrev pub sources-line {𝓁} : sources-line-given {𝓁, _}
+sources-line = record { bytes = λ now. now.args.out.old ++ hexed now.args.digest.now ≡ now.out.old ++ hexed now.bytes-iterator }
 
 -- ---- words.rt
 

@@ -1,6 +1,6 @@
 //! Which files the MIR and the answers of a program come from, and the text that says so: its `sources.sha256`.
 
-use crate::listing::{Listed, is_at, is_in};
+use crate::listing::{Listed, Part, is_in};
 use sha256::sha256;
 use snek_key::parts::frame;
 use snek_key::request::Digest;
@@ -25,8 +25,42 @@ pub const C: [u8; 2] = *b".c";
 /// The first line's name, which is of what the manifests say.
 pub const MANIFEST: &'static [u8] = b"snek.toml";
 
+/// A file that only the program of the crate at this place of the manifest has, by its path in the crate's folder.
+#[derive(Clone, Copy)]
+pub struct Only<'a> {
+    pub at: usize,
+    pub path: &'a [u8],
+}
+
+/// The same files, where those are only of a program that are among these.
+pub fn marked<'a>(files: &[Listed<'a>], only: &[Only<'_>]) -> Vec<Listed<'a>>
+    ensures { result ≡ specs.with_marks files.now only.now }
+{
+    let mut out = Vec::new();
+    'files: for it in files {
+        let of = match it.of {
+            Some(part) => Some(Part { is_of_program: is_only(part.at, part.path, only), ..part }),
+            None => None,
+        };
+        out.push(Listed { path: it.path, of });
+    }
+    out
+}
+
+fn is_only(at: usize, path: &[u8], only: &[Only<'_>]) -> bool
+    ensures { result ≡ specs.is_only at path.now only.now }
+{
+    'only: for it in only {
+        if it.at == at && it.path == path {
+            return true;
+        }
+    }
+    false
+}
+
 /// Those of these files that the MIR or the answers of the program at this place of the manifest can change with.
 pub fn comes_from<'a>(files: &[Listed<'a>], chain: &[usize], own: usize) -> Vec<Listed<'a>>
+    ensures { result ≡ specs.comes_from files.now chain.now own }
 {
     let has_cases = has_own_cases(files, own);
     let mut out = Vec::new();
@@ -40,6 +74,7 @@ pub fn comes_from<'a>(files: &[Listed<'a>], chain: &[usize], own: usize) -> Vec<
 
 /// Whether the crate has a script for its inputs, instead of the one for all.
 fn has_own_cases(files: &[Listed<'_>], own: usize) -> bool
+    ensures { result ≡ specs.has_own_cases files.now own }
 {
     'files: for it in files {
         if let Some(part) = it.of {
@@ -52,6 +87,7 @@ fn has_own_cases(files: &[Listed<'_>], own: usize) -> bool
 }
 
 fn counts(file: &Listed<'_>, chain: &[usize], own: usize, has_cases: bool) -> bool
+    ensures { result ≡ specs.counts chain.now own has_cases file.now }
 {
     if file.path == CASES {
         return !has_cases;
@@ -73,6 +109,7 @@ fn counts(file: &Listed<'_>, chain: &[usize], own: usize, has_cases: bool) -> bo
 }
 
 fn has(chain: &[usize], at: usize) -> bool
+    ensures { result ≡ specs.is_one chain.now at }
 {
     'chain: for &it in chain {
         if it == at {
@@ -85,11 +122,14 @@ fn has(chain: &[usize], at: usize) -> bool
 /// What the manifests say that decides the MIR and the answers of the crate at this place, and nothing of the rest. This is what is
 /// kept of it.
 pub fn settings(manifest: &Manifest<'_>, own: usize, kept: &Option<Kept<'_>>) -> Digest
+    ensures { result ≡ specs.settings manifest.now own kept.now }
+    ensures fits { specs.AllFit (specs.setting_parts manifest.now own kept.now) }
 {
     sha256(frame(&parts(manifest, own, kept)))
 }
 
 fn parts(manifest: &Manifest<'_>, own: usize, kept: &Option<Kept<'_>>) -> Vec<Vec<u8>>
+    ensures { result ≡ specs.setting_parts manifest.now own kept.now }
 {
     let mut out = Vec::new();
     out.push(copy(manifest.root.commit));
@@ -116,6 +156,7 @@ fn parts(manifest: &Manifest<'_>, own: usize, kept: &Option<Kept<'_>>) -> Vec<Ve
 
 /// The folders of the crates that the one at this place is proved with, and its own.
 fn folders<'a>(manifest: &Manifest<'a>, at: usize) -> Vec<&'a [u8]>
+    ensures { result ≡ specs.folders manifest.now at }
 {
     let mut out = Vec::new();
     if at < manifest.chains.len() {
@@ -130,6 +171,7 @@ fn folders<'a>(manifest: &Manifest<'a>, at: usize) -> Vec<&'a [u8]>
 
 /// These with a space between them.
 fn joined(words: &[&[u8]]) -> Vec<u8>
+    ensures { result ≡ specs.joined words.now }
 {
     let mut out = Vec::new();
     let mut is_first = true;
@@ -152,6 +194,7 @@ pub struct Hashed<'a> {
 
 /// The text with these files that a program comes from.
 pub fn text(settings: &Digest, files: &[Hashed<'_>]) -> Vec<u8>
+    ensures { result ≡ specs.sources_text settings.now files.now }
 {
     let mut out = Vec::new();
     line(settings, MANIFEST, &mut out);
@@ -162,6 +205,7 @@ pub fn text(settings: &Digest, files: &[Hashed<'_>]) -> Vec<u8>
 }
 
 fn line(digest: &Digest, path: &[u8], out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.line digest.now path.now }
 {
     'bytes: for &it in digest {
         out.push(digit(it / 16));
@@ -175,6 +219,7 @@ fn line(digest: &Digest, path: &[u8], out: &mut Vec<u8>)
 /// A hexadecimal digit.
 fn digit(it: u8) -> u8
     requires { it < 16 }
+    ensures { result ≡ specs.digit it }
 {
     if it < 10 { b'0' + it } else { b'a' + (it - 10) }
 }

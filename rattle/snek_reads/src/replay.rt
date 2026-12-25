@@ -3,9 +3,9 @@
 //! No contract says that the bytes are read right. Only that comparison does.
 
 use crate::foreign::{declares_foreign, left_out, missing, of_image};
-use crate::listing::{Listed, Part, listed, paths};
+use crate::listing::{listed, paths};
 use crate::modules::{Read, given};
-use crate::sources::{Hashed, comes_from, settings, text};
+use crate::sources::{Hashed, Only, comes_from, marked, settings, text};
 use sha256::sha256;
 use snek_file::checks::crate_of;
 use snek_file::root::root_of;
@@ -147,8 +147,11 @@ fn sources(reader: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
         return Some(());
     };
     out.push(1);
-    let mut files = listed(&paths(&printed), &manifest.crates);
-    mark(&mut files, &of_programs);
+    let mut only = Vec::new();
+    'only: for it in &of_programs {
+        only.push(Only { at: it.0, path: &it.1 });
+    }
+    let files = marked(&listed(&paths(&printed), &manifest.crates), &only);
     'crates: for own in 0..manifest.chains.len() {
         let Some(it) = asked(&manifest, own) else {
             return None;
@@ -169,19 +172,6 @@ fn read<'a>(root: &'a [u8], entries: &'a [(Vec<u8>, Vec<u8>)]) -> Option<Manifes
         crates.push(Crate { folder: &it.0, file: crate_of(&it.1).ok()? });
     }
     manifest(root_of(root).ok()?, crates).ok()
-}
-
-/// Says of these files that only their crates' programs have them, as `given` finds.
-fn mark(files: &mut [Listed<'_>], of_programs: &[(usize, Vec<u8>)]) {
-    'files: for i in 0..files.len() {
-        if let Some(part) = files[i].of {
-            'marks: for it in of_programs {
-                if it.0 == part.at && it.1.as_slice() == part.path {
-                    files[i].of = Some(Part { is_of_program: true, ..part });
-                }
-            }
-        }
-    }
 }
 
 fn shorts(them: &[&[u8]], out: &mut Vec<u8>) {

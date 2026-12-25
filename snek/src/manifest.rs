@@ -208,6 +208,9 @@ pub struct C {
     /// The types that only C knows what is in. What the crate has there is for those models.
     #[serde(default)]
     pub opaque: BTreeSet<String>,
+    /// The types of ours that C only has the address of.
+    #[serde(default)]
+    pub handles: BTreeSet<String>,
     /// The C files in the crate's folder that are part of the library, such as those with the imports.
     #[serde(default)]
     pub sources: Vec<String>,

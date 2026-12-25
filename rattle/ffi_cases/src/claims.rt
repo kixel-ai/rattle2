@@ -1,0 +1,149 @@
+//! What a caller of the runtime may rely on, in its own words. No contract here names a rule of the runtime's machine, so a mistake
+//! that its code and its specification share breaks one of these proofs.
+
+use crate::journal::all;
+use ffi_runtime::gate::Status;
+use ffi_runtime::handle::Handle;
+use ffi_runtime::object::Object;
+use history::Seen;
+use std::slot::from_array;
+
+fn copied(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ bytes.now }
+{
+    let mut all = Vec::new();
+    all.extend_from_copies(bytes);
+    all
+}
+
+/// Whatever any thread does between, a borrow reads what was lent, or a use of it is refused. It never says that the value moved,
+/// which only the lender does.
+pub fn reads_what_was_lent(object: &Object<Vec<u8>>, since: Seen) -> Option<(Vec<u8>, Result<Vec<u8>, Status>)>
+    ensures { specs.claims.IsLent result }
+{
+    let (shared, seen) = object.share(since);
+    let Ok(shared) = shared else { return None };
+    let bytes = copied(shared.get());
+    let (shared, lent) = shared.lend(all);
+    let seen = shared.end(seen);
+    let (held, seen) = lent.hold(seen);
+    match held {
+        Err(status) => Some((bytes, Err(status))),
+        Ok(held) => {
+            let read = copied(held.get());
+            held.end(seen);
+            Some((bytes, Ok(read)))
+        }
+    }
+}
+
+/// Takes the bytes of the second one, or leaves both as they were: then the last that it did to each was to be refused, or to give it
+/// back as it was.
+pub fn take_both(
+    object: &Object<Vec<u8>>,
+    from: &Object<Vec<u8>>,
+    since: Seen,
+    since_from: Seen,
+) -> (Result<(), Status>, Seen, Seen)
+    ensures { specs.claims.IsBoth object.now.node.now from.now.node.now since since_from result.0 result.1 result.2 }
+{
+    let (taken, seen) = object.take(since);
+    let taken = match taken {
+        Err(status) => return (Err(status), seen, since_from),
+        Ok(taken) => taken,
+    };
+    let (moved, seen_from) = from.take(since_from);
+    let moved = match moved {
+        Err(status) => return (Err(status), taken.give_back(seen), seen_from),
+        Ok(moved) => moved,
+    };
+    let (mut bytes, seen_from) = from.own(moved).move_out(seen_from);
+    let mut owned = object.own(taken);
+    owned.value.append(&mut bytes);
+    let lend = object.put_back(owned, false, seen);
+    (Ok(()), lend.seen(), seen_from)
+}
+
+/// What a call may do to a value that it has alone.
+#[derive(Clone, Copy, Drop)]
+pub enum Change {
+    Writes(u8),
+    LendsAsMut,
+    MovesOut,
+    Closes,
+}
+
+/// Gives what the caller has seen then, unless a use of the value goes on or it was gone.
+fn change(object: &Object<Vec<u8>>, how: Change, since: Seen) -> Option<Seen>
+    ensures { specs.claims.HasChanged object.now.node.now since result }
+{
+    if let Change::Closes = how {
+        let (closed, seen) = object.close(since);
+        return match closed {
+            Ok(Some(_bytes)) => Some(seen),
+            Ok(None) | Err(_) => None,
+        };
+    }
+    let (taken, seen) = object.take(since);
+    let Ok(taken) = taken else { return None };
+    let mut owned = object.own(taken);
+    match how {
+        Change::Writes(byte) => {
+            owned.value.push(byte);
+            Some(object.put_back(owned, false, seen).seen())
+        }
+        Change::LendsAsMut => Some(object.put_back(owned, true, seen).seen()),
+        Change::MovesOut | Change::Closes => {
+            let (_bytes, seen) = owned.move_out(seen);
+            Some(seen)
+        }
+    }
+}
+
+/// Whatever other threads do between, once a call changed the value, lent it as a `&mut`, moved it out or closed it, a use of what it
+/// lent before is refused, and says that the borrow is over. The answer is why it was refused.
+pub fn a_change_ends_borrows(object: &Object<Vec<u8>>, how: Change, since: Seen) -> Option<Option<Status>>
+    ensures { specs.claims.IsOver result }
+{
+    let (shared, seen) = object.share(since);
+    let Ok(shared) = shared else { return None };
+    let (shared, lent) = shared.lend(all);
+    let seen = shared.end(seen);
+    let Some(seen) = change(object, how, seen) else { return None };
+    let (held, seen) = lent.hold(seen);
+    match held {
+        Err(status) => Some(Some(status)),
+        Ok(held) => {
+            held.end(seen);
+            Some(None)
+        }
+    }
+}
+
+/// The same once C freed the handle, even while a value keeps that borrows from it.
+pub fn a_free_ends_borrows(handle: Handle<Vec<u8>>, since: Seen) -> Option<Option<Status>>
+    ensures { specs.claims.IsOver result }
+{
+    let (shared, seen) = handle.object().share(since);
+    let Ok(shared) = shared else {
+        leak(handle);
+        return None;
+    };
+    let (shared, lent) = shared.lend(all);
+    let seen = shared.end(seen);
+    let (end, seen) = handle.free(seen);
+    leak(end);
+    let (held, seen) = lent.hold(seen);
+    match held {
+        Err(status) => Some(Some(status)),
+        Ok(held) => {
+            held.end(seen);
+            Some(None)
+        }
+    }
+}
+
+/// For what a claim has no more use for.
+pub(crate) fn leak<T>(value: T) {
+    let [_slot] = from_array([value]);
+}

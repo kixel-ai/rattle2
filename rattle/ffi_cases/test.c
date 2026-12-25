@@ -1,0 +1,434 @@
+// What C may do with handles, borrows, loans and threads, over the functions of this crate, and what it may not.
+//
+// It follows `snek-ffi/replay/handles.c` and `snek-std/tests/runtime`. `leak`, `double` and `double-moved` make a mistake that
+// AddressSanitizer has to see, or a test that passes with it says nothing.
+
+#include <pthread.h>
+#include <sched.h>
+#include <stdalign.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { OK, MOVED, EXCLUSIVE, BORROWED, OUTLIVED = 6 };
+
+typedef struct Journal Journal;
+typedef struct Reader Reader;
+typedef struct Tally Tally;
+// Room for what the crate writes there. It hides what that is.
+typedef struct {
+	alignas(8) uint8_t room[48];
+} BytesRef;
+typedef struct {
+	alignas(8) uint8_t room[32];
+} BytesMut;
+typedef struct {
+	alignas(8) uint8_t room[64];
+} Hold;
+typedef struct {
+	uintptr_t bytes_ref, bytes_mut, hold;
+} Rooms;
+
+void rooms(Rooms *);
+void bytes_ref_copy(BytesRef *, BytesRef *);
+uint32_t bytes_ref_sum(BytesRef *, uint64_t *);
+uint32_t bytes_ref_rest(BytesRef *, BytesRef *);
+void hold_empty(Hold *);
+uint32_t bytes_ref_hold(BytesRef *, Hold *);
+uint32_t bytes_mut_enter(BytesMut *, Hold *);
+void hold_release(Hold *);
+Journal *journal_new(void);
+uint32_t journal_free(Journal *);
+uint32_t journal_close(const Journal *);
+uint32_t journal_push(const Journal *, uint8_t);
+uint32_t journal_sum(const Journal *, uint64_t *);
+uint32_t journal_append(const Journal *, const Journal *);
+uint32_t journal_finish(const Journal *, uint64_t *);
+uint32_t journal_as_ref(const Journal *, BytesRef *);
+uint32_t journal_as_mut(const Journal *, uint8_t **, uintptr_t *, BytesMut *);
+Reader *journal_reader(const Journal *, uint32_t *);
+uint32_t reader_next(const Reader *, int32_t *);
+uint32_t reader_rest(const Reader *, BytesRef *);
+uint32_t reader_free(Reader *);
+Tally *tally_new(void);
+uint32_t tally_add(const Tally *, uint64_t, uint64_t *);
+uint32_t tally_as_mut(const Tally *, BytesMut *);
+uint32_t tally_free(Tally *);
+uint64_t walks(void);
+
+// What is being tried, for a failure to say.
+static const char *at = "the start";
+
+#define CHECK(...) \
+	do { \
+		if (!(__VA_ARGS__)) { \
+			fprintf(stderr, "%s: this isn't so: %s (line %d)\n", at, #__VA_ARGS__, __LINE__); \
+			/* What it leaks now says nothing. */ \
+			_Exit(1); \
+		} \
+	} while (0)
+#define SAYS(call, status) \
+	do { \
+		const uint32_t said = (call); \
+		if (said != (status)) { \
+			fprintf(stderr, "%s: %s says %u, and not %s (line %d)\n", at, #call, said, #status, __LINE__); \
+			_Exit(1); \
+		} \
+	} while (0)
+
+static Journal *journal_of(const char *bytes) {
+	Journal *journal = journal_new();
+	for (; *bytes; bytes++) SAYS(journal_push(journal, (uint8_t)*bytes), OK);
+	return journal;
+}
+// No bytes add up to it.
+#define NONE UINT64_MAX
+static uint64_t sum_of(const Journal *journal) {
+	uint64_t sum = NONE;
+	SAYS(journal_sum(journal, &sum), OK);
+	return sum;
+}
+static uint64_t lent_sum(BytesRef *lent) {
+	uint64_t sum = NONE;
+	SAYS(bytes_ref_sum(lent, &sum), OK);
+	return sum;
+}
+// Every use of a borrow says so, and none writes anything.
+static void is_over(BytesRef *lent, uint32_t why) {
+	uint64_t sum = NONE;
+	BytesRef rest;
+	memset(&rest, 0x5a, sizeof rest);
+	const BytesRef before = rest;
+	Hold hold;
+	hold_empty(&hold);
+	SAYS(bytes_ref_sum(lent, &sum), why);
+	SAYS(bytes_ref_rest(lent, &rest), why);
+	SAYS(bytes_ref_hold(lent, &hold), why);
+	CHECK(sum == NONE && memcmp(&rest, &before, sizeof rest) == 0);
+}
+
+static void moves(void) {
+	uint64_t sum = NONE;
+	Journal *journal = journal_of("\7\10");
+	BytesRef lent;
+	SAYS(journal_as_ref(journal, &lent), OK);
+	SAYS(journal_finish(journal, &sum), OK);
+	CHECK(sum == 15);
+	is_over(&lent, OUTLIVED);
+	// An empty shell, which its owner still frees.
+	sum = NONE;
+	uint8_t *place = NULL;
+	uintptr_t len = 77;
+	BytesMut loan;
+	uint32_t status = OK;
+	SAYS(journal_sum(journal, &sum), MOVED);
+	SAYS(journal_finish(journal, &sum), MOVED);
+	SAYS(journal_push(journal, 7), MOVED);
+	SAYS(journal_as_ref(journal, &lent), MOVED);
+	SAYS(journal_as_mut(journal, &place, &len, &loan), MOVED);
+	CHECK(!journal_reader(journal, &status) && status == MOVED);
+	CHECK(sum == NONE && !place && len == 77);
+	SAYS(journal_close(journal), OK);
+	SAYS(journal_free(journal), OK);
+
+	// A call that is refused takes nothing.
+	Journal *one = journal_of("\1"), *other = journal_of("\2");
+	status = OK;
+	Reader *reader = journal_reader(one, &status);
+	CHECK(reader && status == OK);
+	SAYS(journal_append(one, other), BORROWED);
+	SAYS(journal_append(other, one), BORROWED);
+	SAYS(journal_append(other, other), BORROWED);
+	CHECK(sum_of(one) == 1 && sum_of(other) == 2);
+	SAYS(journal_push(other, 7), OK);
+	SAYS(reader_free(reader), OK);
+	SAYS(journal_append(one, other), OK);
+	CHECK(sum_of(one) == 10);
+	SAYS(journal_sum(other, &sum), MOVED);
+	SAYS(journal_append(one, other), MOVED);
+	SAYS(journal_append(other, one), MOVED);
+	SAYS(journal_push(one, 1), OK);
+	CHECK(sum_of(one) == 11);
+	SAYS(journal_free(one), OK);
+	SAYS(journal_free(other), OK);
+}
+
+// Closing drops the value now, and leaves the shell.
+static void closes(void) {
+	Journal *journal = journal_of("\3");
+	BytesRef lent;
+	SAYS(journal_as_ref(journal, &lent), OK);
+	Hold hold;
+	hold_empty(&hold);
+	SAYS(bytes_ref_hold(&lent, &hold), OK);
+	SAYS(journal_close(journal), BORROWED);
+	CHECK(lent_sum(&lent) == 3);
+	hold_release(&hold);
+	SAYS(journal_close(journal), OK);
+	is_over(&lent, OUTLIVED);
+	SAYS(journal_close(journal), OK);
+	uint64_t sum = NONE;
+	SAYS(journal_sum(journal, &sum), MOVED);
+	SAYS(journal_free(journal), OK);
+}
+
+// A reader keeps its journal borrowed until it is freed, and its bytes alive if C frees the journal first.
+static void keeps(void) {
+	Journal *journal = journal_of("\7\10");
+	uint32_t status = OK;
+	uint64_t sum = NONE;
+	Reader *reader = journal_reader(journal, &status);
+	CHECK(reader && status == OK);
+	SAYS(journal_push(journal, 9), BORROWED);
+	SAYS(journal_finish(journal, &sum), BORROWED);
+	SAYS(journal_close(journal), BORROWED);
+	CHECK(sum == NONE && sum_of(journal) == 15);
+	SAYS(reader_free(reader), OK);
+	SAYS(journal_push(journal, 9), OK);
+
+	reader = journal_reader(journal, &status);
+	Reader *other = journal_reader(journal, &status);
+	BytesRef lent, rest;
+	SAYS(journal_as_ref(journal, &lent), OK);
+	SAYS(journal_free(journal), OK);
+	int32_t next = 0;
+	SAYS(reader_next(reader, &next), OK);
+	CHECK(next == 7);
+	SAYS(reader_free(reader), OK);
+	SAYS(reader_next(other, &next), OK);
+	SAYS(reader_next(other, &next), OK);
+	CHECK(next == 8);
+	SAYS(reader_rest(other, &rest), OK);
+	CHECK(lent_sum(&rest) == 9);
+	SAYS(reader_next(other, &next), OK);
+	CHECK(next == 9);
+	is_over(&rest, OUTLIVED);
+	SAYS(reader_next(other, &next), OK);
+	CHECK(next == -1);
+	SAYS(reader_rest(other, &rest), OK);
+	CHECK(lent_sum(&rest) == 0);
+	SAYS(reader_free(other), OK);
+	is_over(&rest, OUTLIVED);
+	is_over(&lent, OUTLIVED);
+}
+
+static void borrows(void) {
+	Journal *journal = journal_of("\7\10");
+	BytesRef lent, copy, rest;
+	SAYS(journal_as_ref(journal, &lent), OK);
+	bytes_ref_copy(&lent, &copy);
+	SAYS(bytes_ref_rest(&copy, &rest), OK);
+	CHECK(lent_sum(&lent) == 15 && lent_sum(&copy) == 15 && lent_sum(&rest) == 8);
+	// Shared uses end nothing.
+	CHECK(sum_of(journal) == 15 && lent_sum(&rest) == 8);
+
+	// Any number of holds, one of a part among them. Each keeps the journal borrowed.
+	Hold holds[3];
+	for (int n = 0; n < 3; n++) hold_empty(&holds[n]);
+	SAYS(bytes_ref_hold(&lent, &holds[0]), OK);
+	SAYS(bytes_ref_hold(&copy, &holds[1]), OK);
+	SAYS(bytes_ref_hold(&rest, &holds[2]), OK);
+	for (int n = 0; n < 3; n++) {
+		SAYS(journal_push(journal, 9), BORROWED);
+		CHECK(lent_sum(&copy) == 15);
+		hold_release(&holds[n]);
+	}
+	// The room can take another one.
+	SAYS(bytes_ref_hold(&rest, &holds[0]), OK);
+	SAYS(journal_push(journal, 9), BORROWED);
+	hold_release(&holds[0]);
+	SAYS(journal_push(journal, 9), OK);
+	is_over(&lent, OUTLIVED);
+	is_over(&copy, OUTLIVED);
+	is_over(&rest, OUTLIVED);
+	SAYS(journal_as_ref(journal, &lent), OK);
+	CHECK(lent_sum(&lent) == 24);
+	SAYS(journal_free(journal), OK);
+	is_over(&lent, OUTLIVED);
+
+	// What takes the place of what is gone isn't what was lent.
+	for (int n = 0; n < 200; n++) {
+		journal = journal_of("\1");
+		is_over(&lent, OUTLIVED);
+		SAYS(journal_as_ref(journal, &rest), OK);
+		CHECK(lent_sum(&rest) == 1);
+		SAYS(journal_free(journal), OK);
+		is_over(&rest, OUTLIVED);
+	}
+}
+
+// C writes through a loan until something else uses what lent it.
+static void loans(void) {
+	Journal *journal = journal_of("\1\2\3");
+	uint8_t *place = NULL;
+	uintptr_t len = 0;
+	BytesMut loan;
+	BytesRef lent;
+	SAYS(journal_as_ref(journal, &lent), OK);
+	SAYS(journal_as_mut(journal, &place, &len, &loan), OK);
+	is_over(&lent, OUTLIVED);
+	CHECK(len == 3 && memcmp(place, "\1\2\3", 3) == 0);
+	place[1] = 9;
+	// Whoever holds it has the journal alone.
+	Hold hold, other;
+	hold_empty(&hold), hold_empty(&other);
+	SAYS(bytes_mut_enter(&loan, &hold), OK);
+	place[2] = 10;
+	uint64_t sum = NONE;
+	SAYS(bytes_mut_enter(&loan, &other), BORROWED);
+	SAYS(journal_sum(journal, &sum), EXCLUSIVE);
+	SAYS(journal_push(journal, 1), BORROWED);
+	SAYS(journal_close(journal), BORROWED);
+	CHECK(sum == NONE);
+	hold_release(&hold);
+	SAYS(bytes_mut_enter(&loan, &hold), OK);
+	hold_release(&hold);
+	// This ends it.
+	CHECK(sum_of(journal) == 20);
+	SAYS(bytes_mut_enter(&loan, &hold), OUTLIVED);
+	// So does another loan, and dropping what lent it.
+	BytesMut newer;
+	SAYS(journal_as_mut(journal, &place, &len, &loan), OK);
+	SAYS(journal_as_mut(journal, &place, &len, &newer), OK);
+	SAYS(bytes_mut_enter(&loan, &hold), OUTLIVED);
+	SAYS(bytes_mut_enter(&newer, &hold), OK);
+	hold_release(&hold);
+	SAYS(journal_free(journal), OK);
+	SAYS(bytes_mut_enter(&newer, &hold), OUTLIVED);
+
+	// A use ends one even if it has the value alone and only needs a `&` of it.
+	Tally *counts = tally_new();
+	SAYS(tally_as_mut(counts, &loan), OK);
+	SAYS(bytes_mut_enter(&loan, &hold), OK);
+	SAYS(tally_add(counts, 1, &sum), BORROWED);
+	CHECK(sum == NONE);
+	hold_release(&hold);
+	SAYS(tally_add(counts, 2, &sum), OK);
+	CHECK(sum == 2);
+	SAYS(bytes_mut_enter(&loan, &hold), OUTLIVED);
+	SAYS(tally_free(counts), OK);
+}
+
+// A borrow that a thread uses while others take what lent it is one of what was there, or fails.
+static Journal *shared;
+static atomic_int users;
+static void *uses(void *data) {
+	BytesRef lent;
+	bytes_ref_copy(data, &lent);
+	for (int n = 0; n < 2000; n++) {
+		uint64_t sum = NONE;
+		const uint32_t status = bytes_ref_sum(&lent, &sum);
+		CHECK((status == OUTLIVED && sum == NONE) || (status == EXCLUSIVE && sum == NONE) || (status == OK && sum == 7));
+		if (n == 0) users++;
+	}
+	return NULL;
+}
+static void *releases(void *hold) {
+	hold_release(hold);
+	return NULL;
+}
+static Tally *tally;
+static atomic_uint_fast64_t added;
+static void *adds(void *data) {
+	(void)data;
+	for (int n = 0; n < 2000; n++) {
+		uint64_t sum = NONE;
+		const uint32_t status = tally_add(tally, 1, &sum);
+		CHECK((status == BORROWED && sum == NONE) || (status == OK && sum != NONE));
+		added += status == OK;
+	}
+	return NULL;
+}
+static void *frees(void *journal) {
+	SAYS(journal_free(journal), OK);
+	return NULL;
+}
+// Many make, lend, use and free journals of their own at once, so what is over is reused on another thread.
+static void *reuses(void *data) {
+	BytesRef *old = data;
+	for (int n = 0; n < 500; n++) {
+		Journal *journal = journal_of("\1\2");
+		BytesRef lent;
+		SAYS(journal_as_ref(journal, &lent), OK);
+		CHECK(lent_sum(&lent) == 3);
+		uint64_t sum = NONE;
+		SAYS(bytes_ref_sum(old, &sum), OUTLIVED);
+		SAYS(journal_free(journal), OK);
+		SAYS(bytes_ref_sum(&lent, &sum), OUTLIVED);
+		*old = lent;
+	}
+	return NULL;
+}
+#define THREADS 4
+static void threads(void) {
+	pthread_t all[THREADS];
+	shared = journal_of("\7");
+	BytesRef lent;
+	SAYS(journal_as_ref(shared, &lent), OK);
+	Hold hold;
+	hold_empty(&hold);
+	SAYS(bytes_ref_hold(&lent, &hold), OK);
+	SAYS(journal_push(shared, 1), BORROWED);
+	CHECK(pthread_create(&all[0], NULL, releases, &hold) == 0);
+	CHECK(pthread_join(all[0], NULL) == 0);
+	for (int n = 0; n < THREADS; n++) CHECK(pthread_create(&all[n], NULL, uses, &lent) == 0);
+	// Each has used it once before it changes.
+	while (users < THREADS) sched_yield();
+	uint32_t status;
+	while ((status = journal_push(shared, 1)) == BORROWED) sched_yield();
+	SAYS(status, OK);
+	for (int n = 0; n < THREADS; n++) CHECK(pthread_join(all[n], NULL) == 0);
+	is_over(&lent, OUTLIVED);
+
+	// One that isn't `Sync` has one call at a time, on any thread, and loses none that it took.
+	tally = tally_new();
+	for (int n = 0; n < THREADS; n++) CHECK(pthread_create(&all[n], NULL, adds, NULL) == 0);
+	for (int n = 0; n < THREADS; n++) CHECK(pthread_join(all[n], NULL) == 0);
+	uint64_t sum = NONE;
+	SAYS(tally_add(tally, 1, &sum), OK);
+	CHECK(added > 0 && sum == added + 1);
+	SAYS(tally_free(tally), OK);
+
+	SAYS(journal_as_ref(shared, &lent), OK);
+	CHECK(pthread_create(&all[0], NULL, frees, shared) == 0);
+	CHECK(pthread_join(all[0], NULL) == 0);
+	BytesRef old[THREADS];
+	for (int n = 0; n < THREADS; n++) {
+		bytes_ref_copy(&lent, &old[n]);
+		CHECK(pthread_create(&all[n], NULL, reuses, &old[n]) == 0);
+	}
+	for (int n = 0; n < THREADS; n++) CHECK(pthread_join(all[n], NULL) == 0);
+}
+
+int main(int argc, char **argv) {
+	const char *mode = argc == 2 ? argv[1] : "";
+	Rooms need;
+	rooms(&need);
+	CHECK(need.bytes_ref <= sizeof(BytesRef) && need.bytes_mut <= sizeof(BytesMut) && need.hold <= sizeof(Hold));
+	if (strcmp(mode, "leak") == 0) {
+		CHECK(journal_new());
+	} else if (strcmp(mode, "double") == 0) {
+		Journal *journal = journal_new();
+		SAYS(journal_free(journal), OK);
+		(void)journal_free(journal);
+	} else if (strcmp(mode, "double-moved") == 0) {
+		uint64_t sum;
+		Journal *journal = journal_of("\1");
+		SAYS(journal_finish(journal, &sum), OK);
+		SAYS(journal_free(journal), OK);
+		(void)journal_free(journal);
+	} else {
+		// Each answer is the expected one, as nobody else uses these values. The proof says that it is so then, and not that it is so now.
+		at = "walks";
+		CHECK(walks() == 0);
+		at = "moves", moves();
+		at = "closes", closes();
+		at = "keeps", keeps();
+		at = "borrows", borrows();
+		at = "loans", loans();
+		at = "threads", threads();
+	}
+	return 0;
+}

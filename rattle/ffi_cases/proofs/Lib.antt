@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+pub mod Claims
+pub mod Closing
+pub mod Over
+pub mod Steps
+pub mod Walks
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.ffi_cases.crate.needs use bytes-vacant-returns-goal
+from RattleGenerated.Prelude use List, None, [], ◌∷◌, ◌≡◌
+from native.List use lengths, replicate
+from std.Path use sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, lengths)
+
+-- `vacant 1` is a list of one, which the array's pattern takes apart.
+pub bytes-vacant-returns {𝓁} : bytes-vacant-returns-goal {𝓁}
+unfolding replicate
+bytes-vacant-returns known =
+    sym (first {one = None} {rest = []} (sym known.empty_array-slot.ensures.value ∙ sym known.open.ensures.value ∙ known.take-slot.ensures.value))
+  where
+    first : {A : Type 0} {one other : A} {rest others : List A} → one ∷ rest ≡ other ∷ others → one ≡ other
+    first same = grind (auto, same)

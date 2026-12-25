@@ -45,6 +45,7 @@ pub fn foreign(folder: &Path) -> Result<Foreign, String> {
             exports: names("exports"),
             imports: names("imports"),
             opaque: list("opaque").into_iter().collect(),
+            handles: list("handles").into_iter().collect(),
         },
         sources: list("sources").iter().map(|it| folder.join(it)).collect(),
         host: list("host").into_iter().collect(),

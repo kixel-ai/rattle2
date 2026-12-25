@@ -1,0 +1,8 @@
+-- What a closure got of a lone value is what its guard gave.
+from RattleGenerated.Prelude use ThisTarget
+mod Lones ⦃this_target : ThisTarget⦄ where
+
+from Rattle.ffi_runtime.crate.needs use lone-impl-Lone-T-with-returns-goal
+
+pub lone-impl-Lone-T-with-returns {𝓁} : lone-impl-Lone-T-with-returns-goal {𝓁}
+lone-impl-Lone-T-with-returns _ known = (known.deref_mut-guard.result, known.work-out.ensures.value)

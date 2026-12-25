@@ -1,0 +1,33 @@
+-- That the functions of `claims.rt` keep their promises.
+from RattleGenerated.Prelude use ThisTarget
+mod Claims ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.ffi_cases.crate.needs use claims-reads_what_was_lent-returns-goal, claims-take_both-returns-goal, claims-take_both-returns-in-Err-2-goal
+from Rattle.ffi_runtime.specs.Gate use empties, renews, returns, takes
+from Rattle.ffi_runtime.specs.Lemmas.Logs use happened_later, took
+from Rattle.ffi_runtime.specs.Nodes use Happened
+from RattleGenerated.Prelude use inl, inr
+from std.Bool use false
+from std.Path use subst
+
+pub claims-reads_what_was_lent-returns {𝓁} : claims-reads_what_was_lent-returns-goal {𝓁}
+claims-reads_what_was_lent-returns known = elim known.match-held.branch [ inl way ↦ grind (auto) | inr way ↦ grind (auto) ]
+
+pub claims-take_both-returns-in-Err-2 {𝓁} : claims-take_both-returns-in-Err-2-goal {𝓁}
+claims-take_both-returns-in-Err-2 known =
+    let of = known.args.object.now.node.now in
+    let gave : Happened of known.take-taken.result.1 returns known.give_back.result = grind (auto) in
+    inr (happened_later {of = of} {one = takes} {other = returns} (took known.take-taken.ensures.value) gave,
+        took known.take-moved.ensures.value)
+
+pub claims-take_both-returns {𝓁} : claims-take_both-returns-goal {𝓁}
+claims-take_both-returns known =
+    let of = known.args.object.now.node.now in
+    let from_of = known.args.from.now.node.now in
+    let (_, fresh, put) = known.put_back-lend.ensures.value in
+    let renewed : Happened of known.take-taken.result.1 (renews false fresh) known.seen.result = grind (auto, put) in
+    let emptied : Happened from_of known.take-moved.result.1 empties known.move_out-bytes.result.1 =
+        subst (λ it. Happened it known.take-moved.result.1 empties known.move_out-bytes.result.1) known.own.ensures.value known.move_out-bytes.ensures.moves in
+    ((fresh, happened_later {of = of} {one = takes} {other = renews false fresh} (took known.take-taken.ensures.value) renewed),
+        happened_later {of = from_of} {one = takes} {other = empties} (took known.take-moved.ensures.value) emptied)

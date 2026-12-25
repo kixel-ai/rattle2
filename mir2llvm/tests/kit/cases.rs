@@ -8,7 +8,7 @@ use mir2llvm::{Binding, Target};
 use rattle_ir::layout::Width;
 use rattle_ir::types::{Type, Types};
 use rattle_ir::{interface, parse};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 /// Always the same numbers, by SplitMix64.
@@ -419,6 +419,7 @@ impl Cases {
         Binding {
             exports: names("f", "f"),
             opaque: ["t::Object".to_string()].into(),
+            handles: BTreeSet::new(),
             imports: names("g", "g"),
         }
     }

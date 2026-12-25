@@ -5,22 +5,26 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_window.crate.given as given
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
-from Rattle.hls_window.specs use AllBefore, Keeps, Lacks, NoneAt, drop, length
-from RattleGenerated.Prelude use List, ◌++◌, ◌≡◌
+from Rattle.hls_window.specs use Each, IsBefore, IsEnd, Keeps, Lacks, Sits, drop, length
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
 
 abbrev pub window-impl-Window-find {𝓁} : given.window-impl-Window-find-given {𝓁, _}
 window-impl-Window-find = record {
   rows = λ now. (before : _) × (now.self.now.rows ≡ before ++ now.rows-iterator) × Lacks now.segment before;
 }
 
-abbrev pub window-impl-Window-find_at {𝓁} : given.window-impl-Window-find_at-given {𝓁, _}
-window-impl-Window-find_at = record {
-  rows = λ now. (before : _) × (now.self.now.rows ≡ before ++ now.rows-iterator) × NoneAt now.millis before;
+abbrev pub window-impl-Window-from {𝓁} : given.window-impl-Window-from-given {𝓁, _}
+window-impl-Window-from = record {
+  retained = λ now. (before : _) × (now.self.now.retained ≡ before ++ now.retained-iterator) × Each (IsBefore now.next) before;
+  rows = λ now. (before : _) × (now.self.now.rows ≡ before ++ now.rows-iterator) × Each (IsBefore now.next) before
+      × Each (IsBefore now.next) now.self.now.retained;
 }
 
-abbrev pub window-impl-Window-kept_from {𝓁} : given.window-impl-Window-kept_from-given {𝓁, _}
-window-impl-Window-kept_from = record {
-  kept = λ now. (before : _) × (now.self.now.retained ≡ before ++ now.kept-iterator) × AllBefore now.next before;
+abbrev pub window-impl-Window-end_of_media {𝓁} : given.window-impl-Window-end_of_media-given {𝓁, _}
+window-impl-Window-end_of_media = record {
+  retained = λ now. (done : _) × (now.self.now.retained ≡ done ++ now.retained-iterator) × IsEnd now.self.now.lost_before done now.end;
+  rows = λ now. (done : _) × (now.self.now.rows ≡ done ++ now.rows-iterator)
+      × IsEnd now.self.now.lost_before (now.self.now.retained ++ done) now.end;
 }
 
 abbrev pub window-impl-Window-trim {𝓁} : given.window-impl-Window-trim-given {𝓁, _}
@@ -32,6 +36,7 @@ window-impl-Window-trim = record {
 
 abbrev pub window-impl-Window-forget {𝓁} : given.window-impl-Window-forget-given {𝓁, _}
 window-impl-Window-forget = record {
-  recording = λ now. (now.self.old.rows ≡ now.args.self.old.rows) × Keeps now.args.self.old now.self.old;
+  recording = λ now. (now.self.old.rows ≡ now.args.self.old.rows) × Keeps now.args.self.old now.self.old
+      × Sits now.self.old.retained now.self.old.rows now.self.old.lost_before now.self.old.media.count;
   recording-measure = λ now. length now.self.retained;
 }

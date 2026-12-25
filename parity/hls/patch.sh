@@ -17,7 +17,12 @@ replace() {
 }
 # What moq-hls gets wrong, and the port doesn't: it hides the open segment if the one before covers it, but only compares the two
 # times if they have the same scale, and with the segment's line instead of its first group. The README says so.
+#
+# It also says `EXT-X-ENDLIST` too early: if the catalog drops a rendition whose track it has just replaced, the older track may still
+# list a segment, but players never load that playlist again.
 mistakes() {
+	replace src/export/rendition.rs $'\t\t\tif poll_retired(&self.claim, waiter).is_ready() {\n' $'\t\t\tif poll_retired(&self.claim, waiter).is_ready() {\n\t\t\t\tif let Some(previous) = self.rendition.upgrade().and_then(|it| it.unlisted()) {\n\t\t\t\t\tready!(previous.live.poll_closed(waiter));\n\t\t\t\t}\n'
+	replace src/export/rendition.rs $'\tpub(crate) fn after(' $'\tfn unlisted(&self) -> Option<Arc<Rendition>> {\n\t\tmatch &*self.lineage_mut() {\n\t\t\tLineage::Owned(list) => list.last().cloned(),\n\t\t\tLineage::Replaced(_) => None,\n\t\t}\n\t}\n\n\tpub(crate) fn after('
 	replace src/export/rendition.rs $'(claim.covered, self.grid.open_start())\n\t\t\t&& let Some(delta) = covered\n\t\t\t\t.checked_sub(start)\n\t\t\t\t.ok()\n\t\t\t\t.and_then(|timestamp| Duration::try_from(timestamp).ok())\n\t\t\t&& delta > ' $'(claim.covered, self.grid.open_pts())\n\t\t\t&& super::span(covered).saturating_sub(super::span(start)) > '
 	replace src/export/grid.rs $'\t/// The groups of the open segment so far.\n' $'\tpub fn open_pts(&self) -> Option<Timestamp> {\n\t\tself.open.as_ref().map(|open| open.pts)\n\t}\n\n\t/// The groups of the open segment so far.\n'
 }

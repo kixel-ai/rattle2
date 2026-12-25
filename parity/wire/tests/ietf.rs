@@ -23,6 +23,8 @@ use moq_ietf_session::Start;
 use moq_net::track::{Range, Subscription};
 use moq_net::{Error, StreamError};
 
+impl driver::Feeds for port::Endpoint {}
+
 #[test]
 fn we_get_their_track() {
     for (is_client, room) in [(true, 1 << 20), (false, 1 << 20), (true, 100), (false, 100)] {

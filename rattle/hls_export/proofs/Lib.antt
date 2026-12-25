@@ -4,8 +4,8 @@ from Rattle.hls_export.crate.proofs.Names use
     inserted, gone-then, looked, total, now-has, replaced, AreGone, Alive, stays-then, has-more, has-last, Forgets,
     forget-one, removed, forget-none
 from Rattle.hls_parts.specs use HasAll
-from Rattle.hls_export.specs use Reads, AreSpans, Shows, ServesAt, held_in, Has, named
-from Rattle.hls_rendition.specs use OnlyGaps, all_shown, Finds, IsNewest, entries, newest_track, shown_as
+from Rattle.hls_export.specs use Reads, AreSpans, Shows, held_in, Has, named
+from Rattle.hls_rendition.specs use OnlyGaps, all_shown, Finds, FindsAt, IsNewest, entries, newest_track, shown_as
 from Rattle.hls_rendition.types use track-Track as Track, tracks-Tracks as Tracks
 from RattleGenerated.Prelude use ThisTarget, None, Option, Some, ℕ, min, ◌+◌, ◌<◌, ◌≤◌, max, ◌-◌, take, List
 mod proofs ⦃this_target : ThisTarget⦄ where
@@ -20,7 +20,7 @@ from Rattle.hls_export.crate.needs use
     rendition-impl-Rendition-shown-covered-preserved-goal, rendition-impl-Rendition-snapshot-listed-init-goal,
     rendition-impl-Rendition-snapshot-listed-preserved-goal, rendition-impl-Rendition-media_playlist-returns-goal,
     rendition-impl-Rendition-timeline-spans-preserved-goal, rendition-impl-Rendition-timeline-returns-goal,
-    rendition-impl-Rendition-segment_at-returns-goal, counts-impl-Counts-join-invariant_of-self-goal,
+    export-groups_at-returns-goal, counts-impl-Counts-join-invariant_of-self-goal,
     counts-impl-Counts-join-returns-goal, counts-impl-Counts-join-returns-clause-stays-goal,
     counts-impl-Counts-reach-invariant_of-self-goal, counts-impl-Counts-reach-returns-goal,
     counts-impl-Counts-reach-returns-clause-stays-goal, counts-impl-Counts-leave-invariant_of-self-goal,
@@ -29,7 +29,7 @@ from Rattle.hls_export.crate.needs use
 from Rattle.hls_export.crate.proofs.Lists use
     here, segments-are, segments-drop, segments-push, shown-at, shown-length, shows-all, shows-less, spans-more, take-more
 from Rattle.hls_playlist.specs use SaysFirst, segment_urls
-from Rattle.hls_window.specs use length, starts_at, FindsAt, get_elem?
+from Rattle.hls_window.specs use length, starts_at, get_elem?
 from RattleGenerated.Prelude use [], inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
 from RattleOwnership.References use RefValue
 from native.Decide use dec_lt
@@ -143,26 +143,6 @@ rendition-impl-Rendition-timeline-returns known =
     let newest = newest-is it known.in-Some.field-0 known.newest-track.ensures.value known.in-Some.is in
     subst (λ newest. AreSpans (elim newest [ None ↦ [] | Some track ↦ track.lister.window.rows ]) known.spans.all) (sym newest) spans
 
-pub rendition-impl-Rendition-segment_at-returns {𝓁} : rendition-impl-Rendition-segment_at-returns-goal {𝓁}
-rendition-impl-Rendition-segment_at-returns known =
-    let it = known.args.self.now.tracks in
-    let tag = known.args.tag.now in
-    let millis = known.args.millis in
-    let track = known.in_ok-track.field-0 in
-    let newest = newest-is it track known.newest-track.ensures.value known.in_ok-track.is in
-    let ((index, there), starts) = subst (FindsAt millis known.window.result.now.rows) known.in_ok-find_at.is known.find_at.ensures.value in
-    let row = known.in_ok-find_at.field-0.now in
-    let at = ap (λ it. get_elem? it.rows index) (sym known.window.ensures.value) ∙ there in
-    let text = known.bytes.ensures.value ∙ ap (λ it. it.text) known.tag.ensures.value in
-    subst (λ newest. elim newest [ None ↦ known.if-eq.value ≡ None | Some track ↦ ServesAt tag millis track known.if-eq.value ]) (sym newest)
-      (elim known.if-eq.branch [
-        | inl same ↦ subst (ServesAt tag millis track.now) (sym same.value-is) (index, row, at, starts, refl,
-            sym text ∙ same_if_list_eq _ known.bytes.result.now tag (sym known.eq.ensures.value ∙ same.if-eq.is) (λ x y same. grind (same)))
-        | inr other ↦ subst (ServesAt tag millis track.now) (sym other.value-is) (inr (index, row, at, starts, λ is.
-            let on : known.eq.result ≡ true = known.eq.ensures.value ∙ rw (text ∙ is) (list_eq_itself _ tag (λ x. grind)) in
-            cc (on, other.if-eq.is)))
-      ])
-
 pub export-groups-returns {𝓁} : export-groups-returns-goal {𝓁}
 export-groups-returns known =
     let it = known.in_ok-it.field-0 in
@@ -170,6 +150,14 @@ export-groups-returns known =
     let (index, there, segment, tag, _) = subst (Finds known.args.tag.now known.args.segment rows) known.in_ok-it.is
             known.segment-it.ensures.value in
     (index, shown_as it, there, segment, tag, ap (λ source. source.id) known.source.ensures.value, known.starts.ensures.value)
+
+pub export-groups_at-returns {𝓁} : export-groups_at-returns-goal {𝓁}
+export-groups_at-returns known =
+    let it = known.in_ok-it.field-0 in
+    let rows = entries known.args.rendition.now.tracks in
+    let (index, there, starts, tag) = subst (FindsAt known.args.tag.now known.args.millis rows) known.in_ok-it.is
+            known.segment_at-it.ensures.value in
+    (index, shown_as it, there, starts, tag, ap (λ source. source.id) known.source.ensures.value, known.starts.ensures.value)
 
 -- ---- The discontinuities by name
 

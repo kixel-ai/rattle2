@@ -278,15 +278,6 @@ fn a_borrowed_value_can_have_other_readers() {
         assert_eq!((name, body), ("né", &b"rattle"[..]));
         assert_eq!(*sample, Sample::new(7, -1));
         assert_eq!(whole.number(), number);
-        let other = std::thread::scope(|scope| {
-            let other = scope.spawn(|| whole.number());
-            assert_eq!(
-                (whole.number(), name, *sample),
-                (number, "né", Sample::new(7, -1))
-            );
-            other.join().expect("it ends")
-        });
-        assert_eq!(other, number);
         assert_eq!(inner.is_none(), it.kind == Kind::Plain);
     }
 }

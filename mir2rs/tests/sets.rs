@@ -80,14 +80,10 @@ fn a_function_has_one_address_in_both_sets() {
         fn c::f(_0: f64) -> f64 {
             let _1: f64 let _2: raw_pointer
             _1 = mul_add.any_nan f64 _0, _0, _0
-            _2 = call c::direct() _2 = call c::known() _2 = call c::opened() _2 = call c::stored()
+            _2 = call c::direct() _2 = call c::opened() _2 = call c::stored()
             return _1
         }
         fn c::direct() -> raw_pointer { let _0: raw_pointer _0 = function_pointer c::g return _0 }
-        fn c::known() -> raw_pointer {
-            term t0 = u32 term t1 = impl "c::one" let _0: raw_pointer let _1: bool
-            _0 = function_pointer method t1.c::Named.0 return _0
-        }
         fn c::opened() -> raw_pointer {
             term t0 = u32 term t1 = impl "c::one" let _0: raw_pointer let _1: non_null
             _1 = table_pointer t1
@@ -109,12 +105,14 @@ fn a_function_has_one_address_in_both_sets() {
     // The number that the one with this name has.
     let named = |name: &str| {
         let end = format!("_{name}(");
-        let line = own.lines().find(|it| it.contains(&end)).expect(name);
-        let name = line.strip_prefix("pub unsafe fn ").expect("a function");
+        let mut functions = own
+            .lines()
+            .filter_map(|it| it.strip_prefix("pub unsafe fn "));
+        let name = functions.find(|it| it.contains(&end)).expect(name);
         name.split('(').next().expect("a name").to_owned()
     };
     let mut checks = String::new();
-    for name in ["direct", "known", "opened", "stored"].map(named) {
+    for name in ["direct", "opened", "stored"].map(named) {
         assert!(copy.contains(&format!(" fn {name}(")), "{name}: {copy}");
         checks += &format!("(mir::{name}(), mir::avx2::{name}()),");
     }

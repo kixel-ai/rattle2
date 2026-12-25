@@ -657,7 +657,6 @@ pub fn vec_parts<T>(items: Vec<T>) -> (*mut u8, usize, usize) {
 
 /// The parts of a `Vec` that Rust keeps. They are only to read, for as long as the reference is there.
 #[inline]
-#[expect(clippy::ptr_arg, reason = "a slice has no capacity")]
 pub fn vec_ref_parts<T>(items: &Vec<T>) -> (*const u8, usize, usize) {
     const {
         assert!(
@@ -670,7 +669,6 @@ pub fn vec_ref_parts<T>(items: &Vec<T>) -> (*const u8, usize, usize) {
 
 /// As [`vec_ref_parts`], for the bytes of a `String`.
 #[inline]
-#[expect(clippy::ptr_arg, reason = "a `str` has no capacity")]
 pub fn string_ref_parts(text: &String) -> (*const u8, usize, usize) {
     (text.as_ptr(), text.capacity(), text.len())
 }

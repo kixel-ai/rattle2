@@ -29,7 +29,8 @@ pub fn weight(step: &Step) -> usize {
     match step.kind {
         Kind::Interface | Kind::Bodies | Kind::Expand | Kind::Print | Kind::Answers => 1,
         Kind::Contracts | Kind::Typing => 2,
-        // Nobody measured the others.
+        Kind::Theorem | Kind::Trial | Kind::Verdict => HEAVY,
+        // Nobody measured these, so no more of them run at once than ever did.
         _ => HEAVY,
     }
 }

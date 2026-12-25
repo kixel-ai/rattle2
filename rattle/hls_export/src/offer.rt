@@ -8,6 +8,8 @@ use hls_playlist::Kind;
 use hls_rendition::Standing;
 use hls_window::Phase;
 
+use crate::include::{Included, Share};
+
 /// What the caller knows of the broadcast that a rendition's track is in.
 #[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
 pub enum Binding {
@@ -80,6 +82,21 @@ impl Offer {
     {
         self.is_enabled && self.is_playable() && (catalog == Phase::Failed || !self.is_refused())
             && (self.binding != Binding::Unserved || self.standing.has_older)
+    }
+
+    /// What it is to the multivariant playlist of a broadcast that includes this one. `has_media` says whether the broadcast that its
+    /// track is in can be had, which isn't known at first.
+    pub fn share(self, has_media: Option<bool>) -> Share
+        ensures { result ≡ specs.share has_media self }
+    {
+        if !self.is_waited() {
+            return Share::Out;
+        }
+        match has_media {
+            None => Share::Asked,
+            Some(true) => Share::In,
+            Some(false) => Share::Out,
+        }
     }
 
     /// Whether the multivariant playlist waits for it.
@@ -180,6 +197,17 @@ impl Offers {
         ensures { (catalog all : _) → specs.Gathers catalog all self → result ≡ specs.is_settled catalog all }
     {
         !self.is_lacking && (self.catalog != Phase::Live || self.has_waited || self.has_listed)
+    }
+
+    /// Whether the multivariant playlist waits for nothing: it has each that it would wait for, of these and of what the catalog
+    /// includes. It takes no look at those, only at how many are how far.
+    pub fn has_all(self, includes: Included) -> bool
+        ensures {
+            (catalog all included : _) → specs.Gathers catalog all self → includes ≡ specs.recount included
+                → result ≡ specs.has_all catalog all included
+        }
+    {
+        !includes.is_awaited(self.has_listable) && (includes.all > 0 && !self.has_listable || self.is_settled())
     }
 
     /// Whether any of these may be listed, so that the multivariant playlist doesn't wait for a broadcast that nothing serves.

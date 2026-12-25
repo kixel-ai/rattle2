@@ -90,6 +90,7 @@ impl Rendition {
         if is_ending {
             return None;
         }
+        self.port_sibling();
         let resets = self.live.resets();
         let mut chain = self.port_with_inits(None)?;
         chain.retire();

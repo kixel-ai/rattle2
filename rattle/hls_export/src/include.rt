@@ -1,0 +1,403 @@
+//! The broadcasts that a catalog includes, whose renditions the multivariant playlist has too.
+//!
+//! A player keeps the renditions of the first playlist that it gets, so that one waits until it is known what each include has. How many
+//! are how far is counted as they change, so that a request looks at none of them.
+
+use std::collections::BTreeMap;
+use std::mem::replace;
+
+/// What one rendition of an include is to the multivariant playlist.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Share {
+    /// It isn't listed, and nothing waits for it.
+    Out,
+    /// Whether it can be listed isn't known yet.
+    Asked,
+    /// It can be. That needs none of its media.
+    In,
+}
+
+/// What is known of the catalog of an include's publisher.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Reading {
+    /// Nothing yet.
+    Unread,
+    /// Its renditions, but not how long their segments are, which the first catalog says for all.
+    Listed,
+    /// Both, or that it ended.
+    Known,
+}
+
+/// What happens to an include.
+#[derive(Drop)]
+pub enum Event {
+    /// Nothing serves its broadcast, or it may not be known here.
+    Unannounced,
+    /// Whether anything does is asked again.
+    Asked,
+    /// Its broadcast can't be had for now, though no one refused it.
+    Unrouted,
+    /// Its publisher left.
+    Offline,
+    /// It may not be read, or its reference names no broadcast. That is final.
+    Refused,
+    /// It has this publisher now, which starts without any rendition. `token` is what its URLs name it by, and `is_minted` says that
+    /// it has no name of its own, only one that this server made up.
+    Online { token: Vec<u8>, is_minted: bool },
+    /// This much is known of the publisher's catalog.
+    Reads(Reading),
+    /// The catalog has this rendition with that share, or has it no more.
+    Offers { key: Vec<u8>, share: Option<Share> },
+}
+
+/// What a request for a rendition of an include gets.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Lookup {
+    /// Nothing yet.
+    Wait,
+    /// What refused the include.
+    Refused,
+    /// The include's publisher left, or another one took over, or the broadcast that includes it ended.
+    Ended,
+    /// There is no such include, or it has no such rendition.
+    Unknown,
+    Found,
+}
+
+/// How far an include is, for the multivariant playlist.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+enum Standing {
+    /// It isn't known yet what it has.
+    Pending,
+    /// It has no publisher. Another one could have the only rendition that there is.
+    Offline,
+    /// It has a rendition that can be listed.
+    Listable,
+    /// It has none.
+    Settled,
+}
+
+/// Whether this is one of those, as a number.
+fn one(share: Option<Share>, which: Share) -> u64
+    ensures { result ≡ specs.bit_of (specs.is_share which) share }
+{
+    match share {
+        Some(share) => (share == which) as u64,
+        None => 0,
+    }
+}
+
+/// Puts a value under a name, or takes the name away. Gives what it had.
+fn put<V: Drop>(all: &mut BTreeMap<Vec<u8>, V>, name: Vec<u8>, value: Option<V>) -> Option<V>
+    ensures { (result ≡ specs.at all.old name) × specs.Puts all.old all.new name value }
+{
+    match value {
+        Some(value) => all.insert(name, value),
+        None => all.remove(name.as_slice()),
+    }
+}
+
+/// An include's publisher.
+#[derive(Drop)]
+struct Publisher {
+    token: Vec<u8>,
+    reading: Reading,
+    renditions: BTreeMap<Vec<u8>, Share>,
+    /// How many of them have each share.
+    asked: u64,
+    listable: u64,
+    ghost counted: { (asked ≡ specs.tally (specs.is_share types.Asked) renditions) × (listable ≡ specs.tally (specs.is_share types.In) renditions) },
+}
+
+impl Publisher {
+    fn new(token: Vec<u8>) -> Publisher
+        ensures { (result.token ≡ token) × (result.reading ≡ types.Unread) × (result.renditions ≡ []) }
+    {
+        Publisher { token, reading: Reading::Unread, renditions: BTreeMap::new(), asked: 0, listable: 0 }
+    }
+
+    fn standing(&self) -> Standing
+        ensures { result ≡ specs.publisher_stands self.now }
+    {
+        if self.reading != Reading::Known || self.asked > 0 {
+            Standing::Pending
+        } else if self.listable > 0 {
+            Standing::Listable
+        } else {
+            Standing::Settled
+        }
+    }
+
+    fn offer(&mut self, key: Vec<u8>, share: Option<Share>)
+        ensures { (self.new.token ≡ self.old.token) × (self.new.reading ≡ self.old.reading) }
+        ensures puts { (other : _) → specs.share_of self.new other ≡ cond (specs.is_same other key) share (specs.share_of self.old other) }
+    {
+        let count = self.renditions.len();
+        let was = put(&mut self.renditions, key, share);
+        self.asked = self.asked - one(was, Share::Asked) + one(share, Share::Asked);
+        self.listable = self.listable - one(was, Share::In) + one(share, Share::In);
+    }
+}
+
+#[derive(Drop)]
+enum Place {
+    /// It isn't known yet whether anything serves its broadcast.
+    Pending,
+    Unannounced,
+    Offline,
+    Refused,
+    Online(Publisher),
+}
+
+#[derive(Drop)]
+struct Include {
+    /// What the catalog refers to it by.
+    reference: Vec<u8>,
+    place: Place,
+}
+
+impl Include {
+    fn standing(&self) -> Standing
+        ensures { result ≡ specs.stands self.now }
+    {
+        match &self.place {
+            Place::Pending => Standing::Pending,
+            Place::Unannounced | Place::Offline => Standing::Offline,
+            Place::Refused => Standing::Settled,
+            Place::Online(publisher) => publisher.standing(),
+        }
+    }
+
+    fn step(&mut self, event: Event, is_named: bool)
+        ensures { self.new.reference ≡ self.old.reference }
+    {
+        match event {
+            Event::Unannounced => {
+                if let Place::Pending = self.place {
+                    self.place = Place::Unannounced;
+                }
+            }
+            Event::Asked => {
+                if let Place::Unannounced = self.place {
+                    self.place = Place::Pending;
+                }
+            }
+            Event::Unrouted => match self.place {
+                Place::Pending | Place::Unannounced => self.place = Place::Offline,
+                _ => {}
+            },
+            Event::Offline => self.place = Place::Offline,
+            Event::Refused => self.place = Place::Refused,
+            Event::Online { token, is_minted } => {
+                self.place = if is_named && is_minted { Place::Offline } else { Place::Online(Publisher::new(token)) };
+            }
+            Event::Reads(reading) => {
+                if let Place::Online(publisher) = &mut self.place {
+                    publisher.reading = reading;
+                }
+            }
+            Event::Offers { key, share } => {
+                if let Place::Online(publisher) = &mut self.place {
+                    publisher.offer(key, share);
+                }
+            }
+        }
+    }
+}
+
+/// How many includes are how far.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Included {
+    /// All of them, which is more than the others together: some have settled without a rendition that can be listed.
+    pub all: u64,
+    /// It isn't known yet what they have.
+    pub pending: u64,
+    /// They have no publisher.
+    pub offline: u64,
+    /// They have a rendition that can be listed.
+    pub listable: u64,
+}
+
+impl Included {
+    fn new() -> Included
+        ensures { result ≡ specs.recount [] }
+    {
+        Included { all: 0, pending: 0, offline: 0, listable: 0 }
+    }
+
+    /// Whether the multivariant playlist waits for them. One that has no publisher is only waited for if nothing else can be listed,
+    /// neither of an include nor, as `is_listable` says, of the broadcast itself.
+    pub fn is_awaited(self, is_listable: bool) -> bool
+        ensures { (includes : _) → self ≡ specs.recount includes → result ≡ specs.waits is_listable includes }
+    {
+        self.pending > 0 || self.offline > 0 && !is_listable && self.listable == 0
+    }
+
+    fn add(&mut self, standing: Standing)
+        requires { (self.old.all < 2 ^ 63) × (self.old.pending < 2 ^ 63) × (self.old.offline < 2 ^ 63) × (self.old.listable < 2 ^ 63) }
+        ensures { self.new ≡ specs.one_more standing self.old }
+    {
+        self.all += 1;
+        match standing {
+            Standing::Pending => self.pending += 1,
+            Standing::Offline => self.offline += 1,
+            Standing::Listable => self.listable += 1,
+            Standing::Settled => {}
+        }
+    }
+
+    fn remove(&mut self, standing: Standing)
+        requires { (rest : _) × (self.old ≡ specs.one_more standing rest) }
+        ensures { self.old ≡ specs.one_more standing self.new }
+    {
+        self.all -= 1;
+        match standing {
+            Standing::Pending => self.pending -= 1,
+            Standing::Offline => self.offline -= 1,
+            Standing::Listable => self.listable -= 1,
+            Standing::Settled => {}
+        }
+    }
+}
+
+/// What a catalog says of its includes: the name of each, and what it refers to.
+#[derive(Drop)]
+pub struct Listing(BTreeMap<Vec<u8>, Vec<u8>>);
+
+impl Listing {
+    pub fn new() -> Listing
+        ensures { (name : _) → specs.reference_of result name ≡ None }
+    {
+        Listing(BTreeMap::new())
+    }
+
+    /// A name that no URL can have is left out: a player resolves `.` and `..` away, and a part of a path isn't empty.
+    pub fn add(&mut self, name: Vec<u8>, reference: Vec<u8>) {
+        if name.as_slice() != b"" && name.as_slice() != b"." && name.as_slice() != b".." {
+            self.0.insert(name, reference);
+        }
+    }
+}
+
+/// The includes of a broadcast.
+#[derive(Drop)]
+pub struct Includes {
+    /// Whether a publisher needs a name of its own, as one server of many would list another under other URLs.
+    is_named: bool,
+    all: BTreeMap<Vec<u8>, Include>,
+    counts: Included,
+    is_over: bool,
+    ghost counted: { counts ≡ specs.recount all },
+}
+
+impl Includes {
+    pub fn new(is_named: bool) -> Includes {
+        Includes { is_named, all: BTreeMap::new(), counts: Included::new(), is_over: false }
+    }
+
+    /// Another catalog. An include that still refers to the same goes on, and the others start anew. Gives the names of those, which
+    /// the caller is to follow.
+    pub fn sync(&mut self, listing: Listing) -> Vec<Vec<u8>>
+        ensures {
+            self.old.is_over ≡ false
+                → (name : _) → specs.include_of self.new name ≡ specs.goes_on (specs.include_of self.old name) (specs.reference_of listing name)
+        }
+        ensures over { self.old.is_over ≡ true → self.new ≡ self.old }
+    {
+        let mut fresh = Vec::new();
+        if self.is_over {
+            return fresh;
+        }
+        let mut old = replace(&mut self.all, BTreeMap::new());
+        self.counts = Included::new();
+        let mut listed = listing.0;
+        let _ = listed.len();
+        'listed: while let Some((name, reference)) = listed.pop_first() {
+            let include = match old.remove(name.as_slice()) {
+                Some(include) => {
+                    if include.reference == reference {
+                        include
+                    } else {
+                        fresh.push(name.clone());
+                        Include { reference, place: Place::Pending }
+                    }
+                }
+                None => {
+                    fresh.push(name.clone());
+                    Include { reference, place: Place::Pending }
+                }
+            };
+            let _ = self.all.len();
+            self.counts.add(include.standing());
+            if let Some(include) = put(&mut self.all, name, Some(include)) {
+                self.counts.remove(include.standing());
+            }
+        }
+        fresh
+    }
+
+    /// Something happened to the include of this name. Nothing does to one that the catalog doesn't have anymore.
+    pub fn on(&mut self, name: &[u8], event: Event)
+        ensures stays { (other : _) → other ≢ name.now → specs.include_of self.new other ≡ specs.include_of self.old other }
+    {
+        let _ = self.all.len();
+        if let Some(include) = self.all.get_mut(name) {
+            self.counts.remove(include.standing());
+            include.step(event, self.is_named);
+            self.counts.add(include.standing());
+        }
+    }
+
+    /// The broadcast ended, and all includes with it. None is added after that.
+    pub fn end(&mut self)
+        ensures { (self.new.is_over ≡ true) × ((name : _) → specs.include_of self.new name ≡ None) }
+    {
+        self.all = BTreeMap::new();
+        self.counts = Included::new();
+        self.is_over = true;
+    }
+
+    /// How many are how far, which takes no look at any.
+    pub fn counts(&self) -> Included
+        ensures { result ≡ specs.recount self.now.all }
+    {
+        self.counts
+    }
+
+    /// Whether the multivariant playlist has the rendition `key` of an include.
+    pub fn lists(&self, name: &[u8], key: &[u8]) -> bool
+        ensures { result ≡ specs.lists self.now name.now key.now }
+    {
+        let Some(include) = self.all.get(name) else { return false };
+        let Place::Online(publisher) = &include.place else { return false };
+        match publisher.renditions.get(key) {
+            Some(share) => *share == Share::In,
+            None => false,
+        }
+    }
+
+    /// What a request gets for the rendition `key` of an include whose publisher its URL calls `token`.
+    pub fn look_up(&self, name: &[u8], token: &[u8], key: &[u8]) -> Lookup
+        ensures { result ≡ specs.looks_up self.now name.now token.now key.now }
+    {
+        let Some(include) = self.all.get(name) else {
+            return if self.is_over { Lookup::Ended } else { Lookup::Unknown };
+        };
+        match &include.place {
+            Place::Pending | Place::Unannounced => Lookup::Wait,
+            Place::Offline => Lookup::Ended,
+            Place::Refused => Lookup::Refused,
+            Place::Online(publisher) => {
+                if publisher.token.as_slice() != token {
+                    Lookup::Ended
+                } else if publisher.reading == Reading::Unread {
+                    Lookup::Wait
+                } else if publisher.renditions.contains_key(key) {
+                    Lookup::Found
+                } else {
+                    Lookup::Unknown
+                }
+            }
+        }
+    }
+}

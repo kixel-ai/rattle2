@@ -66,6 +66,8 @@ impl Rendition {
 
     /// How far it is, which its port has to say too, unless that no longer goes along.
     fn port_standing(&self) -> port::Standing {
+        // It may ask for a playlist, which can build an init segment.
+        self.port_sibling();
         let window = self.live.window();
         let standing = port::Standing {
             phase: if window.failed.is_some() {

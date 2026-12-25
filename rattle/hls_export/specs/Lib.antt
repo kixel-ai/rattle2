@@ -1,5 +1,6 @@
 -- What a rendition's playlist and manifest say of its rows.
 
+pub mod Includes
 pub mod Offers
 pub mod Request
 
@@ -13,6 +14,9 @@ pub from Rattle.hls_export.specs.Offers use
 pub from Rattle.hls_export.specs.Request use
     AreUnescaped, EndsInFile, Gives, GivesSoFar, IsOrdered, IsSegmentName, KeepsOthers, Names, Unescapes, after, before, directive, escaped, fields, hex_value,
     is_directive, kind_name, number, place_parts, reload, signed, takes_delta, text_of
+pub from Rattle.hls_export.specs.Includes use
+    Puts, at, bit_of, goes_on, has_all, include_of, is_same, is_share, lists, looks_up, one_more, publisher_stands, recount, reference_of, share, share_of, stands, tally,
+    waits
 from Rattle.hls_mpd.specs use Text, read
 from Rattle.hls_mpd.types use mpd-Span as Span
 pub from Rattle.hls_playlist.specs use Reads, Tags, audio_urls, video_urls

@@ -20,6 +20,33 @@ impl Producer {
         }
     }
 
+    /// How much is known of a catalog, and the renditions that it has.
+    pub(in super::super) fn port_reading(&self) -> (port::Reading, Vec<Arc<Rendition>>) {
+        let state = self.state.read();
+        let is_known = match state.sync {
+            _ if state.is_closed() => true,
+            Some(sync) => sync.interval.is_some(),
+            None => false,
+        };
+        let reading = match state.sync {
+            _ if is_known => port::Reading::Known,
+            Some(_) => port::Reading::Listed,
+            None => port::Reading::Unread,
+        };
+        (reading, state.listed().0.values().cloned().collect())
+    }
+
+    /// Whether the multivariant playlist waits, for these or for what the catalog includes.
+    pub(in super::super) fn same_whole(&self, includes: port::Included, real: &Poll<()>) {
+        if self.state.read().waiting.is_empty() {
+            let all = self.snapshot();
+            let port = self.port_offers(&all).has_all(includes);
+            same("whether it has all, with includes", &real.is_ready(), &port);
+            let what = "whether it has all, with includes";
+            count(what, if port { "yes" } else { "no" });
+        }
+    }
+
     fn port_offers(&self, all: &[Arc<Rendition>]) -> port::Offers {
         let catalog = self.port_catalog();
         let mut offers = port::Offers::new(catalog);

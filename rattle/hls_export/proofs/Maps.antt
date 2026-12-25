@@ -1,0 +1,107 @@
+-- What a map of names has after one name changed, and how many of its values are something.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, text_total
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, list_cmp, nat_cmp
+from Rattle.hls_export.specs.Includes use Named, at, bit, bit_of, some_is, tally
+from Rattle.std.specs.Collections.BTree use Alters, Ascends, BTreeMap, altered, entries, keyed, lookup, put
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted, lookup-removed, lookup-replaced
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, ltb, refl, true, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+same-name : (x y : List ℕ) → list_cmp nat_cmp x y ≡ Equal → x ≡ y
+same-name [] [] _ = refl
+same-name [] (_ ∷ _) is = absurd (grind only is)
+same-name (_ ∷ _) [] is = absurd (grind only is)
+same-name (x ∷ xs) (y ∷ ys) is = grind (is, same-name xs ys)
+
+is-equal : (it : Ordering) → is_eq it ≡ true → it ≡ Equal
+is-equal Less is = absurd (cc (is))
+is-equal Equal _ = refl
+is-equal Greater is = absurd (cc (is))
+
+-- `key` has `value` now, and any other name what it had.
+abbrev pub Changes : {V : Type 0} (old new : Named V) (key : List ℕ) (value : Option V) → Type 0
+Changes old new key value = (other : List ℕ)
+    → ((other ≡ key) × (at new other ≡ value)) ⊎ ((other ≢ key) × (at new other ≡ at old other))
+
+pub changes : {V : Type 0} (old new : Named V) (key : List ℕ) (value : Option V)
+    → ((other : List ℕ) → at new other ≡ cond (is_eq (list_cmp nat_cmp other key)) value (at old other))
+    → Changes old new key value
+changes old new key value is other = by_bool (is_eq (list_cmp nat_cmp other key))
+    (λ same. inl (same-name other key (is-equal (list_cmp nat_cmp other key) same),
+        is other ∙ ap (λ on. cond on value (at old other)) same))
+    (λ differs. inr ((λ same. absurd (cc (differs,
+            ap is_eq (ap (λ other. list_cmp nat_cmp other key) same ∙ equals_itself text_total key)))),
+        is other ∙ ap (λ on. cond on value (at old other)) differs))
+
+pub inserted : {V : Type 0} (old new : Named V) (key : List ℕ) (value : V)
+    → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp key) (Some (key, value)) (Some value) → Changes old new key (Some value)
+inserted old new key value alters = changes old new key (Some value) (λ other. ap (lookup (list_cmp nat_cmp other)) alters.1
+    ∙ lookup-inserted text_total key value other (entries old) alters.0.0.ascends)
+
+pub replaced : {V : Type 0} (old new : Named V) (key : List ℕ) (was value : V) → at old key ≡ Some was
+    → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp key) None (Some value) → Changes old new key (Some value)
+replaced old new key was value here alters = changes old new key (Some value) (λ other. ap (lookup (list_cmp nat_cmp other)) alters.1
+    ∙ lookup-replaced text_total key was value other (entries old) alters.0.0.ascends here)
+
+pub removed : {V : Type 0} (old new : Named V) (key : List ℕ) → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp key) None None
+    → Changes old new key None
+removed old new key alters = changes old new key None (λ other. ap (lookup (list_cmp nat_cmp other)) alters.1
+    ∙ lookup-removed text_total key other (entries old) alters.0.0.ascends)
+
+-- The name itself.
+pub now-has : {V : Type 0} {old new : Named V} {key : List ℕ} {value : Option V} → Changes old new key value → at new key ≡ value
+now-has {key = key} is = elim (is key) [ inl (_, now) ↦ now | inr (differs, _) ↦ absurd (differs refl) ]
+
+-- ---- Counts
+
+tally-put : {V : Type 0} (is : V → Bool) (key : List ℕ) (value : Option V) (list : List (List ℕ × V))
+    → tally is (put (keyed key value) list) ≡ bit_of is value + tally is list
+tally-put is key None list = omega
+tally-put is key (Some value) list = refl
+
+-- One entry changed, so the count did by what that entry was and what it is.
+pub tally-altered : {V : Type 0} (is : V → Bool) (query : List ℕ → Ordering) (key : List ℕ) (added : Option (List ℕ × V)) (value : Option V)
+    (list : List (List ℕ × V)) → (lookup query list ≡ None → added ≡ keyed key value)
+    → tally is (altered query added value list) + bit_of is (lookup query list) ≡ tally is list + bit_of is value
+tally-altered is query key added value [] fills = rw (fills refl) (omega (tally-put is key value []))
+tally-altered is query key added value (first ∷ rest) fills =
+    by_place (query first.0) refl (tally-altered is query key added value rest)
+  where
+    by_place : (place : Ordering) → query first.0 ≡ place
+        → ((lookup query rest ≡ None → added ≡ keyed key value)
+            → tally is (altered query added value rest) + bit_of is (lookup query rest) ≡ tally is rest + bit_of is value)
+        → tally is (altered query added value (first ∷ rest)) + bit_of is (lookup query (first ∷ rest)) ≡ (bit (is first.1) + tally is rest) + bit_of is value
+    by_place Less here _ = rw here (rw (fills (rw here refl)) (omega (tally-put is key value (first ∷ rest))))
+    by_place Equal here _ = rw here (omega (tally-put is first.0 value rest))
+    by_place Greater here later = rw here (omega (later (λ none. fills (rw here none))))
+
+pub tally-fits : {V : Type 0} (is : V → Bool) (list : List (List ℕ × V)) → tally is list ≤ length list
+tally-fits is [] = omega
+tally-fits is (first ∷ rest) = omega (tally-fits is rest, at-most (is first.1))
+  where
+    at-most : (it : Bool) → bit it ≤ 1
+    at-most true = omega
+    at-most false = omega
+
+pub tally-any : {V : Type 0} (is : V → Bool) (list : List (List ℕ × V)) → ltb 0 (tally is list) ≡ some_is is list
+tally-any is [] = refl
+tally-any is (first ∷ rest) = either (is first.1) (tally-any is rest)
+  where
+    either : (one : Bool) → ltb 0 (tally is rest) ≡ some_is is rest → ltb 0 (bit one + tally is rest) ≡ one || some_is is rest
+    either true _ = grind
+    either false more = ap (ltb 0) omega ∙ more
+
+-- What is found is counted.
+pub tally-has : {V : Type 0} (is : V → Bool) (query : List ℕ → Ordering) (list : List (List ℕ × V))
+    → bit_of is (lookup query list) ≤ tally is list
+tally-has is query list = omega (tally-altered is query [] None None list (λ _. refl))
+
+pub bit-fits : {V : Type 0} (is : V → Bool) (it : Option V) → bit_of is it ≤ 1
+bit-fits is None = omega
+bit-fits is (Some it) = either (is it)
+  where
+    either : (on : Bool) → bit on ≤ 1
+    either true = omega
+    either false = omega

@@ -7,9 +7,13 @@ use Rattle.hls_export.crate.given as given
 from Rattle.hls_export.specs use AreSegments, AreSpans, Has, Lives, Shows, held_in
 from Rattle.hls_export.specs.Offers use longest
 from Rattle.hls_export.specs.Request use Unescapes, AreUnescaped, are_digits, directive, fields, fields_of, kept, text_of, value, value_after
+from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
+from Rattle.hls_export.crate.proofs.Synced use Syncs
 from Rattle.hls_export.crate.proofs.Texts use Joins, Skips, left
+from Rattle.hls_export.specs.Includes use recount
 from Rattle.hls_rendition.specs use all_shown
 from Rattle.hls_window.specs use length
+from Rattle.std.specs.Collections.BTree use Ascends, entries
 from RattleGenerated.Prelude use List, None, Option, Some, false, max, not, ⊤, ◌&&◌, ◌++◌, ◌||◌, ◌≡◌
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
 from native.List use take
@@ -88,3 +92,10 @@ rendition-impl-Rendition-timeline = record {
 abbrev pub export-hold_back {𝓁} : given.export-hold_back-given {𝓁, _}
 export-hold_back = record { targets = λ now. longest now.args.targets.now ≡ max now.longest (longest now.targets-iterator); }
 
+
+abbrev pub include-impl-Includes-sync {𝓁} : given.include-impl-Includes-sync-given {𝓁, _}
+include-impl-Includes-sync = record {
+  listed = λ now. (now.self.old.counts ≡ recount now.self.old.all) × Ascends (list_cmp nat_cmp) (entries now.listed)
+      × ((name : _) → Syncs now.args.self.old.all now.args.listing.field-0 now.old now.self.old.all now.listed name);
+  listed-measure = λ now. length (entries now.listed);
+}

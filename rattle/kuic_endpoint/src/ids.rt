@@ -12,8 +12,8 @@ pub fn word(chance: &mut Chance) -> u64 {
 
 /// 16 bytes, as a number.
 pub fn nonce(chance: &mut Chance) -> u128 {
-    let high = word(chance);
-    (high as u128) << 64 | word(chance) as u128
+    let low = word(chance);
+    (word(chance) as u128) << 64 | low as u128
 }
 
 #[derive(Drop)]

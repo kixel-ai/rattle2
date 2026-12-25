@@ -6,5 +6,7 @@ mod differences;
 mod model;
 mod net;
 #[cfg(all(not(miri), target_pointer_width = "64"))]
+mod session;
+#[cfg(all(not(miri), target_pointer_width = "64"))]
 mod tls;
 mod toy;

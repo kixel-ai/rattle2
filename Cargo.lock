@@ -654,6 +654,20 @@ dependencies = [
  "klaw",
  "mir2rs",
  "rcgen",
+ "rind",
+ "rind-rcgen",
+ "rind-rustls",
+ "rustls",
+ "stand-ins",
+]
+
+[[package]]
+name = "kuic_endpoint"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "rcgen",
+ "rind",
  "rind-rcgen",
  "rind-rustls",
  "rustls",

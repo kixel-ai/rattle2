@@ -1,1 +1,653 @@
-//! x
+//! What Rattle's interpreter and the translation run, to compare them.
+//!
+//! `parity/kuic_endpoint` compiles the same files as Rust, with `kuic`'s own endpoint and token cache behind the same names. So the two take
+//! the same steps, and all that they send and answer has to be the same.
+
+use crate::endpoint::{Endpoint, issue_insecure, server_settings, settings};
+use crate::forge::{Initial, damage, initial, long, place};
+use crate::hash::{Hash, at, count, pick};
+use crate::types::{Begun, Datagram, Fault, Ids, NoAccept, NoDial, Refused, Server, Settings, Shard, Taken};
+use kuic_connection::edge::VarInt;
+use kuic_connection::types::{Address, Arrived, Ip};
+use kuic_crypto::toy::Draw;
+use kuic_tables::tokens::TokenCache;
+use moq_dial::names::Seeds;
+
+const MILLI: u64 = 1_000_000;
+const SECOND: u64 = 1000 * MILLI;
+const DAY: u64 = 86_400 * SECOND;
+
+/// When a run starts.
+const START: u64 = SECOND;
+const WALL: u64 = 1_700_000_000 * SECOND;
+
+/// The most of each kind that a script keeps, to use again.
+const KEPT: usize = 24;
+/// The most IDs that it asks for a connection, which leaves room for its other names.
+const MOST_IDS: usize = 20;
+
+#[derive(Drop)]
+struct Try {
+    id: u64,
+    remote: Address,
+    /// How many IDs of ours it has, once it was accepted.
+    ids: Option<usize>,
+}
+
+#[derive(Drop)]
+struct Live {
+    id: u64,
+    remote: Address,
+    /// The next ID's number, and how many the peer didn't retire.
+    next: u64,
+    held: usize,
+}
+
+/// A token, and where a Retry said to send it.
+#[derive(Drop)]
+struct Known {
+    token: Vec<u8>,
+    to: Option<Vec<u8>>,
+    from: Address,
+}
+
+#[derive(Drop)]
+struct World {
+    end: Endpoint,
+    now: u64,
+    wall: u64,
+    draw: Draw,
+    tries: Vec<Try>,
+    live: Vec<Live>,
+    /// IDs of ours, also of what is gone.
+    ids: Vec<Vec<u8>>,
+    tokens: Vec<Known>,
+    resets: Vec<(Address, [u8; 16])>,
+    out: Vec<u8>,
+    hash: Hash,
+}
+
+fn ids(kind: u8) -> Ids {
+    let key = [kind; 16];
+    match kind % 16 {
+        0..=2 => Ids::Keyed { key, legacy: None },
+        3 | 4 => Ids::Keyed { key, legacy: Some(kind as u64) },
+        5 | 6 => Ids::Random { len: 8, shard: None },
+        7 | 8 => Ids::Random { len: 0, shard: None },
+        // So few that they run out.
+        9..=11 => Ids::Random { len: 1, shard: None },
+        12 | 13 => Ids::Random { len: 8, shard: Some(Shard { index: 3, count: 8, generations: 2 }) },
+        14 => Ids::Random { len: 4, shard: Some(Shard { index: 200, count: 256, generations: 1 }) },
+        _ => Ids::Random { len: 20, shard: None },
+    }
+}
+
+fn server(a: u8, b: u8) -> Server {
+    let mut it = server_settings();
+    it.max_attempts = count(&[1 << 16, 1 << 16, 3, 1], a);
+    it.attempt_buffer = pick(&[10 << 20, 3000, 1500, 1300], a / 4);
+    it.total_buffer = pick(&[100 << 20, 100 << 20, 4500, 2000], a / 16);
+    it.may_move = a < 192;
+    if b % 4 == 1 {
+        it.prefers_v4 = Some(([10, 1, 1, b], 443));
+    }
+    if b / 4 % 4 == 1 {
+        it.prefers_v6 = Some(([0xfd; 16], 444));
+    }
+    it.retry_lifetime = pick(&[15 * SECOND, SECOND], b / 16);
+    it.token_lifetime = pick(&[14 * DAY, 2 * SECOND], b / 32);
+    it.tokens = b as u32 % 3;
+    it.handshake_timeout = pick(&[10 * SECOND, SECOND], b / 64);
+    it
+}
+
+fn config(a: u8, b: u8, c: u8, d: u8) -> Settings {
+    let mut it = settings(ids(a));
+    it.max_udp_payload = (pick(&[1472, 1472, 1200, 65527], b) % 65536) as u16;
+    if b == 255 {
+        it.max_udp_payload = 1199;
+    } else if b == 254 {
+        it.max_udp_payload = 65528;
+    }
+    it.grease = b / 4 % 4 != 3;
+    it.reset_interval = pick(&[20 * MILLI, 0, SECOND], b / 16);
+    if a / 16 % 4 == 3 {
+        it.id_lifetime = Some(DAY);
+    }
+    if a < 224 {
+        it.server = Some(server(c, d));
+    }
+    it
+}
+
+/// Keeps what comes last.
+fn keep<T: Drop>(list: &mut Vec<T>, it: T) {
+    if list.len() >= KEPT {
+        list.remove(0);
+    }
+    list.push(it);
+}
+
+fn index(at: u8, len: usize) -> usize {
+    at as usize % len.max(1)
+}
+
+fn number(at: u8) -> VarInt {
+    match VarInt::new(pick(&[0, 1, 10, 63, 64, 0x100, 0x178, 1 << 40], at)) {
+        Some(it) => it,
+        None => VarInt::from_u32(0),
+    }
+}
+
+/// A server's ID and token in our own Retry.
+fn read_retry(bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let theirs = at(bytes, 5) as usize;
+    let len = at(bytes, 6 + theirs) as usize;
+    let start = 7 + theirs;
+    let id = bytes.get(start..start + len)?;
+    let end = bytes.len().checked_sub(16)?;
+    let token = bytes.get(start + len..end)?;
+    Some((id.to_vec(), token.to_vec()))
+}
+
+impl World {
+    fn arrived(&self, remote: Address, kind: u8) -> Arrived {
+        let local = match kind % 4 {
+            0 | 1 => None,
+            2 => Some(Ip::V4([10, 0, 0, 100])),
+            _ => Some(Ip::V6([0xfe; 16])),
+        };
+        Arrived { remote, local, mark: None, at: self.now, stamp: None }
+    }
+
+    fn id(&self, at: u8) -> Vec<u8> {
+        match self.ids.get(index(at, self.ids.len())) {
+            Some(id) => id.clone(),
+            None => [at; 8].to_vec(),
+        }
+    }
+
+    fn try_at(&self, at: u8) -> u64 {
+        match self.tries.get(index(at, self.tries.len())) {
+            Some(it) => it.id,
+            // Nobody has it.
+            None => 1 << 40,
+        }
+    }
+
+    fn live_at(&self, at: u8) -> u64 {
+        match self.live.get(index(at, self.live.len())) {
+            Some(it) if at < 250 => it.id,
+            // An attempt is no connection.
+            _ => self.try_at(at),
+        }
+    }
+
+    fn drop_try(&mut self, id: u64) {
+        for it in std::mem::take(&mut self.tries) {
+            if it.id != id {
+                self.tries.push(it);
+            }
+        }
+    }
+
+    fn handle(&mut self, datagram: &[u8], remote: Address, kind: u8) {
+        self.hash.flag(self.end.is_reset(remote, datagram));
+        let arrived = self.arrived(remote, kind);
+        let taken = self.end.handle(datagram, &arrived, self.wall, &mut self.out);
+        match taken {
+            Taken::Nothing => self.hash.word(10),
+            Taken::Connection(id) => {
+                self.hash.word(11);
+                self.hash.word(id);
+            }
+            Taken::Attempt(id) => {
+                self.hash.word(12);
+                self.hash.word(id);
+                self.tries.push(Try { id, remote, ids: None });
+            }
+            Taken::Answer => {
+                self.hash.word(13);
+                self.hash.bytes(&self.out);
+            }
+        }
+    }
+
+    fn initial(&mut self, way: u8, a: u8, b: u8, c: u8) {
+        let mut remote = place(c);
+        let mut dst = match a % 8 {
+            0..=3 => [a / 8 % 4 + 1; 8].to_vec(),
+            4 => self.id(a / 8),
+            5 => {
+                let mut it = [a; 8].to_vec();
+                it.truncate((a / 32) as usize);
+                it
+            }
+            6 => Vec::new(),
+            _ => [a; 20].to_vec(),
+        };
+        let mut token = Vec::new();
+        match b % 8 {
+            0..=2 => {}
+            3..=5 => {
+                if let Some(known) = self.tokens.get(index(b / 8, self.tokens.len())) {
+                    token.extend_from_slice(&known.token);
+                    // Rarely it comes from where it doesn't belong.
+                    if c < 224 {
+                        remote = known.from;
+                    }
+                    if let Some(to) = &known.to {
+                        dst = to.clone();
+                    }
+                }
+            }
+            6 => token = issue_insecure(remote.ip, self.wall, (b / 64) as u128 | 1 << 100),
+            _ => token = [b; 40].to_vec(),
+        }
+        if b % 8 >= 3 && c % 32 == 31 {
+            damage(&mut token, a as usize);
+        }
+        let src = [c / 16; 8];
+        let mut size = 1200;
+        let mut version = 1;
+        let mut first = 0xc0;
+        match way {
+            4 => size = count(&[1199, 1201, 1472, 1473, 60, 1300, 2000, 1250], a / 8),
+            5 => first = if b < 128 { 0xc4 } else { 0x80 },
+            6 => version = if a < 128 { 0x0a1a_2a3a } else { 2 },
+            _ => {}
+        }
+        let mut packet = initial(&Initial { first, version, dst: &dst, src: &src, token: &token, number: c % 4, size });
+        if way == 7 {
+            if a < 128 {
+                damage(&mut packet, a as usize * 9);
+            } else {
+                // Another packet behind it.
+                let mut more = packet.clone();
+                packet.append(&mut more);
+                packet.truncate(1400);
+            }
+        }
+        self.handle(&packet, remote, b / 64);
+    }
+
+    /// A packet of a connection, which might be gone.
+    fn short(&mut self, way: u8, a: u8, b: u8, c: u8) {
+        let mut remote = place(c);
+        let mut packet = [if way == 0 { 0x00 } else { 0x40 | b % 64 }].to_vec();
+        let id = if way < 5 { self.id(a) } else { [a; 8].to_vec() };
+        packet.extend_from_slice(&id);
+        let len = count(&[20, 21, 22, 40, 41, 42, 100, 300], b);
+        packet.resize(len.max(packet.len()), c);
+        if way == 6 {
+            damage(&mut packet, 1 + a as usize % 8);
+        }
+        if way == 7 {
+            if let Some((at, token)) = self.resets.get(index(a, self.resets.len())) {
+                packet.extend_from_slice(token);
+                if b < 192 {
+                    remote = *at;
+                }
+            }
+        }
+        self.handle(&packet, remote, b / 64);
+    }
+
+    /// Another packet with a long header.
+    fn other(&mut self, way: u8, a: u8, b: u8, c: u8) {
+        let dst = if way < 4 { self.id(a) } else { [a / 8 % 4 + 1; 8].to_vec() };
+        let mut packet = long(0xc0 | b % 4 * 16, if b < 224 { 1 } else { 0 }, &dst, &[c; 5]);
+        packet.push(40);
+        packet.resize(packet.len().saturating_add(count(&[40, 39, 0, 1200], b / 4)), a);
+        self.handle(&packet, place(c), b / 64);
+    }
+
+    fn begun(&mut self, it: &Begun) {
+        let hash = &mut self.hash;
+        hash.word(it.id);
+        let start = &it.start;
+        hash.word(start.now);
+        hash.flag(start.is_server);
+        hash.word(start.version as u64);
+        hash.bytes(&start.initial);
+        hash.bytes(&start.ours);
+        hash.flag(start.prefers);
+        hash.some(start.lifetime);
+        hash.bytes(&start.theirs);
+        hash.address(start.remote);
+        hash.local(start.local);
+        hash.bytes(&start.token);
+        hash.flag(start.is_validated);
+        hash.flag(start.may_move);
+        hash.flag(start.grease);
+        hash.word(start.tokens as u64);
+        let says = &it.says;
+        hash.flag(says.is_server);
+        hash.bytes(&says.ours);
+        hash.word(says.max_udp_payload as u64);
+        hash.flag(says.grease);
+        hash.flag(says.may_move);
+        hash.maybe(says.first.as_deref());
+        hash.maybe(says.retry.as_deref());
+        match &says.reset_token {
+            Some(token) => hash.bytes(token),
+            None => hash.word(3),
+        }
+        if let Some(prefers) = &says.prefers {
+            match prefers.v4 {
+                Some((ip, port)) => {
+                    hash.bytes(&ip);
+                    hash.word(port as u64);
+                }
+                None => hash.word(3),
+            }
+            match prefers.v6 {
+                Some((ip, port)) => {
+                    hash.bytes(&ip);
+                    hash.word(port as u64);
+                }
+                None => hash.word(3),
+            }
+            hash.bytes(&prefers.id);
+            hash.bytes(&prefers.reset_token);
+        }
+    }
+
+    fn datagram(&mut self, it: &Datagram) {
+        self.hash.bytes(&it.bytes);
+        self.hash.arrived(&it.arrived);
+    }
+
+    fn accept(&mut self, at: u8) {
+        let id = self.try_at(at);
+        match self.end.accept(id, self.now, &mut self.out) {
+            Ok((begun, first)) => {
+                self.hash.word(20);
+                self.begun(&begun);
+                self.datagram(&first);
+                keep(&mut self.ids, begun.start.ours);
+                let mut ids = 1;
+                if let Some(prefers) = begun.says.prefers {
+                    keep(&mut self.ids, prefers.id);
+                    ids = 2;
+                }
+                for it in &mut self.tries {
+                    if it.id == id {
+                        it.ids = Some(ids);
+                    }
+                }
+            }
+            Err(NoAccept::Unknown) => self.hash.word(21),
+            Err(NoAccept::TimedOut) => {
+                self.hash.word(22);
+                self.drop_try(id);
+            }
+            Err(NoAccept::NoIds) => {
+                self.hash.word(23);
+                self.hash.bytes(&self.out);
+                self.drop_try(id);
+            }
+        }
+    }
+
+    fn confirm(&mut self, at: u8) {
+        let id = self.try_at(at);
+        let Some(later) = self.end.confirm(id) else { return self.hash.word(24) };
+        self.hash.word(later.len() as u64);
+        for it in &later {
+            self.datagram(it);
+        }
+        let mut new = None;
+        for it in &self.tries {
+            if it.id == id {
+                if let Some(ids) = it.ids {
+                    new = Some(Live { id, remote: it.remote, next: ids as u64, held: ids });
+                }
+            }
+        }
+        self.drop_try(id);
+        if let Some(it) = new {
+            self.live.push(it);
+        }
+    }
+
+    /// Ends an attempt, whose client gets an answer.
+    fn answered(&mut self, id: u64, done: bool) {
+        self.hash.flag(done);
+        if done {
+            self.hash.bytes(&self.out);
+            self.drop_try(id);
+        }
+    }
+
+    fn fail(&mut self, a: u8, b: u8, c: u8) {
+        let id = self.try_at(a);
+        let mut reason = String::new();
+        for _ in 0..pick(&[0, 3, 100, 700], c) {
+            reason.push_str("no");
+        }
+        let fault = Fault { code: number(b), frame: if c < 128 { None } else { Some(number(b / 8)) }, reason };
+        let done = self.end.fail(id, &fault, &mut self.out);
+        self.answered(id, done);
+    }
+
+    fn retry(&mut self, at: u8) {
+        let id = self.try_at(at);
+        let mut from = place(0);
+        for it in &self.tries {
+            if it.id == id {
+                from = it.remote;
+            }
+        }
+        let may = match self.end.attempt(id) {
+            Some(it) => it.may_retry,
+            None => false,
+        };
+        let done = self.end.retry(id, self.wall, &mut self.out);
+        self.hash.flag(may == done);
+        self.answered(id, done);
+        if done {
+            if let Some((to, token)) = read_retry(&self.out) {
+                keep(&mut self.tokens, Known { token, to: Some(to), from });
+            }
+        }
+    }
+
+    fn dial(&mut self, a: u8, b: u8) {
+        let mut remote = place(a);
+        if b >= 240 {
+            remote.port = 0;
+        } else if b >= 224 {
+            remote.ip = Ip::V4([0; 4]);
+        }
+        match self.end.dial(remote, self.now) {
+            Ok(begun) => {
+                self.hash.word(30);
+                self.begun(&begun);
+                self.live.push(Live { id: begun.id, remote, next: 1, held: 1 });
+                keep(&mut self.ids, begun.start.ours);
+            }
+            Err(NoDial::NoIds) => self.hash.word(31),
+            Err(NoDial::Address) => self.hash.word(32),
+        }
+    }
+
+    fn new_ids(&mut self, at: u8, count: u8) {
+        let id = self.live_at(at);
+        let mut room = 1;
+        for it in &self.live {
+            if it.id == id {
+                room = MOST_IDS.saturating_sub(it.held);
+            }
+        }
+        let list = self.end.new_ids(id, (count as usize % 8).min(room) as u32);
+        self.hash.word(list.len() as u64);
+        for it in &list {
+            self.hash.word(it.number);
+            self.hash.bytes(&it.id);
+            self.hash.bytes(&it.reset_token);
+        }
+        for it in &mut self.live {
+            if it.id == id {
+                it.next = it.next.saturating_add(list.len() as u64);
+                it.held = it.held.saturating_add(list.len());
+            }
+        }
+        for it in list {
+            keep(&mut self.ids, it.id);
+        }
+    }
+
+    fn retire(&mut self, at: u8, number: u8) {
+        let id = self.live_at(at);
+        let mut end = 2;
+        for it in &self.live {
+            if it.id == id {
+                end = it.next.saturating_add(1);
+            }
+        }
+        let done = self.end.retire(id, number as u64 % end.max(1));
+        self.hash.flag(done);
+        if done {
+            for it in &mut self.live {
+                if it.id == id {
+                    it.held = it.held.saturating_sub(1);
+                }
+            }
+        }
+    }
+
+    fn set_reset_token(&mut self, a: u8, b: u8) {
+        let id = self.live_at(a);
+        let mut remote = place(b);
+        for it in &self.live {
+            if it.id == id {
+                remote = it.remote;
+            }
+        }
+        let token = [b % 4; 16];
+        self.end.set_reset_token(id, remote, token);
+        keep(&mut self.resets, (remote, token));
+    }
+
+    fn finish(&mut self, at: u8) {
+        let id = self.live_at(at);
+        let done = self.end.end(id);
+        self.hash.flag(done);
+        if done {
+            for it in std::mem::take(&mut self.live) {
+                if it.id != id {
+                    self.live.push(it);
+                }
+            }
+        }
+    }
+
+    fn sizes(&mut self) {
+        let it = self.end.sizes();
+        for word in [it.connections as u64, it.attempts as u64, it.owners as u64, it.buffered] {
+            self.hash.word(word);
+        }
+        self.hash.flag(it.names.div_ceil(32) <= it.owners);
+        for i in 0..self.tries.len() {
+            if let Some(it) = self.end.attempt(self.tries[i].id) {
+                self.hash.address(it.remote);
+                self.hash.local(it.local);
+                self.hash.word(it.since);
+                self.hash.flag(it.is_validated);
+                self.hash.flag(it.may_retry);
+            } else {
+                self.hash.word(40);
+            }
+        }
+    }
+
+    fn step(&mut self, operation: u8, a: u8, b: u8, c: u8) {
+        self.hash.word(operation as u64);
+        let way = operation / 32;
+        match operation % 32 {
+            0..=8 => self.initial(way, a, b, c),
+            9..=12 => self.short(way, a, b, c),
+            13 => self.other(way, a, b, c),
+            14 => {
+                let mut bytes = Vec::new();
+                for _ in 0..c {
+                    bytes.push((self.draw.next() % 256) as u8);
+                }
+                self.handle(&bytes, place(a), b);
+            }
+            15..=17 => self.accept(a),
+            18 | 19 => self.confirm(a),
+            20 => self.fail(a, b, c),
+            21 => {
+                let id = self.try_at(a);
+                let done = self.end.refuse(id, &mut self.out);
+                self.answered(id, done);
+            }
+            22 | 23 => self.retry(a),
+            24 => {
+                let id = self.try_at(a);
+                let done = self.end.ignore(id);
+                self.hash.flag(done);
+                self.drop_try(id);
+            }
+            25 => self.dial(a, b),
+            26 | 27 => self.new_ids(a, b),
+            28 => self.retire(a, b),
+            29 => self.set_reset_token(a, b),
+            30 => self.finish(a),
+            _ => {
+                let time = pick(&[MILLI, 10 * MILLI, 20 * MILLI, 500 * MILLI, SECOND, 5 * SECOND, 16 * SECOND, 15 * DAY], a);
+                self.now = self.now.saturating_add(time);
+                self.wall = self.wall.saturating_add(time);
+            }
+        }
+        self.sizes();
+    }
+}
+
+/// One endpoint, and what strangers, peers and its owner do to it.
+pub fn endpoint_cases(bytes: &[u8]) -> u64 {
+    let (head, steps) = bytes.split_at(bytes.len().min(5));
+    let config = config(at(head, 0), at(head, 1), at(head, 2), at(head, 3));
+    let seed = at(head, 4) as u64;
+    let end = match Endpoint::insecure(&config, seed) {
+        Ok(it) => it,
+        Err(Refused::MaxUdpPayload) => return 1,
+        Err(_) => return 2,
+    };
+    let mut world = World {
+        end,
+        now: START,
+        wall: WALL,
+        draw: Draw(seed),
+        tries: Vec::new(),
+        live: Vec::new(),
+        ids: Vec::new(),
+        tokens: Vec::new(),
+        resets: Vec::new(),
+        out: Vec::new(),
+        hash: Hash::new(),
+    };
+    'steps: for step in steps.chunks(4) {
+        world.step(at(step, 0), at(step, 1), at(step, 2), at(step, 3));
+    }
+    world.hash.value
+}
+
+/// The tokens that a client keeps.
+pub fn cache_cases(bytes: &[u8]) -> u64 {
+    let (head, steps) = bytes.split_at(bytes.len().min(2));
+    let mut cache = TokenCache::new(Seeds { key0: 1, key1: 2 }, (at(head, 0) % 5) as usize, (at(head, 1) % 4) as usize);
+    let mut hash = Hash::new();
+    'steps: for step in steps.chunks(2) {
+        let (operation, a) = (at(step, 0), at(step, 1));
+        let name = [b'a' + operation / 2 % 8; 3];
+        if operation % 2 == 0 {
+            cache.store(&name, [a; 5].to_vec());
+        } else {
+            hash.maybe(cache.take(&name).as_deref());
+        }
+    }
+    hash.value
+}

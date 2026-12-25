@@ -1,0 +1,174 @@
+//! The scripts of what shares a socket, like [`script`](crate::script). `kuic-sock`'s own code runs them too.
+
+use crate::hash::{Hash, at, pick};
+use crate::queue::Waiting;
+use kuic_demux::admission::{Admission, Phase};
+use kuic_demux::flows::{Addr, Discard, Flows, Holder, Route};
+use moq_dial::names::Seeds;
+
+fn seeds() -> Seeds {
+    Seeds { key0: 3, key1: 4 }
+}
+
+fn source(number: u8) -> Addr {
+    // Two are IPv4, as an IPv6 socket has them.
+    let ip = if number % 4 < 2 { 0xffff_0a00_0001 + number as u128 % 4 } else { 0xfe80 << 112 | number as u128 % 4 };
+    Addr { ip, port: 1000 + number as u16 / 4 % 2 }
+}
+
+/// STUN with attributes, of which some are wrong.
+fn stun(way: u8, a: u8, b: u8) -> Vec<u8> {
+    let kind = (pick(&[0x0001, 0x0101, 0x0111, 0x0011, 0x0002], way) % 65536) as u16;
+    let mut attributes = Vec::new();
+    'attributes: for i in 0..(a % 4) {
+        let kind: u16 = if (b >> i) % 2 == 1 { 6 } else { 0x8022 };
+        let len = (a / 16 + i) as u16 % 9;
+        attributes.extend_from_slice(&kind.to_be_bytes());
+        attributes.extend_from_slice(&len.to_be_bytes());
+        attributes.resize(attributes.len().saturating_add(len as usize).saturating_add((8 - len as usize % 8) % 4), i);
+    }
+    if b >= 224 {
+        attributes.pop();
+    }
+    let mut out = kind.to_be_bytes().to_vec();
+    let len = if b / 16 == 7 { 4 } else { (attributes.len() % 65536) as u16 };
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(&[0x21, 0x12, 0xa4, if b / 16 == 6 { 0x43 } else { 0x42 }]);
+    out.resize(20, a);
+    out.append(&mut attributes);
+    out
+}
+
+/// An SRT caller's handshake, of which a byte may be another.
+fn srt(way: u8, a: u8, b: u8) -> Vec<u8> {
+    let version = if way % 2 == 0 { 4 } else { 5 };
+    let mut out = [0x80].to_vec();
+    out.resize(64, 0);
+    let (kind, shake) = if version == 4 { (2, [0, 0, 0, 1]) } else { (a, [255; 4]) };
+    for (at, byte) in [(19, version), (23, kind), (36, shake[0]), (37, shake[1]), (38, shake[2]), (39, shake[3])] {
+        if let Some(it) = out.get_mut(at) {
+            *it = byte;
+        }
+    }
+    if a % 2 == 1 {
+        if let Some(it) = out.get_mut(b as usize % 64) {
+            *it ^= 1 << (b / 32);
+        }
+    }
+    if a % 16 == 2 {
+        out.truncate(63);
+    }
+    out
+}
+
+fn note(hash: &mut Hash, route: Route) {
+    hash.word(match route {
+        Route::Quic => 1,
+        Route::WebRtc => 2,
+        Route::Srt => 3,
+        Route::Discard(Discard::Stun) => 4,
+        Route::Discard(Discard::Unknown) => 5,
+        Route::Discard(_) => 6,
+    });
+}
+
+/// Who gets each datagram of a shared socket, and what waits to be read.
+pub fn demux_cases(bytes: &[u8]) -> u64 {
+    let mut flows = Flows::new(seeds());
+    let mut queue = Waiting::new(seeds(), pick(&[80, 800, 7, 0], at(bytes, 0)));
+    // Who holds which address, and all who ever read SRT here.
+    let mut pins: Vec<(Addr, Holder)> = Vec::new();
+    let mut owners: Vec<u64> = Vec::new();
+    let mut items = 0u64;
+    let mut hash = Hash::new();
+    'steps: for step in bytes.chunks(4) {
+        let (operation, a, b, c) = (at(step, 0), at(step, 1), at(step, 2), at(step, 3));
+        let from = source(c);
+        let way = operation / 32;
+        match operation % 16 {
+            0 => note(&mut hash, flows.route(from, &stun(way, a, b))),
+            1 => note(&mut hash, flows.route(from, &srt(way, a, b))),
+            2 => note(&mut hash, flows.route(from, &[])),
+            3 | 4 => note(&mut hash, flows.route(from, &[a, b])),
+            5 | 6 => {
+                if flows.pin(from, Holder::WebRtc) {
+                    pins.push((from, Holder::WebRtc));
+                }
+            }
+            7 | 8 => {
+                if let Some(owner) = owners.get(a as usize % owners.len().max(1)) {
+                    let holder = Holder::Srt(*owner);
+                    let done = flows.pin(from, holder);
+                    hash.flag(done);
+                    if done {
+                        pins.push((from, holder));
+                    }
+                }
+            }
+            9 => {
+                if let Some(owner) = flows.srt_owner() {
+                    owners.push(owner);
+                }
+            }
+            10 => {
+                if let Some(owner) = owners.get(a as usize % owners.len().max(1)) {
+                    flows.retire(*owner);
+                }
+            }
+            11 | 12 => {
+                if !pins.is_empty() {
+                    let (from, holder) = pins.remove(a as usize % pins.len());
+                    flows.release(from, holder);
+                }
+            }
+            13 | 14 => {
+                items = items.wrapping_add(1);
+                hash.flag(queue.push(from, (a % 12) as u64, items));
+            }
+            _ => {
+                if a == 0 {
+                    queue.clear(seeds());
+                } else {
+                    hash.some(queue.pop());
+                }
+            }
+        }
+        for i in 0..8 {
+            note(&mut hash, flows.route(source(i), &[64]));
+        }
+        hash.flag(queue.is_empty());
+    }
+    hash.value
+}
+
+/// A listener that closes once all it admitted have left.
+pub fn admission_cases(bytes: &[u8]) -> u64 {
+    let mut admission = Admission::new();
+    let mut active = 0u32;
+    let mut hash = Hash::new();
+    'steps: for (now, byte) in bytes.iter().enumerate() {
+        let now = now as u64;
+        match byte % 16 {
+            0..=6 => {
+                let entered = admission.enter();
+                hash.flag(entered);
+                if entered {
+                    active = active.saturating_add(1);
+                }
+            }
+            7..=12 => {
+                if active > 0 {
+                    active -= 1;
+                    admission.leave(now);
+                }
+            }
+            13 | 14 => admission.drain(now),
+            _ => admission.stop(now),
+        }
+        hash.flag(match admission.phase() {
+            Phase::Closed(_) => true,
+            _ => false,
+        });
+    }
+    hash.value
+}

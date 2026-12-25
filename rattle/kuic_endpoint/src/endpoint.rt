@@ -16,7 +16,7 @@ use crate::names;
 use crate::packets;
 use crate::resets::Resets;
 use crate::secret::{Keeper, Secret};
-use crate::types::{Attempt, Begun, Config, Datagram, Fault, Ids, NoAccept, NoDial, OVERHEAD, Refused, Server, Sizes, Taken};
+use crate::types::{Attempt, Begun, Datagram, Fault, Ids, NoAccept, NoDial, OVERHEAD, Refused, Server, Settings, Sizes, Taken};
 use kio::clock::Wall;
 use kuic_base::varint::VarInt;
 use kuic_connection::types::{Address, Arrived, Id, Ip, Preferred, Says, Start};
@@ -65,7 +65,7 @@ pub struct Endpoint {
     keeper: Keeper,
     chance: Chance,
     ids: Generator,
-    config: Config,
+    config: Settings,
     resets: Resets,
     /// All that leads to a connection or an attempt.
     routes: Routes,
@@ -77,12 +77,12 @@ pub struct Endpoint {
 }
 
 /// The settings that `kuic` has by itself, but for the key of its IDs, which has to be random.
-pub fn defaults(ids: Ids) -> Config {
-    Config { ids, id_lifetime: None, max_udp_payload: 1472, grease: true, reset_interval: 20_000_000, server: None }
+pub fn settings(ids: Ids) -> Settings {
+    Settings { ids, id_lifetime: None, max_udp_payload: 1472, grease: true, reset_interval: 20_000_000, server: None }
 }
 
 /// Those of a server.
-pub fn server_defaults() -> Server {
+pub fn server_settings() -> Server {
     Server {
         may_move: true,
         prefers_v4: None,
@@ -120,8 +120,8 @@ fn seal(secret: Secret, at: Ip, wall: u64, nonce: u128) -> Vec<u8> {
 /// A token of a NEW_TOKEN frame, for the entry that gives connections theirs. It takes the numbers of the endpoint's own two entries, and
 /// leaves both there, so the endpoint may be busy meanwhile.
 pub fn issue(keeper: u64, random: u64, at: Ip, wall: u64) -> Vec<u8> {
-    let high = kuic_provider::random(random, u64::MAX);
     let low = kuic_provider::random(random, u64::MAX);
+    let high = kuic_provider::random(random, u64::MAX);
     seal(Secret::Foreign(keeper), at, wall, (high as u128) << 64 | low as u128)
 }
 
@@ -130,7 +130,7 @@ pub fn issue_insecure(at: Ip, wall: u64, nonce: u128) -> Vec<u8> {
     seal(Secret::Toy, at, wall, nonce)
 }
 
-fn start(config: Config, keeper: Keeper, chance: Chance) -> Result<Endpoint, Refused> {
+fn start(config: Settings, keeper: Keeper, chance: Chance) -> Result<Endpoint, Refused> {
     let ids = Generator::new(config.ids)?;
     if config.max_udp_payload < 1200 || config.max_udp_payload > 65527 {
         return Err(Refused::MaxUdpPayload);
@@ -157,12 +157,12 @@ fn start(config: Config, keeper: Keeper, chance: Chance) -> Result<Endpoint, Ref
 
 impl Endpoint {
     /// Its keys and random numbers are entries of Rust's table, which it ends.
-    pub fn new(config: &Config, keeper: u64, random: u64) -> Result<Endpoint, Refused> {
+    pub fn new(config: &Settings, keeper: u64, random: u64) -> Result<Endpoint, Refused> {
         start(*config, Keeper::foreign(keeper), Chance::Foreign(Handle::new(random)))
     }
 
     /// One that keeps nothing secret, for tests.
-    pub fn insecure(config: &Config, seed: u64) -> Result<Endpoint, Refused> {
+    pub fn insecure(config: &Settings, seed: u64) -> Result<Endpoint, Refused> {
         start(*config, Keeper::toy(), Chance::Toy(Draw(seed)))
     }
 

@@ -27,7 +27,7 @@ pub struct Shard {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct Config {
+pub struct Settings {
     pub ids: Ids,
     /// How long an ID is used, if not for as long as its connection.
     pub id_lifetime: Option<u64>,

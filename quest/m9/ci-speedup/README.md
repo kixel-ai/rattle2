@@ -8,7 +8,7 @@ Non-goals: duplicating `flake.nix` `.follows` or Cargo dependency trims (owned b
 
 ## Plan
 
-All six child quests are independently landable in parallel with zero cross-child blockers. Shared verification rules:
+All seven child quests are independently landable in parallel with zero cross-child blockers. Shared verification rules:
 
 - Run before/after local timings through `quest gate` on the target host and report exact wall and CPU deltas (naming the profiled limiter) in each PR body.
 - Run `just ci` before pushing.
@@ -19,5 +19,3 @@ All six child quests are independently landable in parallel with zero cross-chil
 - [Sub-second snek status, O(V+E) weighted Rust scheduler, and multi-crate check](/quest/m9/snek-scale-status.md) - complementary `snek status` and scheduler scaling
 - [Replace Cartesian recorded fixtures with single target-tagged minimal files](/quest/m9/test-purge/tagged-minimal-fixtures.md) - complementary fixture volume reduction
 - [Trim bloated, duplicate, and replaceable dependencies](/quest/m9/dep-trim/README.md) - complementary Cargo and Nix dependency trims
-- [moq_session's range tests take two minutes of CPU in debug](https://github.com/kixel-ai/rattle2/issues/323) - separate tracked `moq_session` debug test slowdown
-- [moq_session's release model tests pass snek's CPU limit on a busy host](https://github.com/kixel-ai/rattle2/issues/339) - separate tracked `moq_session` release test slowdown

@@ -4,7 +4,7 @@
 
 Cut warm `snek test` overhead from 12.8 s wall / 48.7 CPU-s to `<1.5 s`, single-crate `just test CRATE --target debug` from 8.6 s to `<1 s`, and cold/profile-edit `[tests.crates]` rebuilds by 5×+ by translating lazily via `snek`'s Rust cache, sharing one build across `no-avx2` and `no-fma`, extracting a zero-dependency `mir2rs-rt` crate, scoping `passes.rs` profile invalidation, and persisting locked per-target Cargo dirs.
 
-Non-goals: changing which targets or crates `snek test` covers, weakening `check_read`/`check_written` soundness checks, or fixing `moq_session`-specific slow tests ([#323](https://github.com/kixel-ai/rattle2/issues/323), [#339](https://github.com/kixel-ai/rattle2/issues/339)).
+Non-goals: changing which targets or crates `snek test` covers, weakening `check_read`/`check_written` soundness checks, or fixing `moq_session`-specific slow tests (owned by [`moq-session-test-cpu`](/quest/m9/ci-speedup/moq-session-test-cpu.md)).
 
 ## Plan
 
@@ -42,5 +42,4 @@ Implementation:
 
 ## Related
 
-- [moq_session's range tests take two minutes of CPU in debug](https://github.com/kixel-ai/rattle2/issues/323) - orthogonal `moq_session` debug test runtime
-- [moq_session's release model tests pass snek's CPU limit on a busy host](https://github.com/kixel-ai/rattle2/issues/339) - orthogonal `moq_session` release test runtime
+- [Bring moq_session debug range tests and release model tests under snek's CPU budget](/quest/m9/ci-speedup/moq-session-test-cpu.md) - orthogonal `moq_session` debug and release test CPU reduction

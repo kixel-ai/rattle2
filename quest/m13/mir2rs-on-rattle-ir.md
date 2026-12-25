@@ -15,6 +15,7 @@ Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `
   - Delete `mir2rs/src/emit.rs`'s `loop {}` emitter restart on newly discovered vtables (vtable fixpoint and `DispatchPlan` are already closed in `MonoProgram`), `Purpose`/`Method`/`Dispatch`/`Names<K>` duplicates, and `has_vectors` tracking (read `EffectFlags::USES_SIMD` from `EffectTable` instead).
   - Replace the `\u{1}` token-rewriting item deduplication—as well as the `\u{2}` (`STATEMENT`) and `\u{3}` (`CALL`) in-band control-character protocols and `self.functions[&new]` index panic—in [`mir2rs/src/fold.rs`](/mir2rs/src/fold.rs) with `rattle-ir`'s IR-level structural deduplication on `MonoType`/`MonoFunc` plus structured statement-line and AVX2-dispatch records (and enrich `"no export that could use AVX2 or FMA"` to list which vector-using functions did not reach an export).
   - Drive [`mir2rs/src/boundary.rs`](/mir2rs/src/boundary.rs), [`mir2rs/src/library.rs`](/mir2rs/src/library.rs), and [`mir2rs/src/surface.rs`](/mir2rs/src/surface.rs) directly from `LoweredUnit::exports` (`ExportSchema`) and `rattle-ir`'s opt-in safe-boundary refusal checks, deleting [`mir2rs/src/api.rs`](/mir2rs/src/api.rs) and redundant `is_same`/`Kind` re-derivation.
+  - If [`split-rattle-ir-layers`](/quest/m9/dag-and-conflicts/split-rattle-ir-layers.md) has already extracted `rattle-lower`, depend on `rattle-lower` from `mir2rs` (still keeping `rattle-typed` out of `mir2rs`), add `rattle-lower/**` to `[tests.crates]`, `[tests.emit]`, and `[tests.ffi]` in [`quest.toml`](/quest.toml), and (if [`packaging-and-rpkg-compat`](/quest/m9/consumer-seams/packaging-and-rpkg-compat.md) has already added `SNEK_TRANSLATOR_DIGEST` in `snek/build.rs`) add `../rattle-lower/{Cargo.toml,src}` to its digest walk.
 - **Sever [`snek-ffi`](/snek-ffi) from `mir2rs`:**
   - Switch [`snek-ffi/src/collect.rs`](/snek-ffi/src/collect.rs) onto `rattle_ir::ExportSchema` (guaranteed identical to what `mir2rs` emits because both read the same `ExportSchema`), deleting `snek-ffi`'s duplicated `is_exact` helper and its redundant second `rattle_ir::mono::lower()` pass.
   - If [ffi-glue-c.md](/quest/m13/ffi-glue-c.md) and [ffi-glue-direct.md](/quest/m13/ffi-glue-direct.md) have not yet retired `snek-ffi/src/package.rs::cargo()` (`mir2rs::Library::read`), move that 40-line Rust-package wrapper into its sole caller [`snek/src/ffi.rs`](/snek/src/ffi.rs) (which already depends on `mir2rs`), then remove `mir2rs` from `snek-ffi/Cargo.toml` and confirm `cargo tree -p snek-ffi` has zero dependency on `mir2rs`.
@@ -26,6 +27,11 @@ Decided 2026-12-25: ✅ keep `mir2rs` untouched while `m9/graduate` stabilizes `
 ## Required
 
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - waits until Slice #1 `m9/graduate` settles `crates.io` materialization before refactoring `mir2rs`
+
+## Related
+
+- [Split rattle-ir into core, rattle-typed, and rattle-lower crates](/quest/m9/dag-and-conflicts/split-rattle-ir-layers.md) - moves `mono/*`, `export`, `binding`, and `lines` into `rattle-lower` if landed first (keeping `mir2rs` isolated from `rattle-typed`)
+- [Harden crates.io materialization, translator cache keys, and rpkg metadata envelope](/quest/m9/consumer-seams/packaging-and-rpkg-compat.md) - owns `snek/build.rs`'s `SNEK_TRANSLATOR_DIGEST`, which must include `rattle-lower` once `mir2rs` depends on it
 
 ## Hosts
 

@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
 from RattleIntegers.Integer use floor_div, ltb_ℤ, magnitude, negsuc, pos, ℤ, ◌*ℤ◌, ◌+ℤ◌, ◌-ℤ◌, ◌≤ℤ◌
 from Rattle.h264_mc_spike.types use Average, Block, Put, Write
-from native.Bool use eqb
+from native.Bool use eqb, ltb
 from native.List use get_or, length, set
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
@@ -137,6 +137,13 @@ painted average value width dst_stride src_stride (suc rows) dst to from =
 abbrev pub lanes : {A : Type 0} (count : ℕ) (value : ℕ → A) → List A
 lanes zero value = []
 lanes (suc count) value = value 0 ∷ lanes count (λ i. value (suc i))
+
+-- Of two planes side by side, this many samples of each, the one that a lane is of, and where in its row.
+abbrev pub plane : {A : Type 0} (width : ℕ) (cb cr : A) (i : ℕ) → A
+plane width cb cr i = cond (ltb i width) cb cr
+
+abbrev pub column : (width i : ℕ) → ℕ
+column width i = cond (ltb i width) i (i - width)
 
 -- The five rows that a filter has above the next one.
 abbrev pub IsAbove : {A : Type 0} (width : ℕ) (row : ℕ → ℕ → A) (a b c d e : List A) → Type 0

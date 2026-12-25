@@ -3,6 +3,7 @@
 use crate::arms;
 use crate::emit::{Dispatch, Emitter, Method, Purpose, number};
 use crate::fold;
+use crate::fuse::{Fused, Reader, Steps};
 use crate::ops::{self, Scalar};
 use crate::syntax::*;
 use crate::types::{Environment, Id, Result, Type, lookup};
@@ -47,6 +48,8 @@ struct Body<'e, 't, 'p> {
     depth: usize,
     /// Within `each_lane`, how many lanes there are. A vector then stands for its lane `i`.
     lanes: Option<u64>,
+    /// What gave the locals here their values.
+    steps: Steps,
     numbers: HashMap<*const Statement, usize>,
     /// The number of the one that it writes.
     statement: Option<usize>,
@@ -115,6 +118,7 @@ pub fn text(
         text: String::new(),
         depth: 1,
         lanes: None,
+        steps: Steps::default(),
         numbers: marks::numbers(statements),
         statement: None,
     };
@@ -256,9 +260,66 @@ impl Body<'_, '_, '_> {
     fn statement(&mut self, statement: &Statement) -> Result<()> {
         let number = self.numbers.get(&std::ptr::from_ref(statement)).copied();
         let around = std::mem::replace(&mut self.statement, number);
-        self.lines_of(statement)?;
+        let mut reader = Reader {
+            types: self.emitter.types,
+            stand_ins: self.emitter.stand_ins,
+        };
+        let step = reader.step(statement, &self.locals, &self.environment);
+        let fused = match &step {
+            Some(step) => self.steps.fused(self.emitter.types, step),
+            None => None,
+        };
+        // Other statements hold more of them, or go elsewhere, and other calls may do anything.
+        let written = match statement {
+            Statement::Assign(local, _) | Statement::Vector(local, _) => Some(*local),
+            Statement::Call(local, ..) if step.is_some() => Some(*local),
+            _ => None,
+        };
+        if written.is_none() {
+            self.steps.clear();
+        }
+        let is_done = match (written, fused) {
+            (Some(local), Some(fused)) => self.fused(local, &fused)?,
+            _ => false,
+        };
+        if !is_done {
+            self.lines_of(statement)?;
+        }
+        match written {
+            Some(local) => self.steps.assign(local, step),
+            None => self.steps.clear(),
+        }
         self.statement = around;
         Ok(())
+    }
+
+    /// Does several steps at once, if the locals are vectors of what they take and give.
+    fn fused(&mut self, local: usize, fused: &Fused) -> Result<bool> {
+        let (function, sources, lane) = match *fused {
+            Fused::PackU8(a) => ("pack_u8", vec![a], Int::I16),
+            Fused::AvgU8(a, b) => ("avg_u8", vec![a, b], Int::U8),
+        };
+        let own = self.local(local)?;
+        let Type::Simd(byte, count) = *self.emitter.types.get(own) else {
+            return Ok(false);
+        };
+        if *self.emitter.types.get(byte) != Type::Int(Int::U8) {
+            return Ok(false);
+        }
+        let lane = self.emitter.types.intern(Type::Int(lane));
+        let source = self.emitter.types.intern(Type::Simd(lane, count));
+        let mut values = String::new();
+        for it in sources {
+            if self.locals.get(it) != Some(&source) {
+                return Ok(false);
+            }
+            let (value, _) = self.operand(&Operand::Copy(it))?;
+            let _ = write!(values, ", {value}.0");
+        }
+        self.emitter.has_vectors = true;
+        let name = self.emitter.ty(own)?;
+        self.set(local, &format!("{name}(simd::{function}(SET{values}))"));
+        Ok(true)
     }
 
     fn lines_of(&mut self, statement: &Statement) -> Result<()> {

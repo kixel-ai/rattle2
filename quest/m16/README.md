@@ -13,4 +13,5 @@ High-upside bets that leverage Rattle's unique guarantees (linearity, `specs/All
 
 **Decisions**
 
+- Decided 2026-12-25: ✅ go on the H.264 spike, for CABAC and motion compensation first ([moq-dev/kodecs#568](https://github.com/moq-dev/kodecs/issues/568)). Rejected: the full decoder immediately, and no go.
 - Decided 2026-12-23: ✅ plan these moonshots now, and defer pure-Rattle `moq_auth` JWT verify, hosting `moq.pro` verified cores in `rattle2` (later tracked directly in [moq-dev/moq.pro#7523](https://github.com/moq-dev/moq.pro/issues/7523)), and the `rind` `KeyedOnce` hybrid spike for now (keeping `rind` on Aeneas + Lean).

@@ -4,7 +4,7 @@ use kio::clock::Instant;
 use kongest::Controller;
 use kuic_frame::{AckFrequency, TransportError};
 use kuic_keys::{NextKeys, OpenKey};
-use kuic_loss::{Heard, Received, Shared, check_ack_frequency, on_ack};
+use kuic_loss::{Heard, Received, Shared, arm, check_ack_frequency, on_ack};
 use kuic_numbers::{Arrivals, Random};
 use kuic_packet::{HeaderKey, PacketKey, SpaceId};
 use kuic_packets_in::{Arrived, Credit, DataPacket, Early, HandshakePacket, Locked, Read, Reader, Reading, Sealed, Step, open};
@@ -18,6 +18,8 @@ use std::time::Duration;
 
 use crate::core::Core;
 
+ghost { from Rattle.kuic_timing.specs use rank };
+
 /// What opening a packet takes besides the core.
 #[derive_where(Drop)]
 pub struct Opening<'a, N> {
@@ -30,7 +32,16 @@ pub struct Opening<'a, N> {
 
 impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
     /// Opens a packet in place.
-    pub fn open<'a, N: NextKeys<S, O>>(&mut self, now: Instant, opening: Opening<'_, N>, arrived: Arrived, sealed: Sealed<'a>) -> Step<'a> {
+    pub fn open<'a, N: NextKeys<S, O>>(&mut self, now: Instant, opening: Opening<'_, N>, arrived: Arrived, sealed: Sealed<'a>) -> Step<'a>
+        ensures {
+            (reading : _) × (reading.context ≡ specs.context now self.old.route.id self.old.side self.old.life.state.phase self.old.confirmed self.old.highest)
+            × (reading.handshaking ≡ eqb (rank self.old.life.state.phase) 0) × (reading.draining ≡ leb 3 (rank self.old.life.state.phase))
+            × specs.Comes O-OpenKey.opens reading arrived (specs.state self.old.route.path self.old.ring opening.timers.old self.old.kept)
+              (specs.state self.new.route.path self.new.ring opening.timers.new self.new.kept) sealed result
+        }
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+        ensures rest { self.new ≡ record self.old { route = record self.old.route { path = self.new.route.path }; ring = self.new.ring; kept = self.new.kept } }
+    {
         let Opening { session, timers, frequency, may_move } = opening;
         let context = self.context(now);
         let state = self.life.state();
@@ -57,24 +68,35 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     /// Takes the next packet that has keys by now. Ask again after each packet that was read.
-    pub fn unlock(&mut self) -> Option<Locked> {
+    pub fn unlock(&mut self) -> Option<Locked>
+        ensures { specs.Unlocks self.old.highest self.old.kept.locked self.new.kept.locked result }
+        ensures fewer { result ≢ None → length self.new.kept.locked + 1 ≡ length self.old.kept.locked }
+        ensures rest { self.new ≡ record self.old { kept = record self.old.kept { locked = self.new.kept.locked } } }
+    {
         self.kept.unlock(self.highest)
     }
 
     /// Takes the packets of 1-RTT that came before the handshake was complete.
-    pub fn take_early(&mut self) -> Vec<Early> {
+    pub fn take_early(&mut self) -> Vec<Early>
+        ensures { result ≡ self.old.kept.early }
+        ensures rest { self.new ≡ record self.old { kept = record self.old.kept { early = [] } } }
+    {
         self.kept.take_early()
     }
 
     /// A key opened a packet that is the peer's next. Says whether the peer counts as stale no longer.
-    pub fn on_opened(&mut self, now: Instant, space: SpaceId, frequency: &AckFrequencyState) -> bool {
+    pub fn on_opened(&mut self, now: Instant, space: SpaceId, frequency: &AckFrequencyState) -> bool
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         let pto = self.probe_timeout(space, frequency);
         let slow = self.probe_timeout(SpaceId::Data, frequency);
         self.life.on_packet(now, pto, slow)
     }
 
     /// Such a packet was read. One from another address, as to probe a new path, says nothing of the path of now.
-    pub fn on_heard(&mut self, now: Instant, remote: SocketAddr) {
+    pub fn on_heard(&mut self, now: Instant, remote: SocketAddr)
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         if remote == self.route.path.data.remote {
             let is_closed = self.is_closed();
             self.route.path.on_heard(now, is_closed);
@@ -82,26 +104,46 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     /// Counts a packet of the handshake as read.
-    pub fn finish_handshake(&mut self, packet: HandshakePacket<'_>) -> Read {
+    pub fn finish_handshake(&mut self, packet: HandshakePacket<'_>) -> Read
+        requires { (packet.contents.frames.rest.now ≡ []) × (packet.contents.is_refused ≡ false) }
+        ensures { result ≡ specs.read packet.contents self.old.route.path.spaces }
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         packet.finish(&mut self.route.path, self.side)
     }
 
     /// Counts a 1-RTT packet as read.
-    pub fn finish_data(&mut self, packet: DataPacket<'_>, now: Instant, max_ack_delay: Duration, log: Option<&mut Arrivals>) -> Read {
+    pub fn finish_data(&mut self, packet: DataPacket<'_>, now: Instant, max_ack_delay: Duration, log: Option<&mut Arrivals>) -> Read
+        requires { (packet.contents.frames.rest.now ≡ []) × (packet.contents.is_refused ≡ false) }
+        ensures { result ≡ specs.read packet.contents self.old.route.path.spaces }
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         let context = self.context(now);
         packet.finish(&mut self.route.path, context, max_ack_delay, log)
     }
 
     /// Counts a datagram for the address that it came from.
-    pub fn count(&mut self, credit: Credit, arrived: &Arrived, frequency: &AckFrequencyState) {
+    pub fn count(&mut self, credit: Credit, arrived: &Arrived, frequency: &AckFrequencyState)
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         let context = self.context(arrived.at);
         credit.count(&mut self.route.path, arrived, self.route.local, context, frequency);
     }
 
     /// An ACK came. `limits` is what the peer allows of ACK_FREQUENCY. Says also whether the peer counts as stale no longer.
-    pub fn on_ack(&mut self, now: Instant, received: &Received<'_>, shared: &mut Shared<'_>, limits: Option<&Limits>) -> Result<(Heard, bool), TransportError> {
+    pub fn on_ack(&mut self, now: Instant, received: &Received<'_>, shared: &mut Shared<'_>, limits: Option<&Limits>) -> Result<(Heard, bool), TransportError>
+        requires { received.now.exponent ≤ 20 }
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         let context = self.context(now);
-        let heard = on_ack(&mut self.route.path, context, received, shared)?;
+        let heard = match on_ack(&mut self.route.path, context, received, shared) {
+            Ok(it) => it,
+            Err(error) => {
+                // Packets may have left before the ACK broke a rule.
+                arm(&mut self.route.path, context, shared.frequency);
+                return Err(error);
+            }
+        };
         if received.space == SpaceId::Data {
             self.ring.on_acked(self.route.id, received.ack.largest());
         }
@@ -124,7 +166,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     /// A PATH_CHALLENGE came with this datagram, of which `size` bytes count for it. `knows_frequency` says that the peer knows IMMEDIATE_ACK.
-    pub fn on_challenge(&mut self, token: u64, number: u64, arrived: &Arrived, size: u64, knows_frequency: bool) {
+    pub fn on_challenge(&mut self, token: u64, number: u64, arrived: &Arrived, size: u64, knows_frequency: bool)
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         let is_at = self.route.is_at(arrived.remote, arrived.local);
         let at = (self.route.path.data.remote, self.route.local);
         self.route.path.responses.push(number, token, arrived.remote, arrived.local, size, at);
@@ -141,7 +185,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     /// The peer asks for an ACK at once. If we need to know that it hears us, the ACK asks for one too.
-    pub fn on_immediate_ack(&mut self, now: Instant, frequency: &AckFrequencyState, knows_frequency: bool) {
+    pub fn on_immediate_ack(&mut self, now: Instant, frequency: &AckFrequencyState, knows_frequency: bool)
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         let pto = self.probe_timeout(SpaceId::Data, frequency);
         let wants_proof = match self.life.ask_interval(pto) {
             Some(interval) => self.life.liveness.wants_proof(now, interval),
@@ -155,7 +201,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     /// The peer asks for ACKs by other thresholds, and within `max_ack_delay`.
-    pub fn on_ack_frequency(&mut self, frame: &AckFrequency, max_ack_delay: Duration) {
+    pub fn on_ack_frequency(&mut self, frame: &AckFrequency, max_ack_delay: Duration)
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         let acks = &mut self.route.path.spaces.data.acks;
         acks.set_frequency(frame);
         if let Some(at) = acks.timeout(max_ack_delay) {
@@ -164,14 +212,18 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     }
 
     /// Has something sent that the peer acknowledges.
-    pub fn ping(&mut self) {
+    pub fn ping(&mut self)
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         if let Some(numbers) = self.route.path.spaces.get_mut(self.highest) {
             numbers.ping_pending = true;
         }
     }
 
     /// A PATH_RESPONSE came with this datagram.
-    pub fn on_response<R: Random>(&mut self, now: Instant, token: u64, arrived: &Arrived, shared: &mut Shared<'_>, random: &mut R) -> Answer {
+    pub fn on_response<R: Random>(&mut self, now: Instant, token: u64, arrived: &Arrived, shared: &mut Shared<'_>, random: &mut R) -> Answer
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         let context = self.context(now);
         self.route.on_response(token, arrived.remote, arrived.local, context, shared, random)
     }
@@ -184,7 +236,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         local: Option<IpAddr>,
         shared: &mut Shared<'_>,
         around: &mut Around<'_, R, F>,
-    ) {
+    )
+        ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
+    {
         let context = self.context(now);
         self.route.migrate(remote, local, context, shared, around);
         self.route.path.spin = false;

@@ -1,21 +1,42 @@
--- What holds of a connection's core between any two calls.
+-- What holds of a connection's path between any two calls.
 mod State {𝓁} where
 
+from Prim.Native.Nat use ℕ
 from Rattle.kio.types use clock-Instant
-from Rattle.kuic_fields.types use id-PathId, stream-Side
-from Rattle.kuic_keys.specs use Keys
+from Rattle.kuic_loss.specs.Timer {𝓁} use Arms
 from Rattle.kuic_loss.types use timer-Context
 from Rattle.kuic_packet.types use SpaceId
-from Rattle.kuic_packets_out.specs {𝓁} use Good, state
+from Rattle.kuic_packets_out.specs.Span {𝓁} use Spans
 from Rattle.kuic_paths.types {𝓁} use path-Path
-from Rattle.kuic_timing.specs use rank
-from Rattle.kuic_timing.types use state-Phase
-from RattleGenerated.Prelude use Bool, None, leb
+from Rattle.kuic_sent.specs {𝓁} use sent
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs use numbers_at
+from Rattle.kuic_spaces.types use spaces-Spaces
+from Rattle.kuic_timing.specs use at, path_timer, rank
+from Rattle.kuic_timing.types use state-Phase, timer-PathTimer
+from RattleGenerated.Prelude use Bool, None, Option, Some, [], leb, ◌≡◌, ◌≤◌
 
-abbrev pub context : (now : clock-Instant) → (path : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) → timer-Context
-context now path side phase confirmed highest =
-    record { now = now; path = path; side = side; closed = leb 2 (rank phase); confirmed = confirmed; highest = highest }
+-- The timer of loss detection is right, whenever one looks.
+unfoldable pub Watches : (closed confirmed : Bool) (deadline : Option clock-Instant) (validated : Bool) (received total : ℕ) → flight-Outstanding → Type 0
+Watches closed confirmed deadline validated received total tracked =
+    (context : timer-Context) → context.closed ≡ closed → context.confirmed ≡ confirmed → Arms context deadline validated received total tracked
 
--- The path is good at any time.
-abbrev pub Whole : {C O : Type 0} → (path : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) → path-Path C → Keys O → Type 0
-Whole id side phase confirmed highest path keys = (now : clock-Instant) → Good (context now id side phase confirmed highest) (state path keys None)
+abbrev pub Watched : {C : Type 0} → state-Phase Unit → (confirmed : Bool) → path-Path C → Type 0
+Watched phase confirmed path =
+    Watches (leb 2 (rank phase)) confirmed (at path.timers.table.deadlines (path_timer timer-PathTimer.LossDetection)) path.«data».validated path.«data».total_recvd
+      path.«data».total_sent path.tracked
+
+-- The path sent nothing yet.
+unfoldable pub Empty : flight-Outstanding → Type 0
+Empty tracked = (space : SpaceId) → sent tracked space ≡ []
+
+-- The number that a space sends next, if the path has it.
+abbrev pub upcoming : spaces-Spaces → SpaceId → Option ℕ
+upcoming it space = elim (numbers_at it space) [ Some numbers ↦ Some numbers.sent.next | None ↦ None ]
+
+-- Since it sent nothing, each packet that a space sent had a number above those before it, and below the next one. So `kuic_loss` counts that
+-- each of them left once, or is in flight. Nothing is in flight of a space that is gone.
+unfoldable pub Counted : flight-Outstanding → spaces-Spaces → Type 0
+Counted tracked spaces =
+    (start : flight-Outstanding) × Empty start
+    × ((space : SpaceId) → (after : ℕ) × Spans space 0 start tracked after × elim (upcoming spaces space) [ Some next ↦ after ≤ next | None ↦ sent tracked space ≡ [] ])

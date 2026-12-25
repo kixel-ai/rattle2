@@ -1,0 +1,7 @@
+-- What follows from the specs.
+mod Lemmas {𝓁} where
+
+pub mod Dated
+pub mod Lasts
+pub mod Numbers
+pub mod Watched

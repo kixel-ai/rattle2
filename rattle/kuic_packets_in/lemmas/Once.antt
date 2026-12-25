@@ -81,6 +81,11 @@ repeats_remembers old new space number there at n =
     at_each (λ it. elim it [ Some it ↦ seen it.dedup n | None ↦ true ]) (λ before after. before ≡ true → after ≡ true) old new space (Repeats number)
       (λ before after changes came. grind only (changes.0.2 n, came)) (λ it came. came) there at
 
+-- Whatever a packet took, no number is forgotten.
+pub went_remembers : (old new : Spaces) (took : Option (SpaceId × ℕ)) → Went old new took → Remembers old new
+went_remembers old new None went = went
+went_remembers old new (Some it) went = accepts_remembers old new it.0 it.1 went
+
 -- What a packet that is given back took.
 abbrev pub Gave : Step → Option (SpaceId × ℕ) → Type 0
 Gave (Step.Handshake packet) took = took ≡ Some (space_of packet.contents.about.header, packet.contents.about.number)

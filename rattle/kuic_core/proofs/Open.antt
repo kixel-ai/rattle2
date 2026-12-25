@@ -1,0 +1,41 @@
+-- What a packet of the peer's leaves of the path.
+from RattleGenerated.Prelude use ThisTarget
+mod Open ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_core.crate.needs as needs
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_core.specs.Lemmas.Numbers use comes_left
+from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
+from Rattle.kuic_packets_in.specs.Open use state
+from Rattle.kuic_packets_in.types use open-Reading
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden,
+    string-String-read-Hidden
+from RattleGenerated.Prelude use None
+
+pub hear-impl-Core-C-H-S-O-open-invariant_of-self {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
+    → needs.hear-impl-Core-C-H-S-O-open-invariant_of-self-goal {𝓁}
+hear-impl-Core-C-H-S-O-open-invariant_of-self generics known =
+    let self = known.args.self.old in
+    let holds = known.ranges.self-invariant in
+    let reading : open-Reading =
+      record {
+        context = known.context-context.result; handshaking = known.is_handshake.result; draining = known.is_draining.result; may_move = known.args.opening.may_move;
+        token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = None; frequency = known.args.opening.frequency
+      } in
+    let (timed, watched, fresh, counted) =
+      comes_left generics.O-OpenKey.opens reading known.args.arrived self.route.id.field-0 self.life.state.phase self.confirmed
+        (state self.route.path self.ring known.args.opening.timers.old self.kept)
+        (state known.borrow-open.new known.borrow-open-2.new known.args.opening.timers.new known.borrow-kept.new)
+        known.args.sealed known.open.result known.open.ensures.value known.open.ensures.behind holds.timed holds.watched holds.fresh holds.counted in
+    record { timed = timed; watched = watched; fresh = fresh; counted = counted }
+
+-- It went by what the connection was.
+pub hear-impl-Core-C-H-S-O-open-returns {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
+    → needs.hear-impl-Core-C-H-S-O-open-returns-goal {𝓁}
+hear-impl-Core-C-H-S-O-open-returns generics known =
+    (record {
+      context = known.context-context.result; handshaking = known.is_handshake.result; draining = known.is_draining.result; may_move = known.args.opening.may_move;
+      token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = None; frequency = known.args.opening.frequency
+    }, known.context-context.ensures.value, grind_qf only (known.is_handshake.ensures.value, known.state-state.ensures.value),
+     grind_qf only (known.is_draining.ensures.value, known.state-state.ensures.value), grind_qf only (known.open.ensures.value, known.end-self))

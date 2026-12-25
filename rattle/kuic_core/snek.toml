@@ -17,6 +17,7 @@ deps = [
   "kuic_probe",
   "kuic_resend",
   "kuic_route",
+  "kuic_sent",
   "kuic_settings",
   "kuic_spaces",
   "kuic_stream_state",

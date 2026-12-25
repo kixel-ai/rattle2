@@ -1,5 +1,11 @@
 -- The names that the crate's clauses use.
 mod specs {𝓁} where
 
+pub mod Calls
+pub mod Lemmas
 pub mod State
-pub from State {𝓁} use Whole, context
+pub from Calls use Fresh, Lasts, context
+pub from State {𝓁} use Counted, Empty, Watched
+pub from Rattle.kuic_loss.specs {𝓁} use Timed
+pub from Rattle.kuic_packets_in.specs {𝓁} use Comes, Unlocks, read, state
+pub from Rattle.kuic_packets_out.specs {𝓁} use Goes, Moves, state as sends

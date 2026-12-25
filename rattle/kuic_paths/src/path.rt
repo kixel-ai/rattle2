@@ -20,6 +20,7 @@ use crate::address::{PathData, Report};
 use crate::responses::{PathResponses};
 
 ghost { from Rattle.kuic_packet.types use SpaceId as Space };
+ghost { from Rattle.kuic_timing.types use timer-PathTimer as Timer };
 ghost { use Rattle.kuic_sent.specs as sent_specs };
 ghost { use Rattle.kuic_spaces.specs as space_specs };
 ghost { use Rattle.kuic_timing.specs as timing_specs };
@@ -420,6 +421,10 @@ impl<C: Controller> Path<C> {
     /// The peer was heard at the address of now. A probe that waited for that is due now, unless the path is `silent`.
     pub fn on_heard(&mut self, now: Instant, silent: bool)
         ensures { self.new ≡ record self.old { timers = self.new.timers; heard_since_sent = true; probe_when_heard = false } }
+        ensures armed {
+            let detection = timing_specs.path_timer Timer.LossDetection in
+            timing_specs.at self.new.timers.table.deadlines detection ≡ None → timing_specs.at self.old.timers.table.deadlines detection ≡ None
+        }
     {
         self.heard_since_sent = true;
         let waited = std::mem::replace(&mut self.probe_when_heard, false);

@@ -159,7 +159,7 @@ paths = [
 ]
 after = ["mir"]
 # `plans` has those of `parity`.
-run = "cargo test -p mir2rs -p migrate -p rattle-ir -p snek"
+run = "cargo test -p mir2rs -p migrate -p rattle-fixtures -p rattle-ir -p snek"
 
 # That the kernel of `snek` in Rattle says the same as `snek`: of each crate here, of made-up ones, and of plans that lie. It hashes the
 # files of all crates, so it runs after an edit of any.

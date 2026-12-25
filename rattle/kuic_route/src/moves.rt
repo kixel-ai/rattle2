@@ -6,6 +6,7 @@ use kuic_base::varint::VarInt;
 use kuic_fields::Side;
 use kuic_loss::{Context, Shared, arm, check_ack_frequency};
 use kuic_numbers::Random;
+use kuic_packet::SpaceId;
 use kuic_paths::address::{Challenge, Report};
 use kuic_paths::responses::{canonical, same_local};
 use kuic_paths::{Path, PathData};
@@ -51,6 +52,19 @@ pub enum Answer {
     Previous,
 }
 
+/// What came of an address that didn't answer in time.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Silence {
+    /// It's validated, though it carries only the least that it has to.
+    Small,
+    /// The path is back at the address before.
+    Back,
+    /// Path 0 stays, as there is no address to go back to.
+    Stays,
+    /// A path of its own never validated, which is the caller's to end. It's still asked.
+    Failed,
+}
+
 /// The first datagrams to an address, by our settings.
 pub fn first_mtu(config: &Config) -> MtuDiscovery {
     let mtu = config.first_mtu();
@@ -62,7 +76,7 @@ fn token<R: Random>(random: &mut R) -> u64 {
 }
 
 /// How long an address gets to answer: three probe timeouts (RFC 9000, section 8.2.4).
-fn patience<C: Controller>(path: &Path<C>, delay: Duration) -> Duration {
+pub fn patience<C: Controller>(path: &Path<C>, delay: Duration) -> Duration {
     path.data.rtt.validation_pto_base().saturating_add(delay).saturating_mul(3)
 }
 
@@ -142,8 +156,8 @@ impl<C: Controller> Route<C> {
         let _ = self.path.stay();
     }
 
-    /// The address didn't answer in time. Says whether it's validated, though it carries only the least that it has to.
-    pub fn on_silence<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> bool
+    /// The address didn't answer in time.
+    pub fn on_silence<R: Random, F: Controllers<C>>(&mut self, context: Context, shared: &mut Shared<'_>, around: &mut Around<'_, R, F>) -> Silence
         requires { specs.Timed self.old.path }
         requires armed { specs.Armed context self.old.path }
         ensures { specs.Keeps self.old.path self.new.path }
@@ -162,12 +176,16 @@ impl<C: Controller> Route<C> {
             self.path.data.mtud = mtud;
             self.path.data.congestion.on_mtu_update(mtud.current_mtu());
             self.settle();
-            return true;
+            return Silence::Small;
         }
-        if !self.go_back(context, shared, around) {
-            self.path.data.challenge = None;
+        if self.go_back(context, shared, around) {
+            return Silence::Back;
         }
-        false
+        if self.id.0 != 0 {
+            return Silence::Failed;
+        }
+        self.path.data.challenge = None;
+        Silence::Stays
     }
 
     /// The peer moved, as its newest packet came from elsewhere (RFC 9000, section 9.3).
@@ -194,7 +212,7 @@ impl<C: Controller> Route<C> {
         let before = patience(&self.path, delay);
         // What went to an address that never answered is given up, with that address.
         let left = self.path.data.first_packet;
-        let keep = if self.path.data.challenge.is_none() { Some(self.ids.active()) } else { None };
+        let keep = if self.path.data.challenge.is_none() { self.ids.active() } else { None };
         let is_kept = keep.is_some();
         let has_previous = self.path.previous().is_some();
         if !self.path.migrate(context.now, data, self.local, keep) {
@@ -212,8 +230,11 @@ impl<C: Controller> Route<C> {
         } else {
             self.give_up(if has_previous { left } else { 0 }, u64::MAX, shared);
         }
-        let wait = patience(&self.path, delay).max(before);
-        self.path.timers.set(PathTimer::PathValidation, context.now.saturating_add(wait));
+        // One that can't send yet asks once it can.
+        if self.ids.can_send() {
+            let wait = patience(&self.path, delay).max(before);
+            self.path.timers.set(PathTimer::PathValidation, context.now.saturating_add(wait));
+        }
         arm(&mut self.path, context, shared.frequency);
     }
 
@@ -231,6 +252,7 @@ impl<C: Controller> Route<C> {
         self.moved(context, shared, around);
         // Nobody counts it in flight, so nobody would find it lost.
         self.give_up(first, u64::MAX, shared);
+        self.path.recount();
         arm(&mut self.path, context, shared.frequency);
         true
     }
@@ -258,9 +280,23 @@ impl<C: Controller> Route<C> {
             self.path.data.congestion.on_ack_frequency_update(request.ack_eliciting_threshold, request.max_ack_delay);
         }
         self.ids.on_moved(self.path.data.remote);
-        if let Some(limits) = &around.limits {
+        if context.role.carries && let Some(limits) = &around.limits {
             check_ack_frequency(&self.path, limits, shared);
         }
+    }
+
+    /// Sends again elsewhere what is in flight here, but what already went again.
+    pub fn resend(&mut self, shared: &mut Shared<'_>)
+        ensures { specs.Keeps self.old.path self.new.path }
+        ensures id { (self.new.id ≡ self.old.id) × (self.new.abandoned ≡ self.old.abandoned) }
+        ensures armed { (context : _) → specs.Armed context self.old.path → specs.Armed context self.new.path }
+    {
+        let next = self.path.spaces.data.sent.next();
+        let from = match self.more.as_deref_mut() {
+            Some(more) => std::mem::replace(&mut more.resent_below, next),
+            None => 0,
+        };
+        self.path.resend_in_flight(SpaceId::Data, from, &mut shared.packets.data.pending, shared.streams);
     }
 
     /// Forgets the packets with these numbers, and sends again what they carried.

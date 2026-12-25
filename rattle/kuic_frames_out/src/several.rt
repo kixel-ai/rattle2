@@ -1,0 +1,195 @@
+//! What goes on the path with the data for the others, and about them (RFC 10069).
+
+use kio::clock::Instant;
+use kuic_ack::EcnCounts;
+use kuic_base::varint::VarInt;
+use kuic_fields::{PathId, PathStatus};
+use kuic_frame::PathAbandon;
+use kuic_frame::control::{write_max_path_id, write_path_cids_blocked, write_path_status, write_paths_blocked};
+use kuic_numbers::PendingAcks;
+use kuic_resend::{PathFrames, Retransmits};
+use kuic_timing::stats::{FrameStats, PathFrameStats};
+use std::net::SocketAddr;
+
+use crate::acks::{Room, Subject, fits, write_acks};
+use crate::ids::{Named, is_reached, named};
+
+/// Each of these frames takes no more: a type of two bytes, and two numbers.
+const FRAME_SIZE: usize = 18;
+
+/// An open path.
+#[derive(Copy, Clone)]
+pub struct Standing {
+    pub path: PathId,
+    pub remote: SocketAddr,
+    /// How we want it used, and the number of the frame that last said so.
+    pub status: PathStatus,
+    pub sequence: u64,
+}
+
+/// What an abandoned path is to acknowledge. It sends nothing more itself (RFC 10069, section 3.4.3).
+#[derive(Drop)]
+pub struct Owed {
+    pub path: PathId,
+    pub acks: PendingAcks,
+    pub marks: Option<EcnCounts>,
+    /// A packet acknowledged them by now.
+    pub is_sent: bool,
+}
+
+/// The other paths, as the one with the data needs them.
+#[derive(Drop)]
+pub struct Others<'a> {
+    /// The frames about paths that are due.
+    pub due: &'a mut PathFrames,
+    /// The paths whose PATH_ABANDON the peer hasn't acknowledged.
+    pub unanswered: &'a [PathId],
+    /// All that are open, with the one that sends.
+    pub open: &'a [Standing],
+    pub owed: &'a mut Vec<Owed>,
+    /// The last path number that we let the peer use, and that it lets us use.
+    pub local_max: PathId,
+    pub remote_max: PathId,
+    pub stats: &'a mut PathFrameStats,
+}
+
+/// The path with this number, if it's open.
+fn standing(open: &[Standing], path: PathId) -> Option<Standing> {
+    'open: for it in open {
+        if it.path.0 == path.0 {
+            return Some(*it);
+        }
+    }
+    None
+}
+
+fn has(paths: &[PathId], path: PathId) -> bool {
+    'paths: for it in paths {
+        if it.0 == path.0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// Counts a frame. A counter that is full stays so.
+fn count(counter: &mut u64) {
+    *counter = counter.saturating_add(1);
+}
+
+impl Owed {
+    fn subject(&self) -> Subject<'_> {
+        Subject { path: Some(self.path), acks: &self.acks, marks: self.marks.as_ref() }
+    }
+}
+
+impl Others<'_> {
+    /// Whether an abandoned path has to acknowledge now.
+    pub fn owes_acks(&self) -> bool {
+        'owed: for it in &*self.owed {
+            if it.acks.can_send() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether one of those fits a packet that has nothing else.
+    #[cold]
+    pub fn acks_fit(&self, now: Instant, room: usize) -> bool {
+        'owed: for it in &*self.owed {
+            if it.acks.can_send() && fits(it.subject(), now, room) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Writes the abandoned paths' ACKs that are due, or the others that have something new. Nothing trims their ranges, so they would else
+    /// go with each packet until the path is freed.
+    pub fn write_acks(&mut self, now: Instant, is_due: bool, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+        ensures { specs.Stays end out.old out.new }
+    {
+        let mut at = 0;
+        'owed: while at < self.owed.len() {
+            let it = &mut self.owed[at];
+            at += 1;
+            let is_wanted = if is_due { it.acks.can_send() } else { !it.acks.can_send() && it.acks.heard_since_sent() };
+            if !is_wanted || !it.acks.can_send_with_others() {
+                continue;
+            }
+            let room = Room { end, reserve: 0, trim: is_due };
+            if write_acks(it.subject(), None, now, room, out).is_some() {
+                it.acks.sent();
+                it.is_sent = true;
+                count(&mut stats.acks);
+            }
+        }
+    }
+
+    /// Writes the frames about paths that are due, and returns those. What no longer holds is dropped.
+    #[cold]
+    pub fn write_frames(&mut self, ids: &[Named<'_>], end: usize, out: &mut Vec<u8>) -> PathFrames
+        ensures { specs.Stays end out.old out.new }
+    {
+        let mut sent = PathFrames::new();
+        // Until the peer acknowledges it.
+        'abandon: while end.saturating_sub(out.len()) > FRAME_SIZE {
+            let Some((path, error_code)) = self.due.abandon.pop() else { break };
+            if has(self.unanswered, path) {
+                PathAbandon { path: VarInt::from(path), error_code }.write(out);
+                count(&mut self.stats.path_abandon);
+                sent.abandon.push((path, error_code));
+            }
+        }
+        // The last one, while the path is open.
+        'status: while end.saturating_sub(out.len()) > FRAME_SIZE {
+            let Some((path, number)) = self.due.status.pop() else { break };
+            let (Some(it), Ok(sequence)) = (standing(self.open, path), VarInt::from_u64(number)) else { continue };
+            if it.sequence == number {
+                write_path_status(out, VarInt::from(path), sequence, it.status);
+                count(&mut self.stats.path_status);
+                sent.status.push((path, number));
+            }
+        }
+        if self.due.max_path_id && end.saturating_sub(out.len()) > FRAME_SIZE {
+            self.due.max_path_id = false;
+            write_max_path_id(out, self.local_max);
+            count(&mut self.stats.max_path_id);
+            sent.max_path_id = true;
+        }
+        if self.due.paths_blocked && end.saturating_sub(out.len()) > FRAME_SIZE {
+            self.due.paths_blocked = false;
+            write_paths_blocked(out, self.remote_max);
+            count(&mut self.stats.paths_blocked);
+            sent.paths_blocked = true;
+        }
+        // While the path has none of the peer's IDs.
+        'blocked: while end.saturating_sub(out.len()) > FRAME_SIZE {
+            let Some(path) = self.due.cids_blocked.pop() else { break };
+            if named(ids, path).is_some_and(|it| !it.has_theirs) {
+                write_path_cids_blocked(out, path, VarInt::from_u32(0));
+                count(&mut self.stats.path_cids_blocked);
+                sent.cids_blocked.push(path);
+            }
+        }
+        sent
+    }
+}
+
+/// Drops what is queued for paths that were abandoned since, or for addresses that no path has any more, as a lost packet can queue it
+/// again. A packet for that alone would have nothing in it. The path that sends is at `remote`.
+pub fn drop_stale(others: &Others<'_>, ids: &[Named<'_>], remote: SocketAddr, pending: &mut Retransmits) {
+    if pending.new_cids.is_empty() && pending.new_tokens.is_empty() && pending.retired() == 0 {
+        return;
+    }
+    pending.new_cids.retain(|it| named(ids, it.path).is_some());
+    let mut kept = Vec::new();
+    'ids: for it in ids {
+        if it.has_theirs {
+            kept.push(it.path);
+        }
+    }
+    pending.keep_retired(&kept);
+    pending.new_tokens.retain(|it| is_reached(*it, remote, Some(others)));
+}

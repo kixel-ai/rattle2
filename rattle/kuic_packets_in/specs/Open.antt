@@ -23,8 +23,10 @@ from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false
 from native.List use set
 
 -- What the peer may send, by what we told it.
-abbrev pub rules : Side → transport-Config → Rules
-rules side config = record {
+abbrev pub rules : Side → transport-Config → (multipath : Bool) → Rules
+rules side config multipath = record {
+    multipath = multipath;
+    most_times = 0;
     side = side;
     timestamps = some config.receive_timestamps;
     reset_stream_at = config.reset_stream_at;

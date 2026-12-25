@@ -52,8 +52,6 @@ pub struct More {
     pub idle: Idle,
     /// The caller's name for the socket that the path leaves from. None is the one of the handshake.
     pub socket: Option<u32>,
-    /// When the peer was last heard on it.
-    pub heard: Instant,
     /// Its state changed, and the application didn't hear of that yet.
     pub is_unreported: bool,
     /// The first number that came in the key phase of now, while the keys of the one before are kept. Numbers only order one path's packets.
@@ -63,19 +61,21 @@ pub struct More {
     pub sequence: u64,
     /// What was in flight below this number already went again on another path.
     pub resent_below: u64,
+    /// When its pacer lets out what it held back. Each path has its own, so that none moves that of another.
+    pub pacing: Option<Instant>,
 }
 
 impl More {
-    pub fn new(now: Instant) -> More {
+    pub fn new() -> More {
         More {
             idle: Idle::Off,
             socket: None,
-            heard: now,
             is_unreported: false,
             phase_start: None,
             status: PathStatus::Available,
             sequence: 0,
             resent_below: 0,
+            pacing: None,
         }
     }
 }

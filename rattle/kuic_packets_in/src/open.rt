@@ -31,6 +31,8 @@ pub struct Reading<'a> {
     pub reset_token: Option<&'a [u8; 16]>,
     /// Where the path began the key phase of now, if another path ended the one before.
     pub phase_start: Option<u64>,
+    /// Both ends allow several paths (RFC 10069), so 1-RTT may have frames about those.
+    pub multipath: bool,
     pub frequency: &'a AckFrequencyState,
 }
 
@@ -182,7 +184,7 @@ fn judge<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey
     if reading.handshaking && space == SpaceId::Data {
         return if reader.kept.keep(about, payload) { Step::Early } else { Step::Dropped(Why::Full) };
     }
-    let frames = match Frames::new(payload, false) {
+    let frames = match Frames::new(payload, reading.multipath && space == SpaceId::Data) {
         Ok(it) => it,
         Err(error) => return Step::Fault(error),
     };

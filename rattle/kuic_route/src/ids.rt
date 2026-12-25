@@ -21,16 +21,21 @@ pub enum Event {
     Retired { path: PathId, sequence: u64 },
     /// To end the connection if this token comes from this address.
     ResetToken { path: PathId, remote: SocketAddr, token: ResetToken },
+    /// To look for the path's token no more, as it's abandoned.
+    ForgetToken { path: PathId },
+    /// To route nothing more to the path, whose number is spent.
+    Gone { path: PathId },
 }
 
 #[derive(Drop)]
 pub struct Ids {
     path: PathId,
-    /// Where the path is, for the tokens of stateless resets.
-    remote: SocketAddr,
+    /// Where the path is, for the tokens of stateless resets. None if nobody opened it.
+    remote: Option<SocketAddr>,
     /// Ours, which the peer sends to.
     ours: CidState,
-    theirs: CidQueue,
+    /// The peer's. None if none came yet, or the path is abandoned.
+    theirs: Option<CidQueue>,
     /// What a stateless reset from the peer has, for the ID that we send to.
     reset_token: Option<ResetToken>,
     events: VecDeque<Event>,
@@ -45,7 +50,14 @@ impl Ids {
     pub fn new(path: PathId, remote: SocketAddr, ours: CidState, cid: ConnectionId) -> Ids
         ensures { result.path ≡ path }
     {
-        Ids { path, remote, ours, theirs: CidQueue::new(cid), reset_token: None, events: VecDeque::new() }
+        Ids { path, remote: Some(remote), ours, theirs: Some(CidQueue::new(cid)), reset_token: None, events: VecDeque::new() }
+    }
+
+    /// Those of a path that isn't open yet. The peer issues its own later.
+    pub fn unopened(path: PathId, ours: CidState) -> Ids
+        ensures { result.path ≡ path }
+    {
+        Ids { path, remote: None, ours, theirs: None, reset_token: None, events: VecDeque::new() }
     }
 
     pub fn path(&self) -> PathId
@@ -58,9 +70,17 @@ impl Ids {
         &self.ours
     }
 
-    /// The peer's ID to send to.
-    pub fn active(&self) -> ConnectionId {
-        self.theirs.active()
+    /// The peer's ID to send to. Without one the path sends nothing.
+    pub fn active(&self) -> Option<ConnectionId> {
+        match &self.theirs {
+            Some(it) => Some(it.active()),
+            None => None,
+        }
+    }
+
+    /// Whether the peer issued an ID to send to.
+    pub fn can_send(&self) -> bool {
+        self.theirs.is_some()
     }
 
     pub fn reset_token(&self) -> Option<&ResetToken> {
@@ -74,19 +94,25 @@ impl Ids {
     }
 
     /// The path is at another address.
-    pub(crate) fn on_moved(&mut self, remote: SocketAddr) {
-        self.remote = remote;
+    pub fn on_moved(&mut self, remote: SocketAddr)
+        ensures { self.new.path ≡ self.old.path }
+    {
+        self.remote = Some(remote);
         self.expect_reset();
     }
 
     /// Has the endpoint look for the token from the path's address, once either is new.
-    fn expect_reset(&mut self) {
-        if let Some(token) = self.reset_token {
-            self.tell(Event::ResetToken { path: self.path, remote: self.remote, token });
+    fn expect_reset(&mut self)
+        ensures { self.new ≡ record self.old { events = self.new.events } }
+    {
+        if let (Some(token), Some(remote)) = (self.reset_token, self.remote) {
+            self.tell(Event::ResetToken { path: self.path, remote, token });
         }
     }
 
-    fn tell(&mut self, event: Event) {
+    fn tell(&mut self, event: Event)
+        ensures { self.new ≡ record self.old { events = self.new.events } }
+    {
         self.events.push_back(event);
     }
 
@@ -99,14 +125,30 @@ impl Ids {
 
     /// The peer chose its ID, in its first packet or in a Retry. That says nothing once it issued others.
     pub fn name(&mut self, cid: ConnectionId) {
-        if self.theirs.active_seq() == 0 {
-            self.theirs.update_initial_cid(cid);
+        if let Some(theirs) = &mut self.theirs {
+            if theirs.active_seq() == 0 {
+                theirs.update_initial_cid(cid);
+            }
         }
     }
 
     /// The ID that goes with the address which the server prefers. It counts as issued with the number 1.
     pub fn prefer(&mut self, frame: &NewConnectionId) {
-        let _ = self.theirs.insert(frame);
+        if let Some(theirs) = &mut self.theirs {
+            let _ = theirs.insert(frame);
+        }
+    }
+
+    /// The path is abandoned. The peer's IDs went with it, so a reset of the path ends nothing.
+    pub fn abandon(&mut self) {
+        self.theirs = None;
+        self.reset_token = None;
+        self.tell(Event::ForgetToken { path: self.path });
+    }
+
+    /// The path's number is spent.
+    pub fn end(&mut self) {
+        self.tell(Event::Gone { path: self.path });
     }
 
     /// Tells the peer that we use none of these any more.
@@ -117,13 +159,19 @@ impl Ids {
         }
     }
 
-    /// The peer issued an ID. `paths` is how many paths the connection may have.
-    pub fn on_new_id(&mut self, frame: &NewConnectionId, side: Side, pending: &mut Retransmits, paths: u64) -> Result<(), TransportError> {
-        if self.theirs.active().is_empty() {
+    /// The peer issued an ID. `paths` is how many paths the connection may have. Says whether it's the first for the path, which may send
+    /// from now on.
+    pub fn on_new_id(&mut self, frame: &NewConnectionId, side: Side, pending: &mut Retransmits, paths: u64) -> Result<bool, TransportError> {
+        let Some(theirs) = &mut self.theirs else {
+            self.theirs = Some(CidQueue::new_path(frame));
+            self.set_reset_token(frame.reset_token());
+            return Ok(true);
+        };
+        if theirs.active().is_empty() {
             return Err(violation("NEW_CONNECTION_ID when CIDs aren't in use"));
         }
         let sequence = frame.sequence().into_inner();
-        match self.theirs.insert(frame) {
+        match theirs.insert(frame) {
             Err(_) => return Err(TransportError::new(Code::CONNECTION_ID_LIMIT_ERROR, "")),
             Ok(Inserted::Queued) => {}
             Ok(Inserted::Advanced { retired, reset_token }) => {
@@ -131,22 +179,28 @@ impl Ids {
                 self.set_reset_token(reset_token);
             }
             // The peer may not know that it was retired, as when it retired more at once than there may be.
-            Ok(Inserted::Stale) => return self.retire(sequence..sequence + 1, pending, paths),
+            Ok(Inserted::Stale) => {
+                self.retire(sequence..sequence + 1, pending, paths)?;
+                return Ok(false);
+            }
         }
         // A server that still uses what the client chose goes to the next one, whose token it knows. A later one would retire those between,
         // which are on their way.
-        if side == Side::Server && self.theirs.active_seq() == 0 {
-            if let Some((reset_token, retired)) = self.theirs.next_in_order() {
-                self.retire(retired, pending, paths)?;
-                self.set_reset_token(reset_token);
-            }
+        let next = match &mut self.theirs {
+            Some(theirs) if self.path.0 == 0 && side == Side::Server && theirs.active_seq() == 0 => theirs.next_in_order(),
+            _ => None,
+        };
+        if let Some((reset_token, retired)) = next {
+            self.retire(retired, pending, paths)?;
+            self.set_reset_token(reset_token);
         }
-        Ok(())
+        Ok(false)
     }
 
     /// Goes to an ID that wasn't used yet, if there is one, so that nobody can tell that the peer is the same (RFC 9000, section 9.5).
     pub fn switch_id(&mut self, pending: &mut Retransmits, paths: u64) -> Result<(), TransportError> {
-        let Some((reset_token, retired)) = self.theirs.next() else { return Ok(()) };
+        let Some(theirs) = &mut self.theirs else { return Ok(()) };
+        let Some((reset_token, retired)) = theirs.next() else { return Ok(()) };
         self.retire(retired, pending, paths)?;
         self.set_reset_token(reset_token);
         Ok(())
@@ -176,6 +230,13 @@ impl Ids {
         }
         self.ours.allow(limit);
         self.ask_ids(limit as u32);
+    }
+
+    /// Asks for the one ID that a path has until it's opened, by which the peer may open it. The rest follow with [`Self::issue_first`].
+    pub fn issue_one(&mut self) {
+        if self.ours.cid_len() != 0 {
+            self.ask_ids(1);
+        }
     }
 
     /// The endpoint issued these, of `asked` that it was asked for, the first with the sequence number after the last. More than that are

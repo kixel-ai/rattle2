@@ -1,12 +1,14 @@
 //! A path with all that is its own.
 
+use kio::clock::Instant;
 use kongest::Controller;
 use kuic_fields::PathId;
 use kuic_paths::Path;
+use kuic_timing::earlier;
 use std::net::IpAddr;
 
 use crate::ids::Ids;
-use crate::stage::{Closing, More, Reason, State};
+use crate::stage::{Closing, Idle, More, Reason, State};
 
 #[derive(Drop)]
 pub struct Route<C> {
@@ -32,6 +34,17 @@ impl<C: Controller> Route<C> {
         ensures { result ≡ specs.is_left self.now.abandoned }
     {
         self.abandoned.is_some()
+    }
+
+    /// When its idle timer, the end of an abandoned path, or its pacer is due.
+    pub fn next_timeout(&self) -> Option<Instant> {
+        let more = self.more.as_deref()?;
+        let at = match (self.abandoned, more.idle) {
+            (Some((_, Closing::Draining(at))), _) => Some(at),
+            (None, Idle::At(at)) => Some(at),
+            _ => None,
+        };
+        earlier(at, more.pacing)
     }
 
     pub fn state(&self) -> State {

@@ -1,7 +1,7 @@
 //! What a connection calls to send on a path.
 
 use kongest::Controller;
-use kuic_frames_out::{Tokens, has_1rtt, unacked};
+use kuic_frames_out::{Tokens, drop_stale, due, has_1rtt, unacked};
 use kuic_keys::{Keyring, NextKeys, OpenKey};
 use kuic_numbers::Random;
 use kuic_packet::{HeaderKey, PacketKey, SpaceId};
@@ -98,7 +98,19 @@ fn queue_probes<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(
         let room = in_1rtt(path, ring, &ask.envelope.dst_cid, size);
         let has_datagram = has_1rtt(path, &sender.sources, ask.envelope.local, room);
         let immediate_ack = sender.sources.limits.is_some();
-        queue_probe(path, sender, SpaceId::Data, Probe { immediate_ack, has_datagram, data: true });
+        queue_probe(path, sender, SpaceId::Data, Probe { immediate_ack, has_datagram, data: sender.sources.carries });
+        drop_stale_probe(path, ask, sender, room);
+    }
+}
+
+/// Drops what a loss probe took from packets of before for paths that are gone by now. If it has nothing else then, it's a PING.
+fn drop_stale_probe<C: Controller, N, R, T>(path: &mut Path<C>, ask: &Ask<'_>, sender: &mut Sender<'_, N, R, T>, room: usize)
+    ensures { specs.Idles path.old path.new }
+{
+    let Some(others) = &sender.sources.others else { return };
+    drop_stale(others, sender.sources.ids, path.data.remote, &mut sender.sources.packets.data.pending);
+    if !due(path, &mut sender.sources, ask.envelope.local, SpaceId::Data, room).other {
+        path.spaces.data.ping_pending = true;
     }
 }
 
@@ -202,6 +214,8 @@ fn finish<C, N, R, T>(path: &mut Path<C>, ask: &Ask<'_>, sender: &mut Sender<'_,
 
 /// Fills `out` with the datagrams that may go now. What was in there is dropped.
 ///
+/// A path without the connection's data (`sources.carries`) sends only what is its own: ACKs, probes, challenges and answers.
+///
 /// A path that has to be closed, or has a close to send, is for the caller to know: this sends a close each time while
 /// `context.closed` is set.
 pub fn transmit<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T: Tokens>(
@@ -218,9 +232,17 @@ pub fn transmit<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: Open
     ensures fits { elim result.transmit [ Some it ↦ (it.size ≡ length out.new) × specs.Goes path.old path.new it | None ↦ length out.new ≡ 0 ] }
 {
     out.clear();
+    if let Some(others) = &sender.sources.others {
+        drop_stale(others, sender.sources.ids, path.data.remote, &mut sender.sources.packets.data.pending);
+    }
     let mtu = path.data.current_mtu() as usize;
     let budget = path.data.anti_amplification_budget().unwrap_or(u64::MAX);
     let segment = mtu.min(usize::try_from(budget).unwrap_or(u32::MAX as usize));
+    if ask.context.closed && !sender.sources.carries {
+        // The close goes with the data.
+        path.app_limited = true;
+        return Outcome::new(None, None, None, &Allowance::new());
+    }
     if !ask.context.closed {
         if let Some(done) = challenge_previous(path, ring, ask, sender, out) {
             return to_previous(path, sender, done);
@@ -302,7 +324,7 @@ fn try_mtu<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey +
     }
 {
     // A path that isn't validated needs its bytes for PATH_CHALLENGE, and one that is challenged again may not even carry the least.
-    let may_probe = out.is_empty() && ask.established && !ask.context.closed && path.data.validated && path.data.challenge.is_none();
+    let may_probe = sender.sources.carries && out.is_empty() && ask.established && !ask.context.closed && path.data.validated && path.data.challenge.is_none();
     if !may_probe || batch.blocked || batch.rate_blocked || batch.fault.is_some() {
         return false;
     }

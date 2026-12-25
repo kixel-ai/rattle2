@@ -4,12 +4,35 @@ use kio::clock::Instant;
 use kuic_ack::EcnCounts;
 use kuic_base::array_range_set::ArrayRangeSet;
 use kuic_base::varint::VarInt;
+use kuic_fields::PathId;
 use kuic_frame::ack;
 use kuic_numbers::{Arrivals, PendingAcks};
+use kuic_packet::SpaceId;
 use kuic_spaces::NumberSpace;
 
 /// The `ack_delay_exponent` of this end, which is the default.
 const DELAY_EXPONENT: u32 = 3;
+
+/// What to acknowledge.
+#[derive(Copy, Clone)]
+pub struct Subject<'a> {
+    /// The path that the packets came on, or None if ACK is to acknowledge them: in the handshake, and on path 0 (RFC 10069, section 2.3).
+    pub path: Option<PathId>,
+    pub acks: &'a PendingAcks,
+    /// The marks to report, if any were seen.
+    pub marks: Option<&'a EcnCounts>,
+}
+
+impl<'a> Subject<'a> {
+    /// What came in a space of a path.
+    pub fn new(path: PathId, space: SpaceId, numbers: &'a NumberSpace, ecn: bool) -> Subject<'a> {
+        Subject {
+            path: if path.0 != 0 && space == SpaceId::Data { Some(path) } else { None },
+            acks: &numbers.acks,
+            marks: if ecn { Some(&numbers.ecn_counters) } else { None },
+        }
+    }
+}
 
 /// Where an ACK goes.
 #[derive(Copy, Clone)]
@@ -28,34 +51,29 @@ fn delay_field(acks: &PendingAcks, now: Instant) -> VarInt {
     VarInt::from_u64(micros >> DELAY_EXPONENT).unwrap_or(VarInt::MAX)
 }
 
-/// The marks to report, if any were seen.
-fn marks(numbers: &NumberSpace, ecn: bool) -> Option<&EcnCounts> {
-    if ecn { Some(&numbers.ecn_counters) } else { None }
-}
-
 /// Whether an ACK with at least the newest range fits in `room` bytes.
-pub fn fits(numbers: &NumberSpace, ecn: bool, now: Instant, room: usize) -> bool {
-    match numbers.acks.ranges().iter().next_back() {
-        Some(newest) if newest.start < newest.end => ack::newest_size(None, delay_field(&numbers.acks, now).into_inner(), newest, marks(numbers, ecn)) <= room,
+pub fn fits(it: Subject<'_>, now: Instant, room: usize) -> bool {
+    match it.acks.ranges().iter().next_back() {
+        Some(newest) if newest.start < newest.end => ack::newest_size(it.path, delay_field(it.acks, now).into_inner(), newest, it.marks) <= room,
         _ => false,
     }
 }
 
 /// Writes an ACK of what came, if it fits. Returns the largest number that it acknowledges. The caller tells
-/// [`PendingAcks::sent`] of it.
-pub fn write_acks(numbers: &NumberSpace, ecn: bool, arrivals: Option<&mut Arrivals>, now: Instant, room: Room, out: &mut Vec<u8>) -> Option<u64>
+/// [`PendingAcks::sent`] of it. Only those of path 0 say when packets came.
+pub fn write_acks(it: Subject<'_>, arrivals: Option<&mut Arrivals>, now: Instant, room: Room, out: &mut Vec<u8>) -> Option<u64>
     ensures { specs.Stays room.end out.old out.new }
     ensures beyond { room.end < length out.old → out.new ≡ out.old }
 {
-    let ranges = numbers.acks.ranges();
+    let ranges = it.acks.ranges();
     let largest = ranges.max()?;
-    let (delay, ecn) = (delay_field(&numbers.acks, now), marks(numbers, ecn));
+    let (delay, ecn) = (delay_field(it.acks, now), it.marks);
     let start = out.len();
     if out.len() > room.end {
         return None;
     }
-    let Some(log) = arrivals else {
-        return if write_plain(out, delay, ranges, ecn, room) { Some(largest) } else { None };
+    let (None, Some(log)) = (it.path, arrivals) else {
+        return if write_plain(out, it.path, delay, ranges, ecn, room) { Some(largest) } else { None };
     };
     if log.any(ranges) {
         ack::write(out, delay, ranges, ecn, true);
@@ -73,32 +91,43 @@ pub fn write_acks(numbers: &NumberSpace, ecn: bool, arrivals: Option<&mut Arriva
         }
         out.truncate(start);
     }
-    if !write_plain(out, delay, ranges, ecn, room) {
+    if !write_plain(out, None, delay, ranges, ecn, room) {
         return None;
     }
     log.clear();
     Some(largest)
 }
 
+fn write_one(out: &mut Vec<u8>, path: Option<PathId>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>)
+    requires some { ranges.now ≢ [] }
+    requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
+    ensures { length out.old ≤ length out.new }
+{
+    match path {
+        None => ack::write(out, delay, ranges, ecn, false),
+        Some(path) => ack::write_path(out, path, delay, ranges, ecn),
+    }
+}
+
 /// Writes an ACK without receive timestamps. Says whether it fit.
-fn write_plain(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>, room: Room) -> bool
+fn write_plain(out: &mut Vec<u8>, path: Option<PathId>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>, room: Room) -> bool
     requires some { ranges.now ≢ [] }
     requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
     requires within { length out.old ≤ room.end }
     ensures { specs.Stays room.end out.old out.new }
 {
     let start = out.len();
-    ack::write(out, delay, ranges, ecn, false);
+    write_one(out, path, delay, ranges, ecn);
     if out.len() <= room.end {
         return true;
     }
     out.truncate(start);
-    room.trim && write_newest(out, delay, ranges, ecn, room.end)
+    room.trim && write_newest(out, path, delay, ranges, ecn, room.end)
 }
 
 /// Writes an ACK of as many ranges as fit, the newest ones (RFC 9000, section 13.2.4). Says whether even one did.
 #[cold]
-fn write_newest(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>, end: usize) -> bool
+fn write_newest(out: &mut Vec<u8>, path: Option<PathId>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>, end: usize) -> bool
     requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
     requires within { length out.old ≤ end }
     ensures { specs.Stays end out.old out.new }
@@ -107,7 +136,7 @@ fn write_newest(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: O
     'search: while over - fits > 1 {
         let keep = fits + (over - fits) / 2;
         let start = out.len();
-        let fit = write_some(out, delay, ranges, ecn, keep, end);
+        let fit = write_some(out, path, delay, ranges, ecn, keep, end);
         out.truncate(start);
         if fit {
             fits = keep;
@@ -115,11 +144,11 @@ fn write_newest(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: O
             over = keep;
         }
     }
-    write_some(out, delay, ranges, ecn, fits, end)
+    write_some(out, path, delay, ranges, ecn, fits, end)
 }
 
 /// Writes an ACK of the newest `keep` ranges, if it fits.
-fn write_some(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>, keep: usize, end: usize) -> bool
+fn write_some(out: &mut Vec<u8>, path: Option<PathId>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Option<&EcnCounts>, keep: usize, end: usize) -> bool
     requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
     requires within { length out.old ≤ end }
     ensures { specs.Stays end out.old out.new }
@@ -132,7 +161,7 @@ fn write_some(out: &mut Vec<u8>, delay: VarInt, ranges: &ArrayRangeSet, ecn: Opt
         return false;
     }
     let start = out.len();
-    ack::write(out, delay, &newest, ecn, false);
+    write_one(out, path, delay, &newest, ecn);
     if out.len() > end {
         out.truncate(start);
         return false;

@@ -92,8 +92,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`snek_goals`](#the-goals-in-rattle) reads what Rattle prints of a crate that it refuses. Each line is there once and in order, and says what it is read as. A goal is read, or its line is shown as one that can't be | **Proven** by Rattle, about its MIR, for any text, [as below](#the-goals-in-rattle) |
 | [`snek_manifest`](#the-manifest-in-rattle) reads the root's `snek.toml` and each crate's. No line of one is lost, an unknown key and one that is there twice are refused, and what is read is what the lines set. The chain of each crate has all that it uses, each after what it uses itself | **Proven** by Rattle, about its MIR, for any bytes, [as below](#the-manifest-in-rattle) |
 | [`snek_maker`](#what-makes-the-plan-in-rattle) makes the plan, for every mode. It takes one step for two only if both run, read, write and see the same, a step reads only what one before it writes, and each crate that is to be proven gets a claim | **Proven** by Rattle, about its MIR, for any crates, [as below](#what-makes-the-plan-in-rattle) |
+| [`snek_reads`](#what-a-run-reads-in-rattle) makes the crates that `snek_maker` plans from what the shell read. It never marks a source that the library names as only the program's, says that a crate calls foreign code unless each `extern` in it is Rattle's own, and names exactly the files that a program's MIR and answers count as their sources | **Proven** by Rattle, about its MIR, for any files, [as below](#what-a-run-reads-in-rattle) |
 | [`snek_standing`](#the-standing-in-rattle) calls a crate `conditional` only if the plan is also a whole proof of the crates that it is given, with the foreign code that was asked for, and names what that takes as given. No record of an earlier run makes a crate `proven` or `conditional` | **Proven** by Rattle, about its MIR, for any plan and any record, [as below](#the-standing-in-rattle) |
-| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_standing`, `snek_schedule`, `snek_goals`, `snek_manifest` for the TOML that it takes, and `snek_maker`, whose plans have the same steps and keys | **Tested**, [as below](#the-schedule-in-rattle) |
+| The ledger gives the same answers as the Rust `snek`, which still decides, and so do `snek_plan` for the plans that `snek` makes, `snek_standing`, `snek_schedule`, `snek_goals`, `snek_manifest` for the TOML that it takes, `snek_maker`, whose plans have the same steps and keys, and `snek_reads` | **Tested**, [as below](#the-schedule-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -4528,6 +4529,31 @@ From the manifest, the hashes of the crates' files and a mode, [`snek_maker`](ra
 **What is only tested** is that the steps, commands, keys, claims and exports are those of the Rust, and that both refuse the same crates. [A test](parity/tests/maker/main.rs) has both plan every crate here in every mode, and all in one plan. It changes each input that a key depends on, one at a time, and sees that both change the same keys, and that no two steps share one. It also takes random and damaged sets of crates. We planted 26 mistakes: 18 in the Rattle, two in it and its specification alike, and 6 in the Rust. The proof refused 6 of them, and the comparison saw the other 20.
 
 **What it costs,** as Rust at `-O3`: 1.07 billion instructions, or 68 ms of CPU time, for one plan of 197 crates, with its 1,291 steps and their keys. The Rust takes 0.72 billion, or 58 ms, without the keys. Each step is looked for among all before it, so the time grows with the square of their number.
+
+### What a run reads in Rattle
+
+Before there is a plan, [`snek_reads`](rattle/snek_reads) makes of the files that a shell read what `snek_maker` takes: each crate, with the files that only its program has and whether it calls foreign code. It also says which programs are left out, which files an image comes from, and what a program's `sources.sha256` says. It reads nothing itself. **The Rust [`modules`](snek/src/modules.rs) and [`sources`](snek/src/sources.rs) still decide.**
+
+**What is proven** is about any files with any bytes. It never panics and always ends. The specification of each function is close to its code, so these say what it means:
+
+| Theorem | It says |
+|---|---|
+| [`root_kept`, `named_kept`](rattle/snek_reads/lemmas/Named.antt) | `src/lib.rt` is never marked as only the program's, nor is a source that a file of the library names before any `//` of a line, by `mod NAME` or by its file's name. So [`snek_plan`](#the-plan-in-rattle) never takes a proof of the library that lacks such a file for a whole one. [The contract](rattle/snek_reads/specs/Modules.antt) `AreOfProgram` says the other way too: each other source is marked, if the crate has both roots |
+| [`none_declared`](rattle/snek_reads/lemmas/Foreign.antt) | A text declares no foreign code exactly if, after each `extern` in it, a longer word goes on, or `"Rattle"` stands with at most spaces before it. A comment counts as code, and a byte above 127 as no letter, which both only call too much foreign |
+| `left_out_is` | A program is left out, with a note, exactly if it or a crate below it calls foreign code and it names no image |
+| `of_image_is`, `missing_is` | An image comes from exactly those files that Git lists at or below a path of `[foreign]`, and exactly the paths without any are missing |
+| [`comes_from_is`](rattle/snek_reads/lemmas/Sources.antt) | A program comes from [exactly the files that `Counts` names](rattle/snek_reads/lemmas/Sources.antt), by the innermost crate that each is in |
+| `one_sources`, `one_setting` | Two texts of `sources.sha256` are equal only if they name the same files in the same order with the same hashes, and the manifests say the same of what counts. Or two texts are known that have the same SHA-256 |
+
+| It trusts | For |
+|---|---|
+| Rattle | That a crate names its modules by `mod NAME`, or by a file's name in `#[path]` and `include!`. For `mod r#name` the file is marked, and then the library doesn't compile without it |
+| Whoever calls it | That it gets every file of a crate, whole, with its hash, and what Git lists without files that are gone |
+| [Its lists of names](rattle/snek_reads/src/sources.rt) | That a program's MIR and answers never change with a file such as `api.json`, `bugs.py` or a `.md` |
+
+**What is only tested** is that those lists and texts are the Rust's, and what of `[rs]`, `[c]` and `[js]` counts. [A test](parity/tests/reads/main.rs) gives both every crate here, and has them write the 62 `sources.sha256` that Git has, whose paths and first line have to be the same. It also makes up crates, texts, images and manifests. It found that a comment with `extern` made `snek_reads` itself foreign, so that a run over all crates would have left it out, and that both disagreed about a `.rt` file outside `src/`. We planted 28 mistakes: 19 in the Rattle and its specification alike, and 9 in the Rust. The proof refused 12 of the 19, and the comparison saw the other 7. [The Rust's own tests](snek/planted.py) see its 9.
+
+**What it costs,** as Rust at `-O3`, with everything read before: 297 million instructions for the 8.1 MB of sources of our 202 crates, where the Rust takes 226 million. All their `sources.sha256`, with the manifest but without the hashes of the files, take 300 million, where the Rust takes 553 million. Together that is 24 ms of CPU time, and 28 ms for the Rust. For each file whose crate is looked for, it looks at all crates, and for each program at all files.
 
 ### How fast a crate is
 

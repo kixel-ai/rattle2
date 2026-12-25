@@ -2576,11 +2576,11 @@ Python's GIL or a garbage collector may wait for a call that never waits itself.
 | `no_foreign_callback` | Run code that isn't the crate's own: a callback, or a [stand-in](#stand-ins) |
 | `no_block` | Loop, call itself again, wait on a futex, make a system call, or allocate or free, as an allocator may take a lock |
 
-[The walk](snek-ffi/src/leaf.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind.
+[`rattle-ir`](rattle-ir/src/mono/effects.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind.
 
 **These facts are about the crate's code, and not about the glue around it.** C's allocates a handle for each value with memory that a call returns, and takes the locks of the allocator, of its own pools and of each handle that it uses. No thread runs any code of the crate's while it holds one of those, and a check of a borrow fails instead of waiting for whoever has the value. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue. [Python's](snek-python/src/lib.rs) allocates and frees while it has the GIL, and lets go of it to drop a value whose type, or that of a part, hides its fields or borrows, as only such a drop may run code of the crate's.
 
-This is **tested**, and not proven. [Its tests](snek-ffi/src/leaf/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
+This is **tested**, and not proven. [Its tests](rattle-ir/src/mono/effects/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. 20 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
 
 ## Routes
 
@@ -3809,7 +3809,7 @@ if (rest !== undefined) console.log(isCut, Vec_u8_to_js(all), Vec_u8_to_js(rest)
   - An array that Rattle takes or gives by value is shared and not copied, so whoever changes it later changes the other's too.
   - Any typed array is accepted as a slice, and one of a narrower type cuts what is stored there.
 - **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
-- **It refuses** `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons and fills of anything but bytes, floats made of their bits, addresses as numbers, and what no crate of ours does with a vector. So there is no `HashMap`, whose table fills words that it reads as bytes. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why. `moq_msf` also refuses `fits`, which would translate, but which the interpreter never ran.
+- **It refuses** `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons and fills of anything but bytes, floats made of their bits, addresses as numbers, and what no crate of ours does with a vector. Nor does it take a function that its crate only declares, as [the definition that the program has may be a model](rattle/c_abi_models). JavaScript proves nothing, so it gets no export with a `requires` or a linear type. There is no `HashMap`, whose table fills words that it reads as bytes. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why. `moq_msf` also refuses `fits`, which would translate, but which the interpreter never ran.
 - **Some exports are called by a script.** `moq_msf`'s own cases make floats of their bits, and `moq_json`'s never call four functions that only a caller needs. So [`msf.mjs`](mir2js/tests/msf.mjs) and [`json.mjs`](mir2js/tests/json.mjs) take the same steps by the exports, and have to give what the interpreter gave.
 - **Text has one `TextEncoder` and one `TextDecoder`** for all calls, as `workerd` keeps the memory of each one: 75 MB over 200,000 calls. [A test](mir2js/tests/text.mjs) counts them.
 
@@ -4841,7 +4841,8 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 [`snek`](snek) checks and proves crates. Each command has a short answer that starts with what failed, and `--json`:
 
 ```bash
-just check moq_ietf --only object  # try the functions whose names start with `object`, in seconds, which proves nothing. Repeat --only for more
+just check moq_ietf --only object,hop # try the functions whose names start with `object` or `hop`, in seconds, which proves nothing
+just lookup length append          # lemmas, specs and contracts of Rattle's libraries with these words in their names, and how to import each
 just prove moq_wire                # prove a crate and all below it, by its name or its folder in rattle/
 just prove --write moq_wire        # and keep its MIR, and rewrite the MIR's hash and the answers, as `just mir` does
 just prove path/to/lib path/to/bin # other folders, first to last. src/, specs/ and proofs/, with no Bazel and no sudo
@@ -4859,6 +4860,10 @@ just prune --dry-run               # say what is old in the cache of proofs, or 
 just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each --dep is a crate of native Rattle that it uses
 just migrate path/to/rust path/to/new --rust # keep it in Rattle's dialect of Rust, and prove only that it is memory-safe
 ```
+
+A failed `just check` prints each open goal. The first few have what is known there and the lines that would answer them, cut short for a whole crate and in full with `--only`, and the log that it names has the rest. A prefix that no function has gets those that someone may have meant, from the crate's compiled bodies.
+
+`just lookup` reads the libraries that proofs get, without AnTT. It prints an import only for what a proof can name, so through modules that are all `pub`, and names the sections whose parameters a lemma takes first. `just test-prove` has AnTT take each import that it can print.
 
 A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`. What rests on contracts of [foreign code](#foreign-calls) says `conditional`, with the names of a program's axioms or of the crates that declare a library's, and never `proven`.
 
@@ -5057,6 +5062,8 @@ path = "rattle/rbsp"
 - **Proven or tested**: with the [pinned Rattle](snek.toml) of this repository, each of these crates is proven here again, for 64 bits, and no verdict of its owner counts. What reads the pins and gets the commits is Rust, which is only **tested**, [without Rattle](snek/src/external/test.rs) and [with it](rattle/test_external.sh) by `just test-external`.
 
 **`snek rs` is the Rust/LLVM backend for bootstrapping**, beside Rattle's own compiler, whose binaries `just prove --executable` makes. `snek rs emit` writes the Rust that a build makes, which only tests check. Both call the [`mir2rs`](mir2rs/src/lib.rs) library, and nothing that proves does. So an edit to the translator makes tests run again, and never a proof. Another translator starts from [`rattle-ir`](rattle-ir/src/lib.rs), the library that reads [a crate's package](#the-package-of-a-crate) for `mir2rs`: it gives the syntax, the types with nothing generic left, their layouts, and the types in each signature. It writes no code.
+
+**[`rattle_ir::mono`](rattle-ir/src/mono.rs) lowers a whole program once, and `mir2llvm` and `mir2js` write what it has.** It fills in every generic argument, finds which functions each table of a `dyn` leads to, and says where each function comes from: its MIR, the target's heap, the backend's runtime, C or a stand-in. Beside that are [what each function may do](rattle-ir/src/mono/effects.rs), such as wait, allocate or loop, and [what the crate exports](rattle-ir/src/export.rs). `snek ffi` and `snek inspect wide` read the first of those. Only a backend whose callers prove nothing asks which exports are safe for them: `mir2js` does, and `mir2llvm` doesn't. `mir2rs` still has all of this on its own. Rattle proves only the MIR that this starts from, and the lowering is **tested**.
 
 ### The package of a crate
 

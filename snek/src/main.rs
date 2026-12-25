@@ -20,8 +20,10 @@ mod ffi;
 mod image;
 mod js;
 mod lines;
+mod lookup;
 mod measure;
 mod mir;
+mod misses;
 mod older;
 mod oracle;
 mod repo;
@@ -34,8 +36,10 @@ mod test;
 #[cfg(unix)]
 mod tester;
 mod upstream;
+mod wide;
 
 use anyhow::{Context, Result, bail, ensure};
+use clap::builder::NonEmptyStringValueParser;
 use clap::{Args, Parser, Subcommand};
 use external::Externals;
 use mir::{Mirs, Named, Releases};
@@ -115,9 +119,9 @@ enum Task {
     Check {
         #[command(flatten)]
         chosen: Chosen,
-        /// Only try the functions whose names start with this, such as `coding-decode`, and not what they call. Give it
-        /// again for more
-        #[arg(long, value_name = "PREFIX")]
+        /// Only try the functions whose names start with this, such as `coding-decode`, and not what they call. Takes more
+        /// than one with commas between, or again
+        #[arg(long, value_name = "PREFIX", value_delimiter = ',', value_parser = NonEmptyStringValueParser::new())]
         only: Vec<String>,
         /// Print just what Rattle prints
         #[arg(long, conflicts_with = "json")]
@@ -178,6 +182,10 @@ enum Task {
         #[arg(long, conflicts_with = "json")]
         raw: bool,
     },
+    /// Find lemmas, specs and contracts of the pinned Rattle's libraries by name, each with the line that imports it
+    ///
+    /// Reads only that checkout, and proves nothing. Exits with 1 if it finds none.
+    Lookup(lookup::Lookup),
     /// Say what each crate is proven, tested or tried as, without running anything
     Status {
         #[command(flatten)]
@@ -304,6 +312,18 @@ enum Inspect {
         program: String,
         #[arg(value_name = "FUNCTION")]
         functions: Vec<String>,
+    },
+    /// List the functions in the MIR of these crates, or of all, that Rattle has proved only for pointers of 64 bits
+    ///
+    /// Those are the ones with a `usize` or `isize` constant that a word of 32 bits can't hold as it stands, or with an atomic of
+    /// 64 bits. It fails if those of the standard library aren't the ones that the catalog lists for it, which only a new Rattle
+    /// changes. It writes no file.
+    Wide {
+        /// What `just stdlib32` found of the library
+        #[arg(long, value_name = "FILE")]
+        catalog: Option<PathBuf>,
+        #[arg(value_name = "CRATE")]
+        programs: Vec<String>,
     },
 }
 
@@ -683,6 +703,7 @@ impl Host {
         );
         let mut outcome = Outcome {
             ok: true,
+            is_narrow: matches!(mode, Mode::Trial { only } if !only.is_empty()),
             ran: Vec::new(),
             reused: 0,
             crates: Vec::new(),
@@ -1233,7 +1254,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             } else {
                 host.chains(&chosen.crates)?
             };
-            let ran = host.run(&chains, &Mode::Trial { only }, Policy::Reuse, Answers::Skip);
+            let mut ran = host.run(&chains, &Mode::Trial { only }, Policy::Reuse, Answers::Skip);
+            if let Ok((outcome, _)) = &mut ran {
+                misses::explain(&host, &chains, outcome);
+            }
             tidy(&host.store, limits);
             finish(ran?, chosen.json, raw)
         }
@@ -1317,6 +1341,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(done)
         }
+        Task::Lookup(it) => lookup::run(&it),
         Task::Status { chosen, target } => {
             let host = Host::open()?;
             let (lines, folders) = host.standings(&chosen.crates, target)?;
@@ -1408,14 +1433,31 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Inspect(Inspect::Mir { program, functions }) => {
             let repo = Repo::find()?;
             let manifest = repo.manifest()?;
-            let digest =
-                mir::committed(&repo.root.join("rattle").join(manifest.folder(&program)?))?;
-            let bytes = Mirs::new(&cache()?, mir::Kind::Mir).read(digest);
-            let bytes = bytes.with_context(|| {
-                format!("this host lacks the MIR of {program}, which `just fetch {program}` gets")
-            })?;
+            let bytes = mir_of(&repo, &manifest, &program)?;
             let text = pkg::text(&bytes, &functions).map_err(|it| anyhow::anyhow!(it))?;
             std::io::stdout().write_all(text.as_bytes())?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::Inspect(Inspect::Wide { catalog, programs }) => {
+            let repo = Repo::find()?;
+            let manifest = repo.manifest()?;
+            let catalog = catalog.unwrap_or_else(|| repo.root.join(wide::CATALOG));
+            let text = fs::read_to_string(&catalog)
+                .with_context(|| format!("can't read {}", catalog.display()))?;
+            let catalog = wide::Catalog::read(&text)?;
+            let programs = match programs.is_empty() {
+                true => manifest.programs().map(|it| it.0.to_owned()).collect(),
+                false => programs,
+            };
+            for name in programs {
+                let bytes = mir_of(&repo, &manifest, &name)?;
+                let program = pkg::program(&bytes).map_err(|it| anyhow::anyhow!(it))?;
+                let found = catalog.check(&program);
+                print!(
+                    "{}",
+                    found.with_context(|| format!("in {name}"))?.text(&name)
+                );
+            }
             Ok(ExitCode::SUCCESS)
         }
         Task::List { program } => {
@@ -1487,6 +1529,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Js(it) => js::run(it).map(|()| ExitCode::SUCCESS),
         Task::Ffi(task) => ffi::run(task).map(|()| ExitCode::SUCCESS),
     }
+}
+
+/// The JSON of a crate's MIR, which this host has to have.
+fn mir_of(repo: &Repo, manifest: &Manifest, name: &str) -> Result<Vec<u8>> {
+    let folder = repo.root.join("rattle").join(manifest.folder(name)?);
+    let bytes = Mirs::new(&cache()?, mir::Kind::Mir).read(mir::committed(&folder)?);
+    bytes.with_context(|| {
+        format!("this host lacks the MIR of {name}, which `just fetch {name}` gets")
+    })
 }
 
 fn main() -> ExitCode {

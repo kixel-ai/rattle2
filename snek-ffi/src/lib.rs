@@ -3,7 +3,7 @@
 //! Rattle proves those functions with the crate, and `mir2llvm` makes the library of their MIR. The headers, all other languages and
 //! the Rust of Python's extension are only tested.
 //!
-//! - [`collect`] fills an [`ir::Api`] from a crate's package, with the [`leaf`] facts of its functions.
+//! - [`collect`] fills an [`ir::Api`] from a crate's package, with the [effects](rattle_ir::mono::effects) of its functions.
 //! - [`abi`] decides each C name and signature, which [`header`] and [`mod@rattle`] then write. [`cpp`] writes C++
 //!   over that, and [`go`] Go.
 //! - [`python`] writes an extension that calls the crate's Rust as [`call`] says, with no C between.
@@ -20,7 +20,6 @@ pub mod cpp;
 pub mod go;
 pub mod header;
 pub mod ir;
-pub mod leaf;
 pub mod lock;
 pub mod name;
 mod package;

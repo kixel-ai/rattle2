@@ -6,12 +6,14 @@ use crate::ir::{
     Access, Api, Arg, Closure, Enum, Field, Form, Function, Int, Mutability, Object, Opaque, Param,
     Receiver, Record, Type, Variant,
 };
-use crate::leaf::{Leaf, Walk};
 use crate::name::{join, single, snake};
 use mir2rs::api::{self, Form as Shape, Kind, Named};
+use rattle_ir::export::ExportSchema;
+use rattle_ir::mono::effects::EffectFlags;
+use rattle_ir::mono::{Request, lower};
 use rattle_ir::surface::{Callback, Surface};
 use rattle_ir::syntax::Format;
-use rattle_ir::types;
+use rattle_ir::types::Types;
 use std::collections::HashMap;
 
 type Result<T> = std::result::Result<T, String>;
@@ -19,13 +21,7 @@ type Result<T> = std::result::Result<T, String>;
 /// What safe Rust can call of a proven crate, or of a library of several.
 pub fn collect(source: &mir2rs::Library) -> Result<(Api, Sources)> {
     let made = source.api()?;
-    let mut types = types::Types::new(&source.program);
-    let mut walk = Walk::new(&mut types, &source.stand_ins);
-    let leaves: HashMap<&str, Leaf> = (made.functions.iter())
-        .filter(|it| it.is_total)
-        .map(|it| (it.path.as_str(), walk.leaf(&it.path)))
-        .collect();
-    let mut api = convert(&source.name, &made, &leaves)?;
+    let mut api = convert(&source.name, &made, &effects(source, &made))?;
     api.crates.clone_from(&source.crates);
     let sources = sources(&source.name, &made);
     Ok((api, sources))
@@ -62,7 +58,24 @@ fn sources(name: &str, made: &api::Api) -> Sources {
     Sources { types, functions }
 }
 
-fn convert(name: &str, made: &api::Api, leaves: &HashMap<&str, Leaf>) -> Result<Api> {
+/// What each function that Rattle proved to end may do, by its path. One that isn't here may do anything.
+fn effects<'a>(source: &mir2rs::Library, made: &'a api::Api) -> HashMap<&'a str, EffectFlags> {
+    let stand_ins: Vec<String> = source.stand_ins.keys().cloned().collect();
+    let mut types = Types::new(&source.program);
+    let mut exports = ExportSchema::new(Vec::new(), None, &stand_ins);
+    let mut paths = Vec::new();
+    for it in made.functions.iter().filter(|it| it.is_total) {
+        if exports.add(&mut types, &it.path, &[], None).is_ok() {
+            paths.push(it.path.as_str());
+        }
+    }
+    let unit = lower(types, exports, &Request::default());
+    let own = unit.exports.functions().zip(paths);
+    own.filter_map(|((_, it), path)| Some((path, unit.effects[it.function?])))
+        .collect()
+}
+
+fn convert(name: &str, made: &api::Api, effects: &HashMap<&str, EffectFlags>) -> Result<Api> {
     let mut collector = Collector {
         name,
         made,
@@ -79,7 +92,7 @@ fn convert(name: &str, made: &api::Api, leaves: &HashMap<&str, Leaf>) -> Result<
     }
     for it in &made.functions {
         collector
-            .function(it, leaves.get(it.path.as_str()).copied())
+            .function(it, effects.get(it.path.as_str()).copied())
             .map_err(|error| format!("no C form of {}: {error}", it.path))?;
     }
     for it in &made.conversions {
@@ -482,7 +495,7 @@ impl<'a> Collector<'a> {
 
     // ---- Functions
 
-    fn function(&mut self, it: &api::Function, leaf: Option<Leaf>) -> Result<()> {
+    fn function(&mut self, it: &api::Function, effects: Option<EffectFlags>) -> Result<()> {
         let owner = (it.owner.as_ref())
             .map(|it| match self.types.get(path_of(it)) {
                 Some(ty) => Ok(ty.clone()),
@@ -506,11 +519,13 @@ impl<'a> Collector<'a> {
             access: Access::Call,
         })?;
         function.total = it.is_total;
-        // The walk of its MIR sees nothing of what the glue drops around it.
+        // Its MIR says nothing of what the glue drops around it.
         let is_dropping = self.is_dropping(owner, &function);
-        let leaf = leaf.filter(|_| !is_dropping);
-        function.no_foreign_callback = leaf.is_some_and(|it| it.no_foreign_callback);
-        function.no_block = leaf.is_some_and(|it| it.no_block);
+        let effects = effects.filter(|_| !is_dropping);
+        // The committed surfaces promise nothing of a function that recurses, though its effects say whether it calls back.
+        let unsure = EffectFlags::MAY_CALLBACK | EffectFlags::RECURSES;
+        function.no_foreign_callback = effects.is_some_and(|it| !it.intersects(unsure));
+        function.no_block = effects.is_some_and(EffectFlags::is_leaf);
         match owner {
             Some(owner) => self.methods(owner).push(function),
             None => self.api.functions.push(function),

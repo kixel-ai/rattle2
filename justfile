@@ -21,10 +21,16 @@ fix:
 toolchain:
     rattle/toolchain.sh
 
-# Try the proofs of a crate in seconds, or with `--only NAME` those of a function. It proves nothing.
+# Try the proofs of a crate in seconds, or with `--only NAME,NAME` those of some functions. It proves nothing.
 [group('core')]
 check *arguments: toolchain
     quest gate rattle/snek.sh check {{ arguments }}
+
+# Find lemmas, specs and contracts of the pinned Rattle's libraries whose names have all these words, each with the line that imports it.
+[group('core')]
+[positional-arguments]
+lookup +words: toolchain
+    rattle/snek.sh lookup "$@"
 
 # Prove crates of Rattle, by name or folder. A program's MIR goes to .tmp/proofs/NAME.mir.
 [group('core')]
@@ -251,11 +257,11 @@ stdlib:
 stdlib32: toolchain
     quest gate --timeout 2h rattle/stdlib32/run.sh
 
-# Print which functions of these programs, or of all that we translate, are proved only for pointers of 64 bits. Takes a second for each.
+# Print which functions of these programs, or of all that we translate, are proved only for pointers of 64 bits.
 [group('spikes')]
 stdlib32-programs *programs:
     rattle/snek.sh fetch {{ programs }} >&2
-    quest gate python3 -I rattle/stdlib32/reach.py {{ programs }}
+    quest gate rattle/snek.sh inspect wide {{ programs }}
 
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 [group('core')]

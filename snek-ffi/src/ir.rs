@@ -385,9 +385,9 @@ pub struct Function {
     /// Whether Rattle proved that it ends, and that it never panics.
     pub total: bool,
     /// Whether no code that it can reach is foreign, a callback or a Rust stand-in, nor may the glue drop another value around
-    /// it. See [`crate::leaf`].
+    /// it. See [`rattle_ir::mono::effects`].
     pub no_foreign_callback: bool,
-    /// Whether no code that it can reach waits, loops, allocates or frees. See [`crate::leaf`].
+    /// Whether no code that it can reach waits, loops, allocates or frees. See [`rattle_ir::mono::effects`].
     ///
     /// As `no_foreign_callback`, it is about the crate's own code and what that drops, and not about what a binding does to
     /// pass values: C's allocates handles, and takes the locks of the allocator and of the runtime's pools. No thread holds one

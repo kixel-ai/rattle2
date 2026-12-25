@@ -1,7 +1,8 @@
 //! The functions that cross between a library and C, and what is taken as given of C.
 
-use rattle_ir::interface::{Interface, declared};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::interface::Interface;
+use crate::syntax::Program;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 
 type Result<T> = std::result::Result<T, String>;
@@ -45,7 +46,7 @@ const HEAD: &str = "the proof holds only if C keeps these contracts and none of 
 const WHY: &str = "    // Why: ";
 
 /// The bits of each number in the array that C has a value as, and how many there are.
-pub(crate) fn numbers(text: &str) -> Result<(u32, u64)> {
+pub fn numbers(text: &str) -> Result<(u32, u64)> {
     let inner = text.strip_prefix("[u").and_then(|it| it.strip_suffix(']'));
     let (bits, count) = inner.and_then(|it| it.split_once("; ")).unwrap_or_default();
     match (bits, count.parse()) {
@@ -58,7 +59,7 @@ pub(crate) fn numbers(text: &str) -> Result<(u32, u64)> {
 
 impl Binding {
     /// Refuses a name that C can't have, or has already, and a path of the wrong kind.
-    pub(crate) fn check(&self, interface: Option<&Interface>) -> Result<()> {
+    pub fn check(&self, interface: Option<&Interface>) -> Result<()> {
         let mut names = BTreeSet::new();
         let imports = self.imports.iter().filter(|it| it.1 != CALLED);
         for (path, name) in self.exports.iter().chain(imports) {
@@ -92,12 +93,34 @@ impl Binding {
         Ok(())
     }
 
-    /// The path and C's name of each import, by the path that MIR has for it.
-    pub(crate) fn symbols(&self) -> BTreeMap<String, (&str, &str)> {
-        let imports = self.imports.iter();
-        imports
-            .map(|(path, name)| (declared(path), (path.as_str(), name.as_str())))
-            .collect()
+    /// Refuses a type that the program and its crates don't have, and one that C is said to have in two ways. MIR has no type that
+    /// nothing makes or looks into, as that of a callback.
+    pub fn check_types(&self, program: &Program, interface: Option<&Interface>) -> Result<()> {
+        let kinds: [(&str, Vec<&String>); 5] = [
+            ("opaque", self.opaque.iter().collect()),
+            ("a handle", self.handles.iter().collect()),
+            ("a pointer", self.pointers.iter().collect()),
+            ("a borrow", self.borrows.iter().collect()),
+            ("a value", self.values.keys().collect()),
+        ];
+        let mut seen: HashMap<&str, &str> = HashMap::new();
+        for (kind, paths) in kinds {
+            for it in paths {
+                let is_public = interface.is_some_and(|all| all.types.contains_key(it));
+                if !is_public && !program.definitions.contains_key(it) {
+                    return Err(format!(
+                        "{it} can't be {kind}: this program has no such type"
+                    ));
+                }
+                if let Some(other) = seen.insert(it, kind) {
+                    return Err(format!("{it} is {other}, so it can't be {kind} too"));
+                }
+            }
+        }
+        for (it, text) in &self.values {
+            numbers(text).map_err(|error| format!("{it} can't be a value: {error}"))?;
+        }
+        Ok(())
     }
 
     /// What a proof takes as given of C, and no more: the contract of each import. A file of the crate has this text, with a line for

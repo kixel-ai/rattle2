@@ -8,7 +8,7 @@ use crate::emit::Emitter;
 use crate::value;
 use rattle_ir::types::{Id, Result, Type};
 
-impl Emitter<'_, '_> {
+impl Emitter<'_> {
     /// Whether a value of this type has the number of a variant in it.
     pub(crate) fn has_variant(&mut self, ty: Id) -> Result<bool> {
         // Of these C has an address or bytes that only we wrote, and room may have no value yet.
@@ -17,11 +17,11 @@ impl Emitter<'_, '_> {
         }
         match self.types.get(ty).clone() {
             Type::Array(it, _) => self.has_variant(it),
-            Type::Named(path, arguments) => {
+            Type::Named(..) => {
                 if !self.is_struct(ty)? {
                     return Ok(true);
                 }
-                for it in self.types.variants(&path, &arguments)?.concat() {
+                for it in self.types.variants(ty)?.concat() {
                     if self.has_variant(it)? {
                         return Ok(true);
                     }
@@ -45,11 +45,11 @@ impl Emitter<'_, '_> {
             }
             return Ok(());
         }
-        let Type::Named(path, arguments) = self.types.get(ty).clone() else {
+        let Type::Named(..) = self.types.get(ty) else {
             return Ok(());
         };
         let layout = self.layout(ty)?;
-        let variants = self.types.variants(&path, &arguments)?;
+        let variants = self.types.variants(ty)?;
         let is_struct = self.is_struct(ty)?;
         let id = code.number();
         if !is_struct {

@@ -6,7 +6,7 @@ Remove the broken, unshipped `wasm2lean/` proofs and their leaf-only shims (`rat
 
 ## Plan
 
-Decided 2026-12-24: ✅ delete `wasm2lean/` and replace it with automated `mir2llvm` translation validation (`MIR` ↔ `-O0` LLVM IR SMT bisimulation + Alive2 on `opt -O3`) (rejected: repairing `auth`/`packet` on `mir2rs`+`rustc` with a CI hash gate; retargeting minimal leaves onto `mir2wasm`; deleting without replacement TV).
+Decided 2026-12-24 (updated 2026-12-25 after the `mir2llvm-tv` spike): ✅ delete `wasm2lean/` and replace it with automated `mir2llvm` `MIR → -O0 LLVM IR` SMT bisimulation, dropping Alive2 `opt -O3` validation for now (rejected: repairing `auth`/`packet` on `mir2rs`+`rustc` with a CI hash gate; retargeting minimal leaves onto `mir2wasm`; building a custom LLVM-23 Alive2 pass plugin; deleting without replacement TV).
 
 Culprit of the #255 drift: commit `527b8781` introduced `rt::TwoBytes` in `mir2rs` for 2-byte enums (`Option<u8>`), invalidating the pinned `auth` and `packet` `.wasm` hashes and breaking `wasm2lean/auth/Proof.lean` and `wasm2lean/packet/Reader.lean` without CI noticing. Because nothing ships standalone `mir2rs`+`rustc` `.wasm` leaves (`mir2llvm` owns native FFI, `mir2js` owns web, and `moq_auth` is scheduled to graduate out of `rattle2`), maintaining brittle LLVM-pattern Lean proofs slows `mir2rs` without protecting shipping artifacts.
 
@@ -28,7 +28,6 @@ Culprit of the #255 drift: commit `527b8781` introduced `rt::TwoBytes` in `mir2r
 
 ## Related
 
-- [Validate mir2llvm opt -O3 passes with Alive2](/quest/m12/mir2llvm-tv/alive2-opt-gate.md) - automated optimization-pass validation replacing `wasm2lean`
 - [SMT translation validation for mir2llvm MIR to LLVM IR](/quest/m12/mir2llvm-tv/mir-ir-bisim.md) - automated lowering validation replacing `wasm2lean`
 - [Retire moq_auth shadow port after moq graduation](/quest/m14/retire-moq-auth.md) - no longer needs to repoint `wasm2lean/auth`
 

@@ -420,6 +420,7 @@ impl Cases {
             exports: names("f", "f"),
             opaque: ["t::Object".to_string()].into(),
             handles: BTreeSet::new(),
+            pointers: BTreeSet::new(),
             imports: names("g", "g"),
         }
     }

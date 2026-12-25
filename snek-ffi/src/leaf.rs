@@ -4,7 +4,6 @@
 //!
 //! Rattle proves the MIR, and not this walk, which only tests check.
 
-use rattle_ir::plant;
 use rattle_ir::syntax::{Callee, Generic, Intrinsic, Rvalue, Statement, Vector};
 use rattle_ir::types::{Environment, HEAP, Id, Types, lookup};
 use std::collections::{BTreeMap, HashMap};
@@ -65,12 +64,12 @@ impl<'t, 'p> Walk<'t, 'p> {
         match self.known.get(&instance) {
             Some(Some(it)) => return *it,
             // It calls itself, and nobody knows yet what else it does.
-            Some(None) => return plant!(Leaf::NO, "leaf-recursion" => Leaf::YES),
+            Some(None) => return Leaf::NO,
             None => {}
         }
         let (path, arguments) = &instance;
         let of = path.split("::").next().unwrap_or_default();
-        if plant!(self.stand_ins.contains_key(of), "leaf-stand-in" => false) {
+        if self.stand_ins.contains_key(of) {
             return Leaf::NO;
         }
         // Rust's allocator takes the place of Rattle's own heap.
@@ -118,7 +117,7 @@ impl<'t, 'p> Walk<'t, 'p> {
             Statement::Loop(body) => {
                 let body = self.statements(body, environment);
                 Leaf {
-                    no_block: plant!(false, "leaf-loop" => body.no_block),
+                    no_block: false,
                     ..body
                 }
             }
@@ -160,7 +159,7 @@ impl<'t, 'p> Walk<'t, 'p> {
     }
 
     fn callee(&mut self, callee: &Callee, environment: &Environment) -> Leaf {
-        let unknown = plant!(Leaf::NO, "leaf-dyn" => Leaf::YES);
+        let unknown = Leaf::NO;
         match callee {
             Callee::Function(path, arguments) => match all_known(arguments, environment) {
                 Some(arguments) => self.function((path.clone(), arguments)),
@@ -177,7 +176,7 @@ impl<'t, 'p> Walk<'t, 'p> {
                     Err(_) => unknown,
                 }
             }
-            Callee::Indirect(_) => plant!(Leaf::NO, "leaf-pointer" => Leaf::YES),
+            Callee::Indirect(_) => Leaf::NO,
         }
     }
 }
@@ -186,7 +185,7 @@ impl<'t, 'p> Walk<'t, 'p> {
 fn value_leaf(value: &Rvalue) -> Leaf {
     let no_block = match value {
         Rvalue::Intrinsic(it, ..) => match it {
-            Intrinsic::Wait => plant!(false, "leaf-futex" => true),
+            Intrinsic::Wait => false,
             Intrinsic::Wake | Intrinsic::SystemCall(_) => false,
             Intrinsic::OverflowingAdd
             | Intrinsic::OverflowingSub

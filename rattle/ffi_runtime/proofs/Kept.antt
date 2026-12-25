@@ -5,33 +5,25 @@ from Prim.Native.Nat use ℕ, suc, ◌≤◌
 from Rattle.core.specs.Cells.Counting {𝓁} use halved_times
 from RattleContracts.Threads.Keys {𝓁} use key
 from RattleSep.Statements.Effects {𝓁} use addressing_part
-use Rattle.alloc.contracts {𝓁} as alloc
-from Rattle.alloc.specs.Heap use allocation
-from Rattle.alloc.specs.Lemmas.Blocks {𝓁} use allocation_defining, allocation_span
-from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use
-    and_scalar, asking_only, calls_down, finding, naming_latest_pointer, only_starred, passing_in, starred_part, with_plain
-from Rattle.core.specs.Lemmas.Steps.Calling {𝓁} use with_ghost
-from Rattle.core.specs.Lemmas.Steps.Entering {𝓁} use entered, passed_on
-from Rattle.core.specs.Lemmas.Steps.Invoking use invoking
-from Rattle.core.specs.Lemmas.Steps.Unlimited {𝓁} use implementing_plain
+from Rattle.core.specs.Lemmas.Steps.ByHand {𝓁} use typing_latest
 from Rattle.core.specs.Lemmas.Steps.Wrappers {𝓁} use
     Means, as_tuple, look_at, owned_in, owned_out, tuple_in, tuple_parts, with_a_parameter, without_parameters
 from Rattle.core.specs.Lemmas.Threads.Threadless {𝓁} use in_core
-from Rattle.core.specs.Lemmas.Tokens {𝓁} use bounded_callee
 from Rattle.core.specs.Lemmas.Written use asked_possible, with_clause
 from Rattle.core.specs.Unsafe.Memory use value_at
 use Rattle.ffi_runtime.contracts {𝓁} as contracts
 use Rattle.ffi_runtime.crate.goals {𝓁} as goals
 from Rattle.ffi_runtime.crate.proofs.Lasting {𝓁} use idle_shares
 use Rattle.ffi_runtime.crate.src
-from Rattle.ffi_runtime.specs.Kept use Place, holding, keeps, kept_definition, lends, lent_definition, read
+from Rattle.ffi_runtime.specs.Kept use Place, holding, keeps, kept_definition, lends, lent_definition, read, stays
+from Rattle.ffi_runtime.specs.Block use spot_definition
 from Rattle.ffi_runtime.specs.Life use
-    as_now, atom_in, counter_in, ended_definition, idle_definition, is_going_on, lasting, name_in, now_in, piece_definition
+    as_now, atom_in, counter_in, ended_definition, idle_definition, in_part, is_going_on, lasting, name_in, now_in, piece_definition, piece_lent
 use Rattle.ffi_runtime.types {𝓁} as types
 from Rattle.std.specs.Lemmas.Threadless {𝓁} use in_std
 from RattleAssertions.Assertion {𝓁} use Assertion, Resources, emp, ◌∗◌, ◌⊢◌
 from RattleAssertions.Quantifiers use exists
-from RattleAssertions.Shares use whole
+from RattleAssertions.Shares use Share, whole
 from RattleContracts.Forms.Facts use by_fact
 from RattleContracts.Steps use implementing
 from RattleContracts.Steps {𝓁, 𝓁} use leaving
@@ -50,7 +42,7 @@ from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
 from RattleOwnership.Stored.Setting {𝓁} use Defines, included
 from RattleOwnership.Stored.World {𝓁} use world, ◌⇛◌
-from RattleOwnership.References use pointer_model, variant
+from RattleOwnership.References use pointer_from, variant
 from RattleOwnership.Values use first_value, other_values, pointer_of
 from RattleSep.Obtaining use learn
 from RattleSep.Statements.Copies {𝓁} use past_copies
@@ -58,27 +50,27 @@ from RattleSep.Statements.Steps {𝓁} use assigning, returning, rewriting, typi
 from RattleSep.Statements.Scalars use as_non_null
 from RattleSpecs.Contract {𝓁} use the_logic
 from RattleSpecs.Markers {𝓁} use CopyLaws
-from RattleSpecs.Proofs.SepAssertion {𝓁} use under, alone, along, assoc, assoc', comm, first, itself, mono, same, second, ◌⨾◌
+from RattleSpecs.Proofs.SepAssertion {𝓁} use under, alone, along, assoc, assoc', comm, first, itself, mono, same, second, add_emp, ◌⨾◌
 from RattleSpecs.Proofs.SepObtaining use obtain
-from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside
+from RattleSpecs.Proofs.SepQuantifiers use choosing, for_each, for_each_beside, give
 from RattleSpecs.Proofs.SepScript {𝓁} use basic, begin, by, entailed, finish, have, update, ◌>>=◌, ◌>>◌
 from RattleStatements.Proofs.Calls {𝓁} use goal_contract, known_by
 from RattleStatements.Use {𝓁} use calls_function
 from RattleContracts.Copy {𝓁} use start_reading
 from RattleOwnership.Lifetime use Lifetime
 from RattleOwnership.Proofs.Lifetime use ⊑_trans
-from RattleSep.Places.Laws {𝓁} use points_join, points_split
-from RattleSep.Script {𝓁} use both_twice
+from RattleSep.Places.Laws {𝓁} use points_join, points_place, points_split
+from RattleSep.Script {𝓁} use both_twice, ◌▸◌
 from RattleStatements.Proofs.DataType {𝓁} use parameters_vary, same_fixed_part
 from RattleStatements.Proofs.Variance {𝓁} use as_equal
 from RattleTypes.Lifetime use meet_left, meet_right, ⊑_refl
 from RattleGenerated.Logic.Types.Markers {𝓁} use HasHead
 from RattleTypes.Builtin.Owned {𝓁} use data_in
-from RattleTypes.Builtin.Shared {𝓁} use borrow_peek, both_included, freeze_bytes, lent_place, place_lent, readable, ref_in, ref_out
+from RattleTypes.Builtin.Shared {𝓁} use borrow_peek, both_included, freeze_bytes, lend_shared, readable, ref_in, ref_out, shared_back
 from RattleTypes.Observing use observed_always
 from RattleTypes.Pin {𝓁} use never_pinned
 from RattleTypes.Rules.Borrows {𝓁} use
-    borrow_open, fractured_included, fractured_twice, lend, lend_one, outlives, take_back
+    borrow_open, borrow_split, fracture, fractured_included, fractured_twice, lend, lend_one, outlives, take_back
 from RattleTypes.Rules.Inclusion {𝓁} use included_trans, included_twice
 from RattleTypes.Rules.Ownership {𝓁} use Shares, share, shared_included, shared_twice
 from RattleTypes.Rules.Threadless {𝓁} use as_it_is_sync, by_shape
@@ -113,13 +105,28 @@ value_agrees agrees = record {
         (agrees.on (right_of m) (omega (small, right_is_smaller m)));
 }
 
+stays_agree : {T : Type 0} {limit : ℕ} {f g : Model → T}
+    → AgreeBelow limit f g → AgreeBelow limit (stays f) (stays g)
+stays_agree agrees = record {
+  on = λ m small.
+      ap (λ value. record { atom = name_in m; at = pointer_from (left_of (right_of m)); value = value })
+        (agrees.on (right_of (right_of m)) (omega (small, right_is_smaller m, right_is_smaller (right_of m))));
+}
+
 pub kept-Kept-agrees-by_hand : goals.kept-Kept-agrees
-kept-Kept-agrees-by_hand _ _ _ _ _ _ agrees = value_agrees agrees
+kept-Kept-agrees-by_hand _ _ _ _ _ _ agrees = stays_agree agrees
 
 pub kept-Lent-agrees-by_hand : goals.kept-Lent-agrees
 kept-Lent-agrees-by_hand _ _ _ _ _ _ agrees = value_agrees agrees
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
+  pub spot_means : Defines types.block-Spot-head.id
+        (λ a. spot_definition (fixed_in a).self (parameter_in types.block-Spot-head a 0))
+      → (X : Name)
+      → Means types.block-Spot-head.id (arguments_of (types.block-Spot-name X))
+          (spot_definition (concrete_of (types.block-Spot-name X)) X)
+  spot_means defines X = with_a_parameter types.block-Spot-head.id spot_definition X defines
+
   kept_means : Defines types.kept-Kept-head.id
         (λ a. kept_definition (fixed_in a).self (parameter_in types.kept-Kept-head a 0))
       → (T : Name)
@@ -226,59 +233,53 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       let all = goals.kept-impl-Kept-T-new-uses in
       let K = known_by G B.callees all uses in
       let has = use_among G B.callees all uses in
-      let into_raw = alloc.boxed-impl-Box-T-into_raw_linear-contract in
-      implementing_plain src.kept-impl-Kept-T-new [ concrete_of x.T.name ]
-        contracts.kept-impl-Kept-T-new-contract none B x K refl refl
-        λ no_limit (a, _) τ t lasts suits. do
-          let instance unlimited = no_limit
-          let instance calm = entered B t suits
+      implementing src.kept-impl-Kept-T-new [ concrete_of x.T.name ]
+        (goal_contract contracts.kept-impl-Kept-T-new-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
           let T = x.T.name
-          let m = left_of a.models
+          let s = left_of a.models
+          let m = right_of s
           let atom = left_of (right_of a.models)
           let Self = concrete_of (types.kept-Kept-name T)
-          have [ "pre" ] [ "value" ] (first _ ⨾ first _)
-          past_copies refl
-          raw ←
-              invoking τ t
-                (bounded_callee G B into_raw (record { T = x.T }) (has (calls_function into_raw) refl) (tt, met))
-                (passing_in [] [ m ] [ first_value a.values ]) [ "value" ] "block" refl
-                (⊑_trans lasts (meet_right (a.ghost.0 0) _))
-                (passed_on B t _ suits) (calls_down B 1)
-                (alone ⨾ mono alone (alone ⨾ mono (observed_always λ _. asking_only B.wanted tt) itself))
-          let p = pointer_of raw
-          have [ "block" ] [ "place", "block" ]
-              (starred_part _ _ (λ q. mean (value_at T q m) ∗ mean (allocation T q 1)) raw)
-          naming_latest_pointer refl λ typed. typed
+          have [ "pre" ] [ "spot" ] (
+              first _ ⨾ first _
+              ⨾ owned_out (spot_means (has contracts.block-Spot-ownership refl) T) (concrete_of (types.block-Spot-name T)) s _)
+          z ← obtain "spot" itself
+          let p = z.0
+          have [ "spot" ] [ "is", "place" ] itself
+          is_at ← obtain "is" itself
+          is_place ← learn [ "place" ] (for_each λ w. first _ ⨾ points_place _ whole _ w)
+          rewriting 0 refl (sym z.1)
           past_copies refl
           assigning refl
-          let ν = lasting (number_of atom)
-          have [ "place" ] [ "place" ] (place_lent m p T)
-          update [ "place" ] [ "borrow", "lender" ] (lend emp ν (flent_place T whole m p))
-          update [ "borrow" ] [ "shared" ] (share emp ν T whole m p)
-          span ← learn [ "block" ] (allocation_span T p 1)
-          typed ← typing 3 refl
-          let at : Place = (p, as_non_null {v = ptr p} span.not_null typed)
+          typed ← typing_latest refl
+          let at : Place = (p, as_non_null {v = ptr p} is_place.not_null typed)
+          past_copies refl
+          assigning refl
           assigning refl
           assigning refl
           returning refl
+          let ν = lasting (number_of atom)
+          update [ "place" ] [ "shared", "lender" ] (lend_shared emp m p ν T)
           let Result =
               ((contracts.kept-impl-Kept-T-new-contract.at_generics S.declarations x).callable.stated
                 a.ghost).result
           let LentSelf = concrete_of (types.kept-Lent-name T)
-          let one = pair atom m
-          let both = variant 0 [ one, one ]
-          leaving [ "lender", "block", "shared" ] refl (
+          let one = pair atom s
+          let two = pair atom m
+          let both = variant 0 [ one, two ]
+          leaving [ "lender", "shared" ] refl (
               choosing _ both (
-                assoc' _ _ _
-                ⨾ mono
-                    (mono itself (allocation_defining T p 1)
+                mono
+                    (add_emp ⨾ mono (give is_at) itself
                       ⨾ choosing _ (p, refl) itself
                       ⨾ owned_in (kept_means (has contracts.kept-Kept-ownership refl) T) Self one (holding Self p))
                     (choosing _ (at, refl) itself
                       ⨾ owned_in (lent_means (has contracts.kept-Lent-ownership refl) (arguments_of (types.kept-Lent-name T)))
-                          LentSelf one (holding LentSelf p)
+                          LentSelf two (holding LentSelf p)
                       ⨾ alone)
-                ⨾ data_in ⦃B = G.runtime.builtins⦄
+                ⨾ data_in
                     (structure_in (as_tuple Result 2) S.declarations (tuple_parts Result).1) both
                     (aggregate (concrete_of Result) 0 (to_values [ holding Self p, holding LentSelf p ])) refl
                 ⨾ tuple_in Result 2 (has (fields_use (as_tuple Result 2)) refl) both _
@@ -289,15 +290,14 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
       let all = goals.kept-impl-Kept-T-end-uses in
       let K = known_by G B.callees all uses in
       let has = use_among G B.callees all uses in
-      let from_raw = alloc.boxed-impl-Box-T-from_raw-contract in
-      implementing_plain src.kept-impl-Kept-T-end [ concrete_of x.T.name ]
-        contracts.kept-impl-Kept-T-end-contract none B x K refl refl
-        λ no_limit (a, _) τ t lasts suits. do
-          let instance unlimited = no_limit
-          let instance calm = entered B t suits
+      implementing src.kept-impl-Kept-T-end [ concrete_of x.T.name ]
+        (goal_contract contracts.kept-impl-Kept-T-end-contract none B x) K refl refl
+        λ (a, _) τ t lasts _. do
+          let instance builtins = G.runtime.builtins
           let T = x.T.name
           let m = left_of a.models
           let Self = concrete_of (types.kept-Kept-name T)
+          let Spots = concrete_of (types.block-Spot-name T)
           let ended_is = without_parameters types.life-Ended-head (λ _. ended_definition)
               (has contracts.life-Ended-ownership refl)
           facts ← learn [ "pre" ] (second _ ⨾ asked_possible _)
@@ -309,37 +309,32 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           z ← obtain "kept" itself
           let p = z.0
           rewriting 0 refl (sym z.1)
-          have [ "kept" ] [ "lender", "block" ] itself
+          have [ "kept" ] [ "is", "lender" ] itself
+          is_at ← obtain "is" itself
           update [ "lender", "dead" ] [ "place", "_" ] (
-              take_back emp 0 (lasting (name_in m)) (flent_place T whole (right_of m) p))
-          have [ "place" ] [ "place" ] (lent_place (right_of m) p T)
+              shared_back emp (lasting (name_in m)) T (right_of (right_of m)) p)
           past_copies refl
           assigning refl
-          past_copies refl
-          boxed ←
-              invoking τ t
-                (bounded_callee G B from_raw (record { T = x.T }) (has (calls_function from_raw) refl) (tt, met))
-                (with_ghost (record { lower = record { model = right_of m } }) [ pointer_model p ] [ ptr p ])
-                [ "place", "block" ] "box" refl lasts (passed_on B t _ suits) (calls_down B 1)
-                (only_starred (and_scalar G _ (ptr p) itself) λ _. asking_only B.wanted tt)
-          o ← obtain "box" itself
-          have [ "box" ] [ "box", "_", "is" ] itself
-          is_value ← obtain "is" itself
-          _ ← obtain "box" itself
+          assigning refl
           returning refl
-          leaving [ "box" ] refl (
-              choosing _ o.0 (with_clause λ _. ap (x.T.decode _) is_value))
+          leaving [ "place" ] refl (
+              choosing _ (right_of m) (
+                add_emp ⨾ mono (give is_at) itself ⨾ choosing _ (p, refl) itself
+                ⨾ owned_in (spot_means (has contracts.block-Spot-ownership refl) T) Spots (right_of m) (holding Spots p)
+                ⨾ with_clause λ _. refl))
 
   -- Whoever may read a piece knows that its life lasts as long.
   pub piece_shares : (m : Model) (l : Pointer) (ϝ κ : Lifetime) (b : Name) (β : Lifetime)
       → Means types.life-Piece-head.id b piece_definition
       → Shares (item (concrete_of types.life-Piece-name) types.life-Piece-head.id b) piece_definition ϝ κ β m l
-          (included κ (lasting (atom_in (now_in m))))
+          (mean (piece_lent κ m))
   piece_shares m l ϝ κ b β below =
       let Self = concrete_of types.life-Piece-name in
       let T = item Self types.life-Piece-head.id b in
+      let name = name_in m in
       let atom = atom_in (now_in m) in
       let counter = counter_in (now_in m) in
+      let says = λ (q : Share). fvariable name q (as_now atom counter) in
       record {
         begins = λ r G σ lasts _. by do
           begin [ "borrow", "alive" ]
@@ -349,17 +344,18 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           have [ "all" ] [ "_", "borrow", "alive" ] itself
           update [ "borrow", "alive" ] [ "opened", "piece" ] (borrow_open G σ (fown T m v) lasts)
           k ← obtain "piece" (owned_out below Self m v)
-          have [ "piece" ] [ "atom", "name", "key" ] (assoc _ _ _)
           let share = halved_times (suc k)
-          let rest = mean (fvariable (name_in m) share (as_now atom counter)) ∗ key counter 0 k
-          update [ "opened", "atom", "name", "key" ] [ "atom", "_", "alive" ] (
-              lend_one G rest σ (fown T m v) (is_going_on atom share) (⊑_refl {α = β})
-                (assoc' _ _ _ ⨾ choosing _ k itself ⨾ owned_in below Self m v))
+          update [ "opened", "piece" ] [ "part", "_", "alive" ] (
+              lend_one G (key counter 0 k) σ (fown T m v) (in_part name atom counter share) (⊑_refl {α = β})
+                (choosing _ k itself ⨾ owned_in below Self m v))
+          update [ "part", "alive" ] [ "atom", "name", "alive" ] (
+              borrow_split G σ (is_going_on atom share) (says share) lasts)
           update [ "atom" ] [ "included" ] (outlives G β atom λ _. share)
-          finish [ "included", "alive" ] itself;
+          update [ "name" ] [ "name" ] (fracture G β says share)
+          finish [ "included", "name", "alive" ] (assoc' _ _ _);
         begins_pinned = tt;
-        twice = included_twice _ _;
-        shortens = included_trans _ _ _;
+        twice = both_twice (included_twice _ _) (fractured_twice _ _);
+        shortens = both_included κ β _ _ (included_trans _ _ _) (fractured_included κ β _);
       }
 
   pub kept-impl-Lent-U-get-by_hand : goals.kept-impl-Lent-U-get
@@ -392,9 +388,9 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           assigning refl
           let live = ⊑_trans lasts (meet_left κ _)
           update [ "piece", "alive" ] [ "included", "alive" ] (
-              look_at piece_is (concrete_of types.life-Piece-name) τ i (pointer_of q) (included κ (lasting (atom_in (now_in i)))) live
+              look_at piece_is (concrete_of types.life-Piece-name) τ i (pointer_of q) (mean (piece_lent κ i)) live
                 (piece_shares i (pointer_of q) τ.lifetime κ))
-          have [ "included" ] [ "included" ] (along (λ atom. included κ (lasting atom)) facts.1.0)
+          have [ "included" ] [ "included" ] (first _ ⨾ along (λ atom. included κ (lasting atom)) facts.1.0)
           have [ "included", "lent" ] [ "lent" ] (shared_included _ _ _ _ _)
           addressing_part refl refl z.0.1
           returning refl

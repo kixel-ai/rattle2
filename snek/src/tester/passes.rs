@@ -12,9 +12,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-/// The text of all that builds, runs and judges, as it is in this program. So an edit there makes every host test all crates again.
-/// The targets aren't here, whose settings are in the keys, and neither is what only keeps the passes or decides what is tested.
-pub const DECIDING: [(&str, &str); 9] = [
+/// The text of all that builds, runs, judges and makes these keys, as it is in this program. So an edit there makes every host test
+/// all crates again, and no pass outlives a key that lacked something. The targets aren't here, whose settings are in the keys.
+pub const DECIDING: [(&str, &str); 12] = [
+    ("digest.rs", include_str!("../digest.rs")),
+    ("tester.rs", include_str!("../tester.rs")),
     ("testing.rs", include_str!("../testing.rs")),
     ("testing/cargo.rs", include_str!("../testing/cargo.rs")),
     ("testing/verdict.rs", include_str!("../testing/verdict.rs")),
@@ -25,6 +27,7 @@ pub const DECIDING: [(&str, &str); 9] = [
     ("tester/attempt.rs", include_str!("attempt.rs")),
     ("tester/checkout.rs", include_str!("checkout.rs")),
     ("tester/miri.rs", include_str!("miri.rs")),
+    ("tester/passes.rs", include_str!("passes.rs")),
     ("tester/process.rs", include_str!("process.rs")),
     ("tester/scratch.rs", include_str!("scratch.rs")),
 ];
@@ -150,12 +153,8 @@ impl Passes {
         ])
     }
 
-    pub fn path(&self, key: Digest) -> PathBuf {
+    fn path(&self, key: Digest) -> PathBuf {
         self.folder.join(key.to_string())
-    }
-
-    pub fn is_off(&self) -> bool {
-        self.is_off
     }
 
     /// Whether this passed, which keeps the pass for another month.

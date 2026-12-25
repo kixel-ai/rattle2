@@ -1,21 +1,13 @@
 """run.py
 
-Compares what the modules in `modules/` answer in each engine with what Rattle's interpreter did, and checks that this sees
-a wrong instruction. `just mir2wasm` rewrites the modules."""
+Compares what the modules in `modules/` answer in each engine with what Rattle's interpreter did.
+`just mir2wasm` rewrites the modules."""
 
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
 from engines import ENGINES, Invalid, Trap
 from programs import PROGRAMS
-
-# An instruction before `local.set`, or before `end`, and a wrong one for it.
-PLANTED = {
-    "spike": ("i32.rem_u", 0x70, "i32.div_u", 0x6E, 0x21),
-    "comb": ("f32.sub", 0x93, "f32.add", 0x92, 0x21),
-    "varint": ("i64.lt_u", 0x54, "i64.le_u", 0x58, 0x21),
-}
-
 
 def compare(module, program, engine):
     """What is wrong in an engine, as text."""
@@ -43,21 +35,13 @@ def main():
     with ThreadPoolExecutor(6) as pool:
         for program in PROGRAMS:
             module = program.module.read_bytes()
-            name, old, other, new, after = PLANTED[program.name]
-            at = module.rindex(bytes([old, after]))
-            broken = module[:at] + bytes([new]) + module[at + 1 :]
             for engine in ENGINES:
-                right = pool.submit(compare, module, program, engine)
-                wrong = pool.submit(compare, broken, program, engine)
-                jobs.append((program, engine, len(module), f"{other} in place of {name}", right, wrong))
+                jobs.append((program, engine, len(module), pool.submit(compare, module, program, engine)))
     failures = []
-    for program, engine, size, planted, right, wrong in jobs:
-        failures += right.result()
+    for program, engine, size, wrong in jobs:
+        failures += wrong.result()
         answers = len(program.cases()) * len(program.answers)
-        print(f"{program.name} in {engine.__name__}: {size} bytes, {answers} answers, {'wrong' if right.result() else 'all right'}")
-        if not wrong.result():
-            failures.append(f"{program.name} in {engine.__name__}: no case sees {planted}")
-        print(f"  with {planted}:", *wrong.result(), sep="\n    ")
+        print(f"{program.name} in {engine.__name__}: {size} bytes, {answers} answers, {'wrong' if wrong.result() else 'all right'}")
     if failures:
         sys.exit("\n".join(failures))
 

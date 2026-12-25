@@ -1,6 +1,7 @@
 //! A run of `snek`'s session, with all that the Rattle is told of it and has to answer.
 
 use crate::plan::{Kind, Plan, StepId};
+use crate::scan::Scan;
 use crate::session::{Ended, Found, Order, Outputs, Policy, Session, State, Toolchain};
 use crate::simulate::{Random, file};
 use crate::transcript::Transcript;
@@ -26,6 +27,7 @@ pub fn number(state: &State, is_run: bool, is_missed: bool) -> [u8; 2] {
 pub struct World {
     pub toolchain: Toolchain,
     pub policy: Policy,
+    /// How many may run at once, if each weighs 1.
     pub jobs: usize,
     pub cached: usize,
     pub failing: usize,
@@ -38,18 +40,27 @@ pub struct Run<'a> {
     pub transcript: Transcript<'a>,
     /// What the Rattle has to answer.
     pub wanted: Vec<u8>,
+    /// Does the same in a plainer way.
+    pub scan: Scan,
     /// Orders with no answer yet, and whether each is to run.
     pub busy: Vec<(StepId, bool)>,
     /// Steps that were looked up, and weren't there.
     pub missed: BTreeSet<StepId>,
 }
 
-pub fn started<'a>(plan: &'a Plan, world: &World) -> Transcript<'a> {
-    let mut transcript = Transcript::new(plan, &world.toolchain);
+/// The rank of each step's kind.
+pub fn ranks(plan: &Plan) -> Vec<usize> {
     let kinds: BTreeSet<Kind> = plan.steps().map(|it| it.1.kind).collect();
-    for (_, step) in plan.steps() {
-        let rank = kinds.iter().position(|it| *it == step.kind);
-        transcript.number(rank.expect("its own"));
+    let rank = |kind| kinds.iter().position(|it| *it == kind).expect("its own");
+    plan.steps().map(|it| rank(it.1.kind)).collect()
+}
+
+/// All that the Rattle reads before it is asked anything, with what each step weighs.
+pub fn weighted<'a>(plan: &'a Plan, world: &World, weights: &[usize]) -> Transcript<'a> {
+    let mut transcript = Transcript::new(plan, &world.toolchain);
+    for (((_, step), rank), weight) in plan.steps().zip(ranks(plan)).zip(weights) {
+        transcript.number(rank);
+        transcript.number(*weight);
         transcript.bytes.push(step.kind.is_reusable().into());
     }
     transcript.bytes.push(match world.policy {
@@ -61,10 +72,17 @@ pub fn started<'a>(plan: &'a Plan, world: &World) -> Transcript<'a> {
     transcript
 }
 
+/// The same, where each step weighs as much.
+pub fn started<'a>(plan: &'a Plan, world: &World) -> Transcript<'a> {
+    weighted(plan, world, &vec![1; plan.steps().count()])
+}
+
 impl<'a> Run<'a> {
     pub fn new(plan: &'a Plan, world: &World) -> Self {
+        let weights = vec![1; plan.steps().count()];
         Run {
             plan,
+            scan: Scan::new(plan, &ranks(plan), &weights, world.policy, world.jobs),
             session: Session::new(plan, world.toolchain.clone(), world.policy, world.jobs),
             transcript: started(plan, world),
             wanted: Vec::new(),
@@ -81,8 +99,10 @@ impl<'a> Run<'a> {
     /// Asks both for what is next, and says whether there was anything.
     pub fn next(&mut self) -> bool {
         self.transcript.bytes.push(0);
+        let plain = self.scan.next();
         let (tag, id) = match self.session.next() {
             None => {
+                assert_eq!(plain, None);
                 self.wanted.push(0);
                 return false;
             }
@@ -90,6 +110,7 @@ impl<'a> Run<'a> {
             Some(Order::Run(id, _)) => (2, id),
             _ => panic!("a new order"),
         };
+        assert_eq!(plain, Some((tag, self.place(id).into())));
         self.wanted.push(tag);
         self.wanted.extend(self.place(id).to_le_bytes());
         self.busy.push((id, tag == 2));
@@ -105,6 +126,11 @@ impl<'a> Run<'a> {
     pub fn look_at_all(&mut self) {
         self.transcript.bytes.push(6);
         let all: Vec<u8> = self.plan.steps().flat_map(|it| self.state(it.0)).collect();
+        let marks = self.scan.marks.iter();
+        let plain: Vec<u8> = marks
+            .flat_map(|it| [*it, crate::scan::ledger(*it)])
+            .collect();
+        assert_eq!(all, plain);
         self.wanted.extend(all);
     }
 
@@ -154,6 +180,8 @@ impl<'a> Run<'a> {
             }
         }
         let [mark, _] = self.state(id);
+        let place = usize::from(self.place(id));
+        self.scan.marks[place] = mark;
         self.wanted.push(mark);
     }
 

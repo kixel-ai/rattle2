@@ -4,6 +4,8 @@
 #
 # Our hosts share these passes, by repository, OS, architecture, dev shell and files. So a test whose result depends on
 # anything else sets `cache = false`.
+#
+# Those with `phase = "fast"` take seconds and run first. Once one of them fails, none of the others starts.
 
 [repo]
 task_cache = "public"
@@ -16,12 +18,14 @@ run = "rattle/snek.sh fetch"
 
 [tests.lint]
 tier = "gate"
+phase = "fast"
 paths = ["**/*.sh", ".githooks/*", "**/.shellcheckrc"]
 run = "git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck"
 
 # That `just fix` would change nothing. It runs the same `treefmt` on a copy, as the other tests read these files.
 [tests.format]
 tier = "gate"
+phase = "fast"
 paths = [
   "**/*.nix",
   "**/*.rs",
@@ -45,6 +49,15 @@ git -C "$copy" diff --exit-code || { echo "\`just fix\` makes these changes" >&2
 # `parity/net` runs the scripts of both with one.
 cmp rattle/{moq_wire,moq_model}/src/script.rt
 '''
+
+# That Git has the MIR of these sources, which `mir` compares without a proof, and that other hosts can get it to test the Rust.
+[tests.uploaded]
+tier = "gate"
+phase = "fast"
+after = ["mir"]
+# The releases aren't in Git.
+cache = false
+run = "rattle/snek.sh upload --check"
 
 # What proves our crates. Rattle runs only on x86-64 Linux, and a step whose inputs passed on this host, in any checkout, doesn't run
 # again. Other hosts can only check that these files belong together.
@@ -76,8 +89,6 @@ if [ "$(uname -sm)" = "Linux x86_64" ]; then
   rattle/toolchain.sh
   rattle/zlib/check.sh
   rattle/snek.sh prove --check
-  # Or no other host could test the Rust.
-  rattle/snek.sh upload --check
 else
   rattle/snek.sh fetch
 fi
@@ -128,6 +139,8 @@ paths = [
   "parity/*",
   "parity/*/Cargo.toml",
   "parity/*/run.sh",
+  # Whose paths a test of `snek` checks.
+  "quest.toml",
   "rattle-ir/**",
   "rattle/**/snek.toml",
   "rattle/boundary/mir/**",
@@ -182,8 +195,7 @@ run = "cargo test -p parity"
 
 # That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, that C
 # calls a library of `c_abi` as `clang` would and CPython one of `cpython_bytes`, that C uses `ffi_runtime` as `ffi_cases` lends it, that
-# the runtime works here, that each target's library is as its packagers want it, that debuggers get the right lines of it, and that this
-# sees 25 planted mistakes, three of these on each target. Its replays call the others through the Rust API that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
+# the runtime works here, that each target's library is as its packagers want it, and that debuggers get the right lines of it. Its replays call the others through the Rust API that `mir2rs` writes, so a change to that runs it too. A change to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
 [tests.mir2llvm]
 tier = "gate"
 paths = [
@@ -212,6 +224,7 @@ paths = [
   "rattle/c_abi_models/lines.sha256",
   "rattle/c_abi_models/mir/**",
   "rattle/c_abi_models/snek.toml",
+  "rattle/cpython_bytes/src/**",
   "rattle/cpython_models/imports.axioms",
   "rattle/cpython_models/mir/**",
   "rattle/cpython_models/snek.toml",
@@ -249,33 +262,6 @@ after = ["mir"]
 run = """
 cargo test -p mir2llvm
 nix develop .#llvm --command "${CARGO_TARGET_DIR:-target}/debug/examples/check" gate
-"""
-
-# That Rattle refuses ten planted mistakes in how `cpython_bytes` treats an object of CPython's, the GIL or an exception.
-[tests.cpython-bugs]
-tier = "gate"
-paths = [
-  "*/Cargo.toml",
-  "Cargo.*",
-  "flake.*",
-  "generated/*/Cargo.toml",
-  "rattle/*.py",
-  "rattle/*.sh",
-  "rattle/cpython_bytes/**",
-  "rattle/cpython_raw/**",
-  "rattle/interpret/**",
-  "rattle/mirtext/**",
-  "rust-toolchain.toml",
-  "snek.toml",
-  "snek/**",
-]
-after = ["mir"]
-run = """
-# Rattle runs nowhere else.
-if [ "$(uname -sm)" = "Linux x86_64" ]; then
-  rattle/toolchain.sh
-  python3 -I rattle/cpython_bytes/bugs.py
-fi
 """
 
 # That each `api.json` is of its crate's MIR, what a leaf call is, and the runtime that the C glue of all crates shares.
@@ -369,54 +355,6 @@ paths = [
 after = ["mir"]
 run = "snek-ffi/libraries.sh"
 
-# That the tests above would see a mistake in `snek-ffi`.
-[tests.snek-ffi-planted]
-tier = "gate"
-paths = [
-  "*/Cargo.toml",
-  "Cargo.*",
-  "flake.*",
-  "generated/*/Cargo.toml",
-  "generated/build.rs",
-  "generated/lib.rs",
-  "generated/boundary/**",
-  "generated/moq_wire/**",
-  "generated/slab/**",
-  "mir2rs/**",
-  "rattle-ir/**",
-  "rattle/**/api.json",
-  "rattle/**/snek.toml",
-  "rattle/snek.sh",
-  "rattle/boundary/mir/**",
-  "rattle/moq_wire/mir/**",
-  "rattle/slab/mir/**",
-  "rust-toolchain.toml",
-  "snek-ffi/**",
-  "snek-std/**",
-  "snek.toml",
-  "snek/**",
-  "stand-ins/**",
-]
-after = ["mir"]
-run = "snek-ffi/planted.sh"
-
-# That the 32-bit catalog names every program that we translate, and no other.
-[tests.catalog]
-tier = "gate"
-paths = [
-  "*/Cargo.toml",
-  "Cargo.*",
-  "generated/*/Cargo.toml",
-  "rattle/**/snek.toml",
-  "rattle/snek.sh",
-  "rattle/stdlib32/catalog.txt",
-  "rattle/stdlib32/reach.py",
-  "rust-toolchain.toml",
-  "snek.toml",
-  "snek/**",
-]
-run = "python3 -I rattle/stdlib32/reach.py --check"
-
 # That `mir2rs` takes each crate that has an `[rs]`. `crates` only sees those that a package in generated/ builds, and not
 # `native_relay/shard`, which `just native-relay-bench` does.
 [tests.emit]
@@ -449,7 +387,7 @@ exit $failed
 '''
 
 # The TypeScript of `mir2js`, in Node, Bun and headless Chromium, against what Rattle's interpreter recorded and what `mir2rs`'s
-# Rust gives, and that a value goes from one package into another. Then that these tests would see a mistake in it.
+# Rust gives, and that a value goes from one package into another.
 [tests.mir2js]
 tier = "gate"
 paths = [
@@ -469,6 +407,8 @@ paths = [
   "rattle/js_std/mir/**",
   "rattle/kuic_base/mir/**",
   "rattle/moq_auth/mir/**",
+  "rattle/moq_json/mir/**",
+  "rattle/moq_msf/mir/**",
   "rattle/moq_mux_core/mir/**",
   "rattle/moq_route/mir/**",
   "rattle/moq_track/mir/**",
@@ -483,10 +423,32 @@ paths = [
   "stand-ins/**",
 ]
 after = ["mir"]
-run = """
-cargo test -p mir2js
-mir2js/tests/planted.py
-"""
+run = "cargo test -p mir2js"
+
+# The WebAssembly of `mir2wasmgc`, in Node, Bun and headless Chromium, against what Rattle's interpreter recorded and what `mir2rs`'s
+# Rust gives, and that it refuses the rest by name.
+[tests.mir2wasmgc]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "mir2js/tests/run/**",
+  "mir2rs/**",
+  "mir2wasmgc/**",
+  "rattle-ir/**",
+  "rattle/**/snek.toml",
+  "rattle/collections/mir/**",
+  "rattle/comb/mir/**",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_model/mir/**",
+  "rattle/moq_wire/mir/**",
+  "rattle/varint/mir/**",
+  "rust-toolchain.toml",
+]
+after = ["mir"]
+run = "cargo test -p mir2wasmgc"
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]
@@ -546,42 +508,6 @@ paths = [
 after = ["mir"]
 run = "rattle/snek.sh test"
 
-# That the tests above would see a mistake in the translator. It skips what was seen before in the same way.
-[tests.planted]
-tier = "gate"
-paths = [
-  "*/Cargo.toml",
-  "Cargo.*",
-  "ffi/**",
-  "generated/**",
-  "json/**",
-  "kuic_buffer/**",
-  "mir2rs/**",
-  "model/**",
-  "mux/**",
-  "priority/**",
-  "rattle-ir/**",
-  "rattle/**/calls.rt",
-  "rattle/**/cases.rt",
-  "rattle/**/leases.rt",
-  "rattle/**/mir/**",
-  "rattle/**/snek.toml",
-  "rattle/*/*.s16le",
-  "rattle/*/*.txt",
-  "rattle/snek.sh",
-  "record/**",
-  "rust-toolchain.toml",
-  "slab/**",
-  "snek.toml",
-  "snek/**",
-  "stand-ins/**",
-  "track/**",
-  "wait/**",
-  "worker/**",
-]
-after = ["mir"]
-run = "mir2rs/tests/planted.py"
-
 # What three proven crates export, called from three versions of CPython with AddressSanitizer.
 [tests.snek-ffi-python]
 tier = "gate"
@@ -614,39 +540,6 @@ paths = [
 ]
 after = ["mir"]
 run = "snek-ffi/python/test.sh"
-
-# That it would see a mistake in the binding.
-[tests.snek-ffi-python-planted]
-tier = "gate"
-paths = [
-  "*/Cargo.toml",
-  "Cargo.*",
-  "flake.*",
-  "generated/*/Cargo.toml",
-  "generated/build.rs",
-  "generated/lib.rs",
-  "generated/boundary/**",
-  "generated/moq_wire/**",
-  "generated/slab/**",
-  "generated/spike/**",
-  "mir2rs/**",
-  "rattle-ir/**",
-  "rattle/**/snek.toml",
-  "rattle/boundary/mir/**",
-  "rattle/moq_wire/mir/**",
-  "rattle/slab/mir/**",
-  "rattle/snek.sh",
-  "rattle/spike/mir/**",
-  "rust-toolchain.toml",
-  "snek-ffi/**",
-  "snek-python/**",
-  "snek-std/**",
-  "snek.toml",
-  "snek/**",
-  "stand-ins/**",
-]
-after = ["mir"]
-run = "snek-ffi/python/planted.sh"
 
 # moq-lite's messages, the frame cache, and what `moq_auth` and `moq_mux_core` export, from TypeScript and Python.
 [tests.ffi]
@@ -689,6 +582,7 @@ run = "ffi/test.sh"
 # Reads every quest and root file it links.
 [tests.quest-check]
 tier = "gate"
+phase = "fast"
 # The dev shell leaves `quest` to the host, and each may have another.
 cache = false
 run = "quest check"

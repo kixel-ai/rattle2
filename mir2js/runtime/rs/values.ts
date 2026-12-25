@@ -133,14 +133,18 @@ export function viewTyped<A extends Array_>(kind: Kind<A>, vec: Place): A {
 
 export const toTyped = <A extends Array_>(kind: Kind<A>, vec: Place): A => new kind(viewTyped(kind, vec));
 
+// One of each for all calls, as an engine frees the memory behind one late. A bundler drops them unused.
+const ENCODER = /* @__PURE__ */ new TextEncoder();
+const DECODER = /* @__PURE__ */ new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
 /** UTF-8 of a string. One with half of a surrogate pair is no text, so there is none. */
 export function fromString(text: string): RattleString {
 	if (!text.isWellFormed()) fail("a string with half of a surrogate pair");
-	const bytes = new TextEncoder().encode(text);
+	const bytes = ENCODER.encode(text);
 	return new RattleString([bytes, 0, bytes.length, bytes.length]);
 }
 
 /** The text as a string of JavaScript's. */
 export function toString(text: RattleStringRef): string {
-	return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(viewTyped(Uint8Array, text));
+	return DECODER.decode(viewTyped(Uint8Array, text));
 }

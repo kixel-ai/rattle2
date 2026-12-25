@@ -12,7 +12,8 @@ from Rattle.snek_ledger.types use
     Done, Failed, File, Missing, Open, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Source as Source, ledger-State as State,
     ledger-Step as Step, ledger-Toolchain as Toolchain
 use Rattle.snek_ledger.types as types
-from RattleGenerated.Prelude use Bool, None, Option, Some, true
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, length, true
+from native.List use replicate, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -25,6 +26,35 @@ at_pushed [] x zero is = inr (same_some is)
 at_pushed [] x (suc k) is = absurd (grind_qf only is)
 at_pushed (_ ∷ rest) x zero is = inl is
 at_pushed (_ ∷ rest) x (suc k) is = at_pushed rest x k is
+
+pub still_at : {A : Type 0} (list more : List A) (k : ℕ) {y : A} → at list k ≡ Some y → at (list ++ more) k ≡ Some y
+still_at [] _ _ is = absurd (grind_qf only is)
+still_at (_ ∷ _) _ zero is = is
+still_at (_ ∷ rest) more (suc k) is = still_at rest more k is
+
+pub at_last : {A : Type 0} (list : List A) (x : A) → at (list ++ [ x ]) (length list) ≡ Some x
+at_last [] _ = refl
+at_last (_ ∷ rest) x = at_last rest x
+
+pub at_copies : (count : ℕ) (k : ℕ) → at (replicate count false) k ≡ Some true → ⊥
+unfolding replicate
+at_copies zero _ is = absurd (grind_qf only is)
+at_copies (suc _) zero is = absurd (grind_qf only is)
+at_copies (suc count) (suc k) is = at_copies count k is
+
+pub none_taken : {A : Type 0} (count : ℕ) → take {A = A} count [] ≡ []
+none_taken zero = refl
+none_taken (suc _) = refl
+
+pub read_there : (states : List State) (inputs : List Input)
+    → ((k : ℕ) (input : Input) → at inputs k ≡ Some input → (digest : Text) × (read states input ≡ Some digest))
+    → (files : List Entry) × (read_all states inputs ≡ Some files)
+read_there states [] all = ([], refl)
+read_there states (first ∷ rest) all =
+    let own = all 0 first refl in
+    let others = read_there states rest (λ k. all (suc k)) in
+    (record { path = first.path; digest = own.0 } ∷ others.0,
+      ap (λ it. put first.path it (read_all states rest)) own.1 ∙ ap (put first.path (Some own.0)) others.1)
 
 -- ---- Reading what `asked` and `read_all` say
 

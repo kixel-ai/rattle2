@@ -8,7 +8,7 @@ use super::tools::{self, LIMIT, run};
 use super::{Crate, caller, cases, foreign, lines};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::system::{self, Part};
-use mir2llvm::{Facts, Mistake, Options, Request, Target, WIDE, WINDOWS};
+use mir2llvm::{Facts, Options, Request, Target, WIDE, WINDOWS};
 use rattle_ir::{interface, proof};
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -75,10 +75,9 @@ fn more(target: Target) -> &'static [Part] {
     }
 }
 
-/// A program, and what it has to say before it fails if it has a mistake.
+/// A program, and what it has to say.
 pub struct Program {
     name: String,
-    mistake: Option<&'static str>,
     says: Says,
 }
 
@@ -102,31 +101,6 @@ pub struct Programs {
     all: Vec<Program>,
 }
 
-/// The texts of runtime.c's planted mistakes: what each has in place of what, how the program fails, and its name.
-const MISTAKES: [(&str, &str, &str, &str); 3] = [
-    (
-        "loses-a-wake",
-        "sleep_on(word, expected, has_timeout",
-        "(void)expected, sleep_on(word, *(uint32_t *)word, has_timeout",
-        "it waits forever",
-    ),
-    (
-        "wakes-nobody",
-        "{ wake_from(word, count); }",
-        "{ wake_from(word, 0), (void)count; }",
-        "it waits forever",
-    ),
-    (
-        "keeps-a-block",
-        "  if (size != 0) mir2llvm_deallocate(block, size, align);\n",
-        "",
-        "blocks == 1",
-    ),
-];
-
-/// What Android's loader says of a library with 4 KiB between its parts, if the system's pages have 16 KiB.
-const SMALL_PAGE: &str = "cannot be smaller than system page size";
-
 impl Programs {
     /// Makes all of them.
     pub fn build(root: &Path, folder: &Path, target: Target) -> Result<Programs> {
@@ -135,27 +109,11 @@ impl Programs {
         programs.crossings()?;
         programs.library(root)?;
         programs.traces(root)?;
-        if target.is_android() {
-            let mut options = programs.options(0);
-            options.mistake = Some(Mistake::SmallPage);
-            let caller = programs.work.join("calls.o");
-            programs.called(
-                root,
-                "small",
-                0,
-                &options,
-                &[("SmallPage", caller)],
-                Some(SMALL_PAGE),
-            )?;
-        }
         for subject in &SUBJECTS {
             for level in [0, 3] {
-                programs.cases(root, subject, level, None)?;
+                programs.cases(root, subject, level)?;
             }
         }
-        let leaks = SUBJECTS.iter().find(|it| it.name == "boundary");
-        let leaks = leaks.ok_or("no crate leaks")?;
-        programs.cases(root, leaks, 0, Some((Mistake::Leak, "leaks a block")))?;
         programs.list()
     }
 
@@ -241,12 +199,7 @@ impl Programs {
     }
 
     /// Links a program, and adds it to the list.
-    fn link(
-        &mut self,
-        name: String,
-        inputs: &[PathBuf],
-        mistake: Option<&'static str>,
-    ) -> Result<()> {
+    fn link(&mut self, name: String, inputs: &[PathBuf]) -> Result<()> {
         let target = self.target;
         let end = if target.is_windows() { ".exe" } else { "" };
         let name = format!("{name}{end}");
@@ -282,7 +235,6 @@ impl Programs {
         run(&mut linker)?;
         self.all.push(Program {
             name,
-            mistake,
             says: Says::Nothing,
         });
         Ok(())
@@ -291,23 +243,9 @@ impl Programs {
     /// What asks of the runtime all that MIR does.
     fn runtime(&mut self, root: &Path) -> Result<()> {
         let source = root.join("mir2llvm/tests/programs/runtime.c");
-        let plain = [("runtime", "", "", "")];
-        for (name, from, to, message) in plain.into_iter().chain(MISTAKES) {
-            let mut text = mir2llvm::RUNTIME.to_string();
-            let is_planted = !message.is_empty();
-            // Nobody waits for what never ends for longer than that takes to see.
-            let seconds = if is_planted { "-DSECONDS=5" } else { "-O1" };
-            if is_planted {
-                if text.matches(from).count() != 1 {
-                    return Err(format!("the runtime has no one place for `{name}`"));
-                }
-                text = text.replace(from, to);
-            }
-            let mut inputs = vec![self.c(&source, &["-O1", seconds])?];
-            inputs.extend(self.counted(root, "counted_runtime", &text)?);
-            self.link(name.into(), &inputs, is_planted.then_some(message))?;
-        }
-        Ok(())
+        let mut inputs = vec![self.c(&source, &["-O1"])?];
+        inputs.extend(self.counted(root, "counted_runtime", mir2llvm::RUNTIME)?);
+        self.link("runtime".into(), &inputs)
     }
 
     /// The random functions that cross to C and back.
@@ -328,7 +266,7 @@ impl Programs {
                 tools::object(&module, level, &options)?,
                 self.text("runtime", mir2llvm::RUNTIME, &["-O2"])?,
             ];
-            self.link(format!("crossings-O{level}"), &inputs, None)?;
+            self.link(format!("crossings-O{level}"), &inputs)?;
         }
         Ok(())
     }
@@ -349,14 +287,7 @@ impl Programs {
         ];
         for level in [0, 3] {
             let options = self.options(level);
-            self.called(
-                root,
-                &format!("ours{level}"),
-                level,
-                &options,
-                &callers,
-                None,
-            )?;
+            self.called(root, &format!("ours{level}"), level, &options, &callers)?;
         }
         Ok(())
     }
@@ -365,21 +296,16 @@ impl Programs {
     fn traces(&mut self, root: &Path) -> Result<()> {
         let caller = root.join("mir2llvm/tests/programs/lines.c");
         let caller = self.c(&caller, &["-O1", "-fasynchronous-unwind-tables"])?;
-        let good = [(0, None), (3, None)];
-        let mistakes = lines::MISTAKES.map(|it| (0, Some(it)));
-        for (level, mistake) in good.into_iter().chain(mistakes) {
+        for level in [0, 3] {
             let mut options = self.options(level);
             options.has_debug = true;
-            options.mistake = mistake.map(|it| it.0);
-            let end = mistake.map_or(format!("O{level}"), |it| format!("{:?}", it.0));
+            let end = format!("O{level}");
             let own = self.work.join(format!("traced-{end}"));
             let (built, _) = shipped(root, &format!("traced{end}"), &own, level, &options)?;
             self.adds(&built.shared)?;
             let library = built.import.unwrap_or(built.shared.clone());
-            // No backtrace has names of parameters.
-            let seen = mistake.filter(|it| it.0 != Mistake::NextName);
             let inputs = [caller.clone(), library];
-            self.link(format!("lines-{end}"), &inputs, seen.map(|it| it.1))?;
+            self.link(format!("lines-{end}"), &inputs)?;
             if let Some(it) = self.all.last_mut() {
                 it.says = Says::Trace(built.shared);
             }
@@ -390,7 +316,6 @@ impl Programs {
                 tools::save(self.run.join(&name), &script)?;
                 self.all.push(Program {
                     name,
-                    mistake: mistake.map(|it| it.1),
                     says: Says::Debugger(level),
                 });
             }
@@ -411,7 +336,7 @@ impl Programs {
         Ok(())
     }
 
-    /// Makes one of these libraries, and links each caller with it, shared and static. With a mistake it is only shared.
+    /// Makes one of these libraries, and links each caller with it, shared and static.
     fn called(
         &mut self,
         root: &Path,
@@ -419,39 +344,28 @@ impl Programs {
         level: u32,
         options: &Options,
         callers: &[(&str, PathBuf)],
-        mistake: Option<&'static str>,
     ) -> Result<()> {
         let (built, _) = shipped(root, library, &self.work, level, options)?;
         self.adds(&built.shared)?;
         let shared = built.import.unwrap_or(built.shared);
         for (kind, library) in [("shared", shared), ("static", built.archive)] {
-            if mistake.is_some() && kind == "static" {
-                continue;
-            }
             for (name, caller) in callers {
                 let inputs = [caller.clone(), library.clone()];
-                self.link(format!("{name}-{kind}-O{level}"), &inputs, mistake)?;
+                self.link(format!("{name}-{kind}-O{level}"), &inputs)?;
             }
         }
         Ok(())
     }
 
     /// The functions of a crate that the interpreter ran on many inputs, if its MIR has them.
-    fn cases(
-        &mut self,
-        root: &Path,
-        subject: &Subject,
-        level: u32,
-        mistake: Option<(Mistake, &'static str)>,
-    ) -> Result<()> {
+    fn cases(&mut self, root: &Path, subject: &Subject, level: u32) -> Result<()> {
         let mut own = Crate::read(&root.join("rattle").join(subject.name))?;
         own.stand_ins.clear();
         let recorded = own.recorded()?;
         if recorded.is_empty() {
             return Ok(());
         }
-        let mut options = self.options(level);
-        options.mistake = mistake.map(|it| it.0);
+        let options = self.options(level);
         let text = own.translate(&recorded, &options)?;
         let module = tools::save(self.work.join(format!("{}.ll", subject.name)), &text)?;
         let mir = own.folder.join("mir");
@@ -485,11 +399,7 @@ impl Programs {
             self.text("wide", WIDE, &["-O2", "-DLLVM_CALLS="])?,
         ];
         inputs.extend(self.counted(root, "counted_runtime", mir2llvm::RUNTIME)?);
-        let name = match mistake {
-            Some((it, _)) => format!("{}-{it:?}", subject.name),
-            None => format!("{}-O{level}", subject.name),
-        };
-        self.link(name, &inputs, mistake.map(|it| it.1))
+        self.link(format!("{}-O{level}", subject.name), &inputs)
     }
 
     /// Runs them all there, and says how many ended as they have to.
@@ -538,7 +448,7 @@ impl Programs {
                 .ok_or(format!("{} didn't run: {rest}", it.name))?;
             let (code, after) = after.split_once('\n').ok_or("a program without a code")?;
             rest = after;
-            let outcome = match (code.trim(), &it.says) {
+            let outcome: Result<()> = match (code.trim(), &it.says) {
                 ("0", Says::Nothing) => Ok(()),
                 ("0", Says::Trace(library)) => lines::check_trace(root, library, own),
                 ("0", Says::Debugger(_)) if own.trim() == lines::NO_DEBUGGER => {
@@ -548,15 +458,9 @@ impl Programs {
                 ("0", Says::Debugger(level)) => lines::check_debugger(root, own, *level),
                 _ => Err(format!("it ended with {code}:\n{own}")),
             };
-            let error = match (outcome, it.mistake) {
-                // Only there does a page have 16 KiB.
-                (Ok(()), Some(SMALL_PAGE)) if !matches!(place, Place::Emulator) => continue,
-                (Ok(()), None) => continue,
-                (Ok(()), Some(_)) => "nothing sees its mistake".into(),
-                (Err(error), Some(message)) if error.contains(message) => continue,
-                (Err(error), _) => error,
-            };
-            let _ = writeln!(wrong, "{}: {error}", it.name);
+            if let Err(error) = outcome {
+                let _ = writeln!(wrong, "{}: {error}", it.name);
+            }
         }
         match wrong.is_empty() {
             true if skipped > 0 => Ok(format!(

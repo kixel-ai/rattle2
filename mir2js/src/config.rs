@@ -4,7 +4,6 @@
 use crate::describe::Description;
 use crate::element::Element;
 use crate::emit::Emitter;
-use crate::instead;
 use crate::library;
 use crate::module::Module;
 use crate::runtime;
@@ -12,6 +11,7 @@ use rattle_ir::interface::{self, Interface};
 use rattle_ir::parse;
 use rattle_ir::proof::{self, read};
 use rattle_ir::syntax::Program;
+use rattle_ir::typed::instead;
 use rattle_ir::types::{Result, Types};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -85,11 +85,7 @@ impl Source {
 
     /// Its MIR, whose heap has to be Rattle's own.
     fn program(&self) -> Result<Program> {
-        #[cfg(not(feature = "planted"))]
-        let mir = &self.mir;
-        #[cfg(feature = "planted")]
-        let mir = &crate::planted::mir(&self.mir);
-        let mut program = parse::parse(mir)?;
+        let mut program = parse::parse(&self.mir)?;
         if !Types::new(&program).has_own_heap() {
             return Err("no translation for a program with an allocator of its own".into());
         }

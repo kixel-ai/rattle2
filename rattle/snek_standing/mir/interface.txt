@@ -19,11 +19,12 @@ public_type snek_standing::assumes::Role {
 public_fn snek_standing::assumes::assumes {
     doc Whether the plan has all steps of such a proof of these crates, and the claim names just those.
     total
-    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter plan "&mut Checked<'_>" "snek_plan::memo::Checked"
     parameter aim "&Aim" "snek_ledger::settle::Aim"
     parameter of "&Subject" "snek_plan::covers::Subject"
     parameter role "&Role<'_>" "snek_standing::assumes::Role"
     result "bool"
+    clause "ensures"
     clause "ensures"
 }
 public_fn snek_standing::foreign::declares_foreign {
@@ -184,13 +185,14 @@ public_type snek_standing::records::Stale {
 public_fn snek_standing::records::status {
     doc What this run shows of a crate, or else what the last one did. The record can't make it `Proven`, nor hide that it is.
     total
-    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter plan "&mut Checked<'_>" "snek_plan::memo::Checked"
     parameter aim "&Aim" "snek_ledger::settle::Aim"
     parameter of "&Subject" "snek_plan::covers::Subject"
     parameter role "&Role<'_>" "snek_standing::assumes::Role"
     parameter called "&[Called]" "snek_standing::records::Called"
     parameter earlier "&Option<Record>" "snek_standing::records::Record"
     result "Status" "snek_standing::records::Status"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -316,11 +318,12 @@ public_type snek_standing::standing::Standing {
 public_fn snek_standing::standing::settle {
     doc What a plan shows of its last crate, given what was asked for. Both come from whoever asks, and never from the plan.
     total
-    parameter it "&Ledger" "snek_ledger::ledger::Ledger"
+    parameter plan "&mut Checked<'_>" "snek_plan::memo::Checked"
     parameter aim "&Aim" "snek_ledger::settle::Aim"
     parameter of "&Subject" "snek_plan::covers::Subject"
     parameter role "&Role<'_>" "snek_standing::assumes::Role"
     result "Standing" "snek_standing::standing::Standing"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -471,8 +474,11 @@ public_type snek_ledger::ledger::State {
 public_type snek_ledger::ledger::Ledger {
     derive "Drop"
     field "toolchain" "Toolchain" public
-    field "steps" "Vec<Step>" public
+    field "steps" "Vec<Step>" public invariant
     field "states" "Vec<State>" public
+    field "are_proofs" "Vec<bool>" private invariant
+    doc Of each step, whether its command is that of a proof without axioms. Many claims rest on one step, so each is read once.
+    ghost "read"
     send
     sync
     drop "snek_ledger::ledger::Ledger::impl-Drop::drop"
@@ -568,6 +574,21 @@ public_type snek_plan::crates::Logic {
     sync
     drop "snek_plan::crates::Logic::impl-Drop::drop"
 }
+public_type snek_plan::memo::Checked {
+    doc A ledger, whose plan can't change while this is there, and what was found of that plan. All claims about one plan can share it.
+    lifetime "'a"
+    derive "Drop"
+    field "it" "&'a Ledger" public
+    field "logic" "Logic" public invariant
+    doc What the libraries were checked with. Claims with other logic are checked without what is known.
+    field "known" "Vec<Known>" private invariant
+    field "places" "Vec<usize>" private
+    doc For each step, where the library may be whose interface it makes. Nothing relies on this.
+    ghost "each"
+    send
+    sync
+    drop "snek_plan::memo::Checked::impl-Drop::drop"
+}
 crate snek_builds
 public_type snek_builds::foreign::Foreign {
     doc What a crate's `[foreign]` names, as it is now.
@@ -604,6 +625,8 @@ public_type snek_schedule::schedule::Kind {
     derive "Copy"
     field "rank" "usize" public
     doc Of those that could start, one with a lower rank does so first.
+    field "weight" "usize" public
+    doc How much of the budget it takes while it runs. It takes one at least, and all of it at most.
     field "is_reusable" "bool" public
     doc Whether another run may use what it made.
     send
@@ -658,14 +681,27 @@ public_type snek_schedule::schedule::Schedule {
     doc A plan on its way. What came of its steps is in the ledger, which says what that proves.
     derive "Drop"
     field "ledger" "Ledger" public invariant
-    field "kinds" "Vec<Kind>" public
+    field "kinds" "Vec<Kind>" public invariant
     doc One for each step.
     field "marks" "Vec<Mark>" public invariant
     field "policy" "Policy" public invariant
-    field "jobs" "usize" public invariant
-    doc How many steps may run at once.
+    field "budget" "usize" public invariant
+    doc How much may run at once, by weight.
     field "running" "usize" public invariant
+    doc How much does.
+    field "waiters" "Vec<Vec<usize>>" private invariant
+    doc For each step, those that read from it, once for each file.
+    field "remaining" "Vec<usize>" private invariant
+    doc For each step, how many of its files are still to come.
+    field "strays" "Vec<bool>" private
+    doc For each step, whether it reads a file that its producer doesn't declare, and so never can run once that ends. It only decides how
+    doc soon that is noticed, so nothing is proven of it.
+    field "turns" "BinaryHeap<Reverse<usize>>" private invariant
+    doc The steps to look at, the lowest first.
+    field "ready" "BinaryHeap<Reverse<(usize, usize)>>" private invariant
+    doc Those that could run, by rank and then number.
     ghost "sound"
+    ghost "queued"
     send
     sync
     drop "snek_schedule::schedule::Schedule::impl-Drop::drop"

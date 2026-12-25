@@ -3,9 +3,9 @@
 use crate::assumes::{Role, assumes};
 use snek_builds::foreign::foreign_of;
 use snek_key::request::Digest;
-use snek_ledger::ledger::Ledger;
 use snek_ledger::settle::{Aim, Standing as Shown};
 use snek_plan::covers::Subject;
+use snek_plan::memo::Checked;
 
 /// Rattle's proof of a crate's MIR that takes contracts of foreign functions as given.
 #[derive(Drop)]
@@ -40,22 +40,23 @@ pub enum Standing {
 }
 
 /// What a plan shows of its last crate, given what was asked for. Both come from whoever asks, and never from the plan.
-pub fn settle(it: &Ledger, aim: &Aim, of: &Subject, role: &Role<'_>) -> Standing
+pub fn settle(plan: &mut Checked<'_>, aim: &Aim, of: &Subject, role: &Role<'_>) -> Standing
+    ensures same { plan.new.it ≡ plan.old.it }
     ensures proven {
         (mir : _) → result ≡ types.Proven mir
-        → specs.Covers it.now.steps aim.now of.now
-        × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsProven h it.now aim.now mir)
+        → specs.Covers plan.old.it.now.steps aim.now of.now
+        × ((h : List specs.Run) → specs.Grounded h plan.old.it.now → specs.IsProven h plan.old.it.now aim.now mir)
     }
     ensures conditional {
         (given : _) → result ≡ types.Conditional given
-        → specs.Assumes it.now.steps aim.now of.now role.now × (given.foreign ≡ specs.foreign_of of.now.chain)
-        × ((h : List specs.Run) → specs.Grounded h it.now → specs.IsConditional h it.now aim.now given.list)
+        → specs.Assumes plan.old.it.now.steps aim.now of.now role.now × (given.foreign ≡ specs.foreign_of of.now.chain)
+        × ((h : List specs.Run) → specs.Grounded h plan.old.it.now → specs.IsConditional h plan.old.it.now aim.now given.list)
     }
 {
-    match snek_plan::covers::settle(it, aim, of) {
+    match snek_plan::covers::settle(plan, aim, of) {
         Shown::Proven(mir) => Standing::Proven(mir),
         Shown::Conditional(list) => {
-            if assumes(it, aim, of, role) {
+            if assumes(plan, aim, of, role) {
                 Standing::Conditional(Assumed { foreign: foreign_of(&of.chain), list })
             } else {
                 Standing::Wrong

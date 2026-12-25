@@ -8,7 +8,7 @@ use Rattle.snek_ledger.types as ledger
 from Rattle.snek_schedule.specs.Marks use Reads, sum, to_come
 from Rattle.snek_schedule.types use
     Blocked, Broken, Lacking, Look, Looking, Missing, Passed, Refused, Reused, Running, Waiting,
-    schedule-Ended as Ended, schedule-Found as Found, schedule-Mark as Mark, schedule-Order as Order, schedule-Schedule as Schedule
+    schedule-Ended as Ended, schedule-Found as Found, schedule-Mark as Mark, schedule-Order as Order, schedule-Schedule as Schedule, schedule-Turn as Turn
 use Rattle.snek_schedule.types as types
 from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, true
 from native.List use length
@@ -106,6 +106,15 @@ abbrev pub ordered : Option Order → List Event → List Event
 ordered None h = h
 ordered (Some (Look id)) h = event id looked ∷ h
 ordered (Some (types.Run id)) h = event id started ∷ h
+
+abbrev pub begun : Option ℕ → List Event → List Event
+begun None h = h
+begun (Some id) h = event id started ∷ h
+
+-- The run with what came of a turn.
+abbrev pub turned : Turn → List Event → List Event
+turned (types.schedule-Turn.Look id) h = event id looked ∷ h
+turned _ h = h
 
 abbrev pub is_for : Option Order → ℕ → Bool
 is_for None _ = false

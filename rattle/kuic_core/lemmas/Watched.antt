@@ -76,3 +76,12 @@ pub watches_left : (closed confirmed : Bool) (deadline : Option clock-Instant) (
     → Watches (closed || true) confirmed deadline validated received total tracked
 watches_left true = watches_closed
 watches_left false = watches_closed
+
+-- What stays right by any context does so by the one of now.
+pub watches_by : (closed confirmed : Bool) (old new : Option clock-Instant) (validated validated_ : Bool) (received received_ total total_ : ℕ) (tracked tracked_ : flight-Outstanding)
+    → Watches closed confirmed old validated received total tracked
+    → ((context : timer-Context) → Arms context old validated received total tracked → Arms context new validated_ received_ total_ tracked_)
+    → Watches closed confirmed new validated_ received_ total_ tracked_
+unfolding Watches
+watches_by closed confirmed old new validated validated_ received received_ total total_ tracked tracked_ watches armed context is_closed is_confirmed =
+    armed context (watches context is_closed is_confirmed)

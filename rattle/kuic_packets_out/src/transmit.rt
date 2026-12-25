@@ -63,6 +63,9 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// Nothing may go.
+    pub const NOTHING: Outcome = Outcome { transmit: None, fault: None, closed: false, asked: None, window: 0, beyond: Beyond::NONE };
+
     fn new(transmit: Option<Transmit>, fault: Option<Fault>, asked: Option<SpaceId>, allowance: &Allowance) -> Outcome
         ensures { (result.transmit ≡ transmit) × (result.window ≡ allowance.now.window) × (result.beyond ≡ allowance.now.beyond) }
     {

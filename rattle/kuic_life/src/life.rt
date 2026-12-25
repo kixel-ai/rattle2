@@ -212,6 +212,11 @@ impl Life {
         self.limits.idle = idle;
     }
 
+    /// How long the peer may say nothing, as both ends agreed on.
+    pub fn idle_timeout(&self) -> Option<Duration> {
+        self.limits.idle
+    }
+
     /// How long the peer may say nothing before it is asked.
     pub fn set_ping_interval(&mut self, interval: Duration)
         ensures { self.new ≡ record self.old { limits = self.new.limits } }
@@ -265,13 +270,15 @@ impl Life {
         }
     }
 
-    /// When to ask the peer. `sent` is when something last went out that it has to acknowledge.
-    pub fn ask_at(&self, sent: Option<Instant>, pto: Duration) -> Option<Instant> {
+    /// When to ask the peer on a path. `sent` is when something last went out there that it has to acknowledge. If there may be several
+    /// paths, `heard` is when it was last heard on this one. `carries` says that the path has the data, which has to show that the peer
+    /// hears us too.
+    pub fn ask_at(&self, sent: Option<Instant>, heard: Option<Instant>, carries: bool, pto: Duration) -> Option<Instant> {
         let interval = self.ask_interval(pto)?;
         let after = self.jitter.probe_after(interval);
-        let heard = self.liveness.heard.checked_add(after)?;
+        let heard = heard.unwrap_or(self.liveness.heard).checked_add(after)?;
         let due = match self.liveness.outbound_due(interval) {
-            Some(it) if it.to_nanos() < heard.to_nanos() => it,
+            Some(it) if carries && it.to_nanos() < heard.to_nanos() => it,
             _ => heard,
         };
         let Some(sent) = sent else { return Some(due) };
@@ -284,16 +291,16 @@ impl Life {
         now.checked_add(self.jitter.probe_after(self.ask_interval(pto)?))
     }
 
-    /// The peer heard us at `heard_us` or later. `remaining` says whether it still has to acknowledge something. Says whether the peer
-    /// counts as stale no longer.
-    pub fn on_ack(&mut self, now: Instant, heard_us: Instant, remaining: bool, pto: Duration) -> bool
+    /// The peer heard us at `heard_us` or later. `carries` says that it did on the path with the data, and `remaining` that it still has to
+    /// acknowledge something there. Says whether the peer counts as stale no longer.
+    pub fn on_ack(&mut self, now: Instant, heard_us: Instant, carries: bool, remaining: bool, pto: Duration) -> bool
         ensures { specs.Stays self.old self.new }
         ensures waits { specs.Waits self.old self.new }
     {
         if self.state.is_closed() {
             return false;
         }
-        let ended = self.liveness.on_ack_progress(now, heard_us, true, remaining);
+        let ended = self.liveness.on_ack_progress(now, heard_us, carries, remaining);
         self.arm_stale(pto);
         ended
     }

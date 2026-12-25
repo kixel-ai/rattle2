@@ -4,13 +4,13 @@ use kio::clock::Instant;
 use kongest::Controller;
 use kuic_frame::{AckFrequency, TransportError};
 use kuic_keys::{NextKeys, OpenKey};
-use kuic_loss::{Heard, Received, Shared, arm, check_ack_frequency, on_ack};
+use kuic_loss::{Heard, Received, Shared, arm, on_ack};
 use kuic_numbers::{Arrivals, Random};
 use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_paths::Path;
 use kuic_packets_in::{Arrived, Credit, DataPacket, Early, HandshakePacket, Locked, Read, Reader, Reading, Sealed, Step, open};
 use kuic_route::moves::Controllers;
 use kuic_route::{Answer, Around};
-use kuic_timing::ack_frequency::Limits;
 use kuic_timing::state::Phase;
 use kuic_timing::{AckFrequencyState, PathTimer, TimerTable};
 use std::net::{IpAddr, SocketAddr};
@@ -28,13 +28,26 @@ pub struct Opening<'a, N> {
     pub frequency: &'a AckFrequencyState,
     /// The peer may send from another address: it's a client, and our settings let it.
     pub may_move: bool,
+    /// Both ends allow several paths (RFC 10069).
+    pub multipath: bool,
+}
+
+/// Whether the peer still has to acknowledge a 1-RTT packet of the path. The end of the handshake may still be under way, which says nothing
+/// of those.
+fn is_waiting<C: Controller>(path: &Path<C>) -> bool {
+    let tracked = path.tracked();
+    let in_flight = match tracked.packets(SpaceId::Data) {
+        Some(it) => it.has_in_flight(),
+        None => false,
+    };
+    in_flight && tracked.current().ack_eliciting() > 0
 }
 
 impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
     /// Opens a packet in place.
     pub fn open<'a, N: NextKeys<S, O>>(&mut self, now: Instant, opening: Opening<'_, N>, arrived: Arrived, sealed: Sealed<'a>) -> Step<'a>
         ensures {
-            (reading : _) × (reading.context ≡ specs.context now self.old.route.id (specs.is_left self.old.route.abandoned) self.old.side self.old.life.state.phase self.old.confirmed self.old.highest)
+            (reading : _) × (reading.context ≡ specs.context now self.old.route.id (specs.is_left self.old.route.abandoned) self.old.side self.old.life.state.phase self.old.confirmed self.old.highest reading.context.role)
             × (reading.handshaking ≡ eqb (rank self.old.life.state.phase) 0) × (reading.draining ≡ leb 3 (rank self.old.life.state.phase))
             × specs.Comes O-OpenKey.opens reading arrived (specs.state self.old.route.path self.old.ring opening.timers.old self.old.kept)
               (specs.state self.new.route.path self.new.ring opening.timers.new self.new.kept) sealed result
@@ -43,7 +56,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures gives { specs.Gives self.old.route.path.spaces self.new.route.path.spaces result }
         ensures rest { self.new ≡ record self.old { route = record self.old.route { path = self.new.route.path }; ring = self.new.ring; kept = self.new.kept } }
     {
-        let Opening { session, timers, frequency, may_move } = opening;
+        let Opening { session, timers, frequency, may_move, multipath } = opening;
         let context = self.context(now);
         let state = self.life.state();
         let token: &[u8] = match state.phase() {
@@ -54,6 +67,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             Some(it) => Some(it.0),
             None => None,
         };
+        let phase_start = match self.route.more.as_deref() {
+            Some(it) => it.phase_start,
+            None => None,
+        };
         let reading = Reading {
             context,
             handshaking: state.is_handshake(),
@@ -61,8 +78,9 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
             may_move,
             token,
             reset_token: reset.as_ref(),
-            phase_start: None,
-            frequency,
+            phase_start,
+            multipath,
+            slowest: self.slowest(SpaceId::Data, frequency),
         };
         let reader = Reader { session, timers, kept: &mut self.kept };
         open(&mut self.route.path, &mut self.ring, &reading, reader, arrived, sealed)
@@ -85,12 +103,12 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         self.kept.take_early()
     }
 
-    /// A key opened a packet that is the peer's next. Says whether the peer counts as stale no longer.
+    /// A key opened a packet that is the peer's next. If there may be several paths, [`Self::on_path_heard`] goes first. Says whether the peer counts as stale no longer.
     pub fn on_opened(&mut self, now: Instant, space: SpaceId, frequency: &AckFrequencyState) -> bool
         ensures lasts { specs.Continues self.old self.new }
     {
-        let pto = self.probe_timeout(space, frequency);
-        let slow = self.probe_timeout(SpaceId::Data, frequency);
+        let pto = self.slowest(space, frequency);
+        let slow = self.slowest(SpaceId::Data, frequency);
         self.life.on_packet(now, pto, slow)
     }
 
@@ -135,8 +153,8 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         credit.count(&mut self.route.path, arrived, self.route.local, context, frequency);
     }
 
-    /// An ACK came. `limits` is what the peer allows of ACK_FREQUENCY. Says also whether the peer counts as stale no longer.
-    pub fn on_ack(&mut self, now: Instant, received: &Received<'_>, shared: &mut Shared<'_>, limits: Option<&Limits>) -> Result<(Heard, bool), TransportError>
+    /// An ACK came for the path. Call [`Self::on_progress`] next, and [`Self::check_frequency`].
+    pub fn on_ack(&mut self, now: Instant, received: &Received<'_>, shared: &mut Shared<'_>) -> Result<Heard, TransportError>
         requires { received.now.exponent ≤ 20 }
         ensures lasts { specs.Continues self.old self.new }
     {
@@ -157,23 +175,21 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
                 handshake.ack_heard = true;
             }
         }
-        let mut is_live = false;
-        if let Some(heard_us) = heard.heard_us {
-            let pto = self.probe_timeout(SpaceId::Data, shared.frequency);
-            // The end of the handshake may still be under way, which says nothing of 1-RTT.
-            let tracked = self.route.path.tracked();
-            let in_flight = match tracked.packets(SpaceId::Data) {
-                Some(it) => it.has_in_flight(),
-                None => false,
-            };
-            let remaining = in_flight && tracked.current().ack_eliciting() > 0;
-            is_live = self.life.on_ack(now, heard_us, remaining, pto);
-            self.arm_keep_alive(shared.frequency);
-        }
-        if let Some(limits) = limits {
-            check_ack_frequency(&self.route.path, limits, shared);
-        }
-        Ok((heard, is_live))
+        Ok(heard)
+    }
+
+    /// The peer heard us on the path at `heard_us` or later. Says whether it counts as stale no longer.
+    pub fn on_progress(&mut self, now: Instant, heard_us: Instant, frequency: &AckFrequencyState) -> bool
+        ensures lasts { specs.Continues self.old self.new }
+    {
+        let pto = self.slowest(SpaceId::Data, frequency);
+        let remaining = match self.path(self.carrier) {
+            Some(it) => is_waiting(&it.path),
+            None => false,
+        };
+        let is_live = self.life.on_ack(now, heard_us, self.carries(), remaining, pto);
+        self.arm_keep_alive(frequency);
+        is_live
     }
 
     /// A PATH_CHALLENGE came with this datagram, of which `size` bytes count for it. `knows_frequency` says that the peer knows IMMEDIATE_ACK.
@@ -201,10 +217,11 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures lasts { specs.Continues self.old self.new }
         ensures life { self.new.life ≡ self.old.life }
     {
-        let pto = self.probe_timeout(SpaceId::Data, frequency);
+        let pto = self.slowest(SpaceId::Data, frequency);
         let wants_proof = match self.life.ask_interval(pto) {
-            Some(interval) => self.life.liveness.wants_proof(now, interval),
-            None => false,
+            // Only the path with the data has to show that the peer hears us.
+            Some(interval) if self.carries() => self.life.liveness.wants_proof(now, interval),
+            _ => false,
         };
         let numbers = &mut self.route.path.spaces.data;
         numbers.acks.set_due();

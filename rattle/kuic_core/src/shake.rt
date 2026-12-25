@@ -102,7 +102,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         if let (Some(hello), Some(initial)) = (hello, packets.get_mut(SpaceId::Initial)) {
             initial.pending.queue_crypto(Crypto { offset: 0, data: hello });
         }
-        let pto = self.probe_timeout(SpaceId::Initial, frequency);
+        let pto = self.slowest(SpaceId::Initial, frequency);
         self.life.on_retry(now, pto);
     }
 
@@ -110,7 +110,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     pub fn establish(&mut self, now: Instant, frequency: &AckFrequencyState)
         ensures lasts { specs.Continues self.old self.new }
     {
-        let pto = self.probe_timeout(SpaceId::Data, frequency);
+        let pto = self.slowest(SpaceId::Data, frequency);
         self.life.establish(now, pto);
         self.arm_keep_alive(frequency);
     }

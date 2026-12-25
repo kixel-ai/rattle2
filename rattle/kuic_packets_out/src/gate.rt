@@ -24,6 +24,10 @@ pub struct Beyond {
     pub acks: u64,
 }
 
+impl Beyond {
+    pub const NONE: Beyond = Beyond { loss_probe: 0, keep_alive: 0, acks: 0 };
+}
+
 /// What a call may still put in flight, and by what right.
 #[derive(Copy, Clone, Debug)]
 pub struct Allowance {

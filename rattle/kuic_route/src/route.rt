@@ -37,7 +37,9 @@ impl<C: Controller> Route<C> {
     }
 
     /// When its idle timer, the end of an abandoned path, or its pacer is due.
-    pub fn next_timeout(&self) -> Option<Instant> {
+    pub fn next_timeout(&self) -> Option<Instant>
+        ensures { self.now.more ≡ None → result ≡ None }
+    {
         let more = self.more.as_deref()?;
         let at = match (self.abandoned, more.idle) {
             (Some((_, Closing::Draining(at))), _) => Some(at),

@@ -3,6 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Open
 pub mod Paths
+pub mod Send
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_core.specs.Lemmas.Books use

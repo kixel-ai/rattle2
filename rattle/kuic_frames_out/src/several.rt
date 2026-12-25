@@ -28,13 +28,11 @@ pub struct Standing {
 }
 
 /// What an abandoned path is to acknowledge. It sends nothing more itself (RFC 10069, section 3.4.3).
-#[derive(Drop)]
-pub struct Owed {
+#[derive(Copy, Clone)]
+pub struct Owed<'a> {
     pub path: PathId,
-    pub acks: PendingAcks,
+    pub acks: &'a PendingAcks,
     pub marks: Option<EcnCounts>,
-    /// A packet acknowledged them by now.
-    pub is_sent: bool,
 }
 
 /// The other paths, as the one with the data needs them.
@@ -46,7 +44,9 @@ pub struct Others<'a> {
     pub unanswered: &'a [PathId],
     /// All that are open, with the one that sends.
     pub open: &'a [Standing],
-    pub owed: &'a mut Vec<Owed>,
+    pub owed: &'a [Owed<'a>],
+    /// Those of `owed` that a packet acknowledged by now, which their paths don't know yet.
+    pub told: &'a mut Vec<PathId>,
     /// The last path number that we let the peer use, and that it lets us use.
     pub local_max: PathId,
     pub remote_max: PathId,
@@ -77,17 +77,12 @@ fn count(counter: &mut u64) {
     *counter = counter.saturating_add(1);
 }
 
-impl Owed {
-    fn subject(&self) -> Subject<'_> {
-        Subject { path: Some(self.path), acks: &self.acks, marks: self.marks.as_ref() }
-    }
-}
 
 impl Others<'_> {
     /// Whether an abandoned path has to acknowledge now.
     pub fn owes_acks(&self) -> bool {
-        'owed: for it in &*self.owed {
-            if it.acks.can_send() {
+        'owed: for it in self.owed {
+            if it.acks.can_send() && !has(self.told, it.path) {
                 return true;
             }
         }
@@ -97,8 +92,9 @@ impl Others<'_> {
     /// Whether one of those fits a packet that has nothing else.
     #[cold]
     pub fn acks_fit(&self, now: Instant, room: usize) -> bool {
-        'owed: for it in &*self.owed {
-            if it.acks.can_send() && fits(it.subject(), now, room) {
+        'owed: for it in self.owed {
+            let subject = Subject { path: Some(it.path), acks: it.acks, marks: it.marks.as_ref() };
+            if it.acks.can_send() && !has(self.told, it.path) && fits(subject, now, room) {
                 return true;
             }
         }
@@ -110,18 +106,15 @@ impl Others<'_> {
     pub fn write_acks(&mut self, now: Instant, is_due: bool, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
         ensures { specs.Stays end out.old out.new }
     {
-        let mut at = 0;
-        'owed: while at < self.owed.len() {
-            let it = &mut self.owed[at];
-            at += 1;
+        'owed: for it in self.owed {
             let is_wanted = if is_due { it.acks.can_send() } else { !it.acks.can_send() && it.acks.heard_since_sent() };
-            if !is_wanted || !it.acks.can_send_with_others() {
+            if !is_wanted || !it.acks.can_send_with_others() || has(self.told, it.path) {
                 continue;
             }
+            let subject = Subject { path: Some(it.path), acks: it.acks, marks: it.marks.as_ref() };
             let room = Room { end, reserve: 0, trim: is_due };
-            if write_acks(it.subject(), None, now, room, out).is_some() {
-                it.acks.sent();
-                it.is_sent = true;
+            if write_acks(subject, None, now, room, out).is_some() {
+                self.told.push(it.path);
                 count(&mut stats.acks);
             }
         }

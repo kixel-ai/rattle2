@@ -119,6 +119,15 @@ impl Several {
         lost
     }
 
+    /// Takes the frames of each packet, as when they go again on another path.
+    pub fn take_sent(&mut self) -> Vec<PathFrames> {
+        let mut taken = Vec::new();
+        'sent: for (_, frames) in std::mem::replace(&mut self.sent, Vec::new()) {
+            taken.push(frames);
+        }
+        taken
+    }
+
     /// The packet with this number carries a PATH_RESPONSE.
     pub fn on_response_sent(&mut self, number: u64) {
         if let Some(sent) = &mut self.responses {

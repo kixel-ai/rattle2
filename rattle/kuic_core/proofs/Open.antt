@@ -30,7 +30,7 @@ hear-impl-Core-C-H-S-O-open-invariant_of-self generics known =
     let reading : open-Reading =
       record {
         context = known.context-context.result; handshaking = known.is_handshake.result; draining = known.is_draining.result; may_move = known.args.opening.may_move;
-        token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = None; frequency = known.args.opening.frequency
+        token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = known.match-as_deref.phase_start; multipath = known.args.opening.multipath; slowest = known.slowest.result
       } in
     let (timed, watched, fresh, counted) =
       comes_left generics.O-OpenKey.opens reading known.args.arrived self.route.id.field-0 self.life.state.phase self.confirmed (is_left self.route.abandoned)
@@ -49,7 +49,7 @@ pub hear-impl-Core-C-H-S-O-open-returns {𝓁} : ⦃the-string-String-read : str
 hear-impl-Core-C-H-S-O-open-returns generics known =
     (record {
       context = known.context-context.result; handshaking = known.is_handshake.result; draining = known.is_draining.result; may_move = known.args.opening.may_move;
-      token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = None; frequency = known.args.opening.frequency
+      token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = known.match-as_deref.phase_start; multipath = known.args.opening.multipath; slowest = known.slowest.result
     }, known.context-context.ensures.value, grind_qf only (known.is_handshake.ensures.value, known.state-state.ensures.value),
      grind_qf only (known.is_draining.ensures.value, known.state-state.ensures.value), grind_qf only (known.open.ensures.value, known.end-self))
 
@@ -60,7 +60,7 @@ hear-impl-Core-C-H-S-O-open-returns-clause-gives generics known =
     let reading : open-Reading =
       record {
         context = known.context-context.result; handshaking = known.is_handshake.result; draining = known.is_draining.result; may_move = known.args.opening.may_move;
-        token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = None; frequency = known.args.opening.frequency
+        token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = known.match-as_deref.phase_start; multipath = known.args.opening.multipath; slowest = known.slowest.result
       } in
     let gives =
       comes_gives generics.O-OpenKey.opens reading known.args.arrived (state self.route.path self.ring known.args.opening.timers.old self.kept)
@@ -75,7 +75,7 @@ hear-impl-Core-C-H-S-O-open-returns-clause-lasts generics known =
     let reading : open-Reading =
       record {
         context = known.context-context.result; handshaking = known.is_handshake.result; draining = known.is_draining.result; may_move = known.args.opening.may_move;
-        token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = None; frequency = known.args.opening.frequency
+        token = known.match-phase.value; reset_token = known.as_ref.result; phase_start = known.match-as_deref.phase_start; multipath = known.args.opening.multipath; slowest = known.slowest.result
       } in
     let lasts =
       here_comes generics.O-OpenKey.opens reading known.args.arrived self.life self.life (state self.route.path self.ring known.args.opening.timers.old self.kept)

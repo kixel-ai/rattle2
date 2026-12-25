@@ -68,7 +68,6 @@ paths-write_responses = record {
 abbrev pub several-impl-Others-write_acks {𝓁} : several-impl-Others-write_acks-given {𝓁, _}
 several-impl-Others-write_acks = record {
   owed = λ now. Stays now.args.end now.args.out.old now.out.old;
-  owed-measure = λ now. length now.self.owed.old - now.at;
 }
 
 abbrev pub several-impl-Others-write_frames {𝓁} : several-impl-Others-write_frames-given {𝓁, _}

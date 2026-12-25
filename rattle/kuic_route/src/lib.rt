@@ -17,6 +17,6 @@ pub mod route;
 pub mod stage;
 
 pub use ids::{Event, Ids};
-pub use moves::{Answer, Around};
+pub use moves::{Answer, Around, Silence};
 pub use route::Route;
 pub use stage::{Closing, Idle, More, Reason, State};

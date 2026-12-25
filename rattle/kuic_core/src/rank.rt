@@ -1,0 +1,182 @@
+//! Which path is to have the connection's data (RFC 10069, section 3.3).
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_fields::{PathId, PathStatus};
+use kuic_keys::OpenKey;
+use kuic_packet::{HeaderKey, PacketKey, SpaceId};
+use kuic_paths::Path;
+use kuic_route::{Route, State};
+use std::time::Duration;
+
+use crate::core::Core;
+
+/// How good a path is, the best first: it answers, its address is the peer's, and neither end calls it a backup.
+#[derive(Copy, Clone, PartialEq, Eq)]
+struct Tier {
+    is_silent: bool,
+    is_validating: bool,
+    is_backup: bool,
+}
+
+impl Tier {
+    /// Lower is better.
+    fn number(self) -> u8
+        ensures { result < 8 }
+    {
+        (if self.is_silent { 4 } else { 0 }) + (if self.is_validating { 2 } else { 0 }) + (if self.is_backup { 1 } else { 0 })
+    }
+}
+
+fn is_answering<C: Controller>(path: &Path<C>) -> bool {
+    match path.several.as_deref() {
+        Some(it) => it.is_answering(),
+        None => true,
+    }
+}
+
+fn has(paths: &[PathId], path: PathId) -> bool {
+    'paths: for it in paths {
+        if it.0 == path.0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// `backups` are those that the peer calls so. A path that can't send has none.
+fn tier<C: Controller>(it: &Route<C>, backups: &[PathId]) -> Option<u8>
+    ensures { elim result [ Some it ↦ it < 8 | None ↦ ⊤ ] }
+{
+    if it.is_abandoned() || !it.ids.can_send() {
+        return None;
+    }
+    let is_backup = match it.more.as_deref() {
+        Some(more) => more.status == PathStatus::Backup,
+        None => false,
+    };
+    let tier = Tier { is_silent: !is_answering(&it.path), is_validating: it.state() != State::Live, is_backup: is_backup || has(backups, it.id) };
+    Some(tier.number())
+}
+
+/// The best path so far.
+#[derive(Copy, Clone)]
+struct Best {
+    tier: u8,
+    rtt: Duration,
+    path: PathId,
+}
+
+fn better<C: Controller>(best: Option<Best>, it: &Route<C>, backups: &[PathId]) -> Option<Best> {
+    let Some(tier) = tier(it, backups) else { return best };
+    let new = Best { tier, rtt: it.path.data.rtt.get(), path: it.id };
+    let is_better = match best {
+        None => true,
+        Some(old) => new.tier < old.tier || (new.tier == old.tier && (new.rtt < old.rtt || (new.rtt == old.rtt && new.path.0 < old.path.0))),
+    };
+    if is_better { Some(new) } else { best }
+}
+
+impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Core<C, H, S, O> {
+    /// The path that is to have the data. It moves only if its path falls behind others: among those that are as good it stays. If none can
+    /// send it stays while its path is open, or goes to the lowest that is. Path 0 has it until the handshake is confirmed.
+    pub fn best(&self, backups: &[PathId]) -> PathId {
+        if self.ring.has(SpaceId::Handshake) {
+            return self.carrier;
+        }
+        let mut best = better(None, &self.route, backups);
+        'others: for it in &self.others {
+            best = better(best, it, backups);
+        }
+        let now = self.path(self.carrier);
+        if let Some(best) = best {
+            let stays = match now {
+                Some(it) => tier(it, backups) == Some(best.tier),
+                None => false,
+            };
+            return if stays { self.carrier } else { best.path };
+        }
+        match now {
+            Some(it) if !it.is_abandoned() => self.carrier,
+            _ => self.lowest().unwrap_or(self.carrier),
+        }
+    }
+
+    /// The open path with the lowest number.
+    fn lowest(&self) -> Option<PathId> {
+        let mut first = if self.route.is_abandoned() { None } else { Some(self.route.id) };
+        'others: for it in &self.others {
+            let is_first = match first {
+                Some(first) => it.id.0 < first.0,
+                None => true,
+            };
+            if is_first && !it.is_abandoned() {
+                first = Some(it.id);
+            }
+        }
+        first
+    }
+
+    /// Whether another path is open than the one in use.
+    pub fn has_other(&self) -> bool {
+        'others: for it in &self.others {
+            if !it.is_abandoned() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether more than one path is open.
+    pub fn is_contested(&self) -> bool {
+        let mut has_one = !self.route.is_abandoned();
+        'others: for it in &self.others {
+            if !it.is_abandoned() {
+                if has_one {
+                    return true;
+                }
+                has_one = true;
+            }
+        }
+        false
+    }
+
+    /// Whether another path can take over from the one in use: it answers, and is validated at both ends. If `since` is there, it was also
+    /// heard since then.
+    pub fn can_leave(&self, since: Option<Instant>) -> bool {
+        'others: for it in &self.others {
+            let is_recent = match (since, it.path.several.as_deref()) {
+                (Some(since), Some(several)) => several.heard >= since,
+                (None, Some(_)) => true,
+                (_, None) => false,
+            };
+            let is_heard = match it.path.several.as_deref() {
+                Some(several) => several.is_heard() && several.is_answering(),
+                None => false,
+            };
+            if is_recent && is_heard && it.state() == State::Live && it.ids.can_send() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The lowest path after this one that may send, and owes frames of its own. The one with the data sends those anyway.
+    pub fn owing(&self, after: Option<PathId>) -> Option<PathId> {
+        let mut at = after;
+        'paths: while let Some(path) = self.after(at) {
+            at = Some(path);
+            if path.0 != self.carrier.0 && let Some(it) = self.path(path) {
+                if self.may_send(it) && owes(&it.path) {
+                    return Some(path);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Whether a path has something to send that is its own.
+fn owes<C: Controller>(path: &Path<C>) -> bool {
+    path.owes_own_frames()
+}

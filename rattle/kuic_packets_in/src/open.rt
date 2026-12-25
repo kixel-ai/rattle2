@@ -4,10 +4,11 @@ use kongest::Controller;
 use kuic_fields::Side;
 use kuic_frame::{Code, Frames, TransportError};
 use kuic_keys::{Arrival, Keyring, NextKeys, OpenKey, Refused};
-use kuic_loss::{Context, probe_timeout};
+use kuic_loss::Context;
 use kuic_packet::{Header, HeaderKey, Packet, PacketKey, SpaceId};
 use kuic_paths::Path;
-use kuic_timing::{AckFrequencyState, Timer, TimerTable};
+use kuic_timing::{Timer, TimerTable};
+use std::time::Duration;
 
 ghost { use Rattle.kuic_keys.specs as key_specs };
 
@@ -33,7 +34,8 @@ pub struct Reading<'a> {
     pub phase_start: Option<u64>,
     /// Both ends allow several paths (RFC 10069), so 1-RTT may have frames about those.
     pub multipath: bool,
-    pub frequency: &'a AckFrequencyState,
+    /// The longest probe timeout of 1-RTT on an open path.
+    pub slowest: Duration,
 }
 
 /// The connection's parts that a packet may change, besides its path and its keys.
@@ -170,8 +172,7 @@ fn judge<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey
     };
     if opened.update_acked || opened.is_update {
         // No packet of the phase before arrives after that (RFC 9001, section 6.5).
-        let wait = probe_timeout(path, SpaceId::Data, reading.frequency).saturating_mul(3);
-        reader.timers.set(Timer::KeyDiscard, context.now.saturating_add(wait));
+        reader.timers.set(Timer::KeyDiscard, context.now.saturating_add(reading.slowest.saturating_mul(3)));
     }
     let number = opened.number;
     let Some(numbers) = path.spaces.get_mut(space) else { return Step::Dropped(Why::Unreadable) };

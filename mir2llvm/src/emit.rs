@@ -11,8 +11,7 @@ use crate::form::Form;
 use crate::value::{self, Value};
 use crate::{Binding, Options, Request, symbol};
 use rattle_ir::arms::Instance;
-use rattle_ir::interface::Interface;
-use rattle_ir::surface::Surface;
+use rattle_ir::interface::{self, Interface};
 use rattle_ir::syntax::{Constant, Function, Inline, Term};
 use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup, pick};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -625,25 +624,13 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let Some(signature) = it.functions.get(path) else {
             return Ok(());
         };
-        let has_callback = |it: &Surface| {
-            let mut left = vec![it];
-            while let Some(it) = left.pop() {
-                if matches!(it, Surface::Callback(_)) {
-                    return true;
-                }
-                left.extend(it.parts());
-            }
-            false
-        };
+        let is_dyn = |it: &interface::Type| matches!(it, interface::Type::Dyn(_));
         for parameter in &signature.parameters {
-            let text = &parameter.ty.text;
-            // One that this can't read says so itself.
-            let is_callback = match Surface::parse(text) {
-                Ok(it) => has_callback(&it),
-                Err(_) => text.contains("dyn "),
-            };
-            if is_callback {
-                return Err(format!("no translation for the callback `{text}` from C"));
+            if parameter.ty.any(&is_dyn) {
+                return Err(format!(
+                    "no translation for the callback `{}` from C",
+                    parameter.ty
+                ));
             }
         }
         Ok(())

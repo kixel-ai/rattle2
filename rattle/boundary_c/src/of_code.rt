@@ -38,6 +38,13 @@ pub unsafe fn boundary_Code_try_from_array_u8_2(c_value: boundary_array_u8_2, c_
     }
 }
 
+pub unsafe fn boundary_Code_into_tuple_u8_u8(c_self: boundary::values::Code) -> boundary_tuple_u8_u8
+    requires { ⊤ }
+{
+    let given = <(u8, u8, ) as From<boundary::values::Code>>::from(c_self);
+    lower_boundary_tuple_u8_u8(given)
+}
+
 pub unsafe fn boundary_Code_try_from_bytes(c_value: boundary_Bytes_ref, c_out: &mut Slot<boundary::values::Code>, c_err: &mut Slot<boundary_NoCode>, c_status: Option<&mut i32>) -> bool
     requires { c_err.old ≡ None }
     requires { c_out.old ≡ None }
@@ -62,12 +69,5 @@ pub unsafe fn boundary_Code_try_from_bytes(c_value: boundary_Bytes_ref, c_out: &
             false
         }
     }
-}
-
-pub unsafe fn boundary_Code_into_tuple_u8_u8(c_self: boundary::values::Code) -> boundary_tuple_u8_u8
-    requires { ⊤ }
-{
-    let given = <(u8, u8, ) as From<boundary::values::Code>>::from(c_self);
-    lower_boundary_tuple_u8_u8(given)
 }
 

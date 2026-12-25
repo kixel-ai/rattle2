@@ -1,5 +1,7 @@
 //! Which routes a listing shows, and by what name.
 
+ghost { use Rattle.origin_route.specs as route };
+
 use std::collections::BTreeSet;
 
 use kixel_net::Path;
@@ -28,7 +30,9 @@ pub struct Scope {
 }
 
 /// Whether the path is at or below one of these.
-fn is_within(path: &Path, heads: &[Path]) -> bool {
+fn is_within(path: &Path, heads: &[Path]) -> bool
+    ensures { result ≡ route.any_above heads.now path.now.text }
+{
     'heads: for head in heads {
         if path.has_prefix(head) {
             return true;
@@ -49,7 +53,9 @@ impl Scope {
     }
 
     /// Whether a route at this prefix leads to something that the reader may list.
-    fn reaches(&self, prefix: &Path) -> bool {
+    fn reaches(&self, prefix: &Path) -> bool
+        ensures { result ≡ specs.reaches self.now prefix.now.text }
+    {
         if self.is_lookup {
             return self.root.has_prefix(prefix);
         }
@@ -96,7 +102,9 @@ impl Scope {
     }
 
     /// Whether a hidden segment keeps the prefix from it.
-    fn is_veiled(&self, prefix: &Path) -> bool {
+    fn is_veiled(&self, prefix: &Path) -> bool
+        ensures { result ≡ specs.is_veiled self.now.veils prefix.now.text }
+    {
         let Some(veils) = &self.veils else { return false; };
         'veils: for head in veils {
             if hides(head, prefix) {
@@ -112,7 +120,9 @@ impl Scope {
     }
 
     /// Whether it may show this route.
-    pub fn sees(&self, route: &Route) -> bool {
+    pub fn sees(&self, route: &Route) -> bool
+        ensures { result ≡ specs.sees self.now route.now }
+    {
         let prefix = &route.prefix;
         let is_listed = self.is_covering
             || (is_within(prefix, &self.allowed) && match &self.exact {
@@ -124,7 +134,9 @@ impl Scope {
     }
 
     /// Whether a session that may only serve some paths serves one that the reader may ask for.
-    fn shares(&self, route: &Route) -> bool {
+    fn shares(&self, route: &Route) -> bool
+        ensures { result ≡ specs.shares_some self.now route.now route.now.grant.exact }
+    {
         let Some(served) = &route.grant.exact else { return true; };
         let from = if self.root.has_prefix(&route.prefix) { &self.root } else { &route.prefix };
         'served: for path in served {

@@ -1,0 +1,87 @@
+-- If the index has no later run of a stream than a route's, then none has replaced that route, for whatever reader.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, nat_total, tied
+from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
+from Rattle.kixel_net.types use path-Path as Path
+from Rattle.origin_index.specs use Run, is_run, own_run, ranks_at, run_cmp
+from Rattle.origin_index.types use index-Index as Index
+from Rattle.origin_route.specs.Lemmas.Best use current-is
+from Rattle.origin_route.specs.Lemmas.Streams use named-tie
+from Rattle.origin_route.specs.Pick use any, claim, identity_cmp, is_current, is_later, is_replaced, named_cmp, only
+from Rattle.origin_route.specs.Rank use is_claim
+from Rattle.origin_route.types use route-Route as Route
+from Rattle.origin_table.specs.Lemmas.Counts use each-found
+from Rattle.origin_table.specs.Lemmas.Filed use by-text, each-lookup, node-is, same-id
+from Rattle.origin_table.specs.Lemmas.Named use none-any, sorted-there
+from Rattle.origin_table.specs.Table use IsFiled, IsIndexed, IsRight, Node, Nodes, at, gather, is_run_by, or_empty, path_cmp, routes, seen_at
+from Rattle.origin_table.types use table-Filed as Filed
+from Rattle.std.specs.Collections.BTree use Each, lookup
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub IsLatest : Index → (text : List ℕ) → Route → Type 0
+IsLatest index text route = (run : Run) → is_run (ranks_at index text) route.says.identity run ≡ true → ltb route.says.epoch run.0.field-0 ≡ false
+
+pub none-later : (nodes : Nodes) (index : Index) (text : List ℕ) (route : Route) → IsFiled nodes → IsIndexed nodes index
+    → IsLatest index text route → any (is_later route) (at nodes text) ≡ false
+none-later nodes index text route filed indexed latest =
+    ap (λ (it : Option Node). any (is_later route) (routes (or_empty it))) (by-text path nodes)
+      ∙ none-any (is_later route) node
+          (each-found nat_total (λ _ (it : Filed). is_later route it.route ≡ false) node (sorted-there nodes text (lookup (path_cmp path) nodes) filed refl) older)
+  where
+    path : Path
+    path = record { text = text }
+    node : Node
+    node = or_empty (lookup (path_cmp path) nodes)
+    right : (found : Option Node) → lookup (path_cmp path) nodes ≡ found → Each (IsRight path) (or_empty found)
+    right None _ = tt
+    right (Some node) is = (node-is nodes path node filed is).1
+    here : (id : ℕ) (it : Filed) → lookup (nat_cmp id) node ≡ Some it → id ≡ it.route.id
+    here id it found =
+        let (key, same, is) = each-lookup (nat_cmp id) (IsRight path) node it (right (lookup (path_cmp path) nodes) refl) found in
+        same-id id key same ∙ sym is.0
+    itself : (one : ℕ) (epoch : ℕ) → is_eq (and_then (nat_cmp epoch epoch) (and_then (nat_cmp one one) Equal)) ≡ true
+    itself one epoch = grind only
+    older : (id : ℕ) (it : Filed) → lookup (nat_cmp id) node ≡ Some it → is_later route it.route ≡ false
+    older id it found = by_bool (is_eq (named_cmp (claim route) (claim it.route)))
+        (λ on. ap (λ same. same && ltb route.says.epoch it.route.says.epoch) on ∙ latest (own_run it.route) (there on))
+        (λ off. ap (λ same. same && ltb route.says.epoch it.route.says.epoch) off)
+      where
+        there : is_eq (named_cmp (claim route) (claim it.route)) ≡ true → is_run (ranks_at index text) route.says.identity (own_run it.route) ≡ true
+        there on =
+            (indexed path).3 route.says.identity (own_run it.route)
+              ∙ ap (is_run_by route.says.identity (own_run it.route)) (ap (λ id. lookup (nat_cmp id) node) (sym (here id it found)) ∙ found)
+              ∙ ap (λ on. on && is_eq (run_cmp (own_run it.route) (own_run it.route)))
+                  (ap is_eq (named-tie (claim route) (claim it.route) on))
+              ∙ itself it.route.id it.route.says.epoch
+
+pub none-only : (is by : Route → Bool) (all : List (RefValue Route)) → any by all ≡ false → any by (only is all) ≡ false
+none-only is by [] none = none
+none-only is by (first ∷ rest) none = step (is first.now) (by first.now) (none-only is by rest) refl none
+  where
+    step : (on one : Bool) → (any by rest ≡ false → any by (only is rest) ≡ false) → by first.now ≡ one → (one || any by rest) ≡ false
+        → any by (cond on (first ∷ only is rest) (only is rest)) ≡ false
+    step _ true _ _ none = absurd (grind only (none))
+    step true false after same none = ap (λ on. on || any by (only is rest)) same ∙ after none
+    step false false after _ none = after none
+
+abbrev pub is_front : Route → Bool
+is_front it = it.says.is_primary || not (is_claim it)
+
+-- The first way to a claim, or one that is no claim, is only replaced by a later run.
+pub front-current : (nodes : Nodes) (heads : List (List ℕ)) (sees : Route → Bool) (it : Route) → is_front it ≡ true
+    → any (is_later it) (gather nodes heads) ≡ false → is_current (seen_at nodes heads sees) it ≡ true
+front-current nodes heads sees it front latest =
+    current-is (seen_at nodes heads sees) it
+      ∙ by (is_replaced (seen_at nodes heads sees) it) it.says.is_primary (is_claim it) _ (none-only sees (is_later it) (gather nodes heads) latest) front
+  where
+    by : (old primary claims other : Bool) → old ≡ false → (primary || not claims) ≡ true → (not old && not (not primary && (claims && other))) ≡ true
+    by true _ _ _ is _ = absurd (grind only (is))
+    by false true _ _ _ _ = refl
+    by false false false _ _ _ = refl
+    by false false true _ _ is = absurd (grind only (is))

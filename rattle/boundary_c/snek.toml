@@ -4,6 +4,8 @@ deps = ["boundary", "boundary_raw", "ffi_runtime", "history", "parcel"]
 [c]
 handles = ["ffi_runtime::call::Held", "ffi_runtime::node::Node"]
 opaque = [
+  "boundary_raw::calls::boundary_asked_ask",
+  "boundary_raw::calls::boundary_asked_ask_data",
   "boundary_raw::calls::boundary_chosen_choose",
   "boundary_raw::calls::boundary_chosen_choose_data",
   "boundary_raw::calls::boundary_count_if_test",
@@ -67,6 +69,7 @@ borrows = [
 "parcel::post::Weight" = "[u16; 1]"
 
 [c.imports]
+"boundary_raw::calls::boundary_asked_ask_call" = "*"
 "boundary_raw::calls::boundary_chosen_choose_call" = "*"
 "boundary_raw::calls::boundary_count_if_test_call" = "*"
 "boundary_raw::calls::boundary_piped_pipe_call" = "*"
@@ -75,6 +78,7 @@ borrows = [
 [c.exports]
 "boundary_c::functions::boundary_add_sample" = "boundary_add_sample"
 "boundary_c::functions::boundary_after" = "boundary_after"
+"boundary_c::functions::boundary_asked" = "boundary_asked"
 "boundary_c::functions::boundary_bag" = "boundary_bag"
 "boundary_c::functions::boundary_chosen" = "boundary_chosen"
 "boundary_c::functions::boundary_coded" = "boundary_coded"

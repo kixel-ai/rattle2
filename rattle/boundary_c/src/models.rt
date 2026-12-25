@@ -4,6 +4,12 @@ use boundary_raw::calls::*;
 use boundary_raw::types::*;
 use ffi_runtime::call;
 
+#[unsafe(defines(boundary_raw::calls::boundary_asked_ask_call))]
+fn boundary_asked_ask_call(_function: &boundary_asked_ask, _data: Option<&boundary_asked_ask_data>, p0: boundary_tuple_u16_bool) -> bool {
+    let _ = p0;
+    false
+}
+
 #[unsafe(defines(boundary_raw::calls::boundary_chosen_choose_call))]
 fn boundary_chosen_choose_call(_function: &boundary_chosen_choose, _data: Option<&boundary_chosen_choose_data>, p0: boundary_Sample, p1: boundary_tuple_u8_array_u8_2) -> boundary_option_Sample {
     let _ = p0;

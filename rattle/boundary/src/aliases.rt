@@ -18,7 +18,7 @@ pub type Result<T> = core::result::Result<T, Port>;
 /// What a crate's own type goes by here.
 pub type Log = Journal;
 
-/// `mirtext` has no text for a pointer, so `mir2rs` refuses it by this name.
+/// `mir2rs` has no rule for a pointer, by this name or without one.
 pub type Raw = *const u8;
 
 /// It names one in a field.
@@ -63,10 +63,17 @@ pub fn logged(log: &mut Log, line: Line<'_>, ports: Vec<Port>) -> usize {
     ports.len()
 }
 
-/// `mir2rs` refuses it, and names the alias.
+/// `mir2rs` refuses it, and says that it takes a pointer.
 #[total]
 pub fn raw(it: Raw) -> bool {
     it.is_null()
+}
+
+/// What a callback says of each port. Its own type has the alias too.
+#[partial]
+pub fn asked(first: Port, second: Port, ask: &mut (dyn FnMut(Port) -> bool + Unconditional + Drop)) -> (bool, bool) {
+    let one = ask(first);
+    (one, ask(second))
 }
 
 /// Halves a number until it is 1. It never ends for 0, so only the condition says that it does.

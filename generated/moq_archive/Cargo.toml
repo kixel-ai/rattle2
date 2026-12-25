@@ -5,6 +5,10 @@ edition.workspace = true
 publish.workspace = true
 build = "../build.rs"
 
+[package.metadata]
+# The folder in rattle/ whose Rust this is.
+rattle = "moq_archive_objects"
+
 [lib]
 path = "../lib.rs"
 

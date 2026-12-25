@@ -271,6 +271,24 @@ pub fn lift_boundary_result_usize_usize(it: boundary_result_usize_usize) -> Resu
 
 #[derive(Drop)]
 #[repr(C)]
+pub struct boundary_tuple_bool_bool {
+    pub _0: bool,
+    pub _1: bool,
+}
+
+#[inline]
+pub fn lower_boundary_tuple_bool_bool(it: (bool, bool, )) -> boundary_tuple_bool_bool {
+    let (f0, f1, ) = it;
+    boundary_tuple_bool_bool { _0: f0, _1: f1 }
+}
+
+#[inline]
+pub fn lift_boundary_tuple_bool_bool(it: boundary_tuple_bool_bool) -> (bool, bool, ) {
+    (it._0, it._1, )
+}
+
+#[derive(Drop)]
+#[repr(C)]
 pub struct boundary_tuple_u16_Column {
     pub _0: u16,
     pub _1: boundary::Column,

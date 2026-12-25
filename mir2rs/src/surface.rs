@@ -152,16 +152,8 @@ impl Emitter<'_, '_> {
                 }
                 _ => false,
             },
-            (
-                Surface::Named {
-                    name, path: known, ..
-                },
-                Type::Named(path, arguments),
-            ) => {
-                arguments.is_empty()
-                    && self.interface.types.contains_key(&path)
-                    && path.rsplit("::").next() == Some(name)
-                    && known.as_ref().is_none_or(|it| *it == path)
+            (Surface::Named { path: known, .. }, Type::Named(path, arguments)) => {
+                arguments.is_empty() && self.interface.types.contains_key(&path) && *known == path
             }
             (Surface::Reference { target, .. }, Type::NonNull) => {
                 let own = self.target(target)?;
@@ -352,7 +344,7 @@ impl Emitter<'_, '_> {
             | Surface::Result(..) => surface.parts().into_iter().any(|it| self.may_borrow(it)),
             // The source may leave its lifetimes out.
             Surface::Named { path, .. } => {
-                let shape = path.as_ref().and_then(|it| self.interface.types.get(it));
+                let shape = self.interface.types.get(path);
                 shape.is_none_or(|it| !it.lifetimes.is_empty() || !it.generics.is_empty())
             }
             Surface::Slice { .. }
@@ -534,7 +526,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
-                let name = self.modules.named(name, Some(&self.path_of(id)?));
+                let name = self.modules.named(name, &self.path_of(id)?);
                 if self.is_value(id) {
                     return Ok(format!("{name}__into_mir({place})"));
                 }
@@ -631,7 +623,7 @@ impl Emitter<'_, '_> {
             }
             Surface::Named { name, .. } => {
                 self.wrap(surface, id);
-                let name = self.modules.named(name, Some(&self.path_of(id)?));
+                let name = self.modules.named(name, &self.path_of(id)?);
                 if self.is_value(id) {
                     return Ok(format!("{name}__from_mir({value})"));
                 }
@@ -646,7 +638,7 @@ impl Emitter<'_, '_> {
                 self.wrap(target, own);
                 let name = match &**target {
                     Surface::Named { name, .. } if !self.is_lent(target, own)? => {
-                        self.modules.named(name, Some(&self.path_of(own)?))
+                        self.modules.named(name, &self.path_of(own)?)
                     }
                     _ => return Err(only_a_parameter(surface)),
                 };
@@ -682,9 +674,9 @@ impl Emitter<'_, '_> {
                 let element = self.target(element)?;
                 Ok(self.types.intern(Type::Array(element, *len)))
             }
-            Surface::Named {
-                path: Some(path), ..
-            } => Ok(self.types.intern(Type::Named(path.clone(), Vec::new()))),
+            Surface::Named { path, .. } => {
+                Ok(self.types.intern(Type::Named(path.clone(), Vec::new())))
+            }
             _ => Err(format!(
                 "no translation for a reference to `{}` here",
                 target.rust()
@@ -726,7 +718,7 @@ impl Emitter<'_, '_> {
                         name: path.rsplit("::").next().unwrap_or(&path).to_string(),
                         lifetimes: Vec::new(),
                         is_self: false,
-                        path: Some(path),
+                        path,
                     }
                 }
                 _ => match self.tuple(id)? {
@@ -795,35 +787,6 @@ impl Emitter<'_, '_> {
             [fields] if fields.len() == 1 => Ok(fields[0]),
             _ => Err(format!("{path} doesn't have one field")),
         }
-    }
-
-    /// Fills in the path of each of the crate's types in one that has none, which has to be MIR's.
-    pub fn find(&mut self, surface: &mut Surface, id: Id) -> Result<()> {
-        match surface {
-            Surface::Named { path, .. } => *path = Some(self.path_of(id)?),
-            Surface::Array { element, .. } => {
-                if let Type::Array(own, _) = *self.types.get(id) {
-                    self.find(element, own)?;
-                }
-            }
-            Surface::Vec(it) | Surface::Option(it) | Surface::Slice { element: it, .. } => {
-                let own = self.argument(id, 0)?;
-                self.find(it, own)?;
-            }
-            Surface::Result(ok, err) => {
-                let own = [self.argument(id, 0)?, self.argument(id, 1)?];
-                self.find(ok, own[0])?;
-                self.find(err, own[1])?;
-            }
-            Surface::Tuple(all) => {
-                for (it, own) in all.iter_mut().zip(self.tuple(id)?.unwrap_or_default()) {
-                    self.find(it, own)?;
-                }
-            }
-            // MIR has no type behind a reference, so only one that has its path got this far.
-            _ => {}
-        }
-        Ok(())
     }
 
     pub fn wrap(&mut self, surface: &Surface, id: Id) {

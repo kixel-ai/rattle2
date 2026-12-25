@@ -1,0 +1,19 @@
+[package]
+name = "rattle-fixtures"
+version = "0.0.0"
+description = "Packages that the translators' tests write by hand"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+rattle-ir = { workspace = true }
+syn = { version = "3", default-features = false, features = [
+  "full",
+  "parsing",
+] }
+
+[lints]
+workspace = true

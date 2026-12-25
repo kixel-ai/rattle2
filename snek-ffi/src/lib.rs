@@ -2,7 +2,7 @@
 //!
 //! Rattle proved the crate's MIR. The Rust that `mir2rs` makes of it, and all that this writes, is only tested.
 //!
-//! - [`collect`] fills an [`ir::Api`] from a crate's `interface.txt` and MIR, with the [`leaf`] facts of its functions.
+//! - [`collect`] fills an [`ir::Api`] from a crate's package, with the [`leaf`] facts of its functions.
 //! - [`abi`] decides each C name and signature, which [`header`] and [`glue`] then write. [`cpp`] writes C++ over that,
 //!   and [`go`] Go.
 
@@ -15,7 +15,6 @@ pub mod abi;
 pub mod call;
 pub mod collect;
 pub mod cpp;
-pub mod glue;
 pub mod go;
 pub mod header;
 pub mod ir;
@@ -26,5 +25,5 @@ mod package;
 pub mod python;
 pub mod rattle;
 
-pub use mir2rs::{Goal, MANIFEST};
-pub use package::{Caller, Files, Library, cargo, crossing, files, read, read_with, refused};
+pub use mir2rs::MANIFEST;
+pub use package::{Caller, Files, Library, crossing, files, read, read_with, refused};

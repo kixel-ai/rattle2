@@ -3,11 +3,16 @@
 use std::path::Path;
 use std::process::Command;
 
+/// The Rust of these functions of this MIR.
+fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
+    mir2rs::translate(&rattle_ir::parse::parse(mir)?, entries)
+}
+
 /// Builds this MIR's functions and `main` with rustc's checks for undefined behavior, and gives what it prints.
 #[track_caller]
 fn run(mir: &str, entries: &[&str], main: &str) -> String {
     let entries: Vec<String> = entries.iter().map(|it| it.to_string()).collect();
-    let translated = mir2rs::translate(mir, &entries).expect("a translation");
+    let translated = translate(mir, &entries).expect("a translation");
     let folder = tempfile::tempdir().expect("a folder");
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
@@ -48,26 +53,28 @@ fn zeroed(statements: &str) -> Vec<u32> {
         "fn f(_0: bool, _1: u32) -> u32 {{ let _2: u32 let _3: u32 {statements} return _2 }}"
     );
     run(&mir, &["f"], "mir::f(true, 1); mir::f(false, 2);");
-    let text = mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+    let text = translate(&mir, &["f".to_string()]).expect("a translation");
     (2..4)
         .filter(|it| text.contains(&format!("let mut _{it}: u32 = rt::zeroed();")))
         .collect()
 }
 
+const NONE: [u32; 0] = [];
+
 #[test]
 fn only_a_local_that_may_be_read_early_starts_as_zeros() {
     // Every way to the read gives it a value.
-    assert_eq!(zeroed("_2 = _1"), []);
-    assert_eq!(zeroed("cond _0 { _2 = 1:u32 } else { _2 = 2:u32 }"), []);
-    assert_eq!(zeroed("cond _0 { _2 = 1:u32 } else { return 3:u32 }"), []);
+    assert_eq!(zeroed("_2 = _1"), NONE);
+    assert_eq!(zeroed("cond _0 { _2 = 1:u32 } else { _2 = 2:u32 }"), NONE);
+    assert_eq!(zeroed("cond _0 { _2 = 1:u32 } else { return 3:u32 }"), NONE);
     assert_eq!(
         zeroed("switch _1 { 1 => { _2 = 1:u32 } otherwise => { _2 = 2:u32 } }"),
-        []
+        NONE
     );
-    assert_eq!(zeroed("block { loop { _2 = _1 exit 1 } }"), []);
+    assert_eq!(zeroed("block { loop { _2 = _1 exit 1 } }"), NONE);
     assert_eq!(
         zeroed("block { cond _0 { _2 = 1:u32 exit 0 } _2 = 2:u32 }"),
-        []
+        NONE
     );
 
     // One doesn't.
@@ -153,7 +160,7 @@ fn only_a_non_null_field_is_never_null() {
     let main = r#"println!("{} {}", mir::any(core::ptr::null_mut()), mir::some(core::ptr::dangling_mut()));"#;
     assert_eq!(run(mir, &entries, main), "1 1\n");
     // A program's answers are the same without the promise.
-    let text = mir2rs::translate(mir, &entries.map(String::from)).expect("a translation");
+    let text = translate(mir, &entries.map(String::from)).expect("a translation");
     assert_eq!(
         text.matches("::v1(rt::non_null_field(_0))").count(),
         1,
@@ -169,7 +176,7 @@ fn an_enum_with_a_pointer_has_units_that_are_pointers() {
             "fn f(_0: usize) -> usize {{ term t0 = A::E let _1: t0 _1 = construct t0.0() return _0 }}
              type A::E {{ {field} }} {more}"
         );
-        let text = mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+        let text = translate(&mir, &["f".to_string()]).expect("a translation");
         let line = text.lines().find(|it| it.contains("pub struct T0_E("));
         line.expect("the enum").contains(", true>")
     };
@@ -191,7 +198,7 @@ fn an_enum_with_a_pointer_has_units_that_are_pointers() {
 fn hints_become_attributes() {
     let with = |hint: &str| {
         let mir = format!("fn f(_0: usize) -> usize {{ {hint} return _0 }}");
-        mir2rs::translate(&mir, &["f".to_string()])
+        translate(&mir, &["f".to_string()])
     };
     for (hint, expected) in [
         ("hint inline", "`f`\n#[inline]\npub"),
@@ -214,9 +221,9 @@ fn hints_become_attributes() {
 #[test]
 fn a_small_crate_always_inlines_nothing() {
     let folder = Path::new("../rattle/slab");
-    let mir = mir2rs::mir(folder).expect("its MIR");
     let of = |goal| {
-        let files = mir2rs::generate(folder, &mir, goal, None).expect("a translation");
+        let mir = mir2rs::package(folder).expect("its MIR");
+        let files = mir2rs::generate(folder, mir, goal, None).expect("a translation");
         let [(_, mir)] = files
             .iter()
             .filter(|it| it.0 == "mir.rs")
@@ -243,7 +250,7 @@ fn a_wake_has_its_count() {
             "fn f(_0: raw_pointer, _1: u32) -> unit {{ let _2: unit _2 = intrinsic wake({operands}) return _2 }}"
         );
         run(&mir, &["f"], "mir::f(std::ptr::null_mut(), 1);");
-        let text = mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+        let text = translate(&mir, &["f".to_string()]).expect("a translation");
         assert!(text.contains(&format!("rt::wake({expected})")), "{text}");
     }
 }
@@ -278,7 +285,7 @@ fn a_type_that_others_share_is_looked_at_once() {
             index - 1
         );
     }
-    mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+    translate(&mir, &["f".to_string()]).expect("a translation");
 }
 
 /// How many functions and types a translation has.
@@ -300,7 +307,7 @@ fn what_only_has_another_name_is_there_once() {
         fn size<t0>(_0: t0) -> u64 { let _1: usize let _2: u64 _1 = size_of t0 _2 = cast usize -> u64 _1 return _2 }
         type A::Id { variant(u64) }
         type A::Key { variant(u64) }";
-    let text = mir2rs::translate(mir, &["f".to_string()]).expect("a translation");
+    let text = translate(mir, &["f".to_string()]).expect("a translation");
     assert_eq!(items(&text), (3, 1));
     // Each can still be found by what it is.
     assert!(text.contains("/// `size<A::Id>`\n/// `size<A::Key>`\npub unsafe fn"));
@@ -323,7 +330,7 @@ fn only_what_does_the_same_is_there_once() {
         fn second(_0: u64) -> u64 { let _1: u64 _1 = sub.wrapping u64 _0, 1:u64 return _1 }
         type A::Outer<t0> { term t1 = A::Inner<t0> variant(t1, t1) }
         type A::Inner<t0> { variant(t0) }";
-    let text = mir2rs::translate(mir, &["f".to_string()]).expect("a translation");
+    let text = translate(mir, &["f".to_string()]).expect("a translation");
     assert_eq!(items(&text), (5, 4));
     // 5 + 1, 5 - 1, and 16 bytes less 8.
     assert_eq!(run(mir, &["f"], r#"println!("{}", mir::f(5));"#), "60408\n");
@@ -338,7 +345,7 @@ fn functions_that_go_round_are_there_once() {
             _2 = sub.wrapping u64 _0, 1:u64 _2 = call b(_2) _2 = add.wrapping u64 _2, 2:u64 return _2 }
         fn b(_0: u64) -> u64 { let _1: bool let _2: u64 _1 = eq u64 _0, 0:u64 cond _1 { return 0:u64 }
             _2 = sub.wrapping u64 _0, 1:u64 _2 = call a(_2) _2 = add.wrapping u64 _2, 2:u64 return _2 }";
-    let text = mir2rs::translate(mir, &["f".to_string()]).expect("a translation");
+    let text = translate(mir, &["f".to_string()]).expect("a translation");
     assert_eq!(items(&text), (2, 0));
     assert_eq!(run(mir, &["f"], r#"println!("{}", mir::f(3));"#), "12\n");
 }
@@ -412,7 +419,7 @@ fn a_long_name_ends_early() {
     }
     mir += "let _1: t21 _1 = construct t21.0() return _0 } type A::Pair<t0, t1> { variant() }";
     let mir = mir.replace("let _1", "term t21 = A::Pair<t20, t20> let _1");
-    let text = mir2rs::translate(&mir, &["f".to_string()]).expect("a translation");
+    let text = translate(&mir, &["f".to_string()]).expect("a translation");
     assert!(
         text.len() < 100_000,
         "the names are too long: {}",

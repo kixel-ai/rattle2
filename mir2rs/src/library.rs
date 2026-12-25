@@ -3,12 +3,12 @@
 use crate::api::Api;
 use crate::config::{self, Config};
 use crate::emit::{self, Goal, Output, Request};
-use crate::interface::{self, Interface};
+use crate::interface::Interface;
 use crate::modules::{Module, crate_of, twice};
-use crate::parse;
 use crate::syntax::Program;
 use crate::types::Types;
-use rattle_ir::proof::{self, HASH, INTERFACE, read};
+use rattle_ir::pkg::Package;
+use rattle_ir::proof::{self, HASH, read};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -58,24 +58,34 @@ pub struct Library {
 }
 
 impl Library {
-    /// The library of this folder, which has a `library.toml` or is a proven crate's. [`proof::mir`] has the MIR.
+    /// The library of this folder, which has a `library.toml` or is a proven crate's. [`proof::package`] has its package.
     pub fn read(folder: &Path) -> Result<Library> {
         let read = || match folder.join(MANIFEST).exists() {
-            true => Library::of_several(folder, &proven),
-            false => Library::of_crate(folder, &proven(folder)?, None),
+            true => Library::of_several(folder, &proof::package),
+            false => Library::of_crate(folder, proof::package(folder)?, None),
         };
         read().map_err(|error| format!("{}: {error}", folder.display()))
     }
 
-    /// The crate in this folder alone, if this is its MIR. Safe Rust can call these exports, or those of its `snek.toml`.
-    pub fn of_crate(folder: &Path, mir: &str, exports: Option<&[String]>) -> Result<Library> {
+    /// The crate in this folder alone, if this is its package. Safe Rust can call these exports, or those of its `snek.toml`.
+    pub fn of_crate(
+        folder: &Path,
+        package: Package,
+        exports: Option<&[String]>,
+    ) -> Result<Library> {
         let own = config::of(folder)?.ok_or("its snek.toml has no [rs]")?;
         let exports = exports.unwrap_or(&own.exports);
         let first = exports.first().ok_or("the config has no exports")?;
         let (name, _) = first
             .split_once("::")
             .ok_or("an export has to be a path that starts at its crate")?;
-        let interface = interface::parse(name, &read(&folder.join(INTERFACE))?)?;
+        let Package { program, interface } = package;
+        if name != interface.name {
+            return Err(format!(
+                "its first export has to be of the crate {}",
+                interface.name
+            ));
+        }
         if let Some(path) = interface.imports.keys().next() {
             return Err(format!(
                 "no translation for {path}, which its crate only declares in an `unsafe extern \"Rattle\"`: `snek c` puts a function of C's in its place"
@@ -83,7 +93,7 @@ impl Library {
         }
         Ok(Library {
             name: name.to_string(),
-            program: parse::parse(mir)?,
+            program,
             interface,
             crates: vec![name.to_string()],
             modules: vec![Module {
@@ -96,8 +106,11 @@ impl Library {
         })
     }
 
-    /// The library whose `library.toml` is in this folder, where `mir` gives that of a crate's own.
-    pub fn of_several(folder: &Path, mir: &dyn Fn(&Path) -> Result<String>) -> Result<Library> {
+    /// The library whose `library.toml` is in this folder, where `package` gives that of a crate's folder.
+    pub fn of_several(
+        folder: &Path,
+        package: &dyn Fn(&Path) -> Result<Package>,
+    ) -> Result<Library> {
         let manifest: Manifest = toml::from_str(&read(&folder.join(MANIFEST))?)
             .map_err(|error| format!("{MANIFEST}: {error}"))?;
         let here = folder.canonicalize().map_err(|error| error.to_string())?;
@@ -109,7 +122,7 @@ impl Library {
             let own = config::of(&folder)?;
             if folder.join(HASH).exists() {
                 let failed = |error| format!("{}: {error}", it.of);
-                let one = Library::of_crate(&folder, &mir(&folder)?, None).map_err(failed)?;
+                let one = Library::of_crate(&folder, package(&folder)?, None).map_err(failed)?;
                 library = Some(match library {
                     None => one,
                     Some(all) => all.join(one).map_err(failed)?,
@@ -181,12 +194,6 @@ impl Library {
     pub fn files(&self, goal: Goal) -> Result<Vec<(&'static str, String)>> {
         config::files(self, goal).map(Vec::from)
     }
-}
-
-/// The MIR of a crate, once its interface is known to be of the same proof.
-fn proven(folder: &Path) -> Result<String> {
-    proof::interface(folder)?;
-    proof::mir(folder)
 }
 
 /// What each module exports. A function is in the module of its own crate, whichever crate's exports it is one of.

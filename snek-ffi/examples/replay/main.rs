@@ -129,8 +129,8 @@ fn of_crate(
         let names: Vec<String> = names.collect();
         // Each of what no language gets, `LATER` and the drop of a `Loan`. Only Python has the 11 of a `Reader` or a `Slip`.
         let count = match language {
-            "go" => 35,
-            "python" => 27,
+            "go" => 36,
+            "python" => 28,
             _ => 30,
         };
         leave_out(&mut one, count, |_, name| names.iter().any(|it| it == name))?;

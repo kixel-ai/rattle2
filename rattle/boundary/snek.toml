@@ -8,6 +8,7 @@ targets = ["host", "asan", "wasm32", "armv7", "simd"]
 avx2 = true
 # What safe Rust can call.
 exports = [
+  "boundary::aliases::asked",
   "boundary::cases::mask",
   "boundary::cases::remaining",
   "boundary::cases::count_if",
@@ -170,6 +171,7 @@ refused-by-c = [
 # The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these. A test in `mir2js` says why it refuses each.
 [js]
 refused = [
+  "boundary::aliases::asked",
   "boundary::cases::count_if",
   "boundary::cases::deposit",
   "boundary::cases::operators",

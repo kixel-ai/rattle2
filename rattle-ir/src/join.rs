@@ -4,9 +4,6 @@ use crate::interface::Interface;
 use crate::syntax::Program;
 use std::collections::BTreeMap;
 
-#[cfg(test)]
-mod test;
-
 /// The allocator of a program calls that of its own crate, so these name it.
 const OWN: &str = "global::extern-";
 

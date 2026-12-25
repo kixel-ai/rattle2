@@ -5,8 +5,7 @@ use crate::collect::{Sources, collect};
 use crate::ir::Api;
 use crate::lock::Lock;
 use crate::rattle::names::Names;
-use crate::{glue, header, rattle};
-use mir2rs::Goal;
+use crate::{header, rattle};
 use serde::Deserialize;
 use std::path::Path;
 
@@ -118,14 +117,13 @@ impl Library {
 /// Paths below the output folder, and the text of each.
 pub type Files = Vec<(String, String)>;
 
-/// The C header of a library, the types that every library's header shares, and the glue to build into it.
+/// The C header of a library, and the types that every library's header shares.
 pub fn files(library: &Library) -> Result<Files> {
     let abi = Abi::new(&library.api, &library.name)?;
     let made = header::header(&abi);
     Ok(vec![
         (format!("include/{}.h", abi.prefix), made.text),
         ("include/snek/std.h".into(), header::STD.into()),
-        ("glue.rs".into(), glue::glue(&abi, made.contract)),
     ])
 }
 
@@ -139,51 +137,4 @@ pub fn crossing(library: &Library, names: &Names) -> Result<Files> {
         header::header(&abi).contract,
         library.may_panic,
     )
-}
-
-/// The Cargo package of a library of several crates, beside its [`files`]: the Rust that `mir2rs` makes of all of them, which no
-/// folder of `generated/` has. It builds the shared and the static library. `runtime` is the folder of `snek-std`.
-pub fn cargo(folder: &Path, runtime: &str, goal: Goal) -> Result<Files> {
-    let source = mir2rs::Library::read(folder)?;
-    let name = &source.name;
-    let manifest = format!(
-        r#"# Written by `snek ffi`. Do not edit.
-[package]
-name = "{name}"
-version = "0.0.0"
-edition = "2024"
-publish = false
-
-[lib]
-crate-type = ["cdylib", "staticlib"]
-
-[features]
-# Only for tests of what mir2rs writes.
-sets = []
-
-[dependencies]
-snek-std = {{ path = {runtime:?} }}
-
-[lints.rust]
-unexpected_cfgs = {{ level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }}
-
-[profile.release]
-lto = "fat"
-codegen-units = 1
-
-[workspace]
-"#
-    );
-    let mut all = vec![("Cargo.toml".to_string(), manifest)];
-    for (file, mut text) in source.files(goal)? {
-        if file == mir2rs::MAP {
-            continue;
-        }
-        if file == "lib.rs" {
-            // The glue names each item by the library's name.
-            text += &format!("\nextern crate self as {name};\ninclude!(\"../glue.rs\");\n");
-        }
-        all.push((format!("src/{file}"), text));
-    }
-    Ok(all)
 }

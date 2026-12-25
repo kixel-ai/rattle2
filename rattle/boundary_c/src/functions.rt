@@ -13,6 +13,16 @@ use std::mem::MaybeUninit;
 use std::slice::from_ref;
 use std::slot::Slot;
 
+pub unsafe fn boundary_asked(c_first: boundary_tuple_u16_bool, c_second: boundary_tuple_u16_bool, c_ask: Option<&'static boundary_asked_ask>, c_ask_data: Option<&'static boundary_asked_ask_data>) -> boundary_tuple_bool_bool
+    requires { ⊤ }
+{
+    let function = match c_ask { None => missing(), Some(it) => it };
+    let data = c_ask_data;
+    let a2 = &mut |p0: (u16, bool, )| { let given = boundary_asked_ask_call(function, data, lower_boundary_tuple_u16_bool(p0)); given };
+    let given = boundary::aliases::asked(lift_boundary_tuple_u16_bool(c_first), lift_boundary_tuple_u16_bool(c_second), a2);
+    lower_boundary_tuple_bool_bool(given)
+}
+
 pub unsafe fn boundary_mask(c_column: boundary::Column) -> u8
     requires { ⊤ }
 {

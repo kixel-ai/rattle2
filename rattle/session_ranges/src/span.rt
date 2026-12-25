@@ -1,0 +1,130 @@
+//! One range of a subscription, in its track's groups.
+
+use moq_lite::{Policy, Range};
+use session_tracks::wire::{From, Placed, Slice, place, ticks};
+use std::time::Duration;
+
+/// A range that waits for what tells it where it starts, or one that has its answer and takes groups.
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub id: u64,
+    pub policy: Policy,
+    placed: Placed,
+    /// It has its answer. Before that it takes no group.
+    is_answered: bool,
+    /// Its first group, once it is answered.
+    low: u64,
+    /// For how many ticks it wants a group once there is a later one. `u64::MAX` if that never ends.
+    pub budget: u64,
+    /// Of the groups from `low` to before this one it gave up all that nothing was said of when it moved there.
+    pub fresh: u64,
+    /// Before this group, nothing is here that it didn't take. For ranges that a search went through.
+    pub quiet: u64,
+}
+
+impl Span {
+    /// `None` for a range that no group can be in for good, as its start is past any.
+    pub fn new(id: u64, range: &Range) -> Option<Span>
+        ensures { elim result [ Some it ↦ (it.id ≡ id) × (it.is_answered ≡ false) | None ↦ ⊤ ] }
+    {
+        let placed = place(range)?;
+        let budget = ticks(placed.max_age);
+        Some(Span { id, policy: range.policy(), placed, is_answered: false, low: 0, budget, fresh: 0, quiet: 0 })
+    }
+
+    /// It has another priority, order or max age, and starts where it did.
+    pub fn retune(&mut self, range: &Range)
+        ensures {
+            (self.new.id ≡ self.old.id) × (self.new.is_answered ≡ self.old.is_answered) × (self.new.low ≡ self.old.low)
+                × (self.new.placed.end ≡ self.old.placed.end)
+        }
+    {
+        self.policy = range.policy();
+        let max_age = range.max_age();
+        let budget = ticks(max_age);
+        if budget != self.budget {
+            self.budget = budget;
+            self.placed.max_age = max_age;
+            self.fresh = self.low;
+            self.quiet = self.low;
+        }
+    }
+
+    pub fn start(&self) -> From {
+        self.placed.start
+    }
+
+    /// It starts at the oldest group, so an empty track answers it at once.
+    pub fn is_oldest(&self) -> bool {
+        self.placed.is_oldest
+    }
+
+    #[inline]
+    pub fn is_answered(&self) -> bool
+        ensures { result ≡ self.now.is_answered }
+    {
+        self.is_answered
+    }
+
+    /// Its first group.
+    #[inline]
+    pub fn low(&self) -> u64
+        ensures { result ≡ self.now.low }
+    {
+        self.low
+    }
+
+    /// Before this group.
+    #[inline]
+    pub fn end(&self) -> u64
+        ensures { result ≡ self.now.placed.end }
+    {
+        self.placed.end
+    }
+
+    /// How long a group may take once there is a later one, for a live join that says so.
+    pub fn max_age(&self) -> Option<Duration> {
+        self.placed.max_age
+    }
+
+    /// It was answered with this first group, or with none.
+    pub fn answer(&mut self, start: Option<u64>)
+        requires { self.old.is_answered ≡ false }
+        ensures { (self.new.id ≡ self.old.id) × (self.new.is_answered ≡ true) × (self.new.placed.end ≡ self.old.placed.end) }
+        ensures starts { self.new.low ≡ elim start [ Some it ↦ it | None ↦ self.old.placed.end ] }
+    {
+        self.is_answered = true;
+        self.low = start.unwrap_or(self.placed.end);
+        self.fresh = self.low;
+        self.quiet = self.low;
+    }
+
+    /// Whether it has this group, wanted or not.
+    #[inline]
+    pub fn covers(&self, key: u64) -> bool
+        ensures { result ≡ specs.in_span self.now key }
+    {
+        self.is_answered && self.low <= key && key < self.placed.end
+    }
+
+    /// Which of these keys it has.
+    #[inline]
+    pub fn within(&self, from: u64, last: u64) -> Option<(u64, u64)>
+        ensures { elim result [ Some it ↦ (from ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ last) | None ↦ ⊤ ] }
+    {
+        let end = self.placed.end.checked_sub(1)?;
+        let (first, to) = (self.low.max(from), end.min(last));
+        if self.is_answered && first <= to { Some((first, to)) } else { None }
+    }
+
+    /// Whether it still wants a group that it has, whose next one came at `passed`.
+    #[inline]
+    pub fn wants(&self, passed: u64, now: u64) -> bool {
+        self.budget == u64::MAX || passed.saturating_add(self.budget) > now
+    }
+
+    /// Which of its frames it takes.
+    pub fn slice(&self, key: u64) -> Slice {
+        self.placed.slice(key)
+    }
+}

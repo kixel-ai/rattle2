@@ -1,0 +1,34 @@
+-- What a subscription may do with the groups of its ranges.
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.session_ranges.specs use All, Grows, has, in_span
+from Rattle.session_ranges.types use account-Account
+from Rattle.session_serve.types use Open, publish-Publication, publish-Pumped
+from Rattle.session_tracks.types use group_out-GROUPS_MAX
+from RattleGenerated.Prelude use [], false, length, true, ⊤, ℕ, ◌≡◌
+
+pub from Rattle.session_ranges.specs use Grows
+
+abbrev pub account_of : publish-Publication → account-Account
+account_of it = it.account
+
+-- Nothing was said of any group.
+abbrev pub fresh : account-Account
+fresh = record { keys = []; is_closed = false }
+
+-- It dealt with no group.
+abbrev pub SameBooks : (old new : publish-Publication) → Type 0
+SameBooks old new = (new.account ≡ old.account) × (new.open ≡ old.open)
+
+-- It opened none, and forgot none.
+abbrev pub Goes : (old new : publish-Publication) → Type 0
+Goes old new = Grows old.account new.account × (new.open ≡ old.open)
+
+-- A group that gets a stream had none before and wasn't named, and never gets another one.
+abbrev pub Opens : publish-Publication → publish-Pumped → publish-Publication → Type 0
+Opens old (Open _ key _ _) new = (has old.account key ≡ false) × (has new.account key ≡ true) × Grows old.account new.account
+Opens old _ new = Goes old new
+
+-- Something was said of each group of the ranges before `end`.
+abbrev pub Served : (end : ℕ) → publish-Publication → Type 0
+Served end it = ⊤

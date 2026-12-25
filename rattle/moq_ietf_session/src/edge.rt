@@ -6,7 +6,7 @@ use ietf_tracks::subscribe::{Start as From, Wish};
 use kio::clock::Instant;
 pub use session_edge::{Group, Limits, Reader, Step, Stream, Track};
 use session_streams::streams::STREAMS_MAX;
-use session_tracks::publish::GROUPS_MAX;
+use session_tracks::group_out::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
 use std::slot::{self, Slot};
 use track_engine::config::Config as Slabs;

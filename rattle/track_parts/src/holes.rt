@@ -109,16 +109,48 @@ impl Holes {
     #[inline]
     #[total]
     pub fn lose(&mut self, from: u64, to: u64) {
+        if !self.skips.is_empty() {
+            self.unskip(from, to.max(from));
+        }
         if let Some(run) = &mut self.run {
             if run.from <= from && from.checked_sub(1).is_some_and(|before| before <= run.to) {
-                if to > run.to {
-                    run.to = to;
-                    self.change(Change { from, to, came: false });
-                }
+                // It may have had a group until now, though the run was there.
+                run.to = run.to.max(to);
+                self.change(Change { from, to: to.max(from), came: false });
                 return;
             }
         }
         self.lose_elsewhere(from, to);
+    }
+
+    /// A group was here, though the publisher said that no more come around it.
+    #[cold]
+    #[total]
+    fn unskip(&mut self, from: u64, to: u64) {
+        if self.skips.overlapping(&(from..=to)).next().is_some() {
+            let mut skips = std::mem::replace(&mut self.skips, RangeInclusiveSet::new());
+            skips.remove(&(from..=to));
+            self.keep_skips(skips);
+        }
+    }
+
+    /// Of too many runs the lowest only counts as lost.
+    #[total]
+    fn keep_skips(&mut self, skips: RangeInclusiveSet) {
+        let mut skips = skips;
+        let mut lost = None;
+        if skips.len() > RUNS_MAX {
+            if let Some(first) = skips.first() {
+                skips.remove(&first);
+                lost = Some((*first.start(), *first.end()));
+            }
+        }
+        if skips.len() <= RUNS_MAX {
+            self.skips = skips;
+        }
+        if let Some((from, to)) = lost {
+            self.lose_elsewhere(from, to);
+        }
     }
 
     #[cold]
@@ -133,24 +165,12 @@ impl Holes {
         self.change(Change { from, to: to.max(from), came: false });
     }
 
-    /// The publisher never makes these groups. Of too many runs the lowest only counts as lost.
+    /// The publisher never makes these groups. One that is here has to be lost before that counts for it.
     #[total]
     pub fn skip(&mut self, from: u64, to: u64) {
         let mut skips = std::mem::replace(&mut self.skips, RangeInclusiveSet::new());
         skips.insert(&(from..=to.max(from)));
-        let mut lost = None;
-        if skips.len() > RUNS_MAX {
-            if let Some(first) = skips.first() {
-                skips.remove(&first);
-                lost = Some((*first.start(), *first.end()));
-            }
-        }
-        if skips.len() <= RUNS_MAX {
-            self.skips = skips;
-        }
-        if let Some((from, to)) = lost {
-            self.lose_elsewhere(from, to);
-        }
+        self.keep_skips(skips);
         self.change(Change { from, to: to.max(from), came: false });
     }
 

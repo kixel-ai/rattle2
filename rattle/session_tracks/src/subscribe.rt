@@ -52,8 +52,9 @@ pub struct Subscription {
 /// The first group that a range names.
 fn first(range: &Range) -> Option<u64> {
     match place(range)?.start {
+        From::Oldest => Some(0),
         From::Group(key) => Some(key),
-        From::Newest | From::Time(_) => None,
+        From::Live(_) | From::Time(_) => None,
     }
 }
 

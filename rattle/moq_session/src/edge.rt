@@ -9,7 +9,7 @@ use moq_lite::ProbeLevel;
 use session_control::access::Rights as Held;
 pub use session_edge::{Group, Limits, Reader, Step, Stream, Track};
 use session_streams::streams::STREAMS_MAX;
-use session_tracks::publish::GROUPS_MAX;
+use session_tracks::group_out::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
 use kio::clock::Instant;
 use kixel_node::Node;
@@ -21,6 +21,7 @@ use moq_lite::{Anchor, Compression, DatagramsInfo, Kind as Sort, Listed as Offer
 use track_engine::config::Config as Slabs;
 use track_engine::engine::{Engine, Event as Told, Taken};
 pub use session_asks::Announced;
+pub use session_ranges::budget::Limits as Ranges;
 use session_asks::Limits as Caps;
 use session_lists::{Limits as Most, News};
 use session_routes::Link;
@@ -136,6 +137,8 @@ pub enum Probing {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Config {
     pub limits: Limits,
+    /// How many ranges the peer's subscriptions may have together, beyond the first of each.
+    pub ranges: Ranges,
     /// This side opened the connection.
     pub is_client: bool,
     /// The application decides on the peer's tokens. Otherwise none is taken.
@@ -157,8 +160,10 @@ pub struct Estimate {
 /// What the driver does next.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    /// Open a stream, and call it so. Higher priorities go first.
-    Open { stream: Stream, is_bidi: bool, priority: i8 },
+    /// Open a stream, and call it so. Higher priorities go first, and of those with the same one a higher order.
+    Open { stream: Stream, is_bidi: bool, priority: i8, order: i64 },
+    /// Send it with this priority and order from now on.
+    Priority { stream: Stream, priority: i8, order: i64 },
     /// Write `bytes`, and say with `wrote` how many went, until there are none. This comes once for that.
     Write(Stream),
     /// End the send half.
@@ -175,6 +180,9 @@ pub enum Event {
     Unsubscribed(Stream),
     /// The peer refused or broke it, with this code.
     Refused(Stream, u32),
+    /// A subscriber of this track wants a new group, with this key or a later one. The track's `refresh_ratio` and
+    /// `refresh_interval` say if it gets one, which is up to the application. Only tracks that have one of them hear of that.
+    Wanted { track: Track, group: u64 },
     /// The peer's SETUP came, so its path and its credential are known.
     Setup(Stream),
     /// It presents a token, which `token` gives, for `grant` or `refuse`.
@@ -280,10 +288,14 @@ impl Info {
 
     /// None if this publisher can't keep to it.
     fn offered(self) -> Option<TrackInfo> {
-        if self.max_age.is_some() || self.timescale.is_some() || self.is_compressed || self.refresh_ratio.is_some() || self.refresh_interval.is_some() {
+        if self.max_age.is_some() || self.timescale.is_some() || self.is_compressed {
             return None;
         }
-        Some(TrackInfo { refresh: Refresh::default(), priority: self.priority, max_age: None, timescale: None, compression: Compression::None })
+        let interval = match self.refresh_interval {
+            Some(it) => Some(Duration::from_millis(it)),
+            None => None,
+        };
+        Some(TrackInfo { refresh: Refresh { ratio: self.refresh_ratio, interval }, priority: self.priority, max_age: None, timescale: None, compression: Compression::None })
     }
 
     fn told(info: TrackInfo) -> Info {
@@ -387,7 +399,7 @@ impl Endpoint {
 
     /// The same with lower limits. Each works with fewer streams at once, and gets all the same groups.
     pub fn with_limits(capacity: u64, slab: u32, slabs: u32, limits: Limits) -> Endpoint {
-        let config = Config { limits, is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(UNNAMED) };
+        let config = Config { limits, ranges: Ranges::new(), is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(UNNAMED) };
         Endpoint::with_config(capacity, slab, slabs, config, Rights::all(), None, None)
     }
 
@@ -411,6 +423,7 @@ impl Endpoint {
         let options = Options {
             streams: config.limits.streams,
             groups: config.limits.groups as usize,
+            ranges: config.ranges,
             is_client: config.is_client,
             rights: rights.0,
             takes_tokens: config.takes_tokens,
@@ -547,7 +560,9 @@ impl Endpoint {
             Next::Busy => Event::Busy,
             Next::Idle => Event::Idle,
             Next::Do(action) => match action {
-                Action::Open { stream, is_bidi, priority } => Event::Open { stream: Stream::new(stream), is_bidi, priority },
+                Action::Open { stream, is_bidi, priority, order } => Event::Open { stream: Stream::new(stream), is_bidi, priority, order },
+                Action::Prefer { stream, priority, order } => Event::Priority { stream: Stream::new(stream), priority, order },
+                Action::Wanted(track, group) => Event::Wanted { track: Track::new(track), group },
                 Action::Write(it) => Event::Write(Stream::new(it)),
                 Action::Finish(it) => Event::Finish(Stream::new(it)),
                 Action::Reset(it, code) => Event::Reset(Stream::new(it), code),
@@ -588,7 +603,7 @@ impl Endpoint {
     // ---- The tracks that it publishes and subscribes to
 
     /// Offers a track of a broadcast to the peer. False if the path isn't one, the broadcast has a track of that name or 256
-    /// already, or what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
+    /// already, or what `info` says can't be sent, or isn't so: this side has no maximum age, times or compression yet.
     ///
     /// A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path that
     /// is announced, even if that has no track yet, so publish the tracks of a new run before announcing it. If none is
@@ -968,7 +983,13 @@ impl Endpoint {
         }
     }
 
-    /// Drops a track with its groups, and offers it no more.
+    /// Says that the groups from `from` to before `end` never come. Those that did stay.
+    pub fn declare_gap(&mut self, track: Track, from: u64, end: u64) {
+        let Some(it) = self.it_mut() else { return };
+        it.engine.declare_gap(track.id(), from, end);
+    }
+
+    /// Drops a track with its groups, and offers it no more. The peer's subscriptions to it end too.
     pub fn close_track(&mut self, track: Track) {
         let Some(it) = self.it_mut() else { return };
         it.session.close_track(track.id());

@@ -1,0 +1,88 @@
+//! One range that a peer asked for.
+
+use moq_coding::Order;
+use moq_lite::{Anchor, Policy, Range};
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+/// How long a tick of the engine is, in milliseconds.
+const TICK: u64 = 100;
+
+/// Which of two groups goes first: that with the higher priority, then one that goes newest first, and then the newest or the
+/// oldest.
+pub type Rank = (i8, bool, i64);
+
+pub(crate) fn rank(policy: &Policy, key: u64) -> Rank {
+    let key = i64::try_from(key).unwrap_or(i64::MAX);
+    match policy.order {
+        Order::Descending => (policy.priority, true, key),
+        Order::Ascending => (policy.priority, false, 0 - key),
+    }
+}
+
+#[derive(Clone, Drop)]
+pub(crate) struct Asked {
+    pub range: Range,
+    pub is_live: bool,
+    /// What START said. `Some(None)` if there is no group for it.
+    pub answer: Option<Option<u64>>,
+    /// Groups that were too late for it at some time since its max age was set. It may have given them up, also if one that
+    /// came out of order would give them more time.
+    pub late: BTreeSet<u64>,
+}
+
+impl Asked {
+    pub fn new(range: Range) -> Asked {
+        Asked { range, is_live: true, answer: None, late: BTreeSet::new() }
+    }
+
+    /// The first group after it.
+    pub fn end(&self) -> u64 {
+        let end = match self.range.end {
+            None => return u64::MAX,
+            Some(Anchor::Absolute(at)) => if at.frame == 0 { at.group } else { at.group.saturating_add(1) },
+            Some(Anchor::Time(at)) => at.saturating_add(1),
+            Some(_) => return 0,
+        };
+        match (self.range.start, self.range.end) {
+            // Nothing is between two frames of one group.
+            (Some(Anchor::Absolute(one) | Anchor::Joined { at: one, max: _ }), Some(Anchor::Absolute(other)))
+                if one.group == other.group && one.frame >= other.frame => one.group,
+            _ => end,
+        }
+    }
+
+    /// Whether it is one of the ranges that this group goes to, or would if it weren't too late.
+    pub fn covers(&self, key: u64) -> bool {
+        self.is_live && match self.answer {
+            Some(Some(start)) => start <= key && key < self.end(),
+            _ => false,
+        }
+    }
+
+    /// How many frames of a group it doesn't want.
+    pub fn skips(&self, key: u64) -> u64 {
+        match self.range.start {
+            Some(Anchor::Absolute(at)) if at.group == key => at.frame,
+            Some(Anchor::Joined { at, .. }) if at.group == key => at.frame,
+            _ => 0,
+        }
+    }
+
+    pub fn max_age(&self) -> Option<Duration> {
+        match self.range.start {
+            Some(Anchor::Live { min: _, max }) => max,
+            Some(Anchor::Joined { at: _, max }) => max,
+            _ => None,
+        }
+    }
+
+    /// Whether a group is too late for it, whose next one came at `passed`.
+    pub fn is_late(&self, passed: Option<u64>, now: u64) -> bool {
+        let (Some(max), Some(passed)) = (self.max_age(), passed) else { return false };
+        let millis = max.as_secs().saturating_mul(1000).saturating_add((max.subsec_nanos() / 1_000_000) as u64);
+        // It may have come at the end of its tick.
+        let ticks = if millis == 0 { 0 } else { millis.div_ceil(TICK).saturating_add(1) };
+        passed.saturating_add(ticks) <= now
+    }
+}

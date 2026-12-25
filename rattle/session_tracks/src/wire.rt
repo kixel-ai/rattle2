@@ -12,9 +12,11 @@ const TICK: u64 = 100;
 /// The group that a range starts with.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum From {
+    /// The oldest one.
+    Oldest,
     Group(u64),
-    /// The newest one.
-    Newest,
+    /// The one that was the newest so long ago.
+    Live(Duration),
     /// The one that contains this time: the newest whose key isn't after it. A group's key is the time that it starts at.
     Time(u64),
 }
@@ -25,7 +27,7 @@ pub struct Placed {
     pub start: From,
     /// The first frame that it takes of that one.
     skips: u64,
-    /// It takes whatever is there, so an empty track answers it at once.
+    /// It isn't a live join and takes whatever is there, so an empty track answers it at once.
     pub is_oldest: bool,
     /// Before this group.
     pub end: u64,
@@ -76,11 +78,11 @@ pub fn ticks(max_age: Option<Duration>) -> u64 {
     }
 }
 
-/// `None` for what the engine can't find.
+/// `None` for an end that only a start can be.
 pub fn place(range: &Range) -> Option<Placed> {
     let mut skips = 0;
     let (start, is_oldest, max_age) = match range.start {
-        None => (From::Group(0), true, None),
+        None => (From::Oldest, true, None),
         Some(Anchor::Absolute(at)) => {
             skips = at.frame;
             (From::Group(at.group), false, None)
@@ -89,13 +91,8 @@ pub fn place(range: &Range) -> Option<Placed> {
             skips = at.frame;
             (From::Group(at.group), false, max)
         }
-        Some(Anchor::Live { min: None, max }) => (From::Group(0), true, max),
-        Some(Anchor::Live { min: Some(min), max }) => {
-            if ticks(Some(min)) != 0 {
-                return None;
-            }
-            (From::Newest, false, max)
-        }
+        Some(Anchor::Live { min: None, max }) => (From::Oldest, false, max),
+        Some(Anchor::Live { min: Some(min), max }) => (From::Live(min), false, max),
         Some(Anchor::Time(at)) => (From::Time(at), false, None),
     };
     let mut last = None;
@@ -104,7 +101,8 @@ pub fn place(range: &Range) -> Option<Placed> {
         Some(Anchor::Absolute(at)) if at.frame == 0 => at.group,
         Some(Anchor::Absolute(at)) => {
             last = Some(at.frame);
-            at.group.checked_add(1)?
+            // No group has the highest key.
+            at.group.saturating_add(1)
         }
         // The one that contains this time is included.
         Some(Anchor::Time(at)) => at.saturating_add(1),

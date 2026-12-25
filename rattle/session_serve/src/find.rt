@@ -1,0 +1,124 @@
+//! Which group goes out next.
+
+use crate::publish::Publication;
+use moq_coding::Order;
+use session_ranges::ranges::urgency;
+use session_ranges::span::Span;
+use track_demand::demand;
+use track_engine::engine::Engine;
+
+/// How many groups that came out of order, and that a range gave up already, one search passes over for it.
+const LOOKS: u32 = 32;
+
+impl Publication {
+    /// The most urgent group before `next` that is here and wasn't dealt with. Each range that finds none remembers that until
+    /// another one comes. If nobody wants any of those that are left, it gives one of them.
+    pub(crate) fn find(&mut self, engine: &Engine, next: u64) -> Option<u64>
+        ensures { specs.SameBooks self.old self.new }
+    {
+        let last = next.checked_sub(1)?;
+        let mut best: Option<((i8, i64), u64)> = None;
+        let mut top = None;
+        let mut late = None;
+        'spans: for at in 0..self.ranges.len() {
+            let Some(span) = self.ranges.get(at).copied() else { break };
+            if top.is_some_and(|it| it != span.policy) {
+                // They come in this order, so no group of the others is more urgent.
+                break;
+            }
+            let Some((first, last)) = span.within(span.fresh.max(span.quiet), last) else { continue };
+            let order = span.policy.order;
+            let (found, is_wanted) = match self.seek(engine, first, last, order) {
+                None => (None, false),
+                Some(key) if span.wants(engine.passed(self.track, key), engine.now()) => (Some(key), true),
+                Some(key) => (Some(key), false),
+            };
+            let quiet = match found {
+                None => last.saturating_add(1),
+                Some(key) if order == Order::Ascending => key,
+                Some(_) => span.quiet,
+            };
+            if let Some(span) = self.ranges.get_mut(at) {
+                span.quiet = quiet;
+            }
+            let Some(key) = found else { continue };
+            let key = if is_wanted { key } else {
+                late = Some(key);
+                match self.seek_wanted(engine, &span, key, (first, last)) {
+                    Some(it) => it,
+                    None => continue,
+                }
+            };
+            top = Some(span.policy);
+            let mine = urgency(&span.policy, key);
+            if best.is_none_or(|it| mine > it.0) {
+                best = Some((mine, key));
+            }
+        }
+        match best {
+            Some((_, key)) => Some(key),
+            None => late,
+        }
+    }
+
+    /// The next group of a range after this one that it still wants. Only where groups came out of order, some that it gave up
+    /// are after others.
+    fn seek_wanted(&mut self, engine: &Engine, span: &Span, after: u64, within: (u64, u64)) -> Option<u64>
+        ensures { specs.SameBooks self.old self.new × (self.new.ranges ≡ self.old.ranges) }
+    {
+        let (mut first, mut last) = within;
+        let mut after = after;
+        let mut looks = LOOKS;
+        'late: while looks > 0 {
+            looks -= 1;
+            match span.policy.order {
+                Order::Ascending => first = after.checked_add(1)?,
+                Order::Descending => last = after.checked_sub(1)?,
+            }
+            after = self.seek(engine, first, last, span.policy.order)?;
+            if span.wants(engine.passed(self.track, after), engine.now()) {
+                break;
+            }
+        }
+        Some(after)
+    }
+
+    /// The first group from `first` to `last` that wasn't dealt with, in this order.
+    fn seek(&mut self, engine: &Engine, first: u64, last: u64, order: Order) -> Option<u64>
+        ensures { specs.SameBooks self.old self.new × (self.new.ranges ≡ self.old.ranges) }
+    {
+        let (mut first, mut last) = (first, last);
+        let from_there = match order {
+            Order::Ascending => demand::Order::Ascending,
+            Order::Descending => demand::Order::Descending,
+        };
+        'runs: while first <= last {
+            let Some(key) = engine.group_in(self.track, first, last, from_there) else {
+                self.seen.insert(first, last);
+                return None;
+            };
+            // Nothing is between where it looked first and this one.
+            match order {
+                Order::Ascending => if key > first { self.seen.insert(first, key - 1) },
+                Order::Descending => self.seen.insert(key.saturating_add(1), last),
+            }
+            let (from, to) = match self.seen.run(key) {
+                Some(it) => it,
+                None => {
+                    // It was named before this got to it, or there was no room to remember it.
+                    let (from, to) = match self.account.run(key) {
+                        Some(it) => it,
+                        None => return Some(key),
+                    };
+                    self.seen.insert(from, to);
+                    (from, to)
+                }
+            };
+            match order {
+                Order::Ascending => first = to.checked_add(1)?,
+                Order::Descending => last = from.checked_sub(1)?,
+            }
+        }
+        None
+    }
+}

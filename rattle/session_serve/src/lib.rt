@@ -1,0 +1,11 @@
+//! The publisher's half of a moq-lite subscription, for any ranges of a track, which its peer may change.
+//!
+//! [`Publication`](publish::Publication) has the ranges and what became of each group, both of `session_ranges`, and asks the
+//! engine for the rest. `moq_session` gives it its stream, and one to each group that it opens.
+#![total]
+
+mod end;
+mod find;
+mod place;
+pub mod publish;
+mod sweep;

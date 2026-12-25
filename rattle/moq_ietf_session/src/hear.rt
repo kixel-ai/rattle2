@@ -856,7 +856,7 @@ impl Session {
         let has_turn = self.streams.has_turn(id);
         let Some(it) = self.publication(id) else { return };
         let (track, alias, first) = (it.track, it.alias, it.priority);
-        let opened = Opened { is_bidi: false, priority: first };
+        let opened = Opened { is_bidi: false, priority: first, order: 0 };
         match it.pump(engine, waker, has_turn) {
             Pumped::Idle => self.streams.leave_turn(id),
             Pumped::Full => self.streams.leave_turn(id),

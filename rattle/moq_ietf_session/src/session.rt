@@ -137,7 +137,7 @@ impl Session {
         };
         match hello {
             Ok(it) => {
-                session.add(engine, Stream::ours(Role::Hello(it), Opened { is_bidi: false, priority: CONTROL }));
+                session.add(engine, Stream::ours(Role::Hello(it), Opened { is_bidi: false, priority: CONTROL, order: 0 }));
             }
             Err(pipe) => {
                 // Nobody heard of it.
@@ -275,7 +275,7 @@ impl Session {
             subscription.discard().abandon(0);
             return None;
         }
-        let stream = self.add(engine, Stream::ours(Role::Subscription(subscription), Opened { is_bidi: true, priority: CONTROL }))?;
+        let stream = self.add(engine, Stream::ours(Role::Subscription(subscription), Opened { is_bidi: true, priority: CONTROL, order: 0 }))?;
         self.subscriptions.insert(id.0, stream);
         Some(stream)
     }
@@ -319,7 +319,9 @@ impl Session {
         }
         match self.streams.next() {
             Due::Tell(id, told) => Next::Do(match told {
-                Told::Open(Opened { is_bidi, priority }) => Action::Open { stream: id, is_bidi, priority },
+                Told::Open(Opened { is_bidi, priority, order: _ }) => Action::Open { stream: id, is_bidi, priority },
+                // None of its streams changes that.
+                Told::Prefer { priority: _, order: _ } => return Next::Busy,
                 Told::News(outcome) => Action::Done(id, outcome),
                 Told::Stop(code) => Action::Stop(id, code),
                 Told::Finish => Action::Finish(id),

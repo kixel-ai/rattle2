@@ -19,6 +19,8 @@ const SHARE_MIN: u32 = 3;
 pub enum Told<N> {
     /// Open it, and call it so.
     Open(Opened),
+    /// It is as urgent as this from now on.
+    Prefer { priority: i8, order: i64 },
     News(N),
     /// Ask the peer to stop.
     Stop(u32),

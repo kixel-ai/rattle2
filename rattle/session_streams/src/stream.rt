@@ -30,6 +30,8 @@ pub struct Opened {
     pub is_bidi: bool,
     /// Higher goes first.
     pub priority: i8,
+    /// Among those of one priority, higher goes first.
+    pub order: i64,
 }
 
 /// A stream for `R`, of which the application may hear an `N`.
@@ -41,6 +43,9 @@ pub struct Stream<R, N> {
     pub(crate) after: Option<Id>,
     /// What the driver has to be told: to open it, the news of it, to stop its peer, or to offer bytes again that weren't taken.
     pub(crate) open: Option<Opened>,
+    /// How urgent the driver knows it to be, and whether that isn't so any more.
+    urgency: (i8, i64),
+    is_moved: bool,
     pub news: Option<N>,
     pub(crate) stop: Option<u32>,
     pub rereads: bool,
@@ -67,6 +72,8 @@ impl<R, N> Stream<R, N> {
             is_queued: false,
             after: None,
             open: None,
+            urgency: (0, 0),
+            is_moved: false,
             news: None,
             stop: None,
             rereads: false,
@@ -87,6 +94,8 @@ impl<R, N> Stream<R, N> {
             is_queued: false,
             after: None,
             open: Some(opened),
+            urgency: (opened.priority, opened.order),
+            is_moved: false,
             news: None,
             stop: None,
             rereads: false,
@@ -103,6 +112,18 @@ impl<R, N> Stream<R, N> {
     /// Who opened it, and whether it has both directions.
     pub fn kind(&self) -> (bool, bool) {
         (self.is_theirs, self.is_bidi)
+    }
+
+    /// It is as urgent as this now. The driver hears of that if it knows otherwise.
+    pub fn prefer(&mut self, urgency: (i8, i64)) {
+        if self.urgency == urgency {
+            return;
+        }
+        self.urgency = urgency;
+        match &mut self.open {
+            Some(opened) => (opened.priority, opened.order) = urgency,
+            None => self.is_moved = true,
+        }
     }
 
     /// Nothing more is read.
@@ -127,6 +148,8 @@ impl<R, N: Drop> Stream<R, N> {
             is_queued: _,
             after: _,
             open: _,
+            urgency: _,
+            is_moved: _,
             news: _,
             stop: _,
             rereads: _,
@@ -175,6 +198,10 @@ impl<R: Role, N> Stream<R, N> {
     pub(crate) fn tell(&mut self) -> Option<Told<N>> {
         if let Some(opened) = self.open.take() {
             return Some(Told::Open(opened));
+        }
+        if self.is_moved {
+            self.is_moved = false;
+            return Some(Told::Prefer { priority: self.urgency.0, order: self.urgency.1 });
         }
         if let Some(news) = self.news.take() {
             return Some(Told::News(news));

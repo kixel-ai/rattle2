@@ -1,0 +1,582 @@
+//! What was said to a peer of each group.
+
+use crate::asked::{Asked, rank};
+pub use crate::asked::Rank;
+use moq_lite::{Anchor, Edge, Groups, Largest, Policy, Position, Range, SubscribeResponse, SubscribeStart};
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+/// A group that its publisher made.
+#[derive(Clone, Copy)]
+pub struct Shown {
+    came: u64,
+    pub frames: u64,
+    pub is_finished: bool,
+    /// It was aborted.
+    pub is_lost: bool,
+}
+
+/// Why a group won't come.
+#[derive(Clone, Copy)]
+enum Why {
+    Drop,
+    Skip,
+    Old(Duration),
+}
+
+/// How the ranges want a group.
+#[derive(Clone, Copy)]
+struct Wish {
+    /// The first of those that want it. `None` if none does.
+    rank: Option<Rank>,
+    /// Some may have given it up, or not.
+    is_vague: bool,
+    /// Ranges have it.
+    is_covered: bool,
+}
+
+/// All that a peer asked for, all that the publisher did, and all that the peer was told. Each number that a call fails with is
+/// a rule that was broken.
+#[derive(Clone, Drop)]
+pub struct Audit {
+    asked: Vec<Asked>,
+    shown: BTreeMap<u64, Shown>,
+    skipped: BTreeSet<u64>,
+    /// The groups that got a stream, and how urgent that was said to be.
+    sent: BTreeMap<u64, Rank>,
+    /// Those whose streams aren't over.
+    open: BTreeSet<u64>,
+    /// Those that a GROUP_END covers.
+    covered: BTreeSet<u64>,
+    named: BTreeSet<u64>,
+    /// Those whose streams were cut, so that a name has to follow.
+    owed: BTreeSet<u64>,
+    now: u64,
+    /// One more than the newest group.
+    next: u64,
+    /// The track ended.
+    is_over: bool,
+    end: Option<u64>,
+    has_started: bool,
+    /// The publisher may have forgotten any group.
+    is_lossy: bool,
+}
+
+impl Audit {
+    pub fn new(is_lossy: bool) -> Audit {
+        Audit {
+            asked: Vec::new(),
+            shown: BTreeMap::new(),
+            skipped: BTreeSet::new(),
+            sent: BTreeMap::new(),
+            open: BTreeSet::new(),
+            covered: BTreeSet::new(),
+            named: BTreeSet::new(),
+            owed: BTreeSet::new(),
+            now: 0,
+            next: 0,
+            is_over: false,
+            end: None,
+            has_started: false,
+            is_lossy,
+        }
+    }
+
+    // ---- What the peer asks for
+
+    /// Its next range.
+    pub fn ask(&mut self, range: Range) {
+        self.asked.push(Asked::new(range));
+        self.look();
+    }
+
+    /// How many ranges it ever asked for.
+    pub fn asked(&self) -> usize {
+        self.asked.len()
+    }
+
+    pub fn is_live(&self, id: usize) -> bool {
+        match self.asked.get(id) {
+            Some(it) => it.is_live,
+            None => false,
+        }
+    }
+
+    pub fn live(&self) -> usize {
+        self.asked.iter().filter(|it| it.is_live).count()
+    }
+
+    /// Whether a range has a max age that an update can change.
+    pub fn is_join(&self, id: usize) -> bool {
+        match self.asked.get(id) {
+            Some(it) => matches!(it.range.start, Some(Anchor::Live { .. } | Anchor::Joined { .. })),
+            None => false,
+        }
+    }
+
+    pub fn retire(&mut self, id: usize) {
+        if let Some(it) = self.asked.get_mut(id) {
+            it.is_live = false;
+        }
+    }
+
+    pub fn retune(&mut self, id: usize, policy: Policy, max: Option<Duration>) {
+        let Some(it) = self.asked.get_mut(id) else { return };
+        let before = it.max_age();
+        it.range = it.range.with_policy(policy);
+        it.range.start = match it.range.start {
+            Some(Anchor::Live { min, max: _ }) => Some(Anchor::Live { min, max }),
+            Some(Anchor::Joined { at, max: _ }) => Some(Anchor::Joined { at, max }),
+            it => it,
+        };
+        if before != max {
+            it.late = BTreeSet::new();
+        }
+        self.look();
+    }
+
+    // ---- What the publisher does
+
+    pub fn next(&self) -> u64 {
+        self.next
+    }
+
+    /// Whether the publisher can still make this group.
+    pub fn is_free(&self, key: u64) -> bool {
+        !self.shown.contains_key(&key) && !self.skipped.contains(&key) && !self.is_over
+    }
+
+    pub fn show(&mut self, key: u64) {
+        self.shown.insert(key, Shown { came: self.now, frames: 0, is_finished: false, is_lost: false });
+        self.next = self.next.max(key.saturating_add(1));
+        self.look();
+    }
+
+    pub fn frame(&mut self, key: u64) {
+        if let Some(it) = self.shown.get_mut(&key) {
+            it.frames = it.frames.saturating_add(1);
+        }
+    }
+
+    pub fn finish(&mut self, key: u64) {
+        if let Some(it) = self.shown.get_mut(&key) {
+            it.is_finished = true;
+        }
+    }
+
+    pub fn abort(&mut self, key: u64) {
+        if let Some(it) = self.shown.get_mut(&key) {
+            it.is_lost = true;
+        }
+    }
+
+    /// No group from `from` to before `end` comes any more.
+    pub fn skip(&mut self, from: u64, end: u64) {
+        'keys: for key in from..end {
+            // One that the publisher forgot before never came, for all that it knows.
+            if self.is_lossy || !self.is_here(key) {
+                self.skipped.insert(key);
+            }
+        }
+    }
+
+    pub fn finish_track(&mut self) {
+        self.is_over = true;
+    }
+
+    pub fn advance(&mut self, now: u64) {
+        self.now = now;
+        self.look();
+    }
+
+    /// Remembers what is too late now.
+    fn look(&mut self) {
+        let (now, next) = (self.now, self.next);
+        let mut came = Vec::new();
+        'keys: for key in 0..next {
+            came.push(self.passed(key));
+        }
+        'asked: for it in self.asked.iter_mut() {
+            'late: for (key, passed) in came.iter().enumerate() {
+                if it.is_late(*passed, now) {
+                    it.late.insert(key as u64);
+                }
+            }
+        }
+    }
+
+    /// When the group after this one came.
+    fn passed(&self, key: u64) -> Option<u64> {
+        // One that was aborted is as if it had never come.
+        let (_, next) = self.shown.range(key.saturating_add(1)..).find(|(_, it)| !it.is_lost)?;
+        Some(next.came)
+    }
+
+    /// Whether a group can still go out.
+    fn is_here(&self, key: u64) -> bool {
+        match self.shown.get(&key) {
+            Some(it) => !it.is_lost,
+            None => false,
+        }
+    }
+
+    /// Whether none comes at this key any more.
+    fn is_gone(&self, key: u64) -> bool {
+        self.skipped.contains(&key) || self.shown.contains_key(&key) && !self.is_here(key)
+    }
+
+    // ---- What the peer hears on the subscription's stream
+
+    pub fn hear(&mut self, msg: &SubscribeResponse) -> Result<(), u64> {
+        match msg {
+            SubscribeResponse::Start(it) => self.hear_start(it),
+            SubscribeResponse::End(it) => {
+                if self.end.is_some() {
+                    return Err(20);
+                }
+                if !self.is_over || it.group != self.next {
+                    return Err(21);
+                }
+                self.end = Some(it.group);
+                Ok(())
+            }
+            SubscribeResponse::Drop(it) => self.hear_lost(it.groups, Why::Drop),
+            SubscribeResponse::Skip(it) => self.hear_lost(it.groups, Why::Skip),
+            SubscribeResponse::Old(it) => self.hear_lost(it.groups, Why::Old(it.max_age)),
+            _ => Err(22),
+        }
+    }
+
+    fn hear_start(&mut self, msg: &SubscribeStart) -> Result<(), u64> {
+        let Ok(id) = usize::try_from(msg.id) else { return Err(1) };
+        let Some(it) = self.asked.get(id) else { return Err(2) };
+        if it.answer.is_some() {
+            return Err(3);
+        }
+        if !it.is_live {
+            return Err(4);
+        }
+        if self.end == Some(0) {
+            return Err(5);
+        }
+        if !self.is_lossy && msg.largest != self.largest() {
+            return Err(6);
+        }
+        let end = it.end();
+        let low = match it.range.start {
+            Some(Anchor::Absolute(at)) => at.group,
+            Some(Anchor::Joined { at, max: _ }) => at.group,
+            // The group that has this time, if there is one.
+            Some(Anchor::Time(at)) => match self.shown.range(..=at).rev().find(|(_, it)| !it.is_lost) {
+                // The publisher may know only of an earlier one.
+                Some((key, _)) => if self.is_lossy { 0 } else { *key },
+                None => at,
+            },
+            Some(Anchor::Live { min: Some(Duration::ZERO), max: _ }) => match self.shown.iter().rev().find(|(_, it)| !it.is_lost) {
+                Some((key, _)) => if self.is_lossy { 0 } else { *key },
+                None => 0,
+            },
+            // How far back that is, others test.
+            Some(Anchor::Live { min: Some(_), max: _ }) => msg.start.unwrap_or(end),
+            _ => 0,
+        };
+        let to = match msg.start {
+            Some(start) => {
+                if start < low || start >= end {
+                    return Err(7);
+                }
+                // An empty track starts with whatever comes first.
+                if start >= self.next && !(self.next == 0 && start == 0) {
+                    return Err(8);
+                }
+                start
+            }
+            None => {
+                let is_settled = self.is_over || end <= self.next || (low..end.min(self.next.saturating_add(100))).all(|key| self.is_gone(key));
+                if !is_settled && low < end {
+                    return Err(9);
+                }
+                end
+            }
+        };
+        // No group is before its start that it could have had.
+        let has_other = (low..to.min(self.next)).any(|key| self.is_here(key));
+        if has_other && !self.is_lossy {
+            return Err(10);
+        }
+        if let Some(it) = self.asked.get_mut(id) {
+            it.answer = Some(msg.start);
+        }
+        self.has_started = true;
+        Ok(())
+    }
+
+    fn largest(&self) -> Edge {
+        match self.shown.last_key_value() {
+            Some((key, it)) => {
+                Edge::Largest(Largest { position: Position { group: *key, frame: it.frames.saturating_sub(1) }, ended: it.is_finished })
+            }
+            None => Edge::Empty,
+        }
+    }
+
+    fn hear_lost(&mut self, groups: Groups, why: Why) -> Result<(), u64> {
+        if !self.has_started {
+            return Err(30);
+        }
+        if groups.start >= groups.end || groups.end > self.next.saturating_add(1000) {
+            return Err(31);
+        }
+        'keys: for key in groups.start..groups.end {
+            let is_skip = matches!(why, Why::Skip);
+            // A GROUP_END may cover what is skipped as well.
+            if !self.named.insert(key) || !is_skip && self.covered.contains(&key) {
+                return Err(32);
+            }
+            if self.sent.contains_key(&key) {
+                if !self.owed.remove(&key) {
+                    return Err(33);
+                }
+                continue;
+            }
+            let theirs: Vec<Asked> = self.asked.iter().filter(|it| it.covers(key)).cloned().collect();
+            if theirs.is_empty() {
+                return Err(34);
+            }
+            let is_right = match why {
+                Why::Skip => self.skipped.contains(&key),
+                Why::Drop => self.is_lossy || !self.is_here(key) && (self.shown.contains_key(&key) || self.is_over && !self.skipped.contains(&key)),
+                Why::Old(max_age) => {
+                    // The most patient one says for how long it waited, and none waits still.
+                    let most = theirs.iter().map(|it| it.max_age()).max();
+                    (self.is_lossy || theirs.iter().all(|it| it.late.contains(&key))) && theirs.iter().all(|it| it.max_age().is_some()) && most == Some(Some(max_age))
+                }
+            };
+            if !is_right {
+                return Err(match why {
+                    Why::Drop => 35,
+                    Why::Skip => 36,
+                    Why::Old(_) => 37,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    // ---- What the peer sees of the groups' streams
+
+    fn wish(&self, key: u64) -> Wish {
+        let passed = self.passed(key);
+        // A publisher that forgot what came after a group may think that it was later.
+        let mut wish = Wish { rank: None, is_vague: self.is_lossy, is_covered: false };
+        'asked: for it in self.asked.iter() {
+            if !it.covers(key) {
+                continue;
+            }
+            wish.is_covered = true;
+            if it.is_late(passed, self.now) {
+                continue;
+            }
+            wish.is_vague |= it.late.contains(&key);
+            let mine = rank(&it.range.policy(), key);
+            wish.rank = match wish.rank {
+                Some(other) if other >= mine => Some(other),
+                _ => Some(mine),
+            };
+        }
+        wish
+    }
+
+    /// A group gets a stream, which is so urgent.
+    pub fn open(&mut self, key: u64, rank: Rank) -> Result<(), u64> {
+        if self.sent.contains_key(&key) || self.named.contains(&key) || self.covered.contains(&key) {
+            return Err(40);
+        }
+        if !self.is_here(key) && !self.is_lossy {
+            return Err(41);
+        }
+        let wish = self.wish(key);
+        if !wish.is_vague && wish.rank != Some(rank) {
+            return Err(42);
+        }
+        // None that waits is more urgent.
+        'others: for (other, _) in self.shown.iter() {
+            let is_waiting = *other != key && self.is_waiting(*other);
+            let theirs = self.wish(*other);
+            if is_waiting && !theirs.is_vague && matches!(theirs.rank, Some(it) if it > rank) {
+                return Err(43);
+            }
+        }
+        self.sent.insert(key, rank);
+        self.open.insert(key);
+        Ok(())
+    }
+
+    /// Whether a group could go out, and the peer was told nothing of it.
+    fn is_waiting(&self, key: u64) -> bool {
+        self.is_here(key) && !self.sent.contains_key(&key) && !self.named.contains(&key)
+    }
+
+    /// From which frame on its stream has a group.
+    pub fn first(&self, key: u64) -> u64 {
+        let mut first: Option<u64> = None;
+        'asked: for it in self.asked.iter() {
+            if it.covers(key) {
+                let skips = it.skips(key);
+                first = Some(first.unwrap_or(skips).min(skips));
+            }
+        }
+        first.unwrap_or(0)
+    }
+
+    /// Its stream is so urgent now.
+    pub fn prefer(&mut self, key: u64, rank: Rank) -> Result<(), u64> {
+        if !self.open.contains(&key) {
+            return Err(50);
+        }
+        // Only a change is told.
+        if self.sent.insert(key, rank) == Some(rank) { Err(51) } else { Ok(()) }
+    }
+
+    /// The stream of a group ended by itself after its frames from `first` to before `frames`, and says that the group did before `end`, if it does.
+    pub fn close(&mut self, key: u64, first: u64, frames: u64, end: Option<u64>) -> Result<(), u64> {
+        if !self.open.remove(&key) {
+            return Err(60);
+        }
+        let Some(end) = end else { return Ok(()) };
+        if end <= key {
+            return Err(61);
+        }
+        match self.shown.get(&key) {
+            // It may start past its last one.
+            Some(it) if it.is_finished && it.frames.max(first) == frames => {}
+            _ => return Err(62),
+        }
+        'keys: for key in key.saturating_add(1)..end.min(self.next.saturating_add(1000)) {
+            let is_named = self.named.contains(&key) && !self.skipped.contains(&key);
+            if self.shown.contains_key(&key) || is_named || !self.covered.insert(key) {
+                return Err(63);
+            }
+        }
+        Ok(())
+    }
+
+    /// The stream of a group was cut, and the peer has to be told of that otherwise if `is_owed`.
+    pub fn cut(&mut self, key: u64, is_owed: bool) -> Result<(), u64> {
+        if !self.open.remove(&key) {
+            return Err(64);
+        }
+        if is_owed {
+            self.owed.insert(key);
+        }
+        Ok(())
+    }
+
+    // ---- What has to be so once nothing happens any more
+
+    /// Whether each stream goes as urgently as its ranges want it now.
+    pub fn check_ranks(&self) -> Result<(), u64> {
+        'open: for key in self.open.iter() {
+            let wish = self.wish(*key);
+            if wish.is_vague {
+                continue;
+            }
+            let wanted = match wish.rank {
+                Some(it) => Some(it),
+                // As the most urgent of all.
+                None => self.asked.iter().filter(|it| it.is_live).map(|it| rank(&it.range.policy(), *key)).max(),
+            };
+            if wanted.is_some() && self.sent.get(key).copied() != wanted {
+                return Err(70);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether nothing waits, as there was room for all.
+    pub fn check_waits(&self) -> Result<(), u64> {
+        if !self.owed.is_empty() && self.has_started {
+            return Err(80);
+        }
+        // An end at 0 answers all ranges.
+        if self.is_lossy || self.end == Some(0) {
+            return Ok(());
+        }
+        'shown: for (key, _) in self.shown.iter() {
+            let wish = self.wish(*key);
+            if !self.is_waiting(*key) || !wish.is_covered {
+                continue;
+            }
+            if wish.rank.is_some() {
+                return Err(81);
+            }
+            // Where groups came out of order, one is named no later than all those before it.
+            if self.asked.iter().filter(|it| it.covers(*key)).all(|it| (it.answer.flatten().unwrap_or(0)..*key).all(|key| it.is_late(self.passed(key), self.now))) {
+                return Err(82);
+            }
+        }
+        'asked: for it in self.asked.iter() {
+            if !it.is_live || it.answer.is_some() {
+                continue;
+            }
+            let low = match it.range.start {
+                Some(Anchor::Absolute(at)) => at.group,
+                Some(Anchor::Joined { at, max: _ }) => at.group,
+                Some(Anchor::Time(at)) => at,
+                // An empty track starts with whatever comes first.
+                None if self.next == 0 => return Err(83),
+                _ => 0,
+            };
+            if (low..it.end().min(self.next)).any(|key| self.is_here(key)) {
+                return Err(84);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the peer was told of each group of its ranges, now that the track ended and it asks for nothing more.
+    pub fn check_all(&self) -> Result<(), u64> {
+        if self.end != Some(self.next) {
+            return Err(90);
+        }
+        if !self.open.is_empty() || !self.owed.is_empty() {
+            return Err(91);
+        }
+        if self.next == 0 {
+            return Ok(());
+        }
+        'asked: for it in self.asked.iter() {
+            if !it.is_live {
+                continue;
+            }
+            let Some(answer) = it.answer else { return Err(92) };
+            let Some(start) = answer else { continue };
+            'keys: for key in start..it.end().min(self.next) {
+                if !self.sent.contains_key(&key) && !self.covered.contains(&key) && !self.named.contains(&key) {
+                    return Err(93);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the peer was told of all that there was.
+    pub fn is_ended(&self) -> bool {
+        self.end.is_some() && self.check_all().is_ok()
+    }
+
+    /// How many streams aren't over.
+    pub fn streams(&self) -> usize {
+        self.open.len()
+    }
+
+    /// What all of this comes to, for a hash.
+    pub fn summary(&self) -> u64 {
+        let counts = [self.sent.len(), self.named.len(), self.covered.len(), self.asked.len()];
+        let mut all: u64 = 0;
+        'counts: for it in counts {
+            all = all.wrapping_mul(1000).wrapping_add(it as u64);
+        }
+        all
+    }
+}

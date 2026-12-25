@@ -1,0 +1,206 @@
+//! Which groups won't come: those that are gone, and those that came too late for all who asked for them.
+
+use crate::publish::{Publication, hull};
+use lite_parts::talk::{ANSWER_MAX, Cause};
+use moq_coding::StreamError;
+use session_tracks::wire::ticks;
+use std::time::Duration;
+use track_demand::demand;
+use track_engine::engine::Engine;
+use track_parts::owed::Moment;
+
+/// How many keys without a word one step goes through.
+const STEPS: u32 = 64;
+
+impl Publication {
+    /// Looks at what changed on the track since the last time.
+    pub(crate) fn heed(&mut self, engine: &Engine)
+        ensures { specs.SameBooks self.old self.new }
+    {
+        let count = engine.changes(self.track);
+        'changes: while self.changes < count {
+            let Some(change) = engine.change_after(self.track, self.changes) else {
+                // There were more than it remembers.
+                self.seen.clear();
+                self.ranges.disturb(0);
+                self.holes = Some((0, u64::MAX));
+                self.changes = count;
+                return;
+            };
+            self.changes += 1;
+            if change.came {
+                self.seen.remove(change.from);
+                self.ranges.disturb(change.from);
+                // The keys after it may have waited for what an open group before it says of them.
+                let next = engine.group_in(self.track, change.from.saturating_add(1), u64::MAX, demand::Order::Ascending);
+                self.stale = hull(self.stale, change.from, next.unwrap_or(change.from).saturating_sub(1).max(change.from));
+            } else {
+                self.holes = hull(self.holes, change.from, change.to);
+            }
+        }
+    }
+
+    /// Names groups of the ranges that are gone, or that never come. False if there may be more.
+    pub(crate) fn name_holes(&mut self, engine: &Engine) -> Result<bool, StreamError>
+        ensures { specs.Goes self.old self.new }
+    {
+        let Some((from, last)) = self.holes else { return Ok(true) };
+        let mut at = from;
+        let mut steps = STEPS;
+        'holes: while steps > 0 && self.answers.pipe().room() >= ANSWER_MAX {
+            steps -= 1;
+            let Some((first, to, cause)) = self.next_hole(engine, at, last) else {
+                self.holes = None;
+                return Ok(true);
+            };
+            if let Some((first, to)) = self.account.missing(first, to) {
+                // One that is still here goes out, or is lost later.
+                let here = engine.group_in(self.track, first, to, demand::Order::Ascending);
+                at = match here {
+                    Some(key) if key == first => first,
+                    Some(key) => {
+                        self.name(first, key - 1, cause)?;
+                        key
+                    }
+                    None => {
+                        self.name(first, to, cause)?;
+                        to
+                    }
+                };
+            } else {
+                at = to;
+            }
+            if at >= last {
+                self.holes = None;
+                return Ok(true);
+            }
+            at += 1;
+        }
+        self.holes = Some((at, last));
+        Ok(false)
+    }
+
+    /// The first of these keys that a range has and that have no group any more, and why.
+    fn next_hole(&self, engine: &Engine, at: u64, last: u64) -> Option<(u64, u64, Cause)>
+        ensures { elim result [ Some it ↦ (at ≤ it.0) × (it.0 ≤ it.1.0) × (it.1.0 ≤ last) | None ↦ ⊤ ] }
+    {
+        let mut at = at;
+        let mut steps = STEPS;
+        'holes: while at <= last && steps > 0 {
+            steps -= 1;
+            let hole = engine.hole(self.track, at)?;
+            let (first, to) = (hole.from.max(at), hole.end.saturating_sub(1).min(last));
+            if first > to {
+                return None;
+            }
+            if let Some((first, to)) = self.ranges.covered(first, to) {
+                return Some((first, to, if hole.is_skip { Cause::Skip } else { Cause::Drop }));
+            }
+            at = to.checked_add(1)?;
+        }
+        None
+    }
+
+    /// Finds what got too late since the last time, for each range, and when more does. A group that nothing was said of is
+    /// all that this looks at.
+    pub(crate) fn expire(&mut self, engine: &Engine, next: u64)
+        ensures { specs.SameBooks self.old self.new }
+    {
+        self.due = u64::MAX;
+        let keeps = engine.keeps_for(self.track);
+        let is_kept = keeps.wall == u64::MAX && keeps.media == u64::MAX;
+        'spans: for at in 0..self.ranges.len() {
+            let Some(span) = self.ranges.get(at).copied() else { break };
+            if span.budget == u64::MAX && is_kept || next == 0 {
+                continue;
+            }
+            let Some((first, last)) = span.within(span.fresh, next - 1) else { continue };
+            let Some((first, _)) = self.account.missing(first, last) else { continue };
+            let fresh = engine.late_until(self.track, first, Moment::at(span.budget));
+            if fresh > first {
+                self.stale = hull(self.stale, first, last.min(fresh - 1));
+                if let Some(span) = self.ranges.get_mut(at) {
+                    span.fresh = fresh;
+                }
+            }
+            if fresh <= last {
+                if let Some((first, _)) = self.account.missing(fresh, last) {
+                    let due = engine.passed(self.track, first).saturating_add(span.budget.min(keeps.wall));
+                    // It may be more patient than that, with groups that came out of order.
+                    self.due = self.due.min(due.max(engine.now().saturating_add(1)));
+                }
+            }
+        }
+    }
+
+    /// Names groups that came too late for all who asked for them, with the keys between them that have none, whose time is up
+    /// as well. False if there may be more.
+    pub(crate) fn name_stale(&mut self, engine: &Engine) -> Result<bool, StreamError>
+        ensures { specs.Goes self.old self.new }
+    {
+        let Some((from, last)) = self.stale else { return Ok(true) };
+        let stale = self.ranges.stale(from, last);
+        let mut at = from;
+        'runs: while at <= last && self.answers.pipe().room() >= ANSWER_MAX {
+            let Some(run) = stale.overlapping(&(at..=last)).next() else {
+                self.stale = None;
+                return Ok(true);
+            };
+            let to = (*run.end()).min(last);
+            let Some((first, to)) = self.account.missing((*run.start()).max(at).min(to), to) else {
+                if to >= last {
+                    break;
+                }
+                at = to + 1;
+                continue;
+            };
+            // What its group's stream says of these keys isn't known before it ended.
+            let (first, to) = match self.under_way(engine, first) {
+                Some(key) if key > to => {
+                    if to >= last {
+                        break;
+                    }
+                    at = to + 1;
+                    continue;
+                }
+                Some(key) => (key, to),
+                None => (first, to),
+            };
+            let (max_age, until) = self.ranges.patience(first);
+            let to = to.min(until);
+            self.name(first, to, self.why_late(engine, max_age))?;
+            if to >= last {
+                break;
+            }
+            at = to + 1;
+        }
+        if at < last && self.answers.pipe().room() < ANSWER_MAX {
+            self.stale = Some((at, last));
+            return Ok(false);
+        }
+        self.stale = None;
+        Ok(true)
+    }
+
+    /// Why nobody wants a group any more, if the most patient one who asked for it waits for so long. Only that is named, and no
+    /// limit of the publisher's own.
+    pub(crate) fn why_late(&self, engine: &Engine, max_age: Option<Duration>) -> Cause {
+        match max_age {
+            Some(max_age) if ticks(Some(max_age)) < engine.keeps_for(self.track).wall => Cause::Old(max_age),
+            _ => Cause::Drop,
+        }
+    }
+
+    /// If this key may be in the time of an open group before it, the first one that isn't.
+    fn under_way(&self, engine: &Engine, key: u64) -> Option<u64> {
+        let group = engine.group_in(self.track, 0, key.checked_sub(1)?, demand::Order::Descending)?;
+        if !self.open.contains(&group) {
+            return None;
+        }
+        let end = match engine.closes(self.track, group) {
+            Some(end) => end,
+            None => engine.group_in(self.track, key, u64::MAX, demand::Order::Ascending).unwrap_or(u64::MAX),
+        };
+        if end > key { Some(end) } else { None }
+    }
+}

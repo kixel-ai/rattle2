@@ -1,0 +1,315 @@
+//! All ranges of a subscription, and who of them wants a group.
+//!
+//! An update costs what it names. What it does to the ranges is worked out once by [`Ranges::settle`], however many updates came
+//! by then, and then one look at a group costs a look at each range.
+
+use crate::budget::{Budget, Share};
+use crate::span::Span;
+use moq_coding::Order;
+use moq_coding::coding::DecodeError;
+use moq_lite::{LiveRanges, Policy, Range, RangeEdit};
+use rangemap::set::RangeInclusiveSet;
+use session_tracks::wire::{Slice, VERSION};
+use std::time::Duration;
+
+/// How a group is wanted.
+#[derive(Clone, Copy)]
+pub struct Wanted {
+    /// Of the most urgent range that still wants it, newest first if two such disagree.
+    pub policy: Policy,
+    /// The largest max age of those that have it. `None` if one of them has none.
+    pub max_age: Option<Duration>,
+    /// For how many ticks after the next group came all of that holds.
+    pub holds: u64,
+}
+
+/// What the ranges make of a group.
+#[derive(Clone, Copy)]
+pub enum Stand {
+    /// None has it.
+    Free,
+    /// Those that have it don't want it any more. The largest of their max ages.
+    Old(Option<Duration>),
+    Wanted(Wanted),
+}
+
+/// What became of the ranges since they were last looked at.
+pub enum Settled {
+    Same,
+    /// These have no answer yet, and these went without one.
+    Changed { came: Vec<u64>, gone: Vec<u64> },
+    /// One of them can't be served.
+    Refused,
+}
+
+pub struct Ranges {
+    live: LiveRanges,
+    /// The most urgent first, as [`urgency`] says.
+    spans: Vec<Span>,
+    /// How many there may be.
+    most: usize,
+    /// An update changed `live` since `spans` was made.
+    is_changed: bool,
+    share: Share,
+    ghost few: { length spans ≤ most + 1 },
+}
+
+/// How urgent a group is, whether it waits for a stream or has one: by its priority, and then by a number of which higher goes
+/// first. So the newest of those that go newest first comes before all of the others, and then the oldest of those.
+pub fn urgency(policy: &Policy, key: u64) -> (i8, i64) {
+    // No track gets as far as where this ends.
+    let key = i64::try_from(key).unwrap_or(i64::MAX);
+    (policy.priority, if policy.order == Order::Ascending { -1 - key } else { key })
+}
+
+fn is_none_wider(one: Option<Duration>, other: Option<Duration>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => one >= other,
+        (None, _) => true,
+        (Some(_), None) => false,
+    }
+}
+
+impl Ranges {
+    /// The ranges of a SUBSCRIBE, of which there may be `most` beyond the first.
+    pub fn new(ranges: &[Range], most: usize) -> Ranges
+        ensures { (result.spans ≡ []) × (result.most ≡ most) }
+    {
+        Ranges { live: LiveRanges::new(VERSION, ranges), spans: Vec::new(), most, is_changed: true, share: Share::new() }
+    }
+
+    /// Has the session's budget count them. False if that is too much, and then the subscription has to end.
+    pub fn count(&mut self, budget: &mut Budget) -> bool
+        ensures { self.new ≡ record self.old { share = self.new.share } }
+    {
+        let extra = self.live.extra();
+        // One range is no more than what any subscription has.
+        budget.change(&mut self.share, extra, if extra > 0 { self.live.size() } else { 0 })
+    }
+
+    /// Changes them. An error closes the session. False if they are too many now.
+    pub fn update(&mut self, budget: &mut Budget, edit: RangeEdit) -> Result<bool, DecodeError>
+        ensures { (self.new.spans ≡ self.old.spans) × (self.new.most ≡ self.old.most) }
+    {
+        self.live.apply(edit)?;
+        self.is_changed = true;
+        Ok(self.count(budget))
+    }
+
+    /// Takes in what the updates changed. A range that stays keeps where it starts, and its answer.
+    pub fn settle(&mut self) -> Settled
+        ensures { (self.new.most ≡ self.old.most) × (self.new.share ≡ self.old.share) }
+    {
+        if !self.is_changed {
+            return Settled::Same;
+        }
+        self.is_changed = false;
+        let mut old = std::mem::replace(&mut self.spans, Vec::new());
+        old.sort_unstable_by_key(|it| it.id);
+        let live = self.live.numbered();
+        if live.len() > self.most.saturating_add(1) {
+            return Settled::Refused;
+        }
+        let (mut came, mut gone) = (Vec::new(), Vec::new());
+        let mut spans = Vec::with_capacity(live.len());
+        let mut at = 0;
+        'live: for (id, range) in live.iter() {
+            'old: while at < old.len() && old[at].id < *id {
+                if !old[at].is_answered() {
+                    gone.push(old[at].id);
+                }
+                at += 1;
+            }
+            if at < old.len() && old[at].id == *id {
+                let mut span = old[at];
+                span.retune(range);
+                spans.push(span);
+                at += 1;
+                continue;
+            }
+            let Some(span) = Span::new(*id, range) else { return Settled::Refused };
+            came.push(*id);
+            spans.push(span);
+        }
+        'rest: while at < old.len() {
+            if !old[at].is_answered() {
+                gone.push(old[at].id);
+            }
+            at += 1;
+        }
+        spans.sort_unstable_by_key(|it| (127 - it.policy.priority as i16, it.policy.order == Order::Ascending, it.id));
+        if spans.len() > self.most.saturating_add(1) {
+            return Settled::Refused;
+        }
+        self.spans = spans;
+        Settled::Changed { came, gone }
+    }
+
+    /// What it has of the session's budget, once the subscription is over.
+    pub fn into_share(self) -> Share
+        ensures { result ≡ self.share }
+    {
+        let Ranges { live: _, spans: _, most: _, is_changed: _, share } = self;
+        share
+    }
+
+    #[inline]
+    pub fn spans(&self) -> &[Span]
+        ensures { result.now ≡ self.now.spans }
+    {
+        self.spans.as_slice()
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.spans }
+    {
+        self.spans.len()
+    }
+
+    #[inline]
+    pub fn get(&self, at: usize) -> Option<&Span> {
+        self.spans.get(at)
+    }
+
+    #[inline]
+    pub fn get_mut(&mut self, at: usize) -> Option<&mut Span>
+        ensures { (length self.new.spans ≡ length self.old.spans) × (self.new.most ≡ self.old.most) × (self.new.share ≡ self.old.share) }
+    {
+        self.spans.get_mut(at)
+    }
+
+    /// The most urgent policy that any of them has.
+    pub fn top(&self) -> Policy {
+        self.live.top()
+    }
+
+    /// What they make of a group, whose next one came at `passed`, or `u64::MAX` if none did.
+    pub fn stand(&self, key: u64, passed: u64, now: u64) -> Stand {
+        let mut is_theirs = false;
+        let mut max_age = Some(Duration::ZERO);
+        let mut best: Option<(Policy, u64)> = None;
+        'spans: for span in self.spans.as_slice() {
+            if !span.covers(key) {
+                continue;
+            }
+            is_theirs = true;
+            if is_none_wider(span.max_age(), max_age) {
+                max_age = span.max_age();
+            }
+            if !span.wants(passed, now) {
+                continue;
+            }
+            // The most urgent come first, and of those the ones that go newest first.
+            best = match best {
+                None => Some((span.policy, span.budget)),
+                Some((policy, holds)) if policy == span.policy => Some((policy, holds.min(span.budget))),
+                best => best,
+            };
+        }
+        match best {
+            Some((policy, holds)) => Stand::Wanted(Wanted { policy, max_age, holds }),
+            None => if is_theirs { Stand::Old(max_age) } else { Stand::Free },
+        }
+    }
+
+    /// How a group goes on that is under way, though no range has it any more: as all of them ask, and for as long as the most
+    /// patient one waits.
+    pub fn rest(&self) -> Wanted {
+        let mut max_age = Some(Duration::ZERO);
+        'spans: for span in self.spans.as_slice() {
+            if is_none_wider(span.max_age(), max_age) {
+                max_age = span.max_age();
+            }
+        }
+        Wanted { policy: self.live.top(), max_age, holds: u64::MAX }
+    }
+
+    /// Which frames of a group those want that have it: from the first that any wants to the last. The subscriber gets no
+    /// other stream for the rest.
+    pub fn slice(&self, key: u64) -> Slice {
+        let mut all: Option<Slice> = None;
+        'spans: for span in self.spans.as_slice() {
+            if !span.covers(key) {
+                continue;
+            }
+            let slice = span.slice(key);
+            all = Some(match all {
+                None => slice,
+                Some(all) => Slice {
+                    first: all.first.min(slice.first),
+                    end: match (all.end, slice.end) {
+                        (Some(one), Some(other)) => Some(one.max(other)),
+                        _ => None,
+                    },
+                },
+            });
+        }
+        all.unwrap_or(Slice { first: 0, end: None })
+    }
+
+    /// The first of these keys that ranges have, up to where one of them ends.
+    pub fn covered(&self, from: u64, last: u64) -> Option<(u64, u64)>
+        ensures { elim result [ Some it ↦ (from ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ last) | None ↦ ⊤ ] }
+    {
+        let mut found: Option<(u64, u64)> = None;
+        'spans: for span in self.spans.as_slice() {
+            let Some((first, to)) = span.within(from, last) else { continue };
+            found = match found {
+                Some(it) if it.0 < first || (it.0 == first && it.1 >= to) => Some(it),
+                _ => Some((first, to)),
+            };
+        }
+        found
+    }
+
+    /// Which of these keys ranges have, but none wants any more.
+    pub fn stale(&self, from: u64, last: u64) -> RangeInclusiveSet {
+        let mut stale = RangeInclusiveSet::new();
+        'spans: for span in self.spans.as_slice() {
+            if let Some((first, to)) = span.within(from, last) {
+                if first < span.fresh {
+                    stale.insert(&(first..=to.min(span.fresh - 1)));
+                }
+            }
+        }
+        if stale.is_empty() {
+            return stale;
+        }
+        'spans: for span in self.spans.as_slice() {
+            if let Some((first, to)) = span.within(from.max(span.fresh), last) {
+                stale.remove(&(first..=to));
+            }
+        }
+        stale
+    }
+
+    /// The largest max age of the ranges that have this group, and up to which key they are the same ones.
+    pub fn patience(&self, key: u64) -> (Option<Duration>, u64) {
+        let mut max_age = Some(Duration::ZERO);
+        let mut last = u64::MAX;
+        'spans: for span in self.spans.as_slice() {
+            if !span.is_answered() {
+                continue;
+            }
+            if span.covers(key) {
+                if is_none_wider(span.max_age(), max_age) {
+                    max_age = span.max_age();
+                }
+                last = last.min(span.end().saturating_sub(1));
+            } else if span.low() > key {
+                last = last.min(span.low().saturating_sub(1));
+            }
+        }
+        (max_age, last.max(key))
+    }
+
+    /// This group came after a later one, so those that are through with what was here have to look at it.
+    pub fn disturb(&mut self, key: u64)
+        ensures { (self.new.most ≡ self.old.most) × (self.new.share ≡ self.old.share) }
+    {
+        'spans: for span in self.spans.iter_mut() {
+            span.quiet = span.quiet.min(key);
+        }
+    }
+}

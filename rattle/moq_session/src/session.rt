@@ -7,7 +7,8 @@ ghost { use Rattle.session_control.specs as control };
 ghost { use Rattle.session_parts.types as parts };
 ghost { use Rattle.session_streams.types as table };
 
-use session_tracks::publish::Publication;
+use session_ranges::budget::{Budget, Limits};
+use session_serve::publish::Publication;
 use crate::stream::{News, Notice, Role, Stream};
 use session_control::access::{Access, Rights};
 use session_control::leave::{Leave, Why};
@@ -43,7 +44,9 @@ const CONTROL: i8 = 127;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     /// Open a stream, and call it so.
-    Open { stream: Id, is_bidi: bool, priority: i8 },
+    Open { stream: Id, is_bidi: bool, priority: i8, order: i64 },
+    /// Send it with this priority and order from now on.
+    Prefer { stream: Id, priority: i8, order: i64 },
     /// Write `bytes`, and say with `wrote` how many went. Once, until all of them did.
     Write(Id),
     /// End the send half. Nothing more is written.
@@ -58,6 +61,8 @@ pub enum Action {
     Done(Id, Outcome),
     /// Something else came on a stream.
     Heard(Id, Notice),
+    /// A subscriber of this track wants a new group, of this key or a later one.
+    Wanted(Id, u64),
     /// The peer said something else of one of our tokens, by its number.
     Verdict(u64),
     /// Close the connection.
@@ -79,6 +84,8 @@ pub struct Options {
     /// About how many streams there are at most, and how many groups of one subscription of the peer's.
     pub streams: u32,
     pub groups: usize,
+    /// How many ranges the peer's subscriptions may have together, beyond the first of each.
+    pub ranges: Limits,
     /// We opened the connection.
     pub is_client: bool,
     /// What the peer may do by the connection itself, without another token.
@@ -98,6 +105,8 @@ pub struct Session {
     pub(crate) streams: Streams<Role, News>,
     /// How many groups of a subscription are open at once.
     pub(crate) groups: usize,
+    /// What the ranges of the peer's subscriptions take.
+    pub(crate) budget: Budget,
     /// The tracks that the peer can subscribe to.
     pub(crate) shelves: Shelves,
     /// The name of this side's node, if its SETUP says it.
@@ -149,10 +158,11 @@ impl Session {
     /// Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot. It announces what
     /// `node` has.
     pub fn new(engine: &mut Engine, node: &Node, now: Instant, tag: u32, options: Options) -> Session {
-        let Options { streams, groups, is_client, rights, takes_tokens, probe, path, token, link } = options;
+        let Options { streams, groups, ranges, is_client, rights, takes_tokens, probe, path, token, link } = options;
         let mut session = Session {
             streams: Streams::new(tag, streams),
             groups: groups.max(1),
+            budget: Budget::new(ranges),
             shelves: Shelves::new(VERSION),
             me: None,
             subscriptions: BTreeMap::new(),
@@ -201,11 +211,11 @@ impl Session {
             setup.pipe_mut().reset(StreamError::Internal.to_code());
             session.fail(SessionError::Internal);
         }
-        let stream = Stream::ours(Role::SetupOut(setup), Opened { is_bidi: false, priority: CONTROL });
+        let stream = Stream::ours(Role::SetupOut(setup), Opened { is_bidi: false, priority: CONTROL, order: 0 });
         session.add(engine, stream);
         match Says::new(Pipe::new(), VERSION) {
             Ok(says) => {
-                let stream = Stream::ours(Role::RoutesOut(says), Opened { is_bidi: false, priority: CONTROL });
+                let stream = Stream::ours(Role::RoutesOut(says), Opened { is_bidi: false, priority: CONTROL, order: 0 });
                 session.routes_out = session.add(engine, stream);
             }
             Err(pipe) => {
@@ -239,14 +249,16 @@ impl Session {
         earlier(self.timers.due(), earlier(self.access.due(), self.leave.due()))
     }
 
-    /// When a group's time is up, whose stream may be stuck, in the engine's ticks.
+    /// When a group's time is up, whose stream may be stuck or which has none yet, in the engine's ticks.
     pub fn due_group(&self, engine: &Engine) -> u64 {
         let mut due = u64::MAX;
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             if let Some(stream) = self.streams.get(id) {
-                if let Role::GroupOut(it, _) = &stream.role {
-                    due = due.min(it.due(engine));
+                match &stream.role {
+                    Role::GroupOut(it, _) => due = due.min(it.due(engine)),
+                    Role::Publication(it, _) => due = due.min(it.due()),
+                    _ => {}
                 }
             }
         }
@@ -293,6 +305,7 @@ impl Session {
             let is_late = match self.streams.get(id) {
                 Some(stream) => match &stream.role {
                     Role::GroupOut(it, _) => it.due(engine) <= engine.now(),
+                    Role::Publication(it, _) => it.due() <= engine.now(),
                     _ => false,
                 },
                 None => false,
@@ -423,9 +436,11 @@ impl Session {
         }
         match self.streams.next() {
             Due::Tell(id, told) => Next::Do(match told {
-                Told::Open(Opened { is_bidi, priority }) => Action::Open { stream: id, is_bidi, priority },
+                Told::Open(Opened { is_bidi, priority, order }) => Action::Open { stream: id, is_bidi, priority, order },
+                Told::Prefer { priority, order } => Action::Prefer { stream: id, priority, order },
                 Told::News(News::Done(outcome)) => Action::Done(id, outcome),
                 Told::News(News::Heard(notice)) => Action::Heard(id, notice),
+                Told::News(News::Wanted(track, group)) => Action::Wanted(track, group),
                 Told::Stop(code) => Action::Stop(id, code),
                 Told::Finish => Action::Finish(id),
                 Told::Reset(code) => Action::Reset(id, code),
@@ -464,6 +479,7 @@ impl Session {
         let Session {
             streams,
             groups: _,
+            budget,
             shelves: _,
             me: _,
             subscriptions: _,
@@ -492,9 +508,10 @@ impl Session {
             regions: _,
             stall: _,
         } = self;
+        let mut budget = budget;
         let mut streams = streams.into_table();
         'streams: while let Some(stream) = streams.pop() {
-            stream.into_role().close(engine, 0);
+            stream.into_role().close(engine, &mut budget, 0);
         }
         streams.destroy_empty();
     }
@@ -508,7 +525,7 @@ impl Session {
         match self.streams.insert(stream) {
             Ok(id) => Some(id),
             Err(stream) => {
-                stream.into_role().close(engine, 0);
+                stream.into_role().close(engine, &mut self.budget, 0);
                 None
             }
         }
@@ -637,4 +654,4 @@ fn earlier(one: Option<Instant>, other: Option<Instant>) -> Option<Instant>
     }
 }
 
-pub(crate) const CONTROLS: Opened = Opened { is_bidi: true, priority: CONTROL };
+pub(crate) const CONTROLS: Opened = Opened { is_bidi: true, priority: CONTROL, order: 0 };

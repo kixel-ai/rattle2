@@ -6,6 +6,7 @@
 use crate::engine::Engine;
 use crate::parts::Track;
 use rangemap::one_sided::at_or_before;
+use track_demand::demand::Order;
 use track_ledger::table::Id;
 use track_parts::holes::{Change, Hole};
 use track_parts::owed::Moment;
@@ -57,6 +58,22 @@ impl Engine {
     #[total]
     pub fn is_over(&self, track: Id) -> Option<bool> {
         Some(!self.tracks.get(track)?.line.is_open())
+    }
+
+    /// The lowest group that came, or the one that the publisher said it starts with. `None` if nobody knows yet.
+    #[total]
+    pub fn starts_at(&self, track: Id) -> Option<u64> {
+        self.tracks.get(track)?.line.first()
+    }
+
+    /// For how long after a later group came the publisher keeps one.
+    #[inline]
+    #[total]
+    pub fn keeps_for(&self, track: Id) -> Moment {
+        match self.tracks.get(track) {
+            Some(it) => it.age,
+            None => Moment::at(u64::MAX),
+        }
     }
 
     /// Where a group ended that is here, if that is known.
@@ -140,7 +157,8 @@ impl Engine {
         let it = self.tracks.get(track)?;
         let newest = it.line.next().checked_sub(1)?;
         if age == 0 {
-            return Some(newest);
+            // One that was dropped is as if it had never come.
+            return Some(self.group_in(track, 0, newest, Order::Descending).unwrap_or(newest));
         }
         let (mut key, _) = it.came.bent();
         let ago = Moment::at(age);

@@ -1,0 +1,48 @@
+//! How a subscription ends: once the track does, or once the ranges have all that they can and the peer asks for no more.
+
+use crate::publish::Publication;
+use lite_parts::talk::{ANSWER_MAX, Cause};
+use moq_coding::StreamError;
+
+impl Publication {
+    /// No group before `end` is left to go out, and none comes any more. Names those of the ranges that never came. False if
+    /// there may be more.
+    pub(crate) fn name_rest(&mut self, end: u64) -> Result<bool, StreamError>
+        ensures { specs.Goes self.old self.new }
+    {
+        let Some(last) = end.checked_sub(1) else { return Ok(true) };
+        'spans: for at in 0..self.ranges.len() {
+            let Some(span) = self.ranges.get(at).copied() else { break };
+            let Some((first, last)) = span.within(0, last) else { continue };
+            'runs: while let Some((first, to)) = self.account.missing(first, last) {
+                if self.answers.pipe().room() < ANSWER_MAX {
+                    return Ok(false);
+                }
+                self.name(first, to, Cause::Drop)?;
+            }
+        }
+        Ok(true)
+    }
+
+    /// Whether each range has its answer, and something was said of each of its groups before `end`, where the track ends if it
+    /// did.
+    pub(crate) fn is_served(&self, end: u64) -> bool
+        ensures { result ≡ true → specs.Served end self.now }
+    {
+        let last = match end.checked_sub(1) {
+            Some(it) => it,
+            None => return true,
+        };
+        'spans: for span in self.ranges.spans() {
+            if !span.is_answered() {
+                return false;
+            }
+            if let Some((first, last)) = span.within(0, last) {
+                if !self.account.has_all(first, last) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}

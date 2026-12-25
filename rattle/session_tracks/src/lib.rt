@@ -1,10 +1,10 @@
-//! The halves of a moq-lite session: one track published to a peer, or taken from one, and one group on its own stream.
+//! What a session does with tracks: one that is taken from a peer, and one group on its own stream. `session_serve` publishes
+//! one.
 //!
 //! They write with the types of `lite_parts`, and take the engine by `&mut`. `moq_session` gives each its stream.
 #![total]
 
 pub mod group_in;
 pub mod group_out;
-pub mod publish;
 pub mod subscribe;
 pub mod wire;

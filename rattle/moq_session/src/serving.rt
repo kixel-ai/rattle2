@@ -1,0 +1,632 @@
+//! What Rattle's interpreter and the translation both run of a peer that asks for many ranges of a track and changes them,
+//! beside a model of what it may expect.
+
+use crate::edge::{Config, Endpoint, Event, Group, Identity, Info, Limits, Origin, Probing, Ranges, Rights, Stream, Track};
+use moq_coding::coding::{Decoder, Encoder};
+use moq_coding::{Order, Path, StreamError};
+use moq_lite::message::{decode, encode, encode_typed};
+use moq_lite::{Anchor, Policy, Position, Range, RangeEdit, Retune, Subscribe, SubscribeResponse, SubscribeUpdate};
+use range_checks::audit::{Audit, Rank};
+use session_checks::script::{Script, fold};
+use session_tracks::wire::VERSION;
+use std::time::Duration;
+
+/// All groups of a script are before this one.
+const KEYS: u64 = 60;
+
+/// The kind of a stream that asks for a track.
+const SUBSCRIBE: u64 = 2;
+
+/// A code after 10, or 9 if a stream just ended.
+const FINISHED: u64 = 9;
+
+/// One of the publisher's streams for a group.
+#[derive(Drop)]
+struct Lane {
+    stream: Stream,
+    key: u64,
+    /// The first frame that it has to have.
+    first: u64,
+    bytes: Vec<u8>,
+    /// There is something to write.
+    is_ready: bool,
+    /// The peer wants no more of it, and still has to hear that it won't come if it's `true`.
+    stopped: Option<bool>,
+}
+
+/// A group that isn't over.
+#[derive(Clone, Copy)]
+struct Making {
+    key: u64,
+    group: Group,
+    frames: u64,
+}
+
+#[derive(Drop)]
+struct Scene {
+    end: Endpoint,
+    audit: Audit,
+    source: Track,
+    /// The subscription's stream.
+    talk: Stream,
+    /// How many of its bytes were read that weren't written yet.
+    peeked: usize,
+    is_talk_ready: bool,
+    lanes: Vec<Lane>,
+    making: Vec<Making>,
+    now: u64,
+    /// The newest group that the peer wanted.
+    wanted: Option<u64>,
+    refreshes: bool,
+    has_ended: bool,
+    /// How the subscription's stream ended.
+    outcome: Option<u64>,
+    hash: u64,
+}
+
+/// The byte at a place of a frame.
+fn content(key: u64, frame: u64, at: u64) -> u8 {
+    (key.wrapping_mul(31).wrapping_add(frame.wrapping_mul(7)).wrapping_add(at) % 251) as u8
+}
+
+fn length(key: u64, frame: u64) -> u64 {
+    key.wrapping_mul(5).wrapping_add(frame.wrapping_mul(17)) % 70
+}
+
+/// What the order of a stream says of the group on it.
+fn rank(priority: i8, order: i64) -> (u64, Rank) {
+    if order >= 0 {
+        (order.unsigned_abs(), (priority, true, order))
+    } else {
+        let key = -1 - order;
+        (key.unsigned_abs(), (priority, false, 0 - key))
+    }
+}
+
+/// How many frames a group's stream has, each of them right, and which key its group ends before, if it says so.
+fn read(lane: &Lane) -> Option<(u64, Option<u64>)> {
+    let mut r = Decoder::new(lane.bytes.as_slice(), VERSION.form());
+    let Ok(0) = r.varint() else { return None };
+    let read: Result<moq_lite::Group, _> = decode(&mut r, VERSION);
+    let Ok(header) = read else { return None };
+    if header.subscribe != 7 || header.key != lane.key || header.frame_start != lane.first {
+        return None;
+    }
+    let mut frame = lane.first;
+    'frames: for _ in 0..lane.bytes.len() {
+        if r.is_empty() {
+            return Some((frame, None));
+        }
+        let Ok(len) = r.varint() else { return None };
+        let Some(len) = len.checked_sub(1) else {
+            let Ok(delta) = r.varint() else { return None };
+            return if r.is_empty() { Some((frame, Some(lane.key.saturating_add(delta)))) } else { None };
+        };
+        if len != length(lane.key, frame) {
+            return None;
+        }
+        'bytes: for at in 0..len {
+            if r.u8() != Ok(content(lane.key, frame, at)) {
+                return None;
+            }
+        }
+        frame = frame.saturating_add(1);
+    }
+    None
+}
+
+fn policy(number: usize) -> Policy {
+    let order = if number % 2 == 0 { Order::Descending } else { Order::Ascending };
+    Policy { priority: (number / 2 % 4) as i8, order }
+}
+
+/// Whole ticks of the engine.
+fn age(number: usize) -> Option<Duration> {
+    match number % 8 {
+        7 => None,
+        it => Some(Duration::from_millis(it as u64 * 200)),
+    }
+}
+
+/// A range around the newest group.
+fn range(script: &mut Script<'_>, next: u64) -> Range {
+    let (how, place, long) = (script.byte(), script.byte(), script.byte());
+    let near = (next + place as u64 % 16).saturating_sub(10);
+    let at = Position { group: near, frame: if place / 16 % 4 == 0 { place as u64 / 64 } else { 0 } };
+    let max = age(place / 16);
+    let start = match how % 8 {
+        0 => None,
+        1 | 2 => Some(Anchor::Absolute(at)),
+        3 => Some(Anchor::Time(near)),
+        4 | 5 => Some(Anchor::Live { min: Some(Duration::from_millis(place as u64 % 4 * 100)), max }),
+        6 => Some(Anchor::Live { min: None, max }),
+        _ => Some(Anchor::Joined { at, max }),
+    };
+    let last = Position { group: near.saturating_add(long as u64 % 12), frame: if long / 16 % 4 == 0 { long as u64 / 64 } else { 0 } };
+    let end = match how / 8 % 4 {
+        0 | 1 => None,
+        2 => Some(Anchor::Absolute(last)),
+        _ => Some(Anchor::Time(last.group)),
+    };
+    Range { start, end, ..Range::OPEN }.with_policy(policy(how / 32))
+}
+
+impl Scene {
+    // ---- What the publisher does
+
+    fn begin(&mut self, key: u64, frames: usize, is_finished: bool) {
+        if key >= KEYS || !self.audit.is_free(key) {
+            return;
+        }
+        let Some(group) = self.end.begin(self.source, key) else { return };
+        self.audit.show(key);
+        self.making.push(Making { key, group, frames: 0 });
+        let at = self.making.len() - 1;
+        'frames: for _ in 0..frames {
+            self.write(at);
+        }
+        if is_finished || self.making.len() > 6 {
+            self.finish(at);
+        }
+    }
+
+    /// Writes one more frame of a group, in two pieces.
+    fn write(&mut self, which: usize) {
+        let Some(it) = self.making.get_mut(which) else { return };
+        let (key, frame, group) = (it.key, it.frames, it.group);
+        it.frames = frame.saturating_add(1);
+        let len = length(key, frame);
+        let mut bytes = Vec::new();
+        'bytes: for at in 0..len {
+            bytes.push(content(key, frame, at));
+        }
+        let mut rest = bytes.as_slice();
+        let (first, _) = rest.split_at(rest.len() / 2);
+        let mut most = first.len();
+        // The engine takes as much as its slab has room for.
+        'pieces: for _ in 0..200 {
+            let (piece, after) = rest.split_at(most.min(rest.len()));
+            let Some(count) = self.end.write(group, piece, after.len() as u64) else { return };
+            let (_, left) = rest.split_at(count.min(rest.len()));
+            rest = left;
+            if rest.is_empty() {
+                break;
+            }
+            most = rest.len();
+        }
+        self.audit.frame(key);
+    }
+
+    fn finish(&mut self, which: usize) {
+        if which >= self.making.len() {
+            return;
+        }
+        let it = self.making.remove(which);
+        if self.end.finish(it.group) {
+            self.audit.finish(it.key);
+        } else {
+            self.audit.abort(it.key);
+        }
+    }
+
+    fn abort(&mut self, which: usize) {
+        if which >= self.making.len() {
+            return;
+        }
+        let it = self.making.remove(which);
+        self.end.abort(it.group);
+        self.audit.abort(it.key);
+    }
+
+    fn advance(&mut self, ticks: u64) {
+        self.now = self.now.saturating_add(ticks);
+        self.end.advance(self.now.saturating_mul(100));
+        self.audit.advance(self.now);
+    }
+
+    // ---- What the peer does
+
+    /// Asks for up to 3 other ranges, wants some no more, and wants one otherwise. Something is left to want.
+    fn update(&mut self, script: &mut Script<'_>) -> Result<(), u64> {
+        let how = script.byte();
+        let mut add = Vec::new();
+        'add: for _ in 0..how % 4 {
+            if self.audit.asked().saturating_add(add.len()) < 24 {
+                add.push(range(script, self.audit.next()));
+            }
+        }
+        let mut remove = Vec::new();
+        let count = self.audit.asked().max(1);
+        'remove: for _ in 0..how / 4 % 4 {
+            let id = script.byte() % count;
+            if self.audit.is_live(id) && !remove.contains(&(id as u64)) && self.audit.live().saturating_add(add.len()) > remove.len().saturating_add(1) {
+                remove.push(id as u64);
+            }
+        }
+        let mut retune = Vec::new();
+        let id = script.byte() % count;
+        if how / 16 % 2 == 0 && self.audit.is_live(id) && !remove.contains(&(id as u64)) {
+            let tune = script.byte();
+            let max = if self.audit.is_join(id) { age(tune / 8) } else { None };
+            retune.push((id as u64, Retune { policy: policy(tune), max }));
+        }
+        let wanted_group = if how / 32 == 0 { Some(self.audit.next().saturating_sub(1).saturating_add(script.byte() as u64 % 3)) } else { None };
+        if let Some(group) = wanted_group {
+            self.wanted = Some(self.wanted.unwrap_or(0).max(group));
+        }
+        'removed: for id in remove.iter() {
+            self.audit.retire(*id as usize);
+        }
+        'added: for it in add.iter() {
+            self.audit.ask(*it);
+        }
+        'retuned: for (id, it) in retune.iter() {
+            self.audit.retune(*id as usize, it.policy, it.max);
+        }
+        let msg = SubscribeUpdate { wanted_group, priority: 0, max_delay: None, ranges: RangeEdit::Edit { remove, add, retune }, order: Order::Descending };
+        let mut w = Encoder::new(Vec::new(), VERSION.form());
+        if encode(&msg, &mut w, VERSION).is_err() {
+            return Err(100);
+        }
+        let bytes = w.finish();
+        self.say(bytes.as_slice())
+    }
+
+    /// Writes to the subscription's stream.
+    fn say(&mut self, bytes: &[u8]) -> Result<(), u64> {
+        let mut rest = bytes;
+        'pieces: for _ in 0..100 {
+            let count = self.end.recv(self.talk, rest);
+            let (_, left) = rest.split_at(count.min(rest.len()));
+            rest = left;
+            if rest.is_empty() {
+                return Ok(());
+            }
+            self.drive()?;
+        }
+        Err(101)
+    }
+
+    /// Reads the answers as soon as they are said, also if they can't be written yet.
+    fn listen(&mut self) -> Result<(), u64> {
+        let bytes = self.end.bytes(self.talk);
+        let Some(fresh) = bytes.get(self.peeked..) else { return Ok(()) };
+        let mut r = Decoder::new(fresh, VERSION.form());
+        'answers: for _ in 0..fresh.len() {
+            if r.is_empty() {
+                break;
+            }
+            let Ok(msg) = SubscribeResponse::decode(&mut r, VERSION) else { return Err(102) };
+            self.audit.hear(&msg)?;
+        }
+        self.peeked = bytes.len();
+        Ok(())
+    }
+
+    /// Writes some of what waits on the subscription's stream.
+    fn pour_talk(&mut self, most: usize) {
+        let mut most = most;
+        'pieces: for _ in 0..1000 {
+            if !self.is_talk_ready {
+                return;
+            }
+            let len = self.end.bytes(self.talk).len();
+            let count = len.min(most);
+            most -= count;
+            self.end.wrote(self.talk, count);
+            self.peeked = self.peeked.saturating_sub(count);
+            if len == 0 {
+                self.is_talk_ready = false;
+            }
+            if most == 0 {
+                return;
+            }
+        }
+    }
+
+    /// The same for a group's stream.
+    fn pour(&mut self, which: usize, most: usize) {
+        let mut most = most;
+        'pieces: for _ in 0..1000 {
+            let Some(lane) = self.lanes.get_mut(which) else { return };
+            if !lane.is_ready {
+                return;
+            }
+            let bytes = self.end.bytes(lane.stream);
+            let (now, rest) = bytes.split_at(bytes.len().min(most));
+            lane.bytes.extend_from_slice(now);
+            let count = now.len();
+            most -= count;
+            if count == 0 && rest.is_empty() {
+                lane.is_ready = false;
+            }
+            self.end.wrote(lane.stream, count);
+            if most == 0 {
+                return;
+            }
+        }
+    }
+
+    /// The peer wants no more of a group, also not elsewhere if `is_evicted`.
+    fn stop(&mut self, which: usize, is_evicted: bool) {
+        let Some(lane) = self.lanes.get_mut(which) else { return };
+        if lane.stopped.is_none() {
+            lane.stopped = Some(is_evicted);
+            let error = if is_evicted { StreamError::Evicted } else { StreamError::Cancel };
+            self.end.stopped(lane.stream, error.to_code());
+        }
+    }
+
+    // ---- What the session does
+
+    /// Lets it do all that it can.
+    fn drive(&mut self) -> Result<(), u64> {
+        'events: for _ in 0..20_000 {
+            let event = self.end.next();
+            self.listen()?;
+            match event {
+                Event::Idle => {
+                    let now = self.now.saturating_mul(100);
+                    if self.end.due() > now {
+                        return self.audit.check_ranks();
+                    }
+                    self.end.advance(now);
+                }
+                // The peer hears nothing of the others.
+                Event::Open { stream, is_bidi: false, priority, order } if priority < 100 => {
+                    let (key, rank) = rank(priority, order);
+                    self.audit.open(key, rank)?;
+                    self.hash = fold(self.hash, key);
+                    self.lanes.push(Lane { stream, key, first: self.audit.first(key), bytes: Vec::new(), is_ready: false, stopped: None });
+                }
+                Event::Priority { stream, priority, order } => {
+                    let (key, rank) = rank(priority, order);
+                    let Some(at) = self.lanes.iter().position(|it| it.stream == stream) else { return Err(103) };
+                    if !matches!(self.lanes.get(at), Some(it) if it.key == key) {
+                        return Err(104);
+                    }
+                    self.audit.prefer(key, rank)?;
+                }
+                Event::Write(stream) => {
+                    if stream == self.talk {
+                        self.is_talk_ready = true;
+                    } else {
+                        match self.lanes.iter_mut().find(|it| it.stream == stream) {
+                            Some(it) => it.is_ready = true,
+                            // Its SETUP.
+                            None => {
+                                let count = self.end.bytes(stream).len();
+                                self.end.wrote(stream, count);
+                                self.end.wrote(stream, 0);
+                            }
+                        }
+                    }
+                }
+                Event::Finish(stream) => {
+                    if stream == self.talk {
+                        self.outcome = Some(FINISHED);
+                    } else if let Some(at) = self.lanes.iter().position(|it| it.stream == stream) {
+                        let lane = self.lanes.remove(at);
+                        let Some((frames, end)) = read(&lane) else { return Err(105) };
+                        self.audit.close(lane.key, lane.first, frames, end)?;
+                        self.hash = fold(self.hash, frames);
+                    }
+                }
+                Event::Reset(stream, code) => {
+                    if stream == self.talk {
+                        self.outcome = Some((code as u64).saturating_add(10));
+                    } else if let Some(at) = self.lanes.iter().position(|it| it.stream == stream) {
+                        let lane = self.lanes.remove(at);
+                        self.audit.cut(lane.key, lane.stopped.unwrap_or(true))?;
+                        self.hash = fold(self.hash, code as u64);
+                    }
+                }
+                Event::Wanted { track, group } => {
+                    let is_right = self.refreshes && track == self.source && matches!(self.wanted, Some(it) if it >= group) || group == self.audit.next();
+                    if !is_right {
+                        return Err(106);
+                    }
+                    self.hash = fold(self.hash, group);
+                }
+                Event::Close(_) => return Err(107),
+                _ => {}
+            }
+        }
+        Err(108)
+    }
+
+    /// Everything is written, and then nothing waits, unless a group's stream does for its publisher.
+    fn settle(&mut self) -> Result<(), u64> {
+        'rounds: for _ in 0..KEYS {
+            self.drive()?;
+            let is_done = !self.is_talk_ready && !self.lanes.iter().any(|it| it.is_ready);
+            if is_done {
+                return Ok(());
+            }
+            self.pour_talk(100_000);
+            'lanes: for at in 0..self.lanes.len() {
+                self.pour(at, 100_000);
+            }
+        }
+        Err(109)
+    }
+}
+
+/// A subscription's first bytes.
+fn subscribe(ranges: Vec<Range>) -> Option<Vec<u8>> {
+    let Ok(broadcast) = Path::new("a") else { return None };
+    let msg = Subscribe {
+        id: 7,
+        broadcast,
+        identity: None,
+        node: None,
+        track: "v",
+        priority: 0,
+        max_delay: None,
+        ranges,
+        order: Order::Descending,
+        meta: false,
+    };
+    let mut w = Encoder::new(Vec::new(), VERSION.form());
+    match encode_typed(&mut w, SUBSCRIBE, &msg, VERSION) {
+        Ok(()) => Some(w.finish()),
+        Err(_) => None,
+    }
+}
+
+/// What comes of a script: a hash, or the rule that was broken.
+pub(crate) fn serve(bytes: &[u8]) -> Result<u64, u64> {
+    let mut script = Script { rest: bytes };
+    let how = script.byte();
+    let limits = match how % 4 {
+        0 | 1 => Limits { streams: 256, groups: 32 },
+        2 => Limits { streams: 256, groups: 1 + (how / 4 % 5) as u32 },
+        _ => Limits { streams: 4 + (how / 4 % 4) as u32, groups: 32 },
+    };
+    let is_lossy = how / 16 % 4 == 0;
+    let config = Config { limits, ranges: Ranges::new(), is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(7) };
+    let (capacity, slabs) = if is_lossy { (1 << 11, 40) } else { (1 << 30, 1000) };
+    let mut end = Endpoint::with_config(capacity, 48, slabs, config, Rights::all(), None, None);
+    let Some(source) = end.open_track() else { return Err(110) };
+    let Some(identity) = Identity::named("i") else { return Err(111) };
+    let refreshes = how / 64 % 2 == 0;
+    if !end.publish("a", &identity, "v", Info { refresh_ratio: if refreshes { Some(1) } else { None }, ..Info::new() }, source) {
+        return Err(112);
+    }
+    // The broadcast stays when its track goes, if it has another one.
+    let has_more = how / 128 == 0;
+    if has_more {
+        let Some(other) = end.open_track() else { return Err(113) };
+        if !end.publish("a", &identity, "w", Info::new(), other) {
+            return Err(114);
+        }
+    }
+    let Some(talk) = end.accept(true) else { return Err(115) };
+    let mut scene = Scene {
+        end,
+        audit: Audit::new(is_lossy),
+        source,
+        talk,
+        peeked: 0,
+        is_talk_ready: false,
+        lanes: Vec::new(),
+        making: Vec::new(),
+        now: 0,
+        wanted: None,
+        refreshes,
+        has_ended: false,
+        outcome: None,
+        hash: 1,
+    };
+    let before = script.byte();
+    'before: for key in 0..before % 8 {
+        scene.begin(key as u64, 1 + key % 3, before / 8 % 4 != 0 || key % 2 == 0);
+    }
+    let mut ranges = Vec::new();
+    'ranges: for _ in 0..1 + before / 32 {
+        ranges.push(range(&mut script, scene.audit.next()));
+    }
+    'asked: for it in ranges.iter() {
+        scene.audit.ask(*it);
+    }
+    let Some(wire) = subscribe(ranges) else { return Err(116) };
+    scene.say(wire.as_slice())?;
+    'steps: for _ in 0..bytes.len().min(300) {
+        if script.rest.is_empty() {
+            break;
+        }
+        let op = script.byte();
+        let more = script.byte();
+        let next = scene.audit.next();
+        match op % 16 {
+            0 | 1 | 2 => {
+                let gap = if more % 8 == 0 { 1 + more as u64 / 64 } else { 0 };
+                scene.begin(next.saturating_add(gap), more / 8 % 4, more / 32 % 4 != 0);
+            }
+            3 => scene.write(more % 7),
+            4 => if more % 8 == 0 { scene.abort(more / 8 % 7) } else { scene.finish(more / 8 % 7) },
+            5 => scene.begin(more as u64 % next.max(1), op / 16 % 4, op / 64 != 0),
+            6 => {
+                if scene.audit.is_free(next) {
+                    let from = (next + more as u64 % 16).saturating_sub(12);
+                    let to = from.saturating_add(more as u64 / 16 % 6);
+                    scene.end.declare_gap(source, from, to);
+                    scene.audit.skip(from, to);
+                }
+            }
+            7 => scene.advance(more as u64 % 12),
+            8 | 9 => {
+                // An update that is read later finds other groups.
+                scene.drive()?;
+                scene.update(&mut script)?;
+            }
+            10 | 11 => scene.pour(more % 8, 1 + op / 16 * 10),
+            12 => scene.stop(more % 8, more / 8 % 2 == 0),
+            13 => scene.pour_talk(more),
+            14 => {
+                if more < 60 {
+                    scene.settle()?;
+                    if !scene.has_ended && scene.lanes.len() < 1 + limits.groups as usize / 2 && limits.streams > 100 && scene.outcome.is_none() {
+                        scene.audit.check_waits()?;
+                    }
+                }
+            }
+            _ => {
+                if more < 10 {
+                    'making: for _ in 0..scene.making.len() {
+                        scene.finish(0);
+                    }
+                    scene.end.finish_track(source);
+                    scene.audit.finish_track();
+                }
+            }
+        }
+        scene.drive()?;
+        if scene.outcome.is_some() {
+            return Err(117);
+        }
+    }
+    'making: for _ in 0..scene.making.len() {
+        scene.finish(0);
+    }
+    if how % 8 == 5 {
+        // The application drops it, while groups are under way.
+        scene.end.close_track(source);
+        scene.settle()?;
+        let error = if has_more { StreamError::Internal } else { StreamError::Unroutable };
+        // Whoever had all before that isn't told.
+        let is_right = scene.outcome == Some(error.to_code() as u64 + 10) && scene.end.is_quiet() || scene.outcome.is_none() && scene.audit.is_ended();
+        return if is_right { Ok(scene.hash) } else { Err(118) };
+    }
+    scene.end.finish_track(source);
+    scene.audit.finish_track();
+    if how % 8 == 6 {
+        // Whoever asks for nothing more hears the rest nevertheless.
+        scene.end.fin(talk);
+    } else {
+        scene.settle()?;
+        if scene.outcome.is_some() {
+            return Err(119);
+        }
+        scene.end.fin(talk);
+    }
+    scene.settle()?;
+    if scene.outcome != Some(FINISHED) {
+        return Err(120);
+    }
+    scene.audit.check_all()?;
+    if !scene.end.is_quiet() || scene.end.held() != 0 || !scene.lanes.is_empty() {
+        return Err(121);
+    }
+    Ok(fold(scene.hash, scene.audit.summary()))
+}
+
+/// A peer asks for some ranges of a track, and changes them while groups come, end, get lost or never come, as the script says. It may
+/// read slowly, and stop the streams of groups. Each group of its ranges gets one stream, and that at the most urgent of those
+/// that want it, or the peer hears once why not. In the end it was told of each, and nothing is left. 0 if that isn't so.
+pub fn serve_cases(bytes: &[u8]) -> u64 {
+    match serve(bytes) {
+        Ok(hash) => hash.max(1),
+        Err(_) => 0,
+    }
+}

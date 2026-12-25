@@ -1,0 +1,86 @@
+-- `account.rt`: that the first gap of a set is what was asked for, and that nothing before it is missing.
+from RattleGenerated.Prelude use ThisTarget
+mod Missing ⦃this_target : ThisTarget⦄ where
+
+use Rattle.session_ranges.crate.needs as needs
+from Rattle.core.specs.Traits.Cmp use Less, nat_cmp
+from Rattle.core.types use ops-range-RangeInclusive
+from Rattle.rangemap.specs.Queries use AreGaps, gap_of
+from Rattle.rangemap.specs.Ranges use Has, Runs, at, covers, within
+from Rattle.std.specs.Collections.BTree use Ascends, Each
+from RattleGenerated.Prelude use [], List, None, Option, Some, cond, false, leb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Traits.Iterator use YieldsFirstBy
+from Rattle.session_ranges.specs use All, has
+from Rattle.session_ranges.types use account-Account
+from RattleOwnership.References use RefValue
+from std.Path use refl, subst
+
+abbrev Range : Type 0
+Range = ops-range-RangeInclusive ℕ
+
+abbrev closed : Range → Option (ℕ × ℕ)
+closed it = cond (not it.is_exhausted && leb it.start it.end) (Some (it.start, it.end)) None
+
+-- All runs start after this key, so none has it.
+none_yet : (start key : ℕ) (rest : Runs ⊤) → Each (λ it. nat_cmp start it.0 ≡ Less) rest → key < start → at rest key ≡ None
+none_yet _ _ [] _ _ = refl
+none_yet start key (run ∷ rest) (first, more) under =
+    let later = none_yet start key rest more under in
+    grind_qf only (first, under, later)
+
+mod _ (from last : ℕ) (keys gaps : Runs ⊤) (is : AreGaps from last keys gaps) (it : Range) (rest : Runs ⊤)
+    (next : gaps ≡ gap_of closed it ∷ rest) where
+  there : Has gaps (gap_of closed it).0 (gap_of closed it).1
+  there = grind_qf only next
+
+  -- The first run isn't empty, and so it is the range.
+  is_range : gap_of closed it ≡ (it.start, (it.end, _))
+  is_range = let some = (is.kept.1 _ _ there).0 in grind_qf only some
+
+  pub ordered : it.start ≤ it.end
+  ordered = let some = (is.kept.1 _ _ there).0 in grind_qf only (some, is_range)
+
+  pub inside : (key : ℕ) → it.start ≤ key → key ≤ it.end → (from ≤ key) × (key ≤ last) × (covers keys key ≡ false)
+  inside key above below = let has = is.covers key in grind_qf only (has, above, below, next, is_range)
+
+  pub before : (key : ℕ) → from ≤ key → key < it.start → covers keys key ≡ true
+  before key above below =
+      let ascends : Ascends nat_cmp (gap_of closed it ∷ rest) = subst (Ascends nat_cmp) next is.kept.0 in
+      let none = none_yet (gap_of closed it).0 key rest ascends.0 (grind_qf only (is_range, below)) in
+      let has = is.covers key in
+      let end = (inside it.start grind_qf ordered).1.0 in
+      grind_qf only (has, above, below, none, next, is_range, end)
+
+-- The clause, with the first gap as the iterator gives it.
+abbrev Missing : (it : account-Account) (from last : ℕ) → Option (ℕ × ℕ) → Type 0
+Missing it from last run = elim run [
+    | Some run ↦ (from ≤ run.0) × (run.0 ≤ run.1) × (run.1 ≤ last)
+        × ((key : ℕ) → run.0 ≤ key → key < run.1 + 1 → has it key ≡ false) × All from run.0 it
+    | None ↦ All from (last + 1) it
+  ]
+
+pub account-impl-Account-missing-returns {𝓁} : needs.account-impl-Account-missing-returns-goal {𝓁}
+account-impl-Account-missing-returns known =
+    let it = known.args.self.now in
+    let from = known.args.from in
+    let last = known.args.last in
+    let range = known.new.result in
+    let run = known.in_ok-gap.field-0 in
+    let asked : closed range ≡ Some (from, last) = grind_qf only (known.new.ensures.value, known.if-from-last.is) in
+    let gaps : AreGaps from last it.keys known.gaps.result =
+      subst (λ asked. elim asked [ Some it' ↦ AreGaps it'.0 it'.1 it.keys known.gaps.result | None ↦ known.gaps.result ≡ [] ]) asked known.gaps.ensures.value in
+    let next : known.gaps.result ≡ gap_of closed run ∷ known.borrow-next.new =
+      subst (λ one. YieldsFirstBy (gap_of closed) known.gaps.result one known.borrow-next.new) known.in_ok-gap.is known.next-gap.ensures.value.lower in
+    let first = inside from last it.keys known.gaps.result gaps run known.borrow-next.new next in
+    let under = before from last it.keys known.gaps.result gaps run known.borrow-next.new next in
+    let order = ordered from last it.keys known.gaps.result gaps run known.borrow-next.new next in
+    let start = known.start.ensures.value in
+    let end = known.end.ensures.value in
+    let low = first run.start grind_qf order in
+    let high = first run.end order grind_qf in
+    ( grind_qf only (low, start)
+    , grind_qf only (order, start, end)
+    , grind_qf only (high, end)
+    , (λ key above below. let has = first key (grind_qf only (above, start)) (omega (below, end)) in grind_qf only (has, known.if-is_closed.is))
+    , (λ key above below. let has = under key above (grind_qf only (below, start)) in grind_qf only has)
+    )

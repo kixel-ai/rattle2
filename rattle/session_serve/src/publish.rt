@@ -1,0 +1,492 @@
+//! One subscription of a peer's.
+
+ghost { use Rattle.session_tracks.types as tracks };
+
+use crate::place::{Start, largest, place};
+use lite_parts::talk::{ANSWER_MAX, Answers, Cause};
+use moq_coding::StreamError;
+use moq_coding::coding::DecodeError;
+use moq_lite::{Groups, Range, RangeEdit};
+use session_ranges::account::Account;
+use session_ranges::budget::{Budget, Share};
+use session_ranges::ranges::{Ranges, Settled, Stand, Wanted};
+use session_ranges::seen::Seen;
+use session_tracks::group_out::GROUPS_MAX;
+use session_tracks::wire::{From, Slice, VERSION, ticks};
+use std::time::Duration;
+use track_demand::demand;
+use track_engine::engine::Engine;
+use track_engine::find::Verdict;
+use track_engine::read::Step;
+use track_ledger::table::Id;
+use track_parts::owed::Moment;
+
+/// Groups that the subscriber won't get.
+#[derive(Clone, Copy)]
+pub(crate) struct Lost {
+    groups: Groups,
+    cause: Cause,
+}
+
+/// What came of looking for more to do.
+pub enum Pumped {
+    /// Nothing, until something changes.
+    Idle,
+    /// There may be more.
+    Again,
+    /// This group needs a stream, on which the reader has its frames.
+    Open { reader: Id, key: u64, slice: Slice, wanted: Wanted },
+    /// It has all the streams that it gets, so it goes on once one of them ends.
+    Full,
+    /// The session has none left, so it goes on once any ends.
+    Crowded,
+    /// Its track is gone.
+    Gone,
+    /// The subscription can't go on.
+    Failed(StreamError),
+}
+
+/// The ranges of one track that a peer asks for, and what it was told of their groups.
+///
+/// Each range gets one answer. From then on, each group that a range has gets a stream, or is named as lost, and that is in the
+/// account before it happens, which takes no group twice.
+pub struct Publication {
+    pub answers: Answers,
+    /// The subscriber's name for it.
+    pub id: u64,
+    pub track: Id,
+    pub(crate) ranges: Ranges,
+    pub(crate) account: Account,
+    pub(crate) seen: Seen,
+    /// Waits for any change of the track.
+    waiter: Option<Id>,
+    /// How many changes of the track it has looked at.
+    pub(crate) changes: u64,
+    /// Between which keys groups may be gone, and which ones may be too late.
+    pub(crate) holes: Option<(u64, u64)>,
+    pub(crate) stale: Option<(u64, u64)>,
+    /// When something gets too late, in the engine's ticks.
+    pub(crate) due: u64,
+    /// The groups whose streams are open, and how many there may be.
+    pub(crate) open: Vec<u64>,
+    most: usize,
+    /// What a stream of its groups ended without.
+    lost: Vec<Lost>,
+    /// All was said, and the track is over.
+    is_through: bool,
+    /// Its groups may be wanted otherwise than before.
+    is_retuned: bool,
+    /// The subscriber wants a new group, of this key or a later one.
+    wanted: Option<u64>,
+    ghost few: { length lost + length open ≤ tracks.group_out-GROUPS_MAX },
+}
+
+/// Both of them, and all between.
+pub(crate) fn hull(one: Option<(u64, u64)>, from: u64, last: u64) -> Option<(u64, u64)> {
+    match one {
+        Some((first, to)) => Some((first.min(from), to.max(last))),
+        None => Some((from, last)),
+    }
+}
+
+impl Publication {
+    /// Serves the ranges of a SUBSCRIBE, of which there may be `ranges_most` beyond the first, with `most` groups at once.
+    pub fn new(engine: &Engine, answers: Answers, id: u64, track: Id, ranges: &[Range], ranges_most: usize, most: usize) -> Publication
+        ensures { specs.account_of result ≡ specs.fresh }
+    {
+        Publication {
+            answers,
+            id,
+            track,
+            ranges: Ranges::new(ranges, ranges_most),
+            account: Account::new(),
+            seen: Seen::new(),
+            waiter: None,
+            changes: engine.changes(track),
+            holes: None,
+            stale: None,
+            due: u64::MAX,
+            open: Vec::new(),
+            most: most.min(GROUPS_MAX),
+            lost: Vec::new(),
+            is_through: false,
+            is_retuned: false,
+            wanted: None,
+        }
+    }
+
+    /// Has the session's budget count its ranges. False if they are too many, and then it has to end.
+    pub fn count(&mut self, budget: &mut Budget) -> bool
+        ensures { specs.SameBooks self.old self.new }
+    {
+        self.ranges.count(budget)
+    }
+
+    /// Changes the ranges. An error closes the session. False if they are too many now, and then this has to end.
+    pub fn update(&mut self, budget: &mut Budget, edit: RangeEdit) -> Result<bool, DecodeError>
+        ensures { specs.SameBooks self.old self.new }
+    {
+        self.ranges.update(budget, edit)
+    }
+
+    /// When a group gets too late that has no stream yet, in the engine's ticks.
+    pub fn due(&self) -> u64 {
+        self.due
+    }
+
+    /// Whether the groups under way may be wanted otherwise since the last call.
+    pub fn take_retuned(&mut self) -> bool
+        ensures { specs.SameBooks self.old self.new }
+    {
+        std::mem::replace(&mut self.is_retuned, false)
+    }
+
+    /// The subscriber wants this group or a later one.
+    pub fn want(&mut self, group: u64)
+        ensures { specs.SameBooks self.old self.new }
+    {
+        self.wanted = Some(match self.wanted {
+            Some(it) => it.max(group),
+            None => group,
+        });
+    }
+
+    /// The group that the subscriber wants, if the track doesn't have it or a later one. An empty track gets one anyway. Says so
+    /// once.
+    pub fn take_wanted(&mut self, engine: &Engine) -> Option<u64>
+        ensures { specs.SameBooks self.old self.new }
+    {
+        let group = self.wanted.take()?;
+        let next = engine.next_key(self.track)?;
+        if next > 0 && group >= next { Some(group) } else { None }
+    }
+
+    /// How a group that is under way is wanted now, whose next one came at `passed`.
+    pub fn wanted(&self, key: u64, passed: u64, now: u64) -> Wanted {
+        match self.ranges.stand(key, passed, now) {
+            Stand::Wanted(it) => it,
+            Stand::Old(max_age) => Wanted { policy: self.ranges.top(), max_age, holds: u64::MAX },
+            Stand::Free => self.ranges.rest(),
+        }
+    }
+
+    /// The stream of one of its groups ended. It `told` before which key no other group is, or that one is lost, and why.
+    pub fn end_group(&mut self, engine: &Engine, key: u64, told: Option<u64>, lost: Option<Cause>)
+        ensures { specs.Grows (specs.account_of self.old) (specs.account_of self.new) }
+    {
+        let mut at = 0;
+        'open: while at < self.open.len() {
+            if self.open[at] == key {
+                break;
+            }
+            at += 1;
+        }
+        if at >= self.open.len() {
+            return;
+        }
+        // What it leaves there is the room for what is lost.
+        self.open.swap_remove(at);
+        let next = key.saturating_add(1);
+        let end = told.or(if lost.is_some() { engine.closes(self.track, key) } else { None }).unwrap_or(next).max(next);
+        self.account.cover(next, end - 1);
+        if let Some(cause) = lost {
+            self.lost.push(Lost { groups: Groups { start: key, end }, cause });
+        }
+        // The keys up to the next group may have waited for that.
+        let after = engine.group_in(self.track, end, u64::MAX, demand::Order::Ascending).or(engine.next_key(self.track)).unwrap_or(end);
+        if after > end {
+            self.stale = hull(self.stale, end, after - 1);
+        }
+    }
+
+    /// Takes one step: answers a range, names what is lost, finds a group, or ends the stream. `has_room` says that a group can
+    /// get a stream.
+    ///
+    /// No range waits for that. The subscriber reads no group before the range has its answer, so the groups that have all the
+    /// streams could wait for this one.
+    pub fn pump(&mut self, engine: &mut Engine, waker: u64, has_room: bool) -> Pumped
+        ensures { specs.Opens self.old result self.new }
+    {
+        match self.pump_or_fail(engine, waker, has_room) {
+            Ok(it) => it,
+            Err(error) => Pumped::Failed(error),
+        }
+    }
+
+    fn pump_or_fail(&mut self, engine: &mut Engine, waker: u64, has_room: bool) -> Result<Pumped, StreamError>
+        ensures { elim result [ Ok it ↦ specs.Opens self.old it self.new | Err _ ↦ specs.Goes self.old self.new ] }
+    {
+        // Until this gets to it, whatever ends the wait for room or for the peer has this called again.
+        self.due = u64::MAX;
+        if !self.answers.pipe().is_open() {
+            return Ok(Pumped::Idle);
+        }
+        self.settle()?;
+        // Nothing starts without the room for what it says at once.
+        if self.answers.pipe().room() < 2 * ANSWER_MAX || !self.name_lost()? {
+            return Ok(Pumped::Idle);
+        }
+        if self.is_through {
+            self.finish();
+            return Ok(Pumped::Idle);
+        }
+        let (Some(is_over), Some(next)) = (engine.is_over(self.track), engine.next_key(self.track)) else { return Ok(Pumped::Gone) };
+        self.wait(engine, waker);
+        self.heed(engine);
+        if is_over && next == 0 {
+            // That answers all ranges.
+            self.say_end(0)?;
+            self.finish();
+            return Ok(Pumped::Idle);
+        }
+        if self.answers.owes_any() && !self.answer(engine, next, is_over)? {
+            return Ok(Pumped::Idle);
+        }
+        if is_over {
+            self.say_end(next)?;
+        }
+        if !self.name_holes(engine)? {
+            return Ok(Pumped::Again);
+        }
+        self.expire(engine, next);
+        if !self.name_stale(engine)? {
+            return Ok(Pumped::Again);
+        }
+        if let Some(key) = self.find(engine, next) {
+            return self.open(engine, waker, key, has_room);
+        }
+        if is_over && self.open.is_empty() && !self.name_rest(next)? {
+            return Ok(Pumped::Again);
+        }
+        if (is_over || self.answers.is_heard()) && self.open.is_empty() && self.is_served(if is_over { next } else { u64::MAX }) {
+            self.is_through = is_over;
+            self.finish();
+        }
+        Ok(Pumped::Idle)
+    }
+
+    /// Takes in what the updates changed.
+    fn settle(&mut self) -> Result<(), StreamError>
+        ensures { specs.Goes self.old self.new }
+    {
+        match self.ranges.settle() {
+            Settled::Same => {}
+            Settled::Refused => return Err(StreamError::NotSupported),
+            Settled::Changed { came, gone } => {
+                'came: for id in came {
+                    if !self.answers.ask(id) {
+                        return Err(StreamError::Internal);
+                    }
+                }
+                'gone: for id in gone {
+                    self.answers.retire(id);
+                }
+                self.is_retuned = true;
+                self.is_through = false;
+                // Some may wait only for groups now that the others didn't give up.
+                self.stale = Some((0, u64::MAX));
+            }
+        }
+        Ok(())
+    }
+
+    /// Has the engine wake this once anything changes on the track.
+    fn wait(&mut self, engine: &mut Engine, waker: u64)
+        ensures { specs.SameBooks self.old self.new }
+    {
+        if self.waiter.is_none() {
+            // It never reads a group.
+            self.waiter = engine.open_reader(self.track, Some(u64::MAX), u64::MAX, 0);
+        }
+        if let Some(waiter) = self.waiter {
+            engine.wait_any(waiter, waker);
+        }
+    }
+
+    /// Answers each range that it can, and has their groups looked at. False if there was no room for all.
+    fn answer(&mut self, engine: &Engine, next: u64, is_over: bool) -> Result<bool, StreamError>
+        ensures { specs.Goes self.old self.new }
+    {
+        'spans: for at in 0..self.ranges.len() {
+            let Some(span) = self.ranges.get(at).copied() else { break };
+            if span.is_answered() {
+                continue;
+            }
+            let start = match place(engine, self.track, &span, next, is_over) {
+                Start::Wait => continue,
+                Start::At(key) => Some(key),
+                Start::Nowhere => None,
+            };
+            if self.answers.pipe().room() < 2 * ANSWER_MAX {
+                return Ok(false);
+            }
+            if !self.answers.pipe().is_open() || !self.answers.owes(span.id) {
+                return Err(StreamError::Internal);
+            }
+            if !self.answers.start(span.id, start, largest(engine, self.track), VERSION) {
+                return Err(StreamError::Internal);
+            }
+            if let Some(span) = self.ranges.get_mut(at) {
+                if !span.is_answered() {
+                    span.answer(start);
+                }
+            }
+            if span.start() == From::Live(Duration::ZERO) {
+                // Whoever joins at the live edge may want to start with a new group.
+                self.want(next);
+            }
+            if let Some(start) = start {
+                self.holes = hull(self.holes, start, span.end().saturating_sub(1));
+            }
+        }
+        Ok(true)
+    }
+
+    /// Says where the track ends, once.
+    fn say_end(&mut self, end: u64) -> Result<(), StreamError>
+        ensures { specs.SameBooks self.old self.new }
+    {
+        if self.answers.is_ended() {
+            return Ok(());
+        }
+        if !self.answers.pipe().is_open() || !(end == 0 || self.answers.is_started()) || !self.answers.end(end, VERSION) {
+            return Err(StreamError::Internal);
+        }
+        Ok(())
+    }
+
+    /// Ends the stream once the peer ended its half, if nothing is left to say.
+    fn finish(&mut self)
+        ensures { specs.SameBooks self.old self.new }
+    {
+        let is_all = self.open.is_empty() && self.lost.is_empty() && self.answers.is_heard();
+        if is_all && (self.answers.is_started() || self.answers.is_ended()) {
+            self.answers.finish();
+        }
+    }
+
+    /// Names what its groups' streams ended without. False if it has no room for all.
+    fn name_lost(&mut self) -> Result<bool, StreamError>
+        ensures { specs.SameBooks self.old self.new }
+    {
+        'lost: while let Some(lost) = self.lost.last().copied() {
+            if self.answers.pipe().room() < ANSWER_MAX {
+                return Ok(false);
+            }
+            self.tell(lost.groups, lost.cause)?;
+            self.lost.pop();
+        }
+        Ok(true)
+    }
+
+    fn tell(&mut self, groups: Groups, cause: Cause) -> Result<(), StreamError>
+        ensures { self.new ≡ record self.old { answers = self.new.answers } }
+    {
+        // Each group here is one of a range that has its answer.
+        if !self.answers.is_started() || !self.answers.pipe().is_open() || !self.answers.give_up(groups, cause, VERSION) {
+            return Err(StreamError::Internal);
+        }
+        Ok(())
+    }
+
+    /// Names these groups up to the last, of which nothing was said yet.
+    pub(crate) fn name(&mut self, from: u64, last: u64, cause: Cause) -> Result<(), StreamError>
+        ensures { specs.Goes self.old self.new }
+    {
+        let Some((first, to)) = self.account.name(from, last) else { return Ok(()) };
+        self.tell(Groups { start: first, end: to.saturating_add(1) }, cause)
+    }
+
+    /// This group goes out next, unless nobody wants it any more, or there is no stream for it.
+    fn open(&mut self, engine: &mut Engine, waker: u64, key: u64, has_room: bool) -> Result<Pumped, StreamError>
+        ensures { elim result [ Ok it ↦ specs.Opens self.old it self.new | Err _ ↦ specs.Goes self.old self.new ] }
+    {
+        let wanted = match self.ranges.stand(key, engine.passed(self.track, key), engine.now()) {
+            Stand::Wanted(it) => it,
+            Stand::Old(max_age) => {
+                self.name(key, key, self.why_late(engine, max_age))?;
+                return Ok(Pumped::Again);
+            }
+            // It was one of theirs a moment ago.
+            Stand::Free => return Err(StreamError::Internal),
+        };
+        let budget = ticks(wanted.max_age);
+        match engine.verdict(self.track, key, u64::MAX, Moment::at(budget)) {
+            Verdict::Fresh => {}
+            Verdict::Late => {
+                self.name(key, key, self.why_late(engine, wanted.max_age))?;
+                return Ok(Pumped::Again);
+            }
+            Verdict::LateForAll => {
+                self.name(key, key, Cause::Drop)?;
+                return Ok(Pumped::Again);
+            }
+        }
+        if self.account.is_full() {
+            // One more may be too many, so the lowest gap is given up, with a word.
+            let Some((first, to)) = self.account.lowest_gap() else { return Err(StreamError::TooFarBehind) };
+            self.name(first, to, Cause::Drop)?;
+            return Ok(Pumped::Again);
+        }
+        let count = self.open.len() + self.lost.len();
+        // Some are left for the most urgent ones, so that others which can't be written don't keep them waiting.
+        let kept = if wanted.policy.priority < self.ranges.top().priority { self.most / 4 } else { 0 };
+        if count >= self.most.saturating_sub(kept) || count >= GROUPS_MAX {
+            return Ok(Pumped::Full);
+        }
+        if !has_room {
+            return Ok(Pumped::Crowded);
+        }
+        let Some(reader) = engine.open_reader(self.track, Some(key), u64::MAX, budget) else { return Ok(Pumped::Gone) };
+        if engine.poll(reader, waker) != Step::Group(key) {
+            // It was there a moment ago.
+            engine.close_reader(reader);
+            self.name(key, key, Cause::Drop)?;
+            return Ok(Pumped::Again);
+        }
+        if !self.account.send(key) {
+            engine.close_reader(reader);
+            return Err(StreamError::Internal);
+        }
+        self.seen.insert(key, key);
+        self.open.push(key);
+        Ok(Pumped::Open { reader, key, slice: self.ranges.slice(key), wanted })
+    }
+
+    /// Looks for no more groups.
+    pub fn stop(&mut self, engine: &mut Engine)
+        ensures { specs.SameBooks self.old self.new }
+    {
+        self.due = u64::MAX;
+        if let Some(waiter) = self.waiter.take() {
+            engine.close_reader(waiter);
+        }
+    }
+
+    /// What is left of it once it is over.
+    pub fn close(self, engine: &mut Engine) -> (Answers, Share) {
+        let Publication {
+            answers,
+            id: _,
+            track: _,
+            ranges,
+            account: _,
+            seen: _,
+            waiter,
+            changes: _,
+            holes: _,
+            stale: _,
+            due: _,
+            open: _,
+            most: _,
+            lost: _,
+            is_through: _,
+            is_retuned: _,
+            wanted: _,
+        } = self;
+        if let Some(waiter) = waiter {
+            engine.close_reader(waiter);
+        }
+        (answers, ranges.into_share())
+    }
+}

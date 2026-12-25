@@ -6,12 +6,7 @@
 //! replays an endpoint, so this runs the translated code itself, and no copy of its rules. Orders in which only different
 //! endpoints did something merge.
 //!
-//! Only in release builds, as it takes 7 times as long in debug.
-#![cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
-#![expect(
-    clippy::result_large_err,
-    reason = "an error has the trace that a failure prints"
-)]
+//! The scenes are in the programs beside this folder, each of which takes well under the CPU time that `snek test` gives one.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,10 +18,11 @@ use moq_session::{
     Rights, Sending, Start, Step, Stream, Token, Track, Written,
 };
 
-#[path = "../../session_model.rs"]
+#[path = "../../../session_model.rs"]
 mod session_model;
 
-use session_model::{Ended, FEW, Lane, NOTHING_SAID, Name, PUBLISHER, SUBSCRIBER, frame, group};
+pub use session_model::{Ended, FEW, NOTHING_SAID, PUBLISHER, SUBSCRIBER};
+use session_model::{Lane, Name, frame, group};
 
 /// What both sides call their Announce Stream, after the one with their SETUP.
 const ANNOUNCE: u64 = 1;
@@ -38,17 +34,14 @@ const FIRST_GROUP: u64 = 2;
 const SUBSCRIBE: u64 = 2;
 
 /// What a peer says that has no such broadcast.
-const UNROUTABLE: u32 = 0x36;
+pub const UNROUTABLE: u32 = 0x36;
 
 /// Why it resets a track of datagrams that failed.
-const INTERNAL: u32 = 0x0;
+pub const INTERNAL: u32 = 0x0;
 
-/// What it says of a listing that a newer one replaces.
-const CANCEL: u32 = 0x1;
-
-/// The same without rights, and while the publisher goes away.
-const UNAUTHORIZED: u32 = 0x3b;
-const GOING_AWAY: u32 = 0x4;
+/// What it says to whoever has no rights, and while it goes away.
+pub const UNAUTHORIZED: u32 = 0x3b;
+pub const GOING_AWAY: u32 = 0x4;
 
 /// How long rights last, and a drain. The timer may fire right away, as nobody says how long anything else takes.
 const WHILE: u64 = 100;
@@ -56,15 +49,15 @@ const WHILE: u64 = 100;
 /// The only group of the other broadcast's track.
 const RIVAL: u64 = 9;
 
-const OTHER_SHOWN: &str = "an end shows something else than what the other announces";
-const OTHER_HEARD: &str = "a listing has other tracks than the broadcast";
+pub const OTHER_SHOWN: &str = "an end shows something else than what the other announces";
+pub const OTHER_HEARD: &str = "a listing has other tracks than the broadcast";
 const OTHER_FED: &str = "a datagram is missing, or came when nobody waited for it";
-const CLOSED: &str = "the connection was closed";
-const OTHER_GIVEN: &str = "the subscriber got a group of another broadcast";
+pub const CLOSED: &str = "the connection was closed";
+pub const OTHER_GIVEN: &str = "the subscriber got a group of another broadcast";
 
 /// What the track's frames have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Carries {
+pub enum Carries {
     Payloads,
     /// They have times and are compressed, and a group's key is when it starts. It ends before the next one starts, so there is a hole
     /// after each.
@@ -78,7 +71,7 @@ const APART: u64 = 3;
 
 /// What breaks, as if the publisher had this bug.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Bug {
+pub enum Bug {
     None,
     /// Its first answer to SUBSCRIBE, a START, is lost.
     LostAnswer,
@@ -98,7 +91,7 @@ fn named(text: &str) -> Identity {
 
 /// What an application does with announcements. Every broadcast has the path as its identity too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Say {
+pub enum Say {
     Announce(&'static str, u64),
     Unannounce(&'static str),
     Want(&'static str),
@@ -121,11 +114,11 @@ enum Say {
 }
 
 /// The tracks of datagrams that the broadcast has, by their names.
-type Feeds = BTreeMap<&'static str, DatagramTrack>;
+pub type Feeds = BTreeMap<&'static str, DatagramTrack>;
 
 /// What became of a listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum How {
+pub enum How {
     /// More tracks may be there.
     Open,
     Synced,
@@ -137,11 +130,11 @@ enum How {
 }
 
 /// The tracks that a listing has while it goes on.
-type Heard = (&'static [&'static str], How);
+pub type Heard = (&'static [&'static str], How);
 
 /// What happens to the session besides its track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Life {
+pub enum Life {
     /// Nothing, and all may do all.
     Forever,
     /// The subscriber has rights by a token only, and only for a while.
@@ -156,52 +149,52 @@ enum Life {
 
 /// Who does what.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct Scene {
-    bug: Bug,
+pub struct Scene {
+    pub bug: Bug,
     /// The publisher offers the track.
-    is_offered: bool,
+    pub is_offered: bool,
     /// How many groups are there from the start, and how many come later.
-    before: u64,
-    later: u64,
+    pub before: u64,
+    pub later: u64,
     /// The track ended before anybody asked for it.
-    is_over: bool,
+    pub is_over: bool,
     /// Which broadcast of the path the subscriber asks for. The track is in `a`.
-    names: Option<&'static str>,
+    pub names: Option<&'static str>,
     /// A newer broadcast of the path, `b`, has a track of this name.
-    rival: Option<&'static str>,
+    pub rival: Option<&'static str>,
     /// The broadcast with the track may end, and `b` stays.
-    closes: bool,
+    pub closes: bool,
     /// The subscriber may leave, or ask for an end before this group.
-    leaves: bool,
-    ends: Option<u64>,
+    pub leaves: bool,
+    pub ends: Option<u64>,
     /// How many bytes a direction of a stream holds, and a group's frame has.
-    room: usize,
-    size: u64,
-    carries: Carries,
+    pub room: usize,
+    pub size: u64,
+    pub carries: Carries,
     /// How many streams an endpoint has, and groups at once for the subscription.
-    streams: u32,
-    at_once: u32,
+    pub streams: u32,
+    pub at_once: u32,
     /// SETUP may come after anything else, and not only first.
-    is_setup_late: bool,
+    pub is_setup_late: bool,
     /// There is a track.
-    has_track: bool,
+    pub has_track: bool,
     /// It is one of datagrams, and each of its groups is one of those. They get lost, come in any order, and one comes twice.
-    is_fed: bool,
+    pub is_fed: bool,
     /// Which ends carry the announcements of others. Two that do trade routes.
-    forwards: [bool; 2],
+    pub forwards: [bool; 2],
     /// What each application says, in this order, and each of it at any time. If there is a track too, it is said at the
     /// start, as there would be too many orders.
-    says: [&'static [Say]; 2],
+    pub says: [&'static [Say]; 2],
     /// The paths that each shows once all was said, with the epochs.
-    shown: [&'static [(&'static str, u64)]; 2],
+    pub shown: [&'static [(&'static str, u64)]; 2],
     /// What the publisher says before all that.
-    first: &'static [Say],
+    pub first: &'static [Say],
     /// What the subscriber's listings may have in the end, each in any of these ways.
-    heard: &'static [&'static [Heard]],
-    life: Life,
+    pub heard: &'static [&'static [Heard]],
+    pub life: Life,
 }
 
-const SCENE: Scene = Scene {
+pub const SCENE: Scene = Scene {
     bug: Bug::None,
     is_offered: true,
     before: 1,
@@ -230,7 +223,7 @@ const SCENE: Scene = Scene {
 
 /// What an endpoint was told.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum Input {
+pub enum Input {
     Accept(bool),
     Recv(u64, Vec<u8>),
     Fin(u64),
@@ -256,7 +249,7 @@ enum Input {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Act {
+pub enum Act {
     /// The bytes of a lane come, or its end.
     Deliver(Name),
     /// Its reset comes, maybe before its bytes.
@@ -282,7 +275,7 @@ enum Act {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct World {
+pub struct World {
     scene: Scene,
     told: [Vec<Input>; 2],
     lanes: BTreeMap<Name, Lane>,
@@ -295,7 +288,7 @@ struct World {
     /// How much each application said, and how often the publisher wrote to its Announce Stream if some of it gets lost.
     said: [usize; 2],
     news: u8,
-    outcome: Option<Ended>,
+    pub outcome: Option<Ended>,
     /// The time of each endpoint. They may differ by any amount, as a timer can fire late.
     clocks: [u64; 2],
     /// The peer was refused once.
@@ -310,7 +303,7 @@ struct World {
     wire: Vec<Vec<u8>>,
     sent: usize,
     has_repeated: bool,
-    owed: Vec<u64>,
+    pub owed: Vec<u64>,
     /// When the session of the side that leaves has to end.
     deadline: Option<u64>,
     closed: Option<u32>,
@@ -319,7 +312,7 @@ struct World {
 }
 
 /// An endpoint as its inputs left it.
-struct End {
+pub struct End {
     end: Endpoint,
     streams: BTreeMap<u64, Stream>,
     track: Track,
@@ -338,7 +331,7 @@ struct End {
     groups: Vec<u64>,
     is_read: bool,
     /// What is announced here.
-    shown: BTreeMap<String, u64>,
+    pub shown: BTreeMap<String, u64>,
     listings: Vec<Listing>,
     feeds: Feeds,
     /// The track of datagrams, what this end sent of it, and who reads it.
@@ -349,13 +342,13 @@ struct End {
 }
 
 /// What a subscriber reads a timed track with.
-enum Timed {
+pub enum Timed {
     Inflated(Reader, Inflater),
     Headers(HeadersReader),
 }
 
 /// A listing as its application has it.
-struct Listing {
+pub struct Listing {
     stream: Stream,
     names: BTreeSet<String>,
     how: How,
@@ -829,7 +822,7 @@ impl World {
             && self.clocks[name.0] >= self.until
     }
 
-    fn new(scene: Scene) -> World {
+    pub fn new(scene: Scene) -> World {
         let mut world = World {
             scene,
             told: [Vec::new(), Vec::new()],
@@ -1076,25 +1069,26 @@ impl World {
     /// Nothing is under way, and no endpoint has a stream but for announcements, the tokens that it presents and a listing that
     /// goes on, or the connection is closed.
     fn is_at_rest(&self) -> bool {
+        if self.closed.is_some() || !self.wire.is_empty() {
+            return self.closed.is_some();
+        }
+        // It hears all again to get there, which is most of what a scene costs.
+        let subscriber = self.end(SUBSCRIBER);
+        let is_open = |it: &Listing| matches!(it.how, How::Open | How::Synced);
         let mut says = self.scene.says.iter().copied().flatten();
-        let mut listings = self.end(SUBSCRIBER).listings.into_iter();
-        let has_control = says.any(|it| *it == Say::Ask)
-            || listings.any(|it| matches!(it.how, How::Open | How::Synced));
-        self.closed.is_some()
-            || self.wire.is_empty()
-                && self.lanes.iter().all(|(name, it)| {
-                    let is_over = it.is_over && (it.fin || it.reset.is_some());
-                    let may_stay = if it.is_bidi {
-                        has_control
-                    } else {
-                        name.1 == ANNOUNCE
-                    };
-                    let stays = may_stay && !it.fin && it.reset.is_none();
-                    it.stop.is_none() && (is_over || stays && it.bytes.is_empty() && !it.is_full)
-                })
-                && [PUBLISHER, SUBSCRIBER]
-                    .into_iter()
-                    .all(|side| has_control || self.end(side).end.is_quiet())
+        let has_control = says.any(|it| *it == Say::Ask) || subscriber.listings.iter().any(is_open);
+        let are_done = self.lanes.iter().all(|(name, it)| {
+            let is_over = it.is_over && (it.fin || it.reset.is_some());
+            let may_stay = if it.is_bidi {
+                has_control
+            } else {
+                name.1 == ANNOUNCE
+            };
+            let stays = may_stay && !it.fin && it.reset.is_none();
+            it.stop.is_none() && (is_over || stays && it.bytes.is_empty() && !it.is_full)
+        });
+        let are_quiet = || subscriber.end.is_quiet() && self.end(PUBLISHER).end.is_quiet();
+        are_done && (has_control || are_quiet())
     }
 
     /// What an end shows once nothing is under way. Rights that ended and a session that did take it all away.
@@ -1111,7 +1105,7 @@ impl World {
     }
 
     /// Whether the subscriber's listings ended in this way.
-    fn has_heard(&self, heard: &[Heard]) -> bool {
+    pub fn has_heard(&self, heard: &[Heard]) -> bool {
         let listings = self.end(SUBSCRIBER).listings;
         listings.len() == heard.len()
             && listings.iter().zip(heard).all(|(it, (names, how))| {
@@ -1245,606 +1239,40 @@ impl Fair for World {
     }
 }
 
-fn live(scene: Scene) -> Result<Stats, Error<World>> {
-    klaw::checker(World::new(scene)).live(&[Property::eventually(
+/// What a run may come to, told whether nothing more can happen.
+pub type Goal = Box<dyn Fn(&World, bool) -> bool + Sync>;
+
+pub fn live(scene: Scene) -> Result<Stats, Error<World>> {
+    comes_to(scene, vec![])
+}
+
+/// Some run comes to each of `goals` too. The search that checks the rules looks for them, as each search of its own would
+/// cost as much again.
+fn comes_to(scene: Scene, goals: Vec<Goal>) -> Result<Stats, Error<World>> {
+    const NAMES: [&str; 5] = ["1", "2", "3", "4", "5"];
+    assert!(goals.len() <= NAMES.len());
+    let mut checker = klaw::checker(World::new(scene)).cover("any state", |_, _| true);
+    for (name, goal) in NAMES.into_iter().zip(goals) {
+        checker = checker.cover(name, goal);
+    }
+    let covered = checker.live(&[Property::eventually(
         "the subscription ends and both endpoints come to rest",
         |it: &World| it.is_settled() && it.is_at_rest(),
-    )])
+    )])?;
+    Ok(covered.stats)
 }
 
-/// Every order keeps the rules and comes to rest, and some end in each of these ways. `quiet` lets it end in no other.
-fn holds(scene: Scene, outcomes: &[Ended]) {
-    let stats = live(scene).unwrap_or_else(|error| panic!("{scene:?}: {error}"));
-    println!("{scene:?}: {stats:?}");
-    for outcome in outcomes {
-        let end = klaw::checker(World::new(scene))
-            .find(|it, is_quiet| is_quiet && it.outcome == Some(*outcome))
-            .expect("no bound");
-        assert!(end.is_some(), "{scene:?}: {outcome:?}");
-    }
-}
-
-/// A timed track of compressed frames, with holes that nobody waits for: if only a timer got the reader past one, it would never end.
-#[test]
-fn a_timed_track_comes_whole() {
-    let scene = Scene {
-        carries: Carries::Timed,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-#[test]
-fn few_streams_stop_no_timed_track() {
-    let scene = Scene {
-        carries: Carries::Timed,
-        ..FEW
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-#[test]
-fn headers_alone_come_whole() {
-    let scene = Scene {
-        carries: Carries::Headers,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-#[test]
-fn an_unknown_track_is_refused() {
-    let scene = Scene {
-        is_offered: false,
-        later: 0,
-        is_setup_late: true,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Refused(UNROUTABLE)]);
-}
-
-/// Another broadcast of the path is newer, and has a track of that name or of another. A subscriber that names the older one
-/// gets just that.
-const NAMED: Scene = Scene {
-    names: Some("a"),
-    rival: Some("v"),
-    later: 0,
-    ..SCENE
-};
-
-/// Without that track, a TRACK that names nobody is refused.
-const LACKS: Scene = Scene {
-    rival: Some("w"),
-    ..NAMED
-};
-
-#[test]
-fn a_subscriber_gets_the_broadcast_that_it_names() {
-    for scene in [NAMED, LACKS] {
-        holds(scene, &[Ended::Complete]);
-    }
-}
-
-#[test]
-fn no_other_broadcast_stands_in_for_an_unknown_one() {
-    let scene = Scene {
-        is_offered: false,
-        ..NAMED
-    };
-    holds(scene, &[Ended::Refused(UNROUTABLE)]);
-}
-
-/// The subscription ends with it or fails, and never goes over to the other one.
-#[test]
-fn no_other_broadcast_takes_over_from_one_that_ends() {
-    let scene = Scene {
-        closes: true,
-        ..NAMED
-    };
-    holds(scene, &[Ended::Complete, Ended::Refused(UNROUTABLE)]);
-}
-
-/// Only announcements.
-const NEWS: Scene = Scene {
-    has_track: false,
-    ..FEW
-};
-
-/// Every order keeps the rules and comes to rest with the right broadcasts on both sides.
-fn shows(scene: Scene) {
-    let stats = live(scene).unwrap_or_else(|error| panic!("{scene:?}: {error}"));
+/// Every order keeps the rules and comes to rest, and some come to each of these.
+pub fn passes(scene: Scene, goals: Vec<Goal>) {
+    let stats = comes_to(scene, goals).unwrap_or_else(|error| panic!("{scene:?}: {error}"));
     println!("{scene:?}: {stats:?}");
 }
 
-/// A broadcast ends, and another one comes in two runs, while the other side asks for them.
-const ONE_WAY: Scene = Scene {
-    says: [
-        &[
-            Say::Announce("b", 1),
-            Say::Unannounce("b"),
-            Say::Announce("a", 1),
-            Say::Announce("a", 2),
-        ],
-        &[Say::Want("")],
-    ],
-    shown: [&[], &[("a", 2)]],
-    ..NEWS
-};
-
-#[test]
-fn announcements_arrive() {
-    shows(ONE_WAY);
-}
-
-/// One that forwards waits for the other's SETUP before it says anything, and that may come late.
-#[test]
-fn announcements_wait_for_setup() {
-    shows(Scene {
-        forwards: [true, false],
-        is_setup_late: true,
-        says: [&[Say::Announce("a", 1)], &[Say::Want("")]],
-        shown: [&[], &[("a", 1)]],
-        ..NEWS
-    });
-}
-
-/// Both sides announce, and want what the other does.
-const BOTH_WAYS: Scene = Scene {
-    says: [
-        &[Say::Announce("a", 1), Say::Want("b")],
-        &[Say::Want("a"), Say::Announce("b", 1)],
-    ],
-    shown: [&[("b", 1)], &[("a", 1)]],
-    ..NEWS
-};
-
-#[test]
-fn announcements_go_both_ways() {
-    shows(BOTH_WAYS);
-}
-
-/// A lane holds less than most messages, so that both wait for room.
-#[test]
-fn announcements_pass_full_lanes() {
-    shows(Scene {
-        room: 9,
-        ..BOTH_WAYS
-    });
-}
-
-#[test]
-fn relays_trade_routes() {
-    shows(Scene {
-        forwards: [true; 2],
-        says: [
-            &[
-                Say::Announce("a", 1),
-                Say::Announce("a", 2),
-                Say::Unannounce("a"),
-            ],
-            &[Say::Announce("b", 1), Say::Announce("c", 1)],
-        ],
-        shown: [&[("b", 1), ("c", 1)], &[]],
-        ..NEWS
-    });
-}
-
-/// Each of these edits may cross what the last one led to.
-#[test]
-fn wants_can_change() {
-    shows(Scene {
-        says: [
-            &[Say::Announce("a/b", 1), Say::Announce("c", 1)],
-            &[Say::Want("a"), Say::Want("c"), Say::Unwant("a")],
-        ],
-        shown: [&[], &[("c", 1)]],
-        ..NEWS
-    });
-}
-
-/// It may subscribe to these only.
-const fn may(subscribe: &'static [&'static str]) -> Say {
-    Say::Permit {
-        subscribe,
-        publish: &[""],
-    }
-}
-
-/// And here, announce these only.
-const fn may_announce(publish: &'static [&'static str]) -> Say {
-    Say::Permit {
-        subscribe: &[""],
-        publish,
-    }
-}
-
-/// The other end knows of its rights or doesn't, and both get to the same.
-#[test]
-fn rights_can_change() {
-    const NARROWS: &[Say] = &[Say::Announce("a/b", 1), may(&["c"]), may(&["a/b"])];
-    const LIMITS: &[Say] = &[Say::Want(""), may_announce(&["a/b"])];
-    for subscriber in [&[Say::Want("a")][..], &[Say::Ask, Say::Want("a")]] {
-        shows(Scene {
-            says: [NARROWS, subscriber],
-            shown: [&[], &[("a/b", 1)]],
-            ..NEWS
-        });
-    }
-    for publisher in [
-        &[Say::Announce("a", 1), Say::Announce("c", 1)][..],
-        &[Say::Ask, Say::Announce("a", 1)],
-    ] {
-        shows(Scene {
-            says: [publisher, LIMITS],
-            shown: [&[], &[("a/b", 1)]],
-            ..NEWS
-        });
-    }
-}
-
-/// The rights of a token end, and with them all that they let through. So does all once the session is closed.
-#[test]
-fn announcements_end_with_what_they_need() {
-    for life in [
-        Life::Expires,
-        Life::Drains(PUBLISHER),
-        Life::Drains(SUBSCRIBER),
-        Life::Closes(SUBSCRIBER),
-    ] {
-        let scene = Scene {
-            life,
-            says: [&[Say::Announce("a", 1)], &[Say::Want("")]],
-            shown: [&[], &[("a", 1)]],
-            ..NEWS
-        };
-        shows(scene);
-        let shown = klaw::checker(World::new(scene))
-            .find(|it, _| !it.end(SUBSCRIBER).shown.is_empty())
-            .expect("no bound");
-        assert!(shown.is_some(), "{life:?}: it never shows the broadcast");
-    }
-}
-
-/// Its stream ends, and with it all that it announced.
-#[test]
-fn an_end_can_leave() {
-    shows(Scene {
-        says: [
-            &[Say::Announce("a", 1), Say::Leave],
-            &[Say::Want(""), Say::Announce("b", 1)],
-        ],
-        ..NEWS
-    });
-}
-
-/// Every order leaves the subscriber's listings in one of these ways, and some in each.
-fn hears(scene: Scene) {
-    shows(scene);
-    for heard in scene.heard {
-        let end = klaw::checker(World::new(scene))
-            .find(|it, is_quiet| is_quiet && it.has_heard(heard))
-            .expect("no bound");
-        assert!(end.is_some(), "{scene:?}: {heard:?}");
-    }
-}
-
-/// A track goes and others come, before the subscriber asks or while it hears the answer.
-const LISTS: Scene = Scene {
-    first: &[Say::Offer("v"), Say::Offer("w")],
-    says: [
-        &[Say::Withhold("v"), Say::Offer("x"), Say::Offer("v")],
-        &[Say::List],
-    ],
-    heard: &[&[(&["v", "w", "x"], How::Synced)]],
-    ..NEWS
-};
-
-#[test]
-fn a_listing_has_what_there_is() {
-    hears(LISTS);
-    hears(Scene {
-        is_setup_late: true,
-        ..LISTS
-    });
-}
-
-/// A lane holds less than most messages, so changes meet while the publisher waits for room.
-#[test]
-fn a_listing_passes_full_lanes() {
-    hears(Scene { room: 9, ..LISTS });
-}
-
-/// Another broadcast then has its place, which isn't in this listing.
-#[test]
-fn a_listing_ends_with_its_broadcast() {
-    hears(Scene {
-        first: &[Say::Offer("v")],
-        says: [&[Say::Withhold("v"), Say::Offer("w")], &[Say::List]],
-        heard: &[
-            &[(&[], How::Ended)],
-            &[(&[], How::Refused(UNROUTABLE))],
-            &[(&["w"], How::Synced)],
-        ],
-        ..LISTS
-    });
-}
-
-/// The publisher may hear of the second one first.
-#[test]
-fn a_newer_listing_takes_the_place_of_an_older_one() {
-    const SYNCED: Heard = (&["w"], How::Synced);
-    hears(Scene {
-        says: [&[Say::Withhold("v")], &[Say::List, Say::List]],
-        heard: &[&[(&[], How::Refused(CANCEL)), SYNCED]],
-        ..LISTS
-    });
-    hears(Scene {
-        says: [&[Say::Withhold("v")], &[Say::List, Say::Unlist, Say::List]],
-        heard: &[&[(&[], How::Left), SYNCED]],
-        ..LISTS
-    });
-}
-
-#[test]
-fn a_listing_ends_with_the_rights_to_it() {
-    const NARROWS: &[Say] = &[Say::Withhold("v"), may(&["c"])];
-    hears(Scene {
-        says: [NARROWS, &[Say::List]],
-        heard: &[&[(&[], How::Refused(UNAUTHORIZED))]],
-        ..LISTS
-    });
-}
-
-/// The publisher says that there may be more only once both know that the other can hear it, and until then it says nothing.
-#[test]
-fn a_listing_is_whole_or_says_so() {
-    for is_setup_late in [false, true] {
-        hears(Scene {
-            is_setup_late,
-            says: [
-                &[Say::Complete(false), Say::Offer("x"), Say::Complete(true)],
-                &[Say::List],
-            ],
-            ..LISTS
-        });
-        hears(Scene {
-            is_setup_late,
-            says: [&[Say::Complete(false), Say::Withhold("v")], &[Say::List]],
-            heard: &[&[(&["w"], How::Open)]],
-            ..LISTS
-        });
-    }
-}
-
-/// Neither waits for the other.
-#[test]
-fn announcements_pass_a_track() {
-    let scene = Scene {
-        later: 0,
-        is_over: true,
-        says: [&[Say::Announce("a", 1)], &[Say::Want("a")]],
-        shown: [&[], &[("a", 1)]],
-        ..FEW
+/// The same, and some end in each of these ways. `quiet` lets it end in no other.
+pub fn holds(scene: Scene, outcomes: &[Ended]) {
+    let ends = |it: &Ended| -> Goal {
+        let outcome = Some(*it);
+        Box::new(move |it, is_quiet| is_quiet && it.outcome == outcome)
     };
-    holds(scene, &[Ended::Complete]);
-}
-
-/// The subscriber's rights end while its groups are on their way, or before it asked. Whatever comes first, no group is sent
-/// after that, and it hears why it gets no more.
-#[test]
-fn rights_end_at_the_worst_moment() {
-    let scene = Scene {
-        life: Life::Expires,
-        later: 0,
-        is_over: true,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete, Ended::Refused(UNAUTHORIZED)]);
-}
-
-/// So does the time at which a token is presented again.
-#[test]
-fn a_token_is_presented_again_or_withdrawn() {
-    let scene = Scene {
-        life: Life::Retries,
-        before: 0,
-        later: 0,
-        is_over: true,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete, Ended::Refused(UNAUTHORIZED)]);
-}
-
-#[test]
-fn a_publisher_drains_in_time() {
-    let scene = Scene {
-        life: Life::Drains(PUBLISHER),
-        later: 0,
-        is_over: true,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-#[test]
-fn a_subscriber_drains_in_time() {
-    let scene = Scene {
-        life: Life::Drains(SUBSCRIBER),
-        later: 0,
-        is_over: true,
-        ..SCENE
-    };
-    holds(scene, &[Ended::Complete]);
-}
-
-#[test]
-fn either_side_can_close_the_session() {
-    for (side, outcomes) in [
-        (
-            PUBLISHER,
-            &[Ended::Complete, Ended::Refused(GOING_AWAY)][..],
-        ),
-        (SUBSCRIBER, &[Ended::Complete][..]),
-    ] {
-        let scene = Scene {
-            life: Life::Closes(side),
-            later: 0,
-            is_over: true,
-            ..SCENE
-        };
-        holds(scene, outcomes);
-    }
-}
-
-#[test]
-fn a_lost_answer_is_found() {
-    let error = live(Scene {
-        bug: Bug::LostAnswer,
-        ..SCENE
-    })
-    .expect_err("the bug passes");
-    assert_eq!(error.rule(), Some(NOTHING_SAID), "{error}");
-}
-
-/// Without the identity, the publisher chooses the newer broadcast, or one that hasn't the track.
-#[test]
-fn a_lost_identity_is_found() {
-    for (scene, rule) in [
-        (NAMED, OTHER_GIVEN),
-        (LACKS, "it was refused for no reason"),
-    ] {
-        let error = live(Scene {
-            bug: Bug::Unnamed,
-            ..scene
-        })
-        .expect_err("the bug passes");
-        assert_eq!(error.rule(), Some(rule), "{error}");
-    }
-}
-
-/// Whichever part of its stream gets lost, one side then shows something else, or the other closes the connection.
-#[test]
-fn lost_news_is_found() {
-    for before in 0..4 {
-        let error = live(Scene {
-            bug: Bug::LostNews(before),
-            ..ONE_WAY
-        })
-        .expect_err("the bug passes");
-        let rules = [Some(OTHER_SHOWN), Some(CLOSED)];
-        assert!(rules.contains(&error.rule()), "{error}");
-    }
-}
-
-/// Whichever part of the answer gets lost, the subscriber then has other tracks, or closes the connection.
-#[test]
-fn lost_tracks_are_found() {
-    for before in 0..3 {
-        let error = live(Scene {
-            bug: Bug::LostTracks(before),
-            ..LISTS
-        })
-        .expect_err("the bug passes");
-        let rules = [Some(OTHER_HEARD), Some(CLOSED)];
-        assert!(rules.contains(&error.rule()), "{error}");
-    }
-}
-
-/// A reset may overtake the GROUP, and then the subscriber can't tell what it lost.
-#[test]
-fn an_early_reset_is_found() {
-    let error = live(Scene {
-        bug: Bug::EarlyReset,
-        ..SCENE
-    })
-    .expect_err("the bug passes");
-    assert_eq!(error.rule(), Some(NOTHING_SAID), "{error}");
-}
-
-/// A track of two datagrams, whose subscriber is there from the start.
-const FED: Scene = Scene {
-    is_fed: true,
-    before: 0,
-    later: 2,
-    ..SCENE
-};
-
-/// Each datagram that comes after DATAGRAMS_INFO is read once for each time that it comes, and no other. The stream ends for both
-/// sides, however few streams or bytes there is room for.
-#[test]
-fn a_track_of_datagrams_comes_as_it_comes() {
-    let few = Scene {
-        streams: FEW.streams,
-        later: 1,
-        ..FED
-    };
-    for scene in [FED, few, Scene { room: 3, ..few }] {
-        holds(scene, &[Ended::Complete]);
-        let mut finds = 0;
-        for wanted in [&[][..], &[0], &[0, 0]] {
-            let has = |it: &World, _: bool| it.owed == wanted;
-            let found = klaw::checker(World::new(scene)).find(has);
-            finds += usize::from(found.expect("no bound").is_some());
-        }
-        assert_eq!(finds, 3, "{scene:?}");
-    }
-    let is_swapped = |it: &World, _: bool| it.owed == [1, 0];
-    let found = klaw::checker(World::new(FED)).find(is_swapped);
-    assert!(found.expect("no bound").is_some());
-}
-
-#[test]
-fn a_track_of_datagrams_can_end_early() {
-    let one = Scene { later: 1, ..FED };
-    let leaves = Scene {
-        leaves: true,
-        ends: Some(0),
-        ..one
-    };
-    holds(leaves, &[Ended::Complete, Ended::Unsubscribed]);
-    let closes = Scene {
-        closes: true,
-        ..one
-    };
-    let refused = [UNROUTABLE, INTERNAL].map(Ended::Refused);
-    holds(closes, &[Ended::Complete, refused[0], refused[1]]);
-    let unknown = Scene {
-        is_offered: false,
-        later: 0,
-        is_setup_late: true,
-        ..FED
-    };
-    holds(unknown, &[Ended::Refused(UNROUTABLE)]);
-}
-
-/// No datagram leaves once the rights to it ended.
-#[test]
-fn rights_to_datagrams_end_at_the_worst_moment() {
-    let scene = Scene {
-        life: Life::Expires,
-        later: 1,
-        ..FED
-    };
-    holds(scene, &[Ended::Complete, Ended::Refused(UNAUTHORIZED)]);
-}
-
-#[test]
-fn a_session_can_end_with_a_track_of_datagrams() {
-    for side in [PUBLISHER, SUBSCRIBER] {
-        let scene = Scene {
-            life: Life::Closes(side),
-            later: 1,
-            ..FED
-        };
-        holds(scene, &[Ended::Complete]);
-    }
-}
-
-#[test]
-fn a_lost_answer_about_datagrams_is_found() {
-    let scene = Scene {
-        bug: Bug::LostAnswer,
-        ..FED
-    };
-    assert!(live(scene).is_err());
+    passes(scene, outcomes.iter().map(ends).collect());
 }

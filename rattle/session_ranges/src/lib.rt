@@ -1,0 +1,10 @@
+//! What a peer asked of one track, without the track: its ranges, who of them wants a group and how much, and what became of
+//! each group. `session_serve` answers for it with an engine.
+#![total]
+
+pub mod account;
+pub mod budget;
+pub mod once;
+pub mod ranges;
+pub mod seen;
+pub mod span;

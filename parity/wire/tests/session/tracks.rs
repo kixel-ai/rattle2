@@ -10,7 +10,7 @@ use super::{
 use moq_net::broadcast::{Consumer, Kind, Listed as Info, Tracks, TracksEvent, TracksOptions};
 use moq_net::origin::{Producer, RouteOptions};
 use moq_net::track::{Range, Subscription};
-use moq_net::{Error, StreamError, Timescale, datagram, session, track};
+use moq_net::{Error, Retry, StreamError, Timescale, datagram, session, track};
 use moq_session::{DatagramTrack, Endpoint, Identity, Listed, Origin, Rights, Start, Stream};
 use std::time::Duration;
 
@@ -712,7 +712,7 @@ fn they_get_the_broadcast_that_they_name() {
                 "{refused}"
             );
 
-            // As with theirs, but for the code.
+            // As with theirs.
             assert!(driver.endpoint.unannounce("a/b", &named("one")));
             write_ours(&mut driver.endpoint, tracks[1], 11);
             let next = during(&mut driver, read_theirs(&mut readers[1])).await;
@@ -724,7 +724,7 @@ fn they_get_the_broadcast_that_they_name() {
                 .err()
                 .unwrap();
             assert!(
-                matches!(failed, Error::Stream(StreamError::Evicted)),
+                matches!(failed, Error::Stream(StreamError::Unroutable)),
                 "{failed}"
             );
             let next = during(&mut driver, read_theirs(&mut readers[2])).await;
@@ -740,6 +740,63 @@ fn they_get_the_broadcast_that_they_name() {
 }
 
 /// We stop, and ask once more.
+/// A track that goes without an end: the subscriber hears whether its broadcast is still there, which says whether it may ask again.
+#[test]
+fn a_dropped_track_ends_the_same_on_both_sides() {
+    for (is_client, room) in [(true, 1 << 20), (false, 60)] {
+        for (is_there, code) in [(true, 0x0), (false, 0x36)] {
+            run(async {
+                let origin = producer(false);
+                let route = route(&origin, "a/b", "one", 1);
+                let info = track::Info::default().with_max_age(None);
+                let track = route.broadcast().create_track("v", info).unwrap();
+                write_theirs(&track, 0);
+                let (_session, mut driver) = connect(Some(&origin), is_client, room).await;
+                let mut reader = ask(&mut driver, None);
+                has(&mut driver, &mut reader, &[0]).await;
+                if !is_there {
+                    route.withdraw();
+                    route.broadcast().close();
+                }
+                drop(track);
+                assert_eq!(outcome(&mut driver).await, Outcome::Refused(code));
+            });
+            run(async {
+                let (session, mut driver) = connect(None, is_client, room).await;
+                let track = driver.endpoint.open_track().unwrap();
+                let info = moq_session::Info::new();
+                let end = &mut driver.endpoint;
+                assert!(end.publish("a/b", &named("one"), "v", info, track));
+                assert!(end.announce("a/b", &named("one"), 1));
+                write_ours(end, track, 0);
+                let remote = session.consume_broadcast("a/b").unwrap();
+                let subscribing = remote.track("v").unwrap();
+                let subscribing = subscribing.subscribe(Subscription::default());
+                let mut reader = during(&mut driver, subscribing).await.unwrap();
+                let first = during(&mut driver, read_theirs(&mut reader)).await;
+                assert_eq!(first, Some(0));
+                if !is_there {
+                    assert!(driver.endpoint.unannounce("a/b", &named("one")));
+                }
+                driver.endpoint.close_track(track);
+                let error = during(&mut driver, reader.recv_group()).await.err();
+                let Some(Error::Stream(it)) = &error else {
+                    panic!("{error:?}");
+                };
+                assert_eq!(it.to_code(), code);
+                // What it does about that: it asks this route again, or another one.
+                let again = if is_there {
+                    Retry::Same
+                } else {
+                    Retry::Reroute
+                };
+                assert_eq!(error.unwrap().retry(), again);
+                assert_eq!(driver.closed, None);
+            });
+        }
+    }
+}
+
 #[test]
 fn we_can_ask_again() {
     run(async {

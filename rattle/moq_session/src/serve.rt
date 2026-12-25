@@ -1,0 +1,225 @@
+//! A session with the peer's subscriptions: `session_serve` says what to do, and this gives each group its stream.
+
+use crate::hear::{Heard, wrong};
+use crate::session::Session;
+use crate::stream::{Held, News, Role, Stream};
+use lite_parts::talk::Cause;
+use moq_coding::coding::{DecodeError, Decoder};
+use moq_coding::{SessionError, StreamError};
+use moq_lite::message::decode;
+use moq_lite::{Subscribe, SubscribeUpdate, TrackInfo};
+use session_control::access::Permit;
+use session_parts::pipe::Pipe;
+use session_ranges::ranges::{Wanted, urgency};
+use session_serve::publish::{Publication, Pumped};
+use session_streams::stream::Opened;
+use session_tracks::group_out::GroupOut;
+use session_tracks::lite::Lite;
+use session_tracks::wire::{Slice, VERSION};
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+
+/// A group that gets a stream.
+struct Going {
+    reader: Id,
+    key: u64,
+    slice: Slice,
+    wanted: Wanted,
+}
+
+impl Session {
+    /// The number of the shelf that a SUBSCRIBE asks for, and its track there.
+    fn offered(&self, msg: &Subscribe<'_>) -> Result<(u64, (Id, TrackInfo, Permit)), StreamError> {
+        let (shelf, _) = self.shelf(&msg.broadcast, msg.identity.as_ref(), msg.node)?;
+        let number = shelf.number();
+        Ok((number, self.find(&msg.broadcast, msg.identity.as_ref(), msg.node, msg.track)?))
+    }
+
+    pub(crate) fn hear_subscribe(&mut self, engine: &mut Engine, id: Id) -> Result<Heard, SessionError> {
+        let Some(stream) = self.streams.get(id) else { return Ok(Heard::Enough) };
+        let mut r = Decoder::new(stream.inbox.unread(), VERSION.form());
+        let read: Result<Subscribe<'_>, DecodeError> = decode(&mut r, VERSION);
+        let count = r.position();
+        let msg = match read {
+            Ok(it) => it,
+            Err(error) => return wrong(error),
+        };
+        if self.is_used(msg.id) {
+            return Err(SessionError::ProtocolViolation);
+        }
+        let is_meta = msg.meta;
+        let track = if self.is_leaving {
+            Err(StreamError::GoingAway)
+        } else {
+            self.offered(&msg)
+        };
+        let (subscribe, ranges, broadcast) = (msg.id, msg.ranges, msg.broadcast.clone());
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
+        stream.inbox.skip(count);
+        let (shelf, (track, info, permit)) = match track {
+            Ok(it) => it,
+            Err(error) => {
+                self.cut(id, error);
+                return Ok(Heard::Enough);
+            }
+        };
+        let refreshes = info.refresh.ratio.is_some() || info.refresh.interval.is_some();
+        let mut fits = false;
+        match stream.role.take() {
+            Role::Asked(answers) => {
+                let most = self.budget.most().ranges;
+                let mut it = Publication::new(engine, answers, subscribe, track, &info, is_meta, ranges.as_slice(), most, self.groups);
+                fits = it.count(&mut self.budget);
+                stream.role.put(Role::Publication(it, Held { broadcast, shelf, refreshes, permit: Some(permit) }));
+            }
+            role => stream.role.put(role),
+        }
+        if !fits {
+            self.cut(id, StreamError::NotSupported);
+            return Ok(Heard::Enough);
+        }
+        self.streams.touch(id);
+        Ok(Heard::More)
+    }
+
+    /// Reads an update. What it changes is worked out once no other one is there, however many came at once.
+    pub(crate) fn hear_update(&mut self, engine: &mut Engine, id: Id) -> Result<Heard, SessionError> {
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(Heard::Enough) };
+        let mut r = Decoder::new(stream.inbox.unread(), VERSION.form());
+        let read: Result<SubscribeUpdate, DecodeError> = decode(&mut r, VERSION);
+        let count = r.position();
+        let msg = match read {
+            Ok(it) => it,
+            Err(error) => return wrong(error),
+        };
+        stream.inbox.skip(count);
+        let Role::Publication(it, _) = &mut stream.role else { return Ok(Heard::Enough) };
+        if let Some(group) = msg.wanted_group {
+            it.want(group);
+        }
+        match it.update(&mut self.budget, msg.ranges) {
+            Ok(true) => {
+                self.streams.touch(id);
+                Ok(Heard::More)
+            }
+            Ok(false) => {
+                self.withdraw(engine, id, StreamError::NotSupported);
+                Ok(Heard::Enough)
+            }
+            Err(_) => Err(SessionError::ProtocolViolation),
+        }
+    }
+
+    /// Goes on with one of the peer's subscriptions.
+    pub(crate) fn work_publication(&mut self, engine: &mut Engine, id: Id) {
+        let waker = self.streams.waker(id);
+        let has_turn = self.streams.has_turn(id);
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        let Role::Publication(it, held) = &mut stream.role else { return };
+        let pumped = it.pump(engine, waker, has_turn);
+        let is_retuned = it.take_retuned();
+        if let Some(group) = it.take_wanted(engine) {
+            if held.refreshes {
+                stream.news = Some(News::Wanted(it.track, group));
+            }
+        }
+        match pumped {
+            Pumped::Idle | Pumped::Full => self.streams.leave_turn(id),
+            Pumped::Crowded => self.streams.wait_turn(id),
+            Pumped::Again => stream.is_busy = true,
+            Pumped::Open { reader, key, slice, wanted } => {
+                stream.is_busy = true;
+                self.send_group(engine, id, Going { reader, key, slice, wanted });
+                self.streams.leave_turn(id);
+            }
+            Pumped::Gone => {
+                let is_there = self.shelves.get(&held.broadcast, held.shelf).is_some();
+                self.streams.leave_turn(id);
+                // Whoever asks again may find the broadcast elsewhere, or that it has no such track.
+                self.withdraw(engine, id, if is_there { StreamError::Internal } else { StreamError::Unroutable });
+            }
+            Pumped::Failed(error) => {
+                self.streams.leave_turn(id);
+                self.withdraw(engine, id, error);
+            }
+        }
+        if is_retuned {
+            self.retune(engine, id);
+        }
+    }
+
+    /// Opens a stream for a group of the peer's subscription.
+    fn send_group(&mut self, engine: &mut Engine, id: Id, going: Going) {
+        let Going { reader, key, slice, wanted } = going;
+        let Some(stream) = self.streams.get(id) else { return engine.close_reader(reader) };
+        let Role::Publication(it, held) = &stream.role else { return engine.close_reader(reader) };
+        let lite = Lite::new(Pipe::new(), it.kind, key, slice.first);
+        let mut group = GroupOut::new(lite, id, it.track, key, slice, wanted.limit, reader).kept_for(engine.keeps_for(it.track));
+        group.retune(engine, wanted.limit, wanted.holds);
+        group.name(it.id);
+        let (priority, order) = urgency(&wanted.policy, key);
+        let sent = Stream::ours(Role::GroupOut(group, held.permit), Opened { is_bidi: false, priority, order });
+        if self.add(engine, sent).is_none() {
+            // There is no stream for it.
+            if let Some(it) = self.publication(id) {
+                it.end_group(engine, key, None, Some(Cause::Drop), false);
+            }
+        }
+    }
+
+    /// Looks again at how the groups of a subscription are wanted that are under way.
+    fn retune(&mut self, engine: &mut Engine, id: Id) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(at) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get(at) else { continue };
+            if matches!(&stream.role, Role::GroupOut(group, _) if group.publication == id) {
+                self.retune_group(engine, at);
+            }
+        }
+    }
+
+    /// The same for one group, also because the time of the most urgent range that wants it is over.
+    pub(crate) fn retune_group(&mut self, engine: &mut Engine, id: Id) {
+        let (at, key, lag) = match self.streams.get(id) {
+            Some(stream) => match &stream.role {
+                Role::GroupOut(it, _) => (it.publication, it.key(), it.lag(engine)),
+                _ => return,
+            },
+            None => return,
+        };
+        let (wanted, slice) = match self.publication(at) {
+            Some(it) => (it.wanted(key, lag, engine.now()), it.slice(key)),
+            None => return,
+        };
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        if let Role::GroupOut(it, _) = &mut stream.role {
+            it.retune(engine, wanted.limit, wanted.holds);
+            if let Some(slice) = slice {
+                it.stop_before(slice.end);
+            }
+        }
+        stream.prefer(urgency(&wanted.policy, key));
+        self.streams.touch(id);
+    }
+
+    /// Ends one of the peer's subscriptions, with its groups' streams.
+    pub(crate) fn withdraw(&mut self, engine: &mut Engine, id: Id, error: StreamError)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        if let Some(it) = self.publication(id) {
+            it.stop(engine);
+        }
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(at) = self.streams.at(slot) else { continue };
+            if let Some(stream) = self.streams.get_mut(at) {
+                if let Role::GroupOut(group, _) = &mut stream.role {
+                    if group.publication == id {
+                        group.cancel(StreamError::Cancel.to_code());
+                        self.streams.touch(at);
+                    }
+                }
+            }
+        }
+        self.cut(id, error);
+    }
+}

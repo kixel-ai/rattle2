@@ -28,7 +28,7 @@ Decided 2026-12-25: ✅ implement native `Width::Bits32` in `mir2llvm` with bare
   - **Proven** by Rattle: the crates' 64-bit MIR contracts (and scalar-peer equivalence theorems).
   - **Tested only:** 32-bit layout, `wasm32` lowering, bare overflow traps, freestanding allocator, JS loader, and Wasmtime/V8/Chromium execution.
   - Replay all recorded interpreter calls for `comb`, `flate`, `h264_transform`, `wire_simd` (and `rbsp` if still in-repo) in Wasmtime, V8 (Node), and headless Chromium, for both `+simd128` and `--scalar` builds.
-  - Plant mistakes (unchecked 32-bit `usize` wrap, wrong `simd128` swizzle lane, scalar fallback calling wrong peer, leaked Wasm heap block) and confirm tests catch each one.
+  - Test 32-bit `usize` wrap traps, `simd128` swizzle lane order, `--scalar` peer dispatch, and freestanding Wasm allocator leak/bounds behavior directly in Wasmtime/V8 unit tests without adding mutant hooks to `mir2llvm`.
   - Report raw and gzipped `.wasm` sizes and Wasmtime/V8 cycles beside `mir2rs`+`rustc` (`opt-level = "z"` and `3`) and `mir2wasm` in `README.md`.
 
 ## Required

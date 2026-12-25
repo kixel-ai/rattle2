@@ -1,0 +1,14 @@
+deps = [
+  "moq_coding",
+  "moq_lite",
+  "rangemap",
+  "track_ledger",
+  "track_demand",
+  "track_parts",
+  "track_engine",
+  "session_frames",
+  "session_parts",
+  "lite_parts",
+  "session_tracks",
+  "session_ranges",
+]

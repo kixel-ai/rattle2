@@ -134,15 +134,28 @@ impl Engine {
     }
 
     /// The group that has this time: where a range from it starts. If the last one before it ended by then, that is where it
-    /// ended. `None` if no group that is here starts by this time.
+    /// ended, and if one that isn't here any more came after it, it is with that one. `None` if no group that is here starts by this
+    /// time.
     #[total]
     pub fn containing(&self, track: Id, time: u64) -> Option<u64> {
         let key = self.group_in(track, 0, time, Order::Descending)?;
-        let cached = self.groups.get(self.tracks.get(track)?.line.get(key)?)?;
+        let it = self.tracks.get(track)?;
+        if let Some(gone) = it.came.above(key) {
+            if gone <= time {
+                return Some(gone);
+            }
+        }
+        let cached = self.groups.get(it.line.get(key)?)?;
         match cached.group.closes() {
             Some(end) if time > key && end <= time => Some(end.max(key.saturating_add(1))),
             _ => Some(key),
         }
+    }
+
+    /// The key of a group that is here.
+    #[total]
+    pub fn key(&self, group: Id) -> Option<u64> {
+        Some(self.groups.get(group)?.key)
     }
 
     /// The time that a live track is at: its newest frame's, or its newest group's if that is later. `None` if no group is here.
@@ -162,6 +175,15 @@ impl Engine {
     #[total]
     pub fn closes(&self, track: Id, key: u64) -> Option<u64> {
         self.groups.get(self.tracks.get(track)?.line.get(key)?)?.group.closes()
+    }
+
+    /// Whether a group is here and its frames have times.
+    #[total]
+    pub fn has_times(&self, group: Id) -> bool {
+        match self.groups.get(group) {
+            Some(cached) => cached.group.started().is_some(),
+            None => false,
+        }
     }
 
     /// Whether a group is here and may still get frames.

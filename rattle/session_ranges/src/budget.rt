@@ -1,0 +1,86 @@
+//! How many ranges the peer of a session may have, and how many bytes of them.
+
+/// What all subscriptions of a session have together, beyond the first range of each.
+#[derive(Drop)]
+pub struct Budget {
+    pub ranges: usize,
+    pub bytes: usize,
+    most: RangeLimits,
+    ghost within: { (ranges ≤ most.ranges) × (bytes ≤ most.bytes) },
+}
+
+/// How many ranges the peer's subscriptions may have together, beyond the first of each.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct RangeLimits {
+    pub ranges: usize,
+    /// As they are on the wire.
+    pub bytes: usize,
+}
+
+impl RangeLimits {
+    /// Plenty for a relay's readers. `moq-net` has no limit unless one is set, and proposes 1,000 ranges.
+    pub fn new() -> RangeLimits {
+        RangeLimits { ranges: 256, bytes: 16 * 1024 }
+    }
+}
+
+/// What one subscription has of a [`Budget`]. It is linear, so whoever ends a subscription has to give it back.
+pub struct Share {
+    ranges: usize,
+    bytes: usize,
+}
+
+impl Share {
+    pub fn new() -> Share
+        ensures { (result.ranges ≡ 0) × (result.bytes ≡ 0) }
+    {
+        Share { ranges: 0, bytes: 0 }
+    }
+}
+
+impl Budget {
+    pub fn new(most: RangeLimits) -> Budget
+        ensures { (result.ranges ≡ 0) × (result.bytes ≡ 0) × (result.most ≡ most) }
+    {
+        Budget { ranges: 0, bytes: 0, most }
+    }
+
+    pub fn most(&self) -> RangeLimits
+        ensures { result ≡ self.now.most }
+    {
+        self.most
+    }
+
+    /// The subscription has so many ranges beyond its first now, and so many bytes. False if that is too much, and then
+    /// nothing changes.
+    pub fn change(&mut self, share: &mut Share, ranges: usize, bytes: usize) -> bool
+        ensures most { self.new.most ≡ self.old.most }
+        ensures has { result ≡ true → (share.new.ranges ≡ ranges) × (share.new.bytes ≡ bytes) }
+        ensures counts {
+            cond result
+              ((self.new.ranges ≡ self.old.ranges - share.old.ranges + ranges) × (self.new.bytes ≡ self.old.bytes - share.old.bytes + bytes))
+              ((self.new ≡ self.old) × (share.new ≡ share.old))
+        }
+    {
+        let (left, less) = (self.ranges.saturating_sub(share.ranges), self.bytes.saturating_sub(share.bytes));
+        if ranges > self.most.ranges || left > self.most.ranges - ranges || bytes > self.most.bytes || less > self.most.bytes - bytes {
+            return false;
+        }
+        self.ranges = left + ranges;
+        self.bytes = less + bytes;
+        share.ranges = ranges;
+        share.bytes = bytes;
+        true
+    }
+
+    /// The subscription is over.
+    pub fn give_back(&mut self, share: Share)
+        ensures {
+            (self.new.ranges ≡ self.old.ranges - share.ranges) × (self.new.bytes ≡ self.old.bytes - share.bytes) × (self.new.most ≡ self.old.most)
+        }
+    {
+        let Share { ranges, bytes } = share;
+        self.ranges = self.ranges.saturating_sub(ranges);
+        self.bytes = self.bytes.saturating_sub(bytes);
+    }
+}

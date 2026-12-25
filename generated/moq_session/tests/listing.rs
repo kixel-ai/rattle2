@@ -3,7 +3,7 @@
 
 use moq_session::{
     Config, DatagramTrack, Endpoint, Event, Identity, Info, Kind, Limits, Listed, Origin, Probing,
-    Rights, Stream,
+    RangeLimits, Rights, Stream,
 };
 
 /// Why the endpoint closes the connection.
@@ -99,6 +99,7 @@ fn endpoint(origin: Origin, rights: Rights) -> Endpoint {
             streams: 256,
             groups: 32,
         },
+        ranges: RangeLimits::new(),
         is_client: true,
         takes_tokens: false,
         probing: Probing::None,

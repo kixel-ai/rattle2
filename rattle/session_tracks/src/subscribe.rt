@@ -59,8 +59,9 @@ pub struct Subscription {
 /// The first group that a range names.
 fn first(range: &Range) -> Option<u64> {
     match place(range)?.start {
+        From::Oldest => Some(0),
         From::Group(key) => Some(key),
-        From::Newest | From::Time(_) => None,
+        From::Live(_) | From::Time(_) => None,
     }
 }
 
@@ -282,6 +283,8 @@ impl Subscription {
                 }
                 self.is_started = true;
                 if it.id != self.range {
+                    // An update took its place meanwhile, which starts there too, or later. What came of it stays.
+                    self.from = self.from.or(it.start);
                     return Ok(());
                 }
                 let follows = match self.ranges.get(it.id) {
@@ -295,11 +298,8 @@ impl Subscription {
                 let start = it.start.unwrap_or(self.until);
                 match self.from {
                     None => self.from = Some(start),
-                    Some(from) => {
-                        if let Some(asked) = self.asked {
-                            self.account(engine, asked.max(from), start);
-                        }
-                    }
+                    // Of what an earlier range had alone, only this one's part is still owed.
+                    Some(from) => self.account(engine, self.asked.unwrap_or(from).max(from), start),
                 }
             }
             SubscribeResponse::End(it) => {

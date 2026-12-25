@@ -22,7 +22,7 @@ Non-goals: changing `mir2rs`, linking Rust crates directly via Cross-Language LT
 - **Verification (tested, not proven):**
   - Benchmark `moq_wire` and `moq_track` cold and single-function-edit shared-library builds at `-O0` and `-O3` (plus on-demand static archive builds), and compare runtime instructions/cycles (`just llvm-bench`) for **both** shared libraries and static archives confirming no runtime regression vs monolithic `-O3`.
   - Verify bit-for-bit identical `.so`/`.dylib`/`.dll`/`.a`/`.lib` outputs between cold builds, warm incremental builds, and across hosts (`x86_64-linux`, `aarch64-linux`, `aarch64-macos`), both with and without `--debug`, and verify a C program linking two static archives sharing stdlib functions has zero duplicate-symbol errors and resolves every exported symbol on ELF, Mach-O, and Windows COFF.
-  - Plant cache-key mistakes (omitting `target`/`cpu`, `facts`, or `has_debug` from the CGU key, and omitting `-internalize-public-api-list` or skipping internalization on static archives) and confirm tests catch each one.
+  - Add unit tests verifying that changing `target`, `cpu`, `facts`, or `has_debug` produces distinct CGU cache keys and that `check_names` rejects any non-exported symbol in a static archive, without adding mutant hooks to `mir2llvm`.
 
 ## Related
 

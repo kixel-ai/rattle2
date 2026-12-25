@@ -2,7 +2,7 @@
 
 ## Goal
 
-A new Rust prototype crate `mir2wasmgc` translates `varint`, `comb`, `moq_auth`, and `moq_wire` directly from Rattle MIR to WebAssembly GC (hybrid split-memory model), matches Rattle's interpreter on every recorded input and call across Node, Bun, and headless Chromium, catches planted bugs, and reports gzipped size (including JS glue), speed, and `Uint8Array` copy cost beside `mir2js` and `mir2rs` wasm32.
+A new Rust prototype crate `mir2wasmgc` translates `varint`, `comb`, `moq_auth`, and `moq_wire` directly from Rattle MIR to WebAssembly GC (hybrid split-memory model), matches Rattle's interpreter on every recorded input and call across Node, Bun, and headless Chromium, refuses unsupported constructs by name, and reports gzipped size (including JS glue), speed, and `Uint8Array` copy cost beside `mir2js` and `mir2rs` wasm32.
 
 Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing `moq-dev/moq` (which tracks web graduation in [moq-dev/moq#13782](https://github.com/moq-dev/moq/issues/13782)).
 
@@ -24,13 +24,13 @@ Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing 
 **Checks and measurements**
 
 - **Differential parity:** compare every export of `varint`, `comb`, `moq_auth`, and `moq_wire` against Rattle's recorded interpreter answers (`cases.txt` and `calls.txt`) in Node (V8), Bun (JSC), and headless Chromium.
-- **Planted bugs and refusals:** plant at least 5 bugs (e.g., `<=` for `<`, wrong struct field index, wrong enum tag, missing `len <= 0x7fff_ffff` guard, aliased mutable struct `load`) and confirm the parity/test suite catches every one; test every named refusal.
+- **Refusals:** test every named refusal on unsupported MIR constructs.
 - **Benchmark variants:** measure gzipped size (including JS glue) and speed across Node, Bun, and Chromium against `mir2js` and `mir2rs` wasm32 (`-Oz` and `-O3`) for:
   - **V0:** raw `mir2wasmgc` (with `flow.rs` SROA + `fold.rs` dedup).
   - **V1:** V0 on MIR optimized by a quick MIR opt prototype or [`rattle/miropt`](/quest/m14/miropt/README.md) if available.
   - **V2:** V0/V1 post-processed with `wasm-opt --enable-gc -Oz` and `-O3` (from `nix shell nixpkgs#binaryen`) to bound the theoretical ceiling.
 - Measure `Uint8Array` copy tax at 10 B, 200 B, 3.8 kB, and 64 kB (pure WasmGC vs hybrid linear window), and isolate Bun/JSC vs V8 ratios on `ref.cast`, `array.copy`, and `BTreeMap`.
-- Document in [`README.md`](/README.md) what is proven (Rattle MIR only) vs tested (`mir2wasmgc`, `instead.mir`, `wasm-opt`, engines), refused constructs, and a clear go/no-go verdict for the web-backend pick in [MoQ's cores](/quest/m14/mir2js-collections-and-moq.md).
+- Document in [`README.md`](/README.md) what is proven (Rattle MIR only) vs tested (`mir2wasmgc`, `instead.mir`, `wasm-opt`, engines), refused constructs, and a clear go/no-go verdict for the web-backend pick in [Optimize and wrap mir2js for MoQ's cores](/quest/m14/mir2js/README.md).
 
 **Decisions**
 
@@ -40,7 +40,8 @@ Not in scope: proving `mir2wasmgc` in AnTT, publishing npm packages, or editing 
 
 ## Related
 
-- [MoQ's cores in TypeScript](/quest/m14/mir2js-collections-and-moq.md) - shares typed-MIR frontend (`flow.rs`, `vars.rs`, `facts.rs`, `instead.mir`, `fold.rs`) and waits on this spike's results for the web-backend pick
+- [Optimize and wrap mir2js for MoQ's cores](/quest/m14/mir2js/README.md) - holds the web-backend pick waiting on this spike's results
+- [MoQ's cores in TypeScript](/quest/m14/mir2js-collections-and-moq.md) - shares typed-MIR frontend (`flow.rs`, `vars.rs`, `facts.rs`, `instead.mir`, `fold.rs`) and runs final parity/reporting after the web-backend pick
 - [Retire moq_auth shadow port](/quest/m14/retire-moq-auth.md) - `moq_auth` web graduation depends on the web-backend pick
 - [Verified MIR optimizer](/quest/m14/miropt/README.md) - feeds optimized MIR into `mir2wasmgc` as well as `mir2js`, `mir2wasm`, and `mir2llvm`
 

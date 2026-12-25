@@ -377,12 +377,12 @@ fn record(target: &Target) {
     for it in inputs {
         let answer = (target.real)(&it);
         // The interpreter can't finish one that takes minutes.
-        let long = if outcome(target.name, &answer).contains("minutes") {
-            "-long"
+        let kind = if outcome(target.name, &answer).contains("minutes") {
+            "long"
         } else {
-            ""
+            "cases"
         };
-        println!("{}{long} {} {}", target.name, hex(&it), mix(&answer));
+        println!("{}_{kind} {} {}", target.name, hex(&it), mix(&answer));
     }
 }
 

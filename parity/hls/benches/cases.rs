@@ -8,9 +8,9 @@ use parity_hls::Target;
 use swole::bench;
 
 fn all() -> Vec<Case> {
-    let recorded = include_str!("../../../rattle/hls_export/moq.txt");
+    let recorded = include_str!("../../../rattle/hls_export/mir/cases.txt");
     let pair = |it: Target| {
-        let inputs = cases::of_kind(recorded, it.name);
+        let inputs = cases::of(recorded, it.name);
         cases::pair(&format!("hls_export/{}", it.name), inputs, it.real, it.port)
     };
     parity_hls::TARGETS.into_iter().flat_map(pair).collect()

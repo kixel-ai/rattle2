@@ -4,7 +4,7 @@
 
 Cut warm `[tests.mir2js]` (currently 305 s wall / 837 CPU-s locally, #1 wall-time gate task with a 22% Chromium timeout rate) by 5×+ and warm `[tests.mir2wasmgc]` (41.5 s wall / 75.8 CPU-s across 9 separate Chromium launches) by 3×+ by caching `js_std` emission, batching `tsc` type-checks, parallelizing Chromium crate execution and per-binary test execution (preserving in-process `OnceLock` reuse), and sharing one Chromium process per `mir2wasmgc` test binary.
 
-Non-goals: trimming recorded `mir/*_cases.txt` fixture vectors (owned by [`tagged-minimal-fixtures`](/quest/m9/test-purge/tagged-minimal-fixtures.md)), altering `mir2js` or `mir2wasmgc` emitted code semantics, or relaxing `tsc --strict` / `refuse_casts` checks.
+Non-goals: trimming the recorded `mir/cases.txt` (`just record` already picks few), altering `mir2js` or `mir2wasmgc` emitted code semantics, or relaxing `tsc --strict` / `refuse_casts` checks.
 
 ## Plan
 
@@ -38,7 +38,3 @@ Implementation:
 ## Closes
 
 - [mir2js: in_chromium fails on a busy host, as its limit goes by the clock](https://github.com/kixel-ai/rattle2/issues/320)
-
-## Related
-
-- [Replace Cartesian recorded fixtures with single target-tagged minimal files](/quest/m9/test-purge/tagged-minimal-fixtures.md) - complementary reduction of recorded replay line counts

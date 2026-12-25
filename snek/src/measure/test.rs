@@ -13,7 +13,7 @@ fn program(other: Option<Other>) -> Program {
     Program {
         folder: "x/a".to_owned(),
         entries: ["a::f", "a::g"].map(str::to_owned).into(),
-        cases: Digest::of(b"cases"),
+        cases: [b"f", b"g"].map(|it| Digest::of(it)).into(),
         totals: TOTALS.into(),
         native: Digest::of(b"native"),
         other,

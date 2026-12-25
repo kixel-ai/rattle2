@@ -77,5 +77,5 @@ package = "parity/mux"
 [oracle]
 harness = "parity/mux"
 checkout = "moq.mux"
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 4000000

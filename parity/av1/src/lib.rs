@@ -221,11 +221,13 @@ fn fuzz(count: u64) {
 
 /// Of each kind a few, after all that real encoders wrote.
 fn record() {
-    let print = |unit: &[u8]| {
+    let print = |unit: &[u8], keep: &str| {
         let hex: String = unit.iter().map(|it| format!("{it:02x}")).collect();
-        println!("header {hex} {}", said::hash(&compare(unit)));
+        println!("header {hex} {}{keep}", said::hash(&compare(unit)));
     };
-    inputs::REAL.iter().for_each(|it| print(&inputs::bytes(it)));
+    for it in inputs::REAL {
+        print(&inputs::bytes(it), " keep");
+    }
     let mut random = Pcg64Mcg::seed_from_u64(9);
     let mut kinds = BTreeMap::<_, usize>::new();
     for _ in 0..20_000 {
@@ -233,7 +235,7 @@ fn record() {
         let count = kinds.entry(kind(&compare(&unit))).or_default();
         if *count < 40 && !unit.is_empty() {
             *count += 1;
-            print(&unit);
+            print(&unit, "");
         }
     }
 }

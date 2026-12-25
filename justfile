@@ -72,7 +72,7 @@ rs-bench *args:
 parity *args:
     quest gate rattle/snek.sh parity {{ args }}
 
-# Record what the originals of these answer, or of all, which `just ci` compares with the ports. Then run `just mir CRATE`.
+# Pick the cases in `mir/cases.txt` of these again, or of all, and record what their originals answer to them. Then run `just mir CRATE`, in which Rattle's interpreter has to answer the same. Needs x86-64 Linux.
 [group('parity')]
 record *crates:
     quest gate rattle/snek.sh record {{ crates }}
@@ -240,12 +240,6 @@ llvm-bench part *args:
     cargo build --release -p mir2llvm --example emit
     nix develop .#llvm --command quest gate python3 mir2llvm/bench/bench.py {{ part }} {{ args }}
 
-# Choose again which recorded cases Miri runs of a test, such as `just miri-cases kongest kongest_cases`, once its answers changed. They reach the code that its present cases do, or with `--all`, that any case does. Needs x86-64 Linux.
-[group('test')]
-[positional-arguments]
-miri-cases *args:
-    nix develop .#bench --command quest gate record/chosen/choose.py "$@"
-
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 [group('spikes')]
 stdlib:
@@ -349,7 +343,7 @@ ffi-js:
     rattle/snek.sh upstream parity/auth
     parity/npm.sh auth zod
     mkdir -p .tmp/js
-    cargo run -q --release -p rattle2-moq --example vectors -- rattle/moq_wire/moq.txt >.tmp/js/vectors.jsonl
+    cargo run -q --release -p rattle2-moq --example vectors -- rattle/moq_wire/mir/cases.txt >.tmp/js/vectors.jsonl
     quest gate node --disable-warning=ExperimentalWarning parity/js/compare.ts .tmp/js/vectors.jsonl .tmp/auth/moq/js
 
 # Time the same calls from Rust.

@@ -13,14 +13,14 @@ fn all() -> Vec<Case> {
         scripts.iter().flat_map(move |it| {
             cases::pair(
                 &format!("{name}/{}", it.name),
-                cases::of_all(recorded),
+                cases::of(recorded, it.name),
                 it.kuic,
                 it.port,
             )
         })
     };
-    let base = include_str!("../../../rattle/kuic_base/moq.txt");
-    let buffer = include_str!("../../../rattle/kuic_buffer/moq.txt");
+    let base = include_str!("../../../rattle/kuic_base/mir/cases.txt");
+    let buffer = include_str!("../../../rattle/kuic_buffer/mir/cases.txt");
     of("kuic_base", base, BASE)
         .chain(of("kuic_buffer", buffer, BUFFER))
         .collect()

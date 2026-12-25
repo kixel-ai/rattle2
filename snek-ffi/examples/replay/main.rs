@@ -171,10 +171,12 @@ fn write() -> Result<(), Error> {
         true => of_library(&folder, &library.api)?,
         false => of_crate(&folder, language, caller, refused)?,
     };
-    // The functions that have a file in `mir/` with an answer for each line of `cases.txt`.
+    // The functions that `cases.txt` has lines of.
+    let cases = std::fs::read_to_string(folder.join("mir/cases.txt")).unwrap_or_default();
     let mut answered: Vec<&Function> = Vec::new();
     for it in &library.api.functions {
-        let has_answers = folder.join(format!("mir/{}.txt", it.name())).exists();
+        let name = it.name();
+        let has_answers = cases.lines().any(|it| it.split(' ').next() == Some(name));
         if has_answers && it.params.len() == 1 && it.ok == Type::Int(Int::U64) {
             answered.push(it);
         }

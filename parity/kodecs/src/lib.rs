@@ -17,8 +17,11 @@ pub fn main() {
     let root = Path::new(".tmp/kodecs/kodecs");
     let (name, work) = words::asked();
     match (name.as_str(), work) {
-        ("kodecs_h265", Work::Record) => record(h265::TARGETS, h265::captures(root)),
-        ("kodecs_rtmp_wire", Work::Record) => record(rtmp::TARGETS, rtmp::captures(root)),
+        ("kodecs_h265", Work::Record) => {
+            // Until kodecs has the port itself, these are the only record of what each kind of stream gives.
+            record(h265::TARGETS, h265::captures(root), true)
+        }
+        ("kodecs_rtmp_wire", Work::Record) => record(rtmp::TARGETS, rtmp::captures(root), false),
         ("kodecs_h265", Work::Compare(count)) => fuzz_all(h265::TARGETS, count),
         ("kodecs_rtmp_wire", Work::Compare(count)) => fuzz_all(rtmp::TARGETS, count),
         _ => panic!("this compares no {name}"),

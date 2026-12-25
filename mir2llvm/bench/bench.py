@@ -244,7 +244,11 @@ def run(crates, runs):
             programs = dict(zip(builds, pool.map(lambda it: it(), builds.values())))
         # The recorded cases, for a program that reads some.
         has_cases = "stdin" in (folder / "bench.rs").read_text()
-        cases = ROOT / f"rattle/{crate}/mir/cases.txt" if has_cases else None
+        cases = folder / "inputs.txt" if has_cases else None
+        if has_cases:
+            # It gives each input to each function, whichever has it as a case.
+            rows = (ROOT / f"rattle/{crate}/mir/cases.txt").read_text().splitlines()
+            cases.write_text("".join(f"{it}\n" for it in dict.fromkeys(row.split(" ")[1] for row in rows)))
         rounds = CRATES[crate]
         answers = {}
         inside = {name: () for name in programs}

@@ -61,7 +61,7 @@ pairs = [["*/port]", "*/kuic]"]]
 [oracle]
 harness = "parity/kuic"
 ported = ["moq.quic-assembler", "moq.quic-base"]
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 500000
 
 [oracle.files."moq.quic-assembler"]

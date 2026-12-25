@@ -40,7 +40,7 @@ package = "parity/kodecs"
 [oracle]
 harness = "parity/kodecs"
 checkout = "kodecs.parsers"
-answers = "kodecs.txt"
+answers = "mir/cases.txt"
 count = 100000
 
 [oracle.files."kodecs.parsers"]

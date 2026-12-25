@@ -1,0 +1,23 @@
+# [M] Fetch MIR and stdlib over unauthenticated HTTPS with Cloudflare R2 upload
+
+## Goal
+
+`snek fetch` and `snek toolchain` download content-addressed `<sha256>.mir.zst` and `stdlib-<sha256>.tar.zst` over unauthenticated HTTPS (verifying SHA-256 on every read, needing no `gh` CLI or GitHub login on Windows, macOS, ARM64, or contributor forks), and `snek upload` supports pushing missing objects to a shared Cloudflare R2 bucket via S3-compatible SigV4 HTTP.
+
+Non-goals: provisioning the live `mir.moq.dev` R2 bucket or cutting `rattle2`'s `snek.toml` over (handled in [R2 bucket cutover](/quest/m9/graduate/r2-bucket-cutover.md)).
+
+## Plan
+
+Decided 2026-12-25: ✅ fetch committed-hash MIR and stdlib artifacts over unauthenticated HTTPS from a shared Cloudflare R2 public bucket (`mir.moq.dev`, keyed by `<sha256>.mir.zst`) instead of per-repo `gh release download` (rejected: per-repo GitHub Releases `mir-0`..`mir-f`; committed generated `.rs` in Git; source-hash-only CI cache).
+
+- **Unauthenticated HTTPS reads ([`snek/src/mir.rs`](/snek/src/mir.rs), `snek toolchain`):**
+  - Add a `mir_url` (or `[store]` `url`) field to root `snek.toml` (and `snek_manifest`) naming the base HTTPS URL for content-addressed `<sha256>.mir.zst` and `stdlib-<sha256>.tar.zst`.
+  - Replace `gh release download` with direct HTTPS GET (with parallel per-object downloads, atomic temp-file writes, zstd decompression, and strict SHA-256 verification before moving into `~/.cache/snek/mir/` or `~/.cache/rattle2/`). Refuse corrupted, truncated, or mismatched digests loudly.
+  - Keep `repository` / public GitHub Release HTTPS download URL (`https://github.com/<owner>/<repo>/releases/download/mir-<h>/<sha256>.mir.zst`) working cleanly until [the R2 bucket cutover](/quest/m9/graduate/r2-bucket-cutover.md) migrates `rattle2`'s `snek.toml` to `https://mir.moq.dev`, then drop the `gh release` MIR path in that cutover.
+- **Cloudflare R2 upload (`snek upload`, `snek upload --check`, `snek upload --backfill`):**
+  - Check presence via unauthenticated HTTPS `HEAD <mir_url>/<sha256>.mir.zst` (`snek upload --check` needs zero credentials!).
+  - Upload missing objects via S3-compatible SigV4 `PUT` using env credentials (`SNEK_R2_ENDPOINT` / `SNEK_R2_BUCKET` / `SNEK_R2_ACCESS_KEY_ID` / `SNEK_R2_SECRET_ACCESS_KEY`, never printing secrets). Never overwrite an existing content-addressed key if `HEAD` already returns 200.
+  - Provide a backfill command/flag so [the R2 bucket cutover](/quest/m9/graduate/r2-bucket-cutover.md) can copy every committed `rattle2` MIR and the pinned `stdlib.tar.zst` into R2 in one pass.
+- **Verification:**
+  - Add unit and integration tests against a local stub HTTP server exercising parallel fetch, `HEAD` check, SigV4 `PUT` upload, SHA-256 mismatch refusal, 404 failure, and offline cache hit (zero network calls when `~/.cache/snek/mir` already holds the hash).
+  - Verify `just ci` passes without `gh auth` on a read-only fetch path.

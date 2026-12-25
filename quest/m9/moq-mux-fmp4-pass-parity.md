@@ -13,14 +13,14 @@ Decided 2026-12-25:
 
 Implementation:
 
-- **Pin the deterministic reproducer ([`parity/mux/src/lib.rs`](/parity/mux/src/lib.rs), [`parity/mux/src/inits.rs`](/parity/mux/src/inits.rs), [`rattle/moq_mux_fmp4/moq.txt`](/rattle/moq_mux_fmp4/moq.txt)):**
+- **Pin the deterministic reproducer ([`parity/mux/src/lib.rs`](/parity/mux/src/lib.rs), [`parity/mux/src/inits.rs`](/parity/mux/src/inits.rs), [`rattle/moq_mux_fmp4/mir/cases.txt`](/rattle/moq_mux_fmp4/mir/cases.txt)):**
   - Add the exact failing `pass` hex input from [#351](https://github.com/kixel-ai/rattle2/issues/351) as a deterministic unit/corpus case in [`parity/mux`](/parity/mux) so `just parity moq_mux_fmp4` exercises it on every host regardless of thread count.
 - **Root-cause and fix ([`rattle/moq_mux_fmp4/src/heads.rt`](/rattle/moq_mux_fmp4/src/heads.rt), [`rattle/moq_mux_fmp4/src/writer.rt`](/rattle/moq_mux_fmp4/src/writer.rt), [`rattle/moq_mux_fmp4/src/streams.rt`](/rattle/moq_mux_fmp4/src/streams.rt)):**
   - Inspect why `moq-mux` rejects this init segment (note the leading `free` box, `moov` contents, and trailing `ftyp` box in the payload) while `rattle/moq_mux_fmp4` rewrites `ftyp`/`moov`.
-  - If `rattle/moq_mux_fmp4` misses a validation or box-ordering check that `moq-mux` enforces, add the check in `rattle/moq_mux_fmp4`, prove it on x86-64 Linux, refresh and upload MIR (`just mir --upload moq_mux_fmp4`), and re-record `moq.txt` (`just record moq_mux_fmp4`) so [`generated/moq_mux_fmp4/tests/moq.rs`](/generated/moq_mux_fmp4/tests/moq.rs) covers the case too.
+  - If `rattle/moq_mux_fmp4` misses a validation or box-ordering check that `moq-mux` enforces, add the check in `rattle/moq_mux_fmp4`, prove it on x86-64 Linux, refresh and upload MIR (`just mir --upload moq_mux_fmp4`), and record the case (the harness prints it with ` keep`, then `just record moq_mux_fmp4` and `just mir moq_mux_fmp4`) so [`generated/moq_mux_fmp4/tests/interpreter.rs`](/generated/moq_mux_fmp4/tests/interpreter.rs) covers the case too.
   - If `moq-mux`'s rejection is instead a verified upstream bug, file an issue on `moq-dev/moq`, document the exact narrow exception in [`parity/mux`](/parity/mux) referencing the upstream issue URL, and still keep the deterministic vector tested.
 - **Verification (proven vs tested):**
-  - **Proven:** any modified functions in `rattle/moq_mux_fmp4` remain `#![never_panics]` and `#![total]` at 64-bit Rattle MIR (verified by `just prove moq_mux_fmp4` / `just mir --upload moq_mux_fmp4`). **Tested only:** `mir2rs` translation, `parity/mux` differential comparison against `moq-mux`, and [`generated/moq_mux_fmp4/tests/moq.rs`](/generated/moq_mux_fmp4/tests/moq.rs).
+  - **Proven:** any modified functions in `rattle/moq_mux_fmp4` remain `#![never_panics]` and `#![total]` at 64-bit Rattle MIR (verified by `just prove moq_mux_fmp4` / `just mir --upload moq_mux_fmp4`). **Tested only:** `mir2rs` translation, `parity/mux` differential comparison against `moq-mux`, and [`generated/moq_mux_fmp4/tests/interpreter.rs`](/generated/moq_mux_fmp4/tests/interpreter.rs).
   - Run `just parity moq_mux_fmp4` (confirming the pinned vector passes on any thread count) and `just ci`.
 
 ## Closes

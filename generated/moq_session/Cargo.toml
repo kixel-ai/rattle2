@@ -14,5 +14,8 @@ mir2rs = { workspace = true }
 [target.'cfg(target_pointer_width = "64")'.dev-dependencies]
 klaw = "0.6"
 
+[dev-dependencies]
+record = { workspace = true }
+
 [lints]
 workspace = true

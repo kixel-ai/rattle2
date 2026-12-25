@@ -1,6 +1,5 @@
-"""Prints scripts, each as hexadecimal: those in `moq.txt`, which `just record moq_reconnect` wrote with moq-net's answers, and random ones."""
+"""Prints random scripts, each as hexadecimal."""
 
-import pathlib
 import random
 
 
@@ -16,8 +15,6 @@ def script():
 
 
 random.seed(1)
-recorded = pathlib.Path(__file__).with_name("moq.txt")
-cases = [line.split()[0] for line in recorded.read_text().splitlines()] if recorded.exists() else []
-cases += ["00", "000000ff00000000", "000000fe00000000"]
+cases = ["00", "000000ff00000000 keep", "000000fe00000000 keep"]
 cases += [script().hex() for _ in range(1200)]
 print(*dict.fromkeys(cases), sep="\n")

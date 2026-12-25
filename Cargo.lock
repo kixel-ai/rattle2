@@ -71,8 +71,8 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 name = "av1_sequence"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -157,10 +157,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chosen"
-version = "0.0.0"
-
-[[package]]
 name = "clap"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -210,7 +206,6 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 name = "comb"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
  "record",
 ]
@@ -304,6 +299,7 @@ name = "doorbell"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -328,6 +324,7 @@ version = "0.0.0"
 dependencies = [
  "loom",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -368,6 +365,7 @@ dependencies = [
  "mir2rs",
  "rand",
  "rand_pcg",
+ "record",
 ]
 
 [[package]]
@@ -421,6 +419,7 @@ name = "h264_cabac_spike"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -436,7 +435,6 @@ dependencies = [
 name = "h264_transform"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "h264_transform",
  "mir2rs",
  "record",
@@ -460,6 +458,7 @@ name = "hls"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -467,6 +466,7 @@ name = "hls_export"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -576,16 +576,16 @@ dependencies = [
 name = "kodecs_h264"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "kodecs_h265"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -593,14 +593,15 @@ name = "kodecs_rtmp_wire"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "kongest"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -616,6 +617,7 @@ name = "kuic_buffer"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -625,6 +627,7 @@ dependencies = [
  "klaw",
  "mir2rs",
  "rcgen",
+ "record",
  "rind",
  "rind-rcgen",
  "rind-rustls",
@@ -638,6 +641,7 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "rcgen",
+ "record",
  "rind",
  "rind-rcgen",
  "rind-rustls",
@@ -650,6 +654,7 @@ name = "kuic_ids"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
  "siphasher",
 ]
 
@@ -659,6 +664,7 @@ version = "0.0.0"
 dependencies = [
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -666,6 +672,7 @@ name = "kuic_streams"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -673,6 +680,7 @@ name = "kuic_wire"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -743,6 +751,7 @@ version = "0.0.0"
 dependencies = [
  "loom",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -862,8 +871,8 @@ dependencies = [
 name = "moq_archive"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -880,14 +889,15 @@ version = "0.0.0"
 dependencies = [
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "moq_jitter"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -895,6 +905,7 @@ name = "moq_json"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -902,6 +913,7 @@ name = "moq_model"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -909,6 +921,7 @@ name = "moq_msf"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -924,16 +937,16 @@ dependencies = [
 name = "moq_mux_fmp4"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "moq_origin"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -941,6 +954,7 @@ name = "moq_priority"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -948,15 +962,16 @@ name = "moq_reconnect"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "moq_relay"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -973,6 +988,7 @@ version = "0.0.0"
 dependencies = [
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -988,13 +1004,13 @@ name = "moq_webrtc"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
 name = "moq_wire"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "mir2rs",
  "record",
 ]
@@ -1043,6 +1059,7 @@ name = "opus_range"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1134,6 +1151,7 @@ version = "0.0.0"
 dependencies = [
  "klaw",
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1183,6 +1201,7 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "rangemap 1.10.0",
+ "record",
 ]
 
 [[package]]
@@ -1244,6 +1263,7 @@ name = "rattle-mux"
 version = "0.0.0"
 dependencies = [
  "moq_mux_core",
+ "record",
 ]
 
 [[package]]
@@ -1304,13 +1324,13 @@ dependencies = [
 name = "rattle2-moq"
 version = "0.0.0"
 dependencies = [
- "chosen",
  "jni-sys",
  "moq_auth",
  "moq_mux_core",
  "moq_wire",
  "rand",
  "rand_pcg",
+ "record",
  "rust2-std",
  "serde_json",
  "slab",
@@ -1703,6 +1723,7 @@ name = "snek_ledger"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1710,6 +1731,7 @@ name = "snek_plan"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1717,6 +1739,7 @@ name = "snek_schedule"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1724,6 +1747,7 @@ name = "snek_standing"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1966,6 +1990,7 @@ name = "varint"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -1973,6 +1998,7 @@ name = "wait"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]
@@ -2165,6 +2191,7 @@ name = "worker"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "record",
 ]
 
 [[package]]

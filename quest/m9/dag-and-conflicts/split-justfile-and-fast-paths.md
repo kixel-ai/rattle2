@@ -17,7 +17,7 @@ Implementation:
 - **Split root [`justfile`](/justfile) into domain `just/*.just` files:**
   - Keep root [`justfile`](/justfile) to `set shell`, `default`, `ci`, `fix`, and `import` directives (keeping `ci` directly in root `justfile` preserves [`.githooks/pre-push`](/.githooks/pre-push)'s `grep -Eq '^ci([[:space:]]|:)' justfile` check without breaking older checkouts):
     - `just/core.just` (`toolchain`, `check`, `check-changed`, `lookup`, `prove`, `prove-changed`, `status`, `explain`, `prune`, `migrate`, `mir`, `lines`, `upload`, `fetch`, `js`, `rs`, `on`)
-    - `just/test.just` (`test`, `test-fast`, `miri`, `miri-cases`, `clippy`, `emit`, `fmt-check`, `test-prove`, `test-external`, `test-migrate`, `first-programs`, `mir2rs-corpus`, `mir2rs-third-party`, `third-party-prove`, `third-party-tests`)
+    - `just/test.just` (`test`, `test-fast`, `miri`, `clippy`, `emit`, `fmt-check`, `test-prove`, `test-external`, `test-migrate`, `first-programs`, `mir2rs-corpus`, `mir2rs-third-party`, `third-party-prove`, `third-party-tests`)
     - `just/llvm.just` (`llvm`, `tv`, `c`, `platforms`, `android`, `llvm-bench`)
     - `just/ffi.just` (`snek-ffi-c`, `snek-ffi-libraries`, `snek-ffi-python`, `ffi-test`, `ffi-js`, `ffi-measure`, `snek-ffi-python-measure`, `ffi-bench`)
     - `just/web.just` (`js-test`, `wasmgc-test`, `js-bench`, `gc-bench`)

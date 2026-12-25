@@ -3,10 +3,10 @@
 //     replay.mjs MODULE CRATE [NAME=EXPORT ...]
 //
 // MODULE has the output and its `types.json`, and the package that it imports is beside it. CRATE has `mir/calls.txt`, a line for
-// each call, and `mir/cases.txt`, whose answers of a function are in `mir/NAME.txt`. It prints how many of each it compared, which
-// calls it had no export for, which had an object that one of those made or took, and which exports neither called. An EXPORT such
-// as `msf.mjs` is a script beside this, which has a function of that NAME to call the exports. A page of `browser.mjs` calls
-// `replay` with the same files.
+// each call, and `mir/cases.txt`, a line `NAME INPUT ANSWER` for each case. It prints how many of each it compared, which calls it
+// had no export for, which had an object that one of those made or took, and which exports neither called. An EXPORT such as
+// `msf.mjs` is a script beside this, which has a function of that NAME to call the exports. A page of `browser.mjs` calls `replay`
+// with the same files.
 
 import { Values, big, bytesOf, isHidden } from "./values.mjs";
 
@@ -75,19 +75,20 @@ export async function replay(own, rs, { functions, types, drops }, read, cases) 
 	for (const pair of cases) {
 		const [name, export_] = pair.split("=");
 		const script = export_.endsWith(".mjs") ? (await import(`./${export_}`)).scripts[name] : undefined;
-		const [answers, inputs] = [await lines(`${name}.txt`), await lines("cases.txt")];
-		if (inputs.length !== answers.length) throw new Error(`${name} has ${answers.length} answers for ${inputs.length} cases`);
-		inputs.forEach((line, i) => {
+		const rows = (await lines("cases.txt")).filter((it) => it.startsWith(`${name} `));
+		if (rows.length === 0) throw new Error(`${name} has no cases`);
+		for (const line of rows) {
 			seen.cases++;
-			const bytes = bytesOf(line);
+			const [, input, answer] = line.split(" ");
+			const bytes = bytesOf(input);
 			let got;
 			try {
 				got = String(script === undefined ? big(own[export_](bytes, 0, bytes.length)) : script(call, bytes));
 			} catch (error) {
 				got = error.stack.split("\n").slice(0, 8).join("\n");
 			}
-			if (got !== answers[i]) wrong.push(`${name} gave ${got}, not ${answers[i]}, for ${line}`);
-		});
+			if (got !== answer) wrong.push(`${name} gave ${got} for ${line}`);
+		}
 	}
 	const uncalled = functions.filter((it) => !called.has(it.export) && !(it.call in seen.lost)).map((it) => it.call);
 	return { ...seen, uncalled, wrong: wrong.length, first: wrong.slice(0, 5) };

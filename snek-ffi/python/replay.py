@@ -1,7 +1,6 @@
 """What each program that `../examples/replay` writes needs of Python. Its arguments are the crate's folder of answers, and the
 functions that another test calls."""
 
-import itertools
 import pathlib
 import struct
 import sys
@@ -85,15 +84,20 @@ def replay(
         except Exception as error:
             line = traceback.extract_tb(error.__traceback__)[1].line
             sys.exit(f"{at}: this isn't so: {line}: {type(error).__name__}: {error}")
-    inputs = [bytes.fromhex(it) for it in (folder / "cases.txt").read_text().splitlines()] if cases else []
+    rows = [it.split(" ") for it in (folder / "cases.txt").read_text().splitlines()] if cases else []
+    count = 0
     for name, function in cases:
-        answers = (folder / f"{name}.txt").read_text().splitlines()
-        for number, (case, answer) in enumerate(itertools.zip_longest(inputs, answers), 1):
+        own = [it for it in rows if it[0] == name]
+        if not own:
+            sys.exit(f"{module.__name__}'s cases.txt has none of {name}")
+        count += len(own)
+        for _, text, answer, *_ in own:
+            case = bytes.fromhex(text)
             # The same bytes where they lie, and as a part of others.
             for it in (case, memoryview(b"." + case)[1:]):
                 got = function(it)
                 if type(got) is not int or got != int(answer):
-                    sys.exit(f"line {number} of {module.__name__}'s cases.txt: {name} gives {got} and not {answer}")
+                    sys.exit(f"{name} of {module.__name__} gives {got} and not {answer} for {text}")
     if set(uncalled) != set(elsewhere):
         sys.exit(f"no recorded call has {uncalled} of {module.__name__}, and not {elsewhere}")
-    print(f"{module.__name__} agrees: {len(steps)} steps and {len(cases) * len(inputs)} cases")
+    print(f"{module.__name__} agrees: {len(steps)} steps and {count} cases")

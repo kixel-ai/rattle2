@@ -194,18 +194,9 @@ fn the_sources_are_all_that_the_mir_comes_from() {
         "snek.toml",
         "rattle/a/proofs/lib/f.antt",
         "rattle/a/src/lib.rt",
-        "rattle/cases.py",
     ];
     expected.extend(common);
     assert_eq!(names(&before), expected);
-
-    fs::write(repo.root.join("rattle/p/cases.py"), "").unwrap();
-    let own = names(&sources_of_p(&repo));
-    assert!(
-        own.contains(&"rattle/p/cases.py".to_owned())
-            && !own.contains(&"rattle/cases.py".to_owned())
-    );
-    fs::remove_file(repo.root.join("rattle/p/cases.py")).unwrap();
 
     // What the MIR and the answers depend on, and what they don't.
     for (file, text, is_same) in [

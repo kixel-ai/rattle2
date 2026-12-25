@@ -117,7 +117,7 @@ fn record() {
     for bytes in inputs {
         let input = Input { links: None, bytes };
         match judge(&input) {
-            Verdict::Same(answer) => println!("{input} {answer}"),
+            Verdict::Same(answer) => println!("pair_cases {input} {answer}"),
             Verdict::Stops(_) => {}
             Verdict::Differs => panic!("kuic and the port differ for {input}"),
         }

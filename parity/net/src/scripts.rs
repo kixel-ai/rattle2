@@ -103,7 +103,7 @@ pub const TRACK: [Script; 8] = [
     ("asked", open::asked::trace, moq_track::asked_trace),
     ("wanted", open::wanted::trace, moq_track::wanted_trace),
     (
-        "datagrams",
+        "datagram",
         open::datagrams::trace,
         moq_track::datagram_trace,
     ),

@@ -12,26 +12,12 @@ mod cases;
 use rattle_mux::av1::ObuError;
 
 fn agrees(target: &str, function: fn(&[u8]) -> Vec<u8>) {
-    let recorded = include_str!("../../rattle/moq_mux_core/moq.txt");
-    let mut count = 0;
-    for (index, line) in recorded.lines().enumerate() {
-        let mut parts = line.split(' ');
-        let mut part = || parts.next().expect("three parts");
-        let (name, hex, answer) = (part(), part(), part());
-        // Miri would take hours for all.
-        if name != target || cfg!(miri) && (index % 24 != 0 || hex.len() > 2 * 150) {
-            continue;
-        }
-        let bytes: Box<[u8]> = (0..hex.len() / 2)
-            .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        let hash = function(&bytes).iter().fold(1_u64, |hash, it| {
+    let recorded = include_str!("../../rattle/moq_mux_core/mir/cases.txt");
+    record::replay(recorded, &format!("{target}_cases"), |bytes| {
+        function(bytes).iter().fold(1, |hash, it| {
             hash.wrapping_mul(31).wrapping_add((*it).into())
-        });
-        assert_eq!(hash.to_string(), answer, "{line}");
-        count += 1;
-    }
-    assert!(count >= if cfg!(miri) { 1 } else { 250 }, "{count}");
+        })
+    });
 }
 
 #[test]

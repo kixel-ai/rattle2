@@ -20,7 +20,7 @@ pub fn main() {
         _ => panic!("this compares no {name}"),
     };
     match work {
-        Work::Record => record(targets, vec![]),
+        Work::Record => record(targets, vec![], false),
         Work::Compare(count) => fuzz_all(targets, count),
     }
 }

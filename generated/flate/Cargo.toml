@@ -19,6 +19,7 @@ flate2 = { version = "1.1", default-features = false, features = [
 ] }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
+record = { workspace = true }
 
 [lints]
 workspace = true

@@ -51,7 +51,7 @@ package = "parity/kuic"
 [oracle]
 harness = "parity/kuic"
 ported = ["moq.quic-assembler", "moq.quic-base"]
-answers = "moq.txt"
+answers = "mir/cases.txt"
 count = 2000000
 
 [oracle.files."moq.quic-base"]

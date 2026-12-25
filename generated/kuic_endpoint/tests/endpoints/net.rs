@@ -192,7 +192,9 @@ impl Host {
             stamp: None,
         };
         let mut out = Vec::new();
-        let taken = self.endpoint.handle(&it.bytes, &arrived, WALL + now, &mut out);
+        let taken = self
+            .endpoint
+            .handle(&it.bytes, &arrived, WALL + now, &mut out);
         match taken {
             Taken::Nothing => {}
             Taken::Answer => self.answer(it.from, out),
@@ -351,5 +353,11 @@ impl<const N: usize> Net<N> {
 /// Everything ended, and nothing of it is left.
 pub fn is_empty(it: &Endpoint) -> bool {
     let it = it.sizes();
-    (it.connections, it.attempts, it.owners, it.names, it.buffered) == (0, 0, 0, 0, 0)
+    (
+        it.connections,
+        it.attempts,
+        it.owners,
+        it.names,
+        it.buffered,
+    ) == (0, 0, 0, 0, 0)
 }

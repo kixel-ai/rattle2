@@ -50,7 +50,12 @@ fn dial(net: &mut Net<2>, token: Vec<u8>) -> u64 {
 
 /// Why a client's connection ended.
 fn lost(net: &mut Net<2>, id: u64) -> Option<Lost> {
-    net.hosts[0].links.get_mut(&id).expect("its link").conn.lost()
+    net.hosts[0]
+        .links
+        .get_mut(&id)
+        .expect("its link")
+        .conn
+        .lost()
 }
 
 fn close_all(net: &mut Net<2>) {
@@ -113,7 +118,14 @@ fn a_shard_names_its_ids() {
         len: 8,
         shard: Some(shard),
     };
-    talks(Ids::Random { len: 20, shard: None }, ids, 2);
+    talks(
+        Ids::Random {
+            len: 20,
+            shard: None,
+        },
+        ids,
+        2,
+    );
     let Ok(mut endpoint) = Endpoint::insecure(&client(ids), 1) else {
         panic!("valid settings");
     };
@@ -266,8 +278,14 @@ fn an_old_attempt_is_gone() {
     let id = net.hosts[1].held[0];
     let (now, endpoint) = (net.now + 10 * SECOND, &mut net.hosts[1].endpoint);
     let mut out = Vec::new();
-    assert!(matches!(endpoint.accept(id, now, &mut out), Err(NoAccept::TimedOut)));
-    assert!(matches!(endpoint.accept(id, now, &mut out), Err(NoAccept::Unknown)));
+    assert!(matches!(
+        endpoint.accept(id, now, &mut out),
+        Err(NoAccept::TimedOut)
+    ));
+    assert!(matches!(
+        endpoint.accept(id, now, &mut out),
+        Err(NoAccept::Unknown)
+    ));
     assert!(out.is_empty() && is_empty(endpoint));
 }
 

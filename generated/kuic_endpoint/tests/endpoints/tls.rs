@@ -144,7 +144,11 @@ fn a_real_tls_works() {
     link.say(vec![4; 100_000]);
     net.run(SECOND);
     let links = &net.hosts[1].links;
-    assert!(links.values().all(|it| it.is_validated && it.heard() == [[4; 100_000]]));
+    assert!(
+        links
+            .values()
+            .all(|it| it.is_validated && it.heard() == [[4; 100_000]])
+    );
     let tokens = std::mem::take(&mut net.hosts[0].tokens);
     assert_eq!(tokens.len(), 2);
 
@@ -177,7 +181,11 @@ fn a_real_tls_works() {
     let link = net.hosts[0].links.get_mut(&last).expect("a link");
     link.conn.close(now, VarInt::from_u32(7), b"bye".to_vec());
     net.run(20 * SECOND);
-    assert!(net.hosts.iter().all(|it| crate::net::is_empty(&it.endpoint)));
+    assert!(
+        net.hosts
+            .iter()
+            .all(|it| crate::net::is_empty(&it.endpoint))
+    );
 
     // Nothing is left of any key, session or source of random numbers.
     drop(net);

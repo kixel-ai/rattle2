@@ -24,8 +24,8 @@ use crate::{
     toy::{Draw, Toy},
     toys::{Tls, retry_tag},
     types::{
-        Attempt, Begun, Settings, Datagram, Fault, Ids, NoAccept, NoDial, OVERHEAD,
-        Refused, Server as ServerSettings, Sizes, Taken,
+        Attempt, Begun, Datagram, Fault, Ids, NoAccept, NoDial, OVERHEAD, Refused,
+        Server as ServerSettings, Settings, Sizes, Taken,
     },
     varint,
 };
@@ -243,7 +243,9 @@ impl VarInt {
 }
 
 fn instant(now: u64) -> Instant {
-    Instant::ZERO.checked_add(Duration::from_nanos(now)).unwrap()
+    Instant::ZERO
+        .checked_add(Duration::from_nanos(now))
+        .unwrap()
 }
 
 fn nanos(duration: Duration) -> u64 {
@@ -314,8 +316,12 @@ pub fn server_settings() -> ServerSettings {
     let it = server_config();
     ServerSettings {
         may_move: it.migration,
-        prefers_v4: it.preferred_address_v4.map(|at| (at.ip().octets(), at.port())),
-        prefers_v6: it.preferred_address_v6.map(|at| (at.ip().octets(), at.port())),
+        prefers_v4: it
+            .preferred_address_v4
+            .map(|at| (at.ip().octets(), at.port())),
+        prefers_v6: it
+            .preferred_address_v6
+            .map(|at| (at.ip().octets(), at.port())),
         retry_lifetime: nanos(it.retry_token_lifetime),
         token_lifetime: nanos(it.validation_token.lifetime),
         tokens: it.validation_token.sent,
@@ -367,9 +373,7 @@ fn generator(from: Ids, lifetime: Option<Duration>) -> Box<dyn ConnectionIdGener
 pub fn issue_insecure(at: Ip, wall: u64, nonce: u128) -> Vec<u8> {
     let payload = TokenPayload::Validation {
         ip: ip(at),
-        issued: UNIX_EPOCH
-            .checked_add(Duration::from_nanos(wall))
-            .unwrap(),
+        issued: UNIX_EPOCH.checked_add(Duration::from_nanos(wall)).unwrap(),
     };
     Token::with_nonce(payload, nonce).encode(&TokenKey)
 }
@@ -612,7 +616,9 @@ impl Endpoint {
             may_move: !params.disable_active_migration,
             first: params.original_dst_cid.map(|it| it.to_vec()),
             retry: params.retry_src_cid.map(|it| it.to_vec()),
-            reset_token: params.stateless_reset_token.map(|it| it[..].try_into().unwrap()),
+            reset_token: params
+                .stateless_reset_token
+                .map(|it| it[..].try_into().unwrap()),
             prefers: params.preferred_address.map(|it| Preferred {
                 v4: it.address_v4.map(|at| (at.ip().octets(), at.port())),
                 v6: it.address_v6.map(|at| (at.ip().octets(), at.port())),
@@ -696,9 +702,9 @@ impl Endpoint {
             Some(it) if error == TransportError::CONNECTION_REFUSED("") => self.it.refuse(it, out),
             Some(it) => {
                 let (version, theirs) = (it.version, it.packet.header.src_cid);
-                let transmit =
-                    self.it
-                        .initial_close(version, addresses, &it.crypto, theirs, error, out);
+                let transmit = self
+                    .it
+                    .initial_close(version, addresses, &it.crypto, theirs, error, out);
                 self.it.ignore(it);
                 transmit
             }
@@ -857,16 +863,14 @@ impl Endpoint {
         };
         let held = self.it.connections[ch].zero.loc_cids.get(&number);
         let is_there = held.is_some_and(|it| !it.is_empty());
-        let event =
-            EndpointEventInner::RetireConnectionId(PathId::ZERO, instant(0), number, false);
+        let event = EndpointEventInner::RetireConnectionId(PathId::ZERO, instant(0), number, false);
         assert!(self.it.handle_event(ch, EndpointEvent(event)).is_none());
         is_there
     }
 
     pub fn set_reset_token(&mut self, id: u64, remote: Address, token: [u8; 16]) {
         if let Some(&ch) = self.live.get(&id) {
-            let event =
-                EndpointEventInner::ResetToken(PathId::ZERO, socket(remote), token.into());
+            let event = EndpointEventInner::ResetToken(PathId::ZERO, socket(remote), token.into());
             assert!(self.it.handle_event(ch, EndpointEvent(event)).is_none());
         }
     }

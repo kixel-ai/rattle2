@@ -22,10 +22,18 @@ type Script = fn(&[u8]) -> u64;
 
 /// What the originals answer, and the port.
 const SCRIPTS: [(&str, Script, Script); 4] = [
-    ("admission_cases", sockets::admission_cases, port::admission_cases),
+    (
+        "admission_cases",
+        sockets::admission_cases,
+        port::admission_cases,
+    ),
     ("cache_cases", kuic::script::cache_cases, port::cache_cases),
     ("demux_cases", sockets::demux_cases, port::demux_cases),
-    ("endpoint_cases", kuic::script::endpoint_cases, port::endpoint_cases),
+    (
+        "endpoint_cases",
+        kuic::script::endpoint_cases,
+        port::endpoint_cases,
+    ),
 ];
 
 fn bytes(random: &mut Pcg64Mcg, most: usize) -> Vec<u8> {
@@ -104,14 +112,19 @@ fn fuzz(count: u64) {
             answers
         };
         let answers = std::thread::scope(|scope| {
-            let parts: Vec<_> = (0..threads).map(|it| scope.spawn(move || part(it))).collect();
+            let parts: Vec<_> = (0..threads)
+                .map(|it| scope.spawn(move || part(it)))
+                .collect();
             let mut answers = HashSet::new();
             for it in parts {
                 answers.extend(it.join().expect("the same answers"));
             }
             answers
         });
-        println!("{name}: the same answers to {count} inputs, of which {} differ", answers.len());
+        println!(
+            "{name}: the same answers to {count} inputs, of which {} differ",
+            answers.len()
+        );
     }
 }
 
@@ -123,7 +136,10 @@ pub fn main() {
     {
         let byte = |at| u8::from_str_radix(&input[2 * at..2 * at + 2], 16).expect("hexadecimal");
         let input: Vec<u8> = (0..input.len() / 2).map(byte).collect();
-        let (_, real, port) = SCRIPTS.into_iter().find(|it| it.0 == script).expect("a script");
+        let (_, real, port) = SCRIPTS
+            .into_iter()
+            .find(|it| it.0 == script)
+            .expect("a script");
         println!("{} {}", real(&input), port(&input));
         return;
     }

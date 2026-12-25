@@ -538,6 +538,29 @@ fn one_rule_ranks_all_groups() {
     }
 }
 
+/// A peer that breaks a rule while a group's time runs leaves nothing to wait for, or a driver that ends the session would never
+/// sleep.
+#[test]
+fn nothing_is_due_in_a_closed_session() {
+    let mut peer = Peer::new(config(MANY, RangeLimits::new()));
+    let track = peer.track("v", Info::new(), 0..1);
+    let at = peer.ask("v", &[live(Some(1000))]);
+    let group = peer.end.begin(track, 1).unwrap();
+    assert_eq!(peer.end.write(group, &[1], 1), Some(1));
+    peer.drive();
+    peer.put(track, 2);
+    peer.drive();
+    assert_eq!(peer.end.due(), 1000);
+    // It has no such range.
+    let edit = Edit {
+        remove: vec![7],
+        ..Edit::default()
+    };
+    peer.change(at, &edit);
+    assert!(matches!(peer.others.last(), Some(Event::Close(_))));
+    assert_eq!(peer.end.due(), u64::MAX);
+}
+
 /// The application hears that a subscriber wants a new group, unless its track never makes one for that.
 #[test]
 fn a_subscriber_asks_for_a_new_group() {

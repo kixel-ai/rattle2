@@ -38,6 +38,8 @@ struct Wish {
 /// Before which frame a stream stops, or `u64::MAX`.
 #[derive(Clone, Copy)]
 struct Stop {
+    /// The frame that the stream starts with.
+    first: u64,
     now: u64,
     /// The least of those before that its group had got to, so that the stream may have stopped there.
     reached: u64,
@@ -427,7 +429,7 @@ impl Audit {
         self.sent.insert(key, rank);
         let stop = self.stop(key).unwrap_or(u64::MAX);
         let was_finished = matches!(self.shown.get(&key), Some(it) if it.is_finished);
-        self.open.insert(key, Stop { now: stop, reached: u64::MAX, gone: 0, was_finished });
+        self.open.insert(key, Stop { first: self.first(key), now: stop, reached: u64::MAX, gone: 0, was_finished });
         Ok(())
     }
 
@@ -468,6 +470,7 @@ impl Audit {
             let Some(now) = self.stop(key) else { continue };
             let frames = self.frames(key);
             if let Some(it) = self.open.get_mut(&key) {
+                let frames = frames.max(it.first);
                 if frames >= it.now {
                     it.reached = it.reached.min(it.now);
                 }
@@ -572,7 +575,7 @@ impl Audit {
             }
         }
         'open: for (key, stop) in self.open.iter() {
-            if matches!(self.shown.get(key), Some(it) if it.frames >= stop.now) {
+            if self.frames(*key).max(stop.first) >= stop.now {
                 return Err(85);
             }
         }

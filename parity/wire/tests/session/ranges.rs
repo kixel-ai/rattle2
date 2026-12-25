@@ -25,6 +25,7 @@ const PAUSE: u64 = 10;
 
 const CANCEL: u32 = 0x1;
 const NOT_FOUND: u32 = 0x33;
+const OLD: u32 = 0x34;
 const EVICTED: u32 = 0x35;
 
 type Sender = <memory::Session as moq_net::transport::poll::Session>::SendStream;
@@ -173,7 +174,8 @@ impl Peer {
                     for key in from..end {
                         // The first word counts.
                         if let Some(before) = said.lost.get(&key) {
-                            said.twice.get_or_insert((key, *before, why));
+                            let twice = format!("{key} is lost twice: {before:?} {why:?}");
+                            said.repeats.get_or_insert(twice);
                         } else {
                             said.lost.insert(key, why);
                         }
@@ -189,8 +191,12 @@ impl Peer {
             if let Some(slice) = slice(&it.bytes) {
                 said.check(slice.subscription == 3, || "another's group".to_string());
                 let key = slice.key;
-                let before = said.streams.insert(key, (slice, it.over));
-                said.check(before.is_none(), || format!("{key} has two streams"));
+                if said.streams.contains_key(&key) {
+                    said.repeats
+                        .get_or_insert(format!("{key} has two streams"));
+                } else {
+                    said.streams.insert(key, (slice, it.over));
+                }
             }
         }
         said
@@ -207,8 +213,8 @@ struct Said {
     over: Option<Over>,
     /// The first rule that it broke, whatever the other one says.
     broken: Option<String>,
-    /// A group that it named a second time, and as what.
-    twice: Option<(u64, Why, Why)>,
+    /// A group that it named a second time, or gave another stream.
+    repeats: Option<String>,
 }
 
 impl Said {
@@ -254,9 +260,42 @@ impl Said {
         Some(first).filter(|it| *it < end)
     }
 
-    /// Takes our word for what the two judge differently: with `joins`, whether a group that was too old where a `Joined` range starts is lost for good, and what comes of the
-    /// `late` groups, which weren't there after an update, when there was a newer one.
-    fn agree(&mut self, ours: &Said, joins: bool, late: &BTreeSet<u64>) {
+    /// Takes our word for what the two judge differently: with `joins`, whether a group that was too old where a `Joined` range
+    /// starts is lost for good, and what comes of the `late` groups, which weren't there after an update, when there was a newer one.
+    /// With `retunes`, one of several ranges got another max age, and whether that makes a group too old that is under way.
+    fn agree(
+        &mut self,
+        ours: &Said,
+        ends: &[u64],
+        (joins, retunes): (bool, bool),
+        late: &BTreeSet<u64>,
+    ) {
+        for (key, (slice, over)) in &self.streams {
+            // At the end they name some groups that they sent, too.
+            if slice.end.is_some() && *over == Some(Over::Fin) {
+                self.lost.remove(key);
+            }
+        }
+        for (key, its) in &ours.streams {
+            // They may end one that no range has any more where one that has no group ends.
+            let is_cut = |it: &(Slice, Option<Over>)| {
+                it.0.end.is_none() && it.1 == Some(Over::Fin)
+            };
+            if !ours.has(*key, ends) && self.streams.get(key).is_some_and(is_cut) {
+                self.streams.insert(*key, its.clone());
+            }
+        }
+        for (key, its) in ours.streams.iter().filter(|_| retunes) {
+            let is_old = |it: Option<&(Slice, Option<Over>)>| {
+                it.is_some_and(|(_, over)| *over == Some(Over::Reset(OLD)))
+            };
+            if is_old(Some(its)) != is_old(self.streams.get(key)) {
+                self.streams.insert(*key, its.clone());
+                if let Some(why) = ours.lost.get(key) {
+                    self.lost.insert(*key, *why);
+                }
+            }
+        }
         for (key, why) in &ours.lost {
             let is_old = joins && matches!(why, Why::Old(_)) && !ours.streams.contains_key(key);
             if is_old && self.streams.remove(key).is_some() {
@@ -705,7 +744,7 @@ impl Case {
         if !self.ranges.iter().all(|it| ask(&mut live, it, 0)) {
             return false;
         }
-        self.before.iter().chain(&self.after).all(|step| match step {
+        let is_fair = self.before.iter().chain(&self.after).all(|step| match step {
             Step::Put(key) | Step::Begin(key) => {
                 if made.is_empty() {
                     known.extend(0..*key);
@@ -723,16 +762,17 @@ impl Case {
             Step::Abort(key) => open.remove(key) && made.last() > Some(key),
             Step::Update(edit) => {
                 let newest = known.last().copied().unwrap_or(0);
-                let is_added = edit.add.iter().all(|it| ask(&mut live, it, newest));
                 let is_removed = edit.remove.iter().all(|id| live.remove(id).is_some());
                 let is_retuned = edit.retune.iter().all(|(id, _, _, age)| {
                     live.get(id)
                         .is_some_and(|is_live| *is_live || age.is_none())
                 });
+                let is_added = edit.add.iter().all(|it| ask(&mut live, it, newest));
                 is_added && is_removed && is_retuned && !live.is_empty()
             }
             Step::Wait(_) | Step::End | Step::Fin => true,
-        })
+        });
+        is_fair && open.is_empty()
     }
 
     /// The first step after which the two publishers said something else, and what.
@@ -750,9 +790,9 @@ impl Case {
             ranges.iter().chain(added.flatten())
         };
         let [mut theirs, ours] = both(before, ranges, after);
-        // moq-net may name a group again once an update adds a range that has it, and the draft has each named once.
-        if let Some(twice) = ours.iter().find_map(|it| it.twice) {
-            return Some(format!("ours is lost twice: {twice:?}"));
+        // moq-net may name a group again or send it again once an update adds a range that has it. The draft has neither.
+        if let Some(it) = ours.iter().find_map(|it| it.repeats.as_ref()) {
+            return Some(format!("ours: {it}"));
         }
         for (name, all) in [("theirs", &theirs), ("ours", &ours)] {
             for (at, it) in all.iter().enumerate() {
@@ -778,9 +818,9 @@ impl Case {
                 late.extend((0..next).filter(|it| !known.contains(it)));
             }
         }
-        for (it, ours) in theirs.iter_mut().zip(&ours) {
-            it.agree(ours, joins, &late);
-        }
+        let mut retunes = before.iter().chain(after);
+        let retunes = asked().count() > 1
+            && retunes.any(|it| matches!(it, Step::Update(edit) if !edit.retune.is_empty()));
         let count = after.len();
         let has = |what: fn(&Step) -> bool| after.iter().any(what);
         // While a group is open, we wait with what may be in it.
@@ -808,6 +848,9 @@ impl Case {
                 }
                 ends.extend(edit.add.iter().map(end));
             }
+        }
+        for (it, ours) in theirs.iter_mut().zip(&ours) {
+            it.agree(ours, &ends, (joins, retunes), &late);
         }
         let made = before.iter().chain(after).filter_map(|it| match it {
             Step::Put(key) | Step::Begin(key) => Some(*key),
@@ -1285,6 +1328,19 @@ fn shrink(mut case: Case) -> Case {
         for at in 0..case.before.len() {
             let mut it = case.clone();
             it.before.remove(at);
+            others.push(it);
+        }
+        // A whole group in place of one that goes on.
+        for at in 0..case.before.len() + case.after.len() {
+            let mut it = case.clone();
+            let begun = it.before.iter_mut().chain(&mut it.after).nth(at).unwrap();
+            let Step::Begin(key) = *begun else { continue };
+            *begun = Step::Put(key);
+            for steps in [&mut it.before, &mut it.after] {
+                steps.retain(
+                    |it| !matches!(it, Step::Frame(its) | Step::Finish(its) | Step::Abort(its) if *its == key),
+                );
+            }
             others.push(it);
         }
         for at in 0..case.ranges.len() {

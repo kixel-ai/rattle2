@@ -327,7 +327,13 @@ impl<F: Framing> GroupOut<F> {
                 return false;
             }
             match engine.poll(self.reader, waker) {
-                Step::Wait(_) => return false,
+                Step::Wait(_) => {
+                    if self.slice.end.is_some_and(|end| self.slice.first >= end) {
+                        // An update left it nothing of the group.
+                        self.finish(false);
+                    }
+                    return false;
+                }
                 Step::Chunk { len, left } => {
                     if self.next >= self.slice.first {
                         if self.frames.left() == 0 {

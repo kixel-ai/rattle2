@@ -251,6 +251,9 @@ impl Session {
 
     /// When a group's time is up, whose stream may be stuck or which has none yet, in the engine's ticks.
     pub fn due_group(&self, engine: &Engine) -> u64 {
+        if self.is_closed {
+            return u64::MAX;
+        }
         let mut due = u64::MAX;
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };

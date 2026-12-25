@@ -1,0 +1,122 @@
+//! What each feed of a track still owes.
+
+use crate::command::Command;
+use crate::sets::{meet, take};
+use rangemap::set::RangeSet;
+
+/// A subscription to one source, or an ask for some groups of it.
+#[derive(Drop)]
+pub struct Feed {
+    pub(crate) id: u64,
+    pub(crate) source: u64,
+    /// The groups that it may still bring. Others that it brings aren't taken.
+    pub(crate) owes: RangeSet,
+}
+
+/// Whether the feed may write this group.
+pub(crate) fn writes(feeds: &Vec<Feed>, id: u64, key: u64) -> bool
+    ensures { result ≡ specs.is_written id key feeds.now }
+{
+    'feeds: for feed in feeds.iter() {
+        if feed.id == id && feed.owes.contains(key) {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn source_of(feeds: &Vec<Feed>, id: u64) -> Option<u64> {
+    'feeds: for feed in feeds.iter() {
+        if feed.id == id {
+            return Some(feed.source);
+        }
+    }
+    None
+}
+
+/// What is wanted, and neither settled nor owed by a feed, or by one of this source if there is `of` one.
+pub(crate) fn needs(wanted: &RangeSet, settled: &RangeSet, feeds: &Vec<Feed>, of: Option<u64>) -> RangeSet
+    ensures {
+        (key : ℕ) → specs.covers result key
+          ≡ (not (specs.is_owed_of of key feeds.now) && (not (specs.covers settled.now key) && specs.covers wanted.now key))
+    }
+{
+    let mut left = wanted.clone();
+    take(&mut left, settled);
+    'feeds: for feed in feeds.iter() {
+        if of.is_none_or(|source| feed.source == source) {
+            take(&mut left, &feed.owes);
+        }
+    }
+    left
+}
+
+/// A new route brings the groups from `from` on, so none of these does any more.
+pub(crate) fn cap(feeds: Vec<Feed>, from: u64, out: &mut Vec<Command>) -> Vec<Feed>
+    ensures owed { (id key : ℕ) → specs.is_written id key result ≡ (ltb key from && specs.is_written id key feeds) }
+    ensures under { (source : ℕ) → specs.AreUnder (Some source) from result }
+    ensures told { specs.Grows out.old out.new }
+{
+    let mut kept = Vec::new();
+    'feeds: for feed in feeds {
+        let Feed { id, source, mut owes } = feed;
+        owes.remove(&(from..u64::MAX));
+        out.push(Command::Cap { feed: id, end: from });
+        kept.push(Feed { id, source, owes });
+    }
+    kept
+}
+
+/// This feed brings none of these after all.
+pub(crate) fn forgo(feeds: Vec<Feed>, id: u64, less: &RangeSet) -> Vec<Feed>
+    ensures owed {
+        (other key : ℕ) → specs.is_written other key result
+          ≡ (not (eqb other id && specs.covers less.now key) && specs.is_written other key feeds)
+    }
+    ensures left {
+        (key : ℕ) → specs.is_owed key feeds ≡ true → specs.is_owed key result ≡ false
+          → (specs.is_written id key feeds ≡ true) × (specs.covers less.now key ≡ true)
+    }
+    ensures under { (route : Option ℕ) (from : ℕ) → specs.AreUnder route from feeds → specs.AreUnder route from result }
+{
+    let mut kept = Vec::new();
+    'feeds: for feed in feeds {
+        let Feed { id: own, source, mut owes } = feed;
+        if own == id {
+            take(&mut owes, less);
+        }
+        kept.push(Feed { id: own, source, owes });
+    }
+    kept
+}
+
+/// This source is gone, and all of its feeds with it.
+pub(crate) fn leave(feeds: Vec<Feed>, gone: u64) -> Vec<Feed>
+    ensures under { (route : Option ℕ) (from : ℕ) → specs.AreUnder route from feeds → specs.AreUnder route from result }
+    ensures free { (from : ℕ) → specs.AreUnder (Some gone) from feeds → specs.AreUnder None from result }
+{
+    let mut kept = Vec::new();
+    'feeds: for feed in feeds {
+        if feed.source != gone {
+            kept.push(feed);
+        }
+    }
+    kept
+}
+
+/// Ends each feed that brings nothing that is still `needed`, but for `live`, which may bring what is to come.
+pub(crate) fn retire(feeds: Vec<Feed>, live: Option<u64>, needed: &RangeSet, out: &mut Vec<Command>) -> Vec<Feed>
+    ensures owed { (key : ℕ) → specs.covers needed.now key ≡ true → specs.is_owed key feeds ≡ true → specs.is_owed key result ≡ true }
+    ensures under { (route : Option ℕ) (from : ℕ) → specs.AreUnder route from feeds → specs.AreUnder route from result }
+    ensures told { specs.Grows out.old out.new }
+{
+    let mut kept = Vec::new();
+    'feeds: for feed in feeds {
+        if live == Some(feed.id) || meet(&feed.owes, needed) {
+            kept.push(feed);
+        } else {
+            out.push(Command::Stop { feed: feed.id });
+        }
+    }
+    kept
+}

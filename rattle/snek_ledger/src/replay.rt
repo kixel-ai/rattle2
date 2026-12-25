@@ -87,6 +87,12 @@ impl Reader<'_> {
     }
 
     pub fn ledger(&mut self) -> Option<Ledger> {
+        let (toolchain, steps) = self.plan()?;
+        Some(Ledger::new(toolchain, steps))
+    }
+
+    /// What every step uses, and the steps.
+    pub fn plan(&mut self) -> Option<(Toolchain, Vec<Step>)> {
         let toolchain = Toolchain {
             compiler: self.digest()?,
             stdlib: self.text()?,
@@ -106,7 +112,7 @@ impl Reader<'_> {
                 is_foreign: self.flag()?,
             });
         }
-        Some(Ledger::new(toolchain, steps))
+        Some((toolchain, steps))
     }
 
     fn place(&mut self) -> Option<Place> {

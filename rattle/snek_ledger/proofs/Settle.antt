@@ -4,12 +4,12 @@ mod Settle ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, has_some, same_or_not
 use Rattle.snek_ledger.crate.needs as needs
-from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed, holds, same_some
+from Rattle.snek_ledger.specs.Lemmas.Trees use at_copies, holds, none_taken, same_some
 from Rattle.snek_ledger.specs.Runs use AllHold, Names
 from Rattle.snek_ledger.specs.Steps use at
-from RattleGenerated.Prelude use Some, false, inl, inr, length, true, ◌<◌, ◌≡◌, ◌≤◌
-from native.List use set
-from std.Path use ap, sym, ◌∙◌, subst
+from RattleGenerated.Prelude use Some, [], false, inl, inr, length, true, ℕ, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use replicate, set, take
+from std.Path use ap, subst, sym, ◌∙◌
 
 pub settle-rests-returns {𝓁} : needs.settle-rests-returns-goal {𝓁}
 settle-rests-returns known _ id needed =
@@ -21,13 +21,35 @@ settle-is_closed-returns known _ input id there from =
     let below = at_bound known.args.inputs.now there.0 there.1 in
     known.inputs.invariant.0 there.0 id input omega there.1 from
 
-pub settle-marked-steps-preserved {𝓁} : needs.settle-marked-steps-preserved-goal {𝓁}
-settle-marked-steps-preserved known =
-    (λ id is. elim (at_pushed known.steps.marks false id (sym (ap (λ it. at it id) known.push.ensures.value) ∙ is)) [
-        | inl before ↦ known.steps.invariant.0 id before
-        | inr same ↦ absurd (grind_qf only same)
-      ],
-      omega)
+pub settle-marked-needs-init {𝓁} : needs.settle-marked-needs-init-goal {𝓁}
+settle-marked-needs-init known =
+    let count = known.args.count in let old = known.new-marks.result in
+    let copies : known.borrow-resize_with_copies.new ≡ replicate (count - length old) false =
+      known.resize_with_copies.ensures.value
+      ∙ ap (λ it. it ++ replicate (count - length old) false) (ap (take count) known.new-marks.ensures.value ∙ none_taken count) in
+    (λ id is. absurd (at_copies (count - length old) id (sym (ap (λ it. at it id) copies) ∙ is)), omega)
+
+pub settle-is_sound-returns {𝓁} : needs.settle-is_sound-returns-goal {𝓁}
+settle-is_sound-returns known yes_it_is marked id there =
+    let it = known.args.it.now in let step = known.element-value.value in
+    let same : known.element-needs.value ≡ id = same_some (sym known.element-needs.is ∙ there) in
+    let is_step : at it.steps id ≡ Some step =
+      ap (at it.steps) (sym same) ∙ ap (λ it. at it known.element-needs.value) (sym known.deref-step.ensures.value) ∙ known.element-value.is in
+    elim known.after-if-is_done.branch [
+    | inr way ↦ absurd (grind_qf only (yes_it_is, way.value-is))
+    | inl way ↦ elim known.match-deref.branch [
+      | inr other ↦ absurd (grind_qf only (way.if-is_done.is, other.is_done-is))
+      | inl done ↦ record {
+          step = step; files = done.in-Done.field-0; is_step = is_step;
+          is_done = ap (at it.states) (sym same) ∙ ap (λ it. at it known.element-needs.value) (sym known.deref.ensures.value)
+            ∙ known.element-value-2.is ∙ ap Some done.in-Done.is;
+          fine = way.is_fine.ensures.value way.if-is_fine.is step (ap (at it.steps) same ∙ is_step);
+          closed = λ input other inside from. marked other (way.is_closed.ensures.value way.if-is_closed.is input other
+            (inside.0, ap (λ it. at it inside.0) way.deref-then-is_fine.ensures.value ∙ inside.1) from);
+          whole = way.is_whole.ensures.value way.if-is_whole.is
+        }
+      ]
+    ]
 
 pub settle-marked-needs-preserved {𝓁} : needs.settle-marked-needs-preserved-goal {𝓁}
 settle-marked-needs-preserved known =

@@ -2,15 +2,15 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc
-from RattleGenerated.Prelude use Some, false, length, take, true, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Some, drop, false, length, take, true, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 from Rattle.snek_ledger.specs.Steps use Has, at
 from Rattle.snek_plan.crate.given use
-    covers-all_before-given, covers-are_apart-given, covers-are_in-given, covers-are_libraries-given, covers-are_ours-given,
+    covers-all_before-given, covers-are_all-given, covers-are_apart-given, covers-are_in_order-given, covers-are_in-given, covers-are_libraries-given, covers-are_ours-given,
     covers-are_same-given, covers-comes_before-given, covers-is_before-given, covers-is_chain-given, covers-is_in-given,
-    covers-is_name-given, crates-is_one_of-given, steps-all_bodies-given, steps-all_typings-given, steps-contracts_below-given,
+    covers-is_name-given, covers-place_of-given, covers-reads-given, crates-is_one_of-given, memo-are_files-given, memo-are_used-given, memo-files_like-given, memo-used-given, steps-all_bodies-given, steps-all_typings-given, steps-contracts_below-given,
     steps-interfaces-given, steps-logic-given, steps-name-given, steps-see-given
 from Rattle.snek_plan.specs.Crates use is_one_of
-from Rattle.snek_plan.specs.Plans use IsLibrary, IsNew, IsNobody, IsPlaced, IsSomebody, is_letter
+from Rattle.snek_plan.specs.Plans use IsLess, IsLibrary, IsNew, IsNobody, IsPlaced, IsSomebody, is_letter, used
 from Rattle.snek_plan.specs.Steps use
     all_bodies, all_typings, contracts_below, each_contracts, each_interface, interfaces, libraries, logic, name, see
 
@@ -67,8 +67,10 @@ abbrev pub covers-are_libraries {𝓁} : covers-are_libraries-given {𝓁, _}
 covers-are_libraries = record {
   crates = λ now.
     ((k : _) (own : _) → k < now.i → at now.made.now k ≡ Some own
-      → (one : _) × (at now.of.now.chain k ≡ Some one) × IsLibrary now.it.now.steps now.needs.now now.of.now.logic now.made.now one own)
-    × (now.i ≤ length now.made.now);
+      → (one : _) × (at now.of.now.chain k ≡ Some one) × IsLibrary now.args.plan.old.it.now.steps now.needs.now now.of.now.logic now.made.now one own)
+    × (now.i ≤ length now.made.now)
+    × (now.plan.old.it ≡ now.args.plan.old.it)
+    × (now.shares ≡ true → now.of.now.logic ≡ now.plan.old.logic);
   crates-measure = λ now. length now.made - now.i;
 }
 
@@ -141,4 +143,61 @@ covers-is_name = record {
   letters = λ now.
     ((k : _) (letter : _) → k < now.i → at now.name.now k ≡ Some letter → is_letter letter ≡ true) × (now.i ≤ length now.name.now);
   letters-measure = λ now. length now.name - now.i;
+}
+
+-- Those before are all found, and whatever is marked is wanted.
+abbrev pub covers-reads {𝓁} : covers-reads-given {𝓁, _}
+covers-reads = record {
+  wanted = λ now.
+    ((k : _) (one : _) → k < now.i → at now.wanted.now k ≡ Some one → Has now.inputs.now one)
+    × ((k : _) → at now.found k ≡ Some true → (one : _) × (at now.inputs.now k ≡ Some one) × Has now.wanted.now one)
+    × (length now.found ≡ length now.inputs.now) × (now.i ≤ length now.wanted.now);
+  wanted-measure = λ now. length now.wanted - now.i;
+}
+
+abbrev pub covers-are_all {𝓁} : covers-are_all-given {𝓁, _}
+covers-are_all = record {
+  them = λ now. ((k : _) → k < now.i → at now.them.now k ≡ Some true) × (now.i ≤ length now.them.now);
+  them-measure = λ now. length now.them - now.i;
+}
+
+abbrev pub covers-are_in_order {𝓁} : covers-are_in_order-given {𝓁, _}
+covers-are_in_order = record {
+  inputs = λ now.
+    ((j k : _) (a b : _) → j < k → k < now.i → at now.inputs.now j ≡ Some a → at now.inputs.now k ≡ Some b → IsLess a.path b.path)
+    × (now.i ≤ length now.inputs.now);
+  inputs-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub covers-place_of {𝓁} : covers-place_of-given {𝓁, _}
+covers-place_of = record {
+  halves = λ now. (now.first ≤ now.end) × (now.end ≤ length now.inputs.now);
+  halves-measure = λ now. now.end - now.first;
+}
+
+abbrev pub memo-are_files {𝓁} : memo-are_files-given {𝓁, _}
+memo-are_files = record {
+  files = λ now. (take now.i now.some.now ≡ take now.i now.others.now) × (now.i ≤ length now.some.now);
+  files-measure = λ now. length now.some - now.i;
+}
+
+abbrev pub memo-files_like {𝓁} : memo-files_like-given {𝓁, _}
+memo-files_like = record {
+  files = λ now. (now.all ≡ take now.i now.files.now) × (now.i ≤ length now.files.now);
+  files-measure = λ now. length now.files - now.i;
+}
+
+abbrev pub memo-are_used {𝓁} : memo-are_used-given {𝓁, _}
+memo-are_used = record {
+  made = λ now.
+    (used now.below.now now.made.now ≡ take now.at now.uses.now ++ used now.below.now (drop now.i now.made.now))
+    × (now.at ≤ length now.uses.now) × (now.i ≤ length now.made.now);
+  made-measure = λ now. length now.made - now.i;
+}
+
+abbrev pub memo-used {𝓁} : memo-used-given {𝓁, _}
+memo-used = record {
+  made = λ now.
+    (used now.below.now now.made.now ≡ now.uses ++ used now.below.now (drop now.i now.made.now)) × (now.i ≤ length now.made.now);
+  made-measure = λ now. length now.made - now.i;
 }

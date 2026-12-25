@@ -6,8 +6,8 @@ from Rattle.snek_ledger.types use
     Done, File, command-BODIES as BODIES, command-TYPING as TYPING, command-VERDICT as VERDICT, ledger-Input as Input, ledger-Ledger as Ledger,
     ledger-Source as Source, ledger-State as State, ledger-Step as Step, ledger-Toolchain as Toolchain, settle-Place as Place
 use Rattle.snek_ledger.types as types
-from RattleGenerated.Prelude use Bool, None, Option, Some, cond, not, true, ◌&&◌, ◌||◌
-from native.List use get_elem?
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, false, not, true, ◌&&◌, ◌||◌
+from native.List use get_elem?, length
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -63,6 +63,11 @@ abbrev pub asked : Ledger → ℕ → Option Request
 asked it id = ask it.toolchain (at it.steps id) (λ step. read_all it.states step.inputs)
 
 -- ---- Which steps a claim may rest on
+
+-- What a ledger keeps of each command, so that it reads that once.
+pub record AreRead (steps : List Step) (are_proofs : List Bool) : Type 0 where
+  pub each : (id : ℕ) (step : Step) → at steps id ≡ Some step → at are_proofs id ≡ Some (proves false step.command)
+  pub long : length are_proofs ≡ length steps
 
 -- A step of Rattle's that proves, from nothing but its inputs. If the proof `assumes`, it may also prepare foreign code.
 abbrev pub is_fine : Bool → Step → Bool

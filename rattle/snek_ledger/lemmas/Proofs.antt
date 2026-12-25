@@ -1,10 +1,11 @@
 -- What a command that proves can't have: a word that makes it a trial, or that takes an axiom.
 from Prim.Native.Nat use ℕ, suc, zero
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
-from Rattle.snek_ledger.specs.Commands use Text, are_known, is_known, is_one_of, is_same, proves, STEPS
+from Rattle.snek_ledger.specs.Commands use
+    ASSUMING, NAMING, SETTINGS, STEPS, Text, are_known, is_known, is_one_of, is_option, is_same, proves
 from Rattle.snek_ledger.specs.Steps use Has, at
 from Rattle.snek_ledger.types use command-RATTLE as RATTLE
-from RattleGenerated.Prelude use Bool, Some, eqb, false, true, ◌&&◌
+from RattleGenerated.Prelude use Bool, Some, eqb, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -68,3 +69,29 @@ no_trial true command is =
 
 pub no_axiom : (command : List Text) → proves false command ≡ true → Has command AXIOM → ⊥
 no_axiom command is = refused false command AXIOM refl refl refl is
+
+-- ---- With axioms, no less proves
+
+all_true : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+all_true one other = (λ j. one j && other j)
+
+widens : (option named set taken assumes : Bool) → (not option || named || set || (false && taken)) ≡ true
+    → (not option || named || set || (assumes && taken)) ≡ true
+widens false _ _ _ _ _ = refl
+widens true true _ _ _ _ = refl
+widens true false true _ _ _ = refl
+widens true false false _ _ is = absurd (grind_qf only is)
+
+all_widen : (assumes : Bool) (words : List Text) → are_known false words ≡ true → are_known assumes words ≡ true
+all_widen _ [] _ = refl
+all_widen assumes (word ∷ rest) is =
+    let parts = both (is_known false word) (are_known false rest) is in
+    all_true (widens (is_option word) (is_one_of NAMING word) (is_one_of SETTINGS word) (is_one_of ASSUMING word) assumes parts.0)
+      (all_widen assumes rest parts.1)
+
+pub no_less : (assumes : Bool) (command : List Text) → proves false command ≡ true → proves assumes command ≡ true
+no_less _ [] is = absurd (grind_qf only is)
+no_less _ (_ ∷ []) is = absurd (grind_qf only is)
+no_less assumes (first ∷ step ∷ rest) is =
+    let parts = both (is_same first RATTLE && is_one_of STEPS step) (are_known false rest) is in
+    all_true parts.0 (all_widen assumes rest parts.1)

@@ -1,0 +1,153 @@
+//! What became of each group that a subscription asked for.
+
+use rangemap::set::RangeInclusiveSet;
+
+/// How many runs of groups it tells apart, as many as `moq-net` does.
+pub const RUNS_MAX: usize = 4096;
+
+/// The groups that got a stream, are covered by the end of another one, or were named as lost. A group gets in once, and
+/// never out again, so none gets two of these.
+///
+/// Whoever sends or names a group does so by [`send`](Account::send) or [`name`](Account::name), which say no if anything was
+/// said of it before.
+#[derive(Drop)]
+pub struct Account {
+    keys: RangeInclusiveSet,
+    /// It was one run too many. It has every group then, so nothing is ever sent or named again.
+    is_closed: bool,
+    ghost bounded: { length keys ≤ types.account-RUNS_MAX },
+}
+
+/// Groups that were just added as lost. It is linear, so whoever has it can only say so.
+pub struct Named {
+    first: u64,
+    last: u64,
+    ghost some: { first ≤ last },
+}
+
+impl Named {
+    /// From the first up to the last.
+    pub fn into_run(self) -> (u64, u64)
+        ensures { result ≡ (self.first, self.last) }
+    {
+        let Named { first, last } = self;
+        (first, last)
+    }
+}
+
+impl Account {
+    pub fn new() -> Account
+        ensures { (result.keys ≡ []) × (result.is_closed ≡ false) }
+    {
+        Account { keys: RangeInclusiveSet::new(), is_closed: false }
+    }
+
+    /// How many runs it has.
+    #[inline]
+    pub fn runs(&self) -> usize
+        ensures { result ≤ types.account-RUNS_MAX }
+    {
+        self.keys.len()
+    }
+
+    /// Whether it was one run too many, so that it can't tell any more what was said.
+    #[inline]
+    pub fn is_closed(&self) -> bool
+        ensures { result ≡ self.now.is_closed }
+    {
+        self.is_closed
+    }
+
+    #[inline]
+    pub fn has(&self, key: u64) -> bool
+        ensures { result ≡ specs.has self.now key }
+    {
+        self.is_closed || self.keys.contains(key)
+    }
+
+    /// The groups around this one that it has, if it has this one.
+    #[inline]
+    pub fn run(&self, key: u64) -> Option<(u64, u64)>
+        ensures { elim result [ Some it ↦ (it.0 ≤ key) × (key ≤ it.1) | None ↦ specs.has self.now key ≡ false ] }
+    {
+        if self.is_closed {
+            return Some((0, u64::MAX));
+        }
+        let run = self.keys.get(key)?;
+        Some((*run.start(), *run.end()))
+    }
+
+    /// Adds these, up to the last. False if they were too many runs, and then it closes.
+    fn add(&mut self, from: u64, last: u64) -> bool
+        requires { from ≤ last }
+        ensures { cond result (specs.Adds from last self.old self.new) (self.new.is_closed ≡ true) }
+        ensures grows { specs.Grows self.old self.new }
+    {
+        let mut keys = std::mem::replace(&mut self.keys, RangeInclusiveSet::new());
+        keys.insert(&(from..=last));
+        // One more run at most, and there was room for that.
+        if keys.len() > RUNS_MAX {
+            self.is_closed = true;
+            return false;
+        }
+        self.keys = keys;
+        true
+    }
+
+    /// This group gets a stream. False if anything was said of it before.
+    pub fn send(&mut self, key: u64) -> bool
+        ensures { result ≡ true → (specs.has self.old key ≡ false) × (specs.has self.new key ≡ true) }
+        ensures grows { specs.Grows self.old self.new }
+    {
+        !self.has(key) && self.add(key, key)
+    }
+
+    /// The end of a group says that there is none here, up to the last.
+    pub fn cover(&mut self, from: u64, last: u64) -> bool
+        ensures { result ≡ true → specs.All from (last + 1) self.new }
+        ensures grows { specs.Grows self.old self.new }
+    {
+        from > last || self.add(from, last)
+    }
+
+    /// The first run of groups from `from` up to `last` of which nothing was said.
+    pub fn missing(&self, from: u64, last: u64) -> Option<(u64, u64)>
+        ensures {
+            elim result [
+                Some it ↦ (from ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ last) × specs.None it.0 (it.1 + 1) self.now × specs.All from it.0 self.now
+                | None ↦ specs.All from (last + 1) self.now
+            ]
+        }
+    {
+        if self.is_closed || from > last {
+            return None;
+        }
+        let gap = self.keys.gaps(&(from..=last)).next()?;
+        Some((*gap.start(), *gap.end()))
+    }
+
+    /// The first run of these groups of which nothing was said, which the caller has to name now. `None` if there is none, or if it
+    /// was one run too many.
+    pub fn name(&mut self, from: u64, last: u64) -> Option<Named>
+        ensures {
+            elim result [
+                Some it ↦ (from ≤ it.first) × (it.last ≤ last) × specs.None it.first (it.last + 1) self.old × specs.All from (it.last + 1) self.new
+                | None ↦ specs.All from (last + 1) self.new
+            ]
+        }
+        ensures grows { specs.Grows self.old self.new }
+    {
+        let (first, end) = self.missing(from, last)?;
+        if !self.add(first, end) {
+            return None;
+        }
+        Some(Named { first, last: end })
+    }
+
+    /// Whether something was said of all of them.
+    pub fn has_all(&self, from: u64, last: u64) -> bool
+        ensures { result ≡ true → specs.All from (last + 1) self.now }
+    {
+        self.missing(from, last).is_none()
+    }
+}

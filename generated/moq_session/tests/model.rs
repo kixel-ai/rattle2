@@ -19,8 +19,8 @@ use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
 use moq_session as session;
 use moq_session::{
     Announced, Config, DatagramReader, DatagramTrack, Endpoint, Event, Found, Head, HeadersReader,
-    Identity, Inflated, Inflater, Info, Limits, Listed, Origin, Probing, Reader, Rights, Sending,
-    Start, Step, Stream, Token, Track, Written,
+    Identity, Inflated, Inflater, Info, Limits, Listed, Origin, Probing, RangeLimits, Reader,
+    Rights, Sending, Start, Step, Stream, Token, Track, Written,
 };
 
 #[path = "../../session_model.rs"]
@@ -52,9 +52,6 @@ const GOING_AWAY: u32 = 0x4;
 
 /// How long rights last, and a drain. The timer may fire right away, as nobody says how long anything else takes.
 const WHILE: u64 = 100;
-
-/// What it says to a subscriber of a track that it closed.
-const EVICTED: u32 = 0x35;
 
 /// The only group of the other broadcast's track.
 const RIVAL: u64 = 9;
@@ -415,6 +412,7 @@ impl End {
         let has_tokens = matches!(scene.life, Life::Expires | Life::Retries);
         let config = Config {
             limits,
+            ranges: RangeLimits::new(),
             is_client: side == SUBSCRIBER,
             takes_tokens: has_tokens,
             probing: Probing::None,
@@ -941,6 +939,8 @@ impl World {
                     answers.push(Input::Subscribe);
                 }
                 Event::Granted(_) | Event::Denied(_, _) | Event::Goaway(_) | Event::Setup(_) => {}
+                // Which stream goes first is up to the scene, whatever an update makes of it.
+                Event::Priority { .. } => {}
                 Event::Estimate(_) | Event::Target(_) => self.broken = Some("nobody probes"),
                 _ => unreachable!("`next` or `carry` handles it"),
             }
@@ -1214,7 +1214,7 @@ impl Explore for World {
                     _ if self.has_closed && self.scene.is_fed => {
                         [UNROUTABLE, INTERNAL].contains(&code)
                     }
-                    _ if self.has_closed => [UNROUTABLE, EVICTED].contains(&code),
+                    _ if self.has_closed => code == UNROUTABLE,
                     Life::Forever => !self.scene.is_offered && code == UNROUTABLE,
                     Life::Expires | Life::Retries => code == UNAUTHORIZED,
                     // Until then it serves all.
@@ -1341,8 +1341,7 @@ fn no_other_broadcast_takes_over_from_one_that_ends() {
         closes: true,
         ..NAMED
     };
-    let refused = [UNROUTABLE, EVICTED].map(Ended::Refused);
-    holds(scene, &[&[Ended::Complete], &refused[..]].concat());
+    holds(scene, &[Ended::Complete, Ended::Refused(UNROUTABLE)]);
 }
 
 /// Only announcements.

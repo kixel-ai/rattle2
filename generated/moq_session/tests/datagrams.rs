@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use moq_session::{
     Config, DatagramReader, DatagramTrack, DatagramsInfo, Endpoint, Event, Found, Identity, Info,
-    Limits, Origin, Probing, Rights, Sending, Start, Stream, Written,
+    Limits, Origin, Probing, RangeLimits, Rights, Sending, Start, Stream, Written,
 };
 
 const VIOLATION: u32 = 0x3;
@@ -98,6 +98,7 @@ fn endpoint(rights: Rights) -> Endpoint {
             streams: 256,
             groups: 32,
         },
+        ranges: RangeLimits::new(),
         is_client: true,
         takes_tokens: false,
         probing: Probing::None,

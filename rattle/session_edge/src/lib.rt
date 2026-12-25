@@ -39,6 +39,11 @@ impl Track {
     pub fn id(self) -> Id {
         self.0
     }
+
+    /// What tells it from any other that this endpoint has or had.
+    pub fn serial(self) -> u64 {
+        self.0.serial()
+    }
 }
 
 /// A group in the engine, until it is evicted.

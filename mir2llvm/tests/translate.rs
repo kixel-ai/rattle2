@@ -6,7 +6,7 @@ mod kit;
 use mir2llvm::library::check_axioms;
 use mir2llvm::{AXIOMS, Binding, Facts, Options, Request, Target};
 use rattle_ir::{interface, proof};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 /// Puts a statement in a function with a few locals, and translates it.
@@ -133,7 +133,7 @@ fn facts_are_off_unless_asked_for() {
 }
 
 /// Translates a function of this one parameter, which C calls, for each target. `written` is its type in the source, and `ty` is it in
-/// MIR, as the last of `t1` and those after it.
+/// MIR, as the last of `t1` and those after it. A `t::Object` is opaque, and a second time a handle, which has to change nothing.
 fn to_c(ty: &str, written: &str, types: &str, shapes: &str) -> Result<(), String> {
     let last = 1 + ty.matches(" term ").count();
     let mir = format!(
@@ -141,28 +141,35 @@ fn to_c(ty: &str, written: &str, types: &str, shapes: &str) -> Result<(), String
     );
     let function = format!("public_fn t::f {{\nparameter it {written}\nresult \"u32\"\n}}\n");
     let interface = interface::parse("t", &(function + shapes))?;
-    let binding = Binding {
-        exports: BTreeMap::from([("t::f".into(), "f".into())]),
-        opaque: types
-            .contains("type t::Object")
-            .then(|| "t::Object".into())
-            .into_iter()
-            .collect(),
-        ..Binding::default()
-    };
-    for target in Target::ALL {
-        let request = Request {
-            binding: Some(&binding),
-            interface: Some(&interface),
-            ..Request::default()
+    let object = types.contains("type t::Object");
+    let object: BTreeSet<_> = object.then(|| "t::Object".into()).into_iter().collect();
+    let made = [true, false].map(|is_opaque| {
+        let mut binding = Binding {
+            exports: BTreeMap::from([("t::f".into(), "f".into())]),
+            ..Binding::default()
         };
-        let options = Options {
-            target,
-            ..Options::default()
-        };
-        mir2llvm::translate(&mir, &request, &options)?;
-    }
-    Ok(())
+        *(match is_opaque {
+            true => &mut binding.opaque,
+            false => &mut binding.handles,
+        }) = object.clone();
+        let mut texts = Vec::new();
+        for target in Target::ALL {
+            let request = Request {
+                binding: Some(&binding),
+                interface: Some(&interface),
+                ..Request::default()
+            };
+            let options = Options {
+                target,
+                ..Options::default()
+            };
+            texts.push(mir2llvm::translate(&mir, &request, &options)?);
+        }
+        Ok(texts)
+    });
+    let [opaque, handle] = made;
+    assert_eq!(opaque, handle, "{written}");
+    opaque.map(|_| ())
 }
 
 /// What has no one layout in C isn't passed in some way that we made up.
@@ -427,14 +434,10 @@ fn an_opaque_type_is_only_an_address() {
 #[test]
 fn nothing_looks_into_an_opaque_type() {
     let interface = interface::parse("t", OPAQUE_SHAPES).expect("an interface");
-    let translate = |statement: &str, opaque: &str| {
+    let bound = |statement: &str, binding: Binding| {
         let mir = format!(
             "fn t::f(_0: non_null) -> non_null {{ term t0 = t::Object let _1: u64 let _2: non_null {statement} return _0 }} {OPAQUE}"
         );
-        let binding = Binding {
-            opaque: [opaque.to_string()].into(),
-            ..Binding::default()
-        };
         let request = Request {
             exports: &["t::f".to_string()],
             binding: Some(&binding),
@@ -443,6 +446,15 @@ fn nothing_looks_into_an_opaque_type() {
         };
         mir2llvm::translate(&mir, &request, &Options::default())
     };
+    let opaque = |it: &str| Binding {
+        opaque: [it.to_string()].into(),
+        ..Binding::default()
+    };
+    let handle = |it: &str| Binding {
+        handles: [it.to_string()].into(),
+        ..Binding::default()
+    };
+    let translate = |statement: &str, it: &str| bound(statement, opaque(it));
     translate("_2 = _0", "t::Object").expect("an address alone");
     for statement in [
         "_1 = load *(_0: t0).0.0",
@@ -452,7 +464,9 @@ fn nothing_looks_into_an_opaque_type() {
         "_1 = size_of t0",
         "with_storage _2: t0 { }",
     ] {
-        translate(statement, "t::Array").unwrap_or_else(|it| panic!("{statement}: {it}"));
+        for binding in [opaque("t::Array"), handle("t::Object")] {
+            bound(statement, binding).unwrap_or_else(|it| panic!("{statement}: {it}"));
+        }
         let error = translate(statement, "t::Object").expect_err(statement);
         assert!(
             error.contains("only C knows what is in t::Object, so nothing here can look into one"),
@@ -464,6 +478,17 @@ fn nothing_looks_into_an_opaque_type() {
         error.contains("t::Other can't be opaque: this program has no such type"),
         "{error}"
     );
+    let both = Binding {
+        handles: handle("t::Object").handles,
+        ..opaque("t::Object")
+    };
+    for (binding, message) in [
+        (handle("t::Other"), "t::Other can't be a handle"),
+        (both, "t::Object is opaque, so it can't be a handle"),
+    ] {
+        let error = bound("", binding).expect_err(message);
+        assert!(error.contains(message), "{error}");
+    }
 }
 
 /// What the models are made of is fine in Rattle's interpreter, and no part of a library.

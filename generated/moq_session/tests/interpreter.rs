@@ -29,7 +29,7 @@ macro_rules! agree {
 }
 
 agree! {
-    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48 feed_cases / 24
+    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48 serve_cases / 48 time_cases / 48 feed_cases / 24
 }
 
 /// Fewer with debug checks, where all of them come close to the CPU time that `snek test` lets a test binary have.

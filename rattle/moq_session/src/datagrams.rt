@@ -82,11 +82,11 @@ impl Session {
     /// The offered track of datagrams that a request names, if the peer may have it.
     fn find_datagrams(
         &self, path: &Path, identity: Option<&Identity>, node: Option<NodeName>, name: &str,
-    ) -> Result<(Id, DatagramsInfo, Permit), StreamError> {
+    ) -> Result<(Id, DatagramsInfo, u64, Permit), StreamError> {
         let (shelf, permit) = self.shelf(path, identity, node)?;
         match shelf.find(Kind::Datagrams, name) {
             Some(it) => match (it.track, it.info) {
-                (Some(track), Listed::Datagrams(info)) => Ok((track, info, permit)),
+                (Some(track), Listed::Datagrams(info)) => Ok((track, info, shelf.number(), permit)),
                 _ => Err(StreamError::NotFound),
             },
             None => Err(StreamError::NotFound),
@@ -112,7 +112,7 @@ impl Session {
         let (subscribe, priority, broadcast) = (msg.id, msg.priority, msg.broadcast.clone());
         let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
         stream.inbox.skip(count);
-        let (track, info, permit) = match found {
+        let (track, info, shelf, permit) = match found {
             Ok(it) => it,
             Err(error) => {
                 self.cut(id, error);
@@ -122,7 +122,7 @@ impl Session {
         match stream.role.take() {
             Role::DatagramsAsked(once) => {
                 let serving = Serving::new(once, subscribe, track, info, priority);
-                stream.role.put(Role::DatagramsOut(serving, Held { broadcast, permit: Some(permit) }));
+                stream.role.put(Role::DatagramsOut(serving, Held { broadcast, shelf, refreshes: false, permit: Some(permit) }));
             }
             role => stream.role.put(role),
         }

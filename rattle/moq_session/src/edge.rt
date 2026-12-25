@@ -12,7 +12,7 @@ use track_datagrams::held::Limits as Kept;
 use track_datagrams::tracks::{Datagrams, Got, Sent};
 pub use session_edge::{Group, Limits, Reader, Step, Stream, Track};
 use session_streams::streams::STREAMS_MAX;
-use session_tracks::publish::GROUPS_MAX;
+use session_tracks::group_out::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
 use session_tracks::wire::patience;
 use kio::clock::Instant;
@@ -25,6 +25,7 @@ use moq_lite::{Anchor, Compression, DatagramsInfo as Said, Kind as Sort, Listed 
 use track_engine::config::Config as Slabs;
 use track_engine::engine::{Engine, Event as Told, Taken};
 pub use session_asks::Announced;
+pub use session_ranges::budget::RangeLimits;
 use session_asks::Limits as Caps;
 use session_frames::coders::Coders;
 use session_lists::{Limits as Most, News};
@@ -141,6 +142,8 @@ pub enum Probing {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Config {
     pub limits: Limits,
+    /// How many ranges the peer's subscriptions may have together, beyond the first of each.
+    pub ranges: RangeLimits,
     /// This side opened the connection.
     pub is_client: bool,
     /// The application decides on the peer's tokens. Otherwise none is taken.
@@ -162,8 +165,10 @@ pub struct Estimate {
 /// What the driver does next.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    /// Open a stream, and call it so. Higher priorities go first.
-    Open { stream: Stream, is_bidi: bool, priority: i8 },
+    /// Open a stream, and call it so. Higher priorities go first, and of those with the same one a higher order.
+    Open { stream: Stream, is_bidi: bool, priority: i8, order: i64 },
+    /// Send it with this priority and order from now on.
+    Priority { stream: Stream, priority: i8, order: i64 },
     /// Write `bytes`, and say with `wrote` how many went, until there are none. This comes once for that.
     Write(Stream),
     /// End the send half.
@@ -180,6 +185,9 @@ pub enum Event {
     Unsubscribed(Stream),
     /// The peer refused or broke it, with this code.
     Refused(Stream, u32),
+    /// A subscriber of this track wants a new group, with this key or a later one. The track's `refresh_ratio` and
+    /// `refresh_interval` say if it gets one, which is up to the application. Only tracks that have one of them hear of that.
+    Wanted { track: Track, group: u64 },
     /// The peer's SETUP came, so its path and its credential are known.
     Setup(Stream),
     /// It presents a token, which `token` gives, for `grant` or `refuse`.
@@ -278,7 +286,7 @@ pub struct Info {
     /// Each frame is as `Endpoint::deflate` gives it, and `Endpoint::inflate` reads it.
     pub is_compressed: bool,
     /// When a reader may ask for a new group: past this ratio of the bytes after the first frame to those of it, and this long
-    /// after the newest one came. The peer hears of it, but no such wish of the peer's reaches this side yet.
+    /// after the newest one came. `Event::Wanted` says if the peer did.
     pub refresh_ratio: Option<u32>,
     pub refresh_interval: Option<u64>,
 }
@@ -462,7 +470,7 @@ impl Endpoint {
 
     /// The same with lower limits. Each works with fewer streams at once, and gets all the same groups.
     pub fn with_limits(capacity: u64, slab: u32, slabs: u32, limits: Limits) -> Endpoint {
-        let config = Config { limits, is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(UNNAMED) };
+        let config = Config { limits, ranges: RangeLimits::new(), is_client: false, takes_tokens: false, probing: Probing::None, origin: Origin::new(UNNAMED) };
         Endpoint::with_config(capacity, slab, slabs, config, Rights::all(), None, None)
     }
 
@@ -486,6 +494,7 @@ impl Endpoint {
         let options = Options {
             streams: config.limits.streams,
             groups: config.limits.groups as usize,
+            ranges: config.ranges,
             is_client: config.is_client,
             rights: rights.0,
             takes_tokens: config.takes_tokens,
@@ -640,7 +649,9 @@ impl Endpoint {
                 None => if it.session.has_datagrams() { Event::Datagrams } else { Event::Idle },
             },
             Next::Do(action) => match action {
-                Action::Open { stream, is_bidi, priority } => Event::Open { stream: Stream::new(stream), is_bidi, priority },
+                Action::Open { stream, is_bidi, priority, order } => Event::Open { stream: Stream::new(stream), is_bidi, priority, order },
+                Action::Prefer { stream, priority, order } => Event::Priority { stream: Stream::new(stream), priority, order },
+                Action::Wanted(track, group) => Event::Wanted { track: Track::new(track), group },
                 Action::Write(it) => Event::Write(Stream::new(it)),
                 Action::Finish(it) => Event::Finish(Stream::new(it)),
                 Action::Reset(it, code) => Event::Reset(Stream::new(it), code),
@@ -1111,7 +1122,7 @@ impl Endpoint {
             return None;
         }
         // First, or the track would look after the hole.
-        engine.skip(track.id(), next, key);
+        engine.declare_gap(track.id(), next, key);
         Some(Group::new(engine.begin(track.id(), key)?))
     }
 
@@ -1131,11 +1142,15 @@ impl Endpoint {
         }
     }
 
-    /// Ends a group. On a track with times, use `finish_at`: without it nobody hears that this was all of the group.
+    /// Ends a group. Without times it ends right after its key, and a range that starts later has none of it. On a track with times,
+    /// use `finish_at`: without it nobody hears that this was all of the group.
     pub fn finish(&mut self, group: Group) -> bool {
         let Some(it) = self.it_mut() else { return false };
         it.coders.stop(&mut it.engine, group.id());
-        it.engine.finish(group.id())
+        match it.engine.key(group.id()) {
+            Some(key) if !it.engine.has_times(group.id()) => it.engine.finish_at(group.id(), key.saturating_add(1)),
+            _ => it.engine.finish(group.id()),
+        }
     }
 
     pub fn abort(&mut self, group: Group) {
@@ -1153,7 +1168,13 @@ impl Endpoint {
         }
     }
 
-    /// Drops a track with its groups, and offers it no more.
+    /// Says that the groups from `from` to before `end` never come. Those that did stay.
+    pub fn declare_gap(&mut self, track: Track, from: u64, end: u64) {
+        let Some(it) = self.it_mut() else { return };
+        it.engine.declare_gap(track.id(), from, end);
+    }
+
+    /// Drops a track with its groups, and offers it no more. The peer's subscriptions to it end too.
     pub fn close_track(&mut self, track: Track) {
         let Some(it) = self.it_mut() else { return };
         it.session.close_track(track.id());

@@ -105,6 +105,12 @@ impl Timeline {
         self.gaps.len()
     }
 
+    /// The first group of all, whether it came or is only expected.
+    #[total]
+    pub fn first(&self) -> Option<u64> {
+        self.first
+    }
+
     /// The track starts at this group. If a later one lands first, those between are late, and not gone.
     #[total]
     pub fn expect(&mut self, first: u64) {

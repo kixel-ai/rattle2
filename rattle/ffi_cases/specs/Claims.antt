@@ -1,0 +1,35 @@
+-- What the functions of `claims.rt` promise.
+from Prim.Native.Nat use ℕ
+from Rattle.ffi_runtime.specs.Gate use Event, empties, renews, returns, takes
+from Rattle.ffi_runtime.specs.Lemmas.Logs use EndsBorrows
+from Rattle.ffi_runtime.specs.Nodes use Happened, Names
+from Rattle.ffi_runtime.types use gate-Status
+from Rattle.history.specs use Log
+from RattleGenerated.Prelude use Err, Ok, Result, ◌⊎◌, ◌≢◌
+from std.Bool use false
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What a use of the borrow read is what was lent.
+abbrev pub IsLent : Option (List ℕ × Result (List ℕ) gate-Status) → Type 0
+IsLent none = Unit {0}
+IsLent (some (lent, Ok read)) = read ≡ lent
+IsLent (some (_, Err status)) = status ≢ gate-Status.Moved
+
+-- The first took the second's value, or neither changed.
+abbrev pub IsBoth : Names → Names → (since since_from : Log) → Result (Unit {0}) gate-Status → (seen seen_from : Log) → Type 0
+IsBoth of from_of since since_from (Ok _) seen seen_from =
+    ((fresh : ℕ) × Happened of since (renews false fresh) seen) × Happened from_of since_from empties seen_from
+IsBoth of from_of since since_from (Err _) seen seen_from =
+    (Happened of since takes seen × (seen_from ≡ since_from))
+      ⊎ (Happened of since returns seen × Happened from_of since_from takes seen_from)
+
+abbrev pub HasChanged : Names → (since : Log) → Option Log → Type 0
+HasChanged _ _ none = Unit {0}
+HasChanged of since (some seen) = (event : Event) × EndsBorrows event × Happened of since event seen
+
+-- If it came to that, the use was refused, and told that the borrow is over.
+abbrev pub IsOver : Option (Option gate-Status) → Type 0
+IsOver none = Unit {0}
+IsOver (some answer) = answer ≡ some gate-Status.Outlived

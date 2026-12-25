@@ -27,7 +27,7 @@ Decided 2026-12-25: ✅ use a verified-object stat-cache (`(dev, ino, size, mtim
   - Benchmark warm `snek status` and 4-job / weighted cold schedule simulation before and after on the full workspace (~200+ crates) and on a synthetic 500-crate / ~6,500-step DAG fixture, verifying `<0.5 s` warm `status` at 500 crates.
   - Add regression tests for multi-crate `snek check` and plain `snek prove` (parent+child in both orders, diamond shared dep, unrelated roots, genuinely missing dep), for all-manifest last-crate-only modes (`prove --executable` / `--tests` matching `rattle/fanout.sh`, `rattle/mir2wasm.sh`, `rattle/wait.sh`, `rattle/lockdown/test.sh`, and `rattle/test.sh:350`), and for mixed manifest+non-manifest ordered chains (`rattle/kio ... rattle/parity`), confirming every existing script stays intact.
   - Verify `rattle/test.sh` passes unchanged (including the in-place byte-flip corruption check on `objects` and `unpacked`).
-  - Plant mistakes in `snek/planted.py`: corrupt step JSON, damaged cache object (`chmod` + byte flip), missing cache object, stale stat-cache entry after file edit with unchanged size, and dropped transitive dependency on multi-crate `check` — confirm every one is caught.
+  - Add negative unit/integration tests in `snek` covering corrupt step JSON, damaged cache object (`chmod` + byte flip), missing cache object, stale stat-cache entry after file edit with unchanged size, and dropped transitive dependency on multi-crate `check` — confirm every one is caught (`snek/planted.py` is deleted by [`delete-mutants`](/quest/m9/test-purge/delete-mutants.md)).
 
 ## Closes
 
@@ -36,6 +36,5 @@ Decided 2026-12-25: ✅ use a verified-object stat-cache (`(dev, ino, size, mtim
 
 ## Related
 
-- [Direct bwrap sandbox launcher and decoupled sealed-spec cache key](/quest/m9/snek-direct-bwrap.md) - companion scaling work for race-free parallel sandboxes
 - [Eliminate quadratic and cubic loops in proven rattle/snek_* crates](/quest/m12/snek-rattle-scale.md) - brings the same `O(V + E)` weighted scheduler to the proven Rattle core
 - [Move snek's core to a native Rattle binary](/quest/m12/snek-native-rattle.md) - switches default execution once native core matches both semantics and speed

@@ -1,0 +1,46 @@
+-- `end.rt`: that a subscription only ends once something was said of each group.
+from RattleGenerated.Prelude use ThisTarget
+mod Served ⦃this_target : ThisTarget⦄ where
+
+use Rattle.session_serve.crate.needs as needs
+from Rattle.session_ranges.specs use has, in_span
+from Rattle.session_serve.specs use AllTold
+from RattleGenerated.Prelude use [], true, ℕ, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌
+from std.Logic use inl, inr
+from std.Path use subst, sym
+
+-- There are none before the end, so only the answer counts.
+pub end-impl-Publication-is_served-spans-2-preserved {𝓁} : needs.end-impl-Publication-is_served-spans-2-preserved-goal {𝓁}
+unfolding AllTold
+end-impl-Publication-is_served-spans-2-preserved known rest =
+    let it = known.in-Some.field-0.now in
+    let step : known.spans-2.spans-iterator ≡ it ∷ known.borrow-next.new = grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let none : known.args.end ≡ 0 = grind_qf only (known.checked_sub-last.ensures.value, known.in-None.is) in
+    known.spans-2.invariant (subst (AllTold known.args.end known.args.self.now.account) (sym step)
+      (grind_qf only (known.is_answered.ensures.value, known.if-not-is_answered.is), (λ key under _. absurd (omega (under, none))), rest))
+
+pub end-impl-Publication-is_served-spans-2-preserved-2 {𝓁} : needs.end-impl-Publication-is_served-spans-2-preserved-2-goal {𝓁}
+unfolding AllTold
+end-impl-Publication-is_served-spans-2-preserved-2 known rest =
+    let it = known.in-Some.field-0.now in
+    let account = known.args.self.now.account in
+    let step : known.spans-2.spans-iterator ≡ it ∷ known.borrow-next.new = grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let last : known.in-Some-last.field-0 + 1 ≡ known.args.end = grind_qf only (known.checked_sub-last.ensures.value, known.in-Some-last.is) in
+    let told : (key : ℕ) → key < known.args.end → in_span it key ≡ true → has account key ≡ true =
+      λ key under is.
+        let theirs = known.within.ensures.all key omega (omega (under, last)) in
+        elim known.after-match-within.branch [
+          | inl way ↦
+              way.has_all.ensures.value way.if-not-has_all.is key
+                (grind_qf only (theirs, is, way.in-Some-within.is)) (grind_qf only (theirs, is, way.in-Some-within.is))
+          | inr way ↦ absurd (grind_qf only (theirs, is, way.in-None-within.is))
+        ]
+    in
+    known.spans-2.invariant (subst (AllTold known.args.end account) (sym step)
+      (grind_qf only (known.is_answered.ensures.value, known.if-not-is_answered.is), told, rest))
+
+pub end-impl-Publication-is_served-returns {𝓁} : needs.end-impl-Publication-is_served-returns-goal {𝓁}
+unfolding AllTold
+end-impl-Publication-is_served-returns known _ =
+    let step : known.spans-2.spans-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None-next.is) in
+    known.spans-2.invariant (subst (AllTold known.args.end known.args.self.now.account) (sym step) tt)

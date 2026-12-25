@@ -46,17 +46,52 @@ pub struct Arrivals {
     bounds: BTreeMap<u64, u64>,
     /// The highest one of those that aren't here any more.
     past: Option<Past>,
+    /// The highest key that came, plus one.
+    top: u64,
+    /// The highest group that came after a later one had, and when the last such came. Above it, they came in the order of
+    /// their keys.
+    bent: u64,
+    bent_at: u64,
 }
 
 impl Arrivals {
     #[total]
     pub fn new() -> Arrivals {
-        Arrivals { came: BTreeMap::new(), starts: BTreeMap::new(), bounds: BTreeMap::new(), past: None }
+        Arrivals { came: BTreeMap::new(), starts: BTreeMap::new(), bounds: BTreeMap::new(), past: None, top: 0, bent: 0, bent_at: 0 }
+    }
+
+    /// From which key on the groups came in the order of their keys, and when the last one came that didn't. All below that key
+    /// came by then.
+    #[inline]
+    #[total]
+    pub fn bent(&self) -> (u64, u64) {
+        (self.bent, self.bent_at)
+    }
+
+    /// The next group after this one that came.
+    #[inline]
+    #[total]
+    pub fn above(&self, key: u64) -> Option<u64> {
+        let (next, _) = at_or_after(&self.came, &key.checked_add(1)?)?;
+        Some(*next)
+    }
+
+    /// The last group up to this one that came, and when.
+    #[total]
+    pub fn at_or_below(&self, key: u64) -> Option<(u64, u64)> {
+        let (key, mark) = at_or_before(&self.came, &key)?;
+        Some((*key, mark.at))
     }
 
     /// A group came. Gives the one below it, whose readers have to look again, as do those that wait between the two.
     #[total]
     pub fn land(&mut self, key: u64, now: u64) -> u64 {
+        if key < self.top {
+            self.bent = self.bent.max(key);
+            self.bent_at = now;
+        } else {
+            self.top = key.saturating_add(1);
+        }
         self.came.insert(key, Mark { at: now, gone: false });
         self.starts.remove(&key);
         below(&self.came, key)

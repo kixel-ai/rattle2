@@ -1,0 +1,90 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from Rattle.session_ranges.specs use has
+from Rattle.session_serve.crate.given use
+    end-impl-Publication-is_served-given, end-impl-Publication-name_rest-given,
+    find-impl-Publication-find-given, find-impl-Publication-seek-given, find-impl-Publication-seek_wanted-given,
+    once-streams-given,
+    place-skip-given,
+    publish-impl-Publication-answer-given, publish-impl-Publication-end_group-given, publish-impl-Publication-name_lost-given,
+    sweep-impl-Publication-heed-given, sweep-impl-Publication-name_holes-given, sweep-impl-Publication-name_stale-given,
+    sweep-impl-Publication-opened_before-given
+from Rattle.session_serve.specs use AllTold, Few, Goes, SameBooks
+from RattleGenerated.Prelude use None, Some, length, true, ⊤, ◌<◌, ◌≡◌
+
+abbrev pub end-impl-Publication-is_served {𝓁} : end-impl-Publication-is_served-given {𝓁, _}
+end-impl-Publication-is_served = record {
+  spans-2 = λ now.
+    AllTold now.args.end now.self.now.account now.spans-iterator → AllTold now.args.end now.self.now.account now.self.now.ranges.spans;
+}
+
+abbrev pub end-impl-Publication-name_rest {𝓁} : end-impl-Publication-name_rest-given {𝓁, _}
+end-impl-Publication-name_rest = record {
+  spans = λ now. Goes now.args.self.old now.self.old;
+  runs = λ now. Goes now.args.self.old now.self.old;
+  runs-measure = λ now. now.last + 1 - now.at;
+}
+
+abbrev pub find-impl-Publication-find {𝓁} : find-impl-Publication-find-given {𝓁, _}
+find-impl-Publication-find = record { spans = λ now. SameBooks now.args.self.old now.self.old × Few now.self.old; }
+
+abbrev pub find-impl-Publication-seek {𝓁} : find-impl-Publication-seek-given {𝓁, _}
+find-impl-Publication-seek = record {
+  runs = λ now. SameBooks now.args.self.old now.self.old × (now.self.old.ranges ≡ now.args.self.old.ranges);
+  runs-measure = λ now. now.last + 1 - now.first;
+}
+
+abbrev pub find-impl-Publication-seek_wanted {𝓁} : find-impl-Publication-seek_wanted-given {𝓁, _}
+find-impl-Publication-seek_wanted = record {
+  late = λ now. SameBooks now.args.self.old now.self.old × (now.self.old.ranges ≡ now.args.self.old.ranges);
+  late-measure = λ now. now.looks;
+}
+
+abbrev pub once-streams {𝓁} : once-streams-given {𝓁, _}
+once-streams = record {
+  calls = λ now. (now.count ≤ 1) × (now.count ≡ 1 → has now.publication.old.account now.args.key ≡ true);
+  calls-measure = λ now. length now.calls;
+}
+
+abbrev pub place-skip {𝓁} : place-skip-given {𝓁, _}
+place-skip = record { skips = λ _. 0 ≤ 0; skips-measure = λ now. now.skips; }
+
+abbrev pub publish-impl-Publication-answer {𝓁} : publish-impl-Publication-answer-given {𝓁, _}
+publish-impl-Publication-answer = record { spans = λ now. Goes now.args.self.old now.self.old × Few now.self.old; }
+
+abbrev pub publish-impl-Publication-end_group {𝓁} : publish-impl-Publication-end_group-given {𝓁, _}
+publish-impl-Publication-end_group = record {
+  find = λ now. 0 ≤ 0;
+  find-measure = λ now. length now.self.opened - now.at;
+}
+
+abbrev pub publish-impl-Publication-name_lost {𝓁} : publish-impl-Publication-name_lost-given {𝓁, _}
+publish-impl-Publication-name_lost = record {
+  lost = λ now. SameBooks now.args.self.old now.self.old × Few now.self.old;
+  lost-measure = λ now. length now.self.lost;
+}
+
+abbrev pub sweep-impl-Publication-heed {𝓁} : sweep-impl-Publication-heed-given {𝓁, _}
+sweep-impl-Publication-heed = record {
+  changes = λ now. SameBooks now.args.self.old now.self.old × Few now.self.old;
+  changes-measure = λ now. now.count - now.self.changes;
+}
+
+abbrev pub sweep-impl-Publication-name_holes {𝓁} : sweep-impl-Publication-name_holes-given {𝓁, _}
+sweep-impl-Publication-name_holes = record {
+  holes = λ now. Goes now.args.self.old now.self.old × Few now.self.old;
+  holes-measure = λ now. now.steps;
+}
+
+abbrev pub sweep-impl-Publication-name_stale {𝓁} : sweep-impl-Publication-name_stale-given {𝓁, _}
+sweep-impl-Publication-name_stale = record {
+  runs = λ now. Goes now.args.self.old now.self.old;
+  runs-measure = λ now. elim now.left [ Some at ↦ now.last + 1 - at | None ↦ 0 ];
+}
+
+abbrev pub sweep-impl-Publication-opened_before {𝓁} : sweep-impl-Publication-opened_before-given {𝓁, _}
+sweep-impl-Publication-opened_before = record {
+  opened = λ now. elim now.last [ Some it ↦ it < now.args.key | None ↦ ⊤ ];
+}

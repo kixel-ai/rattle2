@@ -9,6 +9,7 @@ use slab::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
 use track_demand::demand::Demand;
 use track_parts::group::{Frame, Group, Shed};
+use track_parts::holes::Holes;
 use track_parts::owed::Moment;
 use track_late::arrivals::Arrivals;
 use track_ledger::ledger::{Bill, Entry, FREE, Ledger, PINNED};
@@ -252,6 +253,7 @@ impl Engine {
             received: false,
             readers: 0,
             line: Timeline::new(),
+            holes: Holes::new(),
             came: Arrivals::new(),
             age: Moment::never(),
             grace: self.config.grace,
@@ -310,6 +312,7 @@ impl Engine {
             received: _,
             readers: _,
             line,
+            holes: _,
             came: _,
             age: _,
             grace: _,
@@ -424,9 +427,23 @@ impl Engine {
         if from >= end {
             return;
         }
+        self.pass_over(track, from, end);
         let Some(it) = self.tracks.get_mut(track) else { return };
-        it.line.skip(from, end, &mut self.woken);
-        self.bill_gaps(track);
+        // One group that is here came, and isn't lost.
+        if end - from > 1 || it.line.get(from).is_none() {
+            it.holes.lose(from, end - 1);
+            it.look_back(&mut self.woken);
+        }
+    }
+
+    /// Nobody waits for these groups any more.
+    #[total]
+    pub(crate) fn pass_over(&mut self, track: Id, from: u64, end: u64) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        if from < end {
+            it.line.skip(from, end, &mut self.woken);
+            self.bill_gaps(track);
+        }
     }
 
     /// When the group after this one came, or `u64::MAX` if none did.
@@ -568,6 +585,9 @@ impl Engine {
             if it.looks_back && !matches!(landed, Landed::Newest { .. }) {
                 it.looks_back = false;
                 it.line.wake(&mut self.woken);
+            }
+            if matches!(landed, Landed::Late) {
+                it.holes.came(key);
             }
             let below = it.came.land(key, now);
             self.wake_between(track, below, key);
@@ -799,7 +819,7 @@ impl Engine {
             return false;
         }
         let (track, key) = (cached.track, cached.key);
-        self.skip(track, key.saturating_add(1), end);
+        self.pass_over(track, key.saturating_add(1), end);
         self.finish(id)
     }
 
@@ -861,6 +881,8 @@ impl Engine {
                 if key.saturating_add(1) == it.line.next() {
                     it.last = Some(far(it.last, key, Some(&cached)));
                 }
+                // With the time that it was there for.
+                it.holes.lose(key, cached.group.closes().unwrap_or(0).saturating_sub(1).max(key));
             }
             self.end_group(cached);
         }

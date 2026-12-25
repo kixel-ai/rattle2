@@ -1,0 +1,98 @@
+-- What the types of `life.rt` own: an atom of the lifetime logic, a count of its pieces, and a ghost variable that says
+-- which atom goes on under a name.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Cells.Counting use fcounted, fpiece
+from RattleAssertions.Shares use Share, whole
+from RattleOwnership.Atom use is_atom_alive
+from RattleOwnership.Formula use Definition, Formula, fatom, fdead, fincluded, fvariable, ◌⋆◌
+from RattleOwnership.Formula.Binders use fsome
+from RattleOwnership.Formula.Forms use ffalse
+from RattleOwnership.Lifetime use Lifetime
+from RattleOwnership.Model use Model, left_of, number, pair, right_of
+pub from RattleOwnership.Model use number_of
+from std.List use [], ◌∷◌
+from std.Option use none
+
+pub record Life : Type 0 where
+  pub name : ℕ
+  -- Which lifetime.
+  pub atom : ℕ
+  -- How many of its pieces are out.
+  pub out : ℕ
+
+pub record Piece : Type 0 where
+  pub name : ℕ
+  pub atom : ℕ
+
+abbrev pub name_in : (m : Model) → ℕ
+name_in m = number_of (left_of m)
+
+-- The atom, and the ghost name of its counter, which no contract needs.
+abbrev pub now_in : (m : Model) → Model
+now_in m = left_of (right_of m)
+
+abbrev pub atom_in : (now : Model) → ℕ
+atom_in now = number_of (left_of now)
+
+abbrev pub counter_in : (now : Model) → ℕ
+counter_in now = number_of (right_of now)
+
+abbrev pub out_in : (m : Model) → ℕ
+out_in m = number_of (right_of (right_of m))
+
+abbrev pub life_of : Model → Life
+life_of m = record { name = name_in m; atom = atom_in (now_in m); out = out_in m }
+
+abbrev pub piece_of : Model → Piece
+piece_of m = record { name = name_in m; atom = atom_in (now_in m) }
+
+abbrev pub lasting : (atom : ℕ) → Lifetime
+lasting atom = atom ∷ []
+
+abbrev pub as_now : (atom counter : ℕ) → Model
+as_now atom counter = pair (number atom) (number counter)
+
+mod _ {𝓁} where
+  abbrev pub is_going_on : (atom : ℕ) → Share → Formula {𝓁}
+  is_going_on atom share = fatom (is_atom_alive atom λ _. share)
+
+  -- Each piece has a share of the atom, and one of the variable that says which atom it is.
+  abbrev pub in_part : (name atom counter : ℕ) → Share → Formula {𝓁}
+  in_part name atom counter share = is_going_on atom share ⋆ fvariable name share (as_now atom counter)
+
+  abbrev pub going_on : (name atom counter out : ℕ) → Formula {𝓁}
+  going_on name atom counter = fcounted (in_part name atom counter) counter
+
+  abbrev pub a_piece : (name atom counter : ℕ) → Formula {𝓁}
+  a_piece name atom counter = fpiece (in_part name atom counter) counter
+
+  abbrev pub vacant_definition : Definition {𝓁}
+  vacant_definition = record {
+    owned = λ m _. fsome Model λ last. fvariable (number_of m) whole last;
+    lent = λ _ _ _. ffalse;
+    pinned = none;
+  }
+
+  abbrev pub idle_definition : Definition {𝓁}
+  idle_definition = record {
+    owned = λ m _. is_going_on (number_of m) whole;
+    lent = λ κ m _. fincluded κ (lasting (number_of m));
+    pinned = none;
+  }
+
+  abbrev pub ended_definition : Definition {𝓁}
+  ended_definition = record { owned = λ m _. fdead (lasting (number_of m)); lent = λ _ _ _. ffalse; pinned = none; }
+
+  abbrev pub life_definition : Definition {𝓁}
+  life_definition = record {
+    owned = λ m _. let now = now_in m in going_on (name_in m) (atom_in now) (counter_in now) (out_in m);
+    lent = λ _ _ _. ffalse;
+    pinned = none;
+  }
+
+  abbrev pub piece_definition : Definition {𝓁}
+  piece_definition = record {
+    owned = λ m _. let now = now_in m in a_piece (name_in m) (atom_in now) (counter_in now);
+    lent = λ κ m _. fincluded κ (lasting (atom_in (now_in m)));
+    pinned = none;
+  }

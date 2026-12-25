@@ -1,0 +1,92 @@
+//! Values that stay where they are while a lifetime lasts, and `&`s to them that aren't tied to any scope.
+//!
+//! `Kept::end` gives the value back, and needs its lifetime to be `Ended`. So nobody reads a part of a value that somebody
+//! changes, moves or drops. All that the functions do at run time is to pass a pointer on.
+
+ghost { use Rattle.core.specs.Traits.Clone as clone };
+
+use crate::life::{Ended, Idle, Piece};
+use std::boxed::Box;
+use std::marker::Owns;
+
+/// It is linear: only `end` takes it apart, once its lifetime is over.
+pub struct Kept<T>(*mut T);
+
+unsafe impl<T> Owns for Kept<T> {
+    ghost Value = { specs.kept.Term T };
+    ghost decode = { λ ends model. specs.kept.read (T-decode ends) model };
+    ghost agrees = { true };
+    ghost definition = { specs.kept.kept_definition Self-mir T-name };
+}
+
+unsafe impl<T: Send + Sync> Send for Kept<T> {}
+unsafe impl<T: Sync> Sync for Kept<T> {}
+
+/// A part of a kept value, or all of it. Anyone may have a copy, for any time, but it takes a `Piece` to read it.
+pub struct Lent<U>(pub(crate) *mut U);
+
+unsafe impl<U> Owns for Lent<U> {
+    ghost Value = { specs.kept.Term U };
+    ghost decode = { λ ends model. specs.kept.read (U-decode ends) model };
+    ghost agrees = { true };
+    ghost definition = { specs.kept.lent_definition Self-mir U-name };
+}
+
+unsafe impl<U: Sync> Send for Lent<U> {}
+unsafe impl<U: Sync> Sync for Lent<U> {}
+
+impl<U> Copy for Lent<U> {}
+
+impl<U> Clone for Lent<U> {
+    ghost is_clone = { clone.Equal };
+    ghost exact = { clone.always };
+
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Kept<T> {
+    #[inline]
+    #[total]
+    pub fn new(value: Box<T>, idle: &Idle) -> (Kept<T>, Lent<T>)
+        ensures keeps { result.0 ≡ record { atom = idle.now; value = value } }
+        ensures lends { result.1 ≡ result.0 }
+    {
+        let place = unsafe { Box::into_raw_linear(value) };
+        (Kept(place), Lent(place))
+    }
+
+    #[inline]
+    #[total]
+    pub fn end(self, ended: Ended) -> Box<T>
+        requires { ended ≡ self.atom }
+        ensures { result ≡ self.value }
+    {
+        let Ended(_) = ended;
+        let Kept(place) = self;
+        unsafe { Box::from_raw(place) }
+    }
+}
+
+impl<U> Lent<U> {
+    #[inline]
+    #[total]
+    pub fn get<'a>(self, piece: &'a Piece) -> &'a U
+        requires { piece.now.atom ≡ self.atom }
+        ensures { result.now ≡ self.value }
+    {
+        unsafe { &*self.0 }
+    }
+
+    /// The same for whoever has the whole lifetime.
+    #[inline]
+    #[total]
+    pub fn get_alone<'a>(self, idle: &'a Idle) -> &'a U
+        requires { idle.now ≡ self.atom }
+        ensures { result.now ≡ self.value }
+    {
+        unsafe { &*self.0 }
+    }
+}

@@ -3,6 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_engine.crate.given use
     engine-impl-Engine-end-given, engine-impl-Engine-write-given, moves-impl-Engine-reroute-given,
+    outcome-impl-Engine-joins_at-given, outcome-impl-Engine-late_from-given,
     policy-impl-Engine-bill_gaps-given,
     policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-lose-given,
     policy-impl-Engine-pay_cold-given, policy-impl-Engine-shed_gaps-given, policy-impl-Engine-shed_lost-given,
@@ -37,6 +38,20 @@ abbrev pub moves-impl-Engine-reroute {𝓁} : moves-impl-Engine-reroute-given {�
 moves-impl-Engine-reroute = record {
   groups = λ now. now.at ≤ length now.order;
   groups-measure = λ now. length now.order - now.at;
+}
+
+abbrev pub outcome-impl-Engine-joins_at {𝓁} : outcome-impl-Engine-joins_at-given {𝓁, _}
+outcome-impl-Engine-joins_at = record {
+  looks = λ _. 0 ≤ 0;
+  looks-measure = λ now. now.looks;
+}
+
+abbrev pub outcome-impl-Engine-late_from {𝓁} : outcome-impl-Engine-late_from-given {𝓁, _}
+outcome-impl-Engine-late_from = record {
+  steps = λ now. now.late ≤ now.low;
+  steps-measure = λ now. now.steps;
+  halves = λ now. now.late ≤ now.low;
+  halves-measure = λ now. now.high - now.low;
 }
 
 abbrev pub policy-impl-Engine-bill_gaps {𝓁} : policy-impl-Engine-bill_gaps-given {𝓁, _}

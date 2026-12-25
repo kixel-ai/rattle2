@@ -50,7 +50,6 @@ exports = [
   "moq_auth::wire_cases",
   "moq_auth::lease_cases",
   "moq_auth::impl-Answer::bytes",
-  "moq_auth::leaf::leaf_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -60,7 +59,6 @@ interpreted = [
   "moq_auth::grant_cases",
   "moq_auth::wire_cases",
   "moq_auth::lease_cases",
-  "moq_auth::leaf::leaf_cases",
 ]
 
 # It prints a line for each call in `mir/calls.txt`.

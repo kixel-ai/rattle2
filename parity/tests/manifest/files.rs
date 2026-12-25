@@ -534,6 +534,7 @@ const C: [Table; 3] = [
         "[c]",
         &[
             "opaque = [\"a\"]",
+            "handles = [\"a\", \"b\"]",
             "sources = [\"a.c\", \"b/c.c\"]",
             "host = [\"a\"]",
             "interpreted = [\"a\"]",
@@ -896,7 +897,7 @@ fn both_make_the_same_of_random_manifests_2() {
 
 #[test]
 fn both_make_the_same_of_random_manifests_3() {
-    random(6);
+    random(8);
 }
 
 #[test]
@@ -905,7 +906,7 @@ fn both_make_the_same_of_random_manifests_4() {
 }
 
 /// Words that mean something in one place or another.
-const WORDS: [&str; 38] = [
+const WORDS: [&str; 39] = [
     "deps",
     "rs",
     "c",
@@ -927,6 +928,7 @@ const WORDS: [&str; 38] = [
     "benches",
     "imports",
     "opaque",
+    "handles",
     "sources",
     "host",
     "image",

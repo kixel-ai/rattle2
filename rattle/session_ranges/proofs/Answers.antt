@@ -1,0 +1,120 @@
+-- `ranges.rt`: that an update keeps the answer of each range that stays.
+from RattleGenerated.Prelude use ThisTarget
+mod Answers ⦃this_target : ThisTarget⦄ where
+
+use Rattle.session_ranges.crate.needs as needs
+use std.List.Permᴰ as Permᴰ
+from Prim.Native.Nat use suc, zero
+from Rattle.session_ranges.specs use AllHad, had, same_answer
+from Rattle.session_ranges.types use span-Span
+from RattleGenerated.Prelude use [], List, Some, true, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.List use Permᴰ
+from std.Option use none-ne-some, some-injective
+from std.Path use refl, subst, sym, ◌∙◌
+
+had_moved : (one other : List span-Span) (it : span-Span) → Permᴰ one other → had one it ≡ had other it
+unfolding had
+had_moved _ _ _ Permᴰ.nil = refl
+had_moved _ _ it (Permᴰ.cons is moves) = grind only (is, had_moved _ _ it moves)
+had_moved _ _ it (Permᴰ.swap one two) = grind only (one, two)
+had_moved _ _ it (Permᴰ.trans one two) = had_moved _ _ it one ∙ had_moved _ _ it two
+
+had_at : (list : List span-Span) (at : ℕ) (was it : span-Span)
+    → get_elem? list at ≡ Some was → same_answer was it ≡ true → had list it ≡ true
+unfolding had
+had_at [] _ _ _ never _ = absurd (none-ne-some _ never)
+had_at (first ∷ rest) zero was it here same = grind only (some-injective _ _ here, same)
+had_at (first ∷ rest) (suc at) was it there same = grind only (had_at rest at was it there same)
+
+all_moved : (old one other : List span-Span) → Permᴰ one other → AllHad old one → AllHad old other
+unfolding AllHad
+all_moved _ _ _ Permᴰ.nil all = all
+all_moved old _ _ (Permᴰ.cons is moves) (first, more) = (grind only (is, first), all_moved old _ _ moves more)
+all_moved old _ _ (Permᴰ.swap one two) (first, (second, more)) = (grind only (one, two, second), (grind only (one, two, first), more))
+all_moved old _ _ (Permᴰ.trans one two) all = all_moved old _ _ two (all_moved old _ _ one all)
+
+all_pushed : (old new : List span-Span) (it : span-Span) → AllHad old new → (it.is_answered ≡ true → had old it ≡ true) → AllHad old (new ++ [ it ])
+unfolding AllHad
+all_pushed _ [] _ _ one = (one, tt)
+all_pushed old (_ ∷ rest) it (first, more) one = (first, all_pushed old rest it more one)
+
+-- More of them before don't change that.
+all_wider : (was : span-Span) (old new : List span-Span) → AllHad old new → AllHad (was ∷ old) new
+unfolding AllHad had
+all_wider _ _ [] _ = tt
+all_wider was old (it ∷ rest) (first, more) = ((λ is. grind only (first is)), all_wider was old rest more)
+
+all_same : (list : List span-Span) → AllHad list list
+unfolding AllHad had
+all_same [] = tt
+all_same (it ∷ rest) = ((λ is. grind only is), all_wider it rest rest (all_same rest))
+
+pub ranges-impl-Ranges-settle-returns-then-not-is_changed-clause-answers {𝓁} :
+    needs.ranges-impl-Ranges-settle-returns-then-not-is_changed-clause-answers-goal {𝓁}
+ranges-impl-Ranges-settle-returns-then-not-is_changed-clause-answers known =
+    subst (λ (it : _). AllHad known.args.self.old.spans it.spans) (sym known.end-self) (all_same known.args.self.old.spans)
+
+pub ranges-impl-Ranges-settle-returns-then-len-saturating_add-clause-answers {𝓁} :
+    needs.ranges-impl-Ranges-settle-returns-then-len-saturating_add-clause-answers-goal {𝓁}
+unfolding AllHad
+ranges-impl-Ranges-settle-returns-then-len-saturating_add-clause-answers known =
+    let none : known.args.self.new.spans ≡ [] = grind_qf only (known.end-self, known.replace-old.ensures.unnamed-2, known.new.ensures.value) in
+    subst (AllHad known.args.self.old.spans) (sym none) tt
+
+pub ranges-impl-Ranges-settle-returns-else-new-clause-answers {𝓁} :
+    needs.ranges-impl-Ranges-settle-returns-else-new-clause-answers-goal {𝓁}
+unfolding AllHad
+ranges-impl-Ranges-settle-returns-else-new-clause-answers known =
+    let none : known.args.self.new.spans ≡ [] = grind_qf only (known.end-self, known.replace-old.ensures.unnamed-2, known.new.ensures.value) in
+    subst (AllHad known.args.self.old.spans) (sym none) tt
+
+pub ranges-impl-Ranges-settle-returns-then-len-saturating_add-2-clause-answers {𝓁} :
+    needs.ranges-impl-Ranges-settle-returns-then-len-saturating_add-2-clause-answers-goal {𝓁}
+unfolding AllHad
+ranges-impl-Ranges-settle-returns-then-len-saturating_add-2-clause-answers known =
+    let none : known.args.self.new.spans ≡ [] = grind_qf only (known.end-self, known.replace-old.ensures.unnamed-2, known.new.ensures.value) in
+    subst (AllHad known.args.self.old.spans) (sym none) tt
+
+pub ranges-impl-Ranges-settle-live-init {𝓁} : needs.ranges-impl-Ranges-settle-live-init-goal {𝓁}
+unfolding AllHad
+ranges-impl-Ranges-settle-live-init known =
+    ( grind_qf
+    , subst (AllHad known.args.self.old.spans) (sym known.with_capacity-spans.ensures.value) tt
+    , λ it.
+        let moved = had_moved _ _ it known.sort_unstable_by_key.ensures.moves in
+        grind_qf only (moved, known.deref_mut.ensures, known.replace-old.ensures)
+    )
+
+pub ranges-impl-Ranges-settle-live-preserved {𝓁} : needs.ranges-impl-Ranges-settle-live-preserved-goal {𝓁}
+ranges-impl-Ranges-settle-live-preserved known =
+    let (_, all, moved) = known.live.invariant in
+    let was = known.element-value-2.value in
+    let it = known.borrow-retune.new in
+    let here : get_elem? known.borrow-deref_mut.new known.old.at ≡ Some was = grind_qf only (known.element-value-2.is, known.deref-span.ensures.value) in
+    let kept : it.is_answered ≡ true → had known.args.self.old.spans it ≡ true =
+      λ is. moved it ∙ had_at known.borrow-deref_mut.new known.old.at was it here (grind_qf only (known.retune.ensures.value, is)) in
+    ( grind_qf
+    , subst (AllHad known.args.self.old.spans) (sym known.push-then-id-id.ensures.value) (all_pushed _ known.live.spans it all kept)
+    , moved
+    )
+
+pub ranges-impl-Ranges-settle-live-preserved-2 {𝓁} : needs.ranges-impl-Ranges-settle-live-preserved-2-goal {𝓁}
+ranges-impl-Ranges-settle-live-preserved-2 known =
+    let (_, all, moved) = known.live.invariant in
+    let it = known.in-Some-new.field-0 in
+    let kept : it.is_answered ≡ true → had known.args.self.old.spans it ≡ true =
+      λ is. absurd (grind_qf only (known.new-span.ensures.value, known.in-Some-new.is, is)) in
+    ( grind_qf
+    , subst (AllHad known.args.self.old.spans) (sym known.push-3.ensures.value) (all_pushed _ known.live.spans it all kept)
+    , moved
+    )
+
+pub ranges-impl-Ranges-settle-returns-clause-answers {𝓁} : needs.ranges-impl-Ranges-settle-returns-clause-answers-goal {𝓁}
+ranges-impl-Ranges-settle-returns-clause-answers known =
+    let (_, all, _) = known.live.invariant in
+    let before = subst (AllHad known.args.self.old.spans) (sym known.deref_mut-2.ensures.before) all in
+    let sorted = all_moved _ _ _ known.sort_unstable_by_key-2.ensures.moves before in
+    let after : known.args.self.new.spans ≡ known.deref_mut-2.result.new = grind_qf only (known.end-self, known.deref_mut-2.ensures.after) in
+    subst (AllHad known.args.self.old.spans) (sym after) sorted

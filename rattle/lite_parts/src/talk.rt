@@ -4,12 +4,16 @@
 //! it, so code that doesn't look first has a goal that it can't prove. False from one says that the message didn't fit or
 //! can't be written, and then nothing was.
 
+ghost { from Rattle.core.specs.Traits.Cmp use nat_cmp };
+ghost { from Rattle.std.specs.Collections.BTree use has };
+
 use session_parts::pipe::{Pen, Pipe};
 use crate::write::message;
 use moq_lite::{
-    Edge, Group, Groups, Message, Subscribe, SubscribeDrop, SubscribeEnd, SubscribeOld, SubscribeResponse, SubscribeStart,
-    SubscribeUpdate, Version,
+    Edge, Group, Groups, Message, Subscribe, SubscribeDrop, SubscribeEnd, SubscribeOld, SubscribeResponse, SubscribeSkip,
+    SubscribeStart, SubscribeUpdate, Version,
 };
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// The room that any answer to a SUBSCRIBE fits in: a type, a length, and 5 numbers of 9 bytes.
@@ -129,13 +133,26 @@ impl Asks {
     }
 }
 
+/// Why groups won't come.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// Their publisher never makes them.
+    Skip,
+    /// They were too late for all who asked for them, of whom the most patient one waits for this long.
+    Old(Duration),
+    /// They are gone, or never came.
+    Drop,
+}
+
 /// What a publisher says on a Subscribe Stream.
 ///
-/// Each range is answered once, in the order of the ranges' IDs. Groups that won't come are only named after the first of
-/// those answers, and the track's end is said once. The stream ends only after the subscriber ended its side.
+/// Each range is answered once, whenever that can be. Groups that won't come are only named after the first of those answers,
+/// and the track's end is said once. The stream ends only after the subscriber ended its side.
 pub struct Answers {
     pen: Pen,
-    /// The first Range ID without an answer.
+    /// The Range IDs without an answer.
+    owed: BTreeSet<u64>,
+    /// Each that was ever in there is below this one, so none comes back once it has its answer.
     next: u64,
     started: bool,
     ended: bool,
@@ -146,11 +163,11 @@ pub struct Answers {
 impl Answers {
     pub fn new(pipe: Pipe) -> Answers
         ensures {
-            (result.next ≡ 0) × (result.started ≡ false) × (result.ended ≡ false) × (result.heard ≡ false)
+            (result.owed ≡ []) × (result.next ≡ 0) × (result.started ≡ false) × (result.ended ≡ false) × (result.heard ≡ false)
                 × (result.pen.pipe ≡ pipe)
         }
     {
-        Answers { pen: Pen::new(pipe), next: 0, started: false, ended: false, heard: false }
+        Answers { pen: Pen::new(pipe), owed: BTreeSet::new(), next: 0, started: false, ended: false, heard: false }
     }
 
     pub fn pipe(&self) -> &Pipe
@@ -163,11 +180,38 @@ impl Answers {
         self.pen.pipe_mut()
     }
 
+    /// The subscriber asks for a range, which gets an answer. False if it asked for that or a later one before.
+    pub fn ask(&mut self, id: u64) -> bool
+        ensures { result ≡ true → (self.old.next ≤ id) × (id < self.new.next) }
+        ensures kept { self.new ≡ record self.old { owed = self.new.owed; next = self.new.next } }
+        ensures grows { self.old.next ≤ self.new.next }
+    {
+        let Some(next) = id.checked_add(1) else { return false };
+        if id < self.next {
+            return false;
+        }
+        self.next = next;
+        self.owed.insert(id);
+        true
+    }
+
+    /// It takes a range back, which needs no answer then.
+    pub fn retire(&mut self, id: u64)
+        ensures { self.new ≡ record self.old { owed = self.new.owed } }
+    {
+        self.owed.remove(&id);
+    }
+
     /// Whether the range has no answer yet.
     pub fn owes(&self, id: u64) -> bool
-        ensures { result ≡ true → self.now.next ≤ id }
+        ensures { result ≡ has (nat_cmp id) self.now.owed }
     {
-        self.next <= id
+        self.owed.contains(&id)
+    }
+
+    /// Whether any range has none.
+    pub fn owes_any(&self) -> bool {
+        !self.owed.is_empty()
     }
 
     pub fn is_started(&self) -> bool
@@ -190,7 +234,7 @@ impl Answers {
 
     /// The subscriber ended its side.
     pub fn hear_end(&mut self)
-        ensures { self.new.heard ≡ true }
+        ensures { self.new ≡ record self.old { heard = true } }
     {
         self.heard = true;
     }
@@ -206,15 +250,14 @@ impl Answers {
 
     /// Where a range starts, or that nothing is left in it.
     pub fn start(&mut self, id: u64, start: Option<u64>, largest: Edge, version: Version) -> bool
-        requires { (self.old.next ≤ id) × (self.old.pen.pipe.ends ≡ false) }
-        ensures { result ≡ true → (self.new.started ≡ true) × (id < self.new.next) }
-        ensures kept { (self.new.ended ≡ self.old.ended) × (self.new.heard ≡ self.old.heard) }
+        requires { (has (nat_cmp id) self.old.owed ≡ true) × (self.old.pen.pipe.ends ≡ false) }
+        ensures { result ≡ true → (self.new.started ≡ true) × (has (nat_cmp id) self.new.owed ≡ false) }
+        ensures kept { (self.new.ended ≡ self.old.ended) × (self.new.heard ≡ self.old.heard) × (self.new.next ≡ self.old.next) }
     {
-        let Some(next) = id.checked_add(1) else { return false };
         if !self.answer(&SubscribeResponse::Start(SubscribeStart { id, start, largest }), version) {
             return false;
         }
-        self.next = next;
+        self.owed.remove(&id);
         self.started = true;
         true
     }
@@ -229,14 +272,15 @@ impl Answers {
         self.ended
     }
 
-    /// These groups won't come, for their age if it says which was too much.
-    pub fn give_up(&mut self, groups: Groups, max_age: Option<Duration>, version: Version) -> bool
+    /// These groups won't come.
+    pub fn give_up(&mut self, groups: Groups, cause: Cause, version: Version) -> bool
         requires { (self.old.started ≡ true) × (self.old.pen.pipe.ends ≡ false) }
         ensures { self.new ≡ record self.old { pen = self.new.pen } }
     {
-        let answer = match max_age {
-            Some(max_age) => SubscribeResponse::Old(SubscribeOld { groups, max_age }),
-            None => SubscribeResponse::Drop(SubscribeDrop { groups }),
+        let answer = match cause {
+            Cause::Skip => SubscribeResponse::Skip(SubscribeSkip { groups }),
+            Cause::Old(max_age) => SubscribeResponse::Old(SubscribeOld { groups, max_age }),
+            Cause::Drop => SubscribeResponse::Drop(SubscribeDrop { groups }),
         };
         self.answer(&answer, version)
     }
@@ -250,7 +294,7 @@ impl Answers {
     pub fn into_pipe(self) -> Pipe
         ensures { result ≡ self.pen.pipe }
     {
-        let Answers { pen, next: _, started: _, ended: _, heard: _ } = self;
+        let Answers { pen, owed: _, next: _, started: _, ended: _, heard: _ } = self;
         pen.into_pipe()
     }
 }

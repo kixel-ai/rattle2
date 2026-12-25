@@ -248,6 +248,13 @@ says 'is of another proof or other sources'
 "$snek" prove --write >"$work/log" 2>&1 || fail "--write of lines"
 says 'wrote rattle/test_shipped/lines.sha256'
 cmp "$lines" "$work/lines" || fail "--write found other lines"
+# A merge can leave the sources of one proof beside the package of another.
+echo "$(printf '0%.0s' {1..64})  rattle/test_shipped/src/other.rt" >>"$beside/sources.sha256"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed the sources of another proof"; fi
+says 'DIFFERS rattle/test_shipped/mir/sources.sha256'
+if elsewhere fetch; then fail "a fetch took the sources of another proof"; fi
+says "aren't those that one proof wrote"
+rm -r "$beside" && cp -r "$work/beside" "$beside"
 # A package in the cache that isn't the one that Git has.
 package=$(echo "$work"/cache/snek/mir/"$(head -c 64 "$beside/rpkg.sha256")".rpkg.zst)
 cp "$package" "$work/package"

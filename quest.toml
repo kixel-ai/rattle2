@@ -60,10 +60,8 @@ paths = [
   "mir2llvm/src/library.rs",
   # The foreign code of `rattle/native_ffi`.
   "native/**",
-  "rattle-ir/src/interface.rs",
-  # What finds the lines of a program again.
-  "rattle-ir/src/lines.rs",
-  "rattle-ir/src/marks.rs",
+  # What reads a package, writes its MIR as text, and finds the lines of a program again.
+  "rattle-ir/src/**",
   "rattle/**",
   "rust-toolchain.toml",
   "snek.toml",

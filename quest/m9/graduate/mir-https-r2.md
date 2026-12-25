@@ -25,4 +25,3 @@ Decided 2026-12-25: ✅ fetch committed-hash `.rpkg.zst` MIR+interface bundles a
 ## Required
 
 - [Package snek as a standalone multi-repo toolchain](/quest/m9/graduate/snek-standalone.md) - introduces the `snek toolchain` subcommand that this quest switches to unauthenticated HTTPS
-- [Replace text program.mir and interface.txt with typed .rpkg.zst bundles](/quest/m9/graduate/rpkg-artifact-format.md) - defines the `<sha256>.rpkg.zst` artifact format uploaded to and fetched from `mir.moq.dev`

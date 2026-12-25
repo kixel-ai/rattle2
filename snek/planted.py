@@ -146,7 +146,7 @@ UNIT = [
     ("cores.rs", "vec![b'.'; count]", "vec![b'.'; count + 1]"),
     # The MIR that others proved.
     ("mir.rs", "    ensure!(\n        Digest::of(&bytes) == digest,", "    ensure!(\n        true || Digest::of(&bytes) == digest,"),
-    ("mir.rs", "        fs::read(self.path(digest))\n            .ok()\n            .filter(|it| Digest::of(it) == digest)", "        fs::read(self.path(digest)).ok()"),
+    ("mir.rs", "(Digest::of(&bytes) == digest).then_some(bytes)", "Some(bytes)"),
     ("mir.rs", "            .filter(|it| it.state == \"uploaded\")\n", ""),
     ("mir.rs", "it.state == \"uploaded\" && it.digest", "it.digest"),
     ("mir.rs", "whole.filter(|it| it.state == \"uploaded\")", "whole.filter(|_| true)"),
@@ -205,7 +205,7 @@ WITH_RATTLE = [
     ("main.rs", "                Kind::Test => goals::of_tests(&text),\n", "", "it says: can't read"),
     ("main.rs", "        outcome.ok &= outcome.differs.is_empty();\n", "", "--check passed a wrong hash"),
     ("main.rs", "if was != sources.of(&manifest, folder)? {", "if was.is_empty() {", "a fetch took the MIR of other sources"),
-    ("mir.rs", "        text == expected,", "        text.lines().count() == expected.lines().count(),", "a fetch took the interface of another proof"),
+    ("mir.rs", "        text == expected,", "        text.lines().count() == expected.lines().count(),", "it doesn't say: aren't those that one proof wrote"),
     ("main.rs", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check {", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check && name != mir::HASH_FILE {", "--check passed a wrong hash"),
     ("main.rs", "!repo.root.join(&old).exists()", "true", "a fetch took a package with an old config"),
     ("main.rs", "others.filter(|it| beside.iter().all(|new| new.0 != *it))", "others.filter(|_| false)", "--check passed a file that no proof writes"),

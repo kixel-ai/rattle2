@@ -11,11 +11,9 @@ plant() {
 	case $1 in
 	# Rust's callers don't see this one: they give arguments by their place.
 	parameter-name)
-		sed -i 's/^    parameter sent /    parameter SENT /; s/^    parameter received /    parameter sent /; s/^    parameter SENT /    parameter received /' \
-			rattle/moq_auth/mir/interface.txt
-		# As if one proof wrote it, or the build would refuse it.
-		hash=$(sha256sum rattle/moq_auth/mir/interface.txt | head -c 64)
-		sed -i "s/^.*  interface.txt\$/$hash  interface.txt/" rattle/moq_auth/mir/program.sha256
+		# Where the package is read, since another package would have another hash.
+		sed -i '/^    pub fn read(json: &\[u8\])/a let json = \&String::from_utf8_lossy(json).replace("\\"name\\":\\"sent\\"", "\\"name\\":\\"SENT\\"").replace("\\"name\\":\\"received\\"", "\\"name\\":\\"sent\\"").replace("\\"name\\":\\"SENT\\"", "\\"name\\":\\"received\\"").into_bytes()[..];' \
+			rattle-ir/src/pkg.rs
 		;;
 	# The numbers of two variants of one enum, as the Python and the .wasm both get them.
 	discriminant)
@@ -32,7 +30,7 @@ for name in parameter-name discriminant; do
 		mkdir "$copy"
 		git ls-files -z -co --exclude-standard | xargs -0 cp -P --parents -t "$copy"
 		cd "$copy"
-		find rattle/moq_auth/mir ffi -type f -exec sha256sum {} + >"$work/$name.before"
+		find rattle-ir/src/pkg.rs ffi -type f -exec sha256sum {} + >"$work/$name.before"
 		plant "$name"
 		if sha256sum --status -c "$work/$name.before"; then
 			echo "$name: nothing to break"

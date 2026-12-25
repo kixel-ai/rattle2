@@ -1,4 +1,4 @@
-//! Translates the MIR that `rattle/mirtext` prints to a crate of Rust: `unsafe` functions that do what the MIR does,
+//! Translates the MIR of a crate's package to a crate of Rust: `unsafe` functions that do what the MIR does,
 //! and safe ones over them.
 //!
 //! Only tests check this. It refuses what it has no rule for, and names it.

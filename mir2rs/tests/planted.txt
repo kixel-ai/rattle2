@@ -187,7 +187,6 @@ name-order | name-order | mir2rs | names | debug | parameters_have_their_names
 name-plain | name-plain | mir2rs | names | debug | parameters_have_their_names
 doc-code | doc-code | mir2rs | names | debug | docs_go_with_their_items
 crate-stand-in | crate-stand-in | mir2rs | names | debug | types_of_other_crates_without_a_rule
-crate-alias | crate-alias | mir2rs | names | debug | types_of_other_crates_without_a_rule
 crate-names | crate-names | mir2rs | names | debug | two_types_of_one_name
 crate-derives | crate-derives | mir2rs | refuse | debug | what_a_type_derives
 library-twice | library-twice | mir2rs | library | debug | a_type_that_two_crates_each_define

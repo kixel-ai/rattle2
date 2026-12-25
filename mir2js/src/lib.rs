@@ -1,4 +1,4 @@
-//! Translates the MIR that `rattle/mirtext` prints to strict TypeScript, which a bundler can shake.
+//! Translates the MIR of a crate's package to strict TypeScript, which a bundler can shake.
 //!
 //! Only tests check this. It refuses what it has no rule for, and names it.
 //!

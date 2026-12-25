@@ -27,7 +27,6 @@ Decided 2026-12-25:
 
 ## Related
 
-- [Replace text program.mir and interface.txt with typed .rpkg.zst bundles](/quest/m9/graduate/rpkg-artifact-format.md) - feeds typed resolved `TyTree`s cleanly into `ExportSchema` (can land in either order; `rattle-ir` keeps a clean loader boundary)
 - [Migrate mir2rs onto rattle-ir's shared middle-end and sever snek-ffi from mir2rs](/quest/m13/mir2rs-on-rattle-ir.md) - migrates `mir2rs`, deletes `mir2rs/src/api.rs`, switches `snek-ffi/src/collect.rs` to `ExportSchema`, and drops `mir2rs` from `snek-ffi` once `m9/graduate` finishes
 - [Write the C functions of snek ffi in Rattle](/quest/m13/ffi-glue-c.md) - consumes `ExportSchema` directly without `mir2rs`
 

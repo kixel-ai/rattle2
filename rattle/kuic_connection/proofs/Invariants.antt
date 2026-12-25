@@ -1,0 +1,13 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_connection.crate.given use script-run-given
+from RattleGenerated.Prelude use ⊤
+from native.List use length
+
+abbrev pub script-run {𝓁} : script-run-given {𝓁, _}
+script-run = record {
+  steps = λ _. ⊤;
+  steps-measure = λ now. length now.rest;
+}

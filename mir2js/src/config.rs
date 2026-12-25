@@ -4,7 +4,6 @@
 use crate::describe::Description;
 use crate::element::Element;
 use crate::emit::Emitter;
-use crate::instead;
 use crate::library;
 use crate::module::Module;
 use crate::runtime;
@@ -12,6 +11,7 @@ use rattle_ir::interface::{self, Interface};
 use rattle_ir::parse;
 use rattle_ir::proof::{self, read};
 use rattle_ir::syntax::Program;
+use rattle_ir::typed::instead;
 use rattle_ir::types::{Result, Types};
 use serde::Deserialize;
 use std::collections::BTreeMap;

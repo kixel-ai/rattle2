@@ -6,15 +6,15 @@
 
 use crate::body::{Body, Kind, Value};
 use crate::bounds::{self, Instance, Known};
-use crate::facts::{Facts, Sum};
-use crate::flow::{self, Flow};
 use crate::fold::{self, Written};
 use crate::form::{Form, Forms, Leaf, Part, Unit};
 use crate::lines::Lines;
 use crate::ops::{self, Literal};
-use crate::vars::{Target, Var, Vars};
 use rattle_ir::layout::{Layout, Width};
 use rattle_ir::syntax::{Callee, Constant, Format, Function, Generic, Int, Projection, Term};
+use rattle_ir::typed::facts::{Facts, Sum};
+use rattle_ir::typed::flow::{self, Flow};
+use rattle_ir::typed::vars::{Target, Var, Vars};
 use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
@@ -79,7 +79,7 @@ fn is_shared(path: &str) -> bool {
 
 pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
-    pub vars: Vars,
+    pub vars: Vars<Unit>,
     /// Whether to check what Rattle proved.
     pub is_debug: bool,
     /// Whether this is the module that others take functions from.
@@ -697,7 +697,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             Some(it) => it,
             None => body.lines.print(&names),
         };
-        if lines.contains(crate::body::ADDRESS) {
+        if lines.contains(rattle_ir::typed::facts::ADDRESS) {
             return Err("no translation for an address as a number".into());
         }
         let own = body.emitter.types.names(arguments);

@@ -6,6 +6,7 @@
 
 use rattle_ir::layout::Width;
 use rattle_ir::syntax::{Format, Int};
+use rattle_ir::typed::vars;
 use rattle_ir::types::{Id, Result, Type, Types};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -181,6 +182,13 @@ fn has_slots(types: &mut Types, id: Id) -> Result<bool> {
 
 #[derive(Default)]
 pub struct Forms(HashMap<Id, Rc<Form>>);
+
+impl Form {
+    /// Whether a storage of it can be variables. An array is always memory.
+    pub fn is_scalars(&self) -> bool {
+        !self.parts.iter().any(|it| matches!(it, Part::Array(..)))
+    }
+}
 
 impl Forms {
     pub fn of(&mut self, types: &mut Types, id: Id) -> Result<Rc<Form>> {
@@ -380,10 +388,42 @@ impl Unit {
     pub fn zeros(&self) -> Vec<&'static str> {
         zeros(&self.items)
     }
+}
 
-    /// Whether this unit's slots are the first of the other's.
-    pub fn starts(&self, other: &Unit) -> bool {
+impl vars::Unit for Unit {
+    /// Any pointer is a block and an index.
+    const COUNTS_TELL: bool = false;
+
+    fn slots(&self) -> u64 {
+        self.slots
+    }
+
+    fn starts(&self, other: &Unit) -> bool {
         starts(&self.items, &other.items)
+    }
+
+    fn shown(&self) -> String {
+        fn item(it: &Item) -> String {
+            match it {
+                Item::Leaf(Leaf::Bool) => "bool".into(),
+                Item::Leaf(Leaf::Small(int) | Leaf::Wide(int)) => int.rust().into(),
+                Item::Leaf(Leaf::Float(format)) => format!("{format:?}").to_lowercase(),
+                Item::Leaf(Leaf::Tag(_)) => "an enum's tag".into(),
+                Item::Pointer => "pointer".into(),
+                Item::Repeat(count, inner) => format!("[{}; {count}]", items(inner)),
+            }
+        }
+        fn items(it: &[Item]) -> String {
+            let mut names: Vec<String> = it.iter().take(9).map(item).collect();
+            if it.len() > 8 {
+                names[8] = "..".into();
+            }
+            match &names[..] {
+                [one] => one.clone(),
+                _ => format!("({})", names.join(", ")),
+            }
+        }
+        items(&self.items)
     }
 }
 

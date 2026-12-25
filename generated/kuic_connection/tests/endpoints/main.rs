@@ -1,0 +1,10 @@
+//! Two connections and what is between them: that they go on together, over a network that `klaw` makes as bad as it may be, that they
+//! work with a real TLS, and where ours does something else than `kuic`.
+
+mod differences;
+#[cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
+mod model;
+mod net;
+#[cfg(all(not(miri), target_pointer_width = "64"))]
+mod tls;
+mod toy;

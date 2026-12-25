@@ -1,0 +1,20 @@
+//! A QUIC connection for safe Rust, and the scripts that compare it with `kuic`'s own.
+//!
+//! - [`edge`] is what Rust calls, and [`types`] what goes in and out.
+//! - [`script`] has two connections talk over a network, [`net`], and [`hash`] sums up what they answer.
+#![never_panics]
+#![total]
+
+mod convert;
+pub mod edge;
+mod hash;
+mod net;
+pub mod script;
+pub mod types;
+
+pub(crate) use kuic_crypto::toy;
+
+fn main() -> u8 {
+    let bytes = [0, 0, 0, 0, 0, 0, 0, 0, 128, 200, 0, 0, 200, 0, 40, 5, 0];
+    if script::pair_cases(&bytes) == 0 { 1 } else { 0 }
+}

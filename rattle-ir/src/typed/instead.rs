@@ -7,10 +7,10 @@
 //!   `slots` wants. The garbage collector does what `free` is for.
 //! - **`swap`** goes through a large value's bytes. Ours moves the value, as Rattle's does with a small one.
 
-use rattle_ir::parse;
-use rattle_ir::proof::hash_of;
-use rattle_ir::syntax::Program;
-use rattle_ir::types::Result;
+use crate::parse;
+use crate::proof::hash_of;
+use crate::syntax::Program;
+use crate::types::Result;
 use std::fmt::Debug;
 
 const TEXT: &str = include_str!("instead.mir");

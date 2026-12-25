@@ -1,0 +1,27 @@
+//! What a connection brings along besides its state: a TLS session, keys, randomness, tokens and a congestion controller.
+//!
+//! `mir2rs` exports nothing generic, so each is one type that is either of two things:
+//! - `Foreign`, an entry in a table of Rust's, which [`kuic_provider`] stands in for. That is how a real TLS gets in.
+//! - `Toy`, which hides nothing from anyone. Rattle's interpreter, `kuic` and a model checker can all run it, and get the same bytes.
+//!
+//! So the tests run the very code that a real connection does. [`toy`] has no contract, as `kuic` runs the same file.
+//!
+//! - [`keys`] hides headers, and seals and opens packets.
+//! - [`tls`] is the session.
+//! - [`chance`] gives random numbers and tokens.
+//! - [`control`] picks the congestion controller.
+
+#![never_panics]
+#![total]
+
+pub mod chance;
+pub mod control;
+pub mod keys;
+pub mod tls;
+pub mod toy;
+
+pub use chance::{Chance, Tickets};
+pub use control::{Algorithm, Control, Controls};
+pub use keys::{Handle, Mask, Opener, Seal};
+pub use tls::Tls;
+pub use toy::{Draw, Toy};

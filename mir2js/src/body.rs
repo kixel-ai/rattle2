@@ -1760,9 +1760,13 @@ impl Body<'_, '_, '_> {
                 self.store(&at, value)?;
                 self.zero(unit)?
             }
-            // A lock would need `CompareExchange`, which stays refused with the wait for one.
+            // A module has one thread, so nothing comes between what these read and what they write. A wait for another
+            // thread stays refused, as nothing could end it.
             (Intrinsic::Fetch(..) | Intrinsic::Swap(_), [at, value])
-                if self.is_pointer(at.ty) && named.len() == 1 && value.ty == named[0] =>
+            | (Intrinsic::CompareExchange(_), [at, _, value])
+                if self.is_pointer(at.ty)
+                    && named.len() == 1
+                    && values[1..].iter().all(|it| it.ty == named[0]) =>
             {
                 let at = self.at(at, named[0])?;
                 let leaf = self.leaf(named[0])?;
@@ -1773,7 +1777,15 @@ impl Body<'_, '_, '_> {
                 let new = match intrinsic {
                     Intrinsic::Fetch(op, _) => {
                         let [a, b] = [&old, &value.parts[0]].map(|it| atom(it));
+                        let b = plant!(b, "js-count" => "0".into());
                         ops::binary(*op, leaf, leaf, &a, &b, self.emitter.is_debug)?
+                    }
+                    Intrinsic::CompareExchange(_) => {
+                        let [a, b] = [&old, &values[1].parts[0]].map(|it| atom(it));
+                        let is_debug = self.emitter.is_debug;
+                        let test = ops::binary(Binary::Eq, leaf, leaf, &a, &b, is_debug)?;
+                        let test = plant!(test, "js-exchange" => "true".into());
+                        format!("{} ? {} : {old}", atom(&test), atom(&value.parts[0]))
                     }
                     _ => value.parts[0].clone(),
                 };

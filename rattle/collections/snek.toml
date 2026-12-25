@@ -1,0 +1,36 @@
+deps = ["record"]
+
+# What `snek js` makes of Rattle's own collections, for the tests and the benchmark of `mir2js`. No program uses it.
+[js]
+# It prints a line for each call in `mir/calls.txt`.
+calls = "collections::recorded"
+
+[js.exports]
+"collections::maps::impl-Names::back" = "Names_back"
+"collections::maps::impl-Names::drain" = "Names_drain"
+"collections::maps::impl-Names::fill" = "Names_fill"
+"collections::maps::impl-Names::find" = "Names_find"
+"collections::maps::impl-Names::forth" = "Names_forth"
+"collections::maps::impl-Names::new" = "Names_new"
+"collections::maps::impl-Names::keys" = "Names_keys"
+"collections::maps::impl-Names::near" = "Names_near"
+"collections::maps::impl-Names::remove" = "Names_remove"
+"collections::maps::impl-Numbers::back" = "Numbers_back"
+"collections::maps::impl-Numbers::drain" = "Numbers_drain"
+"collections::maps::impl-Numbers::fill" = "Numbers_fill"
+"collections::maps::impl-Numbers::find" = "Numbers_find"
+"collections::maps::impl-Numbers::forth" = "Numbers_forth"
+"collections::maps::impl-Numbers::new" = "Numbers_new"
+"collections::maps::impl-Numbers::keys" = "Numbers_keys"
+"collections::maps::impl-Numbers::near" = "Numbers_near"
+"collections::maps::impl-Numbers::remove" = "Numbers_remove"
+"collections::maps::impl-Pairs::back" = "Pairs_back"
+"collections::maps::impl-Pairs::drain" = "Pairs_drain"
+"collections::maps::impl-Pairs::fill" = "Pairs_fill"
+"collections::maps::impl-Pairs::find" = "Pairs_find"
+"collections::maps::impl-Pairs::forth" = "Pairs_forth"
+"collections::maps::impl-Pairs::new" = "Pairs_new"
+"collections::maps::impl-Pairs::keys" = "Pairs_keys"
+"collections::maps::impl-Pairs::near" = "Pairs_near"
+"collections::maps::impl-Pairs::remove" = "Pairs_remove"
+"collections::shared::owners" = "owners"

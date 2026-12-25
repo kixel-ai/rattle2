@@ -1,0 +1,55 @@
+//! The calls in `mir/calls.txt`, which the tests of `mir2js` make again.
+
+use crate::maps::{Names, Numbers, Pairs};
+use crate::shared::owners;
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Names, Numbers, Pairs }
+
+/// All that a map does, of one that is small, and of one that has some nodes.
+macro_rules! table {
+    ($log:ident, $Table:ident, $counts:expr) => {
+        for count in $counts {
+            let object = stringify!($Table);
+            $log.gives(object);
+            let mut table = call!($log, $Table::new());
+            call!($log, $Table::forth($log.object(object, &table)));
+            call!($log, $Table::keys($log.object(object, &table), 1, count));
+            call!($log, $Table::drain($log.object(object, &mut table), 1));
+            for round in 0u32..2 {
+                call!($log, $Table::fill($log.object(object, &mut table), round, count));
+                call!($log, $Table::forth($log.object(object, &table)));
+                call!($log, $Table::back($log.object(object, &table)));
+                call!($log, $Table::find($log.object(object, &mut table), round + 2, count));
+                call!($log, $Table::near($log.object(object, &table), round + 3, count));
+                call!($log, $Table::remove($log.object(object, &mut table), round + 4, count));
+                call!($log, $Table::forth($log.object(object, &table)));
+                call!($log, $Table::drain($log.object(object, &mut table), count / 4));
+                call!($log, $Table::back($log.object(object, &table)));
+            }
+            call!($log, $Table::drain($log.object(object, &mut table), count));
+            call!($log, $Table::forth($log.object(object, &table)));
+        }
+    };
+}
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    table!(log, Numbers, [5u32, 100, 500]);
+    table!(log, Pairs, [5u32, 300]);
+    table!(log, Names, [5u32, 300]);
+    // One that has nodes of nodes.
+    log.gives("deep");
+    let mut deep = call!(log, Numbers::new());
+    call!(log, Numbers::fill(log.object("deep", &mut deep), 7, 5000));
+    call!(log, Numbers::near(log.object("deep", &deep), 8, 100));
+    call!(log, Numbers::back(log.object("deep", &deep)));
+    call!(log, Numbers::remove(log.object("deep", &mut deep), 7, 3000));
+    call!(log, Numbers::forth(log.object("deep", &deep)));
+    for count in [0u32, 1, 2, 5] {
+        call!(log, owners(count));
+    }
+    log.into_text()
+}

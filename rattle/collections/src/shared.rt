@@ -1,0 +1,27 @@
+//! A value with several owners.
+
+use crate::maps::mix;
+use std::sync::Arc;
+
+/// Makes and drops owners of one value, and says after each whether it has only one. Only that one can change it.
+pub fn owners(count: u32) -> u32 {
+    let mut first = Arc::new(7u32);
+    let mut others = Vec::new();
+    let mut hash = 0;
+    for _ in 0..count {
+        others.push(first.clone());
+        hash = mix(hash, Arc::get_mut(&mut first).is_some() as u32);
+    }
+    for _ in 0..count {
+        if let Some(it) = others.pop() {
+            hash = mix(hash, *it);
+        }
+        if let Some(it) = Arc::get_mut(&mut first) {
+            *it = 9;
+        }
+        hash = mix(hash, *first);
+    }
+    let last = first.clone();
+    hash = mix(hash, Arc::into_inner(first).is_some() as u32);
+    mix(hash, Arc::into_inner(last).unwrap_or(0))
+}

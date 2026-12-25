@@ -173,3 +173,161 @@ fn core::mem::swap<t0>(_0: non_null, _1: non_null) -> unit {
     _4 = call core::mem::swapping::swap_values<t0>(_2, _3)
     return 0:unit
 }
+
+fn std::collections::btree_map::shifting::raise_chunks<t0>(_0: t2, _1: usize) -> unit {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    let _2: usize
+    let _3: usize
+    let _4: usize
+    let _5: usize
+    let _6: non_null
+    let _7: raw_pointer
+    let _8: raw_pointer
+    let _9: raw_pointer
+    let _10: usize
+    let _11: unit
+    _2 = extract _0.0.1
+    _2 = sub.strict usize _2, 1:usize
+    _2 = sub.strict usize _2, _1
+    _3 = size_of t1
+    _2 = mul.strict usize _2, _3
+    _4 = mul.strict usize _1, _3
+    _6 = extract _0.0.0
+    _7 = _6
+    _5 = intrinsic addr(_7)
+    _5 = add.strict usize _5, _4
+    _8 = intrinsic with_addr(_7, _5)
+    _10 = add.strict usize _5, _3
+    _9 = intrinsic with_addr(_7, _10)
+    _11 = bulk copy_bytes(_9, _8, _2)
+    return 0:unit
+}
+
+fn std::collections::btree_map::shifting::lower_chunks<t0>(_0: t2, _1: usize) -> unit {
+    hint inline
+    term t1 = core::slot::Slot<t0>
+    term t2 = core::slice::MutSlice<t1>
+    let _2: usize
+    let _3: usize
+    let _4: usize
+    let _5: usize
+    let _6: non_null
+    let _7: raw_pointer
+    let _8: raw_pointer
+    let _9: raw_pointer
+    let _10: usize
+    let _11: unit
+    _2 = extract _0.0.1
+    _2 = sub.strict usize _2, 1:usize
+    _2 = sub.strict usize _2, _1
+    _3 = size_of t1
+    _2 = mul.strict usize _2, _3
+    _4 = mul.strict usize _1, _3
+    _6 = extract _0.0.0
+    _7 = _6
+    _5 = intrinsic addr(_7)
+    _5 = add.strict usize _5, _4
+    _8 = intrinsic with_addr(_7, _5)
+    _10 = add.strict usize _5, _3
+    _9 = intrinsic with_addr(_7, _10)
+    _11 = bulk copy_bytes(_8, _9, _2)
+    return 0:unit
+}
+
+fn std::collections::btree_map::shifting::raise<t0, t1>(_0: t3, _1: t5, _2: usize, _3: usize, _4: usize) -> unit {
+    hint inline
+    term t2 = core::slot::Slot<t0>
+    term t3 = core::slice::MutSlice<t2>
+    term t4 = core::slot::Slot<t1>
+    term t5 = core::slice::MutSlice<t4>
+    let _5: usize
+    let _6: non_null
+    let _7: raw_pointer
+    let _8: usize
+    let _9: usize
+    let _10: raw_pointer
+    let _11: raw_pointer
+    let _12: unit
+    let _13: usize
+    let _14: non_null
+    let _15: raw_pointer
+    let _16: usize
+    let _17: usize
+    let _18: raw_pointer
+    let _19: raw_pointer
+    _5 = size_of t2
+    _6 = extract _0.0.0
+    _7 = _6
+    _8 = intrinsic addr(_7)
+    _9 = mul.strict usize _3, _5
+    _8 = add.strict usize _8, _9
+    _10 = intrinsic with_addr(_7, _8)
+    _8 = add.strict usize _8, _5
+    _11 = intrinsic with_addr(_7, _8)
+    _9 = sub.strict usize _4, _3
+    _9 = mul.strict usize _9, _5
+    _12 = bulk copy_bytes(_11, _10, _9)
+    _13 = size_of t4
+    _14 = extract _1.0.0
+    _15 = _14
+    _16 = intrinsic addr(_15)
+    _17 = mul.strict usize _3, _13
+    _16 = add.strict usize _16, _17
+    _18 = intrinsic with_addr(_15, _16)
+    _16 = add.strict usize _16, _13
+    _19 = intrinsic with_addr(_15, _16)
+    _17 = sub.strict usize _4, _3
+    _17 = mul.strict usize _17, _13
+    _12 = bulk copy_bytes(_19, _18, _17)
+    return 0:unit
+}
+
+fn std::collections::btree_map::shifting::lower<t0, t1>(_0: t3, _1: t5, _2: usize, _3: usize, _4: usize) -> unit {
+    hint inline
+    term t2 = core::slot::Slot<t0>
+    term t3 = core::slice::MutSlice<t2>
+    term t4 = core::slot::Slot<t1>
+    term t5 = core::slice::MutSlice<t4>
+    let _5: usize
+    let _6: non_null
+    let _7: raw_pointer
+    let _8: usize
+    let _9: usize
+    let _10: raw_pointer
+    let _11: raw_pointer
+    let _12: unit
+    let _13: usize
+    let _14: non_null
+    let _15: raw_pointer
+    let _16: usize
+    let _17: usize
+    let _18: raw_pointer
+    let _19: raw_pointer
+    _5 = size_of t2
+    _6 = extract _0.0.0
+    _7 = _6
+    _8 = intrinsic addr(_7)
+    _9 = mul.strict usize _3, _5
+    _8 = add.strict usize _8, _9
+    _10 = intrinsic with_addr(_7, _8)
+    _8 = add.strict usize _8, _5
+    _11 = intrinsic with_addr(_7, _8)
+    _9 = sub.strict usize _4, _3
+    _9 = mul.strict usize _9, _5
+    _12 = bulk copy_bytes(_10, _11, _9)
+    _13 = size_of t4
+    _14 = extract _1.0.0
+    _15 = _14
+    _16 = intrinsic addr(_15)
+    _17 = mul.strict usize _3, _13
+    _16 = add.strict usize _16, _17
+    _18 = intrinsic with_addr(_15, _16)
+    _16 = add.strict usize _16, _13
+    _19 = intrinsic with_addr(_15, _16)
+    _17 = sub.strict usize _4, _3
+    _17 = mul.strict usize _17, _13
+    _12 = bulk copy_bytes(_18, _19, _17)
+    return 0:unit
+}

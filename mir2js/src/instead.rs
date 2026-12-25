@@ -20,7 +20,7 @@ const OF_BLOCK: &str = "std::collections::btree_map::block::impl-";
 
 /// The items of Rattle's that `instead.mir` was written for, by the start of a hash of each, and those that can stay beside it.
 /// Once Rattle changes one, its contract needs another look.
-const KNOWN: [(&str, &str); 12] = [
+const KNOWN: [(&str, &str); 16] = [
     ("core::mem::swap", "e84e8670bf22af53"),
     (
         "std::collections::btree_map::block::Block",
@@ -66,6 +66,22 @@ const KNOWN: [(&str, &str); 12] = [
     (
         "std::collections::btree_map::block::impl-Drop-for-Block-K-V::drop",
         "e08d98f0176d78d8",
+    ),
+    (
+        "std::collections::btree_map::shifting::lower",
+        "4c09c8db47ec1d1a",
+    ),
+    (
+        "std::collections::btree_map::shifting::lower_chunks",
+        "66a5a1a4d84d94d9",
+    ),
+    (
+        "std::collections::btree_map::shifting::raise",
+        "b8cddb268d019669",
+    ),
+    (
+        "std::collections::btree_map::shifting::raise_chunks",
+        "e987b00f153a6d2a",
     ),
 ];
 

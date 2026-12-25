@@ -39,7 +39,6 @@ Implementation:
 ## Related
 
 - [Retire kodecs_h265 and rbsp shadow ports after kodecs graduation](/quest/m9/graduate/retire-kodecs-h265.md) - if `moq-dev/kodecs#539` moves `kodecs_h265` first, this work moves to `moq-dev/kodecs`
-- [Prove AVX-512 vpcompressb RBSP unescaper for kodecs_h264 and kodecs_h265](/quest/m19/asm-rbsp-unescape.md) - bounded-prefix slice-header unescaping removes the main large H.265 slice input to `rbsp::escape::unescape`
 
 ## Hosts
 

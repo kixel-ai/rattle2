@@ -33,7 +33,6 @@ Architecture & safety invariants:
 
 ## Related
 
-- [Prove AVX-512 vpcompressb RBSP unescaper for kodecs_h264 and kodecs_h265](/quest/m19/asm-rbsp-unescape.md) - first real super-kernel consumer
 - [Add opt-in AVX-512 3-tier SIMD runtime dispatch to mir2rs and mir2llvm](/quest/m19/avx512-simd-dispatch.md) - shares the `cache = false` `[tests.avx512]` gate in `quest.toml`
 
 ## Hosts

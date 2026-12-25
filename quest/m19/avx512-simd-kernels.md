@@ -4,7 +4,7 @@
 
 Prove 512-bit `Simd` variants (`i16x32` 8-block H.264 SATD, forward transform, and quantization in [`rattle/h264_transform`](/rattle/h264_transform), plus 64-byte `u8x64` vector loops in [`rattle/wire_simd`](/rattle/wire_simd) and the owning `rbsp` crate) against their existing AnTT specs, opt them into 3-tier `x86-64-v4` runtime dispatch, and measure wall-clock and instruction speedups over AVX2 and hand-written `kodecs-h264` on Zen 5 (`9950X`) — with zero assembly proofs.
 
-Non-goals: hand-written `asm fn` kernels (tracked separately in [asm-rbsp-unescape](/quest/m19/asm-rbsp-unescape.md)), duplicating `rbsp::start_code::find` into `moq_mux_core`, or degrading SSE2/AVX2/NEON/`simd128` performance.
+Non-goals: hand-written `asm fn` kernels (tracked separately in asm-rbsp-unescape), duplicating `rbsp::start_code::find` into `moq_mux_core`, or degrading SSE2/AVX2/NEON/`simd128` performance.
 
 ## Plan
 

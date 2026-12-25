@@ -30,11 +30,6 @@ Architecture & refusal rules:
   - Test refusal-by-name on ≥14 unsupported constructs (`&mut [u32]`, `f32`, `MaybeNan`, `Abort`, heap `Vec`, `u64`, `&[u8]`, atomics, `dyn`, recursion, etc.) and verify `naga` reflection matches emitted Rust/TS uniform layouts and bind-group indices.
   - Document explicitly in [`README.md`](/README.md): Rattle proves MIR termination, bounds, arithmetic, and functional contracts; `mir2wgsl`, generated `@compute` store wrappers, binding descriptors, `naga`, and GPU drivers are **tested**.
 
-## Related
-
-- [Prove packed-u32 NV12 box-average resize kernel in Rattle for CPU and WebGPU](/quest/m19/wgsl-nv12-resize.md) - first production-shaped video kernel
-- [Prove full-frame 16x16 ME SATD lookahead grid kernel for WebGPU and measure CPU crossover](/quest/m19/wgsl-me-satd-grid.md) - GPU vs CPU SIMD crossover benchmark
-
 ## Hosts
 
 - linux - Mesa Lavapipe headless Vulkan CI on x86-64/ARM64 Linux (`desktop` also provides Radeon 610M for real-GPU verification)

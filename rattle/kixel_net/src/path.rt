@@ -15,7 +15,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 /// Why a string is not a valid [`Path`] or [`Relative`].
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub enum Error {
     /// Longer than [`MAX_BYTES`].
     TooLong,

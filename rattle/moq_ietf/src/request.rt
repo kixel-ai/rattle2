@@ -50,7 +50,7 @@ impl fmt::Display for RequestId {
 }
 
 /// REQUEST_OK (0x07): the generic success response for any request, on its own stream.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub struct RequestOk {
     /// MoQ Active Count: how many NAMESPACE messages follow before the subscription is synced. Only on the answer to a
     /// SUBSCRIBE_NAMESPACE, when negotiated.

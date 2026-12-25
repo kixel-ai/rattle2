@@ -1,0 +1,8 @@
+//! The same as the library, with a `main`, since only a program has MIR.
+
+#![never_panics]
+
+pub mod cases;
+pub use cases::{Mark, Page, Scale, Tally, marked, sum_after, taken};
+
+fn main() {}

@@ -28,7 +28,7 @@ pub struct Refresh {
 }
 
 /// How a track's frames are compressed, with the values TRACK_INFO's `Compression` field carries.
-#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq, Hash)]
 pub enum Compression {
     /// Frames travel as written.
     None,

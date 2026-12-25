@@ -14,7 +14,7 @@ static moq_wire_String *text(const char *text) {
 	return moq_wire_String_clone(view, &status);
 }
 
-// Writes a message, reads it back, and has Rust compare the two. It gives the one that it read.
+// Writes a message, reads it back, and has the library compare the two. It gives the one that it read.
 static moq_wire_Message *comes_back(moq_wire_Kind kind, moq_wire_Message *message) {
 	moq_wire_Message *same = moq_wire_Message_clone(moq_wire_Message_as_ref(message), &status);
 	moq_wire_Bytes *bytes;

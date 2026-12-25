@@ -249,6 +249,9 @@ impl<'a, T: 'static> Owned<'a, T> {
             (result.lend.node.now ≡ self.object.now.node.now)
             × (fresh : _) × Happened self.object.now.node.now since (specs.gate.renews true fresh) result.lend.seen
         }
+        ensures part {
+            (then : T) × F-FnOnce.post part (record { old = self.spot.value; new = then }) (record { now = result.part.value })
+        }
     {
         let Owned { object, turn, spot } = self;
         let (kept, part, fresh) = KeptMut::lend_shared(spot, Idle::new(), part);

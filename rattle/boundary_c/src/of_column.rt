@@ -1,0 +1,37 @@
+// Written by `snek ffi`. Do not edit.
+
+ghost { from Rattle.ffi_runtime.specs.Cross use IsLoan, IsSome, IsThere, IsWhole };
+ghost { from Rattle.ffi_runtime.specs.Nodes use IsLend };
+
+use boundary_raw::calls::*;
+use boundary_raw::types::*;
+use ffi_runtime::call::{self, Text, missing, refused};
+use ffi_runtime::cross::{Borrow, Loan, Near};
+use ffi_runtime::exclusive::Exclusive;
+use ffi_runtime::gate::unseen;
+use std::mem::MaybeUninit;
+use std::slice::from_ref;
+use std::slot::Slot;
+
+pub unsafe fn boundary_Column_into_u32(c_self: boundary::Column) -> u32
+    requires { ⊤ }
+{
+    let given = <u32 as From<boundary::Column>>::from(c_self);
+    given
+}
+
+pub unsafe fn boundary_Column_try_from_u32(c_value: u32, c_out: &mut Slot<boundary::Column>) -> bool
+    requires { c_out.old ≡ None }
+{
+    let given = <boundary::Column as TryFrom<u32>>::try_from(c_value);
+    match given {
+        Ok(r0) => {
+            c_out.put(r0);
+            true
+        }
+        Err(it) => {
+            false
+        }
+    }
+}
+

@@ -72,8 +72,8 @@ fn a_copy_that_would_change_nothing_is_refused() {
     assert!(error.contains(message), "{error}");
 }
 
-/// Each function that rustc makes of a crate at full speed, with its instructions, for any x86-64.
-#[cfg(target_arch = "x86_64")]
+/// Each function that rustc makes of a crate at full speed, with its instructions, for any CPU of this kind.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 fn instructions(name: &str) -> Vec<(String, Vec<String>)> {
     let folder = tempfile::tempdir().expect("a folder");
     let crate_folder = std::path::Path::new("../rattle").join(name);
@@ -127,5 +127,34 @@ fn only_the_copies_have_instructions_of_avx2_and_fma() {
         }
         assert!(count > 0, "no copy of {name} has {expected}");
         assert!(has_own, "{name} has code for every CPU");
+    }
+}
+
+/// Its answers would be the same with the steps one by one, only later.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn a_clamp_to_bytes_and_a_mean_of_bytes_are_an_instruction_each() {
+    let functions = instructions("h264_mc_spike");
+    let has = |name: &str| {
+        let mut all = functions.iter().flat_map(|(_, own)| own);
+        all.any(|it| it.split_whitespace().next() == Some(name))
+    };
+    let (expected, replaced) = if cfg!(target_arch = "x86_64") {
+        (
+            ["packuswb", "vpackuswb", "pavgb", "vpavgb"].as_slice(),
+            ["pmaxsw", "vpmaxsw", "pminsw", "vpminsw"].as_slice(),
+        )
+    } else {
+        (
+            ["sqxtun.8b", "urhadd.16b"].as_slice(),
+            ["smax.8h", "smin.8h"].as_slice(),
+        )
+    };
+    for it in expected {
+        assert!(has(it), "no {it}");
+    }
+    // Nothing else there has a least or a greatest lane.
+    for it in replaced {
+        assert!(!has(it), "it still has {it}");
     }
 }

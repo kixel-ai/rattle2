@@ -137,6 +137,7 @@ impl Repo {
                 read_into(folder, part, store, &mut files)?;
             }
         }
+        files.retain(|it, _| !is_of_cargo(it));
         let mut sources = BTreeMap::new();
         for (path, digest) in &files {
             if path.starts_with("src/") {
@@ -386,6 +387,9 @@ impl Sources<'_> {
                 .strip_prefix(own)
                 .unwrap_or(inside)
                 .trim_start_matches('/');
+            if is_of_cargo(part) {
+                return false;
+            }
             // Of a crate below, only what a step sees of a library.
             if own != folder {
                 let of_program = self.of_programs.get(own);
@@ -441,6 +445,12 @@ impl Sources<'_> {
 fn is_below(file: &str, folder: &str) -> bool {
     file.strip_prefix(folder)
         .is_some_and(|it| it.starts_with('/'))
+}
+
+/// Whether this file of a crate is only of the package of Rust in the same folder, which Rattle sees nothing of. So neither a new
+/// version of that nor `snek rs materialize` makes the MIR stale.
+fn is_of_cargo(part: &str) -> bool {
+    part.ends_with(".rs") || ["Cargo.toml", "Cargo.lock"].contains(&part) || is_below(part, "tests")
 }
 
 /// What the manifests say that decides a program's MIR and answers, and nothing of the rest.

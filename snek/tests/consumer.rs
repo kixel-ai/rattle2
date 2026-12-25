@@ -1,0 +1,307 @@
+//! A package on crates.io that is a proven crate: from a Git checkout with `snek`, and as others get it, without. Rattle proved the
+//! crates' MIR. This tests what `mir2rs`, Cargo and `rustc` make of it.
+#![cfg(unix)]
+
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::TempDir;
+
+/// The test that the package has too. It asks for the answers of Rattle's interpreter where this says.
+const ANSWERS: &str = r#"
+#[test]
+fn answers() {
+    let folder = std::path::PathBuf::from(std::env::var_os("ANSWERS").unwrap());
+    let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
+    let cases = read("cases.txt");
+    let functions: &[(&str, fn(&[u8]) -> u64)] = &[FUNCTIONS];
+    for (name, function) in functions {
+        let answers = read(&format!("{name}.txt"));
+        assert_eq!(cases.lines().count(), answers.lines().count());
+        assert!(answers.lines().count() > 100);
+        for (case, answer) in cases.lines().zip(answers.lines()) {
+            let digit = |it: usize| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).unwrap();
+            let bytes: Box<[u8]> = (0..case.len() / 2).map(digit).collect();
+            assert_eq!(function(&bytes).to_string(), answer, "{name} of {case}");
+        }
+    }
+}
+"#;
+
+/// A repository with one package, and the folders that its commands use.
+struct Consumer {
+    folder: TempDir,
+    name: &'static str,
+}
+
+fn copy(from: &Path, to: &Path) {
+    if from.is_dir() {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let name = entry.unwrap().file_name();
+            copy(&from.join(&name), &to.join(&name));
+        }
+    } else {
+        fs::copy(from, to).unwrap();
+    }
+}
+
+impl Consumer {
+    /// Of the crate of this name, which uses these.
+    fn new(name: &'static str, uses: &[&str], functions: &[&str]) -> Self {
+        let here = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+        let ours = here.parent().unwrap();
+        let it = Consumer {
+            folder: TempDir::new().unwrap(),
+            name,
+        };
+        let root = it.root();
+        fs::create_dir_all(root.join("rattle")).unwrap();
+        fs::copy(ours.join("snek.toml"), root.join("snek.toml")).unwrap();
+        fs::write(root.join(".gitignore"), "**/src/generated/\n").unwrap();
+        for used in uses {
+            let folder = root.join("rattle").join(used);
+            fs::create_dir(&folder).unwrap();
+            let manifest = ours.join("rattle").join(used).join("snek.toml");
+            fs::copy(manifest, folder.join("snek.toml")).unwrap();
+        }
+        let package = it.package();
+        for part in ["mir", "proofs", "snek.toml", "specs", "src"] {
+            copy(
+                &ours.join("rattle").join(name).join(part),
+                &package.join(part),
+            );
+        }
+        copy(&here.join("tests/consumer"), &package);
+        let manifest = fs::read_to_string(package.join("Cargo.toml")).unwrap();
+        let manifest = manifest.replace("\"consumer\"", &format!("\"{name}\""));
+        fs::write(package.join("Cargo.toml"), manifest).unwrap();
+        let functions = functions
+            .iter()
+            .map(|it| format!("(\"{it}\", {name}::{it})"));
+        let functions = functions.collect::<Vec<_>>().join(", ");
+        fs::create_dir(package.join("tests")).unwrap();
+        let test = ANSWERS.replace("FUNCTIONS", &functions);
+        fs::write(package.join("tests/answers.rs"), test).unwrap();
+        // The only `snek` there is.
+        fs::create_dir(it.folder.path().join("bin")).unwrap();
+        symlink(
+            env!("CARGO_BIN_EXE_snek"),
+            it.folder.path().join("bin/snek"),
+        )
+        .unwrap();
+        it.run(Command::new("git").args(["init", "-q", "../.."]), true);
+        it.run(Command::new("git").args(["add", "../.."]), true);
+        it
+    }
+
+    fn root(&self) -> PathBuf {
+        self.folder.path().join("checkout")
+    }
+
+    fn package(&self) -> PathBuf {
+        self.root().join("rattle").join(self.name)
+    }
+
+    /// Runs this in the package, and returns all that it says.
+    fn run(&self, command: &mut Command, is_fine: bool) -> String {
+        let path = std::env::var_os("PATH").unwrap();
+        let bin = [self.folder.path().join("bin")].into_iter();
+        let path = std::env::join_paths(bin.chain(std::env::split_paths(&path))).unwrap();
+        let done = command
+            .env("PATH", path)
+            .env("ANSWERS", self.package().join("mir"))
+            .env_remove("CARGO_MANIFEST_DIR")
+            .env("CARGO_TARGET_DIR", self.folder.path().join("target"))
+            .current_dir(self.package())
+            .output()
+            .unwrap();
+        let said = [done.stdout, done.stderr].map(|it| String::from_utf8(it).unwrap());
+        let said = said.concat();
+        assert_eq!(done.status.success(), is_fine, "{command:?}: {said}");
+        said
+    }
+
+    fn snek(&self, words: &[&str], is_fine: bool) -> String {
+        self.run(Command::new("snek").args(words).arg(self.name), is_fine)
+    }
+
+    /// At the `opt-level` that asks for it.
+    fn takes_the_rust_for_size(&self) {
+        let size = "profile.release.opt-level=\"s\"";
+        let mut cargo = Command::new("cargo");
+        cargo.args(["check", "--release", "--message-format=json", "--config"]);
+        let said = self.run(cargo.arg(size), true);
+        // Cargo says where the build script wrote.
+        let messages = said.lines().filter(|it| it.starts_with('{'));
+        let messages = messages.map(|it| serde_json::from_str::<serde_json::Value>(it).unwrap());
+        let built: Vec<_> = messages
+            .filter_map(|it| Some(PathBuf::from(it.get("out_dir")?.as_str()?)))
+            .collect();
+        let [built] = &built[..] else {
+            panic!("{said}")
+        };
+        let out = self.folder.path().join("small");
+        self.snek(
+            &["rs", "emit", "--size", "--out", out.to_str().unwrap()],
+            true,
+        );
+        let read = |folder: &Path| fs::read(folder.join("mir.rs")).unwrap();
+        assert!(read(&built.join("generated")) == read(&out));
+    }
+
+    fn both_ways(&self) {
+        // A Git checkout.
+        let said = self.run(Command::new("cargo").arg("test"), true);
+        assert!(said.contains("test answers ... ok"), "{said}");
+        assert!(!self.package().join("src/generated").exists());
+        let said = self.run(Command::new("cargo").args(["test", "--no-run"]), true);
+        assert!(!said.contains("Compiling"), "{said}");
+        self.takes_the_rust_for_size();
+        let said = self.snek(&["rs", "verify-package"], false);
+        assert!(said.contains("run `snek rs materialize` first"), "{said}");
+
+        // What a release does.
+        self.snek(&["rs", "materialize"], true);
+        let generated = self.package().join("src/generated");
+        let read = |folder: &Path, name: &str| fs::read_to_string(folder.join(name)).unwrap();
+        let committed = read(&self.package(), "mir/rpkg.sha256");
+        let banner = format!(
+            "// Generated by snek from proven Rattle MIR {} — do not edit.\n",
+            &committed[..64]
+        );
+        let out = self.folder.path().join("emitted");
+        self.snek(&["rs", "emit", "--out", out.to_str().unwrap()], true);
+        let mut names = Vec::new();
+        for entry in fs::read_dir(&generated).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert_eq!(
+                read(&generated, &name),
+                format!("{banner}{}", read(&out, &name))
+            );
+            names.push(name);
+        }
+        names.sort();
+        assert_eq!(names, ["api.rs", "lib.rs", "mir.rs", "rt.rs", "simd.rs"]);
+        let status = self.run(Command::new("git").args(["status", "--porcelain"]), true);
+        assert!(!status.contains("generated"), "{status}");
+
+        // The package runs the same test.
+        let said = self.snek(&["rs", "verify-package"], true);
+        assert!(said.contains("test answers ... ok"), "{said}");
+        let size = said.lines().find(|it| it.starts_with("tested the package"));
+        println!("{}", size.expect("it says what it did"));
+    }
+}
+
+#[test]
+fn kodecs_h265_is_the_same_in_a_checkout_and_in_a_package() {
+    Consumer::new("kodecs_h265", &["rbsp"], &["stream_cases"]).both_ways();
+}
+
+#[test]
+fn moq_auth_is_the_same_in_a_checkout_and_in_a_package() {
+    let functions = [
+        "claims_cases",
+        "text_cases",
+        "grant_cases",
+        "wire_cases",
+        "lease_cases",
+    ];
+    let uses = ["kio", "paths", "kixel_net", "record"];
+    Consumer::new("moq_auth", &uses, &functions).both_ways();
+}
+
+/// None of these builds a package.
+#[test]
+fn a_package_that_is_not_whole_is_refused() {
+    let it = Consumer::new("kodecs_h265", &["rbsp"], &["stream_cases"]);
+    let (package, generated) = (it.package(), it.package().join("src/generated"));
+    it.snek(&["rs", "materialize"], true);
+    it.snek(&["rs", "materialize"], true);
+
+    let mir = fs::read(generated.join("mir.rs")).unwrap();
+    fs::write(generated.join("mir.rs"), "// older").unwrap();
+    let said = it.snek(&["rs", "verify-package"], false);
+    assert!(
+        said.contains("mir.rs isn't the Rust of the crate's MIR"),
+        "{said}"
+    );
+    fs::write(generated.join("mir.rs"), mir).unwrap();
+
+    let manifest = fs::read_to_string(package.join("Cargo.toml")).unwrap();
+    for (from, to, expected) in [
+        ("  \"/specs/**\",\n", "", "the package lacks specs/"),
+        (
+            "  \"/src/**\",\n",
+            "  \"/src/**/*.rt\", \"/src/lib.rs\",\n",
+            "lacks src/generated/api.rs",
+        ),
+        (
+            "/mir/rpkg.sha256",
+            "/mir/**",
+            "the package has mir/cases.txt",
+        ),
+    ] {
+        assert!(manifest.contains(from));
+        fs::write(package.join("Cargo.toml"), manifest.replace(from, to)).unwrap();
+        let said = it.snek(&["rs", "verify-package"], false);
+        assert!(said.contains(expected), "{said}");
+    }
+
+    fs::write(generated.join("ours.rs"), "").unwrap();
+    let said = it.snek(&["rs", "materialize"], false);
+    assert!(said.contains("ours.rs isn't what snek writes"), "{said}");
+    fs::remove_file(package.join("Cargo.toml")).unwrap();
+    let said = it.snek(&["rs", "materialize"], false);
+    assert!(said.contains("has no Cargo.toml"), "{said}");
+}
+
+/// The second run needs no MIR, and an edit that can change the Rust does.
+#[test]
+fn the_cache_has_what_the_same_inputs_made() {
+    let it = Consumer::new("kodecs_h265", &["rbsp"], &["stream_cases"]);
+    let cache = it.folder.path().join("cache");
+    let hash = fs::read_to_string(it.package().join("mir/rpkg.sha256")).unwrap();
+    let mir = format!("snek/mir/{}.rpkg.zst", &hash[..64]);
+    let home = std::env::var_os("XDG_CACHE_HOME").filter(|it| !it.is_empty());
+    let home = home.map(PathBuf::from);
+    let home = home.unwrap_or_else(|| std::env::home_dir().unwrap().join(".cache"));
+    fs::create_dir_all(cache.join("snek/mir")).unwrap();
+    fs::copy(home.join(&mir), cache.join(&mir)).unwrap();
+    let out = it.folder.path().join("out");
+    let emit = |words: &[&str], is_fine: bool| {
+        let mut snek = Command::new("snek");
+        snek.args(["rs", "emit", it.name, "--out"]).arg(&out);
+        it.run(snek.args(words).env("XDG_CACHE_HOME", &cache), is_fine)
+    };
+    let read = || fs::read(out.join("mir.rs")).unwrap();
+    emit(&[], true);
+    let first = read();
+    emit(&["--size"], true);
+    let small = read();
+    assert_ne!(first, small);
+
+    fs::remove_file(cache.join(&mir)).unwrap();
+    emit(&[], true);
+    assert_eq!(read(), first);
+    emit(&["--size"], true);
+    assert_eq!(read(), small);
+    let lacks = "which `snek fetch kodecs_h265` gets";
+    let said = emit(&["--export", "kodecs_h265::cases::stream_cases"], false);
+    assert!(said.contains(lacks), "{said}");
+    let manifest = it.package().join("snek.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    let fewer = text.replace("  \"kodecs_h265::parser::impl-Parser::vps\",\n", "");
+    assert_ne!(text, fewer);
+    fs::write(&manifest, fewer).unwrap();
+    let said = emit(&[], false);
+    assert!(said.contains(lacks), "{said}");
+
+    // Whose build says what to do.
+    let mut build = Command::new("cargo");
+    let build = build.arg("check").env("XDG_CACHE_HOME", &cache);
+    let said = it.run(build, false);
+    assert!(said.contains("run `snek fetch kodecs_h265`"), "{said}");
+}

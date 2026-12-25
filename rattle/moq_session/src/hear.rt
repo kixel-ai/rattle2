@@ -618,7 +618,8 @@ impl Session {
             return;
         }
         if let Some((_, feed, rest)) = self.feed_of(at) {
-            if feed.ended(engine, rest, at, key, end) {
+            // One that is held may have waited for this very stream, whose own group was evicted.
+            if feed.ended(engine, rest, at, key, end) || !self.held.is_empty() {
                 self.turns.insert(its);
             }
         }

@@ -14,7 +14,7 @@ mod world;
 use moq_session as session;
 use moq_session::Limits;
 use publisher::Group;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use world::{At, Begin, Follower, From, Input, Want, World};
 
 /// What an endpoint calls the first stream of its own that has a group.
@@ -348,34 +348,10 @@ impl Run {
         }
     }
 
-    /// The application subscribes by hand, or changes such a subscription or leaves it.
     fn other(&mut self) {
-        let manual: Vec<u64> = self.world.manual.iter().copied().collect();
         let near = self.next_key() + 3;
-        let end = (self.random.one_in(3)).then(|| 1 + self.random.below(near + 4));
-        let priority = self.random.below(3) as i8;
-        match self.random.pick(&manual) {
-            Some(it) if manual.len() == 3 || self.random.one_in(2) => {
-                let input = if self.random.one_in(2) {
-                    Input::Update(it, priority, end)
-                } else {
-                    Input::Unsubscribe(it)
-                };
-                self.tell(input);
-                // Another one right after it.
-                if self.random.one_in(2) {
-                    return;
-                }
-            }
-            _ => {}
-        }
-        if self.world.manual.len() < 3 {
-            let start = match self.random.below(4) {
-                0 => Begin::Oldest,
-                1 => Begin::Newest,
-                _ => Begin::At(self.random.below(near)),
-            };
-            self.tell(Input::Subscribe(start, end, priority));
+        for input in others(&mut self.random, &self.world.manual, near) {
+            self.tell(input);
         }
     }
 
@@ -773,6 +749,37 @@ impl Run {
         self.rest();
         assert!(self.follower.end.is_quiet(), "a stream stays");
     }
+}
+
+/// What the application does by hand: it subscribes, or changes such a subscription or leaves it, and maybe opens another one right after.
+fn others(random: &mut Random, manual: &BTreeSet<u64>, near: u64) -> Vec<Input> {
+    let mut inputs = Vec::new();
+    let end = (random.one_in(3)).then(|| 1 + random.below(near + 4));
+    let priority = random.below(3) as i8;
+    let all: Vec<u64> = manual.iter().copied().collect();
+    let mut count = all.len();
+    if let Some(it) = random.pick(&all)
+        && (count == 3 || random.one_in(2))
+    {
+        if random.one_in(2) {
+            inputs.push(Input::Update(it, priority, end));
+        } else {
+            inputs.push(Input::Unsubscribe(it));
+            count -= 1;
+        }
+        if random.one_in(2) {
+            return inputs;
+        }
+    }
+    if count < 3 {
+        let start = match random.below(4) {
+            0 => Begin::Oldest,
+            1 => Begin::Newest,
+            _ => Begin::At(random.below(near)),
+        };
+        inputs.push(Input::Subscribe(start, end, priority));
+    }
+    inputs
 }
 
 fn run(seed: u64, scene: Scene) {

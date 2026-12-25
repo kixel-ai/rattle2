@@ -46,11 +46,7 @@ abbrev pub incoming-impl-Session-skip_groups {𝓁} : incoming-impl-Session-skip
 incoming-impl-Session-skip_groups = record { streams = λ now. Whole now.self.old; }
 
 abbrev pub incoming-impl-Session-turn {𝓁} : incoming-impl-Session-turn-given {𝓁, _}
-incoming-impl-Session-turn = record {
-  lost = λ _. 0 ≤ 0;
-  lost-measure = λ now. length now.lost-iterator;
-  feeds = λ now. Whole now.self.old;
-}
+incoming-impl-Session-turn = record { feeds = λ now. Whole now.self.old; }
 
 abbrev pub incoming-impl-Session-end_asker {𝓁} : incoming-impl-Session-end_asker-given {𝓁, _}
 incoming-impl-Session-end_asker = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }

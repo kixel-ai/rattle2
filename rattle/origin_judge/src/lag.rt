@@ -117,13 +117,15 @@ impl Lag {
 
     /// What the copy has to be asked about, before each look.
     pub fn owed(&self) -> &[Owed]
-        ensures { length result.now ≤ 256 }
+        ensures { (result.now ≡ self.now.owed) × (length result.now ≤ 256) }
     {
         &self.owed
     }
 
     /// Whether the stream still comes by the other route, however quiet the copy is.
-    pub fn owes(&self) -> bool {
+    pub fn owes(&self) -> bool
+        ensures { result ≡ ltb 0 (length self.now.owed) }
+    {
         !self.owed.is_empty()
     }
 

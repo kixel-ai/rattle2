@@ -194,6 +194,7 @@ fn pick<'a>(table: &'a Table, entry: &Entry, excluded: &BTreeSet<u64>) -> Option
 fn look(table: &Table, entry: &mut Entry, has_standby: bool, excluded: &BTreeSet<u64>) -> Found
     ensures hears { specs.Hears table.now excluded.now entry.old (Some result) }
     ensures keeps { entry.new.key ≡ entry.old.key }
+    ensures runs { specs.IsRead table.now excluded.now entry.old entry.new }
 {
     let path = &entry.key.path;
     let mut gone = Vec::new();
@@ -250,6 +251,7 @@ fn look(table: &Table, entry: &mut Entry, has_standby: bool, excluded: &BTreeSet
 /// It is served from a route that had this run when it was asked, or from none.
 fn turn(entry: &mut Entry, asked: Option<Run>)
     ensures { entry.new.key ≡ entry.old.key }
+    ensures runs { specs.IsTurned asked entry.old entry.new }
 {
     let Some(Run { identity, epoch }) = asked else {
         if entry.resolved.is_some() {
@@ -371,6 +373,7 @@ impl Fronts {
     /// What the table has for a front whose sources have closed on these routes.
     pub fn read(&mut self, table: &Table, id: u64, excluded: &BTreeSet<u64>) -> Option<Found>
         ensures { specs.Reads table.now id excluded.now self.old self.new result }
+        ensures alone { specs.OnlyFront id self.old.entries self.new.entries }
     {
         let entry = self.entries.get_mut(&id)?;
         Some(look(table, entry, self.bounds.has_standby, excluded))
@@ -443,7 +446,10 @@ impl Fronts {
 
     /// A front is served from a route that had this run when it was asked, or from none. The first one decides which stream it is, and
     /// nobody joins it between two.
-    pub fn serves(&mut self, id: u64, asked: Option<Run>) {
+    pub fn serves(&mut self, id: u64, asked: Option<Run>)
+        ensures { specs.Turns id asked self.old.entries self.new.entries }
+        ensures alone { specs.OnlyFront id self.old.entries self.new.entries }
+    {
         if let Some(entry) = self.entries.get_mut(&id) {
             turn(entry, asked);
         }
@@ -452,6 +458,7 @@ impl Fronts {
     /// A front is over. What it still has in flight goes on without it.
     pub fn ended(&mut self, id: u64)
         ensures { specs.HadNone self.new id }
+        ensures alone { specs.OnlyFront id self.old.entries self.new.entries }
     {
         let Some(Entry { key, .. }) = self.entries.remove(&id) else { return; };
         if !self.by_key.is_empty() && self.by_key.get(&key) == Some(&id) {

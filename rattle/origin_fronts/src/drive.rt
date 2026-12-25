@@ -10,6 +10,7 @@ use crate::fronts::{Found, Fronts, Run};
 pub fn select(fronts: &mut Fronts, table: &Table, id: u64, front: &mut Front, is_closing: bool, out: &mut Vec<Command>)
     requires { specs.Well front.old }
     ensures { specs.Well front.new }
+    ensures over { front.new.is_over ≡ true → specs.HadNone fronts.new id }
 {
     let Some(Found { gone, best, is_superseded, others }) = fronts.read(table, id, front.excluded()) else { return; };
     front.selected(&gone, best, is_closing, is_superseded, out);
@@ -57,6 +58,7 @@ pub fn refused(
 )
     requires { specs.Well front.old }
     ensures { specs.Well front.new }
+    ensures over { front.new.is_over ≡ true → specs.HadNone fronts.new id }
 {
     let is_best = !is_released && fronts.is_best(table, id, route, front.excluded());
     front.refused(route, why, is_best, out);

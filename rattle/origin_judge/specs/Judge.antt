@@ -7,12 +7,13 @@ from Rattle.origin_route.specs.Pick use first, is_same_identity, of, only
 from Rattle.origin_route.specs.Route use admits, authorizes, depth, is_probeable, serves, stands, tier
 from Rattle.origin_route.types use
     Broadcast, Handler, Nobody, Session, route-Horizon as Horizon, route-Route as Route, route-Server as Server
+from Rattle.core.specs.Traits.Cmp use nat_cmp
 from Rattle.origin_table.specs.Table use Nodes, at
 from Rattle.origin_table.types use table-Table as Table
-from Rattle.std.specs.Collections.BTree use BTreeMap
+from Rattle.std.specs.Collections.BTree use BTreeMap, has
 from RattleGenerated.Prelude use None, Option, Some, ◌≡◌, ◌⊎◌
 from RattleOwnership.References use RefValue
-from native.Bool use eqb
+from native.Bool use eqb, ltb
 from native.List use length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], ◌∷◌
@@ -62,6 +63,11 @@ Reports (Some turn) most = length turn.since ≤ most
 abbrev pub Asks : Option Sweep → (most : ℕ) → Type 0
 Asks None _ = Unit {0}
 Asks (Some sweep) most = length sweep.asked ≤ most
+
+-- Each probe that was asked, and is still here, has done the sweep of this number.
+abbrev pub all_swept : (number : ℕ) → BTreeMap ℕ (Unit {0}) → List (ℕ × ℕ) → Bool
+all_swept _ _ [] = true
+all_swept number asked (first ∷ rest) = not (has (nat_cmp first.0) asked && ltb first.1 number) && all_swept number asked rest
 
 abbrev pub Left : Option (BTreeMap ℕ (Unit {0})) → (most : ℕ) → Type 0
 Left None _ = Unit {0}

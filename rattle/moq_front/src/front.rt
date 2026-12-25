@@ -103,7 +103,9 @@ impl Front {
     }
 
     /// Whether it has ended. Then no event changes anything.
-    pub fn is_over(&self) -> bool {
+    pub fn is_over(&self) -> bool
+        ensures { result ≡ self.now.is_over }
+    {
         self.is_over
     }
 

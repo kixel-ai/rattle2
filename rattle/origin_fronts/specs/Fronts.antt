@@ -155,9 +155,13 @@ IsFresh entries next = (id : ℕ) → next ≤ id → lookup (nat_cmp id) entrie
 abbrev pub HadNone : Fronts → (id : ℕ) → Type 0
 HadNone fronts id = lookup (nat_cmp id) fronts.entries ≡ None
 
+-- Every other front is as it was.
+abbrev pub OnlyFront : (id : ℕ) (old new : Entries) → Type 0
+OnlyFront id old new = (other : ℕ) → is_eq (nat_cmp other id) ≡ false → lookup (nat_cmp other) new ≡ lookup (nat_cmp other) old
+
 -- What starting one comes to.
 abbrev pub Starts : (old new : Fronts) → Key → Run → Seat → Type 0
-Starts old new key run (New id) = HadNone old id × Serves new id key.path.text key.horizon run
+Starts old new key run (New id) = HadNone old id × (Serves new id key.path.text key.horizon run × OnlyFront id old.entries new.entries)
 Starts _ _ _ _ (Shared _) = ⊥
 Starts old new _ _ (Nobody miss) = (new ≡ old) × (miss ≡ Full) × (old.next ≡ 18446744073709551615)
 
@@ -193,7 +197,7 @@ Refuses _ _ _ fronts Full = (fronts.bounds.fronts ≤ length fronts.entries) ⊎
 -- Whoever asks for a path that has a route for them gets a front which serves that route's run to such readers. Nobody does only if
 -- there is no route, if its handler has to stand back, or if there may be no more fronts.
 abbrev pub Answers : Table → (text : List ℕ) → Requester → (old new : Fronts) → Seat → Type 0
-Answers table text by old new (New id) = HadNone old id × Gets table text by new id
+Answers table text by old new (New id) = HadNone old id × (Gets table text by new id × OnlyFront id old.entries new.entries)
 Answers table text by old new (Shared id) = (new ≡ old) × Gets table text by new id
 Answers table text by old new (Nobody miss) = (new ≡ old) × Refuses table text by old miss
 
@@ -203,11 +207,42 @@ Hears table excluded entry None = ⊥
 Hears table excluded entry (Some found) =
     (found.gone ≡ gone_of table entry.key.path.text (keys excluded)) × (found.best ≡ maybe_candidate (pick_for table entry excluded))
 
+-- What it will ask for now. Only a front that had no source yet may change its mind.
+abbrev pub run_after : Entry → Option (RefValue Route) → Option Run
+run_after entry best = elim entry.resolved [ Some _ ↦ entry.run | None ↦ elim best [ None ↦ entry.run | Some it ↦ Some (run_of it.now) ] ]
+
+abbrev pub IsRead : Table → Set → (old new : Entry) → Type 0
+IsRead table excluded old new =
+    (new.key ≡ old.key) × (new.resolved ≡ old.resolved) × (new.run ≡ run_after old (pick_for table old excluded))
+
+-- The stream that it serves once it was served from a route that had this run, or from none.
+abbrev pub resolved_by : Option Run → Option Identity → Option Identity
+resolved_by None was = was
+resolved_by (Some run) None = Some run.identity
+resolved_by (Some _) (Some was) = Some was
+
+abbrev pub run_by : Option Run → Entry → Option Run
+run_by None entry = elim entry.resolved [ None ↦ entry.run | Some _ ↦ None ]
+run_by (Some run) entry = Some (record { identity = elim entry.resolved [ None ↦ run.identity | Some was ↦ was ]; epoch = run.epoch })
+
+abbrev pub IsTurned : Option Run → (old new : Entry) → Type 0
+IsTurned asked old new = (new.key ≡ old.key) × (new.resolved ≡ resolved_by asked old.resolved) × (new.run ≡ run_by asked old)
+
+-- What becomes of this front, if there is one.
+abbrev pub Becomes : (id : ℕ) (old new : Entries) → (Entry → Entry → Type 0) → Type 0
+Becomes id old new To = elim (lookup (nat_cmp id) old) [
+    | None ↦ new ≡ old
+    | Some was ↦ (now : Entry) × (lookup (nat_cmp id) new ≡ Some now) × To was now
+  ]
+
+abbrev pub Turns : (id : ℕ) → Option Run → (old new : Entries) → Type 0
+Turns id asked old new = Becomes id old new (IsTurned asked)
+
 abbrev pub Reads : Table → (id : ℕ) → Set → (old new : Fronts) → Option Found → Type 0
 Reads table id excluded old new found = elim (lookup (nat_cmp id) old.entries) [
     | None ↦ found ≡ None
     | Some entry ↦ Hears table excluded entry found
-  ]
+  ] × Becomes id old.entries new.entries (IsRead table excluded)
 
 abbrev pub all_ids : List (Path × Set) → List ℕ
 all_ids [] = []

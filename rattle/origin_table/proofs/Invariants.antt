@@ -12,7 +12,7 @@ from Rattle.origin_table.crate.given use
     table-impl-Table-hides_from-given, table-impl-Table-in_force-given, table-impl-Table-is_exact-given, table-impl-Table-open-given,
     table-impl-Table-restale-given, table-impl-Table-retire-given
 from Rattle.origin_table.specs.Table use
-    IsKept, at, counting, covering, gather, if_leads, is_through, last_after, leads, routes, stands_in, verdicts_at
+    IsKept, OnlyFlags, at, counting, covering, gather, if_leads, is_through, last_after, leads, routes, stands_in, verdicts_at
 from Rattle.std.specs.Collections.BTree use seen
 from RattleGenerated.Prelude use None, length, ◌++◌, ◌-◌, ◌≡◌
 
@@ -63,10 +63,14 @@ table-impl-Table-in_force = record {
 }
 
 abbrev pub table-impl-Table-retire {𝓁} : table-impl-Table-retire-given {𝓁, _}
-table-impl-Table-retire = record { routes = λ _. Unit {0}; copies = λ now. IsKept now.args.prefix.now.text now.args.self.old now.self.old }
+table-impl-Table-retire = record { routes = λ _. Unit {0}; copies = λ now.
+    (now.self.old.prefixes ≡ now.args.self.old.prefixes) × IsKept now.args.prefix.now.text now.args.self.old now.self.old
+      × OnlyFlags now.args.prefix.now.text now.args.self.old.nodes now.self.old.nodes }
 
 abbrev pub table-impl-Table-restale {𝓁} : table-impl-Table-restale-given {𝓁, _}
-table-impl-Table-restale = record { routes = λ _. Unit {0}; changed = λ now. IsKept now.args.prefix.now.text now.args.self.old now.self.old }
+table-impl-Table-restale = record { routes = λ _. Unit {0}; changed = λ now.
+    (now.self.old.prefixes ≡ now.args.self.old.prefixes) × IsKept now.args.prefix.now.text now.args.self.old now.self.old
+      × OnlyFlags now.args.prefix.now.text now.args.self.old.nodes now.self.old.nodes }
 
 abbrev pub table-impl-Table-hides_from {𝓁} : table-impl-Table-hides_from-given {𝓁, _}
 table-impl-Table-hides_from = record {

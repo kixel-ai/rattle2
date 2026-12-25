@@ -4,7 +4,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, nat_total, tied
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, nat_cmp
 from Rattle.kixel_net.types use path-Path as Path
-from Rattle.origin_fronts.specs.Fronts use Entries, IsFresh, IsIndexed, Paths, Set, StaysBut, StaysListed, is_listed, or_empty
+from Rattle.origin_fronts.specs.Fronts use Becomes, Entries, IsFresh, IsIndexed, OnlyFront, Paths, Set, StaysBut, StaysListed, is_listed, or_empty
 from Rattle.origin_fronts.types use fronts-Entry as Entry
 from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
 from Rattle.origin_table.specs.Lemmas.Filed use path-total, same-id
@@ -186,3 +186,33 @@ pub started-there : (old new : Entries) (id : ℕ) (entry : Entry) → Alters na
 started-there old new id entry alters =
     ap (lookup (nat_cmp id)) alters.1 ∙ lookup-inserted nat_total id entry id old alters.0.0.ascends
       ∙ ap (λ it. cond (is_eq it) (Some entry) (lookup (nat_cmp id) old)) (equals_itself nat_total id)
+
+-- ---- The others
+
+pub only-started : (old new : Entries) (id : ℕ) (entry : Entry) → Alters nat_cmp old new (nat_cmp id) (Some (id, entry)) (Some entry) → OnlyFront id old new
+only-started old new id entry alters other apart =
+    ap (lookup (nat_cmp other)) alters.1 ∙ lookup-inserted nat_total id entry other old alters.0.0.ascends
+      ∙ ap (λ on. cond on (Some entry) (lookup (nat_cmp other) old)) apart
+
+pub only-ended : (old new : Entries) (id : ℕ) → Alters nat_cmp old new (nat_cmp id) None None → OnlyFront id old new
+only-ended old new id alters other apart =
+    ap (lookup (nat_cmp other)) alters.1 ∙ lookup-removed nat_total id other old alters.0.0.ascends
+      ∙ ap (λ on. cond on None (lookup (nat_cmp other) old)) apart
+
+pub only-lent-one : (old new : Entries) (id : ℕ) (entry : MutValue Entry) → Lends nat_cmp old new (nat_cmp id) (Some entry) → OnlyFront id old new
+only-lent-one old new id entry lent other apart = entry-now old new id entry other lent ∙ ap (λ on. cond on (Some entry.new) (lookup (nat_cmp other) old)) apart
+
+pub entry-lent : (old new : Entries) (id : ℕ) (entry : MutValue Entry) → Lends nat_cmp old new (nat_cmp id) (Some entry) → lookup (nat_cmp id) new ≡ Some entry.new
+entry-lent old new id entry lent =
+    entry-now old new id entry id lent ∙ ap (λ it. cond (is_eq it) (Some entry.new) (lookup (nat_cmp id) old)) (equals_itself nat_total id)
+
+pub becomes-lent : (old new : Entries) (id : ℕ) (entry : MutValue Entry) (To : Entry → Entry → Type 0) → Lends nat_cmp old new (nat_cmp id) (Some entry)
+    → To entry.old entry.new → Becomes id old new To
+becomes-lent old new id entry To lent to =
+    subst (λ (found : Option Entry). elim found [ None ↦ new ≡ old | Some was ↦ (now : Entry) × (lookup (nat_cmp id) new ≡ Some now) × To was now ])
+      (sym lent.0) (entry.new, entry-lent old new id entry lent, to)
+
+pub becomes-none : (old new : Entries) (id : ℕ) (To : Entry → Entry → Type 0) → lookup (nat_cmp id) old ≡ None → new ≡ old → Becomes id old new To
+becomes-none old new id To none same =
+    subst (λ (found : Option Entry). elim found [ None ↦ new ≡ old | Some was ↦ (now : Entry) × (lookup (nat_cmp id) new ≡ Some now) × To was now ])
+      (sym none) same

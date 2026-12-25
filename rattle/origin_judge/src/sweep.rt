@@ -18,7 +18,7 @@ pub struct Sweep {
 
 impl Sweep {
     pub fn new(number: u64, asked: BTreeSet<u64>) -> Sweep
-        ensures { result.asked ≡ asked }
+        ensures { (result.asked ≡ asked) × (result.number ≡ number) }
     {
         Sweep { number, asked }
     }
@@ -29,7 +29,8 @@ impl Sweep {
 
     /// Whether each one that it asked is done, but for those that have left. Each is here with the last sweep that it did.
     pub fn is_done(&mut self, probes: &[(u64, u64)]) -> bool
-        ensures { length self.new.asked ≤ length probes.now }
+        ensures few { length self.new.asked ≤ length probes.now }
+        ensures done { result ≡ specs.all_swept self.old.number self.old.asked probes.now }
     {
         let mut present = BTreeSet::new();
         let mut is_done = true;

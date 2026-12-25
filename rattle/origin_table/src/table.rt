@@ -80,6 +80,7 @@ impl Table {
 
     fn tick(&mut self) -> u64
         ensures { (self.new.nodes ≡ self.old.nodes) × (self.new.verdicts ≡ self.old.verdicts) }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
     {
         let now = self.next;
         self.next = now.saturating_add(1);
@@ -87,7 +88,9 @@ impl Table {
     }
 
     /// The route of this id.
-    pub fn find(&self, id: u64) -> Option<&Route> {
+    pub fn find(&self, id: u64) -> Option<&Route>
+        ensures { specs.route_seen result ≡ specs.route_of (specs.filed_as self.now id) }
+    {
         Some(&self.nodes.get(self.prefixes.get(&id)?)?.get(&id)?.route)
     }
 
@@ -241,6 +244,7 @@ impl Table {
     /// Adds a route, and gives its id. Comes after `reannounced` with its prefix and hops.
     pub fn announce(&mut self, new: New) -> u64
         ensures { specs.IsKept new.prefix.text self.old self.new }
+        ensures files { (is_stale : Bool) × specs.Sets new.prefix.text result (Some (specs.filed_new (2 ^ usize_bits - 1) new result is_stale)) self.old.nodes self.new.nodes }
     {
         let New { prefix, below, mut says, grant, server, link, priority, is_local, is_shown } = new;
         let id = self.tick();
@@ -260,6 +264,7 @@ impl Table {
     fn file(&mut self, prefix: Path, filed: Filed)
         requires { filed.route.prefix.text ≡ prefix.text }
         ensures { specs.IsKept prefix.text self.old self.new }
+        ensures files { specs.Sets prefix.text filed.route.id (Some filed) self.old.nodes self.new.nodes × (self.new.prefixes ≡ self.old.prefixes) }
     {
         let id = filed.route.id;
         match self.nodes.get_mut(&prefix) {
@@ -278,10 +283,11 @@ impl Table {
     fn take(&mut self, id: u64) -> Option<(Path, Filed)>
         ensures {
             elim result [
-                Some it ↦ (it.1.route.prefix.text ≡ it.0.text) × specs.IsKept it.0.text self.old self.new
+                Some it ↦ (it.1.route.id ≡ id) × (it.1.route.prefix.text ≡ it.0.text) × specs.IsKept it.0.text self.old self.new
                 | None ↦ self.new ≡ self.old
             ]
         }
+        ensures takes { specs.Takes id self.old self.new result }
     {
         let prefix = self.prefixes.get(&id)?.clone();
         let filed = self.take_at(&prefix, id)?;
@@ -292,10 +298,12 @@ impl Table {
     fn take_at(&mut self, prefix: &Path, id: u64) -> Option<Filed>
         ensures {
             elim result [
-                Some it ↦ (it.route.prefix.text ≡ prefix.now.text) × specs.IsKept prefix.now.text self.old self.new
+                Some it ↦ (it.route.id ≡ id) × (it.route.prefix.text ≡ prefix.now.text) × specs.IsKept prefix.now.text self.old self.new
                 | None ↦ self.new ≡ self.old
             ]
         }
+        ensures takes { (result ≡ specs.filed_at self.old.nodes prefix.now.text id) × specs.Sets prefix.now.text id None self.old.nodes self.new.nodes }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
     {
         let node = self.nodes.get_mut(prefix)?;
         let filed = node.remove(&id)?;
@@ -309,6 +317,7 @@ impl Table {
     /// Gives its prefix.
     pub fn update(&mut self, id: u64, mut says: Says) -> Option<Path>
         ensures { elim result [ Some at ↦ specs.IsKept at.text self.old self.new | None ↦ self.new ≡ self.old ] }
+        ensures says { specs.Updates (2 ^ usize_bits - 1) id says self.old self.new result }
     {
         let (prefix, Filed { route: old, below }) = self.take(id)?;
         let is_stale = self.is_withdrawn(&prefix, &says.hops);
@@ -327,6 +336,7 @@ impl Table {
     fn settle(&mut self, prefix: &Path, old: &Route, new: Filed)
         requires { new.route.prefix.text ≡ prefix.now.text }
         ensures { specs.IsKept prefix.now.text self.old self.new }
+        ensures files { specs.Sets prefix.now.text new.route.id (Some new) self.old.nodes self.new.nodes × (self.new.prefixes ≡ self.old.prefixes) }
     {
         let route = new.route.clone();
         self.file(prefix.clone(), new);
@@ -341,6 +351,7 @@ impl Table {
     /// Hides the route until its next update. Gives its prefix, and whether it was there to see.
     pub fn withdraw(&mut self, id: u64) -> Option<(Path, bool)>
         ensures { elim result [ Some it ↦ specs.IsKept it.0.text self.old self.new | None ↦ self.new ≡ self.old ] }
+        ensures hides { specs.Withdraws id self.old self.new result }
     {
         let (prefix, Filed { route: old, below }) = self.take(id)?;
         let route = Route { is_shown: false, ..old.clone() };
@@ -351,6 +362,7 @@ impl Table {
     /// The route goes, for this reason.
     pub fn retract(&mut self, id: u64, end: End) -> Option<Route>
         ensures { elim result [ Some gone ↦ specs.IsKept gone.prefix.text self.old self.new | None ↦ self.new ≡ self.old ] }
+        ensures goes { specs.Retracts id self.old self.new result }
     {
         let (prefix, Filed { route, .. }) = self.take(id)?;
         self.prefixes.remove(&id);
@@ -382,6 +394,8 @@ impl Table {
     /// The other copies of a claim that is gone serve nobody from now on.
     fn retire(&mut self, prefix: &Path, gone: &Route)
         ensures { specs.IsKept prefix.now.text self.old self.new }
+        ensures flags { specs.OnlyFlags prefix.now.text self.old.nodes self.new.nodes }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
     {
         if gone.says.node.is_none() {
             return;
@@ -433,6 +447,7 @@ impl Table {
     /// The relay that sent this has the prefix again, and so do the routes that lead through it. Whether any did.
     pub fn reannounced(&mut self, prefix: &Path, hops: &[u64]) -> bool
         ensures { specs.IsKept prefix.now.text self.old self.new }
+        ensures flags { specs.OnlyFlags prefix.now.text self.old.nodes self.new.nodes }
     {
         if hops.is_empty() {
             return false;
@@ -453,6 +468,8 @@ impl Table {
     /// What this relay reaches of the prefix has changed. Whether a route did with it.
     fn restale(&mut self, prefix: &Path, peer: u64) -> bool
         ensures { specs.IsKept prefix.now.text self.old self.new }
+        ensures flags { specs.OnlyFlags prefix.now.text self.old.nodes self.new.nodes }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
     {
         let mut changed = Vec::new();
         'routes: for route in self.at(prefix) {
@@ -479,6 +496,7 @@ impl Table {
     /// Forgets the relays that no route here leads through any more.
     fn prune(&mut self, prefix: &Path)
         ensures { (self.new.nodes ≡ self.old.nodes) × (self.new.verdicts ≡ self.old.verdicts) }
+        ensures files { self.new.prefixes ≡ self.old.prefixes }
     {
         let Some(peers) = self.withdrawn.get(prefix) else { return; };
         let routes = self.at(prefix);
@@ -516,6 +534,7 @@ impl Table {
     /// Once no route of this identity stands at the path itself, no verdict there names it.
     fn undemote(&mut self, path: &Path, identity: &Identity)
         ensures { specs.IsKept path.now.text self.old self.new }
+        ensures files { (self.new.nodes ≡ self.old.nodes) × (self.new.prefixes ≡ self.old.prefixes) }
     {
         if self.verdicts.names(path, identity) && !self.is_exact(path, identity, false) {
             self.verdicts.forget(path, identity);
@@ -559,6 +578,7 @@ impl Table {
     /// One stream at this path is silent, and another goes on. From now on, that one is the better.
     pub fn demote(&mut self, path: &Path, silent: Identity, live: Identity) -> bool
         ensures { specs.IsKept path.now.text self.old self.new }
+        ensures files { self.new.nodes ≡ self.old.nodes }
     {
         if silent == live || !self.is_exact(path, &silent, false) || !self.is_exact(path, &live, false) {
             return false;

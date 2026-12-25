@@ -7,10 +7,10 @@ from Rattle.core.specs.Traits.Iterator.Counted use IsExact
 from Rattle.origin_judge.crate.given use
     lag-impl-Lag-settle-given, rival-impl-Judge-has_swept-given, rival-impl-Judge-keep-given, rival-impl-Judge-look-given, rival-impl-Judge-next-given,
     rival-impl-Judge-weigh-given, rival-seen_by-given, rival-streams-given, rival-watchable-given, sweep-impl-Sweep-is_done-given, sweep-impl-Tour-step-given
-from Rattle.origin_judge.specs.Judge use admitting, here, is_watchable, watchable
+from Rattle.origin_judge.specs.Judge use admitting, all_swept, here, is_watchable, watchable
 from Rattle.origin_judge.types use Not
 from Rattle.origin_route.specs.Pick use only
-from RattleGenerated.Prelude use length, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
 
 abbrev pub lag-impl-Lag-settle {𝓁} : lag-impl-Lag-settle-given {𝓁, _}
 lag-impl-Lag-settle = record { owed = λ now. length now.left + length now.owed-iterator ≤ 256 }
@@ -58,7 +58,11 @@ rival-impl-Judge-has_swept = record {
 }
 
 abbrev pub sweep-impl-Sweep-is_done {𝓁} : sweep-impl-Sweep-is_done-given {𝓁, _}
-sweep-impl-Sweep-is_done = record { probes = λ now. length now.present + length now.probes-iterator ≤ length now.args.probes.now }
+sweep-impl-Sweep-is_done = record {
+  probes = λ now.
+    (length now.present + length now.probes-iterator ≤ length now.args.probes.now)
+    × (now.is_done && all_swept now.args.self.old.number now.args.self.old.asked now.probes-iterator ≡ all_swept now.args.self.old.number now.args.self.old.asked now.args.probes.now);
+}
 
 abbrev pub sweep-impl-Tour-step {𝓁} : sweep-impl-Tour-step-given {𝓁, _}
 sweep-impl-Tour-step = record { routes = λ now. length now.left + length now.routes-iterator ≤ length now.args.routes.now }

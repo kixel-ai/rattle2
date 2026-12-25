@@ -1,16 +1,16 @@
 -- Which routes the table has where.
 
-from Prim.Native.Nat use suc, zero, ℕ
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
 from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
 from Rattle.kixel_net.specs.Path use heads, text_cmp
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
 from Rattle.origin_route.specs.Pick use against, any, best, heard, is_open, is_same_identity, of, only
 from Rattle.origin_route.specs.Route use any_is, depth, looks_up, stands, tier
 from Rattle.origin_route.types use
-    Any, One, Own, Serving, pick-Verdict as Verdict, route-Horizon as Horizon, route-Nodes as Whose, route-Route as Route
-from Rattle.origin_table.types use table-Filed as Filed, table-Table as Table, verdicts-Verdicts as Verdicts
+    Any, One, Own, Serving, pick-Verdict as Verdict, route-Horizon as Horizon, route-Nodes as Whose, route-Route as Route, route-Says as Says
+from Rattle.origin_table.types use table-Filed as Filed, table-New as New, table-Table as Table, verdicts-Verdicts as Verdicts
 from Rattle.std.specs.Collections.BTree use Ascends, BTreeMap, Each, lookup
-from RattleGenerated.Prelude use None, Option, Some
+from RattleGenerated.Prelude use None, Option, Some, min
 from RattleOwnership.References use RefValue
 from native.Bool use eqb
 from native.List use length
@@ -88,6 +88,86 @@ OnlyAt text old new = (other : Path) → is_eq (path_cmp other (record { text = 
 -- So is all that the table has.
 abbrev pub IsKept : (text : List ℕ) (old new : Table) → Type 0
 IsKept text old new = OnlyAt text old.nodes new.nodes × OnlyAt text old.verdicts.by_path new.verdicts.by_path
+
+-- What is filed at a prefix by an id.
+abbrev pub filed_at : Nodes → (text : List ℕ) → (id : ℕ) → Option Filed
+filed_at nodes text id = lookup (nat_cmp id) (or_empty (lookup (looks_up text) nodes))
+
+-- The same by the id alone, at the prefix that the table has for it.
+abbrev pub filed_as : Table → (id : ℕ) → Option Filed
+filed_as table id = elim (lookup (nat_cmp id) table.prefixes) [ None ↦ None | Some prefix ↦ filed_at table.nodes prefix.text id ]
+
+abbrev pub route_of : Option Filed → Option Route
+route_of None = None
+route_of (Some filed) = Some filed.route
+
+abbrev pub route_seen : Option (RefValue Route) → Option Route
+route_seen None = None
+route_seen (Some it) = Some it.now
+
+-- One id at the prefix has this now, and every other what it had.
+abbrev pub Sets : (text : List ℕ) (id : ℕ) → Option Filed → (old new : Nodes) → Type 0
+Sets text id now old new =
+    (filed_at new text id ≡ now) × ((other : ℕ) → is_eq (nat_cmp other id) ≡ false → filed_at new text other ≡ filed_at old text other)
+
+abbrev pub Takes : (id : ℕ) (old new : Table) → Option (Path × Filed) → Type 0
+Takes id old new None = filed_as old id ≡ None
+Takes id old new (Some it) =
+    (new.prefixes ≡ old.prefixes) × (lookup (nat_cmp id) old.prefixes ≡ Some it.0) × (filed_at old.nodes it.0.text id ≡ Some it.1)
+      × Sets it.0.text id None old.nodes new.nodes
+
+-- How a route says it, that much below the prefix that was announced.
+abbrev pub above_too : (most : ℕ) → Says → (below : ℕ) → Says
+above_too most says below = record says { above = min (says.above + below) most }
+
+-- What is filed for a new route. Only a relay that took the prefix back makes it stale.
+abbrev pub filed_new : (most : ℕ) → New → (id : ℕ) (is_stale : Bool) → Filed
+filed_new most new id is_stale = record {
+  route = record {
+    id = id; since = id; prefix = new.prefix; says = above_too most new.says new.below; grant = new.grant; server = new.server; link = new.link;
+    priority = new.priority; is_local = new.is_local; is_shown = new.is_shown; is_stale = is_stale; is_retired = false;
+  };
+  below = new.below;
+}
+
+abbrev pub filed_again : (most : ℕ) → Filed → Says → (since : ℕ) (is_stale : Bool) → Filed
+filed_again most was says since is_stale =
+    record was { route = record was.route { says = above_too most says was.below; is_shown = true; since = since; is_stale = is_stale } }
+
+-- The route that is filed as this id says what it is told to, and is seen.
+abbrev pub Updates : (most id : ℕ) → Says → (old new : Table) → Option Path → Type 0
+Updates most id says old new None = filed_as old id ≡ None
+Updates most id says old new (Some at) =
+    (was : Filed) × (since : ℕ) × (is_stale : Bool) × (filed_as old id ≡ Some was)
+      × Sets at.text id (Some (filed_again most was says since is_stale)) old.nodes new.nodes
+
+-- It is seen no more, and nothing else about it changes.
+abbrev pub filed_hidden : Filed → Filed
+filed_hidden was = record was { route = record was.route { is_shown = false } }
+
+abbrev pub Withdraws : (id : ℕ) (old new : Table) → Option (Path × Bool) → Type 0
+Withdraws id old new None = filed_as old id ≡ None
+Withdraws id old new (Some it) =
+    (was : Filed) × (filed_as old id ≡ Some was) × (it.1 ≡ was.route.is_shown) × Sets it.0.text id (Some (filed_hidden was)) old.nodes new.nodes
+
+-- The same route, but for whether it may serve and since when.
+abbrev pub flagged : Filed → (since : ℕ) (is_stale is_retired : Bool) → Filed
+flagged was since is_stale is_retired =
+    record was { route = record was.route { since = since; is_stale = is_stale; is_retired = is_retired } }
+
+abbrev pub IsFlagged : (old new : Option Filed) → Type 0
+IsFlagged None new = new ≡ None
+IsFlagged (Some was) new = (since : ℕ) × (is_stale : Bool) × (is_retired : Bool) × (new ≡ Some (flagged was since is_stale is_retired))
+
+abbrev pub OnlyFlags : (text : List ℕ) (old new : Nodes) → Type 0
+OnlyFlags text old new = (id : ℕ) → IsFlagged (filed_at old text id) (filed_at new text id)
+
+-- It is filed nowhere at its prefix any more, and the others there are the same but for that.
+abbrev pub Retracts : (id : ℕ) (old new : Table) → Option Route → Type 0
+Retracts id old new None = filed_as old id ≡ None
+Retracts id old new (Some gone) =
+    (route_of (filed_as old id) ≡ Some gone) × (lookup (nat_cmp id) new.prefixes ≡ None) × (filed_at new.nodes gone.prefix.text id ≡ None)
+      × ((other : ℕ) → is_eq (nat_cmp other id) ≡ false → IsFlagged (filed_at old.nodes gone.prefix.text other) (filed_at new.nodes gone.prefix.text other))
 
 -- ---- What judges found
 

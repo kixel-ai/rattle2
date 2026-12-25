@@ -5,10 +5,10 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.kixel_net.specs.Path use within
 from Rattle.origin_route.crate.given use
-    pick-against-given, pick-closest-given, pick-current-given, pick-epochs-given, pick-first-given, pick-heard-given, pick-is_silent-given, pick-of-given, pick-others-given,
+    pick-against-given, pick-closest-given, pick-current-given, pick-epochs-given, pick-first-given, pick-onward-given, pick-is_silent-given, pick-of-given, pick-others-given,
     rank-fnv-given, route-depth-given, route-has-given, route-hides-given, route-impl-Grant-opens-given
 from Rattle.origin_route.specs.Pick use
-    IsPlaced, against, closest, current, epochs, held, is_current, is_heard, is_of, is_silent, least, only, onward
+    IsPlaced, against, closest, current, epochs, held, is_current, is_of, is_silent, least, only, onward, runs
 from Rattle.origin_route.specs.Rank use fnv
 from Rattle.origin_route.specs.Route use any_above, any_hides, any_is, cuts, is_dotted, is_exact
 from RattleGenerated.Prelude use None, [], eqb, false, length, true, ⊤, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌, ◌++◌, ◌&&◌, ◌-◌, not
@@ -57,7 +57,7 @@ abbrev pub pick-current {𝓁} : pick-current-given {𝓁, _}
 pick-current = record {
   all = λ now.
     (now.found ++ only (is_current now.args.all.now) now.all-iterator ≡ only (is_current now.args.all.now) now.args.all.now)
-    × ((now.latest ≡ epochs [] now.args.all.now) × (now.closest ≡ closest now.latest [] now.args.all.now));
+    × (now.runs ≡ runs now.args.all.now);
 }
 
 abbrev pub pick-first {𝓁} : pick-first-given {𝓁, _}
@@ -76,13 +76,12 @@ pick-is_silent = record { verdicts = λ now. is_silent now.verdicts-iterator now
 abbrev pub pick-against {𝓁} : pick-against-given {𝓁, _}
 pick-against = record { verdicts = λ now. against now.verdicts-iterator now.identity.now ≡ against now.args.verdicts.now now.args.identity.now }
 
-abbrev pub pick-heard {𝓁} : pick-heard-given {𝓁, _}
-pick-heard = record {
+abbrev pub pick-onward {𝓁} : pick-onward-given {𝓁, _}
+pick-onward = record {
   verdicts = λ now.
     (onward (now.verdicts-end - now.verdicts-counter) now.args.verdicts.now now.instead.now
-      ≡ onward (length now.args.verdicts.now) now.args.verdicts.now now.winner.now.says.identity)
+      ≡ onward (length now.args.verdicts.now) now.args.verdicts.now now.args.identity.now)
     × (now.verdicts-end ≡ length now.args.verdicts.now);
-  all = λ now. now.rest ++ only (is_heard now.args.verdicts.now) now.all-iterator ≡ only (is_heard now.args.verdicts.now) now.args.all.now;
 }
 
 abbrev pub pick-others {𝓁} : pick-others-given {𝓁, _}

@@ -1,0 +1,52 @@
+-- What is left of a walk through the index.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use Less, IsAtMost, nat_cmp
+from Rattle.origin_index.specs use own_place
+from Rattle.origin_route.specs.Lemmas.Sets use Has
+from Rattle.origin_route.specs.Pick use held
+from Rattle.origin_route.specs.Rank use is_less, place, place_cmp
+from Rattle.origin_route.types use rank-Place as Place, route-Route as Route
+from Rattle.origin_table.specs.Table use Node, is_placed_by, routes
+from Rattle.std.specs.Collections.BTree use Each, lookup
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub taken_one : Node → (id : ℕ) → List (RefValue Route) → List (RefValue Route)
+taken_one node id rest = elim (lookup (nat_cmp id) node) [ None ↦ rest | Some filed ↦ record { now = filed.route } ∷ rest ]
+
+-- The routes of these ids.
+abbrev pub taken : Node → List ℕ → List (RefValue Route)
+taken _ [] = []
+taken node (id ∷ rest) = taken_one node id (taken node rest)
+
+-- Places that are sorted, each of a route that the node has.
+abbrev pub ArePlaces : Node → List Place → Type 0
+ArePlaces _ [] = Unit {0}
+ArePlaces node (first ∷ rest) =
+    (is_placed_by first (lookup (nat_cmp first.id.field-0) node) ≡ true) × Each (λ (it : Place). place_cmp first it ≡ Less) rest × ArePlaces node rest
+
+abbrev pub IsBefore : (text : List ℕ) → (one other : RefValue Route) → Type 0
+IsBefore text one other = place_cmp (place text one.now) (place text other.now) ≡ Less
+
+-- The best so far isn't after this one.
+abbrev pub IsBeaten : (text : List ℕ) → Option (RefValue Route) → RefValue Route → Type 0
+IsBeaten _ None _ = ⊥
+IsBeaten text (Some best) it = IsAtMost place_cmp (place text best.now) (place text it.now)
+
+abbrev pub IsAhead : (text : List ℕ) → Option (RefValue Route) → RefValue Route → Type 0
+IsAhead _ None _ = Unit {0}
+IsAhead text (Some start) it = IsBefore text it start
+
+-- It is what the walk started with, or a route of the node that comes before that.
+abbrev pub IsFrom : (text : List ℕ) → List (RefValue Route) → (start best : Option (RefValue Route)) → Type 0
+IsFrom text all start best = (best ≡ start) ⊎ ((it : RefValue Route) × (best ≡ Some it) × Has it all × IsAhead text start it)
+
+-- Each route that may be picked is still to come, or no better than the best so far.
+abbrev pub IsWalked : (text : List ℕ) → Node → (may : Route → Bool) → (left : List Place) → (best : Option (RefValue Route)) → Type 0
+IsWalked text node may left best =
+    (it : RefValue Route) → Has it (routes node) → may it.now ≡ true → Has (own_place it.now) left ⊎ IsBeaten text best it

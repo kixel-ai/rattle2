@@ -1,0 +1,459 @@
+-- The walk through the index gives what a look at every route would.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Walk ⦃this_target : ThisTarget⦄ where
+
+use Rattle.origin_table.crate.needs as needs
+from Rattle.core.specs.Lemmas.Traits.Cmp use at_most_itself, at_most_trans, at_most_unless_less, tied
+from Rattle.core.specs.Traits.Cmp use IsAtMost, is_eq, nat_cmp
+from Rattle.core.specs.Traits.Iterator.Counted use Counted, IsExact
+from Rattle.kixel_net.specs.Path use text_cmp, texts
+from Rattle.origin_index.specs use Ids, no_ranks, or_no_ranks, or_nobody, own_place, Run, is_run
+from Rattle.origin_index.types use index-Ranks as Ranks
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.origin_route.specs.Lemmas.Streams use current-of, heard-other, is-itself, least-append, only-append, only-both, only-same
+from Rattle.origin_route.specs.Pick use IsPlaced, any, held, is_current, is_heard, least, onward, or_else, wanted, identity_cmp, is_later, is_running, is_same_identity, of, only, runs
+from Rattle.origin_route.specs.Lemmas.Best use place-total
+from Rattle.origin_route.specs.Lemmas.Sets use Has
+from Rattle.origin_route.specs.Rank use is_claim, is_less, place, place_cmp
+from Rattle.origin_route.types use pick-Runs as Runs, rank-Place as Place, route-Route as Route
+from Rattle.origin_table.specs.Lemmas.Filed use same-text
+from Rattle.origin_table.specs.Lemmas.Walk use
+    May, Those, all-walked, are-places, beats-too, better-at-end, found-has, from-better, later-than, less-is, no-less, node-there, past-all, place-of,
+    placed-there, those-has, walk-step
+from Rattle.origin_table.specs.Lemmas.Known use known-more
+from Rattle.origin_table.specs.Lemmas.Named use any-append, any-only, linked-is, named-is, same-any-is, seen-step
+from Rattle.origin_table.specs.Lemmas.Runs use IsLatest, front-current, is_front, none-later
+from native.Bool use ltb
+from Rattle.origin_table.specs.Table use AreKnown, Node, at, gather, in_force, is_through, leads, leads_as, or_empty, routes, seen_at
+from Rattle.origin_table.specs.Walk use ArePlaces, IsAhead, IsBeaten, IsFrom, IsWalked, taken
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, shared-ArcStr-read-Hidden
+from Rattle.std.specs.Collections.BTree use Alters, keys, lookup, seen
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, inl, inr, refl, ◌++◌, ◌∷◌, ◌≡◌
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- One text is another if a comparison says so.
+same-head : (one other : List ℕ) → is_eq (text_cmp one other) ≡ true → one ≡ other
+same-head one other is = same-text one other (tied (text_cmp one other) is)
+
+-- ---- The routes of one stream
+
+pub walk-impl-Table-named-returns-else-at {𝓁} : needs.walk-impl-Table-named-returns-else-at-goal {𝓁}
+walk-impl-Table-named-returns-else-at known =
+    let table = known.args.self.now in
+    let is = known.ranges.self-invariant in
+    let identity = known.args.identity.now in
+    known.new-found.ensures.value
+      ∙ named-is table.nodes table.index is.filed is.indexed known.args.head.now identity None
+          (ap (λ (it : Option Ranks). lookup (identity_cmp identity) (or_no_ranks it).streams.ids)
+            (sym known.at-ranks.ensures.value ∙ ap seen known.in-None-at.is)) tt
+
+pub walk-impl-Table-named-returns-else-at-2 {𝓁} : needs.walk-impl-Table-named-returns-else-at-2-goal {𝓁}
+walk-impl-Table-named-returns-else-at-2 known =
+    let table = known.args.self.now in
+    let is = known.ranges.self-invariant in
+    let identity = known.args.identity.now in
+    known.new-found.ensures.value
+      ∙ named-is table.nodes table.index is.filed is.indexed known.args.head.now identity None
+          (ap (λ (it : Option Ranks). lookup (identity_cmp identity) (or_no_ranks it).streams.ids)
+            (sym known.at-ranks.ensures.value ∙ ap seen known.in-Some-at.is) ∙ sym known.at-ids.ensures.value ∙ ap seen known.in-None-at-2.is) tt
+
+pub walk-impl-Table-named-ids-init {𝓁} : needs.walk-impl-Table-named-ids-init-goal {𝓁}
+walk-impl-Table-named-ids-init known =
+    let table = known.args.self.now in
+    let is = known.ranges.self-invariant in
+    let identity = known.args.identity.now in
+    (grind only (known.iter.ensures.all),
+      ap (λ list. list ++ taken known.in-Some.field-0.now known.iter.result.left) known.new-found.ensures.value
+        ∙ ap (λ it. taken known.in-Some.field-0.now it.left) known.iter.ensures.all
+        ∙ ap (λ (it : Option _). taken (or_empty it) (keys known.in-Some-at-2.field-0.now))
+            (sym (ap seen known.in-Some.is) ∙ known.get-node.ensures.value)
+        ∙ named-is table.nodes table.index is.filed is.indexed known.args.head.now identity (Some known.in-Some-at-2.field-0.now)
+            (ap (λ (it : Option Ranks). lookup (identity_cmp identity) (or_no_ranks it).streams.ids)
+              (sym known.at-ranks.ensures.value ∙ ap seen known.in-Some-at.is) ∙ sym known.at-ids.ensures.value ∙ ap seen known.in-Some-at-2.is)
+            known.iter.ensures.valid.ascends)
+
+pub walk-impl-Table-stream-routes-init {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-stream-routes-init-goal {𝓁}
+walk-impl-Table-stream-routes-init generics known =
+    let nodes = known.args.self.now.nodes in
+    let identity = known.args.identity.now in
+    let sees = generics.S-Sees.admits known.args.reader.now in
+    let rest = texts known.borrow-next.new in
+    let left : texts known.heads.heads-iterator ≡ known.in-Some.field-0.now.now ∷ rest = grind only (known.next.ensures.value, known.in-Some.is) in
+    let own : known.into_iter-2.result ≡ of (at nodes known.in-Some.field-0.now.now) identity =
+      grind only (known.into_iter-2.ensures.value, known.named.ensures.value) in
+    ap (λ list. known.heads.found ++ list)
+      (ap (λ list. only sees list ++ of (seen_at nodes rest sees) identity) own
+        ∙ seen-step nodes known.in-Some.field-0.now.now rest sees identity
+        ∙ ap (λ heads. of (seen_at nodes heads sees) identity) (sym left))
+      ∙ known.heads.invariant
+
+-- ---- What the index says of all routes at a prefix
+
+pub walk-impl-Table-is_exact-routes-init {𝓁} : needs.walk-impl-Table-is_exact-routes-init-goal {𝓁}
+walk-impl-Table-is_exact-routes-init known =
+    let all = at known.args.self.now.nodes known.args.path.now.text in
+    let identity = known.args.identity.now in
+    let depth = Rattle.origin_route.specs.Route.depth known.args.path.now.text in
+    let by = leads_as depth known.args.is_available in
+    let own : known.into_iter.result ≡ of all identity = grind only (known.into_iter.ensures.value, known.named.ensures.value, known.as_str.ensures.value) in
+    ap (any by) own ∙ any-only (Rattle.origin_route.specs.Pick.is_of identity) by all
+      ∙ same-any-is _ (leads depth identity known.args.is_available)
+          (λ it. assoc (is_same_identity it.says.identity identity) (Rattle.origin_route.specs.Route.stands it) _) all
+  where
+    assoc : (x y z : Bool) → (x && (y && z)) ≡ ((x && y) && z)
+    assoc true _ _ = refl
+    assoc false _ _ = refl
+
+pub walk-impl-Table-hides_from-returns-then-not-is_empty {𝓁} : needs.walk-impl-Table-hides_from-returns-then-not-is_empty-goal {𝓁}
+walk-impl-Table-hides_from-returns-then-not-is_empty known =
+    let nodes = known.args.self.now.nodes in
+    let head = known.in-Some.field-0.now in
+    let left : texts known.heads-2.heads-iterator ≡ head ∷ texts known.borrow-next.new = grind only (known.next.ensures.value, known.in-Some.is) in
+    let here = linked-is nodes known.args.self.now.index head known.args.peer (Some known.in-Some-at-2.field-0.now)
+          known.ranges.self-invariant.filed known.ranges.self-invariant.indexed
+          (ap (λ (it : Option Ranks). lookup (nat_cmp known.args.peer) (or_no_ranks it).links.ids) (sym known.at.ensures.value ∙ ap seen known.in-Some-at.is)
+            ∙ sym known.at-in-Some.ensures.value ∙ ap seen known.in-Some-at-2.is) in
+    let some : any (is_through known.args.peer) (at nodes head) ≡ true = here ∙ ap not (sym known.is_empty.ensures.value ∙ known.if-not-is_empty.is) in
+    sym (ap (λ on. on || any (is_through known.args.peer) (gather nodes (texts known.borrow-next.new))) some)
+      ∙ sym (any-append (is_through known.args.peer) (at nodes head) (gather nodes (texts known.borrow-next.new)))
+      ∙ ap (λ heads. any (is_through known.args.peer) (gather nodes heads)) (sym left)
+      ∙ known.heads-2.invariant
+
+pub walk-impl-Table-hides_from-heads-2-preserved {𝓁} : needs.walk-impl-Table-hides_from-heads-2-preserved-goal {𝓁}
+walk-impl-Table-hides_from-heads-2-preserved known =
+    let nodes = known.args.self.now.nodes in
+    let head = known.in-Some.field-0.now in
+    let left : texts known.heads-2.heads-iterator ≡ head ∷ texts known.borrow-next.new = grind only (known.next.ensures.value, known.in-Some.is) in
+    let linked = λ (ids : Option Ids). linked-is nodes known.args.self.now.index head known.args.peer ids
+          known.ranges.self-invariant.filed known.ranges.self-invariant.indexed in
+    let none : any (is_through known.args.peer) (at nodes head) ≡ false = elim known.after-match-at.branch [
+        | inl way ↦
+            let ranks = ap (λ (it : Option Ranks). lookup (nat_cmp known.args.peer) (or_no_ranks it).links.ids)
+                  (sym known.at.ensures.value ∙ ap seen way.in-Some-at.is) ∙ sym way.at-in-Some.ensures.value in
+            elim way.after-match-at-in-Some.branch [
+              | inl some ↦ linked (Some some.in-Some-at-2.field-0.now) (ranks ∙ ap seen some.in-Some-at-2.is)
+                  ∙ ap not (sym some.is_empty.ensures.value ∙ some.if-not-is_empty.is)
+              | inr none ↦ linked None (ranks ∙ ap seen none.in-None-at.is)
+            ]
+        | inr way ↦ linked None (ap (λ (it : Option Ranks). lookup (nat_cmp known.args.peer) (or_no_ranks it).links.ids)
+            (sym known.at.ensures.value ∙ ap seen way.in-None.is))
+      ] in
+    sym (ap (λ on. on || any (is_through known.args.peer) (gather nodes (texts known.borrow-next.new))) none)
+      ∙ sym (any-append (is_through known.args.peer) (at nodes head) (gather nodes (texts known.borrow-next.new)))
+      ∙ ap (λ heads. any (is_through known.args.peer) (gather nodes heads)) (sym left)
+      ∙ known.heads-2.invariant
+
+-- ---- Whether a route is current
+
+pub walk-impl-Table-may_be_old-heads-preserved {𝓁} : needs.walk-impl-Table-may_be_old-heads-preserved-goal {𝓁}
+walk-impl-Table-may_be_old-heads-preserved known =
+    let nodes = known.args.self.now.nodes in
+    let index = known.args.self.now.index in
+    let route = known.args.route.now in
+    let head = known.in-Some.field-0.now.now in
+    let left : texts known.heads.heads-iterator ≡ head ∷ texts known.borrow-next.new = grind only (known.next.ensures.value, known.in-Some.is) in
+    let ranks = λ (found : Option Ranks) (is : lookup (Rattle.origin_index.specs.looks_up head) index.ranks ≡ found). ap or_no_ranks is in
+    let latest : IsLatest index head route = elim known.after-match-at.branch [
+        | inl way ↦ subst (λ (it : Ranks). (run : Run) → is_run it route.says.identity run ≡ true → ltb route.says.epoch run.0.field-0 ≡ false)
+            (sym (ranks _ (sym known.at.ensures.value ∙ ap seen way.in-Some-at.is)))
+            (way.is_outrun.ensures.value way.if-is_outrun.is)
+        | inr way ↦ subst (λ (it : Ranks). (run : Run) → is_run it route.says.identity run ≡ true → ltb route.says.epoch run.0.field-0 ≡ false)
+            (sym (ranks _ (sym known.at.ensures.value ∙ ap seen way.in-None.is)))
+            (λ _ never. absurd (grind only (never)))
+      ] in
+    let none = none-later nodes index head route known.ranges.self-invariant.filed known.ranges.self-invariant.indexed latest in
+    known.heads.invariant
+      ∙ ap (λ heads. any (is_later route) (gather nodes heads)) left
+      ∙ any-append (is_later route) (at nodes head) (gather nodes (texts known.borrow-next.new))
+      ∙ ap (λ on. on || any (is_later route) (gather nodes (texts known.borrow-next.new))) none
+
+pub walk-impl-Table-is_current-returns-then-not-may_be_old {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-is_current-returns-then-not-may_be_old-goal {𝓁}
+walk-impl-Table-is_current-returns-then-not-may_be_old generics known =
+    let route = known.args.route.now in
+    let front : is_front route ≡ true = elim known.after-if-is_primary-2.branch [
+        | inl way ↦ ap (λ on. on || not (is_claim route)) way.if-is_primary.is
+        | inr way ↦ bare route.says.is_primary route.says.node (sym way.is_none.ensures.value ∙ way.if-is_none.is)
+      ] in
+    sym (front-current known.args.self.now.nodes (texts known.args.heads.now) (generics.S-Sees.admits known.args.reader.now) route front
+      (known.may_be_old.ensures.value known.if-not-may_be_old.is))
+  where
+    bare : {A : Type 0} (primary : Bool) (node : Option A) → elim node [ Some _ ↦ false | None ↦ true ] ≡ true
+        → (primary || not (elim node [ None ↦ false | Some _ ↦ true ])) ≡ true
+    bare true _ _ = refl
+    bare false None _ = refl
+    bare false (Some _) is = absurd (grind only (is))
+
+pub walk-impl-Table-is_current-returns-in-Some {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-is_current-returns-in-Some-goal {𝓁}
+walk-impl-Table-is_current-returns-in-Some generics known =
+    known.is_current.ensures.value
+      ∙ known.requires known.args.route.now.says.identity known.in-Some.field-0.now (sym known.get.ensures.value ∙ ap seen known.in-Some.is)
+          known.args.route.now (is-itself known.args.route.now)
+
+pub walk-impl-Table-is_current-returns {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-is_current-returns-goal {𝓁}
+walk-impl-Table-is_current-returns generics known =
+    let all = seen_at known.args.self.now.nodes (texts known.args.heads.now) (generics.S-Sees.admits known.args.reader.now) in
+    let route = known.args.route.now in
+    let own : known.deref.result.now ≡ of all route.says.identity = grind only (known.deref.ensures.value, known.stream.ensures.value) in
+    known.is_current-is_current.ensures.value
+      ∙ ap (λ (it : Runs). is_running it route) (known.of-runs.ensures.value ∙ ap runs own)
+      ∙ current-of all route.says.identity route (is-itself route)
+
+pub walk-impl-Table-is_current-returns-clause-knows {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-is_current-returns-clause-knows-goal {𝓁}
+walk-impl-Table-is_current-returns-clause-knows generics known =
+    let all = seen_at known.args.self.now.nodes (texts known.args.heads.now) (generics.S-Sees.admits known.args.reader.now) in
+    let identity = known.args.route.now.says.identity in
+    let key : known.clone.result ≡ identity = grind only (known.clone.ensures.value) in
+    let own : known.deref.result.now ≡ of all identity = grind only (known.deref.ensures.value, known.stream.ensures.value) in
+    let is : known.of-runs.result ≡ runs (of all known.clone.result) =
+      known.of-runs.ensures.value ∙ ap runs own
+        ∙ ap (λ (key : Identity). runs (of all key)) (sym key) in
+    known-more all known.clone.result known.args.known.old known.args.known.new known.requires
+      (subst (λ (it : Runs). Alters identity_cmp known.args.known.old known.args.known.new (identity_cmp known.clone.result) (Some (known.clone.result, it)) (Some it)) is
+        known.insert.ensures.value.1)
+
+-- ---- The first of those that a reader sees
+
+pub walk-impl-Table-wanted-heads-preserved {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-wanted-heads-preserved-goal {𝓁}
+walk-impl-Table-wanted-heads-preserved generics known =
+    let nodes = known.args.self.now.nodes in
+    let text = known.args.path.now.text in
+    let sees = generics.S-Sees.admits known.args.reader.now in
+    let current = is_current (seen_at nodes (texts known.args.heads.now) sees) in
+    let head = known.in-Some.field-0.now.now in
+    let rest = texts known.borrow-next.new in
+    let left : texts known.heads.heads-iterator ≡ head ∷ rest = grind only (known.next.ensures.value, known.in-Some.is) in
+    let best = held known.heads.best in
+    (known.better-best.ensures.knows, known.better-best.ensures.is_placed,
+      ap (λ best. least text best (only current (seen_at nodes rest sees))) known.better-best.ensures.value
+        ∙ sym (least-append text best (only current (only sees (at nodes head))) (only current (seen_at nodes rest sees)))
+        ∙ ap (least text best) (sym (only-append current (only sees (at nodes head)) (seen_at nodes rest sees))
+            ∙ ap (only current) (sym (only-append sees (at nodes head) (gather nodes rest))))
+        ∙ ap (λ heads. least text best (only current (seen_at nodes heads sees))) (sym left)
+        ∙ known.heads.invariant.2)
+
+pub walk-impl-Table-first-returns {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-first-returns-goal {𝓁}
+walk-impl-Table-first-returns generics known =
+    let nodes = known.args.self.now.nodes in
+    let text = known.args.path.now.text in
+    let want = known.args.want in
+    let sees = generics.S-Sees.admits known.args.reader.now in
+    let heads = texts known.args.heads.now in
+    let all = seen_at nodes heads sees in
+    let verdicts = in_force known.args.self.now text known.args.nodes in
+    let winner = known.in_ok-winner.field-0 in
+    let same : known.deref.result.now ≡ verdicts = grind only (known.deref.ensures.value, known.in_force-verdicts.ensures.value) in
+    let also : known.deref-3.result.now ≡ verdicts = grind only (known.deref-3.ensures.value, known.in_force-verdicts.ensures.value) in
+    let next : known.onward-instead.result.now ≡ onward (length verdicts) verdicts winner.now.says.identity =
+      known.onward-instead.ensures.value ∙ ap (λ verdicts. onward (length verdicts) verdicts winner.now.says.identity) same in
+    let own : known.deref-2.result.now ≡ of all known.onward-instead.result.now = grind only (known.deref-2.ensures.value, known.stream.ensures.value) in
+    let other : known.wanted-2.result ≡ wanted text (only (is_heard verdicts) all) want =
+      known.wanted-2.ensures.value
+        ∙ ap (λ verdicts. wanted text (only (λ it. sees it && is_heard verdicts it) (gather nodes heads)) want) also
+        ∙ ap (λ list. wanted text list want) (sym (only-both (is_heard verdicts) sees (gather nodes heads))) in
+    let apart : is_same_identity known.onward-instead.result.now winner.now.says.identity ≡ false = grind (known.eq.ensures.value, known.if-eq.is) in
+    let value : known.match-wanted-2.value ≡ or_else known.wanted-2.result (Some winner) = elim known.match-wanted-2.branch [
+        | inl way ↦ way.value-is ∙ sym (ap (λ it. or_else it (Some winner)) way.in-Some-wanted.is)
+        | inr way ↦ way.value-is ∙ sym (ap (λ it. or_else it (Some winner)) way.in-None-wanted.is)
+      ] in
+    value ∙ ap (λ it. or_else it (Some winner)) other
+      ∙ sym (heard-other text all verdicts want winner (sym known.wanted-winner.ensures.value ∙ known.in_ok-winner.is)
+          (ap (λ next. is_same_identity next winner.now.says.identity) (sym next) ∙ apart)
+          (ap (λ next. wanted text (of all next) want) (sym next) ∙ ap (λ list. wanted text list want) (sym own) ∙ sym known.wanted.ensures.value ∙ known.in-None.is))
+
+-- ---- The best at one prefix
+
+pub walk-impl-Table-better-returns-else-at {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-better-returns-else-at-goal {𝓁}
+walk-impl-Table-better-returns-else-at generics known =
+    let nodes = known.args.self.now.nodes in
+    let index = known.args.self.now.index in
+    let is = known.ranges.self-invariant in
+    let text = known.args.path.now.text in
+    let head = known.args.head.now in
+    let sees = generics.S-Sees.admits known.args.reader.now in
+    let current = is_current (seen_at nodes (texts known.args.heads.now) sees) in
+    let node = known.in-Some.field-0.now in
+    let prefix : Path = record { text = head } in
+    let there = sym known.get-node.ensures.value ∙ ap seen known.in-Some.is in
+    let right = node-there nodes head node is.filed there in
+    let start = held known.args.best in
+    let none = placed-there nodes index head node no_ranks is.indexed there (ap or_no_ranks (sym known.at-ranks.ensures.value ∙ ap seen known.in-None-at.is)) in
+    better-at-end prefix text node sees current right start start [] (inl refl)
+        (all-walked prefix text node (May prefix text node sees current right) [] start right none) (λ _ _ _ never. absurd never)
+      ∙ ap (λ (it : Option Node). least text start (only current (only sees (routes (or_empty it))))) (sym there)
+
+pub walk-impl-Table-better-places-init {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-better-places-init-goal {𝓁}
+walk-impl-Table-better-places-init generics known =
+    let nodes = known.args.self.now.nodes in
+    let index = known.args.self.now.index in
+    let is = known.ranges.self-invariant in
+    let text = known.args.path.now.text in
+    let head = known.args.head.now in
+    let sees = generics.S-Sees.admits known.args.reader.now in
+    let current = is_current (seen_at nodes (texts known.args.heads.now) sees) in
+    let node = known.in-Some.field-0.now in
+    let prefix : Path = record { text = head } in
+    let there = sym known.get-node.ensures.value ∙ ap seen known.in-Some.is in
+    let right = node-there nodes head node is.filed there in
+    let best = held known.args.best in
+    let ranks = known.in-Some-at.field-0.now in
+    let all = placed-there nodes index head node ranks is.indexed there (ap or_no_ranks (sym known.at-ranks.ensures.value ∙ ap seen known.in-Some-at.is)) in
+    let left : keys ranks.places ≡ known.iter.result.left = sym (ap (λ (it : Counted Place). it.left) known.iter.ensures.all) in
+    (grind only (known.iter.ensures.all), known.requires.knows, known.requires.is_placed,
+      subst (ArePlaces node) left (are-places node ranks.places known.iter.ensures.valid.ascends all),
+      inl refl,
+      subst (λ left. IsWalked text node (May prefix text node sees current right) left best) left
+        (all-walked prefix text node (May prefix text node sees current right) ranks.places best right all))
+
+pub walk-impl-Table-better-places-preserved-2 {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-better-places-preserved-2-goal {𝓁}
+walk-impl-Table-better-places-preserved-2 generics known =
+    let nodes = known.args.self.now.nodes in
+    let index = known.args.self.now.index in
+    let is = known.ranges.self-invariant in
+    let text = known.args.path.now.text in
+    let head = known.args.head.now in
+    let sees = generics.S-Sees.admits known.args.reader.now in
+    let current = is_current (seen_at nodes (texts known.args.heads.now) sees) in
+    let node = known.in-Some.field-0.now in
+    let prefix : Path = record { text = head } in
+    let there = sym known.get-node.ensures.value ∙ ap seen known.in-Some.is in
+    let right = node-there nodes head node is.filed there in
+    let at = known.in-Some-next.field-0.now in
+    let rest = known.borrow-next.new.left in
+    let filed = known.in-Some-get.field-0.now in
+    let best = held known.places.best in
+    let (exact, knows, placed, places, from, walked) = known.places.invariant in
+    let left : known.places.places-iterator.left ≡ at ∷ rest = grind only (known.next.ensures.value.lower, known.in-Some-next.is) in
+    let still : IsExact known.borrow-next.new = grind only (known.next.ensures.value.lower, known.in-Some-next.is, exact, ap length left) in
+    let found = sym known.get-filed.ensures.value ∙ ap seen known.in-Some-get.is in
+    let sorted = subst (ArePlaces node) left places in
+    let walked = subst (λ left. IsWalked text node (May prefix text node sees current right) left best) left walked in
+    (still, knows, placed, sorted.2, from,
+      walk-step prefix text node (May prefix text node sees current right) at rest best best filed right found
+        (λ on. absurd (grind only (on, known.sees.ensures.value, known.if-not-sees.is))) (λ _ beaten. beaten) walked)
+
+pub walk-impl-Table-better-places-preserved-3 {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-better-places-preserved-3-goal {𝓁}
+walk-impl-Table-better-places-preserved-3 generics known =
+    let nodes = known.args.self.now.nodes in
+    let index = known.args.self.now.index in
+    let is = known.ranges.self-invariant in
+    let text = known.args.path.now.text in
+    let head = known.args.head.now in
+    let sees = generics.S-Sees.admits known.args.reader.now in
+    let current = is_current (seen_at nodes (texts known.args.heads.now) sees) in
+    let node = known.in-Some.field-0.now in
+    let prefix : Path = record { text = head } in
+    let there = sym known.get-node.ensures.value ∙ ap seen known.in-Some.is in
+    let right = node-there nodes head node is.filed there in
+    let at = known.in-Some-next.field-0.now in
+    let rest = known.borrow-next.new.left in
+    let filed = known.in-Some-get.field-0.now in
+    let best = held known.places.best in
+    let (exact, knows, placed, places, from, walked) = known.places.invariant in
+    let left : known.places.places-iterator.left ≡ at ∷ rest = grind only (known.next.ensures.value.lower, known.in-Some-next.is) in
+    let still : IsExact known.borrow-next.new = grind only (known.next.ensures.value.lower, known.in-Some-next.is, exact, ap length left) in
+    let found = sym known.get-filed.ensures.value ∙ ap seen known.in-Some-get.is in
+    let sorted = subst (ArePlaces node) left places in
+    let walked = subst (λ left. IsWalked text node (May prefix text node sees current right) left best) left walked in
+    let own = place-of prefix node at rest filed sorted found in
+    let (has, _, inside) = found-has prefix node at.id.field-0 filed right found in
+    let it : RefValue Route = record { now = filed.route } in
+    let on : sees filed.route ≡ true = sym known.sees.ensures.value ∙ known.if-not-sees.is in
+    let where_ : known.if-is_here-2.at ≡ place text filed.route = elim known.if-is_here-2.branch [
+        | inl way ↦ way.at-is ∙ own
+            ∙ ap (λ (text : List ℕ). place text filed.route) (inside ∙ sym (sym known.as_str.ensures.value ∙ same-head known.as_str.result.now head (sym known.eq-is_here.ensures.value ∙ way.if-is_here-2.is)))
+        | inr way ↦ way.at-is ∙ way.place_from-at.ensures.value
+      ] in
+    let May = May prefix text node sees current right in
+    let ahead : (known.match-best-2.is_first ≡ true → IsAhead text best it) × (known.match-best-2.is_first ≡ false → IsBeaten text best it) =
+      elim known.match-best-2.branch [
+        | inl way ↦
+            let (first, spot) = way.in-Some-best-2.field-0 in
+            let held-is : best ≡ Some first = ap held way.in-Some-best-2.is in
+            let spot-is : spot ≡ place text first.now = subst (IsPlaced text) way.in-Some-best-2.is placed in
+            let cmp : known.match-best-2.is_first ≡ is_less (place_cmp (place text filed.route) (place text first.now)) =
+              way.is_first-is ∙ way.is_before-is_first.ensures.value
+                ∙ ap (λ (at : Place). is_less (place_cmp at spot)) where_ ∙ ap (λ (at : Place). is_less (place_cmp (place text filed.route) at)) spot-is in
+            ((λ on. subst (λ (best : Option (RefValue Route)). IsAhead text best it) (sym held-is)
+                (less-is (place_cmp (place text filed.route) (place text first.now)) (sym cmp ∙ on))),
+              (λ off. subst (λ (best : Option (RefValue Route)). IsBeaten text best it) (sym held-is)
+                (at_most_unless_less place-total (place text first.now) (place text filed.route)
+                  (no-less (place_cmp (place text filed.route) (place text first.now)) (sym cmp ∙ off)))))
+        | inr way ↦ ((λ _. subst (λ (best : Option (RefValue Route)). IsAhead text best it) (sym (ap held way.in-None-best-2.is)) tt),
+            (λ off. absurd (grind only (off, way.is_first-is))))
+      ] in
+    elim known.after-if-is_first.branch [
+      | inl way ↦
+          let new : held known.after-if-is_first.best ≡ Some it = ap held way.best-is in
+          let first = ahead.0 way.if-is_first.is in
+          (still, subst (AreKnown (seen_at nodes (texts known.args.heads.now) sees)) (sym way.known-is) way.is_current.ensures.knows,
+            subst (IsPlaced text) (sym way.best-is) where_, sorted.2,
+            subst (IsFrom text (Those prefix text node sees current right) (held known.args.best)) (sym new)
+              (from-better text (Those prefix text node sees current right) (held known.args.best) best it from
+                (those-has prefix text node sees current right it has on (sym way.is_current.ensures.value ∙ way.if-is_current.is)) first),
+            subst (IsWalked text node May rest) (sym new)
+              (walk-step prefix text node May at rest best (Some it) filed right found (λ _. at_most_itself place-total (place text filed.route))
+                (λ other beaten. beats-too text best it other first beaten) walked))
+      | inr way ↦
+          let same = way.best-is in
+          let step = λ (own : May filed.route ≡ true → IsBeaten text best it). subst (IsWalked text node May rest) (sym (ap held same))
+                (walk-step prefix text node May at rest best best filed right found own (λ _ beaten. beaten) walked) in
+          let known-of = λ (now : AreKnown (seen_at nodes (texts known.args.heads.now) sees) way.not-then-is_first.known).
+                subst (AreKnown (seen_at nodes (texts known.args.heads.now) sees)) (sym way.known-is) now in
+          let froms = subst (λ best. IsFrom text (Those prefix text node sees current right) (held known.args.best) (held best)) (sym same) from in
+          let spots = subst (IsPlaced text) (sym same) placed in
+          elim way.not-then-is_first.branch [
+            | inl late ↦ (still, known-of (subst (AreKnown (seen_at nodes (texts known.args.heads.now) sees)) (sym late.known-is) knows),
+                spots, sorted.2, froms, step (λ _. ahead.1 late.if-is_first.is))
+            | inr late ↦ (still, known-of (subst (AreKnown (seen_at nodes (texts known.args.heads.now) sees)) (sym late.known-is) late.is_current.ensures.knows),
+                spots, sorted.2, froms,
+                step (λ may. absurd (grind only (may, on, late.is_current.ensures.value, late.if-is_current.is))))
+          ]
+    ]
+
+pub walk-impl-Table-better-returns {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-shared-ArcStr-read : shared-ArcStr-read-Hidden {𝓁}⦄ → needs.walk-impl-Table-better-returns-goal {𝓁}
+walk-impl-Table-better-returns generics known =
+    let nodes = known.args.self.now.nodes in
+    let index = known.args.self.now.index in
+    let is = known.ranges.self-invariant in
+    let text = known.args.path.now.text in
+    let head = known.args.head.now in
+    let sees = generics.S-Sees.admits known.args.reader.now in
+    let current = is_current (seen_at nodes (texts known.args.heads.now) sees) in
+    let node = known.in-Some.field-0.now in
+    let prefix : Path = record { text = head } in
+    let there = sym known.get-node.ensures.value ∙ ap seen known.in-Some.is in
+    let right = node-there nodes head node is.filed there in
+    let start = held known.args.best in
+    let best = held known.places.best in
+    let (exact, knows, placed, places, from, walked) = known.places.invariant in
+    better-at-end prefix text node sees current right start best known.places.places-iterator.left from walked (λ it has inside later.
+        elim known.after-places.branch [
+          | inl way ↦
+              let at = way.in-Some-next.field-0.now in
+              let rest = known.borrow-next.new.left in
+              let left : known.places.places-iterator.left ≡ at ∷ rest = grind only (known.next.ensures.value.lower, way.in-Some-next.is) in
+              let sorted = subst (ArePlaces node) left places in
+              let most = later-than prefix at rest (own_place it.now) sorted.1 (subst (Has (own_place it.now)) left later) in
+              let (first, spot) = way.in-Some-best.field-0 in
+              let held-is : best ≡ Some first = ap held way.in-Some-best.is in
+              let spot-is : spot ≡ place text first.now = subst (IsPlaced text) way.in-Some-best.is placed in
+              subst (λ (best : Option (RefValue Route)). IsBeaten text best it) (sym held-is)
+                (subst (λ (at : Place). IsAtMost place_cmp at (place text it.now)) spot-is
+                  (elim way.if-is_here.branch [
+                    | inl here ↦
+                        let same : text ≡ head = sym known.as_str.ensures.value ∙ same-head known.as_str.result.now head (sym known.eq-is_here.ensures.value ∙ here.if-is_here.is) in
+                        let not-before : is_less (place_cmp at spot) ≡ false = grind only (here.is_before.ensures.value, here.value-is, way.if-not-is_before.is) in
+                        subst (λ (text : List ℕ). IsAtMost place_cmp spot (place text it.now)) (inside ∙ sym same)
+                          (at_most_trans place-total spot at (own_place it.now)
+                            (at_most_unless_less place-total spot at (no-less (place_cmp at spot) not-before)) most)
+                    | inr below ↦ past-all text spot at it.now (sym below.is_past.ensures.value ∙ sym below.value-is ∙ way.if-not-is_before.is) most
+                  ]))
+          | inr way ↦
+              let left : known.places.places-iterator.left ≡ [] = grind only (known.next.ensures.value.lower, way.in-None-next.is, exact) in
+              absurd (subst (Has (own_place it.now)) left later)
+        ])
+      ∙ ap (λ (it : Option Node). least text start (only current (only sees (routes (or_empty it))))) (sym there)

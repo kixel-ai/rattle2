@@ -1,4 +1,4 @@
-//! What moq-net's own track runs too, in `parity/wire/moq-net/asked.rs`: readers that come, change what they ask for, and go.
+//! What moq-net's own track runs too, in `parity/net/moq-net/asked.rs`: readers that come, change what they ask for, and go.
 //! What the publisher is told after each has to be the same.
 
 use crate::demand::{Demand, Order, Range, Start};

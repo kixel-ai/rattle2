@@ -196,6 +196,9 @@ fn an_unknown_key_is_refused() {
         "[rs]\nexport = []\nexports = []",
         "[rs]\nexports = []\nstand_ins = {}",
         "[rs]\nexports = []\ntargets = [\"wasm64\"]",
+        // It was read as the first two.
+        "[rs]\nexports = []\n[[rs.benches]]\npackage = \"a\"\npairs = [[\"a\", \"b\", \"c\"]]",
+        "[rs]\nexports = []\n[[rs.benches]]\npackage = \"a\"\nthreads = [[\"a\"]]",
         "[c]\nimports = {}",
         "[c]\nexports = []",
         "[c]\nexports = {}\nimport = {}",

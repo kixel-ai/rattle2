@@ -1,0 +1,155 @@
+//! What the file at the root says.
+
+use crate::checks::is_commit;
+use crate::entry::{find, need, said, text, unless, value};
+use snek_tables::keys::{Of, Table, is, is_hex};
+use snek_tables::sections::{Fault, Row, Section, Wrong, read};
+use snek_tables::words::is_word;
+
+/// The pinned Rattle, and where its releases and the crates' are.
+#[derive(Drop)]
+pub struct Root<'a> {
+    /// The repository on GitHub whose releases have the standard library and the MIR.
+    pub repository: &'a [u8],
+    /// The commit of Rattle's source.
+    pub commit: &'a [u8],
+    /// The hash of the compiler that this commit builds, in 64 digits.
+    pub compiler: &'a [u8],
+    /// The release with the proven standard library.
+    pub release: &'a [u8],
+    /// The hash of that.
+    pub sha256: &'a [u8],
+    /// What crates are ported from.
+    pub pins: Vec<Pin<'a>>,
+}
+
+/// A commit of an upstream.
+#[derive(Clone, Copy)]
+pub struct Pin<'a> {
+    pub upstream: &'a [u8],
+    pub name: &'a [u8],
+}
+
+/// The file at the root.
+pub fn root_of<'a>(source: &'a [u8]) -> Result<Root<'a>, Fault>
+    ensures reads { (it : _) → result ≡ Ok it → specs.IsRoot source.now it }
+    ensures takes { (it : _) → specs.IsRoot source.now it → result ≡ Ok it }
+{
+    let all = read(Of::All, source)?;
+    root(&all)
+}
+
+fn root<'a>(all: &[Section<'a>]) -> Result<Root<'a>, Fault>
+    ensures { result ≡ specs.root all.now }
+{
+    let has_targets = match find(all, Table::Top) {
+        Some(it) => value(&it.rows, b"targets").is_some(),
+        None => false,
+    };
+    unless(has_targets, 0, Wrong::Lacks(b"targets"))?;
+    let repository = need(said(all, Table::Top, b"repository"), 0, b"repository")?;
+    let commit = need(said(all, Table::Prover, b"commit"), 0, b"commit")?;
+    let compiler = need(said(all, Table::Prover, b"compiler"), 0, b"compiler")?;
+    let release = need(said(all, Table::Stdlib, b"release"), 0, b"release")?;
+    let sha256 = need(said(all, Table::Stdlib, b"sha256"), 0, b"sha256")?;
+    unless(has_upstream(all), 0, Wrong::Lacks(b"upstream"))?;
+    upstreams(all, all)?;
+    unless(is_word(repository) && is_word(release), 0, Wrong::NoWord)?;
+    unless(is_hex(commit, 40), 0, Wrong::NoCommit)?;
+    Ok(Root { repository, commit, compiler, release, sha256, pins: pins(all)? })
+}
+
+fn has_upstream(all: &[Section<'_>]) -> bool
+    ensures { result ≡ specs.has_upstream all.now }
+{
+    'sections: for it in all {
+        if is_upstream(it.table) {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_upstream(it: Table<'_>) -> bool
+    ensures { result ≡ specs.is_upstream it }
+{
+    match it {
+        Table::Upstreams | Table::Upstream(_) | Table::Pins(_) => true,
+        _ => false,
+    }
+}
+
+/// Whether each of these has both of its tables, with a `url` in the first. It takes time that is quadratic in them.
+fn upstreams(all: &[Section<'_>], some: &[Section<'_>]) -> Result<(), Fault>
+    ensures { result ≡ specs.upstreams all.now some.now }
+{
+    'sections: for it in some {
+        match it.table {
+            Table::Upstream(name) => {
+                unless(value(&it.rows, b"url").is_some(), it.line, Wrong::Lacks(b"url"))?;
+                unless(find(all, Table::Pins(name)).is_some(), it.line, Wrong::Lacks(b"pins"))?;
+            }
+            Table::Pins(name) => unless(find(all, Table::Upstream(name)).is_some(), it.line, Wrong::Lacks(b"url"))?,
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// All pins, each of which has to be a commit.
+fn pins<'a>(all: &[Section<'a>]) -> Result<Vec<Pin<'a>>, Fault>
+    ensures { result ≡ specs.pins_of [] all.now }
+{
+    let mut out = Vec::new();
+    'sections: for it in all {
+        out = more_pins(out, it)?;
+    }
+    Ok(out)
+}
+
+fn more_pins<'a>(mut out: Vec<Pin<'a>>, it: &Section<'a>) -> Result<Vec<Pin<'a>>, Fault>
+    ensures { result ≡ specs.more_pins out it.now }
+{
+    let Table::Pins(upstream) = it.table else {
+        return Ok(out);
+    };
+    'rows: for row in &it.rows {
+        unless(is_commit(&row.value), row.line, Wrong::NoCommit)?;
+        out.push(Pin { upstream, name: row.key });
+    }
+    Ok(out)
+}
+
+/// Whether the file has a pin of this name, such as `moq.wire`.
+pub fn has_pin(it: &Root<'_>, name: &[u8]) -> bool
+    ensures { result ≡ specs.has_pin it.now.pins name.now }
+{
+    'pins: for pin in &it.pins {
+        if is_pin(pin, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether these are the upstream's name, a dot and the pin's. The first dot is the one between them.
+fn is_pin(pin: &Pin<'_>, name: &[u8]) -> bool
+    ensures { result ≡ specs.is_pin pin.now name.now }
+{
+    let at = pin.upstream.len();
+    if at >= name.len() || name[at] != b'.' {
+        return false;
+    }
+    is(pin.upstream, &name[..at]) && is(pin.name, &name[at + 1..]) && !has_dot(pin.upstream)
+}
+
+fn has_dot(text: &[u8]) -> bool
+    ensures { result ≡ specs.has_dot text.now }
+{
+    'bytes: for &it in text {
+        if it == b'.' {
+            return true;
+        }
+    }
+    false
+}

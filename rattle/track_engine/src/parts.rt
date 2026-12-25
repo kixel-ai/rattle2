@@ -2,6 +2,7 @@
 
 use crate::engine::{Newest, READ_BOOST};
 use crate::stall::{Queued, Stall};
+use crate::turns::Turns;
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::Group;
 use track_parts::holes::Holes;
@@ -138,11 +139,15 @@ pub(crate) struct Track {
     pub rank: u64,
     /// When its live edge moved last, among all of the session's.
     pub seq: u64,
-    /// Whether the session's `order` and `listed` have it.
+    /// Whether the session's `turns` have its live edge, and what a reader took of that.
     pub queued: bool,
     pub listed: bool,
     /// Whether evicted groups can be asked for again.
     pub fills: bool,
+    /// Whether its groups come from a peer, whose frames may touch the next group's start.
+    pub received: bool,
+    /// How many readers it has, wherever they are.
+    pub readers: u32,
     pub line: Timeline,
     /// Which keys have no group for good.
     pub holes: Holes,
@@ -249,12 +254,7 @@ pub(crate) struct Session {
     /// Whether its tracks keep a floor: only what this process publishes does.
     pub floors: bool,
     pub seq: u64,
-    /// The live edges in the order in which they are shed: by rank, then by when they moved last.
-    pub order: BTreeMap<u128, Id>,
-    /// Those of them of which a reader took something.
-    pub listed: BTreeMap<u128, Id>,
-    /// The tracks with a floor, by when they were opened.
-    pub floored: BTreeMap<u64, Id>,
+    pub turns: Turns,
 }
 
 /// Groups that a consumer keeps.

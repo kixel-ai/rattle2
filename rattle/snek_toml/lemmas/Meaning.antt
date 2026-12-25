@@ -1,0 +1,659 @@
+-- What `read` gives is what the text says, and all of it: nothing that a text has is passed over, and any text that says something is
+-- read. `specs/Grammar.antt` has what that is.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Numbers.Decimal use value_grows
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Numbers.Decimal use AreDigits, value_after
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.snek_toml.specs.Grammar use
+    IsName, ListsTo, Means, Names, Says, Spelled, TextsTo, ValueTo, Whole, a_key, a_table, a_text, a_word, an_item, and_names,
+    comma_of_lists, comma_of_texts, its_lists, its_texts, line, line_of_lists, line_of_texts, next_line, no_list, no_more, no_text,
+    nothing, one_list, one_name, one_text
+from Rattle.snek_toml.specs.Lemmas.Scans use drive, drives, is_spelled, lines_of
+from Rattle.snek_toml.specs.Lines use Next, number, number_from, parser, plain, is_some, read, start, take, taken, with_digit, with_line
+from Rattle.snek_toml.specs.Tokens use Bytes, Ref
+from Rattle.snek_toml.types use
+    AfterInner, AfterItem, AfterList, AfterName, AtEquals, AtInner, AtItem, AtList, AtName, AtValue, Close, Closing, Comma, Dot, End,
+    Ended, Equals, Item, Lists, Number, Open, Opened, Other, Quoted, NoValue, Set, Start, Table, Text, Texts, Truth, Word, lines-Fault as Fault,
+    lines-Line as Line, lines-Parser as Parser, lines-State as State, lines-Value as Value, lines-What as What, tokens-Token as Token
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- Values of one word
+
+digits_mean : (earlier n : ℕ) (word : Bytes) → earlier < 2 ^ 63 → number_from earlier word ≡ Some n
+    → AreDigits word × (value_after earlier word ≡ n) × (n < 2 ^ 63)
+unfolding number_from with_digit
+digits_mean earlier n [] small is = let same : earlier ≡ n = grind_qf only is in (_, same, subst (λ it. it < 2 ^ 63) same small)
+digits_mean earlier n (digit ∷ rest) small is =
+    go (leb 48 digit && (leb digit 57 && ltb (earlier * 10 + (digit - 48)) (2 ^ 63))) refl
+      (λ small is. digits_mean (earlier * 10 + (digit - 48)) n rest small is) is
+  where
+    later : ℕ
+    later = earlier * 10 + (digit - 48)
+    go : (fits : Bool) → (leb 48 digit && (leb digit 57 && ltb (earlier * 10 + (digit - 48)) (2 ^ 63))) ≡ fits
+      → (earlier * 10 + (digit - 48) < 2 ^ 63 → number_from (earlier * 10 + (digit - 48)) rest ≡ Some n
+        → AreDigits rest × (value_after (earlier * 10 + (digit - 48)) rest ≡ n) × (n < 2 ^ 63))
+      → elim (cond fits (Some (earlier * 10 + (digit - 48))) None) [ None ↦ None | Some more ↦ number_from more rest ] ≡ Some n
+      → ((48 ≤ digit × digit ≤ 57) × AreDigits rest) × (value_after (earlier * 10 + (digit - 48)) rest ≡ n) × (n < 2 ^ 63)
+    go false _ _ is = absurd (grind_qf only is)
+    go true fits more is = let (all, value, fine) = more (grind only fits) is in ((grind only fits, all), value, fine)
+
+digits_read : (earlier : ℕ) (word : Bytes) → AreDigits word → value_after earlier word < 2 ^ 63
+    → number_from earlier word ≡ Some (value_after earlier word)
+unfolding number_from with_digit
+digits_read earlier [] _ _ = refl
+digits_read earlier (digit ∷ rest) (one, all) small =
+    let later = earlier * 10 + (digit - 48) in
+    let fine : later < 2 ^ 63 = omega (value_grows (earlier * 10 + (digit - 48)) rest, small) in
+    let fits : (leb 48 digit && (leb digit 57 && ltb (earlier * 10 + (digit - 48)) (2 ^ 63))) ≡ true = grind only (one, fine) in
+    rw fits (digits_read (earlier * 10 + (digit - 48)) rest all small)
+
+number_means : (word : Bytes) (n : ℕ) → number word ≡ Some n → Means word (Number n)
+unfolding number
+number_means [] n is = absurd (grind_qf only is)
+number_means (first ∷ []) n is =
+    let read : number_from 0 [ first ] ≡ Some n = go (eqb first 48) is in
+    let (all, value, small) = digits_mean 0 n [ first ] omega read in
+    ((λ it. grind_qf, all, value), small, λ is. ap (λ it. [ it ]) is)
+  where
+    go : (zero : Bool) → cond (zero && false) None (number_from 0 [ first ]) ≡ Some n → number_from 0 [ first ] ≡ Some n
+    go true is = is
+    go false is = is
+number_means (first ∷ second ∷ rest) n is = go (eqb first 48) refl is
+  where
+    go : (zero : Bool) → eqb first 48 ≡ zero → cond (zero && true) None (number_from 0 (first ∷ second ∷ rest)) ≡ Some n → Means (first ∷ second ∷ rest) (Number n)
+    go true _ is = absurd (grind_qf only is)
+    go false isnt is =
+        let (all, value, small) = digits_mean 0 n (first ∷ second ∷ rest) omega is in
+        ((λ it. grind_qf, all, value), small, λ is. absurd (grind only (isnt, is)))
+
+number_read : (word : Bytes) (n : ℕ) → Means word (Number n) → number word ≡ Some n
+unfolding number
+number_read [] n ((some, _, _), _, _) = absurd (some refl)
+number_read (first ∷ rest) n ((_, all, value), small, zero) =
+    let read = digits_read 0 (first ∷ rest) all (subst (λ it. it < 2 ^ 63) (sym value) small) ∙ ap Some value in
+    go rest (eqb first 48) refl zero read
+  where
+    go : (rest : Bytes) (starts : Bool) → eqb first 48 ≡ starts → (first ≡ 48 → first ∷ rest ≡ [ 48 ]) → number_from 0 (first ∷ rest) ≡ Some n
+      → cond (starts && is_some rest) None (number_from 0 (first ∷ rest)) ≡ Some n
+    go _ false _ _ read = read
+    go [] true _ _ read = read
+    go (_ ∷ _) true is only_zero _ = absurd (let it = only_zero (grind only is) in grind_qf only it)
+
+is_it : (word it : Bytes) → list_eq eqb word it ≡ true → word ≡ it
+is_it word it is = same_if_list_eq eqb word it is (λ x y e. grind)
+
+itself : (word : Bytes) → list_eq eqb word word ≡ true
+itself word = list_eq_itself eqb word (λ x. grind)
+
+plain_means : (word : Bytes) (value : Value) → plain word ≡ Some value → Means word value
+unfolding plain
+plain_means word value is = go (list_eq eqb word (bytes "true")) (list_eq eqb word (bytes "false")) refl refl is
+  where
+    number_is : (read : Option ℕ) → number word ≡ read → elim read [ None ↦ None | Some it ↦ Some (Number it) ] ≡ Some value → Means word value
+    number_is None _ is = absurd (grind_qf only is)
+    number_is (Some n) read is = let same : Number n ≡ value = grind_qf only is in subst (Means word) same (number_means word n read)
+    go : (yes_ no_ : Bool) → list_eq eqb word (bytes "true") ≡ yes_ → list_eq eqb word (bytes "false") ≡ no_
+      → cond yes_ (Some (Truth true)) (cond no_ (Some (Truth false)) (elim (number word) [ None ↦ None | Some it ↦ Some (Number it) ])) ≡ Some value
+      → Means word value
+    go true _ yes_ _ is = let same : Truth true ≡ value = grind_qf only is in subst (Means word) same (is_it word (bytes "true") yes_)
+    go false true _ no_ is = let same : Truth false ≡ value = grind_qf only is in subst (Means word) same (is_it word (bytes "false") no_)
+    go false false _ _ is = number_is (number word) refl is
+
+-- Neither of those is a number.
+isnt_digits : (word : Bytes) (first : ℕ) (rest : Bytes) → 57 < first → AreDigits word → list_eq eqb word (first ∷ rest) ≡ false
+isnt_digits word first rest high all = go (list_eq eqb word (first ∷ rest)) refl
+  where
+    go : (same : Bool) → list_eq eqb word (first ∷ rest) ≡ same → same ≡ false
+    go false _ = refl
+    go true is = let (one, _) = subst AreDigits (is_it word (first ∷ rest) is) all in absurd (omega (one, high))
+
+means_plain : (word : Bytes) (value : Value) → Means word value → plain word ≡ Some value
+unfolding plain
+means_plain word (Truth true) is = rw (is, itself (bytes "true")) refl
+means_plain word (Truth false) is = rw is refl
+means_plain word (Number n) means =
+    rw (isnt_digits word 116 [ 114, 117, 101 ] omega means.0.1, isnt_digits word 102 [ 97, 108, 115, 101 ] omega means.0.1, number_read word n means) refl
+means_plain _ (Text _) means = elim means [ ]
+means_plain _ (Texts _) means = elim means [ ]
+means_plain _ (Lists _) means = elim means [ ]
+
+-- ---- What was read is what the lines say
+
+-- A line has said this, and ends here.
+abbrev Done : What → ℕ → List Token → List Line → Type 0
+Done what number tokens lines =
+    (rest : List Token) × (later : List Line) × (tokens ≡ End ∷ rest) × Whole (next_line number) rest later × (lines ≡ line number what ∷ later)
+
+abbrev Follow : List Token → List Ref → List Token → Type 0
+Follow tokens names rest =
+    ((names ≡ []) × (rest ≡ tokens)) ⊎ ((after : List Token) × (tokens ≡ Dot ∷ after) × Names after names rest)
+
+abbrev Tail : Bool → List Ref → ℕ → List Token → List Line → Type 0
+Tail false names number tokens lines =
+    (touches : Bool) × (rest : List Token) × (tokens ≡ Close touches ∷ rest) × Done (Table names) number rest lines
+Tail true names number tokens lines =
+    (touches : Bool) × (rest : List Token) × (tokens ≡ Close touches ∷ Close true ∷ rest) × Done (Item names) number rest lines
+
+abbrev Rest_of_texts : Bool → Ref → List Ref → ℕ → List Token → List Line → Type 0
+Rest_of_texts due key items number tokens lines =
+    (more : List Ref) × (last : ℕ) × (rest : List Token) × TextsTo due number tokens more last rest × Done (Set key (Texts (items ++ more))) last rest lines
+
+abbrev Rest_of_lists : Bool → Ref → List (List Ref) → ℕ → List Token → List Line → Type 0
+Rest_of_lists due key lists number tokens lines =
+    (more : List (List Ref)) × (last : ℕ) × (rest : List Token) × ListsTo due number tokens more last rest
+      × Done (Set key (Lists (lists ++ more))) last rest lines
+
+abbrev Rest_inside : Bool → Ref → List (List Ref) → List Ref → ℕ → List Token → List Line → Type 0
+Rest_inside due key lists items number tokens lines =
+    (more : List Ref) × (then : ℕ) × (after : List Token) × TextsTo due number tokens more then after
+      × Rest_of_lists true key (lists ++ [ items ++ more ]) then after lines
+
+-- What the tokens from here on are, for the lines to come to these.
+abbrev After : State → ℕ → List Token → List Line → Type 0
+After Start number tokens lines = Whole number tokens lines
+After Opened number tokens lines =
+    ((more : List Ref) × (rest : List Token) × Names tokens more rest × Tail false more number rest lines)
+      ⊎ ((after : List Token) × (more : List Ref) × (rest : List Token) × (tokens ≡ Open true ∷ after) × Names after more rest × Tail true more number rest lines)
+After (AtName names is_item) number tokens lines =
+    (more : List Ref) × (rest : List Token) × Names tokens more rest × Tail is_item (names ++ more) number rest lines
+After (AfterName names is_item) number tokens lines =
+    (more : List Ref) × (rest : List Token) × Follow tokens more rest × Tail is_item (names ++ more) number rest lines
+After (Closing names) number tokens lines = (rest : List Token) × (tokens ≡ Close true ∷ rest) × Done (Item names) number rest lines
+After Ended number tokens lines = (rest : List Token) × (tokens ≡ End ∷ rest) × Whole (next_line number) rest lines
+After (AtEquals key) number tokens lines =
+    (after : List Token) × (value : Value) × (last : ℕ) × (rest : List Token) × (tokens ≡ Equals ∷ after) × ValueTo number after value last rest
+      × Done (Set key value) last rest lines
+After (AtValue key) number tokens lines =
+    (value : Value) × (last : ℕ) × (rest : List Token) × ValueTo number tokens value last rest × Done (Set key value) last rest lines
+After (AtItem key items) number tokens lines =
+    Rest_of_texts false key items number tokens lines
+      ⊎ ((first : List Ref) × (more : List (List Ref)) × (last : ℕ) × (rest : List Token) × (items ≡ [])
+        × ListsTo false number tokens (first ∷ more) last rest × Done (Set key (Lists (first ∷ more))) last rest lines)
+-- There is a text before it.
+After (AfterItem key items) number tokens lines = Rest_of_texts true key items number tokens lines ⊎ (items ≡ [])
+After (AtList key lists) number tokens lines = Rest_of_lists false key lists number tokens lines
+After (AfterList key lists) number tokens lines = Rest_of_lists true key lists number tokens lines
+After (AtInner key lists items) number tokens lines = Rest_inside false key lists items number tokens lines
+After (AfterInner key lists items) number tokens lines = Rest_inside true key lists items number tokens lines
+
+abbrev Sound : State → List Line → ℕ → List Token → List Line → Type 0
+Sound state before number tokens all = (lines : List Line) × (all ≡ before ++ lines) × After state number tokens lines
+
+abbrev Drives : State → List Line → ℕ → List Token → List Line → Type 0
+Drives state before number tokens all = drive (parser state before number) tokens ≡ Some all
+
+-- A line says this, and the rest is as it is after one.
+said : (what : What) (before : List Line) (number : ℕ) (tokens : List Token) (all : List Line)
+    → Sound Ended (before ++ [ line number what ]) number tokens all → (lines : List Line) × (all ≡ before ++ lines) × Done what number tokens lines
+said what before number tokens all (lines, is, (rest, ends, whole)) =
+    (line number what ∷ lines, is ∙ append_assoc before [ line number what ] lines, (rest, lines, ends, whole, refl))
+
+join : {A : Type 0} (P : List A → Type 0) (items : List A) (one : A) (more : List A) → P ((items ++ [ one ]) ++ more) → P (items ++ (one ∷ more))
+join P items one more = subst P (append_assoc items [ one ] more)
+
+follow : (token : Token) (name : Ref) (tokens rest : List Token) (names : List Ref) → IsName token name → Follow tokens names rest
+    → Names (token ∷ tokens) (name ∷ names) rest
+follow token name tokens rest names is (inl (none, same)) =
+    subst (λ names. Names (token ∷ tokens) (name ∷ names) rest) (sym none) (subst (λ tokens. Names (token ∷ tokens) [ name ] rest) same (one_name token name rest is))
+follow token name tokens rest names is (inr (after, same, more)) =
+    subst (λ tokens. Names (token ∷ tokens) (name ∷ names) rest) (sym same) (and_names token name after names rest is more)
+
+named : (token : Token) (name : Ref) (names : List Ref) (is_item : Bool) (before : List Line) (number : ℕ) (tokens : List Token) (all : List Line)
+    → IsName token name → Sound (AfterName (names ++ [ name ]) is_item) before number tokens all → Sound (AtName names is_item) before number (token ∷ tokens) all
+named token name names is_item before number tokens all is (lines, same, (more, rest, after, tail)) =
+    (lines, same, (name ∷ more, rest, follow token name tokens rest more is after, join (λ it. Tail is_item it number rest lines) names name more tail))
+
+first_named : (token : Token) (name : Ref) (before : List Line) (number : ℕ) (tokens : List Token) (all : List Line)
+    → IsName token name → Sound (AfterName [ name ] false) before number tokens all → Sound Opened before number (token ∷ tokens) all
+first_named token name before number tokens all is (lines, same, (more, rest, after, tail)) =
+    (lines, same, inl (name ∷ more, rest, follow token name tokens rest more is after, tail))
+
+-- What a table's line says, after its `[`.
+opened_says : (number : ℕ) (touches : Bool) (tokens : List Token) (lines : List Line) → After Opened number tokens lines → Whole number (Open touches ∷ tokens) lines
+opened_says number touches tokens lines (inl (names, _, is, (touches', _, same, (rest, later, ends, whole, says)))) =
+    subst (Whole number (Open touches ∷ tokens)) (sym says)
+      (a_table number touches touches' tokens rest names later (subst (Names tokens names) (same ∙ ap (λ it. Close touches' ∷ it) ends) is) whole)
+opened_says number touches tokens lines (inr (after, names, _, opens, is, (touches', _, same, (rest, later, ends, whole, says)))) =
+    subst (λ tokens. Whole number (Open touches ∷ tokens) lines) (sym opens)
+      (subst (Whole number (Open touches ∷ Open true ∷ after)) (sym says)
+        (an_item number touches touches' after rest names later (subst (Names after names) (same ∙ ap (λ it. Close touches' ∷ Close true ∷ it) ends) is) whole))
+
+key_says : (number : ℕ) (token : Token) (key : Ref) (tokens : List Token) (lines : List Line) → IsName token key → After (AtEquals key) number tokens lines
+    → Whole number (token ∷ tokens) lines
+key_says number token key tokens lines is (after, value, last, _, same, it, (rest, later, ends, whole, says)) =
+    subst (λ tokens. Whole number (token ∷ tokens) lines) (sym same)
+      (subst (Whole number (token ∷ Equals ∷ after)) (sym says)
+        (a_key number last token key after rest value later is (subst (ValueTo number after value last) ends it) whole))
+
+in_one_line : (state state' : State) (before : List Line) (number : ℕ) (tokens tokens' : List Token) (all : List Line)
+    → ((lines : List Line) → After state' number tokens' lines → After state number tokens lines) → Sound state' before number tokens' all → Sound state before number tokens all
+in_one_line _ _ _ _ _ _ _ back (lines, same, after) = (lines, same, back lines after)
+
+says_it : (state : State) (what : What) (before : List Line) (number : ℕ) (tokens tokens' : List Token) (all : List Line)
+    → ((lines : List Line) → Done what number tokens' lines → After state number tokens lines)
+    → Sound Ended (before ++ [ line number what ]) number tokens' all → Sound state before number tokens all
+says_it _ what before number _ tokens' all back sound = let (lines, same, done) = said what before number tokens' all sound in (lines, same, back lines done)
+
+no_more_texts : (key : Ref) (items : List Ref) (due touches : Bool) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Done (Set key (Texts items)) number tokens lines → Rest_of_texts due key items number (Close touches ∷ tokens) lines
+no_more_texts key items due touches number tokens lines done =
+    ([], number, tokens, no_text due number touches tokens, subst (λ it. Done (Set key (Texts it)) number tokens lines) (sym (append-nil items)) done)
+
+no_more_lists : (key : Ref) (lists : List (List Ref)) (due touches : Bool) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Done (Set key (Lists lists)) number tokens lines → Rest_of_lists due key lists number (Close touches ∷ tokens) lines
+no_more_lists key lists due touches number tokens lines done =
+    ([], number, tokens, no_list due number touches tokens, subst (λ it. Done (Set key (Lists it)) number tokens lines) (sym (append-nil lists)) done)
+
+no_more_inside : (key : Ref) (lists : List (List Ref)) (items : List Ref) (due touches : Bool) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Rest_of_lists true key (lists ++ [ items ]) number tokens lines → Rest_inside due key lists items number (Close touches ∷ tokens) lines
+no_more_inside key lists items due touches number tokens lines after =
+    ([], number, tokens, no_text due number touches tokens, subst (λ it. Rest_of_lists true key (lists ++ [ it ]) number tokens lines) (sym (append-nil items)) after)
+
+one_more_text : (key : Ref) (items : List Ref) (text : Ref) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Rest_of_texts true key (items ++ [ text ]) number tokens lines → Rest_of_texts false key items number (Quoted text ∷ tokens) lines
+one_more_text key items text number tokens lines (more, last, rest, texts, done) =
+    (text ∷ more, last, rest, one_text number last text tokens rest more texts, join (λ it. Done (Set key (Texts it)) last rest lines) items text more done)
+
+one_more_inside : (key : Ref) (lists : List (List Ref)) (items : List Ref) (text : Ref) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Rest_inside true key lists (items ++ [ text ]) number tokens lines → Rest_inside false key lists items number (Quoted text ∷ tokens) lines
+one_more_inside key lists items text number tokens lines (more, then, after, texts, rest) =
+    (text ∷ more, then, after, one_text number then text tokens after more texts,
+      join (λ it. Rest_of_lists true key (lists ++ [ it ]) then after lines) items text more rest)
+
+one_more_list : (key : Ref) (lists : List (List Ref)) (touches : Bool) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Rest_inside false key lists [] number tokens lines → Rest_of_lists false key lists number (Open touches ∷ tokens) lines
+one_more_list key lists touches number tokens lines (texts, then, after, inside, (more, last, rest, it, done)) =
+    (texts ∷ more, last, rest, one_list number then last touches tokens after rest texts more inside it,
+      join (λ it. Done (Set key (Lists it)) last rest lines) lists texts more done)
+
+first_of_lists : (key : Ref) (touches : Bool) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Rest_inside false key [] [] number tokens lines → After (AtItem key []) number (Open touches ∷ tokens) lines
+first_of_lists key touches number tokens lines (texts, then, after, inside, (more, last, rest, it, done)) =
+    inr (texts, more, last, rest, refl, one_list number then last touches tokens after rest texts more inside it, done)
+
+its_list : (key : Ref) (touches : Bool) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → After (AtItem key []) number tokens lines → After (AtValue key) number (Open touches ∷ tokens) lines
+its_list key touches number tokens lines (inl (more, last, rest, it, done)) =
+    (Texts more, last, rest, its_texts number last touches tokens rest more it, done)
+its_list key touches number tokens lines (inr (first, more, last, rest, _, it, done)) =
+    (Lists (first ∷ more), last, rest, its_lists number last touches tokens rest first more it, done)
+
+line_in_texts : (due : Bool) (key : Ref) (items : List Ref) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Rest_of_texts due key items (next_line number) tokens lines → Rest_of_texts due key items number (End ∷ tokens) lines
+line_in_texts due key items number tokens lines (more, last, rest, it, done) =
+    (more, last, rest, line_of_texts due number last tokens rest more it, done)
+
+line_in_lists : (due : Bool) (key : Ref) (lists : List (List Ref)) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Rest_of_lists due key lists (next_line number) tokens lines → Rest_of_lists due key lists number (End ∷ tokens) lines
+line_in_lists due key lists number tokens lines (more, last, rest, it, done) =
+    (more, last, rest, line_of_lists due number last tokens rest more it, done)
+
+line_inside : (due : Bool) (key : Ref) (lists : List (List Ref)) (items : List Ref) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → Rest_inside due key lists items (next_line number) tokens lines → Rest_inside due key lists items number (End ∷ tokens) lines
+line_inside due key lists items number tokens lines (more, then, after, it, rest) =
+    (more, then, after, line_of_texts due number then tokens after more it, rest)
+
+line_at_item : (key : Ref) (items : List Ref) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → After (AtItem key items) (next_line number) tokens lines → After (AtItem key items) number (End ∷ tokens) lines
+line_at_item key items number tokens lines (inl it) = inl (line_in_texts false key items number tokens lines it)
+line_at_item key items number tokens lines (inr (first, more, last, rest, none, it, done)) =
+    inr (first, more, last, rest, none, line_of_lists false number last tokens rest (first ∷ more) it, done)
+
+not_empty : {A : Type 0} (items : List A) (one : A) → items ++ [ one ] ≢ []
+not_empty [] _ is = grind_qf only is
+not_empty (_ ∷ _) _ is = grind_qf only is
+
+text_in_list : (key : Ref) (items : List Ref) (text : Ref) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → After (AfterItem key (items ++ [ text ])) number tokens lines → After (AtItem key items) number (Quoted text ∷ tokens) lines
+text_in_list key items text number tokens lines (inl it) = inl (one_more_text key items text number tokens lines it)
+text_in_list _ items text _ _ _ (inr none) = absurd (not_empty items text none)
+
+line_after_item : (key : Ref) (items : List Ref) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → After (AfterItem key items) (next_line number) tokens lines → After (AfterItem key items) number (End ∷ tokens) lines
+line_after_item key items number tokens lines (inl it) = inl (line_in_texts true key items number tokens lines it)
+line_after_item _ _ _ _ _ (inr none) = inr none
+
+comma_after_item : (key : Ref) (items : List Ref) (number : ℕ) (tokens : List Token) (lines : List Line)
+    → After (AtItem key items) number tokens lines → After (AfterItem key items) number (Comma ∷ tokens) lines
+comma_after_item key items number tokens lines (inl (more, last, rest, it, done)) =
+    inl (more, last, rest, comma_of_texts number last tokens rest more it, done)
+comma_after_item _ _ _ _ _ (inr (_, _, _, _, none, _, _)) = inr none
+
+sound : (tokens : List Token) (state : State) (before : List Line) (number : ℕ) (all : List Line)
+    → Drives state before number tokens all → Sound state before number tokens all
+unfolding drive take
+sound [] Start before number all is =
+    let same : before ≡ all = grind_qf only is in ([], sym same ∙ sym (append-nil before), no_more number)
+sound [] Opened before number all is = absurd (grind_qf only is)
+sound [] (AtName names is_item) before number all is = absurd (grind_qf only is)
+sound [] (AfterName names is_item) before number all is = absurd (grind_qf only is)
+sound [] (Closing names) before number all is = absurd (grind_qf only is)
+sound [] Ended before number all is = absurd (grind_qf only is)
+sound [] (AtEquals key) before number all is = absurd (grind_qf only is)
+sound [] (AtValue key) before number all is = absurd (grind_qf only is)
+sound [] (AtItem key items) before number all is = absurd (grind_qf only is)
+sound [] (AfterItem key items) before number all is = absurd (grind_qf only is)
+sound [] (AtList key lists) before number all is = absurd (grind_qf only is)
+sound [] (AfterList key lists) before number all is = absurd (grind_qf only is)
+sound [] (AtInner key lists items) before number all is = absurd (grind_qf only is)
+sound [] (AfterInner key lists items) before number all is = absurd (grind_qf only is)
+sound ((Word word) ∷ tokens) Start before number all is = let (lines, same, after) = sound tokens (AtEquals word) before number all is in (lines, same, key_says number (Word word) word tokens lines refl after)
+sound ((Quoted word) ∷ tokens) Start before number all is = let (lines, same, after) = sound tokens (AtEquals word) before number all is in (lines, same, key_says number (Quoted word) word tokens lines refl after)
+sound ((Open touches) ∷ tokens) Start before number all is = let (lines, same, after) = sound tokens Opened before number all is in (lines, same, opened_says number touches tokens lines after)
+sound ((Close touches) ∷ tokens) Start before number all is = absurd (grind_qf only is)
+sound (Equals ∷ tokens) Start before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) Start before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) Start before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) Start before number all is = let (lines, same, after) = sound tokens Start before (next_line number) all is in (lines, same, nothing number tokens lines after)
+sound ((Word word) ∷ tokens) Opened before number all is = first_named (Word word) word before number tokens all refl (sound tokens (AfterName [ word ] false) before number all is)
+sound ((Quoted word) ∷ tokens) Opened before number all is = first_named (Quoted word) word before number tokens all refl (sound tokens (AfterName [ word ] false) before number all is)
+sound ((Open true) ∷ tokens) Opened before number all is = let (lines, same, after) = sound tokens (AtName [] true) before number all is in (lines, same, let (more, rest, it, tail) = after in inr (tokens, more, rest, refl, it, tail))
+sound ((Open false) ∷ tokens) Opened before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) Opened before number all is = absurd (grind_qf only is)
+sound (Equals ∷ tokens) Opened before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) Opened before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) Opened before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) Opened before number all is = absurd (grind_qf only is)
+sound ((Word word) ∷ tokens) (AtName names is_item) before number all is = named (Word word) word names is_item before number tokens all refl (sound tokens (AfterName (names ++ [ word ]) is_item) before number all is)
+sound ((Quoted word) ∷ tokens) (AtName names is_item) before number all is = named (Quoted word) word names is_item before number tokens all refl (sound tokens (AfterName (names ++ [ word ]) is_item) before number all is)
+sound ((Open touches) ∷ tokens) (AtName names is_item) before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) (AtName names is_item) before number all is = absurd (grind_qf only is)
+sound (Equals ∷ tokens) (AtName names is_item) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (AtName names is_item) before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) (AtName names is_item) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (AtName names is_item) before number all is = absurd (grind_qf only is)
+sound ((Word word) ∷ tokens) (AfterName names is_item) before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) (AfterName names is_item) before number all is = absurd (grind_qf only is)
+sound ((Open touches) ∷ tokens) (AfterName names is_item) before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) (AfterName names false) before number all is = let (lines, same, done) = said (Table names) before number tokens all (sound tokens Ended (before ++ [ line number (Table names) ]) number all is) in (lines, same, ([], Close touches ∷ tokens, inl (refl, refl), (touches, tokens, refl, subst (λ it. Done (Table it) number tokens lines) (sym (append-nil names)) done)))
+sound ((Close touches) ∷ tokens) (AfterName names true) before number all is = let (lines, same, after) = sound tokens (Closing names) before number all is in (lines, same, let (rest, it, done) = after in ([], Close touches ∷ tokens, inl (refl, refl), (touches, rest, ap (λ it. Close touches ∷ it) it, subst (λ it. Done (Item it) number rest lines) (sym (append-nil names)) done)))
+sound (Equals ∷ tokens) (AfterName names is_item) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (AfterName names is_item) before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) (AfterName names is_item) before number all is = let (lines, same, after) = sound tokens (AtName names is_item) before number all is in (lines, same, let (more, rest, it, tail) = after in (more, rest, inr (tokens, refl, it), tail))
+sound (End ∷ tokens) (AfterName names is_item) before number all is = absurd (grind_qf only is)
+sound ((Word word) ∷ tokens) (Closing names) before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) (Closing names) before number all is = absurd (grind_qf only is)
+sound ((Open touches) ∷ tokens) (Closing names) before number all is = absurd (grind_qf only is)
+sound ((Close true) ∷ tokens) (Closing names) before number all is = let (lines, same, done) = said (Item names) before number tokens all (sound tokens Ended (before ++ [ line number (Item names) ]) number all is) in (lines, same, (tokens, refl, done))
+sound ((Close false) ∷ tokens) (Closing names) before number all is = absurd (grind_qf only is)
+sound (Equals ∷ tokens) (Closing names) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (Closing names) before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) (Closing names) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (Closing names) before number all is = absurd (grind_qf only is)
+sound ((Word word) ∷ tokens) Ended before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) Ended before number all is = absurd (grind_qf only is)
+sound ((Open touches) ∷ tokens) Ended before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) Ended before number all is = absurd (grind_qf only is)
+sound (Equals ∷ tokens) Ended before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) Ended before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) Ended before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) Ended before number all is = let (lines, same, after) = sound tokens Start before (next_line number) all is in (lines, same, (tokens, refl, after))
+sound ((Word word) ∷ tokens) (AtEquals key) before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) (AtEquals key) before number all is = absurd (grind_qf only is)
+sound ((Open touches) ∷ tokens) (AtEquals key) before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) (AtEquals key) before number all is = absurd (grind_qf only is)
+sound (Equals ∷ tokens) (AtEquals key) before number all is = let (lines, same, after) = sound tokens (AtValue key) before number all is in (lines, same, let (value, last, rest, it, done) = after in (tokens, value, last, rest, refl, it, done))
+sound (Comma ∷ tokens) (AtEquals key) before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) (AtEquals key) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (AtEquals key) before number all is = absurd (grind_qf only is)
+sound ((Word word) ∷ tokens) (AtValue key) before number all is = at_word (plain word.now) refl (λ value is. sound tokens Ended (before ++ [ line number (Set key value) ]) number all is) is
+  where
+    at_word : (read : Option Value) → plain word.now ≡ read
+      → ((value : Value) → Drives Ended (before ++ [ line number (Set key value) ]) number tokens all → Sound Ended (before ++ [ line number (Set key value) ]) number tokens all)
+      → elim (taken (parser (AtValue key) before number) (Word word) (elim read [ None ↦ Err NoValue | Some value ↦ Ok (Ended, Some (Set key value)) ])) [ Err _ ↦ None | Ok now ↦ drive now tokens ] ≡ Some all
+      → Sound (AtValue key) before number (Word word ∷ tokens) all
+    at_word None _ _ is = absurd (grind_qf only is)
+    at_word (Some value) read later is =
+        let (lines, same, done) = said (Set key value) before number tokens all (later value is) in
+        (lines, same, (value, number, tokens, a_word number word value tokens (plain_means word.now value read), done))
+sound ((Quoted word) ∷ tokens) (AtValue key) before number all is = let (lines, same, done) = said (Set key (Text word)) before number tokens all (sound tokens Ended (before ++ [ line number (Set key (Text word)) ]) number all is) in (lines, same, (Text word, number, tokens, a_text number word tokens, done))
+sound ((Open touches) ∷ tokens) (AtValue key) before number all is = let (lines, same, after) = sound tokens (AtItem key []) before number all is in (lines, same, its_list key touches number tokens lines after)
+sound ((Close touches) ∷ tokens) (AtValue key) before number all is = absurd (grind_qf only is)
+sound (Equals ∷ tokens) (AtValue key) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (AtValue key) before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) (AtValue key) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (AtValue key) before number all is = absurd (grind_qf only is)
+sound ((Word word) ∷ tokens) (AtItem key items) before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) (AtItem key items) before number all is = let (lines, same, after) = sound tokens (AfterItem key (items ++ [ word ])) before number all is in (lines, same, text_in_list key items word number tokens lines after)
+sound ((Open touches) ∷ tokens) (AtItem key []) before number all is = let (lines, same, after) = sound tokens (AtInner key [] []) before number all is in (lines, same, first_of_lists key touches number tokens lines after)
+sound ((Open touches) ∷ tokens) (AtItem key (item ∷ items)) before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) (AtItem key items) before number all is = let (lines, same, done) = said (Set key (Texts items)) before number tokens all (sound tokens Ended (before ++ [ line number (Set key (Texts items)) ]) number all is) in (lines, same, inl (no_more_texts key items false touches number tokens lines done))
+sound (Equals ∷ tokens) (AtItem key items) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (AtItem key items) before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) (AtItem key items) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (AtItem key items) before number all is = let (lines, same, after) = sound tokens (AtItem key items) before (next_line number) all is in (lines, same, line_at_item key items number tokens lines after)
+sound ((Word word) ∷ tokens) (AfterItem key items) before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) (AfterItem key items) before number all is = absurd (grind_qf only is)
+sound ((Open touches) ∷ tokens) (AfterItem key items) before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) (AfterItem key items) before number all is = let (lines, same, done) = said (Set key (Texts items)) before number tokens all (sound tokens Ended (before ++ [ line number (Set key (Texts items)) ]) number all is) in (lines, same, inl (no_more_texts key items true touches number tokens lines done))
+sound (Equals ∷ tokens) (AfterItem key items) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (AfterItem key items) before number all is = let (lines, same, after) = sound tokens (AtItem key items) before number all is in (lines, same, comma_after_item key items number tokens lines after)
+sound (Dot ∷ tokens) (AfterItem key items) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (AfterItem key items) before number all is = let (lines, same, after) = sound tokens (AfterItem key items) before (next_line number) all is in (lines, same, line_after_item key items number tokens lines after)
+sound ((Word word) ∷ tokens) (AtList key lists) before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) (AtList key lists) before number all is = absurd (grind_qf only is)
+sound ((Open touches) ∷ tokens) (AtList key lists) before number all is = let (lines, same, after) = sound tokens (AtInner key lists []) before number all is in (lines, same, one_more_list key lists touches number tokens lines after)
+sound ((Close touches) ∷ tokens) (AtList key lists) before number all is = let (lines, same, done) = said (Set key (Lists lists)) before number tokens all (sound tokens Ended (before ++ [ line number (Set key (Lists lists)) ]) number all is) in (lines, same, no_more_lists key lists false touches number tokens lines done)
+sound (Equals ∷ tokens) (AtList key lists) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (AtList key lists) before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) (AtList key lists) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (AtList key lists) before number all is = let (lines, same, after) = sound tokens (AtList key lists) before (next_line number) all is in (lines, same, line_in_lists false key lists number tokens lines after)
+sound ((Word word) ∷ tokens) (AfterList key lists) before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) (AfterList key lists) before number all is = absurd (grind_qf only is)
+sound ((Open touches) ∷ tokens) (AfterList key lists) before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) (AfterList key lists) before number all is = let (lines, same, done) = said (Set key (Lists lists)) before number tokens all (sound tokens Ended (before ++ [ line number (Set key (Lists lists)) ]) number all is) in (lines, same, no_more_lists key lists true touches number tokens lines done)
+sound (Equals ∷ tokens) (AfterList key lists) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (AfterList key lists) before number all is = let (lines, same, after) = sound tokens (AtList key lists) before number all is in (lines, same, let (more, last, rest, it, done) = after in (more, last, rest, comma_of_lists number last tokens rest more it, done))
+sound (Dot ∷ tokens) (AfterList key lists) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (AfterList key lists) before number all is = let (lines, same, after) = sound tokens (AfterList key lists) before (next_line number) all is in (lines, same, line_in_lists true key lists number tokens lines after)
+sound ((Word word) ∷ tokens) (AtInner key lists items) before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) (AtInner key lists items) before number all is = let (lines, same, after) = sound tokens (AfterInner key lists (items ++ [ word ])) before number all is in (lines, same, one_more_inside key lists items word number tokens lines after)
+sound ((Open touches) ∷ tokens) (AtInner key lists items) before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) (AtInner key lists items) before number all is = let (lines, same, after) = sound tokens (AfterList key (lists ++ [ items ])) before number all is in (lines, same, no_more_inside key lists items false touches number tokens lines after)
+sound (Equals ∷ tokens) (AtInner key lists items) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (AtInner key lists items) before number all is = absurd (grind_qf only is)
+sound (Dot ∷ tokens) (AtInner key lists items) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (AtInner key lists items) before number all is = let (lines, same, after) = sound tokens (AtInner key lists items) before (next_line number) all is in (lines, same, line_inside false key lists items number tokens lines after)
+sound ((Word word) ∷ tokens) (AfterInner key lists items) before number all is = absurd (grind_qf only is)
+sound ((Quoted word) ∷ tokens) (AfterInner key lists items) before number all is = absurd (grind_qf only is)
+sound ((Open touches) ∷ tokens) (AfterInner key lists items) before number all is = absurd (grind_qf only is)
+sound ((Close touches) ∷ tokens) (AfterInner key lists items) before number all is = let (lines, same, after) = sound tokens (AfterList key (lists ++ [ items ])) before number all is in (lines, same, no_more_inside key lists items true touches number tokens lines after)
+sound (Equals ∷ tokens) (AfterInner key lists items) before number all is = absurd (grind_qf only is)
+sound (Comma ∷ tokens) (AfterInner key lists items) before number all is = let (lines, same, after) = sound tokens (AtInner key lists items) before number all is in (lines, same, let (more, then, rest, it, done) = after in (more, then, rest, comma_of_texts number then tokens rest more it, done))
+sound (Dot ∷ tokens) (AfterInner key lists items) before number all is = absurd (grind_qf only is)
+sound (End ∷ tokens) (AfterInner key lists items) before number all is = let (lines, same, after) = sound tokens (AfterInner key lists items) before (next_line number) all is in (lines, same, line_inside true key lists items number tokens lines after)
+
+-- ---- What the lines say is read
+
+-- From this place, the tokens lead to that one.
+abbrev Leads : State → List Line → ℕ → List Token → State → List Line → ℕ → List Token → Type 0
+Leads state before number tokens state' before' number' tokens' =
+    drive (parser state before number) tokens ≡ drive (parser state' before' number') tokens'
+
+name_is : (token : Token) (name : Ref) → IsName token name → (token ≡ Word name) ⊎ (token ≡ Quoted name)
+name_is (Word _) name is = inl (ap Word is)
+name_is (Quoted _) name is = inr (ap Quoted is)
+name_is (Open _) _ is = elim is [ ]
+name_is (Close _) _ is = elim is [ ]
+name_is Equals _ is = elim is [ ]
+name_is Comma _ is = elim is [ ]
+name_is Dot _ is = elim is [ ]
+name_is End _ is = elim is [ ]
+
+name_leads : (token : Token) (name : Ref) (names : List Ref) (is_item : Bool) (before : List Line) (number : ℕ) (tokens : List Token) → IsName token name
+    → Leads (AtName names is_item) before number (token ∷ tokens) (AfterName (names ++ [ name ]) is_item) before number tokens
+unfolding drive take
+name_leads token name names is_item before number tokens is = go (name_is token name is)
+  where
+    go : (token ≡ Word name) ⊎ (token ≡ Quoted name)
+      → Leads (AtName names is_item) before number (token ∷ tokens) (AfterName (names ++ [ name ]) is_item) before number tokens
+    go (inl is) = rw is refl
+    go (inr is) = rw is refl
+
+-- A name is no `[`, so what comes after the first `[` is the name of a table and not of a list.
+first_name_leads : (token : Token) (name : Ref) (before : List Line) (number : ℕ) (tokens : List Token) → IsName token name
+    → Leads Opened before number (token ∷ tokens) (AfterName [ name ] false) before number tokens
+unfolding drive take
+first_name_leads token name before number tokens is = go (name_is token name is)
+  where
+    go : (token ≡ Word name) ⊎ (token ≡ Quoted name) → Leads Opened before number (token ∷ tokens) (AfterName [ name ] false) before number tokens
+    go (inl is) = rw is refl
+    go (inr is) = rw is refl
+
+key_leads : (token : Token) (key : Ref) (before : List Line) (number : ℕ) (tokens : List Token) → IsName token key
+    → Leads Start before number (token ∷ Equals ∷ tokens) (AtValue key) before number tokens
+unfolding drive take
+key_leads token key before number tokens is = go (name_is token key is)
+  where
+    go : (token ≡ Word key) ⊎ (token ≡ Quoted key) → Leads Start before number (token ∷ Equals ∷ tokens) (AtValue key) before number tokens
+    go (inl is) = rw is refl
+    go (inr is) = rw is refl
+
+names_lead : (tokens rest : List Token) (more names : List Ref) (is_item : Bool) (before : List Line) (number : ℕ) → Names tokens more rest
+    → Leads (AtName names is_item) before number tokens (AfterName (names ++ more) is_item) before number rest
+unfolding drive take
+names_lead _ _ _ names is_item before number (one_name token name rest is) = name_leads token name names is_item before number rest is
+names_lead _ _ _ names is_item before number (and_names token name tokens more rest is later) =
+    name_leads token name names is_item before number (Dot ∷ tokens) is
+      ∙ names_lead tokens rest more (names ++ [ name ]) is_item before number later
+      ∙ ap (λ it. drive (parser (AfterName it is_item) before number) rest) (append_assoc names [ name ] more)
+
+table_leads : (tokens rest : List Token) (names : List Ref) (before : List Line) (number : ℕ) → Names tokens names rest
+    → Leads Opened before number tokens (AfterName names false) before number rest
+unfolding drive take
+table_leads _ _ _ before number (one_name token name rest is) = first_name_leads token name before number rest is
+table_leads _ _ _ before number (and_names token name tokens more rest is later) =
+    first_name_leads token name before number (Dot ∷ tokens) is ∙ names_lead tokens rest more [ name ] false before number later
+
+abbrev in_texts : Bool → Ref → List Ref → State
+in_texts false key items = AtItem key items
+in_texts true key items = AfterItem key items
+
+abbrev in_lists : Bool → Ref → List (List Ref) → State
+in_lists false key lists = AtList key lists
+in_lists true key lists = AfterList key lists
+
+abbrev inside : Bool → Ref → List (List Ref) → List Ref → State
+inside false key lists items = AtInner key lists items
+inside true key lists items = AfterInner key lists items
+
+texts_lead : (due : Bool) (number last : ℕ) (tokens rest : List Token) (more : List Ref) (key : Ref) (items : List Ref) (before : List Line)
+    → TextsTo due number tokens more last rest
+    → Leads (in_texts due key items) before number tokens Ended (before ++ [ line last (Set key (Texts (items ++ more))) ]) last rest
+unfolding drive take
+texts_lead _ _ _ _ _ _ key items before (no_text false number touches rest) = rw (append-nil items) refl
+texts_lead _ _ _ _ _ _ key items before (no_text true number touches rest) = rw (append-nil items) refl
+texts_lead _ _ _ _ _ _ key items before (line_of_texts false number last tokens rest more it) =
+    texts_lead false (next_line number) last tokens rest more key items before it
+texts_lead _ _ _ _ _ _ key items before (line_of_texts true number last tokens rest more it) =
+    texts_lead true (next_line number) last tokens rest more key items before it
+texts_lead _ _ _ _ _ _ key items before (comma_of_texts number last tokens rest more it) =
+    texts_lead false number last tokens rest more key items before it
+texts_lead _ _ _ _ _ _ key items before (one_text number last text tokens rest more it) =
+    texts_lead true number last tokens rest more key (items ++ [ text ]) before it
+      ∙ ap (λ it. drive (parser Ended (before ++ [ line last (Set key (Texts it)) ]) last) rest) (append_assoc items [ text ] more)
+
+inside_leads : (due : Bool) (number last : ℕ) (tokens rest : List Token) (more : List Ref) (key : Ref) (lists : List (List Ref)) (items : List Ref)
+      (before : List Line)
+    → TextsTo due number tokens more last rest
+    → Leads (inside due key lists items) before number tokens (AfterList key (lists ++ [ items ++ more ])) before last rest
+unfolding drive take
+inside_leads _ _ _ _ _ _ key lists items before (no_text false number touches rest) = rw (append-nil items) refl
+inside_leads _ _ _ _ _ _ key lists items before (no_text true number touches rest) = rw (append-nil items) refl
+inside_leads _ _ _ _ _ _ key lists items before (line_of_texts false number last tokens rest more it) =
+    inside_leads false (next_line number) last tokens rest more key lists items before it
+inside_leads _ _ _ _ _ _ key lists items before (line_of_texts true number last tokens rest more it) =
+    inside_leads true (next_line number) last tokens rest more key lists items before it
+inside_leads _ _ _ _ _ _ key lists items before (comma_of_texts number last tokens rest more it) =
+    inside_leads false number last tokens rest more key lists items before it
+inside_leads _ _ _ _ _ _ key lists items before (one_text number last text tokens rest more it) =
+    inside_leads true number last tokens rest more key lists (items ++ [ text ]) before it
+      ∙ ap (λ it. drive (parser (AfterList key (lists ++ [ it ])) before last) rest) (append_assoc items [ text ] more)
+
+lists_lead : (due : Bool) (number last : ℕ) (tokens rest : List Token) (more : List (List Ref)) (key : Ref) (lists : List (List Ref)) (before : List Line)
+    → ListsTo due number tokens more last rest
+    → Leads (in_lists due key lists) before number tokens Ended (before ++ [ line last (Set key (Lists (lists ++ more))) ]) last rest
+unfolding drive take
+lists_lead _ _ _ _ _ _ key lists before (no_list false number touches rest) = rw (append-nil lists) refl
+lists_lead _ _ _ _ _ _ key lists before (no_list true number touches rest) = rw (append-nil lists) refl
+lists_lead _ _ _ _ _ _ key lists before (line_of_lists false number last tokens rest more it) =
+    lists_lead false (next_line number) last tokens rest more key lists before it
+lists_lead _ _ _ _ _ _ key lists before (line_of_lists true number last tokens rest more it) =
+    lists_lead true (next_line number) last tokens rest more key lists before it
+lists_lead _ _ _ _ _ _ key lists before (comma_of_lists number last tokens rest more it) =
+    lists_lead false number last tokens rest more key lists before it
+lists_lead _ _ _ _ _ _ key lists before (one_list number then last touches tokens middle rest texts more it later) =
+    inside_leads false number then tokens middle texts key lists [] before it
+      ∙ lists_lead true then last middle rest more key (lists ++ [ texts ]) before later
+      ∙ ap (λ it. drive (parser Ended (before ++ [ line last (Set key (Lists it)) ]) last) rest) (append_assoc lists [ texts ] more)
+
+-- Where it isn't yet known that the list is one of lists.
+first_leads : (due : Bool) (number last : ℕ) (tokens rest : List Token) (all : List (List Ref)) (key : Ref) (before : List Line)
+    → due ≡ false → all ≢ [] → ListsTo due number tokens all last rest
+    → Leads (AtItem key []) before number tokens Ended (before ++ [ line last (Set key (Lists all)) ]) last rest
+unfolding drive take
+first_leads _ _ _ _ _ _ key before _ some (no_list _ number touches rest) = absurd (some refl)
+first_leads _ _ _ _ _ _ key before not_due some (line_of_lists due number last tokens rest more it) =
+    first_leads due (next_line number) last tokens rest more key before not_due some it
+first_leads _ _ _ _ _ _ key before is _ (comma_of_lists number last tokens rest more it) = absurd (grind_qf only is)
+first_leads _ _ _ _ _ _ key before _ _ (one_list number then last touches tokens middle rest texts more it later) =
+    inside_leads false number then tokens middle texts key [] [] before it ∙ lists_lead true then last middle rest more key [ texts ] before later
+
+value_leads : (number last : ℕ) (tokens rest : List Token) (value : Value) (key : Ref) (before : List Line) → ValueTo number tokens value last rest
+    → Leads (AtValue key) before number tokens Ended (before ++ [ line last (Set key value) ]) last rest
+unfolding drive take
+value_leads _ _ _ _ _ key before (a_text number text rest) = refl
+value_leads _ _ _ _ _ key before (a_word number word value rest means) = rw (means_plain word.now value means) refl
+value_leads _ _ _ _ _ key before (its_texts number last touches tokens rest texts it) = texts_lead false number last tokens rest texts key [] before it
+value_leads _ _ _ _ _ key before (its_lists number last touches tokens rest first lists it) =
+    first_leads false number last tokens rest (first ∷ lists) key before refl (λ is. grind_qf only is) it
+
+whole : (number : ℕ) (tokens : List Token) (lines before : List Line) → Whole number tokens lines
+    → drive (parser Start before number) tokens ≡ Some (before ++ lines)
+unfolding drive take
+whole _ _ _ before (no_more number) = ap Some (sym (append-nil before))
+whole _ _ _ before (nothing number rest lines it) = whole (next_line number) rest lines before it
+whole _ _ _ before (a_table number touches touches' tokens rest names lines it later) =
+    table_leads tokens (Close touches' ∷ End ∷ rest) names before number it
+      ∙ whole (next_line number) rest lines (before ++ [ line number (Table names) ]) later
+      ∙ ap Some (append_assoc before [ line number (Table names) ] lines)
+whole _ _ _ before (an_item number touches touches' tokens rest names lines it later) =
+    names_lead tokens (Close touches' ∷ Close true ∷ End ∷ rest) names [] true before number it
+      ∙ whole (next_line number) rest lines (before ++ [ line number (Item names) ]) later
+      ∙ ap Some (append_assoc before [ line number (Item names) ] lines)
+whole _ _ _ before (a_key number last token key tokens rest value lines is it later) =
+    key_leads token key before number tokens is
+      ∙ value_leads number last tokens (End ∷ rest) value key before it
+      ∙ whole (next_line last) rest lines (before ++ [ line last (Set key value) ]) later
+      ∙ ap Some (append_assoc before [ line last (Set key value) ] lines)
+
+-- ---- Both together
+
+if_some : (read : Result (List Line) Fault) (lines : List Line) → lines_of read ≡ Some lines → read ≡ Ok lines
+if_some (Err _) lines is = absurd (grind_qf only is)
+if_some (Ok _) lines is = grind_qf only is
+
+pub reads_what_it_says : (text : Bytes) (lines : List Line) → read text ≡ Ok lines ↔ Says text lines
+unfolding read
+reads_what_it_says text lines = (forward, backward)
+  where
+    forward : unfold read in read text ≡ Ok lines → Says text lines
+    forward is =
+        let (tokens, it) = is_spelled text start lines is in
+        let (more, same, all) = sound tokens Start [] 1 lines (sym (drives Other text tokens start it) ∙ ap lines_of is) in
+        (tokens, it, subst (Whole 1 tokens) (sym same) all)
+    backward : Says text lines → unfold read in read text ≡ Ok lines
+    backward (tokens, it, all) = if_some (read text) lines (drives Other text tokens start it ∙ whole 1 tokens lines [] all)
+
+-- So it says one thing at most.
+pub says_one_thing : (text : Bytes) (lines lines' : List Line) → Says text lines → Says text lines' → lines ≡ lines'
+says_one_thing text lines lines' it it' =
+    let same : Ok lines ≡ read text = sym ((reads_what_it_says text lines).1 it) in
+    grind_qf only (same ∙ (reads_what_it_says text lines').1 it')

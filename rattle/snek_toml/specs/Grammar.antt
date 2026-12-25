@@ -1,0 +1,154 @@
+-- What a text says, with nothing of how it is read: which words, texts and marks it is spelled with, and which lines those make.
+-- `lemmas/Meaning.antt` has it that `read` gives just that.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Decimal use IsNumeral
+from Rattle.snek_toml.specs.Tokens use Bytes, Ref, ref
+from Rattle.snek_toml.types use
+    AfterClose, AfterEmpty, AfterOpen, Close, Comma, Dot, End, Equals, Item, Lists, Number, Open, Other, Quoted, Set, Table, Text,
+    Texts, Truth, Word, lines-Line as Line, lines-Value as Value, lines-What as What, tokens-Last as Last, tokens-Token as Token
+from RattleGenerated.Prelude use ⊤
+from native.Bool use ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- What a text is spelled with
+
+abbrev pub All : (ℕ → Type 0) → Bytes → Type 0
+All _ [] = ⊤
+All P (byte ∷ rest) = P byte × All P rest
+
+-- `a` to `z`, `A` to `Z`, `0` to `9`, `_` and `-`.
+abbrev pub OfWords : ℕ → Type 0
+OfWords byte = (97 ≤ byte × byte ≤ 122) ⊎ (65 ≤ byte × byte ≤ 90) ⊎ (48 ≤ byte × byte ≤ 57) ⊎ (byte ≡ 95) ⊎ (byte ≡ 45)
+
+-- No control character but the tab.
+abbrev pub OfNotes : ℕ → Type 0
+OfNotes byte = (byte ≡ 9) ⊎ ((32 ≤ byte) × (byte ≢ 127))
+
+-- Nor `"` or `\`.
+abbrev pub OfTexts : ℕ → Type 0
+OfTexts byte = OfNotes byte × (byte ≢ 34) × (byte ≢ 92)
+
+-- A word goes on for as long as it can, and a note to the end of its line.
+abbrev pub EndsWord : Bytes → Type 0
+EndsWord [] = ⊤
+EndsWord (byte ∷ _) = ¬ OfWords byte
+
+abbrev pub EndsNote : Bytes → Type 0
+EndsNote [] = ⊤
+EndsNote (byte ∷ _) = byte ≡ 10
+
+-- What comes after a text, where only `""` matters: no `"` may touch it.
+abbrev pub past : Bytes → Last
+past [] = AfterEmpty
+past (_ ∷ _) = Other
+
+-- After what `last` says, a text is spelled with these tokens. Its end is the end of a line too.
+pub data Spelled : Last → Bytes → List Token → Type 0 where
+  stop : (last : Last) → Spelled last [] [ End ]
+  blank : (last : Last) (byte : ℕ) (rest : Bytes) (tokens : List Token) → (byte ≡ 32) ⊎ (byte ≡ 9)
+      → Spelled Other rest tokens → Spelled last (byte ∷ rest) tokens
+  new_line : (last : Last) (rest : Bytes) (tokens : List Token) → Spelled Other rest tokens → Spelled last (10 ∷ rest) (End ∷ tokens)
+  note : (last : Last) (text rest : Bytes) (tokens : List Token) → All OfNotes text → EndsNote rest
+      → Spelled Other rest tokens → Spelled last (35 ∷ (text ++ rest)) tokens
+  equals : (last : Last) (rest : Bytes) (tokens : List Token) → Spelled Other rest tokens → Spelled last (61 ∷ rest) (Equals ∷ tokens)
+  comma : (last : Last) (rest : Bytes) (tokens : List Token) → Spelled Other rest tokens → Spelled last (44 ∷ rest) (Comma ∷ tokens)
+  dot : (last : Last) (rest : Bytes) (tokens : List Token) → Spelled Other rest tokens → Spelled last (46 ∷ rest) (Dot ∷ tokens)
+  opens : (last : Last) (rest : Bytes) (tokens : List Token) → last ≢ AfterOpen
+      → Spelled AfterOpen rest tokens → Spelled last (91 ∷ rest) (Open false ∷ tokens)
+  opens_two : (rest : Bytes) (tokens : List Token) → Spelled AfterOpen rest tokens → Spelled AfterOpen (91 ∷ rest) (Open true ∷ tokens)
+  closes : (last : Last) (rest : Bytes) (tokens : List Token) → last ≢ AfterClose
+      → Spelled AfterClose rest tokens → Spelled last (93 ∷ rest) (Close false ∷ tokens)
+  closes_two : (rest : Bytes) (tokens : List Token) → Spelled AfterClose rest tokens → Spelled AfterClose (93 ∷ rest) (Close true ∷ tokens)
+  quoted : (last : Last) (text rest : Bytes) (tokens : List Token) → last ≢ AfterEmpty → All OfTexts text
+      → Spelled (past text) rest tokens → Spelled last (34 ∷ (text ++ (34 ∷ rest))) (Quoted (ref text) ∷ tokens)
+  letters : (last : Last) (text rest : Bytes) (tokens : List Token) → text ≢ [] → All OfWords text → EndsWord rest
+      → Spelled Other rest tokens → Spelled last (text ++ rest) (Word (ref text) ∷ tokens)
+
+-- ---- Which lines those make
+
+-- The number of the next line. They stop at the greatest `u64`, which no text reaches.
+abbrev pub next_line : ℕ → ℕ
+next_line number = cond (ltb number (2 ^ 64 - 1)) (number + 1) number
+
+abbrev pub IsName : Token → Ref → Type 0
+IsName (Word name) it = name ≡ it
+IsName (Quoted name) it = name ≡ it
+IsName _ _ = ⊥
+
+-- Names with dots between them, and what comes after those.
+pub data Names : List Token → List Ref → List Token → Type 0 where
+  one_name : (token : Token) (name : Ref) (rest : List Token) → IsName token name → Names (token ∷ rest) [ name ] rest
+  and_names : (token : Token) (name : Ref) (tokens : List Token) (names : List Ref) (rest : List Token) → IsName token name
+      → Names tokens names rest → Names (token ∷ Dot ∷ tokens) (name ∷ names) rest
+
+-- The texts of a list from here to its `]`, over lines from the first number to the second, and what comes after it. If one has just
+-- been, a comma is due before the next.
+pub data TextsTo : Bool → ℕ → List Token → List Ref → ℕ → List Token → Type 0 where
+  no_text : (due : Bool) (number : ℕ) (touches : Bool) (rest : List Token) → TextsTo due number (Close touches ∷ rest) [] number rest
+  line_of_texts : (due : Bool) (number last : ℕ) (tokens rest : List Token) (texts : List Ref)
+      → TextsTo due (next_line number) tokens texts last rest → TextsTo due number (End ∷ tokens) texts last rest
+  comma_of_texts : (number last : ℕ) (tokens rest : List Token) (texts : List Ref)
+      → TextsTo false number tokens texts last rest → TextsTo true number (Comma ∷ tokens) texts last rest
+  one_text : (number last : ℕ) (text : Ref) (tokens rest : List Token) (texts : List Ref)
+      → TextsTo true number tokens texts last rest → TextsTo false number (Quoted text ∷ tokens) (text ∷ texts) last rest
+
+-- The same for a list of those.
+pub data ListsTo : Bool → ℕ → List Token → List (List Ref) → ℕ → List Token → Type 0 where
+  no_list : (due : Bool) (number : ℕ) (touches : Bool) (rest : List Token) → ListsTo due number (Close touches ∷ rest) [] number rest
+  line_of_lists : (due : Bool) (number last : ℕ) (tokens rest : List Token) (lists : List (List Ref))
+      → ListsTo due (next_line number) tokens lists last rest → ListsTo due number (End ∷ tokens) lists last rest
+  comma_of_lists : (number last : ℕ) (tokens rest : List Token) (lists : List (List Ref))
+      → ListsTo false number tokens lists last rest → ListsTo true number (Comma ∷ tokens) lists last rest
+  one_list : (number then last : ℕ) (touches : Bool) (tokens more rest : List Token) (texts : List Ref) (lists : List (List Ref))
+      → TextsTo false number tokens texts then more → ListsTo true then more lists last rest
+      → ListsTo false number (Open touches ∷ tokens) (texts ∷ lists) last rest
+
+abbrev pub starts_with_0 : Bytes → Type 0
+starts_with_0 [] = ⊥
+starts_with_0 (byte ∷ _) = byte ≡ 48
+
+-- What a word says as a value.
+abbrev pub Means : Bytes → Value → Type 0
+Means it (Truth true) = it ≡ bytes "true"
+Means it (Truth false) = it ≡ bytes "false"
+Means it (Number n) = IsNumeral it n × (n < 2 ^ 63) × (starts_with_0 it → it ≡ [ 48 ])
+Means _ _ = ⊥
+
+-- A value, over lines from the first number to the second, and what comes after it.
+pub data ValueTo : ℕ → List Token → Value → ℕ → List Token → Type 0 where
+  a_text : (number : ℕ) (text : Ref) (rest : List Token) → ValueTo number (Quoted text ∷ rest) (Text text) number rest
+  a_word : (number : ℕ) (word : Ref) (value : Value) (rest : List Token) → Means word.now value
+      → ValueTo number (Word word ∷ rest) value number rest
+  its_texts : (number last : ℕ) (touches : Bool) (tokens rest : List Token) (texts : List Ref)
+      → TextsTo false number tokens texts last rest → ValueTo number (Open touches ∷ tokens) (Texts texts) last rest
+  its_lists : (number last : ℕ) (touches : Bool) (tokens rest : List Token) (first : List Ref) (lists : List (List Ref))
+      → ListsTo false number tokens (first ∷ lists) last rest → ValueTo number (Open touches ∷ tokens) (Lists (first ∷ lists)) last rest
+
+abbrev pub line : ℕ → What → Line
+line number what = record { number = number; what = what }
+
+-- Lines from this number on, and those of them that say something.
+pub data Whole : ℕ → List Token → List Line → Type 0 where
+  no_more : (number : ℕ) → Whole number [] []
+  nothing : (number : ℕ) (rest : List Token) (lines : List Line)
+      → Whole (next_line number) rest lines → Whole number (End ∷ rest) lines
+  -- `[NAME.NAME]`
+  a_table : (number : ℕ) (touches touches' : Bool) (tokens rest : List Token) (names : List Ref) (lines : List Line)
+      → Names tokens names (Close touches' ∷ End ∷ rest) → Whole (next_line number) rest lines
+      → Whole number (Open touches ∷ tokens) (line number (Table names) ∷ lines)
+  -- `[[NAME.NAME]]`
+  an_item : (number : ℕ) (touches touches' : Bool) (tokens rest : List Token) (names : List Ref) (lines : List Line)
+      → Names tokens names (Close touches' ∷ Close true ∷ End ∷ rest) → Whole (next_line number) rest lines
+      → Whole number (Open touches ∷ Open true ∷ tokens) (line number (Item names) ∷ lines)
+  -- `KEY = VALUE`
+  a_key : (number last : ℕ) (token : Token) (key : Ref) (tokens rest : List Token) (value : Value) (lines : List Line)
+      → IsName token key → ValueTo number tokens value last (End ∷ rest) → Whole (next_line last) rest lines
+      → Whole number (token ∷ Equals ∷ tokens) (line last (Set key value) ∷ lines)
+
+-- What a text says.
+abbrev pub Says : Bytes → List Line → Type 0
+Says text lines = (tokens : List Token) × Spelled Other text tokens × Whole 1 tokens lines

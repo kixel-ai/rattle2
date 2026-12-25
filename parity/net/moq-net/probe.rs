@@ -3,8 +3,12 @@
 
 use std::cell::Cell;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use super::{Report, Window};
+use super::{Footprint, Report, Window};
+
+/// More than any group has, so it marks a probe.
+const PROBE: u64 = u64::MAX;
 
 type Said = (Option<(usize, u64, u64)>, bool);
 
@@ -14,12 +18,17 @@ thread_local! {
 
 impl Report {
     pub(in crate::model) fn probe() -> Self {
+        let footprint = Footprint::default();
+        footprint.fixed.store(PROBE, Ordering::Relaxed);
         Self {
-            probe: true,
             track: Arc::default(),
-            footprint: Arc::default(),
+            footprint: Arc::new(footprint),
         }
     }
+}
+
+pub(super) fn is(report: &Report) -> bool {
+    report.footprint.fixed.load(Ordering::Relaxed) == PROBE
 }
 
 pub(super) fn update(change: impl FnOnce(&mut Window)) {

@@ -17,6 +17,7 @@ mod c;
 mod cores;
 mod drive;
 mod elsewhere;
+mod external;
 mod ffi;
 mod image;
 mod js;
@@ -39,8 +40,10 @@ mod upstream;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
+use external::Externals;
 use mir::{Mirs, Named, Releases};
 use older::Older;
+use rattle_ir::pkg::{self, Package};
 use repo::Repo;
 use report::{Failure, Line, Note, Outcome};
 use sandbox::Sandbox;
@@ -228,11 +231,9 @@ enum Task {
         #[arg(value_name = "CRATE", required = true)]
         crates: Vec<String>,
     },
-    /// Print the MIR of a program that we translate, which has the hash that Git has
-    Mir {
-        #[arg(value_name = "CRATE")]
-        program: String,
-    },
+    /// Look into the package of a program that we translate, which has the hash that Git has
+    #[command(subcommand)]
+    Inspect(Inspect),
     /// List the programs that we translate, or the folders of the crates that this one is proved with, its own last
     List {
         #[arg(value_name = "CRATE")]
@@ -314,6 +315,19 @@ enum Task {
 }
 
 #[derive(Subcommand)]
+enum Inspect {
+    /// Print its MIR as text, which the package only has as JSON
+    ///
+    /// That is all of it, or these functions and the types that they name.
+    Mir {
+        #[arg(value_name = "CRATE")]
+        program: String,
+        #[arg(value_name = "FUNCTION")]
+        functions: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum Cache {
     /// Delete what is older than --cache-days or over --cache-gb, but nothing that a run uses right now
     ///
@@ -367,6 +381,7 @@ struct Host {
     /// Where programs and MIR go.
     out: PathBuf,
     manifest: Manifest,
+    externals: Externals,
     mirs: Mirs,
     lines: Mirs,
     store: Store,
@@ -394,6 +409,7 @@ impl Host {
             toolchain::is_here(&pins),
             "the pinned Rattle isn't here; run `snek toolchain`"
         );
+        let (manifest, externals) = external::resolve(manifest, &caches.join("snek"), &[])?;
         let store = Store::open(&caches.join("snek"), SystemTime::now())?;
         let sandbox = Sandbox::new(&caches, &pins, &store)?;
         let compiler = hash(&pins.stdlib.join("rattle"))?;
@@ -410,6 +426,7 @@ impl Host {
         };
         Ok(Host {
             manifest,
+            externals,
             mirs: Mirs::new(&caches.join("snek"), mir::Kind::Mir),
             lines: Mirs::new(&caches.join("snek"), mir::Kind::Lines),
             logic: repo::logic(&pins)?,
@@ -427,9 +444,13 @@ impl Host {
         let chain = self.manifest.chain(folder);
         let chain =
             chain.with_context(|| format!("{} has no snek.toml", self.repo.path(folder)))?;
+        let place = |it: &String| match self.externals.place(it) {
+            Some(place) => place.to_owned(),
+            None => self.repo.folder(it),
+        };
         Ok(Chain {
             program: self.manifest.kept_in(folder).map(|_| folder.to_owned()),
-            folders: chain.iter().map(|it| self.repo.folder(it)).collect(),
+            folders: chain.iter().map(place).collect(),
         })
     }
 
@@ -517,8 +538,11 @@ impl Host {
         .into())
     }
 
-    /// The folder in rattle/ of a crate that has a manifest.
-    fn ours<'a>(&self, folder: &'a Path) -> Option<&'a str> {
+    /// The folder in rattle/ of a crate that has a manifest, or what stands for that.
+    fn ours<'a>(&'a self, folder: &'a Path) -> Option<&'a str> {
+        if let Some(it) = self.externals.at(folder) {
+            return Some(it);
+        }
         let inside = folder
             .strip_prefix(self.repo.root.join(&self.repo.crates_dir))
             .ok()?;
@@ -529,7 +553,11 @@ impl Host {
         let mut read: Vec<Crate> = Vec::new();
         for (index, folder) in chain.folders.iter().enumerate() {
             if !known.contains_key(folder) {
-                known.insert(folder.clone(), self.repo.read(folder, &self.store)?);
+                let read = match self.externals.at(folder) {
+                    Some(it) => self.externals.read(it, &self.store)?,
+                    None => self.repo.read(folder, &self.store)?,
+                };
+                known.insert(folder.clone(), read);
             }
             let mut it = known.get(folder).cloned().context("it was just read")?;
             let before: Vec<_> = read.iter().map(|it| it.name().to_owned()).collect();
@@ -878,28 +906,22 @@ impl Host {
             let digest = outputs.with_context(|| format!("{path} is gone"))?;
             Ok(fs::read_to_string(self.store.file(*digest)?)?)
         };
-        let text = read(printed)?;
+        let json = read(printed)?.into_bytes();
         let wanted = repo::wanted(&self.manifest, &before.folder)?;
-        let files = answers::split(&text, &wanted.files())
-            .map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
+        let package = Package::read(&json).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
         ensure!(
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"
         );
         let mut beside = vec![("cases.txt".to_owned(), before.cases.clone())];
-        let mut program = None;
-        for (name, text) in files {
-            if let Some(c) = self.manifest.c(&before.folder)
-                && name == "interface.txt"
-            {
-                c::check(&self.repo.root.join(&folder), c, text)?;
-            }
-            if name == "program.mir" {
-                program = Some(self.mirs.add(text.as_bytes())?);
-            } else {
-                beside.push((name, text.to_owned()));
-            }
+        if let Some(c) = self.manifest.c(&before.folder) {
+            c::check(&self.repo.root.join(&folder), c, &package.interface)?;
         }
+        if !wanted.shown.is_empty() {
+            let text = pkg::text(&json, &wanted.shown).map_err(|it| anyhow::anyhow!(it))?;
+            beside.push(("shown.mir".to_owned(), text));
+        }
+        let program = self.mirs.add(&json)?;
         for ((_, name), ran) in wanted.ran().zip(ran) {
             let text = read(ran)?;
             if name == "calls.txt" {
@@ -912,7 +934,7 @@ impl Host {
         let hashes = beside
             .iter()
             .map(|(name, text)| (name.clone(), snek::Digest::of(text.as_bytes())));
-        let hashes = mir::hash_file(program.context("print.sh gave no MIR")?, &hashes.collect());
+        let hashes = mir::hash_file(program, &hashes.collect());
         beside.push((mir::HASH_FILE.to_owned(), hashes));
         let place = self.repo.root.join(&folder).join("mir");
         let mut differs = Vec::new();
@@ -1414,7 +1436,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Fetch { crates } => fetch(&crates).map(|()| ExitCode::SUCCESS),
         Task::Upload { crates, check } => upload(&crates, check),
         Task::Lines { crates } => lines::write(&crates).map(|()| ExitCode::SUCCESS),
-        Task::Mir { program } => {
+        Task::Inspect(Inspect::Mir { program, functions }) => {
             let repo = Repo::find()?;
             let manifest = repo.manifest()?;
             let digest = mir::committed(&repo.folder(manifest.folder(&program)?))?;
@@ -1422,7 +1444,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let bytes = bytes.with_context(|| {
                 format!("this host lacks the MIR of {program}, which `snek fetch {program}` gets")
             })?;
-            std::io::stdout().write_all(&bytes)?;
+            let text = pkg::text(&bytes, &functions).map_err(|it| anyhow::anyhow!(it))?;
+            std::io::stdout().write_all(text.as_bytes())?;
             Ok(ExitCode::SUCCESS)
         }
         Task::List { program } => {

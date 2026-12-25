@@ -92,6 +92,11 @@ test-standalone snek="":
     {{ if snek == "" { "cargo build -q -p snek" } else { "" } }}
     quest gate snek/tests/standalone.sh {{ if snek == "" { '"${CARGO_TARGET_DIR:-target}/debug/snek"' } else { snek } }}
 
+# Test `snek` with Rattle on a crate that uses those of other repositories, which stand on this host.
+[group('test')]
+test-external: toolchain
+    quest gate rattle/test_external.sh
+
 # Test `just migrate` on small crates of Rust, and rattle/thiserror.
 [group('test')]
 test-migrate: toolchain
@@ -203,7 +208,7 @@ test *args:
 [group('test')]
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude mir2wasmgc --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude mir2wasmgc --exclude parity --exclude rattle-fixtures --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
 [group('test')]

@@ -4,7 +4,8 @@ use crate::emit::Goal;
 use crate::library::Library;
 use crate::modules::Module;
 use crate::{DOC_LINTS, LINTS, runtime};
-use rattle_ir::proof::{self, HASH, INTERFACE, read};
+use rattle_ir::pkg::Package;
+use rattle_ir::proof::{self, HASH, read};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -46,10 +47,10 @@ pub fn build() -> ExitCode {
         let here = PathBuf::from(variable("CARGO_MANIFEST_DIR")?);
         let folder = find(&rattle(&here)?, package)?;
         // Cargo itself runs a build script again when the translator changes.
-        for input in ["snek.toml", HASH, INTERFACE] {
+        for input in ["snek.toml", HASH] {
             println!("cargo::rerun-if-changed={}", folder.join(input).display());
         }
-        // The MIR isn't one of them: its hash is in `HASH`, and `snek` gives it a new time whenever it is used.
+        // The package isn't one of them: its hash is in `HASH`, and `snek` gives it a new time whenever it is used.
         println!("cargo::rerun-if-env-changed=XDG_CACHE_HOME");
         // The crate's own level, not that of its build script.
         let goal = match variable("OPT_LEVEL")?.to_str() {
@@ -150,11 +151,9 @@ fn subfolders(folder: &Path) -> Result<Vec<PathBuf>> {
 /// Beside `mir.rs`, where each of its lines is from, as [`crate::Map`] reads it.
 pub const MAP: &str = "mir.map";
 
-/// Writes the files of [`generate`] for the crate in this folder, whose MIR [`proof::mir`] has.
+/// Writes the files of [`generate`] for the crate in this folder, whose package [`proof::package`] has.
 pub fn write(folder: &Path, out: &Path, goal: Goal, exports: Option<&[String]>) -> Result<()> {
-    let files = proof::interface(folder)
-        .and_then(|_| proof::mir(folder))
-        .and_then(|it| generate(folder, &it, goal, exports));
+    let files = proof::package(folder).and_then(|it| generate(folder, it, goal, exports));
     for (name, text) in files.map_err(|error| format!("{}: {error}", folder.display()))? {
         let path = out.join(name);
         std::fs::write(&path, text)
@@ -167,15 +166,15 @@ fn parse_config(config: &Path) -> Result<Manifest> {
     toml::from_str(&read(config)?).map_err(|error| format!("{}: {error}", config.display()))
 }
 
-/// The names and the text of the files that the Rust of this folder's crate has, if this is its MIR. Safe Rust can call these
+/// The names and the text of the files that the Rust of this folder's crate has, if this is its package. Safe Rust can call these
 /// exports, or those of its `snek.toml`.
 pub fn generate(
     folder: &Path,
-    mir: &str,
+    package: Package,
     goal: Goal,
     exports: Option<&[String]>,
 ) -> Result<[(&'static str, String); 6]> {
-    files(&Library::of_crate(folder, mir, exports)?, goal)
+    files(&Library::of_crate(folder, package, exports)?, goal)
 }
 
 /// The names and the text of the files of a library's Rust.

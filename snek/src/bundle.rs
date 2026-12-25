@@ -6,7 +6,7 @@
 
 use crate::repo::write;
 use anyhow::{Context, Result, ensure};
-use snek::manifest::Entry;
+use snek::manifest::{Entry, Root};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -88,8 +88,9 @@ pub fn crate_at(folder: &str) -> Option<Vec<Bundled>> {
     (folder == RECORD).then(|| ours(folder).into_iter().filter_map(inside).collect())
 }
 
-/// Adds the crate that some of these use, and that only `snek` has. A repository's own goes first.
-pub fn complete(entries: &mut Vec<(String, Entry)>) -> Result<()> {
+/// Adds the crate that some of these use, and that only `snek` has. A repository's own goes first, and so does one of another
+/// repository that its root pins.
+pub fn complete(root: &Root, entries: &mut Vec<(String, Entry)>) -> Result<()> {
     for (folder, _) in entries.iter() {
         ensure!(
             !PROGRAMS.contains(&folder.as_str()),
@@ -99,7 +100,8 @@ pub fn complete(entries: &mut Vec<(String, Entry)>) -> Result<()> {
     let is_used = entries
         .iter()
         .any(|(_, it)| it.deps.iter().any(|it| it == RECORD));
-    if is_used && entries.iter().all(|it| it.0 != RECORD) {
+    let has_own = entries.iter().any(|it| it.0 == RECORD) || root.external.contains_key(RECORD);
+    if is_used && !has_own {
         entries.push((RECORD.to_owned(), entry(RECORD)?));
     }
     Ok(())

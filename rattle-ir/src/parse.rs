@@ -1,9 +1,11 @@
-//! Reads the text that `mirtext program` writes.
+//! Reads the text of MIR, for what somebody wrote by hand: our replacements of library functions, and tests. What came of
+//! a proof is a [package](crate::pkg).
 //!
-//! A program's text has more functions than its exports can reach. So a construct with no translation is remembered in
-//! its function, and only refuses a program that reaches it.
+//! A program can have more functions than its exports reach. So a construct with no translation is remembered in its
+//! function, and only refuses a program that reaches it.
 
 use crate::syntax::*;
+use crate::words::{binary, bulk, cast, int, intrinsic, primitive, unary};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -569,12 +571,8 @@ impl Parser {
             }
             if self.takes("bulk") {
                 let word = self.next()?;
-                let bulk = match word.as_str() {
-                    "copy_bytes" => Bulk::Copy,
-                    "copy_nonoverlapping" => Bulk::CopyNonoverlapping,
-                    "fill_bytes" => Bulk::Fill,
-                    "compare_bytes" => Bulk::Compare,
-                    _ => return self.refuse(&word),
+                let Some(bulk) = bulk(&word) else {
+                    return self.refuse(&word);
                 };
                 self.expect("(")?;
                 return Ok(Statement::Bulk(local, bulk, self.list(")", Self::operand)?));
@@ -839,46 +837,8 @@ impl Parser {
         self.expect("(")?;
         let operands = self.list(")", Self::operand)?;
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let intrinsic = match words[..] {
-            ["overflowing_add"] => Intrinsic::OverflowingAdd,
-            ["overflowing_sub"] => Intrinsic::OverflowingSub,
-            ["overflowing_mul"] => Intrinsic::OverflowingMul,
-            ["widening_mul"] => Intrinsic::WideningMul,
-            ["funnel_shl"] => Intrinsic::FunnelShl,
-            ["funnel_shr"] => Intrinsic::FunnelShr,
-            ["select"] => Intrinsic::Select,
-            ["repeat"] => Intrinsic::Repeat,
-            ["black_box"] => Intrinsic::BlackBox,
-            ["transmute"] => Intrinsic::Transmute,
-            ["prefetch"] => Intrinsic::Prefetch,
-            ["spin_loop"] => Intrinsic::SpinLoop,
-            ["offset"] => Intrinsic::Offset,
-            ["distance"] => Intrinsic::Distance,
-            ["addr"] => Intrinsic::Addr,
-            ["with_addr"] => Intrinsic::WithAddr,
-            ["expose_provenance"] => Intrinsic::ExposeProvenance,
-            ["with_exposed_provenance"] => Intrinsic::WithExposedProvenance,
-            ["fence"] => Intrinsic::Fence,
-            ["wait"] => Intrinsic::Wait,
-            ["wake"] => Intrinsic::Wake,
-            ["system_call", name] => Intrinsic::SystemCall(name.to_string()),
-            [name, .., order] if order == "seq_cst" || order == "acquire_release" => {
-                let order = if order == "seq_cst" {
-                    Order::SeqCst
-                } else {
-                    Order::AcquireRelease
-                };
-                let op = words[1..words.len() - 1].join(".");
-                match (name, binary(&op)) {
-                    ("atomic_load", _) => Intrinsic::AtomicLoad(order),
-                    ("atomic_store", _) => Intrinsic::AtomicStore(order),
-                    ("swap", _) => Intrinsic::Swap(order),
-                    ("compare_exchange", _) => Intrinsic::CompareExchange(order),
-                    ("fetch", Some(op)) => Intrinsic::Fetch(op, order),
-                    _ => return self.refuse(&format!("intrinsic {}", words.join("."))),
-                }
-            }
-            _ => return self.refuse(&format!("intrinsic {}", words.join("."))),
+        let Some(intrinsic) = intrinsic(&words) else {
+            return self.refuse(&format!("intrinsic {}", words.join(".")));
         };
         Ok(Rvalue::Intrinsic(intrinsic, types, operands))
     }
@@ -900,15 +860,7 @@ impl Parser {
             return Ok(Rvalue::Operand(self.operand()?));
         }
         let word = self.operator()?;
-        let cast = match word.as_str() {
-            "cast" => Some(Cast::Exact),
-            "truncating_cast" => Some(Cast::Truncating),
-            "saturating_cast" => Some(Cast::Saturating),
-            "rounding_cast.strict" | "rounding_cast.any_nan" => Some(Cast::Rounding),
-            "bit_cast" => Some(Cast::Bits),
-            _ => None,
-        };
-        if let Some(cast) = cast {
+        if let Some(cast) = cast(&word) {
             let from = self.ty()?;
             self.expect("->")?;
             let to = self.ty()?;
@@ -981,108 +933,4 @@ impl Parser {
         self.expect(",")?;
         Ok(Rvalue::Binary(op, ty, left, self.operand()?))
     }
-}
-
-/// A type in one word, which can be a term.
-fn primitive(word: &str) -> Option<Ty> {
-    Some(match word {
-        "unit" => Ty::Unit,
-        "bool" => Ty::Bool,
-        "usize" => Ty::Usize,
-        "isize" => Ty::Isize,
-        "raw_pointer" => Ty::RawPointer,
-        "non_null" => Ty::NonNull,
-        "f32" => Ty::Float(Format::F32),
-        "f64" => Ty::Float(Format::F64),
-        "maybe_nan_f32" => Ty::MaybeNan(Format::F32),
-        "maybe_nan_f64" => Ty::MaybeNan(Format::F64),
-        _ => match int(word) {
-            Some(int) => Ty::Int(int),
-            None => Ty::Term(word.strip_prefix('t')?.parse().ok()?),
-        },
-    })
-}
-
-fn int(word: &str) -> Option<Int> {
-    Some(match word {
-        "u8" => Int::U8,
-        "u16" => Int::U16,
-        "u32" => Int::U32,
-        "u64" => Int::U64,
-        "u128" => Int::U128,
-        "i8" => Int::I8,
-        "i16" => Int::I16,
-        "i32" => Int::I32,
-        "i64" => Int::I64,
-        "i128" => Int::I128,
-        _ => return None,
-    })
-}
-
-fn mode(word: &str) -> Option<Mode> {
-    Some(match word {
-        "strict" => Mode::Strict,
-        "wrapping" => Mode::Wrapping,
-        "saturating" => Mode::Saturating,
-        "any_nan" => Mode::AnyNan,
-        _ => return None,
-    })
-}
-
-fn unary(word: &str) -> Option<Unary> {
-    let words: Vec<&str> = word.split('.').collect();
-    Some(match words[..] {
-        ["neg"] => Unary::Neg,
-        ["not"] => Unary::Not,
-        ["abs", how] => Unary::Abs(mode(how)?),
-        ["leading_zeros"] => Unary::LeadingZeros,
-        ["trailing_zeros"] => Unary::TrailingZeros,
-        ["count_ones"] => Unary::CountOnes,
-        ["swap_bytes"] => Unary::SwapBytes,
-        ["reverse_bits"] => Unary::ReverseBits,
-        ["is_nan"] => Unary::IsNan,
-        ["canonical"] => Unary::Canonical,
-        ["sqrt", "strict" | "any_nan"] => Unary::Sqrt,
-        ["to_whole", "strict" | "any_nan", way] => Unary::ToWhole(match way {
-            "toward_zero" => Rounding::TowardZero,
-            "toward_negative" => Rounding::TowardNegative,
-            "toward_positive" => Rounding::TowardPositive,
-            "ties_away" => Rounding::TiesAway,
-            "ties_even" => Rounding::TiesEven,
-            _ => return None,
-        }),
-        _ => return None,
-    })
-}
-
-fn binary(word: &str) -> Option<Binary> {
-    let words: Vec<&str> = word.split('.').collect();
-    Some(match words[..] {
-        ["add", how] => Binary::Add(mode(how)?),
-        ["sub", how] => Binary::Sub(mode(how)?),
-        ["mul", how] => Binary::Mul(mode(how)?),
-        ["div", how] => Binary::Div(mode(how)?),
-        ["rem", how] => Binary::Rem(mode(how)?),
-        ["min", "strict" | "any_nan"] => Binary::Min,
-        ["max", "strict" | "any_nan"] => Binary::Max,
-        ["minimum", "strict" | "any_nan"] => Binary::Minimum,
-        ["maximum", "strict" | "any_nan"] => Binary::Maximum,
-        ["copy_sign"] => Binary::CopySign,
-        ["bit_and"] => Binary::BitAnd,
-        ["bit_or"] => Binary::BitOr,
-        ["bit_xor"] => Binary::BitXor,
-        ["bit_nand"] => Binary::BitNand,
-        ["shl", how] => Binary::Shl(mode(how)?),
-        ["shr", how] => Binary::Shr(mode(how)?),
-        ["rotate_left"] => Binary::RotateLeft,
-        ["rotate_right"] => Binary::RotateRight,
-        ["eq"] => Binary::Eq,
-        ["ne"] => Binary::Ne,
-        ["lt"] => Binary::Lt,
-        ["le"] => Binary::Le,
-        ["gt"] => Binary::Gt,
-        ["ge"] => Binary::Ge,
-        ["three_way"] => Binary::ThreeWay,
-        _ => return None,
-    })
 }

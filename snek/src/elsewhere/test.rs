@@ -28,10 +28,7 @@ fn a_host_without_rattle_says_which_mir_there_is() {
         snek::Digest::of(sources.as_bytes()),
     )]
     .into();
-    put(
-        "rattle/p/mir/program.sha256",
-        &mir::hash_file(digest, &beside),
-    );
+    put("rattle/p/mir/rpkg.sha256", &mir::hash_file(digest, &beside));
     assert!(
         said()[0].ends_with("which `snek fetch p` gets"),
         "{:?}",

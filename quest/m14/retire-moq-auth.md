@@ -24,7 +24,6 @@ Steps once [moq-dev/moq#13783](https://github.com/moq-dev/moq/issues/13783) land
 
 ## Required
 
-- [Support pinned external Git Rattle dependencies in snek.toml](/quest/m9/graduate/snek-external-deps.md) - lets remaining `rattle2` crates depend on `moq-dev/moq`'s moved foundation crates without duplication
 - [Wrap and verify MoQ's proven cores for the web](/quest/m14/mir2js-collections-and-moq.md) - supplies the caller-facing web API and parity output `js/auth` uses
 
 ## Related

@@ -98,7 +98,7 @@ fn commits<'a>(
 }
 
 /// In a folder, a repository of its own, whatever a hook that runs this says of another.
-fn git(folder: &Path) -> Command {
+pub fn git(folder: &Path) -> Command {
     let mut git = Command::new("git");
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
         git.env_remove(name);
@@ -159,7 +159,7 @@ fn blobs(folder: &Path, commit: &str, is_whole: bool) -> Result<Blobs> {
 }
 
 /// Reads what `git ls-tree -r -z` prints.
-fn listed(text: &str) -> Result<Blobs> {
+pub fn listed(text: &str) -> Result<Blobs> {
     let lines = text.split_terminator('\0').map(|line| {
         let (head, path) = line.split_once('\t')?;
         let blob = head.rsplit(' ').next()?;

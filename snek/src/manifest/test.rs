@@ -381,3 +381,103 @@ fn a_library_lists_its_handles_and_pointers() {
     assert!(c.handles.contains("a::Held") && c.pointers.contains("a::Handle"));
     assert!(read("[c]\npointer = [\"a::Handle\"]\nexports = {}").is_err());
 }
+
+const REV: &str = "17f1035e79815a7bc54e1acd9493c00362af6ce7";
+
+/// A root's file with this crate of another repository.
+fn with(name: &str, git: &str, rev: &str, path: &str) -> Root {
+    let more =
+        alloc::format!("[external.{name}]\ngit = \"{git}\"\nrev = \"{rev}\"\npath = \"{path}\"\n");
+    toml::from_str(&[ROOT, &more].concat()).unwrap()
+}
+
+#[test]
+fn a_crate_of_another_repository_is_pinned_by_its_commit() {
+    let git = "https://github.com/moq-dev/kodecs";
+    let new = |root: Root| Manifest::new(root, Vec::new());
+    assert!(new(with("rbsp", git, REV, "rattle/rbsp")).is_ok());
+    let short = &REV[..12];
+    let upper = REV.to_uppercase();
+    for (name, git, rev, path, expected) in [
+        ("rbsp", git, "main", "rattle/rbsp", "`rev`"),
+        ("rbsp", git, "refs/heads/main", "rattle/rbsp", "`rev`"),
+        ("rbsp", git, "v1.0", "rattle/rbsp", "`rev`"),
+        ("rbsp", git, short, "rattle/rbsp", "`rev`"),
+        ("rbsp", git, &upper, "rattle/rbsp", "`rev`"),
+        ("rbsp", git, REV, "../rbsp", "`path`"),
+        ("rbsp", git, REV, "rattle/../rbsp", "`path`"),
+        ("rbsp", git, REV, "/rattle/rbsp", "`path`"),
+        ("rbsp", git, REV, "rattle/rbsp/", "`path`"),
+        ("rbsp", git, REV, "rattle/a\\nb/rbsp", "`path`"),
+        ("rbsp", git, REV, "rattle/other", "another name"),
+        ("rbsp", "git@github.com:a/b", REV, "rattle/rbsp", "https://"),
+        ("rbsp", "http://a.b/c", REV, "rattle/rbsp", "https://"),
+        ("rbsp", "file:///tmp/a", REV, "rattle/rbsp", "https://"),
+        ("rbsp", "ext::sh -c id", REV, "rattle/rbsp", "https://"),
+        ("rbsp", "https://a:b@c.d/e", REV, "rattle/rbsp", "plain URL"),
+        ("rbsp", "https://-a/b", REV, "rattle/rbsp", "plain URL"),
+        ("std", git, REV, "rattle/std", "can't be the name"),
+    ] {
+        let error = new(with(name, git, rev, path)).unwrap_err().to_string();
+        assert!(error.contains(expected), "{git} {rev} {path}: {error}");
+    }
+    for text in [
+        "branch = \"main\"",
+        "rev = \"a\"",
+        "git = \"a\"\nrev = \"b\"",
+    ] {
+        let text = alloc::format!("{ROOT}[external.a]\n{text}\n");
+        assert!(toml::from_str::<Root>(&text).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn a_crate_of_another_repository_is_none_of_ours() {
+    let root = || with("rbsp", "https://a.b/c", REV, "rattle/rbsp");
+    let entry = |folder: &str, text: &str| (folder.to_owned(), toml::from_str(text).unwrap());
+    let ours = || {
+        let stands = "deps = [\"rbsp\"]\n[rs]\nexports = []\nstand-ins = { bits = \"x\" }";
+        [entry("a", "deps = [\"rbsp\"]"), entry("b", stands)].into()
+    };
+    let clash = Manifest::new(root(), [entry("x/rbsp", "")].into()).unwrap_err();
+    let places = [
+        "rattle/x/rbsp".to_owned(),
+        alloc::format!("{REV}:rattle/rbsp"),
+    ];
+    assert_eq!(clash, Error::Clash("rbsp".to_owned(), places));
+
+    let manifest = Manifest::new(root(), ours()).unwrap();
+    assert!(!manifest.is_resolved() && self::ours().is_resolved());
+    assert_eq!(manifest.chain("a").unwrap(), ["external/rbsp", "a"]);
+    assert_eq!(manifest.crates().collect::<Vec<_>>(), ["a", "b"]);
+    assert!(manifest.folder("rbsp").is_err() && !manifest.has("external/rbsp"));
+
+    let outside = |name: &str, deps: &[&str]| {
+        let mut from = root().external["rbsp"].clone();
+        from.path = alloc::format!("rattle/{name}");
+        let deps = deps.iter().map(|it| (*it).to_owned()).collect();
+        let files = BTreeMap::new();
+        (name.to_owned(), Outside { from, deps, files })
+    };
+    let resolve = |all: Vec<_>| {
+        let manifest = Manifest::new(root(), ours()).unwrap();
+        manifest.resolve(all.into_iter().collect())
+    };
+    let whole = resolve([outside("rbsp", &["bits"]), outside("bits", &[])].into()).unwrap();
+    assert_eq!(
+        whole.chain("a").unwrap(),
+        ["external/bits", "external/rbsp", "a"]
+    );
+    assert_eq!(whole.below("a").unwrap(), ["bits", "rbsp"]);
+    // What is hashed of our own files is the same on a host without the others.
+    assert_eq!(whole.declared("a"), manifest.declared("a"));
+    // The stand-in is for one that `rbsp` doesn't use after all.
+    assert_eq!(
+        resolve([outside("rbsp", &[])].into()).unwrap_err(),
+        Error::NoStandIn("b".to_owned(), "bits".to_owned())
+    );
+    assert!(matches!(
+        resolve([outside("rbsp", &["bits"]), outside("bits", &["rbsp"])].into()),
+        Err(Error::Cycle(_))
+    ));
+}

@@ -1,7 +1,9 @@
 //! Which statement of MIR each line of the Rust is from.
 
 use mir2rs::Map;
-use rattle_ir::marks::{functions, marks};
+use rattle_ir::marks;
+use rattle_ir::parse::parse;
+use std::collections::BTreeMap;
 
 /// `twin` is `add` with another name, and `generic` has an instance for each of two types.
 const MIR: &str = "\
@@ -50,13 +52,10 @@ fn translated() -> (String, Map) {
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
-    std::fs::create_dir(folder.path().join("mir")).expect("a folder");
     write("snek.toml", "[rs]\nexports = [\"c::entry\"]\n");
-    write(
-        "mir/interface.txt",
-        "public_fn c::entry {\nparameter it \"u32\"\nresult \"u32\"\n}\n",
-    );
-    let files = mir2rs::generate(folder.path(), MIR, mir2rs::Goal::Speed, None);
+    let interface = "public_fn c::entry {\nparameter it \"u32\"\nresult \"u32\"\n}\n";
+    let package = rattle_fixtures::package("c", interface, MIR).expect("a package");
+    let files = mir2rs::generate(folder.path(), package, mir2rs::Goal::Speed, None);
     let files = files.expect("it has a translation");
     let text = |name: &str| {
         let file = files.iter().find(|it| it.0 == name);
@@ -122,9 +121,14 @@ fn marked() -> String {
     )
 }
 
+fn marks(marked: &str, proven: &str) -> BTreeMap<String, Vec<Option<u64>>> {
+    let read = |mir| parse(mir).expect("it's MIR");
+    marks::marks(read(marked), &read(proven))
+}
+
 #[test]
 fn a_statement_has_the_mark_before_it() {
-    let marks = marks(&marked(), MIR).expect("both are MIR");
+    let marks = marks(&marked(), MIR);
     // The `cond` is of the statement of its comparison, and so is what comes after the arms.
     let own = [10, 10, 20, 30, 10].map(|it| Some((1 << 63) + it));
     assert_eq!(marks["c::generic"], own);
@@ -133,7 +137,7 @@ fn a_statement_has_the_mark_before_it() {
 
 #[test]
 fn a_function_with_another_text_has_no_marks() {
-    let marks = marks(&marked().replace("41:u32", "40:u32"), MIR).expect("both are MIR");
+    let marks = marks(&marked().replace("41:u32", "40:u32"), MIR);
     let left: Vec<_> = marks.keys().collect();
     assert_eq!(left, ["c::add", "c::entry", "c::twin"]);
 }
@@ -141,16 +145,10 @@ fn a_function_with_another_text_has_no_marks() {
 #[test]
 fn a_programs_own_large_constant_is_no_mark() {
     let mir = MIR.replace("41:u32", "14695981039346656037:u64");
-    let own = marks(&mir, &mir).expect("it's MIR");
+    let own = marks(&mir, &mir);
     assert_eq!(own["c::generic"].len(), 5);
     // One that could be a mark leaves its function without any.
     let mir = mir.replace("42:u32", "9223372036854775813:usize");
-    let marks = marks(&mir, &mir).expect("it's MIR");
+    let marks = marks(&mir, &mir);
     assert!(!marks.contains_key("c::generic") && marks.contains_key("c::add"));
-}
-
-#[test]
-fn a_program_names_its_functions() {
-    let names = functions(MIR).expect("it's MIR");
-    assert_eq!(names, ["c::add", "c::entry", "c::generic", "c::twin"]);
 }

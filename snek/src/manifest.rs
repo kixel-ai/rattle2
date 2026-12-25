@@ -64,6 +64,72 @@ pub struct Root {
     /// What the ports are from, by name.
     #[serde(default)]
     pub upstream: BTreeMap<String, Upstream>,
+    /// The crates of other repositories that ours use, by name.
+    #[serde(default)]
+    pub external: BTreeMap<String, External>,
+}
+
+/// A crate of another repository, at one commit.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct External {
+    /// Where Git gets that, over HTTPS.
+    pub git: String,
+    /// The commit, which no branch, tag or shorter hash can stand for.
+    pub rev: String,
+    /// The crate's folder there.
+    pub path: String,
+}
+
+impl External {
+    /// Checks that a crate of this name can be there.
+    pub fn check(&self, name: &str) -> Result<(), Error> {
+        check_name(name)?;
+        let bad = |why: &str| Err(Error::BadExternal(name.to_owned(), why.to_owned()));
+        let is_plain = |it: char| {
+            it.is_ascii_alphanumeric() || matches!(it, '-' | '_' | '.' | '~' | '/' | ':')
+        };
+        // Nobody's password gets into a file or a message by this either.
+        let Some(url) = self.git.strip_prefix("https://") else {
+            return bad("has a `git` that doesn't start with https://");
+        };
+        if !url.starts_with(|it: char| it.is_ascii_alphanumeric()) || !url.chars().all(is_plain) {
+            return bad("has a `git` that isn't a plain URL");
+        }
+        if check_commit(&self.rev).is_err() {
+            return bad("has a `rev` that isn't the 40 digits of a commit, in lowercase");
+        }
+        if check_path(name, &self.path).is_err() || check_word(&self.path).is_err() {
+            return bad("has a `path` that isn't a plain path to a folder of that repository");
+        }
+        if name_of(&self.path) != name {
+            return bad(
+                "has a `path` to a folder of another name, which Rattle would give the crate",
+            );
+        }
+        Ok(())
+    }
+
+    /// The name that Git has for a file or folder in the crate's.
+    pub fn place(&self) -> String {
+        format!("{}:{}", self.rev, self.path)
+    }
+}
+
+/// What its commit has of a crate of another repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outside {
+    /// Where it is from.
+    pub from: External,
+    /// The names of the crates that it uses, which are all of other repositories too.
+    pub deps: Vec<String>,
+    /// The hash of each file that decides its proof, by Git's name for that, such as `COMMIT:rattle/a/src/lib.rt`.
+    pub files: BTreeMap<String, Digest>,
+}
+
+/// What stands for the folder in rattle/ of a crate of another repository.
+pub fn outside_folder(name: &str) -> String {
+    format!("external/{name}")
 }
 
 /// The folder with the crates of a repository that says no other.
@@ -113,7 +179,8 @@ pub struct Upstream {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
-    /// The crates that it uses, by their folders in rattle/. It can also use all that those use.
+    /// The crates that it uses, by their folders in rattle/, or by their names in the root's `[external]`. It can also use all
+    /// that those use.
     #[serde(default)]
     pub deps: Vec<String>,
     /// What Rust is made of its MIR, if any is.
@@ -372,7 +439,11 @@ impl Js {
 #[derive(Debug)]
 pub struct Manifest {
     root: Root,
+    /// By their folders in rattle/, or by what stands for that.
     crates: BTreeMap<String, Entry>,
+    /// Those that aren't in rattle/.
+    outside: BTreeMap<String, Outside>,
+    is_resolved: bool,
 }
 
 /// Why a manifest is refused, or has no such crate.
@@ -410,6 +481,10 @@ pub enum Error {
     OtherThanC(String, &'static str),
     /// Nothing says what JavaScript can call of this crate, or two tables do.
     BadJs(String),
+    /// The root's `[external]` has a crate of this name, about which it says this.
+    BadExternal(String, String),
+    /// A crate of this name is in both of these places.
+    Clash(String, [String; 2]),
     /// No crate has this name. Those that there are come with it.
     Unknown(String, Vec<String>),
     /// This crate's `[oracle]` says this, which makes no sense.
@@ -446,6 +521,13 @@ impl fmt::Display for Error {
                 )
             }
             Error::BadOracle(it, why) => write!(f, "the [oracle] of `{it}` {why}"),
+            Error::BadExternal(it, why) => write!(f, "[external.{it}] {why}"),
+            Error::Clash(name, [a, b]) => {
+                write!(
+                    f,
+                    "{a} and {b} are both `{name}`, and Rattle tells crates apart only by name"
+                )
+            }
             Error::ForeignRs(it) => {
                 write!(
                     f,
@@ -621,8 +703,17 @@ impl Root {
 
 impl Manifest {
     /// Checks the root's file and those of the crates, each with its folder in rattle/.
-    pub fn new(root: Root, entries: Vec<(String, Entry)>) -> Result<Self, Error> {
+    ///
+    /// Of a crate of another repository, it only has where that is, until [`Manifest::resolve`].
+    pub fn new(root: Root, mut entries: Vec<(String, Entry)>) -> Result<Self, Error> {
         root.check()?;
+        for (_, entry) in &mut entries {
+            for dep in &mut entry.deps {
+                if root.external.contains_key(dep) {
+                    *dep = outside_folder(dep);
+                }
+            }
+        }
         let (mut names, mut packages) = (BTreeMap::new(), BTreeMap::new());
         for (folder, entry) in &entries {
             let name = name_of(folder);
@@ -644,10 +735,22 @@ impl Manifest {
                 return Err(same(package, before));
             }
         }
-        let manifest = Manifest {
+        let outside = root.external.iter().map(|(name, from)| {
+            let it = Outside {
+                from: from.clone(),
+                deps: Vec::new(),
+                files: BTreeMap::new(),
+            };
+            (name.clone(), it)
+        });
+        let outside = outside.collect();
+        let mut manifest = Manifest {
             crates: entries.into_iter().collect(),
+            is_resolved: root.external.is_empty(),
             root,
+            outside: BTreeMap::new(),
         };
+        manifest.add(outside)?;
         for (folder, entry) in &manifest.crates {
             if let Some(foreign) = &entry.foreign {
                 foreign.check(folder)?;
@@ -686,14 +789,64 @@ impl Manifest {
             if let Some(harness) = entry.oracle.as_ref().and_then(|it| it.harness.as_ref()) {
                 manifest.sources(harness)?;
             }
-            let chain = manifest.walk(folder)?;
+        }
+        manifest.check_uses()?;
+        Ok(manifest)
+    }
+
+    /// Checks what each crate uses.
+    fn check_uses(&self) -> Result<(), Error> {
+        for (folder, entry) in &self.crates {
+            let chain = self.walk(folder, true)?;
+            // It may be one that a crate uses of which nothing is known yet.
+            if !self.is_resolved && chain.iter().any(|it| self.outside.contains_key(it)) {
+                continue;
+            }
             for name in entry.rs.iter().flat_map(|it| it.stand_ins.keys()) {
                 if !chain.iter().any(|it| it != folder && name_of(it) == name) {
                     return Err(Error::NoStandIn(folder.clone(), name.clone()));
                 }
             }
         }
-        Ok(manifest)
+        Ok(())
+    }
+
+    /// Takes these crates of other repositories, by name, in place of those before.
+    fn add(&mut self, outside: BTreeMap<String, Outside>) -> Result<(), Error> {
+        for (name, it) in outside {
+            it.from.check(&name)?;
+            if let Some(ours) = self.crates().find(|it| name_of(it) == name) {
+                let places = [self.path(ours), it.from.place()];
+                return Err(Error::Clash(name, places));
+            }
+            let entry = Entry {
+                deps: it.deps.iter().map(|it| outside_folder(it)).collect(),
+                ..Entry::default()
+            };
+            let folder = outside_folder(&name);
+            self.crates.insert(folder.clone(), entry);
+            self.outside.insert(folder, it);
+        }
+        Ok(())
+    }
+
+    /// Takes what the commits have of the crates of other repositories, by name: those of the root's `[external]`, and all that
+    /// they use.
+    pub fn resolve(mut self, outside: BTreeMap<String, Outside>) -> Result<Self, Error> {
+        self.add(outside)?;
+        self.is_resolved = true;
+        self.check_uses()?;
+        Ok(self)
+    }
+
+    /// Whether it has all of the crates of other repositories, if there are any.
+    pub fn is_resolved(&self) -> bool {
+        self.is_resolved
+    }
+
+    /// The crate of another repository that this stands for.
+    pub fn outside(&self, folder: &str) -> Option<&Outside> {
+        self.outside.get(folder)
     }
 
     /// The path in the repository of this folder's crate.
@@ -707,9 +860,12 @@ impl Manifest {
     }
 
     /// The folder and those that it uses, each after those that it uses itself.
-    fn walk(&self, folder: &str) -> Result<Vec<String>, Error> {
+    ///
+    /// Without `is_deep`, it has what our own crates name of other repositories, and not what those use.
+    fn walk(&self, folder: &str, is_deep: bool) -> Result<Vec<String>, Error> {
         fn visit(
-            all: &BTreeMap<String, Entry>,
+            all: &Manifest,
+            is_deep: bool,
             folder: &str,
             open: &mut Vec<String>,
             found: &mut Vec<String>,
@@ -723,18 +879,20 @@ impl Manifest {
                 let cycle = open.iter().skip_while(|it| *it != folder);
                 return Err(Error::Cycle(cycle.cloned().collect()));
             }
-            for dep in all.get(folder).into_iter().flat_map(|it| &it.deps) {
-                if !all.contains_key(dep) {
+            let entry = all.crates.get(folder);
+            let entry = entry.filter(|_| is_deep || !all.outside.contains_key(folder));
+            for dep in entry.into_iter().flat_map(|it| &it.deps) {
+                if !all.crates.contains_key(dep) {
                     return Err(Error::NoDep(folder.to_owned(), dep.clone()));
                 }
-                visit(all, dep, open, found)?;
+                visit(all, is_deep, dep, open, found)?;
             }
             open.pop();
             found.push(folder.to_owned());
             Ok(())
         }
         let mut found = Vec::new();
-        visit(&self.crates, folder, &mut Vec::new(), &mut found)?;
+        visit(self, is_deep, folder, &mut Vec::new(), &mut found)?;
         Ok(found)
     }
 
@@ -759,7 +917,7 @@ impl Manifest {
     /// The files in rattle/ with what the originals of this crate and of those below it answer.
     pub fn answers(&self, folder: &str) -> Result<BTreeSet<String>, Error> {
         let mut found = BTreeSet::new();
-        for it in self.walk(folder)? {
+        for it in self.walk(folder, true)? {
             let answers = self.oracle(&it).and_then(|it| it.answers.as_ref());
             found.extend(answers.map(|answers| format!("{}/{answers}", self.path(&it))));
         }
@@ -778,7 +936,7 @@ impl Manifest {
 
     /// The folder of a crate, by its package's name, its own or its folder in rattle/. A package's name comes first.
     pub fn folder(&self, name: &str) -> Result<&str, Error> {
-        let folders = || self.crates.keys().map(String::as_str);
+        let folders = || self.crates();
         let package = self.programs().find(|it| it.0 == name).map(|it| it.1);
         package
             .or_else(|| folders().find(|it| *it == name))
@@ -796,7 +954,13 @@ impl Manifest {
     pub fn chain(&self, folder: &str) -> Option<Vec<String>> {
         self.crates.get(folder)?;
         // `new` walked each of them.
-        self.walk(folder).ok()
+        self.walk(folder, true).ok()
+    }
+
+    /// The same without what only crates of other repositories use, which is the same whether those are here or not.
+    pub fn declared(&self, folder: &str) -> Option<Vec<String>> {
+        self.crates.get(folder)?;
+        self.walk(folder, false).ok()
     }
 
     /// The names of the crates that this folder's crate can use.
@@ -841,9 +1005,9 @@ impl Manifest {
         })
     }
 
-    /// Whether this folder has a `snek.toml`.
+    /// Whether this folder in rattle/ has a `snek.toml`.
     pub fn has(&self, folder: &str) -> bool {
-        self.crates.contains_key(folder)
+        self.crates.contains_key(folder) && !self.outside.contains_key(folder)
     }
 
     /// The Rust that is made of this folder's crate, if any is.
@@ -937,9 +1101,10 @@ impl Manifest {
         Ok(files)
     }
 
-    /// All crates' folders.
+    /// The folders of all crates in rattle/.
     pub fn crates(&self) -> impl Iterator<Item = &str> {
-        self.crates.keys().map(String::as_str)
+        let folders = self.crates.keys().map(String::as_str);
+        folders.filter(|it| !self.outside.contains_key(*it))
     }
 
     /// The packages whose tests run there: those that are generated, and those by hand around them.

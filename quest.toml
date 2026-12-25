@@ -73,10 +73,9 @@ paths = [
   "mir2llvm/src/library.rs",
   # The foreign code of `rattle/native_ffi`.
   "native/**",
-  "rattle-ir/src/interface.rs",
-  # What finds the lines of a program again.
-  "rattle-ir/src/lines.rs",
-  "rattle-ir/src/marks.rs",
+  # What reads a package, writes its MIR as text, and finds the lines of a program again.
+  "rattle-ir/fixtures/Cargo.toml",
+  "rattle-ir/src/**",
   "rattle/**",
   "rust-toolchain.toml",
   "snek.toml",
@@ -174,9 +173,11 @@ paths = [
   "rattle/c_abi_models/mir/**",
   "rattle/interpret.sh",
   "rattle/loudness/mir/**",
+  "rattle/moq_jitter/mir/**",
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rattle/rbsp/mir/**",
   "rattle/slab/mir/**",
+  "rattle/spike/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
@@ -552,6 +553,7 @@ paths = [
   "native/build.rs",
   "native/src/**",
   "native/tests/**",
+  "rattle-ir/fixtures/Cargo.toml",
   "rattle/native_*/src/foreign.rt",
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rust-toolchain.toml",

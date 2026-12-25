@@ -299,16 +299,8 @@ impl<'a> Collector<'a> {
                 let [ok, err] = both.map(Box::new);
                 Type::Result(ok, err)
             }
-            Surface::Named {
-                name, lifetimes, ..
-            } => {
+            Surface::Named { name, .. } => {
                 let path = path_of(surface);
-                let count = self.made(path).map(|it| it.lifetimes.len());
-                if count.is_some_and(|it| it != lifetimes.len()) {
-                    return Err(format!(
-                        "`{name}` hides its lifetime. Write it as `{name}<'_>`"
-                    ));
-                }
                 let found = self.types.get(path).cloned();
                 found.ok_or(format!("{name} isn't one of the crate's types"))?
             }
@@ -1158,7 +1150,7 @@ fn last(path: &[String]) -> &str {
 /// Where MIR has this type of the crate, or nothing for any other type.
 fn path_of(surface: &Surface) -> &str {
     match surface {
-        Surface::Named { path, .. } => path.as_deref().unwrap_or_default(),
+        Surface::Named { path, .. } => path,
         _ => "",
     }
 }

@@ -48,7 +48,24 @@ pub const SOURCES_FILE: &str = "sources.sha256";
 const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
 
 /// The folders of a crate that Rattle sees.
-const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
+pub const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
+
+/// The crate in this folder, whose files that Rattle sees the store has.
+pub fn crate_of(folder: &str, files: BTreeMap<String, Digest>, store: &Store) -> Result<Crate> {
+    let mut sources = BTreeMap::new();
+    for (path, digest) in &files {
+        if path.starts_with("src/") {
+            sources.insert(path.clone(), fs::read(store.file(*digest)?)?);
+        }
+    }
+    Ok(Crate {
+        folder: folder.to_owned(),
+        files,
+        below: Vec::new(),
+        is_foreign: sources.values().any(|it| declares_foreign(it)),
+        of_program: of_program(&sources),
+    })
+}
 
 /// What a command prints, or an error with what it says.
 pub fn output(command: &mut Command) -> Result<String> {
@@ -146,12 +163,14 @@ impl Repo {
         })
     }
 
-    /// Reads and checks every `snek.toml`.
+    /// Reads and checks every `snek.toml` of this checkout. It gets nothing of the crates of other repositories, which
+    /// `external::resolve` does.
     pub fn manifest(&self) -> Result<Manifest> {
         let mut entries = Vec::new();
         find(self, "", &mut entries)?;
-        bundle::complete(&mut entries)?;
-        Ok(Manifest::new(self.settings()?, entries)?)
+        let root = self.settings()?;
+        bundle::complete(&root, &mut entries)?;
+        Ok(Manifest::new(root, entries)?)
     }
 
     /// The root's `snek.toml`. One without a `[rattle]` gets the pinned Rattle of `snek`, which our programs in it compile with.
@@ -192,19 +211,7 @@ impl Repo {
                 read_into(folder, part, store, &mut files)?;
             }
         }
-        let mut sources = BTreeMap::new();
-        for (path, digest) in &files {
-            if path.starts_with("src/") {
-                sources.insert(path.clone(), fs::read(store.file(*digest)?)?);
-            }
-        }
-        Ok(Crate {
-            folder: shown.to_owned(),
-            files,
-            below: Vec::new(),
-            is_foreign: sources.values().any(|it| declares_foreign(it)),
-            of_program: of_program(&sources),
-        })
+        crate_of(shown, files, store)
     }
 
     /// The files of the crate at this path, if only `snek` has it.
@@ -416,15 +423,16 @@ pub struct Sources<'a> {
 }
 
 impl Sources<'_> {
-    /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`.
+    /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`. Last come
+    /// the files of other repositories, if `manifest` has them.
     pub fn of(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
-        let chain = manifest.chain(folder).context("it has no snek.toml")?;
+        let chain = manifest.declared(folder).context("it has no snek.toml")?;
         // A crate inside of another one's folder is no part of it.
         let owner = |file: &str| {
             let owners = manifest.crates().filter(|it| is_below(file, it));
             owners.max_by_key(|it| it.len())
         };
-        for it in &chain {
+        for it in chain.iter().filter(|it| manifest.outside(it).is_none()) {
             if !self.of_programs.contains_key(it) {
                 let found = self.of_program(it)?;
                 self.of_programs.insert(it.clone(), found);
@@ -486,6 +494,13 @@ impl Sources<'_> {
             };
             text.push_str(&format!("{digest}  {file}\n"));
         }
+        // Git's names for them start with a commit and a colon, as no path in rattle/ does.
+        let all = manifest.chain(folder).unwrap_or_default();
+        let outside = all.iter().filter_map(|it| manifest.outside(it));
+        let outside: BTreeMap<_, _> = outside.flat_map(|it| &it.files).collect();
+        for (file, digest) in outside {
+            text.push_str(&format!("{digest}  {file}\n"));
+        }
         Ok(text)
     }
 
@@ -530,7 +545,8 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
     ];
     for it in chain {
         parts.push(it.clone());
-        parts.push(manifest.chain(it).unwrap_or_default().join(" "));
+        parts.push(manifest.declared(it).unwrap_or_default().join(" "));
+        parts.extend(manifest.outside(it).map(|it| it.from.place()));
     }
     if let Ok(it) = wanted(manifest, folder) {
         parts.extend([&it.exports, &it.interpreted, &it.shown].map(|it| it.join(" ")));

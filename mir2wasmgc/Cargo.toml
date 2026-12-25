@@ -13,6 +13,7 @@ wasm-encoder = "0.264"
 
 [dev-dependencies]
 mir2rs = { workspace = true }
+rattle-fixtures = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

@@ -29,15 +29,23 @@ fn the_bundle_is_what_git_has() {
 #[test]
 fn only_a_crate_that_uses_record_brings_it() {
     let own = |text: &str| toml::from_str::<Entry>(text).unwrap();
-    let names = |mut entries: Vec<(String, Entry)>| -> Result<Vec<String>> {
-        complete(&mut entries)?;
+    let ours = Repo::find().unwrap().manifest().unwrap().root().clone();
+    let with = |root: &Root, mut entries: Vec<(String, Entry)>| -> Result<Vec<String>> {
+        complete(root, &mut entries)?;
         Ok(entries.into_iter().map(|it| it.0).collect())
     };
+    let names = |entries| with(&ours, entries);
     let uses = || ("a".to_owned(), own("deps = [\"record\"]"));
     assert_eq!(names(vec![uses()]).unwrap(), ["a", "record"]);
     assert_eq!(names(vec![("a".to_owned(), own(""))]).unwrap(), ["a"]);
     let both = vec![("record".to_owned(), own("")), uses()];
     assert_eq!(names(both).unwrap(), ["record", "a"]);
+    // One of another repository, which would clash with it.
+    let mut pins = ours.clone();
+    let pinned = "git = \"https://example.com/a\"\nrev = \"\"\npath = \"rattle/record\"";
+    let pinned = toml::from_str(pinned).unwrap();
+    pins.external.insert("record".to_owned(), pinned);
+    assert_eq!(with(&pins, vec![uses()]).unwrap(), ["a"]);
     let taken = names(vec![("mirtext".to_owned(), own(""))]);
     assert!(taken.unwrap_err().to_string().contains("`mirtext`"));
 }

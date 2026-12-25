@@ -140,6 +140,6 @@ planted "$work/print" '# Runs in the sandbox. The folders are in rattle/'
 says 'rattle/doubled mir: proven'
 "$work/print" prove --write --json doubled 2>/dev/null >"$work/log" || fail "a proof with another print.sh"
 [ "$(jq -c .ran "$work/log")" = '["doubled.print"]' ] || fail "another print.sh ran other steps than that"
-jq -e '(.wrote | sort) == ["rattle/doubled/mir/program.sha256", "rattle/doubled/mir/sources.sha256"]' "$work/log" >/dev/null || fail "the sources are the same with another print.sh"
+jq -e '(.wrote | sort) == ["rattle/doubled/mir/rpkg.sha256", "rattle/doubled/mir/sources.sha256"]' "$work/log" >/dev/null || fail "the sources are the same with another print.sh"
 
 echo "snek proves a crate in another repository, and what is bundled in it is in the keys"

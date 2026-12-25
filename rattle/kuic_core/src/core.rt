@@ -13,13 +13,13 @@ use kuic_packets_in::Kept;
 use kuic_paths::Path;
 use kuic_route::moves::Controllers;
 use kuic_route::{Around, Ids, Route};
-use kuic_timing::{earlier, AckFrequencyState, PathTimer, PathTimerTable};
+use kuic_timing::{AckFrequencyState, PathTimer, PathTimerTable, earlier};
 use std::time::Duration;
 
 ghost { use Rattle.kuic_keys.specs as key_specs };
 ghost { from Rattle.kuic_life.specs use Later, Waits, is_over, waiting };
 ghost { from Rattle.kuic_spaces.specs use SameDates, SameNumbers };
-ghost { from Rattle.kuic_timing.specs use IsFirst, earlier, owes_close, path_timer, rank };
+ghost { from Rattle.kuic_timing.specs use IsFirst, at, earlier, owes_close, path_timer, rank };
 ghost { from native.List use set };
 
 #[keyed_by(HeaderKey, PacketKey)]
@@ -193,7 +193,10 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     pub fn on_life_timeout(&mut self, now: Instant, frequency: &AckFrequencyState) -> Option<Due>
         ensures lasts { specs.Lasts self.old.life self.new.life self.old.route.path.spaces self.new.route.path.spaces }
         ensures waits { Waits self.old.life self.new.life }
-        ensures over { is_over result ≡ true → rank self.new.life.state.phase ≡ 4 }
+        ensures over {
+            is_over result ≡ true
+              → (rank self.new.life.state.phase ≡ 4) × ((timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None)
+        }
         ensures rest { result ≡ None → Later self.new.life.idle now × Later self.new.life.close now × Later self.new.life.stale now }
         ensures fewer { result ≢ None → waiting self.new.life < waiting self.old.life }
     {
@@ -335,6 +338,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
         ensures waits { Waits self.old.life self.new.life }
         ensures closes { 2 ≤ rank self.new.life.state.phase }
         ensures first { (result ≡ ltb (rank self.old.life.state.phase) 2) × (result ≡ true → self.new.life.lost ≡ Some lost) }
+        ensures stops { result ≡ true → (timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None }
     {
         let pto = self.probe_timeout(self.highest, frequency);
         let was_open = self.life.end(lost, now, pto);
@@ -348,6 +352,7 @@ impl<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop>
     fn silence(&mut self)
         requires { 2 ≤ rank self.old.life.state.phase }
         ensures { (self.new.life ≡ self.old.life) × (self.new.route.path.spaces ≡ self.old.route.path.spaces) }
+        ensures stops { (timer : _) → at self.new.route.path.timers.table.deadlines (path_timer timer) ≡ None }
     {
         self.route.path.stop_timers();
         self.kept.clear();

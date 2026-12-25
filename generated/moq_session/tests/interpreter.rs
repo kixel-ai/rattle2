@@ -29,7 +29,7 @@ macro_rules! agree {
 }
 
 agree! {
-    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48 feed_cases / 24
+    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24 list_cases / 48 frame_cases / 48 feed_cases / 24 follow_cases / 24
 }
 
 const COUNT: u32 = 5000;
@@ -130,6 +130,19 @@ fn any_feed_comes_to_rest() {
     scripts(15, COUNT, 400, |script| {
         let hash = moq_session::feed_cases(script);
         // Less says which `return` of `feeding.rt` it was.
+        assert!(hash >= 100, "{hash} from {script:?}");
+    });
+}
+
+/// A peer that does anything with a track that this side follows, for readers that come, change and leave. A failure also means that
+/// something of it is kept once all of them left.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn anything_can_be_followed() {
+    let count = if cfg!(debug_assertions) { 1000 } else { COUNT };
+    scripts(16, count, 400, |script| {
+        let hash = moq_session::follow_cases(script);
+        // Less says which `return` of `following.rt` it was.
         assert!(hash >= 100, "{hash} from {script:?}");
     });
 }

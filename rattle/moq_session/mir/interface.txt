@@ -1274,6 +1274,13 @@ public_fn moq_session::feeding::feed_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn moq_session::following::follow_cases {
+    doc Follows a track for up to 6 readers. Once they left, and all that was open is, nothing of it is kept. Less than `WRONG` says
+    doc which `return` found something wrong.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_type moq_session::frames::Headers {
     doc A track in the engine of whose frames only the headers come. It can't be offered or read as one with payloads.
     derive "Clone"

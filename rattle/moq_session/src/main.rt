@@ -11,6 +11,7 @@ mod control;
 mod datagrams;
 pub mod edge;
 pub mod feeding;
+pub mod following;
 pub mod frames;
 pub mod framing;
 mod hear;
@@ -24,6 +25,7 @@ mod stream;
 pub use announcing::announce_cases;
 pub use cases::{pair_cases, peer_cases};
 pub use feeding::feed_cases;
+pub use following::follow_cases;
 pub use framing::frame_cases;
 pub use life::life_cases;
 pub use naming::list_cases;
@@ -31,6 +33,6 @@ pub use naming::list_cases;
 /// 0 if the cases find nothing wrong.
 fn main() -> u8 {
     let bytes = &[80, 73, 91, 45, 12, 200, 36, 71, 28, 7, 100, 14, 254, 246, 9, 16, 83, 3, 33];
-    let is_wrong = pair_cases(bytes) == 0 || peer_cases(bytes) == 0 || announce_cases(bytes) == 0 || list_cases(bytes) == 0 || frame_cases(bytes) < framing::WRONG || feed_cases(bytes) < feeding::WRONG || life_cases(bytes) < life::WRONG;
+    let is_wrong = pair_cases(bytes) == 0 || peer_cases(bytes) == 0 || announce_cases(bytes) == 0 || list_cases(bytes) == 0 || frame_cases(bytes) < framing::WRONG || feed_cases(bytes) < feeding::WRONG || follow_cases(bytes) < following::WRONG || life_cases(bytes) < life::WRONG;
     if is_wrong { 1 } else { 0 }
 }

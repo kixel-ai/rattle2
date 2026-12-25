@@ -1,0 +1,430 @@
+//! A track that this side follows, from a peer that does what a script says: readers come, change and leave, while the peer answers,
+//! sends groups in any order, loses some and ends. Rattle's interpreter and the translation run it, as those of `cases.rt`.
+
+use crate::edge::{Endpoint, Event, Reader, Since, Step, Stream, Track, Wish};
+use moq_coding::coding::{DecodeError, Decoder};
+use moq_lite::message::decode;
+use moq_lite::{RangeEdit, Subscribe, SubscribeUpdate};
+use session_checks::script::{Script, fold, limits};
+use session_tracks::wire::VERSION;
+
+/// Any script gives this or more if nothing is wrong.
+pub const WRONG: u64 = 100;
+
+/// No group has a later key. Every number then fits in one byte.
+const KEYS: usize = 60;
+
+/// A subscription, whose ID is its place in the list.
+#[derive(Clone, Copy)]
+struct Sub {
+    stream: Stream,
+    /// How many ranges it had so far, and how many of them were answered.
+    ranges: u64,
+    started: u64,
+}
+
+/// What goes to the endpoint on one stream.
+#[derive(Drop)]
+struct Lane {
+    stream: Stream,
+    /// What it didn't take yet, and whether nothing follows.
+    bytes: Vec<u8>,
+    is_last: bool,
+    is_over: bool,
+    /// It has a group.
+    is_group: bool,
+}
+
+#[derive(Drop)]
+struct Scene {
+    end: Endpoint,
+    track: Track,
+    readers: Vec<Reader>,
+    subs: Vec<Sub>,
+    lanes: Vec<Lane>,
+    is_timed: bool,
+    /// It asks for no more of the track.
+    is_over: bool,
+    now: u64,
+    hash: u64,
+}
+
+/// What a byte says that a reader wants.
+fn wish(how: usize) -> Wish {
+    let at = (how / 8 % 8) as u64;
+    let start = match how % 8 {
+        0 | 1 | 2 => Since::Oldest,
+        3 => Since::Time(at * 2),
+        4 => Since::Live { min: None, max: None },
+        5 => Since::Live { min: None, max: Some(at * 200) },
+        6 => Since::Live { min: Some(0), max: None },
+        _ => Since::Live { min: Some(at * 100), max: Some(at * 300) },
+    };
+    let end = if how / 64 == 1 { Some(at * 4) } else { None };
+    Wish { start, end, priority: (how / 32 % 2) as i8, is_ascending: how / 128 == 1 }
+}
+
+impl Scene {
+    fn note(&mut self, word: u64) {
+        self.hash = fold(self.hash, word);
+    }
+
+    // ---- The peer
+
+    /// Says something on a stream, and with that all if it `is_last`.
+    fn say(&mut self, stream: Stream, bytes: &[u8], is_last: bool, is_group: bool) {
+        let mut at = self.lanes.len();
+        'lanes: for index in 0..self.lanes.len() {
+            if self.lanes[index].stream == stream {
+                at = index;
+            }
+        }
+        if at == self.lanes.len() {
+            self.lanes.push(Lane { stream, bytes: Vec::new(), is_last: false, is_over: false, is_group });
+        }
+        if let Some(lane) = self.lanes.get_mut(at) {
+            if lane.is_last || lane.is_over {
+                return;
+            }
+            'bytes: for byte in bytes {
+                lane.bytes.push(*byte);
+            }
+            lane.is_last = is_last;
+        }
+        self.offer(at);
+    }
+
+    /// The endpoint takes what it can.
+    fn offer(&mut self, at: usize) {
+        let Some(lane) = self.lanes.get_mut(at) else { return };
+        if lane.is_over {
+            return;
+        }
+        let taken = if lane.bytes.is_empty() { 0 } else { self.end.recv(lane.stream, lane.bytes.as_slice()) };
+        let mut rest = Vec::new();
+        'rest: for byte in lane.bytes.iter().skip(taken) {
+            rest.push(*byte);
+        }
+        lane.bytes = rest;
+        if lane.bytes.is_empty() && lane.is_last {
+            lane.is_over = true;
+            self.end.fin(lane.stream);
+        }
+        self.note(taken as u64);
+    }
+
+    fn cut(&mut self, at: usize, code: u32) {
+        if let Some(lane) = self.lanes.get_mut(at) {
+            if !lane.is_over {
+                lane.is_over = true;
+                self.end.reset(lane.stream, code);
+            }
+        }
+    }
+
+    /// A group with so many frames of a byte each, and with where it ends if it `is_whole`.
+    fn group(&mut self, sub: usize, key: usize, frames: usize, is_whole: bool, span: usize) {
+        let Some(stream) = self.end.accept(false) else { return };
+        let mut bytes = Vec::new();
+        bytes.push(0);
+        bytes.push(3);
+        bytes.push(sub.min(KEYS) as u8);
+        bytes.push(key.min(KEYS) as u8);
+        bytes.push(0);
+        self.frames(&mut bytes, key, 0, frames);
+        if is_whole {
+            bytes.push(0);
+            bytes.push(1 + span.min(KEYS) as u8);
+        }
+        self.say(stream, bytes.as_slice(), is_whole, true);
+    }
+
+    fn frames(&self, bytes: &mut Vec<u8>, key: usize, from: usize, count: usize) {
+        'frames: for at in from..from.saturating_add(count) {
+            bytes.push(2);
+            if self.is_timed && at > 0 {
+                bytes.push(0);
+            }
+            bytes.push((key % 100 + at % 100) as u8);
+        }
+    }
+
+    // ---- The endpoint
+
+    /// Reads what it says on a stream: a TRACK, a SUBSCRIBE, or a change.
+    fn hear(&mut self, stream: Stream, bytes: &[u8]) {
+        let mut known = self.subs.len();
+        'subs: for at in 0..self.subs.len() {
+            if self.subs[at].stream == stream {
+                known = at;
+            }
+        }
+        if let Some(sub) = self.subs.get_mut(known) {
+            let mut r = Decoder::new(bytes, VERSION.form());
+            let read: Result<SubscribeUpdate, DecodeError> = decode(&mut r, VERSION);
+            if let Ok(msg) = read {
+                if let RangeEdit::Edit { remove: _, add, retune: _ } = msg.ranges {
+                    sub.ranges = sub.ranges.saturating_add(add.len() as u64);
+                }
+            }
+            return;
+        }
+        match bytes.first().copied() {
+            Some(2) => {
+                let (_, rest) = bytes.split_at(1);
+                let mut r = Decoder::new(rest, VERSION.form());
+                let read: Result<Subscribe<'_>, DecodeError> = decode(&mut r, VERSION);
+                if let Ok(msg) = read {
+                    self.subs.push(Sub { stream, ranges: msg.ranges.len() as u64, started: 0 });
+                }
+            }
+            // It has to say the properties before a group is read, but not when.
+            Some(6) => self.lanes.push(Lane { stream, bytes: Vec::new(), is_last: false, is_over: false, is_group: false }),
+            _ => {}
+        }
+    }
+
+    fn write(&mut self, stream: Stream) {
+        'writes: for _ in 0..100 {
+            let bytes = self.end.bytes(stream).to_vec();
+            self.end.wrote(stream, bytes.len());
+            if bytes.is_empty() {
+                return;
+            }
+            'bytes: for byte in bytes.iter() {
+                self.note(*byte as u64);
+            }
+            self.hear(stream, bytes.as_slice());
+        }
+    }
+
+    /// Does all that it asks for. False if that never ends.
+    fn drive(&mut self) -> bool {
+        'events: for _ in 0..5000 {
+            match self.end.next() {
+                Event::Idle => return true,
+                Event::Busy => {}
+                Event::Open { stream, is_bidi, priority } => {
+                    self.note(stream.serial());
+                    self.note(200 + priority.unsigned_abs() as u64 + is_bidi as u64);
+                }
+                Event::Write(it) => self.write(it),
+                Event::Finish(it) => self.note(it.serial().saturating_add(300)),
+                Event::Reset(it, code) => self.note(it.serial().saturating_add(400 + code as u64)),
+                Event::Stop(it, code) => {
+                    self.note(500 + code as u64);
+                    'stopped: for at in 0..self.lanes.len() {
+                        if self.lanes.get(at).is_some_and(|lane| lane.stream == it) {
+                            self.cut(at, 1);
+                        }
+                    }
+                }
+                Event::Read(it) => {
+                    'lanes: for at in 0..self.lanes.len() {
+                        if self.lanes.get(at).is_some_and(|lane| lane.stream == it) {
+                            self.offer(at);
+                        }
+                    }
+                }
+                Event::Over(_, code) => {
+                    self.is_over = true;
+                    self.note(600 + code as u64);
+                }
+                Event::Close(code) => self.note(700 + code as u64),
+                _ => self.note(8),
+            }
+        }
+        false
+    }
+
+    /// What the readers get until each has to wait.
+    fn read(&mut self) {
+        'readers: for at in 0..self.readers.len() {
+            let Some(reader) = self.readers.get(at).copied() else { return };
+            'steps: for _ in 0..500 {
+                let word = match self.end.poll(reader, 1) {
+                    Step::Wait => break,
+                    Step::End => {
+                        self.note(9);
+                        break;
+                    }
+                    Step::Group(key) => 1000 + key % 1000,
+                    Step::Chunk { left, .. } => {
+                        let len = match self.end.chunk(reader) {
+                            Some(bytes) => bytes.first().copied().unwrap_or(0) as u64 * 256 + bytes.len() as u64 % 256,
+                            None => 11,
+                        };
+                        3000 + len + left % 256
+                    }
+                    Step::Finished(_) => 12,
+                    Step::Cut(_) => 13,
+                    Step::Lost => 14,
+                };
+                self.note(word);
+            }
+        }
+    }
+
+    // ---- The script
+
+    fn step(&mut self, op: usize, more: usize)
+        requires { (op < 256) × (more < 256) }
+    {
+        let sub = more % self.subs.len().max(1);
+        let lane = more % self.lanes.len().max(1);
+        let reader = self.readers.get(more % self.readers.len().max(1)).copied();
+        let asked = self.subs.get(sub).copied();
+        match op % 16 {
+            0 => {
+                if self.readers.len() < 6 {
+                    if let Some(it) = self.end.open_reader(self.track, Some((op / 16 % 4) as u64)) {
+                        self.end.ask(it, Some(wish(more)));
+                        self.readers.push(it);
+                    }
+                }
+            }
+            1 => if let Some(it) = reader {
+                self.end.ask(it, if op / 16 == 0 { None } else { Some(wish(op / 16 * 16 + more / 16)) });
+            }
+            // The first stream of its own that isn't a group's: what the track is.
+            2 | 3 => {
+                let mut info = None;
+                'lanes: for it in self.lanes.iter() {
+                    if !it.is_group && !it.is_last && !it.is_over {
+                        info = Some(it.stream);
+                    }
+                }
+                if let Some(it) = info {
+                    if !self.subs.iter().any(|sub| sub.stream == it) {
+                        let scale = self.is_timed as u8;
+                        self.say(it, &[6, 128, 0, scale, 0, 0, 0], true, false);
+                    }
+                }
+            }
+            4 | 5 => if let Some(it) = asked {
+                if it.started < it.ranges && it.started < 100 {
+                    let from = if op / 16 == 0 { 0 } else { (more / 16 % 8 + 1) as u8 };
+                    self.say(it.stream, &[4, 3, it.started as u8, from, 1], false, false);
+                    if let Some(it) = self.subs.get_mut(sub) {
+                        it.started = it.started.saturating_add(1);
+                    }
+                }
+            }
+            6 | 7 | 8 | 9 => if asked.is_some() {
+                self.group(sub, more / 4 % 32, op / 16 % 4, op / 64 != 0, more / 128 * (op / 32));
+            }
+            10 => {
+                let stream = match self.lanes.get(lane) {
+                    Some(it) if it.is_group && !it.is_last => Some(it.stream),
+                    _ => None,
+                };
+                if let Some(it) = stream {
+                    let mut bytes = Vec::new();
+                    self.frames(&mut bytes, 0, 1, op / 16 % 4);
+                    if op / 64 != 0 {
+                        bytes.push(0);
+                        bytes.push(1);
+                    }
+                    self.say(it, bytes.as_slice(), op / 64 != 0, true);
+                }
+            }
+            11 => if let Some(it) = asked {
+                if it.started > 0 {
+                    let from = (more / 4 % 32) as u8;
+                    let to = from + 1 + (op / 64) as u8;
+                    match op / 16 % 4 {
+                        0 => self.say(it.stream, &[3, 2, from, to], false, false),
+                        1 => self.say(it.stream, &[5, 3, from, to, (more / 128 * 100) as u8], false, false),
+                        _ => self.say(it.stream, &[2, 2, from, to], false, false),
+                    }
+                }
+            }
+            12 => {
+                let is_group = self.lanes.get(lane).is_some_and(|it| it.is_group);
+                if is_group {
+                    self.cut(lane, if op / 16 % 4 == 0 { 0x3a } else { 0x35 });
+                }
+            }
+            13 => if let Some(it) = asked {
+                match op / 16 {
+                    0 => self.say(it.stream, &[1, 1, 34], false, false),
+                    1 => self.end.reset(it.stream, 0x35),
+                    2 | 3 | 4 | 5 | 6 => self.say(it.stream, &[], sub > 0, false),
+                    _ => {}
+                }
+            }
+            14 => {
+                self.now = self.now.saturating_add(more as u64 * 8);
+                let now = self.now;
+                self.end.advance(now);
+            }
+            _ => if self.is_over || more % 8 == 0 {
+                let track = self.track;
+                self.end.unfollow(track);
+                self.is_over = !self.end.follow("a/b", None, "v", track, Some((more / 8) as u64));
+            }
+        }
+    }
+}
+
+/// Follows a track for up to 6 readers. Once they left, and all that was open is, nothing of it is kept. Less than `WRONG` says
+/// which `return` found something wrong.
+pub fn follow_cases(bytes: &[u8]) -> u64 {
+    let mut script = Script { rest: bytes };
+    let how = script.byte();
+    // Some have so little room that groups go while others come.
+    let capacity = if how / 16 % 4 == 0 { 3000 } else { 1 << 20 };
+    let mut end = Endpoint::with_limits(capacity, 48, 400, limits(how));
+    let Some(track) = end.open_track() else { return 1 };
+    if !end.follow("a/b", None, "v", track, None) {
+        return 2;
+    }
+    let mut scene = Scene {
+        end,
+        track,
+        readers: Vec::new(),
+        subs: Vec::new(),
+        lanes: Vec::new(),
+        is_timed: how / 64 % 2 == 1,
+        is_over: false,
+        now: 0,
+        hash: 7,
+    };
+    if how % 32 == 31 {
+        // More ranges than a message has room for.
+        'crowd: for at in 0..70 {
+            if let Some(it) = scene.end.open_reader(track, Some(at * 2)) {
+                scene.end.ask(it, Some(Wish { start: Since::Time(at * 2), end: Some(at * 2), priority: (at % 3) as i8, is_ascending: at % 2 == 0 }));
+                scene.readers.push(it);
+            }
+        }
+    }
+    scene.step(0, how / 128 * 4);
+    'steps: for _ in 0..bytes.len().min(300) {
+        if script.rest.is_empty() {
+            break;
+        }
+        let op = script.byte();
+        let more = script.byte();
+        scene.step(op, more);
+        if !scene.drive() {
+            return 3;
+        }
+        scene.read();
+        if !scene.drive() {
+            return 4;
+        }
+    }
+    'leave: for at in 0..scene.readers.len() {
+        let reader = scene.readers[at];
+        scene.end.close_reader(reader);
+    }
+    scene.end.close_track(track);
+    if !scene.drive() {
+        return 5;
+    }
+    if scene.end.held() != 0 {
+        return 6;
+    }
+    scene.hash.max(WRONG)
+}

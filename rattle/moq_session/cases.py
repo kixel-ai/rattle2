@@ -1,4 +1,4 @@
-"""Prints inputs, each as hexadecimal, for the functions of `cases.rt`, `announcing.rt`, `life.rt` and `naming.rt`: random scripts, and conversations of
+"""Prints inputs, each as hexadecimal, for the functions of `cases.rt`, `announcing.rt`, `following.rt`, `life.rt` and `naming.rt`: random scripts, and conversations of
 a peer that says what it may, in any order and pieces, and much that it may not. The interpreter runs all functions on all of
 them."""
 
@@ -284,7 +284,16 @@ def listing():
     return bytes(talk.script)
 
 
+def following():
+    """A script for `following.rt`: first some readers, what the track is and the answers, and then mostly groups."""
+    def steps(kinds, count):
+        return b"".join(bytes([random.choice(kinds) + 16 * random.randrange(16), random.randrange(256)]) for _ in range(count))
+
+    setup = bytes([random.choice([31, 159, *range(256)[::4], *range(256)[1::4]])])
+    return setup + steps([0, 0, 2, 3, 4, 4], random.randrange(3, 9)) + steps([0, 1, 4, 4, 6, 6, 7, 8, 9, 10, 11, 11, 12, 13, 14, 15], random.randrange(5, 50))
+
+
 cases = [random.randbytes(4 + size) for size in range(0, 150, 2)]
-for make in [subscribed, subscribing, anything, announcing, announcing, saying, listing, listing]:
+for make in [subscribed, subscribing, anything, announcing, announcing, saying, listing, listing, following, following]:
     cases += [make() for _ in range(45)]
 print(*dict.fromkeys(it.hex() for it in cases), sep="\n")

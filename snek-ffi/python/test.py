@@ -19,7 +19,7 @@ import slab
 import spike
 import waits
 
-LIMIT = int(os.environ.get("LIMIT", 40))
+LIMIT = 40
 THREADS = 8
 HAS_GIL = getattr(sys, "_is_gil_enabled", lambda: True)()
 

@@ -14,7 +14,6 @@ use crate::abi::{Abi, Own, Sig, Ty};
 use crate::header::{self, declare};
 use crate::ir::{Access, Arg, Field, Form, Function, Int, Mutability, Receiver, Type, Variant};
 use crate::name::{escape, join, snake};
-use rattle_ir::plant;
 use std::collections::BTreeMap;
 
 #[cfg(test)]
@@ -109,12 +108,12 @@ func release_(node uintptr, epoch uint64, is_mut bool, held uintptr) {{
 }}
 
 func lift_ref_(c C.go_ref, lender *handle_) ref_ {{
-	return ref_{{at: uintptr(c.at), len: uintptr(c.len), node: uintptr(c.node), epoch: uint64(c.epoch), lender: {lender}}}
+	return ref_{{at: uintptr(c.at), len: uintptr(c.len), node: uintptr(c.node), epoch: uint64(c.epoch), lender: lender}}
 }}
 
 func lift_span_[T any](c C.go_span, lender *handle_) span_[T] {{
 	return span_[T]{{
-		own: (*T)(unsafe.Pointer(c.own)), at: uintptr(c.at), len: uintptr(c.len), node: uintptr(c.node), epoch: uint64(c.epoch), lender: {lender},
+		own: (*T)(unsafe.Pointer(c.own)), at: uintptr(c.at), len: uintptr(c.len), node: uintptr(c.node), epoch: uint64(c.epoch), lender: lender,
 	}}
 }}
 
@@ -136,9 +135,8 @@ func lift_i128_(c C.snek_u128) I128 {{
 
 {out}"#,
         own = "(uintptr_t)(it).node == 1 ? (const uint8_t *)(it).ptr : NULL",
-        lender = plant!("lender", "go-lender-forgotten" => "nil"),
     );
-    let runtime = runtime().replace("PACKAGE", &package);
+    let runtime = include_str!("go/runtime.go").replace("PACKAGE", &package);
     Ok(vec![
         (format!("go/{package}/{package}.go"), code),
         (format!("go/{package}/snek.go"), runtime),
@@ -148,27 +146,6 @@ func lift_i128_(c C.snek_u128) I128 {{
         ),
         (format!("go/{package}/snek/std.h"), header::STD.into()),
     ])
-}
-
-/// What every package shares, with what a mistake changes in it.
-fn runtime() -> String {
-    let changed = [
-        // Free frees again.
-        plant!(("", ""), "go-freed-twice" => ("it, it|ended_", "it, it")),
-        // Free doesn't wait for a call that another goroutine is in.
-        plant!(("", ""), "go-early-end" => ("if it == 0 {", "{")),
-        // Free leaves it to such a call, which doesn't do it either.
-        plant!(("", ""), "go-forget" => ("h.state.Add(-1) == ended_", "h.state.Add(-1) == -1")),
-        // The collector ends what something still has.
-        plant!(("", ""), "go-early" => ("SetFinalizer(h, (*handle_).end_)", "SetFinalizer(new([64]byte), func(*[64]byte) { h.end_() })")),
-        // A copy of a handle is another one.
-        plant!(("", ""), "go-copied" => ("return h.at == uintptr(unsafe.Pointer(h))", "return true")),
-        // Others change what Go reads.
-        plant!(("", ""), "go-read-loose" => ("defer release_(r.node, r.epoch, is_mut, held)", "release_(r.node, r.epoch, is_mut, held)")),
-    ];
-    (changed.iter()).fold(include_str!("go/runtime.go").into(), |it, (old, new)| {
-        it.replace(old, new)
-    })
 }
 
 /// The name of the package of a library: its own without `_`, as Go wants it.
@@ -505,7 +482,7 @@ impl Writer<'_> {
     fn blocks(&self, ty: &Type) -> &'static str {
         match self.go.is_comparable(ty) {
             true => "",
-            false => plant!("\t_ [0]func()\n", "go-equal" => ""),
+            false => "\t_ [0]func()\n",
         }
     }
 
@@ -650,9 +627,6 @@ impl Writer<'_> {
         self.claim(&name, &path)?;
         self.claim(&format!("{name}Ref"), &path)?;
         self.claim(&format!("{name}.Free"), "Free")?;
-        if plant!(false, "go-silent-copy" => c == "boundary_Bytes") {
-            self.shims += "static inline uintptr_t go_copied(uintptr_t it) {\n\treturn !it ? 0 : (uintptr_t)boundary_Bytes_clone(boundary_Bytes_as_ref((boundary_Bytes *)it, NULL), NULL);\n}\n";
-        }
         self.shims += &format!(
             "static inline void go_{c}_free(uintptr_t it) {{ {c}_free(({c} *)it); }}\n#cgo noescape go_{c}_free\n#cgo nocallback go_{c}_free\n"
         );
@@ -878,11 +852,7 @@ impl Writer<'_> {
         match abi.ty(ty) {
             Ty::Handle { object, .. } => {
                 let c = abi.object(object);
-                let copied = plant!(false, "go-silent-copy" => c == "boundary_Bytes");
-                match copied {
-                    true => format!("lift_{c}(C.go_copied({e}))"),
-                    false => format!("lift_{c}({e})"),
-                }
+                format!("lift_{c}({e})")
             }
             it @ (Ty::Ref(i) | Ty::Mut(i)) => {
                 let form = &abi.api.objects[i].form;
@@ -951,12 +921,6 @@ impl Writer<'_> {
                 && function
                     .slots()
                     .any(|it| it.0.some().is_ref() && it.1 == Some(arg));
-        }
-        if plant!(false, "go-argument-swap" => matches!(&function.params[..], [one, other] if one.ty == other.ty))
-            && let [.., _, _] = &body.args[..]
-        {
-            let last = body.args.len() - 1;
-            body.args.swap(last - 1, last);
         }
         let lender = |loan: Option<Arg>| match loan {
             Some(Arg::Receiver) => lenders[0].clone(),
@@ -1031,7 +995,7 @@ impl Writer<'_> {
             false => format!("static inline void {shim}({params}) {{\n{call}}}\n"),
         };
         self.shims += &format!("#cgo nocallback {shim}\n");
-        if !is_kept || plant!(false, "go-kept" => true) {
+        if !is_kept {
             self.shims += &format!("#cgo noescape {shim}\n");
         }
 
@@ -1054,7 +1018,7 @@ impl Writer<'_> {
         }
         if has_status {
             let checked = "\tif err = failed_(int32(c.status)); err != nil {\n\t\treturn\n\t}\n";
-            ends = plant!(format!("{checked}{ends}"), "go-moved" => "\t_ = c\n".to_string());
+            ends = format!("{checked}{ends}");
         }
         code += &ends;
         let returned = go.returns(function);

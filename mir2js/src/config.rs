@@ -85,11 +85,7 @@ impl Source {
 
     /// Its MIR, whose heap has to be Rattle's own.
     fn program(&self) -> Result<Program> {
-        #[cfg(not(feature = "planted"))]
-        let mir = &self.mir;
-        #[cfg(feature = "planted")]
-        let mir = &crate::planted::mir(&self.mir);
-        let mut program = parse::parse(mir)?;
+        let mut program = parse::parse(&self.mir)?;
         if !Types::new(&program).has_own_heap() {
             return Err("no translation for a program with an allocator of its own".into());
         }

@@ -17,7 +17,9 @@ mod boundary;
 mod config;
 mod emit;
 mod fold;
+mod library;
 mod map;
+mod modules;
 mod ops;
 mod planted;
 #[cfg(test)]
@@ -35,7 +37,9 @@ mod test;
 
 pub use config::{MAP, build, generate, write};
 pub use emit::Goal;
-pub use map::{Map, functions, marks};
+pub use library::{Library, MANIFEST};
+pub use map::Map;
+pub use modules::Module;
 pub use rattle_ir::proof::{mir, store};
 use rattle_ir::{arms, interface, layout, parse, syntax, types};
 
@@ -80,7 +84,7 @@ pub fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
         &emit::Request {
             interface: &interface::Interface::default(),
             stand_ins: &Default::default(),
-            exports: &[],
+            modules: &[],
             entries,
             goal: Goal::Speed,
             avx2: false,

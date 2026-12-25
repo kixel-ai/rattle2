@@ -562,12 +562,13 @@ impl<'t> Emitter<'t, '_> {
         }
         let symbol =
             planted!(self.options, WrongSymbol => format!("{symbol}_"), symbol.to_string());
-        Ok(format!(
+        let text = format!(
             "\n; {path}\ndefine {} @{symbol}({}) #0 {{\nentry:\n{}}}\n",
             result_text(way),
             own.join(", "),
             code.text
-        ))
+        );
+        Ok(self.defined(None, &symbol, &symbol, text))
     }
 
     // ---- We call C

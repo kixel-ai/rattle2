@@ -15,7 +15,7 @@ from Rattle.hls_playlist.crate.needs use
     master-render-alone-preserved-goal, media-tail-returns-goal, media-render-segments-init-goal,
     media-render-segments-preserved-goal, media-render-returns-goal, media-part_head-returns-goal,
     media-part_lines-loop-part-init-goal, media-part_lines-loop-part-preserved-goal, media-segment_lines-returns-goal,
-    media-segment_uri-returns-clause-calm-goal, media-segment_uri-returns-goal, media-suffix-returns-clause-calm-goal,
+    media-report-returns-goal, media-segment_uri-returns-clause-calm-goal, media-segment_uri-returns-goal, media-suffix-returns-clause-calm-goal,
     media-suffix-returns-goal
 from Rattle.hls_playlist.crate.proofs.Reading use
     alone, calmly, each-append, each-take, ends_as, named-calm, nowhere, on, on_tags, plain-calm, plainly, quiet-calm, same, still, text, token-calm, upto, url_line,
@@ -369,3 +369,16 @@ pub media-render-returns-clause-first {𝓁} : media-render-returns-clause-first
 media-render-returns-clause-first known =
     let (_, _, _, said) = known.segments.invariant in
     still said known.tail.ensures.value
+
+pub media-report-returns {𝓁} : media-report-returns-goal {𝓁}
+media-report-returns known = text known.write.ensures.value (λ _. refl)
+    ▸ upto (Tag true) known.if-is_included.out (elim known.if-is_included.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-then-is_included.ensures.value (λ _. refl))
+      | inr way ↦ same way.out-is
+    ])
+    ▸ calmly known.quote.ensures.value (quiet-calm 0 _ known.quote.ensures.quiet)
+    ▸ text known.write-2.ensures.value (λ _. refl)
+    ▸ calmly known.decimal.ensures.value (plain-calm _ known.decimal.ensures.plain)
+    ▸ text known.write-3.ensures.value (λ _. refl)
+    ▸ calmly known.decimal-2.ensures.value (plain-calm _ known.decimal-2.ensures.plain)
+    ▸ text known.push.ensures.value (λ _. refl)

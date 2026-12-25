@@ -1,0 +1,343 @@
+-- How far the includes are is what a full look at them says, after each step.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+mod Synced
+
+from Prim.Native.Nat use zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Traits.Cmp use list_cmp, list_eq, nat_cmp
+from Rattle.hls_include.crate.needs use
+    impl-Included-is_awaited-returns-goal, impl-Includes-on-add-requires-goal,
+    impl-Includes-on-invariant_of-self-goal, impl-Includes-on-remove-requires-goal,
+    impl-Includes-on-returns-clause-stays-goal,
+    impl-Includes-sync-add-requires-goal, impl-Includes-sync-invariant_of-self-goal,
+    impl-Includes-sync-listed-init-goal, impl-Includes-sync-listed-smaller-goal, impl-Includes-sync-returns-goal,
+    impl-Includes-sync-listed-preserved-goal, impl-Includes-sync-remove-in-Some-requires-goal,
+    impl-Publisher-offer-invariant_of-self-goal, impl-Publisher-offer-overflow_add-asked-goal,
+    impl-Publisher-offer-overflow_add-listable-goal, impl-Publisher-offer-overflow_sub-asked-goal,
+    impl-Publisher-offer-overflow_sub-listable-goal,
+    impl-Publisher-standing-returns-goal, put-returns-goal
+from Rattle.hls_include.specs.Lemmas.Maps use bit-fits, changes, removed, replaced, tally-altered, tally-any, tally-fits, tally-has
+from Rattle.hls_include.crate.proofs.Synced use Syncs, syncs-all, syncs-none, syncs-one
+from Rattle.hls_include.specs use
+    Named, Puts, at, bit, bit_of, can_list, goes_on, is_offline, is_pending, is_share, one_more, recount, some_is, stands, tally
+from Rattle.hls_include.types use
+    Include, Included, Share, Standing, Asked, In, Listable, Pending, Settled
+from Rattle.core.specs.Lemmas.Traits.Cmp use text_total
+from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
+from Rattle.std.specs.Collections.BTree use Alters, altered, entries, keyed, lookup
+from Rattle.std.specs.Lemmas.Ordered use lookup-altered
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, length, ltb, not, refl, true, ⊤, ◌&&◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- ---- Maps
+
+puts : {V : Type 0} (old new : Named V) (name : List ℕ) (added : Option (List ℕ × V)) (value : Option V)
+    → (at old name ≡ None → added ≡ keyed name value) → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp name) added value
+    → Puts old new name value
+puts old new name added value fills alters = (
+    λ other. ap (λ list. lookup (list_cmp nat_cmp other) list) alters.1
+        ∙ lookup-altered text_total name added value other (entries old) alters.0.0.ascends fills,
+    λ is. ap (λ list. tally is list + bit_of is (at old name)) alters.1
+        ∙ tally-altered is (list_cmp nat_cmp name) name added value (entries old) fills)
+
+pub put-returns {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    ⦃the-collections-btree_map-BTreeMap-kept_invariants : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄
+    → put-returns-goal {𝓁}
+put-returns g known =
+    let old = known.args.all.old in
+    let new = known.args.all.new in
+    let name = known.args.name in
+    elim known.match-value.branch [
+      | inl some ↦
+          let (was, alters) = some.insert.ensures.value in
+          let value = some.in-Some.field-0 in
+          rw (some.value-2-is, some.in-Some.is) (was, puts old new name (Some (name, value)) (Some value) (λ _. refl) alters)
+      | inr none ↦
+          let (was, alters) = rw none.as_slice.ensures.value at none.remove.ensures.removes in
+          rw (none.value-2-is, none.in-None.is) (was, puts old new name None None (λ _. refl) alters)
+    ]
+
+-- ---- One publisher
+
+pub impl-Publisher-standing-returns {𝓁} : impl-Publisher-standing-returns-goal {𝓁}
+impl-Publisher-standing-returns known =
+    let it = known.args.self.now in
+    let (asked, listable) = known.ranges.self-invariant.counted in
+    let any : ltb 0 it.asked ≡ some_is (is_share Asked) (entries it.renditions)
+          = ap (ltb 0) asked ∙ tally-any (is_share Asked) (entries it.renditions) in
+    let some : ltb 0 it.listable ≡ some_is (is_share In) (entries it.renditions)
+          = ap (ltb 0) listable ∙ tally-any (is_share In) (entries it.renditions) in
+    grind_qf only (any, some, known.eq.ensures.value, known.after-if-not-eq.branch)
+
+-- A count of the renditions with one of them put, or taken away.
+counted : {is : Share → Bool} {old new : Named Share} {key : List ℕ} {was share : Option Share} {count size less more : ℕ}
+    → count ≡ tally is (entries old) → (was ≡ at old key) × Puts old new key share → less ≡ bit_of is was → more ≡ bit_of is share
+    → size ≡ length (entries old) → size < 9223372036854775808
+    → (less ≤ count) × (count - less + more < 18446744073709551616) × (count - less + more ≡ tally is (entries new))
+counted {is} {old} {new} {key} {was} {share} held (found, puts) lost got sized small =
+    let has = tally-has is (list_cmp nat_cmp key) (entries old) in
+    let one : bit_of is was ≡ bit_of is (at old key) = ap (bit_of is) found in
+    let moves = puts.1 is in
+    let fits = tally-fits is (entries old) in
+    let most = bit-fits is share in
+    (omega only (held, lost, one, has), omega only (held, got, sized, small, fits, most), omega only (held, lost, got, one, has, moves))
+
+pub impl-Publisher-offer-overflow_sub-asked {𝓁} : impl-Publisher-offer-overflow_sub-asked-goal {𝓁}
+impl-Publisher-offer-overflow_sub-asked known =
+    (counted known.ranges.self-invariant.counted.0 known.put-was.ensures.value known.one.ensures.value refl known.len.ensures.value known.len.ensures.fits).0
+
+pub impl-Publisher-offer-overflow_add-asked {𝓁} : impl-Publisher-offer-overflow_add-asked-goal {𝓁}
+impl-Publisher-offer-overflow_add-asked known =
+    (counted known.ranges.self-invariant.counted.0 known.put-was.ensures.value known.one.ensures.value known.one-2.ensures.value known.len.ensures.value known.len.ensures.fits).1
+
+pub impl-Publisher-offer-overflow_sub-listable {𝓁} : impl-Publisher-offer-overflow_sub-listable-goal {𝓁}
+impl-Publisher-offer-overflow_sub-listable known =
+    (counted known.ranges.self-invariant.counted.1 known.put-was.ensures.value known.one-3.ensures.value refl known.len.ensures.value known.len.ensures.fits).0
+
+pub impl-Publisher-offer-overflow_add-listable {𝓁} : impl-Publisher-offer-overflow_add-listable-goal {𝓁}
+impl-Publisher-offer-overflow_add-listable known =
+    (counted known.ranges.self-invariant.counted.1 known.put-was.ensures.value known.one-3.ensures.value known.one-4.ensures.value known.len.ensures.value known.len.ensures.fits).1
+
+pub impl-Publisher-offer-invariant_of-self {𝓁} : impl-Publisher-offer-invariant_of-self-goal {𝓁}
+impl-Publisher-offer-invariant_of-self known = record {
+  counted =
+      let (asked, listable) = known.ranges.self-invariant.counted in
+      let size = known.len.ensures in
+      (
+        (counted asked known.put-was.ensures.value known.one.ensures.value known.one-2.ensures.value size.value size.fits).2,
+        (counted listable known.put-was.ensures.value known.one-3.ensures.value known.one-4.ensures.value size.value size.fits).2
+      );
+}
+
+-- ---- All includes
+
+-- Four numbers that are each equal.
+same_counts : (one other : Included) → one.all ≡ other.all → one.pending ≡ other.pending → one.offline ≡ other.offline
+    → one.listable ≡ other.listable → one ≡ other
+same_counts one other all pending offline listable = grind_qf (all, pending, offline, listable)
+
+in_all : Include → Bool
+in_all _ = true
+
+in_pending : Include → Bool
+in_pending it = is_pending (stands it)
+
+in_offline : Include → Bool
+in_offline it = is_offline (stands it)
+
+in_listable : Include → Bool
+in_listable it = can_list (stands it)
+
+-- What `one_more` adds, as `tally` counts it.
+adds : (it : Include) (rest : Included) → one_more (stands it) rest ≡ record {
+  all = bit_of in_all (Some it) + rest.all;
+  pending = bit_of in_pending (Some it) + rest.pending;
+  offline = bit_of in_offline (Some it) + rest.offline;
+  listable = bit_of in_listable (Some it) + rest.listable;
+}
+unfolding in_all in_pending in_offline in_listable
+adds it rest = refl
+
+-- One include went from `was` to `now`.
+stepped : (old new : Named Include) (key : List ℕ) (was now : Include) (before rest after : Included)
+    → at old key ≡ Some was → Puts old new key (Some now)
+    → before ≡ recount old → before ≡ one_more (stands was) rest → after ≡ one_more (stands now) rest → after ≡ recount new
+unfolding in_all in_pending in_offline in_listable
+stepped old new key was now before rest after here becomes full before-is after-is = same_counts after (recount new)
+    (by in_all (λ it. it.all) refl refl refl refl) (by in_pending (λ it. it.pending) refl refl refl refl) (by in_offline (λ it. it.offline) refl refl refl refl) (by in_listable (λ it. it.listable) refl refl refl refl)
+  where
+    by : (is : Include → Bool) (field : Included → ℕ)
+        → field (recount old) ≡ tally is (entries old) → field (recount new) ≡ tally is (entries new)
+        → field (one_more (stands was) rest) ≡ bit (is was) + field rest → field (one_more (stands now) rest) ≡ bit (is now) + field rest
+        → field after ≡ field (recount new)
+    by is field in-old in-new more less = omega (becomes.1 is, ap (bit_of is) here, ap field full, ap field before-is, ap field after-is)
+
+-- One that is there is counted, so that it can be taken away.
+taken : (all : Named Include) (key : List ℕ) (was : Include) → at all key ≡ Some was → (rest : Included) × (recount all ≡ one_more (stands was) rest)
+unfolding in_all in_pending in_offline in_listable
+taken all key was here = (recount rest, same_counts (recount all) (one_more (stands was) (recount rest))
+    (by in_all) (by in_pending) (by in_offline) (by in_listable))
+  where
+    rest : Named Include
+    rest = altered (list_cmp nat_cmp key) None None (entries all)
+    by : (is : Include → Bool) → tally is (entries all) ≡ bit (is was) + tally is (altered (list_cmp nat_cmp key) None None (entries all))
+    by is = omega (tally-altered is (list_cmp nat_cmp key) key None None (entries all) (λ _. refl), ap (bit_of is) here)
+
+-- There are no more of a kind than includes.
+abbrev Fits : Included → Type 0
+Fits it = (it.all < 9223372036854775808) × (it.pending < 9223372036854775808) × (it.offline < 9223372036854775808) × (it.listable < 9223372036854775808)
+
+all_fit : (all : Named Include) (size : ℕ) → size ≡ length (entries all) → size < 9223372036854775808 → Fits (recount all)
+unfolding in_all in_pending in_offline in_listable
+all_fit all size sized small = (by in_all, by in_pending, by in_offline, by in_listable)
+  where
+    by : (is : Include → Bool) → tally is (entries all) < 9223372036854775808
+    by is = omega (tally-fits is (entries all), sized, small)
+
+rest_fits : (standing : Standing) (rest : Included) → Fits (one_more standing rest) → Fits rest
+rest_fits standing rest (all, pending, offline, listable) = (omega all, omega pending, omega offline, omega listable)
+
+pub impl-Includes-on-remove-requires {𝓁} : impl-Includes-on-remove-requires-goal {𝓁}
+impl-Includes-on-remove-requires known =
+    let include = known.in-Some.field-0 in
+    let (here, _) = rw known.in-Some.is at known.get_mut.ensures.value in
+    let (rest, is) = taken known.args.self.old.all known.args.name.now include.old here in
+    (rest, known.ranges.self-invariant.counted ∙ is ∙ ap (λ it. one_more it rest) (sym known.standing.ensures.value))
+
+pub impl-Includes-on-add-requires {𝓁} : impl-Includes-on-add-requires-goal {𝓁}
+impl-Includes-on-add-requires known =
+    rest_fits known.standing.result known.borrow-remove.new
+        (subst Fits (sym known.ranges.self-invariant.counted ∙ known.remove.ensures.value)
+            (all_fit known.args.self.old.all known.len.result known.len.ensures.value known.len.ensures.fits))
+
+pub impl-Includes-on-invariant_of-self {𝓁} : impl-Includes-on-invariant_of-self-goal {𝓁}
+impl-Includes-on-invariant_of-self known = record {
+  counted =
+      let old = known.args.self.old in
+      let new = known.borrow-get_mut.new in
+      let name = known.args.name.now in
+      elim known.after-match-get_mut.branch [
+        | inl some ↦
+            let include = some.in-Some.field-0 in
+            let (here, alters) = rw some.in-Some.is at known.get_mut.ensures.value in
+            some.self-counts-is ∙ stepped old.all new name include.old include.new old.counts some.borrow-remove.new some.borrow-add.new here
+                (puts old.all new name None (Some include.new) (λ none. absurd (cc (here, none))) alters)
+                known.ranges.self-invariant.counted
+                (some.remove.ensures.value ∙ ap (λ it. one_more it some.borrow-remove.new) some.standing.ensures.value)
+                (some.add.ensures.value ∙ ap (λ it. one_more it some.borrow-remove.new)
+                    (some.standing-in-Some.ensures.value ∙ ap stands (sym some.end-include)))
+        | inr none ↦ none.self-counts-is ∙ known.ranges.self-invariant.counted
+            ∙ ap recount (sym (rw none.in-None.is at known.get_mut.ensures.value).1)
+      ];
+}
+
+pub impl-Included-is_awaited-returns {𝓁} : impl-Included-is_awaited-returns-goal {𝓁}
+unfolding in_pending in_offline in_listable
+impl-Included-is_awaited-returns known all is =
+    let pending = ap (λ it. ltb 0 it.pending) is ∙ tally-any in_pending (entries all) in
+    let offline = ap (λ it. ltb 0 it.offline) is ∙ tally-any in_offline (entries all) in
+    let listable = ap (λ it. ltb 0 it.listable) is ∙ tally-any in_listable (entries all) in
+    grind_qf only (pending, offline, listable, known.after-if-pending-gt0.branch)
+
+pub impl-Includes-on-returns-clause-stays {𝓁} : impl-Includes-on-returns-clause-stays-goal {𝓁}
+impl-Includes-on-returns-clause-stays known other differs =
+    let old = known.args.self.old in
+    let new = known.borrow-get_mut.new in
+    let name = known.args.name.now in
+    rw known.end-self (elim known.after-match-get_mut.branch [
+      | inl some ↦
+          let include = some.in-Some.field-0 in
+          let (here, alters) = rw some.in-Some.is at known.get_mut.ensures.value in
+          elim (replaced old.all new name include.old include.new here alters other) [
+            | inl (same, _) ↦ absurd (differs same)
+            | inr (_, still) ↦ still
+          ]
+      | inr none ↦ ap (λ all. at all other) (rw none.in-None.is at known.get_mut.ensures.value).1
+    ])
+
+-- ---- Another catalog
+
+-- One was put, and what was there under its name is taken away.
+renewed : (old new : Named Include) (key : List ℕ) (now was : Include) (mid : Included) → Puts old new key (Some now)
+    → mid ≡ one_more (stands now) (recount old) → at old key ≡ Some was → mid ≡ one_more (stands was) (recount new)
+unfolding in_all in_pending in_offline in_listable
+renewed old new key now was mid puts more here = more ∙ same_counts (one_more (stands now) (recount old)) (one_more (stands was) (recount new))
+    (by in_all) (by in_pending) (by in_offline) (by in_listable)
+  where
+    by : (is : Include → Bool) → bit (is now) + tally is (entries old) ≡ bit (is was) + tally is (entries new)
+    by is = omega (puts.1 is, ap (bit_of is) here)
+
+added : (old new : Named Include) (key : List ℕ) (now : Include) (mid : Included) → Puts old new key (Some now)
+    → mid ≡ one_more (stands now) (recount old) → at old key ≡ None → mid ≡ recount new
+unfolding in_all in_pending in_offline in_listable
+added old new key now mid puts more here = more ∙ same_counts (one_more (stands now) (recount old)) (recount new)
+    (by in_all) (by in_pending) (by in_offline) (by in_listable)
+  where
+    by : (is : Include → Bool) → bit (is now) + tally is (entries old) ≡ tally is (entries new)
+    by is = omega (puts.1 is, ap (bit_of is) here)
+
+counted_with : {before after : Included} {all : Named Include} {standing : Standing} (include : Include) → after ≡ one_more standing before
+    → standing ≡ stands include → before ≡ recount all → after ≡ one_more (stands include) (recount all)
+counted_with include more is same = more ∙ ap (λ it. one_more it _) is ∙ ap (one_more _) same
+
+-- What is left once one of a kind is taken away is known.
+taken_is : (standing : Standing) (one other : Included) → one_more standing one ≡ one_more standing other → one ≡ other
+taken_is standing one other same = same_counts one other (omega (ap (λ it. it.all) same)) (omega (ap (λ it. it.pending) same))
+    (omega (ap (λ it. it.offline) same)) (omega (ap (λ it. it.listable) same))
+
+pub impl-Includes-sync-listed-init {𝓁} : impl-Includes-sync-listed-init-goal {𝓁}
+impl-Includes-sync-listed-init known =
+    let empty : known.borrow-replace.new ≡ [] = known.replace-old.ensures.unnamed-2 ∙ known.new.ensures.value in
+    (known.new-counts.ensures.value ∙ ap recount (sym empty), known.len.ensures.valid.ascends,
+        λ name. subst (λ old. Syncs known.args.self.old.all known.args.listing.field-0 old known.borrow-replace.new known.args.listing.field-0 name)
+            (sym known.replace-old.ensures.value) (syncs-none known.args.self.old.all known.args.listing.field-0 known.borrow-replace.new empty name))
+
+pub impl-Includes-sync-add-requires {𝓁} : impl-Includes-sync-add-requires-goal {𝓁}
+impl-Includes-sync-add-requires known = subst Fits (sym known.listed.invariant.0)
+    (all_fit known.listed.self-all known.len-in-Some.result known.len-in-Some.ensures.value known.len-in-Some.ensures.fits)
+
+pub impl-Includes-sync-remove-in-Some-requires {𝓁} : impl-Includes-sync-remove-in-Some-requires-goal {𝓁}
+impl-Includes-sync-remove-in-Some-requires known =
+    let (was, put) = known.put.ensures.value in
+    let old = known.in-Some-put.field-0 in
+    (recount known.borrow-put.new, renewed known.listed.self-all known.borrow-put.new known.in-Some.field-0.0 known.match-remove.include old
+        known.borrow-add.new put (counted_with known.match-remove.include known.add.ensures.value known.standing.ensures.value known.listed.invariant.0)
+        (sym was ∙ known.in-Some-put.is) ∙ ap (λ it. one_more it (recount known.borrow-put.new)) (sym known.standing-in-Some.ensures.value))
+
+pub impl-Includes-sync-listed-preserved {𝓁} : impl-Includes-sync-listed-preserved-goal {𝓁}
+impl-Includes-sync-listed-preserved known =
+    let (was, put) = known.put.ensures.value in
+    let old = known.listed.self-all in
+    let new = known.borrow-put.new in
+    let name = known.in-Some.field-0.0 in
+    let reference = known.in-Some.field-0.1 in
+    let include = known.match-remove.include in
+    let (counts, ascends, all) = known.listed.invariant in
+    let more = counted_with include known.add.ensures.value known.standing.ensures.value counts in
+    let begins = rw known.in-Some.is at known.pop_first.ensures.value in
+    let (had, alters) = rw known.as_slice.ensures.value at known.remove.ensures.removes in
+    let anew : Include = record { reference = reference; place = Pending; } in
+    let gets : Some include ≡ goes_on (at known.listed.old name) (Some reference) = elim known.match-remove.branch [
+      | inl some ↦
+          let it = some.in-Some-remove.field-0 in
+          let here : at known.listed.old name ≡ Some it = sym had ∙ some.in-Some-remove.is in
+          elim some.if-eq.branch [
+            | inl same ↦
+                let is : list_eq eqb it.reference reference ≡ true = grind_qf only (some.eq.ensures.value, same.if-eq.is) in
+                ap Some (some.include-is ∙ same.include-is) ∙ ap (λ on. Some (cond on it anew)) (sym is) ∙ ap (λ was. goes_on was (Some reference)) (sym here)
+            | inr other ↦
+                let is : list_eq eqb it.reference reference ≡ false = grind_qf only (some.eq.ensures.value, other.if-eq.is) in
+                ap Some (some.include-is ∙ other.include-is) ∙ ap (λ on. Some (cond on it anew)) (sym is) ∙ ap (λ was. goes_on was (Some reference)) (sym here)
+          ]
+      | inr none ↦ ap Some none.include-is ∙ ap (λ was. goes_on was (Some reference)) (sym (sym had ∙ none.in-None-remove.is))
+    ] in
+    (elim known.after-match-put.branch [
+      | inl some ↦
+          let it = some.in-Some-put.field-0 in
+          some.self-counts-is ∙ taken_is (stands it) some.borrow-remove-in-Some.new (recount new)
+              (ap (λ standing. one_more standing some.borrow-remove-in-Some.new) (sym some.standing-in-Some.ensures.value)
+                  ∙ sym some.remove-in-Some.ensures.value ∙ renewed old new name include it known.borrow-add.new put more (sym was ∙ some.in-Some-put.is))
+      | inr none ↦ none.self-counts-is ∙ added old new name include known.borrow-add.new put more (sym was ∙ none.in-None-put.is)
+    ], (rw begins at ascends).1,
+        syncs-one known.args.self.old.all known.args.listing.field-0 known.listed.old old known.borrow-remove.new new known.listed.listed
+            known.borrow-pop_first.new name reference include begins ascends (removed known.listed.old known.borrow-remove.new name alters)
+            (changes old new name (Some include) put.0) gets all)
+
+pub impl-Includes-sync-listed-smaller {𝓁} : impl-Includes-sync-listed-smaller-goal {𝓁}
+impl-Includes-sync-listed-smaller known = omega (ap length (rw known.in-Some.is at known.pop_first.ensures.value))
+
+pub impl-Includes-sync-invariant_of-self {𝓁} : impl-Includes-sync-invariant_of-self-goal {𝓁}
+impl-Includes-sync-invariant_of-self known = record { counted = known.listed.invariant.0; }
+
+pub impl-Includes-sync-returns {𝓁} : impl-Includes-sync-returns-goal {𝓁}
+impl-Includes-sync-returns known _ name =
+    let first = known.args.self.old.all in
+    let listed = known.args.listing.field-0 in
+    ap (λ it. at it.all name) known.end-self
+        ∙ syncs-all first listed known.listed.old known.listed.self-all known.listed.listed (rw known.in-None.is at known.pop_first.ensures.value).0 name
+            (known.listed.invariant.2 name)

@@ -162,58 +162,29 @@ fn the_bases_worktree_is_swoles_own_of_that_commit() {
     assert_eq!(found("aaaa"), None);
 }
 
-fn roots() -> Roots {
-    let ours = (PathBuf::from("/repo/rattle/slab"), "rattle/slab".to_owned());
-    let library = (PathBuf::from("/theirs/library"), "library".to_owned());
-    vec![
-        ("/crates/slab/".to_owned(), ours),
-        ("/rattle/rattle/library/".to_owned(), library),
-    ]
-}
-
 #[test]
-fn a_mark_leads_to_the_line_that_the_compiler_says() {
-    let lines = "fn 1f slab::f\n/crates/slab/src/store.rt\n100 7\n101 9\n\
-                 fn 2f core::g\n/rattle/rattle/library/core/src/num.rt\n5 3\n";
-    let marks = [
-        ("slab::f", vec![Some(101), None, Some(102), Some(100)]),
-        ("core::g", vec![Some(5)]),
-        // Nothing says where it is.
-        ("slab::unknown", vec![Some(100)]),
-    ];
-    let marks = marks.map(|it| (it.0.to_owned(), it.1));
-    let places = joined(marks.into(), lines, &roots()).expect("it's what the compiler writes");
-    let line = |it: &Option<Place>| it.as_ref().map(|it| it.line);
-    let of_f: Vec<_> = places["slab::f"].iter().map(line).collect();
-    assert_eq!(of_f, [Some(9), None, None, Some(7)]);
-    let expected = Place {
-        file: "/theirs/library/core/src/num.rt".into(),
-        name: "library/core/src/num.rt".to_owned(),
-        line: 3,
+fn a_file_is_ours_or_of_rattles_library() {
+    let written = |file: &str| lines::Written {
+        file: file.to_owned(),
+        statements: vec![Some(3), None],
+        ..Default::default()
     };
-    assert_eq!(places["core::g"], [Some(expected)]);
-    assert!(!places.contains_key("slab::unknown"));
-}
-
-#[test]
-fn two_functions_with_one_name_are_told_apart_or_have_no_line() {
-    let lines = "fn 1f slab::f\n/crates/slab/src/a.rt\n100 7\nfn 2f slab::f\n/crates/slab/src/b.rt\n100 8\n";
-    let marks = ["slab::f", "slab::f#2f"].map(|it| (it.to_owned(), vec![Some(100)]));
-    let places = joined(marks.into(), lines, &roots()).expect("it's what the compiler writes");
-    assert!(!places.contains_key("slab::f"));
-    let place = places["slab::f#2f"][0].as_ref().expect("its id says which");
-    assert_eq!(
-        (place.name.as_str(), place.line),
-        ("rattle/slab/src/b.rt", 8)
-    );
-}
-
-#[test]
-fn what_the_compiler_never_writes_is_refused() {
-    let marks = || BTreeMap::from([("slab::f".to_owned(), vec![Some(1)])]);
-    let refused = |lines: &str| joined(marks(), lines, &roots()).is_err();
-    assert!(refused("slab::f\n/crates/slab/src/a.rt\n"));
-    assert!(refused("fn 1f slab::f\n"));
-    assert!(refused("fn 1f slab::f\n/crates/slab/src/a.rt\n1\n"));
-    assert!(refused("fn 1f slab::f\n/crates/other/src/a.rt\n1 1\n"));
+    let lines = [
+        ("slab::f", written("rattle/slab/src/store.rt")),
+        ("core::g", written("library/core/src/num.rt")),
+    ];
+    let lines = Written(lines.map(|it| (it.0.to_owned(), it.1)).into());
+    let places = placed(lines, Path::new("/repo"), Path::new("/theirs"));
+    let expected = |file: &str, name: &str| {
+        let place = Place {
+            file: file.into(),
+            name: name.to_owned(),
+            line: 3,
+        };
+        vec![Some(place), None]
+    };
+    let ours = expected("/repo/rattle/slab/src/store.rt", "rattle/slab/src/store.rt");
+    assert_eq!(places["slab::f"], ours);
+    let theirs = expected("/theirs/library/core/src/num.rt", "library/core/src/num.rt");
+    assert_eq!(places["core::g"], theirs);
 }

@@ -1,5 +1,6 @@
 //! `replay LANGUAGE FOLDER`: writes C, C++ or Python to stdout, as LANGUAGE says, that makes each call which Rattle's interpreter
-//! recorded of a crate, and compares each answer. FOLDER is the crate's own in `rattle/`. `python-names` is the Python that passes
+//! recorded of a crate, and compares each answer. FOLDER is the crate's own in `rattle/`, or `ffi`, whose library has several: that
+//! makes the calls of each one. `python-names` is the Python that passes
 //! each argument by its name. With `--outline`, it writes what the header of C or C++ declares instead.
 //!
 //! It knows the C ABI and the names in each language, and never reads the glue.
@@ -16,10 +17,13 @@ mod python;
 mod refused;
 mod walk;
 
+use serde_json::{Value, json};
 use snek_ffi::abi::Abi;
-use snek_ffi::ir::{Function, Int, Type};
-use std::path::PathBuf;
+use snek_ffi::ir::{Api, Function, Int, Type};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use walk::Recorded;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -27,33 +31,111 @@ type Error = Box<dyn std::error::Error>;
 const LATER: &str =
     r#"{"call":"Journal::bytes","args":[{"object":"journal of the last"}],"result":"0907"}"#;
 
-/// Leaves out the calls of what a language doesn't get, and what only they made or changed. It gives how many.
-fn leave_out(calls: &mut Vec<serde_json::Value>, paths: &[&str]) -> Result<usize, Error> {
-    let later: serde_json::Value = serde_json::from_str(LATER)?;
-    let names = paths.iter().map(|it| {
-        let mut parts = it.rsplit("::");
-        let name = parts.next().unwrap_or_default();
-        let owner = parts.next().map(|it| it.trim_start_matches("impl-"));
-        match owner.filter(|it| it.starts_with(char::is_uppercase)) {
-            Some(owner) => format!("{owner}::{name}"),
-            None => name.to_string(),
-        }
-    });
-    let names: Vec<String> = names.collect();
+/// How many of a crate's calls `ffi`'s library has no function for, with the calls that take what only those make. It exports a part of each.
+const NOT_IN_FFI: [(&str, usize); 4] = [
+    ("moq_wire", 257),
+    ("slab", 19),
+    ("moq_auth", 10),
+    ("moq_mux_core", 69),
+];
+
+/// What a crate's `calls.txt` has.
+fn recorded(folder: &Path, module: Option<String>) -> Result<Recorded, Error> {
+    let calls = std::fs::read_to_string(folder.join("mir/calls.txt"))?;
+    let calls = calls.lines().enumerate();
+    let calls = calls.map(|(n, it)| Ok::<_, Error>((n + 1, serde_json::from_str(it)?)));
+    let of = folder.file_name().and_then(|it| it.to_str());
+    Ok(Recorded {
+        module,
+        of: of.ok_or("a folder without a name")?.into(),
+        calls: calls.collect::<Result<_, _>>()?,
+    })
+}
+
+/// Leaves out some calls, and those that take what only they made or changed. It fails if those aren't `count`.
+fn leave_out(
+    all: &mut Recorded,
+    count: usize,
+    is_left_out: impl Fn(&Recorded, &str) -> bool,
+) -> Result<(), Error> {
+    let later: Value = serde_json::from_str(LATER)?;
+    let mut calls = std::mem::take(&mut all.calls);
     let before = calls.len();
-    calls.retain(|it| {
-        it["call"]
-            .as_str()
-            .is_none_or(|it| !names.iter().any(|name| name == it))
-    });
-    calls.retain(|it| *it != later);
-    let text: String = calls.iter().map(|it| it["result"].to_string()).collect();
-    calls.retain(|it| {
-        it["drop"]
-            .as_str()
-            .is_none_or(|it| text.contains(&format!("{{\"object\":\"{it}\"}}")))
-    });
-    Ok(before - calls.len())
+    let named = |it: &str| json!({ "object": it }).to_string();
+    let objects: BTreeSet<String> = (calls.iter())
+        .filter_map(|(_, it)| it["result"]["object"].as_str().map(named))
+        .collect();
+    calls.retain(|(_, it)| it["call"].as_str().is_none_or(|it| !is_left_out(all, it)));
+    calls.retain(|(_, it)| *it != later);
+    // Each may have made what another takes, and that one something else.
+    loop {
+        let made: String = calls.iter().map(|it| it.1["result"].to_string()).collect();
+        let len = calls.len();
+        calls.retain(|(_, it)| {
+            let args = it["args"].to_string();
+            let of_drop = it["drop"].as_str().map(named);
+            of_drop.is_none_or(|it| made.contains(&it))
+                && !objects
+                    .iter()
+                    .any(|it| args.contains(it) && !made.contains(it))
+        });
+        if calls.len() == len {
+            break;
+        }
+    }
+    let left_out = before - calls.len();
+    all.calls = calls;
+    if left_out != count {
+        let of = &all.of;
+        return Err(format!("{left_out} calls of {of} were left out, and not {count}").into());
+    }
+    Ok(())
+}
+
+/// The calls of each crate of a library, but for those of what it doesn't export.
+fn of_library(folder: &Path, api: &Api) -> Result<Vec<Recorded>, Error> {
+    let mut all = Vec::new();
+    for module in mir2rs::Library::read(folder)?.modules {
+        let counted = NOT_IN_FFI.iter().find(|it| it.0 == module.of);
+        let count = counted.ok_or_else(|| format!("no count for {}", module.of))?;
+        let mut one = recorded(&Path::new("rattle").join(&module.of), module.name)?;
+        leave_out(&mut one, count.1, |all, name| {
+            !api.all().any(|(_, it)| all.is(it, name))
+        })?;
+        all.push(one);
+    }
+    Ok(all)
+}
+
+/// The calls of one crate, but for those of what a language doesn't get.
+fn of_crate(
+    folder: &Path,
+    language: &str,
+    refused: &[&'static str],
+) -> Result<Vec<Recorded>, Error> {
+    let mut one = recorded(folder, None)?;
+    if folder.ends_with("boundary") {
+        let mut paths = refused.to_vec();
+        paths.extend(refused::left_out());
+        let names = paths.iter().map(|it| {
+            let mut parts = it.rsplit("::");
+            let name = parts.next().unwrap_or_default();
+            let owner = parts.next().map(|it| it.trim_start_matches("impl-"));
+            match owner.filter(|it| it.starts_with(char::is_uppercase)) {
+                Some(owner) => format!("{owner}::{name}"),
+                None => name.to_string(),
+            }
+        });
+        let names: Vec<String> = names.collect();
+        // Each of what no language gets, `LATER` and the drop of a `Loan`.
+        let count = match language {
+            "go" => 24,
+            "python" => 27,
+            _ => 19,
+        };
+        leave_out(&mut one, count, |_, name| names.iter().any(|it| it == name))?;
+    }
+    Ok(vec![one])
 }
 
 fn write() -> Result<(), Error> {
@@ -77,10 +159,6 @@ fn write() -> Result<(), Error> {
         print!("{outline}");
         return Ok(());
     }
-    let calls = std::fs::read_to_string(folder.join("mir/calls.txt"))?;
-    let mut calls: Vec<serde_json::Value> = (calls.lines())
-        .map(serde_json::from_str)
-        .collect::<Result<_, _>>()?;
     // The Python that passes names is no language of its own.
     let is_named = language == "python-names";
     let language = language.trim_end_matches("-names");
@@ -88,25 +166,10 @@ fn write() -> Result<(), Error> {
         true => by_language::refused_by(language),
         false => &[],
     };
-    // How many calls are left out. Of `boundary`, that is each of what no language gets, `later` and the drop of a `Loan`.
-    let count = match (is_boundary, language) {
-        (true, "go") => 24,
-        (true, "python") => 27,
-        (true, _) => 19,
-        (false, _) => 0,
+    let calls = match folder.join(snek_ffi::MANIFEST).exists() {
+        true => of_library(&folder, &library.api)?,
+        false => of_crate(&folder, language, refused)?,
     };
-    let mut left_out = refused.to_vec();
-    left_out.extend(refused::left_out().filter(|_| is_boundary));
-    match leave_out(&mut calls, &left_out)? {
-        n if n == count => {}
-        n => {
-            return Err(format!(
-                "{n} calls of {} were left out, and not {count}",
-                library.name
-            )
-            .into());
-        }
-    }
     // The functions that have a file in `mir/` with an answer for each line of `cases.txt`.
     let mut answered: Vec<&Function> = Vec::new();
     for it in &library.api.functions {

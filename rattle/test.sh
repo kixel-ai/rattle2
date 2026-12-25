@@ -22,7 +22,7 @@ mkdir -p "$work/cache" "$work/one/rattle"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/rattle2" "$work/cache/rattle2"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
 cp flake.nix flake.lock rust-toolchain.toml snek.toml "$work/one"
-cp -r rattle/{sandbox.sh,print.sh,interpret.sh,steps.py,cases.py,mirtext,interpret} "$work/one/rattle"
+cp -r rattle/{sandbox.sh,print.sh,interpret.sh,steps.py,cases.py,mirtext,interpret,lines} "$work/one/rattle"
 printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$snek" >"$work/one/rattle/snek.sh"
 # Its releases are folders.
 mkdir "$work/github"
@@ -149,6 +149,13 @@ says '`just upload shipped` uploads it'
 "$snek" upload >"$work/log" 2>&1 || fail "an upload"
 says 'uploaded the MIR of shipped'
 "$snek" upload --check >"$work/log" 2>&1 || fail "a release lacks what was uploaded"
+"$snek" lines shipped >"$work/log" 2>&1 || fail "the lines of a program"
+says 'wrote rattle/test_shipped/lines.sha256'
+if "$snek" upload --check >"$work/log" 2>&1; then fail "a release has lines that nobody uploaded"; fi
+says 'has the lines of shipped'
+"$snek" upload >"$work/log" 2>&1 || fail "an upload of lines"
+says 'uploaded the lines of shipped'
+"$snek" upload --check >"$work/log" 2>&1 || fail "a release lacks the lines that were uploaded"
 "$snek" mir test_shipped >"$work/program.mir"
 
 # A host that only fetched it has the same bytes, and nothing proven.
@@ -157,6 +164,7 @@ mkdir "$work/elsewhere"
 ln -s "$work/cache/rattle2" "$work/elsewhere/rattle2"
 elsewhere fetch || fail "a fetch"
 says 'fetched the MIR of shipped, which proves nothing here'
+says 'fetched the lines of shipped, which proves nothing here'
 elsewhere mir test_shipped || fail "it isn't there"
 cmp "$work/log" "$work/program.mir" || fail "it fetched other bytes"
 cp -r . "$work/clone"
@@ -193,6 +201,18 @@ says 'DIFFERS rattle/test_shipped/mir/program.sha256'
 says '`just mir shipped` writes'
 if elsewhere fetch; then fail "a fetch found a wrong hash"; fi
 rm -r "$beside" && cp -r "$work/beside" "$beside"
+# Lines that nobody found, and those of another proof.
+lines=rattle/test_shipped/lines.sha256
+cp "$lines" "$work/lines"
+sed -i '$s/^[0-9a-f]*/'"$(printf '0%.0s' {1..64})"'/' "$lines"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed the hash of no lines"; fi
+says 'DIFFERS rattle/test_shipped/lines.sha256'
+sed '1s/^[0-9a-f]*/'"$(printf '0%.0s' {1..64})"'/' "$work/lines" >"$lines"
+if elsewhere fetch; then fail "a fetch took the lines of another proof"; fi
+says 'is of another proof or other sources'
+"$snek" prove --write >"$work/log" 2>&1 || fail "--write of lines"
+says 'wrote rattle/test_shipped/lines.sha256'
+cmp "$lines" "$work/lines" || fail "--write found other lines"
 # A merge can leave the interface of one proof beside the sources of another.
 echo 'crate other' >>"$beside/interface.txt"
 if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed the interface of another proof"; fi

@@ -31,6 +31,28 @@ pub struct Epoch {
     resets: u64,
 }
 
+/// How a URL names a segment.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum By {
+    /// By its number, as media playlists do.
+    Number(u64),
+    /// By the start of its media in milliseconds, as manifests do.
+    Millis(u64),
+}
+
+/// How far a rendition is, which decides whether others wait for it, and whether they list it.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Standing {
+    /// Whether more rows arrive.
+    pub phase: Phase,
+    /// Whether the newest track has rows, which the manifest needs.
+    pub has_rows: bool,
+    /// Whether the playlist has rows of tracks before that one.
+    pub has_older: bool,
+    /// Whether the newest track's init segment is built.
+    pub has_init: bool,
+}
+
 /// The tracks of one rendition. Each time is one of the track that is read.
 ///
 /// Only one of its tracks is read at a time. That one numbers segments, and leaves the numbers after its last segment to the next.
@@ -96,6 +118,15 @@ fn init_one(tracks: &mut VecDeque<Track>, id: u64, init: Option<Token>)
             return;
         }
         at += 1;
+    }
+}
+
+fn is_named(init: &Option<Token>, name: &[u8]) -> bool
+    ensures { result ≡ specs.is_named name.now init.now }
+{
+    match init {
+        Some(init) => init.bytes() == name,
+        None => false,
     }
 }
 
@@ -456,6 +487,82 @@ impl Tracks {
         }
     }
 
+    /// How far it is.
+    pub fn standing(&self) -> Standing
+        ensures { specs.IsStanding self.now result }
+    {
+        let (held, inherited) = self.held();
+        Standing {
+            phase: self.phase(),
+            has_rows: held.len() > inherited,
+            has_older: inherited > 0,
+            has_init: self.init().is_some(),
+        }
+    }
+
+    /// Whether the newest track has this segment, or one after it.
+    fn has_reached(&self, tag: &[u8], by: By) -> bool
+        ensures { result ≡ true → specs.HasReached tag.now by (specs.entries self.now) }
+    {
+        if self.next.is_some() {
+            return false;
+        }
+        'reached: for listed in self.held().0 {
+            let is_later = match by {
+                By::Number(segment) => listed.row.segment >= segment,
+                By::Millis(millis) => !listed.row.is_gap() && listed.row.media / 1_000_000 >= millis as u128,
+            };
+            if is_later && !listed.is_inherited && listed.tag().bytes() == tag {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether the segment that a URL names may still come, so that a request for it waits: it isn't there, neither is a later one of
+    /// the newest track, and more rows arrive.
+    pub fn awaits(&self, tag: &[u8], by: By) -> bool
+        ensures { result ≡ true → specs.IsGoing self.now × specs.IsMissing tag.now by (specs.entries self.now) }
+        ensures not { result ≡ false → (¬ specs.IsGoing self.now) ⊎ specs.IsThere self.now tag.now by }
+    {
+        if self.phase() != Phase::Live || self.has_reached(tag, by) {
+            return false;
+        }
+        match by {
+            By::Number(segment) => {
+                self.find(tag, segment).is_none() && self.find_cut(tag, segment).is_none() && self.find_open(tag, segment).is_none()
+            }
+            By::Millis(millis) => self.find_at(tag, millis).is_none(),
+        }
+    }
+
+    /// Whether the playlist still has the track that is read, or will. One that another replaced leaves it with its last row, once it
+    /// ended.
+    fn lists_now(&self) -> bool
+        ensures { result ≡ specs.lists_now self.now }
+    {
+        !self.is_stale && (self.next.is_none() || !self.now.is_over() || self.now.window().len() > 0)
+    }
+
+    /// The `id` of the source whose init segment has this name, for the URL that a playlist has for it. `None` if there is none, or
+    /// the newest's isn't built yet.
+    pub fn init_source(&self, name: &[u8]) -> Option<u64>
+        ensures { result ≡ specs.named name.now (specs.inits self.now) }
+    {
+        'before: for track in &self.before {
+            if is_named(track.init(), name) {
+                return Some(track.source().id);
+            }
+        }
+        if self.lists_now() && is_named(self.now.init(), name) {
+            return Some(self.now.source().id);
+        }
+        match &self.next {
+            Some(next) => if is_named(&next.init, name) { Some(next.source.id) } else { None },
+            None => None,
+        }
+    }
+
     /// The segment of the newest track that isn't complete, if a playlist may list its parts.
     pub fn open(&self) -> Option<Open<'_>>
         ensures { (it : _) → result ≡ Some it → (track : _) × (specs.newest_track self.now ≡ Some track) × specs.HasOpen track (Some it) }
@@ -715,7 +822,7 @@ impl Tracks {
             all.push(self.now.source().id);
             return all;
         };
-        if !self.now.is_over() || !self.is_stale && self.now.window().len() > 0 {
+        if !self.now.is_over() || self.lists_now() {
             all.push(self.now.source().id);
         }
         all.push(next.source.id);

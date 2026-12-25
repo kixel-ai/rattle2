@@ -2,6 +2,7 @@
 
 use crate::pkg::Package;
 use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 type Result<T> = std::result::Result<T, String>;
@@ -61,9 +62,16 @@ pub fn json_from(store: &Path, folder: &Path) -> Result<Vec<u8>> {
     let help = "`just fetch` gets it, or on x86-64 Linux `just mir` proves it";
     let packed =
         std::fs::read(&path).map_err(|_| format!("this host lacks the package {hash}; {help}"))?;
-    let json = zstd::decode_all(&packed[..]).ok();
-    json.filter(|it| hash_of(it) == hash)
+    unpacked(&packed)
+        .filter(|it| hash_of(it) == hash)
         .ok_or_else(|| format!("{} is damaged; {help}", path.display()))
+}
+
+fn unpacked(packed: &[u8]) -> Option<Vec<u8>> {
+    let mut json = Vec::new();
+    let mut decoder = ruzstd::decoding::StreamingDecoder::new(packed).ok()?;
+    decoder.read_to_end(&mut json).ok()?;
+    Some(json)
 }
 
 /// The package of the crate in this folder.

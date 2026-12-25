@@ -71,6 +71,9 @@ opt-level = 3
 [profile.dev.package.zstd-sys]
 opt-level = 3
 
+[profile.dev.package.ruzstd]
+opt-level = 3
+
 # The build of each generated crate translates its MIR, for each target of `snek test`, and `snek test` does it for the keys of its
 # passes. The tests of `mir2js` translate the largest crates. All that takes ten times as long without optimizations.
 [profile.dev.package.mir2js]
@@ -99,4 +102,7 @@ opt-level = 1
 opt-level = 3
 
 [profile.release.package.rattle-ir]
+opt-level = 3
+
+[profile.release.package.ruzstd]
 opt-level = 3

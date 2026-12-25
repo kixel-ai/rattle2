@@ -1,0 +1,105 @@
+//! What servers gave us in NEW_TOKEN frames, for later connections to them.
+//!
+//! The servers of the names that were used last are kept, each with its newest tokens. A token is used once, the oldest first.
+//! A lookup hashes the name by SipHash-2-4, and copies nothing of the token. Storing for a new name keeps two copies of the name.
+
+use moq_dial::names::{Names, Seeds};
+use std::collections::{BTreeMap, VecDeque};
+
+#[derive(Drop)]
+pub(crate) struct Server {
+    /// Where it is in `used`.
+    pub stamp: u64,
+    /// Never empty.
+    pub tokens: VecDeque<Vec<u8>>,
+}
+
+#[derive(Drop)]
+pub struct TokenCache {
+    most_servers: usize,
+    most_tokens: usize,
+    servers: Names<Server>,
+    /// Which name was used when, the longest ago first.
+    used: BTreeMap<u64, Vec<u8>>,
+    /// Above all of the stamps.
+    next: u64,
+    ghost few: { specs.size servers ≤ most_servers },
+    ghost short: { (name : _) → length (specs.tokens (specs.at servers name)) ≤ most_tokens },
+}
+
+impl TokenCache {
+    pub fn new(seeds: Seeds, most_servers: usize, most_tokens: usize) -> TokenCache {
+        TokenCache { most_servers, most_tokens, servers: Names::new(seeds), used: BTreeMap::new(), next: 0 }
+    }
+
+    /// How many servers it has tokens of.
+    pub fn len(&self) -> usize
+        ensures { (result ≡ specs.size self.now.servers) × (result ≤ self.now.most_servers) }
+    {
+        self.servers.len()
+    }
+
+    /// Keeps a token, and forgets the server's oldest one if it has too many, or the server that was used the longest ago.
+    pub fn store(&mut self, name: &[u8], token: Vec<u8>)
+        ensures { (self.new.most_servers ≡ self.old.most_servers) × (self.new.most_tokens ≡ self.old.most_tokens) }
+        ensures others { (other : _) → specs.same_bytes name.now other ≡ false → specs.no_more (specs.at self.new.servers other) (specs.at self.old.servers other) }
+    {
+        if self.most_servers == 0 || self.most_tokens == 0 {
+            return;
+        }
+        if let Some(server) = self.servers.get_mut(name) {
+            server.stamp = restamp(&mut self.used, &mut self.next, Some(server.stamp), name);
+            if server.tokens.len() >= self.most_tokens {
+                server.tokens.pop_front();
+            }
+            server.tokens.push_back(token);
+            return;
+        }
+        if self.servers.len() >= self.most_servers {
+            if let Some((_, oldest)) = self.used.pop_first() {
+                self.servers.take(&oldest);
+            }
+            // Each server is in `used`, so there is room now. That is only tested, and the bound holds without it.
+            if self.servers.len() >= self.most_servers {
+                return;
+            }
+        }
+        let stamp = restamp(&mut self.used, &mut self.next, None, name);
+        let mut tokens = VecDeque::new();
+        tokens.push_back(token);
+        self.servers.put(name.to_vec(), Server { stamp, tokens });
+    }
+
+    /// Takes a server's oldest token, which nobody gets again.
+    pub fn take(&mut self, name: &[u8]) -> Option<Vec<u8>>
+        ensures { (self.new.most_servers ≡ self.old.most_servers) × (self.new.most_tokens ≡ self.old.most_tokens) }
+        ensures token { result ≡ specs.oldest (specs.at self.old.servers name.now) }
+        ensures gone { (other : _) → specs.tokens (specs.at self.new.servers other) ≡ specs.used (specs.same_bytes name.now other) (specs.tokens (specs.at self.old.servers other)) }
+    {
+        let server = self.servers.get_mut(name)?;
+        let token = server.tokens.pop_front()?;
+        if server.tokens.is_empty() {
+            let stamp = server.stamp;
+            self.used.remove(&stamp);
+            self.servers.take(name);
+        } else {
+            server.stamp = restamp(&mut self.used, &mut self.next, Some(server.stamp), name);
+        }
+        Some(token)
+    }
+}
+
+/// Notes that a server is used now, and gives its new stamp.
+fn restamp(used: &mut BTreeMap<u64, Vec<u8>>, next: &mut u64, was: Option<u64>, name: &[u8]) -> u64 {
+    let stamp = *next;
+    *next = stamp.saturating_add(1);
+    let moved = match was {
+        Some(was) => used.remove(&was),
+        None => None,
+    };
+    used.insert(stamp, match moved {
+        Some(name) => name,
+        None => name.to_vec(),
+    });
+    stamp
+}

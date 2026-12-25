@@ -1,0 +1,143 @@
+-- The goals of `tokens.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Caching ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_tables.crate.needs as needs
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.kuic_tables.specs.Routes use at, same_bytes, size
+from Rattle.kuic_tables.specs.Tokens use after, first, no_more, tokens, used
+from Rattle.kuic_tables.types use tokens-Server as Server
+from Rattle.moq_dial.specs.Lemmas use equal, itself
+from Rattle.moq_dial.types use names-Names as Names
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+rest_of : (list : List (List ℕ)) → drop 1 list ≡ after list
+rest_of [] = grind
+rest_of (_ ∷ _) = grind
+
+nothing_first : (list : List (List ℕ)) → get_elem? list 0 ≡ none → list ≡ []
+nothing_first [] _ = refl
+nothing_first (_ ∷ _) e = absurd (grind only e)
+
+nothing : (list : List (List ℕ)) → length list ≡ 0 → list ≡ []
+nothing [] _ = refl
+nothing (_ ∷ rest) e = absurd (omega only e)
+
+-- What each server's tokens are when one server's first token goes.
+gone : (name other : List ℕ) (value : Option Server) (old new : Names Server) (had : Option Server) → at old name ≡ had → tokens value ≡ after (tokens had)
+    → at new other ≡ cond (same_bytes name other) value (at old other)
+    → tokens (at new other) ≡ used (same_bytes name other) (tokens (at old other))
+gone name other value old new had is left each = by_bool (same_bytes name other)
+    (λ e. ap tokens each ∙ ap (λ b. tokens (cond b value (at old other))) e ∙ left ∙ ap (λ o. after (tokens o)) (sym is ∙ ap (at old) (equal name other e))
+      ∙ ap (λ b. used b (tokens (at old other))) (sym e))
+    λ e. ap tokens each ∙ ap (λ b. tokens (cond b value (at old other))) e ∙ ap (λ b. used b (tokens (at old other))) (sym e)
+
+twice : {A : Type 0} (b : Bool) (one two was : A) → cond b two (cond b one was) ≡ cond b two was
+twice true _ _ _ = refl
+twice false _ _ _ = refl
+
+pub tokens-impl-TokenCache-take-returns-in_err-server-clause-gone {𝓁} : needs.tokens-impl-TokenCache-take-returns-in_err-server-clause-gone-goal {𝓁}
+tokens-impl-TokenCache-take-returns-in_err-server-clause-gone known other =
+    let old = known.args.self.old.servers in
+    let none_there = known.get_mut-server.ensures.none known.in_err-server.is in
+    let name = known.args.name.now in
+    ap (λ it. tokens (at it.servers other)) known.end-self
+      ∙ gone name other none old known.borrow-get_mut.new none none_there.0 refl
+          (ap (λ n. at n other) none_there.1 ∙ by_bool (same_bytes name other)
+            (λ e. ap (at old) (sym (equal name other e)) ∙ none_there.0 ∙ ap (λ b. cond b none (at old other)) (sym e))
+            λ e. ap (λ b. cond b none (at old other)) (sym e))
+
+pub tokens-impl-TokenCache-take-returns-in_err-token-clause-gone {𝓁} : needs.tokens-impl-TokenCache-take-returns-in_err-token-clause-gone-goal {𝓁}
+tokens-impl-TokenCache-take-returns-in_err-token-clause-gone known other =
+    let old = known.args.self.old.servers in
+    let got = known.in_ok-server.field-0 in
+    let there = known.get_mut-server.ensures.some got known.in_ok-server.is in
+    ap (λ it. tokens (at it.servers other)) known.end-self
+      ∙ gone known.args.name.now other (some got.new) old known.borrow-get_mut.new (some got.old) there.0
+          (ap (λ s. s.tokens) known.end-server ∙ known.pop_front-token.ensures.rest ∙ rest_of got.old.tokens) (there.2 other)
+
+pub tokens-impl-TokenCache-take-returns-clause-gone {𝓁} : needs.tokens-impl-TokenCache-take-returns-clause-gone-goal {𝓁}
+tokens-impl-TokenCache-take-returns-clause-gone known other =
+    let old = known.args.self.old.servers in
+    let name = known.args.name.now in
+    let got = known.in_ok-server.field-0 in
+    let there = known.get_mut-server.ensures.some got known.in_ok-server.is in
+    let left : known.borrow-pop_front.new ≡ after got.old.tokens = known.pop_front-token.ensures.rest ∙ rest_of got.old.tokens in
+    ap (λ it. tokens (at it.servers other)) known.end-self ∙ elim known.if-is_empty.branch [
+      | inl way ↦
+        let short : length known.borrow-pop_front.new ≡ 0 = grind only (known.is_empty.ensures.value, way.if-is_empty.is) in
+        gone name other none old known.if-is_empty.self-servers (some got.old) there.0 (sym (nothing _ short) ∙ left)
+          (ap (λ n. at n other) way.self-servers-is ∙ way.take.ensures.is other ∙ ap (cond (same_bytes name other) none) (there.2 other)
+            ∙ twice (same_bytes name other) (some got.new) none (at old other))
+      | inr way ↦
+        gone name other (some got.new) old known.if-is_empty.self-servers (some got.old) there.0 (ap (λ s. s.tokens) way.end-server ∙ left)
+          (ap (λ n. at n other) way.self-servers-is ∙ there.2 other)
+    ]
+
+fewer : (list : List (List ℕ)) → length (after list) ≤ length list
+fewer [] = omega
+fewer (_ ∷ rest) = omega
+
+pub tokens-impl-TokenCache-take-invariant_of-self-2 {𝓁} : needs.tokens-impl-TokenCache-take-invariant_of-self-2-goal {𝓁}
+tokens-impl-TokenCache-take-invariant_of-self-2 known =
+    let old = known.args.self.old.servers in
+    let name = known.args.name.now in
+    let got = known.in_ok-server.field-0 in
+    let there = known.get_mut-server.ensures.some got known.in_ok-server.is in
+    let most = known.args.self.old.most_tokens in
+    let kept = known.ranges.self-invariant in
+    let left : known.borrow-pop_front.new ≡ after got.old.tokens = known.pop_front-token.ensures.rest ∙ rest_of got.old.tokens in
+    let bound : (b : Bool) (list : List (List ℕ)) → length list ≤ most → length (used b list) ≤ most = shorter most in
+    elim known.if-is_empty.branch [
+      | inl way ↦ record {
+          few = subst (λ s. size s ≤ known.args.self.old.most_servers) (sym way.self-servers-is) (omega only (way.take.ensures.size, there.1, kept.few));
+          short = λ other.
+            let short : length known.borrow-pop_front.new ≡ 0 = grind only (known.is_empty.ensures.value, way.if-is_empty.is) in
+            subst (λ l. length l ≤ most) (sym (gone name other none old known.if-is_empty.self-servers (some got.old) there.0 (sym (nothing _ short) ∙ left)
+              (ap (λ n. at n other) way.self-servers-is ∙ way.take.ensures.is other ∙ ap (cond (same_bytes name other) none) (there.2 other)
+                ∙ twice (same_bytes name other) (some got.new) none (at old other))))
+              (bound (same_bytes name other) (tokens (at old other)) (kept.short other));
+        }
+      | inr way ↦ record {
+          few = subst (λ s. size s ≤ known.args.self.old.most_servers) (sym way.self-servers-is) (omega only (there.1, kept.few));
+          short = λ other.
+            subst (λ l. length l ≤ most) (sym (gone name other (some got.new) old known.if-is_empty.self-servers (some got.old) there.0
+              (ap (λ s. s.tokens) way.end-server ∙ left) (ap (λ n. at n other) way.self-servers-is ∙ there.2 other)))
+              (bound (same_bytes name other) (tokens (at old other)) (kept.short other));
+        }
+    ]
+  where
+    shorter : (most : ℕ) (b : Bool) (list : List (List ℕ)) → length list ≤ most → length (used b list) ≤ most
+    shorter _ true list e = omega only (fewer list, e)
+    shorter _ false _ e = e
+
+either : (b : Bool) (was : Option Server) → no_more (cond b none was) was
+either true _ = inr refl
+either false _ = inl refl
+
+pub tokens-impl-TokenCache-store-returns-clause-others {𝓁} : needs.tokens-impl-TokenCache-store-returns-clause-others-goal {𝓁}
+tokens-impl-TokenCache-store-returns-clause-others known other apart =
+    let old = known.args.self.old.servers in
+    let same = (known.get_mut.ensures.none known.in-None.is).1 in
+    let name : known.to_vec.result ≡ known.args.name.now = grind only (equal_clones, known.to_vec.ensures.value) in
+    let last : at known.args.self.new.servers other ≡ at known.if-len-most_servers.self-servers other =
+      ap (λ it. at it.servers other) known.end-self ∙ known.put.ensures.is other
+        ∙ ap (λ b. cond b (some (record { stamp = known.restamp-stamp-2.result; tokens = known.borrow-push_back-2.new })) (at known.if-len-most_servers.self-servers other)) (ap (λ n. same_bytes n other) name ∙ apart) in
+    subst (λ o. no_more o (at old other)) (sym last) (elim known.if-len-most_servers.branch [
+      | inl way ↦ elim way.after-match-pop_first.branch [
+          | inl popped ↦
+            subst (λ o. no_more o (at old other))
+              (sym (ap (λ n. at n other) (way.self-servers-is ∙ popped.self-servers-is) ∙ popped.take.ensures.is other
+                ∙ ap (λ n. cond (same_bytes popped.deref.result.now other) none (at n other)) same))
+              (either (same_bytes popped.deref.result.now other) (at old other))
+          | inr none_left ↦ inl (ap (λ n. at n other) (way.self-servers-is ∙ none_left.self-servers-is ∙ same))
+        ]
+      | inr way ↦ inl (ap (λ n. at n other) (way.self-servers-is ∙ same))
+    ])

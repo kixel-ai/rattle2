@@ -33,6 +33,7 @@ None of the seven uses these, so they stay refused by name. Counted on their MIR
 
 - Compare with `moq/js` at a pinned commit on the recorded inputs and on random ones. [`compare.ts`](/parity/js/compare.ts) does that for auth and media, and [`browser.mjs`](/ffi/browser.mjs) runs a suite in Chromium, on rust2's WebAssembly. Reuse both and extend them, and don't write them again.
 - [`qmux`](/README.md#qmux) has whole scripts recorded but no single calls, so do that first with `rattle/on.sh fedora`.
+- Nothing calls the functions that a package has for a `Vec` of a struct, such as `Vec_Range_push`, but for `boundary`'s. Have [`replay.mjs`](/mir2js/tests/replay.mjs) take each recorded `Vec` apart with them and put it together again.
 - Run whole scripts through `moq_track` and `moq_route`, and check after each step, so a value that is shared where MIR copies it shows.
 - The replays cost the gate most of what `mir2js`'s tests do. Faster code makes them cheaper, so measure them again after that.
 

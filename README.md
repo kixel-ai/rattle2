@@ -3501,6 +3501,7 @@ These are whole packages, minified and gzipped, with the runtime and `js_std`. A
 | `moq_route` | 60 | 235 and 1,000 | 782,692 | 367,283 |
 
 - **The interpreter recorded no single calls of `qmux`,** only two scripts. The other 52 exports pass `tsc`, and nothing has called them yet.
+- **The functions for a `Vec` of a struct, such as `Vec_Range_push`, are only type-checked** in these packages. They are translated from the same MIR as `Vec_u8_push`, which is compared with the interpreter, and [tests](mir2js/tests/packages.ts) call those of `boundary`.
 - **Not compared with `moq/js` yet,** nor timed.
 - **We kept Rattle's own `BTreeMap`,** and didn't replace it by the B-tree that rust2 has for TypeScript. [`collections`](rattle/collections/src/maps.rt) has the same scripts on both. With 1,000 entries, `mir2js/bench/maps.py` gives, in nanoseconds for each entry:
 

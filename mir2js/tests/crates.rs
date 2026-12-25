@@ -82,7 +82,7 @@ fn agrees_with_the_interpreter(name: &str) {
     // The interpreter only ran the functions of qmux that call all others.
     let has_calls = source(name).join("mir/calls.txt").exists();
     for it in left.uncalled.iter().filter(|_| has_calls) {
-        // `packages.ts` has those for a `Vec` of the crate's own type.
+        // The interpreter has no calls of the functions for a `Vec` that only this package has. `packages.ts` calls boundary's.
         assert!(it.ends_with('>'), "nothing calls `{it}` of {name}");
     }
 }

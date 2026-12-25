@@ -27,6 +27,7 @@ pub struct Core<C, H: HeaderKey, S: PacketKey, O> {
     pub(crate) kept: Kept,
     /// When more of the handshake last went out before a probe timeout.
     pub(crate) recovered: Option<Instant>,
+    ghost whole: { specs.Whole route.id side life.state.phase confirmed highest route.path ring },
 }
 
 /// What the path's timers did.

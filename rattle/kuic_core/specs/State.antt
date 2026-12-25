@@ -1,0 +1,21 @@
+-- What holds of a connection's core between any two calls.
+mod State {𝓁} where
+
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_fields.types use id-PathId, stream-Side
+from Rattle.kuic_keys.specs use Keys
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_out.specs {𝓁} use Good, state
+from Rattle.kuic_paths.types {𝓁} use path-Path
+from Rattle.kuic_timing.specs use rank
+from Rattle.kuic_timing.types use state-Phase
+from RattleGenerated.Prelude use Bool, None, leb
+
+abbrev pub context : (now : clock-Instant) → (path : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) → timer-Context
+context now path side phase confirmed highest =
+    record { now = now; path = path; side = side; closed = leb 2 (rank phase); confirmed = confirmed; highest = highest }
+
+-- The path is good at any time.
+abbrev pub Whole : {C O : Type 0} → (path : id-PathId) (side : stream-Side) (phase : state-Phase Unit) (confirmed : Bool) (highest : SpaceId) → path-Path C → Keys O → Type 0
+Whole id side phase confirmed highest path keys = (now : clock-Instant) → Good (context now id side phase confirmed highest) (state path keys None)

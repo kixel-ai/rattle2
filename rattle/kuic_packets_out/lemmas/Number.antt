@@ -4,7 +4,7 @@ from Rattle.kuic_numbers.specs use Takes
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_out.specs.Number use Took
 from Rattle.kuic_spaces.specs.Lemmas.Dates use lends_dates, same_dates_refl
-from Rattle.kuic_spaces.specs.Lemmas.Numbers use lends_next
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use lends_came, lends_next
 from Rattle.kuic_spaces.specs.Spaces use Lends
 from Rattle.kuic_spaces.types use numbers-NumberSpace, spaces-Spaces
 from RattleGenerated.Prelude use None, Option, Some, refl, ◌≡◌
@@ -13,20 +13,21 @@ from RattleOwnership.References use MutValue
 -- There is no number, for want of a key.
 pub took_none : (it : spaces-Spaces) (space : SpaceId) → Took it it space None
 unfolding Took
-took_none it space = (same_dates_refl it, omega, λ other apart. refl, tt)
+took_none it space = (same_dates_refl it, omega, λ other apart. refl, λ space. refl, tt)
 
 -- By what `SentNumbers::take` and the like say.
 pub took_lends : (old new : spaces-Spaces) (space : SpaceId) (it : MutValue numbers-NumberSpace) (number : Option ℕ) → Lends old new space (Some it)
-    → it.new.time_of_last_ack_eliciting ≡ it.old.time_of_last_ack_eliciting → Takes it.old.sent.next number it.new.sent.next → Took old new space number
+    → it.new.time_of_last_ack_eliciting ≡ it.old.time_of_last_ack_eliciting → it.new.dedup ≡ it.old.dedup
+    → Takes it.old.sent.next number it.new.sent.next → Took old new space number
 unfolding Took
-took_lends old new space it None lends time takes =
+took_lends old new space it None lends time heard takes =
     let (was, is, others) = lends_next old new space it lends in
-    (lends_dates old new space it lends time, omega (was, is, takes), others, tt)
-took_lends old new space it (Some number) lends time (above, fits, next) =
+    (lends_dates old new space it lends time, omega (was, is, takes), others, lends_came old new space it lends heard, tt)
+took_lends old new space it (Some number) lends time heard (above, fits, next) =
     let (was, is, others) = lends_next old new space it lends in
-    (lends_dates old new space it lends time, omega (was, is, above, next), others, (omega (was, above), omega (is, next)))
+    (lends_dates old new space it lends time, omega (was, is, above, next), others, lends_came old new space it lends heard, (omega (was, above), omega (is, next)))
 
 -- One that was taken stays unused.
 pub took_lost : (old new : spaces-Spaces) (space : SpaceId) (number : ℕ) → Took old new space (Some number) → Took old new space None
 unfolding Took
-took_lost old new space number (dates, less, others, _) = (dates, less, others, tt)
+took_lost old new space number (dates, less, others, heard, _) = (dates, less, others, heard, tt)

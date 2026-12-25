@@ -1,6 +1,7 @@
 -- Which spaces a path has.
 from Prim.Native.Nat use ℕ
 from Rattle.kio.types use clock-Instant
+from Rattle.kuic_numbers.types use dedup-Dedup as Dedup
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_spaces.types use numbers-NumberSpace, spaces-Spaces
 from RattleGenerated.Prelude use Bool, None, Option, Some, false, true, ◌≡◌, ◌≢◌
@@ -39,6 +40,10 @@ SameDates old new = (space : SpaceId) → last_asked new space ≡ last_asked ol
 abbrev pub next_of : spaces-Spaces → SpaceId → ℕ
 next_of it space = elim (numbers_at it space) [ Some numbers ↦ numbers.sent.next | None ↦ 0 ]
 
--- No space took a number.
+-- Which numbers came of the peer's packets in a space, if the path has it.
+abbrev pub came : spaces-Spaces → SpaceId → Option Dedup
+came it space = elim (numbers_at it space) [ Some numbers ↦ Some numbers.dedup | None ↦ None ]
+
+-- No space took a number, for a packet of ours or of the peer's.
 unfoldable pub SameNumbers : (old new : spaces-Spaces) → Type 0
-SameNumbers old new = (space : SpaceId) → next_of new space ≡ next_of old space
+SameNumbers old new = ((space : SpaceId) → next_of new space ≡ next_of old space) × ((space : SpaceId) → came new space ≡ came old space)

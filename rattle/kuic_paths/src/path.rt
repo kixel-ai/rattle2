@@ -244,6 +244,7 @@ impl<C: Controller> Path<C> {
         ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
         ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
+        ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
     {
         let (number, packet) = self.tracked.pop(SpaceId::Data, low, high)?;
         self.spaces.data.marks.on_forgotten(packet.ecn as u64);
@@ -270,7 +271,7 @@ impl<C: Controller> Path<C> {
     pub fn end_handshake(&mut self)
         ensures { sent_specs.OnlyData self.old.tracked self.new.tracked }
         ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
-        ensures timely { self.new.spaces.«data» ≡ self.old.spaces.«data» }
+        ensures timely { (self.new.spaces.«data» ≡ self.old.spaces.«data») × (self.new.spaces.handshake ≡ None) }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
     {
         self.tracked.end_handshake();
@@ -302,6 +303,7 @@ impl<C: Controller> Path<C> {
     pub fn rebuild_congestion(&mut self, now: Instant, current: C, previous: Option<C>)
         ensures { sent_specs.SameFlight self.old.tracked self.new.tracked }
         ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
+        ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
     {
         self.observe_congestion(now, true);
         self.data.set_congestion(current);
@@ -397,6 +399,7 @@ impl<C: Controller> Path<C> {
     pub fn spurious_loss(&mut self, ack: &Ack<'_>, space: SpaceId, largest_before: Option<u64>) -> bool
         ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
         ensures rest { self.new ≡ record self.old { «data» = record self.old.«data» { reordering = self.new.«data».reordering }; spaces = self.new.spaces } }
+        ensures numbers { space_specs.SameNumbers self.old.spaces self.new.spaces }
     {
         let generation = self.tracked.current().generation();
         let Some(numbers) = self.spaces.get_mut(space) else { return false };
@@ -463,14 +466,17 @@ fn is_challenged<C>(data: &PathData<C>) -> bool {
 
 /// The controller of a space is a new one.
 fn restart(numbers: &mut NumberSpace)
-    ensures { numbers.new.time_of_last_ack_eliciting ≡ numbers.old.time_of_last_ack_eliciting }
+    ensures {
+        (numbers.new.time_of_last_ack_eliciting ≡ numbers.old.time_of_last_ack_eliciting) × (numbers.new.sent ≡ numbers.old.sent)
+          × (numbers.new.dedup ≡ numbers.old.dedup)
+    }
 {
     numbers.lost.forget_answers();
     numbers.controller_since = numbers.sent.next();
 }
 
 fn restart_all(spaces: &mut Spaces)
-    ensures { space_specs.SameDates spaces.old spaces.new }
+    ensures { space_specs.SameDates spaces.old spaces.new × space_specs.SameNumbers spaces.old spaces.new }
 {
     restart(&mut spaces.data);
     if let Some(both) = spaces.handshake.as_deref_mut() {
@@ -484,6 +490,7 @@ fn restart_all(spaces: &mut Spaces)
 fn spurious_loss(reordering: &mut u32, numbers: &mut NumberSpace, generation: u64, ack: &Ack<'_>, largest_before: Option<u64>) -> bool
     ensures { reordering.old ≤ reordering.new }
     ensures timely { numbers.new.time_of_last_ack_eliciting ≡ numbers.old.time_of_last_ack_eliciting }
+    ensures numbers { (numbers.new.sent ≡ numbers.old.sent) × (numbers.new.dedup ≡ numbers.old.dedup) }
 {
     let since = numbers.controller_since;
     let taken = numbers.lost.take_acked(ack);

@@ -1,0 +1,5 @@
+-- The names that the crate's clauses use.
+mod specs {𝓁} where
+
+pub mod State
+pub from State {𝓁} use Whole, context

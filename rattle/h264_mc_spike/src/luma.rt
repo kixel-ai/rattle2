@@ -1,0 +1,99 @@
+//! Blocks of luma.
+
+use crate::rows::{Across, Center, Down, Rows, Whole, means, write};
+use crate::{Block, Write};
+use std::simd::{LaneCount, SupportedLaneCount};
+
+/// The rows of one filter.
+#[inline(always)]
+fn one<const W: usize, F: Rows<W>>(dst: &mut [u8], src: &[u8], block: Block, average: bool)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (0 < block.height) × specs.Fits W 6 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    ensures { dst.new ≡ specs.painted average (F-Rows.value src.now block.src_stride) W block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    let Block { dst_stride, src_stride, at, width: _, height } = block;
+    let mut rows = F::start(src, at, src_stride);
+    let (mut from, mut to, mut left) = (at, 0, height);
+    'rows: while left > 0 {
+        write(dst, to, rows.next(src, from, src_stride), average);
+        from += src_stride;
+        to += dst_stride;
+        left -= 1;
+    }
+}
+
+/// The means of two filters' rows, each of which starts that much further on.
+#[inline(always)]
+fn two<const W: usize, F: Rows<W>, G: Rows<W>>(
+    dst: &mut [u8],
+    src: &[u8],
+    block: Block,
+    first: usize,
+    second: usize,
+    average: bool,
+) where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (0 < block.height) × specs.Fits W 6 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { specs.IsStep block.src_stride first × specs.IsStep block.src_stride second }
+    ensures {
+        dst.new ≡ specs.painted average
+            (λ at. specs.mean (F-Rows.value src.now block.src_stride (at + first)) (G-Rows.value src.now block.src_stride (at + second)))
+            W block.dst_stride block.src_stride block.height dst.old 0 block.at
+    }
+{
+    let Block { dst_stride, src_stride, at, width: _, height } = block;
+    let mut f = F::start(src, at + first, src_stride);
+    let mut g = G::start(src, at + second, src_stride);
+    let (mut from, mut to, mut left) = (at, 0, height);
+    'rows: while left > 0 {
+        let samples = means(f.next(src, from + first, src_stride), g.next(src, from + second, src_stride));
+        write(dst, to, samples, average);
+        from += src_stride;
+        to += dst_stride;
+        left -= 1;
+    }
+}
+
+/// Table 8-12, by the quarters of a sample across and down.
+#[inline(always)]
+fn filtered<const W: usize>(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, average: bool)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (0 < block.height) × specs.Fits W 6 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 4) × (down < 4) }
+    ensures { dst.new ≡ specs.painted average (specs.quarter across down src.now block.src_stride) W block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    let below = block.src_stride;
+    match (across, down) {
+        (0, 0) => one::<W, Whole>(dst, src, block, average),
+        (1, 0) => two::<W, Whole, Across>(dst, src, block, 0, 0, average),
+        (2, 0) => one::<W, Across>(dst, src, block, average),
+        (3, 0) => two::<W, Whole, Across>(dst, src, block, 1, 0, average),
+        (0, 1) => two::<W, Whole, Down<W>>(dst, src, block, 0, 0, average),
+        (1, 1) => two::<W, Across, Down<W>>(dst, src, block, 0, 0, average),
+        (2, 1) => two::<W, Across, Center<W>>(dst, src, block, 0, 0, average),
+        (3, 1) => two::<W, Across, Down<W>>(dst, src, block, 0, 1, average),
+        (0, 2) => one::<W, Down<W>>(dst, src, block, average),
+        (1, 2) => two::<W, Down<W>, Center<W>>(dst, src, block, 0, 0, average),
+        (2, 2) => one::<W, Center<W>>(dst, src, block, average),
+        (3, 2) => two::<W, Down<W>, Center<W>>(dst, src, block, 1, 0, average),
+        (0, 3) => two::<W, Whole, Down<W>>(dst, src, block, below, 0, average),
+        (1, 3) => two::<W, Across, Down<W>>(dst, src, block, below, 0, average),
+        (2, 3) => two::<W, Across, Center<W>>(dst, src, block, below, 0, average),
+        _ => two::<W, Across, Down<W>>(dst, src, block, below, 1, average),
+    }
+}
+
+pub fn put<const W: usize>(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, write: Write)
+where
+    LaneCount<W>: SupportedLaneCount,
+    requires { (0 < block.height) × specs.Fits W 6 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 4) × (down < 4) }
+    ensures { dst.new ≡ specs.painted (specs.averages write) (specs.quarter across down src.now block.src_stride) W block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    match write {
+        Write::Put => filtered::<W>(dst, src, block, across, down, false),
+        Write::Average => filtered::<W>(dst, src, block, across, down, true),
+    }
+}

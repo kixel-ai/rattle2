@@ -1,0 +1,31 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/h264_mc_spike` compile this same file as Rust.
+
+use crate::{Block, Write, chroma, luma, scalar_chroma, scalar_luma};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { struct Block { dst_stride, src_stride, at, width, height } }
+shown! { enum Write { Put, Average } }
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    // An edge, for the filters to overshoot.
+    let mut src = [0u8; 120];
+    let mut at = 0;
+    while at < 120 {
+        src[at] = if at % 11 > 4 { 250 } else { (at * 2) as u8 };
+        at += 1;
+    }
+    let block = Block { dst_stride: 5, src_stride: 11, at: 1, width: 4, height: 4 };
+    let mut dst = [100u8; 19];
+    call!(log, luma(&mut dst, &src, block, 2, 2, Write::Put); dst);
+    call!(log, luma(&mut dst, &src, block, 1, 3, Write::Average); dst);
+    call!(log, scalar_luma(&mut dst, &src, block, 3, 2, Write::Put); dst);
+    // One sample too few.
+    call!(log, luma(&mut dst[1..], &src, block, 2, 2, Write::Put));
+    call!(log, chroma(&mut dst, &src, block, 3, 5, Write::Put); dst);
+    call!(log, scalar_chroma(&mut dst, &src, block, 0, 4, Write::Average); dst);
+    call!(log, chroma(&mut dst, &src, block, 8, 0, Write::Put); dst);
+    log.into_text()
+}

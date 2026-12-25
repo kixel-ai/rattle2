@@ -1,0 +1,151 @@
+//! The motion compensation of an H.264 decoder: luma's six taps (8.4.2.2.1) and chroma's bilinear filter (8.4.2.2.2), with
+//! `Simd`, for blocks of all sizes and fractions. `scalar.rt` has both one sample at a time, straight from the standard's
+//! equations, and the contracts leave no room for the two to differ. It is a spike: kodecs-h264 has the decoder around it.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+#![total]
+
+mod calls;
+mod cases;
+mod chroma;
+mod luma;
+mod rows;
+mod scalar;
+
+/// Where a block's samples come from and go to. Its first goes to the start of `dst`.
+#[derive(Clone, Copy)]
+pub struct Block {
+    /// How far apart the rows of `dst` start.
+    pub dst_stride: usize,
+    /// How far apart those of `src` do.
+    pub src_stride: usize,
+    /// Where the first sample that the block may read is in `src`. For luma, that is two rows above its first integer
+    /// sample and two to the left, and it reads six rows and columns more than it writes. For chroma it is the first integer
+    /// sample itself, with one row and column more.
+    pub at: usize,
+    /// How many samples a row gets: 4, 8 or 16 for luma, and 2, 4 or 8 for chroma.
+    pub width: usize,
+    /// How many rows, up to 16.
+    pub height: usize,
+}
+
+/// What becomes of the samples.
+#[derive(Clone, Copy)]
+pub enum Write {
+    /// They replace those in `dst`.
+    Put,
+    /// Their means with those in `dst` do, rounded up.
+    Average,
+}
+
+/// Whether the block's samples are all there, with this many more columns and rows of the source. No picture has rows
+/// 2^32 apart.
+#[inline(always)]
+fn fits(dst: &[u8], src: &[u8], block: &Block, more: u64) -> bool
+    requires { more ≤ 6 }
+    ensures { result ≡ true → (0 < block.now.height) × specs.Fits block.now.width more dst.now src.now block.now.dst_stride block.now.src_stride 0 block.now.at block.now.height }
+    ensures takes { (0 < block.now.height) × specs.Fits block.now.width more dst.now src.now block.now.dst_stride block.now.src_stride 0 block.now.at block.now.height → result ≡ true }
+{
+    let (width, height) = (block.width as u64, block.height as u64);
+    let (dst_stride, src_stride, at) = (block.dst_stride as u64, block.src_stride as u64, block.at as u64);
+    if height == 0 || height > 16 || dst_stride < width || dst_stride >> 32 != 0 || src_stride >> 32 != 0 {
+        return false;
+    }
+    (height - 1) * dst_stride + width <= dst.len() as u64
+        && at <= src.len() as u64
+        && (height + more - 1) * src_stride + width + more <= src.len() as u64 - at
+}
+
+/// Writes a block of luma, displaced by quarters of a sample across and down. It is `false`, and writes nothing, unless both
+/// slices have the whole block, its size is one that luma has, and each fraction is below 4.
+#[inline]
+pub fn luma(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, write: Write) -> bool
+    ensures done {
+        result ≡ true
+        → dst.new ≡ specs.painted (specs.averages write) (specs.quarter across down src.now block.src_stride) block.width block.dst_stride block.src_stride block.height dst.old 0 block.at
+    }
+    ensures refused { result ≡ false → dst.new ≡ dst.old }
+    ensures takes { result ≡ true ↔ specs.TakesLuma dst.old src.now block across down }
+{
+    if across > 3 || down > 3 || !fits(dst, src, &block, 6) {
+        return false;
+    }
+    match block.width {
+        4 => luma::put::<4>(dst, src, block, across, down, write),
+        8 => luma::put::<8>(dst, src, block, across, down, write),
+        16 => luma::put::<16>(dst, src, block, across, down, write),
+        _ => return false,
+    }
+    true
+}
+
+/// Writes a block of one plane of chroma, displaced by eighths of a sample across and down. It is `false`, and writes
+/// nothing, unless both slices have the whole block, its size is one that chroma has, and each fraction is below 8.
+#[inline]
+pub fn chroma(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, write: Write) -> bool
+    ensures done {
+        result ≡ true
+        → dst.new ≡ specs.painted (specs.averages write) (specs.eighth across down src.now block.src_stride) block.width block.dst_stride block.src_stride block.height dst.old 0 block.at
+    }
+    ensures refused { result ≡ false → dst.new ≡ dst.old }
+    ensures takes { result ≡ true ↔ specs.TakesChroma dst.old src.now block across down }
+{
+    if across > 7 || down > 7 || !fits(dst, src, &block, 1) {
+        return false;
+    }
+    match block.width {
+        2 => chroma::put::<2>(dst, src, block, across, down, write),
+        4 => chroma::put::<4>(dst, src, block, across, down, write),
+        8 => chroma::put::<8>(dst, src, block, across, down, write),
+        _ => return false,
+    }
+    true
+}
+
+/// `luma`, one sample at a time.
+pub fn scalar_luma(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, write: Write) -> bool
+    ensures done {
+        result ≡ true
+        → dst.new ≡ specs.painted (specs.averages write) (specs.quarter across down src.now block.src_stride) block.width block.dst_stride block.src_stride block.height dst.old 0 block.at
+    }
+    ensures refused { result ≡ false → dst.new ≡ dst.old }
+    ensures takes { result ≡ true ↔ specs.TakesLuma dst.old src.now block across down }
+{
+    if across > 3 || down > 3 || !matches!(block.width, 4 | 8 | 16) || !fits(dst, src, &block, 6) {
+        return false;
+    }
+    scalar::luma(dst, src, block, across, down, write);
+    true
+}
+
+/// `chroma`, one sample at a time.
+pub fn scalar_chroma(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, write: Write) -> bool
+    ensures done {
+        result ≡ true
+        → dst.new ≡ specs.painted (specs.averages write) (specs.eighth across down src.now block.src_stride) block.width block.dst_stride block.src_stride block.height dst.old 0 block.at
+    }
+    ensures refused { result ≡ false → dst.new ≡ dst.old }
+    ensures takes { result ≡ true ↔ specs.TakesChroma dst.old src.now block across down }
+{
+    if across > 7 || down > 7 || !matches!(block.width, 2 | 4 | 8) || !fits(dst, src, &block, 1) {
+        return false;
+    }
+    scalar::chroma(dst, src, block, across, down, write);
+    true
+}
+
+/// Prints `mir/calls.txt`.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+/// Reaches all of them, since a verdict keeps only what `main` uses.
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    recorded();
+    if cases::motion_cases(&[1, 2, 3, 4, 5, 6, 7, 8, 9]) == 0 { 1 } else { 0 }
+}

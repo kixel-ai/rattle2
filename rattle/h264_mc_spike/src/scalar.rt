@@ -1,0 +1,153 @@
+//! The standard's equations, one sample at a time. The oracle of the others.
+
+use crate::{Block, Write};
+
+/// The six taps at `at`, and each `step` after it: (8-241) to (8-243), and `b1` and `h1` in (8-244) and (8-245).
+#[inline(always)]
+fn taps(src: &[u8], at: usize, step: usize) -> i32
+    requires { at + 5 * step < length src.now }
+    ensures is { result ≡ specs.tapped src.now at step }
+    ensures bounds { specs.IsSum result }
+{
+    let (a, b, c) = (src[at] as i32, src[at + step] as i32, src[at + 2 * step] as i32);
+    let (d, e, f) = (src[at + 3 * step] as i32, src[at + 4 * step] as i32, src[at + 5 * step] as i32);
+    a - 5 * b + 20 * c + 20 * d - 5 * e + f
+}
+
+/// `Clip1` for samples of 8 bits.
+#[inline(always)]
+fn clip(v: i32) -> u8
+    ensures { result ≡ specs.clip v }
+{
+    if v < 0 {
+        0
+    } else if v > 255 {
+        255
+    } else {
+        v.cast_unsigned() as u8
+    }
+}
+
+/// The integer sample G.
+fn whole(src: &[u8], at: usize, stride: usize) -> u8
+    requires { specs.Inside 1 src.now at stride }
+    ensures { result ≡ specs.whole src.now stride at }
+{
+    src[at + 2 * stride + 2]
+}
+
+/// The half sample b.
+fn across(src: &[u8], at: usize, stride: usize) -> u8
+    requires { specs.Inside 1 src.now at stride }
+    ensures { result ≡ specs.across src.now stride at }
+{
+    clip((taps(src, at + 2 * stride, 1) + 16) >> 5)
+}
+
+/// The half sample h.
+fn down(src: &[u8], at: usize, stride: usize) -> u8
+    requires { specs.Inside 1 src.now at stride }
+    ensures { result ≡ specs.down src.now stride at }
+{
+    clip((taps(src, at + 2, stride) + 16) >> 5)
+}
+
+/// The half sample j.
+fn center(src: &[u8], at: usize, stride: usize) -> u8
+    requires { specs.Inside 1 src.now at stride }
+    ensures { result ≡ specs.center src.now stride at }
+{
+    let (a, b, c) = (taps(src, at, 1), taps(src, at + stride, 1), taps(src, at + 2 * stride, 1));
+    let (d, e, f) = (taps(src, at + 3 * stride, 1), taps(src, at + 4 * stride, 1), taps(src, at + 5 * stride, 1));
+    clip((a - 5 * b + 20 * c + 20 * d - 5 * e + f + 512) >> 10)
+}
+
+#[inline(always)]
+fn mean(a: u8, b: u8) -> u8
+    ensures { result ≡ specs.mean a b }
+{
+    ((a as u16 + b as u16 + 1) >> 1) as u8
+}
+
+/// Table 8-12: the sample whose footprint starts at `at`.
+fn quarter(src: &[u8], at: usize, stride: usize, x: u8, y: u8) -> u8
+    requires { specs.Inside 1 src.now at stride × specs.Inside 1 src.now (at + 1) stride × specs.Inside 1 src.now (at + stride) stride × specs.Inside 1 src.now (at + stride + 1) stride }
+    requires { (x < 4) × (y < 4) }
+    ensures { result ≡ specs.quarter x y src.now stride at }
+{
+    match (x, y) {
+        (0, 0) => whole(src, at, stride),
+        (1, 0) => mean(whole(src, at, stride), across(src, at, stride)),
+        (2, 0) => across(src, at, stride),
+        (3, 0) => mean(whole(src, at + 1, stride), across(src, at, stride)),
+        (0, 1) => mean(whole(src, at, stride), down(src, at, stride)),
+        (1, 1) => mean(across(src, at, stride), down(src, at, stride)),
+        (2, 1) => mean(across(src, at, stride), center(src, at, stride)),
+        (3, 1) => mean(across(src, at, stride), down(src, at + 1, stride)),
+        (0, 2) => down(src, at, stride),
+        (1, 2) => mean(down(src, at, stride), center(src, at, stride)),
+        (2, 2) => center(src, at, stride),
+        (3, 2) => mean(down(src, at + 1, stride), center(src, at, stride)),
+        (0, 3) => mean(whole(src, at + stride, stride), down(src, at, stride)),
+        (1, 3) => mean(across(src, at + stride, stride), down(src, at, stride)),
+        (2, 3) => mean(across(src, at + stride, stride), center(src, at, stride)),
+        _ => mean(across(src, at + stride, stride), down(src, at + 1, stride)),
+    }
+}
+
+/// (8-266).
+fn eighth(src: &[u8], at: usize, stride: usize, x: u8, y: u8) -> u8
+    requires { (at + stride + 1 < length src.now) × (x < 8) × (y < 8) }
+    ensures { result ≡ specs.eighth x y src.now stride at }
+{
+    let (a, b) = (src[at] as u32, src[at + 1] as u32);
+    let (c, d) = (src[at + stride] as u32, src[at + stride + 1] as u32);
+    let (x, y) = (x as u32, y as u32);
+    (((8 - x) * (8 - y) * a + x * (8 - y) * b + (8 - x) * y * c + x * y * d + 32) >> 6) as u8
+}
+
+pub fn luma(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, write: Write)
+    requires { (0 < block.height) × specs.Fits block.width 6 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 4) × (down < 4) }
+    ensures { dst.new ≡ specs.painted (specs.averages write) (specs.quarter across down src.now block.src_stride) block.width block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    let Block { dst_stride, src_stride, at, width, height } = block;
+    let (mut from, mut to, mut left) = (at, 0, height);
+    'rows: while left > 0 {
+        let mut x = 0;
+        'columns: while x < width {
+            let sample = quarter(src, from + x, src_stride, across, down);
+            dst[to + x] = match write {
+                Write::Put => sample,
+                Write::Average => mean(sample, dst[to + x]),
+            };
+            x += 1;
+        }
+        from += src_stride;
+        to += dst_stride;
+        left -= 1;
+    }
+}
+
+pub fn chroma(dst: &mut [u8], src: &[u8], block: Block, across: u8, down: u8, write: Write)
+    requires { (0 < block.height) × specs.Fits block.width 1 dst.old src.now block.dst_stride block.src_stride 0 block.at block.height }
+    requires { (across < 8) × (down < 8) }
+    ensures { dst.new ≡ specs.painted (specs.averages write) (specs.eighth across down src.now block.src_stride) block.width block.dst_stride block.src_stride block.height dst.old 0 block.at }
+{
+    let Block { dst_stride, src_stride, at, width, height } = block;
+    let (mut from, mut to, mut left) = (at, 0, height);
+    'rows: while left > 0 {
+        let mut x = 0;
+        'columns: while x < width {
+            let sample = eighth(src, from + x, src_stride, across, down);
+            dst[to + x] = match write {
+                Write::Put => sample,
+                Write::Average => mean(sample, dst[to + x]),
+            };
+            x += 1;
+        }
+        from += src_stride;
+        to += dst_stride;
+        left -= 1;
+    }
+}

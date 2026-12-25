@@ -33,6 +33,8 @@ scripts() {
 	done
 	printf '\n#[path = "../../%s/moq-hls/parts.rs"]\npub(crate) mod open;\n' "$up" >>"$hls/src/export/rendition/parts.rs"
 	printf '\n#[path = "../%s/moq-hls/api.rs"]\npub(crate) mod api;\n' "$up" >>"$hls/src/export/mod.rs"
+	printf '\n#[path = "../%s/moq-hls/routes.rs"]\npub(crate) mod asked;\n' "$up" >>"$hls/src/server/routes.rs"
+	printf '\npub(crate) use routes::asked;\n' >>"$hls/src/server/mod.rs"
 	cat >>"$hls/src/lib.rs" <<-'RUST'
 
 		use export::api;

@@ -132,6 +132,20 @@ impl<'a> Script<'a> {
     fn query(&mut self) -> Option<Vec<u8>> {
         if self.flag(3) { Some(self.text()) } else { None }
     }
+
+    /// Some of `pieces` in a row, with numbers in between.
+    fn pieces(&mut self, pieces: &[&[u8]], most: u8) -> Vec<u8> {
+        let mut text = Vec::new();
+        for _ in 0..self.byte() % most.max(1) {
+            let byte = self.byte();
+            if byte < 200 {
+                text.extend_from_slice(pieces[byte as usize % pieces.len()]);
+            } else {
+                put_digits(self.number(), &mut text);
+            }
+        }
+        text
+    }
 }
 
 /// Adds a number, with as many bytes as it needs before it.
@@ -153,6 +167,18 @@ pub fn put_option(number: Option<u128>, out: &mut Vec<u8>) {
 
 pub fn put_all(bytes: &[u8], out: &mut Vec<u8>) {
     out.extend_from_slice(bytes);
+}
+
+fn put_digits(number: u64, out: &mut Vec<u8>) {
+    let mut digits = Vec::new();
+    let mut rest = number;
+    'digits: while rest > 0 || digits.len() == 0 {
+        digits.push(b'0' + (rest % 10) as u8);
+        rest /= 10;
+    }
+    for &digit in digits.iter().rev() {
+        out.push(digit);
+    }
 }
 
 /// The time of a track that a script writes.
@@ -918,4 +944,86 @@ pub fn mpd(bytes: &[u8]) -> Vec<u8> {
         None => None,
     };
     api::render_mpd(identity, dates, window, is_finished, video, audio, query)
+}
+
+/// The query of a request for a playlist.
+fn asked(script: &mut Script<'_>) -> Vec<u8> {
+    let pieces: [&[u8]; 16] = [
+        b"&", b"&", b"&", b"=", b"_HLS_msn=", b"&_HLS_msn=", b"_HLS_part=", b"&_HLS_part=", b"_HLS_skip=YES", b"&_HLS_skip=v2", b"_HLS_skip",
+        b"jwt=a.b", b"&x=1", b"_HLS_", b"-1", "é".as_bytes(),
+    ];
+    script.pieces(&pieces, 12)
+}
+
+/// A `Range` header, which has only ASCII.
+fn header(script: &mut Script<'_>) -> Vec<u8> {
+    let pieces: [&[u8]; 12] =
+        [b"-", b"-", b"bytes=", b"bytes=", b" ", b"\t", b"0", b"9007199254740991", b",", b"Bytes = ", b"=", b"+1"];
+    let mut text = Vec::new();
+    text.extend_from_slice(if script.flag(8) { b"" } else { b"bytes=" });
+    text.extend_from_slice(&script.pieces(&pieces, 6));
+    text
+}
+
+/// The path of a URL as playlists have it, in which a few parts are others.
+fn path(script: &mut Script<'_>) -> Vec<u8> {
+    let odd: [&[u8]; 24] = [
+        b"", b"@", b"@c", b"video", b"audio", b"include", b"seg", b"media.m3u8", b"master.m3u8", b"manifest.mpd", b"init.0a.mp4",
+        b"init..mp4", b"init.mp4", b"%2f%5C", b"%", b"%4", b"%zz%61", b"%ff", b"%40a", b"seg/x", b"1.m4s", b"tag.+7.m4s", b"a.b.c.d.m4s",
+        "é".as_bytes(),
+    ];
+    let files: [&[u8]; 8] = [
+        b"master.m3u8", b"manifest.mpd", b"media.m3u8", b"init.0123abcd.mp4", b"seg/r8-01234567.5.m4s", b"seg/run-7.r8-01234567.t12.m4s",
+        b"seg/r8-01234567.18446744073709551616.m4s", b"media%2Em3u8",
+    ];
+    let bits = script.byte();
+    let file = (bits % 8) as usize;
+    let mut parts: Vec<&[u8]> = Vec::new();
+    parts.push(b"");
+    parts.push(b"live");
+    if bits / 8 % 4 == 0 {
+        parts.push(b"%7Ea");
+    }
+    if file > 1 {
+        parts.push(b"@p");
+        if bits / 32 % 2 == 0 {
+            parts.push(b"include");
+            parts.push(b"id%201");
+        }
+        parts.push(if bits / 64 % 2 == 0 { b"video" } else { b"audio" });
+        parts.push(b"hd");
+        if bits / 32 % 2 == 0 {
+            parts.push(b"@c");
+        }
+    }
+    parts.push(files[file]);
+    let mut text = Vec::new();
+    let mut is_first = true;
+    for part in parts {
+        if !is_first {
+            text.push(b'/');
+        }
+        is_first = false;
+        let byte = script.byte();
+        text.extend_from_slice(if byte / 32 == 7 { odd[(byte % 32) as usize % 24] } else { part });
+    }
+    text
+}
+
+/// What requests say.
+pub fn request(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    for _ in 0..20 {
+        if script.rest.is_empty() {
+            break;
+        }
+        match script.byte() % 3 {
+            0 => api::put_query(&asked(&mut script), &mut out),
+            1 => api::put_range(&header(&mut script), script.number(), &mut out),
+            _ => api::put_route(&path(&mut script), &mut out),
+        }
+        out.push(b'\n');
+    }
+    out
 }

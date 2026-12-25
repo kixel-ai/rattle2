@@ -11,6 +11,7 @@ use super::{Kind, mpd, nanos, segments};
 use crate::open::{put, put_option};
 
 pub(crate) use super::rendition::open::{Config, Export, Replaced};
+pub(crate) use crate::server::asked::{put_query, put_range, put_route};
 pub(crate) use moq_net::Timestamp;
 
 fn text(bytes: &[u8]) -> String {

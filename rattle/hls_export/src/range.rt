@@ -1,0 +1,73 @@
+//! The bytes of a segment that a request asks for, which may still grow.
+
+use crate::query::{cut, number};
+
+/// Bytes, by their place from 0 on.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+enum Span {
+    /// From the first through the last.
+    Closed { first: u64, last: u64 },
+    /// From this one to the end.
+    From { first: u64 },
+    /// This many at the end.
+    Suffix { count: u64 },
+}
+
+/// What the `Range` header asks for.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Range {
+    span: Span,
+    ghost ordered: { specs.IsOrdered span },
+}
+
+/// The largest whole number that JavaScript has. RFC 8216bis 4.4.5.3 has players ask for bytes up to there if they don't know the end.
+const NO_END: u64 = 0x1f_ffff_ffff_ffff;
+
+impl Range {
+    /// `None` for what a server is to ignore: anything but one range of bytes, and one that ends before it starts (RFC 9110 14.2).
+    pub fn parse(header: &[u8]) -> Option<Range> {
+        let (unit, spec) = cut(header, b'=');
+        if !unit.trim_ascii().eq_ignore_ascii_case(b"bytes") {
+            return None;
+        }
+        let (first, last) = cut(spec?, b'-');
+        let (first, last) = (first.trim_ascii(), last?.trim_ascii());
+        let span = if first.len() == 0 {
+            Span::Suffix { count: number(last)? }
+        } else if last.len() == 0 {
+            Span::From { first: number(first)? }
+        } else {
+            let (first, last) = (number(first)?, number(last)?);
+            if first > last {
+                return None;
+            }
+            if last == NO_END { Span::From { first } } else { Span::Closed { first, last } }
+        };
+        Some(Range { span })
+    }
+
+    /// The first and the last byte of a segment that has `total` bytes. `None` if it asks for none of them.
+    pub fn within(self, total: u64) -> Option<(u64, u64)>
+        ensures { specs.Gives self.span total result }
+    {
+        let last = total.checked_sub(1)?;
+        match self.span {
+            Span::Closed { first, last: end } if first < total => Some((first, end.min(last))),
+            Span::From { first } if first < total => Some((first, last)),
+            Span::Suffix { count } if count > 0 => Some((total.saturating_sub(count), last)),
+            _ => None,
+        }
+    }
+
+    /// The same of a segment that still grows and has `count` bytes by now. `None` while it has to wait for more: for the last byte, or
+    /// without one for the first. One that counts from the end waits for that.
+    pub fn so_far(self, count: u64) -> Option<(u64, u64)>
+        ensures { specs.GivesSoFar self.span count result }
+    {
+        match self.span {
+            Span::Closed { first, last } if last < count => Some((first, last)),
+            Span::From { first } if first < count => Some((first, count - 1)),
+            _ => None,
+        }
+    }
+}

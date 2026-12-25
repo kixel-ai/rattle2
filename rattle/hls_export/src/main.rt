@@ -7,7 +7,10 @@ pub mod cases;
 pub mod clock;
 pub mod counts;
 pub mod export;
+pub mod query;
+pub mod range;
 pub mod rendition;
+pub mod route;
 
 pub use clock::Clock;
 pub use counts::Counts;
@@ -15,7 +18,10 @@ pub use export::{
     Recorded, cut_groups, emit, groups, groups_at, manifest, multivariant, part_groups, recorded, rendition_uri, request, size, skip,
     source, timestamp, token,
 };
+pub use query::{Reload, child_query, reload, takes_delta};
+pub use range::Range;
 pub use rendition::{Found, LowLatency, Rendition, Served};
+pub use route::{At, File, Include, Place, Route, SegmentName, route};
 
 /// Folds bytes into a hash.
 fn mix(bytes: &[u8]) -> u64 {
@@ -54,9 +60,13 @@ pub fn mpd_cases(bytes: &[u8]) -> u64 {
     mix(cases::mpd(bytes).as_slice())
 }
 
+pub fn request_cases(bytes: &[u8]) -> u64 {
+    mix(cases::request(bytes).as_slice())
+}
+
 fn main() -> u8 {
     let bytes = [6, 13, 3, 1, 2, 0];
-    let texts = media_cases(&bytes) ^ master_cases(&bytes) ^ mpd_cases(&bytes);
+    let texts = media_cases(&bytes) ^ master_cases(&bytes) ^ mpd_cases(&bytes) ^ request_cases(&bytes);
     let tracks = export_cases(&bytes) ^ replace_cases(&bytes) ^ low_latency_cases(&bytes);
     if grid_cases(&bytes) ^ tracks ^ texts == 0 { 1 } else { 0 }
 }

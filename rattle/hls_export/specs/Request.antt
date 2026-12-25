@@ -1,0 +1,196 @@
+-- What a request says: its query, the bytes that it wants, and the path of its URL.
+
+from Prim.Native.Nat use ℕ, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.hls_escape.specs use between
+from Rattle.hls_export.types use
+    range-Span as Span, route-At as At, route-File as File, route-Place as Place, route-Route as Route,
+    route-SegmentName as SegmentName, query-Reload as Reload, Closed, For, From, Init, Invalid, Manifest, Master, Media, Millis, Now, Number,
+    Segment, Suffix
+from Rattle.hls_playlist.types use master-Kind as Kind, Audio, Video
+from Rattle.hls_rendition.specs use map
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, min, not, true, ⊤, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌
+from RattleOwnership.References use RefValue
+from native.List use length
+
+-- ---- Texts
+
+-- The text before the first of this byte, and the text after it.
+abbrev pub before : (byte : ℕ) → List ℕ → List ℕ
+before _ [] = []
+before byte (x ∷ rest) = cond (eqb x byte) [] (x ∷ before byte rest)
+
+abbrev pub after : (byte : ℕ) → List ℕ → Option (List ℕ)
+after _ [] = None
+after byte (x ∷ rest) = cond (eqb x byte) (Some rest) (after byte rest)
+
+abbrev pub onto : (x : ℕ) → List (List ℕ) → List (List ℕ)
+onto x [] = [ [ x ] ]
+onto x (one ∷ others) = (x ∷ one) ∷ others
+
+-- The texts between these bytes: one more than there are of them.
+abbrev pub fields : (byte : ℕ) → List ℕ → List (List ℕ)
+fields _ [] = [ [] ]
+fields byte (x ∷ rest) = cond (eqb x byte) ([] ∷ fields byte rest) (onto x (fields byte rest))
+
+abbrev pub text_of : Option (RefValue (List ℕ)) → Option (List ℕ)
+text_of None = None
+text_of (Some it) = Some it.now
+
+abbrev pub or_empty : Option (List ℕ) → List ℕ
+or_empty None = []
+or_empty (Some text) = text
+
+-- ---- Numbers
+
+abbrev pub are_digits : List ℕ → Bool
+are_digits [] = true
+are_digits (x ∷ rest) = between 48 57 x && are_digits rest
+
+-- Digits after a number, as one number.
+abbrev pub value_after : ℕ → List ℕ → ℕ
+value_after value [] = value
+value_after value (x ∷ rest) = value_after (value * 10 + (x - 48)) rest
+
+-- Digits, at least one, whose number has 64 bits.
+abbrev pub number : List ℕ → Option ℕ
+number text = cond (ltb 0 (length text) && (are_digits text && ltb (value_after 0 text) (2 ^ 64))) (Some (value_after 0 text)) None
+
+abbrev pub signed : List ℕ → Option ℕ
+signed [] = None
+signed (x ∷ rest) = cond (eqb x 43) (number rest) (number (x ∷ rest))
+
+-- ---- The query
+
+-- `_HLS_msn`, `_HLS_part` and `_HLS_skip`.
+abbrev pub msn : List ℕ
+msn = [ 95, 72, 76, 83, 95, 109, 115, 110 ]
+
+abbrev pub part : List ℕ
+part = [ 95, 72, 76, 83, 95, 112, 97, 114, 116 ]
+
+abbrev pub skip : List ℕ
+skip = [ 95, 72, 76, 83, 95, 115, 107, 105, 112 ]
+
+abbrev pub is_directive : (field : List ℕ) → Bool
+is_directive field =
+    text_eq (before 61 field) msn || (text_eq (before 61 field) part || text_eq (before 61 field) skip)
+
+-- The fields that aren't for the server alone.
+abbrev pub kept : List (List ℕ) → List (List ℕ)
+kept [] = []
+kept (field ∷ rest) = cond (is_directive field) (kept rest) (field ∷ kept rest)
+
+-- A query with all the fields that `query` has beside its directives, in their order.
+abbrev pub KeepsOthers : (query : List ℕ) → Option (List ℕ) → Type 0
+KeepsOthers query None = kept (fields 38 query) ≡ []
+KeepsOthers query (Some child) = fields 38 child ≡ kept (fields 38 query)
+
+-- What the first field with this name has.
+abbrev pub value : (name : List ℕ) → List (List ℕ) → Option (List ℕ)
+value _ [] = None
+value name (field ∷ rest) = cond (text_eq (before 61 field) name) (Some (or_empty (after 61 field))) (value name rest)
+
+abbrev pub directive : (name query : List ℕ) → Option (List ℕ)
+directive name query = value name (fields 38 query)
+
+abbrev pub reload_of : (segment part : Option (List ℕ)) → Reload
+reload_of None None = Now
+reload_of None (Some _) = Invalid
+reload_of (Some segment) None = elim (number segment) [ None ↦ Invalid | Some segment ↦ For segment None ]
+reload_of (Some segment) (Some part) = elim (number part) [
+  | None ↦ Invalid
+  | Some part ↦ elim (number segment) [ None ↦ Invalid | Some segment ↦ For segment (Some part) ]
+]
+
+abbrev pub reload : (query : List ℕ) → Reload
+reload query = reload_of (directive msn query) (directive part query)
+
+-- `YES` or `v2`.
+abbrev pub takes_delta : (query : List ℕ) → Bool
+takes_delta query = elim (directive skip query) [
+  | None ↦ false
+  | Some it ↦ text_eq it [ 89, 69, 83 ] || text_eq it [ 118, 50 ]
+]
+
+-- ---- Bytes
+
+abbrev pub IsOrdered : Span → Type 0
+IsOrdered (Closed first last) = first ≤ last
+IsOrdered _ = ⊤
+
+-- Whether it asks for the byte `at` of a text with `total`.
+abbrev pub asks : Span → (total at : ℕ) → Bool
+asks (Closed first last) _ at = leb first at && leb at last
+asks (From first) _ at = leb first at
+asks (Suffix count) total at = leb total (at + count)
+
+-- The bytes from the first to the last are those of `total` that it asks for, and `None` says that there are none.
+abbrev pub Gives : Span → (total : ℕ) → Option (ℕ × ℕ) → Type 0
+Gives span total None = (at : ℕ) → at < total → asks span total at ≡ false
+Gives span total (Some (first, last)) = (first ≤ last) × (last < total)
+    × ((at : ℕ) → at < total → asks span total at ≡ leb first at && leb at last)
+
+-- The same of the first `count` bytes of a text that may have any more, so that no byte that it gives depends on how many come.
+abbrev pub GivesSoFar : Span → (count : ℕ) → Option (ℕ × ℕ) → Type 0
+GivesSoFar _ _ None = ⊤
+GivesSoFar span count (Some (first, last)) = (first ≤ last) × (last < count)
+    × ((total at : ℕ) → count ≤ total → at < count → asks span total at ≡ leb first at && leb at last)
+
+-- ---- The path
+
+abbrev pub hex_value : ℕ → Option ℕ
+hex_value x = cond (between 48 57 x) (Some (x - 48)) (cond (between 65 70 x) (Some (x - 55)) (cond (between 97 102 x) (Some (x - 87)) None))
+
+-- The byte that two digits are, and what is after them.
+abbrev pub escaped : List ℕ → Option (ℕ × List ℕ)
+escaped (high ∷ low ∷ rest) = elim (hex_value high) [
+  | None ↦ None
+  | Some high ↦ elim (hex_value low) [ None ↦ None | Some low ↦ Some (high * 16 + low, rest) ]
+]
+escaped _ = None
+
+-- A text without its escapes, as a relation of the two.
+data pub Unescapes : (escaped text : List ℕ) → Type 0 where
+  nothing : Unescapes [] []
+  byte : {x : ℕ} {from to : List ℕ} → cond (eqb x 37) (escaped from) None ≡ None → Unescapes from to → Unescapes (x ∷ from) (x ∷ to)
+  escape : {x : ℕ} {from rest to : List ℕ} → escaped from ≡ Some (x, rest) → Unescapes rest to → Unescapes (37 ∷ from) (x ∷ to)
+
+abbrev pub AreUnescaped : (escaped texts : List (List ℕ)) → Type 0
+AreUnescaped [] [] = ⊤
+AreUnescaped (from ∷ froms) (to ∷ tos) = Unescapes from to × AreUnescaped froms tos
+AreUnescaped _ _ = ⊥
+
+abbrev pub kind_name : Kind → List ℕ
+kind_name Video = [ 118, 105, 100, 101, 111 ]
+kind_name Audio = [ 97, 117, 100, 105, 111 ]
+
+-- `@IDENTITY/KIND/NAME`, or `@IDENTITY/include/ID/KIND/NAME/@IDENTITY` of a broadcast that this one includes.
+abbrev pub place_parts : Place → List (List ℕ)
+place_parts it = (64 ∷ it.identity) ∷ elim it.include [
+  | None ↦ [ kind_name it.kind, it.name ]
+  | Some include ↦ [ [ 105, 110, 99, 108, 117, 100, 101 ], include.id, kind_name it.kind, it.name, 64 ∷ include.identity ]
+]
+
+-- `NUMBER`, or `tMILLISECONDS`.
+abbrev pub IsAt : (text : List ℕ) → At → Type 0
+IsAt text (Number number) = signed text ≡ Some number
+IsAt text (Millis millis) = (rest : List ℕ) × (text ≡ 116 ∷ rest) × (signed rest ≡ Some millis)
+
+-- `RUN.TAG.AT`, or without a run.
+abbrev pub IsSegmentName : (fields : List (List ℕ)) → SegmentName → Type 0
+IsSegmentName fields it = (at : List ℕ) × IsAt at it.at
+    × (fields ≡ elim it.generation [ None ↦ [ it.tag, at ] | Some generation ↦ [ generation, it.tag, at ] ])
+
+abbrev pub NamesFile : (parts : List (List ℕ)) → File → Type 0
+NamesFile parts Master = parts ≡ [ [ 109, 97, 115, 116, 101, 114, 46, 109, 51, 117, 56 ] ]
+NamesFile parts Manifest = parts ≡ [ [ 109, 97, 110, 105, 102, 101, 115, 116, 46, 109, 112, 100 ] ]
+NamesFile parts (Media place) = parts ≡ place_parts place ++ [ [ 109, 101, 100, 105, 97, 46, 109, 51, 117, 56 ] ]
+NamesFile parts (Init place hash) = parts ≡ place_parts place ++ [ [ 105, 110, 105, 116, 46 ] ++ hash ++ [ 46, 109, 112, 52 ] ]
+NamesFile parts (Segment place it) = (name : List ℕ) × IsSegmentName (fields 46 name) it
+    × (parts ≡ place_parts place ++ [ [ 115, 101, 103 ], name ++ [ 46, 109, 52, 115 ] ])
+
+-- The path has a slash first, then the parts of the broadcast and those of the file.
+abbrev pub Names : (path : List ℕ) → Route → Type 0
+Names path it = (text : List ℕ) × (parts file : List (List ℕ)) × (path ≡ 47 ∷ text) × AreUnescaped (fields 47 text) parts
+    × (parts ≡ it.broadcast ++ file) × NamesFile file it.file

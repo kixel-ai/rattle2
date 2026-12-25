@@ -1,0 +1,238 @@
+//! The path of a request's URL, which names a file of a broadcast.
+
+use hls_playlist::Kind;
+
+use crate::query::{cut, number};
+
+/// A broadcast that another one includes, in a URL below that one's.
+#[derive(Drop)]
+pub struct Include {
+    /// Its name in the catalog of the other.
+    pub id: Vec<u8>,
+    /// Its own publisher, as `identity` has the other's.
+    pub identity: Vec<u8>,
+}
+
+/// Which rendition a URL is of.
+#[derive(Drop)]
+pub struct Place {
+    /// What names the publisher of the broadcast, so that a URL always is of the same stream.
+    pub identity: Vec<u8>,
+    pub include: Option<Include>,
+    pub kind: Kind,
+    pub name: Vec<u8>,
+}
+
+/// How a URL names a segment.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum At {
+    /// By its number, as media playlists do.
+    Number(u64),
+    /// By the start of its media in milliseconds, as manifests do.
+    Millis(u64),
+}
+
+/// `seg/RUN.TAG.AT.m4s`, or without a run.
+#[derive(Drop)]
+pub struct SegmentName {
+    /// The run of the publisher, as `Rendition::label` got it.
+    pub generation: Option<Vec<u8>>,
+    pub tag: Vec<u8>,
+    pub at: At,
+}
+
+/// What a URL names.
+#[derive(Drop)]
+pub enum File {
+    /// `master.m3u8`, the multivariant playlist.
+    Master,
+    /// `manifest.mpd`, the DASH manifest.
+    Manifest,
+    /// `media.m3u8`, the media playlist of a rendition.
+    Media(Place),
+    /// `init.HASH.mp4`.
+    Init(Place, Vec<u8>),
+    Segment(Place, SegmentName),
+}
+
+#[derive(Drop)]
+pub struct Route {
+    /// The parts of the broadcast's path, at least one. One may have a slash, which was escaped.
+    pub broadcast: Vec<Vec<u8>>,
+    pub file: File,
+}
+
+fn hex(byte: u8) -> Option<u8>
+    ensures { result ≡ specs.hex_value byte }
+{
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    }
+}
+
+/// A part of a path without its escapes. A `%` that starts none stays.
+fn unescape(part: &[u8]) -> Vec<u8>
+    ensures { specs.Unescapes part.now result }
+{
+    let mut out = Vec::new();
+    let mut rest = part;
+    'bytes: while let Some((&byte, after)) = rest.split_first() {
+        rest = after;
+        if byte == b'%' && let [high, low, after @ ..] = after && let Some(high) = hex(*high) && let Some(low) = hex(*low) {
+            out.push(high * 16 + low);
+            rest = after;
+        } else {
+            out.push(byte);
+        }
+    }
+    out
+}
+
+/// The parts of a path, each without its escapes. `None` if one is empty or no UTF-8.
+fn parts(path: &[u8]) -> Option<Vec<Vec<u8>>>
+    ensures { (it : _) → result ≡ Some it → specs.AreUnescaped (specs.fields 47 path.now) it }
+{
+    let mut out = Vec::new();
+    let mut rest = Some(path);
+    'parts: while let Some(text) = rest {
+        let (part, after) = cut(text, b'/');
+        let part = unescape(part);
+        if part.len() == 0 || std::str::from_utf8(&part).is_err() {
+            return None;
+        }
+        out.push(part);
+        rest = after;
+    }
+    Some(out)
+}
+
+/// What is between `front` and `back`, if that is all of `text`.
+fn between<'a>(text: &'a [u8], front: &[u8], back: &[u8]) -> Option<&'a [u8]>
+    ensures { (it : _) → result ≡ Some it → text.now ≡ front.now ++ it.now ++ back.now }
+{
+    let (first, rest) = text.split_at_checked(front.len())?;
+    let (middle, last) = rest.split_at_checked(rest.len().checked_sub(back.len())?)?;
+    if first == front && last == back { Some(middle) } else { None }
+}
+
+/// The identity in `@IDENTITY`.
+fn identity(part: Option<Vec<u8>>) -> Option<Vec<u8>>
+    ensures { (it : _) → result ≡ Some it → part ≡ Some (64 ∷ it) }
+{
+    let part = part?;
+    let (&first, rest) = part.split_first()?;
+    if first != b'@' || rest.len() == 0 {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(rest);
+    Some(out)
+}
+
+fn kind(part: &[u8]) -> Option<Kind>
+    ensures { (it : _) → result ≡ Some it → part.now ≡ specs.kind_name it }
+{
+    if part == b"video" {
+        Some(Kind::Video)
+    } else if part == b"audio" {
+        Some(Kind::Audio)
+    } else {
+        None
+    }
+}
+
+fn copy(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ text.now }
+{
+    let mut out = Vec::new();
+    out.extend_from_slice(text);
+    out
+}
+
+/// A number as Rust reads it, which may have a `+` first.
+fn signed(text: &[u8]) -> Option<u64>
+    ensures { result ≡ specs.signed text.now }
+{
+    match text.split_first() {
+        Some((b'+', rest)) => number(rest),
+        _ => number(text),
+    }
+}
+
+/// A segment by its file name without `.m4s`.
+fn segment(name: &[u8]) -> Option<SegmentName>
+    ensures { (it : _) → result ≡ Some it → specs.IsSegmentName (specs.fields 46 name.now) it }
+{
+    let (one, rest) = cut(name, b'.');
+    let (two, rest) = cut(rest?, b'.');
+    let (generation, tag, at) = match rest {
+        Some(at) => (Some(copy(one)), two, at),
+        None => (None, one, two),
+    };
+    let tag = copy(tag);
+    let at = match at.split_first() {
+        Some((b't', millis)) => At::Millis(signed(millis)?),
+        _ => At::Number(signed(at)?),
+    };
+    Some(SegmentName { generation, tag, at })
+}
+
+/// Whether the parts of a path end with `@IDENTITY/include/ID/KIND/NAME`.
+fn is_included(parts: &Vec<Vec<u8>>) -> bool
+    ensures { result ≡ true → 5 ≤ specs.length parts.now }
+{
+    let Some(first) = parts.len().checked_sub(5) else {
+        return false;
+    };
+    parts[first].len() > 1 && parts[first][0] == b'@' && parts[first + 1] == b"include" && kind(&parts[first + 3]).is_some()
+}
+
+/// The rendition that the parts of a path end with, which it takes from them.
+fn place(parts: &mut Vec<Vec<u8>>) -> Option<Place>
+    ensures { (it : _) → result ≡ Some it → parts.old ≡ parts.new ++ specs.place_parts it }
+{
+    let last = parts.pop()?;
+    if last.len() > 1 && last[0] == b'@' && is_included(parts) {
+        let name = parts.pop()?;
+        let kind = kind(&parts.pop()?)?;
+        let id = parts.pop()?;
+        if parts.pop()? != b"include" {
+            return None;
+        }
+        let include = Some(Include { id, identity: identity(Some(last))? });
+        return Some(Place { identity: identity(parts.pop())?, include, kind, name });
+    }
+    let kind = kind(&parts.pop()?)?;
+    Some(Place { identity: identity(parts.pop())?, include: None, kind, name: last })
+}
+
+/// What the path of a URL names. `None` if that is nothing.
+pub fn route(path: &[u8]) -> Option<Route>
+    ensures { (it : _) → result ≡ Some it → specs.Names path.now it }
+{
+    let (&first, path) = path.split_first()?;
+    if first != b'/' {
+        return None;
+    }
+    let mut parts = parts(path)?;
+    let name = parts.pop()?;
+    let file = if name == b"master.m3u8" {
+        File::Master
+    } else if name == b"manifest.mpd" {
+        File::Manifest
+    } else if name == b"media.m3u8" {
+        File::Media(place(&mut parts)?)
+    } else if let Some(hash) = between(&name, b"init.", b".mp4") && hash.len() > 0 {
+        File::Init(place(&mut parts)?, copy(hash))
+    } else {
+        let segment = segment(between(&name, b"", b".m4s")?)?;
+        if parts.pop()? != b"seg" {
+            return None;
+        }
+        File::Segment(place(&mut parts)?, segment)
+    };
+    if parts.len() == 0 { None } else { Some(Route { broadcast: parts, file }) }
+}

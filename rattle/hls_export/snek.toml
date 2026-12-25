@@ -34,6 +34,13 @@ exports = [
   "hls_export::export::source",
   "hls_export::export::timestamp",
   "hls_export::export::token",
+  "hls_export::query::child_query",
+  "hls_export::query::reload",
+  "hls_export::query::takes_delta",
+  "hls_export::range::impl-Range::parse",
+  "hls_export::range::impl-Range::so_far",
+  "hls_export::range::impl-Range::within",
+  "hls_export::route::route",
   "hls_export::rendition::impl-Rendition::break_continuity",
   "hls_export::rendition::impl-Rendition::clear_parts",
   "hls_export::rendition::impl-Rendition::cut",
@@ -81,6 +88,7 @@ exports = [
   "hls_export::cases::media",
   "hls_export::cases::mpd",
   "hls_export::cases::replace",
+  "hls_export::cases::request",
   "hls_export::export_cases",
   "hls_export::grid_cases",
   "hls_export::low_latency_cases",
@@ -88,6 +96,7 @@ exports = [
   "hls_export::media_cases",
   "hls_export::mpd_cases",
   "hls_export::replace_cases",
+  "hls_export::request_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -99,6 +108,7 @@ interpreted = [
   "hls_export::media_cases",
   "hls_export::mpd_cases",
   "hls_export::replace_cases",
+  "hls_export::request_cases",
 ]
 
 # What `snek rs bench` compares it with.

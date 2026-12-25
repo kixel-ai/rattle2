@@ -11,7 +11,10 @@ use crate::cases::{put, put_all, put_option};
 use crate::clock::Clock;
 use crate::counts::Counts;
 use crate::export;
+use crate::query::{self, Reload};
+use crate::range::Range;
 use crate::rendition::{Found, LowLatency, Rendition, Served};
+use crate::route::{At, File, Place, route};
 
 pub use hls_grid::Timestamp;
 pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
@@ -657,4 +660,115 @@ pub fn render_mpd(
         audio: representations(audio),
     };
     mpd::render(&manifest, query)
+}
+
+/// What a query says to the server, and what is left of it for others.
+pub fn put_query(query: &[u8], out: &mut Vec<u8>) {
+    match query::child_query(query) {
+        Some(child) => {
+            put_all(b"child ", out);
+            put_all(&child, out);
+        }
+        None => put_all(b"no child", out),
+    }
+    match query::reload(query) {
+        Reload::Now => put_all(b" now", out),
+        Reload::Invalid => put_all(b" invalid", out),
+        Reload::For { segment, part } => {
+            put_all(b" waits ", out);
+            put(segment as u128, out);
+            put_option(widen(part), out);
+        }
+    }
+    if query::takes_delta(query) {
+        put_all(b" delta", out);
+    }
+}
+
+fn widen(number: Option<u64>) -> Option<u128> {
+    match number {
+        Some(number) => Some(number as u128),
+        None => None,
+    }
+}
+
+fn put_span(span: Option<(u64, u64)>, out: &mut Vec<u8>) {
+    if let Some((first, last)) = span {
+        put(first as u128, out);
+        put(last as u128, out);
+    }
+    out.push(0);
+}
+
+/// The bytes that a header asks for, of a segment with this many.
+pub fn put_range(header: &[u8], count: u64, out: &mut Vec<u8>) {
+    let Some(range) = Range::parse(header) else {
+        put_all(b"all bytes", out);
+        return;
+    };
+    put_all(b"bytes ", out);
+    for count in [0, 1, 7, count, u64::MAX] {
+        put_span(range.within(count), out);
+        put_span(range.so_far(count), out);
+    }
+}
+
+fn put_place(it: &Place, out: &mut Vec<u8>) {
+    put_all(&it.identity, out);
+    out.push(b' ');
+    put_all(it.kind.name(), out);
+    out.push(b' ');
+    put_all(&it.name, out);
+    if let Some(include) = &it.include {
+        put_all(b" of ", out);
+        put_all(&include.id, out);
+        out.push(b' ');
+        put_all(&include.identity, out);
+    }
+}
+
+/// What the path of a URL names.
+pub fn put_route(path: &[u8], out: &mut Vec<u8>) {
+    let Some(route) = route(path) else {
+        put_all(b"nowhere", out);
+        return;
+    };
+    for part in &route.broadcast {
+        put_all(part, out);
+        out.push(0);
+    }
+    match &route.file {
+        File::Master => put_all(b"master", out),
+        File::Manifest => put_all(b"manifest", out),
+        File::Media(place) => {
+            put_all(b"media ", out);
+            put_place(place, out);
+        }
+        File::Init(place, hash) => {
+            put_all(b"init ", out);
+            put_place(place, out);
+            out.push(b' ');
+            put_all(hash, out);
+        }
+        File::Segment(place, name) => {
+            put_all(b"segment ", out);
+            put_place(place, out);
+            out.push(b' ');
+            if let Some(generation) = &name.generation {
+                put_all(generation, out);
+                out.push(b'.');
+            }
+            put_all(&name.tag, out);
+            match name.at {
+                At::Number(number) => {
+                    out.push(b'.');
+                    put(number as u128, out);
+                }
+                At::Millis(millis) => {
+                    put_all(b".t", out);
+                    put(millis as u128, out);
+                }
+            }
+        }
+    }
 }

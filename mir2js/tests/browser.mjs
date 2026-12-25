@@ -27,6 +27,7 @@ const PAGE = `<!doctype html>
 		const found = { packages: (await import("/modules/packages.js")).run() };
 		const rs = await import("/modules/js_std/rs.ts");
 		for (const [name, ...cases] of ${JSON.stringify(all.map((it) => it.split(",")))}) {
+			await fetch("/at", { method: "POST", body: name });
 			const own = await import("/modules/" + name + "/index.ts");
 			const types = JSON.parse(await text("/modules/" + name + "/types.json"));
 			found[name] = await replay(own, rs, types, (it) => text("/crates/" + name + "/mir/" + it), cases);
@@ -38,10 +39,20 @@ const PAGE = `<!doctype html>
 </script>`;
 
 const { promise: said, resolve: say, reject: fail } = Promise.withResolvers();
-// The page says of any error that it has, so only a browser that never opens it gets here.
-const patience = setTimeout(() => fail(new Error(`Chromium said nothing:\n${noise}`)), 120_000);
+// The page says of any error that it has, and asks for something at each step. So only a browser that is stuck gets here, however
+// slow the host is.
+let at = "before the first package";
+const patience = setTimeout(() => fail(new Error(`Chromium said nothing more, ${at}:\n${noise}`)), 120_000);
 const server = createServer(async (request, response) => {
+	patience.refresh();
 	const { pathname } = new URL(request.url, "http://localhost");
+	if (pathname === "/at") {
+		let name = "";
+		for await (const it of request) name += it;
+		at = `at ${name}`;
+		response.end();
+		return;
+	}
 	if (pathname === "/done") {
 		let body = "";
 		for await (const it of request) body += it;
